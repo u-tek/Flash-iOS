@@ -101,9 +101,18 @@ static NSString *flashmoe_find_shader_source(void) {
 // (The original is inside #ifndef CHAT_MODE in infer.m, excluded by our #define)
 // ============================================================================
 
+static int g_flashmoe_reasoning_off = 0;
+
+void flashmoe_set_reasoning_off(int off) { g_flashmoe_reasoning_off = off ? 1 : 0; }
+
 static PromptTokens *flashmoe_tokenize_continuation_turn(const char *user_content) {
     const char *prefix = "\n<|im_start|>user\n";
     const char *suffix = "<|im_end|>\n<|im_start|>assistant\n";
+    if (g_cfg.hc_count > 1) {
+        // Qwen4 chat encoding: the generation prompt always opens a think block
+        suffix = g_flashmoe_reasoning_off ? "<|im_end|>\n<|im_start|>assistant\n<think></think>"
+                                          : "<|im_end|>\n<|im_start|>assistant\n<think>";
+    }
 
     size_t prompt_len = strlen(prefix) + strlen(user_content) + strlen(suffix) + 1;
     char *prompt = malloc(prompt_len);
@@ -405,6 +414,16 @@ int flashmoe_load(FlashMoEContext *ctx, const FlashMoEConfig *config) {
         // ---- Build layer cache (precomputes weight pointers) ----
         build_layer_cache(ctx->wf);
 
+        // Qwen4: hyper-connection weights, n-gram files and GPU buffers are set up
+        // with the layer cache. Without them every token would be garbage.
+        if (hc_enabled() && !g_hc.ready) {
+            snprintf(ctx->last_error, sizeof(ctx->last_error),
+                     "Qwen4 setup failed (missing hc tensors or ngram/head_XX.bin files?)");
+            NSLog(@"[FlashMoE] %s", ctx->last_error);
+            hc_release();
+            return -1;
+        }
+
         ctx->loaded = 1;
         if (config->verbose) {
             NSLog(@"[FlashMoE] Model loaded: %d layers, %d experts (K=%d), hidden=%d",
@@ -501,6 +520,7 @@ void flashmoe_unload(FlashMoEContext *ctx) {
         // Reset layer cache so it rebuilds on next load
         memset(layer_cache, 0, sizeof(layer_cache));
         layer_cache_built = 0;
+        hc_release();  // Qwen4 GPU buffers + n-gram file descriptors
 
         // Free tiered manifest
         if (g_tiered_manifest) {
@@ -716,6 +736,7 @@ int flashmoe_generate(
                 memcpy(ctx->hidden, embed_batch + (size_t)token_idx * HIDDEN_DIM,
                        HIDDEN_DIM * sizeof(float));
 
+                hc_begin_token(pt->ids[token_idx]);  // Qwen4 n-gram hash (no-op for other models)
                 for (int layer = 0; layer < g_cfg.num_layers; layer++) {
                     int is_full = ((layer + 1) % FULL_ATTN_INTERVAL == 0);
                     fused_layer_forward(ctx->wf, layer, ctx->hidden,
@@ -755,6 +776,7 @@ int flashmoe_generate(
                 embed_lookup(ctx->wf, pt->ids[0], ctx->hidden);
             }
 
+            hc_begin_token(pt->ids[pt->count - 1]);  // Qwen4 n-gram hash (no-op for other models)
             for (int layer = 0; layer < g_cfg.num_layers; layer++) {
                 int is_full = ((layer + 1) % FULL_ATTN_INTERVAL == 0);
                 fused_layer_forward(ctx->wf, layer, ctx->hidden,
@@ -823,6 +845,7 @@ int flashmoe_generate(
             // Embed + forward pass
             embed_lookup(ctx->wf, next_token, ctx->hidden);
 
+            hc_begin_token(next_token);  // Qwen4 n-gram hash (no-op for other models)
             for (int layer = 0; layer < g_cfg.num_layers; layer++) {
                 int is_full = ((layer + 1) % FULL_ATTN_INTERVAL == 0);
                 fused_layer_forward(ctx->wf, layer, ctx->hidden,
@@ -958,6 +981,7 @@ int flashmoe_generate_continuation(
                 memcpy(ctx->hidden, embed_batch + (size_t)token_idx * HIDDEN_DIM,
                        HIDDEN_DIM * sizeof(float));
 
+                hc_begin_token(pt->ids[token_idx]);  // Qwen4 n-gram hash (no-op for other models)
                 for (int layer = 0; layer < g_cfg.num_layers; layer++) {
                     int is_full = ((layer + 1) % FULL_ATTN_INTERVAL == 0);
                     fused_layer_forward(ctx->wf, layer, ctx->hidden,
@@ -981,6 +1005,7 @@ int flashmoe_generate_continuation(
                 embed_lookup(ctx->wf, pt->ids[0], ctx->hidden);
             }
 
+            hc_begin_token(pt->ids[pt->count - 1]);  // Qwen4 n-gram hash (no-op for other models)
             for (int layer = 0; layer < g_cfg.num_layers; layer++) {
                 int is_full = ((layer + 1) % FULL_ATTN_INTERVAL == 0);
                 fused_layer_forward(ctx->wf, layer, ctx->hidden,
@@ -1040,6 +1065,7 @@ int flashmoe_generate_continuation(
 
             embed_lookup(ctx->wf, next_token, ctx->hidden);
 
+            hc_begin_token(next_token);  // Qwen4 n-gram hash (no-op for other models)
             for (int layer = 0; layer < g_cfg.num_layers; layer++) {
                 int is_full = ((layer + 1) % FULL_ATTN_INTERVAL == 0);
                 fused_layer_forward(ctx->wf, layer, ctx->hidden,
@@ -1153,6 +1179,7 @@ void flashmoe_get_stats(FlashMoEContext *ctx, FlashMoEStats *stats) {
         stats->head_dim = g_cfg.head_dim;
         stats->moe_intermediate = g_cfg.moe_intermediate;
         stats->is_smoke_test = (g_cfg.num_experts < 512) ? 1 : 0;
+        stats->prompt_style = (g_cfg.hc_count > 1) ? 1 : 0;
 
         // Determine expert quantization bits
         if (g_use_2bit)          stats->expert_quant_bits = 2;

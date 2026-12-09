@@ -77,6 +77,29 @@ enum ModelCatalog {
             expertLayers: 40,
             files: makeTieredFileList()
         ),
+
+        // -- Qwen4 35B-A3B 4-bit (hyper-connections + n-gram embedding, MTP head dropped) --
+        CatalogEntry(
+            id: "qwen4-35b-a3b-q4",
+            displayName: "Qwen4 35B-A3B",
+            repoId: qwen4RepoId,
+            description: "Qwen4 MoE, 3B active per token. 4-bit experts streamed from storage; "
+                + "11.5GB n-gram table is read row-by-row from storage, never loaded into RAM.",
+            totalSizeBytes: makeQwen4FileList().reduce(0) { $0 + $1.sizeBytes },
+            quantization: "4-bit",
+            expertLayers: 40,
+            files: makeQwen4FileList()
+        ),
+    ]
+
+    /// Hugging Face repo that the qwen4-convert workflow uploads to.
+    static let qwen4RepoId = "u-tek/Qwen4-35B-A3B-FlashMoE"
+
+    // Rows per n-gram head (config.json flashmoe.ngram.head_vocab_sizes); 72 bytes per row
+    // (128 dims, MLX 4-bit, group 64: 64 B packed + 2x2 B scales + 2x2 B biases).
+    private static let qwen4NgramRows: [UInt64] = [
+        10_000_019, 10_000_079, 10_000_103, 10_000_121, 10_000_139, 10_000_141, 10_000_169, 10_000_189,
+        10_000_223, 10_000_229, 10_000_247, 10_000_253, 10_000_261, 10_000_271, 10_000_303, 10_000_339,
     ]
 
     // MARK: - Helpers
@@ -108,6 +131,25 @@ enum ModelCatalog {
                 filename: String(format: "packed_experts_tiered/layer_%02d.bin", i),
                 sizeBytes: size
             ))
+        }
+        return files
+    }
+
+    private static func makeQwen4FileList() -> [RepoFile] {
+        var files = makeFileList(
+            configFiles: [
+                ("config.json", 5_883),
+                ("model_weights.json", 236_532),
+                ("model_weights.bin", 1_767_460_992),
+                ("vocab.bin", 2_339_646),
+                ("tokenizer.json", 9_833_560),
+                ("tokenizer.bin", 8_201_040),
+            ],
+            expertLayers: 40,
+            expertLayerSize: 452_984_832
+        )
+        for (i, rows) in qwen4NgramRows.enumerated() {
+            files.append(RepoFile(filename: String(format: "ngram/head_%02d.bin", i), sizeBytes: rows * 72))
         }
         return files
     }

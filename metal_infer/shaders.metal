@@ -1703,3 +1703,188 @@ kernel void moe_combine_residual(
 
     hidden_out[tid] = h_mid[tid] + moe + shared_gate * shared_out[tid];
 }
+
+
+// ============================================================================
+// Qwen4: hyper-connections (hc) and per-layer n-gram embedding (PLE)
+// ============================================================================
+// The residual stream is hc copies of the hidden vector (H = [hc * dim]).
+// Each block boundary:
+//   Hn  = group_rms(H) * w                       (hc_group_rms_norm)
+//   di  = W_down_inj . Hn   (Q8_0 matvec)  -> [lowrank | hc inject logits]
+//   di  = silu(low) | 2*sigmoid(inj)             (hc_act)
+//   mix = W_up . di[0:lowrank]  (Q8_0 matvec)  -> [hc * dim]
+//   x   = mean_s sigmoid(mix_s) * Hn_s           (hc_mix)  -> block input
+// and after the block:  H_s += inj_s * y         (hc_inject)
+
+// Group RMS norm with float32 weights (one threadgroup per group).
+// Each thread touches the same indices in both passes, so out may alias x.
+kernel void hc_group_rms_norm(
+    device const float* x        [[buffer(0)]],
+    device const float* w        [[buffer(1)]],
+    device float*       out      [[buffer(2)]],
+    constant uint&      dim      [[buffer(3)]],
+    constant float&     eps      [[buffer(4)]],
+    uint g          [[threadgroup_position_in_grid]],
+    uint tid        [[thread_position_in_threadgroup]],
+    uint tg_size    [[threads_per_threadgroup]],
+    uint simd_lane  [[thread_index_in_simdgroup]],
+    uint simd_group [[simdgroup_index_in_threadgroup]]
+) {
+    device const float* xg = x + g * dim;
+    float s = 0.0f;
+    for (uint i = tid; i < dim; i += tg_size) { float v = xg[i]; s += v * v; }
+    s = simd_sum(s);
+    threadgroup float partial[32];
+    if (simd_lane == 0) partial[simd_group] = s;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    if (simd_group == 0) {
+        uint nsg = (tg_size + 31) / 32;
+        float t = (simd_lane < nsg) ? partial[simd_lane] : 0.0f;
+        t = simd_sum(t);
+        if (simd_lane == 0) partial[0] = t;
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    float inv = rsqrt(partial[0] / float(dim) + eps);
+    device const float* wg = w + g * dim;
+    device float* og = out + g * dim;
+    for (uint i = tid; i < dim; i += tg_size) og[i] = xg[i] * inv * wg[i];
+}
+
+// di[0:lr) = silu(di); di[lr:total) = 2*sigmoid(di)
+kernel void hc_act(
+    device float*  di    [[buffer(0)]],
+    constant uint& lr    [[buffer(1)]],
+    constant uint& total [[buffer(2)]],
+    uint i [[thread_position_in_grid]]
+) {
+    if (i >= total) return;
+    float v = di[i];
+    di[i] = (i < lr) ? v / (1.0f + exp(-v)) : 2.0f / (1.0f + exp(-v));
+}
+
+// out[i] = (1/hc) * sum_s sigmoid(mix[s*dim+i]) * Hn[s*dim+i]
+kernel void hc_mix(
+    device const float* mix [[buffer(0)]],
+    device const float* Hn  [[buffer(1)]],
+    device float*       out [[buffer(2)]],
+    constant uint&      dim [[buffer(3)]],
+    constant uint&      hc  [[buffer(4)]],
+    uint i [[thread_position_in_grid]]
+) {
+    if (i >= dim) return;
+    float acc = 0.0f;
+    for (uint s = 0; s < hc; s++) {
+        float m = mix[s * dim + i];
+        acc += Hn[s * dim + i] / (1.0f + exp(-m));
+    }
+    out[i] = acc / float(hc);
+}
+
+// H[s*dim+i] += di[inj_off+s] * y[i]
+kernel void hc_inject(
+    device float*       H       [[buffer(0)]],
+    device const float* di      [[buffer(1)]],
+    device const float* y       [[buffer(2)]],
+    constant uint&      dim     [[buffer(3)]],
+    constant uint&      total   [[buffer(4)]],
+    constant uint&      inj_off [[buffer(5)]],
+    uint t [[thread_position_in_grid]]
+) {
+    if (t >= total) return;
+    uint s = t / dim;
+    H[t] += di[inj_off + s] * y[t - s * dim];
+}
+
+// PLE gate, one threadgroup per stream s:
+//   g = sum_i key[s,i]*query[s,i] / sqrt(dim);  g = sign(g)*sqrt(max(|g|,1e-6))
+//   gv[s,i] = sigmoid(g) * value[i]
+kernel void ple_gate(
+    device const float* key   [[buffer(0)]],
+    device const float* query [[buffer(1)]],
+    device const float* value [[buffer(2)]],
+    device float*       gv    [[buffer(3)]],
+    constant uint&      dim   [[buffer(4)]],
+    uint g          [[threadgroup_position_in_grid]],
+    uint tid        [[thread_position_in_threadgroup]],
+    uint tg_size    [[threads_per_threadgroup]],
+    uint simd_lane  [[thread_index_in_simdgroup]],
+    uint simd_group [[simdgroup_index_in_threadgroup]]
+) {
+    float s = 0.0f;
+    for (uint i = tid; i < dim; i += tg_size) s += key[g * dim + i] * query[g * dim + i];
+    s = simd_sum(s);
+    threadgroup float partial[32];
+    if (simd_lane == 0) partial[simd_group] = s;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    if (simd_group == 0) {
+        uint nsg = (tg_size + 31) / 32;
+        float t = (simd_lane < nsg) ? partial[simd_lane] : 0.0f;
+        t = simd_sum(t);
+        if (simd_lane == 0) partial[0] = t;
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    float gate = partial[0] / sqrt(float(dim));
+    gate = sign(gate) * sqrt(max(fabs(gate), 1e-6f));
+    float sg = 1.0f / (1.0f + exp(-gate));
+    for (uint i = tid; i < dim; i += tg_size) gv[g * dim + i] = sg * value[i];
+}
+
+// PLE dilated causal conv over the normalized gated values, plus the add into H:
+//   acc = sum_k w[c,k] * x[t - (K-1-k)*dil]   (x[t] = gvn[c], older steps from a ring buffer)
+//   H[c] += gv[c] + silu(acc);  ring[head][c] = gvn[c]
+// The ring holds hist_len = (K-1)*dil past steps; slot `head` holds the oldest one.
+kernel void ple_conv(
+    device float*       H        [[buffer(0)]],
+    device const float* gv       [[buffer(1)]],
+    device const float* gvn      [[buffer(2)]],
+    device float*       hist     [[buffer(3)]],
+    device const float* w        [[buffer(4)]],
+    constant uint&      total    [[buffer(5)]],
+    constant uint&      K        [[buffer(6)]],
+    constant uint&      dil      [[buffer(7)]],
+    constant uint&      hist_len [[buffer(8)]],
+    constant uint&      head     [[buffer(9)]],
+    uint c [[thread_position_in_grid]]
+) {
+    if (c >= total) return;
+    float cur = gvn[c];
+    float acc = w[c * K + (K - 1)] * cur;
+    for (uint k = 0; k + 1 < K; k++) {
+        uint back = (K - 1 - k) * dil;
+        uint idx = (head + hist_len - back) % hist_len;
+        acc += w[c * K + k] * hist[idx * total + c];
+    }
+    hist[head * total + c] = cur;
+    H[c] += gv[c] + acc / (1.0f + exp(-acc));
+}
+
+// Qwen4 variant of gated_rms_norm: the output gate is sigmoid(z) instead of SiLU(z).
+kernel void gated_rms_norm_sigmoid(
+    device const float *values,
+    device const float *z,
+    device const uint16_t *weight,
+    device float *output,
+    constant uint &value_dim,
+    constant float &eps,
+    uint head [[threadgroup_position_in_grid]],
+    uint tid [[thread_position_in_threadgroup]]
+) {
+    uint base = head * value_dim;
+    float val = (tid < value_dim) ? values[base + tid] : 0;
+    threadgroup float partial[128];
+    partial[tid] = val * val;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    if (tid == 0) {
+        float s = 0;
+        for (uint i = 0; i < value_dim; i++) s += partial[i];
+        partial[0] = s;
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    float inv_rms = rsqrt(partial[0] / float(value_dim) + eps);
+    if (tid < value_dim) {
+        float zval = z[base + tid];
+        float gate = 1.0f / (1.0f + exp(-zval));
+        output[base + tid] = val * inv_rms * gate * bf16_to_f32(weight[tid]);
+    }
+}

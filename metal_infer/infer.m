@@ -105,6 +105,10 @@ typedef struct {
     float rope_theta;
     float partial_rotary;
     float rms_norm_eps;
+    // Qwen4: hyper-connection streams (0/1 = plain residual), lowrank, linear-attn gate
+    int hc_count;
+    int hc_lowrank;
+    int linear_gate_sigmoid;  // RMSNormGated output gate: 1 = sigmoid(z) (Qwen4), 0 = SiLU(z)
     // Derived
     int linear_total_key;    // linear_num_k_heads * linear_key_dim
     int linear_total_value;  // linear_num_v_heads * linear_value_dim
@@ -125,6 +129,12 @@ typedef struct {
 } ModelConfig;
 
 static ModelConfig g_cfg = {0};
+
+// Qwen4 hyper-connections + n-gram embedding (implemented in qwen4_hc.inc)
+static void hc_parse_config(NSDictionary *root, NSDictionary *cfg, const char *model_path);
+static void hc_reset_sequence(void);
+static void hc_begin_token(int token);
+static int  hc_enabled(void);
 
 // Initialize config with 397B defaults (overridden by model_weights.json if present)
 static void config_init_defaults(void) {
@@ -148,6 +158,9 @@ static void config_init_defaults(void) {
     g_cfg.rope_theta = 10000000.0f;
     g_cfg.partial_rotary = 0.25f;
     g_cfg.rms_norm_eps = 1e-6f;
+    g_cfg.hc_count = 0;
+    g_cfg.hc_lowrank = 0;
+    g_cfg.linear_gate_sigmoid = 0;
     // Derived
     g_cfg.linear_total_key = g_cfg.linear_num_k_heads * g_cfg.linear_key_dim;
     g_cfg.linear_total_value = g_cfg.linear_num_v_heads * g_cfg.linear_value_dim;
@@ -1037,6 +1050,14 @@ static void load_config_from_config_json(const char *model_path) {
         if (cfg[@"partial_rotary_factor"]) g_cfg.partial_rotary = [cfg[@"partial_rotary_factor"] floatValue];
         if (rope && rope[@"partial_rotary_factor"]) g_cfg.partial_rotary = [rope[@"partial_rotary_factor"] floatValue];
 
+        // Qwen4
+        g_cfg.hc_count = cfg[@"hc_count"] ? [cfg[@"hc_count"] intValue] : 0;
+        g_cfg.hc_lowrank = cfg[@"hc_lowrank"] ? [cfg[@"hc_lowrank"] intValue] : 0;
+        id gate_type = cfg[@"output_gate_type"];
+        g_cfg.linear_gate_sigmoid = ([gate_type isKindOfClass:[NSString class]] &&
+                                     [gate_type isEqualToString:@"sigmoid"]) ? 1 : 0;
+        hc_parse_config(root, cfg, model_path);
+
         config_update_derived();
         printf("[config] Loaded from %s\n", path);
     }
@@ -1167,6 +1188,9 @@ static WeightFile *open_weights(const char *bin_path, const char *json_path) {
 static void *get_tensor_ptr(WeightFile *wf, const char *name) {
     TensorInfo *t = find_tensor(wf->manifest, name);
     if (!t) {
+        // Qwen4 (hyper-connections) has no layernorms and no final norm.
+        if (g_cfg.hc_count > 1 && (strstr(name, "layernorm") || strcmp(name, "model.norm.weight") == 0))
+            return NULL;
         fprintf(stderr, "WARNING: tensor '%s' not found\n", name);
         return NULL;
     }
@@ -2691,7 +2715,7 @@ static MetalCtx *metal_setup(void) {
     ctx->conv1d_step       = makePipe(@"conv1d_step");
     ctx->rms_norm_qk       = makePipe(@"rms_norm_qk");
     ctx->compute_decay_beta = makePipe(@"compute_decay_beta");
-    ctx->gated_rms_norm    = makePipe(@"gated_rms_norm");
+    ctx->gated_rms_norm    = makePipe(g_cfg.linear_gate_sigmoid ? @"gated_rms_norm_sigmoid" : @"gated_rms_norm");
     if (!ctx->moe_combine_residual) fprintf(stderr, "[metal] WARNING: moe_combine_residual pipeline failed\n");
     if (!ctx->delta_net_step) fprintf(stderr, "[metal] WARNING: gated_delta_net_step pipeline failed (CPU fallback)\n");
     if (!ctx->conv1d_step)    fprintf(stderr, "[metal] WARNING: conv1d_step pipeline failed (CPU fallback)\n");
@@ -2919,6 +2943,7 @@ static MetalCtx *metal_setup(void) {
 
 // Reset delta-net and conv GPU state buffers (call at start of new generation)
 static void reset_delta_net_state(void) {
+    hc_reset_sequence();
     if (!g_metal || !g_metal->delta_net_step) return;
     for (int i = 0; i < g_cfg.num_linear_layers; i++) {
         if (g_metal->buf_delta_state[i])
@@ -4619,8 +4644,9 @@ static void cpu_rms_norm_gated(const float *x, const float *z, const uint16_t *w
     float inv_rms = 1.0f / sqrtf(sum_sq / dim + eps);
     for (int i = 0; i < dim; i++) {
         float w = bf16_to_f32(w_bf16[i]);
-        float silu_z = z[i] / (1.0f + expf(-z[i]));
-        out[i] = x[i] * inv_rms * w * silu_z;
+        float gate_z = g_cfg.linear_gate_sigmoid ? 1.0f / (1.0f + expf(-z[i]))
+                                                 : z[i] / (1.0f + expf(-z[i]));
+        out[i] = x[i] * inv_rms * w * gate_z;
     }
 }
 
@@ -5151,6 +5177,8 @@ static void embed_lookup(WeightFile *wf, int token_id, float *out) {
     }
 }
 
+#include "qwen4_hc.inc"
+
 // ============================================================================
 // LM head (logits projection)
 // ============================================================================
@@ -5159,6 +5187,14 @@ static void lm_head_forward(WeightFile *wf, const float *hidden, float *logits) 
     // lm_head: [hidden_dim=4096] -> [vocab_size=248320]
     // This is a HUGE matmul. For 248320 output dims, it will be slow on CPU.
     // Optimization: only compute top candidates
+
+    // Qwen4: the final hidden state is the hc_head mix of the residual streams
+    // (there is no final norm; callers skip it because model.norm.weight is absent).
+    static float hc_hidden[MAX_HIDDEN_DIM];
+    if (g_hc.ready) {
+        hc_final_hidden(hc_hidden);
+        hidden = hc_hidden;
+    }
 
     if (wf->gguf_lm_head_data) {
         const GGUFBlockQ6K *W = (const GGUFBlockQ6K *)wf->gguf_lm_head_data;
@@ -6200,6 +6236,10 @@ static void build_layer_cache(WeightFile *wf) {
 
     layer_cache_built = 1;
     printf("[cache] Pre-computed weight pointers for %d layers\n", NUM_LAYERS);
+
+    if (hc_enabled() && hc_init(wf) != 0) {
+        fprintf(stderr, "[qwen4] ERROR: Qwen4 initialization failed; output will be wrong\n");
+    }
 }
 
 // ============================================================================
@@ -6497,6 +6537,21 @@ static void fused_layer_forward(
     // We can submit CMD1 immediately — the GPU queue serializes CMD3(N-1) then CMD1(N).
     int prev_gpu_combined = (g_deferred.active && g_deferred.gpu_combined);
 
+    // Qwen4: the block input is built on the GPU from the hc streams at the start
+    // of CMD1, so every layer takes the fast path. At layer 0 the streams are
+    // seeded from the embedding (and the n-gram rows fetched) first.
+    int hc_mode = g_hc.ready;
+    if (hc_mode) {
+        if (layer_idx == 0) {
+            if (g_deferred.active) discard_deferred_experts();
+            hc_token_start(hidden);
+        }
+        prev_gpu_combined = 1;
+        if (!(g_metal && g_metal->wf_buf && num_attn_specs > 0 && !attn_specs_have_q8)) {
+            fprintf(stderr, "[qwen4] ERROR: layer %d cannot use the GPU path (attention weights missing or GGUF)\n", layer_idx);
+        }
+    }
+
     if (prev_gpu_combined && g_metal && g_metal->wf_buf && num_attn_specs > 0 && !attn_specs_have_q8) {
         // ---- FAST PATH: GPU-combined previous CMD3 ----
         // buf_input already has the normalized hidden state from CMD3(N-1).
@@ -6504,6 +6559,7 @@ static void fused_layer_forward(
         if (g_timing_enabled) { t0 = now_ms(); }
 
         cmd1 = [g_metal->queue commandBuffer];
+        if (hc_mode) hc_enc_layer_begin(cmd1, layer_idx);  // [PLE] + attn boundary -> buf_input
         gpu_encode_batch_matvec(g_metal, cmd1, attn_specs, num_attn_specs);
 
         // GPU linear attention: encode conv1d + normalize + decay/beta + delta-net + gated_norm into CMD1
@@ -7223,6 +7279,7 @@ static void fused_layer_forward(
                          && kv && kv->len >= 32 && kv->len < g_metal->gpu_kv_seq);
 
     int disable_fused_cmd2 = full_attn_force_cmd2_fallback() || shared_override_active;
+    if (hc_mode) disable_fused_cmd2 = 0;  // Qwen4 only runs through the fused CMD2
 
     if (!disable_fused_cmd2 &&
         (attn_out_for_oproj || gpu_attn_fuse) && oproj_w &&
@@ -7230,7 +7287,7 @@ static void fused_layer_forward(
         g_metal && g_metal->wf_buf && have_moe_weights &&
         (oproj_kind != MATVEC_KIND_GGUF_Q8_0 || matvec_source_buffer(g_metal, oproj_source, NULL) != nil) &&
         g_metal->residual_add && g_metal->rms_norm_sum &&
-        g_metal->rms_norm_apply_bf16 && lc->post_attn_norm_w) {
+        g_metal->rms_norm_apply_bf16 && (lc->post_attn_norm_w || hc_mode)) {
         used_fused_cmd2 = 1;
         // ---- FULLY FUSED CMD2 ----
         // For GPU attention (full-attn layers): attention dispatches are prepended,
@@ -7378,52 +7435,57 @@ static void fused_layer_forward(
             [enc endEncoding];
         }
 
-        // ---- Enc 2: residual_add (buf_output + buf_residual -> buf_h_mid) ----
-        {
-            id<MTLComputeCommandEncoder> enc = [cmd_fused computeCommandEncoder];
-            uint32_t dim = HIDDEN_DIM;
-            [enc setComputePipelineState:g_metal->residual_add];
-            [enc setBuffer:g_metal->buf_residual offset:0 atIndex:0];  // a = residual
-            [enc setBuffer:g_metal->buf_output   offset:0 atIndex:1];  // b = o_proj result
-            [enc setBuffer:g_metal->buf_h_mid    offset:0 atIndex:2];  // out = h_mid
-            [enc setBytes:&dim length:4 atIndex:3];
-            uint32_t tgs = (dim + 255) / 256;
-            [enc dispatchThreadgroups:MTLSizeMake(tgs, 1, 1)
-                threadsPerThreadgroup:MTLSizeMake(256, 1, 1)];
-            [enc endEncoding];
-        }
+        if (hc_mode) {
+            // Qwen4: H += inj_attn * o_proj; MLP boundary -> buf_input
+            hc_enc_after_attn(cmd_fused, layer_idx);
+        } else {
+            // ---- Enc 2: residual_add (buf_output + buf_residual -> buf_h_mid) ----
+            {
+                id<MTLComputeCommandEncoder> enc = [cmd_fused computeCommandEncoder];
+                uint32_t dim = HIDDEN_DIM;
+                [enc setComputePipelineState:g_metal->residual_add];
+                [enc setBuffer:g_metal->buf_residual offset:0 atIndex:0];  // a = residual
+                [enc setBuffer:g_metal->buf_output   offset:0 atIndex:1];  // b = o_proj result
+                [enc setBuffer:g_metal->buf_h_mid    offset:0 atIndex:2];  // out = h_mid
+                [enc setBytes:&dim length:4 atIndex:3];
+                uint32_t tgs = (dim + 255) / 256;
+                [enc dispatchThreadgroups:MTLSizeMake(tgs, 1, 1)
+                    threadsPerThreadgroup:MTLSizeMake(256, 1, 1)];
+                [enc endEncoding];
+            }
 
-        // ---- Enc 3: rms_norm_sum_sq (buf_h_mid -> buf_sum_sq) ----
-        {
-            id<MTLComputeCommandEncoder> enc = [cmd_fused computeCommandEncoder];
-            uint32_t dim = HIDDEN_DIM;
-            [enc setComputePipelineState:g_metal->rms_norm_sum];
-            [enc setBuffer:g_metal->buf_h_mid  offset:0 atIndex:0];
-            [enc setBuffer:g_metal->buf_sum_sq offset:0 atIndex:1];
-            [enc setBytes:&dim length:4 atIndex:2];
-            [enc dispatchThreadgroups:MTLSizeMake(1, 1, 1)
-                threadsPerThreadgroup:MTLSizeMake(256, 1, 1)];
-            [enc endEncoding];
-        }
+            // ---- Enc 3: rms_norm_sum_sq (buf_h_mid -> buf_sum_sq) ----
+            {
+                id<MTLComputeCommandEncoder> enc = [cmd_fused computeCommandEncoder];
+                uint32_t dim = HIDDEN_DIM;
+                [enc setComputePipelineState:g_metal->rms_norm_sum];
+                [enc setBuffer:g_metal->buf_h_mid  offset:0 atIndex:0];
+                [enc setBuffer:g_metal->buf_sum_sq offset:0 atIndex:1];
+                [enc setBytes:&dim length:4 atIndex:2];
+                [enc dispatchThreadgroups:MTLSizeMake(1, 1, 1)
+                    threadsPerThreadgroup:MTLSizeMake(256, 1, 1)];
+                [enc endEncoding];
+            }
 
-        // ---- Enc 4: rms_norm_apply_bf16 (buf_h_mid + norm_w -> buf_input) ----
-        {
-            NSUInteger norm_off = (NSUInteger)((const char *)lc->post_attn_norm_w -
-                                               (const char *)[g_metal->wf_buf contents]);
-            id<MTLComputeCommandEncoder> enc = [cmd_fused computeCommandEncoder];
-            uint32_t dim = HIDDEN_DIM;
-            float eps = RMS_NORM_EPS;
-            [enc setComputePipelineState:g_metal->rms_norm_apply_bf16];
-            [enc setBuffer:g_metal->buf_h_mid  offset:0       atIndex:0];  // x
-            [enc setBuffer:g_metal->wf_buf     offset:norm_off atIndex:1]; // weight (bf16)
-            [enc setBuffer:g_metal->buf_sum_sq offset:0       atIndex:2];  // sum_sq
-            [enc setBuffer:g_metal->buf_input  offset:0       atIndex:3];  // out = h_post
-            [enc setBytes:&dim length:4 atIndex:4];
-            [enc setBytes:&eps length:4 atIndex:5];
-            uint32_t tgs = (dim + 255) / 256;
-            [enc dispatchThreadgroups:MTLSizeMake(tgs, 1, 1)
-                threadsPerThreadgroup:MTLSizeMake(256, 1, 1)];
-            [enc endEncoding];
+            // ---- Enc 4: rms_norm_apply_bf16 (buf_h_mid + norm_w -> buf_input) ----
+            {
+                NSUInteger norm_off = (NSUInteger)((const char *)lc->post_attn_norm_w -
+                                                   (const char *)[g_metal->wf_buf contents]);
+                id<MTLComputeCommandEncoder> enc = [cmd_fused computeCommandEncoder];
+                uint32_t dim = HIDDEN_DIM;
+                float eps = RMS_NORM_EPS;
+                [enc setComputePipelineState:g_metal->rms_norm_apply_bf16];
+                [enc setBuffer:g_metal->buf_h_mid  offset:0       atIndex:0];  // x
+                [enc setBuffer:g_metal->wf_buf     offset:norm_off atIndex:1]; // weight (bf16)
+                [enc setBuffer:g_metal->buf_sum_sq offset:0       atIndex:2];  // sum_sq
+                [enc setBuffer:g_metal->buf_input  offset:0       atIndex:3];  // out = h_post
+                [enc setBytes:&dim length:4 atIndex:4];
+                [enc setBytes:&eps length:4 atIndex:5];
+                uint32_t tgs = (dim + 255) / 256;
+                [enc dispatchThreadgroups:MTLSizeMake(tgs, 1, 1)
+                    threadsPerThreadgroup:MTLSizeMake(256, 1, 1)];
+                [enc endEncoding];
+            }
         }
 
         // ---- Enc 5-8: routing + shared expert projections (read buf_input) ----
@@ -7455,6 +7517,9 @@ static void fused_layer_forward(
 
     } else {
         // ---- Non-fused fallback path ----
+        if (hc_mode) {
+            fprintf(stderr, "[qwen4] ERROR: layer %d fell back to the non-fused CMD2 path (unsupported)\n", layer_idx);
+        }
         // O projection
         if (attn_out_for_oproj && oproj_w &&
             (oproj_kind == MATVEC_KIND_GGUF_Q8_0 || (oproj_s && oproj_b))) {
@@ -7850,9 +7915,12 @@ static void fused_layer_forward(
         if (disable_gpu_combine_debug()) {
             gpu_combine = 0;
         }
+        // Qwen4: always combine on the GPU (every layer, including the last) and
+        // inject into the hc streams; the next layer builds its own input.
+        if (hc_mode) gpu_combine = (g_metal->moe_combine_residual != nil);
 
         if (gpu_combine) {
-            if (!used_fused_cmd2) {
+            if (!used_fused_cmd2 && !hc_mode) {
                 memcpy([g_metal->buf_h_mid contents], h_mid, HIDDEN_DIM * sizeof(float));
             }
             // Copy h_mid from buf_h_mid (populated by CMD2) — it's still valid on GPU.
@@ -7873,7 +7941,7 @@ static void fused_layer_forward(
             {
                 id<MTLComputeCommandEncoder> enc = [cmd_experts computeCommandEncoder];
                 [enc setComputePipelineState:g_metal->moe_combine_residual];
-                [enc setBuffer:g_metal->buf_h_mid         offset:0 atIndex:0];   // h_mid
+                [enc setBuffer:(hc_mode ? g_hc.zero : g_metal->buf_h_mid) offset:0 atIndex:0];   // h_mid (0 for Qwen4)
                 [enc setBuffer:g_metal->buf_shared_out    offset:0 atIndex:1];   // shared_out
                 [enc setBuffer:g_metal->buf_moe_hidden    offset:0 atIndex:2];   // output: hidden
                 // Bind all 8 expert output buffers (unused ones have weight=0 in params)
@@ -7891,38 +7959,43 @@ static void fused_layer_forward(
                 [enc endEncoding];
             }
 
-            // Enc C2: rms_norm_sum_sq (buf_moe_hidden -> buf_cmd3_sum_sq)
-            {
-                id<MTLComputeCommandEncoder> enc = [cmd_experts computeCommandEncoder];
-                uint32_t dim = HIDDEN_DIM;
-                [enc setComputePipelineState:g_metal->rms_norm_sum];
-                [enc setBuffer:g_metal->buf_moe_hidden  offset:0 atIndex:0];
-                [enc setBuffer:g_metal->buf_cmd3_sum_sq offset:0 atIndex:1];
-                [enc setBytes:&dim length:4 atIndex:2];
-                [enc dispatchThreadgroups:MTLSizeMake(1, 1, 1)
-                    threadsPerThreadgroup:MTLSizeMake(256, 1, 1)];
-                [enc endEncoding];
-            }
+            if (hc_mode) {
+                // Qwen4: H += inj_mlp * (moe + shared)
+                hc_enc_inject(cmd_experts, 1, g_metal->buf_moe_hidden);
+            } else {
+                // Enc C2: rms_norm_sum_sq (buf_moe_hidden -> buf_cmd3_sum_sq)
+                {
+                    id<MTLComputeCommandEncoder> enc = [cmd_experts computeCommandEncoder];
+                    uint32_t dim = HIDDEN_DIM;
+                    [enc setComputePipelineState:g_metal->rms_norm_sum];
+                    [enc setBuffer:g_metal->buf_moe_hidden  offset:0 atIndex:0];
+                    [enc setBuffer:g_metal->buf_cmd3_sum_sq offset:0 atIndex:1];
+                    [enc setBytes:&dim length:4 atIndex:2];
+                    [enc dispatchThreadgroups:MTLSizeMake(1, 1, 1)
+                        threadsPerThreadgroup:MTLSizeMake(256, 1, 1)];
+                    [enc endEncoding];
+                }
 
-            // Enc C3: rms_norm_apply_bf16 (buf_moe_hidden + next_norm_w -> buf_input)
-            {
-                uint16_t *next_norm_w = layer_cache[layer_idx + 1].input_norm_w;
-                NSUInteger norm_off = (NSUInteger)((const char *)next_norm_w -
-                                                   (const char *)[g_metal->wf_buf contents]);
-                id<MTLComputeCommandEncoder> enc = [cmd_experts computeCommandEncoder];
-                uint32_t dim = HIDDEN_DIM;
-                float eps = RMS_NORM_EPS;
-                [enc setComputePipelineState:g_metal->rms_norm_apply_bf16];
-                [enc setBuffer:g_metal->buf_moe_hidden  offset:0       atIndex:0]; // x
-                [enc setBuffer:g_metal->wf_buf          offset:norm_off atIndex:1]; // weight (bf16)
-                [enc setBuffer:g_metal->buf_cmd3_sum_sq offset:0       atIndex:2]; // sum_sq
-                [enc setBuffer:g_metal->buf_input       offset:0       atIndex:3]; // out = normed
-                [enc setBytes:&dim length:4 atIndex:4];
-                [enc setBytes:&eps length:4 atIndex:5];
-                uint32_t tgs = (dim + 255) / 256;
-                [enc dispatchThreadgroups:MTLSizeMake(tgs, 1, 1)
-                    threadsPerThreadgroup:MTLSizeMake(256, 1, 1)];
-                [enc endEncoding];
+                // Enc C3: rms_norm_apply_bf16 (buf_moe_hidden + next_norm_w -> buf_input)
+                {
+                    uint16_t *next_norm_w = layer_cache[layer_idx + 1].input_norm_w;
+                    NSUInteger norm_off = (NSUInteger)((const char *)next_norm_w -
+                                                       (const char *)[g_metal->wf_buf contents]);
+                    id<MTLComputeCommandEncoder> enc = [cmd_experts computeCommandEncoder];
+                    uint32_t dim = HIDDEN_DIM;
+                    float eps = RMS_NORM_EPS;
+                    [enc setComputePipelineState:g_metal->rms_norm_apply_bf16];
+                    [enc setBuffer:g_metal->buf_moe_hidden  offset:0       atIndex:0]; // x
+                    [enc setBuffer:g_metal->wf_buf          offset:norm_off atIndex:1]; // weight (bf16)
+                    [enc setBuffer:g_metal->buf_cmd3_sum_sq offset:0       atIndex:2]; // sum_sq
+                    [enc setBuffer:g_metal->buf_input       offset:0       atIndex:3]; // out = normed
+                    [enc setBytes:&dim length:4 atIndex:4];
+                    [enc setBytes:&eps length:4 atIndex:5];
+                    uint32_t tgs = (dim + 255) / 256;
+                    [enc dispatchThreadgroups:MTLSizeMake(tgs, 1, 1)
+                        threadsPerThreadgroup:MTLSizeMake(256, 1, 1)];
+                    [enc endEncoding];
+                }
             }
         }
 
@@ -8508,6 +8581,7 @@ static void serve_loop(
             } else {
                 embed_lookup(wf, sys_pt->ids[i], hidden);
             }
+            hc_begin_token(sys_pt->ids[i]);  // Qwen4 n-gram hash (no-op for other models)
             for (int layer = 0; layer < NUM_LAYERS; layer++) {
                 int is_full = ((layer + 1) % FULL_ATTN_INTERVAL == 0);
                 fused_layer_forward(wf, layer, hidden,
@@ -8529,6 +8603,7 @@ static void serve_loop(
             } else {
                 embed_lookup(wf, sys_pt->ids[0], hidden);
             }
+            hc_begin_token(sys_pt->ids[sys_pt->count - 1]);  // Qwen4 n-gram hash (no-op for other models)
             for (int layer = 0; layer < NUM_LAYERS; layer++) {
                 int is_full = ((layer + 1) % FULL_ATTN_INTERVAL == 0);
                 fused_layer_forward(wf, layer, hidden,
@@ -8544,6 +8619,7 @@ static void serve_loop(
         if (sys_embed_batch) { free(sys_embed_batch); sys_embed_batch = NULL; }
         // Sync CPU state → GPU for delta-net
         sync_cpu_to_gpu_delta_state_serve(layer_states);
+        hc_snapshot_save();
         fprintf(stderr, "[serve] System prompt cached: %d tokens prefilled\n", sys_pos);
     }
     free(sys_pt);
@@ -8775,6 +8851,7 @@ static void serve_loop(
                 } else {
                     reset_delta_net_state();
                 }
+                hc_snapshot_restore();
                 pos = sys_prompt_len;  // start after cached system prompt
                 // Update active session
                 if (has_session) {
@@ -8808,6 +8885,7 @@ static void serve_loop(
                 } else {
                     embed_lookup(wf, pt->ids[i], hidden);
                 }
+                hc_begin_token(pt->ids[i]);  // Qwen4 n-gram hash (no-op for other models)
                 for (int layer = 0; layer < NUM_LAYERS; layer++) {
                     int is_full = ((layer + 1) % FULL_ATTN_INTERVAL == 0);
                     fused_layer_forward(wf, layer, hidden,
@@ -8829,6 +8907,7 @@ static void serve_loop(
                 } else {
                     embed_lookup(wf, pt->ids[0], hidden);
                 }
+                hc_begin_token(pt->ids[pt->count - 1]);  // Qwen4 n-gram hash (no-op for other models)
                 for (int layer = 0; layer < NUM_LAYERS; layer++) {
                     int is_full = ((layer + 1) % FULL_ATTN_INTERVAL == 0);
                     fused_layer_forward(wf, layer, hidden,
@@ -8874,6 +8953,7 @@ static void serve_loop(
                     // Feed EOS through the model so session state includes it
                     cache_telemetry_note_token();
                     embed_lookup(wf, next_token, hidden);
+                    hc_begin_token(next_token);  // Qwen4 n-gram hash (no-op for other models)
                     for (int layer = 0; layer < NUM_LAYERS; layer++) {
                         int is_full = ((layer + 1) % FULL_ATTN_INTERVAL == 0);
                         fused_layer_forward(wf, layer, hidden,
@@ -8916,6 +8996,7 @@ static void serve_loop(
                 // Generate next
                 cache_telemetry_note_token();
                 embed_lookup(wf, next_token, hidden);
+                hc_begin_token(next_token);  // Qwen4 n-gram hash (no-op for other models)
                 for (int layer = 0; layer < NUM_LAYERS; layer++) {
                     int is_full = ((layer + 1) % FULL_ATTN_INTERVAL == 0);
                     fused_layer_forward(wf, layer, hidden,
@@ -9652,11 +9733,19 @@ int main(int argc, char **argv) {
             int pos = 0;
             double t_ppl_start = now_ms();
 
+            // FLASH_MOE_DUMP_LOGITS=path: also write the logits of every position
+            // as float32 [count][vocab] (used by the Qwen4 engine-vs-reference CI test).
+            const char *dump_path = getenv("FLASH_MOE_DUMP_LOGITS");
+            FILE *dump_f = (dump_path && *dump_path) ? fopen(dump_path, "wb") : NULL;
+            if (dump_path && *dump_path && !dump_f)
+                fprintf(stderr, "ERROR: cannot write %s\n", dump_path);
+
             for (int i = 0; i < gt->count; i++) {
                 // Embed token[i]
                 embed_lookup(wf, gt->ids[i], hidden);
 
                 // Run 60 layers
+                hc_begin_token(gt->ids[i]);  // Qwen4 n-gram hash (no-op for other models)
                 for (int layer = 0; layer < NUM_LAYERS; layer++) {
                     int is_full = ((layer + 1) % FULL_ATTN_INTERVAL == 0);
                     fused_layer_forward(wf, layer, hidden,
@@ -9670,13 +9759,18 @@ int main(int argc, char **argv) {
                 pos++;
 
                 // Score: compute cross-entropy for predicting token[i+1]
-                if (i < gt->count - 1) {
-                    float *normed = malloc(HIDDEN_DIM * sizeof(float));
-                    cpu_rms_norm(hidden, final_norm_w, normed, HIDDEN_DIM, RMS_NORM_EPS);
-                    memcpy(hidden, normed, HIDDEN_DIM * sizeof(float));
-                    free(normed);
+                if (i < gt->count - 1 || dump_f) {
+                    if (final_norm_w) {  // Qwen4 has no final norm (hc_head mixer in lm_head_forward)
+                        float *normed = malloc(HIDDEN_DIM * sizeof(float));
+                        cpu_rms_norm(hidden, final_norm_w, normed, HIDDEN_DIM, RMS_NORM_EPS);
+                        memcpy(hidden, normed, HIDDEN_DIM * sizeof(float));
+                        free(normed);
+                    }
 
                     lm_head_forward(wf, hidden, logits);
+                    if (dump_f) fwrite(logits, sizeof(float), VOCAB_SIZE, dump_f);
+                }
+                if (i < gt->count - 1) {
 
                     float nll = cross_entropy_loss(logits, VOCAB_SIZE, gt->ids[i + 1]);
                     total_nll += nll;
@@ -9696,6 +9790,7 @@ int main(int argc, char **argv) {
                 }
             }
 
+            if (dump_f) { fclose(dump_f); printf("Logits written to %s\n", dump_path); }
             double elapsed_s = (now_ms() - t_ppl_start) / 1000.0;
             double avg_nll = total_nll / tokens_scored;
             double ppl = exp(avg_nll);
@@ -9755,6 +9850,7 @@ int main(int argc, char **argv) {
                        HIDDEN_DIM * sizeof(float));
 
                 // Run through all 60 transformer layers
+                hc_begin_token(pt->ids[token_idx]);  // Qwen4 n-gram hash (no-op for other models)
                 for (int layer = 0; layer < NUM_LAYERS; layer++) {
                     int is_full = ((layer + 1) % FULL_ATTN_INTERVAL == 0);
                     fused_layer_forward(wf, layer, hidden,
@@ -9793,6 +9889,7 @@ int main(int argc, char **argv) {
                 embed_lookup(wf, pt->ids[0], hidden);
             }
 
+            hc_begin_token(pt->ids[pt->count - 1]);  // Qwen4 n-gram hash (no-op for other models)
             for (int layer = 0; layer < NUM_LAYERS; layer++) {
                 int is_full = ((layer + 1) % FULL_ATTN_INTERVAL == 0);
                 fused_layer_forward(wf, layer, hidden,
@@ -9882,6 +9979,7 @@ int main(int argc, char **argv) {
             embed_lookup(wf, next_token, hidden);
 
             // Run 60 layers (fused: 1+K cmd buffers per layer)
+            hc_begin_token(next_token);  // Qwen4 n-gram hash (no-op for other models)
             for (int layer = 0; layer < NUM_LAYERS; layer++) {
                 int is_full = ((layer + 1) % FULL_ATTN_INTERVAL == 0);
                 fused_layer_forward(wf, layer, hidden,

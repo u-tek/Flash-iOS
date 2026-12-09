@@ -29,6 +29,7 @@ struct ChatView: View {
     @State private var isGenerating = false
     @State private var showStats = false
     @AppStorage("chatTemplateEnabled") private var chatTemplateEnabled: Bool = true
+    @AppStorage(QwenPrompt.effortKey) private var reasoningEffort: String = QwenPrompt.defaultEffort
     @State private var showModelInfo = false
     @State private var showProfiler = false
     @FocusState private var inputFocused: Bool
@@ -186,9 +187,14 @@ struct ChatView: View {
 
         // Start generation
         isGenerating = true
-        let assistantMessage = ChatMessage(role: .assistant, text: "", timestamp: Date())
+        let isQwen4 = chatTemplateEnabled && (engine.modelInfo?.isQwen4 ?? false)
+        // Qwen4's generation prompt ends inside an opened think block; show it so
+        // the bubble can split reasoning from the reply.
+        let prefill = isQwen4 ? QwenPrompt.assistantPrefill(effort: reasoningEffort) : ""
+        let assistantMessage = ChatMessage(role: .assistant, text: prefill, timestamp: Date())
         messages.append(assistantMessage)
         let assistantIndex = messages.count - 1
+        if isQwen4 { flashmoe_set_reasoning_off(reasoningEffort == "off" ? 1 : 0) }
 
         Task {
             let stream: AsyncStream<GenerationToken>
@@ -220,6 +226,7 @@ struct ChatView: View {
             // If continuation returned empty (context full), fall back to full generate
             if !gotTokens && engine.canContinue {
                 engine.reset()
+                messages[assistantIndex].text = prefill
                 let formattedPrompt = buildChatPrompt(userMessage: text)
                 let fallbackStream = engine.generate(prompt: formattedPrompt, maxTokens: 500)
                 for await token in fallbackStream {
@@ -244,6 +251,11 @@ struct ChatView: View {
         if !chatTemplateEnabled {
             NSLog("[chat] chat template disabled — sending raw prompt")
             return userMessage
+        }
+
+        if engine.modelInfo?.isQwen4 ?? false {
+            let history = messages.dropLast().map { (isUser: $0.role == .user, text: $0.text) }
+            return QwenPrompt.qwen4(history: Array(history), effort: reasoningEffort)
         }
 
         var prompt = "<|im_start|>system\nYou are a helpful assistant.<|im_end|>\n"

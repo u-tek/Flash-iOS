@@ -271,7 +271,9 @@ def main():
     ap.add_argument("--src", required=True, help="local checkpoint dir or HF repo id (e.g. Qwen/Qwen4-35B-A3B)")
     ap.add_argument("--revision", default="main")
     ap.add_argument("--out", required=True)
-    ap.add_argument("--parts", default="config,weights,experts,ngram",
+    ap.add_argument("--bpe-tokenizer-src", default="Qwen/Qwen3.5-35B-A3B",
+                    help="repo with the Qwen3.5 tokenizer.json (same BPE vocabulary; verified against tiktoken.model)")
+    ap.add_argument("--parts", default="config,tokenizer,weights,experts,ngram",
                     help="comma list of: config,weights,experts,ngram")
     ap.add_argument("--layers", default=None, help="expert layers to convert, e.g. 0-3 (default all)")
     ap.add_argument("--ngram-heads", default=None, help="n-gram heads to convert, e.g. 0-1 (default all)")
@@ -343,6 +345,23 @@ def main():
         }
         (out / "config.json").write_text(json.dumps(cfg_out, indent=2))
         up.push(out, "config.json")
+
+    # ---- tokenizer (tokenizer.json, tokenizer.bin, vocab.bin) --------------
+    if "tokenizer" in parts:
+        import qwen4_tokenizer as qt
+        bpe_src = args.bpe_tokenizer_src
+        if os.path.isdir(bpe_src):
+            bpe = json.loads(Path(bpe_src, "tokenizer.json").read_text())
+        else:
+            req = urllib.request.Request(f"https://huggingface.co/{bpe_src}/resolve/main/tokenizer.json",
+                                         headers={"User-Agent": "flashmoe-convert/1"})
+            with urllib.request.urlopen(req, timeout=300) as r:
+                bpe = json.loads(r.read())
+        files = qt.write_all(src._read_small("tiktoken.model"), json.loads(src._read_small("tokenizer_config.json")),
+                             bpe, out)
+        for f in files:
+            up.push(out, f)
+        log("tokenizer: verified BPE vocabulary against tiktoken.model; wrote " + ", ".join(files))
 
     report: dict[str, float] = {}
 

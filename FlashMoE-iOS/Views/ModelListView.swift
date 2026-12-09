@@ -32,6 +32,7 @@ struct ModelListView: View {
     @State private var selectedModel: LocalModel?
     @AppStorage("cacheIOSplit") private var cacheIOSplit: Int = 1
     @AppStorage("chatTemplateEnabled") private var chatTemplateEnabled: Bool = true
+    @AppStorage(QwenPrompt.effortKey) private var reasoningEffort: String = QwenPrompt.defaultEffort
     @AppStorage("allowCellularDownload") private var allowCellularDownload: Bool = false
     private let downloadManager = DownloadManager.shared
 
@@ -109,6 +110,13 @@ struct ModelListView: View {
             Section("Chat Settings") {
                 Toggle("Chat Template", isOn: $chatTemplateEnabled)
                 Text("Wraps prompts in Qwen chat format (<|im_start|>). Disable for smoke test models or raw text mode.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Picker("Qwen4 reasoning effort", selection: $reasoningEffort) {
+                    ForEach(QwenPrompt.efforts, id: \.self) { Text($0).tag($0) }
+                }
+                .pickerStyle(.menu)
+                Text("Qwen4 only. \"off\" answers directly; higher settings think longer before answering.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

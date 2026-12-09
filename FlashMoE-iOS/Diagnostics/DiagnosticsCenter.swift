@@ -389,7 +389,11 @@ final class DiagnosticsCenter: @unchecked Sendable {
         var text = ""
         var generated = 0
         var lastTPS = 0.0
-        for await tok in engine.generate(prompt: Self.benchmarkPrompt, maxTokens: maxTokens) {
+        let prompt = (engine.modelInfo?.isQwen4 ?? false)
+            ? QwenPrompt.qwen4(history: [(isUser: true, text: "Explain in two short paragraphs why the sky is blue.")],
+                               effort: "off")
+            : Self.benchmarkPrompt
+        for await tok in engine.generate(prompt: prompt, maxTokens: maxTokens) {
             text += tok.text
             generated = max(generated, tok.tokensGenerated)
             lastTPS = tok.tokensPerSecond

@@ -42,6 +42,10 @@ struct ModelInfo {
     let expertFileBytes: UInt64
     let metalBufferBytes: UInt64
     let expertSizeEach: UInt64
+    /// 0 = Qwen3.5 ChatML, 1 = Qwen4 chat encoding (see QwenPrompt)
+    let promptStyle: Int
+
+    var isQwen4: Bool { promptStyle == 1 }
 
     var weightFileMB: Double { Double(weightFileBytes) / 1_048_576 }
     var expertFileMB: Double { Double(expertFileBytes) / 1_048_576 }
@@ -54,7 +58,9 @@ struct ModelInfo {
         // Qwen3.5-397B-A17B: 397B total, 17B active
         // Qwen3.5-35B-A3B: 35B total, 3B active
         // Use expert count + dense weights as rough indicator
-        if numExperts >= 512 && hiddenDim == 4096 {
+        if isQwen4 && hiddenDim == 2048 {
+            return "Qwen4 35B total / 3B active"
+        } else if numExperts >= 512 && hiddenDim == 4096 {
             return "397B total / 17B active"
         } else if numExperts >= 128 && hiddenDim == 2048 {
             return "35B total / 3B active"
@@ -193,7 +199,8 @@ final class FlashMoEEngine: @unchecked Sendable {
                     weightFileBytes: UInt64(stats.weight_file_bytes),
                     expertFileBytes: UInt64(stats.expert_file_bytes),
                     metalBufferBytes: UInt64(stats.metal_buffer_bytes),
-                    expertSizeEach: UInt64(stats.expert_size_each)
+                    expertSizeEach: UInt64(stats.expert_size_each),
+                    promptStyle: Int(stats.prompt_style)
                 )
 
                 DiagnosticsCenter.shared.setModelSummary("\(info.name) \(info.numLayers) layers, \(info.numExperts) experts K=\(info.activeExpertsK), \(info.quantLabel)")

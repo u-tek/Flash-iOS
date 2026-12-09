@@ -72,6 +72,10 @@ typedef struct {
     size_t expert_file_bytes;   // Total expert data on disk
     size_t metal_buffer_bytes;  // GPU buffer allocation
     size_t expert_size_each;    // Single expert size in bytes
+
+    // Prompt format: 0 = Qwen3.5 ChatML, 1 = Qwen4 (reasoning-effort system
+    // turn, assistant turn pre-filled with <think>)
+    int prompt_style;
 } FlashMoEStats;
 
 // ---- Lifecycle ----
@@ -135,6 +139,10 @@ int flashmoe_turn_count(FlashMoEContext *ctx);
 
 // Get a human-readable error string for the last error.
 const char *flashmoe_last_error(FlashMoEContext *ctx);
+
+// Qwen4: when set, continuation turns pre-fill an empty think block
+// ("<think></think>") so the model answers without reasoning.
+void flashmoe_set_reasoning_off(int off);
 
 #ifdef __cplusplus
 }

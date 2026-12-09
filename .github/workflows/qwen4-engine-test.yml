@@ -1,0 +1,102 @@
+# Qwen4 engine test: the Metal engine (metal_infer CLI) against transformers on a
+# tiny random Qwen4 whose weights sit exactly on the quantization grids, so any
+# difference beyond float32 rounding is a porting bug.
+#
+#   1. ubuntu: build the tiny model + transformers reference logits, convert it
+#      to Flash-MoE files, check the numpy reference, hand the files over.
+#   2. macOS:  build the CLI, run the same tokens through the GPU pipeline
+#      (hyper-connections, n-gram PLE, DeltaNet, attention, MoE) and compare.
+#
+# Free on public repositories (GitHub-hosted runners). No secrets used.
+name: Qwen4 engine test
+
+on:
+  push:
+    branches: ['**']
+    paths: ['metal_infer/**', 'tools/qwen4/**', '.github/workflows/qwen4-engine-test.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: qwen4-engine-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # transformers with Qwen4 (models/qwen4_moe); pinned for reproducible references
+  TRANSFORMERS_REF: 06fbbf58cd927bbd996ac0f6e2752de5e222d842
+
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install torch (CPU) + transformers
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install "transformers @ git+https://github.com/huggingface/transformers@${TRANSFORMERS_REF}" safetensors numpy
+      - name: Tiny model + reference logits
+        run: python tools/qwen4/make_tiny_qwen4.py --out work/tiny
+      - name: Convert to Flash-MoE files
+        run: python tools/qwen4/convert_qwen4.py --src work/tiny --out work/tiny_fm --parts config,weights,experts,ngram
+      - name: Numpy reference over the converted files
+        run: python tools/qwen4/qwen4_ref.py --model work/tiny_fm --tokens-json work/tiny/ref_tokens.json --compare work/tiny/ref_logits.npy
+      - name: Engine inputs
+        run: |
+          python tools/qwen4/engine_check.py prep --model work/tiny_fm --tokens-json work/tiny/ref_tokens.json --out work/tiny_fm/tokens.bin
+          cp work/tiny/ref_logits.npy work/tiny/ref_tokens.json work/tiny_fm/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tiny-qwen4-fm
+          path: work/tiny_fm
+          retention-days: 7
+
+  engine:
+    needs: reference
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: tiny-qwen4-fm
+          path: tiny_fm
+      - name: Metal device
+        run: system_profiler SPDisplaysDataType | sed -n '1,25p' || true
+      - name: Build CLI
+        working-directory: metal_infer
+        run: make infer 2>&1 | tee build.log; test -x infer
+      - name: Run engine
+        working-directory: metal_infer
+        env:
+          FLASH_MOE_DUMP_LOGITS: ${{ github.workspace }}/engine_logits.f32
+        run: |
+          set -o pipefail
+          ./infer --model ../tiny_fm --ppl ../tiny_fm/tokens.bin --prompt-tokens ../tiny_fm/tokens.bin 2>&1 | tee ../engine.log
+      - name: Compare with transformers
+        run: |
+          python3 -m venv .venv && . .venv/bin/activate && pip install -q numpy
+          python tools/qwen4/engine_check.py compare --dump engine_logits.f32 --ref tiny_fm/ref_logits.npy
+      - name: CPU linear-attention path too
+        working-directory: metal_infer
+        env:
+          FLASH_MOE_DUMP_LOGITS: ${{ github.workspace }}/engine_logits_cpulin.f32
+        run: |
+          ./infer --model ../tiny_fm --ppl ../tiny_fm/tokens.bin --prompt-tokens ../tiny_fm/tokens.bin --cpu-linear > ../engine_cpulin.log 2>&1 || true
+          . ../.venv/bin/activate
+          python ../tools/qwen4/engine_check.py compare --dump ../engine_logits_cpulin.f32 --ref ../tiny_fm/ref_logits.npy || echo "::warning::--cpu-linear path differs (GPU path is what ships)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qwen4-engine-logs
+          path: |
+            engine.log
+            engine_cpulin.log
+            metal_infer/build.log
+          retention-days: 7

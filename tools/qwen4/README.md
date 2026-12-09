@@ -7,6 +7,15 @@
 | `qwen4_ref.py` | Numpy forward pass over a converted directory, token by token like the engine |
 | `make_tiny_qwen4.py` | Tiny random Qwen4 whose weights sit exactly on the quantization grids, plus transformers reference logits |
 | `mutation_check.py` | Confirms the tiny test catches typical porting mistakes |
+| `qwen4_tokenizer.py` | Builds `tokenizer.json` / `tokenizer.bin` / `vocab.bin`: Qwen3.5's BPE (verified byte-for-byte against Qwen4's `tiktoken.model`) plus Qwen4's extra special tokens |
+| `engine_check.py` | Inputs for and comparison of the Metal engine run (`metal_infer/infer --ppl` with `FLASH_MOE_DUMP_LOGITS`) |
+
+CI:
+
+* `.github/workflows/qwen4-engine-test.yml` — tiny model + transformers logits on Linux, then the Metal engine on a
+  macOS runner, compared position by position.
+* `.github/workflows/qwen4-convert.yml` — manual: converts `Qwen/Qwen4-35B-A3B` in 7 parallel jobs and uploads to a
+  Hugging Face repo (needs the `HF_TOKEN` secret). Re-running skips files already uploaded.
 
 Local test (needs torch + transformers ≥ 5.26 with Qwen4):
 
@@ -24,5 +33,10 @@ Output format (`config.json` → `flashmoe` section):
 * `packed_experts/layer_XX.bin` — 4-bit experts, same layout as the Qwen3.5 Flash-MoE files.
 * `ngram/head_XX.bin` — PLE n-gram table, one file per hash head, 72-byte MLX4 rows (128 dims).
   Row = `hash % head_vocab_sizes[h]`; hash constants are in `config.json`.
+
+* `tokenizer.json`, `tokenizer.bin`, `vocab.bin` — `--parts tokenizer`.
+
+Engine side: `metal_infer/qwen4_hc.inc` (hyper-connection boundaries, n-gram PLE, final mixer) hooked into
+`fused_layer_forward`'s three command buffers; kernels at the end of `metal_infer/shaders.metal`.
 
 Skipped: vision tower, MTP head, QSA indexer (exact while the context is ≤ `indexer_budget` = 2048 tokens).

@@ -1,0 +1,82 @@
+# Convert Qwen/Qwen4-35B-A3B (BF16, ~114 GB) into Flash-MoE files and upload them
+# to a Hugging Face model repo, from GitHub-hosted runners (free on public repos).
+#
+# Each job streams its slice of the checkpoint from Hugging Face with HTTP range
+# reads, converts it and uploads every file as soon as it is written (then deletes
+# it locally), so a runner never needs more than a few GB of disk. Jobs skip
+# files already present in the target repo with the right size, so a failed run
+# can simply be re-run.
+#
+# Needs the repository secret HF_TOKEN (a Hugging Face token with write access).
+name: Qwen4 convert + upload
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_repo:
+        description: Hugging Face repo to upload into (e.g. your-name/Qwen4-35B-A3B-FlashMoE)
+        required: true
+      source_repo:
+        description: Source checkpoint
+        default: Qwen/Qwen4-35B-A3B
+      private:
+        description: Create the target repo as private (the app then needs a token to download, so keep it public)
+        type: boolean
+        default: false
+
+concurrency:
+  group: qwen4-convert
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  convert:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        include:
+          - { name: weights,      args: "--parts config,tokenizer,weights" }
+          - { name: experts-0,    args: "--parts experts --layers 0-9" }
+          - { name: experts-1,    args: "--parts experts --layers 10-19" }
+          - { name: experts-2,    args: "--parts experts --layers 20-29" }
+          - { name: experts-3,    args: "--parts experts --layers 30-39" }
+          - { name: ngram-0,      args: "--parts ngram --ngram-heads 0-7" }
+          - { name: ngram-1,      args: "--parts ngram --ngram-heads 8-15" }
+    name: ${{ matrix.name }}
+    env:
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      TARGET: ${{ inputs.target_repo }}
+      SOURCE: ${{ inputs.source_repo }}
+      PRIVATE: ${{ inputs.private }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check inputs
+        run: |
+          if [ -z "$HF_TOKEN" ]; then echo "::error::Add the HF_TOKEN repository secret (Hugging Face token with write access)"; exit 1; fi
+          case "$TARGET" in */*) ;; *) echo "::error::target_repo must look like owner/name"; exit 1;; esac
+          df -h . | tail -1
+      - name: Install
+        run: pip install numpy huggingface_hub
+      - name: Convert and upload
+        run: |
+          extra=""
+          if [ "$PRIVATE" = "true" ]; then extra="--private"; fi
+          python tools/qwen4/convert_qwen4.py --src "$SOURCE" --out work ${{ matrix.args }} \
+            --upload-repo "$TARGET" --delete-uploaded --threads 16 $extra
+      - name: Quantization report
+        if: always()
+        run: cat work/quant_report.json 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: quant-report-${{ matrix.name }}
+          path: work/quant_report.json
+          if-no-files-found: ignore
