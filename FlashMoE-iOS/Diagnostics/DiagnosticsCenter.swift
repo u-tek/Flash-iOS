@@ -1,0 +1,707 @@
+/*
+ * DiagnosticsCenter.swift — collects everything needed to debug the app remotely.
+ *
+ * The person running the app has no Mac and no debugger, so the app has to
+ * explain itself: memory limits actually granted (os_proc_available_memory),
+ * which entitlements the installed signature really carries, how much address
+ * space we can reserve, tok/s from a fixed benchmark, errors, a log tail that
+ * survives jetsam kills, and a "Copy report" text blob to paste into chat.
+ */
+
+import Foundation
+import Observation
+import MetricKit
+import OSLog
+#if canImport(UIKit)
+import UIKit
+#endif
+
+// MARK: - Records
+
+struct BenchmarkResult: Codable, Identifiable {
+    var id = UUID()
+    var date: Date
+    var model: String
+    var maxTokens: Int
+    var tokensGenerated: Int
+    var decodeTokPerSec: Double
+    var ttftMs: Double
+    var wallSeconds: Double
+    var peakFootprintMB: Double
+    var minAvailableMB: Double
+    var limitMB: Double
+    var ioSplit: Int
+    var thermalAtEnd: String
+    var sample: String
+}
+
+struct DiagError: Codable, Identifiable {
+    var id = UUID()
+    var date: Date
+    var source: String
+    var message: String
+}
+
+struct SessionRecord: Codable {
+    var id: String
+    var start: Date
+    var build: String
+    var phase: String
+    var phaseSince: Date
+    var foreground: Bool
+    var endedCleanly: Bool
+    var lastFootprintMB: Double
+    var peakFootprintMB: Double
+    var lastAvailableMB: Double
+    var limitMB: Double
+    var memoryWarnings: Int
+    var lastUpdate: Date
+}
+
+struct MemorySample {
+    var footprintMB: Double = 0
+    var peakFootprintMB: Double = 0
+    var residentMB: Double = 0
+    var availableMB: Double = 0
+    var limitMB: Double = 0          // footprint + available ≈ jetsam limit
+    var virtualGB: Double = 0
+    var maxAddress: UInt64 = 0
+    var date = Date()
+}
+
+struct SigningInfo {
+    var channel = "unknown"
+    var signer = ""
+    var teamID = ""
+    var bundleID = ""
+    var signedEntitlements: [String: String] = [:]
+    var signatureError: String?
+    var profileName: String?
+    var profileExpires: Date?
+    var profileDeviceCount: Int?
+    var profileEntitlements: [String: String] = [:]
+
+    static let memoryKeys = [
+        "com.apple.developer.kernel.increased-memory-limit",
+        "com.apple.developer.kernel.extended-virtual-addressing",
+        "com.apple.developer.kernel.increased-debugging-memory-limit",
+    ]
+
+    func has(_ key: String) -> Bool {
+        guard let v = signedEntitlements[key] else { return false }
+        return v == "true" || v == "1"
+    }
+}
+
+// MARK: - DiagnosticsCenter
+
+@Observable
+final class DiagnosticsCenter: @unchecked Sendable {
+    static let shared = DiagnosticsCenter()
+
+    // Observable state (mutated on the main thread only)
+    private(set) var memory = MemorySample()
+    private(set) var signing = SigningInfo()
+    private(set) var vmProbe: (largestGB: Double, totalGB: Double)?
+    private(set) var errors: [DiagError] = []
+    private(set) var benchmarks: [BenchmarkResult] = []
+    private(set) var previousSessionWarning: String?
+    private(set) var memoryWarnings = 0
+    private(set) var phase = "launch"
+    private(set) var benchmarkRunning = false
+    private(set) var benchmarkProgress = ""
+    private(set) var modelSummary: String?
+    private(set) var metricKitSummary: [String] = []
+
+    // Private
+    private var started = false
+    private var session: SessionRecord?
+    private var timer: DispatchSourceTimer?
+    private let queue = DispatchQueue(label: "com.flashmoe.diagnostics", qos: .utility)
+    private var windowPeakFootprint: Double = 0
+    private var windowMinAvailable: Double = .greatestFiniteMagnitude
+    private var lastSessionWrite = Date.distantPast
+    private var metricSubscriber: MetricSubscriber?
+    private let launchDate = Date()
+
+    private init() {}
+
+    // MARK: Paths
+
+    var diagDirectory: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return base.appendingPathComponent("Diagnostics", isDirectory: true)
+    }
+    private var currentLogURL: URL { diagDirectory.appendingPathComponent("current.log") }
+    private var previousLogURL: URL { diagDirectory.appendingPathComponent("previous.log") }
+    private var sessionURL: URL { diagDirectory.appendingPathComponent("session.json") }
+    private var benchmarksURL: URL { diagDirectory.appendingPathComponent("benchmarks.json") }
+    private var errorsURL: URL { diagDirectory.appendingPathComponent("errors.json") }
+    var metricKitURL: URL { diagDirectory.appendingPathComponent("metrickit.txt") }
+
+    // MARK: Build info
+
+    var appVersion: String {
+        let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+        let b = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
+        return "\(v) (\(b))"
+    }
+    var gitSHA: String { Bundle.main.object(forInfoDictionaryKey: "FMGitSHA") as? String ?? "unknown" }
+
+    // MARK: Lifecycle
+
+    /// Call once, as early as possible (App init).
+    func start() {
+        guard !started else { return }
+        started = true
+
+        let fm = FileManager.default
+        try? fm.createDirectory(at: diagDirectory, withIntermediateDirectories: true)
+
+        // Rotate logs: the previous run's log is what explains a jetsam kill.
+        if fm.fileExists(atPath: currentLogURL.path) {
+            try? fm.removeItem(at: previousLogURL)
+            try? fm.moveItem(at: currentLogURL, to: previousLogURL)
+        }
+        fm_log_capture_start(currentLogURL.path)
+        log("=== launch \(appVersion) git \(gitSHA) ===")
+
+        // Persisted history (written by persist(), ISO-8601 dates)
+        let dec = JSONDecoder()
+        dec.dateDecodingStrategy = .iso8601
+        if let data = try? Data(contentsOf: benchmarksURL),
+           let list = try? dec.decode([BenchmarkResult].self, from: data) {
+            benchmarks = list
+        }
+        if let data = try? Data(contentsOf: errorsURL),
+           let list = try? dec.decode([DiagError].self, from: data) {
+            errors = list
+        }
+
+        inspectPreviousSession()
+        session = SessionRecord(
+            id: UUID().uuidString, start: launchDate, build: "\(appVersion) \(gitSHA)",
+            phase: "launch", phaseSince: launchDate, foreground: true, endedCleanly: false,
+            lastFootprintMB: 0, peakFootprintMB: 0, lastAvailableMB: 0, limitMB: 0,
+            memoryWarnings: 0, lastUpdate: launchDate)
+        writeSession(force: true)
+
+        signing = Self.readSigningInfo()
+        log("signing: channel=\(signing.channel) signer=\(signing.signer) " +
+            SigningInfo.memoryKeys.map { "\($0.split(separator: ".").last ?? ""): \(signing.has($0))" }.joined(separator: " "))
+
+        installObservers()
+        startSampler()
+
+        let subscriber = MetricSubscriber()
+        metricSubscriber = subscriber
+        MXMetricManager.shared.add(subscriber)
+        subscriber.ingest(diagnostics: MXMetricManager.shared.pastDiagnosticPayloads)
+        loadMetricKitSummary()
+
+        // Address-space probe: reservation only (PROT_NONE), costs no RAM. Do it
+        // before a model is loaded so it doesn't compete with engine allocations.
+        queue.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.runVMProbeNow() }
+    }
+
+    // MARK: Logging & errors
+
+    func log(_ line: String) {
+        fm_log_line(line)
+    }
+
+    func recordError(_ source: String, _ message: String) {
+        log("ERROR [\(source)] \(message)")
+        let err = DiagError(date: Date(), source: source, message: message)
+        DispatchQueue.main.async {
+            self.errors.append(err)
+            if self.errors.count > 50 { self.errors.removeFirst(self.errors.count - 50) }
+            self.persist(self.errors, to: self.errorsURL)
+        }
+    }
+
+    func clearHistory() {
+        errors.removeAll()
+        benchmarks.removeAll()
+        try? FileManager.default.removeItem(at: errorsURL)
+        try? FileManager.default.removeItem(at: benchmarksURL)
+    }
+
+    /// What the app is doing right now; persisted so that after a jetsam kill the
+    /// next launch can say what was in progress.
+    func setPhase(_ newPhase: String) {
+        log("phase: \(newPhase)")
+        DispatchQueue.main.async {
+            self.phase = newPhase
+            self.session?.phase = newPhase
+            self.session?.phaseSince = Date()
+            self.writeSession(force: true)
+        }
+    }
+
+    func setModelSummary(_ text: String?) {
+        DispatchQueue.main.async { self.modelSummary = text }
+    }
+
+    // MARK: Previous session
+
+    private func inspectPreviousSession() {
+        guard let data = try? Data(contentsOf: sessionURL),
+              let prev = try? JSONDecoder().decode(SessionRecord.self, from: data) else { return }
+        if !prev.endedCleanly && prev.foreground {
+            let f = { (v: Double) in String(format: "%.0f", v) }
+            let msg = "Previous run (\(prev.build)) ended unexpectedly in the foreground while '\(prev.phase)' " +
+                "(for \(Int(prev.lastUpdate.timeIntervalSince(prev.phaseSince)))s). Last footprint \(f(prev.lastFootprintMB)) MB, " +
+                "peak \(f(prev.peakFootprintMB)) MB, available \(f(prev.lastAvailableMB)) MB, limit ≈ \(f(prev.limitMB)) MB, " +
+                "memory warnings \(prev.memoryWarnings). Likely a crash or jetsam (out-of-memory) kill — see previous log tail."
+            previousSessionWarning = msg
+            log("WARNING: \(msg)")
+            let err = DiagError(date: prev.lastUpdate, source: "previous-session", message: msg)
+            errors.append(err)
+            persist(errors, to: errorsURL)
+        }
+    }
+
+    private func writeSession(force: Bool) {
+        guard var s = session else { return }
+        let now = Date()
+        if !force && now.timeIntervalSince(lastSessionWrite) < 3 { return }
+        lastSessionWrite = now
+        s.lastUpdate = now
+        session = s
+        if let data = try? JSONEncoder().encode(s) {
+            try? data.write(to: sessionURL, options: .atomic)
+        }
+    }
+
+    private func installObservers() {
+        #if canImport(UIKit)
+        let nc = NotificationCenter.default
+        nc.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            self.memoryWarnings += 1
+            self.session?.memoryWarnings = self.memoryWarnings
+            self.log("memory warning #\(self.memoryWarnings) footprint=\(Int(self.memory.footprintMB))MB available=\(Int(self.memory.availableMB))MB")
+            self.writeSession(force: true)
+        }
+        nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            self.log("entered background")
+            self.session?.foreground = false
+            self.session?.endedCleanly = true
+            self.writeSession(force: true)
+        }
+        nc.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            self.log("entering foreground")
+            self.session?.foreground = true
+            self.session?.endedCleanly = false
+            self.writeSession(force: true)
+        }
+        nc.addObserver(forName: UIApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.session?.endedCleanly = true
+            self?.writeSession(force: true)
+        }
+        #endif
+    }
+
+    // MARK: Memory sampling
+
+    static func snapshot() -> MemorySample {
+        var s = FMMemorySnapshot()
+        fm_memory_snapshot(&s)
+        let mb = { (v: UInt64) in Double(v) / 1_048_576 }
+        var m = MemorySample()
+        m.footprintMB = mb(s.phys_footprint)
+        m.peakFootprintMB = mb(s.phys_footprint_peak)
+        m.residentMB = mb(s.resident_size)
+        m.availableMB = mb(s.available)
+        m.limitMB = m.footprintMB + m.availableMB
+        m.virtualGB = Double(s.virtual_size) / 1_073_741_824
+        m.maxAddress = s.max_address
+        m.date = Date()
+        return m
+    }
+
+    private func startSampler() {
+        let t = DispatchSource.makeTimerSource(queue: queue)
+        t.schedule(deadline: .now(), repeating: .milliseconds(500))
+        t.setEventHandler { [weak self] in
+            guard let self else { return }
+            let m = Self.snapshot()
+            DispatchQueue.main.async {
+                var m2 = m
+                m2.peakFootprintMB = max(m.peakFootprintMB, self.memory.peakFootprintMB, m.footprintMB)
+                self.memory = m2
+                self.windowPeakFootprint = max(self.windowPeakFootprint, m.footprintMB)
+                self.windowMinAvailable = min(self.windowMinAvailable, m.availableMB)
+                if var s = self.session {
+                    s.lastFootprintMB = m.footprintMB
+                    s.peakFootprintMB = m2.peakFootprintMB
+                    s.lastAvailableMB = m.availableMB
+                    s.limitMB = m.limitMB
+                    self.session = s
+                }
+                self.writeSession(force: false)
+            }
+        }
+        t.resume()
+        timer = t
+    }
+
+    // MARK: VM probe
+
+    func runVMProbe() {
+        queue.async { [weak self] in self?.runVMProbeNow() }
+    }
+
+    private func runVMProbeNow() {
+        var p = FMVMProbe()
+        fm_vm_probe(&p, UInt64(512) << 30)
+        let gb = { (v: UInt64) in Double(v) / 1_073_741_824 }
+        let res = (largestGB: gb(p.largest_single), totalGB: gb(p.total_reserved))
+        log(String(format: "vm probe: largest single reservation %.1f GiB, total reservable %.1f GiB (%d chunks)",
+                   res.largestGB, res.totalGB, p.chunks))
+        DispatchQueue.main.async { self.vmProbe = res }
+    }
+
+    // MARK: Benchmark
+
+    static let benchmarkPrompt =
+        "<|im_start|>system\nYou are a helpful assistant.<|im_end|>\n" +
+        "<|im_start|>user\nExplain in two short paragraphs why the sky is blue.<|im_end|>\n" +
+        "<|im_start|>assistant\n"
+
+    @MainActor
+    func runBenchmark(engine: FlashMoEEngine, maxTokens: Int, ioSplit: Int) async {
+        guard engine.state == .ready, !benchmarkRunning else {
+            recordError("benchmark", "Load a model first (engine state: \(engine.state))")
+            return
+        }
+        benchmarkRunning = true
+        benchmarkProgress = "prefill…"
+        setPhase("benchmark (\(maxTokens) tokens)")
+        windowPeakFootprint = memory.footprintMB
+        windowMinAvailable = memory.availableMB
+
+        engine.reset()
+        let t0 = Date()
+        var text = ""
+        var generated = 0
+        var lastTPS = 0.0
+        for await tok in engine.generate(prompt: Self.benchmarkPrompt, maxTokens: maxTokens) {
+            text += tok.text
+            generated = max(generated, tok.tokensGenerated)
+            lastTPS = tok.tokensPerSecond
+            benchmarkProgress = String(format: "%d/%d tokens · %.2f tok/s", generated, maxTokens, lastTPS)
+        }
+        let wall = Date().timeIntervalSince(t0)
+        // The engine publishes its final stats asynchronously on the main queue.
+        try? await Task.sleep(nanoseconds: 300_000_000)
+
+        let finalTPS = engine.tokensPerSecond > 0 ? engine.tokensPerSecond : lastTPS
+        let result = BenchmarkResult(
+            date: Date(), model: engine.modelInfo?.name ?? "?", maxTokens: maxTokens,
+            tokensGenerated: max(generated, engine.tokensGenerated), decodeTokPerSec: finalTPS,
+            ttftMs: engine.timeToFirstToken, wallSeconds: wall,
+            peakFootprintMB: windowPeakFootprint,
+            minAvailableMB: windowMinAvailable == .greatestFiniteMagnitude ? memory.availableMB : windowMinAvailable,
+            limitMB: memory.limitMB, ioSplit: ioSplit,
+            thermalAtEnd: Self.thermalString(ProcessInfo.processInfo.thermalState),
+            sample: String(text.prefix(400)))
+        benchmarks.append(result)
+        if benchmarks.count > 30 { benchmarks.removeFirst(benchmarks.count - 30) }
+        persist(benchmarks, to: benchmarksURL)
+        log(String(format: "benchmark: %d tok, %.2f tok/s decode, TTFT %.0f ms, wall %.1fs, peak footprint %.0f MB, min available %.0f MB",
+                   result.tokensGenerated, result.decodeTokPerSec, result.ttftMs, result.wallSeconds,
+                   result.peakFootprintMB, result.minAvailableMB))
+        if result.tokensGenerated == 0 {
+            recordError("benchmark", "No tokens generated — see log tail")
+        }
+        engine.reset()
+        benchmarkRunning = false
+        benchmarkProgress = ""
+        setPhase("model ready")
+    }
+
+    // MARK: Persistence helpers
+
+    private func persist<T: Encodable>(_ value: T, to url: URL) {
+        let enc = JSONEncoder()
+        enc.dateEncodingStrategy = .iso8601
+        if let data = try? enc.encode(value) { try? data.write(to: url, options: .atomic) }
+    }
+
+    fileprivate func loadMetricKitSummary() {
+        let text = (try? String(contentsOf: metricKitURL, encoding: .utf8)) ?? ""
+        let lines = text.split(separator: "\n").suffix(40).map(String.init)
+        DispatchQueue.main.async { self.metricKitSummary = lines }
+    }
+
+    // MARK: Signing inspection
+
+    static func readSigningInfo() -> SigningInfo {
+        var info = SigningInfo()
+        info.bundleID = Bundle.main.bundleIdentifier ?? "?"
+
+        var xml = [CChar](repeating: 0, count: 256 * 1024)
+        var signer = [CChar](repeating: 0, count: 128)
+        var team = [CChar](repeating: 0, count: 64)
+        var err = [CChar](repeating: 0, count: 256)
+        let n = fm_copy_signed_entitlements(&xml, xml.count, &signer, signer.count, &team, team.count, &err, err.count)
+        info.signer = String(cString: signer)
+        info.teamID = String(cString: team)
+        if n < 0 {
+            info.signatureError = String(cString: err)
+        } else if n > 0, let data = String(cString: xml).data(using: .utf8),
+                  let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] {
+            info.signedEntitlements = plist.mapValues { describe($0) }
+        }
+
+        // embedded.mobileprovision exists for development / ad hoc builds only.
+        if let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
+           let data = try? Data(contentsOf: url),
+           let start = data.range(of: Data("<?xml".utf8)),
+           let end = data.range(of: Data("</plist>".utf8), in: start.lowerBound..<data.endIndex) {
+            let plistData = data.subdata(in: start.lowerBound..<end.upperBound)
+            if let plist = try? PropertyListSerialization.propertyList(from: plistData, format: nil) as? [String: Any] {
+                info.profileName = plist["Name"] as? String
+                info.profileExpires = plist["ExpirationDate"] as? Date
+                info.profileDeviceCount = (plist["ProvisionedDevices"] as? [String])?.count
+                if let ents = plist["Entitlements"] as? [String: Any] {
+                    info.profileEntitlements = ents.mapValues { describe($0) }
+                }
+                let getTaskAllow = (plist["Entitlements"] as? [String: Any])?["get-task-allow"] as? Bool ?? false
+                if plist["ProvisionsAllDevices"] as? Bool == true {
+                    info.channel = "Enterprise"
+                } else if getTaskAllow {
+                    info.channel = "Development"
+                } else if info.profileDeviceCount ?? 0 > 0 {
+                    info.channel = "Ad hoc"
+                } else {
+                    info.channel = "Distribution profile"
+                }
+            }
+        } else if Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt" {
+            info.channel = "TestFlight"
+        } else {
+            info.channel = "App Store (or TestFlight without receipt)"
+        }
+        return info
+    }
+
+    private static func describe(_ v: Any) -> String {
+        if let b = v as? Bool { return b ? "true" : "false" }
+        if let a = v as? [Any] { return "[" + a.map { describe($0) }.joined(separator: ", ") + "]" }
+        return "\(v)"
+    }
+
+    static func thermalString(_ s: ProcessInfo.ThermalState) -> String {
+        switch s {
+        case .nominal: return "nominal"
+        case .fair: return "fair"
+        case .serious: return "serious"
+        case .critical: return "critical"
+        @unknown default: return "unknown"
+        }
+    }
+
+    static func deviceModelIdentifier() -> String {
+        var u = utsname()
+        uname(&u)
+        return withUnsafeBytes(of: &u.machine) { raw in
+            String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self)
+        }
+    }
+
+    static func diskFree() -> (important: Int64, total: Int64) {
+        let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeTotalCapacityKey])
+        return (values?.volumeAvailableCapacityForImportantUsage ?? -1, Int64(values?.volumeTotalCapacity ?? -1))
+    }
+
+    // MARK: Log tails
+
+    static func tail(of url: URL, maxBytes: Int = 24_000, maxLines: Int = 120) -> [String] {
+        guard let h = try? FileHandle(forReadingFrom: url) else { return [] }
+        defer { try? h.close() }
+        let size = (try? h.seekToEnd()) ?? 0
+        let start = size > UInt64(maxBytes) ? size - UInt64(maxBytes) : 0
+        try? h.seek(toOffset: start)
+        let data = (try? h.readToEnd()) ?? Data()
+        let text = String(decoding: data, as: UTF8.self)
+        return text.split(separator: "\n", omittingEmptySubsequences: true).suffix(maxLines).map(String.init)
+    }
+
+    var currentLogTail: [String] { Self.tail(of: currentLogURL) }
+    var previousLogTail: [String] { Self.tail(of: previousLogURL, maxLines: 80) }
+
+    // MARK: Report
+
+    /// Builds the plain-text report. Call on the main thread.
+    func buildReport(engine: FlashMoEEngine, downloads: DownloadManager) -> String {
+        let iso = ISO8601DateFormatter()
+        let pi = ProcessInfo.processInfo
+        let ramGB = Double(pi.physicalMemory) / 1_073_741_824
+        let m = memory
+        let f0 = { (v: Double) in String(format: "%.0f", v) }
+        let f1 = { (v: Double) in String(format: "%.1f", v) }
+        var r: [String] = []
+
+        r.append("=== FlashMoE diagnostics report ===")
+        r.append("generated: \(iso.string(from: Date()))  uptime: \(Int(Date().timeIntervalSince(launchDate)))s  phase: \(phase)")
+        r.append("app: \(appVersion)  git: \(gitSHA)  bundle: \(signing.bundleID)")
+        #if canImport(UIKit)
+        let os = "\(UIDevice.current.systemName) \(UIDevice.current.systemVersion)"
+        #else
+        let os = pi.operatingSystemVersionString
+        #endif
+        r.append("device: \(Self.deviceModelIdentifier())  \(os)  RAM \(f1(ramGB)) GiB  cpus \(pi.activeProcessorCount)  " +
+                 "thermal \(Self.thermalString(pi.thermalState))  lowPower \(pi.isLowPowerModeEnabled)")
+        let disk = Self.diskFree()
+        r.append("disk: free(important) \(f1(Double(disk.important) / 1e9)) GB of \(f1(Double(disk.total) / 1e9)) GB")
+
+        r.append("")
+        r.append("--- memory ---")
+        r.append("os_proc_available_memory: \(f0(m.availableMB)) MB")
+        r.append("phys_footprint: \(f0(m.footprintMB)) MB  (peak this run \(f0(m.peakFootprintMB)) MB)  resident: \(f0(m.residentMB)) MB  virtual: \(f1(m.virtualGB)) GiB")
+        r.append("derived limit (footprint+available): \(f0(m.limitMB)) MB = \(f0(100 * m.limitMB / max(1, ramGB * 1024)))% of RAM")
+        r.append(String(format: "task max_address: 0x%llx (%.1f GiB)", m.maxAddress, Double(m.maxAddress) / 1_073_741_824))
+        if let vm = vmProbe {
+            r.append("vm probe: largest single reservation \(f1(vm.largestGB)) GiB, total reservable \(f1(vm.totalGB)) GiB")
+        } else {
+            r.append("vm probe: not run yet")
+        }
+        r.append("memory warnings this run: \(memoryWarnings)")
+
+        r.append("")
+        r.append("--- signing / entitlements (read from the installed binary's code signature) ---")
+        r.append("channel: \(signing.channel)  signer: \(signing.signer)  team: \(signing.teamID)")
+        if let e = signing.signatureError { r.append("signature read error: \(e)") }
+        for key in SigningInfo.memoryKeys {
+            r.append("\(key): \(signing.signedEntitlements[key] ?? "ABSENT")")
+        }
+        let others = signing.signedEntitlements.keys.filter { !SigningInfo.memoryKeys.contains($0) }.sorted()
+        r.append("other entitlements: " + others.map { "\($0)=\(signing.signedEntitlements[$0] ?? "")" }.joined(separator: "; "))
+        if let name = signing.profileName {
+            r.append("embedded profile: \(name)  expires \(signing.profileExpires.map { iso.string(from: $0) } ?? "?")  devices \(signing.profileDeviceCount ?? 0)")
+            for key in SigningInfo.memoryKeys {
+                r.append("  profile \(key.split(separator: ".").last ?? ""): \(signing.profileEntitlements[key] ?? "ABSENT")")
+            }
+        } else {
+            r.append("embedded profile: none (normal for TestFlight/App Store)")
+        }
+
+        if let w = previousSessionWarning {
+            r.append("")
+            r.append("--- previous session ---")
+            r.append(w)
+        }
+
+        r.append("")
+        r.append("--- engine ---")
+        r.append("state: \(engine.state)")
+        if let info = engine.modelInfo {
+            r.append("model: \(info.name)  layers \(info.numLayers) (\(info.numLinearLayers) linear + \(info.numFullAttnLayers) full)  experts \(info.numExperts) K=\(info.activeExpertsK)  hidden \(info.hiddenDim)  vocab \(info.vocabSize)")
+            r.append("quant: experts \(info.quantLabel), dense \(info.denseQuantLabel)  weights \(f0(info.weightFileMB)) MB  experts on disk \(f1(info.expertFileMB / 1024)) GB  expert \(f1(info.expertSizeEachMB)) MB each  metal buffers \(f0(Double(info.metalBufferBytes) / 1_048_576)) MB")
+        } else if let s = modelSummary {
+            r.append("model: \(s)")
+        } else {
+            r.append("model: none loaded")
+        }
+        r.append("last generation: \(f1(engine.tokensPerSecond)) tok/s  \(engine.tokensGenerated) tokens  TTFT \(f0(engine.timeToFirstToken)) ms")
+
+        r.append("")
+        r.append("--- benchmarks (newest last) ---")
+        if benchmarks.isEmpty { r.append("none yet") }
+        for b in benchmarks.suffix(6) {
+            r.append("\(iso.string(from: b.date)) \(b.model): \(b.tokensGenerated)/\(b.maxTokens) tok, decode \(String(format: "%.2f", b.decodeTokPerSec)) tok/s, TTFT \(f0(b.ttftMs)) ms, wall \(f1(b.wallSeconds)) s, peak footprint \(f0(b.peakFootprintMB)) MB, min avail \(f0(b.minAvailableMB)) MB, limit \(f0(b.limitMB)) MB, fanout \(b.ioSplit), thermal \(b.thermalAtEnd)")
+            r.append("  sample: \(b.sample.replacingOccurrences(of: "\n", with: "⏎").prefix(300))")
+        }
+
+        r.append("")
+        r.append("--- downloads ---")
+        if let d = downloads.activeDownload {
+            r.append("\(d.catalogId) from \(d.repoId): \(d.status.rawValue), \(d.completedFiles.count) files done, \(f1(Double(downloads.bytesDownloaded) / 1e9))/\(f1(Double(downloads.totalBytes) / 1e9)) GB, current \(d.currentFile ?? "-"), speed \(f1(downloads.downloadSpeed / 1e6)) MB/s")
+            if let e = d.errorMessage { r.append("download error: \(e)") }
+        } else {
+            r.append("no active download")
+        }
+        for entry in ModelCatalog.models {
+            r.append("catalog \(entry.id): downloaded=\(downloads.isModelDownloaded(entry.id))")
+        }
+
+        r.append("")
+        r.append("--- errors (newest last) ---")
+        if errors.isEmpty { r.append("none") }
+        for e in errors.suffix(15) {
+            r.append("\(iso.string(from: e.date)) [\(e.source)] \(e.message)")
+        }
+
+        if !metricKitSummary.isEmpty {
+            r.append("")
+            r.append("--- MetricKit ---")
+            r.append(contentsOf: metricKitSummary.suffix(20))
+        }
+
+        r.append("")
+        r.append("--- log tail (this run) ---")
+        r.append(contentsOf: currentLogTail.suffix(80))
+        let prev = previousLogTail
+        if !prev.isEmpty {
+            r.append("")
+            r.append("--- log tail (previous run) ---")
+            r.append(contentsOf: prev.suffix(previousSessionWarning == nil ? 25 : 80))
+        }
+        r.append("=== end of report ===")
+        return r.joined(separator: "\n")
+    }
+}
+
+// MARK: - MetricKit
+
+/// Receives crash/hang diagnostics and daily metrics (including counts of
+/// memory-limit exits) and appends one-line summaries to metrickit.txt.
+final class MetricSubscriber: NSObject, MXMetricManagerSubscriber, @unchecked Sendable {
+    func didReceive(_ payloads: [MXMetricPayload]) {
+        var lines: [String] = []
+        for p in payloads {
+            guard let exits = p.applicationExitMetrics else { continue }
+            let fg = exits.foregroundExitData
+            let bg = exits.backgroundExitData
+            lines.append("metrics \(p.timeStampBegin)–\(p.timeStampEnd): fg exits normal=\(fg.cumulativeNormalAppExitCount) memoryLimit=\(fg.cumulativeMemoryResourceLimitExitCount) abnormal=\(fg.cumulativeAbnormalExitCount) watchdog=\(fg.cumulativeAppWatchdogExitCount) badAccess=\(fg.cumulativeBadAccessExitCount); bg memoryLimit=\(bg.cumulativeMemoryResourceLimitExitCount) memoryPressure=\(bg.cumulativeMemoryPressureExitCount)")
+        }
+        append(lines)
+    }
+
+    func didReceive(_ payloads: [MXDiagnosticPayload]) {
+        ingest(diagnostics: payloads)
+    }
+
+    func ingest(diagnostics payloads: [MXDiagnosticPayload]) {
+        var lines: [String] = []
+        for p in payloads {
+            for c in p.crashDiagnostics ?? [] {
+                let meta = c.metaData
+                lines.append("crash \(p.timeStampEnd) build \(meta.applicationBuildVersion): exception=\(c.exceptionType?.stringValue ?? "-") code=\(c.exceptionCode?.stringValue ?? "-") signal=\(c.signal?.stringValue ?? "-") reason=\(c.terminationReason ?? "-") vm=\(c.virtualMemoryRegionInfo ?? "-")")
+            }
+            for h in p.hangDiagnostics ?? [] {
+                lines.append("hang \(p.timeStampEnd): duration \(h.hangDuration)")
+            }
+            for d in p.diskWriteExceptionDiagnostics ?? [] {
+                lines.append("disk-write exception \(p.timeStampEnd): \(d.totalWritesCaused)")
+            }
+        }
+        append(lines)
+    }
+
+    private func append(_ lines: [String]) {
+        guard !lines.isEmpty else { return }
+        let url = DiagnosticsCenter.shared.metricKitURL
+        let existing = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+        let combined = (existing.split(separator: "\n").map(String.init) + lines).suffix(200).joined(separator: "\n")
+        try? combined.write(to: url, atomically: true, encoding: .utf8)
+        for l in lines { DiagnosticsCenter.shared.log("metrickit: \(l)") }
+        DiagnosticsCenter.shared.loadMetricKitSummary()
+    }
+}

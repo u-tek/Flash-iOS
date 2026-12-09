@@ -14,6 +14,10 @@ struct FlashMoEApp: App {
 #endif
     @State private var engine: FlashMoEEngine = .init()
 
+    init() {
+        DiagnosticsCenter.shared.start()
+    }
+
     var body: some Scene {
         WindowGroup {
             ContentView()

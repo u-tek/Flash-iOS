@@ -1,0 +1,64 @@
+# Compile check: unsigned device build on every push. No secrets used.
+name: iOS build check
+
+on:
+  push:
+    branches: ['**']
+    paths: ['FlashMoE-iOS/**', 'metal_infer/**', '.github/workflows/ios-build.yml']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          ls -d /Applications/Xcode*.app
+          xcrun --sdk iphoneos --show-sdk-path || xcodebuild -downloadPlatform iOS
+          brew install xcodegen
+          xcodegen --version
+
+      - name: Generate Xcode project
+        working-directory: FlashMoE-iOS
+        run: xcodegen generate
+
+      - name: Build (Release, generic iOS device, unsigned)
+        working-directory: FlashMoE-iOS
+        run: |
+          mkdir -p build
+          set +e
+          xcodebuild build -project FlashMoE.xcodeproj -scheme FlashMoE -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build/dd \
+            CODE_SIGNING_ALLOWED=NO FM_GIT_SHA="${GITHUB_SHA::7}" > build/xcodebuild.log 2>&1
+          rc=$?
+          set -e
+          echo "::group::errors and warnings in our sources"
+          grep -E "(error|warning): " build/xcodebuild.log | grep -v "/Applications/Xcode" | sort -u | head -150 || true
+          echo "::endgroup::"
+          tail -25 build/xcodebuild.log
+          if [ $rc -ne 0 ]; then
+            grep -E "error: " build/xcodebuild.log | sort -u | head -60 | while IFS= read -r line; do echo "::error::$line"; done
+          fi
+          exit $rc
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-log
+          path: FlashMoE-iOS/build/xcodebuild.log
+          retention-days: 7

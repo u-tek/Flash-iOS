@@ -32,6 +32,7 @@ struct ModelListView: View {
     @State private var selectedModel: LocalModel?
     @AppStorage("cacheIOSplit") private var cacheIOSplit: Int = 1
     @AppStorage("chatTemplateEnabled") private var chatTemplateEnabled: Bool = true
+    @AppStorage("allowCellularDownload") private var allowCellularDownload: Bool = false
     private let downloadManager = DownloadManager.shared
 
     var body: some View {
@@ -82,6 +83,14 @@ struct ModelListView: View {
                 }
             }
 
+            Section {
+                Toggle("Allow downloads over cellular", isOn: $allowCellularDownload)
+            } header: {
+                Text("Downloads")
+            } footer: {
+                Text("Off = Wi-Fi only. Downloads resume after interruptions and app restarts; keep the app open for best speed.")
+            }
+
             Section("I/O Settings") {
                 Picker("Expert I/O Fanout", selection: $cacheIOSplit) {
                     Text("Off (single pread)").tag(1)
@@ -122,6 +131,11 @@ struct ModelListView: View {
             }
         }
         .navigationTitle("Flash-MoE")
+        .toolbar {
+            ToolbarItem(placement: .automatic) {
+                DiagnosticsButton()
+            }
+        }
         .onAppear { scanForModels() }
         .refreshable { scanForModels() }
         .onChange(of: downloadManager.activeDownload?.status) { _, newStatus in

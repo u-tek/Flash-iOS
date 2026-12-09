@@ -111,6 +111,9 @@ struct ChatView: View {
                     Image(systemName: "cpu")
                 }
             }
+            ToolbarItem(placement: .automatic) {
+                DiagnosticsButton()
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button("New Chat", systemImage: "plus.message") {
@@ -140,6 +143,9 @@ struct ChatView: View {
                 Button(action: { showModelInfo = true }) {
                     Image(systemName: "cpu")
                 }
+            }
+            ToolbarItem(placement: .automatic) {
+                DiagnosticsButton()
             }
             ToolbarItem(placement: .automatic) {
                 Menu {

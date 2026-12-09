@@ -3,3 +3,4 @@
  */
 
 #import "FlashMoEEngine.h"
+#import "FMDiagnostics.h"

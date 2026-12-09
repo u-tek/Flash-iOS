@@ -63,19 +63,56 @@ final class DownloadManager: NSObject, @unchecked Sendable {
         let config = URLSessionConfiguration.background(withIdentifier: Self.sessionIdentifier)
         config.isDiscretionary = false
         config.sessionSendsLaunchEvents = true
-        config.allowsCellularAccess = true
+        config.allowsCellularAccess = true   // per-request flag below decides (Wi-Fi only by default)
+        config.timeoutIntervalForResource = 7 * 24 * 3600
         backgroundSession = URLSession(configuration: config, delegate: self, delegateQueue: nil)
 
         // Restore persisted state
         loadPersistedState()
+        resumeData = try? Data(contentsOf: resumeDataURL)
 
-        // Reconnect to any in-flight background tasks
+        // Reconnect to any in-flight background tasks. If the app was killed while a
+        // download was running and iOS dropped the task, pick it up again.
         backgroundSession.getTasksWithCompletionHandler { [weak self] _, _, downloadTasks in
+            guard let self else { return }
             if let task = downloadTasks.first {
-                self?.currentTask = task
+                self.currentTask = task
+                DiagnosticsCenter.shared.log("download: reattached to background task \(task.taskDescription ?? "?")")
+                return
+            }
+            DispatchQueue.main.async {
+                if self.activeDownload?.status == .downloading {
+                    DiagnosticsCenter.shared.log("download: no live task after relaunch — resuming")
+                    self.activeDownload?.status = .paused
+                    self.resumeDownload()
+                }
             }
         }
     }
+
+    // MARK: - Settings
+
+    /// Downloads are Wi-Fi only unless the user opts in (models are 13–35 GB).
+    static var allowCellular: Bool {
+        UserDefaults.standard.bool(forKey: "allowCellularDownload")
+    }
+
+    private var resumeDataURL: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        return base.appendingPathComponent("download-resume.data")
+    }
+
+    private func storeResumeData(_ data: Data?) {
+        resumeData = data
+        if let data {
+            try? data.write(to: resumeDataURL, options: .atomic)
+        } else {
+            try? FileManager.default.removeItem(at: resumeDataURL)
+        }
+    }
+
+    private var retryCount = 0
 
     // MARK: - Public API
 
@@ -131,7 +168,7 @@ final class DownloadManager: NSObject, @unchecked Sendable {
 
         currentTask?.cancel(byProducingResumeData: { [weak self] data in
             guard let self else { return }
-            self.resumeData = data
+            self.storeResumeData(data)
             self.activeDownload?.status = .paused
             self.persistState()
             self.currentTask = nil
@@ -156,12 +193,15 @@ final class DownloadManager: NSObject, @unchecked Sendable {
         totalBytes = currentEntry?.totalSizeBytes ?? 0
         persistState()
 
-        if let resumeData {
+        if let resumeData, let file = activeDownload?.currentFile {
+            DiagnosticsCenter.shared.log("download: resuming \(file) from saved resume data")
             let task = backgroundSession.downloadTask(withResumeData: resumeData)
+            task.taskDescription = file
             task.resume()
             currentTask = task
-            self.resumeData = nil
+            storeResumeData(nil)
         } else {
+            storeResumeData(nil)
             downloadNextFile()
         }
     }
@@ -169,7 +209,7 @@ final class DownloadManager: NSObject, @unchecked Sendable {
     func cancelDownload() {
         currentTask?.cancel()
         currentTask = nil
-        resumeData = nil
+        storeResumeData(nil)
 
         if let catalogId = activeDownload?.catalogId {
             let dir = modelDirectory(for: catalogId)
@@ -275,7 +315,10 @@ final class DownloadManager: NSObject, @unchecked Sendable {
         persistState()
 
         let url = entry.downloadURL(for: file)
-        let task = backgroundSession.downloadTask(with: url)
+        var request = URLRequest(url: url)
+        request.allowsCellularAccess = Self.allowCellular
+        DiagnosticsCenter.shared.log("download: start \(file.filename) (\(file.sizeBytes) bytes, cellular \(Self.allowCellular))")
+        let task = backgroundSession.downloadTask(with: request)
         task.taskDescription = file.filename
         task.resume()
         currentTask = task
@@ -355,11 +398,12 @@ extension DownloadManager: URLSessionDownloadDelegate {
 
         // Check HTTP status code — HuggingFace returns 200 HTML pages for 404s
         if let httpResponse = downloadTask.response as? HTTPURLResponse,
-           httpResponse.statusCode != 200 {
+           !(200...299).contains(httpResponse.statusCode) {
             let statusCode = httpResponse.statusCode
             DispatchQueue.main.async { [weak self] in
                 guard let self, var state = self.activeDownload else { return }
                 self.error = "HTTP \(statusCode) downloading \(filename)"
+                DiagnosticsCenter.shared.recordError("download", self.error ?? "")
                 state.status = .failed
                 state.errorMessage = self.error
                 self.activeDownload = state
@@ -389,7 +433,15 @@ extension DownloadManager: URLSessionDownloadDelegate {
             actualSize = 0
         }
 
-        let expectedSize = entry.files.first(where: { $0.filename == filename })?.sizeBytes ?? 0
+        let catalogSize = entry.files.first(where: { $0.filename == filename })?.sizeBytes ?? 0
+        let serverSize = downloadTask.countOfBytesExpectedToReceive > 0
+            ? UInt64(downloadTask.countOfBytesExpectedToReceive) : 0
+        // Trust the server's Content-Length over the catalog (files may be re-uploaded).
+        // For resumed transfers it covers only the remainder, so it can only under-estimate.
+        let expectedSize = serverSize > 0 ? serverSize : catalogSize
+        if catalogSize > 0 && actualSize > 0 && actualSize != catalogSize {
+            DiagnosticsCenter.shared.log("download: \(filename) is \(actualSize) bytes, catalog says \(catalogSize)")
+        }
 
         // Check if we got an HTML error page instead of the actual file
         // (HuggingFace sometimes returns 200 with HTML for missing LFS files)
@@ -413,6 +465,7 @@ extension DownloadManager: URLSessionDownloadDelegate {
 
             if let moveError {
                 self.error = "Failed to save \(filename): \(moveError.localizedDescription)"
+                DiagnosticsCenter.shared.recordError("download", self.error ?? "")
                 state.status = .failed
                 state.errorMessage = self.error
                 self.activeDownload = state
@@ -423,6 +476,7 @@ extension DownloadManager: URLSessionDownloadDelegate {
             // Validate file size
             if actualSize > 0 && expectedSize > 0 && actualSize < expectedSize * 9 / 10 {
                 self.error = "File \(filename) is too small (\(actualSize) vs expected \(expectedSize))"
+                DiagnosticsCenter.shared.recordError("download", self.error ?? "")
                 state.status = .failed
                 state.errorMessage = self.error
                 self.activeDownload = state
@@ -431,6 +485,8 @@ extension DownloadManager: URLSessionDownloadDelegate {
             }
 
             state.completedBytes += actualSize > 0 ? actualSize : expectedSize
+            self.retryCount = 0
+            DiagnosticsCenter.shared.log("download: done \(filename) (\(actualSize) bytes)")
             state.completedFiles.append(filename)
             state.currentFile = nil
             self.activeDownload = state
@@ -487,12 +543,16 @@ extension DownloadManager: URLSessionDownloadDelegate {
             return
         }
 
-        // Save resume data if available (non-observable)
+        // Save resume data if available so the transfer continues where it stopped
         if let data = nsError.userInfo[NSURLSessionDownloadTaskResumeData] as? Data {
-            self.resumeData = data
+            storeResumeData(data)
         }
 
-        let errorMsg = error.localizedDescription
+        let errorMsg = "\(error.localizedDescription) (\(nsError.domain) \(nsError.code))"
+        let transient: Set<Int> = [NSURLErrorTimedOut, NSURLErrorNetworkConnectionLost, NSURLErrorNotConnectedToInternet,
+                                   NSURLErrorCannotConnectToHost, NSURLErrorDNSLookupFailed, NSURLErrorBackgroundSessionWasDisconnected,
+                                   NSURLErrorInternationalRoamingOff, NSURLErrorDataNotAllowed, NSURLErrorCannotFindHost]
+        DiagnosticsCenter.shared.recordError("download", "\(task.taskDescription ?? "?"): \(errorMsg)")
 
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
@@ -500,6 +560,15 @@ extension DownloadManager: URLSessionDownloadDelegate {
             self.activeDownload?.status = .failed
             self.activeDownload?.errorMessage = errorMsg
             self.persistState()
+            if nsError.domain == NSURLErrorDomain && transient.contains(nsError.code) && self.retryCount < 8 {
+                self.retryCount += 1
+                let delay = min(300.0, 10.0 * pow(2.0, Double(self.retryCount - 1)))
+                DiagnosticsCenter.shared.log("download: retry \(self.retryCount)/8 in \(Int(delay))s")
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                    guard let self, self.activeDownload?.status == .failed else { return }
+                    self.resumeDownload()
+                }
+            }
         }
     }
 

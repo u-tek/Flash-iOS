@@ -125,6 +125,7 @@ final class FlashMoEEngine: @unchecked Sendable {
         }
 
         await MainActor.run { state = .loading }
+        DiagnosticsCenter.shared.setPhase("loading model \((path as NSString).lastPathComponent) (fanout \(cacheIOSplit), ctx \(maxContext))")
 
         return try await withCheckedThrowingContinuation { continuation in
             engineQueue.async { [weak self] in
@@ -158,6 +159,8 @@ final class FlashMoEEngine: @unchecked Sendable {
                 let result = flashmoe_load(ctx, &config)
                 if result != 0 {
                     let error = String(cString: flashmoe_last_error(ctx))
+                    DiagnosticsCenter.shared.recordError("engine.load", error)
+                    DiagnosticsCenter.shared.setPhase("idle (load failed)")
                     DispatchQueue.main.async { self.state = .error(error) }
                     continuation.resume(throwing: FlashMoEError.loadFailed(error))
                     return
@@ -193,6 +196,8 @@ final class FlashMoEEngine: @unchecked Sendable {
                     expertSizeEach: UInt64(stats.expert_size_each)
                 )
 
+                DiagnosticsCenter.shared.setModelSummary("\(info.name) \(info.numLayers) layers, \(info.numExperts) experts K=\(info.activeExpertsK), \(info.quantLabel)")
+                DiagnosticsCenter.shared.setPhase("model ready")
                 DispatchQueue.main.async {
                     self.modelInfo = info
                     self.state = .ready
@@ -210,6 +215,8 @@ final class FlashMoEEngine: @unchecked Sendable {
         }
         modelInfo = nil
         state = .idle
+        DiagnosticsCenter.shared.setModelSummary(nil)
+        DiagnosticsCenter.shared.setPhase("idle")
     }
 
     // MARK: - Generation
@@ -222,6 +229,7 @@ final class FlashMoEEngine: @unchecked Sendable {
                 return
             }
 
+            DiagnosticsCenter.shared.setPhase("generating")
             DispatchQueue.main.async {
                 self.state = .generating
                 self.tokensGenerated = 0
@@ -286,6 +294,10 @@ final class FlashMoEEngine: @unchecked Sendable {
                     self?.state = .ready
                     self?.isGenerating = false
                 }
+                if result < 0 {
+                    DiagnosticsCenter.shared.recordError("engine.generate", "generate returned \(result): \(String(cString: flashmoe_last_error(ctx)))")
+                }
+                DiagnosticsCenter.shared.setPhase("model ready")
 
                 continuation.finish()
             }
@@ -301,6 +313,7 @@ final class FlashMoEEngine: @unchecked Sendable {
                 return
             }
 
+            DiagnosticsCenter.shared.setPhase("generating")
             DispatchQueue.main.async {
                 self.state = .generating
                 self.tokensGenerated = 0
@@ -370,6 +383,10 @@ final class FlashMoEEngine: @unchecked Sendable {
                     self?.state = .ready
                     self?.isGenerating = false
                 }
+                if result < 0 {
+                    DiagnosticsCenter.shared.recordError("engine.generate", "generate returned \(result): \(String(cString: flashmoe_last_error(ctx)))")
+                }
+                DiagnosticsCenter.shared.setPhase("model ready")
 
                 continuation.finish()
             }

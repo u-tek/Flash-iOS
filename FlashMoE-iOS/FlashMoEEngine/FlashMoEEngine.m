@@ -10,6 +10,21 @@
 
 #define CHAT_MODE 1  // suppress main() in infer.m
 
+#import <Foundation/Foundation.h>
+
+// Route the engine's NSLog output to stderr. On a device NSLog only reaches the
+// unified log, which the user cannot read without a Mac; stderr is captured by
+// the Diagnostics screen (FMDiagnostics.c) into a file that survives jetsam kills.
+static void FMEngineLog(NSString *format, ...) NS_FORMAT_FUNCTION(1, 2);
+static void FMEngineLog(NSString *format, ...) {
+    va_list ap;
+    va_start(ap, format);
+    NSString *s = [[NSString alloc] initWithFormat:format arguments:ap];
+    va_end(ap);
+    fprintf(stderr, "%s\n", [s UTF8String]);
+}
+#define NSLog FMEngineLog
+
 // Unity build — include the entire inference engine
 // This gives us access to all static functions and globals
 #include "../../metal_infer/infer.m"

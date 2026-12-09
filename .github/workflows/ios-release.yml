@@ -1,0 +1,252 @@
+# Signed builds without a Mac.
+#
+#   TestFlight:  push a tag  tf-<anything>      (or run manually, channel=testflight)
+#   Ad hoc IPA:  push a tag  adhoc-<anything>   (needs the DEVICE_UDID secret)
+#   Add "-dm" to the tag (e.g. adhoc-dm-1) to also request
+#   com.apple.developer.kernel.increased-debugging-memory-limit (development/ad hoc only).
+#
+# Signing: archive unsigned, ad-hoc sign the archived app with our entitlements so they
+# survive, then let `xcodebuild -exportArchive` sign with Apple's cloud-managed
+# distribution certificate using the App Store Connect API key (Admin role).
+# Nothing is stored on the runner between runs and no certificates pile up.
+#
+# Secrets: ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8, APPLE_TEAM_ID  (+ DEVICE_UDID for ad hoc)
+# This repository is public, so logs are public: never print secrets, UDIDs or e-mails.
+name: iOS release
+
+on:
+  push:
+    tags: ['tf-*', 'adhoc-*']
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Where the build goes
+        type: choice
+        options: [testflight, adhoc]
+        default: testflight
+      entitlements:
+        description: standard = memory limit + extended VA; debug-memory adds the development-only key
+        type: choice
+        options: [standard, debug-memory]
+        default: standard
+
+concurrency:
+  group: ios-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: macos-26
+    timeout-minutes: 90
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      BUNDLE_ID: ${{ vars.APP_BUNDLE_ID || 'io.github.utek.flashmoe' }}
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      DEVICE_UDID: ${{ secrets.DEVICE_UDID }}
+      IN_CHANNEL: ${{ inputs.channel }}
+      IN_ENTITLEMENTS: ${{ inputs.entitlements }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Decide channel, entitlements and build number
+        id: cfg
+        run: |
+          channel="${IN_CHANNEL:-testflight}"
+          ent="${IN_ENTITLEMENTS:-standard}"
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            case "$GITHUB_REF_NAME" in
+              tf-*) channel=testflight ;;
+              adhoc-*) channel=adhoc ;;
+            esac
+            if [[ "$GITHUB_REF_NAME" == *-dm* ]]; then ent=debug-memory; else ent=standard; fi
+          fi
+          if [[ "$ent" == debug-memory ]]; then
+            entfile=Config/FlashMoE-DebugMemory.entitlements
+          else
+            entfile=Config/FlashMoE.entitlements
+          fi
+          if [[ "$channel" == testflight && "$ent" == debug-memory ]]; then
+            echo "::warning::debug-memory entitlement is development-only; App Store signing will likely reject it"
+          fi
+          build="${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}"
+          for v in channel ent entfile build; do echo "$v=${!v}" >> "$GITHUB_OUTPUT"; done
+          echo "channel=$channel entitlements=$ent build=$build bundle=$BUNDLE_ID"
+          missing=""
+          for s in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8 TEAM_ID; do [[ -n "${!s}" ]] || missing="$missing $s"; done
+          if [[ "$channel" == adhoc && -z "$DEVICE_UDID" ]]; then missing="$missing DEVICE_UDID"; fi
+          if [[ -n "$missing" ]]; then
+            echo "::error::Missing repository secrets:$missing (TEAM_ID is the APPLE_TEAM_ID secret)"
+            exit 1
+          fi
+
+      - name: Python tools
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" -q install pyjwt cryptography
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+
+      - name: App Store Connect preflight
+        run: |
+          python ci/asc.py ensure-bundle --bundle-id "$BUNDLE_ID" --name "Flash-MoE"
+          if [[ "${{ steps.cfg.outputs.channel }}" == testflight ]]; then
+            python ci/asc.py preflight --bundle-id "$BUNDLE_ID" --require-app
+          else
+            python ci/asc.py preflight --bundle-id "$BUNDLE_ID"
+            python ci/asc.py register-device --udid-env DEVICE_UDID --name "iPhone Duo"
+          fi
+
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path || xcodebuild -downloadPlatform iOS
+          brew install xcodegen
+          mkdir -p ~/.appstoreconnect/private_keys
+          key="$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          if grep -q "BEGIN PRIVATE KEY" <<<"$ASC_KEY_P8"; then
+            printf '%s\n' "$ASC_KEY_P8" > "$key"
+          else
+            printf '%s' "$ASC_KEY_P8" | base64 --decode > "$key"
+          fi
+          chmod 600 "$key"
+          echo "KEY_PATH=$key" >> "$GITHUB_ENV"
+
+      - name: Generate project
+        working-directory: FlashMoE-iOS
+        run: xcodegen generate
+
+      - name: Archive (unsigned)
+        working-directory: FlashMoE-iOS
+        run: |
+          mkdir -p "$RUNNER_TEMP/logs"
+          set +e
+          xcodebuild archive -project FlashMoE.xcodeproj -scheme FlashMoE -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/FlashMoE.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO DEVELOPMENT_TEAM="$TEAM_ID" APP_BUNDLE_ID="$BUNDLE_ID" \
+            CURRENT_PROJECT_VERSION="${{ steps.cfg.outputs.build }}" FM_GIT_SHA="${GITHUB_SHA::7}" \
+            CODE_SIGN_ENTITLEMENTS="${{ steps.cfg.outputs.entfile }}" > "$RUNNER_TEMP/logs/archive.log" 2>&1
+          rc=$?
+          set -e
+          grep -E "error: " "$RUNNER_TEMP/logs/archive.log" | sort -u | head -60 || true
+          tail -15 "$RUNNER_TEMP/logs/archive.log"
+          exit $rc
+
+      - name: Embed entitlements (ad hoc signature) so export keeps them
+        run: |
+          app="$RUNNER_TEMP/FlashMoE.xcarchive/Products/Applications/FlashMoE.app"
+          codesign --force --sign - --entitlements "FlashMoE-iOS/${{ steps.cfg.outputs.entfile }}" \
+            --generate-entitlement-der "$app"
+          codesign -d --entitlements :- "$app" 2>/dev/null | plutil -p -
+
+      - name: Export and sign (cloud-managed certificate)
+        run: |
+          if [[ "${{ steps.cfg.outputs.channel }}" == testflight ]]; then method=app-store-connect; else method=release-testing; fi
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>$method</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>teamID</key><string>$TEAM_ID</string>
+            <key>destination</key><string>export</string>
+            <key>uploadSymbols</key><true/>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+            <key>testFlightInternalTestingOnly</key><true/>
+          </dict>
+          </plist>
+          PLIST
+          set +e
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/FlashMoE.xcarchive" \
+            -exportPath "$RUNNER_TEMP/export" -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -allowProvisioningUpdates -authenticationKeyPath "$KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            > "$RUNNER_TEMP/logs/export.log" 2>&1
+          rc=$?
+          set -e
+          grep -v -i -E "@|udid" "$RUNNER_TEMP/logs/export.log" | tail -40
+          if [ $rc -ne 0 ]; then
+            # Distribution logs explain signing failures; show only error lines.
+            for f in $(grep -o '/[^ ]*\.xcdistributionlogs' "$RUNNER_TEMP/logs/export.log" | sort -u); do
+              grep -h -i -E "error|fail|entitlement|capabilit|profile" "$f"/*.log 2>/dev/null \
+                | grep -v -i -E "@|udid" | sort -u | head -60
+            done
+          fi
+          exit $rc
+
+      - name: Verify entitlements in the signed IPA
+        id: verify
+        run: |
+          rm -rf "$RUNNER_TEMP/verify" && mkdir -p "$RUNNER_TEMP/verify" && cd "$RUNNER_TEMP/verify"
+          ipa=$(ls "$RUNNER_TEMP"/export/*.ipa | head -1)
+          echo "ipa=$ipa" >> "$GITHUB_OUTPUT"
+          unzip -q "$ipa"
+          app=Payload/FlashMoE.app
+          codesign -d --entitlements :- "$app" > signed.plist 2>/dev/null
+          security cms -D -i "$app/embedded.mobileprovision" > profile.plist
+          /usr/libexec/PlistBuddy -x -c "Print :Entitlements" profile.plist > profile-ents.plist
+          keys="increased-memory-limit extended-virtual-addressing"
+          if [[ "${{ steps.cfg.outputs.ent }}" == debug-memory ]]; then keys="$keys increased-debugging-memory-limit"; fi
+          {
+            echo "### Entitlements check (${{ steps.cfg.outputs.channel }}, build ${{ steps.cfg.outputs.build }})"
+            echo "Profile: $(/usr/libexec/PlistBuddy -c 'Print :Name' profile.plist), expires $(/usr/libexec/PlistBuddy -c 'Print :ExpirationDate' profile.plist)"
+            echo ""
+            echo "| entitlement | in code signature | in provisioning profile |"
+            echo "|---|---|---|"
+          } >> "$GITHUB_STEP_SUMMARY"
+          fail=0
+          for k in $keys; do
+            full="com.apple.developer.kernel.$k"
+            s=$(/usr/libexec/PlistBuddy -c "Print :$full" signed.plist 2>/dev/null || echo ABSENT)
+            p=$(/usr/libexec/PlistBuddy -c "Print :$full" profile-ents.plist 2>/dev/null || echo ABSENT)
+            echo "| $k | $s | $p |" >> "$GITHUB_STEP_SUMMARY"
+            echo "$k: signature=$s profile=$p"
+            [[ "$s" == true && "$p" == true ]] || fail=1
+          done
+          echo "All signed entitlement keys:"; plutil -p signed.plist | grep -o '"[^"]*" =>' | tr -d '"=>'
+          if [ $fail -ne 0 ]; then
+            echo "::error::A memory entitlement is missing from the signed app or its profile. Enable 'Increased Memory Limit' and 'Extended Virtual Address Space' on the App ID (developer.apple.com → Identifiers), then re-run."
+            exit 1
+          fi
+
+      - name: Upload to App Store Connect
+        if: steps.cfg.outputs.channel == 'testflight'
+        run: |
+          ipa="${{ steps.verify.outputs.ipa }}"
+          set +e
+          xcrun altool --upload-app -f "$ipa" -t ios --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID" \
+            > "$RUNNER_TEMP/logs/upload.log" 2>&1
+          rc=$?
+          set -e
+          grep -v -i "@" "$RUNNER_TEMP/logs/upload.log" | tail -30
+          if [ $rc -ne 0 ]; then
+            echo "altool failed ($rc); retrying with xcodebuild's uploader"
+            /usr/libexec/PlistBuddy -c "Set :destination upload" "$RUNNER_TEMP/ExportOptions.plist"
+            xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/FlashMoE.xcarchive" \
+              -exportPath "$RUNNER_TEMP/upload" -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+              -allowProvisioningUpdates -authenticationKeyPath "$KEY_PATH" \
+              -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" 2>&1 \
+              | grep -v -i -E "@|udid" | tail -40
+            exit ${PIPESTATUS[0]}
+          fi
+
+      - name: TestFlight internal testing
+        if: steps.cfg.outputs.channel == 'testflight'
+        run: python ci/asc.py testflight --bundle-id "$BUNDLE_ID" --build "${{ steps.cfg.outputs.build }}" --timeout 2400
+
+      - name: Keep ad hoc IPA (2 days)
+        if: steps.cfg.outputs.channel == 'adhoc'
+        uses: actions/upload-artifact@v4
+        with:
+          name: FlashMoE-adhoc-${{ steps.cfg.outputs.build }}
+          path: ${{ steps.verify.outputs.ipa }}
+          retention-days: 2
+
+      - name: Clean up key
+        if: always()
+        run: rm -rf ~/.appstoreconnect
