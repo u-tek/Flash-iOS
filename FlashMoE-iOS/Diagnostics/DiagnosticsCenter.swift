@@ -562,6 +562,7 @@ final class DiagnosticsCenter: @unchecked Sendable {
         #endif
         r.append("device: \(Self.deviceModelIdentifier())  \(os)  RAM \(f1(ramGB)) GiB  cpus \(pi.activeProcessorCount)  " +
                  "thermal \(Self.thermalString(pi.thermalState))  lowPower \(pi.isLowPowerModeEnabled)")
+        r.append("model fit profile: \(DeviceProfile.summary)")
         let disk = Self.diskFree()
         r.append("disk: free(important) \(f1(Double(disk.important) / 1e9)) GB of \(f1(Double(disk.total) / 1e9)) GB")
 
@@ -631,7 +632,7 @@ final class DiagnosticsCenter: @unchecked Sendable {
         } else {
             r.append("no active download")
         }
-        for entry in ModelCatalog.models {
+        for entry in ModelCatalog.all {
             r.append("catalog \(entry.id): downloaded=\(downloads.isModelDownloaded(entry.id))")
         }
 

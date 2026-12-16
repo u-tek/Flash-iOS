@@ -63,6 +63,7 @@ final class LocalEngineProvider: ChatProvider, @unchecked Sendable {
         if engine.loadedPath == model.path, engine.state == .ready { return }
         if engine.state == .generating || engine.state == .loading { throw ProviderError("The on-device engine is busy.") }
         if engine.state == .ready || engine.modelInfo != nil { engine.unloadModel() }
+        await OnDeviceRuntimes.unloadAll()
         LocalKVState.status = "Loading \(model.name)…"
         defer { LocalKVState.status = nil }
         try await engine.loadModel(at: model.path, maxContext: Self.contextTokens,

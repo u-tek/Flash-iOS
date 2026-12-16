@@ -5,6 +5,7 @@
  */
 
 import SwiftUI
+import HubKit
 
 extension View {
     /// A rounded panel behind content (cards, notices, source tiles).
@@ -61,6 +62,57 @@ struct Chip: View {
         .font(Theme.Typography.chip)
         .padding(.horizontal, Theme.Space.m).padding(.vertical, Theme.Space.s)
         .background(selected ? Theme.Palette.selected : Theme.Palette.surface, in: Capsule())
+    }
+}
+
+/// Whether a model runs on this phone, and about how fast (ModelFit).
+struct FitBadge: View {
+    let fit: FitEstimate
+
+    var body: some View {
+        Label(fit.label, systemImage: symbol)
+            .font(Theme.Typography.tiny.weight(.medium))
+            .lineLimit(1)
+            .padding(.horizontal, Theme.Space.s).padding(.vertical, Theme.Space.xxs)
+            .background(color.opacity(0.15), in: Capsule())
+            .foregroundStyle(color)
+    }
+
+    private var color: Color {
+        switch fit.verdict {
+        case .great, .good: return Theme.Palette.fitGood
+        case .slow, .tight: return Theme.Palette.fitWarn
+        case .tooBig, .noDisk: return Theme.Palette.fitBad
+        case .unknown: return .secondary
+        }
+    }
+
+    private var symbol: String {
+        switch fit.verdict {
+        case .great: return "bolt.fill"
+        case .good: return "checkmark.circle.fill"
+        case .slow: return "tortoise.fill"
+        case .tight: return "exclamationmark.circle.fill"
+        case .tooBig: return "xmark.circle.fill"
+        case .noDisk: return "externaldrive.badge.xmark"
+        case .unknown: return "questionmark.circle"
+        }
+    }
+}
+
+/// A small label such as "GGUF" or "Vision".
+struct TagPill: View {
+    let text: String
+    var symbol: String? = nil
+    var body: some View {
+        HStack(spacing: Theme.Space.xxs) {
+            if let symbol { Image(systemName: symbol) }
+            Text(text)
+        }
+        .font(Theme.Typography.tiny)
+        .padding(.horizontal, Theme.Space.s).padding(.vertical, Theme.Space.xxs)
+        .background(Theme.Palette.surface, in: Capsule())
+        .foregroundStyle(.secondary)
     }
 }
 

@@ -8,6 +8,7 @@
  */
 
 import Foundation
+import HubKit
 
 // MARK: - Data Types
 
@@ -26,6 +27,14 @@ struct CatalogEntry: Identifiable, Codable, Sendable {
     let quantization: String
     let expertLayers: Int
     let files: [RepoFile]
+    /// Which engine runs it (ModelRuntime raw value); nil means Flash-MoE.
+    var runtime: String? = nil
+    /// GGUF: the file to load (the first part of a split model).
+    var mainFile: String? = nil
+    /// Reads images (vision-language model).
+    var vision: Bool? = nil
+
+    var engine: ModelRuntime { runtime.flatMap(ModelRuntime.init(rawValue:)) ?? .flashMoE }
 
     var totalSizeGB: Double {
         Double(totalSizeBytes) / (1024.0 * 1024.0 * 1024.0)
@@ -33,6 +42,26 @@ struct CatalogEntry: Identifiable, Codable, Sendable {
 
     func downloadURL(for file: RepoFile) -> URL {
         URL(string: "https://huggingface.co/\(repoId)/resolve/main/\(file.filename)")!
+    }
+}
+
+/// Written into a model's folder when its download finishes (Flash-MoE folders
+/// are recognised by their files; MLX and GGUF folders by this).
+struct LocalModelMarker: Codable {
+    static let fileName = ".hub-model.json"
+    var repo: String
+    var runtime: String
+    var displayName: String
+    var mainFile: String?
+    var vision: Bool?
+
+    static func read(_ dir: String) -> LocalModelMarker? {
+        let url = URL(fileURLWithPath: dir).appendingPathComponent(fileName)
+        return (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(LocalModelMarker.self, from: $0) }
+    }
+
+    func write(_ dir: URL) {
+        try? JSONEncoder().encode(self).write(to: dir.appendingPathComponent(Self.fileName))
     }
 }
 
@@ -91,6 +120,9 @@ enum ModelCatalog {
             files: makeQwen4FileList()
         ),
     ]
+
+    /// Built-in models plus repos the user added from Hugging Face.
+    static var all: [CatalogEntry] { models + CustomModels.entries }
 
     /// Hugging Face repo that the qwen4-convert workflow uploads to.
     static let qwen4RepoId = "u-tek/Qwen4-35B-A3B-FlashMoE"

@@ -23,6 +23,8 @@ settings:
 packages:
   HubKit:
     path: HubKit
+  LocalEngines:
+    path: LocalEngines
   swift-nio-ssh:
     url: https://github.com/apple/swift-nio-ssh
     from: 0.9.1
@@ -84,6 +86,7 @@ targets:
           SWIFT_OPTIMIZATION_LEVEL: "-O"
     dependencies:
       - package: HubKit
+      - package: LocalEngines
       - package: swift-nio-ssh
         product: NIOSSH
       - package: swift-nio

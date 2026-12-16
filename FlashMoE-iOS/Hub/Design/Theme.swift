@@ -29,6 +29,10 @@ enum Theme {
         static let researchMode = Color.blue
         static let searchMode = Color.teal
         static let pinned = Color.orange
+        // compatibility badges (FitBadge)
+        static let fitGood = Color.green
+        static let fitWarn = Color.orange
+        static let fitBad = Color.red
     }
 
     enum Radius {

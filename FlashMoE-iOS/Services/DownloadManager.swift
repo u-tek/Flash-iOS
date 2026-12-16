@@ -8,6 +8,7 @@
 
 import Foundation
 import Observation
+import HubKit
 
 // MARK: - Download State
 
@@ -180,7 +181,7 @@ final class DownloadManager: NSObject, @unchecked Sendable {
 
         // Resolve the catalog entry
         if currentEntry == nil, let catalogId = activeDownload?.catalogId {
-            currentEntry = ModelCatalog.models.first { $0.id == catalogId }
+            currentEntry = ModelCatalog.all.first { $0.id == catalogId }
         }
         guard currentEntry != nil else {
             error = "Cannot find model in catalog"
@@ -238,7 +239,7 @@ final class DownloadManager: NSObject, @unchecked Sendable {
 
     func isModelDownloaded(_ catalogId: String) -> Bool {
         let dir = modelDirectory(for: catalogId)
-        return FlashMoEEngine.validateModel(at: dir.path)
+        return FlashMoEEngine.validateModel(at: dir.path) || LocalModelMarker.read(dir.path) != nil
     }
 
     func modelPath(for catalogId: String) -> String {
@@ -300,7 +301,19 @@ final class DownloadManager: NSObject, @unchecked Sendable {
             }
 
             // Validate the model
-            if !FlashMoEEngine.validateModel(at: dir.path) {
+            let filesPresent = entry.files.allSatisfy { FileManager.default.fileExists(atPath: dir.appendingPathComponent($0.filename).path) }
+            if entry.engine != .flashMoE {
+                if filesPresent {
+                    LocalModelMarker(repo: entry.repoId, runtime: entry.engine.rawValue, displayName: entry.displayName,
+                                     mainFile: entry.mainFile, vision: entry.vision).write(dir)
+                } else {
+                    error = "Download complete but some files are missing"
+                    state.status = .failed
+                    state.errorMessage = "Some files are missing — tap retry"
+                    activeDownload = state
+                    persistState()
+                }
+            } else if !FlashMoEEngine.validateModel(at: dir.path) {
                 error = "Download complete but model validation failed"
                 state.status = .failed
                 state.errorMessage = "Validation failed — some files may be corrupt"
@@ -317,6 +330,8 @@ final class DownloadManager: NSObject, @unchecked Sendable {
         let url = entry.downloadURL(for: file)
         var request = URLRequest(url: url)
         request.allowsCellularAccess = Self.allowCellular
+        // gated or private repos (the redirect to the file store is pre-signed)
+        if url.host() == "huggingface.co", let t = HuggingFace.token { request.setValue("Bearer \(t)", forHTTPHeaderField: "Authorization") }
         DiagnosticsCenter.shared.log("download: start \(file.filename) (\(file.sizeBytes) bytes, cellular \(Self.allowCellular))")
         let task = backgroundSession.downloadTask(with: request)
         task.taskDescription = file.filename
@@ -363,7 +378,7 @@ final class DownloadManager: NSObject, @unchecked Sendable {
         }
 
         activeDownload = state
-        currentEntry = ModelCatalog.models.first { $0.id == state.catalogId }
+        currentEntry = ModelCatalog.all.first { $0.id == state.catalogId }
 
         if let entry = currentEntry {
             totalBytes = entry.totalSizeBytes

@@ -1,0 +1,183 @@
+/*
+ * LocalModelProvider.swift — MLX and GGUF models downloaded from Hugging Face,
+ * as chat providers (the Flash-MoE engine has its own, LocalEngineProvider).
+ *
+ * Only one on-device model is held in memory at a time: starting one of these
+ * unloads the Flash-MoE engine and the other runner first. MLX models get the
+ * chat's tools (when the model's template supports them) and, for vision models,
+ * its images; GGUF models get text (attachments as their extracted text).
+ * Each reply's decoding speed is recorded for the model's badge (ModelSpeeds).
+ */
+
+import Foundation
+import HubKit
+import LocalEngines
+
+@MainActor
+enum OnDeviceRuntimes {
+    /// Frees whatever the MLX and llama.cpp runners hold.
+    static func unloadAll() async {
+        await MLXRunner.shared.unload()
+        await LlamaRunner.shared.unload()
+    }
+
+    /// Frees everything, Flash-MoE included (before loading another model).
+    static func unloadAll(except keep: ModelRuntime, engine: FlashMoEEngine) async {
+        if keep != .flashMoE, engine.state == .ready || engine.modelInfo != nil { engine.unloadModel() }
+        if keep != .mlx { await MLXRunner.shared.unload() }
+        if keep != .gguf { await LlamaRunner.shared.unload() }
+    }
+}
+
+final class LocalModelProvider: ChatProvider, @unchecked Sendable {
+    static let contextTokens = 4096
+
+    let model: LocalModel
+    let engine: FlashMoEEngine
+
+    init(model: LocalModel, engine: FlashMoEEngine) {
+        self.model = model; self.engine = engine
+    }
+
+    var supportsTools: Bool { model.engine == .mlx }
+
+    func stream(_ request: ChatRequest) -> AsyncThrowingStream<ChatEvent, Error> {
+        AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    try await self.run(request, continuation)
+                    continuation.finish()
+                } catch is CancellationError {
+                    continuation.yield(.done(.cancelled))
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    /// Collects a reply's events from the runner's callback.
+    private final class Collector: @unchecked Sendable {
+        let continuation: AsyncThrowingStream<ChatEvent, Error>.Continuation
+        var splitter = ThinkSplitter()
+        var calledTools = false
+        var generated = 0
+        var prompt = 0
+        var tps = 0.0
+        var lastSpeed = Date.distantPast
+        var chunks = 0
+        let start = Date()
+
+        init(_ c: AsyncThrowingStream<ChatEvent, Error>.Continuation) { continuation = c }
+
+        func handle(_ ev: LocalEvent) {
+            switch ev {
+            case .text(let s):
+                for e in splitter.feed(s) { continuation.yield(e) }
+                chunks += 1
+                if Date().timeIntervalSince(lastSpeed) > 0.5 {
+                    let secs = Date().timeIntervalSince(start)
+                    if secs > 0 { continuation.yield(.speed(Double(chunks) / secs)) }
+                    lastSpeed = Date()
+                }
+            case .reasoning(let s):
+                continuation.yield(.reasoning(s))
+            case .toolCall(let c):
+                calledTools = true
+                continuation.yield(.toolCall(ToolCall(id: c.id ?? "call_\(UUID().uuidString.prefix(8))", name: c.name, argumentsJSON: c.argumentsJSON)))
+            case .stats(let p, let g, let t):
+                prompt = p; generated = g; tps = t
+            }
+        }
+
+        func finish() {
+            for e in splitter.finish() { continuation.yield(e) }
+        }
+    }
+
+    private func run(_ request: ChatRequest, _ continuation: AsyncThrowingStream<ChatEvent, Error>.Continuation) async throws {
+        await OnDeviceRuntimes.unloadAll(except: model.engine, engine: engine)
+        let messages = localMessages(request)
+        let maxTokens = request.maxTokens ?? 2048
+        let options = LocalOptions(maxTokens: maxTokens, temperature: Float(request.temperature ?? 0.7), topP: 0.95,
+                                   contextTokens: Self.contextTokens)
+        let collector = Collector(continuation)
+
+        switch model.engine {
+        case .mlx:
+            try await MLXRunner.shared.load(URL(fileURLWithPath: model.path))
+            let tools = request.tools.isEmpty ? nil : request.tools.map(Self.toolSpec)
+            try await MLXRunner.shared.generate(messages, tools: tools, options: options) { collector.handle($0) }
+        case .gguf:
+            guard let file = model.mainFile else { throw ProviderError("This GGUF download has no model file.") }
+            try await LlamaRunner.shared.load((model.path as NSString).appendingPathComponent(file), contextTokens: Self.contextTokens)
+            try await LlamaRunner.shared.generate(messages, options: options) { collector.handle($0) }
+        case .flashMoE:
+            throw ProviderError("Flash-MoE models run on their own engine.")
+        }
+        collector.finish()
+
+        let cancelled = Task.isCancelled
+        if collector.tps > 0 { continuation.yield(.speed(collector.tps)) }
+        continuation.yield(.usage(Usage(inputTokens: collector.prompt, outputTokens: collector.generated)))
+        if !cancelled, collector.generated >= 16 {
+            let estimate = ModelFit.tokensPerSecond(model.spec, on: DeviceProfile.current)
+            ModelSpeeds.record(model.key, runtime: model.engine, tps: collector.tps, estimate: estimate)
+        }
+        continuation.yield(.done(cancelled ? .cancelled
+                                 : collector.calledTools ? .toolUse
+                                 : collector.generated >= maxTokens ? .maxTokens : .endTurn))
+    }
+
+    private func localMessages(_ request: ChatRequest) -> [LocalMessage] {
+        var out: [LocalMessage] = []
+        if let s = request.system, !s.isEmpty { out.append(LocalMessage(role: "system", content: s)) }
+        let readsImages = model.engine == .mlx && model.vision
+        for m in request.messages {
+            switch m.role {
+            case .user:
+                var text = m.text
+                var images: [URL] = []
+                for a in m.attachments {
+                    if readsImages, a.kind == .image {
+                        images.append(AttachmentStore.url(a))
+                    } else {
+                        text += (text.isEmpty ? "" : "\n\n") + AttachmentText.inline(a)
+                    }
+                }
+                out.append(LocalMessage(role: "user", content: text, images: images))
+            case .assistant:
+                out.append(LocalMessage(role: "assistant", content: m.text,
+                                        toolCalls: m.toolCalls.map { LocalToolCall(id: $0.id, name: $0.name, argumentsJSON: $0.argumentsJSON) }))
+            case .tool:
+                for r in m.toolResults {
+                    out.append(LocalMessage(role: "tool", content: r.content, toolCallId: r.callId, toolName: r.name))
+                }
+            default:
+                break
+            }
+        }
+        return out
+    }
+
+    /// A tool in the OpenAI-style shape chat templates expect.
+    static func toolSpec(_ t: ToolSpec) -> [String: any Sendable] {
+        ["type": "function",
+         "function": ["name": t.name, "description": t.description, "parameters": sendable(t.parameters)] as [String: any Sendable]]
+    }
+
+    static func sendable(_ v: JSONValue) -> any Sendable {
+        switch v {
+        case .string(let s): return s
+        case .number(let n):
+            if n.rounded() == n && abs(n) < 1e15 { return Int(n) }
+            return n
+        case .bool(let b): return b
+        case .array(let a): return a.map(sendable)
+        case .object(let o): return o.mapValues(sendable)
+        default: return Optional<String>.none as any Sendable
+        }
+    }
+}

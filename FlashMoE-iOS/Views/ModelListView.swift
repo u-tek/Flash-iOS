@@ -6,6 +6,7 @@
  */
 
 import SwiftUI
+import HubKit
 
 // MARK: - Local Model Entry
 
@@ -17,6 +18,38 @@ struct LocalModel: Identifiable {
     let hasTiered: Bool
     let has4bit: Bool
     let has2bit: Bool
+    var engine: ModelRuntime = .flashMoE
+    /// MLX / GGUF downloads: where it came from, the GGUF file to load, whether it reads images.
+    var repo: String? = nil
+    var mainFile: String? = nil
+    var vision: Bool = false
+
+    /// The folder's name: the key for measured speeds.
+    var key: String { (path as NSString).lastPathComponent }
+
+    var spec: ModelSpec {
+        let named = ModelFit.params(fromName: repo ?? name)
+        var weights = sizeBytes
+        var resident: UInt64? = nil
+        if engine == .flashMoE {
+            let attrs = try? FileManager.default.attributesOfItem(atPath: (path as NSString).appendingPathComponent("model_weights.bin"))
+            resident = (attrs?[.size] as? NSNumber)?.uint64Value
+        }
+        if engine == .gguf, let f = mainFile {
+            let attrs = try? FileManager.default.attributesOfItem(atPath: (path as NSString).appendingPathComponent(f))
+            weights = (attrs?[.size] as? NSNumber)?.uint64Value ?? sizeBytes
+        }
+        return ModelSpec(runtime: engine, totalParams: named.total, activeParams: named.active,
+                         weightBytes: weights, residentBytes: resident,
+                         contextTokens: engine == .flashMoE ? 8192 : 4096)
+    }
+
+    /// This model's badge on this phone.
+    var fit: FitEstimate {
+        let spec = spec
+        return ModelFit.estimate(spec, on: DeviceProfile.current, calibration: ModelSpeeds.calibration(engine),
+                                 measuredTPS: ModelSpeeds.measured(key), checkDisk: false)
+    }
 
     var sizeMB: Double { Double(sizeBytes) / 1_048_576 }
     var sizeGB: Double { sizeMB / 1024 }
@@ -34,6 +67,7 @@ struct ModelListView: View {
     @AppStorage("chatTemplateEnabled") private var chatTemplateEnabled: Bool = true
     @AppStorage(QwenPrompt.effortKey) private var reasoningEffort: String = QwenPrompt.defaultEffort
     @AppStorage("allowCellularDownload") private var allowCellularDownload: Bool = false
+    @State private var catalog: [CatalogEntry] = ModelCatalog.all
     private let downloadManager = DownloadManager.shared
 
     var body: some View {
@@ -66,14 +100,17 @@ struct ModelListView: View {
                 Section("On Device") {
                     ForEach(localModels) { model in
                         ModelRow(model: model, isLoading: engine.state == .loading && selectedModel?.id == model.id)
-                            .onTapGesture { loadModel(model) }
+                            .onTapGesture { if model.engine == .flashMoE { loadModel(model) } }
+                            .swipeActions {
+                                Button("Delete", role: .destructive) { deleteLocal(model) }
+                            }
                     }
                 }
             }
 
             // Download section
-            Section("Download from HuggingFace") {
-                ForEach(ModelCatalog.models) { entry in
+            Section {
+                ForEach(catalog) { entry in
                     let hasActiveDownload = downloadManager.activeDownload?.catalogId == entry.id
                         && downloadManager.activeDownload?.status != .complete
                     ModelDownloadRow(
@@ -81,7 +118,22 @@ struct ModelListView: View {
                         downloadManager: downloadManager,
                         isDownloaded: !hasActiveDownload && downloadManager.isModelDownloaded(entry.id)
                     )
+                    .swipeActions {
+                        if entry.id.hasPrefix("hf-") && !hasActiveDownload {
+                            Button("Remove", role: .destructive) {
+                                CustomModels.remove(entry.id)
+                                catalog = ModelCatalog.all
+                            }
+                        }
+                    }
                 }
+                NavigationLink { ModelBrowserView(onAdded: { catalog = ModelCatalog.all }) } label: {
+                    Label("Find on Hugging Face", systemImage: "magnifyingglass")
+                }
+            } header: {
+                Text("Download from Hugging Face")
+            } footer: {
+                Text("Search Hugging Face for MLX, GGUF or Flash-MoE models; each shows whether it runs on this phone and about how fast. Swipe an added model to remove it from this list (downloaded files stay until you delete the model above).")
             }
 
             Section {
@@ -144,7 +196,7 @@ struct ModelListView: View {
                 DiagnosticsButton()
             }
         }
-        .onAppear { scanForModels() }
+        .onAppear { scanForModels(); catalog = ModelCatalog.all }
         .refreshable { scanForModels() }
         .onChange(of: downloadManager.activeDownload?.status) { _, newStatus in
             if newStatus == .complete {
@@ -178,6 +230,15 @@ struct ModelListView: View {
                 localModels = models
                 isScanning = false
             }
+        }
+    }
+
+    private func deleteLocal(_ model: LocalModel) {
+        if engine.loadedPath == model.path { engine.unloadModel() }
+        Task { @MainActor in
+            await OnDeviceRuntimes.unloadAll()
+            try? FileManager.default.removeItem(atPath: model.path)
+            localModels.removeAll { $0.path == model.path }
         }
     }
 
@@ -215,6 +276,12 @@ struct ModelRow: View {
                     .font(.headline)
 
                 HStack(spacing: 8) {
+                    if model.engine != .flashMoE {
+                        QuantBadge(text: model.engine.label, color: .purple)
+                    }
+                    if model.vision {
+                        QuantBadge(text: "Vision", color: .teal)
+                    }
                     if model.hasTiered {
                         QuantBadge(text: "Tiered", color: .green)
                     } else if model.has4bit {
@@ -225,6 +292,12 @@ struct ModelRow: View {
 
                     Text(String(format: "%.1f GB", model.sizeGB))
                         .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                FitBadge(fit: model.fit)
+                if model.engine != .flashMoE {
+                    Text("Pick it from the model menu in any chat.")
+                        .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -292,6 +365,14 @@ enum ModelScanner {
             var isDir: ObjCBool = false
             guard fm.fileExists(atPath: fullPath, isDirectory: &isDir), isDir.boolValue else { continue }
 
+            // MLX and GGUF downloads carry a marker written when they finished
+            if let marker = LocalModelMarker.read(fullPath), let rt = ModelRuntime(rawValue: marker.runtime) {
+                excludeFromBackup(URL(fileURLWithPath: fullPath))
+                models.append(LocalModel(name: marker.displayName, path: fullPath, sizeBytes: directorySize(at: fullPath),
+                                         hasTiered: false, has4bit: false, has2bit: false, engine: rt,
+                                         repo: marker.repo, mainFile: marker.mainFile, vision: marker.vision ?? false))
+                continue
+            }
             let valid = FlashMoEEngine.validateModel(at: fullPath)
             if !valid {
                 // Debug: show why validation failed
