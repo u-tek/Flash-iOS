@@ -1,0 +1,97 @@
+import XCTest
+@testable import HubKit
+
+/// Replays scripted event lists, one per call, and records the requests.
+final class ScriptedProvider: ChatProvider, @unchecked Sendable {
+    var scripts: [[ChatEvent]]
+    var requests: [ChatRequest] = []
+    init(_ scripts: [[ChatEvent]]) { self.scripts = scripts }
+    func stream(_ request: ChatRequest) -> AsyncThrowingStream<ChatEvent, Error> {
+        requests.append(request)
+        let events = scripts.isEmpty ? [.text("?"), .done(.endTurn)] : scripts.removeFirst()
+        return AsyncThrowingStream { c in
+            for e in events { c.yield(e) }
+            c.finish()
+        }
+    }
+}
+
+struct EchoTool: AgentTool {
+    var spec: ToolSpec { ToolSpec(name: "echo", description: "Echo", parameters: ["type": "object"]) }
+    func run(_ arguments: JSONValue, context: ToolContext) async throws -> ToolOutput {
+        ToolOutput("echo: \(arguments["text"]?.stringValue ?? "")")
+    }
+}
+
+struct ApprovalTool: AgentTool {
+    var spec: ToolSpec { ToolSpec(name: "delete", description: "Delete", parameters: ["type": "object"]) }
+    var needsApproval: Bool { true }
+    func run(_ arguments: JSONValue, context: ToolContext) async throws -> ToolOutput { ToolOutput("deleted") }
+}
+
+final class AgentTests: XCTestCase {
+    func collect(_ s: AsyncThrowingStream<AgentEvent, Error>) async throws -> [Message] {
+        var last: [Message] = []
+        for try await e in s { if case .messages(let m) = e { last = m } }
+        return last
+    }
+
+    func testToolLoop() async throws {
+        let p = ScriptedProvider([
+            [.text("Let me check."), .toolCall(ToolCall(id: "c1", name: "echo", argumentsJSON: "{\"text\":\"hi\"}")),
+             .toolCall(ToolCall(id: "c2", name: "nope", argumentsJSON: "{}")), .done(.toolUse)],
+            [.text("Done: hi"), .usage(Usage(inputTokens: 3, outputTokens: 2)), .done(.endTurn)],
+        ])
+        let msgs = try await collect(Agent.run(provider: p, request: ChatRequest(model: "m", messages: [.user("go")], tools: [EchoTool().spec]),
+                                                tools: [EchoTool()], modelLabel: "M", context: ToolContext(conversationId: UUID()),
+                                                saveImage: { _, _ in nil }, approve: { _ in true }))
+        XCTAssertEqual(msgs.count, 3)
+        XCTAssertEqual(msgs[0].text, "Let me check.")
+        XCTAssertEqual(msgs[0].toolCalls.count, 2)
+        XCTAssertEqual(msgs[1].role, .tool)
+        XCTAssertEqual(msgs[1].toolResults.map(\.content), ["echo: hi", "Unknown tool nope."])
+        XCTAssertEqual(msgs[1].toolResults.map(\.isError), [false, true])
+        XCTAssertEqual(msgs[2].text, "Done: hi")
+        XCTAssertEqual(msgs[2].usage, Usage(inputTokens: 3, outputTokens: 2))
+        XCTAssertEqual(msgs[2].modelLabel, "M")
+        // the second request carries the first turn and the tool results
+        XCTAssertEqual(p.requests.count, 2)
+        XCTAssertEqual(p.requests[1].messages.map(\.role), [.user, .assistant, .tool])
+    }
+
+    func testApprovalDenied() async throws {
+        let p = ScriptedProvider([
+            [.toolCall(ToolCall(id: "c1", name: "delete", argumentsJSON: "{}")), .done(.toolUse)],
+            [.text("ok"), .done(.endTurn)],
+        ])
+        let msgs = try await collect(Agent.run(provider: p, request: ChatRequest(model: "m", messages: [.user("x")]),
+                                                tools: [ApprovalTool()], modelLabel: nil, context: ToolContext(conversationId: UUID()),
+                                                saveImage: { _, _ in nil }, approve: { _ in false }))
+        XCTAssertEqual(msgs[1].toolResults.first?.content, "The user declined this action.")
+    }
+
+    func testMaxStepsDropsToolsOnLastStep() async throws {
+        let loop: [ChatEvent] = [.toolCall(ToolCall(id: "c", name: "echo", argumentsJSON: "{}")), .done(.toolUse)]
+        let p = ScriptedProvider([loop, loop, [.text("final"), .done(.endTurn)]])
+        let msgs = try await collect(Agent.run(provider: p, request: ChatRequest(model: "m", messages: [.user("x")]),
+                                                tools: [EchoTool()], modelLabel: nil, context: ToolContext(conversationId: UUID()),
+                                                maxSteps: 3, saveImage: { _, _ in nil }, approve: { _ in true }))
+        XCTAssertEqual(p.requests.last?.tools.count, 0)
+        XCTAssertEqual(msgs.last?.text, "final")
+    }
+
+    func testThinkSplitter() {
+        var s = ThinkSplitter(startInside: true)
+        var evs: [ChatEvent] = []
+        for chunk in ["I should", " answer.</thi", "nk>\n\nThe ans", "wer <", "b>is</b> 4"] { evs += s.feed(chunk) }
+        evs += s.finish()
+        let reasoning = evs.compactMap { if case .reasoning(let r) = $0 { return r }; return nil }.joined()
+        let text = evs.compactMap { if case .text(let t) = $0 { return t }; return nil }.joined()
+        XCTAssertEqual(reasoning, "I should answer.")
+        XCTAssertEqual(text, "\n\nThe answer <b>is</b> 4")
+
+        var s2 = ThinkSplitter()
+        let e2 = s2.feed("<think>x</think>y") + s2.finish()
+        XCTAssertEqual(e2, [.reasoning("x"), .text("y")])
+    }
+}

@@ -1,0 +1,29 @@
+# Unit tests for HubKit (the app's provider/markdown/agent logic). Free on public repos.
+name: HubKit tests
+
+on:
+  push:
+    branches: ['**']
+    paths: ['FlashMoE-iOS/HubKit/**', '.github/workflows/hubkit-test.yml']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: hubkit-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: swift test
+        working-directory: FlashMoE-iOS/HubKit
+        run: |
+          swift --version
+          set -o pipefail
+          swift test 2>&1 | tee test.log | grep -vE "^\[[0-9]+/[0-9]+\] (Compiling|Emitting|Write|Planning)" | tail -150
