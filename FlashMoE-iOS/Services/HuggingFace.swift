@@ -75,11 +75,28 @@ enum HuggingFace {
         }
     }
 
+    /// Whether a catalog model can be downloaded: a GitHub-hosted one by fetching the first
+    /// byte of its first file, a Hugging Face one with repoStatus. (Not HEAD: GitHub redirects
+    /// release files to a link signed for GET only, which answers HEAD with 401.)
+    static func availability(of entry: CatalogEntry) async -> RepoStatus {
+        guard entry.downloadBase != nil, let first = entry.files.first else { return await repoStatus(entry.repoId) }
+        var r = URLRequest(url: entry.downloadURL(for: first))
+        r.setValue("bytes=0-0", forHTTPHeaderField: "Range")
+        r.timeoutInterval = 15
+        guard let (_, resp) = try? await URLSession.shared.data(for: r),
+              let http = resp as? HTTPURLResponse else { return .unknown }
+        switch http.statusCode {
+        case 200...299: return .available
+        case 404: return .missing
+        default: return .unknown
+        }
+    }
+
     /// Plain words for a failed file download.
-    static func describe(status: Int, file: String) -> String {
+    static func describe(status: Int, file: String, source: String = "Hugging Face") -> String {
         switch status {
         case 401, 404:
-            return "This model isn't on Hugging Face (\(file) not found). It may not be uploaded yet, or it's private."
+            return "This model isn't on \(source) (\(file) not found). It may not be uploaded yet, or it's private."
         case 403:
             return "Hugging Face wants permission for this model: accept its terms on huggingface.co and save your token in Find on Hugging Face."
         case 429:

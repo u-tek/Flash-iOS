@@ -1,18 +1,18 @@
-# Convert Qwen/Qwen4-35B-A3B (BF16, ~114 GB) into Flash-MoE files and upload them
-# to a Hugging Face model repo, from GitHub-hosted runners (free on public repos).
+# Convert Qwen/Qwen4-35B-A3B (BF16, ~114 GB) into Flash-MoE files and publish them
+# as assets of a GitHub release in this repo (tag model-qwen4-35b-a3b), from
+# GitHub-hosted runners (free on public repos). No Hugging Face account or token:
+# the source checkpoint is public and the upload uses the workflow's own token.
 #
 # Each job streams its slice of the checkpoint from Hugging Face with HTTP range
 # reads, converts it and uploads every file as soon as it is written (then deletes
 # it locally), so a runner never needs more than a few GB of disk. Jobs skip
-# files already present in the target repo with the right size, so a failed run
-# can simply be re-run.
-#
-# Needs the repository secret HF_TOKEN (a Hugging Face token with write access).
+# files already in the release with the right size, so a failed run can simply
+# be re-run. Release assets are flat: packed_experts/layer_00.bin is published as
+# packed_experts__layer_00.bin (the app maps the names back).
 #
 # Start it from the Actions tab, by pushing to the branch claude/qwen4-convert, or by
-# pushing a tag named qwen4-convert-<anything>.
-# Without a target_repo input it uploads to the HF_REPO repository variable, else to
-# <token owner>/Qwen4-35B-A3B-FlashMoE.
+# pushing a tag named qwen4-convert-<anything>. Giving target_repo uploads to that
+# Hugging Face repo instead (needs the HF_TOKEN secret).
 name: Qwen4 convert + upload
 
 on:
@@ -22,7 +22,7 @@ on:
   workflow_dispatch:
     inputs:
       target_repo:
-        description: Hugging Face repo to upload into (empty = <token owner>/Qwen4-35B-A3B-FlashMoE)
+        description: Optional Hugging Face repo to upload into instead of the GitHub release (needs HF_TOKEN)
         required: false
       source_repo:
         description: Source checkpoint
@@ -37,10 +37,31 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: read
+  contents: write   # create the model release and upload its files
+
+env:
+  RELEASE_TAG: model-qwen4-35b-a3b
 
 jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create the model release if it doesn't exist
+        if: ${{ !inputs.target_repo }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $RELEASE_TAG exists"
+          else
+            # --latest=false and --prerelease keep releases/latest pointing at the newest app build.
+            gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --latest=false --prerelease --title "Qwen4-35B-A3B for Flash-MoE (model files)" \
+              --notes "Model files the app downloads (Qwen4-35B-A3B, Apache 2.0, converted to Flash-MoE: 4-bit experts, n-gram table on storage). Not an app build."
+          fi
+
   convert:
+    needs: release
     runs-on: ubuntu-latest
     timeout-minutes: 300
     strategy:
@@ -58,7 +79,8 @@ jobs:
     name: ${{ matrix.name }}
     env:
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
-      TARGET: ${{ inputs.target_repo || vars.HF_REPO }}
+      GH_TOKEN: ${{ github.token }}
+      TARGET: ${{ inputs.target_repo }}
       SOURCE: ${{ inputs.source_repo || 'Qwen/Qwen4-35B-A3B' }}
       PRIVATE: ${{ inputs.private || 'false' }}
     steps:
@@ -68,24 +90,20 @@ jobs:
           python-version: '3.12'
       - name: Install
         run: pip install numpy huggingface_hub
-      - name: Check inputs
-        run: |
-          if [ -z "$HF_TOKEN" ]; then echo "::error::Add the HF_TOKEN repository secret (Hugging Face token with write access)"; exit 1; fi
-          if [ -z "$TARGET" ]; then
-            owner=$(python -c "from huggingface_hub import whoami; print(whoami()['name'])") || {
-              echo "::error::HF_TOKEN was rejected by Hugging Face"; exit 1; }
-            TARGET="$owner/Qwen4-35B-A3B-FlashMoE"
-            echo "TARGET=$TARGET" >> "$GITHUB_ENV"
-          fi
-          case "$TARGET" in */*) ;; *) echo "::error::target_repo must look like owner/name"; exit 1;; esac
-          echo "Uploading to https://huggingface.co/$TARGET"
-          df -h . | tail -1
       - name: Convert and upload
         run: |
-          extra=""
-          if [ "$PRIVATE" = "true" ]; then extra="--private"; fi
+          if [ -n "$TARGET" ]; then
+            if [ -z "$HF_TOKEN" ]; then echo "::error::Uploading to Hugging Face needs the HF_TOKEN secret"; exit 1; fi
+            extra="--upload-repo $TARGET"
+            if [ "$PRIVATE" = "true" ]; then extra="$extra --private"; fi
+            echo "Uploading to https://huggingface.co/$TARGET"
+          else
+            extra="--upload-release $RELEASE_TAG --gh-repo $GITHUB_REPOSITORY"
+            echo "Uploading to https://github.com/$GITHUB_REPOSITORY/releases/tag/$RELEASE_TAG"
+          fi
+          df -h . | tail -1
           python tools/qwen4/convert_qwen4.py --src "$SOURCE" --out work ${{ matrix.args }} \
-            --upload-repo "$TARGET" --delete-uploaded --threads 16 $extra
+            --delete-uploaded --threads 16 $extra
       - name: Quantization report
         if: always()
         run: cat work/quant_report.json 2>/dev/null || true

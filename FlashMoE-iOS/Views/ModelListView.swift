@@ -68,7 +68,7 @@ struct ModelListView: View {
     @AppStorage(QwenPrompt.effortKey) private var reasoningEffort: String = QwenPrompt.defaultEffort
     @AppStorage("allowCellularDownload") private var allowCellularDownload: Bool = false
     @State private var catalog: [CatalogEntry] = ModelCatalog.all
-    /// Whether each catalog repo is on Hugging Face (one small API call per repo).
+    /// Whether each catalog model can be downloaded, by entry id (one small request each).
     @State private var repoStatus: [String: HuggingFace.RepoStatus] = [:]
     private let downloadManager = DownloadManager.shared
 
@@ -119,7 +119,7 @@ struct ModelListView: View {
                         entry: entry,
                         downloadManager: downloadManager,
                         isDownloaded: !hasActiveDownload && downloadManager.isModelDownloaded(entry.id),
-                        availability: repoStatus[entry.repoId] ?? .unknown
+                        availability: repoStatus[entry.id] ?? .unknown
                     )
                     .swipeActions {
                         if entry.id.hasPrefix("hf-") && !hasActiveDownload {
@@ -200,7 +200,7 @@ struct ModelListView: View {
             }
         }
         .onAppear { scanForModels(); catalog = ModelCatalog.all }
-        .task(id: catalog.map(\.repoId)) { await checkRepos() }
+        .task(id: catalog.map(\.id)) { await checkRepos() }
         .refreshable { scanForModels(); repoStatus = [:]; await checkRepos() }
         .onChange(of: downloadManager.activeDownload?.status) { _, newStatus in
             if newStatus == .complete {
@@ -224,13 +224,13 @@ struct ModelListView: View {
         .padding(.vertical)
     }
 
-    /// Ask Hugging Face once per catalog repo whether it can be downloaded, so a model that
-    /// isn't uploaded yet says so instead of failing with an HTTP error.
+    /// Ask once per catalog model whether it can be downloaded, so a model that isn't
+    /// uploaded yet says so instead of failing with an HTTP error.
     private func checkRepos() async {
-        let repos = Set(catalog.map(\.repoId)).filter { repoStatus[$0] == nil || repoStatus[$0] == .unknown }
+        let entries = catalog.filter { repoStatus[$0.id] == nil || repoStatus[$0.id] == .unknown }
         await withTaskGroup(of: (String, HuggingFace.RepoStatus).self) { group in
-            for repo in repos { group.addTask { (repo, await HuggingFace.repoStatus(repo)) } }
-            for await (repo, status) in group { repoStatus[repo] = status }
+            for entry in entries { group.addTask { (entry.id, await HuggingFace.availability(of: entry)) } }
+            for await (id, status) in group { repoStatus[id] = status }
         }
     }
 

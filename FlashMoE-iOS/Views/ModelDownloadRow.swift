@@ -103,7 +103,7 @@ struct ModelDownloadRow: View {
 
     private var availabilityNote: String? {
         switch availability {
-        case .missing: return "Not uploaded to Hugging Face yet."
+        case .missing: return "Not uploaded to \(entry.sourceName) yet."
         case .needsAccess: return "Needs a Hugging Face token with access to \(entry.repoId)."
         default: return nil
         }
@@ -187,7 +187,7 @@ struct ModelDownloadRow: View {
 
     private var failedMessage: String? {
         if availability == .missing {
-            return "This model isn't uploaded to Hugging Face yet. Tap ✕ to clear this."
+            return "This model isn't uploaded to \(entry.sourceName) yet. Tap ✕ to clear this."
         }
         if let m = downloadManager.activeDownload?.errorMessage { return m }
         return downloadManager.error

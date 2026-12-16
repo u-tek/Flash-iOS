@@ -149,6 +149,70 @@ def decode(raw: bytes, dtype: str, shape) -> np.ndarray:
 # Uploader
 # ----------------------------------------------------------------------------
 
+class ReleaseUploader:
+    """Uploads finished files as assets of a GitHub release (no Hugging Face account needed).
+
+    Asset names are flat, so "packed_experts/layer_00.bin" becomes "packed_experts__layer_00.bin";
+    the app maps the names back. Uses the gh CLI with GITHUB_TOKEN (the workflow's own token).
+    Every asset must stay under GitHub's 2 GiB limit per file.
+    """
+
+    def __init__(self, tag: str, repo: str, delete: bool):
+        import subprocess
+        self.sp = subprocess
+        self.tag, self.repo, self.delete = tag, repo, delete
+        self.remote_sizes: dict[str, int] = {}
+        out = self._gh("api", "--paginate", f"repos/{repo}/releases/tags/{tag}", "--jq", ".id", check=False)
+        if not out.strip():
+            raise RuntimeError(f"release {tag} not found in {repo} (the workflow creates it first)")
+        rid = out.split()[0]
+        assets = self._gh("api", "--paginate", f"repos/{repo}/releases/{rid}/assets?per_page=100",
+                          "--jq", r'.[] | "\(.name)\t\(.size)\t\(.state)"')
+        for line in assets.splitlines():
+            name, size, state = line.split("\t")
+            if state == "uploaded":
+                self.remote_sizes[name] = int(size)
+        log(f"upload target release {tag}: {len(self.remote_sizes)} files already present")
+
+    def _gh(self, *args, check=True) -> str:
+        r = self.sp.run(["gh", *args], capture_output=True, text=True)
+        if check and r.returncode != 0:
+            raise RuntimeError(f"gh {' '.join(args[:3])} failed: {r.stderr.strip()}")
+        return r.stdout
+
+    @staticmethod
+    def asset(rel: str) -> str:
+        return rel.replace("/", "__")
+
+    def done(self, rel: str, expected_size: int | None) -> bool:
+        return expected_size is not None and self.remote_sizes.get(self.asset(rel)) == expected_size
+
+    def push(self, out_dir: Path, rel: str):
+        path = out_dir / rel
+        size = path.stat().st_size
+        if size >= 2 * 1024 ** 3:
+            raise RuntimeError(f"{rel} is {size} bytes; GitHub release assets must be under 2 GiB")
+        name = self.asset(rel)
+        staged = out_dir / ".upload" / name
+        staged.parent.mkdir(exist_ok=True)
+        os.replace(path, staged)          # the asset takes the file's name
+        for attempt in range(6):
+            r = self.sp.run(["gh", "release", "upload", self.tag, str(staged), "--repo", self.repo, "--clobber"],
+                            capture_output=True, text=True)
+            if r.returncode == 0:
+                break
+            log(f"upload {rel} failed ({r.stderr.strip()[:200]}); retrying")
+            time.sleep(30 * (attempt + 1))
+        else:
+            raise RuntimeError(f"upload of {rel} failed")
+        self.remote_sizes[name] = size
+        if self.delete:
+            staged.unlink()
+        else:
+            os.replace(staged, path)
+        log(f"uploaded {rel} as {name}")
+
+
 class Uploader:
     def __init__(self, repo: str | None, token: str | None, delete: bool, private: bool):
         self.repo = repo
@@ -280,6 +344,9 @@ def main():
     ap.add_argument("--ngram-chunk-rows", type=int, default=1 << 18)
     ap.add_argument("--threads", type=int, default=8)
     ap.add_argument("--upload-repo", default=None, help="HF repo to upload into (needs HF_TOKEN)")
+    ap.add_argument("--upload-release", default=None,
+                    help="GitHub release tag to upload into instead (uses gh and GITHUB_TOKEN; repo from --gh-repo)")
+    ap.add_argument("--gh-repo", default=os.environ.get("GITHUB_REPOSITORY"))
     ap.add_argument("--private", action="store_true")
     ap.add_argument("--delete-uploaded", action="store_true")
     args = ap.parse_args()
@@ -290,7 +357,10 @@ def main():
     parts = set(args.parts.split(","))
 
     src = Source(args.src, args.revision, token, args.threads)
-    up = Uploader(args.upload_repo, token, args.delete_uploaded, args.private)
+    if args.upload_release:
+        up = ReleaseUploader(args.upload_release, args.gh_repo, args.delete_uploaded)
+    else:
+        up = Uploader(args.upload_repo, token, args.delete_uploaded, args.private)
     pre, lm_head_name = find_prefix(src.index)
 
     cfg_root = json.loads(src._read_small("config.json"))
@@ -470,7 +540,7 @@ def main():
     if report:
         worst = sorted(report.items(), key=lambda kv: -kv[1])[:5]
         log("worst quantization errors:", ", ".join(f"{k}={v:.4f}" for k, v in worst))
-    up.push(out, "quant_report.json") if args.upload_repo and rep_path.exists() and not args.delete_uploaded else None
+    up.push(out, "quant_report.json") if (args.upload_repo or args.upload_release) and rep_path.exists() and not args.delete_uploaded else None
     log(f"done in {time.time() - t0:.0f}s, {src.bytes_read / 1e9:.1f} GB read")
 
 

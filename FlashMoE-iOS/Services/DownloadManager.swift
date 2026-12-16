@@ -417,7 +417,7 @@ extension DownloadManager: URLSessionDownloadDelegate {
             let statusCode = httpResponse.statusCode
             DispatchQueue.main.async { [weak self] in
                 guard let self, var state = self.activeDownload else { return }
-                self.error = HuggingFace.describe(status: statusCode, file: filename)
+                self.error = HuggingFace.describe(status: statusCode, file: filename, source: entry.sourceName)
                 DiagnosticsCenter.shared.recordError("download", self.error ?? "")
                 state.status = .failed
                 state.errorMessage = self.error

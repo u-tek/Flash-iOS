@@ -2,9 +2,11 @@
  * ModelCatalog.swift — Curated registry of downloadable pre-packed Flash-MoE models
  *
  * Each entry maps to a public HuggingFace repo containing pre-packed weights
- * ready for the Flash-MoE engine (config.json, model_weights.bin, packed_experts/).
+ * ready for the Flash-MoE engine (config.json, model_weights.bin, packed_experts/),
+ * or to a GitHub release of this app's repo (no account or token needed).
  *
- * Download URLs: https://huggingface.co/{repoId}/resolve/main/{filename}
+ * Download URLs: https://huggingface.co/{repoId}/resolve/main/{filename}, or for a
+ * release {downloadBase}/{filename with "/" written as "__"} (release files are flat).
  */
 
 import Foundation
@@ -33,6 +35,9 @@ struct CatalogEntry: Identifiable, Codable, Sendable {
     var mainFile: String? = nil
     /// Reads images (vision-language model).
     var vision: Bool? = nil
+    /// Set for models published as GitHub release assets instead of a Hugging Face repo:
+    /// https://github.com/<owner>/<repo>/releases/download/<tag>
+    var downloadBase: String? = nil
 
     var engine: ModelRuntime { runtime.flatMap(ModelRuntime.init(rawValue:)) ?? .flashMoE }
 
@@ -41,8 +46,14 @@ struct CatalogEntry: Identifiable, Codable, Sendable {
     }
 
     func downloadURL(for file: RepoFile) -> URL {
-        URL(string: "https://huggingface.co/\(repoId)/resolve/main/\(file.filename)")!
+        if let base = downloadBase {
+            return URL(string: "\(base)/\(file.filename.replacingOccurrences(of: "/", with: "__"))")!
+        }
+        return URL(string: "https://huggingface.co/\(repoId)/resolve/main/\(file.filename)")!
     }
+
+    /// Where the files come from, for people: "Hugging Face" or "GitHub".
+    var sourceName: String { downloadBase == nil ? "Hugging Face" : "GitHub" }
 }
 
 /// Written into a model's folder when its download finishes (Flash-MoE folders
@@ -117,15 +128,18 @@ enum ModelCatalog {
             totalSizeBytes: makeQwen4FileList().reduce(0) { $0 + $1.sizeBytes },
             quantization: "4-bit",
             expertLayers: 40,
-            files: makeQwen4FileList()
+            files: makeQwen4FileList(),
+            downloadBase: qwen4ReleaseURL
         ),
     ]
 
     /// Built-in models plus repos the user added from Hugging Face.
     static var all: [CatalogEntry] { models + CustomModels.entries }
 
-    /// Hugging Face repo that the qwen4-convert workflow uploads to.
-    static let qwen4RepoId = "u-tek/Qwen4-35B-A3B-FlashMoE"
+    /// The qwen4-convert workflow publishes the files as assets of this GitHub release
+    /// (free, and needs no Hugging Face account or token).
+    static let qwen4RepoId = "u-tek/Flash-iOS"
+    static let qwen4ReleaseURL = "https://github.com/u-tek/Flash-iOS/releases/download/model-qwen4-35b-a3b"
 
     // Rows per n-gram head (config.json flashmoe.ngram.head_vocab_sizes); 72 bytes per row
     // (128 dims, MLX 4-bit, group 64: 64 B packed + 2x2 B scales + 2x2 B biases).
