@@ -39,7 +39,10 @@ public enum Wire {
 
     /// Text attachments are sent inline as text.
     static func inlineText(_ a: Attachment, _ data: Data) -> String {
-        let body = String(decoding: data.prefix(400_000), as: UTF8.self)
+        guard let body = String(data: data.prefix(400_000), encoding: .utf8)
+                ?? (data.count > 400_000 ? String(decoding: data.prefix(400_000), as: UTF8.self) : nil) else {
+            return "[Attached file \(a.displayName): binary, \(data.count) bytes, contents not shown]"
+        }
         return "Attached file \(a.displayName):\n```\n\(body)\n```"
     }
 

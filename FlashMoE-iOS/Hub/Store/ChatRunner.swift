@@ -141,6 +141,14 @@ final class ChatRunner {
 
         task = Task { [weak self] in
             guard let self else { return }
+            // models that read only text get PDFs, photos and recordings as text
+            let toExtract = base.filter { $0.role == .user }.flatMap(\.attachments)
+                .filter { AttachmentText.needsExtraction($0, modelReadsFiles: resolved.supportsAttachments) }
+            if !toExtract.isEmpty {
+                self.status = "Reading attachments…"
+                for a in toExtract { await AttachmentText.prepare(a) }
+                self.status = LocalKVState.status
+            }
             let stream = Agent.run(provider: resolved.provider, request: request, tools: agentTools, modelLabel: resolved.label,
                                    context: ctx, maxSteps: 16,
                                    saveImage: { data, mime in AttachmentStore.save(data, mimeType: mime, displayName: "Generated image") },

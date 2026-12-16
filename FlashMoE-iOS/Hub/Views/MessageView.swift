@@ -240,7 +240,7 @@ struct AttachmentChip: View {
                 .frame(width: 72, height: 72)
                 .clipShape(RoundedRectangle(cornerRadius: 10))
         } else {
-            Label(attachment.displayName, systemImage: attachment.kind == .pdf ? "doc.richtext" : "doc.text")
+            Label(attachment.displayName, systemImage: AttachmentText.isMedia(attachment) ? "waveform" : attachment.kind == .pdf ? "doc.richtext" : "doc.text")
                 .font(.caption).lineLimit(1)
                 .padding(.horizontal, 10).padding(.vertical, 8)
                 .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))

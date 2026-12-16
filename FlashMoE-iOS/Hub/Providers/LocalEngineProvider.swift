@@ -80,9 +80,6 @@ final class LocalEngineProvider: ChatProvider, @unchecked Sendable {
     private func run(_ request: ChatRequest, _ continuation: AsyncThrowingStream<ChatEvent, Error>.Continuation) async throws {
         try await ensureLoaded()
         guard let last = request.messages.last, last.role == .user || last.role == .tool else { throw ProviderError("Nothing to answer.") }
-        if last.role == .user, !last.attachments.isEmpty, Self.userText(last).isEmpty {
-            throw ProviderError("The on-device model reads text only. Pick a cloud vision model for images and files.")
-        }
         let isQwen4 = engine.modelInfo?.isQwen4 ?? false
         let e = QwenPrompt.normalizedEffort(effort)
         if isQwen4 { flashmoe_set_reasoning_off(e == "off" ? 1 : 0) }
@@ -148,13 +145,12 @@ final class LocalEngineProvider: ChatProvider, @unchecked Sendable {
                                  : (count >= maxTokens ? .maxTokens : .endTurn)))
     }
 
-    /// User text, with text attachments inlined (the engine reads text only).
+    /// User text with attachments as text (the engine reads text only): text files
+    /// inline, PDFs, photos and recordings as their extracted text (AttachmentText).
     static func userText(_ m: Message) -> String {
         var s = m.text
-        for a in m.attachments where a.kind == .text {
-            if let d = AttachmentStore.data(a) {
-                s += "\n\nAttached file \(a.displayName):\n```\n\(String(decoding: d.prefix(60_000), as: UTF8.self))\n```"
-            }
+        for a in m.attachments {
+            s += (s.isEmpty ? "" : "\n\n") + AttachmentText.inline(a)
         }
         return s
     }

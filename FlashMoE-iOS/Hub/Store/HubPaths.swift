@@ -35,7 +35,14 @@ enum AttachmentStore {
 
     static func data(_ a: Attachment) -> Data? { try? Data(contentsOf: url(a)) }
 
-    static let loader: AttachmentLoader = { a in try? Data(contentsOf: HubPaths.attachments.appendingPathComponent(a.fileName)) }
+    /// File bytes for the cloud wire formats; recordings are sent as their transcript.
+    static let loader: AttachmentLoader = { a in
+        if a.mimeType.hasPrefix("audio/") || a.mimeType.hasPrefix("video/") {
+            let t = try? String(contentsOf: HubPaths.attachments.appendingPathComponent(a.fileName + ".txt"), encoding: .utf8)
+            return Data("Transcript:\n\(t ?? "(not transcribed)")".utf8)
+        }
+        return try? Data(contentsOf: HubPaths.attachments.appendingPathComponent(a.fileName))
+    }
 
     static func kind(for mime: String) -> Attachment.Kind {
         if mime.hasPrefix("image/") { return .image }

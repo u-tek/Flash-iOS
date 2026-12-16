@@ -269,6 +269,7 @@ struct Composer: View {
     @State private var showPhotos = false
     @State private var showFiles = false
     @State private var showCamera = false
+    @State private var showRecorder = false
     @State private var dictation = Dictation()
 
     var body: some View {
@@ -295,6 +296,7 @@ struct Composer: View {
                     Button("Photos", systemImage: "photo.on.rectangle") { showPhotos = true }
                     Button("Camera", systemImage: "camera") { showCamera = true }
                     Button("Files", systemImage: "folder") { showFiles = true }
+                    Button("Record audio", systemImage: "waveform.badge.mic") { showRecorder = true }
                     Divider()
                     Toggle(isOn: $imageMode) { Label("Create an image", systemImage: "paintbrush") }
                 } label: {
@@ -370,6 +372,13 @@ struct Composer: View {
                     }
                 }
             }
+        }
+        .sheet(isPresented: $showRecorder) {
+            RecorderSheet { a in
+                if let a { attachments.append(a) }
+                showRecorder = false
+            }
+            .presentationDetents([.medium])
         }
         .fullScreenCover(isPresented: $showCamera) {
             CameraPicker { img in
