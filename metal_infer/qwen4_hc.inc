@@ -250,7 +250,23 @@ static int hc_init(WeightFile *wf) {
 }
 
 // Start of a new sequence: clear the n-gram token history and the PLE conv history.
+// Test hook: FLASH_MOE_TRACE_TOKENS=<file> logs every token that enters layer 0, one per
+// line, and "R" at each sequence reset, so a reference can replay exactly what ran.
+static void hc_trace(int token) {
+    static FILE *f = NULL;
+    static int checked = 0;
+    if (!checked) {
+        checked = 1;
+        const char *p = getenv("FLASH_MOE_TRACE_TOKENS");
+        if (p && *p) f = fopen(p, "a");  // append: a test harness may log into the same file
+    }
+    if (!f) return;
+    if (token < 0) fputs("R\n", f); else fprintf(f, "%d\n", token);
+    fflush(f);
+}
+
 static void hc_reset_sequence(void) {
+    hc_trace(-1);
     g_hc.n_prev = 0;
     g_hc.hist_head = 0;
     g_hc.pending_token = -1;
@@ -448,6 +464,7 @@ static void hc_token_start(const float *embedding) {
         }
         tok = g_hc.eos;
     }
+    hc_trace(tok);
     hc_load_ngram_rows(tok);
 }
 

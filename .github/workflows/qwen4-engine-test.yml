@@ -6,6 +6,9 @@
 #      to Flash-MoE files, check the numpy reference, hand the files over.
 #   2. macOS:  build the CLI, run the same tokens through the GPU pipeline
 #      (hyper-connections, n-gram PLE, DeltaNet, attention, MoE) and compare.
+#      Then drive the iOS app's engine API (FlashMoEEngine.m) the way the app does:
+#      chat prompt, follow-up turns, reasoning off, reset, unload/reload, and a model
+#      with a missing n-gram file; replay the session through the numpy reference.
 #
 # Free on public repositories (GitHub-hosted runners). No secrets used.
 name: Qwen4 engine test
@@ -13,7 +16,7 @@ name: Qwen4 engine test
 on:
   push:
     branches: ['**']
-    paths: ['metal_infer/**', 'tools/qwen4/**', '.github/workflows/qwen4-engine-test.yml']
+    paths: ['metal_infer/**', 'tools/qwen4/**', 'FlashMoE-iOS/FlashMoEEngine/**', '.github/workflows/qwen4-engine-test.yml']
   workflow_dispatch:
 
 concurrency:
@@ -91,6 +94,30 @@ jobs:
           ./infer --model ../tiny_fm --ppl ../tiny_fm/tokens.bin --prompt-tokens ../tiny_fm/tokens.bin --cpu-linear > ../engine_cpulin.log 2>&1 || true
           . ../.venv/bin/activate
           python ../tools/qwen4/engine_check.py compare --dump ../engine_logits_cpulin.f32 --ref ../tiny_fm/ref_logits.npy || echo "::warning::--cpu-linear path differs (GPU path is what ships)"
+      - name: Build the app-engine harness (FlashMoEEngine.m, as compiled into the iOS app)
+        run: |
+          clang -O2 -fobjc-arc -DACCELERATE_NEW_LAPACK -Wno-everything \
+            -I metal_infer -I FlashMoE-iOS/FlashMoEEngine \
+            FlashMoE-iOS/FlashMoEEngine/FlashMoEEngine.m tools/qwen4/app_engine_harness.m \
+            -framework Metal -framework Foundation -framework Accelerate -lcompression -lpthread \
+            -o app_harness
+      - name: Run the app's engine API (chat turns, reset, reload, broken model)
+        run: |
+          # a copy of the model (symlinks) with one n-gram file missing
+          broken="$RUNNER_TEMP/broken_model"; mkdir -p "$broken/ngram"
+          for p in tiny_fm/*; do [ "$(basename "$p")" = ngram ] || ln -s "$PWD/$p" "$broken/"; done
+          for p in tiny_fm/ngram/*; do [ "$(basename "$p")" = head_15.bin ] || ln -s "$PWD/$p" "$broken/ngram/"; done
+          cd metal_infer
+          set +e
+          ../app_harness ../tiny_fm ../app_trace.txt "$broken" > ../app_engine.log 2>&1
+          rc=$?
+          set -e
+          grep -E "^(ok|FAIL|HARNESS|turn|after)" ../app_engine.log || tail -40 ../app_engine.log
+          exit $rc
+      - name: Replay the app session through the reference
+        run: |
+          . .venv/bin/activate
+          python tools/qwen4/app_check.py --model tiny_fm --trace app_trace.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -98,5 +125,7 @@ jobs:
           path: |
             engine.log
             engine_cpulin.log
+            app_engine.log
+            app_trace.txt
             metal_infer/build.log
           retention-days: 7

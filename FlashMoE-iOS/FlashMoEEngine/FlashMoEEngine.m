@@ -59,6 +59,8 @@ struct FlashMoEContext {
     // Conversation state (for KV cache reuse)
     int current_pos;               // sequence position for RoPE (persists across turns)
     int turn_count;                // 0 = fresh session, >0 = has history
+    int last_token;                // last sampled token of the previous turn: shown to the
+                                   // user but never fed through the model (-1 = none)
 
     // Generation stats
     double tokens_per_second;
@@ -105,8 +107,12 @@ static int g_flashmoe_reasoning_off = 0;
 
 void flashmoe_set_reasoning_off(int off) { g_flashmoe_reasoning_off = off ? 1 : 0; }
 
-static PromptTokens *flashmoe_tokenize_continuation_turn(const char *user_content) {
-    const char *prefix = "\n<|im_start|>user\n";
+// The previous turn's last sampled token (normally <|im_end|>) was shown but never fed
+// through the model, so the cached state ends inside the assistant reply. Feed that
+// token (if it was content) and <|im_end|> first, then the new user turn: the history
+// then reads exactly like the chat template's "...reply<|im_end|>\n<|im_start|>user\n...".
+static PromptTokens *flashmoe_tokenize_continuation_turn(const char *user_content, int last_token) {
+    const char *prefix = "<|im_end|>\n<|im_start|>user\n";
     const char *suffix = "<|im_end|>\n<|im_start|>assistant\n";
     if (g_cfg.hc_count > 1) {
         // Qwen4 chat encoding: the generation prompt always opens a think block
@@ -120,6 +126,15 @@ static PromptTokens *flashmoe_tokenize_continuation_turn(const char *user_conten
     snprintf(prompt, prompt_len, "%s%s%s", prefix, user_content, suffix);
     PromptTokens *pt = encode_prompt_text_to_tokens(prompt);
     free(prompt);
+    if (pt && last_token >= 0 && last_token != EOS_TOKEN_1 && last_token != EOS_TOKEN_2) {
+        uint32_t *ids = malloc((size_t)(pt->count + 1) * sizeof(uint32_t));
+        if (!ids) { free(pt->ids); free(pt); return NULL; }
+        ids[0] = (uint32_t)last_token;
+        memcpy(ids + 1, pt->ids, (size_t)pt->count * sizeof(uint32_t));
+        free(pt->ids);
+        pt->ids = ids;
+        pt->count += 1;
+    }
     return pt;
 }
 
@@ -176,6 +191,7 @@ FlashMoEContext *flashmoe_create(void) {
     FlashMoEContext *ctx = calloc(1, sizeof(FlashMoEContext));
     if (!ctx) return NULL;
     ctx->loaded = 0;
+    ctx->last_token = -1;
     atomic_store(&ctx->cancelled, 0);
     ctx->last_error[0] = '\0';
     return ctx;
@@ -198,8 +214,11 @@ int flashmoe_load(FlashMoEContext *ctx, const FlashMoEConfig *config) {
         // ---- Load model configuration ----
         config_init_defaults();
 
-        // Set model path for tokenizer lookup
-        g_model_path_for_tokenizer = model_path;
+        // Set model path for tokenizer lookup. Keep our own copy: the caller's string
+        // (a Swift withCString buffer) is gone once flashmoe_load returns.
+        static char s_model_path[1024];
+        strlcpy(s_model_path, model_path, sizeof(s_model_path));
+        g_model_path_for_tokenizer = s_model_path;
 
         // Build manifest path for config loading
         char manifest_path_buf[1024];
@@ -425,6 +444,9 @@ int flashmoe_load(FlashMoEContext *ctx, const FlashMoEConfig *config) {
         }
 
         ctx->loaded = 1;
+        ctx->current_pos = 0;
+        ctx->turn_count = 0;
+        ctx->last_token = -1;
         if (config->verbose) {
             NSLog(@"[FlashMoE] Model loaded: %d layers, %d experts (K=%d), hidden=%d",
                   g_cfg.num_layers, g_cfg.num_experts, ctx->K, HIDDEN_DIM);
@@ -730,6 +752,8 @@ int flashmoe_generate(
                 if (atomic_load(&ctx->cancelled)) {
                     free(embed_batch);
                     free(pt->ids); free(pt);
+                    ctx->turn_count = 0;   // state holds a partial prompt: start fresh next time
+                    ctx->last_token = -1;
                     return ctx->tokens_generated;
                 }
 
@@ -816,12 +840,17 @@ int flashmoe_generate(
             int stop = callback(token_text, next_token, ctx->tokens_generated, tps, user_data);
             if (stop) {
                 free(pt->ids); free(pt);
+                ctx->current_pos = pos;
+                ctx->turn_count++;
+                ctx->last_token = next_token;
                 ctx->total_time_ms = now_ms() - t0;
                 return ctx->tokens_generated;
             }
         }
 
-        int in_think = (next_token == THINK_START_TOKEN) ? 1 : 0;
+        // Qwen4 prompts end with <think>: generation starts inside the think block.
+        int in_think = (next_token == THINK_START_TOKEN ||
+                        (pt->ids[pt->count - 1] == THINK_START_TOKEN && next_token != THINK_END_TOKEN)) ? 1 : 0;
         int think_tokens = 0;
 
         // ---- Auto-regressive generation loop ----
@@ -903,6 +932,7 @@ int flashmoe_generate(
         // Persist state for KV cache reuse in next turn
         ctx->current_pos = pos;
         ctx->turn_count++;
+        ctx->last_token = next_token;
 
         free(pt->ids);
         free(pt);
@@ -939,7 +969,7 @@ int flashmoe_generate_continuation(
         double t0 = now_ms();
 
         // Tokenize only the new turn (with continuation markers)
-        PromptTokens *pt = flashmoe_tokenize_continuation_turn(user_content);
+        PromptTokens *pt = flashmoe_tokenize_continuation_turn(user_content, ctx->last_token);
         if (!pt) {
             snprintf(ctx->last_error, sizeof(ctx->last_error), "Failed to tokenize continuation turn");
             return -1;
@@ -975,6 +1005,8 @@ int flashmoe_generate_continuation(
                 if (atomic_load(&ctx->cancelled)) {
                     free(embed_batch);
                     free(pt->ids); free(pt);
+                    ctx->turn_count = 0;   // state holds a partial prompt: start fresh next time
+                    ctx->last_token = -1;
                     return ctx->tokens_generated;
                 }
 
@@ -1043,12 +1075,16 @@ int flashmoe_generate_continuation(
             if (stop) {
                 free(pt->ids); free(pt);
                 ctx->current_pos = pos;
+                ctx->turn_count++;
+                ctx->last_token = next_token;
                 ctx->total_time_ms = now_ms() - t0;
                 return ctx->tokens_generated;
             }
         }
 
-        int in_think = (next_token == THINK_START_TOKEN) ? 1 : 0;
+        // Qwen4 prompts end with <think>: generation starts inside the think block.
+        int in_think = (next_token == THINK_START_TOKEN ||
+                        (pt->ids[pt->count - 1] == THINK_START_TOKEN && next_token != THINK_END_TOKEN)) ? 1 : 0;
         int think_tokens = 0;
 
         // ---- Auto-regressive generation loop ----
@@ -1113,6 +1149,7 @@ int flashmoe_generate_continuation(
 
         ctx->current_pos = pos;
         ctx->turn_count++;
+        ctx->last_token = next_token;
 
         free(pt->ids);
         free(pt);
@@ -1150,6 +1187,7 @@ void flashmoe_reset(FlashMoEContext *ctx) {
         // Reset conversation position
         ctx->current_pos = 0;
         ctx->turn_count = 0;
+        ctx->last_token = -1;
 
         // Reset stats
         ctx->tokens_generated = 0;

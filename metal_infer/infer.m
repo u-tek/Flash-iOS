@@ -1907,12 +1907,20 @@ static int g_tokenizer_loaded = 0;
 static const char *g_model_path_for_tokenizer = NULL;
 
 static void init_tokenizer(void) {
-    if (g_tokenizer_loaded) return;
+    static char loaded_from[1024];
     char model_tok[1024];
     if (g_model_path_for_tokenizer) {
         snprintf(model_tok, sizeof(model_tok), "%s/tokenizer.bin", g_model_path_for_tokenizer);
     } else {
         model_tok[0] = '\0';
+    }
+    if (g_tokenizer_loaded) {
+        // The app can switch models in one process: reload when the model has its own
+        // tokenizer.bin and it is not the one already loaded.
+        if (!model_tok[0] || strcmp(model_tok, loaded_from) == 0 || access(model_tok, R_OK) != 0) return;
+        bpe_free(&g_tokenizer);
+        memset(&g_tokenizer, 0, sizeof(g_tokenizer));
+        g_tokenizer_loaded = 0;
     }
     const char *paths[] = {
         model_tok[0] ? model_tok : NULL,
@@ -1924,6 +1932,7 @@ static void init_tokenizer(void) {
         if (access(paths[i], R_OK) == 0) {
             if (bpe_load(&g_tokenizer, paths[i]) == 0) {
                 g_tokenizer_loaded = 1;
+                strlcpy(loaded_from, paths[i], sizeof(loaded_from));
                 return;
             }
         }

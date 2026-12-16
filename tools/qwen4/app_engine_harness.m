@@ -1,0 +1,150 @@
+// app_engine_harness.m — drive the iOS app's engine API (FlashMoEEngine.m) on a Mac.
+//
+// The CLI test (qwen4-engine-test, job "engine") checks the shared layer code. This
+// harness goes through the same entry points the app calls: flashmoe_load, generate,
+// generate_continuation, reset, unload/reload, with greedy sampling. Every token that
+// enters the model is logged by the engine (FLASH_MOE_TRACE_TOKENS) and every sampled
+// token by this harness ("S <id>"), so tools/qwen4/app_check.py can replay the whole
+// session through the numpy reference and check each sampled token.
+//
+//   clang -O2 -fobjc-arc -DACCELERATE_NEW_LAPACK -I metal_infer -I FlashMoE-iOS/FlashMoEEngine \
+//     FlashMoE-iOS/FlashMoEEngine/FlashMoEEngine.m tools/qwen4/app_engine_harness.m \
+//     -framework Metal -framework Foundation -framework Accelerate -lcompression -o app_harness
+//   (cd metal_infer && ../app_harness MODEL_DIR TRACE_FILE [BROKEN_MODEL_DIR])
+//
+// Exit status 0 = all in-process checks passed (the replay check is separate).
+
+#import <Foundation/Foundation.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "FlashMoEEngine.h"
+
+#define MAXG 256
+
+typedef struct {
+    int ids[MAXG];
+    int n;
+} Gen;
+
+static FILE *g_trace;
+static int g_fail;
+
+#define CHECK(cond, ...) do { \
+    if (cond) { printf("ok   " __VA_ARGS__); printf("\n"); } \
+    else { printf("FAIL " __VA_ARGS__); printf("\n"); g_fail = 1; } \
+} while (0)
+
+static int on_token(const char *text, int id, int n, double tps, void *ud) {
+    (void)text; (void)n; (void)tps;
+    if (id < 0) return 0;  // prefill progress report
+    Gen *g = (Gen *)ud;
+    if (g->n < MAXG) g->ids[g->n++] = id;
+    fprintf(g_trace, "S %d\n", id);
+    fflush(g_trace);
+    return 0;
+}
+
+static void print_gen(const char *label, const Gen *g) {
+    printf("%-14s", label);
+    for (int i = 0; i < g->n; i++) printf(" %d", g->ids[i]);
+    printf("\n");
+}
+
+static int same(const Gen *a, const Gen *b) {
+    return a->n == b->n && memcmp(a->ids, b->ids, (size_t)a->n * sizeof(int)) == 0;
+}
+
+static int load(FlashMoEContext *ctx, const char *model) {
+    FlashMoEConfig cfg;
+    memset(&cfg, 0, sizeof(cfg));
+    char *copy = strdup(model);  // freed below: the engine must not keep the caller's string
+    cfg.model_path = copy;
+    cfg.verbose = 1;
+    int rc = flashmoe_load(ctx, &cfg);
+    memset(copy, 'x', strlen(copy));
+    free(copy);
+    return rc;
+}
+
+int main(int argc, char **argv) {
+    @autoreleasepool {
+        if (argc < 3) {
+            fprintf(stderr, "usage: %s MODEL_DIR TRACE_FILE [BROKEN_MODEL_DIR]\n", argv[0]);
+            return 2;
+        }
+        const char *model = argv[1], *trace = argv[2];
+        setenv("FLASH_MOE_TEMP", "0", 1);  // greedy, so the reference can predict every token
+        setenv("FLASH_MOE_TRACE_TOKENS", trace, 1);
+        FILE *t = fopen(trace, "w");
+        if (t) fclose(t);
+        g_trace = fopen(trace, "a");
+        if (!g_trace) { perror(trace); return 2; }
+
+        const char *prompt =
+            "<|im_start|>system\nReasoning effort is set to low.<|im_end|>\n"
+            "<|im_start|>user\nHello there<|im_end|>\n"
+            "<|im_start|>assistant\n<think>";
+        const int n1 = 12, n2 = 8, n3 = 6;
+
+        FlashMoEContext *ctx = flashmoe_create();
+        CHECK(load(ctx, model) == 0, "load: %s", flashmoe_last_error(ctx));
+
+        FlashMoEStats st;
+        memset(&st, 0, sizeof(st));
+        flashmoe_get_stats(ctx, &st);
+        CHECK(st.prompt_style == 1, "stats: prompt_style %d (Qwen4 = 1), vocab %d, layers %d",
+              st.prompt_style, st.vocab_size, st.num_layers);
+
+        // 1. fresh conversation
+        Gen a = {0};
+        int r = flashmoe_generate(ctx, prompt, n1, on_token, &a);
+        print_gen("turn 1", &a);
+        CHECK(r == n1 && a.n == n1, "generate: %d tokens (want %d)", a.n, n1);
+        CHECK(flashmoe_turn_count(ctx) == 1, "turn count after turn 1: %d", flashmoe_turn_count(ctx));
+
+        // 2. follow-up that reuses the cached state
+        Gen b = {0};
+        r = flashmoe_generate_continuation(ctx, "Tell me more.", n2, on_token, &b);
+        print_gen("turn 2", &b);
+        CHECK(r == n2 && b.n == n2, "continuation: %d tokens (want %d), rc %d", b.n, n2, r);
+
+        // 3. follow-up with reasoning off (prompt ends <think></think>)
+        flashmoe_set_reasoning_off(1);
+        Gen c = {0};
+        r = flashmoe_generate_continuation(ctx, "Short answer?", n3, on_token, &c);
+        flashmoe_set_reasoning_off(0);
+        print_gen("turn 3", &c);
+        CHECK(r == n3 && c.n == n3, "continuation, reasoning off: %d tokens (want %d)", c.n, n3);
+
+        // 4. reset, same prompt: must repeat turn 1 exactly
+        flashmoe_reset(ctx);
+        Gen d = {0};
+        flashmoe_generate(ctx, prompt, n1, on_token, &d);
+        print_gen("after reset", &d);
+        CHECK(same(&a, &d), "reset: same tokens as turn 1");
+
+        // 5. unload + load (frees and rebuilds all Qwen4 GPU state), same prompt again
+        flashmoe_unload(ctx);
+        CHECK(load(ctx, model) == 0, "reload: %s", flashmoe_last_error(ctx));
+        Gen e = {0};
+        flashmoe_generate(ctx, prompt, n1, on_token, &e);
+        print_gen("after reload", &e);
+        CHECK(same(&a, &e), "reload: same tokens as turn 1");
+        flashmoe_unload(ctx);
+
+        // 6. a model directory with an n-gram file missing must fail to load cleanly
+        if (argc > 3) {
+            int rc = load(ctx, argv[3]);
+            const char *err = flashmoe_last_error(ctx);
+            CHECK(rc != 0 && err && strstr(err, "Qwen4"), "missing n-gram file: load rc %d, error \"%s\"",
+                  rc, err ? err : "");
+            if (rc == 0) flashmoe_unload(ctx);
+        }
+
+        flashmoe_destroy(ctx);
+        fclose(g_trace);
+        printf(g_fail ? "HARNESS FAIL\n" : "HARNESS PASS\n");
+        return g_fail;
+    }
+}

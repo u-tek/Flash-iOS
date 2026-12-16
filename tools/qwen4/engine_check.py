@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Run-side helpers for the Qwen4 engine test (metal_infer CLI vs transformers).
 
-  prep:    write the token file the CLI reads (u32 count + u32 ids) and a
-           placeholder vocab.bin into the converted tiny model directory.
+  prep:    write the token file the CLI reads (u32 count + u32 ids), a
+           placeholder vocab.bin and a small byte-level tokenizer.bin (ids < the
+           tiny vocab, chat special tokens included) into the converted tiny model
+           directory, so the app engine can run text prompts on it.
   compare: check the CLI's logit dump (FLASH_MOE_DUMP_LOGITS) against the
            transformers reference logits.
 
@@ -34,7 +36,30 @@ def prep(a):
             for i in range(vocab_size):
                 s = f"<{i}>".encode()
                 f.write(struct.pack("<H", len(s)) + s)
-    print(f"wrote {a.out} ({len(toks)} tokens) and {vb}")
+    tb = model / "tokenizer.bin"
+    if not tb.exists():
+        write_tiny_tokenizer(tb, eos=int(cfg.get("text_config", cfg).get("eos_token_id", 0)))
+    print(f"wrote {a.out} ({len(toks)} tokens), {vb} and {tb}")
+
+
+# Chat special tokens for the tiny model (the real ones are 248044-248069, past its vocab).
+TINY_SPECIALS = ["<|im_start|>", "<|im_end|>", "<think>", "</think>"]
+
+
+def write_tiny_tokenizer(path: Path, eos: int):
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from qwen4_tokenizer import gpt2_byte_decoder, write_tokenizer_bin
+    byte_chars = {b: c for c, b in gpt2_byte_decoder().items()}
+    vocab = {byte_chars[b]: b for b in range(256)}
+    # a few merges so the BPE merge path runs too
+    merges = []
+    for a, b in [("h", "e"), ("l", "l"), ("\u0120", "t"), ("e", "r")]:
+        vocab[a + b] = len(vocab)
+        merges.append([a, b])
+    added = [{"content": "<|endoftext|>", "id": eos}]
+    for i, t in enumerate(TINY_SPECIALS):
+        added.append({"content": t, "id": eos + 1 + i})
+    write_tokenizer_bin({"model": {"vocab": vocab, "merges": merges}, "added_tokens": added}, path)
 
 
 def compare(a):
