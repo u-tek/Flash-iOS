@@ -109,3 +109,43 @@ struct HubShortcuts: AppShortcutsProvider {
         ], shortTitle: "New Chat", systemImageName: "square.and.pencil")
     }
 }
+
+// MARK: - Routines
+
+struct RoutineEntity: AppEntity {
+    static var typeDisplayRepresentation: TypeDisplayRepresentation { "Routine" }
+    static var defaultQuery = RoutineQuery()
+    let id: UUID
+    let name: String
+    var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)") }
+}
+
+struct RoutineQuery: EntityQuery {
+    @MainActor
+    func entities(for identifiers: [UUID]) async throws -> [RoutineEntity] {
+        RoutineStore.shared.routines.filter { identifiers.contains($0.id) }.map { RoutineEntity(id: $0.id, name: $0.name) }
+    }
+
+    @MainActor
+    func suggestedEntities() async throws -> [RoutineEntity] {
+        RoutineStore.shared.routines.map { RoutineEntity(id: $0.id, name: $0.name) }
+    }
+}
+
+/// Runs a routine now: put it in a Shortcuts "Time of Day" automation to run it exactly on time.
+struct RunRoutineIntent: AppIntent {
+    static let title: LocalizedStringResource = "Run Routine"
+    static let description = IntentDescription("Run one of your AI routines now and get its result as a notification. Add it to a Time of Day automation to run the routine exactly on time.")
+
+    @Parameter(title: "Routine")
+    var routine: RoutineEntity
+
+    static var parameterSummary: some ParameterSummary { Summary("Run \(\.$routine)") }
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+        let o = await RoutineRunner.run(routine.id, background: true)
+        guard let text = o.text else { throw IntentError(o.error ?? "No answer came back.") }
+        return .result(value: text, dialog: IntentDialog(stringLiteral: RoutineRunner.summary(text)))
+    }
+}

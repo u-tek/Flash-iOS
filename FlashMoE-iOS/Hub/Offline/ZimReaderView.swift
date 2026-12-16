@@ -113,7 +113,7 @@ struct ZimWebView: UIViewRepresentable {
 
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
             if let u = navigationAction.request.url, let s = u.scheme?.lowercased(), s == "http" || s == "https" {
-                UIApplication.shared.open(u)
+                _ = await UIApplication.shared.open(u)
                 return .cancel
             }
             return .allow

@@ -115,7 +115,7 @@ public enum ZimText {
             .filter { $0.count > 1 }
     }
 
-    static let stopWords: Set<String> = [
+    public static let stopWords: Set<String> = [
         "the", "and", "for", "are", "was", "were", "what", "when", "where", "which", "who", "whom",
         "why", "how", "does", "did", "do", "is", "it", "its", "of", "on", "in", "to", "a", "an",
         "as", "at", "be", "by", "or", "that", "this", "with", "from", "about", "into", "than",

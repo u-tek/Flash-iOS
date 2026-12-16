@@ -11,6 +11,7 @@
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
 		<string>$(PRODUCT_BUNDLE_IDENTIFIER).run</string>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER).routines</string>
 	</array>
 	<!-- flashmoe:// — Shortcuts calls back here with a shortcut's output (run_shortcut). -->
 	<key>CFBundleURLTypes</key>
@@ -27,6 +28,7 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>processing</string>
+		<string>fetch</string>
 	</array>
 	<key>UIFileSharingEnabled</key>
 	<true/>
