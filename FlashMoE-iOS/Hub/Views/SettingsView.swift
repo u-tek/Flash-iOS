@@ -49,6 +49,7 @@ struct SettingsView: View {
                     NavigationLink { MCPSettingsView() } label: { Label("MCP servers", systemImage: "puzzlepiece.extension") }
                     NavigationLink { SSHHostsView() } label: { Label("Computers", systemImage: "desktopcomputer") }
                     NavigationLink { ShortcutsSettingsView() } label: { Label("Shortcuts", systemImage: "square.2.layers.3d") }
+                    NavigationLink { PrivacyShieldView() } label: { Label("Privacy shield", systemImage: "checkmark.shield") }
                     Toggle("Use the provider's own web search", isOn: $nativeSearch)
                 } header: { Text("Agent") } footer: {
                     Text("Provider web search (Gemini grounding, Claude web search) is used only when no app tools are on. It may cost extra on your API account.")

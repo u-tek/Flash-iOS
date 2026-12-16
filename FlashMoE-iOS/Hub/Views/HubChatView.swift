@@ -271,6 +271,7 @@ struct Composer: View {
     @Binding var attachments: [Attachment]
     @Binding var imageMode: Bool
     @Binding var researchMode: Bool
+    @AppStorage(PrivacyShieldSettings.enabledKey) private var shieldOn = false
     let isRunning: Bool
     var focused: FocusState<Bool>.Binding
     let canSend: Bool
@@ -313,6 +314,8 @@ struct Composer: View {
                     Divider()
                     Toggle(isOn: $imageMode) { Label("Create an image", systemImage: "paintbrush") }
                     Toggle(isOn: $researchMode) { Label("Deep research", systemImage: "doc.text.magnifyingglass") }
+                    Divider()
+                    Toggle(isOn: $shieldOn) { Label("Privacy shield (cloud models)", systemImage: "checkmark.shield") }
                 } label: {
                     Image(systemName: imageMode ? "paintbrush.fill" : researchMode ? "doc.text.magnifyingglass" : "plus")
                         .font(.title3.weight(.medium))

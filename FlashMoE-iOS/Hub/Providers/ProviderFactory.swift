@@ -22,8 +22,14 @@ enum ProviderFactory {
             let key = providers.apiKey(p.id)
             if p.needsKey && (key ?? "").isEmpty { throw ProviderError("Add an API key for \(p.name) in Settings.") }
             guard let wire = p.wire, let ep = p.endpoint(apiKey: key) else { throw ProviderError("\(p.name) has an invalid base URL.") }
-            return Resolved(provider: HTTPChatProvider(wire: wire, endpoint: ep, loader: AttachmentStore.loader),
-                            label: ref.model, supportsTools: true, supportsAttachments: true)
+            var provider: ChatProvider = HTTPChatProvider(wire: wire, endpoint: ep, loader: AttachmentStore.loader)
+            if PrivacyShieldSettings.applies(to: p) {
+                provider = ShieldedChatProvider(
+                    kinds: PrivacyShieldSettings.kinds, loader: AttachmentStore.loader,
+                    report: { hidden in Task { @MainActor in PrivacyShieldStatus.shared.update(hidden) } },
+                    make: { loader in HTTPChatProvider(wire: wire, endpoint: ep, loader: loader) })
+            }
+            return Resolved(provider: provider, label: ref.model, supportsTools: true, supportsAttachments: true)
         case .onDevice:
             guard let m = providers.localModels.first(where: { $0.name == ref.model }) else {
                 throw ProviderError("The on-device model \(ref.model) isn't downloaded. Get it under Settings → On-device models.")
