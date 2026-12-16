@@ -45,6 +45,35 @@ final class ChatRunner {
         start(convId)
     }
 
+    /// Make an image straight from a prompt with the image generator from Settings.
+    func createImage(_ prompt: String, in convId: UUID) {
+        guard !isRunning else { return }
+        let p = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !p.isEmpty else { return }
+        store.update(convId) { c in
+            c.messages.append(.user(p))
+            if c.messages.count == 1 { c.title = String(p.replacingOccurrences(of: "\n", with: " ").prefix(48)) }
+        }
+        activeConversation = convId
+        status = "Creating an image…"
+        task = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let (data, mime) = try await ImageGen.generate(prompt: p, size: nil, providers: self.providers)
+                try Task.checkCancellation()
+                let a = AttachmentStore.save(data, mimeType: mime, displayName: "Generated image")
+                self.store.update(convId) { $0.messages.append(Message(role: .assistant, parts: a.map { [.generatedImage($0)] } ?? [], modelLabel: "Image")) }
+            } catch is CancellationError {
+            } catch {
+                self.appendError(error.localizedDescription, convId)
+            }
+            self.store.flush()
+            self.activeConversation = nil
+            self.status = nil
+            self.task = nil
+        }
+    }
+
     /// Drop the last reply (and its tool steps) and ask again.
     func regenerate(_ convId: UUID) {
         guard !isRunning else { return }

@@ -20,6 +20,7 @@ struct HubChatView: View {
     @State private var preview: ArtifactContent?
     @State private var showSystemPrompt = false
     @State private var editing: Message?
+    @State private var imageMode = false
     @FocusState private var focused: Bool
 
     private var conversation: Conversation? { store.conversation(conversationId) }
@@ -32,7 +33,7 @@ struct HubChatView: View {
                 HStack(spacing: 8) { ProgressView().controlSize(.small); Text(s).font(.footnote).foregroundStyle(.secondary) }
                     .padding(.vertical, 4)
             }
-            Composer(text: $input, attachments: $pending, isRunning: isActive, focused: $focused,
+            Composer(text: $input, attachments: $pending, imageMode: $imageMode, isRunning: isActive, focused: $focused,
                      canSend: !runner.isRunning || isActive,
                      onSend: send, onStop: { runner.stop() })
         }
@@ -122,7 +123,11 @@ struct HubChatView: View {
         }
         input = ""
         pending = []
-        runner.send(text, attachments: atts, in: conversationId)
+        if imageMode {
+            runner.createImage(text, in: conversationId)
+        } else {
+            runner.send(text, attachments: atts, in: conversationId)
+        }
     }
 
     // MARK: toolbar
@@ -249,6 +254,7 @@ private struct SystemPromptSheet: View {
 struct Composer: View {
     @Binding var text: String
     @Binding var attachments: [Attachment]
+    @Binding var imageMode: Bool
     let isRunning: Bool
     var focused: FocusState<Bool>.Binding
     let canSend: Bool
@@ -285,12 +291,15 @@ struct Composer: View {
                     Button("Photos", systemImage: "photo.on.rectangle") { showPhotos = true }
                     Button("Camera", systemImage: "camera") { showCamera = true }
                     Button("Files", systemImage: "folder") { showFiles = true }
+                    Divider()
+                    Toggle(isOn: $imageMode) { Label("Create an image", systemImage: "paintbrush") }
                 } label: {
-                    Image(systemName: "plus").font(.title3.weight(.medium))
+                    Image(systemName: imageMode ? "paintbrush.fill" : "plus").font(.title3.weight(.medium))
+                        .foregroundStyle(imageMode ? .white : .primary)
                         .frame(width: 36, height: 36)
-                        .background(Color.secondary.opacity(0.12), in: Circle())
+                        .background(imageMode ? Color.purple : Color.secondary.opacity(0.12), in: Circle())
                 }
-                TextField(dictation.isRecording ? "Listening…" : "Message", text: $text, axis: .vertical)
+                TextField(dictation.isRecording ? "Listening…" : (imageMode ? "Describe an image" : "Message"), text: $text, axis: .vertical)
                     .lineLimit(1...8)
                     .focused(focused)
                     .padding(.horizontal, 14).padding(.vertical, 9)
