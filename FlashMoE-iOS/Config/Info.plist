@@ -12,6 +12,18 @@
 	<array>
 		<string>$(PRODUCT_BUNDLE_IDENTIFIER).run</string>
 	</array>
+	<!-- flashmoe:// — Shortcuts calls back here with a shortcut's output (run_shortcut). -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>flashmoe</string>
+			</array>
+		</dict>
+	</array>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>processing</string>

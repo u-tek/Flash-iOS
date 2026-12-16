@@ -59,6 +59,9 @@ enum BuiltinTools {
                           status: { "Sending to \($0["host"]?.stringValue ?? "a computer")…" }, available: { !SSHHosts.all.isEmpty })
         registry.register(SSHDownloadTool(), title: "Get from a computer", detail: "Copy a file from your PC or server", symbol: "arrow.down.doc",
                           status: { "Fetching from \($0["host"]?.stringValue ?? "a computer")…" }, available: { !SSHHosts.all.isEmpty })
+        registry.register(RunShortcutTool(), title: "Shortcuts", detail: "Run your Shortcuts: smart home, messages, reminders… (set them up in Settings → Shortcuts)",
+                          symbol: "square.2.layers.3d", status: { "Running shortcut \($0["name"]?.stringValue ?? "")…" },
+                          available: { UserShortcuts.usable })
         registry.register(RememberTool(), title: "Memory", detail: "Remember things you tell it to", symbol: "brain.head.profile",
                           status: { _ in "Saving to memory…" })
     }
