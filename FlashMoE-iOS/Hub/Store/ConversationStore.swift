@@ -1,0 +1,139 @@
+/*
+ * ConversationStore.swift — chats, saved as one JSON file each.
+ */
+
+import Foundation
+import Observation
+import HubKit
+
+/// Which model a chat uses: a provider plus one of its model ids.
+struct ModelRef: Codable, Hashable {
+    var providerId: UUID
+    var model: String
+}
+
+struct Conversation: Codable, Identifiable, Hashable {
+    var id: UUID
+    var title: String
+    var createdAt: Date
+    var updatedAt: Date
+    var messages: [Message]
+    var model: ModelRef?
+    var systemPrompt: String?
+    var toolsEnabled: Bool
+    var pinned: Bool
+
+    init(id: UUID = UUID(), title: String = "New chat", model: ModelRef? = nil, toolsEnabled: Bool = true) {
+        self.id = id; self.title = title; self.createdAt = Date(); self.updatedAt = Date()
+        self.messages = []; self.model = model; self.systemPrompt = nil; self.toolsEnabled = toolsEnabled; self.pinned = false
+    }
+
+    enum CodingKeys: String, CodingKey { case id, title, createdAt, updatedAt, messages, model, systemPrompt, toolsEnabled, pinned }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? "Chat"
+        createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
+        updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? createdAt
+        messages = try c.decodeIfPresent([Message].self, forKey: .messages) ?? []
+        model = try c.decodeIfPresent(ModelRef.self, forKey: .model)
+        systemPrompt = try c.decodeIfPresent(String.self, forKey: .systemPrompt)
+        toolsEnabled = try c.decodeIfPresent(Bool.self, forKey: .toolsEnabled) ?? true
+        pinned = try c.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
+    }
+}
+
+@MainActor
+@Observable
+final class ConversationStore {
+    private(set) var conversations: [Conversation] = []
+    private var pendingSaves: Set<UUID> = []
+    private var saveTask: Task<Void, Never>?
+
+    private static let encoder: JSONEncoder = {
+        let e = JSONEncoder()
+        e.dateEncodingStrategy = .iso8601
+        return e
+    }()
+    private static let decoder: JSONDecoder = {
+        let d = JSONDecoder()
+        d.dateDecodingStrategy = .iso8601
+        return d
+    }()
+
+    init() { load() }
+
+    var sorted: [Conversation] {
+        conversations.sorted { a, b in
+            if a.pinned != b.pinned { return a.pinned }
+            return a.updatedAt > b.updatedAt
+        }
+    }
+
+    func conversation(_ id: UUID?) -> Conversation? {
+        guard let id else { return nil }
+        return conversations.first { $0.id == id }
+    }
+
+    func load() {
+        let fm = FileManager.default
+        let files = (try? fm.contentsOfDirectory(at: HubPaths.conversations, includingPropertiesForKeys: nil)) ?? []
+        var out: [Conversation] = []
+        for f in files where f.pathExtension == "json" {
+            guard let d = try? Data(contentsOf: f) else { continue }
+            do { out.append(try Self.decoder.decode(Conversation.self, from: d)) }
+            catch { NSLog("[chats] could not read \(f.lastPathComponent): \(error)") }
+        }
+        conversations = out
+    }
+
+    @discardableResult
+    func create(model: ModelRef?, toolsEnabled: Bool) -> UUID {
+        let c = Conversation(model: model, toolsEnabled: toolsEnabled)
+        conversations.append(c)
+        return c.id
+    }
+
+    /// Change a chat; saved to disk shortly after (coalesced while text streams in).
+    func update(_ id: UUID, touch: Bool = true, _ change: (inout Conversation) -> Void) {
+        guard let i = conversations.firstIndex(where: { $0.id == id }) else { return }
+        change(&conversations[i])
+        if touch { conversations[i].updatedAt = Date() }
+        scheduleSave(id)
+    }
+
+    func delete(_ id: UUID) {
+        conversations.removeAll { $0.id == id }
+        try? FileManager.default.removeItem(at: file(id))
+    }
+
+    func deleteAll() {
+        for c in conversations { try? FileManager.default.removeItem(at: file(c.id)) }
+        conversations = []
+    }
+
+    private func file(_ id: UUID) -> URL { HubPaths.conversations.appendingPathComponent("\(id.uuidString).json") }
+
+    private func scheduleSave(_ id: UUID) {
+        pendingSaves.insert(id)
+        guard saveTask == nil else { return }
+        saveTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(700))
+            self?.flush()
+        }
+    }
+
+    func flush() {
+        saveTask = nil
+        let ids = pendingSaves
+        pendingSaves = []
+        for id in ids {
+            guard let c = conversations.first(where: { $0.id == id }) else { continue }
+            // Empty chats aren't worth a file.
+            if c.messages.isEmpty { continue }
+            do { try Self.encoder.encode(c).write(to: file(id), options: .atomic) }
+            catch { NSLog("[chats] save failed: \(error)") }
+        }
+    }
+}

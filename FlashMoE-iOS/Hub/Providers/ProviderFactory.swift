@@ -1,0 +1,39 @@
+/*
+ * ProviderFactory.swift — turns a ModelRef into something that can stream a reply.
+ */
+
+import Foundation
+import HubKit
+
+@MainActor
+enum ProviderFactory {
+    struct Resolved {
+        var provider: ChatProvider
+        var label: String
+        /// Whether the model can call tools (cloud APIs can; on-device ones don't yet).
+        var supportsTools: Bool
+        var supportsAttachments: Bool
+    }
+
+    static func make(_ ref: ModelRef, providers: ProviderStore, engine: FlashMoEEngine) throws -> Resolved {
+        guard let p = providers.provider(ref.providerId) else { throw ProviderError("That model's provider was removed.") }
+        switch p.kind {
+        case .openAICompatible, .anthropic, .gemini:
+            let key = providers.apiKey(p.id)
+            if p.needsKey && (key ?? "").isEmpty { throw ProviderError("Add an API key for \(p.name) in Settings.") }
+            guard let wire = p.wire, let ep = p.endpoint(apiKey: key) else { throw ProviderError("\(p.name) has an invalid base URL.") }
+            return Resolved(provider: HTTPChatProvider(wire: wire, endpoint: ep, loader: AttachmentStore.loader),
+                            label: ref.model, supportsTools: true, supportsAttachments: true)
+        case .onDevice:
+            guard let m = providers.localModels.first(where: { $0.name == ref.model }) else {
+                throw ProviderError("The on-device model \(ref.model) isn't downloaded. Get it under Settings → On-device models.")
+            }
+            let effort = UserDefaults.standard.string(forKey: QwenPrompt.effortKey) ?? QwenPrompt.defaultEffort
+            return Resolved(provider: LocalEngineProvider(engine: engine, model: m, effort: effort),
+                            label: ref.model, supportsTools: false, supportsAttachments: false)
+        case .appleIntelligence:
+            return Resolved(provider: AppleIntelligenceProvider(), label: "Apple Intelligence",
+                            supportsTools: false, supportsAttachments: false)
+        }
+    }
+}

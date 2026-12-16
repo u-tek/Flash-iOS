@@ -100,6 +100,8 @@ final class FlashMoEEngine: @unchecked Sendable {
     // Observable state for SwiftUI
     private(set) var state: EngineState = .idle
     private(set) var modelInfo: ModelInfo?
+    /// Folder of the loaded model (nil when none is loaded).
+    private(set) var loadedPath: String?
     private(set) var tokensPerSecond: Double = 0
     private(set) var tokensGenerated: Int = 0
     private(set) var timeToFirstToken: Double = 0
@@ -207,6 +209,7 @@ final class FlashMoEEngine: @unchecked Sendable {
                 DiagnosticsCenter.shared.setPhase("model ready")
                 DispatchQueue.main.async {
                     self.modelInfo = info
+                    self.loadedPath = path
                     self.state = .ready
                 }
                 continuation.resume()
@@ -221,6 +224,7 @@ final class FlashMoEEngine: @unchecked Sendable {
             flashmoe_unload(ctx)
         }
         modelInfo = nil
+        loadedPath = nil
         state = .idle
         DiagnosticsCenter.shared.setModelSummary(nil)
         DiagnosticsCenter.shared.setPhase("idle")

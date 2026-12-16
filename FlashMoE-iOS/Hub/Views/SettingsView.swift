@@ -1,0 +1,269 @@
+/*
+ * SettingsView.swift — providers and API keys, on-device models, tools, defaults,
+ * diagnostics.
+ */
+
+import SwiftUI
+import HubKit
+
+struct SettingsView: View {
+    @Environment(ProviderStore.self) private var providers
+    @Environment(ConversationStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage(HubSettings.systemPromptKey) private var systemPrompt = ""
+    @AppStorage(HubSettings.reasoningKey) private var reasoning = "default"
+    @AppStorage(QwenPrompt.effortKey) private var qwenEffort = QwenPrompt.defaultEffort
+    @AppStorage("hub.nativeSearch") private var nativeSearch = false
+    @State private var confirmDeleteAll = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("AI providers") {
+                    ForEach(providers.cloudProviders) { p in
+                        NavigationLink { ProviderDetailView(providerId: p.id) } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(p.name)
+                                Text("\(p.models.count) models · \(p.baseURL)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                        }
+                    }
+                    NavigationLink { AddProviderView() } label: { Label("Add provider", systemImage: "plus") }
+                }
+                Section {
+                    NavigationLink { ModelListView() } label: { Label("Download and manage", systemImage: "iphone.gen3") }
+                    Picker("Qwen4 reasoning", selection: $qwenEffort) {
+                        ForEach(QwenPrompt.efforts, id: \.self) { Text($0.capitalized).tag($0) }
+                    }
+                } header: { Text("On-device models") } footer: {
+                    Text("On-device models run privately on this iPhone, streaming their weights from storage.")
+                }
+                Section("Apple Intelligence") {
+                    LabeledContent("Status", value: AppleIntelligence.unavailableReason ?? "Available")
+                }
+                Section {
+                    NavigationLink { ToolsSettingsView() } label: { Label("Tools", systemImage: "wrench.and.screwdriver") }
+                    Toggle("Use the provider's own web search", isOn: $nativeSearch)
+                } header: { Text("Agent") } footer: {
+                    Text("Provider web search (Gemini grounding, Claude web search) is used only when no app tools are on. It may cost extra on your API account.")
+                }
+                Section {
+                    TextField("Default instructions for every chat", text: $systemPrompt, axis: .vertical).lineLimit(2...8)
+                    Picker("Reasoning (cloud models)", selection: $reasoning) {
+                        Text("Model default").tag("default")
+                        ForEach(ReasoningEffort.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0.rawValue) }
+                    }
+                    LabeledContent("Default model", value: providers.label(providers.resolvedDefault()))
+                } header: { Text("Chats") } footer: {
+                    Text("Reasoning levels only work with models that support them; others may return an error.")
+                }
+                Section {
+                    NavigationLink { DiagnosticsView() } label: { Label("Diagnostics", systemImage: "stethoscope") }
+                    Button("Delete all chats", role: .destructive) { confirmDeleteAll = true }
+                }
+                Section {
+                    LabeledContent("Version", value: "\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?") (\(Bundle.main.object(forInfoDictionaryKey: "FMGitSHA") as? String ?? "dev"))")
+                } footer: {
+                    Text("API keys are stored in this iPhone's Keychain and sent only to the provider they belong to.")
+                }
+            }
+            .navigationTitle("Settings")
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .confirmationDialog("Delete all chats?", isPresented: $confirmDeleteAll, titleVisibility: .visible) {
+                Button("Delete all", role: .destructive) { store.deleteAll() }
+            }
+        }
+    }
+}
+
+struct AddProviderView: View {
+    @Environment(ProviderStore.self) private var providers
+    @Environment(\.dismiss) private var dismiss
+    @State private var preset: ProviderPreset?
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(ProviderPreset.all) { p in
+                    Button { preset = p } label: {
+                        HStack {
+                            Text(p.name).foregroundStyle(.primary)
+                            Spacer()
+                            if providers.cloudProviders.contains(where: { $0.name == p.name }) {
+                                Text("Added").font(.caption).foregroundStyle(.secondary)
+                            }
+                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                        }
+                    }
+                }
+            } footer: {
+                Text("Most providers give you an API key in their web console. Usage is billed to your account with them.")
+            }
+        }
+        .navigationTitle("Add provider")
+        .sheet(item: $preset) { p in
+            NavigationStack { ProviderSetupView(preset: p, onDone: { dismiss() }) }
+        }
+    }
+}
+
+private struct ProviderSetupView: View {
+    let preset: ProviderPreset
+    let onDone: () -> Void
+    @Environment(ProviderStore.self) private var providers
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var baseURL = ""
+    @State private var key = ""
+    @State private var testing = false
+    @State private var error: String?
+
+    var body: some View {
+        Form {
+            Section {
+                TextField("Name", text: $name)
+                TextField("Base URL", text: $baseURL).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                if preset.needsKey || preset.id == "local" {
+                    SecureField(preset.needsKey ? "API key" : "API key (optional)", text: $key)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                }
+            } footer: {
+                if let k = preset.keyURL, let url = URL(string: k) {
+                    Link("Get a key at \(url.host() ?? k)", destination: url)
+                }
+            }
+            if let error {
+                Section { Text(error).foregroundStyle(.red).font(.callout) }
+            }
+            Section {
+                Button {
+                    Task { await save() }
+                } label: {
+                    HStack { Text("Connect"); if testing { Spacer(); ProgressView() } }
+                }
+                .disabled(testing || name.isEmpty || (preset.needsKey && key.isEmpty))
+            } footer: {
+                Text("Connect checks the key by loading the model list.")
+            }
+        }
+        .navigationTitle(preset.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+        .onAppear { name = preset.id == "local" ? "My server" : preset.name; baseURL = preset.baseURL }
+    }
+
+    private func save() async {
+        testing = true
+        defer { testing = false }
+        error = nil
+        var cfg = preset.makeConfig()
+        cfg.name = name
+        cfg.baseURL = baseURL.trimmingCharacters(in: .whitespaces)
+        cfg.needsKey = preset.needsKey
+        do {
+            cfg.models = try await ModelLister.list(cfg, apiKey: key.isEmpty ? nil : key)
+        } catch {
+            self.error = "Couldn't load models: \(error.localizedDescription)"
+            return
+        }
+        providers.add(cfg, apiKey: key.isEmpty ? nil : key)
+        dismiss()
+        onDone()
+    }
+}
+
+struct ProviderDetailView: View {
+    let providerId: UUID
+    @Environment(ProviderStore.self) private var providers
+    @Environment(\.dismiss) private var dismiss
+    @State private var newKey = ""
+    @State private var refreshing = false
+    @State private var error: String?
+    @State private var filter = ""
+
+    var body: some View {
+        if let p = providers.provider(providerId) {
+            Form {
+                Section("Account") {
+                    TextField("Name", text: binding(p, \.name))
+                    TextField("Base URL", text: binding(p, \.baseURL)).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    SecureField(providers.apiKey(p.id) == nil ? "API key" : "Replace API key (saved)", text: $newKey)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .onSubmit { providers.setAPIKey(newKey, for: p.id); newKey = "" }
+                    if !newKey.isEmpty { Button("Save key") { providers.setAPIKey(newKey, for: p.id); newKey = "" } }
+                    Toggle("Show in model picker", isOn: binding(p, \.enabled))
+                    if p.kind == .openAICompatible || p.kind == .gemini {
+                        TextField("Image model (e.g. gpt-image-1)", text: Binding(get: { p.imageModel ?? "" },
+                                                                                  set: { v in var c = p; c.imageModel = v.isEmpty ? nil : v; providers.update(c) }))
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    }
+                }
+                Section {
+                    Button { Task { await refresh() } } label: {
+                        HStack { Text("Reload model list"); if refreshing { Spacer(); ProgressView() } }
+                    }
+                    if let error { Text(error).foregroundStyle(.red).font(.callout) }
+                    TextField("Filter", text: $filter).textInputAutocapitalization(.never)
+                    ForEach(p.models.filter { filter.isEmpty || $0.localizedCaseInsensitiveContains(filter) }, id: \.self) { m in
+                        Button {
+                            var c = p
+                            if c.favoriteModels.contains(m) { c.favoriteModels.removeAll { $0 == m } } else { c.favoriteModels.append(m) }
+                            providers.update(c)
+                        } label: {
+                            HStack {
+                                Text(m).foregroundStyle(.primary).font(.callout)
+                                Spacer()
+                                Image(systemName: p.favoriteModels.contains(m) ? "star.fill" : "star")
+                                    .foregroundStyle(p.favoriteModels.contains(m) ? .yellow : .secondary)
+                            }
+                        }
+                    }
+                } header: { Text("Models (\(p.models.count))") } footer: { Text("Starred models are listed first in the picker.") }
+                Section {
+                    Button("Remove provider", role: .destructive) { providers.remove(p.id); dismiss() }
+                }
+            }
+            .navigationTitle(p.name)
+            .navigationBarTitleDisplayMode(.inline)
+        } else {
+            Text("Removed")
+        }
+    }
+
+    private func binding<T>(_ p: ProviderConfig, _ kp: WritableKeyPath<ProviderConfig, T>) -> Binding<T> {
+        Binding(get: { providers.provider(providerId)?[keyPath: kp] ?? p[keyPath: kp] },
+                set: { v in if var c = providers.provider(providerId) { c[keyPath: kp] = v; providers.update(c) } })
+    }
+
+    private func refresh() async {
+        refreshing = true
+        error = nil
+        do { try await providers.refreshModels(providerId) } catch { self.error = error.localizedDescription }
+        refreshing = false
+    }
+}
+
+struct ToolsSettingsView: View {
+    @Environment(ToolRegistry.self) private var tools
+
+    var body: some View {
+        Form {
+            Section {
+                if tools.entries.isEmpty { Text("No tools yet.").foregroundStyle(.secondary) }
+                ForEach(tools.entries) { e in
+                    Toggle(isOn: Binding(get: { tools.isEnabled(e.id) }, set: { tools.setEnabled(e.id, $0) })) {
+                        Label {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(e.title)
+                                Text(e.detail).font(.caption).foregroundStyle(.secondary)
+                            }
+                        } icon: { Image(systemName: e.symbol) }
+                    }
+                }
+            } footer: {
+                Text("Cloud models can use these when a chat has Tools turned on (⋯ menu in the chat).")
+            }
+        }
+        .navigationTitle("Tools")
+    }
+}

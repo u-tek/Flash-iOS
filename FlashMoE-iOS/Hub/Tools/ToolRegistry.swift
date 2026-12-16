@@ -1,0 +1,55 @@
+/*
+ * ToolRegistry.swift — the tools models can use in agent mode, and which are on.
+ */
+
+import Foundation
+import Observation
+import HubKit
+
+@MainActor
+@Observable
+final class ToolRegistry {
+    struct Entry: Identifiable {
+        var id: String { tool.spec.name }
+        let tool: AgentTool
+        let title: String
+        let detail: String
+        let symbol: String
+        let status: (JSONValue) -> String
+    }
+
+    private(set) var entries: [Entry] = []
+    private var disabled: Set<String> {
+        didSet { UserDefaults.standard.set(Array(disabled), forKey: "hub.disabledTools") }
+    }
+
+    /// Shown to models when tools are on.
+    static let guidance = """
+    You can use tools. Use them when they help (current facts, pages, calculations, files); \
+    otherwise just answer. When you write a complete web page, SVG drawing or Mermaid diagram, \
+    put it in one fenced code block (```html, ```svg or ```mermaid) so the user can open it as a live preview.
+    """
+
+    init() {
+        disabled = Set(UserDefaults.standard.stringArray(forKey: "hub.disabledTools") ?? [])
+    }
+
+    func register(_ tool: AgentTool, title: String, detail: String, symbol: String, status: @escaping (JSONValue) -> String) {
+        entries.removeAll { $0.id == tool.spec.name }
+        entries.append(Entry(tool: tool, title: title, detail: detail, symbol: symbol, status: status))
+    }
+
+    func isEnabled(_ name: String) -> Bool { !disabled.contains(name) }
+
+    func setEnabled(_ name: String, _ on: Bool) {
+        if on { disabled.remove(name) } else { disabled.insert(name) }
+    }
+
+    func enabledTools() -> [AgentTool] { entries.filter { isEnabled($0.id) }.map(\.tool) }
+
+    func statusText(for call: ToolCall) -> String {
+        entries.first { $0.id == call.name }?.status(call.arguments) ?? "Using \(call.name)…"
+    }
+
+    func entry(_ name: String) -> Entry? { entries.first { $0.id == name } }
+}

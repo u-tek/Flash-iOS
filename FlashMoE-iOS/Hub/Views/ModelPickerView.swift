@@ -1,0 +1,94 @@
+/*
+ * ModelPickerView.swift — choose the model for a chat: cloud accounts, the
+ * on-device engine and Apple Intelligence.
+ */
+
+import SwiftUI
+import HubKit
+
+struct ModelPickerView: View {
+    @Binding var selection: ModelRef?
+    @Environment(ProviderStore.self) private var providers
+    @Environment(\.dismiss) private var dismiss
+    @State private var search = ""
+    @State private var showSettings = false
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(providers.providers.filter(\.enabled)) { p in
+                    let models = filtered(providers.models(for: p))
+                    if !models.isEmpty || (search.isEmpty && p.kind != .appleIntelligence) {
+                        Section {
+                            if models.isEmpty {
+                                emptyRow(p)
+                            }
+                            ForEach(models, id: \.self) { m in
+                                row(p, m)
+                            }
+                        } header: {
+                            HStack {
+                                Image(systemName: icon(p.kind))
+                                Text(p.name)
+                            }
+                        } footer: {
+                            if p.kind == .appleIntelligence, let why = AppleIntelligence.unavailableReason { Text(why) }
+                            if p.kind == .onDevice { Text("Runs fully on this iPhone. Text only.") }
+                        }
+                    }
+                }
+                Section {
+                    Button("Add an AI provider…", systemImage: "plus.circle") { showSettings = true }
+                }
+            }
+            .searchable(text: $search, prompt: "Search models")
+            .navigationTitle("Model")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .sheet(isPresented: $showSettings) { NavigationStack { AddProviderView() } }
+            .task { await providers.refreshLocalModels() }
+        }
+    }
+
+    private func filtered(_ models: [String]) -> [String] {
+        search.isEmpty ? models : models.filter { $0.localizedCaseInsensitiveContains(search) }
+    }
+
+    @ViewBuilder
+    private func emptyRow(_ p: ProviderConfig) -> some View {
+        switch p.kind {
+        case .onDevice:
+            NavigationLink("Download an on-device model") { ModelListView() }
+        default:
+            Text("No models yet — open the provider in Settings to load its list.").foregroundStyle(.secondary).font(.callout)
+        }
+    }
+
+    private func row(_ p: ProviderConfig, _ m: String) -> some View {
+        let ref = ModelRef(providerId: p.id, model: m)
+        return Button {
+            selection = ref
+            dismiss()
+        } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(p.kind == .appleIntelligence ? "Apple Intelligence" : m).foregroundStyle(.primary)
+                    if p.favoriteModels.contains(m) { Text("Favorite").font(.caption2).foregroundStyle(.secondary) }
+                }
+                Spacer()
+                if selection == ref { Image(systemName: "checkmark").foregroundStyle(.tint) }
+            }
+        }
+        .swipeActions {
+            Button(providers.defaultModel == ref ? "Default" : "Make default") { providers.defaultModel = ref }.tint(.blue)
+        }
+    }
+
+    private func icon(_ k: ProviderConfig.Kind) -> String {
+        switch k {
+        case .onDevice: return "iphone"
+        case .appleIntelligence: return "apple.intelligence"
+        case .anthropic, .gemini, .openAICompatible: return "cloud"
+        }
+    }
+}

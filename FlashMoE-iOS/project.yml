@@ -20,6 +20,10 @@ settings:
     APP_BUNDLE_ID: io.github.utek.flashmoe
     CODE_SIGN_STYLE: Automatic
 
+packages:
+  HubKit:
+    path: HubKit
+
 targets:
   FlashMoE:
     type: application
@@ -32,6 +36,7 @@ targets:
       - path: Models
       - path: Services
       - path: Diagnostics
+      - path: Hub
       - path: Resources
       # Compiled into default.metallib (loaded with newDefaultLibrary on device)
       - path: ../metal_infer/shaders.metal
@@ -48,7 +53,12 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_UIFileSharingEnabled: YES
         INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: YES
-        INFOPLIST_KEY_LSApplicationCategoryType: "public.app-category.developer-tools"
+        INFOPLIST_KEY_LSApplicationCategoryType: "public.app-category.productivity"
+        INFOPLIST_KEY_NSCameraUsageDescription: "Take a photo to show the AI."
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: "Dictate messages to the AI."
+        INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: "Turn your speech into a message."
+        INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: "Save generated images to your photos."
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Connect to AI servers on your own network (LM Studio, Ollama)."
         CODE_SIGN_ENTITLEMENTS: Config/FlashMoE.entitlements
         SWIFT_OBJC_BRIDGING_HEADER: Bridge/FlashMoE-Bridging-Header.h
         OTHER_CFLAGS: "-DCHAT_MODE=1 -DACCELERATE_NEW_LAPACK"
@@ -67,6 +77,7 @@ targets:
         Release:
           SWIFT_OPTIMIZATION_LEVEL: "-O"
     dependencies:
+      - package: HubKit
       - sdk: Metal.framework
       - sdk: Foundation.framework
       - sdk: Accelerate.framework
