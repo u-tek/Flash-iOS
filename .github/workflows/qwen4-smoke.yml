@@ -31,7 +31,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install
-        run: pip install numpy tokenizers
+        run: pip install numpy "tokenizers<1"   # 1.0 removed Tokenizer.encode
       - name: Build the engine's tokenizer as a command
         run: cc -O2 -I metal_infer tools/tests/bpe_encode.c -o bpe_encode
       - name: Ask the model
