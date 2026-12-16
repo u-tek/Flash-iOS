@@ -28,6 +28,11 @@ packages:
     path: LocalEngines
   ZimKit:
     path: ZimKit
+  DiffusionKit:
+    path: DiffusionKit
+  ZIPFoundation:
+    url: https://github.com/weichsel/ZIPFoundation
+    from: 0.9.19
   swift-nio-ssh:
     url: https://github.com/apple/swift-nio-ssh
     from: 0.9.1
@@ -91,6 +96,9 @@ targets:
       - package: HubKit
       - package: LocalEngines
       - package: ZimKit
+      - package: DiffusionKit
+        product: StableDiffusion
+      - package: ZIPFoundation
       - package: swift-nio-ssh
         product: NIOSSH
       - package: swift-nio

@@ -21,6 +21,9 @@ enum ImageGen {
     @MainActor
     static func generate(prompt: String, size: String?, providers: ProviderStore, inputs: [Input] = []) async throws -> (Data, String) {
         let source = UserDefaults.standard.string(forKey: sourceKey) ?? defaultSource(providers)
+        if source.hasPrefix("local:") {
+            return try await local(String(source.dropFirst(6)), prompt: prompt, inputs: inputs)
+        }
         if let server = ImageServers.server(source: source) {
             return try await ImageServers.generate(server, prompt: prompt, size: size, inputs: inputs)
         }
@@ -37,6 +40,26 @@ enum ImageGen {
             throw ProviderError("Image Playground can only make new images. To edit pictures, add an image model to an OpenAI (gpt-image-1) or Gemini (gemini-2.5-flash-image) provider in Settings, and pick it under Settings → Tools.")
         }
         return try await apple(prompt)
+    }
+
+    /// A Stable Diffusion model on the phone (Create tab), with its own default settings.
+    @MainActor
+    private static func local(_ id: String, prompt: String, inputs: [Input]) async throws -> (Data, String) {
+        guard let m = DiffusionCatalog.installed().first(where: { $0.id == id }) else {
+            throw ProviderError("That image model isn't on this phone any more. Pick another under Settings → Tools → Images, or download one in the Create tab.")
+        }
+        var req = DiffusionRequest(prompt: prompt, steps: m.steps, guidance: m.guidance)
+        req.previews = false
+        if let first = inputs.first, let img = UIImage(data: first.data) {
+            guard m.canEdit else {
+                throw ProviderError("\(m.name) can only make new pictures. To change a picture on the phone, download Stable Diffusion 1.5 in the Create tab.")
+            }
+            req.start = img
+            req.strength = 0.6
+        }
+        let results = try await LocalDiffusion.shared.generate(m, req)
+        guard let png = results.first?.image.pngData() else { throw ProviderError("The model returned no picture.") }
+        return (png, "image/png")
     }
 
     /// Prepares attachments for editing: decoded, downscaled, re-encoded as JPEG.

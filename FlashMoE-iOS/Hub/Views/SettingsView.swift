@@ -325,6 +325,9 @@ struct ToolsSettingsView: View {
                 Picker("Make images with", selection: Binding(get: { imageSource.isEmpty ? ImageGen.defaultSource(providers) : imageSource },
                                                               set: { imageSource = $0 })) {
                     Text("Image Playground (on device)").tag("apple")
+                    ForEach(DiffusionCatalog.installed()) { m in
+                        Text("\(m.name) (on this phone)").tag("local:" + m.id)
+                    }
                     ForEach(providers.cloudProviders.filter { $0.imageModel != nil }) { p in
                         Text("\(p.name) · \(p.imageModel ?? "")").tag(p.id.uuidString)
                     }
@@ -334,7 +337,7 @@ struct ToolsSettingsView: View {
                 }
                 NavigationLink { ImageServersView() } label: { Text("Image servers on your computers") }
             } header: { Text("Images") } footer: {
-                Text("Set an image model on a provider (e.g. gpt-image-1 for OpenAI, gemini-2.5-flash-image for Gemini) to use it here, or use Stable Diffusion WebUI or ComfyUI on your computer.")
+                Text("Stable Diffusion models you download in the Create tab run on this phone. You can also set an image model on a provider (e.g. gpt-image-1 for OpenAI, gemini-2.5-flash-image for Gemini), or use Stable Diffusion WebUI or ComfyUI on your computer.")
             }
             Section {
                 Toggle("Use memory", isOn: $memoryOn).onChange(of: memoryOn) { MemoryStore.enabled = memoryOn }

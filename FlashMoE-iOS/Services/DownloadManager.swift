@@ -302,9 +302,11 @@ final class DownloadManager: NSObject, @unchecked Sendable {
 
             // Validate the model
             let filesPresent = entry.files.allSatisfy { FileManager.default.fileExists(atPath: dir.appendingPathComponent($0.filename).path) }
-            if entry.engine != .flashMoE {
+            // image models (runtime "coreml-diffusion") aren't a ModelRuntime: marked, not validated
+            let markOnly = entry.engine != .flashMoE || (entry.runtime != nil && ModelRuntime(rawValue: entry.runtime!) == nil)
+            if markOnly {
                 if filesPresent {
-                    LocalModelMarker(repo: entry.repoId, runtime: entry.engine.rawValue, displayName: entry.displayName,
+                    LocalModelMarker(repo: entry.repoId, runtime: entry.runtime ?? entry.engine.rawValue, displayName: entry.displayName,
                                      mainFile: entry.mainFile, vision: entry.vision).write(dir)
                 } else {
                     error = "Download complete but some files are missing"

@@ -28,6 +28,9 @@ struct ContentView: View {
             Tab("Browser", systemImage: "safari", value: 1) {
                 BrowserView(onAsk: ask)
             }
+            Tab("Create", systemImage: "paintbrush.pointed", value: 4) {
+                ImageStudioView()
+            }
             Tab("Library", systemImage: "square.grid.2x2", value: 2) {
                 LibraryView(onOpenChat: { openChat = $0; tab = 0 })
             }
