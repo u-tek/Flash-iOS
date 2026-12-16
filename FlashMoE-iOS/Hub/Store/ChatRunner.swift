@@ -126,7 +126,9 @@ final class ChatRunner {
 
         if conv.model == nil { store.update(convId, touch: false) { $0.model = ref } }
         let base = conv.messages
-        let system = Self.systemPrompt(conv)
+        // On-device models keep the chat in their KV cache: a system prompt that changes
+        // every minute would force a full re-read, so they get the date without the time.
+        let system = Self.systemPrompt(conv, withTime: !(resolved.provider is LocalEngineProvider))
         let agentTools = (conv.toolsEnabled && resolved.supportsTools) ? tools.enabledTools() : []
         var request = ChatRequest(model: ref.model, system: system, messages: base, tools: agentTools.map(\.spec),
                                   maxTokens: UserDefaults.standard.object(forKey: HubSettings.maxTokensKey) as? Int,
@@ -179,14 +181,14 @@ final class ChatRunner {
         store.update(convId) { $0.messages.append(Message(role: .assistant, parts: [], error: text)) }
     }
 
-    static func systemPrompt(_ conv: Conversation) -> String {
+    static func systemPrompt(_ conv: Conversation, withTime: Bool = true) -> String {
         var parts: [String] = []
         let custom = (conv.systemPrompt ?? "").isEmpty ? HubSettings.systemPrompt : conv.systemPrompt!
         if !custom.isEmpty { parts.append(custom) }
         let df = DateFormatter()
         df.dateStyle = .full
-        df.timeStyle = .short
-        parts.append("Current date and time: \(df.string(from: Date())). The user is on an iPhone; keep formatting readable on a narrow screen.")
+        df.timeStyle = withTime ? .short : .none
+        parts.append("Current date\(withTime ? " and time" : ""): \(df.string(from: Date())). The user is on an iPhone; keep formatting readable on a narrow screen.")
         if let mem = MemoryStore.promptSection { parts.append(mem) }
         if conv.toolsEnabled {
             parts.append(ToolRegistry.guidance)

@@ -10,7 +10,7 @@ enum ProviderFactory {
     struct Resolved {
         var provider: ChatProvider
         var label: String
-        /// Whether the model can call tools (cloud APIs can; on-device ones don't yet).
+        /// Whether the model can call tools (cloud APIs and the on-device Qwen models can).
         var supportsTools: Bool
         var supportsAttachments: Bool
     }
@@ -30,7 +30,7 @@ enum ProviderFactory {
             }
             let effort = UserDefaults.standard.string(forKey: QwenPrompt.effortKey) ?? QwenPrompt.defaultEffort
             return Resolved(provider: LocalEngineProvider(engine: engine, model: m, effort: effort),
-                            label: ref.model, supportsTools: false, supportsAttachments: false)
+                            label: ref.model, supportsTools: HubSettings.localTools, supportsAttachments: false)
         case .appleIntelligence:
             return Resolved(provider: AppleIntelligenceProvider(), label: "Apple Intelligence",
                             supportsTools: false, supportsAttachments: false)

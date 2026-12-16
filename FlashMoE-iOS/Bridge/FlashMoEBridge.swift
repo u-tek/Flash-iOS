@@ -319,6 +319,16 @@ final class FlashMoEEngine: @unchecked Sendable {
     /// Generate continuation — reuses KV cache from previous turns.
     /// Returns nil if context is full (caller should reset and use generate instead).
     func generateContinuation(userMessage: String, maxTokens: Int = 200) -> AsyncStream<GenerationToken> {
+        generateContinuation(text: userMessage, raw: false, maxTokens: maxTokens)
+    }
+
+    /// Continue the cached context with text written by the caller (see
+    /// flashmoe_generate_continuation_raw). An empty stream means the context is full.
+    func generateContinuation(rawText: String, maxTokens: Int = 200) -> AsyncStream<GenerationToken> {
+        generateContinuation(text: rawText, raw: true, maxTokens: maxTokens)
+    }
+
+    private func generateContinuation(text userMessage: String, raw: Bool, maxTokens: Int) -> AsyncStream<GenerationToken> {
         AsyncStream { continuation in
             guard let ctx = context, state == .ready else {
                 continuation.finish()
@@ -343,11 +353,7 @@ final class FlashMoEEngine: @unchecked Sendable {
                     TokenCallbackContext(continuation: continuation, engine: self)
                 ).toOpaque()
 
-                let result = flashmoe_generate_continuation(
-                    ctx,
-                    userMessage.precomposedStringWithCanonicalMapping,
-                    Int32(maxTokens),
-                    { tokenText, tokenId, tokensGenerated, tokensPerSecond, userData -> Int32 in
+                let callback: FlashMoETokenCallback = { tokenText, tokenId, tokensGenerated, tokensPerSecond, userData -> Int32 in
                         guard let userData else { return 1 }
                         let context = Unmanaged<TokenCallbackContext>.fromOpaque(userData)
                             .takeUnretainedValue()
@@ -369,9 +375,11 @@ final class FlashMoEEngine: @unchecked Sendable {
 
                         context.continuation.yield(token)
                         return 0
-                    },
-                    userDataPtr
-                )
+                    }
+                let text = userMessage.precomposedStringWithCanonicalMapping
+                let result = raw
+                    ? flashmoe_generate_continuation_raw(ctx, text, Int32(maxTokens), callback, userDataPtr)
+                    : flashmoe_generate_continuation(ctx, text, Int32(maxTokens), callback, userDataPtr)
 
                 Unmanaged<TokenCallbackContext>.fromOpaque(userDataPtr).release()
 

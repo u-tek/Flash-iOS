@@ -141,6 +141,12 @@ enum HubSettings {
     static let toolsDefaultKey = "hub.toolsDefault"
     static let reasoningKey = "hub.reasoning"
     static let maxTokensKey = "hub.maxTokens"
+    static let localToolsKey = "hub.localTools"
+
+    /// Whether on-device models get the tools too (costs context and prefill time).
+    static var localTools: Bool {
+        UserDefaults.standard.object(forKey: localToolsKey) as? Bool ?? true
+    }
 
     static var systemPrompt: String {
         UserDefaults.standard.string(forKey: systemPromptKey) ?? ""

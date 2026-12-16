@@ -14,6 +14,7 @@ struct SettingsView: View {
     @AppStorage(HubSettings.reasoningKey) private var reasoning = "default"
     @AppStorage(QwenPrompt.effortKey) private var qwenEffort = QwenPrompt.defaultEffort
     @AppStorage("hub.nativeSearch") private var nativeSearch = false
+    @AppStorage(HubSettings.localToolsKey) private var localTools = true
     @State private var confirmDeleteAll = false
 
     var body: some View {
@@ -32,11 +33,12 @@ struct SettingsView: View {
                 }
                 Section {
                     NavigationLink { ModelListView() } label: { Label("Download and manage", systemImage: "iphone.gen3") }
-                    Picker("Qwen4 reasoning", selection: $qwenEffort) {
+                    Picker("Reasoning", selection: $qwenEffort) {
                         ForEach(QwenPrompt.efforts, id: \.self) { Text($0.capitalized).tag($0) }
                     }
+                    Toggle("Use tools", isOn: $localTools)
                 } header: { Text("On-device models") } footer: {
-                    Text("On-device models run privately on this iPhone, streaming their weights from storage.")
+                    Text("On-device models run privately on this iPhone, streaming their weights from storage. With tools on they can search the web, run code and use the browser; the tool list takes about 2,000 tokens of their 8,192-token memory and a few seconds to read at the start of a chat. Reasoning Off skips thinking (Qwen3.5 and Qwen4).")
                 }
                 Section("Apple Intelligence") {
                     LabeledContent("Status", value: AppleIntelligence.unavailableReason ?? "Available")
@@ -267,7 +269,7 @@ struct ToolsSettingsView: View {
                     }
                 }
             } footer: {
-                Text("Cloud models use these when a chat has Tools on (⋯ menu in the chat). Code runs in a sandbox on this iPhone.")
+                Text("Models use these when a chat has Tools on (⋯ menu in the chat). On-device models use them too unless that is turned off in Settings. Code runs in a sandbox on this iPhone.")
             }
             Section {
                 Toggle("Ask before the AI clicks or types", isOn: Binding(get: { BrowserSettings.askBeforeActions },

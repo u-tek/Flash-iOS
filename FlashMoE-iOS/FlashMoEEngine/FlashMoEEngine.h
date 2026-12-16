@@ -117,6 +117,17 @@ int flashmoe_generate_continuation(
     void *user_data
 );
 
+// Like flashmoe_generate_continuation, but `text` is fed exactly as given after the
+// last generated token: the caller writes the closing marker of the previous turn,
+// the new turns (user messages, tool results) and the generation prompt.
+int flashmoe_generate_continuation_raw(
+    FlashMoEContext *ctx,
+    const char *text,
+    int max_tokens,
+    FlashMoETokenCallback callback,
+    void *user_data
+);
+
 // Cancel an in-progress generation. Safe to call from any thread.
 void flashmoe_cancel(FlashMoEContext *ctx);
 

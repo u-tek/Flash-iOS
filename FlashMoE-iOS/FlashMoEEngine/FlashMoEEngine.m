@@ -113,10 +113,23 @@ void flashmoe_set_reasoning_off(int off) { g_flashmoe_reasoning_off = off ? 1 : 
 // through the model, so the cached state ends inside the assistant reply. Feed that
 // token (if it was content) and <|im_end|> first, then the new user turn: the history
 // then reads exactly like the chat template's "...reply<|im_end|>\n<|im_start|>user\n...".
-static PromptTokens *flashmoe_tokenize_continuation_turn(const char *user_content, int last_token) {
+// Whether the prompt's last few tokens open a think block that is still open.
+static int flashmoe_prompt_ends_in_think(const PromptTokens *pt) {
+    for (int i = pt->count - 1; i >= 0 && i >= pt->count - 3; i--) {
+        if ((int)pt->ids[i] == THINK_END_TOKEN) return 0;
+        if ((int)pt->ids[i] == THINK_START_TOKEN) return 1;
+    }
+    return 0;
+}
+
+static PromptTokens *flashmoe_tokenize_continuation_turn(const char *user_content, int last_token, int raw) {
     const char *prefix = "<|im_end|>\n<|im_start|>user\n";
     const char *suffix = "<|im_end|>\n<|im_start|>assistant\n";
-    if (g_cfg.hc_count > 1) {
+    if (raw) {
+        // the caller wrote the whole continuation (closing marker, turns, generation prompt)
+        prefix = "";
+        suffix = "";
+    } else if (g_cfg.hc_count > 1) {
         // Qwen4 chat encoding: the generation prompt always opens a think block
         suffix = g_flashmoe_reasoning_off ? "<|im_end|>\n<|im_start|>assistant\n<think></think>"
                                           : "<|im_end|>\n<|im_start|>assistant\n<think>";
@@ -725,6 +738,15 @@ int flashmoe_generate(
             snprintf(ctx->last_error, sizeof(ctx->last_error), "Failed to tokenize prompt");
             return -1;
         }
+        // The KV cache holds g_kv_seq_len positions: refuse prompts that do not fit
+        // and stop generation at the end of the window (writes past it are dropped).
+        if (pt->count + 16 > g_kv_seq_len) {
+            snprintf(ctx->last_error, sizeof(ctx->last_error),
+                     "Prompt is %d tokens; the context window holds %d", pt->count, g_kv_seq_len);
+            free(pt->ids); free(pt);
+            return -3;
+        }
+        if (pt->count + max_tokens > g_kv_seq_len) max_tokens = g_kv_seq_len - pt->count;
 
         int K = ctx->K;
 
@@ -851,9 +873,10 @@ int flashmoe_generate(
             }
         }
 
-        // Qwen4 prompts end with <think>: generation starts inside the think block.
+        // Prompts that end with an open think block ("<think>" for Qwen4, "<think>\n"
+        // for Qwen3.5): generation starts inside it.
         int in_think = (next_token == THINK_START_TOKEN ||
-                        (pt->ids[pt->count - 1] == THINK_START_TOKEN && next_token != THINK_END_TOKEN)) ? 1 : 0;
+                        (flashmoe_prompt_ends_in_think(pt) && next_token != THINK_END_TOKEN)) ? 1 : 0;
         int think_tokens = 0;
 
         // ---- Auto-regressive generation loop ----
@@ -948,9 +971,39 @@ int flashmoe_generate(
 // Continuation generation — reuses KV cache from previous turns
 // ============================================================================
 
+static int flashmoe_generate_continuation_impl(
+    FlashMoEContext *ctx,
+    const char *user_content,
+    int raw,
+    int max_tokens,
+    FlashMoETokenCallback callback,
+    void *user_data
+);
+
 int flashmoe_generate_continuation(
     FlashMoEContext *ctx,
     const char *user_content,
+    int max_tokens,
+    FlashMoETokenCallback callback,
+    void *user_data
+) {
+    return flashmoe_generate_continuation_impl(ctx, user_content, 0, max_tokens, callback, user_data);
+}
+
+int flashmoe_generate_continuation_raw(
+    FlashMoEContext *ctx,
+    const char *text,
+    int max_tokens,
+    FlashMoETokenCallback callback,
+    void *user_data
+) {
+    return flashmoe_generate_continuation_impl(ctx, text, 1, max_tokens, callback, user_data);
+}
+
+static int flashmoe_generate_continuation_impl(
+    FlashMoEContext *ctx,
+    const char *user_content,
+    int raw,
     int max_tokens,
     FlashMoETokenCallback callback,
     void *user_data
@@ -973,7 +1026,7 @@ int flashmoe_generate_continuation(
         double t0 = now_ms();
 
         // Tokenize only the new turn (with continuation markers)
-        PromptTokens *pt = flashmoe_tokenize_continuation_turn(user_content, ctx->last_token);
+        PromptTokens *pt = flashmoe_tokenize_continuation_turn(user_content, ctx->last_token, raw);
         if (!pt) {
             snprintf(ctx->last_error, sizeof(ctx->last_error), "Failed to tokenize continuation turn");
             return -1;
@@ -983,15 +1036,17 @@ int flashmoe_generate_continuation(
         int pos = ctx->current_pos;  // Resume from where we left off
 
         // Check we have room in the KV cache
-        if (pos + pt->count + max_tokens > MAX_SEQ_LEN) {
-            NSLog(@"[FlashMoE] Context full (%d + %d + %d > %d), resetting to fresh generation",
-                  pos, pt->count, max_tokens, MAX_SEQ_LEN);
+        if (pos + pt->count + 64 > g_kv_seq_len) {
+            NSLog(@"[FlashMoE] Context full (%d + %d + 64 > %d), resetting to fresh generation",
+                  pos, pt->count, g_kv_seq_len);
             free(pt->ids); free(pt);
             // Fall back to full generation with chat template
             // Caller should handle this by using flashmoe_generate instead
             snprintf(ctx->last_error, sizeof(ctx->last_error), "Context window full, reset required");
             return -2;  // Signal to caller: context full, need reset
         }
+
+        if (pos + pt->count + max_tokens > g_kv_seq_len) max_tokens = g_kv_seq_len - pos - pt->count;
 
         // NOTE: No reset_delta_net_state() — reuse KV caches and linear attention state
 
@@ -1086,9 +1141,10 @@ int flashmoe_generate_continuation(
             }
         }
 
-        // Qwen4 prompts end with <think>: generation starts inside the think block.
+        // Prompts that end with an open think block ("<think>" for Qwen4, "<think>\n"
+        // for Qwen3.5): generation starts inside it.
         int in_think = (next_token == THINK_START_TOKEN ||
-                        (pt->ids[pt->count - 1] == THINK_START_TOKEN && next_token != THINK_END_TOKEN)) ? 1 : 0;
+                        (flashmoe_prompt_ends_in_think(pt) && next_token != THINK_END_TOKEN)) ? 1 : 0;
         int think_tokens = 0;
 
         // ---- Auto-regressive generation loop ----

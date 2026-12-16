@@ -1,7 +1,8 @@
 /*
  * LocalEngineProvider.swift — the on-device Flash-MoE engine (Qwen3.5 / Qwen4) as a
- * chat provider. Loads the chosen model if needed and reuses the KV cache when a
- * chat simply continues (same history plus one new user message).
+ * chat provider. Loads the chosen model if needed, renders the chat (tools included)
+ * in the model's own template, picks tool calls out of the reply, and reuses the KV
+ * cache when a request only adds messages (a user follow-up, or tool results).
  */
 
 import Foundation
@@ -9,16 +10,26 @@ import HubKit
 
 @MainActor
 enum LocalKVState {
-    /// Fingerprint of the conversation currently held in the engine's KV cache.
+    /// What the engine's KV cache holds: the prompt header, then one entry per
+    /// message (the last one is the reply the engine just wrote).
     static var fingerprint: [String]?
     static var status: String?
 
-    static func fingerprint(_ messages: [Message], system: String?) -> [String] {
-        ["S:" + (system ?? "")] + messages.map { "\($0.role.rawValue):\($0.text)" }
+    static func fingerprint(_ messages: [Message], format f: QwenChatFormat) -> [String] {
+        let tools = f.tools.map { QwenChatFormat.toolJSON($0) }.joined(separator: "\n")
+        return ["H:\(f.style.rawValue)|\(f.effort)|\(f.system ?? "")|\(tools)"] + messages.map { m in
+            var s = "\(m.role.rawValue):\(m.role == .user ? f.userText(m) : m.text)"
+            for c in m.toolCalls { s += "|call:\(c.name):\(c.arguments.jsonString)" }
+            for r in m.toolResults { s += "|result:\(r.content)" }
+            return s
+        }
     }
 }
 
 final class LocalEngineProvider: ChatProvider, @unchecked Sendable {
+    /// KV cache positions (prompt + reply). Tool definitions alone take ~2K tokens.
+    static let contextTokens = 8192
+
     let engine: FlashMoEEngine
     let model: LocalModel
     let effort: String
@@ -54,7 +65,7 @@ final class LocalEngineProvider: ChatProvider, @unchecked Sendable {
         if engine.state == .ready || engine.modelInfo != nil { engine.unloadModel() }
         LocalKVState.status = "Loading \(model.name)…"
         defer { LocalKVState.status = nil }
-        try await engine.loadModel(at: model.path, maxContext: 4096,
+        try await engine.loadModel(at: model.path, maxContext: Self.contextTokens,
                                    useTiered: model.hasTiered,
                                    use2bit: model.has2bit && !model.hasTiered && !model.has4bit,
                                    cacheIOSplit: UserDefaults.standard.object(forKey: "cacheIOSplit") as? Int ?? 1,
@@ -68,56 +79,73 @@ final class LocalEngineProvider: ChatProvider, @unchecked Sendable {
     @MainActor
     private func run(_ request: ChatRequest, _ continuation: AsyncThrowingStream<ChatEvent, Error>.Continuation) async throws {
         try await ensureLoaded()
-        guard let last = request.messages.last, last.role == .user else { throw ProviderError("Nothing to answer.") }
-        if !last.attachments.isEmpty && last.text.isEmpty {
+        guard let last = request.messages.last, last.role == .user || last.role == .tool else { throw ProviderError("Nothing to answer.") }
+        if last.role == .user, !last.attachments.isEmpty, Self.userText(last).isEmpty {
             throw ProviderError("The on-device model reads text only. Pick a cloud vision model for images and files.")
         }
         let isQwen4 = engine.modelInfo?.isQwen4 ?? false
         let e = QwenPrompt.normalizedEffort(effort)
         if isQwen4 { flashmoe_set_reasoning_off(e == "off" ? 1 : 0) }
+        let format = QwenChatFormat(style: isQwen4 ? .qwen4 : .qwen35, effort: e, system: request.system,
+                                    tools: request.tools, userText: { Self.userText($0) })
+        let maxTokens = request.maxTokens ?? (e != "off" ? 2048 : 1024)
 
-        let history = Array(request.messages.dropLast())
-        let canContinue = engine.canContinue &&
-            LocalKVState.fingerprint == LocalKVState.fingerprint(history, system: request.system)
-        let maxTokens = request.maxTokens ?? (isQwen4 && e != "off" ? 2048 : 1024)
+        // Reuse the KV cache when the request only adds user or tool messages to what it holds.
+        let fp = LocalKVState.fingerprint(request.messages, format: format)
+        var newMessages: [Message]?
+        if engine.canContinue, let held = LocalKVState.fingerprint, fp.count > held.count, Array(fp.prefix(held.count)) == held {
+            let added = Array(request.messages.suffix(fp.count - held.count))
+            if !added.contains(where: { $0.role == .assistant }) { newMessages = added }
+        }
+        LocalKVState.fingerprint = nil
 
-        let stream: AsyncStream<GenerationToken>
-        if canContinue {
-            stream = engine.generateContinuation(userMessage: Self.userText(last), maxTokens: maxTokens)
-        } else {
-            engine.reset()
-            stream = engine.generate(prompt: prompt(request, isQwen4: isQwen4, effort: e), maxTokens: maxTokens)
+        var events: [ChatEvent] = []
+        var count = 0
+        func generate(_ stream: AsyncStream<GenerationToken>) async {
+            var splitter = ThinkSplitter(startInside: format.startsInsideThink)
+            var parser = QwenToolCallParser(tools: request.tools)
+            var lastSpeed = Date.distantPast
+            for await tok in stream {
+                if Task.isCancelled { break }
+                if tok.tokensGenerated < 0 { continue }   // prefill progress
+                count = tok.tokensGenerated
+                let clean = tok.text
+                    .replacingOccurrences(of: "<|im_end|>", with: "")
+                    .replacingOccurrences(of: "<|im_start|>", with: "")
+                    .replacingOccurrences(of: "<|endoftext|>", with: "")
+                for ev in parser.feed(splitter.feed(clean)) { events.append(ev); continuation.yield(ev) }
+                if Date().timeIntervalSince(lastSpeed) > 0.5 {
+                    continuation.yield(.speed(tok.tokensPerSecond)); lastSpeed = Date()
+                }
+            }
+            for ev in parser.feed(splitter.finish()) + parser.finish() { events.append(ev); continuation.yield(ev) }
         }
 
-        var splitter = ThinkSplitter(startInside: isQwen4 && e != "off")
-        var produced = ""
-        var count = 0
-        var lastSpeed = Date.distantPast
-        for await tok in stream {
-            if Task.isCancelled { break }
-            if tok.tokensGenerated < 0 { continue }   // prefill progress
-            count = tok.tokensGenerated
-            let clean = tok.text
-                .replacingOccurrences(of: "<|im_end|>", with: "")
-                .replacingOccurrences(of: "<|im_start|>", with: "")
-                .replacingOccurrences(of: "<|endoftext|>", with: "")
-            produced += clean
-            for ev in splitter.feed(clean) { continuation.yield(ev) }
-            if Date().timeIntervalSince(lastSpeed) > 0.5 {
-                continuation.yield(.speed(tok.tokensPerSecond)); lastSpeed = Date()
+        if let added = newMessages {
+            await generate(engine.generateContinuation(rawText: format.continuation(added), maxTokens: maxTokens))
+            if events.isEmpty && count == 0 && !Task.isCancelled {
+                // the context window is full: start over from the whole conversation
+                newMessages = nil
             }
         }
-        for ev in splitter.finish() { continuation.yield(ev) }
+        if newMessages == nil {
+            engine.reset()
+            await generate(engine.generate(prompt: format.prompt(request.messages), maxTokens: maxTokens))
+            if events.isEmpty && count == 0 && !Task.isCancelled {
+                throw ProviderError("This chat no longer fits the on-device model's \(Self.contextTokens)-token context. Start a new chat\(request.tools.isEmpty ? "" : ", or turn tools off for it to save room").")
+            }
+        }
         continuation.yield(.speed(engine.tokensPerSecond))
         continuation.yield(.usage(Usage(inputTokens: 0, outputTokens: count)))
 
-        // The KV cache now holds history + this user turn + the reply.
+        // The KV cache now holds the conversation plus this reply.
         var reply = Message(role: .assistant, parts: [])
-        var s2 = ThinkSplitter(startInside: isQwen4 && e != "off")
-        for ev in s2.feed(produced) + s2.finish() { Agent.apply(ev, to: &reply, saveImage: { _, _ in nil }) }
-        LocalKVState.fingerprint = Task.isCancelled ? nil
-            : LocalKVState.fingerprint(request.messages + [reply], system: request.system)
-        continuation.yield(.done(Task.isCancelled ? .cancelled : (count >= maxTokens ? .maxTokens : .endTurn)))
+        for ev in events { Agent.apply(ev, to: &reply, saveImage: { _, _ in nil }) }
+        if !Task.isCancelled { LocalKVState.fingerprint = LocalKVState.fingerprint(request.messages + [reply], format: format) }
+        let calledTools = events.contains { if case .toolCall = $0 { return true }; return false }
+        continuation.yield(.done(Task.isCancelled ? .cancelled
+                                 : calledTools ? .toolUse
+                                 : (count >= maxTokens ? .maxTokens : .endTurn)))
     }
 
     /// User text, with text attachments inlined (the engine reads text only).
@@ -129,30 +157,5 @@ final class LocalEngineProvider: ChatProvider, @unchecked Sendable {
             }
         }
         return s
-    }
-
-    private func prompt(_ request: ChatRequest, isQwen4: Bool, effort: String) -> String {
-        let turns: [(isUser: Bool, text: String)] = request.messages.compactMap { m in
-            switch m.role {
-            case .user: return (true, Self.userText(m))
-            case .assistant:
-                // Qwen4's template keeps past reasoning; Qwen3.5's drops it.
-                let r = m.reasoning
-                return (false, (!isQwen4 || r.isEmpty) ? m.text : "<think>\(r)</think>\(m.text)")
-            default: return nil
-            }
-        }
-        if isQwen4 {
-            var p = QwenPrompt.qwen4(history: turns, effort: effort)
-            if let s = request.system, !s.isEmpty {
-                p = p.replacingOccurrences(of: "<|im_end|>\n", with: "\n\(s)<|im_end|>\n", options: [], range: p.range(of: "<|im_end|>\n"))
-            }
-            return p
-        }
-        var p = "<|im_start|>system\n\((request.system ?? "").isEmpty ? "You are a helpful assistant." : request.system!)<|im_end|>\n"
-        for t in turns {
-            p += "<|im_start|>\(t.isUser ? "user" : "assistant")\n\(t.text)<|im_end|>\n"
-        }
-        return p + "<|im_start|>assistant\n"
     }
 }

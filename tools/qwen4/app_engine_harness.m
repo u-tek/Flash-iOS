@@ -130,6 +130,15 @@ int main(int argc, char **argv) {
         print_gen("after reset", &d);
         CHECK(same(&a, &d), "reset: same tokens as turn 1");
 
+        // 4b. turn 2 again, written out in full (the raw continuation the hub's tool
+        // loop uses): must repeat turn 2 exactly
+        Gen b2 = {0};
+        r = flashmoe_generate_continuation_raw(ctx,
+                "<|im_end|>\n<|im_start|>user\nTell me more.<|im_end|>\n<|im_start|>assistant\n<think>",
+                n2, on_token, &b2);
+        print_gen("raw turn 2", &b2);
+        CHECK(r == n2 && same(&b, &b2), "raw continuation: same tokens as turn 2 (rc %d)", r);
+
         // 5. unload + load (frees and rebuilds all Qwen4 GPU state), same prompt again
         flashmoe_unload(ctx);
         CHECK(load(ctx, model) == 0, "reload: %s", flashmoe_last_error(ctx));
