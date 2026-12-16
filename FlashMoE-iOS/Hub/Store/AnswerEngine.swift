@@ -235,9 +235,14 @@ final class AnswerSession {
 
     nonisolated static func relatedPart(_ raw: String) -> [String] {
         guard let r = raw.range(of: "RELATED:") else { return [] }
-        return raw[r.upperBound...].split(separator: "\n")
-            .map { $0.trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "-*•0123456789. )")) }
-            .filter { $0.count > 3 }
-            .prefix(3).map(String.init)
+        let bullets = CharacterSet(charactersIn: "-*•0123456789. )")
+        var out: [String] = []
+        for line in raw[r.upperBound...].split(separator: "\n") {
+            let trimmed: String = line.trimmingCharacters(in: .whitespaces)
+            let q: String = trimmed.trimmingCharacters(in: bullets)
+            if q.count > 3 { out.append(q) }
+            if out.count == 3 { break }
+        }
+        return out
     }
 }
