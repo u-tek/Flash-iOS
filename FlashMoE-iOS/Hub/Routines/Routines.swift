@@ -9,6 +9,10 @@
  *  - when iOS grants a background refresh after its time (best effort, cloud models);
  *  - when you open the app, if it was missed in the last 12 hours.
  * Each routine keeps one chat with its last two results, so it can say what changed.
+ *
+ * Watchers are routines that repeat every few hours and stay quiet unless
+ * something changed or a condition is met (a price drop, a page change, a job
+ * finishing on your computer).
  */
 
 import Foundation
@@ -35,6 +39,33 @@ struct Routine: Codable, Identifiable, Hashable {
     var lastRun: Date?
     var lastResult: String?
     var lastError: String?
+    /// Repeat every N hours from the start time (nil: once at the time).
+    var repeatHours: Int? = nil
+    /// Notify only when there's something new or the condition is met.
+    var quiet: Bool? = nil
+    /// Approve actions (commands on your computer, Shortcuts…) without asking.
+    var autoApprove: Bool? = nil
+
+    static let quietReply = "NOTHING NEW"
+
+    /// The run times on one day.
+    func times(on day: Date) -> [Date] {
+        let cal = Calendar.current
+        guard let first = cal.date(bySettingHour: hour, minute: minute, second: 0, of: day) else { return [] }
+        guard let n = repeatHours, n > 0, n < 24 else { return [first] }
+        var out: [Date] = []
+        var h = hour
+        while h < 24 {
+            if let t = cal.date(bySettingHour: h, minute: minute, second: 0, of: day) { out.append(t) }
+            h += n
+        }
+        return out.isEmpty ? [first] : out
+    }
+
+    var repeatText: String? {
+        guard let n = repeatHours, n > 0 else { return nil }
+        return n == 1 ? "every hour" : "every \(n) hours"
+    }
 
     var timeText: String {
         var c = DateComponents(); c.hour = hour; c.minute = minute
@@ -54,8 +85,8 @@ struct Routine: Codable, Identifiable, Hashable {
         let cal = Calendar.current
         for back in 0...7 {
             guard let day = cal.date(byAdding: .day, value: -back, to: now),
-                  let t = cal.date(bySettingHour: hour, minute: minute, second: 0, of: day) else { continue }
-            if t <= now, weekdays.contains(cal.component(.weekday, from: t)) { return t }
+                  weekdays.contains(cal.component(.weekday, from: day)) else { continue }
+            if let t = times(on: day).last(where: { $0 <= now }) { return t }
         }
         return nil
     }
@@ -65,8 +96,8 @@ struct Routine: Codable, Identifiable, Hashable {
         let cal = Calendar.current
         for ahead in 0...7 {
             guard let day = cal.date(byAdding: .day, value: ahead, to: now),
-                  let t = cal.date(bySettingHour: hour, minute: minute, second: 0, of: day) else { continue }
-            if t > now, weekdays.contains(cal.component(.weekday, from: t)) { return t }
+                  weekdays.contains(cal.component(.weekday, from: day)) else { continue }
+            if let t = times(on: day).first(where: { $0 > now }) { return t }
         }
         return nil
     }
@@ -90,6 +121,15 @@ struct Routine: Codable, Identifiable, Hashable {
         Routine(name: "Evening wind-down",
                 prompt: "Ask me one thoughtful question about my day and suggest one small thing to do tomorrow. Two sentences.",
                 hour: 21, minute: 0),
+        Routine(name: "Price watch",
+                prompt: "Search for the current price of ___ at major stores. Tell me only if it's below $___: the store, the price and the link.",
+                hour: 8, minute: 0, repeatHours: 6, quiet: true),
+        Routine(name: "Page watch",
+                prompt: "Fetch ___ and compare it with what you saw on the previous run. Tell me what changed, in one line each.",
+                hour: 8, minute: 0, repeatHours: 3, quiet: true),
+        Routine(name: "Computer watch",
+                prompt: "On my computer ___, run `___` and tell me if ___ (for example: the training run finished, the disk is over 90% full).",
+                hour: 8, minute: 0, repeatHours: 1, quiet: true, autoApprove: true),
     ]
 }
 
@@ -180,6 +220,9 @@ enum RoutineRunner {
             the result (it is shown in a notification), then the details. Mention what changed since the previous run \
             if that helps.
             """
+            if r.quiet == true {
+                c.systemPrompt! += "\n\nThis routine is a watcher: if nothing new happened since the previous run, or the condition the user asked about isn't met, reply with exactly \(Routine.quietReply) and nothing else."
+            }
             if c.messages.count > 4 { c.messages = Array(c.messages.suffix(4)) }
         }
 
@@ -190,7 +233,8 @@ enum RoutineRunner {
         s.runner.send("\(r.prompt)\n\n(Run of \(now).)", attachments: [], in: convId)
         let deadline = Date().addingTimeInterval(inBackground ? 25 : 180)
         while s.runner.activeConversation == convId {
-            if s.runner.approvalRequest != nil { s.runner.answerApproval(false) }   // nobody to ask
+            // nobody to ask: allowed only if the routine says so
+            if s.runner.approvalRequest != nil { s.runner.answerApproval(r.autoApprove == true) }
             if Date() > deadline || Task.isCancelled { s.runner.stop(); break }
             try? await Task.sleep(for: .milliseconds(200))
         }
@@ -207,10 +251,12 @@ enum RoutineRunner {
 
     private static func finish(_ r: inout Routine, _ o: Outcome, notify: Bool) -> Outcome {
         r.lastRun = Date()
-        r.lastResult = o.text.map(summary)
+        let nothing = r.quiet == true && o.error == nil
+            && (o.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased().hasPrefix(Routine.quietReply)
+        r.lastResult = nothing ? "Nothing new" : o.text.map(summary)
         r.lastError = o.error
         RoutineStore.shared.save(r)
-        if notify {
+        if notify && !nothing {
             post(title: r.name, body: o.text.map(summary) ?? (o.error ?? ""), conversation: r.conversationId)
         }
         return o

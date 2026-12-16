@@ -35,6 +35,13 @@ struct ContentView: View {
         .fullScreenCover(item: $voiceChat) { VoiceModeView(conversationId: $0.id) }
         .onChange(of: router.pending, initial: true) { handleRoute() }
         .task { await updater.check() }
+        .task {
+            // watchers that repeat hourly: run on time while the app is open
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(240))
+                RoutineScheduler.catchUp()
+            }
+        }
         .alert("Update ready", isPresented: Binding(get: { updater.promptable != nil }, set: { if !$0 { updater.dismissPrompt() } }),
                presenting: updater.promptable) { u in
             Button("Install") { updater.install(u); updater.dismissPrompt() }

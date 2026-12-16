@@ -72,7 +72,7 @@ private struct RoutineRow: View {
                     Text(routine.name).font(Theme.Typography.body)
                     if !routine.enabled { TagPill(text: "Off") }
                 }
-                Text("\(routine.timeText) · \(routine.daysText)").font(Theme.Typography.meta).foregroundStyle(.secondary)
+                Text([routine.timeText, routine.repeatText, routine.daysText].compactMap { $0 }.joined(separator: " · ")).font(Theme.Typography.meta).foregroundStyle(.secondary)
                 if let e = routine.lastError {
                     Text(e).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.danger).lineLimit(2)
                 } else if let r = routine.lastResult {
@@ -114,16 +114,36 @@ struct RoutineEditor: View {
                 } footer: {
                     Text("Write it like a message. Fill in any ___ blanks (your city, your topics).")
                 }
-                Section("When") {
-                    DatePicker("Time", selection: $time, displayedComponents: .hourAndMinute)
+                Section {
+                    DatePicker(routine.repeatHours == nil ? "Time" : "Starting at", selection: $time, displayedComponents: .hourAndMinute)
+                    Picker("Repeat", selection: $routine.repeatHours) {
+                        Text("Once a day").tag(Int?.none)
+                        ForEach([1, 2, 3, 4, 6, 12], id: \.self) { n in
+                            Text(n == 1 ? "Every hour" : "Every \(n) hours").tag(Int?.some(n))
+                        }
+                    }
                     WeekdayPicker(days: $routine.weekdays)
                     Toggle("On", isOn: $routine.enabled)
+                } header: { Text("When") } footer: {
+                    if routine.repeatHours != nil {
+                        Text("While the app is open it checks on time. In the background, iOS decides when the app may run, so checks can come later.")
+                    }
                 }
-                Section("How") {
+                Section {
                     Button { picking = true } label: {
                         LabeledContent("Model", value: routine.model?.model ?? "Default model")
                     }
                     Toggle("Use tools (web search, GitHub, Shortcuts…)", isOn: $routine.useTools)
+                    Toggle("Only tell me when something's new", isOn: Binding(get: { routine.quiet ?? false }, set: { routine.quiet = $0 }))
+                    if routine.useTools {
+                        Toggle("Allow actions without asking", isOn: Binding(get: { routine.autoApprove ?? false }, set: { routine.autoApprove = $0 }))
+                    }
+                } header: { Text("How") } footer: {
+                    if routine.autoApprove == true && routine.useTools {
+                        Text("It can run commands on your computers, Shortcuts and other actions by itself. Only turn this on for prompts you trust.")
+                    } else if routine.quiet == true {
+                        Text("No notification when nothing changed or the condition isn't met.")
+                    }
                 }
                 Section {
                     Button {
