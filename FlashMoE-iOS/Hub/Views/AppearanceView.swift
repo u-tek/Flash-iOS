@@ -52,7 +52,7 @@ struct AppearanceView: View {
                     ForEach(Appearance.TextSize.allCases) { Text($0.name).tag($0) }
                 }
                 Picker("Font", selection: $look.font) {
-                    ForEach(Appearance.FontStyle.allCases) { Text($0.name).font(.body.fontDesign($0.design)).tag($0) }
+                    ForEach(Appearance.FontStyle.allCases) { Text($0.name).fontDesign($0.design).tag($0) }
                 }
             }
 

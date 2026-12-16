@@ -72,22 +72,11 @@ enum AttachmentText {
         }
     }
 
+    /// Any length, on the phone (Transcriber.swift).
     private static func transcribe(_ url: URL) async -> String? {
-        let ok = await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
-            SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0 == .authorized) }
-        }
-        guard ok, let recognizer = SFSpeechRecognizer(), recognizer.isAvailable else { return nil }
-        let request = SFSpeechURLRecognitionRequest(url: url)
-        request.shouldReportPartialResults = false
-        if recognizer.supportsOnDeviceRecognition { request.requiresOnDeviceRecognition = true }
-        request.addsPunctuation = true
-        return await withCheckedContinuation { (c: CheckedContinuation<String?, Never>) in
-            let once = Once(c)
-            recognizer.recognitionTask(with: request) { result, error in
-                if let r = result, r.isFinal { once.resume(r.bestTranscription.formattedString) }
-                else if error != nil { once.resume(result?.bestTranscription.formattedString) }
-            }
-        }
+        guard let segments = try? await Transcriber.transcribe(url) else { return nil }
+        let t = Transcriber.timestamped(segments)
+        return t.isEmpty ? nil : t
     }
 
     /// The attachment as text for a text-only model ("" if there's nothing to say).

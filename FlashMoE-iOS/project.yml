@@ -66,7 +66,7 @@ targets:
         INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: YES
         INFOPLIST_KEY_LSApplicationCategoryType: "public.app-category.productivity"
         INFOPLIST_KEY_NSCameraUsageDescription: "Take a photo to show the AI."
-        INFOPLIST_KEY_NSMicrophoneUsageDescription: "Dictate messages to the AI."
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: "Dictate messages and record meetings and lectures."
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: "Turn your speech into a message."
         INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: "Save generated images to your photos."
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Connect to AI servers and computers on your own network (LM Studio, Ollama, SSH)."

@@ -36,6 +36,7 @@
 	<string>Let the AI read your reminders and add ones you approve.</string>
 	<key>UIBackgroundModes</key>
 	<array>
+		<string>audio</string>
 		<string>processing</string>
 		<string>fetch</string>
 	</array>

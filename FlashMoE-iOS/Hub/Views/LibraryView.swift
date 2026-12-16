@@ -1,6 +1,7 @@
 /*
  * LibraryView.swift — everything the AI made: images (generated, plots,
- * screenshots), previewable pages/drawings from code blocks, and the workspace files.
+ * screenshots), previewable pages/drawings from code blocks, the workspace
+ * files, and your recordings with their transcripts and notes.
  */
 
 import SwiftUI
@@ -68,6 +69,8 @@ struct LibraryView: View {
                     }
                 } else if kind == 2 {
                     WorkspaceView()
+                } else if kind == 3 {
+                    RecordingsView(onOpenChat: onOpenChat)
                 } else {
                     let items = pages
                     if items.isEmpty {
@@ -90,8 +93,8 @@ struct LibraryView: View {
             .navigationTitle("Library")
             .toolbar {
                 ToolbarItem(placement: .principal) {
-                    Picker("Kind", selection: $kind) { Text("Images").tag(0); Text("Pages").tag(1); Text("Files").tag(2) }
-                        .pickerStyle(.segmented).frame(width: 260)
+                    Picker("Kind", selection: $kind) { Text("Images").tag(0); Text("Pages").tag(1); Text("Files").tag(2); Text("Recordings").tag(3) }
+                        .pickerStyle(.segmented).frame(width: 340)
                 }
             }
             .sheet(item: $preview) { ArtifactPreviewView(artifact: $0) }
