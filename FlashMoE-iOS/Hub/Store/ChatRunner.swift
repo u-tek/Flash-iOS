@@ -74,13 +74,14 @@ final class ChatRunner {
         }
     }
 
-    /// Drop the last reply (and its tool steps) and ask again.
-    func regenerate(_ convId: UUID) {
+    /// Drop the last reply (and its tool steps) and ask again, optionally with another
+    /// model for this one reply (the chat keeps its own model).
+    func regenerate(_ convId: UUID, with model: ModelRef? = nil) {
         guard !isRunning else { return }
         store.update(convId) { c in
             while let last = c.messages.last, last.role != .user { c.messages.removeLast() }
         }
-        start(convId)
+        start(convId, model: model)
     }
 
     /// Replace a user message's text and continue from there.
@@ -114,9 +115,9 @@ final class ChatRunner {
         }
     }
 
-    private func start(_ convId: UUID, research: Bool = false) {
+    private func start(_ convId: UUID, research: Bool = false, model: ModelRef? = nil) {
         guard let conv = store.conversation(convId) else { return }
-        guard let ref = conv.model ?? providers.resolvedDefault() else {
+        guard let ref = model ?? conv.model ?? providers.resolvedDefault() else {
             appendError("Pick a model first: add an API key in Settings, or download an on-device model.", convId)
             return
         }

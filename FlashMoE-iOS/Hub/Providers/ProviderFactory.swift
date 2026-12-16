@@ -29,6 +29,7 @@ enum ProviderFactory {
                     report: { hidden in Task { @MainActor in PrivacyShieldStatus.shared.update(hidden) } },
                     make: { loader in HTTPChatProvider(wire: wire, endpoint: ep, loader: loader) })
             }
+            provider = SpendLedger.meter(provider, config: p, hasKey: !(key ?? "").isEmpty)
             return Resolved(provider: provider, label: ref.model, supportsTools: true, supportsAttachments: true)
         case .onDevice:
             guard let m = providers.localModels.first(where: { $0.name == ref.model }) else {

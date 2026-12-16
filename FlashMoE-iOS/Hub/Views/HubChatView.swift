@@ -18,6 +18,8 @@ struct HubChatView: View {
     @State private var input = ""
     @State private var pending: [Attachment] = []
     @State private var showModelPicker = false
+    @State private var showRegenPicker = false
+    @State private var regenModel: ModelRef?
     @State private var preview: ArtifactContent?
     @State private var showSystemPrompt = false
     @State private var editing: Message?
@@ -49,6 +51,12 @@ struct HubChatView: View {
             ModelPickerView(selection: Binding(
                 get: { conversation?.model ?? providers.resolvedDefault() },
                 set: { ref in store.update(conversationId, touch: false) { $0.model = ref } }))
+        }
+        .sheet(isPresented: $showRegenPicker) { ModelPickerView(selection: $regenModel) }
+        .onChange(of: regenModel) { _, ref in
+            guard let ref else { return }
+            regenModel = nil
+            runner.regenerate(conversationId, with: ref)
         }
         .sheet(item: $preview) { ArtifactPreviewView(artifact: $0) }
         .sheet(isPresented: $showCompare) { CompareView(conversationId: conversationId, initialPrompt: input) }
@@ -84,6 +92,7 @@ struct HubChatView: View {
                                         preview = ArtifactContent(title: title(for: lang, code: code), language: lang, code: code)
                                     },
                                     onRegenerate: (i == msgs.count - 1 && !runner.isRunning) ? { runner.regenerate(conversationId) } : nil,
+                                    onRegenerateWith: (i == msgs.count - 1 && !runner.isRunning && m.role == .assistant) ? { showRegenPicker = true } : nil,
                                     onEdit: runner.isRunning ? nil : { editing = m; input = m.text; focused = true },
                                     onBranch: (runner.isRunning || m.role != .assistant) ? nil : { branch(at: i) })
                         .id(m.id)

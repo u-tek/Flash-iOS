@@ -13,6 +13,8 @@ struct MessageView: View {
     var isStreaming: Bool = false
     var onPreview: ((String, String) -> Void)? = nil
     var onRegenerate: (() -> Void)? = nil
+    /// Ask again with a model picked for this one reply.
+    var onRegenerateWith: (() -> Void)? = nil
     var onEdit: (() -> Void)? = nil
     var onBranch: (() -> Void)? = nil
     var onOpenArtifact: ((UUID) -> Void)? = nil
@@ -76,6 +78,7 @@ struct MessageView: View {
         .contextMenu {
             Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }
             if let onRegenerate { Button("Regenerate", systemImage: "arrow.clockwise", action: onRegenerate) }
+            if let onRegenerateWith { Button("Regenerate with another model…", systemImage: "arrow.up.arrow.down.circle", action: onRegenerateWith) }
             if let onBranch { Button("Branch from here", systemImage: "arrow.triangle.branch", action: onBranch) }
             Button("Read aloud", systemImage: "speaker.wave.2") { Speech.shared.speak(message.text) }
         }

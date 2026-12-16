@@ -44,6 +44,12 @@ struct ArtifactContent: Identifiable, Equatable {
         """
     }
 
+    /// Where this artifact's hub.storage data is kept (same title and kind: same data).
+    var storageKey: String {
+        let t = title.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }.joined(separator: "-")
+        return "\(t.isEmpty ? "untitled" : t).\(language.lowercased())"
+    }
+
     var fileExtension: String {
         switch language.lowercased() {
         case "svg", "xml-svg": return "svg"
@@ -96,10 +102,13 @@ struct ArtifactContent: Identifiable, Equatable {
 
 struct HTMLWebView: UIViewRepresentable {
     let html: String
+    /// Gives the page window.hub (AI, storage, fetch); nil for a plain page.
+    var bridge: ArtifactBridge? = nil
 
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
+        bridge?.install(in: config)
         let v = WKWebView(frame: .zero, configuration: config)
         v.isInspectable = true
         v.isOpaque = false
@@ -114,6 +123,10 @@ struct HTMLWebView: UIViewRepresentable {
         }
     }
 
+    static func dismantleUIView(_ v: WKWebView, coordinator: Coordinator) {
+        v.configuration.userContentController.removeAllScriptMessageHandlers()
+    }
+
     func makeCoordinator() -> Coordinator { Coordinator() }
     final class Coordinator { var loaded: String? }
 }
@@ -122,6 +135,15 @@ struct ArtifactPreviewView: View {
     let artifact: ArtifactContent
     @Environment(\.dismiss) private var dismiss
     @State private var showCode = false
+    @State private var activity: ArtifactActivity
+    @State private var bridge: ArtifactBridge
+
+    init(artifact: ArtifactContent) {
+        self.artifact = artifact
+        let a = ArtifactActivity()
+        _activity = State(initialValue: a)
+        _bridge = State(initialValue: ArtifactBridge(storageKey: artifact.storageKey, activity: a))
+    }
 
     var body: some View {
         NavigationStack {
@@ -131,7 +153,9 @@ struct ArtifactPreviewView: View {
                         Text(artifact.code).font(.system(.footnote, design: .monospaced)).textSelection(.enabled).padding()
                     }
                 } else {
-                    HTMLWebView(html: artifact.html).ignoresSafeArea(edges: .bottom)
+                    HTMLWebView(html: artifact.html, bridge: bridge)
+                        .ignoresSafeArea(edges: .bottom)
+                        .overlay(alignment: .bottom) { activityBadge }
                 }
             }
             .navigationTitle(artifact.title)
@@ -149,6 +173,18 @@ struct ArtifactPreviewView: View {
                     ShareLink(item: exportURL()) { Image(systemName: "square.and.arrow.up") }
                 }
             }
+        }
+    }
+
+    /// Shows when the page is asking the AI, so it never spends quietly.
+    @ViewBuilder
+    private var activityBadge: some View {
+        if activity.asking > 0 {
+            Label("Asking \(HubServices.shared.providers.label(HubServices.shared.providers.resolvedDefault()))…", systemImage: "sparkles")
+                .font(Theme.Typography.meta)
+                .padding(.horizontal, Theme.Space.l).padding(.vertical, Theme.Space.s)
+                .background(.regularMaterial, in: Capsule())
+                .padding(.bottom, Theme.Space.xl)
         }
     }
 

@@ -33,6 +33,9 @@ enum Theme {
         static let fitGood = Color.green
         static let fitWarn = Color.orange
         static let fitBad = Color.red
+
+        /// Bars and lines in charts (one series).
+        static let chart = Color.accentColor
     }
 
     enum Radius {
@@ -63,6 +66,8 @@ enum Theme {
         static let chip = Font.caption.weight(.medium)
         static let title = Font.title3.weight(.semibold)
         static let answerTitle = Font.title2.weight(.semibold)
+        /// A headline number (Spending's month total).
+        static let figure = Font.system(size: 40, weight: .semibold, design: .rounded)
     }
 
     enum Size {

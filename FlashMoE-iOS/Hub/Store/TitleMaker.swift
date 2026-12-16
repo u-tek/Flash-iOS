@@ -59,7 +59,7 @@ enum TitleMaker {
         }
 #endif
         // cloud models only (a shielded one hides personal details in the excerpt too)
-        guard provider is HTTPChatProvider || provider is ShieldedChatProvider else { return nil }
+        guard provider is HTTPChatProvider || provider is ShieldedChatProvider || provider is MeteredChatProvider else { return nil }
         // Ask with thinking off first; some models refuse that setting, so retry with their default.
         for (reasoning, limit) in [(ReasoningEffort?.some(.off), 400), (nil, 1500)] {
             let request = ChatRequest(model: model, system: instruction, messages: [.user(excerpt)], maxTokens: limit, reasoning: reasoning)

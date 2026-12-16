@@ -18,6 +18,9 @@ final class VoiceSession: NSObject, AVSpeechSynthesizerDelegate {
     private(set) var heard = ""
     private(set) var level: Float = 0
     private(set) var error: String?
+    /// The camera is on: each thing you say goes with a photo of what it sees.
+    private(set) var cameraOn = false
+    let camera = CameraFeed()
 
     private let runner: ChatRunner
     private let store: ConversationStore
@@ -54,8 +57,24 @@ final class VoiceSession: NSObject, AVSpeechSynthesizerDelegate {
         listen()
     }
 
+    func toggleCamera() async {
+        if cameraOn {
+            camera.stop()
+            cameraOn = false
+            return
+        }
+        guard await CameraFeed.authorize() else {
+            error = "Allow the camera for this app in the Settings app to use it in voice mode."
+            return
+        }
+        error = nil
+        camera.start()
+        cameraOn = true
+    }
+
     func end() {
         phase = .stopped
+        camera.stop()
         silence?.cancel(); watcher?.cancel()
         stopListening()
         synth.stopSpeaking(at: .immediate)
@@ -170,7 +189,12 @@ final class VoiceSession: NSObject, AVSpeechSynthesizerDelegate {
         guard !runner.isRunning else { error = "Another chat is still answering."; listen(); return }
         phase = .thinking
         spoken = 0; queued = 0; replyDone = false; inCode = false
-        runner.send(text, attachments: [], in: convId)
+        var attachments: [Attachment] = []
+        if cameraOn, let jpeg = camera.snapshot(),
+           let a = AttachmentStore.save(jpeg, mimeType: "image/jpeg", displayName: "Camera.jpg") {
+            attachments = [a]
+        }
+        runner.send(text, attachments: attachments, in: convId)
         watcher = Task { [weak self] in
             // the runner marks the chat active right away; wait for it to finish
             while let self, !Task.isCancelled {
@@ -289,6 +313,18 @@ struct VoiceModeView: View {
             Color.black.ignoresSafeArea()
             VStack(spacing: 28) {
                 HStack {
+                    Button { Task { await session?.toggleCamera() } } label: {
+                        Image(systemName: session?.cameraOn == true ? "video.fill" : "video").font(.title3.bold()).foregroundStyle(.white)
+                            .frame(width: 44, height: 44).background(.white.opacity(session?.cameraOn == true ? 0.3 : 0.15), in: Circle())
+                    }
+                    .accessibilityLabel(session?.cameraOn == true ? "Turn camera off" : "Show the camera what you're talking about")
+                    if session?.cameraOn == true {
+                        Button { session?.camera.flip() } label: {
+                            Image(systemName: "arrow.triangle.2.circlepath.camera").font(.title3.bold()).foregroundStyle(.white)
+                                .frame(width: 44, height: 44).background(.white.opacity(0.15), in: Circle())
+                        }
+                        .accessibilityLabel("Switch camera")
+                    }
                     Spacer()
                     Button { session?.end(); dismiss() } label: {
                         Image(systemName: "xmark").font(.title3.bold()).foregroundStyle(.white)
@@ -297,15 +333,24 @@ struct VoiceModeView: View {
                     .accessibilityLabel("End voice mode")
                 }
                 .padding(.horizontal)
-                Spacer()
+                if let s = session, s.cameraOn {
+                    CameraPreview(session: s.camera.session)
+                        .aspectRatio(3 / 4, contentMode: .fit)
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card * 2))
+                        .padding(.horizontal)
+                        .transition(.opacity)
+                } else {
+                    Spacer()
+                }
                 Orb(phase: session?.phase ?? .starting, level: session?.level ?? 0)
-                    .frame(width: 220, height: 220)
+                    .frame(width: session?.cameraOn == true ? 110 : 220, height: session?.cameraOn == true ? 110 : 220)
+                    .animation(.spring, value: session?.cameraOn)
                     .onTapGesture { session?.tap() }
                     .accessibilityLabel(statusText)
                     .accessibilityAddTraits(.isButton)
                 Text(statusText).font(.headline).foregroundStyle(.white.opacity(0.85))
                 Text(caption).font(.body).foregroundStyle(.white.opacity(0.6))
-                    .multilineTextAlignment(.center).lineLimit(5).padding(.horizontal, 28)
+                    .multilineTextAlignment(.center).lineLimit(session?.cameraOn == true ? 2 : 5).padding(.horizontal, 28)
                     .animation(.default, value: caption)
                 Spacer()
                 if let e = session?.error {
@@ -343,7 +388,11 @@ struct VoiceModeView: View {
     private var caption: String {
         guard let s = session else { return "" }
         switch s.phase {
-        case .listening: return s.heard.isEmpty ? "Say something. Tap the circle to send early." : s.heard
+        case .listening:
+            if s.heard.isEmpty {
+                return s.cameraOn ? "Point the camera and ask about what it sees." : "Say something. Tap the circle to send early."
+            }
+            return s.heard
         default:
             let msgs = store.conversation(conversationId)?.messages ?? []
             return String((msgs.last(where: { $0.role == .assistant })?.text ?? "").suffix(240))
