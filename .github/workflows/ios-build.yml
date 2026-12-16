@@ -1,4 +1,7 @@
-# Compile check: unsigned device build on every push. No secrets used.
+# Compile check on every push, and a sideloadable IPA: pushes to the default
+# branch publish FlashMoE.ipa as a GitHub Release (latest link below). No secrets.
+# Install it with Sideloadly (Windows/Mac) or AltStore, which sign it with your Apple ID:
+#   https://github.com/u-tek/Flash-iOS/releases/latest/download/FlashMoE.ipa
 name: iOS build check
 
 on:
@@ -13,7 +16,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  contents: write   # publish the IPA as a release
 
 jobs:
   build:
@@ -36,14 +39,15 @@ jobs:
         working-directory: FlashMoE-iOS
         run: xcodegen generate
 
-      - name: Build (Release, generic iOS device, unsigned)
+      - name: Build (Release archive, generic iOS device, unsigned)
         working-directory: FlashMoE-iOS
         run: |
           mkdir -p build
           set +e
-          xcodebuild build -project FlashMoE.xcodeproj -scheme FlashMoE -configuration Release \
-            -destination 'generic/platform=iOS' -derivedDataPath build/dd \
-            CODE_SIGNING_ALLOWED=NO FM_GIT_SHA="${GITHUB_SHA::7}" > build/xcodebuild.log 2>&1
+          xcodebuild archive -project FlashMoE.xcodeproj -scheme FlashMoE -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build/dd -archivePath build/FlashMoE.xcarchive \
+            CODE_SIGNING_ALLOWED=NO FM_GIT_SHA="${GITHUB_SHA::7}" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            > build/xcodebuild.log 2>&1
           rc=$?
           set -e
           echo "::group::errors and warnings in our sources"
@@ -54,6 +58,36 @@ jobs:
             grep -E "error: " build/xcodebuild.log | sort -u | head -60 | while IFS= read -r line; do echo "::error::$line"; done
           fi
           exit $rc
+
+      - name: Package IPA (entitlements embedded with an ad hoc signature)
+        working-directory: FlashMoE-iOS
+        run: |
+          app=build/FlashMoE.xcarchive/Products/Applications/FlashMoE.app
+          # sign nested code first, then the app with our entitlements, so a re-signer can see them
+          find "$app" -depth \( -name "*.framework" -o -name "*.dylib" -o -name "*.appex" \) -print0 \
+            | xargs -0 -I{} codesign --force --sign - {} || true
+          codesign --force --sign - --entitlements Config/FlashMoE.entitlements --generate-entitlement-der "$app"
+          codesign -d --entitlements :- "$app" 2>/dev/null | plutil -p - || true
+          rm -rf build/ipa && mkdir -p build/ipa/Payload
+          cp -R "$app" build/ipa/Payload/
+          (cd build/ipa && zip -qry ../FlashMoE.ipa Payload)
+          ls -lh build/FlashMoE.ipa
+
+      - name: Publish IPA as a release
+        if: github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch
+        working-directory: FlashMoE-iOS
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="build-${{ github.run_number }}"
+          gh release create "$tag" build/FlashMoE.ipa --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
+            --title "Build ${{ github.run_number }} (${GITHUB_SHA::7})" \
+            --notes "Unsigned-for-sideloading build of ${GITHUB_SHA::7}. Install with Sideloadly or AltStore (they sign it with your Apple ID). Permanent link to the newest build: https://github.com/$GITHUB_REPOSITORY/releases/latest/download/FlashMoE.ipa"
+          # keep the newest 3 builds
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName -q '.[].tagName' \
+            | grep '^build-' | sort -t- -k2 -n -r | tail -n +4 \
+            | xargs -r -I{} gh release delete {} --repo "$GITHUB_REPOSITORY" --cleanup-tag -y
+          echo "### IPA: https://github.com/$GITHUB_REPOSITORY/releases/latest/download/FlashMoE.ipa" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload build log
         if: always()

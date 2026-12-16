@@ -1,0 +1,77 @@
+/*
+ * Components.swift — small shared pieces of UI, styled from Theme.
+ * Screens use these instead of styling things themselves, so a restyle
+ * happens here.
+ */
+
+import SwiftUI
+
+extension View {
+    /// A rounded panel behind content (cards, notices, source tiles).
+    func card(_ fill: Color = Theme.Palette.surface, radius: CGFloat = Theme.Radius.card,
+              padding: CGFloat = Theme.Space.m) -> some View {
+        self.padding(padding).background(fill, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+    }
+
+    /// The bubble around a message you sent.
+    func userBubble() -> some View {
+        self.padding(.horizontal, Theme.Space.l).padding(.vertical, Theme.Space.m)
+            .background(Theme.Palette.userBubble, in: RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous))
+    }
+
+    /// A text field in the composer style.
+    func fieldStyle() -> some View {
+        self.padding(.horizontal, Theme.Space.l).padding(.vertical, 9)
+            .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.field, style: .continuous))
+    }
+}
+
+/// A round icon button (send, stop, mic, voice, the + menu label).
+struct RoundIcon: View {
+    let symbol: String
+    var fill: Color = Theme.Palette.surfaceStrong
+    var foreground: Color = .primary
+    var bold = true
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(bold ? .body.bold() : .title3.weight(.medium))
+            .foregroundStyle(foreground)
+            .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton)
+            .background(fill, in: Circle())
+    }
+
+    /// Filled with the prominent colour (send, stop, voice mode).
+    static func prominent(_ symbol: String) -> RoundIcon {
+        RoundIcon(symbol: symbol, fill: Theme.Palette.prominent, foreground: Theme.Palette.onProminent)
+    }
+}
+
+/// A capsule label (model tabs, focus modes, follow-up suggestions).
+struct Chip: View {
+    let text: String
+    var symbol: String? = nil
+    var selected = false
+
+    var body: some View {
+        HStack(spacing: Theme.Space.xs) {
+            if let symbol { Image(systemName: symbol) }
+            Text(text).lineLimit(1)
+        }
+        .font(Theme.Typography.chip)
+        .padding(.horizontal, Theme.Space.m).padding(.vertical, Theme.Space.s)
+        .background(selected ? Theme.Palette.selected : Theme.Palette.surface, in: Capsule())
+    }
+}
+
+/// An error under a message.
+struct ErrorNotice: View {
+    let text: String
+    var body: some View {
+        Label(text, systemImage: "exclamationmark.triangle.fill")
+            .font(Theme.Typography.secondary)
+            .foregroundStyle(Theme.Palette.danger)
+            .textSelection(.enabled)
+            .card(Theme.Palette.dangerSurface, radius: Theme.Radius.control)
+    }
+}
