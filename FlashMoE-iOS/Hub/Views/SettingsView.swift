@@ -51,6 +51,7 @@ struct SettingsView: View {
                     NavigationLink { SSHHostsView() } label: { Label("Computers", systemImage: "desktopcomputer") }
                     NavigationLink { ShortcutsSettingsView() } label: { Label("Shortcuts", systemImage: "square.2.layers.3d") }
                     NavigationLink { RoutinesView() } label: { Label("Routines", systemImage: "alarm") }
+                    NavigationLink { PhotoSearchView() } label: { Label("Photo search", systemImage: "photo.badge.magnifyingglass") }
                     NavigationLink { PrivacyShieldView() } label: { Label("Privacy shield", systemImage: "checkmark.shield") }
                     Toggle("Use the provider's own web search", isOn: $nativeSearch)
                 } header: { Text("Agent") } footer: {
@@ -68,6 +69,7 @@ struct SettingsView: View {
                     Text("Reasoning levels only work with models that support them; others may return an error. Chat names come from Apple Intelligence when it's on, otherwise from the chat's cloud model (a tiny request).")
                 }
                 Section {
+                    NavigationLink { ImportChatsView() } label: { Label("Import chats (ChatGPT, Claude)", systemImage: "tray.and.arrow.down") }
                     NavigationLink { DiagnosticsView() } label: { Label("Diagnostics", systemImage: "stethoscope") }
                     Button("Delete all chats", role: .destructive) { confirmDeleteAll = true }
                 }

@@ -27,6 +27,7 @@ struct FlashMoEApp: App {
         DiagnosticsCenter.shared.start()
         BackgroundRun.register()
         RoutineScheduler.register()
+        PhotoIndexer.register()
         // shared with Siri/Shortcuts intents, which can run with no window
         let s = HubServices.shared
         _engine = State(initialValue: s.engine)
@@ -56,7 +57,10 @@ struct FlashMoEApp: App {
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { store.flush() }
             if phase == .active { RoutineScheduler.catchUp() }
-            if phase == .background { RoutineScheduler.scheduleRefresh() }
+            if phase == .background {
+                RoutineScheduler.scheduleRefresh()
+                PhotoIndexer.scheduleOvernight()
+            }
         }
     }
 }

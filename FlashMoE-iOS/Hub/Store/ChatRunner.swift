@@ -138,7 +138,11 @@ final class ChatRunner {
             if !conv.toolsEnabled { system += "\n\n" + ToolRegistry.guidance }
             system += "\n\n" + Self.researchInstructions
         }
-        let agentTools = ((conv.toolsEnabled || research) && resolved.supportsTools) ? tools.enabledTools() : []
+        var agentTools = ((conv.toolsEnabled || research) && resolved.supportsTools) ? tools.enabledTools() : []
+        if small {
+            // small context: core tools, plus groups the chat has asked for (stable per chat, so the KV cache holds)
+            agentTools = ToolRegistry.compactSet(agentTools, userTexts: base.filter { $0.role == .user }.map(\.text))
+        }
         var request = ChatRequest(model: ref.model, system: system, messages: base, tools: agentTools.map(\.spec),
                                   maxTokens: UserDefaults.standard.object(forKey: HubSettings.maxTokensKey) as? Int,
                                   reasoning: HubSettings.reasoning)

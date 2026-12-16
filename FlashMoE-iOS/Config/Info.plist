@@ -12,6 +12,7 @@
 	<array>
 		<string>$(PRODUCT_BUNDLE_IDENTIFIER).run</string>
 		<string>$(PRODUCT_BUNDLE_IDENTIFIER).routines</string>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER).photoindex</string>
 	</array>
 	<!-- flashmoe:// — Shortcuts calls back here with a shortcut's output (run_shortcut). -->
 	<key>CFBundleURLTypes</key>
@@ -25,6 +26,12 @@
 			</array>
 		</dict>
 	</array>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Let the AI read your calendar (for briefings and planning) and add events you approve.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Find text in your photos and screenshots when you search for it. The index stays on this iPhone.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>Let the AI read your reminders and add ones you approve.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>processing</string>

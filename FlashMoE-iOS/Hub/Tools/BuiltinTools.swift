@@ -62,6 +62,17 @@ enum BuiltinTools {
         registry.register(RunShortcutTool(), title: "Shortcuts", detail: "Run your Shortcuts: smart home, messages, reminders… (set them up in Settings → Shortcuts)",
                           symbol: "square.2.layers.3d", status: { "Running shortcut \($0["name"]?.stringValue ?? "")…" },
                           available: { UserShortcuts.usable })
+        registry.register(CalendarEventsTool(), title: "Calendar: read", detail: "Your events, for briefings and planning", symbol: "calendar",
+                          status: { _ in "Checking your calendar…" })
+        registry.register(CalendarAddTool(), title: "Calendar: add", detail: "Add events (asks first)", symbol: "calendar.badge.plus",
+                          status: { "Adding \($0["title"]?.stringValue ?? "an event")…" })
+        registry.register(RemindersListTool(), title: "Reminders: read", detail: "Your open reminders", symbol: "checklist",
+                          status: { _ in "Checking your reminders…" })
+        registry.register(RemindersAddTool(), title: "Reminders: add", detail: "Add reminders (asks first)", symbol: "plus.circle",
+                          status: { "Adding \($0["title"]?.stringValue ?? "a reminder")…" })
+        registry.register(SearchPhotosTool(), title: "Photo search", detail: "Find photos and screenshots by the text in them",
+                          symbol: "photo.badge.magnifyingglass", status: { "Searching photos for “\($0["query"]?.stringValue ?? "")”…" },
+                          available: { UserDefaults.standard.bool(forKey: "hub.photos.indexed") })
         registry.register(OfflineLookupTool(), title: "Offline library", detail: "Look things up in Wikipedia on this phone, no internet needed",
                           symbol: "books.vertical", status: { "Looking up \($0["query"]?.stringValue ?? "")…" },
                           available: { ZimShelf.shared.hasBooks })

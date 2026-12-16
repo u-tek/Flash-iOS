@@ -68,3 +68,32 @@ final class ToolRegistry {
 
     func entry(_ name: String) -> Entry? { entries.first { $0.id == name } }
 }
+
+
+extension ToolRegistry {
+    /// For models with a small context (on-device): every tool's description costs
+    /// prompt tokens, so they get the core tools plus the groups the user's messages
+    /// mention. Depends only on the chat's user messages, so it changes rarely and the
+    /// on-device KV cache keeps working.
+    static func compactSet(_ tools: [AgentTool], userTexts: [String]) -> [AgentTool] {
+        let t = " " + userTexts.joined(separator: " ").lowercased() + " "
+        func says(_ words: [String]) -> Bool { words.contains { t.contains($0) } }
+        let groups: [(prefixes: [String], words: [String])] = [
+            (["browser_"], ["browser", "website", "web site", "web page", "webpage", "click", "log in", "login", "sign in", "fill in", "form", "scroll", "screenshot"]),
+            (["github_"], ["github", "repo", "pull request", " pr ", "issue", "commit", "push", "clone", "branch"]),
+            (["ssh_"], ["computer", " pc", "server", " mac", "ssh", "terminal", "command", "laptop", "desktop", "windows"]),
+            (["calendar_"], ["calendar", "meeting", "event", "schedule", "appointment", "agenda", "today", "tomorrow", "this week", "brief", "busy", "free time"]),
+            (["reminders_"], ["remind", "todo", "to-do", "to do", "task", "due", "brief", "errand"]),
+            (["list_files", "read_file", "write_file", "edit_file", "delete_file"], ["file", "workspace", "folder", "document", "save", ".md", ".txt", ".py", ".csv", ".json", "write it", "edit"]),
+            (["run_javascript"], ["javascript", " js ", "node"]),
+            (["search_photos"], ["photo", "screenshot", "picture", "receipt", "ticket", "password", "code", "find"]),
+            (["generate_image"], ["image", "picture", "photo", "draw", "logo", "illustrat", "poster", "wallpaper", "icon"]),
+            (["run_shortcut"], ["shortcut", "light", "lamp", "music", "play ", "message", "text ", "home", "thermostat", "timer", "alarm", "focus"]),
+        ]
+        return tools.filter { tool in
+            let name = tool.spec.name
+            guard let g = groups.first(where: { grp in grp.prefixes.contains { name.hasPrefix($0) } }) else { return true }
+            return says(g.words)
+        }
+    }
+}

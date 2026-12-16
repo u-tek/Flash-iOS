@@ -79,7 +79,7 @@ struct Routine: Codable, Identifiable, Hashable {
 
     static let templates: [Routine] = [
         Routine(name: "Morning brief",
-                prompt: "Give me a short morning brief: today's weather where I live (search for it; my city is ___), the 3 most important news stories, and one interesting thing to read. Keep it under 150 words.",
+                prompt: "Give me a short morning brief: my calendar for today and anything due in my reminders, today's weather where I live (search for it; my city is ___), and the 3 most important news stories. Keep it under 150 words.",
                 hour: 7, minute: 30),
         Routine(name: "Topic digest",
                 prompt: "Search for what's new in the last day about: ___. List the 3–5 most important developments with links, one line each. Say \"Nothing new\" if there's nothing worth reading.",
