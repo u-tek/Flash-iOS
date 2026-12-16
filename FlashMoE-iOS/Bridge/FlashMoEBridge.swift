@@ -256,9 +256,10 @@ final class FlashMoEEngine: @unchecked Sendable {
                     TokenCallbackContext(continuation: continuation, engine: self)
                 ).toOpaque()
 
+                // NFC first: the tokenizer's normalizer does this, and the engine's C tokenizer doesn't
                 let result = flashmoe_generate(
                     ctx,
-                    prompt,
+                    prompt.precomposedStringWithCanonicalMapping,
                     Int32(maxTokens),
                     { tokenText, tokenId, tokensGenerated, tokensPerSecond, userData -> Int32 in
                         guard let userData else { return 1 }
@@ -340,7 +341,7 @@ final class FlashMoEEngine: @unchecked Sendable {
 
                 let result = flashmoe_generate_continuation(
                     ctx,
-                    userMessage,
+                    userMessage.precomposedStringWithCanonicalMapping,
                     Int32(maxTokens),
                     { tokenText, tokenId, tokensGenerated, tokensPerSecond, userData -> Int32 in
                         guard let userData else { return 1 }

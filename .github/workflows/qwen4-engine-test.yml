@@ -48,6 +48,14 @@ jobs:
         run: |
           cc -Wall -Wextra -Werror -I FlashMoE-iOS/FlashMoEEngine tools/tests/utf8_stream_test.c -o utf8_stream_test
           ./utf8_stream_test
+      - name: Engine tokenizer vs Hugging Face tokenizers (real Qwen4 vocabulary)
+        run: |
+          python tools/tests/gen_unicode_classes.py > /tmp/uc.h
+          diff -q /tmp/uc.h metal_infer/unicode_classes.h || echo "::warning::unicode_classes.h differs from this Python's Unicode tables (fine if the check below passes)"
+          python tools/qwen4/convert_qwen4.py --src Qwen/Qwen4-35B-A3B --out work/q4tok --parts tokenizer
+          cc -O1 -g -fsanitize=address,undefined -Wall -Wno-unused-function -I metal_infer tools/tests/bpe_encode.c -o bpe_encode
+          python tools/tests/tokenizer_check.py --tokenizer-json work/q4tok/tokenizer.json \
+            --tokenizer-bin work/q4tok/tokenizer.bin --bpe-encode ./bpe_encode --fuzz 5000
       - name: Tiny model + reference logits
         run: python tools/qwen4/make_tiny_qwen4.py --out work/tiny
       - name: Convert to Flash-MoE files

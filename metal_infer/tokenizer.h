@@ -227,59 +227,131 @@ void bpe_free(bpe_tokenizer *tok) {
 }
 
 typedef struct { int start, end; } bpe_span;
-#define IS_WS(c) ((c)==' '||(c)=='\t'||(c)=='\n'||(c)=='\r')
-#define IS_NL(c) ((c)=='\n'||(c)=='\r')
-#define IS_ALPHA(c) (((c)>='A'&&(c)<='Z')||((c)>='a'&&(c)<='z'))
-#define IS_ALNUM_WS(c) (IS_ALPHA(c)||((c)>='0'&&(c)<='9')||IS_WS(c)||(c)>=0xC0)
 
-static int pretokenize(const char *text, int text_len, bpe_span *spans, int max_spans) {
-    int n = 0, i = 0;
-    while (i < text_len && n < max_spans) {
-        uint8_t c = (uint8_t)text[i];
-        if (IS_WS(c)) {
-            int start = i; bool has_nl = false; int j = i;
-            while (j < text_len && IS_WS((uint8_t)text[j])) {
-                if (IS_NL((uint8_t)text[j])) has_nl = true; j++;
-            }
-            if (has_nl || j >= text_len) { spans[n++] = (bpe_span){start, j}; i = j; continue; }
-            if (j - start > 1) { spans[n++] = (bpe_span){start, j-1}; i = j-1; continue; }
-        }
-        bool lead_sp = (c == ' ' && i+1 < text_len);
-        int ws = i, wi = lead_sp ? i+1 : i;
-        if (wi < text_len) {
-            uint8_t wc = (uint8_t)text[wi];
-            if (!lead_sp && wc == '\'' && wi+1 < text_len) {
-                char nc = text[wi+1] | 0x20;
-                if (nc=='s'||nc=='t'||nc=='m'||nc=='d') { spans[n++]=(bpe_span){wi,wi+2}; i=wi+2; continue; }
-                if (wi+2 < text_len) { char nc2 = text[wi+2]|0x20;
-                    if ((nc=='r'&&nc2=='e')||(nc=='v'&&nc2=='e')||(nc=='l'&&nc2=='l'))
-                    { spans[n++]=(bpe_span){wi,wi+3}; i=wi+3; continue; }
-                }
-            }
-            if (wc >= 0xC0 || IS_ALPHA(wc)) {
-                int j = wi;
-                while (j < text_len) { uint8_t jc = (uint8_t)text[j];
-                    if (jc >= 0xC0) j += (jc<0xE0)?2:(jc<0xF0)?3:4;
-                    else if (IS_ALPHA(jc)) j++; else break;
-                }
-                if (j > wi) { spans[n++] = (bpe_span){ws, j}; i = j; continue; }
-            }
-            if (wc>='0' && wc<='9') { spans[n++]=(bpe_span){ws,wi+1}; i=wi+1; continue; }
-            if (!IS_ALNUM_WS(wc)) {
-                int j = wi;
-                while (j < text_len && !IS_ALNUM_WS((uint8_t)text[j])) j++;
-                while (j < text_len && IS_NL((uint8_t)text[j])) j++;
-                spans[n++] = (bpe_span){ws, j}; i = j; continue;
-            }
-        }
-        spans[n++] = (bpe_span){i, i+1}; i++;
+// ---------------------------------------------------------------------------
+// Pre-tokenizer: Qwen3.5 / Qwen4's split regex, implemented exactly:
+//   (?i:'s|'t|'re|'ve|'m|'ll|'d) | [^\r\n\p{L}\p{N}]?[\p{L}\p{M}]+ | \p{N}
+//   | ?[^\s\p{L}\p{M}\p{N}]+[\r\n]* | \s*[\r\n]+ | \s+(?!\S) | \s+
+// The first alternative that matches at a position wins (as in the regex engine),
+// with the backtracking each alternative needs. Character classes come from
+// unicode_classes.h. Checked against Hugging Face tokenizers in CI
+// (tools/tests/tokenizer_check.py).
+// ---------------------------------------------------------------------------
+#include "unicode_classes.h"
+
+#define PT_L  1   /* \p{L} */
+#define PT_M  2   /* \p{M} */
+#define PT_N  4   /* \p{N} */
+#define PT_S  8   /* \s    */
+#define PT_NL 16  /* \r \n */
+
+static int pt_decode(const uint8_t *s, int i, int n, uint32_t *cp) {
+    uint8_t c = s[i];
+    int len;
+    uint32_t v;
+    if (c < 0x80) { *cp = c; return 1; }
+    if ((c & 0xE0) == 0xC0) { len = 2; v = c & 0x1F; }
+    else if ((c & 0xF0) == 0xE0) { len = 3; v = c & 0x0F; }
+    else if ((c & 0xF8) == 0xF0) { len = 4; v = c & 0x07; }
+    else { *cp = 0xFFFD; return 1; }
+    if (i + len > n) { *cp = 0xFFFD; return 1; }
+    for (int k = 1; k < len; k++) {
+        if ((s[i + k] & 0xC0) != 0x80) { *cp = 0xFFFD; return 1; }
+        v = (v << 6) | (s[i + k] & 0x3F);
     }
-    return n;
+    *cp = v;
+    return len;
 }
-#undef IS_WS
-#undef IS_NL
-#undef IS_ALPHA
-#undef IS_ALNUM_WS
+
+static uint8_t pt_class(uint32_t cp) {
+    uint8_t f = (cp == '\r' || cp == '\n') ? PT_NL : 0;
+    if (uc_is_space(cp)) f |= PT_S;
+    else if (uc_is_letter(cp)) f |= PT_L;
+    else if (uc_is_mark(cp)) f |= PT_M;
+    else if (uc_is_number(cp)) f |= PT_N;
+    return f;
+}
+
+// End (exclusive, in code points) of the match starting at code point k.
+static int pt_match(const uint32_t *cp, const uint8_t *cl, int n, int k) {
+#define PT_LM(c) ((c) & (PT_L | PT_M))
+#define PT_O(c)  (!((c) & (PT_S | PT_L | PT_M | PT_N)))
+    // 1. contractions (ASCII, case-insensitive)
+    if (cp[k] == '\'' && k + 1 < n && cp[k + 1] < 128) {
+        uint32_t a = cp[k + 1] | 0x20;
+        if (a == 's' || a == 't' || a == 'm' || a == 'd') return k + 2;
+        if (k + 2 < n && cp[k + 2] < 128) {
+            uint32_t b = cp[k + 2] | 0x20;
+            if ((a == 'r' && b == 'e') || (a == 'v' && b == 'e') || (a == 'l' && b == 'l')) return k + 3;
+        }
+    }
+    // 2. one optional non-letter/number/newline char, then letters and marks
+    if (!(cl[k] & (PT_NL | PT_L | PT_N)) && k + 1 < n && PT_LM(cl[k + 1])) {
+        int e = k + 1;
+        while (e < n && PT_LM(cl[e])) e++;
+        return e;
+    }
+    if (PT_LM(cl[k])) {
+        int e = k;
+        while (e < n && PT_LM(cl[e])) e++;
+        return e;
+    }
+    // 3. a single number
+    if (cl[k] & PT_N) return k + 1;
+    // 4. optional space, a run of other symbols, trailing newlines
+    {
+        int j = k;
+        if (cp[j] == ' ' && j + 1 < n && PT_O(cl[j + 1])) j++;
+        if (PT_O(cl[j])) {
+            int e = j;
+            while (e < n && PT_O(cl[e])) e++;
+            while (e < n && (cl[e] & PT_NL)) e++;
+            return e;
+        }
+    }
+    // 5-7. white space
+    if (cl[k] & PT_S) {
+        int e = k, last_nl = -1;
+        while (e < n && (cl[e] & PT_S)) { if (cl[e] & PT_NL) last_nl = e; e++; }
+        if (last_nl >= 0) return last_nl + 1;   // \s*[\r\n]+
+        if (e == n || e - k == 1) return e;      // \s+(?!\S) at the end, or \s+
+        return e - 1;                            // \s+(?!\S): leave one space for the next word
+    }
+    return k + 1;
+#undef PT_LM
+#undef PT_O
+}
+
+// Split text into pre-token byte spans. Returns the number of spans; when that is
+// max_spans the text may continue past spans[max_spans - 1].end.
+static int pretokenize(const char *text, int text_len, bpe_span *spans, int max_spans) {
+    const uint8_t *s = (const uint8_t *)text;
+    uint32_t *cp = malloc(((size_t)text_len + 1) * sizeof(uint32_t));
+    int *off = malloc(((size_t)text_len + 1) * sizeof(int));
+    uint8_t *cl = malloc((size_t)text_len + 1);
+    if (!cp || !off || !cl) { free(cp); free(off); free(cl); return 0; }
+    int n = 0;
+    for (int i = 0; i < text_len; ) {
+        off[n] = i;
+        i += pt_decode(s, i, text_len, &cp[n]);
+        cl[n] = pt_class(cp[n]);
+        n++;
+    }
+    off[n] = text_len;
+    int ns = 0;
+    for (int k = 0; k < n && ns < max_spans; ) {
+        int e = pt_match(cp, cl, n, k);
+        spans[ns++] = (bpe_span){off[k], off[e]};
+        k = e;
+    }
+    free(cp); free(off); free(cl);
+    return ns;
+}
+#undef PT_L
+#undef PT_M
+#undef PT_N
+#undef PT_S
+#undef PT_NL
 
 typedef struct { char *str; uint16_t len; int prev, next; } bpe_piece;
 
@@ -298,10 +370,15 @@ static int bpe_process(const bpe_tokenizer *tok, const char *bpe_str, int bpe_le
                         uint32_t *out_ids, int max_ids) {
     if (bpe_len == 0) return 0;
 
-    bpe_piece pieces[BPE_MAX_PIECES];
+    bpe_piece stack_pieces[512];
+    bpe_piece *pieces = stack_pieces;
+    if (bpe_len > 512) {
+        pieces = malloc((size_t)bpe_len * sizeof(bpe_piece));
+        if (!pieces) return 0;
+    }
     int num_pieces = 0;
     int i = 0;
-    while (i < bpe_len && num_pieces < BPE_MAX_PIECES) {
+    while (i < bpe_len) {
         uint8_t c = (uint8_t)bpe_str[i];
         int clen;
         if (c < 0x80) clen = 1;
@@ -317,7 +394,7 @@ static int bpe_process(const bpe_tokenizer *tok, const char *bpe_str, int bpe_le
         num_pieces++;
         i += clen;
     }
-    if (num_pieces == 0) return 0;
+    if (num_pieces == 0) { if (pieces != stack_pieces) free(pieces); return 0; }
     pieces[num_pieces - 1].next = -1;
 
     char arena[1024 * 16];
@@ -389,6 +466,7 @@ static int bpe_process(const bpe_tokenizer *tok, const char *bpe_str, int bpe_le
         }
         ci2 = pieces[ci2].next;
     }
+    if (pieces != stack_pieces) free(pieces);
     return out_n;
 }
 
@@ -427,21 +505,24 @@ int bpe_encode(const bpe_tokenizer *tok, const char *text, uint32_t *out_ids, in
         }
 
         int chunk_len = chunk_end - pos;
-        bpe_span spans[BPE_MAX_PIECES];
+        static bpe_span spans[BPE_MAX_PIECES];  // static: keep it off small thread stacks
         int num_spans = pretokenize(text + pos, chunk_len, spans, BPE_MAX_PIECES);
+        if (num_spans == 0) { pos = chunk_end; continue; }
 
-        char bpe_buf[BPE_MAX_TOKEN_LEN * 4];
+        char stack_buf[BPE_MAX_TOKEN_LEN * 4];
         for (int s = 0; s < num_spans && out_n < max_ids; s++) {
             const char *piece = text + pos + spans[s].start;
             int piece_len = spans[s].end - spans[s].start;
-
-            int bpe_len = bytes_to_bpe_str(tok, (const uint8_t*)piece, piece_len,
-                                            bpe_buf, sizeof(bpe_buf));
-
-            out_n += bpe_process(tok, bpe_buf, bpe_len,
-                                 out_ids + out_n, max_ids - out_n);
+            // each raw byte becomes at most 3 bytes of byte-level text
+            int need = piece_len * 3 + 8;
+            char *bpe_buf = need <= (int)sizeof(stack_buf) ? stack_buf : malloc((size_t)need);
+            if (!bpe_buf) break;
+            int bpe_len = bytes_to_bpe_str(tok, (const uint8_t*)piece, piece_len, bpe_buf, need);
+            out_n += bpe_process(tok, bpe_buf, bpe_len, out_ids + out_n, max_ids - out_n);
+            if (bpe_buf != stack_buf) free(bpe_buf);
         }
-        pos = chunk_end;
+        // a chunk with more than BPE_MAX_PIECES pre-tokens continues where we stopped
+        pos = (num_spans == BPE_MAX_PIECES) ? pos + spans[num_spans - 1].end : chunk_end;
     }
     return out_n;
 }
