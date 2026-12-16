@@ -11,6 +11,8 @@ struct ModelDownloadRow: View {
     let entry: CatalogEntry
     let downloadManager: DownloadManager
     let isDownloaded: Bool
+    /// From a quick Hugging Face check when the list opens; .unknown until it answers.
+    var availability: HuggingFace.RepoStatus = .unknown
 
     private var quantColor: Color {
         switch entry.quantization.lowercased() {
@@ -72,21 +74,38 @@ struct ModelDownloadRow: View {
     // MARK: - State Views
 
     private var availableView: some View {
-        HStack {
-            Label(formatSize(entry.totalSizeBytes), systemImage: "internaldrive")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
-            Spacer()
-
-            Button {
-                downloadManager.startDownload(entry: entry)
-            } label: {
-                Label("Download", systemImage: "arrow.down.circle.fill")
-                    .font(.subheadline.weight(.medium))
+        VStack(alignment: .leading, spacing: 6) {
+            if let note = availabilityNote {
+                Label(note, systemImage: availability == .missing ? "clock" : "key")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(.blue)
+            HStack {
+                Label(formatSize(entry.totalSizeBytes), systemImage: "internaldrive")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Spacer()
+
+                Button {
+                    downloadManager.startDownload(entry: entry)
+                } label: {
+                    Label(availability == .missing ? "Not available" : "Download",
+                          systemImage: availability == .missing ? "nosign" : "arrow.down.circle.fill")
+                        .font(.subheadline.weight(.medium))
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.blue)
+                .disabled(availability == .missing)
+            }
+        }
+    }
+
+    private var availabilityNote: String? {
+        switch availability {
+        case .missing: return "Not uploaded to Hugging Face yet."
+        case .needsAccess: return "Needs a Hugging Face token with access to \(entry.repoId)."
+        default: return nil
         }
     }
 
@@ -166,9 +185,17 @@ struct ModelDownloadRow: View {
         }
     }
 
+    private var failedMessage: String? {
+        if availability == .missing {
+            return "This model isn't uploaded to Hugging Face yet. Tap ✕ to clear this."
+        }
+        if let m = downloadManager.activeDownload?.errorMessage { return m }
+        return downloadManager.error
+    }
+
     private var failedView: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if let error = downloadManager.activeDownload?.errorMessage ?? downloadManager.error {
+            if let error = failedMessage {
                 Label(error, systemImage: "exclamationmark.triangle.fill")
                     .font(.caption)
                     .foregroundStyle(.red)

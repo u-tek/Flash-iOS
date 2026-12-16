@@ -55,6 +55,42 @@ enum HuggingFace {
         return r
     }
 
+    /// Whether a repository can be downloaded right now, checked with one small API call.
+    enum RepoStatus: Sendable, Equatable { case available, missing, needsAccess, unknown }
+
+    static func repoStatus(_ repo: String) async -> RepoStatus {
+        guard let url = URL(string: "https://huggingface.co/api/models/\(repo)") else { return .unknown }
+        var r = request(url)
+        r.timeoutInterval = 15
+        guard let (_, resp) = try? await URLSession.shared.data(for: r),
+              let http = resp as? HTTPURLResponse else { return .unknown }
+        switch http.statusCode {
+        case 200: return .available
+        // Hugging Face answers 401 to an anonymous request for a repo that doesn't exist
+        // (or is private), and 404 once a token is sent.
+        case 401: return token == nil ? .missing : .needsAccess
+        case 404: return .missing
+        case 403: return .needsAccess
+        default: return .unknown
+        }
+    }
+
+    /// Plain words for a failed file download.
+    static func describe(status: Int, file: String) -> String {
+        switch status {
+        case 401, 404:
+            return "This model isn't on Hugging Face (\(file) not found). It may not be uploaded yet, or it's private."
+        case 403:
+            return "Hugging Face wants permission for this model: accept its terms on huggingface.co and save your token in Find on Hugging Face."
+        case 429:
+            return "Hugging Face is limiting downloads right now. Wait a minute, then tap Retry."
+        case 500...599:
+            return "Hugging Face is having trouble (error \(status)). Tap Retry in a bit."
+        default:
+            return "Downloading \(file) failed (HTTP \(status))."
+        }
+    }
+
     private static func get(_ url: URL) async throws -> JSONValue {
         let (d, resp) = try await URLSession.shared.data(for: request(url))
         guard let http = resp as? HTTPURLResponse else { throw ProviderError("No response from Hugging Face.") }

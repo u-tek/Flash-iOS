@@ -68,6 +68,8 @@ struct ModelListView: View {
     @AppStorage(QwenPrompt.effortKey) private var reasoningEffort: String = QwenPrompt.defaultEffort
     @AppStorage("allowCellularDownload") private var allowCellularDownload: Bool = false
     @State private var catalog: [CatalogEntry] = ModelCatalog.all
+    /// Whether each catalog repo is on Hugging Face (one small API call per repo).
+    @State private var repoStatus: [String: HuggingFace.RepoStatus] = [:]
     private let downloadManager = DownloadManager.shared
 
     var body: some View {
@@ -116,7 +118,8 @@ struct ModelListView: View {
                     ModelDownloadRow(
                         entry: entry,
                         downloadManager: downloadManager,
-                        isDownloaded: !hasActiveDownload && downloadManager.isModelDownloaded(entry.id)
+                        isDownloaded: !hasActiveDownload && downloadManager.isModelDownloaded(entry.id),
+                        availability: repoStatus[entry.repoId] ?? .unknown
                     )
                     .swipeActions {
                         if entry.id.hasPrefix("hf-") && !hasActiveDownload {
@@ -197,7 +200,8 @@ struct ModelListView: View {
             }
         }
         .onAppear { scanForModels(); catalog = ModelCatalog.all }
-        .refreshable { scanForModels() }
+        .task(id: catalog.map(\.repoId)) { await checkRepos() }
+        .refreshable { scanForModels(); repoStatus = [:]; await checkRepos() }
         .onChange(of: downloadManager.activeDownload?.status) { _, newStatus in
             if newStatus == .complete {
                 scanForModels()
@@ -218,6 +222,16 @@ struct ModelListView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical)
+    }
+
+    /// Ask Hugging Face once per catalog repo whether it can be downloaded, so a model that
+    /// isn't uploaded yet says so instead of failing with an HTTP error.
+    private func checkRepos() async {
+        let repos = Set(catalog.map(\.repoId)).filter { repoStatus[$0] == nil || repoStatus[$0] == .unknown }
+        await withTaskGroup(of: (String, HuggingFace.RepoStatus).self) { group in
+            for repo in repos { group.addTask { (repo, await HuggingFace.repoStatus(repo)) } }
+            for await (repo, status) in group { repoStatus[repo] = status }
+        }
     }
 
     private func scanForModels() {
