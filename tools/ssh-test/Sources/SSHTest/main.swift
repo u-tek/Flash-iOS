@@ -123,6 +123,25 @@ do {
     check(results.sorted() == (0..<5).map { "\($0)\n" }, "5 parallel commands")
 } catch { check(false, "parallel threw \(error)") }
 
+// 13. stdin data, and a binary round trip through upload/download
+do {
+    let o = try await SSH.run(host, "wc -c", input: Data(repeating: 7, count: 100_000))
+    check(o.text.trimmingCharacters(in: .whitespacesAndNewlines) == "100000", "stdin data (\(o.text.trimmingCharacters(in: .whitespacesAndNewlines)) bytes)")
+    var bytes = Data((0..<300_000).map { UInt8(truncatingIfNeeded: $0 &* 31 &+ 7) })
+    bytes.append(contentsOf: [0, 255, 10, 13, 26])
+    let remote = "flashmoe test/it's here/blob.bin"
+    try await SSHTransfer.upload(bytes, to: remote, on: host)
+    let back = try await SSHTransfer.download(remote, from: host, maxBytes: 1_000_000)
+    check(back == bytes, "upload + download round trip (\(back.count) bytes, odd path)")
+    do { _ = try await SSHTransfer.download(remote, from: host, maxBytes: 1000); check(false, "size limit") }
+    catch { check("\(error)".contains("over"), "download size limit") }
+    do { _ = try await SSHTransfer.download("no/such/file", from: host, maxBytes: 1000); check(false, "missing file") }
+    catch { check(error.localizedDescription.contains("Couldn't read"), "missing file: \(error.localizedDescription.prefix(70))") }
+    _ = try await SSH.run(host, "rm -rf 'flashmoe test'")
+} catch { check(false, "transfer threw \(error)") }
+check(SSHTransfer.powershell("echo hi").hasSuffix("ZQBjAGgAbwAgAGgAaQA="), "PowerShell encoded command")
+check(SSHTransfer.shQuote("it's") == "'it'\\''s'", "shell quoting")
+
 // 12. clip keeps head and tail
 let long = String(repeating: "x", count: 30_000) + "END"
 let clipped = SSHRunTool.clip(long)

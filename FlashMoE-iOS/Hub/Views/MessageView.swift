@@ -14,6 +14,7 @@ struct MessageView: View {
     var onPreview: ((String, String) -> Void)? = nil
     var onRegenerate: (() -> Void)? = nil
     var onEdit: (() -> Void)? = nil
+    var onBranch: (() -> Void)? = nil
     var onOpenArtifact: ((UUID) -> Void)? = nil
 
     var body: some View {
@@ -75,6 +76,7 @@ struct MessageView: View {
         .contextMenu {
             Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }
             if let onRegenerate { Button("Regenerate", systemImage: "arrow.clockwise", action: onRegenerate) }
+            if let onBranch { Button("Branch from here", systemImage: "arrow.triangle.branch", action: onBranch) }
             Button("Read aloud", systemImage: "speaker.wave.2") { Speech.shared.speak(message.text) }
         }
     }

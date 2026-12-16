@@ -55,6 +55,10 @@ enum BuiltinTools {
         registry.register(SSHRunTool(), title: "Run on a computer", detail: "Commands on your PC, Mac or server over SSH", symbol: "terminal",
                           status: { "Running on \($0["host"]?.stringValue ?? "a computer")…" },
                           available: { !SSHHosts.all.isEmpty })
+        registry.register(SSHUploadTool(), title: "Send to a computer", detail: "Copy a workspace file to your PC or server", symbol: "arrow.up.doc",
+                          status: { "Sending to \($0["host"]?.stringValue ?? "a computer")…" }, available: { !SSHHosts.all.isEmpty })
+        registry.register(SSHDownloadTool(), title: "Get from a computer", detail: "Copy a file from your PC or server", symbol: "arrow.down.doc",
+                          status: { "Fetching from \($0["host"]?.stringValue ?? "a computer")…" }, available: { !SSHHosts.all.isEmpty })
         registry.register(RememberTool(), title: "Memory", detail: "Remember things you tell it to", symbol: "brain.head.profile",
                           status: { _ in "Saving to memory…" })
     }

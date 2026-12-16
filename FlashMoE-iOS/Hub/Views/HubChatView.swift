@@ -13,6 +13,7 @@ struct HubChatView: View {
     @Environment(ProviderStore.self) private var providers
     @Environment(ChatRunner.self) private var runner
     @Environment(FlashMoEEngine.self) private var engine
+    @Environment(AppRouter.self) private var router
 
     @State private var input = ""
     @State private var pending: [Attachment] = []
@@ -80,7 +81,8 @@ struct HubChatView: View {
                                         preview = ArtifactContent(title: title(for: lang, code: code), language: lang, code: code)
                                     },
                                     onRegenerate: (i == msgs.count - 1 && !runner.isRunning) ? { runner.regenerate(conversationId) } : nil,
-                                    onEdit: runner.isRunning ? nil : { editing = m; input = m.text; focused = true })
+                                    onEdit: runner.isRunning ? nil : { editing = m; input = m.text; focused = true },
+                                    onBranch: (runner.isRunning || m.role != .assistant) ? nil : { branch(at: i) })
                         .id(m.id)
                     }
                     Color.clear.frame(height: 1).id("bottom")
@@ -97,6 +99,10 @@ struct HubChatView: View {
                 withAnimation { proxy.scrollTo("bottom", anchor: .bottom) }
             }
         }
+    }
+
+    private func branch(at i: Int) {
+        if let id = store.branch(conversationId, at: i) { router.pending = .chat(id) }
     }
 
     private func results(after i: Int, in msgs: [Message]) -> [String: ToolResult] {

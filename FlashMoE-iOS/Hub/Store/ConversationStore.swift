@@ -99,6 +99,20 @@ final class ConversationStore {
         return c.id
     }
 
+    /// A copy of the chat up to the end of the turn containing message `index`, as a new chat.
+    func branch(_ id: UUID, at index: Int) -> UUID? {
+        guard let src = conversation(id), src.messages.indices.contains(index) else { return nil }
+        let msgs = src.messages
+        let end = msgs[(index + 1)...].firstIndex { $0.role == .user } ?? msgs.count
+        var c = Conversation(title: src.title.hasSuffix("(branch)") ? src.title : src.title + " (branch)",
+                             model: src.model, toolsEnabled: src.toolsEnabled, projectId: src.projectId)
+        c.systemPrompt = src.systemPrompt
+        c.messages = Array(msgs[..<end])
+        conversations.append(c)
+        scheduleSave(c.id)
+        return c.id
+    }
+
     /// Change a chat; saved to disk shortly after (coalesced while text streams in).
     func update(_ id: UUID, touch: Bool = true, _ change: (inout Conversation) -> Void) {
         guard let i = conversations.firstIndex(where: { $0.id == id }) else { return }
