@@ -245,11 +245,16 @@ struct ProviderDetailView: View {
 
 struct ToolsSettingsView: View {
     @Environment(ToolRegistry.self) private var tools
+    @Environment(ProviderStore.self) private var providers
+    @AppStorage("hub.searchBackend") private var searchBackend = SearchBackend.duckduckgo.rawValue
+    @AppStorage(ImageGen.sourceKey) private var imageSource = ""
+    @State private var searchKey = ""
+    @State private var memories: [String] = MemoryStore.items
+    @State private var memoryOn = MemoryStore.enabled
 
     var body: some View {
         Form {
             Section {
-                if tools.entries.isEmpty { Text("No tools yet.").foregroundStyle(.secondary) }
                 ForEach(tools.entries) { e in
                     Toggle(isOn: Binding(get: { tools.isEnabled(e.id) }, set: { tools.setEnabled(e.id, $0) })) {
                         Label {
@@ -261,9 +266,40 @@ struct ToolsSettingsView: View {
                     }
                 }
             } footer: {
-                Text("Cloud models can use these when a chat has Tools turned on (⋯ menu in the chat).")
+                Text("Cloud models use these when a chat has Tools on (⋯ menu in the chat). Code runs in a sandbox on this iPhone.")
+            }
+            Section("Web search") {
+                Picker("Search with", selection: $searchBackend) {
+                    ForEach(SearchBackend.allCases) { Text($0.title).tag($0.rawValue) }
+                }
+                if let b = SearchBackend(rawValue: searchBackend), b != .duckduckgo {
+                    SecureField(Keychain.get(b.keyAccount) == nil ? "\(b.title) key" : "Replace key (saved)", text: $searchKey)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    if !searchKey.isEmpty {
+                        Button("Save key") { Keychain.set(searchKey, for: b.keyAccount); searchKey = "" }
+                    }
+                }
+            }
+            Section {
+                Picker("Make images with", selection: Binding(get: { imageSource.isEmpty ? ImageGen.defaultSource(providers) : imageSource },
+                                                              set: { imageSource = $0 })) {
+                    Text("Image Playground (on device)").tag("apple")
+                    ForEach(providers.cloudProviders.filter { $0.imageModel != nil }) { p in
+                        Text("\(p.name) · \(p.imageModel ?? "")").tag(p.id.uuidString)
+                    }
+                }
+            } header: { Text("Images") } footer: {
+                Text("Set an image model on a provider (e.g. gpt-image-1 for OpenAI, gemini-2.5-flash-image for Gemini) to use it here.")
+            }
+            Section {
+                Toggle("Use memory", isOn: $memoryOn).onChange(of: memoryOn) { MemoryStore.enabled = memoryOn }
+                ForEach(memories, id: \.self) { Text($0).font(.callout) }
+                    .onDelete { idx in memories.remove(atOffsets: idx); MemoryStore.items = memories }
+            } header: { Text("Memory") } footer: {
+                Text("Facts the AI saved when you asked it to remember something. They're added to every chat. Swipe to delete.")
             }
         }
         .navigationTitle("Tools")
+        .onAppear { memories = MemoryStore.items }
     }
 }

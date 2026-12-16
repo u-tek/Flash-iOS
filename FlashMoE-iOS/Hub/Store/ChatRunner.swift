@@ -158,6 +158,7 @@ final class ChatRunner {
         df.dateStyle = .full
         df.timeStyle = .short
         parts.append("Current date and time: \(df.string(from: Date())). The user is on an iPhone; keep formatting readable on a narrow screen.")
+        if let mem = MemoryStore.promptSection { parts.append(mem) }
         if conv.toolsEnabled {
             parts.append(ToolRegistry.guidance)
         }
