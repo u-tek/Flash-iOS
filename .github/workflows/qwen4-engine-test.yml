@@ -100,7 +100,9 @@ jobs:
             -I metal_infer -I FlashMoE-iOS/FlashMoEEngine \
             FlashMoE-iOS/FlashMoEEngine/FlashMoEEngine.m tools/qwen4/app_engine_harness.m \
             -framework Metal -framework Foundation -framework Accelerate -lcompression -lpthread \
-            -o app_harness
+            -o metal_infer/app_harness
+          # next to shaders.metal: runtime shader compiles resolve its #include from the
+          # executable's directory (the iOS app uses Xcode's precompiled default.metallib)
       - name: Run the app's engine API (chat turns, reset, reload, broken model)
         run: |
           # a copy of the model (symlinks) with one n-gram file missing
@@ -109,7 +111,7 @@ jobs:
           for p in tiny_fm/ngram/*; do [ "$(basename "$p")" = head_15.bin ] || ln -s "$PWD/$p" "$broken/ngram/"; done
           cd metal_infer
           set +e
-          ../app_harness ../tiny_fm ../app_trace.txt "$broken" > ../app_engine.log 2>&1
+          ./app_harness ../tiny_fm ../app_trace.txt "$broken" > ../app_engine.log 2>&1
           rc=$?
           set -e
           echo "--- engine messages"

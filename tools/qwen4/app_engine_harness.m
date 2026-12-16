@@ -9,8 +9,10 @@
 //
 //   clang -O2 -fobjc-arc -DACCELERATE_NEW_LAPACK -I metal_infer -I FlashMoE-iOS/FlashMoEEngine \
 //     FlashMoE-iOS/FlashMoEEngine/FlashMoEEngine.m tools/qwen4/app_engine_harness.m \
-//     -framework Metal -framework Foundation -framework Accelerate -lcompression -o app_harness
-//   (cd metal_infer && ../app_harness MODEL_DIR TRACE_FILE [BROKEN_MODEL_DIR])
+//     -framework Metal -framework Foundation -framework Accelerate -lcompression -o metal_infer/app_harness
+//   (cd metal_infer && ./app_harness MODEL_DIR TRACE_FILE [BROKEN_MODEL_DIR])
+//   The binary must sit next to shaders.metal: runtime shader compiles look for its
+//   #include "gguf_iq_shared.h" in the executable's directory.
 //
 // Exit status 0 = all in-process checks passed (the replay check is separate).
 
