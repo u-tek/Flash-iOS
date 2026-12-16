@@ -32,6 +32,7 @@ struct SettingsView: View {
                     }
                     NavigationLink { AddProviderView() } label: { Label("Add provider", systemImage: "plus") }
                     NavigationLink { SpendingView() } label: { Label("Spending", systemImage: "dollarsign.circle") }
+                    NavigationLink { LeaderboardView() } label: { Label("Your model leaderboard", systemImage: "trophy") }
                 }
                 Section {
                     NavigationLink { ModelListView() } label: { Label("Download and manage", systemImage: "iphone.gen3") }

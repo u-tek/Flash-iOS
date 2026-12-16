@@ -136,9 +136,29 @@ struct MessageView: View {
             if let label = message.modelLabel { Text(label) }
             if let tps = message.tokensPerSecond, tps > 0 { Text(String(format: "%.1f tok/s", tps)) }
             if let u = message.usage, u.outputTokens > 0 { Text("\(u.outputTokens) tokens") }
+            if message.role == .assistant, message.error == nil, let label = message.modelLabel, label != "Image" {
+                Spacer(minLength: 0)
+                rateButton(up: true)
+                rateButton(up: false)
+            }
         }
         .font(.caption2)
         .foregroundStyle(.tertiary)
+    }
+
+    /// Thumbs for your leaderboard (Settings → Your model leaderboard).
+    private func rateButton(up: Bool) -> some View {
+        let chosen = ModelRatings.shared.vote(for: message.id) == up
+        let icon = up ? "hand.thumbsup" : "hand.thumbsdown"
+        return Button { ModelRatings.shared.setVote(up, message: message) } label: {
+            Image(systemName: chosen ? icon + ".fill" : icon)
+                .foregroundStyle(chosen ? AnyShapeStyle(Theme.Palette.accent) : AnyShapeStyle(.tertiary))
+                .frame(minWidth: 28, minHeight: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(up ? "Good answer" : "Bad answer")
+        .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 
     // MARK: tool message (only images are shown; text results show under the call)

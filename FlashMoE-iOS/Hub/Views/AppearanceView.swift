@@ -13,7 +13,7 @@ struct AppearanceView: View {
     private let sample: [Message] = [
         .user("What's a good name for a grey cat?"),
         Message(role: .assistant, parts: [.text("A few ideas:\n\n- **Ash**: short and easy to call\n- **Pebble**: round and calm\n- **Earl Grey**: for a cat with dignity")],
-                modelLabel: "Sample"),
+                modelLabel: nil),
     ]
 
     var body: some View {

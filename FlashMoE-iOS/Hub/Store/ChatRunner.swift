@@ -78,6 +78,8 @@ final class ChatRunner {
     /// model for this one reply (the chat keeps its own model).
     func regenerate(_ convId: UUID, with model: ModelRef? = nil) {
         guard !isRunning else { return }
+        let thrownAway = store.conversation(convId)?.messages.last(where: { $0.role == .assistant && $0.error == nil })?.modelLabel
+        ModelRatings.shared.noteRedo(model: thrownAway)
         store.update(convId) { c in
             while let last = c.messages.last, last.role != .user { c.messages.removeLast() }
         }
