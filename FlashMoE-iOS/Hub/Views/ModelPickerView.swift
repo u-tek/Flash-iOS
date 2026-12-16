@@ -33,7 +33,7 @@ struct ModelPickerView: View {
                             }
                         } footer: {
                             if p.kind == .appleIntelligence, let why = AppleIntelligence.unavailableReason { Text(why) }
-                            if p.kind == .onDevice { Text("Runs fully on this iPhone. Text only.") }
+                            if p.kind == .onDevice { Text("Runs fully on this iPhone. Get more under Settings → On-device models → Find on Hugging Face.") }
                         }
                     }
                 }
@@ -74,6 +74,13 @@ struct ModelPickerView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(p.kind == .appleIntelligence ? "Apple Intelligence" : m).foregroundStyle(.primary)
                     if p.favoriteModels.contains(m) { Text("Favorite").font(.caption2).foregroundStyle(.secondary) }
+                    if p.kind == .onDevice, let local = providers.localModels.first(where: { $0.name == m }) {
+                        HStack(spacing: Theme.Space.xs) {
+                            TagPill(text: local.engine.label)
+                            if local.vision { TagPill(text: "Vision", symbol: "photo") }
+                            FitBadge(fit: local.fit)
+                        }
+                    }
                 }
                 Spacer()
                 if selection == ref { Image(systemName: "checkmark").foregroundStyle(.tint) }
