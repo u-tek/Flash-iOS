@@ -87,6 +87,10 @@ int main(int argc, char **argv) {
             "<|im_start|>assistant\n<think>";
         const int n1 = 12, n2 = 8, n3 = 6;
 
+        CHECK(flashmoe_validate_model(model) == 0, "validate: complete model accepted");
+        if (argc > 3)
+            CHECK(flashmoe_validate_model(argv[3]) != 0, "validate: model with a missing n-gram file rejected");
+
         FlashMoEContext *ctx = flashmoe_create();
         CHECK(load(ctx, model) == 0, "load: %s", flashmoe_last_error(ctx));
 

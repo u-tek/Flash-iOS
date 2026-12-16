@@ -1279,6 +1279,30 @@ int flashmoe_validate_model(const char *model_path) {
 
     if (!has_4bit && !has_tiered && !has_2bit) return -1;
 
+    // A download in progress already has layer_00: require every expert layer, and for
+    // Qwen4 every n-gram file, so a half-downloaded model is not offered for loading.
+    @autoreleasepool {
+        snprintf(path, sizeof(path), "%s/config.json", model_path);
+        NSData *data = [NSData dataWithContentsOfFile:[NSString stringWithUTF8String:path]];
+        NSDictionary *root = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+        if (![root isKindOfClass:[NSDictionary class]]) return -1;
+        NSDictionary *tc = [root[@"text_config"] isKindOfClass:[NSDictionary class]] ? root[@"text_config"] : root;
+        int layers = [tc[@"num_hidden_layers"] intValue];
+        const char *dir = has_4bit ? "packed_experts" : has_tiered ? "packed_experts_tiered" : "packed_experts_2bit";
+        for (int i = 1; i < layers; i++) {
+            snprintf(path, sizeof(path), "%s/%s/layer_%02d.bin", model_path, dir, i);
+            if (access(path, R_OK) != 0) return -1;
+        }
+        NSDictionary *fm = [root[@"flashmoe"] isKindOfClass:[NSDictionary class]] ? root[@"flashmoe"] : nil;
+        NSDictionary *ng = [fm[@"ngram"] isKindOfClass:[NSDictionary class]] ? fm[@"ngram"] : nil;
+        NSArray *files = [ng[@"files"] isKindOfClass:[NSArray class]] ? ng[@"files"] : nil;
+        for (id f in files) {
+            if (![f isKindOfClass:[NSString class]]) return -1;
+            snprintf(path, sizeof(path), "%s/%s", model_path, [(NSString *)f UTF8String]);
+            if (access(path, R_OK) != 0) return -1;
+        }
+    }
+
     return 0;
 }
 

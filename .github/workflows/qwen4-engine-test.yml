@@ -112,6 +112,9 @@ jobs:
           ../app_harness ../tiny_fm ../app_trace.txt "$broken" > ../app_engine.log 2>&1
           rc=$?
           set -e
+          echo "--- engine messages"
+          grep -E "ERROR|WARN|[Ee]rror|^\[(metal|qwen4|init|config)\]|bpe_load|Tokens \(" ../app_engine.log | sort | uniq -c | sort -rn | head -40 || true
+          echo "--- checks"
           grep -E "^(ok|FAIL|HARNESS|turn|after)" ../app_engine.log || tail -40 ../app_engine.log
           exit $rc
       - name: Replay the app session through the reference
