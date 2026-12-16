@@ -1,5 +1,5 @@
 /*
- * ContentView.swift — Root: Chats, Browser and Library tabs.
+ * ContentView.swift — Root: Chats, Answers, Browser and Library tabs.
  */
 
 import SwiftUI
@@ -20,6 +20,9 @@ struct ContentView: View {
         TabView(selection: $tab) {
             Tab("Chats", systemImage: "bubble.left.and.bubble.right", value: 0) {
                 HubRootView(selection: $openChat)
+            }
+            Tab("Answers", systemImage: "sparkle.magnifyingglass", value: 3) {
+                AnswersView(onOpenChat: { openChat = $0; tab = 0 })
             }
             Tab("Browser", systemImage: "safari", value: 1) {
                 BrowserView(onAsk: ask)
