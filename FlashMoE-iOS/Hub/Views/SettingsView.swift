@@ -328,9 +328,13 @@ struct ToolsSettingsView: View {
                     ForEach(providers.cloudProviders.filter { $0.imageModel != nil }) { p in
                         Text("\(p.name) · \(p.imageModel ?? "")").tag(p.id.uuidString)
                     }
+                    ForEach(ImageServers.all) { s in
+                        Text(s.name).tag(s.source)
+                    }
                 }
+                NavigationLink { ImageServersView() } label: { Text("Image servers on your computers") }
             } header: { Text("Images") } footer: {
-                Text("Set an image model on a provider (e.g. gpt-image-1 for OpenAI, gemini-2.5-flash-image for Gemini) to use it here.")
+                Text("Set an image model on a provider (e.g. gpt-image-1 for OpenAI, gemini-2.5-flash-image for Gemini) to use it here, or use Stable Diffusion WebUI or ComfyUI on your computer.")
             }
             Section {
                 Toggle("Use memory", isOn: $memoryOn).onChange(of: memoryOn) { MemoryStore.enabled = memoryOn }

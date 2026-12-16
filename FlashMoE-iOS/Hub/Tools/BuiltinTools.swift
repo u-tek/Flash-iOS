@@ -16,7 +16,7 @@ enum BuiltinTools {
                           status: { _ in "Running Python…" })
         registry.register(RunJavaScriptTool(), title: "JavaScript", detail: "Quick scripts (sandboxed)", symbol: "curlybraces",
                           status: { _ in "Running JavaScript…" })
-        registry.register(GenerateImageTool(providers: providers), title: "Image generation", detail: "OpenAI, Gemini or Image Playground",
+        registry.register(GenerateImageTool(providers: providers), title: "Image generation", detail: "OpenAI, Gemini, your computer or Image Playground",
                           symbol: "photo.badge.plus", status: { _ in "Creating an image…" })
         registry.register(BrowserOpenTool(), title: "Browser: open", detail: "Open pages in the Browser tab", symbol: "safari",
                           status: { "Opening \($0["url"]?.stringValue ?? "a page")…" })

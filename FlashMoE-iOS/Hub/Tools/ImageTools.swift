@@ -21,6 +21,9 @@ enum ImageGen {
     @MainActor
     static func generate(prompt: String, size: String?, providers: ProviderStore, inputs: [Input] = []) async throws -> (Data, String) {
         let source = UserDefaults.standard.string(forKey: sourceKey) ?? defaultSource(providers)
+        if let server = ImageServers.server(source: source) {
+            return try await ImageServers.generate(server, prompt: prompt, size: size, inputs: inputs)
+        }
         if source != "apple", let id = UUID(uuidString: source), let p = providers.provider(id), let model = p.imageModel {
             let key = providers.apiKey(id)
             switch p.kind {

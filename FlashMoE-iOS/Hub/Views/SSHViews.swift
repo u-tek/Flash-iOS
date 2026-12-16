@@ -119,9 +119,17 @@ struct SSHHostEditor: View {
             Section {
                 Button(finding ? "Looking…" : "Find LM Studio or Ollama") { Task { await findServers() } }
                     .disabled(host.host.isEmpty || finding)
+                Button(finding ? "Looking…" : "Find image servers (Stable Diffusion, ComfyUI)") {
+                    Task {
+                        finding = true
+                        found = await ImageServers.find(host: host.host, computer: host.name).joined(separator: "\n")
+                        finding = false
+                    }
+                }
+                .disabled(host.host.isEmpty || finding)
                 if let found { Text(found).font(.callout).foregroundStyle(.secondary) }
             } header: { Text("AI models on this computer") } footer: {
-                Text("Run bigger models on the computer and chat with them from here. In LM Studio, turn on Serve on Local Network in the Developer tab's server settings. For Ollama, set the OLLAMA_HOST environment variable to 0.0.0.0 and restart it. Allow it through the firewall if asked.")
+                Text("Run bigger models on the computer and chat with them from here. In LM Studio, turn on Serve on Local Network in the Developer tab's server settings. For Ollama, set the OLLAMA_HOST environment variable to 0.0.0.0 and restart it. For images, start Stable Diffusion WebUI or Forge with --api --listen, or ComfyUI with --listen 0.0.0.0. Allow them through the firewall if asked.")
             }
         }
         .navigationTitle(isNew ? "Add computer" : host.name)
