@@ -19,21 +19,20 @@ struct FlashMoEApp: App {
     @State private var tools: ToolRegistry
     @State private var runner: ChatRunner
     @State private var mcp: MCPStore
+    @State private var router: AppRouter
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
         DiagnosticsCenter.shared.start()
-        let engine = FlashMoEEngine()
-        let store = ConversationStore()
-        let providers = ProviderStore()
-        let tools = ToolRegistry()
-        BuiltinTools.registerAll(in: tools, providers: providers)
-        _engine = State(initialValue: engine)
-        _store = State(initialValue: store)
-        _providers = State(initialValue: providers)
-        _tools = State(initialValue: tools)
-        _runner = State(initialValue: ChatRunner(store: store, providers: providers, engine: engine, tools: tools))
-        _mcp = State(initialValue: MCPStore(registry: tools))
+        // shared with Siri/Shortcuts intents, which can run with no window
+        let s = HubServices.shared
+        _engine = State(initialValue: s.engine)
+        _store = State(initialValue: s.store)
+        _providers = State(initialValue: s.providers)
+        _tools = State(initialValue: s.tools)
+        _runner = State(initialValue: s.runner)
+        _mcp = State(initialValue: s.mcp)
+        _router = State(initialValue: s.router)
     }
 
     var body: some Scene {
@@ -45,6 +44,7 @@ struct FlashMoEApp: App {
                 .environment(tools)
                 .environment(runner)
                 .environment(mcp)
+                .environment(router)
                 .task { await mcp.connectAll() }
         }
         .onChange(of: scenePhase) { _, phase in

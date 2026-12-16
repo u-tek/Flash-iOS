@@ -28,8 +28,9 @@ final class ToolRegistry {
     /// Shown to models when tools are on.
     static let guidance = """
     You can use tools. Use them when they help (current facts, pages, calculations, files); \
-    otherwise just answer. When you write a complete web page, SVG drawing or Mermaid diagram, \
-    put it in one fenced code block (```html, ```svg or ```mermaid) so the user can open it as a live preview. \
+    otherwise just answer. When you write a complete web page, SVG drawing, Mermaid diagram or React component, \
+    put it in one fenced code block (```html, ```svg, ```mermaid or ```jsx) so the user can open it as a live preview. \
+    React components should `export default` the component; Tailwind classes and npm imports (recharts, lucide-react…) work. \
     The user's workspace folder holds files you can list, read, write and edit; Python sees it as its current directory.
     """
 

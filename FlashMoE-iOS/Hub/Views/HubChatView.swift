@@ -21,6 +21,7 @@ struct HubChatView: View {
     @State private var showSystemPrompt = false
     @State private var editing: Message?
     @State private var imageMode = false
+    @State private var voiceMode = false
     @FocusState private var focused: Bool
 
     private var conversation: Conversation? { store.conversation(conversationId) }
@@ -35,7 +36,8 @@ struct HubChatView: View {
             }
             Composer(text: $input, attachments: $pending, imageMode: $imageMode, isRunning: isActive, focused: $focused,
                      canSend: !runner.isRunning || isActive,
-                     onSend: send, onStop: { runner.stop() })
+                     onSend: send, onStop: { runner.stop() },
+                     onVoice: runner.isRunning ? nil : { focused = false; voiceMode = true })
         }
         .navigationTitle(conversation?.title ?? "Chat")
         .navigationBarTitleDisplayMode(.inline)
@@ -47,6 +49,7 @@ struct HubChatView: View {
         }
         .sheet(item: $preview) { ArtifactPreviewView(artifact: $0) }
         .sheet(isPresented: $showSystemPrompt) { SystemPromptSheet(conversationId: conversationId) }
+        .fullScreenCover(isPresented: $voiceMode) { VoiceModeView(conversationId: conversationId) }
         .alert("Allow this action?", isPresented: Binding(get: { runner.approvalRequest != nil && isActive },
                                                           set: { if !$0 { runner.answerApproval(false) } })) {
             Button("Allow") { runner.answerApproval(true) }
@@ -260,6 +263,7 @@ struct Composer: View {
     let canSend: Bool
     let onSend: () -> Void
     let onStop: () -> Void
+    var onVoice: (() -> Void)?
 
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var showPhotos = false
@@ -318,6 +322,14 @@ struct Composer: View {
                             .symbolEffect(.variableColor, isActive: dictation.isRecording)
                             .frame(width: 36, height: 36)
                             .background(dictation.isRecording ? Color.red : Color.secondary.opacity(0.12), in: Circle())
+                    }
+                    .accessibilityLabel("Dictate")
+                    if let onVoice, !dictation.isRecording, !imageMode {
+                        Button(action: onVoice) {
+                            Image(systemName: "waveform").font(.body.bold()).foregroundStyle(.white)
+                                .frame(width: 36, height: 36).background(Color.primary, in: Circle())
+                        }
+                        .accessibilityLabel("Voice mode")
                     }
                 } else {
                     Button {

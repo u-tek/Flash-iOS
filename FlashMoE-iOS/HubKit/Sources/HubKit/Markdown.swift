@@ -292,6 +292,6 @@ public enum Markdown {
 
     /// Code blocks the app can preview as an artifact (live page, drawing or diagram).
     public static func isPreviewable(language: String) -> Bool {
-        ["html", "svg", "xml-svg", "mermaid", "htm"].contains(language.lowercased())
+        ["html", "svg", "xml-svg", "mermaid", "htm", "jsx", "tsx", "react"].contains(language.lowercased())
     }
 }

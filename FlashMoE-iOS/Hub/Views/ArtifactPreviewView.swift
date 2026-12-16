@@ -1,10 +1,13 @@
 /*
- * ArtifactPreviewView.swift — live preview of a web page, SVG drawing or Mermaid
- * diagram the model wrote, with share/save.
+ * ArtifactPreviewView.swift — live preview of a web page, React component, SVG
+ * drawing or Mermaid diagram the model wrote, with share/save.
  */
 
 import SwiftUI
 import WebKit
+import HubKit
+
+private typealias HubKitJSON = PyJSON
 
 struct ArtifactContent: Identifiable, Equatable {
     let id = UUID()
@@ -17,6 +20,8 @@ struct ArtifactContent: Identifiable, Equatable {
         switch language.lowercased() {
         case "svg", "xml-svg":
             return Self.page(body: code, style: "body{margin:0;display:flex;align-items:center;justify-content:center;min-height:100vh}svg{max-width:100%;height:auto}")
+        case "jsx", "tsx", "react":
+            return Self.reactPage(code)
         case "mermaid":
             let escaped = code.replacingOccurrences(of: "<", with: "&lt;")
             return Self.page(body: "<pre class=\"mermaid\">\(escaped)</pre>",
@@ -43,8 +48,49 @@ struct ArtifactContent: Identifiable, Equatable {
         switch language.lowercased() {
         case "svg", "xml-svg": return "svg"
         case "mermaid": return "mmd"
+        case "jsx", "react": return "jsx"
+        case "tsx": return "tsx"
         default: return "html"
         }
+    }
+
+    /// A React component (JSX or TSX, like Claude artifacts: `export default function App()`,
+    /// imports from npm packages, Tailwind classes) compiled in the page with Babel. Bare
+    /// imports load from esm.sh; React itself is shared through an import map.
+    static func reactPage(_ code: String) -> String {
+        let source = HubKitJSON.string(code).replacingOccurrences(of: "</", with: #"<\/"#)
+        return #"""
+        <!doctype html><html><head><meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <style>:root{color-scheme:light dark}body{font-family:-apple-system,system-ui;margin:0}#err{color:#d33;white-space:pre-wrap;font:12px ui-monospace,monospace;padding:12px}</style>
+        <script src="https://cdn.tailwindcss.com"></script>
+        <script src="https://cdn.jsdelivr.net/npm/@babel/standalone@7/babel.min.js"></script>
+        <script type="importmap">{"imports":{"react":"https://esm.sh/react@18.3.1","react/jsx-runtime":"https://esm.sh/react@18.3.1/jsx-runtime","react-dom":"https://esm.sh/react-dom@18.3.1?external=react","react-dom/client":"https://esm.sh/react-dom@18.3.1/client?external=react"}}</script>
+        </head><body><div id="root"></div>
+        <script>
+        const showError = m => { let e = document.getElementById('err'); if (!e) { e = document.createElement('pre'); e.id = 'err'; document.body.prepend(e); } e.textContent += m + '\n'; };
+        addEventListener('error', e => showError(e.message || String(e.error)));
+        addEventListener('unhandledrejection', e => showError(String(e.reason && e.reason.stack || e.reason)));
+        try {
+          const src = \#(source);
+          let out = Babel.transform(src, { filename: 'App.tsx',
+            presets: [['react', { runtime: 'automatic' }], ['typescript', { isTSX: true, allExtensions: true }]] }).code;
+          // bare imports ("recharts", "lucide-react") load from esm.sh, sharing the page's React
+          out = out.replace(/(\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(['"])([^'"./][^'"]*)\2/g, (m, a, q, spec) =>
+            /^(react|react-dom)(\/|$)/.test(spec) || /^[a-z]+:/.test(spec) ? m : a + q + 'https://esm.sh/' + spec + '?external=react,react-dom' + q);
+          // keep the component the code exports so it can be mounted
+          out = out.replace(/\bexport\s+default\s+/g, 'window.__App = ')
+                   .replace(/\bexport\s+(?=(async\s+)?function\b|const\b|let\b|var\b|class\b)/g, '');
+          out += "\n;{ const __C = window.__App || (typeof App !== 'undefined' ? App : null);" +
+                 " if (__C) { const { createRoot } = await import('react-dom/client'); const { createElement } = await import('react');" +
+                 " createRoot(document.getElementById('root')).render(createElement(__C)); } }";
+          const s = document.createElement('script');
+          s.type = 'module';
+          s.textContent = out;
+          document.body.appendChild(s);
+        } catch (e) { showError(String(e && e.stack || e)); }
+        </script></body></html>
+        """#
     }
 }
 

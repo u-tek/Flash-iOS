@@ -73,5 +73,7 @@ final class MarkdownTests: XCTestCase {
     func testPreviewable() {
         XCTAssertTrue(Markdown.isPreviewable(language: "HTML"))
         XCTAssertFalse(Markdown.isPreviewable(language: "python"))
+        XCTAssertTrue(Markdown.isPreviewable(language: "jsx"))
+        XCTAssertTrue(Markdown.isPreviewable(language: "tsx"))
     }
 }

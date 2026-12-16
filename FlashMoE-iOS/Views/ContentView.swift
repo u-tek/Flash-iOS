@@ -9,8 +9,12 @@ struct ContentView: View {
     @Environment(ConversationStore.self) private var store
     @Environment(ProviderStore.self) private var providers
     @Environment(ChatRunner.self) private var runner
+    @Environment(AppRouter.self) private var router
     @State private var tab = 0
     @State private var openChat: UUID?
+    @State private var voiceChat: VoiceChatID?
+
+    struct VoiceChatID: Identifiable { let id: UUID }
 
     var body: some View {
         TabView(selection: $tab) {
@@ -23,6 +27,29 @@ struct ContentView: View {
             Tab("Library", systemImage: "square.grid.2x2", value: 2) {
                 LibraryView(onOpenChat: { openChat = $0; tab = 0 })
             }
+        }
+        .fullScreenCover(item: $voiceChat) { VoiceModeView(conversationId: $0.id) }
+        .onChange(of: router.pending, initial: true) { handleRoute() }
+    }
+
+    /// A route from Siri/Shortcuts (new chat, voice mode, a chat to show).
+    private func handleRoute() {
+        guard let route = router.pending else { return }
+        router.pending = nil
+        let tools = UserDefaults.standard.object(forKey: HubSettings.toolsDefaultKey) as? Bool ?? true
+        switch route {
+        case .chat(let id):
+            openChat = id; tab = 0
+        case .newChat(let prompt):
+            let id = store.create(model: providers.resolvedDefault(), toolsEnabled: tools)
+            openChat = id; tab = 0
+            if let p = prompt, !p.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !runner.isRunning {
+                runner.send(p, attachments: [], in: id)
+            }
+        case .voice:
+            let id = store.create(model: providers.resolvedDefault(), toolsEnabled: tools)
+            openChat = id; tab = 0
+            voiceChat = VoiceChatID(id: id)
         }
     }
 
