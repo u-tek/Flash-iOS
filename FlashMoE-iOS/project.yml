@@ -23,6 +23,12 @@ settings:
 packages:
   HubKit:
     path: HubKit
+  swift-nio-ssh:
+    url: https://github.com/apple/swift-nio-ssh
+    from: 0.9.1
+  swift-nio:
+    url: https://github.com/apple/swift-nio
+    from: 2.81.0
 
 targets:
   FlashMoE:
@@ -58,7 +64,7 @@ targets:
         INFOPLIST_KEY_NSMicrophoneUsageDescription: "Dictate messages to the AI."
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: "Turn your speech into a message."
         INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: "Save generated images to your photos."
-        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Connect to AI servers on your own network (LM Studio, Ollama)."
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Connect to AI servers and computers on your own network (LM Studio, Ollama, SSH)."
         CODE_SIGN_ENTITLEMENTS: Config/FlashMoE.entitlements
         SWIFT_OBJC_BRIDGING_HEADER: Bridge/FlashMoE-Bridging-Header.h
         OTHER_CFLAGS: "-DCHAT_MODE=1 -DACCELERATE_NEW_LAPACK"
@@ -78,6 +84,12 @@ targets:
           SWIFT_OPTIMIZATION_LEVEL: "-O"
     dependencies:
       - package: HubKit
+      - package: swift-nio-ssh
+        product: NIOSSH
+      - package: swift-nio
+        product: NIOCore
+      - package: swift-nio
+        product: NIOPosix
       - sdk: Metal.framework
       - sdk: Foundation.framework
       - sdk: Accelerate.framework

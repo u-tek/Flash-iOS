@@ -52,6 +52,9 @@ enum BuiltinTools {
                           status: { _ in "Opening a pull request…" })
         registry.register(GitHubAPITool(), title: "GitHub: read", detail: "Issues, pull requests, files, search", symbol: "doc.text.magnifyingglass",
                           status: { _ in "Reading GitHub…" })
+        registry.register(SSHRunTool(), title: "Run on a computer", detail: "Commands on your PC, Mac or server over SSH", symbol: "terminal",
+                          status: { "Running on \($0["host"]?.stringValue ?? "a computer")…" },
+                          available: { !SSHHosts.all.isEmpty })
         registry.register(RememberTool(), title: "Memory", detail: "Remember things you tell it to", symbol: "brain.head.profile",
                           status: { _ in "Saving to memory…" })
     }

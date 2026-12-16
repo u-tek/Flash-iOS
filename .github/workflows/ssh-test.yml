@@ -1,0 +1,58 @@
+# Runs the app's SSH client (Hub/Tools/SSH.swift) against a throwaway sshd on the
+# macOS runner: login with the device key, output, exit status, host-key pinning,
+# timeouts, cancellation. Free on public repos.
+name: SSH client test
+
+on:
+  push:
+    branches: ['**']
+    paths: ['FlashMoE-iOS/Hub/Tools/SSH.swift', 'FlashMoE-iOS/HubKit/Sources/**', 'tools/ssh-test/**', '.github/workflows/ssh-test.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: ssh-test-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start sshd on 127.0.0.1:2222
+        run: |
+          D="$RUNNER_TEMP/sshd"; mkdir -p "$D"
+          ssh-keygen -q -t ed25519 -f "$D/hostkey" -N ""
+          touch "$D/authorized_keys"
+          cat > "$D/sshd_config" <<CFG
+          Port 2222
+          ListenAddress 127.0.0.1
+          HostKey $D/hostkey
+          PidFile $D/sshd.pid
+          AuthorizedKeysFile $D/authorized_keys
+          StrictModes no
+          PasswordAuthentication no
+          KbdInteractiveAuthentication no
+          UsePAM no
+          LogLevel VERBOSE
+          CFG
+          sudo /usr/sbin/sshd -f "$D/sshd_config" -E "$D/sshd.log"
+          sleep 1
+          nc -z 127.0.0.1 2222 && echo "sshd up"
+      - name: Build and run
+        working-directory: tools/ssh-test
+        env:
+          SSH_TEST_PORT: "2222"
+        run: |
+          cp ../../FlashMoE-iOS/Hub/Tools/SSH.swift Sources/SSHTest/SSH.swift
+          set -o pipefail
+          swift build 2>&1 | grep -vE "^\[[0-9]+/[0-9]+\] (Compiling|Emitting|Write|Planning)" | tail -60
+          D="$RUNNER_TEMP/sshd"
+          SSH_TEST_USER="$(whoami)" SSH_TEST_AUTHKEYS="$D/authorized_keys" SSH_TEST_HOSTKEY_PUB="$(cat $D/hostkey.pub)" \
+            swift run SSHTest
+      - name: sshd log
+        if: always()
+        run: tail -60 "$RUNNER_TEMP/sshd/sshd.log" || true

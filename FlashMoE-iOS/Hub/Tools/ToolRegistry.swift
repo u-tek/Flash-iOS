@@ -18,6 +18,8 @@ final class ToolRegistry {
         let status: (JSONValue) -> String
         /// MCP server name for server tools; nil for built-in tools.
         let group: String?
+        /// Offered to models only while this holds (e.g. a computer is set up).
+        var available: () -> Bool = { true }
     }
 
     private(set) var entries: [Entry] = []
@@ -40,9 +42,10 @@ final class ToolRegistry {
     }
 
     func register(_ tool: AgentTool, title: String, detail: String, symbol: String,
-                  status: @escaping (JSONValue) -> String, group: String? = nil) {
+                  status: @escaping (JSONValue) -> String, group: String? = nil,
+                  available: @escaping () -> Bool = { true }) {
         entries.removeAll { $0.id == tool.spec.name }
-        entries.append(Entry(tool: tool, title: title, detail: detail, symbol: symbol, status: status, group: group))
+        entries.append(Entry(tool: tool, title: title, detail: detail, symbol: symbol, status: status, group: group, available: available))
     }
 
     func unregister(prefix: String) {
@@ -57,7 +60,7 @@ final class ToolRegistry {
         if on { disabled.remove(name) } else { disabled.insert(name) }
     }
 
-    func enabledTools() -> [AgentTool] { entries.filter { isEnabled($0.id) }.map(\.tool) }
+    func enabledTools() -> [AgentTool] { entries.filter { isEnabled($0.id) && $0.available() }.map(\.tool) }
 
     func statusText(for call: ToolCall) -> String {
         entries.first { $0.id == call.name }?.status(call.arguments) ?? "Using \(call.name)…"
