@@ -46,20 +46,23 @@ final class ChatRunner {
     }
 
     /// Make an image straight from a prompt with the image generator from Settings.
-    func createImage(_ prompt: String, in convId: UUID) {
+    /// Attached photos are edited; with none, a follow-up edits the chat's newest image.
+    func createImage(_ prompt: String, attachments: [Attachment] = [], in convId: UUID) {
         guard !isRunning else { return }
         let p = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !p.isEmpty else { return }
+        let source = attachments.contains { $0.kind == .image } ? attachments : ImageGen.recentImages(in: store.conversation(convId))
+        let inputs = ImageGen.inputs(from: source)
         store.update(convId) { c in
-            c.messages.append(.user(p))
+            c.messages.append(.user(p, attachments: attachments))
             if c.messages.count == 1 { c.title = TitleMaker.plainTitle(p) }
         }
         activeConversation = convId
-        status = "Creating an image…"
+        status = inputs.isEmpty ? "Creating an image…" : "Editing the image…"
         task = Task { [weak self] in
             guard let self else { return }
             do {
-                let (data, mime) = try await ImageGen.generate(prompt: p, size: nil, providers: self.providers)
+                let (data, mime) = try await ImageGen.generate(prompt: p, size: nil, providers: self.providers, inputs: inputs)
                 try Task.checkCancellation()
                 let a = AttachmentStore.save(data, mimeType: mime, displayName: "Generated image")
                 self.store.update(convId) { $0.messages.append(Message(role: .assistant, parts: a.map { [.generatedImage($0)] } ?? [], modelLabel: "Image")) }

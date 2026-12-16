@@ -145,7 +145,7 @@ struct HubChatView: View {
         input = ""
         pending = []
         if imageMode {
-            runner.createImage(text, in: conversationId)
+            runner.createImage(text, attachments: atts, in: conversationId)
         } else {
             runner.send(text, attachments: atts, in: conversationId, research: researchMode)
             researchMode = false

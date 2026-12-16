@@ -1,6 +1,7 @@
 /*
- * ImageTools.swift — image generation: OpenAI-style image APIs, Gemini image
- * models, or Apple's on-device Image Playground (free, no key).
+ * ImageTools.swift — image generation and editing: OpenAI-style image APIs,
+ * Gemini image models, or Apple's on-device Image Playground (free, no key,
+ * new images only).
  */
 
 import Foundation
@@ -13,18 +14,55 @@ import ImagePlayground
 enum ImageGen {
     static let sourceKey = "hub.imageSource"   // "apple" or a provider UUID
 
-    /// Generate one image; returns PNG/JPEG data and its mime type.
+    /// An image given to the generator to change (JPEG, at most 1536 px a side).
+    struct Input { var data: Data; var mimeType: String }
+
+    /// Generate one image, or edit `inputs` when given; returns PNG/JPEG data and its mime type.
     @MainActor
-    static func generate(prompt: String, size: String?, providers: ProviderStore) async throws -> (Data, String) {
+    static func generate(prompt: String, size: String?, providers: ProviderStore, inputs: [Input] = []) async throws -> (Data, String) {
         let source = UserDefaults.standard.string(forKey: sourceKey) ?? defaultSource(providers)
         if source != "apple", let id = UUID(uuidString: source), let p = providers.provider(id), let model = p.imageModel {
             let key = providers.apiKey(id)
             switch p.kind {
-            case .gemini: return try await gemini(p, key: key, model: model, prompt: prompt)
-            default: return try await openAI(p, key: key, model: model, prompt: prompt, size: size)
+            case .gemini: return try await gemini(p, key: key, model: model, prompt: prompt, inputs: inputs)
+            default:
+                if inputs.isEmpty { return try await openAI(p, key: key, model: model, prompt: prompt, size: size) }
+                return try await openAIEdit(p, key: key, model: model, prompt: prompt, size: size, inputs: inputs)
             }
         }
+        if !inputs.isEmpty {
+            throw ProviderError("Image Playground can only make new images. To edit pictures, add an image model to an OpenAI (gpt-image-1) or Gemini (gemini-2.5-flash-image) provider in Settings, and pick it under Settings → Tools.")
+        }
         return try await apple(prompt)
+    }
+
+    /// Prepares attachments for editing: decoded, downscaled, re-encoded as JPEG.
+    static func inputs(from attachments: [Attachment], limit: Int = 4) -> [Input] {
+        attachments.filter { $0.kind == .image }.suffix(limit).compactMap { a in
+            guard let d = AttachmentStore.data(a), let img = UIImage(data: d) else { return nil }
+            let side = max(img.size.width, img.size.height)
+            let scale = side > 1536 ? 1536 / side : 1
+            let size = CGSize(width: (img.size.width * scale).rounded(), height: (img.size.height * scale).rounded())
+            let format = UIGraphicsImageRendererFormat.default(); format.scale = 1
+            let resized = UIGraphicsImageRenderer(size: size, format: format).image { _ in img.draw(in: CGRect(origin: .zero, size: size)) }
+            guard let jpeg = resized.jpegData(compressionQuality: 0.9) else { return nil }
+            return Input(data: jpeg, mimeType: "image/jpeg")
+        }
+    }
+
+    /// Images in the newest message that has any (what the user attached, or one made earlier).
+    static func recentImages(in conv: Conversation?) -> [Attachment] {
+        for m in (conv?.messages ?? []).reversed() {
+            let imgs = m.parts.compactMap { p -> Attachment? in
+                switch p {
+                case .attachment(let a) where a.kind == .image: return a
+                case .generatedImage(let a): return a
+                default: return nil
+                }
+            }
+            if !imgs.isEmpty { return imgs }
+        }
+        return []
     }
 
     @MainActor
@@ -53,9 +91,51 @@ enum ImageGen {
         throw ProviderError("The image API returned no image.")
     }
 
-    static func gemini(_ p: ProviderConfig, key: String?, model: String, prompt: String) async throws -> (Data, String) {
+    /// OpenAI-style edits: the images plus what to change, as a form upload.
+    static func openAIEdit(_ p: ProviderConfig, key: String?, model: String, prompt: String, size: String?, inputs: [Input]) async throws -> (Data, String) {
+        guard let base = URL(string: p.baseURL) else { throw ProviderError("Bad base URL") }
+        if model.hasPrefix("dall-e-3") { throw ProviderError("dall-e-3 can't edit images. Use gpt-image-1 as the image model.") }
+        let boundary = "hub-\(UUID().uuidString)"
+        var body = Data()
+        func field(_ name: String, _ value: String) {
+            body.append("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(value)\r\n".data(using: .utf8)!)
+        }
+        field("model", model)
+        field("prompt", prompt)
+        field("n", "1")
+        if let size { field("size", size) }
+        let multi = !model.hasPrefix("dall-e")
+        for (i, input) in inputs.enumerated() where multi || i == 0 {
+            body.append("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(multi ? "image[]" : "image")\"; filename=\"image\(i).jpg\"\r\nContent-Type: \(input.mimeType)\r\n\r\n".data(using: .utf8)!)
+            body.append(input.data)
+            body.append("\r\n".data(using: .utf8)!)
+        }
+        body.append("--\(boundary)--\r\n".data(using: .utf8)!)
+        var r = URLRequest(url: base.appendingPathComponent("images/edits"))
+        r.httpMethod = "POST"
+        r.timeoutInterval = 240
+        r.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        if let key { r.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
+        r.httpBody = body
+        let (d, resp) = try await URLSession.shared.data(for: r)
+        try WebSearch.check(resp, d)
+        let j = JSONValue.parse(d)
+        if let b64 = j?["data"]?[0]?["b64_json"]?.stringValue, let img = Data(base64Encoded: b64) { return (img, "image/png") }
+        if let u = j?["data"]?[0]?["url"]?.stringValue, let url = URL(string: u) {
+            let (img, _) = try await URLSession.shared.data(from: url)
+            return (img, "image/png")
+        }
+        throw ProviderError("The image API returned no image.")
+    }
+
+    static func gemini(_ p: ProviderConfig, key: String?, model: String, prompt: String, inputs: [Input] = []) async throws -> (Data, String) {
         guard let base = URL(string: p.baseURL) else { throw ProviderError("Bad base URL") }
         let isImagen = model.hasPrefix("imagen")
+        if isImagen && !inputs.isEmpty {
+            throw ProviderError("Imagen can't edit images. Use gemini-2.5-flash-image as the image model.")
+        }
+        var parts: [[String: Any]] = inputs.map { ["inline_data": ["mime_type": $0.mimeType, "data": $0.data.base64EncodedString()]] }
+        parts.append(["text": prompt])
         var r = URLRequest(url: base.appendingPathComponent("models/\(model):\(isImagen ? "predict" : "generateContent")"))
         r.httpMethod = "POST"
         r.timeoutInterval = 180
@@ -63,7 +143,7 @@ enum ImageGen {
         if let key { r.setValue(key, forHTTPHeaderField: "x-goog-api-key") }
         let body: [String: Any] = isImagen
             ? ["instances": [["prompt": prompt]], "parameters": ["sampleCount": 1]]
-            : ["contents": [["role": "user", "parts": [["text": prompt]]]],
+            : ["contents": [["role": "user", "parts": parts]],
                "generationConfig": ["responseModalities": ["TEXT", "IMAGE"]]]
         r.httpBody = try JSONSerialization.data(withJSONObject: body)
         let (d, resp) = try await URLSession.shared.data(for: r)
@@ -104,18 +184,26 @@ struct GenerateImageTool: AgentTool {
     let providers: ProviderStore
 
     var spec: ToolSpec {
-        ToolSpec(name: "generate_image", description: "Create an image from a detailed description. The image is shown to the user.",
+        ToolSpec(name: "generate_image",
+                 description: "Create an image from a detailed description, or change an existing one: set edit_recent_image to edit the newest image in the chat (a photo the user attached or one you made) and describe the change. The image is shown to the user.",
                  parameters: ["type": "object",
-                              "properties": ["prompt": ["type": "string", "description": "Detailed description of the image"],
+                              "properties": ["prompt": ["type": "string", "description": "Detailed description of the image, or of the change to make"],
+                                             "edit_recent_image": ["type": "boolean", "description": "true to edit the newest image(s) in the chat instead of starting from nothing"],
                                              "size": ["type": "string", "description": "Optional, e.g. 1024x1024, 1536x1024 (landscape), 1024x1536 (portrait)"]],
                               "required": ["prompt"]])
     }
 
     func run(_ arguments: JSONValue, context: ToolContext) async throws -> ToolOutput {
         guard let prompt = arguments["prompt"]?.stringValue else { return .error("Missing prompt") }
-        let (data, mime) = try await ImageGen.generate(prompt: prompt, size: arguments["size"]?.stringValue, providers: providers)
-        guard let a = AttachmentStore.save(data, mimeType: mime, displayName: "Generated image") else { return .error("Could not save the image") }
-        return ToolOutput("Image created and shown to the user.", images: [a])
+        var inputs: [ImageGen.Input] = []
+        if arguments["edit_recent_image"]?.boolValue == true {
+            let recent = await MainActor.run { ImageGen.recentImages(in: HubServices.shared.store.conversation(context.conversationId)) }
+            inputs = ImageGen.inputs(from: recent)
+            if inputs.isEmpty { return .error("There's no image in this chat to edit. Ask the user to attach one, or make a new image.") }
+        }
+        let (data, mime) = try await ImageGen.generate(prompt: prompt, size: arguments["size"]?.stringValue, providers: providers, inputs: inputs)
+        guard let a = AttachmentStore.save(data, mimeType: mime, displayName: inputs.isEmpty ? "Generated image" : "Edited image") else { return .error("Could not save the image") }
+        return ToolOutput(inputs.isEmpty ? "Image created and shown to the user." : "Edited image shown to the user.", images: [a])
     }
 }
 
