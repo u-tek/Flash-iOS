@@ -15,9 +15,11 @@
 import Foundation
 import HubKit
 import Observation
+import ZimKit
 
 enum AnswerFocus: String, CaseIterable, Identifiable {
     case web = "Web", news = "News", academic = "Academic", reddit = "Reddit", youtube = "YouTube", code = "Code"
+    case offline = "Offline"
     var id: String { rawValue }
 
     var symbol: String {
@@ -28,6 +30,7 @@ enum AnswerFocus: String, CaseIterable, Identifiable {
         case .reddit: return "bubble.left.and.text.bubble.right"
         case .youtube: return "play.rectangle"
         case .code: return "chevron.left.forwardslash.chevron.right"
+        case .offline: return "books.vertical"
         }
     }
 
@@ -39,6 +42,7 @@ enum AnswerFocus: String, CaseIterable, Identifiable {
         case .reddit: return q + " site:reddit.com"
         case .youtube: return q + " site:youtube.com"
         case .code: return q + " (site:stackoverflow.com OR site:github.com OR site:developer.apple.com OR site:docs.python.org)"
+        case .offline: return q
         }
     }
 }
@@ -49,7 +53,10 @@ struct AnswerSource: Identifiable, Hashable {
     var url: String
     var snippet: String
     var read = false
-    var domain: String { URL(string: url)?.host()?.replacingOccurrences(of: "www.", with: "") ?? url }
+    /// Shown in place of the web site's name (the offline library's title).
+    var label: String? = nil
+    var isOffline: Bool { url.hasPrefix("zim://") }
+    var domain: String { label ?? URL(string: url)?.host()?.replacingOccurrences(of: "www.", with: "") ?? url }
 }
 
 @MainActor
@@ -108,17 +115,26 @@ final class AnswerSession {
             let onDevice = providers.provider(model.providerId)?.kind == .onDevice
             // a follow-up is searched with the previous question for context
             let searchText = history.last.map { "\($0.question) \(q)" } ?? q
-            let results = try await WebSearch.search(focus.searchQuery(searchText), count: 8)
-            try Task.checkCancellation()
-            var sources = results.enumerated().map {
-                AnswerSource(id: $0.offset + 1, title: $0.element.title, url: $0.element.url, snippet: $0.element.snippet)
-            }
-            if sources.isEmpty { throw ProviderError("The search found nothing. Try other words, or another focus.") }
-            edit(tid) { $0.sources = sources; $0.phase = .reading }
+            var sources: [AnswerSource]
+            var texts: [Int: String]
+            if focus == .offline {
+                let found = try await offlineSources(q, searchText: searchText, onDevice: onDevice,
+                                                     provider: resolved.provider, model: model.model, turn: tid)
+                sources = found.0
+                texts = found.1
+            } else {
+                let results = try await WebSearch.search(focus.searchQuery(searchText), count: 8)
+                try Task.checkCancellation()
+                sources = results.enumerated().map {
+                    AnswerSource(id: $0.offset + 1, title: $0.element.title, url: $0.element.url, snippet: $0.element.snippet)
+                }
+                if sources.isEmpty { throw ProviderError("The search found nothing. Try other words, or another focus.") }
+                edit(tid) { $0.sources = sources; $0.phase = .reading }
 
-            let readCount = onDevice ? 3 : 5
-            let perSource = onDevice ? 1_500 : 4_000
-            let texts = await Self.readPages(Array(sources.prefix(readCount)), limit: perSource)
+                let readCount = onDevice ? 3 : 5
+                let perSource = onDevice ? 1_500 : 4_000
+                texts = await Self.readPages(Array(sources.prefix(readCount)), limit: perSource)
+            }
             try Task.checkCancellation()
             for k in sources.indices where texts[sources[k].id] != nil { sources[k].read = true }
             edit(tid) { $0.sources = sources; $0.phase = .writing }
@@ -129,7 +145,7 @@ final class AnswerSession {
             }
             let today = Date().formatted(date: .long, time: .omitted)
             let system = """
-            You answer questions from web search results. Today is \(today).
+            You answer questions from \(focus == .offline ? "encyclopedia articles stored on this phone" : "web search results"). Today is \(today).
             - Start with the direct answer in one or two sentences, then add only the detail that helps.
             - Use only the numbered sources below. After each claim, cite its source like [1] or [2][4].
             - If the sources disagree, say so. If they don't answer the question, say what is missing.
@@ -161,6 +177,71 @@ final class AnswerSession {
             let message = error.localizedDescription
             edit(tid) { $0.error = message; $0.phase = .done }
         }
+    }
+
+    // MARK: Offline library
+
+    /// Articles from the offline libraries: phrases of the question looked up as titles,
+    /// or, when none match, titles the model suggests. Only the paragraphs that best
+    /// match the question are passed on.
+    private func offlineSources(_ q: String, searchText: String, onDevice: Bool, provider: ChatProvider,
+                                model: String, turn tid: UUID) async throws -> ([AnswerSource], [Int: String]) {
+        let books = ZimShelf.shared.books
+        if books.isEmpty {
+            throw ProviderError("There's no offline library on this phone yet. Get Wikipedia in Settings → Offline library, then ask again.")
+        }
+        let limit = onDevice ? 3 : 5
+        var hits = await Task.detached(priority: .userInitiated) { OfflineSearch.find(q, books: books, limit: limit) }.value
+        if hits.isEmpty, searchText != q {
+            hits = await Task.detached(priority: .userInitiated) { OfflineSearch.find(searchText, books: books, limit: limit) }.value
+        }
+        if hits.count < 2 {
+            let titles = (try? await Self.suggestTitles(q, provider: provider, model: model)) ?? []
+            if !titles.isEmpty {
+                let more = await Task.detached(priority: .userInitiated) { OfflineSearch.find("", extra: titles, books: books, limit: limit) }.value
+                for h in more where !hits.contains(h) && hits.count < limit { hits.append(h) }
+            }
+        }
+        try Task.checkCancellation()
+        if hits.isEmpty {
+            throw ProviderError("Nothing in your offline library matched. Try naming the topic, like “black hole” or “French Revolution”.")
+        }
+        let sources = hits.enumerated().map { i, h in
+            AnswerSource(id: i + 1, title: h.title, url: h.url, snippet: "", label: h.book.title)
+        }
+        edit(tid) { $0.sources = sources; $0.phase = .reading }
+        let count = onDevice ? 2 : 4, maxChars = onDevice ? 1_500 : 4_000
+        let found = hits
+        let texts = await Task.detached(priority: .userInitiated) { () -> [Int: String] in
+            var t: [Int: String] = [:]
+            for (i, h) in found.enumerated() {
+                let p = OfflineSearch.passages(h, question: q, count: count, maxCharacters: maxChars)
+                if !p.isEmpty { t[i + 1] = p }
+            }
+            return t
+        }.value
+        return (sources, texts)
+    }
+
+    /// Up to four article titles the model thinks would answer the question.
+    nonisolated static func suggestTitles(_ q: String, provider: ChatProvider, model: String) async throws -> [String] {
+        let request = ChatRequest(model: model, system: "You name encyclopedia articles. Reply with titles only.",
+                                  messages: [.user("Which Wikipedia articles would answer this question? Reply with up to 4 exact article titles, one per line, nothing else.\n\nQuestion: \(q)")],
+                                  maxTokens: 80, temperature: 0)
+        var raw = ""
+        for try await ev in provider.stream(request) {
+            if case .text(let t) = ev { raw += t }
+            if raw.count > 600 { break }
+        }
+        let quotes = CharacterSet(charactersIn: "\"'“”[]*").union(.whitespaces)
+        return raw.split(separator: "\n")
+            .map { line -> String in
+                // drop list markers ("1.", "-", "•") but keep titles that start with a year
+                let s = String(line).replacingOccurrences(of: "^\\s*(?:[-*•]|\\d{1,2}[.)])\\s+", with: "", options: .regularExpression)
+                return s.trimmingCharacters(in: quotes)
+            }
+            .filter { !$0.isEmpty && $0.count < 120 }
+            .prefix(4).map { $0 }
     }
 
     // MARK: Reading pages

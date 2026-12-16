@@ -34,6 +34,7 @@ struct SettingsView: View {
                 }
                 Section {
                     NavigationLink { ModelListView() } label: { Label("Download and manage", systemImage: "iphone.gen3") }
+                    NavigationLink { OfflineLibraryView() } label: { Label("Offline library (Wikipedia…)", systemImage: "books.vertical") }
                     Picker("Reasoning", selection: $qwenEffort) {
                         ForEach(QwenPrompt.efforts, id: \.self) { Text($0.capitalized).tag($0) }
                     }

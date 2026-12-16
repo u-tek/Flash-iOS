@@ -64,7 +64,7 @@ struct AnswersView: View {
             }
             .sheet(isPresented: $picking) { ModelPickerView(selection: $model) }
             .sheet(item: Binding(get: { opened.map(IdentifiedURL.init) }, set: { opened = $0?.url })) { u in
-                SafariSheet(url: u.url)
+                if u.url.scheme == "zim" { ZimReaderView(start: u.url) } else { SafariSheet(url: u.url) }
             }
             .onAppear { if model == nil { model = providers.resolvedDefault() } }
         }
@@ -170,7 +170,7 @@ private struct TurnView: View {
                 MarkdownView(text: Self.linkCitations(turn.answer, turn.sources))
                     .environment(\.openURL, OpenURLAction { url in onOpen(url); return .handled })
                 if turn.phase == .done, !turn.model.isEmpty {
-                    Text("Answered by \(turn.model) from \(turn.sources.filter(\.read).count) pages")
+                    Text("Answered by \(turn.model) from \(turn.sources.filter(\.read).count) \(turn.focus == .offline ? "offline articles" : "pages")")
                         .font(Theme.Typography.tiny).foregroundStyle(.secondary)
                 }
             }
@@ -193,8 +193,10 @@ private struct TurnView: View {
 
     private var status: String {
         switch turn.phase {
-        case .searching: return "Searching \(turn.focus == .web ? "the web" : turn.focus.rawValue)…"
-        case .reading: return "Reading \(min(turn.sources.count, 5)) pages…"
+        case .searching:
+            if turn.focus == .offline { return "Looking in your offline library…" }
+            return "Searching \(turn.focus == .web ? "the web" : turn.focus.rawValue)…"
+        case .reading: return "Reading \(min(turn.sources.count, 5)) \(turn.focus == .offline ? "articles" : "pages")…"
         case .writing: return "Writing the answer…"
         case .done: return ""
         }
@@ -216,9 +218,15 @@ private struct SourceCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.xs) {
             HStack(spacing: Theme.Space.xs) {
-                AsyncImage(url: URL(string: "https://icons.duckduckgo.com/ip3/\(source.domain).ico")) { img in
-                    img.resizable()
-                } placeholder: { Image(systemName: "globe").foregroundStyle(.secondary) }
+                Group {
+                    if source.isOffline {
+                        Image(systemName: "books.vertical").resizable().scaledToFit().foregroundStyle(.secondary)
+                    } else {
+                        AsyncImage(url: URL(string: "https://icons.duckduckgo.com/ip3/\(source.domain).ico")) { img in
+                            img.resizable()
+                        } placeholder: { Image(systemName: "globe").foregroundStyle(.secondary) }
+                    }
+                }
                 .frame(width: Theme.Size.favicon, height: Theme.Size.favicon)
                 Text("\(source.id) · \(source.domain)").font(Theme.Typography.tiny).foregroundStyle(.secondary).lineLimit(1)
             }

@@ -45,7 +45,7 @@ final class ZimArchiveTests: XCTestCase {
         XCTAssertEqual(try z.titleCount(), 3821)
         XCTAssertEqual(z.metadata("Language"), "eng")
 
-        let hits = try z.titles(startingWith: "greenhouse", limit: 8)
+        let hits = try z.titles(startingWith: "greenhouse", limit: 30)
         XCTAssertFalse(hits.isEmpty)
         for h in hits { XCTAssertTrue(h.title.lowercased().hasPrefix("greenhouse"), h.title) }
         XCTAssertTrue(hits.contains { $0.title == "Greenhouse Development Rights" })

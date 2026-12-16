@@ -16,6 +16,8 @@ class AppDelegate: NSObject, UIApplicationDelegate {
     ) {
         if identifier == "com.flashmoe.model-download" {
             DownloadManager.shared.backgroundCompletionHandler = completionHandler
+        } else if identifier == KiwixDownloader.sessionIdentifier {
+            KiwixDownloader.shared.backgroundCompletionHandler = completionHandler
         }
     }
 }

@@ -25,6 +25,8 @@ packages:
     path: HubKit
   LocalEngines:
     path: LocalEngines
+  ZimKit:
+    path: ZimKit
   swift-nio-ssh:
     url: https://github.com/apple/swift-nio-ssh
     from: 0.9.1
@@ -87,6 +89,7 @@ targets:
     dependencies:
       - package: HubKit
       - package: LocalEngines
+      - package: ZimKit
       - package: swift-nio-ssh
         product: NIOSSH
       - package: swift-nio
