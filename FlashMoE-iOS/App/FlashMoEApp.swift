@@ -18,6 +18,7 @@ struct FlashMoEApp: App {
     @State private var providers: ProviderStore
     @State private var tools: ToolRegistry
     @State private var runner: ChatRunner
+    @State private var mcp: MCPStore
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -32,6 +33,7 @@ struct FlashMoEApp: App {
         _providers = State(initialValue: providers)
         _tools = State(initialValue: tools)
         _runner = State(initialValue: ChatRunner(store: store, providers: providers, engine: engine, tools: tools))
+        _mcp = State(initialValue: MCPStore(registry: tools))
     }
 
     var body: some Scene {
@@ -42,6 +44,8 @@ struct FlashMoEApp: App {
                 .environment(providers)
                 .environment(tools)
                 .environment(runner)
+                .environment(mcp)
+                .task { await mcp.connectAll() }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { store.flush() }

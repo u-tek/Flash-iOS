@@ -16,6 +16,8 @@ final class ToolRegistry {
         let detail: String
         let symbol: String
         let status: (JSONValue) -> String
+        /// MCP server name for server tools; nil for built-in tools.
+        let group: String?
     }
 
     private(set) var entries: [Entry] = []
@@ -34,10 +36,17 @@ final class ToolRegistry {
         disabled = Set(UserDefaults.standard.stringArray(forKey: "hub.disabledTools") ?? [])
     }
 
-    func register(_ tool: AgentTool, title: String, detail: String, symbol: String, status: @escaping (JSONValue) -> String) {
+    func register(_ tool: AgentTool, title: String, detail: String, symbol: String,
+                  status: @escaping (JSONValue) -> String, group: String? = nil) {
         entries.removeAll { $0.id == tool.spec.name }
-        entries.append(Entry(tool: tool, title: title, detail: detail, symbol: symbol, status: status))
+        entries.append(Entry(tool: tool, title: title, detail: detail, symbol: symbol, status: status, group: group))
     }
+
+    func unregister(prefix: String) {
+        entries.removeAll { $0.group != nil && $0.id.hasPrefix(prefix) }
+    }
+
+    var builtinEntries: [Entry] { entries.filter { $0.group == nil } }
 
     func isEnabled(_ name: String) -> Bool { !disabled.contains(name) }
 

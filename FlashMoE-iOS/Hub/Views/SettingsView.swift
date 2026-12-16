@@ -43,6 +43,7 @@ struct SettingsView: View {
                 }
                 Section {
                     NavigationLink { ToolsSettingsView() } label: { Label("Tools", systemImage: "wrench.and.screwdriver") }
+                    NavigationLink { MCPSettingsView() } label: { Label("MCP servers", systemImage: "puzzlepiece.extension") }
                     Toggle("Use the provider's own web search", isOn: $nativeSearch)
                 } header: { Text("Agent") } footer: {
                     Text("Provider web search (Gemini grounding, Claude web search) is used only when no app tools are on. It may cost extra on your API account.")
@@ -255,7 +256,7 @@ struct ToolsSettingsView: View {
     var body: some View {
         Form {
             Section {
-                ForEach(tools.entries) { e in
+                ForEach(tools.builtinEntries) { e in
                     Toggle(isOn: Binding(get: { tools.isEnabled(e.id) }, set: { tools.setEnabled(e.id, $0) })) {
                         Label {
                             VStack(alignment: .leading, spacing: 2) {
@@ -307,5 +308,100 @@ struct ToolsSettingsView: View {
         }
         .navigationTitle("Tools")
         .onAppear { memories = MemoryStore.items }
+    }
+}
+
+struct MCPSettingsView: View {
+    @Environment(MCPStore.self) private var mcp
+    @Environment(ToolRegistry.self) private var tools
+    @State private var adding = false
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(mcp.servers) { s in
+                    NavigationLink { MCPServerDetail(serverId: s.id) } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(s.name)
+                            Text(mcp.status[s.id] ?? "Not connected").font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                        }
+                    }
+                }
+                Button("Add server", systemImage: "plus") { adding = true }
+            } footer: {
+                Text("MCP servers give the AI more tools (GitHub, calendars, smart home, databases…). Use the server's Streamable HTTP URL, and a token if it needs one.")
+            }
+        }
+        .navigationTitle("MCP servers")
+        .sheet(isPresented: $adding) { NavigationStack { MCPAddServerView() } }
+        .refreshable { await mcp.connectAll() }
+    }
+}
+
+private struct MCPAddServerView: View {
+    @Environment(MCPStore.self) private var mcp
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var url = "https://"
+    @State private var token = ""
+    @State private var header = "Authorization"
+
+    var body: some View {
+        Form {
+            TextField("Name", text: $name)
+            TextField("URL", text: $url).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+            SecureField("Token (optional)", text: $token).textInputAutocapitalization(.never).autocorrectionDisabled()
+            TextField("Token header", text: $header).textInputAutocapitalization(.never).autocorrectionDisabled()
+        }
+        .navigationTitle("Add MCP server")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Add") {
+                    let s = MCPServerConfig(name: name, url: url.trimmingCharacters(in: .whitespaces), authHeader: header.isEmpty ? "Authorization" : header)
+                    Task { await mcp.add(s, token: token.isEmpty ? nil : token) }
+                    dismiss()
+                }
+                .disabled(name.isEmpty || URL(string: url)?.host() == nil)
+            }
+        }
+    }
+}
+
+private struct MCPServerDetail: View {
+    let serverId: UUID
+    @Environment(MCPStore.self) private var mcp
+    @Environment(ToolRegistry.self) private var tools
+    @Environment(\.dismiss) private var dismiss
+    @State private var token = ""
+
+    var body: some View {
+        if let s = mcp.servers.first(where: { $0.id == serverId }) {
+            Form {
+                Section {
+                    LabeledContent("URL", value: s.url)
+                    LabeledContent("Status", value: mcp.status[s.id] ?? "Not connected")
+                    Toggle("On", isOn: Binding(get: { s.enabled }, set: { v in var c = s; c.enabled = v; Task { await mcp.update(c) } }))
+                    Toggle("Ask before each use", isOn: Binding(get: { s.askBeforeUse }, set: { v in var c = s; c.askBeforeUse = v; Task { await mcp.update(c) } }))
+                    SecureField(mcp.token(s.id) == nil ? "Token" : "Replace token (saved)", text: $token)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    if !token.isEmpty { Button("Save token") { let t = token; token = ""; Task { await mcp.setToken(t, for: s.id) } } }
+                    Button("Reconnect") { Task { await mcp.connect(s.id) } }
+                }
+                Section("Tools") {
+                    ForEach(tools.entries.filter { $0.group == s.name }) { e in
+                        Toggle(isOn: Binding(get: { tools.isEnabled(e.id) }, set: { tools.setEnabled(e.id, $0) })) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(e.title.components(separatedBy: ": ").last ?? e.title)
+                                Text(e.detail).font(.caption).foregroundStyle(.secondary).lineLimit(3)
+                            }
+                        }
+                    }
+                }
+                Section { Button("Remove server", role: .destructive) { mcp.remove(s.id); dismiss() } }
+            }
+            .navigationTitle(s.name)
+        }
     }
 }
