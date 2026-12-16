@@ -59,6 +59,11 @@ enum BuiltinTools {
                           status: { "Sending to \($0["host"]?.stringValue ?? "a computer")…" }, available: { !SSHHosts.all.isEmpty })
         registry.register(SSHDownloadTool(), title: "Get from a computer", detail: "Copy a file from your PC or server", symbol: "arrow.down.doc",
                           status: { "Fetching from \($0["host"]?.stringValue ?? "a computer")…" }, available: { !SSHHosts.all.isEmpty })
+        registry.register(PCAgentStartTool(), title: "Coding agent on a computer", detail: "Hand a task to Claude Code, Codex, Gemini CLI or Aider on your PC",
+                          symbol: "hammer", status: { "Starting a coding agent on \($0["host"]?.stringValue ?? "a computer")…" },
+                          available: { !SSHHosts.all.isEmpty })
+        registry.register(PCAgentStatusTool(), title: "Coding agent progress", detail: "Check what the coding agent on your PC is doing",
+                          symbol: "hammer.circle", status: { _ in "Checking the coding agent…" }, available: { !SSHHosts.all.isEmpty })
         registry.register(RunShortcutTool(), title: "Shortcuts", detail: "Run your Shortcuts: smart home, messages, reminders… (set them up in Settings → Shortcuts)",
                           symbol: "square.2.layers.3d", status: { "Running shortcut \($0["name"]?.stringValue ?? "")…" },
                           available: { UserShortcuts.usable })

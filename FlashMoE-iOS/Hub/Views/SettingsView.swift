@@ -50,8 +50,10 @@ struct SettingsView: View {
                     NavigationLink { ToolsSettingsView() } label: { Label("Tools", systemImage: "wrench.and.screwdriver") }
                     NavigationLink { MCPSettingsView() } label: { Label("MCP servers", systemImage: "puzzlepiece.extension") }
                     NavigationLink { SSHHostsView() } label: { Label("Computers", systemImage: "desktopcomputer") }
+                    NavigationLink { PCAgentsView() } label: { Label("Coding agents", systemImage: "hammer") }
                     NavigationLink { ShortcutsSettingsView() } label: { Label("Shortcuts", systemImage: "square.2.layers.3d") }
                     NavigationLink { RoutinesView() } label: { Label("Routines", systemImage: "alarm") }
+                    NavigationLink { VoiceSettingsView() } label: { Label("Voice", systemImage: "waveform") }
                     NavigationLink { PhotoSearchView() } label: { Label("Photo search", systemImage: "photo.badge.magnifyingglass") }
                     NavigationLink { PrivacyShieldView() } label: { Label("Privacy shield", systemImage: "checkmark.shield") }
                     Toggle("Use the provider's own web search", isOn: $nativeSearch)

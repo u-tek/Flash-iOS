@@ -18,7 +18,8 @@ struct SpendingView: View {
 
     var body: some View {
         let list = ledger.entries(in: SpendLedger.monthInterval(offset: month))
-        let total = list.reduce(0) { $0 + ($1.usd ?? 0) }
+        let totals = SpendLedger.totals(list)
+        let total = totals.usd
         let unpriced = list.filter { $0.usd == nil }.count
         let budget = Double(budgetText.replacingOccurrences(of: ",", with: "."))
         Form {
@@ -30,7 +31,7 @@ struct SpendingView: View {
                 .pickerStyle(.segmented)
                 VStack(alignment: .leading, spacing: Theme.Space.xs) {
                     Text(SpendLedger.money(total)).font(Theme.Typography.figure).monospacedDigit()
-                    Text("\(list.count) cloud replies · \(SpendLedger.tokens(list.reduce(0) { $0 + $1.input })) tokens in, \(SpendLedger.tokens(list.reduce(0) { $0 + $1.output })) out")
+                    Text("\(list.count) cloud replies · \(SpendLedger.tokens(totals.input)) tokens in, \(SpendLedger.tokens(totals.output)) out")
                         .font(Theme.Typography.meta).foregroundStyle(.secondary)
                     if month == 0, let budget, budget > 0 {
                         ProgressView(value: min(total, budget), total: budget)

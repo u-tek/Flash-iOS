@@ -160,7 +160,9 @@ final class SpendLedger {
     }
 
     func monthTotal(offset: Int = 0) -> Double {
-        entries(in: Self.monthInterval(offset: offset)).reduce(0) { $0 + ($1.usd ?? 0) }
+        var total: Double = 0
+        for e in entries(in: Self.monthInterval(offset: offset)) { total += e.usd ?? 0 }
+        return total
     }
 
     struct Group: Identifiable {
@@ -176,20 +178,56 @@ final class SpendLedger {
     }
 
     func byProvider(_ list: [SpendEntry]) -> [Group] {
-        Dictionary(grouping: list, by: \.providerId).map { id, es in
-            Group(id: id.uuidString, title: es.last?.provider ?? "?", subtitle: nil,
-                  usd: es.reduce(0) { $0 + ($1.usd ?? 0) }, input: es.reduce(0) { $0 + $1.input },
-                  output: es.reduce(0) { $0 + $1.output }, unpriced: es.filter { $0.usd == nil }.count, providerId: id)
-        }.sorted { $0.usd != $1.usd ? $0.usd > $1.usd : $0.title < $1.title }
+        var buckets: [UUID: [SpendEntry]] = [:]
+        for e in list { buckets[e.providerId, default: []].append(e) }
+        var out: [Group] = []
+        for (id, es) in buckets {
+            var g = Self.sum(es)
+            g.id = id.uuidString
+            g.title = es.last?.provider ?? "?"
+            g.providerId = id
+            out.append(g)
+        }
+        return Self.sorted(out)
     }
 
     func byModel(_ list: [SpendEntry]) -> [Group] {
-        Dictionary(grouping: list, by: { "\($0.providerId.uuidString)|\($0.model)" }).map { key, es in
-            Group(id: key, title: es.last?.model ?? "?", subtitle: es.last?.provider,
-                  usd: es.reduce(0) { $0 + ($1.usd ?? 0) }, input: es.reduce(0) { $0 + $1.input },
-                  output: es.reduce(0) { $0 + $1.output }, unpriced: es.filter { $0.usd == nil }.count,
-                  providerId: es.last?.providerId, model: es.last?.model)
-        }.sorted { $0.usd != $1.usd ? $0.usd > $1.usd : $0.title < $1.title }
+        var buckets: [String: [SpendEntry]] = [:]
+        for e in list { buckets[e.providerId.uuidString + "|" + e.model, default: []].append(e) }
+        var out: [Group] = []
+        for (key, es) in buckets {
+            var g = Self.sum(es)
+            g.id = key
+            g.title = es.last?.model ?? "?"
+            g.subtitle = es.last?.provider
+            g.providerId = es.last?.providerId
+            g.model = es.last?.model
+            out.append(g)
+        }
+        return Self.sorted(out)
+    }
+
+    nonisolated static func totals(_ es: [SpendEntry]) -> (usd: Double, input: Int, output: Int) {
+        var usd: Double = 0, input = 0, output = 0
+        for e in es { usd += e.usd ?? 0; input += e.input; output += e.output }
+        return (usd, input, output)
+    }
+
+    private static func sum(_ es: [SpendEntry]) -> Group {
+        var g = Group(id: "", title: "", subtitle: nil, usd: 0, input: 0, output: 0, unpriced: 0, providerId: nil, model: nil)
+        for e in es {
+            g.input += e.input
+            g.output += e.output
+            if let usd = e.usd { g.usd += usd } else { g.unpriced += 1 }
+        }
+        return g
+    }
+
+    private static func sorted(_ groups: [Group]) -> [Group] {
+        groups.sorted { a, b in
+            if a.usd != b.usd { return a.usd > b.usd }
+            return a.title < b.title
+        }
     }
 
     struct DaySpend: Identifiable { let day: Date; let usd: Double; var id: Date { day } }

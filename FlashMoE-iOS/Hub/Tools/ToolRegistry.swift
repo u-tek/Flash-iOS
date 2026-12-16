@@ -84,6 +84,7 @@ extension ToolRegistry {
             (["browser_"], ["browser", "website", "web site", "web page", "webpage", "click", "log in", "login", "sign in", "fill in", "form", "scroll", "screenshot"]),
             (["github_"], ["github", "repo", "pull request", " pr ", "issue", "commit", "push", "clone", "branch"]),
             (["ssh_"], ["computer", " pc", "server", " mac", "ssh", "terminal", "command", "laptop", "desktop", "windows"]),
+            (["pc_agent_"], ["claude code", "codex", "gemini cli", "aider", "coding agent", " agent", " pc", "computer", "laptop", "repo"]),
             (["calendar_"], ["calendar", "meeting", "event", "schedule", "appointment", "agenda", "today", "tomorrow", "this week", "brief", "busy", "free time"]),
             (["reminders_"], ["remind", "todo", "to-do", "to do", "task", "due", "brief", "errand"]),
             (["list_files", "read_file", "write_file", "edit_file", "delete_file"], ["file", "workspace", "folder", "document", "save", ".md", ".txt", ".py", ".csv", ".json", "write it", "edit"]),

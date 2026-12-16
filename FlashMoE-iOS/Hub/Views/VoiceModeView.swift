@@ -26,6 +26,8 @@ final class VoiceSession: NSObject, AVSpeechSynthesizerDelegate {
     private let store: ConversationStore
     private let convId: UUID
     private let synth = AVSpeechSynthesizer()
+    private let cloud = CloudSpeaker()
+    private var cloudFailed = false
     private var audio: AVAudioEngine?
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var recognition: SFSpeechRecognitionTask?
@@ -41,6 +43,11 @@ final class VoiceSession: NSObject, AVSpeechSynthesizerDelegate {
         self.runner = runner; self.store = store; self.convId = convId
         super.init()
         synth.delegate = self
+        cloud.onFinished = { [weak self] in self?.utteranceEnded() }
+        cloud.onError = { [weak self] message in
+            self?.cloudFailed = true      // the rest of this session uses the iPhone voice
+            self?.error = message
+        }
     }
 
     func start() async {
@@ -75,6 +82,7 @@ final class VoiceSession: NSObject, AVSpeechSynthesizerDelegate {
     func end() {
         phase = .stopped
         camera.stop()
+        cloud.stop()
         silence?.cancel(); watcher?.cancel()
         stopListening()
         synth.stopSpeaking(at: .immediate)
@@ -90,6 +98,7 @@ final class VoiceSession: NSObject, AVSpeechSynthesizerDelegate {
             if runner.activeConversation == convId { runner.stop() }
             queued = 0
             synth.stopSpeaking(at: .immediate)
+            cloud.stop()
             listen()
         case .listening:
             if !heard.trimmingCharacters(in: .whitespaces).isEmpty { submit() }
@@ -249,10 +258,14 @@ final class VoiceSession: NSObject, AVSpeechSynthesizerDelegate {
     private func enqueue(_ chunk: String) {
         let text = clean(chunk)
         guard !text.isEmpty else { return }
-        let u = AVSpeechUtterance(string: text)
-        u.voice = Self.voice
         queued += 1
         phase = .speaking
+        if !cloudFailed, let c = NaturalVoice.current() {
+            cloud.enqueue(text, c)
+            return
+        }
+        let u = AVSpeechUtterance(string: text)
+        u.voice = Self.voice
         synth.speak(u)
     }
 

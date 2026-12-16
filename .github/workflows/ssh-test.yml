@@ -6,7 +6,7 @@ name: SSH client test
 on:
   push:
     branches: ['**']
-    paths: ['FlashMoE-iOS/Hub/Tools/SSH.swift', 'FlashMoE-iOS/Hub/Tools/WorkspaceTools.swift', 'FlashMoE-iOS/HubKit/Sources/**', 'tools/ssh-test/**', '.github/workflows/ssh-test.yml']
+    paths: ['FlashMoE-iOS/Hub/Tools/SSH.swift', 'FlashMoE-iOS/Hub/Tools/WorkspaceTools.swift', 'FlashMoE-iOS/Hub/Tools/PCAgents.swift', 'FlashMoE-iOS/HubKit/Sources/**', 'tools/ssh-test/**', '.github/workflows/ssh-test.yml']
   workflow_dispatch:
 
 concurrency:
@@ -46,8 +46,9 @@ jobs:
         working-directory: tools/ssh-test
         env:
           SSH_TEST_PORT: "2222"
+          PCAGENT_WIN_DIR: ${{ runner.temp }}/pcagent-windows
         run: |
-          cp ../../FlashMoE-iOS/Hub/Tools/SSH.swift ../../FlashMoE-iOS/Hub/Tools/WorkspaceTools.swift Sources/SSHTest/
+          cp ../../FlashMoE-iOS/Hub/Tools/SSH.swift ../../FlashMoE-iOS/Hub/Tools/WorkspaceTools.swift ../../FlashMoE-iOS/Hub/Tools/PCAgents.swift Sources/SSHTest/
           set -o pipefail
           swift build 2>&1 | grep -vE "^\[[0-9]+/[0-9]+\] (Compiling|Emitting|Write|Planning)" | tail -60
           D="$RUNNER_TEMP/sshd"
@@ -56,3 +57,63 @@ jobs:
       - name: sshd log
         if: always()
         run: tail -60 "$RUNNER_TEMP/sshd/sshd.log" || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pcagent-windows
+          path: ${{ runner.temp }}/pcagent-windows
+          retention-days: 3
+
+  # Runs the PC-agent scripts generated above on Windows, the way Windows' SSH
+  # server would (cmd.exe /c), with fake agent commands on the user's PATH.
+  windows-agents:
+    needs: test
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: pcagent-windows
+          path: pcagent
+      - name: Start, read, finish and stop agents
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $d = Join-Path $env:USERPROFILE '.hub-agent'
+          New-Item -ItemType Directory -Force $d | Out-Null
+          Copy-Item pcagent\*.task, pcagent\*.ps1 $d
+          New-Item -ItemType Directory -Force (Join-Path $env:USERPROFILE 'proj dir') | Out-Null
+          $bin = 'C:\fakebin'
+          New-Item -ItemType Directory -Force $bin | Out-Null
+          Set-Content "$bin\claude.cmd" -Encoding ASCII -Value "@echo off`r`necho args: %*`r`necho pwd: %CD%`r`nfindstr `"^`"`r`necho done`r`nexit /b 3"
+          Set-Content "$bin\codex.cmd" -Encoding ASCII -Value "@echo off`r`necho started-long`r`nping -n 60 127.0.0.1 >nul"
+          $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+          [Environment]::SetEnvironmentVariable('Path', "$bin;$userPath", 'User')
+          function Run($file) { $line = (Get-Content -Raw "pcagent\$file").Trim(); cmd /c $line }
+          function Status($id) {
+            $o = @(Run "$id.status.txt")
+            $b64 = ($o | Select-Object -Skip 1) -join ''
+            $log = if ($b64) { [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b64)) } else { '' }
+            @{ status = "$($o[0])".Trim(); log = $log }
+          }
+          $out = Run 'win1.start.txt'
+          Write-Host "start: $out"
+          if (-not ("$out" -match 'started')) { throw 'start failed' }
+          $s = $null
+          for ($i = 0; $i -lt 60; $i++) { Start-Sleep 1; $s = Status 'win1'; if ($s.status -like 'EXIT*') { break } }
+          Write-Host "status: $($s.status)"
+          Write-Host "log:`n$($s.log)"
+          $expected = (Get-Content -Raw -Encoding UTF8 pcagent\expected-task.txt).Trim()
+          if ($s.status -ne 'EXIT 3') { throw "exit status: $($s.status)" }
+          if (-not $s.log.Contains($expected)) { throw 'the task text did not arrive intact' }
+          if (-not $s.log.Contains('args: -p --permission-mode acceptEdits')) { throw 'agent arguments' }
+          if (-not $s.log.Contains('proj dir')) { throw 'working folder' }
+          $out = Run 'win2.start.txt'
+          Start-Sleep 5
+          $s = Status 'win2'
+          Write-Host "win2: $($s.status) / $($s.log)"
+          if ($s.status -ne 'RUNNING' -or -not $s.log.Contains('started-long')) { throw 'long job is not running' }
+          Run 'win2.stop.txt' | Out-Host
+          $s = Status 'win2'
+          if ($s.status -ne 'EXIT 130') { throw "stop gave: $($s.status)" }
+          if (Get-Process -Name ping -ErrorAction SilentlyContinue) { throw 'the stopped agent left processes running' }
+          'ALL PASSED'

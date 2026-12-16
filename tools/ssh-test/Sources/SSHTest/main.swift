@@ -142,6 +142,56 @@ do {
 check(SSHTransfer.powershell("echo hi").hasSuffix("ZQBjAGgAbwAgAGgAaQA="), "PowerShell encoded command")
 check(SSHTransfer.shQuote("it's") == "'it'\\''s'", "shell quoting")
 
+// 14. PC agents: a (fake) coding agent started in the background over SSH, its
+// log read back, a long one stopped. The Windows scripts are written out for the
+// Windows job of this workflow to run.
+do {
+    let fake = "#!/bin/sh\necho \"args: $*\"; echo \"pwd: $(pwd)\"; echo \"task: $(cat)\"; printf '\\033[32mgreen\\033[0m done\\n'; sleep 1; exit 3\n"
+    _ = try await SSH.run(host, "mkdir -p ~/.local/bin && cat > ~/.local/bin/claude && chmod +x ~/.local/bin/claude", input: Data(fake.utf8))
+    _ = try await SSH.run(host, "printf '#!/bin/sh\\necho started-long\\nsleep 60\\n' > ~/.local/bin/codex && chmod +x ~/.local/bin/codex")
+    SSHHosts.update(host)
+    let task = "Fix it's \"parser\" & add tests; $HOME 100% `date`"
+    let job = try await PCJobStore.shared.start(host: host, folder: "~", agent: .claude, task: task, fullAccess: false)
+    var done: PCJob?
+    for _ in 0..<40 {
+        try await Task.sleep(for: .milliseconds(500))
+        if let j = try await PCJobStore.shared.refresh(job.id), !j.running { done = j; break }
+    }
+    check(done?.exitCode == 3, "agent finished with its exit status (\(String(describing: done?.exitCode)))")
+    let out = done?.output ?? ""
+    check(out.contains("task: " + task), "agent got the task intact on stdin (\(out.debugDescription.prefix(200)))")
+    check(out.contains("args: -p --permission-mode acceptEdits"), "agent arguments")
+    check(out.contains("green done") && !out.contains("\u{1B}"), "colour codes stripped")
+    let long = try await PCJobStore.shared.start(host: host, folder: "~", agent: .codex, task: "long", fullAccess: false)
+    try await Task.sleep(for: .seconds(2))
+    let mid = try await PCJobStore.shared.refresh(long.id)
+    check(mid?.running == true && (mid?.output.contains("started-long") ?? false), "long job running, output so far (\(mid?.output.debugDescription ?? "nil"))")
+    try await PCJobStore.shared.stop(long.id)
+    check(PCJobStore.shared.job(long.id)?.exitCode == 130, "stop ends it (\(String(describing: PCJobStore.shared.job(long.id)?.exitCode)))")
+    do {
+        _ = try await PCJobStore.shared.start(host: host, folder: "/no/such/dir", agent: .claude, task: "x", fullAccess: false)
+        check(false, "missing folder should fail")
+    } catch { check(error.localizedDescription.contains("Couldn't start"), "missing folder: \(error.localizedDescription.prefix(90))") }
+} catch { check(false, "pc agents threw \(error)") }
+
+if let dirPath = env["PCAGENT_WIN_DIR"] {
+    let dir = URL(fileURLWithPath: dirPath)
+    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let task = "Fix it's \"parser\" & add tests; $HOME 100% `date` – ünïcødé"
+    let jobs = [PCJob(id: "win1", hostId: UUID(), hostName: "pc", folder: "~/proj dir", agent: .claude, task: task, fullAccess: false),
+                PCJob(id: "win2", hostId: UUID(), hostName: "pc", folder: "~", agent: .codex, task: "long", fullAccess: false)]
+    for j in jobs {
+        for (path, data) in PCAgentScripts.windowsFiles(j) {
+            try? data.write(to: dir.appendingPathComponent((path as NSString).lastPathComponent))
+        }
+        try? PCAgentScripts.startWindows(j).write(to: dir.appendingPathComponent("\(j.id).start.txt"), atomically: true, encoding: .utf8)
+        try? PCAgentScripts.statusWindows(j.id).write(to: dir.appendingPathComponent("\(j.id).status.txt"), atomically: true, encoding: .utf8)
+        try? PCAgentScripts.stopWindows(j.id).write(to: dir.appendingPathComponent("\(j.id).stop.txt"), atomically: true, encoding: .utf8)
+        check(PCAgentScripts.startWindows(j).count < 8000, "Windows start command fits cmd.exe (\(PCAgentScripts.startWindows(j).count) chars)")
+    }
+    try? task.write(to: dir.appendingPathComponent("expected-task.txt"), atomically: true, encoding: .utf8)
+}
+
 // 12. clip keeps head and tail
 let long = String(repeating: "x", count: 30_000) + "END"
 let clipped = SSHRunTool.clip(long)
