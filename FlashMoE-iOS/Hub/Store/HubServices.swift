@@ -43,4 +43,14 @@ final class AppRouter {
         case chat(UUID)
     }
     var pending: Route?
+    /// A file shared to the app, waiting for the user to say what to do with it.
+    var incoming: IncomingFile?
+    /// Attachments to put in a chat's message box when it opens.
+    var attachmentsForChat: [UUID: [Attachment]] = [:]
+    /// Ask the Library tab to show a section (3 = Recordings).
+    var librarySection: Int?
+
+    func takeAttachments(for chat: UUID) -> [Attachment] {
+        attachmentsForChat.removeValue(forKey: chat) ?? []
+    }
 }

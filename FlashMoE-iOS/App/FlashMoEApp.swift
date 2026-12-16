@@ -52,7 +52,10 @@ struct FlashMoEApp: App {
                 .environment(router)
                 .environment(projects)
                 .task { await mcp.connectAll() }
-                .onOpenURL { url in ShortcutRunner.handle(url) }
+                .onOpenURL { url in
+                    if url.isFileURL { router.incoming = FileImport.receive(url) }
+                    else { ShortcutRunner.handle(url) }
+                }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { store.flush() }

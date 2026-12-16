@@ -70,6 +70,7 @@ struct HubChatView: View {
             if let c = runner.approvalRequest { Text("\(c.name)\n\(c.argumentsJSON)") }
         }
         .task { await providers.refreshLocalModels() }
+        .task(id: conversationId) { pending += router.takeAttachments(for: conversationId) }
     }
 
     // MARK: messages

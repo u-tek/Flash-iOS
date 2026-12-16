@@ -35,6 +35,14 @@ struct ContentView: View {
         .fullScreenCover(item: $voiceChat) { VoiceModeView(conversationId: $0.id) }
         .onChange(of: router.pending, initial: true) { handleRoute() }
         .task { await updater.check() }
+        .confirmationDialog(router.incoming.map { "“\($0.name)”" } ?? "", isPresented: Binding(get: { router.incoming != nil }, set: { if !$0 { router.incoming = nil } }),
+                            titleVisibility: .visible, presenting: router.incoming) { file in
+            if file.isMedia {
+                Button("Transcribe and take notes") { importRecording(file) }
+            }
+            Button("Ask about it in a new chat") { importToChat(file) }
+            Button("Cancel", role: .cancel) { router.incoming = nil }
+        }
         .task {
             // watchers that repeat hourly: run on time while the app is open
             while !Task.isCancelled {
@@ -48,6 +56,26 @@ struct ContentView: View {
             Button("Later", role: .cancel) { updater.dismissPrompt() }
         } message: { u in
             Text("\(u.tag) can be installed now. Your chats and models stay.")
+        }
+    }
+
+    /// A shared file → a new chat with it in the message box.
+    private func importToChat(_ file: IncomingFile) {
+        router.incoming = nil
+        guard let a = FileImport.attachment(file) else { return }
+        let tools = UserDefaults.standard.object(forKey: HubSettings.toolsDefaultKey) as? Bool ?? true
+        let id = store.create(model: providers.resolvedDefault(), toolsEnabled: tools)
+        router.attachmentsForChat[id] = [a]
+        openChat = id; tab = 0
+    }
+
+    /// A shared audio or video file → Library → Recordings.
+    private func importRecording(_ file: IncomingFile) {
+        router.incoming = nil
+        Task {
+            _ = try? await FileImport.recording(file)
+            router.librarySection = 3
+            tab = 2
         }
     }
 

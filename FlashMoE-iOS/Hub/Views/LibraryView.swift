@@ -10,6 +10,7 @@ import HubKit
 struct LibraryView: View {
     var onOpenChat: (UUID) -> Void
     @Environment(ConversationStore.self) private var store
+    @Environment(AppRouter.self) private var router
     @State private var kind = 0
     @State private var preview: ArtifactContent?
 
@@ -98,6 +99,9 @@ struct LibraryView: View {
                 }
             }
             .sheet(item: $preview) { ArtifactPreviewView(artifact: $0) }
+            .onChange(of: router.librarySection, initial: true) { _, section in
+                if let section { kind = section; router.librarySection = nil }
+            }
         }
     }
 }

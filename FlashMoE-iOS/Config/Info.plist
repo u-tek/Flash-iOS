@@ -16,6 +16,31 @@
 		<string>$(PRODUCT_BUNDLE_IDENTIFIER).routines</string>
 		<string>$(PRODUCT_BUNDLE_IDENTIFIER).photoindex</string>
 	</array>
+	<!-- Files other apps can hand to this one (share sheet / Open in…). -->
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Files to ask the AI about</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.image</string>
+				<string>com.adobe.pdf</string>
+				<string>public.audio</string>
+				<string>public.movie</string>
+				<string>public.plain-text</string>
+				<string>public.comma-separated-values-text</string>
+				<string>public.json</string>
+				<string>public.source-code</string>
+				<string>net.daringfireball.markdown</string>
+				<string>org.openxmlformats.wordprocessingml.document</string>
+			</array>
+		</dict>
+	</array>
 	<!-- flashmoe:// — Shortcuts calls back here with a shortcut's output (run_shortcut). -->
 	<key>CFBundleURLTypes</key>
 	<array>
