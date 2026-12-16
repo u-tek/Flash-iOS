@@ -7,6 +7,8 @@
 	<false/>
 	<key>FMGitSHA</key>
 	<string>$(FM_GIT_SHA)</string>
+	<key>FMBuildTime</key>
+	<string>$(FM_BUILD_TIME)</string>
 	<!-- iOS 26 continued processing: long agent runs keep going after the user leaves the app -->
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>

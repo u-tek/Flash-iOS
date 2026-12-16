@@ -79,6 +79,10 @@ struct SettingsView: View {
                     Button("Delete all chats", role: .destructive) { confirmDeleteAll = true }
                 }
                 Section {
+                    NavigationLink { UpdatesView() } label: {
+                        Label("Updates", systemImage: "arrow.down.app")
+                            .badge(AppUpdater.shared.update != nil && AppUpdater.shared.canInstallOTA ? Text("New") : nil)
+                    }
                     LabeledContent("Version", value: "\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?") (\(Bundle.main.object(forInfoDictionaryKey: "FMGitSHA") as? String ?? "dev"))")
                 } footer: {
                     Text("API keys are stored in this iPhone's Keychain and sent only to the provider they belong to.")

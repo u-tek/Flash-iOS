@@ -37,7 +37,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: read
+  contents: write   # ad hoc builds are published as ota-N releases
 
 jobs:
   release:
@@ -130,7 +130,7 @@ jobs:
           xcodebuild archive -project FlashMoE.xcodeproj -scheme FlashMoE -configuration Release \
             -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/FlashMoE.xcarchive" \
             CODE_SIGNING_ALLOWED=NO DEVELOPMENT_TEAM="$TEAM_ID" APP_BUNDLE_ID="$BUNDLE_ID" \
-            CURRENT_PROJECT_VERSION="${{ steps.cfg.outputs.build }}" FM_GIT_SHA="${GITHUB_SHA::7}" \
+            CURRENT_PROJECT_VERSION="${{ steps.cfg.outputs.build }}" FM_GIT_SHA="${GITHUB_SHA::7}" FM_BUILD_TIME="$(date +%s)" \
             CODE_SIGN_ENTITLEMENTS="${{ steps.cfg.outputs.entfile }}" > "$RUNNER_TEMP/logs/archive.log" 2>&1
           rc=$?
           set -e
@@ -241,13 +241,44 @@ jobs:
         if: steps.cfg.outputs.channel == 'testflight'
         run: python ci/asc.py testflight --bundle-id "$BUNDLE_ID" --build "${{ steps.cfg.outputs.build }}" --timeout 2400
 
-      - name: Keep ad hoc IPA (2 days)
+      # Over-the-air install: the app (Settings → Updates) finds the newest ota-N
+      # release and opens itms-services with its manifest.plist. Only the iPhone
+      # in the ad hoc profile can install it. Keeps the newest 3.
+      - name: Publish over-the-air release
         if: steps.cfg.outputs.channel == 'adhoc'
-        uses: actions/upload-artifact@v4
-        with:
-          name: FlashMoE-adhoc-${{ steps.cfg.outputs.build }}
-          path: ${{ steps.verify.outputs.ipa }}
-          retention-days: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="ota-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
+          dir="$RUNNER_TEMP/ota"; rm -rf "$dir"; mkdir -p "$dir"
+          cp "${{ steps.verify.outputs.ipa }}" "$dir/FlashMoE.ipa"
+          ipa_url="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/FlashMoE.ipa"
+          version=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$RUNNER_TEMP/verify/Payload/FlashMoE.app/Info.plist")
+          cat > "$dir/manifest.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict><key>items</key><array><dict>
+            <key>assets</key><array><dict>
+              <key>kind</key><string>software-package</string>
+              <key>url</key><string>$ipa_url</string>
+            </dict></array>
+            <key>metadata</key><dict>
+              <key>bundle-identifier</key><string>$BUNDLE_ID</string>
+              <key>bundle-version</key><string>$version</string>
+              <key>kind</key><string>software</string>
+              <key>title</key><string>Flash-MoE</string>
+            </dict>
+          </dict></array></dict></plist>
+          PLIST
+          plutil -lint "$dir/manifest.plist"
+          msg=$(git log -1 --format=%s "$GITHUB_SHA")
+          gh release create "$tag" "$dir/FlashMoE.ipa" "$dir/manifest.plist" --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --prerelease --latest=false --title "Over the air $tag" \
+            --notes "$msg"
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName,createdAt \
+            -q '[.[] | select(.tagName | startswith("ota-"))] | sort_by(.createdAt) | reverse | .[3:] | .[].tagName' \
+            | xargs -r -I{} gh release delete {} --repo "$GITHUB_REPOSITORY" --cleanup-tag -y
+          echo "### Over the air: $tag (open Settings → Updates on the iPhone)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Clean up key
         if: always()

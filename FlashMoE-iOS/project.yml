@@ -16,6 +16,7 @@ settings:
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
     FM_GIT_SHA: dev
+    FM_BUILD_TIME: "0"
     # One place to change the bundle id; CI can override APP_BUNDLE_ID.
     APP_BUNDLE_ID: io.github.utek.flashmoe
     CODE_SIGN_STYLE: Automatic

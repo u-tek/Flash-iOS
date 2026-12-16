@@ -13,6 +13,7 @@ struct ContentView: View {
     @State private var tab = 0
     @State private var openChat: UUID?
     @State private var voiceChat: VoiceChatID?
+    @State private var updater = AppUpdater.shared
 
     struct VoiceChatID: Identifiable { let id: UUID }
 
@@ -33,6 +34,14 @@ struct ContentView: View {
         }
         .fullScreenCover(item: $voiceChat) { VoiceModeView(conversationId: $0.id) }
         .onChange(of: router.pending, initial: true) { handleRoute() }
+        .task { await updater.check() }
+        .alert("Update ready", isPresented: Binding(get: { updater.promptable != nil }, set: { if !$0 { updater.dismissPrompt() } }),
+               presenting: updater.promptable) { u in
+            Button("Install") { updater.install(u); updater.dismissPrompt() }
+            Button("Later", role: .cancel) { updater.dismissPrompt() }
+        } message: { u in
+            Text("\(u.tag) can be installed now. Your chats and models stay.")
+        }
     }
 
     /// A route from Siri/Shortcuts (new chat, voice mode, a chat to show).
