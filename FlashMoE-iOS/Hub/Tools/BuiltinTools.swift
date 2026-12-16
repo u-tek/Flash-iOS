@@ -42,6 +42,16 @@ enum BuiltinTools {
                           status: { "Editing \($0["path"]?.stringValue ?? "a file")…" })
         registry.register(DeleteFileTool(), title: "Files: delete", detail: "Delete workspace files (asks first)", symbol: "trash",
                           status: { "Deleting \($0["path"]?.stringValue ?? "a file")…" })
+        registry.register(GitHubCloneTool(), title: "GitHub: clone", detail: "Download a repository into the workspace", symbol: "arrow.down.circle",
+                          status: { "Downloading \($0["repo"]?.stringValue ?? "a repository")…" })
+        registry.register(GitHubStatusTool(), title: "GitHub: status", detail: "See what changed in a clone", symbol: "list.bullet.indent",
+                          status: { _ in "Checking changes…" })
+        registry.register(GitHubPushTool(), title: "GitHub: push", detail: "Commit and push changes (asks first)", symbol: "arrow.up.circle",
+                          status: { "Pushing to \($0["branch"]?.stringValue ?? "GitHub")…" })
+        registry.register(GitHubPullRequestTool(), title: "GitHub: pull request", detail: "Open a pull request (asks first)", symbol: "arrow.triangle.pull",
+                          status: { _ in "Opening a pull request…" })
+        registry.register(GitHubAPITool(), title: "GitHub: read", detail: "Issues, pull requests, files, search", symbol: "doc.text.magnifyingglass",
+                          status: { _ in "Reading GitHub…" })
         registry.register(RememberTool(), title: "Memory", detail: "Remember things you tell it to", symbol: "brain.head.profile",
                           status: { _ in "Saving to memory…" })
     }

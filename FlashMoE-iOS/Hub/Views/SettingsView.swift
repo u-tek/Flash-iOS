@@ -254,6 +254,7 @@ struct ToolsSettingsView: View {
     @AppStorage("hub.searchBackend") private var searchBackend = SearchBackend.duckduckgo.rawValue
     @AppStorage(ImageGen.sourceKey) private var imageSource = ""
     @State private var searchKey = ""
+    @State private var githubToken = ""
     @State private var memories: [String] = MemoryStore.items
     @State private var memoryOn = MemoryStore.enabled
 
@@ -290,6 +291,19 @@ struct ToolsSettingsView: View {
                         Button("Save key") { Keychain.set(searchKey, for: b.keyAccount); searchKey = "" }
                     }
                 }
+            }
+            Section {
+                SecureField(GitHub.token == nil ? "Personal access token" : "Replace token (saved)", text: $githubToken)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                if !githubToken.isEmpty {
+                    Button("Save token") { Keychain.set(githubToken, for: GitHub.tokenAccount); githubToken = "" }
+                }
+                if GitHub.token != nil {
+                    Button("Remove token", role: .destructive) { Keychain.set(nil, for: GitHub.tokenAccount); githubToken = "" }
+                }
+                Link("Create a token on GitHub", destination: URL(string: "https://github.com/settings/personal-access-tokens/new")!)
+            } header: { Text("GitHub") } footer: {
+                Text("Lets the AI download repositories into your workspace, push commits and open pull requests (it asks before pushing). A fine-grained token limited to the repositories you choose, with Contents and Pull requests set to Read and write, is enough. Public repositories can be downloaded without one.")
             }
             Section {
                 Picker("Make images with", selection: Binding(get: { imageSource.isEmpty ? ImageGen.defaultSource(providers) : imageSource },
