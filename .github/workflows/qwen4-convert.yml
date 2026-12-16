@@ -9,13 +9,15 @@
 #
 # Needs the repository secret HF_TOKEN (a Hugging Face token with write access).
 #
-# Start it from the Actions tab, or by pushing a tag named qwen4-convert-<anything>.
+# Start it from the Actions tab, by pushing to the branch claude/qwen4-convert, or by
+# pushing a tag named qwen4-convert-<anything>.
 # Without a target_repo input it uploads to the HF_REPO repository variable, else to
 # <token owner>/Qwen4-35B-A3B-FlashMoE.
 name: Qwen4 convert + upload
 
 on:
   push:
+    branches: ['claude/qwen4-convert']
     tags: ['qwen4-convert-*']
   workflow_dispatch:
     inputs:

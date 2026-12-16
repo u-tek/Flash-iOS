@@ -1,8 +1,9 @@
 # Signed builds without a Mac.
 #
-#   TestFlight:  push a tag  tf-<anything>      (or run manually, channel=testflight)
-#   Ad hoc IPA:  push a tag  adhoc-<anything>   (needs the DEVICE_UDID secret)
-#   Add "-dm" to the tag (e.g. adhoc-dm-1) to also request
+#   TestFlight:  push to branch claude/release, or a tag tf-<anything>   (or run manually)
+#   Ad hoc IPA:  push to branch claude/release-adhoc, or a tag adhoc-<anything>
+#                (needs the DEVICE_UDID secret)
+#   Add "-dm" to the branch or tag (e.g. claude/release-adhoc-dm) to also request
 #   com.apple.developer.kernel.increased-debugging-memory-limit (development/ad hoc only).
 #
 # Signing: archive unsigned, ad-hoc sign the archived app with our entitlements so they
@@ -16,6 +17,7 @@ name: iOS release
 
 on:
   push:
+    branches: ['claude/release', 'claude/release-*']
     tags: ['tf-*', 'adhoc-*']
   workflow_dispatch:
     inputs:
@@ -61,8 +63,8 @@ jobs:
           ent="${IN_ENTITLEMENTS:-standard}"
           if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
             case "$GITHUB_REF_NAME" in
-              tf-*) channel=testflight ;;
-              adhoc-*) channel=adhoc ;;
+              adhoc-*|claude/release-adhoc*) channel=adhoc ;;
+              *) channel=testflight ;;
             esac
             if [[ "$GITHUB_REF_NAME" == *-dm* ]]; then ent=debug-memory; else ent=standard; fi
           fi
