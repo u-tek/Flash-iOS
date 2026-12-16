@@ -126,7 +126,16 @@ struct ModelBrowserView: View {
             searching = true
             defer { searching = false }
             do {
-                let r = try await HuggingFace.search(q, filter: f, sort: q.isEmpty ? "trendingScore" : "downloads")
+                let r: [HuggingFace.ModelInfo]
+                if q.isEmpty && f == .all {
+                    // what's popular in the formats a phone runs
+                    async let mlx = HuggingFace.search("", filter: .mlx, sort: "trendingScore")
+                    async let gguf = HuggingFace.search("", filter: .gguf, sort: "trendingScore")
+                    let (a, b) = try await (mlx, gguf)
+                    r = zip(a, b).flatMap { [$0, $1] } + a.dropFirst(b.count) + b.dropFirst(a.count)
+                } else {
+                    r = try await HuggingFace.search(q, filter: f, sort: q.isEmpty ? "trendingScore" : "downloads")
+                }
                 if !Task.isCancelled { results = r; error = nil }
             } catch {
                 if !Task.isCancelled { self.error = error.localizedDescription }

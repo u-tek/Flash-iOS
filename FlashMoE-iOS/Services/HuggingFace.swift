@@ -84,10 +84,13 @@ enum HuggingFace {
         case .mlx: items.append(URLQueryItem(name: "filter", value: "mlx"))
         case .gguf: items.append(URLQueryItem(name: "filter", value: "gguf"))
         case .flashMoE: q = q.isEmpty ? "FlashMoE" : q + " FlashMoE"
-        case .vision: items.append(URLQueryItem(name: "pipeline_tag", value: "image-text-to-text"))
+        case .vision:   // image input runs through MLX
+            items.append(URLQueryItem(name: "pipeline_tag", value: "image-text-to-text"))
+            items.append(URLQueryItem(name: "filter", value: "mlx"))
         }
         if !q.isEmpty { items.append(URLQueryItem(name: "search", value: q)) }
-        for e in ["downloads", "likes", "lastModified", "tags", "pipeline_tag", "library_name", "safetensors", "gguf"] {
+        // ("gguf" would add each model's whole chat template: ~15x the bytes; names and file sizes do instead)
+        for e in ["downloads", "likes", "lastModified", "tags", "pipeline_tag", "library_name", "safetensors"] {
             items.append(URLQueryItem(name: "expand[]", value: e))
         }
         c.queryItems = items
