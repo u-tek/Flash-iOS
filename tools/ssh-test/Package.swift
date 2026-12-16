@@ -1,4 +1,4 @@
-// swift-tools-version:5.10
+// swift-tools-version:6.0
 // CI-only harness: compiles the app's Hub/Tools/SSH.swift (copied in by the
 // workflow) and runs it against a throwaway sshd on the macOS runner.
 import PackageDescription
@@ -19,5 +19,5 @@ let package = Package(
             .product(name: "NIOPosix", package: "swift-nio"),
         ]),
     ],
-    swiftLanguageVersions: [.v5]
+    swiftLanguageModes: [.v5]
 )
