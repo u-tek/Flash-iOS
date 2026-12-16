@@ -46,7 +46,9 @@ def log(msg):
 
 
 class Fetcher:
-    """Byte ranges from a Hugging Face repo (or a local directory, for tests)."""
+    """Byte ranges from a Hugging Face repo, a GitHub release download URL
+    (https://github.com/<owner>/<repo>/releases/download/<tag>, flat file names with
+    "/" written as "__"), or a local directory, for tests."""
 
     def __init__(self, repo: str, token: str | None):
         self.local = Path(repo) if os.path.isdir(repo) else None
@@ -56,6 +58,8 @@ class Fetcher:
         self.lock = threading.Lock()
 
     def url(self, rel):
+        if self.repo.startswith("https://"):
+            return f"{self.repo}/{rel.replace('/', '__')}"
         return f"https://huggingface.co/{self.repo}/resolve/main/{rel}"
 
     def _open(self, rel, start=None, end=None):
@@ -170,7 +174,8 @@ def read_vocab_bin(path: Path) -> list[bytes]:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--repo", required=True, help="Hugging Face repo id, or a local converted model dir")
+    ap.add_argument("--repo", required=True,
+                    help="Hugging Face repo id, GitHub release download URL, or a local converted model dir")
     ap.add_argument("--work", default="smoke")
     ap.add_argument("--question", default="What is the capital of France? Answer with one word.")
     ap.add_argument("--expect", default="Paris")

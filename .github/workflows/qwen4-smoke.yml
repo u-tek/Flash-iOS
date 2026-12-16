@@ -1,0 +1,48 @@
+# Ask the converted Qwen4 model a question, straight from the files the app downloads,
+# before anyone downloads 31 GB to a phone. Runs the numpy reference forward pass over
+# the published release on a free runner: small files are downloaded, expert weights and
+# n-gram rows are fetched with range requests as each token needs them.
+#
+# Start it by pushing to the branch claude/qwen4-smoke, or from the Actions tab.
+name: Qwen4 smoke test (real weights)
+
+on:
+  push:
+    branches: ['claude/qwen4-smoke']
+  workflow_dispatch:
+    inputs:
+      question:
+        description: Question to ask
+        default: What is the capital of France? Answer with one word.
+      expect:
+        description: Text the answer must contain
+        default: Paris
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install
+        run: pip install numpy tokenizers
+      - name: Build the engine's tokenizer as a command
+        run: cc -O2 -I metal_infer tools/tests/bpe_encode.c -o bpe_encode
+      - name: Ask the model
+        run: |
+          python tools/qwen4/real_smoke.py \
+            --repo "https://github.com/$GITHUB_REPOSITORY/releases/download/model-qwen4-35b-a3b" \
+            --work smoke --bpe-encode ./bpe_encode \
+            --question "${{ inputs.question || 'What is the capital of France? Answer with one word.' }}" \
+            --expect "${{ inputs.expect || 'Paris' }}" 2>&1 | tee smoke.log
+          test "${PIPESTATUS[0]}" = 0
+      - name: Summary
+        if: always()
+        run: |
+          { echo '### Qwen4 smoke test'; echo '```'; grep -E "prompt:|tokenizer|token [0-9]+:|answer:|PASS|FAIL" smoke.log | tail -25; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
