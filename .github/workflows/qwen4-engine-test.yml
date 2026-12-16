@@ -16,7 +16,7 @@ name: Qwen4 engine test
 on:
   push:
     branches: ['**']
-    paths: ['metal_infer/**', 'tools/qwen4/**', 'FlashMoE-iOS/FlashMoEEngine/**', '.github/workflows/qwen4-engine-test.yml']
+    paths: ['metal_infer/**', 'tools/qwen4/**', 'tools/tests/**', 'FlashMoE-iOS/FlashMoEEngine/**', '.github/workflows/qwen4-engine-test.yml']
   workflow_dispatch:
 
 concurrency:
@@ -44,6 +44,10 @@ jobs:
           python -m pip install --upgrade pip
           pip install torch --index-url https://download.pytorch.org/whl/cpu
           pip install "transformers @ git+https://github.com/huggingface/transformers@${TRANSFORMERS_REF}" safetensors numpy
+      - name: Unit test - UTF-8 streaming of token text
+        run: |
+          cc -Wall -Wextra -Werror -I FlashMoE-iOS/FlashMoEEngine tools/tests/utf8_stream_test.c -o utf8_stream_test
+          ./utf8_stream_test
       - name: Tiny model + reference logits
         run: python tools/qwen4/make_tiny_qwen4.py --out work/tiny
       - name: Convert to Flash-MoE files

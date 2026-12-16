@@ -30,6 +30,7 @@ static void FMEngineLog(NSString *format, ...) {
 #include "../../metal_infer/infer.m"
 
 #include "FlashMoEEngine.h"
+#include "utf8_stream.h"
 #include <stdatomic.h>
 #include <os/proc.h>
 
@@ -61,6 +62,7 @@ struct FlashMoEContext {
     int turn_count;                // 0 = fresh session, >0 = has history
     int last_token;                // last sampled token of the previous turn: shown to the
                                    // user but never fed through the model (-1 = none)
+    Utf8Stream utf8;               // holds back half a UTF-8 character between tokens
 
     // Generation stats
     double tokens_per_second;
@@ -711,6 +713,7 @@ int flashmoe_generate(
 
     @autoreleasepool {
         atomic_store(&ctx->cancelled, 0);
+        utf8_stream_reset(&ctx->utf8);
         ctx->tokens_generated = 0;
         ctx->tokens_per_second = 0;
 
@@ -837,7 +840,7 @@ int flashmoe_generate(
         if (callback) {
             double gen_time = now_ms() - t0 - ctx->ttft_ms;
             double tps = gen_time > 0 ? 1000.0 / gen_time : 0;
-            int stop = callback(token_text, next_token, ctx->tokens_generated, tps, user_data);
+            int stop = callback(utf8_stream_push(&ctx->utf8, token_text), next_token, ctx->tokens_generated, tps, user_data);
             if (stop) {
                 free(pt->ids); free(pt);
                 ctx->current_pos = pos;
@@ -917,7 +920,7 @@ int flashmoe_generate(
                   token_text ? token_text : "(null)",
                   ctx->tokens_per_second);
             if (callback) {
-                int stop = callback(token_text, next_token, ctx->tokens_generated,
+                int stop = callback(utf8_stream_push(&ctx->utf8, token_text), next_token, ctx->tokens_generated,
                                     ctx->tokens_per_second, user_data);
                 if (stop) break;
             }
@@ -963,6 +966,7 @@ int flashmoe_generate_continuation(
 
     @autoreleasepool {
         atomic_store(&ctx->cancelled, 0);
+        utf8_stream_reset(&ctx->utf8);
         ctx->tokens_generated = 0;
         ctx->tokens_per_second = 0;
 
@@ -1071,7 +1075,7 @@ int flashmoe_generate_continuation(
         if (callback) {
             double gen_time = now_ms() - t0 - ctx->ttft_ms;
             double tps = gen_time > 0 ? 1000.0 / gen_time : 0;
-            int stop = callback(token_text, next_token, ctx->tokens_generated, tps, user_data);
+            int stop = callback(utf8_stream_push(&ctx->utf8, token_text), next_token, ctx->tokens_generated, tps, user_data);
             if (stop) {
                 free(pt->ids); free(pt);
                 ctx->current_pos = pos;
@@ -1135,7 +1139,7 @@ int flashmoe_generate_continuation(
 
             token_text = decode_token(ctx->vocab, next_token);
             if (callback) {
-                int stop = callback(token_text, next_token, ctx->tokens_generated,
+                int stop = callback(utf8_stream_push(&ctx->utf8, token_text), next_token, ctx->tokens_generated,
                                     ctx->tokens_per_second, user_data);
                 if (stop) break;
             }
