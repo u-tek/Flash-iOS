@@ -20,7 +20,8 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-26
+    # macos-15 machines (with Xcode 26 selected below): macos-26 ones were queuing 10+ minutes
+    runs-on: macos-15
     timeout-minutes: 45
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
@@ -29,6 +30,8 @@ jobs:
 
       - name: Toolchain
         run: |
+          x=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$x" ]; then sudo xcode-select -s "$x"; fi
           xcodebuild -version
           ls -d /Applications/Xcode*.app
           xcrun --sdk iphoneos --show-sdk-path || xcodebuild -downloadPlatform iOS
