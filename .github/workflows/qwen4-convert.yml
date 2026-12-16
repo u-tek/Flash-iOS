@@ -8,14 +8,20 @@
 # can simply be re-run.
 #
 # Needs the repository secret HF_TOKEN (a Hugging Face token with write access).
+#
+# Start it from the Actions tab, or by pushing a tag named qwen4-convert-<anything>.
+# Without a target_repo input it uploads to the HF_REPO repository variable, else to
+# <token owner>/Qwen4-35B-A3B-FlashMoE.
 name: Qwen4 convert + upload
 
 on:
+  push:
+    tags: ['qwen4-convert-*']
   workflow_dispatch:
     inputs:
       target_repo:
-        description: Hugging Face repo to upload into (e.g. your-name/Qwen4-35B-A3B-FlashMoE)
-        required: true
+        description: Hugging Face repo to upload into (empty = <token owner>/Qwen4-35B-A3B-FlashMoE)
+        required: false
       source_repo:
         description: Source checkpoint
         default: Qwen/Qwen4-35B-A3B
@@ -50,21 +56,28 @@ jobs:
     name: ${{ matrix.name }}
     env:
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
-      TARGET: ${{ inputs.target_repo }}
-      SOURCE: ${{ inputs.source_repo }}
-      PRIVATE: ${{ inputs.private }}
+      TARGET: ${{ inputs.target_repo || vars.HF_REPO }}
+      SOURCE: ${{ inputs.source_repo || 'Qwen/Qwen4-35B-A3B' }}
+      PRIVATE: ${{ inputs.private || 'false' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Install
+        run: pip install numpy huggingface_hub
       - name: Check inputs
         run: |
           if [ -z "$HF_TOKEN" ]; then echo "::error::Add the HF_TOKEN repository secret (Hugging Face token with write access)"; exit 1; fi
+          if [ -z "$TARGET" ]; then
+            owner=$(python -c "from huggingface_hub import whoami; print(whoami()['name'])") || {
+              echo "::error::HF_TOKEN was rejected by Hugging Face"; exit 1; }
+            TARGET="$owner/Qwen4-35B-A3B-FlashMoE"
+            echo "TARGET=$TARGET" >> "$GITHUB_ENV"
+          fi
           case "$TARGET" in */*) ;; *) echo "::error::target_repo must look like owner/name"; exit 1;; esac
+          echo "Uploading to https://huggingface.co/$TARGET"
           df -h . | tail -1
-      - name: Install
-        run: pip install numpy huggingface_hub
       - name: Convert and upload
         run: |
           extra=""
