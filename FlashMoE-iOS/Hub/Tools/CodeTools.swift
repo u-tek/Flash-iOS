@@ -25,7 +25,7 @@ final class PythonRuntime: NSObject, WKNavigationDelegate {
         <!doctype html><html><head><meta charset="utf-8"><script src="\(indexURL)pyodide.js"></script></head><body><script>
         window.pyReady = (async () => {
           const py = await loadPyodide({ indexURL: "\(indexURL)" });
-          py.runPython("import os; os.environ['MPLBACKEND'] = 'AGG'");
+          py.runPython("import os; os.environ['MPLBACKEND'] = 'AGG'; os.makedirs('/workspace', exist_ok=True); os.chdir('/workspace')");
           window.pyodide = py;
           return true;
         })();
@@ -36,10 +36,30 @@ final class PythonRuntime: NSObject, WKNavigationDelegate {
         return v
     }
 
+    /// What the interpreter's /workspace holds, by the disk file it was copied from.
+    private var synced: [String: Workspace.Stamp] = [:]
+
     /// Throw away the interpreter (stops runaway code, clears state).
     func reset() {
         webView?.stopLoading()
         webView = nil
+        synced = [:]
+    }
+
+    /// Workspace files the interpreter lacks or has an old copy of, and ones it should drop.
+    private func pendingSync() async -> (put: [[String: String]], remove: [String], disk: [String: Workspace.Stamp]) {
+        let had = synced
+        return await Task.detached {
+            let disk = Workspace.manifest()
+            var put: [[String: String]] = []
+            var budget = 64_000_000
+            for (path, stamp) in disk.sorted(by: { $0.key < $1.key }) where had[path] != stamp {
+                guard budget >= stamp.size, let d = try? Data(contentsOf: Workspace.root.appendingPathComponent(path)) else { continue }
+                budget -= d.count
+                put.append(["path": path, "data": d.base64EncodedString()])
+            }
+            return (put, had.keys.filter { disk[$0] == nil }, disk)
+        }.value
     }
 
     func run(_ code: String, timeout: Double = 90) async throws -> (output: String, images: [Data]) {
@@ -50,9 +70,31 @@ final class PythonRuntime: NSObject, WKNavigationDelegate {
             if ready { break }
             try await Task.sleep(for: .milliseconds(100))
         }
+        let sync = await pendingSync()
         let script = """
         await window.pyReady;
         const py = window.pyodide;
+        const FS = py.FS, W = '/workspace';
+        const toBytes = b => Uint8Array.from(atob(b), c => c.charCodeAt(0));
+        const toB64 = u => { let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+        const walk = (dir, acc) => {
+          for (const n of FS.readdir(dir)) {
+            if (n === '.' || n === '..') continue;
+            const p = dir + '/' + n, st = FS.stat(p);
+            if (FS.isDir(st.mode)) walk(p, acc); else acc[p.slice(W.length + 1)] = (+st.mtime) + ':' + st.size;
+          }
+          return acc;
+        };
+        // bring the interpreter's copy of the workspace up to date
+        for (const f of put) {
+          const p = W + '/' + f.path;
+          FS.mkdirTree(p.slice(0, p.lastIndexOf('/')));
+          FS.writeFile(p, toBytes(f.data));
+          FS.utime(p, 0, 0);   // anything the code writes later gets a newer time
+        }
+        for (const r of remove) { try { FS.unlink(W + '/' + r); } catch (e) {} }
+        try { FS.mkdirTree(W); } catch (e) {}
+        const before = walk(W, {});
         const out = [];
         py.setStdout({ batched: s => out.push(s) });
         py.setStderr({ batched: s => out.push(s) });
@@ -79,22 +121,50 @@ final class PythonRuntime: NSObject, WKNavigationDelegate {
           images = imgs.toJs();
           imgs.destroy();
         } catch (e) {}
-        return JSON.stringify({ out: out.join('\\n'), result, error, images });
+        // files the code created or changed, and ones it deleted
+        const changed = [], deleted = [];
+        try {
+          const after = walk(W, {});
+          let budget = 64000000;
+          for (const k of Object.keys(after)) {
+            if (before[k] === after[k]) continue;
+            const data = FS.readFile(W + '/' + k);
+            if (data.length > budget) continue;
+            budget -= data.length;
+            changed.push({ path: k, data: toB64(data) });
+          }
+          for (const k of Object.keys(before)) if (!(k in after)) deleted.push(k);
+        } catch (e) {}
+        return JSON.stringify({ out: out.join('\\n'), result, error, images, changed, deleted });
         """
         let raw: String
         do {
             raw = try await withTimeout(timeout) {
-                try await v.callAsyncJavaScript(script, arguments: ["code": code], in: nil, contentWorld: .page) as? String ?? "{}"
+                try await v.callAsyncJavaScript(script, arguments: ["code": code, "put": sync.put, "remove": sync.remove],
+                                                in: nil, contentWorld: .page) as? String ?? "{}"
             }
         } catch is TimeoutError {
             reset()
             throw ProviderError("Python timed out after \(Int(timeout)) s (the interpreter was restarted).")
         }
         let j = JSONValue.parse(raw) ?? .object([:])
+        // save what the code wrote back to the workspace
+        var saved: [String] = []
+        for f in j["changed"]?.arrayValue ?? [] {
+            guard let path = f["path"]?.stringValue, let b64 = f["data"]?.stringValue, let d = Data(base64Encoded: b64) else { continue }
+            if (try? Workspace.write(d, to: path)) != nil { saved.append(path) }
+        }
+        var removed: [String] = []
+        for p in j["deleted"]?.arrayValue?.compactMap(\.stringValue) ?? [] {
+            if let url = try? Workspace.resolve(p), (try? FileManager.default.removeItem(at: url)) != nil { removed.append(p) }
+        }
+        synced = Workspace.manifest()
         var text = j["out"]?.stringValue ?? ""
         if let r = j["result"]?.stringValue, !r.isEmpty { text += (text.isEmpty ? "" : "\n") + r }
         if let e = j["error"]?.stringValue { text += (text.isEmpty ? "" : "\n") + e }
         let images = (j["images"]?.arrayValue ?? []).compactMap { $0.stringValue.flatMap { Data(base64Encoded: $0) } }
+        if !saved.isEmpty { text += (text.isEmpty ? "" : "\n") + "[saved to workspace: \(saved.sorted().joined(separator: ", "))]" }
+        if !removed.isEmpty { text += (text.isEmpty ? "" : "\n") + "[deleted from workspace: \(removed.sorted().joined(separator: ", "))]" }
         return (text, images)
     }
 }
@@ -117,7 +187,8 @@ struct RunPythonTool: AgentTool {
         ToolSpec(name: "run_python", description: """
         Run Python 3 (Pyodide, in a sandbox on the phone) and return printed output and the value of the last line. \
         numpy, pandas, matplotlib, scipy, sympy and other pure-Python packages load automatically from imports. \
-        matplotlib figures are returned as images. Variables persist between calls. No network or file access to the user's device.
+        matplotlib figures are returned as images. Variables persist between calls. The current directory is /workspace, \
+        the user's workspace folder: files there can be read, and files written there are saved for the user. No network access.
         """, parameters: ["type": "object",
                           "properties": ["code": ["type": "string", "description": "Python source"]],
                           "required": ["code"]])

@@ -15,6 +15,7 @@ struct SettingsView: View {
     @AppStorage(QwenPrompt.effortKey) private var qwenEffort = QwenPrompt.defaultEffort
     @AppStorage("hub.nativeSearch") private var nativeSearch = false
     @AppStorage(HubSettings.localToolsKey) private var localTools = true
+    @AppStorage(TitleMaker.enabledKey) private var autoTitles = true
     @State private var confirmDeleteAll = false
 
     var body: some View {
@@ -38,7 +39,7 @@ struct SettingsView: View {
                     }
                     Toggle("Use tools", isOn: $localTools)
                 } header: { Text("On-device models") } footer: {
-                    Text("On-device models run privately on this iPhone, streaming their weights from storage. With tools on they can search the web, run code and use the browser; the tool list takes about 2,000 tokens of their 8,192-token memory and a few seconds to read at the start of a chat. Reasoning Off skips thinking (Qwen3.5 and Qwen4).")
+                    Text("On-device models run privately on this iPhone, streaming their weights from storage. With tools on they can search the web, run code and use the browser; the tool list takes about 2,500 tokens of their 8,192-token memory and a few seconds to read at the start of a chat. Reasoning Off skips thinking (Qwen3.5 and Qwen4).")
                 }
                 Section("Apple Intelligence") {
                     LabeledContent("Status", value: AppleIntelligence.unavailableReason ?? "Available")
@@ -57,8 +58,9 @@ struct SettingsView: View {
                         ForEach(ReasoningEffort.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0.rawValue) }
                     }
                     LabeledContent("Default model", value: providers.label(providers.resolvedDefault()))
+                    Toggle("Name chats automatically", isOn: $autoTitles)
                 } header: { Text("Chats") } footer: {
-                    Text("Reasoning levels only work with models that support them; others may return an error.")
+                    Text("Reasoning levels only work with models that support them; others may return an error. Chat names come from Apple Intelligence when it's on, otherwise from the chat's cloud model (a tiny request).")
                 }
                 Section {
                     NavigationLink { DiagnosticsView() } label: { Label("Diagnostics", systemImage: "stethoscope") }

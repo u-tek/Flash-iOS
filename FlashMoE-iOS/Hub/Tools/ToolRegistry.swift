@@ -29,7 +29,8 @@ final class ToolRegistry {
     static let guidance = """
     You can use tools. Use them when they help (current facts, pages, calculations, files); \
     otherwise just answer. When you write a complete web page, SVG drawing or Mermaid diagram, \
-    put it in one fenced code block (```html, ```svg or ```mermaid) so the user can open it as a live preview.
+    put it in one fenced code block (```html, ```svg or ```mermaid) so the user can open it as a live preview. \
+    The user's workspace folder holds files you can list, read, write and edit; Python sees it as its current directory.
     """
 
     init() {

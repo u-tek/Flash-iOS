@@ -32,6 +32,16 @@ enum BuiltinTools {
                           status: { _ in "Going back…" })
         registry.register(BrowserScreenshotTool(), title: "Browser: screenshot", detail: "Show you the page", symbol: "camera.viewfinder",
                           status: { _ in "Taking a screenshot…" })
+        registry.register(ListFilesTool(), title: "Files: list", detail: "See what's in your workspace folder", symbol: "folder",
+                          status: { _ in "Looking at your files…" })
+        registry.register(ReadFileTool(), title: "Files: read", detail: "Read workspace files", symbol: "doc.text",
+                          status: { "Reading \($0["path"]?.stringValue ?? "a file")…" })
+        registry.register(WriteFileTool(), title: "Files: write", detail: "Create files in the workspace", symbol: "square.and.pencil",
+                          status: { "Writing \($0["path"]?.stringValue ?? "a file")…" })
+        registry.register(EditFileTool(), title: "Files: edit", detail: "Change workspace files", symbol: "pencil.line",
+                          status: { "Editing \($0["path"]?.stringValue ?? "a file")…" })
+        registry.register(DeleteFileTool(), title: "Files: delete", detail: "Delete workspace files (asks first)", symbol: "trash",
+                          status: { "Deleting \($0["path"]?.stringValue ?? "a file")…" })
         registry.register(RememberTool(), title: "Memory", detail: "Remember things you tell it to", symbol: "brain.head.profile",
                           status: { _ in "Saving to memory…" })
     }

@@ -39,7 +39,7 @@ final class ChatRunner {
             c.messages.append(.user(trimmed, attachments: attachments))
             if c.messages.count == 1 {
                 let t = trimmed.isEmpty ? (attachments.first?.displayName ?? "Attachment") : trimmed
-                c.title = String(t.replacingOccurrences(of: "\n", with: " ").prefix(48))
+                c.title = TitleMaker.plainTitle(t)
             }
         }
         start(convId)
@@ -52,7 +52,7 @@ final class ChatRunner {
         guard !p.isEmpty else { return }
         store.update(convId) { c in
             c.messages.append(.user(p))
-            if c.messages.count == 1 { c.title = String(p.replacingOccurrences(of: "\n", with: " ").prefix(48)) }
+            if c.messages.count == 1 { c.title = TitleMaker.plainTitle(p) }
         }
         activeConversation = convId
         status = "Creating an image…"
@@ -169,6 +169,9 @@ final class ChatRunner {
             self.store.update(convId) { c in
                 // drop an empty trailing assistant message left by a cancel
                 if let last = c.messages.last, last.role == .assistant, last.parts.isEmpty, last.error == nil { c.messages.removeLast() }
+            }
+            if !Task.isCancelled {
+                TitleMaker.titleIfNeeded(convId, store: self.store, provider: resolved.provider, model: ref.model)
             }
             self.store.flush()
             self.activeConversation = nil

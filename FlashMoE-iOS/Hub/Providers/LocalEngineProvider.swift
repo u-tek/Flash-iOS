@@ -27,7 +27,7 @@ enum LocalKVState {
 }
 
 final class LocalEngineProvider: ChatProvider, @unchecked Sendable {
-    /// KV cache positions (prompt + reply). Tool definitions alone take ~2K tokens.
+    /// KV cache positions (prompt + reply). Tool definitions alone take ~2.5K tokens.
     static let contextTokens = 8192
 
     let engine: FlashMoEEngine

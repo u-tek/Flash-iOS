@@ -1,6 +1,6 @@
 /*
  * LibraryView.swift — everything the AI made: images (generated, plots,
- * screenshots) and previewable pages/drawings from code blocks.
+ * screenshots), previewable pages/drawings from code blocks, and the workspace files.
  */
 
 import SwiftUI
@@ -66,6 +66,8 @@ struct LibraryView: View {
                             }
                         }
                     }
+                } else if kind == 2 {
+                    WorkspaceView()
                 } else {
                     let items = pages
                     if items.isEmpty {
@@ -88,8 +90,8 @@ struct LibraryView: View {
             .navigationTitle("Library")
             .toolbar {
                 ToolbarItem(placement: .principal) {
-                    Picker("Kind", selection: $kind) { Text("Images").tag(0); Text("Pages").tag(1) }
-                        .pickerStyle(.segmented).frame(width: 220)
+                    Picker("Kind", selection: $kind) { Text("Images").tag(0); Text("Pages").tag(1); Text("Files").tag(2) }
+                        .pickerStyle(.segmented).frame(width: 260)
                 }
             }
             .sheet(item: $preview) { ArtifactPreviewView(artifact: $0) }

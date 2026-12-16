@@ -38,7 +38,7 @@ final class QwenChatTests: XCTestCase {
         let want = Self.expected[key]!
         if got != want {
             let g = Array(got), w = Array(want)
-            let i = zip(g, w).firstIndex { $0 != $1 } ?? min(g.count, w.count)
+            let i = (0..<min(g.count, w.count)).first { g[$0] != w[$0] } ?? min(g.count, w.count)
             XCTFail("\(key) differs at \(i): got …\(String(g[max(0, i - 40)..<min(g.count, i + 40)]).debugDescription) want …\(String(w[max(0, i - 40)..<min(w.count, i + 40)]).debugDescription)",
                     file: file, line: line)
         }
