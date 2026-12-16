@@ -1,0 +1,33 @@
+name: ZimKit tests
+
+# The offline Wikipedia (ZIM) reader, tested against the openZIM sample files.
+on:
+  push:
+    branches: ['**']
+    paths:
+      - "FlashMoE-iOS/ZimKit/**"
+      - ".github/workflows/zimkit-test.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: zimkit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sample ZIM files
+        run: git clone --depth 1 https://github.com/openzim/zim-testing-suite "$RUNNER_TEMP/zts"
+      - name: swift test
+        working-directory: FlashMoE-iOS/ZimKit
+        env:
+          ZIM_TESTDATA: ${{ runner.temp }}/zts/data
+        run: |
+          set -o pipefail
+          swift test 2>&1 | grep -vE "^\[[0-9]+/[0-9]+\] (Compiling|Emitting|Write|Planning)" | tail -120
