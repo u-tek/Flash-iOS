@@ -20,6 +20,7 @@ struct FlashMoEApp: App {
     @State private var runner: ChatRunner
     @State private var mcp: MCPStore
     @State private var router: AppRouter
+    @State private var projects: ProjectStore
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -33,6 +34,7 @@ struct FlashMoEApp: App {
         _runner = State(initialValue: s.runner)
         _mcp = State(initialValue: s.mcp)
         _router = State(initialValue: s.router)
+        _projects = State(initialValue: s.projects)
     }
 
     var body: some Scene {
@@ -45,6 +47,7 @@ struct FlashMoEApp: App {
                 .environment(runner)
                 .environment(mcp)
                 .environment(router)
+                .environment(projects)
                 .task { await mcp.connectAll() }
         }
         .onChange(of: scenePhase) { _, phase in

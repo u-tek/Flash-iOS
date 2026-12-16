@@ -128,7 +128,8 @@ final class ChatRunner {
         let base = conv.messages
         // On-device models keep the chat in their KV cache: a system prompt that changes
         // every minute would force a full re-read, so they get the date without the time.
-        let system = Self.systemPrompt(conv, withTime: !(resolved.provider is LocalEngineProvider))
+        let small = resolved.provider is LocalEngineProvider || resolved.provider is AppleIntelligenceProvider
+        let system = Self.systemPrompt(conv, withTime: !(resolved.provider is LocalEngineProvider), smallContext: small)
         let agentTools = (conv.toolsEnabled && resolved.supportsTools) ? tools.enabledTools() : []
         var request = ChatRequest(model: ref.model, system: system, messages: base, tools: agentTools.map(\.spec),
                                   maxTokens: UserDefaults.standard.object(forKey: HubSettings.maxTokensKey) as? Int,
@@ -192,7 +193,7 @@ final class ChatRunner {
         store.update(convId) { $0.messages.append(Message(role: .assistant, parts: [], error: text)) }
     }
 
-    static func systemPrompt(_ conv: Conversation, withTime: Bool = true) -> String {
+    static func systemPrompt(_ conv: Conversation, withTime: Bool = true, smallContext: Bool = false) -> String {
         var parts: [String] = []
         let custom = (conv.systemPrompt ?? "").isEmpty ? HubSettings.systemPrompt : conv.systemPrompt!
         if !custom.isEmpty { parts.append(custom) }
@@ -201,6 +202,10 @@ final class ChatRunner {
         df.timeStyle = withTime ? .short : .none
         parts.append("Current date\(withTime ? " and time" : ""): \(df.string(from: Date())). The user is on an iPhone; keep formatting readable on a narrow screen.")
         if let mem = MemoryStore.promptSection { parts.append(mem) }
+        if let p = ProjectStore.shared.project(conv.projectId) {
+            // on-device models have small contexts: list the files, don't paste them
+            parts.append(ProjectStore.shared.promptSection(p, inlineBudget: smallContext ? 0 : 60_000))
+        }
         if conv.toolsEnabled {
             parts.append(ToolRegistry.guidance)
         }

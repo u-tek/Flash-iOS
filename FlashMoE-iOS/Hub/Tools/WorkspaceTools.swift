@@ -65,6 +65,18 @@ enum Workspace {
         try data.write(to: url, options: .atomic)
     }
 
+    /// `url`, or "name 2.ext", "name 3.ext"… if it's taken.
+    static func uniqueURL(_ url: URL) -> URL {
+        var candidate = url
+        var n = 2
+        let base = url.deletingPathExtension().lastPathComponent, ext = url.pathExtension
+        while FileManager.default.fileExists(atPath: candidate.path) {
+            candidate = url.deletingLastPathComponent().appendingPathComponent(ext.isEmpty ? "\(base) \(n)" : "\(base) \(n).\(ext)")
+            n += 1
+        }
+        return candidate
+    }
+
     static func byteString(_ n: Int) -> String {
         ByteCountFormatter.string(fromByteCount: Int64(n), countStyle: .file)
     }

@@ -22,13 +22,16 @@ struct Conversation: Codable, Identifiable, Hashable {
     var systemPrompt: String?
     var toolsEnabled: Bool
     var pinned: Bool
+    /// the project this chat belongs to, if any
+    var projectId: UUID?
 
-    init(id: UUID = UUID(), title: String = "New chat", model: ModelRef? = nil, toolsEnabled: Bool = true) {
+    init(id: UUID = UUID(), title: String = "New chat", model: ModelRef? = nil, toolsEnabled: Bool = true, projectId: UUID? = nil) {
         self.id = id; self.title = title; self.createdAt = Date(); self.updatedAt = Date()
         self.messages = []; self.model = model; self.systemPrompt = nil; self.toolsEnabled = toolsEnabled; self.pinned = false
+        self.projectId = projectId
     }
 
-    enum CodingKeys: String, CodingKey { case id, title, createdAt, updatedAt, messages, model, systemPrompt, toolsEnabled, pinned }
+    enum CodingKeys: String, CodingKey { case id, title, createdAt, updatedAt, messages, model, systemPrompt, toolsEnabled, pinned, projectId }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -41,6 +44,7 @@ struct Conversation: Codable, Identifiable, Hashable {
         systemPrompt = try c.decodeIfPresent(String.self, forKey: .systemPrompt)
         toolsEnabled = try c.decodeIfPresent(Bool.self, forKey: .toolsEnabled) ?? true
         pinned = try c.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
+        projectId = try c.decodeIfPresent(UUID.self, forKey: .projectId)
     }
 }
 
@@ -89,8 +93,8 @@ final class ConversationStore {
     }
 
     @discardableResult
-    func create(model: ModelRef?, toolsEnabled: Bool) -> UUID {
-        let c = Conversation(model: model, toolsEnabled: toolsEnabled)
+    func create(model: ModelRef?, toolsEnabled: Bool, projectId: UUID? = nil) -> UUID {
+        let c = Conversation(model: model, toolsEnabled: toolsEnabled, projectId: projectId)
         conversations.append(c)
         return c.id
     }

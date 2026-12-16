@@ -16,6 +16,7 @@ final class HubServices {
     let tools: ToolRegistry
     let runner: ChatRunner
     let mcp: MCPStore
+    let projects = ProjectStore.shared
     let router = AppRouter()
 
     private init() {

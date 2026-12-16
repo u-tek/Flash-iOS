@@ -4,6 +4,7 @@
  */
 
 import SwiftUI
+import HubKit
 
 struct SSHHostsView: View {
     @State private var hosts: [SSHHost] = SSHHosts.all
@@ -60,6 +61,9 @@ struct SSHHostsView: View {
 
 struct SSHHostEditor: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(ProviderStore.self) private var providers
+    @State private var finding = false
+    @State private var found: String?
     @State private var host: SSHHost
     @State private var password = ""
     @State private var port = "22"
@@ -112,6 +116,13 @@ struct SSHHostEditor: View {
             } footer: {
                 Text("The computer's identity is remembered at the first connection; if it ever changes, the app refuses to connect.")
             }
+            Section {
+                Button(finding ? "Looking…" : "Find LM Studio or Ollama") { Task { await findServers() } }
+                    .disabled(host.host.isEmpty || finding)
+                if let found { Text(found).font(.callout).foregroundStyle(.secondary) }
+            } header: { Text("AI models on this computer") } footer: {
+                Text("Run bigger models on the computer and chat with them from here. In LM Studio, turn on Serve on Local Network in the Developer tab's server settings. For Ollama, set the OLLAMA_HOST environment variable to 0.0.0.0 and restart it. Allow it through the firewall if asked.")
+            }
         }
         .navigationTitle(isNew ? "Add computer" : host.name)
         .toolbar {
@@ -127,6 +138,29 @@ struct SSHHostEditor: View {
         host.host = host.host.trimmingCharacters(in: .whitespaces)
         if !password.isEmpty { Keychain.set(password, for: host.passwordAccount); password = "" }
         SSHHosts.update(host)
+    }
+
+    /// Adds LM Studio (port 1234) and Ollama (11434) on this computer as providers if they answer.
+    private func findServers() async {
+        finding = true
+        defer { finding = false }
+        let cfgSession = URLSessionConfiguration.ephemeral
+        cfgSession.timeoutIntervalForRequest = 5
+        let session = URLSession(configuration: cfgSession)
+        var lines: [String] = []
+        for (label, port) in [("LM Studio", 1234), ("Ollama", 11434)] {
+            let base = "http://\(host.host.trimmingCharacters(in: .whitespaces)):\(port)/v1"
+            if providers.cloudProviders.contains(where: { $0.baseURL == base }) { lines.append("\(label): already added."); continue }
+            var cfg = ProviderConfig(kind: .openAICompatible, name: "\(host.name) · \(label)", baseURL: base, needsKey: false)
+            do {
+                cfg.models = try await ModelLister.list(cfg, apiKey: nil, session: session)
+                providers.add(cfg, apiKey: nil)
+                lines.append("\(label): added, \(cfg.models.count) model\(cfg.models.count == 1 ? "" : "s"). Pick one from the model menu in a chat.")
+            } catch {
+                lines.append("\(label): not found.")
+            }
+        }
+        found = lines.joined(separator: "\n")
     }
 
     private func test() async {

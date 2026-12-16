@@ -115,14 +115,5 @@ struct WorkspaceView: View {
         return "doc"
     }
 
-    private func uniqueURL(_ url: URL) -> URL {
-        var candidate = url
-        var n = 2
-        let base = url.deletingPathExtension().lastPathComponent, ext = url.pathExtension
-        while FileManager.default.fileExists(atPath: candidate.path) {
-            candidate = url.deletingLastPathComponent().appendingPathComponent(ext.isEmpty ? "\(base) \(n)" : "\(base) \(n).\(ext)")
-            n += 1
-        }
-        return candidate
-    }
+    private func uniqueURL(_ url: URL) -> URL { Workspace.uniqueURL(url) }
 }

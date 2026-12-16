@@ -150,7 +150,12 @@ enum SSH {
         do {
             channel = try await bootstrap.connect(host: host.host, port: host.port).get()
         } catch {
-            throw SSHError.connect("Couldn't reach \(host.host):\(host.port) (\(error.localizedDescription)). Check that the computer is on, on the same network (or Tailscale), and that its SSH server is running.")
+            let raw = "\(error)".lowercased()
+            let why = raw.contains("refused") ? "nothing is accepting SSH connections there"
+                : raw.contains("timeout") || raw.contains("timedout") ? "no answer"
+                : raw.contains("resolve") || raw.contains("nodename") || raw.contains("dns") ? "the name couldn't be found"
+                : raw.contains("unreachable") ? "the network can't reach it" : "\(error)"
+            throw SSHError.connect("Couldn't reach \(host.host):\(host.port) (\(why)). Check that the computer is on and on the same network (or Tailscale), and that its SSH server is running.")
         }
 
         let state = ExecState(maxBytes: maxBytes)
