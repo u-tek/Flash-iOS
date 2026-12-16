@@ -46,7 +46,7 @@ final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     /// Text from the address bar: a URL, a bare domain, or a search.
-    static func destination(for input: String) -> URL? {
+    nonisolated static func destination(for input: String) -> URL? {
         let t = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return nil }
         if let u = URL(string: t), let s = u.scheme, ["http", "https"].contains(s.lowercased()) { return u }

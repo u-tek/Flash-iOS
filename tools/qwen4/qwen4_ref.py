@@ -59,10 +59,11 @@ class Qwen4Ref:
         self.man = man
         self.blob = np.memmap(d / "model_weights.bin", dtype=np.uint8, mode="r")
         self.cache = {}
-        self.expert_files = {}
+        self.cache_dtype = np.float32   # a subclass may keep dequantized weights as float16
+        self.nocache = set()            # names never cached (e.g. the 2 GB lm_head)
         self.ng = self.fm.get("ngram")
         if self.ng:
-            self.ng_files = [np.memmap(d / f, dtype=qf.ngram_row_dtype(self.ng["dim"]), mode="r") for f in self.ng["files"]]
+            self.ng_files = [self.ngram_source(f) for f in self.ng["files"]]
         # rope
         rp = tc.get("rope_parameters") or {}
         self.theta = float(rp.get("rope_theta", tc.get("rope_theta", 1e7)))
@@ -70,6 +71,22 @@ class Qwen4Ref:
         self.hd = tc["head_dim"]
         self.rd = int(self.hd * prf)
         self.reset()
+
+    # ---------------------------------------------------------------- file access
+    # (overridable: real_smoke.py reads experts and n-gram rows over HTTP)
+    def ngram_source(self, rel):
+        """Row-indexable [rows] array of n-gram rows for one head file."""
+        return np.memmap(self.dir / rel, dtype=qf.ngram_row_dtype(self.ng["dim"]), mode="r")
+
+    def read_expert_blob(self, layer, e):
+        size = self.fm["experts"]["expert_size"]
+        path = self.dir / self.fm["experts"]["dir"] / f"layer_{layer:02d}.bin"
+        with open(path, "rb") as f:
+            f.seek(e * size)
+            return f.read(size)
+
+    def prefetch_experts(self, layer, experts):
+        """Called with a layer's routed experts before they are used."""
 
     # ---------------------------------------------------------------- weights
     def raw(self, name):
@@ -97,7 +114,9 @@ class Qwen4Ref:
                 w = qf.bf16_to_f32(r)
             else:
                 w = np.array(r, dtype=np.float32)
-        self.cache[name] = w
+        if name not in self.nocache:
+            # only big matrices go to cache_dtype; norms and other vectors stay float32
+            self.cache[name] = w if self.cache_dtype == np.float32 or w.ndim < 2 else w.astype(self.cache_dtype)
         return w
 
     def embed(self, tok):
@@ -109,13 +128,9 @@ class Qwen4Ref:
         key = (layer, e)
         if key in self.cache:
             return self.cache[key]
-        size = self.fm["experts"]["expert_size"]
-        path = self.dir / self.fm["experts"]["dir"] / f"layer_{layer:02d}.bin"
-        with open(path, "rb") as f:
-            f.seek(e * size)
-            blob = f.read(size)
-        w = qf.unpack_expert(blob, self.H, self.tc["moe_intermediate_size"])
-        self.cache[key] = w
+        w = qf.unpack_expert(self.read_expert_blob(layer, e), self.H, self.tc["moe_intermediate_size"])
+        if self.cache_dtype == np.float32:  # the tiny test model: cache everything
+            self.cache[key] = w
         return w
 
     # ---------------------------------------------------------------- state
@@ -274,6 +289,7 @@ class Qwen4Ref:
         if tc.get("norm_topk_prob", True):
             wts = wts / wts.sum()
         y = np.zeros(self.H, np.float32)
+        self.prefetch_experts(i, [int(e) for e in top])
         for e, w in zip(top, wts):
             ex = self.expert(i, int(e))
             y += w * (ex["down"] @ (silu(ex["gate"] @ x) * (ex["up"] @ x)))
@@ -283,7 +299,7 @@ class Qwen4Ref:
         return y + sg * sh, top
 
     # ---------------------------------------------------------------- step
-    def step(self, tok):
+    def step(self, tok, want_logits=True):
         H, hc = self.H, self.hc
         Hs = np.tile(self.embed(tok), hc).astype(np.float32)
         routes = []
@@ -298,7 +314,7 @@ class Qwen4Ref:
             routes.append(top)
             Hs = Hs + (inj2[:, None] * y2[None, :]).reshape(-1)
         out, _ = self.hc_mix("model.hc_head", Hs, inject=False)
-        logits = self.mat("lm_head") @ out
+        logits = self.mat("lm_head") @ out if want_logits else None
         self.prev_tokens.append(tok)
         self.pos += 1
         return logits, routes
