@@ -44,10 +44,11 @@ struct ContentView: View {
             Button("Cancel", role: .cancel) { router.incoming = nil }
         }
         .task {
-            // watchers that repeat hourly: run on time while the app is open
+            // watchers that repeat hourly: run on time while the app is open,
+            // when you haven't typed for a bit (a running routine holds the chat engine)
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(240))
-                RoutineScheduler.catchUp()
+                if Date().timeIntervalSince(router.lastInteraction) > 90 { RoutineScheduler.catchUp() }
             }
         }
         .alert("Update ready", isPresented: Binding(get: { updater.promptable != nil }, set: { if !$0 { updater.dismissPrompt() } }),

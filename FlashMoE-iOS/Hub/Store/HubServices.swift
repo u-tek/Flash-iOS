@@ -49,6 +49,8 @@ final class AppRouter {
     var attachmentsForChat: [UUID: [Attachment]] = [:]
     /// Ask the Library tab to show a section (3 = Recordings).
     var librarySection: Int?
+    /// Last time the user typed or sent in a chat (watchers wait for a quiet moment).
+    var lastInteraction = Date()
 
     func takeAttachments(for chat: UUID) -> [Attachment] {
         attachmentsForChat.removeValue(forKey: chat) ?? []

@@ -71,6 +71,7 @@ struct HubChatView: View {
         }
         .task { await providers.refreshLocalModels() }
         .task(id: conversationId) { pending += router.takeAttachments(for: conversationId) }
+        .onChange(of: input) { router.lastInteraction = Date() }
     }
 
     // MARK: messages
