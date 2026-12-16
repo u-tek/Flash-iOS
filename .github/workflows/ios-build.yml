@@ -20,8 +20,8 @@ permissions:
 
 jobs:
   build:
-    # macos-15 machines (with Xcode 26 selected below): macos-26 ones were queuing 10+ minutes
-    runs-on: macos-15
+    # macos-26: MLX needs Swift 6.3 (Xcode 26.4+); macos-15 only has Xcode 26.3
+    runs-on: macos-26
     timeout-minutes: 45
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
