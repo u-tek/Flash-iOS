@@ -1,2 +1,3 @@
 .build/
 Sources/SSHTest/SSH.swift
+Sources/SSHTest/WorkspaceTools.swift

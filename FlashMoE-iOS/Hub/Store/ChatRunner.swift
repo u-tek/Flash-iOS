@@ -31,7 +31,7 @@ final class ChatRunner {
 
     var isRunning: Bool { activeConversation != nil }
 
-    func send(_ text: String, attachments: [Attachment], in convId: UUID) {
+    func send(_ text: String, attachments: [Attachment], in convId: UUID, research: Bool = false) {
         guard !isRunning else { return }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty || !attachments.isEmpty else { return }
@@ -42,7 +42,7 @@ final class ChatRunner {
                 c.title = TitleMaker.plainTitle(t)
             }
         }
-        start(convId)
+        start(convId, research: research)
     }
 
     /// Make an image straight from a prompt with the image generator from Settings.
@@ -114,7 +114,7 @@ final class ChatRunner {
         }
     }
 
-    private func start(_ convId: UUID) {
+    private func start(_ convId: UUID, research: Bool = false) {
         guard let conv = store.conversation(convId) else { return }
         guard let ref = conv.model ?? providers.resolvedDefault() else {
             appendError("Pick a model first: add an API key in Settings, or download an on-device model.", convId)
@@ -129,8 +129,16 @@ final class ChatRunner {
         // On-device models keep the chat in their KV cache: a system prompt that changes
         // every minute would force a full re-read, so they get the date without the time.
         let small = resolved.provider is LocalEngineProvider || resolved.provider is AppleIntelligenceProvider
-        let system = Self.systemPrompt(conv, withTime: !(resolved.provider is LocalEngineProvider), smallContext: small)
-        let agentTools = (conv.toolsEnabled && resolved.supportsTools) ? tools.enabledTools() : []
+        var system = Self.systemPrompt(conv, withTime: !(resolved.provider is LocalEngineProvider), smallContext: small)
+        if research {
+            guard resolved.supportsTools, !small else {
+                appendError("Deep research needs a cloud model that can use tools (for example GPT, Claude or Gemini). Switch models from the ⋯ menu.", convId)
+                return
+            }
+            if !conv.toolsEnabled { system += "\n\n" + ToolRegistry.guidance }
+            system += "\n\n" + Self.researchInstructions
+        }
+        let agentTools = ((conv.toolsEnabled || research) && resolved.supportsTools) ? tools.enabledTools() : []
         var request = ChatRequest(model: ref.model, system: system, messages: base, tools: agentTools.map(\.spec),
                                   maxTokens: UserDefaults.standard.object(forKey: HubSettings.maxTokensKey) as? Int,
                                   reasoning: HubSettings.reasoning)
@@ -140,6 +148,10 @@ final class ChatRunner {
         status = LocalKVState.status
         let ctx = ToolContext(conversationId: convId)
 
+        if research { BackgroundRun.requestNotifications() }
+        BackgroundRun.begin(title: research ? "Researching" : "Working on a reply", long: research || !agentTools.isEmpty) { [weak self] in
+            self?.stop()
+        }
         task = Task { [weak self] in
             guard let self else { return }
             // models that read only text get PDFs, photos and recordings as text
@@ -151,7 +163,7 @@ final class ChatRunner {
                 self.status = LocalKVState.status
             }
             let stream = Agent.run(provider: resolved.provider, request: request, tools: agentTools, modelLabel: resolved.label,
-                                   context: ctx, maxSteps: 16,
+                                   context: ctx, maxSteps: research ? 40 : 16,
                                    saveImage: { data, mime in AttachmentStore.save(data, mimeType: mime, displayName: "Generated image") },
                                    approve: { [weak self] call in await self?.requestApproval(call) ?? false })
             do {
@@ -162,6 +174,7 @@ final class ChatRunner {
                         if self.status?.hasPrefix("Loading") == true || LocalKVState.status != nil { self.status = LocalKVState.status }
                     case .toolStarted(let call):
                         self.status = self.tools.statusText(for: call)
+                        BackgroundRun.step(self.status)
                     case .toolFinished:
                         self.status = nil
                     }
@@ -183,6 +196,9 @@ final class ChatRunner {
                 TitleMaker.titleIfNeeded(convId, store: self.store, provider: resolved.provider, model: ref.model)
             }
             self.store.flush()
+            let finished = self.store.conversation(convId)?.messages.last
+            BackgroundRun.end(success: !Task.isCancelled,
+                              notify: Task.isCancelled ? nil : (finished?.error ?? finished?.text).flatMap { $0.isEmpty ? nil : $0 })
             self.activeConversation = nil
             self.status = nil
             self.task = nil
@@ -192,6 +208,18 @@ final class ChatRunner {
     private func appendError(_ text: String, _ convId: UUID) {
         store.update(convId) { $0.messages.append(Message(role: .assistant, parts: [], error: text)) }
     }
+
+    static let researchInstructions = """
+    Deep research mode: the user wants a thorough, well-sourced answer to this message. Work in steps.
+    1. Break the question into 3-6 sub-questions.
+    2. For each, search the web several times with different wording, and open and read the most useful pages \
+    in full rather than relying on snippets. Prefer primary sources: official documentation, papers, filings, data.
+    3. Keep going until each important point is backed by at least two independent sources, or note that it's \
+    disputed. Expect 10-25 tool calls; don't stop after one search.
+    4. Then write the report: a title; a 3-5 sentence answer up front; sections with headings; a table where \
+    comparing things helps; what's uncertain or conflicting; and a numbered Sources list with URLs. Cite sources \
+    inline as [1], [2] matching that list. Be concrete and don't pad.
+    """
 
     static func systemPrompt(_ conv: Conversation, withTime: Bool = true, smallContext: Bool = false) -> String {
         var parts: [String] = []

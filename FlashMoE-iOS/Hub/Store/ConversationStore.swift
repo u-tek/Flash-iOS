@@ -108,6 +108,12 @@ final class ConversationStore {
                              model: src.model, toolsEnabled: src.toolsEnabled, projectId: src.projectId)
         c.systemPrompt = src.systemPrompt
         c.messages = Array(msgs[..<end])
+        return add(c)
+    }
+
+    /// Adds a finished chat (a branch or a compared answer) and saves it.
+    @discardableResult
+    func add(_ c: Conversation) -> UUID {
         conversations.append(c)
         scheduleSave(c.id)
         return c.id

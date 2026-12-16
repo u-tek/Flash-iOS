@@ -6,7 +6,7 @@ name: SSH client test
 on:
   push:
     branches: ['**']
-    paths: ['FlashMoE-iOS/Hub/Tools/SSH.swift', 'FlashMoE-iOS/HubKit/Sources/**', 'tools/ssh-test/**', '.github/workflows/ssh-test.yml']
+    paths: ['FlashMoE-iOS/Hub/Tools/SSH.swift', 'FlashMoE-iOS/Hub/Tools/WorkspaceTools.swift', 'FlashMoE-iOS/HubKit/Sources/**', 'tools/ssh-test/**', '.github/workflows/ssh-test.yml']
   workflow_dispatch:
 
 concurrency:
@@ -47,7 +47,7 @@ jobs:
         env:
           SSH_TEST_PORT: "2222"
         run: |
-          cp ../../FlashMoE-iOS/Hub/Tools/SSH.swift Sources/SSHTest/SSH.swift
+          cp ../../FlashMoE-iOS/Hub/Tools/SSH.swift ../../FlashMoE-iOS/Hub/Tools/WorkspaceTools.swift Sources/SSHTest/
           set -o pipefail
           swift build 2>&1 | grep -vE "^\[[0-9]+/[0-9]+\] (Compiling|Emitting|Write|Planning)" | tail -60
           D="$RUNNER_TEMP/sshd"

@@ -25,6 +25,7 @@ struct FlashMoEApp: App {
 
     init() {
         DiagnosticsCenter.shared.start()
+        BackgroundRun.register()
         // shared with Siri/Shortcuts intents, which can run with no window
         let s = HubServices.shared
         _engine = State(initialValue: s.engine)

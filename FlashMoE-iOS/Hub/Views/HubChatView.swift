@@ -22,6 +22,8 @@ struct HubChatView: View {
     @State private var showSystemPrompt = false
     @State private var editing: Message?
     @State private var imageMode = false
+    @State private var researchMode = false
+    @State private var showCompare = false
     @State private var voiceMode = false
     @FocusState private var focused: Bool
 
@@ -35,7 +37,7 @@ struct HubChatView: View {
                 HStack(spacing: 8) { ProgressView().controlSize(.small); Text(s).font(.footnote).foregroundStyle(.secondary) }
                     .padding(.vertical, 4)
             }
-            Composer(text: $input, attachments: $pending, imageMode: $imageMode, isRunning: isActive, focused: $focused,
+            Composer(text: $input, attachments: $pending, imageMode: $imageMode, researchMode: $researchMode, isRunning: isActive, focused: $focused,
                      canSend: !runner.isRunning || isActive,
                      onSend: send, onStop: { runner.stop() },
                      onVoice: runner.isRunning ? nil : { focused = false; voiceMode = true })
@@ -49,6 +51,7 @@ struct HubChatView: View {
                 set: { ref in store.update(conversationId, touch: false) { $0.model = ref } }))
         }
         .sheet(item: $preview) { ArtifactPreviewView(artifact: $0) }
+        .sheet(isPresented: $showCompare) { CompareView(conversationId: conversationId, initialPrompt: input) }
         .sheet(isPresented: $showSystemPrompt) { SystemPromptSheet(conversationId: conversationId) }
         .fullScreenCover(isPresented: $voiceMode) { VoiceModeView(conversationId: conversationId) }
         .alert("Allow this action?", isPresented: Binding(get: { runner.approvalRequest != nil && isActive },
@@ -135,7 +138,8 @@ struct HubChatView: View {
         if imageMode {
             runner.createImage(text, in: conversationId)
         } else {
-            runner.send(text, attachments: atts, in: conversationId)
+            runner.send(text, attachments: atts, in: conversationId, research: researchMode)
+            researchMode = false
         }
     }
 
@@ -165,6 +169,8 @@ struct HubChatView: View {
                 }
                 Button("Instructions for this chat", systemImage: "text.quote") { showSystemPrompt = true }
                 Button("Change model", systemImage: "cpu") { showModelPicker = true }
+                Button("Compare models", systemImage: "rectangle.split.2x1") { showCompare = true }
+                    .disabled(runner.isRunning)
                 if let conv = conversation, !conv.messages.isEmpty {
                     ShareLink(item: ChatExport.markdown(conv)) { Label("Share chat", systemImage: "square.and.arrow.up") }
                     Button("Copy chat", systemImage: "doc.on.doc") { UIPasteboard.general.string = ChatExport.markdown(conv) }
@@ -264,6 +270,7 @@ struct Composer: View {
     @Binding var text: String
     @Binding var attachments: [Attachment]
     @Binding var imageMode: Bool
+    @Binding var researchMode: Bool
     let isRunning: Bool
     var focused: FocusState<Bool>.Binding
     let canSend: Bool
@@ -305,13 +312,18 @@ struct Composer: View {
                     Button("Record audio", systemImage: "waveform.badge.mic") { showRecorder = true }
                     Divider()
                     Toggle(isOn: $imageMode) { Label("Create an image", systemImage: "paintbrush") }
+                    Toggle(isOn: $researchMode) { Label("Deep research", systemImage: "doc.text.magnifyingglass") }
                 } label: {
-                    Image(systemName: imageMode ? "paintbrush.fill" : "plus").font(.title3.weight(.medium))
-                        .foregroundStyle(imageMode ? .white : .primary)
+                    Image(systemName: imageMode ? "paintbrush.fill" : researchMode ? "doc.text.magnifyingglass" : "plus")
+                        .font(.title3.weight(.medium))
+                        .foregroundStyle(imageMode || researchMode ? .white : .primary)
                         .frame(width: 36, height: 36)
-                        .background(imageMode ? Color.purple : Color.secondary.opacity(0.12), in: Circle())
+                        .background(imageMode ? Color.purple : researchMode ? Color.blue : Color.secondary.opacity(0.12), in: Circle())
                 }
-                TextField(dictation.isRecording ? "Listening…" : (imageMode ? "Describe an image" : "Message"), text: $text, axis: .vertical)
+                .onChange(of: imageMode) { if imageMode { researchMode = false } }
+                .onChange(of: researchMode) { if researchMode { imageMode = false } }
+                TextField(dictation.isRecording ? "Listening…" : (imageMode ? "Describe an image" : researchMode ? "What should I research?" : "Message"),
+                          text: $text, axis: .vertical)
                     .lineLimit(1...8)
                     .focused(focused)
                     .padding(.horizontal, 14).padding(.vertical, 9)
@@ -332,7 +344,7 @@ struct Composer: View {
                             .background(dictation.isRecording ? Color.red : Color.secondary.opacity(0.12), in: Circle())
                     }
                     .accessibilityLabel("Dictate")
-                    if let onVoice, !dictation.isRecording, !imageMode {
+                    if let onVoice, !dictation.isRecording, !imageMode, !researchMode {
                         Button(action: onVoice) {
                             Image(systemName: "waveform").font(.body.bold()).foregroundStyle(.white)
                                 .frame(width: 36, height: 36).background(Color.primary, in: Circle())
