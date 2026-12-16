@@ -169,7 +169,7 @@ struct CompareView: View {
                             }
                             .font(.caption.weight(.medium))
                             .padding(.horizontal, 10).padding(.vertical, 6)
-                            .background(page == c.id ? Color.accentColor.opacity(0.2) : Color.secondary.opacity(0.1), in: Capsule())
+                            .background(page == c.id ? Theme.Palette.selected : Theme.Palette.surface, in: Capsule())
                         }
                         .buttonStyle(.plain)
                     }

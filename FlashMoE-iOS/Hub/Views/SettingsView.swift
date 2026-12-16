@@ -72,6 +72,7 @@ struct SettingsView: View {
                     Text("Reasoning levels only work with models that support them; others may return an error. Chat names come from Apple Intelligence when it's on, otherwise from the chat's cloud model (a tiny request).")
                 }
                 Section {
+                    NavigationLink { AppearanceView() } label: { Label("Appearance", systemImage: "paintpalette") }
                     NavigationLink { ImportChatsView() } label: { Label("Import chats (ChatGPT, Claude)", systemImage: "tray.and.arrow.down") }
                     NavigationLink { DiagnosticsView() } label: { Label("Diagnostics", systemImage: "stethoscope") }
                     Button("Delete all chats", role: .destructive) { confirmDeleteAll = true }

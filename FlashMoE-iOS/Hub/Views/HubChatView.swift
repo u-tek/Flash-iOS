@@ -77,7 +77,7 @@ struct HubChatView: View {
     private var messagesList: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 18) {
+                LazyVStack(alignment: .leading, spacing: Theme.Space.message) {
                     if let conv = conversation, conv.messages.isEmpty {
                         EmptyChatView(modelLabel: providers.label(conv.model ?? providers.resolvedDefault()),
                                       onPick: { showModelPicker = true },
@@ -369,7 +369,7 @@ struct Composer: View {
                         onSend()
                     } label: {
                         Image(systemName: "arrow.up").font(.body.bold()).foregroundStyle(.white)
-                            .frame(width: 36, height: 36).background(Color.accentColor, in: Circle())
+                            .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton).background(Theme.Palette.accent, in: Circle())
                     }
                     .disabled(!canSend)
                 }

@@ -28,7 +28,7 @@ struct BrowserView: View {
                 }
                 .font(.footnote.weight(.medium))
                 .padding(.horizontal, 12).padding(.vertical, 6)
-                .background(Color.accentColor.opacity(0.15))
+                .background(Theme.Palette.userBubble)
             }
             ZStack(alignment: .top) {
                 if browser.url == nil && !browser.isLoading {

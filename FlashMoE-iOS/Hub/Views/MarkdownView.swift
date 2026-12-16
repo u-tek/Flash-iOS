@@ -53,7 +53,7 @@ private struct BlockView: View {
                         Group {
                             if let checked = item.checked {
                                 Image(systemName: checked ? "checkmark.square.fill" : "square")
-                                    .foregroundStyle(checked ? Color.accentColor : .secondary)
+                                    .foregroundStyle(checked ? Theme.Palette.accent : .secondary)
                             } else if let n = item.number {
                                 Text("\(n).").monospacedDigit()
                             } else {

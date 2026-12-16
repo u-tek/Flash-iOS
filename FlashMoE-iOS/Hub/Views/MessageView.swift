@@ -42,8 +42,7 @@ struct MessageView: View {
             if !message.text.isEmpty {
                 Text(message.text)
                     .textSelection(.enabled)
-                    .padding(.horizontal, 14).padding(.vertical, 10)
-                    .background(Color.accentColor.opacity(0.16), in: RoundedRectangle(cornerRadius: 18))
+                    .userBubble()
             }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
@@ -126,7 +125,7 @@ struct MessageView: View {
             Button { onOpenArtifact?(id) } label: {
                 Label(title, systemImage: "macwindow").font(.callout.bold())
                     .padding(10).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.accentColor.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
+                    .background(Theme.Palette.accentSurface, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
             }
             .buttonStyle(.plain)
         }
@@ -155,7 +154,7 @@ struct MessageView: View {
                     Button { onOpenArtifact?(a.0) } label: {
                         Label(a.1, systemImage: "macwindow").font(.callout.bold())
                             .padding(10).frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Color.accentColor.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
+                            .background(Theme.Palette.accentSurface, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
                     }
                     .buttonStyle(.plain)
                 }

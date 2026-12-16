@@ -11,14 +11,17 @@ import SwiftUI
 
 enum Theme {
     enum Palette {
-        static let accent = Color.accentColor
+        /// Settings → Appearance can change it (Appearance.swift)
+        static var accent: Color { Appearance.shared.accent.color }
         /// your messages
-        static let userBubble = Color.accentColor.opacity(0.16)
+        static var userBubble: Color { accent.opacity(0.16) }
+        /// tinted panels (tool steps, highlights)
+        static var accentSurface: Color { accent.opacity(0.1) }
         /// cards, fields and secondary buttons, from faint to strong
         static let surfaceSubtle = Color.secondary.opacity(0.06)
         static let surface = Color.secondary.opacity(0.1)
         static let surfaceStrong = Color.secondary.opacity(0.12)
-        static let selected = Color.accentColor.opacity(0.2)
+        static var selected: Color { accent.opacity(0.2) }
         static let danger = Color.red
         static let dangerSurface = Color.red.opacity(0.08)
         /// the round send / stop / voice buttons
@@ -35,7 +38,7 @@ enum Theme {
         static let fitBad = Color.red
 
         /// Bars and lines in charts (one series).
-        static let chart = Color.accentColor
+        static var chart: Color { accent }
     }
 
     enum Radius {
@@ -53,8 +56,8 @@ enum Theme {
         static let m: CGFloat = 10
         static let l: CGFloat = 14
         static let xl: CGFloat = 16
-        /// gap between messages in a chat
-        static let message: CGFloat = 16
+        /// gap between messages in a chat (Settings → Appearance → Compact)
+        static var message: CGFloat { Appearance.shared.compact ? 10 : 18 }
     }
 
     enum Typography {

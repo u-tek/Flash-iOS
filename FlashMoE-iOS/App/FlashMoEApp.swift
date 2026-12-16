@@ -42,7 +42,7 @@ struct FlashMoEApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            Themed { ContentView() }
                 .environment(engine)
                 .environment(store)
                 .environment(providers)

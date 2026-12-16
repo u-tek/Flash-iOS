@@ -14,10 +14,9 @@ extension View {
         self.padding(padding).background(fill, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
     }
 
-    /// The bubble around a message you sent.
+    /// The bubble around a message you sent (style from Settings → Appearance).
     func userBubble() -> some View {
-        self.padding(.horizontal, Theme.Space.l).padding(.vertical, Theme.Space.m)
-            .background(Theme.Palette.userBubble, in: RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous))
+        modifier(UserBubbleStyle())
     }
 
     /// A text field in the composer style.
@@ -125,5 +124,21 @@ struct ErrorNotice: View {
             .foregroundStyle(Theme.Palette.danger)
             .textSelection(.enabled)
             .card(Theme.Palette.dangerSurface, radius: Theme.Radius.control)
+    }
+}
+
+private struct UserBubbleStyle: ViewModifier {
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous)
+        switch Appearance.shared.messageStyle {
+        case .bubble:
+            content.padding(.horizontal, Theme.Space.l).padding(.vertical, Theme.Space.m)
+                .background(Theme.Palette.userBubble, in: shape)
+        case .outline:
+            content.padding(.horizontal, Theme.Space.l).padding(.vertical, Theme.Space.m)
+                .overlay(shape.strokeBorder(Theme.Palette.accent.opacity(0.5), lineWidth: 1))
+        case .plain:
+            content.fontWeight(.semibold).padding(.vertical, Theme.Space.xs)
+        }
     }
 }
