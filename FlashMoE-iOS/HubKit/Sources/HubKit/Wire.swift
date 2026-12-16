@@ -25,7 +25,7 @@ public protocol WireFormat: Sendable {
 
 // MARK: - Shared helpers
 
-enum Wire {
+public enum Wire {
     static func jsonRequest(url: URL, body: JSONValue, headers: [String: String]) throws -> URLRequest {
         var r = URLRequest(url: url)
         r.httpMethod = "POST"

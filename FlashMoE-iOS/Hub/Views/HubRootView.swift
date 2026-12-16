@@ -8,7 +8,7 @@ import HubKit
 struct HubRootView: View {
     @Environment(ConversationStore.self) private var store
     @Environment(ProviderStore.self) private var providers
-    @State private var selection: UUID?
+    @Binding var selection: UUID?
     @State private var showSettings = false
     @State private var search = ""
     @State private var renaming: Conversation?

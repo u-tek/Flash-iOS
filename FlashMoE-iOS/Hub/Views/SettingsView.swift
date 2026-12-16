@@ -268,6 +268,12 @@ struct ToolsSettingsView: View {
             } footer: {
                 Text("Cloud models use these when a chat has Tools on (⋯ menu in the chat). Code runs in a sandbox on this iPhone.")
             }
+            Section {
+                Toggle("Ask before the AI clicks or types", isOn: Binding(get: { BrowserSettings.askBeforeActions },
+                                                                        set: { UserDefaults.standard.set($0, forKey: "hub.browserAsk") }))
+            } header: { Text("Browser") } footer: {
+                Text("The AI drives the Browser tab; you can watch it there. Websites you're signed into in the Browser tab are signed in for the AI too.")
+            }
             Section("Web search") {
                 Picker("Search with", selection: $searchBackend) {
                     ForEach(SearchBackend.allCases) { Text($0.title).tag($0.rawValue) }
