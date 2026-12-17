@@ -166,18 +166,17 @@ public actor LlamaRunner {
         let photos = mtmd != nil && messages.contains(where: { !$0.images.isEmpty })
         let marker = photos ? String(cString: mtmd_default_marker()) : nil
         var calls: ToolCallProcessor?
-        var prompt: String?
+        var withTools: String?
         if let tools, !tools.isEmpty, let rendered = renderWithTools(messages, tools: tools, marker: marker) {
-            prompt = rendered
+            withTools = rendered
             let fmt = template.flatMap { ToolCallFormat.inferred(fromChatTemplate: $0) } ?? .json
             calls = ToolCallProcessor(format: fmt, tools: tools)
         }
-        let text = prompt ?? format(messages, marker: marker)
+        let text = withTools ?? format(messages, marker: marker)
         let out = Output(calls: calls, onEvent: onEvent)
         if photos, let mtmd {
             try generateWithPhotos(text, files: messages.flatMap(\.images), mtmd: mtmd, ctx: ctx, vocab: vocab,
                                    options: options, out: out)
-            out.finish()
             return
         }
         cachedChunks = []
@@ -455,6 +454,7 @@ public actor LlamaRunner {
         }
         // the reply isn't one of the prompt's chunks: the next prompt's last chunk replaces it
         if !pending.isEmpty { out.text(String(decoding: pending, as: UTF8.self)) }
+        out.finish()
         let secs = Date().timeIntervalSince(start)
         out.onEvent(.stats(promptTokens: promptTokens, generatedTokens: generated,
                        tokensPerSecond: secs > 0 ? Double(generated) / secs : 0))
