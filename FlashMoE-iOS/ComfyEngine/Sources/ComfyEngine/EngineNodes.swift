@@ -10,6 +10,35 @@
 import ComfyKit
 import Foundation
 import MLX
+#if os(iOS)
+import os
+#endif
+
+/// How much memory the engine may still use, and a per-stage log for tests.
+public enum EngineMemory {
+    /// Bytes the app can still allocate before iOS stops it (no limit on a Mac).
+    /// COMFY_AVAILABLE_MEMORY overrides it (tests use it to act like a phone).
+    public static func available() -> Int {
+        if let v = ProcessInfo.processInfo.environment["COMFY_AVAILABLE_MEMORY"].flatMap(Int.init) { return v }
+        #if os(iOS)
+        return Int(os_proc_available_memory())
+        #else
+        return Int.max
+        #endif
+    }
+
+    /// Prints the stage's peak memory when COMFY_MEM_LOG is set, then starts a new peak.
+    static func log(_ stage: String) {
+        guard ProcessInfo.processInfo.environment["COMFY_MEM_LOG"] != nil else { return }
+        print(String(format: "CHECK memory %@: peak %.2f GB, active %.2f GB", stage,
+                     Double(Memory.peakMemory) / 1e9, Double(Memory.activeMemory) / 1e9))
+        Memory.peakMemory = 0
+    }
+
+    /// What decoding a picture of this many pixels needs beyond the VAE's weights
+    /// (the decoder's largest activations, full resolution, a few at a time).
+    static func vaeDecodeBytes(pixels: Int) -> Int { pixels * 3_000 }
+}
 
 // MARK: - Values passed between nodes
 
@@ -101,6 +130,12 @@ public final class EngineModels: @unchecked Sendable {
         }
         dit = (h.file, model)
         return model
+    }
+
+    /// Drops the diffusion model and text encoder (they load again for the next picture).
+    func releaseBigModels() {
+        locked { dit = nil; textEncoder = nil }
+        Memory.clearCache()
     }
 
     func textEncoder(_ h: TextEncoderHandle) async throws -> AnyObject {
@@ -231,6 +266,7 @@ public enum EngineNodes {
             else if let m = te as? MOSSImageTextEncoder { hidden = m.encode(text) }
             else { throw NodeError("Unknown text encoder") }
             eval(hidden)
+            EngineMemory.log("text encoder")
             return NodeResult([Conditioning(hidden: hidden)])
         }
         r.register("ConditioningZeroOut") { run in
@@ -254,7 +290,9 @@ public enum EngineNodes {
             var ks = KSampler(steps: try run.int("steps"), cfg: Float(try run.double("cfg")),
                               sampler: try sampler(run), scheduler: try scheduler(run), seed: try run.uint64("seed"))
             ks.denoise = Float(try run.double("denoise"))
-            return NodeResult([try await sample(run, ks, models: models)])
+            let out = try await sample(run, ks, models: models)
+            EngineMemory.log("sampling")
+            return NodeResult([out])
         }
         r.register("KSamplerAdvanced") { run in
             var ks = KSampler(steps: try run.int("steps"), cfg: Float(try run.double("cfg")),
@@ -267,12 +305,20 @@ public enum EngineNodes {
         }
         r.register("VAEDecode") { run in
             let latent = try run.value("samples", as: Latent.self)
+            // decoding at full size needs a lot of memory: on a phone that's short of it,
+            // the diffusion model makes room (it loads again for the next picture)
+            let pixels = latent.samples.dim(2) * latent.samples.dim(3) * latent.downscale * latent.downscale
+            if EngineMemory.available() < EngineMemory.vaeDecodeBytes(pixels: pixels) + 400_000_000 {
+                eval(latent.samples)
+                models.releaseBigModels()
+            }
             let vae = try models.vaeModel(try run.value("vae", as: VAEHandle.self))
             var images: [ComfyImage] = []
             for b in 0..<latent.samples.dim(0) {
                 let img = try vae.decode(latent.samples[b..<(b + 1)], afterLevel: { _ in try run.checkInterrupted() })
                 images.append(comfyImage(img[0]))
             }
+            EngineMemory.log("VAE decode")
             return NodeResult([images])
         }
         r.register("VAEEncode") { run in
