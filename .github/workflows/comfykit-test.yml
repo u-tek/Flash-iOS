@@ -1,0 +1,66 @@
+# ComfyKit (ComfyUI's server, in Swift): unit tests on Linux and macOS, then the
+# official ComfyUI frontend in a headless browser against the dev server with
+# stand-in model nodes. Free on public repos.
+name: ComfyKit test
+
+on:
+  push:
+    branches: ['**']
+    paths: ['FlashMoE-iOS/ComfyKit/**', 'tools/comfy/**', '.github/workflows/comfykit-test.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: comfykit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Swift
+        run: swift --version
+      - name: Build
+        working-directory: FlashMoE-iOS/ComfyKit
+        run: swift build 2>&1 | grep -v "^\[" | tail -80; test ${PIPESTATUS[0]} -eq 0
+      - name: Unit tests
+        working-directory: FlashMoE-iOS/ComfyKit
+        run: swift test 2>&1 | tail -80; test ${PIPESTATUS[0]} -eq 0
+      - name: ComfyUI frontend
+        run: tools/comfy/fetch_frontend.sh "$RUNNER_TEMP/comfyui-web"
+      - name: Dev server
+        run: |
+          FlashMoE-iOS/ComfyKit/.build/debug/comfy-dev-server "$RUNNER_TEMP/comfyui-web" "$RUNNER_TEMP/comfy-data" 8188 > "$RUNNER_TEMP/server.log" 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8188/api/system_stats >/dev/null && break; sleep 1; done
+          curl -sf http://127.0.0.1:8188/ | head -c 300; echo
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Playwright
+        run: |
+          mkdir -p "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw"
+          npm init -y >/dev/null && npm i --silent playwright@1
+          npx playwright install --with-deps chromium >/dev/null
+      - name: Frontend end-to-end
+        run: |
+          cp tools/comfy/e2e.mjs "$RUNNER_TEMP/pw/"
+          cd "$RUNNER_TEMP/pw" && SHOT="$RUNNER_TEMP/comfy-e2e.png" node e2e.mjs
+      - name: Server log
+        if: always()
+        run: tail -50 "$RUNNER_TEMP/server.log" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: comfy-e2e
+          path: ${{ runner.temp }}/comfy-e2e.png
+          if-no-files-found: ignore
+
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unit tests (ImageIO, Compression)
+        working-directory: FlashMoE-iOS/ComfyKit
+        run: swift test 2>&1 | grep -v "^\[" | tail -80; test ${PIPESTATUS[0]} -eq 0

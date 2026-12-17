@@ -1,0 +1,76 @@
+// Drives the real ComfyUI frontend against the ComfyKit dev server in a headless
+// browser: the page loads, the default workflow queues, progress and previews
+// arrive over the WebSocket, and the saved picture comes back.
+import { chromium } from 'playwright';
+
+const base = process.env.COMFY_URL || 'http://127.0.0.1:8188/';
+const shot = process.env.SHOT || 'comfy-e2e.png';
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+const problems = [];
+const api = [];
+page.on('console', m => { if (m.type() === 'error') problems.push('console: ' + m.text().slice(0, 300)); });
+page.on('pageerror', e => problems.push('pageerror: ' + e.message.slice(0, 300)));
+page.on('response', r => {
+  const u = new URL(r.url());
+  if (u.pathname.startsWith('/api') || r.status() >= 400) api.push(`${r.status()} ${r.request().method()} ${u.pathname}${u.search}`);
+});
+
+let ok = true;
+function fail(msg) { console.log('FAIL ' + msg); ok = false; }
+
+try {
+  await page.goto(base, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => {
+    const g = window.app?.graph;
+    return g && (g._nodes ?? g.nodes ?? []).length > 0;
+  }, null, { timeout: 90000 });
+  console.log('PASS frontend loaded with the default workflow');
+
+  const result = await page.evaluate(async () => {
+    const app = window.app;
+    const api = app.api ?? window.comfyAPI?.api?.api;
+    const seen = { progress: 0, previews: 0, executed: null, errors: [] };
+    api.addEventListener('progress', () => seen.progress++);
+    api.addEventListener('b_preview', () => seen.previews++);
+    api.addEventListener('b_preview_with_metadata', () => seen.previews++);
+    api.addEventListener('executed', e => { seen.executed = e.detail; });
+    api.addEventListener('execution_error', e => seen.errors.push(JSON.stringify(e.detail).slice(0, 400)));
+    const nodes = app.graph._nodes ?? app.graph.nodes;
+    for (const n of nodes) {
+      const w = name => n.widgets?.find(x => x.name === name);
+      if (n.type === 'CheckpointLoaderSimple') w('ckpt_name').value = 'standin-v1.safetensors';
+      if (n.type === 'EmptyLatentImage') { w('width').value = 256; w('height').value = 256; }
+      if (n.type === 'KSampler') w('steps').value = 6;
+    }
+    await app.queuePrompt(0, 1);
+    for (let i = 0; i < 600 && !seen.executed && seen.errors.length === 0; i++) await new Promise(r => setTimeout(r, 100));
+    return seen;
+  });
+  console.log('events', JSON.stringify(result));
+  if (!result.executed) fail('no "executed" event reached the frontend');
+  else console.log('PASS the frontend got the saved picture: ' + JSON.stringify(result.executed.output));
+  if (result.progress < 6) fail(`only ${result.progress} progress events`);
+  else console.log(`PASS ${result.progress} progress events`);
+  if (result.previews < 1) fail('no live previews');
+  else console.log(`PASS ${result.previews} live previews`);
+  if (result.errors.length) fail('execution errors: ' + result.errors.join(' | '));
+
+  const img = result.executed?.output?.images?.[0];
+  if (img) {
+    const r = await page.request.get(`${base}api/view?filename=${encodeURIComponent(img.filename)}&type=${img.type}&subfolder=${img.subfolder}`);
+    const b = await r.body();
+    if (r.status() === 200 && b[0] === 0x89 && b[1] === 0x50) console.log(`PASS /view returned the PNG (${b.length} bytes)`);
+    else fail(`/view gave ${r.status()}`);
+  }
+  await page.waitForTimeout(1500);
+} catch (e) {
+  fail('exception: ' + e.message);
+}
+await page.screenshot({ path: shot });
+console.log('--- API requests the frontend made ---');
+for (const a of [...new Set(api)]) console.log(a);
+console.log('--- page problems ---');
+for (const p of problems) console.log(p);
+await browser.close();
+process.exit(ok ? 0 : 1);
