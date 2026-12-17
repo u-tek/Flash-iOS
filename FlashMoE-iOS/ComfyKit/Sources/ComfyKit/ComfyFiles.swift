@@ -35,30 +35,43 @@ public final class ComfyFiles: @unchecked Sendable {
 
     public func modelFolder(_ kind: String) -> URL { models.appendingPathComponent(kind) }
 
+    /// More folders that hold `<kind>/` model folders (the app's downloaded model packs).
+    /// Read on every listing, so a finished download shows up without a restart.
+    public var extraModelRoots: () -> [URL] = { [] }
+
+    private func folders(_ kind: String) -> [URL] {
+        let names = kind == "text_encoders" ? ["text_encoders", "clip"]
+            : kind == "diffusion_models" ? ["diffusion_models", "unet"] : [kind]
+        let roots = [models] + extraModelRoots()
+        return roots.flatMap { r in names.map { r.appendingPathComponent($0) } }
+    }
+
     /// Model files of a kind, relative paths with "/" (subfolders allowed), sorted.
+    /// A model split into shards (`name-00001-of-00003.safetensors`) is listed once, by
+    /// its first shard: the loaders read the rest from next to it.
     public func list(_ kind: String) -> [String] {
-        let base = kind == "text_encoders" ? [modelFolder("text_encoders"), modelFolder("clip")]
-            : kind == "diffusion_models" ? [modelFolder("diffusion_models"), modelFolder("unet")]
-            : [modelFolder(kind)]
         var out: [String] = []
-        for dir in base {
-            out += Self.files(in: dir, extensions: Self.modelExtensions)
+        for dir in folders(kind) {
+            out += Self.files(in: dir, extensions: Self.modelExtensions).filter { !Self.isLaterShard($0) }
         }
         return Array(Set(out)).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
+    static func isLaterShard(_ name: String) -> Bool {
+        guard let r = name.range(of: #"-\d+-of-\d+\.safetensors$"#, options: .regularExpression) else { return false }
+        let n = name[r].split(separator: "-").first.flatMap { Int($0) }
+        return n != nil && n != 1
+    }
+
     /// Full path of a model file by its listed name.
     public func modelPath(_ kind: String, _ name: String) -> URL? {
-        let candidates = kind == "text_encoders" ? ["text_encoders", "clip"]
-            : kind == "diffusion_models" ? ["diffusion_models", "unet"] : [kind]
-        for c in candidates {
-            let u = safeJoin(modelFolder(c), name)
+        for dir in folders(kind) {
+            let u = safeJoin(dir, name)
             if let u, FileManager.default.fileExists(atPath: u.path) { return u }
         }
         return nil
     }
 
-    /// Pictures in input/ (what LoadImage offers).
     public func inputImages() -> [String] {
         Self.files(in: input, extensions: ["png", "jpg", "jpeg", "webp", "heic", "gif", "bmp", "tif", "tiff"])
             .sorted { $0.localizedStandardCompare($1) == .orderedAscending }

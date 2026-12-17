@@ -118,6 +118,9 @@ jobs:
           chmod 600 "$key"
           echo "KEY_PATH=$key" >> "$GITHUB_ENV"
 
+      - name: ComfyUI web app
+        run: bash tools/comfy/fetch_frontend.sh FlashMoE-iOS/ComfyUIWeb
+
       - name: Generate project
         working-directory: FlashMoE-iOS
         run: xcodegen generate

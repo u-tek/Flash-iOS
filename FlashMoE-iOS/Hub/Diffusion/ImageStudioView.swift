@@ -63,6 +63,9 @@ struct ImageStudioView: View {
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Create")
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    NavigationLink { ComfyUIScreen() } label: { Label("ComfyUI", systemImage: "point.3.connected.trianglepath.dotted") }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { showModels = true } label: { Label("Models", systemImage: "square.stack.3d.down.right") }
                 }

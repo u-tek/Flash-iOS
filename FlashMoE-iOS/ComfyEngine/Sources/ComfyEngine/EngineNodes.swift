@@ -149,7 +149,10 @@ public final class EngineModels: @unchecked Sendable {
     /// file's own folder.
     static func supportFolder(for file: URL) throws -> URL {
         let fm = FileManager.default
-        let sidecar = file.deletingPathExtension()
+        // `name-00001-of-00002.safetensors` keeps its files in `name/`
+        var stem = file.deletingPathExtension().lastPathComponent
+        if let r = stem.range(of: #"-\d+-of-\d+$"#, options: .regularExpression) { stem = String(stem[..<r.lowerBound]) }
+        let sidecar = file.deletingLastPathComponent().appendingPathComponent(stem)
         for dir in [sidecar, file.deletingLastPathComponent()] {
             if fm.fileExists(atPath: dir.appendingPathComponent("tokenizer.json").path) { return dir }
         }

@@ -30,6 +30,10 @@ packages:
     path: ZimKit
   DiffusionKit:
     path: DiffusionKit
+  ComfyKit:
+    path: ComfyKit
+  ComfyEngine:
+    path: ComfyEngine
   ZIPFoundation:
     url: https://github.com/weichsel/ZIPFoundation
     from: 0.9.19
@@ -54,6 +58,10 @@ targets:
       - path: Diagnostics
       - path: Hub
       - path: Resources
+      # The ComfyUI web app (tools/comfy/fetch_frontend.sh puts it here in CI)
+      - path: ComfyUIWeb
+        type: folder
+        optional: true
       # Compiled into default.metallib (loaded with newDefaultLibrary on device)
       - path: ../metal_infer/shaders.metal
         group: metal_infer
@@ -98,6 +106,8 @@ targets:
       - package: ZimKit
       - package: DiffusionKit
         product: StableDiffusion
+      - package: ComfyKit
+      - package: ComfyEngine
       - package: ZIPFoundation
       - package: swift-nio-ssh
         product: NIOSSH

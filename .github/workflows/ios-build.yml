@@ -7,8 +7,7 @@ name: iOS build check
 on:
   push:
     branches: ['**']
-    # ComfyKit and ComfyEngine are tested on their own (comfykit-test.yml, comfyengine-test.yml) until the app uses them
-    paths: ['FlashMoE-iOS/**', '!FlashMoE-iOS/ComfyKit/**', '!FlashMoE-iOS/ComfyEngine/**', 'metal_infer/**', '.github/workflows/ios-build.yml']
+    paths: ['FlashMoE-iOS/**', 'metal_infer/**', 'tools/comfy/fetch_frontend.sh', '.github/workflows/ios-build.yml']
   pull_request:
   workflow_dispatch:
 
@@ -38,6 +37,9 @@ jobs:
           xcrun --sdk iphoneos --show-sdk-path || xcodebuild -downloadPlatform iOS
           brew install xcodegen
           xcodegen --version
+
+      - name: ComfyUI web app
+        run: bash tools/comfy/fetch_frontend.sh FlashMoE-iOS/ComfyUIWeb
 
       - name: Generate Xcode project
         working-directory: FlashMoE-iOS

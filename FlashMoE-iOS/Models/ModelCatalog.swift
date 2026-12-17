@@ -18,6 +18,9 @@ struct RepoFile: Identifiable, Codable, Sendable {
     var id: String { filename }
     let filename: String
     let sizeBytes: UInt64
+    /// Where to fetch it, when it isn't at the entry's usual place (a model pack mixing
+    /// files from several repos). `filename` is then just the path it's saved at.
+    var url: String? = nil
 }
 
 struct CatalogEntry: Identifiable, Codable, Sendable {
@@ -46,6 +49,7 @@ struct CatalogEntry: Identifiable, Codable, Sendable {
     }
 
     func downloadURL(for file: RepoFile) -> URL {
+        if let u = file.url, let url = URL(string: u) { return url }
         if let base = downloadBase {
             return URL(string: "\(base)/\(file.filename.replacingOccurrences(of: "/", with: "__"))")!
         }

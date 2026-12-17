@@ -187,23 +187,42 @@ public final class ComfyServer: HTTPApp, @unchecked Sendable {
         "default_workflow", "internal",
     ]
 
-    /// The starting workflow: text to image with the classic nodes, using the first
-    /// installed checkpoint.
+    /// The starting workflow. With Z-Image or MOSS-Image installed, text to image with
+    /// that model (its file names filled in from what's installed); otherwise the classic
+    /// checkpoint workflow with the first installed checkpoint.
     func defaultWorkflow() -> Any {
-        guard var wf = (try? JSONSerialization.jsonObject(with: Self.defaultWorkflow)) as? [String: Any] else { return [:] }
-        if let ckpt = files.list("checkpoints").first, var nodes = wf["nodes"] as? [[String: Any]] {
-            for i in nodes.indices where nodes[i]["type"] as? String == "CheckpointLoaderSimple" {
-                nodes[i]["widgets_values"] = [ckpt]
-            }
-            wf["nodes"] = nodes
+        let unets = files.list("diffusion_models")
+        let pick: (String, String)? = unets.contains(where: { $0.lowercased().contains("z_image") }) ? ("zimage_workflow", "z_image")
+            : unets.contains(where: { $0.lowercased().contains("moss") }) ? ("moss_workflow", "moss") : nil
+        let data = pick.map { Self.resource($0.0) } ?? Self.defaultWorkflow
+        guard var wf = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              var nodes = wf["nodes"] as? [[String: Any]] else { return [:] }
+        // keep the template's file name when it's installed, else the closest installed one
+        func choose(_ kind: String, _ wanted: String, _ hint: String) -> String {
+            let have = files.list(kind)
+            if have.contains(wanted) { return wanted }
+            return have.first(where: { $0.lowercased().contains(hint) }) ?? have.first ?? wanted
         }
+        for i in nodes.indices {
+            guard var w = nodes[i]["widgets_values"] as? [Any], let first = w.first as? String else { continue }
+            switch nodes[i]["type"] as? String {
+            case "CheckpointLoaderSimple": if let c = files.list("checkpoints").first { w[0] = c }
+            case "UNETLoader": w[0] = choose("diffusion_models", first, pick?.1 ?? "")
+            case "CLIPLoader": w[0] = choose("text_encoders", first, pick?.1 == "moss" ? "qwen35" : "qwen_3_4b")
+            case "VAELoader": w[0] = choose("vae", first, pick?.1 == "moss" ? "flux2" : "ae")
+            default: break
+            }
+            nodes[i]["widgets_values"] = w
+        }
+        wf["nodes"] = nodes
         return wf
     }
 
-    static let defaultWorkflow: Data = {
-        Bundle.module.url(forResource: "default_workflow", withExtension: "json").flatMap { try? Data(contentsOf: $0) }
-            ?? Data("{}".utf8)
-    }()
+    static func resource(_ name: String) -> Data {
+        Bundle.module.url(forResource: name, withExtension: "json").flatMap { try? Data(contentsOf: $0) } ?? Data("{}".utf8)
+    }
+
+    static let defaultWorkflow: Data = resource("default_workflow")
 
     func handle(_ req: HTTPRequest) async -> HTTPResponse {
         var path = req.path, raw = req.rawPath
