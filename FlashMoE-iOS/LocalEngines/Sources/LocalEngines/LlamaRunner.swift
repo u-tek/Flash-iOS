@@ -147,6 +147,7 @@ public actor LlamaRunner {
         var i = common
         while i < prompt.count {
             try Task.checkCancellation()
+            LocalEngineHooks.pausePoint()
             let n = min(512, prompt.count - i)
             let rc = prompt.withUnsafeMutableBufferPointer { bp in
                 llama_decode(ctx, llama_batch_get_one(bp.baseAddress! + i, Int32(n)))
@@ -182,6 +183,7 @@ public actor LlamaRunner {
             let text = Self.takeCompleteUTF8(&pending)
             if !text.isEmpty { onEvent(.text(text)) }
             generated += 1
+            LocalEngineHooks.pausePoint()
             var t = tok
             if llama_decode(ctx, llama_batch_get_one(&t, 1)) != 0 { break }
             cached.append(tok)

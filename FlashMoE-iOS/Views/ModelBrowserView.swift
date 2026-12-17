@@ -70,6 +70,20 @@ struct ModelBrowserView: View {
                 Section { ErrorNotice(text: error) }
             }
 
+            if query.isEmpty && filter == .all {
+                Section {
+                    ForEach(SuggestedModels.all) { m in
+                        NavigationLink { ModelRepoView(repo: m.repo, info: nil, onAdded: onAdded) } label: {
+                            SuggestedModelRow(model: m, fit: estimate(m.spec))
+                        }
+                    }
+                } header: {
+                    Text("Picks for this phone")
+                } footer: {
+                    Text("Families tested on real models in the app's own engines. Open one to pick a download.")
+                }
+            }
+
             Section {
                 if searching && results.isEmpty {
                     HStack { ProgressView(); Text("Searching…").foregroundStyle(.secondary) }
@@ -141,6 +155,26 @@ struct ModelBrowserView: View {
                 if !Task.isCancelled { self.error = error.localizedDescription }
             }
         }
+    }
+}
+
+struct SuggestedModelRow: View {
+    let model: SuggestedModel
+    let fit: FitEstimate
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.xs) {
+            Text(model.title).font(Theme.Typography.body.weight(.medium)).lineLimit(1)
+            Text(model.note).font(Theme.Typography.meta).foregroundStyle(.secondary).lineLimit(2)
+            HStack(spacing: Theme.Space.xs) {
+                TagPill(text: model.runtime.label)
+                TagPill(text: String(format: "%.1f GB", Double(model.weightBytes) / 1e9))
+                if model.vision { TagPill(text: "Vision", symbol: "photo") }
+                if model.tools { TagPill(text: "Tools", symbol: "wrench.and.screwdriver") }
+                FitBadge(fit: fit)
+            }
+        }
+        .padding(.vertical, Theme.Space.xxs)
     }
 }
 

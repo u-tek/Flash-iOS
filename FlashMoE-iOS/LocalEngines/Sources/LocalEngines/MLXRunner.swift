@@ -57,11 +57,29 @@ public actor MLXRunner {
                 return .user(m.content, images: m.images.map { .url($0) })
             }
         }
-        let input = UserInput(chat: chat, tools: (tools?.isEmpty ?? true) ? nil : tools)
+        let toolSpecs = (tools?.isEmpty ?? true) ? nil : tools
+        let input = UserInput(chat: chat, tools: toolSpecs)
         let lmInput = try await container.prepare(input: input)
         var params = GenerateParameters(maxTokens: options.maxTokens, temperature: options.temperature, topP: options.topP)
         params.maxKVSize = options.contextTokens
-        let stream = try await container.generate(input: lmInput, parameters: params)
+        // Generation runs in the library's own task; a logit processor is the one place it
+        // calls back between tokens, so the pause hook goes there. A model part loaded on
+        // first use (a vision tower before its first photo) only loads through
+        // ModelContainer.generate, so that one request goes that way, without pausing.
+        let hasMedia = lmInput.image != nil || lmInput.video != nil
+        let needsLoad = await container.perform { context in Self.hasUnloadedVision(context.model, hasMedia: hasMedia) }
+        let stream: AsyncStream<Generation>
+        if needsLoad {
+            stream = try await container.generate(input: lmInput, parameters: params, tools: toolSpecs)
+        } else {
+            let box = InputBox(lmInput)
+            stream = try await container.perform { context in
+                try MLXLMCommon.generate(
+                    input: box.input, parameters: params, context: context,
+                    components: GenerationComponents(logitProcessorFactory: { PauseProcessor() }),
+                    tools: toolSpecs)
+            }
+        }
         for await g in stream {
             if Task.isCancelled { break }
             switch g {
@@ -79,6 +97,13 @@ public actor MLXRunner {
                 break
             }
         }
+    }
+
+    /// Whether `input` needs a model part that hasn't loaded yet (vision on first photo).
+    static func hasUnloadedVision(_ model: any LanguageModel, hasMedia: Bool) -> Bool {
+        guard hasMedia else { return false }
+        guard let m = model as? any ModelComponentsProviding else { return false }
+        return m.onDemandComponents.contains { $0.component == .vision && !$0.isLoaded }
     }
 
     static func arguments(_ json: String) -> [String: JSONValue] {
@@ -119,4 +144,22 @@ struct TokenizerBridge: MLXLMCommon.Tokenizer {
             throw MLXLMCommon.TokenizerError.missingChatTemplate
         }
     }
+}
+
+/// Calls the app's pause hook once per generated token (before sampling it).
+struct PauseProcessor: LogitProcessor {
+    mutating func prompt(_ prompt: MLXArray) {}
+    func process(logits: MLXArray) -> MLXArray {
+        LocalEngineHooks.pausePoint()
+        return logits
+    }
+    mutating func didSample(token: MLXArray) {}
+    mutating func didEmit(token: Int) {}
+    mutating func finalizeGeneration() {}
+}
+
+/// Carries the prepared input into the container's isolation.
+final class InputBox: @unchecked Sendable {
+    let input: LMInput
+    init(_ input: LMInput) { self.input = input }
 }

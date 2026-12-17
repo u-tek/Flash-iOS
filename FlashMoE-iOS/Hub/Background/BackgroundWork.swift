@@ -11,6 +11,7 @@
 import UIKit
 import BackgroundTasks
 import ComfyEngine
+import LocalEngines
 
 final class BackgroundWork: @unchecked Sendable {
     static let shared = BackgroundWork()
@@ -56,6 +57,7 @@ final class BackgroundWork: @unchecked Sendable {
             self?.setGPUAllowed(true)
         }
         EngineHooks.pausePoint = { BackgroundWork.pausePoint() }
+        LocalEngineHooks.pausePoint = { BackgroundWork.pausePoint() }
     }
 
     var isPaused: Bool { cond.lock(); defer { cond.unlock() }; return !gpuAllowed }

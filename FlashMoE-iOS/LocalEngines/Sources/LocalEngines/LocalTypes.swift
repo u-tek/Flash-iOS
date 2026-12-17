@@ -55,3 +55,10 @@ public struct LocalEngineError: Error, LocalizedError, Sendable {
     public init(_ message: String) { self.message = message }
     public var errorDescription: String? { message }
 }
+
+/// Set by the app: called between tokens (and between prompt chunks for GGUF). It may
+/// block: the app holds GPU work there while it is in the background, where iOS
+/// doesn't allow it.
+public enum LocalEngineHooks {
+    nonisolated(unsafe) public static var pausePoint: () -> Void = {}
+}

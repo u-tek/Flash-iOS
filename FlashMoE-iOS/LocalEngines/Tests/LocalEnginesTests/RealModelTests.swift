@@ -18,6 +18,14 @@ import ImageIO
 import UniformTypeIdentifiers
 @testable import LocalEngines
 
+/// Counts calls to the engines' background pause hook.
+final class PauseCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var n = 0
+    func hit() { lock.lock(); n += 1; lock.unlock() }
+    var count: Int { lock.lock(); defer { lock.unlock() }; return n }
+}
+
 /// Collects streamed events (the runners call back synchronously).
 final class Collected: @unchecked Sendable {
     private let lock = NSLock()
@@ -73,13 +81,17 @@ final class RealModelTests: XCTestCase {
     func testMLXText() async throws {
         _ = try await mlxModel()
         let c = Collected()
+        let pauses = PauseCounter()
+        LocalEngineHooks.pausePoint = { pauses.hit() }
+        defer { LocalEngineHooks.pausePoint = {} }
         try await MLXRunner.shared.generate(
             [LocalMessage(role: "system", content: "You are a helpful assistant."),
              LocalMessage(role: "user", content: "What is the capital of France? Answer with one word.")],
             tools: nil, options: Self.greedy) { c.add($0) }
-        print("CHECK mlx text: \(c.summary)")
+        print("CHECK mlx text: \(c.summary) | pause hook calls: \(pauses.count)")
         XCTAssertTrue(answer(c).contains("paris"), "MLX text answer should name Paris: \(c.summary)")
         XCTAssertGreaterThan(c.tokensPerSecond, 0)
+        XCTAssertGreaterThan(pauses.count, 0, "MLX generation should call the background pause hook")
     }
 
     func testMLXFollowUp() async throws {
@@ -169,8 +181,12 @@ final class RealModelTests: XCTestCase {
 
         let first = [LocalMessage(role: "user", content: "What is the capital of France? Answer with one word.")]
         let c = Collected()
+        let pauses = PauseCounter()
+        LocalEngineHooks.pausePoint = { pauses.hit() }
         try await LlamaRunner.shared.generate(first, options: Self.greedy) { c.add($0) }
-        print("CHECK gguf text: \(c.summary)")
+        LocalEngineHooks.pausePoint = {}
+        print("CHECK gguf text: \(c.summary) | pause hook calls: \(pauses.count)")
+        XCTAssertGreaterThan(pauses.count, 0, "GGUF generation should call the background pause hook")
         XCTAssertTrue(answer(c).contains("paris"), "GGUF answer should name Paris: \(c.summary)")
 
         // a follow-up reuses the KV cache for the shared start of the chat
