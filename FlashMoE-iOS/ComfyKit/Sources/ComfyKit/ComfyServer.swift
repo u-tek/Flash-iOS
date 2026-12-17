@@ -17,6 +17,9 @@ public final class ComfyServer: HTTPApp, @unchecked Sendable {
     public var freeMemory: () -> Int64 = { 0 }
     /// /free and "Unload models": release engine memory beyond the cached results.
     public var onFree: () -> Void = {}
+    /// Settings the frontend sees until the user changes them (first run: straight to
+    /// the default workflow instead of the template browser).
+    public var defaultSettings: [String: Any] = ["Comfy.TutorialCompleted": true]
 
     let executor: Executor
     let queue = PromptQueue()
@@ -514,7 +517,7 @@ public final class ComfyServer: HTTPApp, @unchecked Sendable {
             "system": ["os": "ios", "ram_total": total, "ram_free": free, "comfyui_version": "0.4.0-phone",
                        "python_version": "none (Swift)", "pytorch_version": "none (MLX)", "embedded_python": false,
                        "argv": [String](), "required_frontend_version": "", "installed_templates_version": "",
-                       "required_templates_version": "", "comfy_package_versions": [String: Any](),
+                       "required_templates_version": "", "comfy_package_versions": [Any](),
                        "deploy_environment": "local"] as [String: Any],
             "devices": [["name": deviceName, "type": "mps", "index": 0, "vram_total": total, "vram_free": free,
                          "torch_vram_total": total, "torch_vram_free": free] as [String: Any]],
@@ -527,8 +530,8 @@ public final class ComfyServer: HTTPApp, @unchecked Sendable {
 
     private func settings() -> [String: Any] {
         guard let d = try? Data(contentsOf: settingsFile),
-              let j = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { return [:] }
-        return j
+              let j = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { return defaultSettings }
+        return defaultSettings.merging(j) { _, stored in stored }
     }
 
     private func saveSettings(_ s: [String: Any]) {
