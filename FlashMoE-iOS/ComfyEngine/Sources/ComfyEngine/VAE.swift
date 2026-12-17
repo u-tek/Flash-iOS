@@ -110,8 +110,11 @@ public final class LDMVAE {
         } else {
             encoder = nil
         }
-        quantConv = try (store.has(p + "quant_conv.weight") ? store.conv(p + "quant_conv") : nil)
-        postQuantConv = try (store.has(p + "post_quant_conv.weight") ? store.conv(p + "post_quant_conv") : nil)
+        // top level (ComfyUI's names) or inside encoder/decoder (flux2-vae.safetensors)
+        let qc = [p + "quant_conv", p + "encoder.quant_conv"].first { store.has($0 + ".weight") }
+        let pqc = [p + "post_quant_conv", p + "decoder.post_quant_conv"].first { store.has($0 + ".weight") }
+        quantConv = try qc.map { try store.conv($0) }
+        postQuantConv = try pqc.map { try store.conv($0) }
         bnMean = store.optional(p + "bn.running_mean")?.asType(.float32)
         bnVar = store.optional(p + "bn.running_var")?.asType(.float32)
 

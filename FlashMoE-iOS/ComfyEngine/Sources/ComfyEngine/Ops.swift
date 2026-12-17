@@ -6,6 +6,9 @@ import MLX
 @inline(__always) func silu(_ x: MLXArray) -> MLXArray { x * sigmoid(x) }
 
 /// torch.nn.functional.gelu (exact, erf form).
+/// torch softplus (log(1 + eˣ)), stable for large x.
+@inline(__always) func softplus(_ x: MLXArray) -> MLXArray { logAddExp(x, MLXArray.zeros(like: x)) }
+
 @inline(__always) func gelu(_ x: MLXArray) -> MLXArray {
     0.5 * x * (1 + erf(x * Float(1.0 / 2.0.squareRoot())))
 }

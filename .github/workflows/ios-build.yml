@@ -7,8 +7,8 @@ name: iOS build check
 on:
   push:
     branches: ['**']
-    # ComfyKit is tested on its own (comfykit-test.yml) until the app uses it
-    paths: ['FlashMoE-iOS/**', '!FlashMoE-iOS/ComfyKit/**', 'metal_infer/**', '.github/workflows/ios-build.yml']
+    # ComfyKit and ComfyEngine are tested on their own (comfykit-test.yml, comfyengine-test.yml) until the app uses them
+    paths: ['FlashMoE-iOS/**', '!FlashMoE-iOS/ComfyKit/**', '!FlashMoE-iOS/ComfyEngine/**', 'metal_infer/**', '.github/workflows/ios-build.yml']
   pull_request:
   workflow_dispatch:
 

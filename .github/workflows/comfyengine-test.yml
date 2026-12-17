@@ -1,7 +1,7 @@
 name: ComfyEngine test
 
 # The phone's image engine against ComfyUI's own code: tiny random-weight
-# Z-Image models run through ComfyUI on Linux (CPU, float32) to make reference
+# Z-Image and MOSS-Image models run through ComfyUI on Linux (CPU, float32) to make reference
 # tensors, then the MLX Swift engine runs the same weights on a Mac's GPU and
 # must match. Free on a public repo.
 
@@ -21,7 +21,7 @@ env:
 jobs:
   reference:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -40,12 +40,24 @@ jobs:
           for f in tokenizer.json tokenizer_config.json; do
             curl -sfL -o "$RUNNER_TEMP/tok/$f" "https://huggingface.co/Qwen/Qwen3-4B/resolve/main/$f"
           done
-      - name: Reference tensors
+      - name: Qwen3.5 tokenizer (the one the phone downloads with MOSS-Image's text encoder)
+        run: |
+          mkdir -p "$RUNNER_TEMP/tok35"
+          for f in tokenizer.json tokenizer_config.json; do
+            curl -sfL -o "$RUNNER_TEMP/tok35/$f" "https://huggingface.co/mlx-community/Qwen3.5-9B-4bit/resolve/main/$f"
+          done
+      - name: Reference tensors (Z-Image)
         run: python tools/comfy/reference_zimage.py "$RUNNER_TEMP/ComfyUI" "$RUNNER_TEMP/tok" "$RUNNER_TEMP/zimage-ref"
+      - name: Reference tensors (MOSS-Image)
+        run: python tools/comfy/reference_moss.py "$RUNNER_TEMP/ComfyUI" "$RUNNER_TEMP/tok35" "$RUNNER_TEMP/moss-ref"
       - uses: actions/upload-artifact@v4
         with:
           name: zimage-ref
           path: ${{ runner.temp }}/zimage-ref
+      - uses: actions/upload-artifact@v4
+        with:
+          name: moss-ref
+          path: ${{ runner.temp }}/moss-ref
 
   engine:
     needs: reference
@@ -62,10 +74,15 @@ jobs:
         with:
           name: zimage-ref
           path: ${{ runner.temp }}/zimage-ref
+      - uses: actions/download-artifact@v4
+        with:
+          name: moss-ref
+          path: ${{ runner.temp }}/moss-ref
       - name: Engine vs ComfyUI
         working-directory: FlashMoE-iOS/ComfyEngine
         env:
           TEST_RUNNER_COMFYENGINE_REF: ${{ runner.temp }}/zimage-ref
+          TEST_RUNNER_COMFYENGINE_MOSS_REF: ${{ runner.temp }}/moss-ref
         run: |
           set -o pipefail
           xcodebuild test -scheme ComfyEngine -destination 'platform=macOS' \

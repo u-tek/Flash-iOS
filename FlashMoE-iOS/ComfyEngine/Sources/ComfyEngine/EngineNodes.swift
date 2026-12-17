@@ -1,0 +1,432 @@
+// The model nodes of ComfyUI, backed by this engine, for Z-Image and
+// MOSS-Image workflows: UNETLoader, CLIPLoader, VAELoader, CLIPTextEncode,
+// ConditioningZeroOut, EmptySD3LatentImage / EmptyFlux2LatentImage /
+// EmptyLatentImage, ModelSamplingAuraFlow, KSampler, KSamplerAdvanced,
+// VAEDecode, VAEEncode. Same inputs, outputs and behaviour as ComfyUI's.
+//
+// Loaders hand out light handles; weights load when a node first needs them,
+// and only one big model (a text encoder or a diffusion model) stays in memory
+// at a time, which is what lets a 12 GB phone run a 6B image model.
+import ComfyKit
+import Foundation
+import MLX
+
+// MARK: - Values passed between nodes
+
+/// MODEL: a diffusion model file and its sampling settings (ModelSampling* nodes change them).
+public final class ModelHandle: @unchecked Sendable {
+    public let file: URL
+    public let arch: ImageModelArch
+    public var shift: Float
+    public var multiplier: Float
+
+    init(file: URL, arch: ImageModelArch) {
+        self.file = file
+        self.arch = arch
+        shift = arch.defaultShift
+        multiplier = 1.0
+    }
+
+    func with(shift: Float, multiplier: Float) -> ModelHandle {
+        let m = ModelHandle(file: file, arch: arch)
+        m.shift = shift
+        m.multiplier = multiplier
+        return m
+    }
+}
+
+/// CLIP: a text encoder file.
+public final class TextEncoderHandle: @unchecked Sendable {
+    public let file: URL
+    public let arch: ImageModelArch
+    init(file: URL, arch: ImageModelArch) { self.file = file; self.arch = arch }
+}
+
+/// VAE.
+public final class VAEHandle: @unchecked Sendable {
+    public let file: URL
+    init(file: URL) { self.file = file }
+}
+
+/// CONDITIONING: ComfyUI's list of (tensor, options); here the text encoder's hidden states.
+public struct Conditioning: @unchecked Sendable {
+    public var hidden: MLXArray   // [1, L, D] float32
+}
+
+/// LATENT: {"samples": [B, C, H, W]}.
+public struct Latent: @unchecked Sendable {
+    public var samples: MLXArray
+    /// Pixels per latent cell of the latent's own format.
+    public var downscale: Int
+}
+
+public enum ImageModelArch: String, Sendable {
+    case zImage = "Z-Image"
+    case mossImage = "MOSS-Image"
+
+    var defaultShift: Float { self == .zImage ? 3.0 : 5.0 }
+    var latentFormat: LatentFormat { self == .zImage ? .flux : .flux2 }
+}
+
+// MARK: - Model memory
+
+/// Keeps loaded weights between runs; one big model at a time.
+public final class EngineModels: @unchecked Sendable {
+    public static let shared = EngineModels()
+    public var dtype: DType = .bfloat16
+    let lock = NSLock()
+
+    private var dit: (URL, AnyObject)?
+    private var textEncoder: (URL, AnyObject)?
+    private var vae: (URL, LDMVAE)?
+
+    /// Frees everything (memory warning, leaving the ComfyUI screen).
+    public func unloadAll() {
+        lock.lock(); defer { lock.unlock() }
+        dit = nil; textEncoder = nil; vae = nil
+        Memory.clearCache()
+    }
+
+    func diffusionModel(_ h: ModelHandle) throws -> AnyObject {
+        lock.lock(); defer { lock.unlock() }
+        if let d = dit, d.0 == h.file { return d.1 }
+        dit = nil
+        textEncoder = nil
+        Memory.clearCache()
+        let store = try WeightStore(files: Self.shards(of: h.file), dtype: dtype)
+        let model: AnyObject
+        switch h.arch {
+        case .zImage: model = try ZImageDiT(store: store)
+        case .mossImage: model = try MOSSImageDiT(store: store)
+        }
+        dit = (h.file, model)
+        return model
+    }
+
+    func textEncoder(_ h: TextEncoderHandle) async throws -> AnyObject {
+        if let t = locked({ textEncoder }), t.0 == h.file { return t.1 }
+        locked { dit = nil; textEncoder = nil }
+        Memory.clearCache()
+        let support = try Self.supportFolder(for: h.file)
+        let model: AnyObject
+        let files = Self.shards(of: h.file)
+        switch h.arch {
+        case .zImage: model = try await ZImageTextEncoder(weights: files, support: support, dtype: dtype)
+        case .mossImage: model = try await MOSSImageTextEncoder(weights: files, support: support, dtype: dtype)
+        }
+        locked { textEncoder = (h.file, model) }
+        return model
+    }
+
+    func vaeModel(_ h: VAEHandle) throws -> LDMVAE {
+        lock.lock(); defer { lock.unlock() }
+        if let v = vae, v.0 == h.file { return v.1 }
+        let v = try LDMVAE(file: h.file, dtype: dtype)
+        vae = (h.file, v)
+        return v
+    }
+
+    private func locked<T>(_ f: () -> T) -> T {
+        lock.lock(); defer { lock.unlock() }
+        return f()
+    }
+
+    /// All shards of a sharded checkpoint (`model-00001-of-00002.safetensors` → both files),
+    /// or just the file.
+    static func shards(of file: URL) -> [URL] {
+        let name = file.lastPathComponent
+        guard let r = name.range(of: #"-\d+-of-\d+\.safetensors$"#, options: .regularExpression) else { return [file] }
+        let stem = String(name[..<r.lowerBound])
+        let ofPart = name[r].split(separator: "-").dropFirst(2).joined(separator: "-")  // "00002.safetensors"
+        let dir = file.deletingLastPathComponent()
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+        let found = names.filter { $0.hasPrefix(stem + "-") && $0.hasSuffix("-of-" + ofPart) }.sorted()
+        return found.isEmpty ? [file] : found.map { dir.appendingPathComponent($0) }
+    }
+
+    /// Where a text encoder's config.json and tokenizer live: a folder named like the
+    /// file (`qwen_3_4b_mlx_4bit/` next to `qwen_3_4b_mlx_4bit.safetensors`), or the
+    /// file's own folder.
+    static func supportFolder(for file: URL) throws -> URL {
+        let fm = FileManager.default
+        let sidecar = file.deletingPathExtension()
+        for dir in [sidecar, file.deletingLastPathComponent()] {
+            if fm.fileExists(atPath: dir.appendingPathComponent("tokenizer.json").path) { return dir }
+        }
+        throw NodeError("The text encoder \(file.lastPathComponent) has no tokenizer next to it (expected \(sidecar.lastPathComponent)/tokenizer.json). Download it again from the model list.")
+    }
+
+    /// Which image model a diffusion model file is, from its tensor names (no weights read).
+    static func arch(ofDiffusionModel file: URL) throws -> ImageModelArch {
+        let keys = try SafetensorsHeader.keys(of: file)
+        let strip = { (k: String) in k.hasPrefix("model.diffusion_model.") ? String(k.dropFirst(22)) : k }
+        let names = Set(keys.map(strip))
+        if names.contains("x_embedder.weight") && names.contains("cap_embedder.1.weight") { return .zImage }
+        if names.contains("video_embedder.weight") || names.contains("final_linear_video.weight") { return .mossImage }
+        throw NodeError("\(file.lastPathComponent) isn't a model this phone can run yet (Z-Image and MOSS-Image are supported).")
+    }
+}
+
+/// Reads tensor names from a safetensors header.
+enum SafetensorsHeader {
+    static func keys(of file: URL) throws -> [String] {
+        let fh = try FileHandle(forReadingFrom: file)
+        defer { try? fh.close() }
+        guard let lenData = try fh.read(upToCount: 8), lenData.count == 8 else { throw NodeError("\(file.lastPathComponent) is not a safetensors file.") }
+        let n = lenData.withUnsafeBytes { $0.loadUnaligned(as: UInt64.self) }
+        guard n < 100_000_000, let header = try fh.read(upToCount: Int(n)),
+              let json = try JSONSerialization.jsonObject(with: header) as? [String: Any] else {
+            throw NodeError("\(file.lastPathComponent) has a damaged header (incomplete download?).")
+        }
+        return json.keys.filter { $0 != "__metadata__" }
+    }
+}
+
+// MARK: - Nodes
+
+public enum EngineNodes {
+    public static let samplers = SamplerName.supported.map(\.rawValue)
+    public static let schedulers = Scheduler.supported.map(\.rawValue)
+
+    public static func register(on r: NodeRegistry, models: EngineModels = .shared) {
+        r.register("UNETLoader", definition: unetLoaderDef) { run in
+            let name = try run.string("unet_name")
+            guard let url = run.files.modelPath("diffusion_models", name) else { throw NodeError("Model not found: \(name)") }
+            return NodeResult([ModelHandle(file: url, arch: try EngineModels.arch(ofDiffusionModel: url))])
+        }
+        r.register("CLIPLoader", definition: clipLoaderDef) { run in
+            let name = try run.string("clip_name")
+            guard let url = run.files.modelPath("text_encoders", name) else { throw NodeError("Text encoder not found: \(name)") }
+            let type = try run.string("type")
+            let arch: ImageModelArch
+            switch type {
+            case "lumina2": arch = .zImage
+            case "moss_image": arch = .mossImage
+            default: throw NodeError("Load CLIP: type \(type) isn't supported on the phone. Use lumina2 (Z-Image) or moss_image.")
+            }
+            return NodeResult([TextEncoderHandle(file: url, arch: arch)])
+        }
+        r.register("VAELoader") { run in
+            let name = try run.string("vae_name")
+            guard let url = run.files.modelPath("vae", name) else { throw NodeError("VAE not found: \(name)") }
+            return NodeResult([VAEHandle(file: url)])
+        }
+        r.register("CLIPTextEncode") { run in
+            let clip = try run.value("clip", as: TextEncoderHandle.self)
+            let text = try run.string("text")
+            let te = try await models.textEncoder(clip)
+            try run.checkInterrupted()
+            let hidden: MLXArray
+            if let z = te as? ZImageTextEncoder { hidden = z.encode(text) }
+            else if let m = te as? MOSSImageTextEncoder { hidden = m.encode(text) }
+            else { throw NodeError("Unknown text encoder") }
+            eval(hidden)
+            return NodeResult([Conditioning(hidden: hidden)])
+        }
+        r.register("ConditioningZeroOut") { run in
+            let c = try run.value("conditioning", as: Conditioning.self)
+            return NodeResult([Conditioning(hidden: MLXArray.zeros(like: c.hidden))])
+        }
+        r.register("EmptySD3LatentImage", definition: emptyLatentDef("EmptySD3LatentImage", "EmptySD3LatentImage", "latent/sd3")) { run in
+            NodeResult([try emptyLatent(run, channels: 16, downscale: 8)])
+        }
+        r.register("EmptyFlux2LatentImage", definition: emptyLatentDef("EmptyFlux2LatentImage", "Empty Flux 2 Latent", "latent/flux")) { run in
+            NodeResult([try emptyLatent(run, channels: 128, downscale: 16)])
+        }
+        r.register("EmptyLatentImage") { run in
+            NodeResult([try emptyLatent(run, channels: 4, downscale: 8)])
+        }
+        r.register("ModelSamplingAuraFlow", definition: modelSamplingAuraFlowDef) { run in
+            let m = try run.value("model", as: ModelHandle.self)
+            return NodeResult([m.with(shift: Float(try run.double("shift")), multiplier: 1.0)])
+        }
+        r.register("KSampler") { run in
+            var ks = KSampler(steps: try run.int("steps"), cfg: Float(try run.double("cfg")),
+                              sampler: try sampler(run), scheduler: try scheduler(run), seed: try run.uint64("seed"))
+            ks.denoise = Float(try run.double("denoise"))
+            return NodeResult([try await sample(run, ks, models: models)])
+        }
+        r.register("KSamplerAdvanced") { run in
+            var ks = KSampler(steps: try run.int("steps"), cfg: Float(try run.double("cfg")),
+                              sampler: try sampler(run), scheduler: try scheduler(run), seed: try run.uint64("noise_seed"))
+            ks.addNoise = try run.string("add_noise") != "disable"
+            ks.startStep = try run.int("start_at_step")
+            ks.lastStep = try run.int("end_at_step")
+            ks.forceFullDenoise = try run.string("return_with_leftover_noise") != "enable"
+            return NodeResult([try await sample(run, ks, models: models)])
+        }
+        r.register("VAEDecode") { run in
+            let latent = try run.value("samples", as: Latent.self)
+            let vae = try models.vaeModel(try run.value("vae", as: VAEHandle.self))
+            var images: [ComfyImage] = []
+            for b in 0..<latent.samples.dim(0) {
+                let img = try vae.decode(latent.samples[b..<(b + 1)], afterLevel: { _ in try run.checkInterrupted() })
+                images.append(comfyImage(img[0]))
+            }
+            return NodeResult([images])
+        }
+        r.register("VAEEncode") { run in
+            let pixels = try run.images("pixels")
+            let vae = try models.vaeModel(try run.value("vae", as: VAEHandle.self))
+            var parts: [MLXArray] = []
+            for p in pixels {
+                // ComfyUI crops to a multiple of the VAE's downscale
+                let w = p.width / vae.downscale * vae.downscale, h = p.height / vae.downscale * vae.downscale
+                guard w > 0, h > 0 else { throw NodeError("VAE Encode: the picture is too small.") }
+                parts.append(try vae.encode(pixelArray(p, width: w, height: h)))
+            }
+            return NodeResult([Latent(samples: concatenated(parts, axis: 0), downscale: vae.downscale)])
+        }
+
+        r.setChoices("KSampler", input: "sampler_name", samplers, default: "res_multistep")
+        r.setChoices("KSampler", input: "scheduler", schedulers, default: "simple")
+        r.setChoices("KSamplerAdvanced", input: "sampler_name", samplers, default: "res_multistep")
+        r.setChoices("KSamplerAdvanced", input: "scheduler", schedulers, default: "simple")
+    }
+
+    static func sampler(_ run: NodeRun) throws -> SamplerName {
+        let s = try run.string("sampler_name")
+        guard let v = SamplerName(rawValue: s) else { throw NodeError("Sampler \(s) isn't available on the phone. Use one of: \(samplers.joined(separator: ", ")).") }
+        return v
+    }
+
+    static func scheduler(_ run: NodeRun) throws -> Scheduler {
+        let s = try run.string("scheduler")
+        guard let v = Scheduler(rawValue: s), Scheduler.supported.contains(v) else {
+            throw NodeError("Scheduler \(s) isn't available on the phone. Use one of: \(schedulers.joined(separator: ", ")).")
+        }
+        return v
+    }
+
+    static func emptyLatent(_ run: NodeRun, channels: Int, downscale: Int) throws -> Latent {
+        let w = try run.int("width"), h = try run.int("height"), b = try run.int("batch_size")
+        return Latent(samples: MLXArray.zeros([b, channels, h / downscale, w / downscale]), downscale: downscale)
+    }
+
+    static func sample(_ run: NodeRun, _ ks: KSampler, models: EngineModels) async throws -> Latent {
+        let handle = try run.value("model", as: ModelHandle.self)
+        let positive = try run.value("positive", as: Conditioning.self)
+        let negative = try run.value("negative", as: Conditioning.self)
+        var latent = try run.value("latent_image", as: Latent.self)
+        let format = handle.arch.latentFormat
+
+        // comfy.sample.fix_empty_latent_channels: an empty latent of another model's shape
+        // becomes an empty latent of this model's shape for the same picture size
+        if latent.samples.dim(1) != format.channels || latent.downscale != format.downscale {
+            guard latent.samples.abs().max().item(Float.self) == 0 else {
+                throw NodeError("This latent was made for a different model (\(latent.samples.dim(1)) channels; \(handle.arch.rawValue) uses \(format.channels)).")
+            }
+            let s = latent.samples.shape
+            let h = s[2] * latent.downscale / format.downscale, w = s[3] * latent.downscale / format.downscale
+            latent = Latent(samples: MLXArray.zeros([s[0], format.channels, h, w]), downscale: format.downscale)
+        }
+
+        let model = try models.diffusionModel(handle)
+        let ms = FlowSampling(shift: handle.shift, multiplier: handle.multiplier)
+        let callback: (StepInfo) throws -> Void = { info in
+            try run.checkInterrupted()
+            run.progress(info.step + 1, info.total, preview(info.denoised, format: format))
+        }
+        let cancel: (Int) throws -> Void = { _ in try run.checkInterrupted() }
+        // The batch is sampled in lockstep like ComfyUI (one noise tensor for the whole batch);
+        // the model runs one picture at a time.
+        func perImage(_ x: MLXArray, _ f: (MLXArray) throws -> MLXArray) rethrows -> MLXArray {
+            if x.dim(0) == 1 { return try f(x) }
+            return concatenated(try (0..<x.dim(0)).map { try f(x[$0..<($0 + 1)]) }, axis: 0)
+        }
+        let out: MLXArray
+        if let z = model as? ZImageDiT {
+            let pos = z.caption(positive.hidden), neg = z.caption(negative.hidden)
+            out = try ks.sample(latent: latent.samples, format: format, ms: ms, model: { x, t, isPos in
+                try perImage(x) { try z.forward($0, timestep: t, caption: isPos ? pos : neg, afterBlock: cancel) }
+            }, callback: callback)
+        } else if let m = model as? MOSSImageDiT {
+            let pos = m.text(positive.hidden), neg = m.text(negative.hidden)
+            out = try ks.sample(latent: latent.samples, format: format, ms: ms, model: { x, t, isPos in
+                try perImage(x) { try m.forward($0, timestep: t, text: isPos ? pos : neg, afterBlock: cancel) }
+            }, callback: callback)
+        } else {
+            throw NodeError("Unknown diffusion model")
+        }
+        return Latent(samples: out, downscale: format.downscale)
+    }
+
+    /// Live preview from the denoised latent (ComfyUI's Latent2RGB previewer).
+    static func preview(_ denoised: MLXArray, format: LatentFormat) -> ComfyImage? {
+        var x = denoised[0].asType(.float32)   // [C, h, w]
+        let factors: [Float]
+        if format.channels == 128 {
+            let c = x.dim(0), h = x.dim(1), w = x.dim(2)
+            x = x.reshaped([c / 4, 2, 2, h, w]).transposed(0, 3, 1, 4, 2).reshaped([c / 4, h * 2, w * 2])
+            factors = PreviewFactors.flux2
+        } else if format.channels == 16 {
+            factors = PreviewFactors.flux
+        } else {
+            return nil
+        }
+        let c = x.dim(0), h = x.dim(1), w = x.dim(2)
+        let m = MLXArray(factors, [c, 3])
+        let bias = MLXArray([-0.0329, -0.0718, -0.0851] as [Float])
+        let rgb = clip((matmul(x.reshaped([c, h * w]).T, m) + bias + 1) / 2, min: 0, max: 1)
+        return ComfyImage(width: w, height: h, pixels: rgb.asArray(Float.self))
+    }
+
+    static func comfyImage(_ img: MLXArray) -> ComfyImage {
+        let h = img.dim(0), w = img.dim(1)
+        return ComfyImage(width: w, height: h, pixels: img.asType(.float32).asArray(Float.self))
+    }
+
+    static func pixelArray(_ p: ComfyImage, width: Int, height: Int) -> MLXArray {
+        let full = MLXArray(p.pixels, [1, p.height, p.width, 3])
+        if width == p.width && height == p.height { return full }
+        // center crop like comfy's VAEEncode (crops (x % 8) // 2 from each side)
+        let x0 = (p.width - width) / 2, y0 = (p.height - height) / 2
+        return full[0..., y0..<(y0 + height), x0..<(x0 + width), 0...]
+    }
+
+    // MARK: Definitions ComfyKit doesn't bundle (from ComfyUI's nodes.py / comfy_extras)
+
+    static func def(_ name: String, display: String, category: String, required: [(String, [Any])],
+                    optional: [(String, [Any])] = [], outputs: [String], outputNames: [String]? = nil) -> [String: Any] {
+        var input: [String: Any] = ["required": Dictionary(uniqueKeysWithValues: required)]
+        var order: [String: Any] = ["required": required.map(\.0)]
+        if !optional.isEmpty {
+            input["optional"] = Dictionary(uniqueKeysWithValues: optional)
+            order["optional"] = optional.map(\.0)
+        }
+        return ["input": input, "input_order": order, "is_input_list": false, "output": outputs,
+                "output_is_list": outputs.map { _ in false }, "output_name": outputNames ?? outputs,
+                "name": name, "display_name": display, "description": "", "python_module": "nodes",
+                "category": category, "output_node": false, "has_intermediate_output": false, "search_aliases": []]
+    }
+
+    static let unetLoaderDef = def("UNETLoader", display: "Load Diffusion Model", category: "advanced/loaders",
+        required: [("unet_name", [["__LIST__diffusion_models"]]),
+                   ("weight_dtype", [["default"], ["advanced": true]])],
+        outputs: ["MODEL"])
+
+    static let clipLoaderDef = def("CLIPLoader", display: "Load CLIP", category: "advanced/loaders",
+        required: [("clip_name", [["__LIST__text_encoders"]]),
+                   ("type", [["lumina2", "moss_image"]])],
+        optional: [("device", [["default"], ["advanced": true]])],
+        outputs: ["CLIP"])
+
+    static func emptyLatentDef(_ name: String, _ display: String, _ category: String) -> [String: Any] {
+        def(name, display: display, category: category,
+            required: [("width", ["INT", ["default": 1024, "min": 16, "max": 16384, "step": 16]]),
+                       ("height", ["INT", ["default": 1024, "min": 16, "max": 16384, "step": 16]]),
+                       ("batch_size", ["INT", ["default": 1, "min": 1, "max": 64]])],
+            outputs: ["LATENT"])
+    }
+
+    static let modelSamplingAuraFlowDef = def("ModelSamplingAuraFlow", display: "ModelSamplingAuraFlow", category: "advanced/model",
+        required: [("model", ["MODEL"]),
+                   ("shift", ["FLOAT", ["default": 1.73, "min": 0.0, "max": 100.0, "step": 0.01]])],
+        outputs: ["MODEL"])
+}
+
+/// ComfyUI's latent_rgb_factors (latent_formats.py), rows of 3 per latent channel.
+enum PreviewFactors {
+    static let flux: [Float] = [-0.0346, 0.0244, 0.0681, 0.0034, 0.021, 0.0687, 0.0275, -0.0668, -0.0433, -0.0174, 0.016, 0.0617, 0.0859, 0.0721, 0.0329, 0.0004, 0.0383, 0.0115, 0.0405, 0.0861, 0.0915, -0.0236, -0.0185, -0.0259, -0.0245, 0.025, 0.118, 0.1008, 0.0755, -0.0421, -0.0515, 0.0201, 0.0011, 0.0428, -0.0012, -0.0036, 0.0817, 0.0765, 0.0749, -0.1264, -0.0522, -0.1103, -0.028, -0.0881, -0.0499, -0.1262, -0.0982, -0.0778]
+    static let flux2: [Float] = [0.0058, 0.0113, 0.0073, 0.0495, 0.0443, 0.0836, -0.0099, 0.0096, 0.0644, 0.2144, 0.3009, 0.3652, 0.0166, -0.0039, -0.0054, 0.0157, 0.0103, -0.016, -0.0398, 0.0902, -0.0235, -0.0052, 0.0095, 0.0109, -0.3527, -0.2712, -0.1666, -0.0301, -0.0356, -0.018, -0.0107, 0.0078, 0.0013, 0.0746, 0.009, -0.0941, 0.0156, 0.0169, 0.007, -0.0034, -0.004, -0.0114, 0.0032, 0.0181, 0.008, -0.0939, -0.0008, 0.0186, 0.0018, 0.0043, 0.0104, 0.0284, 0.0056, -0.0127, -0.0024, -0.0022, -0.003, 0.1207, -0.0026, 0.0065, 0.0128, 0.0101, 0.0142, 0.0137, -0.0072, -0.0007, 0.0095, 0.0092, -0.0059, 0.0, -0.0077, -0.0049, -0.0465, -0.0204, -0.0312, 0.0095, 0.0012, -0.0066, 0.029, -0.0034, 0.0025, 0.022, 0.0169, -0.0048, -0.0332, -0.0457, -0.0468, -0.0085, 0.0389, 0.0609, -0.0076, 0.0003, -0.0043, -0.0111, -0.046, -0.0614]
+}
