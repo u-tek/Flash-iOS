@@ -69,6 +69,16 @@ static int load(FlashMoEContext *ctx, const char *model) {
     return rc;
 }
 
+// Saved prompt-header states (FlashMoEEngine's prompt prefix cache).
+static int prefix_files(void) {
+    NSString *caches = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject;
+    NSString *dir = [caches stringByAppendingPathComponent:@"FlashMoEPrefix"];
+    int n = 0;
+    for (NSString *f in [[NSFileManager defaultManager] contentsOfDirectoryAtPath:dir error:nil])
+        if ([f.pathExtension isEqualToString:@"fmpc"]) n++;
+    return n;
+}
+
 int main(int argc, char **argv) {
     @autoreleasepool {
         if (argc < 3) {
@@ -93,6 +103,7 @@ int main(int argc, char **argv) {
         if (argc > 3)
             CHECK(flashmoe_validate_model(argv[3]) != 0, "validate: model with a missing n-gram file rejected");
 
+        flashmoe_clear_prefix_cache();   // start without saved prompt states
         FlashMoEContext *ctx = flashmoe_create();
         CHECK(load(ctx, model) == 0, "load: %s", flashmoe_last_error(ctx));
 
@@ -108,6 +119,7 @@ int main(int argc, char **argv) {
         print_gen("turn 1", &a);
         CHECK(r == n1 && a.n == n1, "generate: %d tokens (want %d)", a.n, n1);
         CHECK(flashmoe_turn_count(ctx) == 1, "turn count after turn 1: %d", flashmoe_turn_count(ctx));
+        CHECK(prefix_files() == 1, "prompt cache: %d saved state(s) after turn 1 (want 1: the system turn)", prefix_files());
 
         // 2. follow-up that reuses the cached state
         Gen b = {0};
@@ -128,7 +140,7 @@ int main(int argc, char **argv) {
         Gen d = {0};
         flashmoe_generate(ctx, prompt, n1, on_token, &d);
         print_gen("after reset", &d);
-        CHECK(same(&a, &d), "reset: same tokens as turn 1");
+        CHECK(same(&a, &d), "reset: same tokens as turn 1 (system turn restored from the prompt cache)");
 
         // 4b. turn 2 again, written out in full (the raw continuation the hub's tool
         // loop uses): must repeat turn 2 exactly
@@ -145,7 +157,7 @@ int main(int argc, char **argv) {
         Gen e = {0};
         flashmoe_generate(ctx, prompt, n1, on_token, &e);
         print_gen("after reload", &e);
-        CHECK(same(&a, &e), "reload: same tokens as turn 1");
+        CHECK(same(&a, &e), "reload: same tokens as turn 1 (prompt cache read back after reload)");
         flashmoe_unload(ctx);
 
         // 6. a model directory with an n-gram file missing must fail to load cleanly

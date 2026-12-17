@@ -63,6 +63,7 @@ struct FlashMoEContext {
     int last_token;                // last sampled token of the previous turn: shown to the
                                    // user but never fed through the model (-1 = none)
     Utf8Stream utf8;               // holds back half a UTF-8 character between tokens
+    uint64_t prefix_key;           // identifies model files + expert variant for the prompt cache
 
     // Generation stats
     double tokens_per_second;
@@ -73,6 +74,8 @@ struct FlashMoEContext {
     // Error state
     char last_error[512];
 };
+
+static uint64_t prefix_model_key(const char *model_path, const FlashMoEConfig *config);
 
 // ============================================================================
 // Shader loading for iOS — find shaders.metal in the app bundle
@@ -462,6 +465,7 @@ int flashmoe_load(FlashMoEContext *ctx, const FlashMoEConfig *config) {
         ctx->current_pos = 0;
         ctx->turn_count = 0;
         ctx->last_token = -1;
+        ctx->prefix_key = prefix_model_key(model_path, config);
         if (config->verbose) {
             NSLog(@"[FlashMoE] Model loaded: %d layers, %d experts (K=%d), hidden=%d",
                   g_cfg.num_layers, g_cfg.num_experts, ctx->K, HIDDEN_DIM);
@@ -709,6 +713,251 @@ void flashmoe_destroy(FlashMoEContext *ctx) {
 }
 
 // ============================================================================
+// Prompt prefix cache
+//
+// The engine reads a prompt one token at a time, at about the cost of writing
+// one, so the system turns at the start of every chat (instructions and tool
+// definitions: thousands of tokens) cost minutes on a phone. At each turn start
+// in the prompt header (every <|im_start|> up to the first user turn) the engine
+// saves its state to a file named after the model and the tokens before that
+// point. A later prompt that starts with the same tokens restores the longest
+// saved point and reads only what follows.
+//
+// Saved: KV rows of the full-attention layers (CPU, and copied to the GPU mirror
+// on restore), the GatedDeltaNet recurrent and conv state of the linear layers,
+// and Qwen4's n-gram token history and PLE conv history.
+// FLASH_MOE_NO_PREFIX_CACHE=1 turns it off.
+// ============================================================================
+
+#define PREFIX_MAGIC   0x43504d46u   // "FMPC"
+#define PREFIX_VERSION 1u
+#define PREFIX_MAX_FILES 4
+#define PREFIX_MAX_POINTS 4
+
+typedef struct {
+    uint32_t magic, version;
+    uint64_t key;
+    int32_t len, num_layers, kv_dim, num_linear;
+    int32_t ssm_floats, conv_floats, gpu_delta, gpu_conv_floats;
+    int32_t hc_ready, hc_n_prev, hc_hist_head, hc_hist_floats;
+    int32_t hc_prev[HC_MAX_NGRAM];
+} PrefixHeader;
+
+static uint64_t fnv1a(uint64_t h, const void *data, size_t n) {
+    const uint8_t *p = data;
+    for (size_t i = 0; i < n; i++) { h ^= p[i]; h *= 0x100000001b3ull; }
+    return h;
+}
+
+static uint64_t prefix_model_key(const char *model_path, const FlashMoEConfig *config) {
+    uint64_t h = 0xcbf29ce484222325ull;
+    h = fnv1a(h, model_path, strlen(model_path));
+    char path[1200];
+    snprintf(path, sizeof(path), "%s/model_weights.bin", model_path);
+    struct stat st;
+    if (stat(path, &st) == 0) {
+        int64_t v[2] = { (int64_t)st.st_size, (int64_t)st.st_mtime };
+        h = fnv1a(h, v, sizeof(v));
+    }
+    int32_t f[8] = { config->use_tiered, config->use_2bit, g_cfg.num_layers, HIDDEN_DIM,
+                     NUM_KV_HEADS, HEAD_DIM, g_cfg.num_linear_layers, (int32_t)PREFIX_VERSION };
+    return fnv1a(h, f, sizeof(f));
+}
+
+static int prefix_cache_enabled(void) {
+    const char *e = getenv("FLASH_MOE_NO_PREFIX_CACHE");
+    return !(e && *e && *e != '0');
+}
+
+static NSString *prefix_dir(void) {
+    NSString *caches = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject;
+    if (!caches) return nil;
+    NSString *dir = [caches stringByAppendingPathComponent:@"FlashMoEPrefix"];
+    [[NSFileManager defaultManager] createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+    return dir;
+}
+
+static NSString *prefix_path(FlashMoEContext *ctx, const uint32_t *ids, int len) {
+    NSString *dir = prefix_dir();
+    if (!dir) return nil;
+    uint64_t h = fnv1a(ctx->prefix_key, ids, (size_t)len * sizeof(uint32_t));
+    return [dir stringByAppendingPathComponent:[NSString stringWithFormat:@"%016llx-%d.fmpc", (unsigned long long)h, len]];
+}
+
+// Token ids of "<|im_start|>" and of "user" right after it (-1 if the vocabulary lacks them).
+static void prefix_turn_tokens(int *im_start, int *user) {
+    static int s_im = -2, s_user = -2;
+    if (s_im == -2) {
+        s_im = s_user = -1;
+        PromptTokens *t = encode_prompt_text_to_tokens("<|im_start|>user");
+        if (t && t->count == 2) { s_im = (int)t->ids[0]; s_user = (int)t->ids[1]; }
+        if (t) { free(t->ids); free(t); }
+    }
+    *im_start = s_im; *user = s_user;
+}
+
+// Turn starts in the prompt header: every <|im_start|> after position 0, up to and
+// including the first user turn. Returns how many (ascending), all < count - 1.
+static int prefix_points(const PromptTokens *pt, int *out, int max) {
+    int im, user;
+    prefix_turn_tokens(&im, &user);
+    if (im < 0 || pt->count < 3) return 0;
+    int n = 0;
+    for (int i = 1; i < pt->count - 1 && n < max; i++) {
+        if ((int)pt->ids[i] != im) continue;
+        out[n++] = i;
+        if ((int)pt->ids[i + 1] == user) break;
+    }
+    return n;
+}
+
+static void prefix_header_fill(FlashMoEContext *ctx, PrefixHeader *h, int len) {
+    memset(h, 0, sizeof(*h));
+    h->magic = PREFIX_MAGIC; h->version = PREFIX_VERSION; h->key = ctx->prefix_key;
+    h->len = len; h->num_layers = g_cfg.num_layers;
+    h->kv_dim = NUM_KV_HEADS * HEAD_DIM; h->num_linear = g_cfg.num_linear_layers;
+    h->ssm_floats = LINEAR_NUM_V_HEADS * LINEAR_VALUE_DIM * LINEAR_KEY_DIM;
+    h->conv_floats = (CONV_KERNEL_SIZE - 1) * LINEAR_CONV_DIM;
+    h->gpu_delta = (g_metal && g_metal->delta_net_step) ? 1 : 0;
+    h->gpu_conv_floats = 3 * 12288;
+    h->hc_ready = g_hc.ready ? 1 : 0;
+    if (g_hc.ready) {
+        h->hc_n_prev = g_hc.n_prev; h->hc_hist_head = g_hc.hist_head;
+        for (int i = 0; i < HC_MAX_NGRAM; i++) h->hc_prev[i] = g_hc.prev[i];
+        h->hc_hist_floats = g_hc.ple_hist ? g_hc.hist_len * g_hc.N : 0;
+    }
+}
+
+// The same walk saves (out = 1) and restores (out = 0) the state.
+static int prefix_io(FlashMoEContext *ctx, FILE *f, const PrefixHeader *h, int out) {
+    #define PIO(ptr, n) do { size_t _n = (size_t)(n); \
+        if (_n && (out ? fwrite((ptr), 1, _n, f) : fread((ptr), 1, _n, f)) != _n) return -1; } while (0)
+    size_t kv_bytes = (size_t)h->len * h->kv_dim * sizeof(float);
+    for (int i = 0; i < g_cfg.num_layers; i++) {
+        KVCache *kv = ctx->kv_caches[i];
+        if (!kv) continue;
+        PIO(kv->k_cache, kv_bytes);
+        PIO(kv->v_cache, kv_bytes);
+    }
+    int li = 0;
+    for (int i = 0; i < g_cfg.num_layers; i++) {
+        if ((i + 1) % FULL_ATTN_INTERVAL == 0) continue;
+        LinearAttnState *la = (LinearAttnState *)ctx->layer_states[i];
+        if (la) {
+            PIO(la->conv_state, (size_t)h->conv_floats * sizeof(float));
+            if (!h->gpu_delta) PIO(la->ssm_state, (size_t)h->ssm_floats * sizeof(float));
+        }
+        if (h->gpu_delta && li < g_cfg.num_linear_layers) {
+            if (g_metal->buf_delta_state[li])
+                PIO([g_metal->buf_delta_state[li] contents], (size_t)h->ssm_floats * sizeof(float));
+            if (g_metal->buf_conv_state[li])
+                PIO([g_metal->buf_conv_state[li] contents], (size_t)h->gpu_conv_floats * sizeof(float));
+        }
+        li++;
+    }
+    if (h->hc_ready && h->hc_hist_floats > 0 && g_hc.ple_hist)
+        PIO([g_hc.ple_hist contents], (size_t)h->hc_hist_floats * sizeof(float));
+    #undef PIO
+    return 0;
+}
+
+static void prefix_prune(NSString *dir) {
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSArray<NSURL *> *files = [fm contentsOfDirectoryAtURL:[NSURL fileURLWithPath:dir]
+                               includingPropertiesForKeys:@[NSURLContentModificationDateKey] options:0 error:nil];
+    NSMutableArray<NSURL *> *mine = [NSMutableArray array];
+    for (NSURL *u in files) if ([u.pathExtension isEqualToString:@"fmpc"]) [mine addObject:u];
+    if (mine.count <= PREFIX_MAX_FILES) return;
+    [mine sortUsingComparator:^NSComparisonResult(NSURL *a, NSURL *b) {
+        NSDate *da = nil, *db = nil;
+        [a getResourceValue:&da forKey:NSURLContentModificationDateKey error:nil];
+        [b getResourceValue:&db forKey:NSURLContentModificationDateKey error:nil];
+        return [(db ?: [NSDate distantPast]) compare:(da ?: [NSDate distantPast])];   // newest first
+    }];
+    for (NSUInteger i = PREFIX_MAX_FILES; i < mine.count; i++) [fm removeItemAtURL:mine[i] error:nil];
+}
+
+static void prefix_save(FlashMoEContext *ctx, const uint32_t *ids, int len) {
+    @autoreleasepool {
+        NSString *path = prefix_path(ctx, ids, len);
+        if (!path || [[NSFileManager defaultManager] fileExistsAtPath:path]) return;
+        double t = now_ms();
+        NSString *tmp = [path stringByAppendingString:@".tmp"];
+        FILE *f = fopen(tmp.fileSystemRepresentation, "wb");
+        if (!f) return;
+        setvbuf(f, NULL, _IOFBF, 1 << 20);
+        PrefixHeader h;
+        prefix_header_fill(ctx, &h, len);
+        int ok = fwrite(&h, sizeof(h), 1, f) == 1 && prefix_io(ctx, f, &h, 1) == 0;
+        ok = (fclose(f) == 0) && ok;
+        if (!ok || rename(tmp.fileSystemRepresentation, path.fileSystemRepresentation) != 0) {
+            unlink(tmp.fileSystemRepresentation);
+            NSLog(@"[prefix] could not save %d tokens", len);
+            return;
+        }
+        NSLog(@"[prefix] saved %d tokens in %.0f ms", len, now_ms() - t);
+        prefix_prune([path stringByDeletingLastPathComponent]);
+    }
+}
+
+// Restores the saved state for ids[0..len). Returns 0 on success; on failure the
+// caller clears the state (a half-read file leaves it inconsistent).
+static int prefix_restore(FlashMoEContext *ctx, const uint32_t *ids, int len) {
+    @autoreleasepool {
+        NSString *path = prefix_path(ctx, ids, len);
+        if (!path) return -1;
+        FILE *f = fopen(path.fileSystemRepresentation, "rb");
+        if (!f) return -1;
+        double t = now_ms();
+        setvbuf(f, NULL, _IOFBF, 1 << 20);
+        PrefixHeader want, got;
+        prefix_header_fill(ctx, &want, len);
+        int ok = fread(&got, sizeof(got), 1, f) == 1
+              && got.magic == want.magic && got.version == want.version && got.key == want.key
+              && got.len == want.len && got.num_layers == want.num_layers && got.kv_dim == want.kv_dim
+              && got.num_linear == want.num_linear && got.ssm_floats == want.ssm_floats
+              && got.conv_floats == want.conv_floats && got.gpu_delta == want.gpu_delta
+              && got.gpu_conv_floats == want.gpu_conv_floats && got.hc_ready == want.hc_ready
+              && (!got.hc_ready || got.hc_hist_floats == want.hc_hist_floats)
+              && len < g_kv_seq_len;
+        if (ok) ok = prefix_io(ctx, f, &got, 0) == 0;
+        fclose(f);
+        if (!ok) { unlink(path.fileSystemRepresentation); return -1; }
+
+        size_t kv_dim = (size_t)got.kv_dim;
+        for (int i = 0; i < g_cfg.num_layers; i++) {
+            KVCache *kv = ctx->kv_caches[i];
+            if (!kv) continue;
+            kv->len = len;
+            int fa_idx = (i + 1) / FULL_ATTN_INTERVAL - 1;
+            if (g_metal && g_metal->attn_scores_pipe && fa_idx >= 0 && fa_idx < g_cfg.num_full_attn_layers) {
+                int rows = len < g_metal->gpu_kv_seq ? len : g_metal->gpu_kv_seq;
+                memcpy([g_metal->buf_kv_k[fa_idx] contents], kv->k_cache, (size_t)rows * kv_dim * sizeof(float));
+                memcpy([g_metal->buf_kv_v[fa_idx] contents], kv->v_cache, (size_t)rows * kv_dim * sizeof(float));
+            }
+        }
+        if (got.hc_ready) {
+            hc_trace(-1);                                   // test hook: the replay sees the restored tokens
+            for (int i = 0; i < len; i++) hc_trace((int)ids[i]);
+            g_hc.n_prev = got.hc_n_prev;
+            g_hc.hist_head = got.hc_hist_head;
+            for (int i = 0; i < HC_MAX_NGRAM; i++) g_hc.prev[i] = got.hc_prev[i];
+            g_hc.pending_token = -1;
+        }
+        utimes(path.fileSystemRepresentation, NULL);       // recently used: kept by prune
+        NSLog(@"[prefix] restored %d tokens in %.0f ms", len, now_ms() - t);
+        return 0;
+    }
+}
+
+void flashmoe_clear_prefix_cache(void) {
+    @autoreleasepool {
+        NSString *dir = prefix_dir();
+        if (dir) [[NSFileManager defaultManager] removeItemAtPath:dir error:nil];
+    }
+}
+
+// ============================================================================
 // Generation — the core inference loop adapted for callback-based streaming
 // ============================================================================
 
@@ -752,7 +1001,7 @@ int flashmoe_generate(
 
         // ---- Reset state for new generation ----
         reset_delta_net_state();
-        // Reset KV cache lengths
+        // Reset KV caches
         for (int i = 0; i < g_cfg.num_layers; i++) {
             if (ctx->kv_caches[i]) {
                 ctx->kv_caches[i]->len = 0;
@@ -760,6 +1009,27 @@ int flashmoe_generate(
         }
 
         int pos = 0;
+
+        // ---- Prompt prefix cache: restore the longest saved header point ----
+        int points[PREFIX_MAX_POINTS];
+        int npoints = prefix_cache_enabled() ? prefix_points(pt, points, PREFIX_MAX_POINTS) : 0;
+        int start = 0;
+        for (int c = npoints - 1; c >= 0 && start == 0; c--) {
+            if (prefix_restore(ctx, pt->ids, points[c]) == 0) {
+                start = points[c];
+            } else {
+                // a failed read may have left partial state: clear it again
+                reset_delta_net_state();
+                for (int i = 0; i < g_cfg.num_layers; i++)
+                    if (ctx->kv_caches[i]) ctx->kv_caches[i]->len = 0;
+            }
+        }
+        pos = start;
+        if (start > 0 && callback) {
+            char status[64];
+            snprintf(status, sizeof(status), "[prefill %d/%d]", start, pt->count - 1);
+            callback(status, -1, -start, 0, user_data);
+        }
 
         // ---- Batch prefill: embed all prompt tokens ----
         float *embed_batch = NULL;
@@ -773,7 +1043,9 @@ int flashmoe_generate(
         // ---- Prefill intermediate tokens (discard expert output) ----
         if (pt->count > 1) {
             double prefill_start = now_ms();
-            for (int token_idx = 0; token_idx < pt->count - 1; token_idx++) {
+            int next_point = 0;
+            while (next_point < npoints && points[next_point] <= start) next_point++;
+            for (int token_idx = start; token_idx < pt->count - 1; token_idx++) {
                 if (atomic_load(&ctx->cancelled)) {
                     free(embed_batch);
                     free(pt->ids); free(pt);
@@ -797,10 +1069,14 @@ int flashmoe_generate(
                 }
                 discard_deferred_experts();
                 pos++;
+                if (next_point < npoints && token_idx + 1 == points[next_point]) {
+                    prefix_save(ctx, pt->ids, points[next_point]);
+                    next_point++;
+                }
 
                 // Report prefill progress via callback
                 double prefill_elapsed = now_ms() - prefill_start;
-                double prefill_tps = prefill_elapsed > 0 ? (token_idx + 1) * 1000.0 / prefill_elapsed : 0;
+                double prefill_tps = prefill_elapsed > 0 ? (token_idx + 1 - start) * 1000.0 / prefill_elapsed : 0;
                 ctx->tokens_per_second = prefill_tps;
                 ctx->tokens_generated = -(token_idx + 1);  // negative = prefill in progress
                 if (callback) {
@@ -811,9 +1087,10 @@ int flashmoe_generate(
                 }
             }
             double prefill_total = now_ms() - prefill_start;
-            NSLog(@"[prefill] %d tokens in %.0f ms (%.1f tok/s)",
-                  pt->count - 1, prefill_total,
-                  prefill_total > 0 ? (pt->count - 1) * 1000.0 / prefill_total : 0);
+            int read = pt->count - 1 - start;
+            NSLog(@"[prefill] %d tokens in %.0f ms (%.1f tok/s), %d restored from the prompt cache",
+                  read, prefill_total,
+                  prefill_total > 0 ? read * 1000.0 / prefill_total : 0, start);
         }
 
         // ---- Last prefill token (need full hidden state) ----

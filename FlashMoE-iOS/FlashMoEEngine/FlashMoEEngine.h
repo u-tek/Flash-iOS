@@ -155,6 +155,12 @@ const char *flashmoe_last_error(FlashMoEContext *ctx);
 // ("<think></think>") so the model answers without reasoning.
 void flashmoe_set_reasoning_off(int off);
 
+// Deletes the saved prompt-header states (Library/Caches/FlashMoEPrefix). The engine
+// saves its state at each turn start in a prompt's system header and restores it
+// when a later prompt starts with the same tokens, so new chats skip re-reading
+// the instructions and tool definitions.
+void flashmoe_clear_prefix_cache(void);
+
 #ifdef __cplusplus
 }
 #endif
