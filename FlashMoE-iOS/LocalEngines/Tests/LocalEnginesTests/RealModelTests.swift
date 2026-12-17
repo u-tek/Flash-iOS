@@ -3,7 +3,8 @@
  * real downloaded models, through the same calls the app makes. Each test is
  * skipped unless its model is named in the environment (CI downloads them):
  *
- *   LOCAL_MLX_MODEL   an MLX model folder that also reads images (Qwen3.5-0.8B-4bit)
+ *   LOCAL_MLX_MODEL   an MLX model folder that also reads images (Qwen3.5-2B-4bit)
+ *   LOCAL_MLX_MODEL2  a second MLX model of another family (gemma-4-e2b-it-4bit)
  *   LOCAL_GGUF_MODEL  a GGUF file (Qwen3.5-0.8B-Q4_K_M.gguf)
  *
  * Answers are checked for content ("Paris", "red", a get_weather call for Tokyo),
@@ -128,6 +129,34 @@ final class RealModelTests: XCTestCase {
         print("CHECK mlx tool call: [\(calls)] | \(c.summary)")
         XCTAssertTrue(c.calls.contains { $0.name == "get_weather" && $0.argumentsJSON.lowercased().contains("tokyo") },
                       "expected get_weather(city: Tokyo), got [\(calls)]: \(c.summary)")
+    }
+
+    // a second model family: its own chat template, vision tower and tokenizer
+    func testMLXSecondFamily() async throws {
+        guard let dir = env("LOCAL_MLX_MODEL2") else { throw XCTSkip("LOCAL_MLX_MODEL2 is not set") }
+        let url = URL(fileURLWithPath: dir)
+        let t0 = Date()
+        try await MLXRunner.shared.load(url)
+        print("CHECK mlx2 load: \(String(format: "%.1f", Date().timeIntervalSince(t0))) s")
+        let c = Collected()
+        try await MLXRunner.shared.generate(
+            [LocalMessage(role: "system", content: "You are a helpful assistant."),
+             LocalMessage(role: "user", content: "What is the capital of France? Answer with one word.")],
+            tools: nil, options: Self.greedy) { c.add($0) }
+        print("CHECK mlx2 text: \(c.summary)")
+        XCTAssertTrue(answer(c).contains("paris"), "second MLX model should name Paris: \(c.summary)")
+
+        let config = try String(contentsOf: url.appendingPathComponent("config.json"), encoding: .utf8)
+        if config.contains("vision_config") {
+            let png = try Self.solidPNG(red: 0, green: 0, blue: 1)
+            let c2 = Collected()
+            try await MLXRunner.shared.generate(
+                [LocalMessage(role: "user", content: "What colour is this image? Answer with one word.", images: [png])],
+                tools: nil, options: Self.greedy) { c2.add($0) }
+            print("CHECK mlx2 image: \(c2.summary)")
+            XCTAssertTrue(answer(c2).contains("blue"), "second MLX model should see blue: \(c2.summary)")
+        }
+        await MLXRunner.shared.unload()
     }
 
     // MARK: GGUF
