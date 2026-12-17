@@ -15,8 +15,11 @@ page.on('console', m => {
   problems.push(`console.${m.type()}: ${m.text().slice(0, 400)} @ ${(l.url || '').split('/').pop()}:${l.lineNumber}`);
 });
 page.on('pageerror', e => problems.push('pageerror: ' + (e.stack || e.message).slice(0, 1200)));
-page.on('response', r => {
+page.on('response', async r => {
   const u = new URL(r.url());
+  if (u.pathname.endsWith('/prompt') && r.status() >= 400) {
+    try { problems.push('prompt refused: ' + (await r.text()).slice(0, 1500)); } catch {}
+  }
   if (u.pathname.startsWith('/api') || r.status() >= 400) api.push(`${r.status()} ${r.request().method()} ${u.pathname}${u.search}`);
 });
 
@@ -47,6 +50,10 @@ try {
       if (n.type === 'EmptyLatentImage') { w('width').value = 256; w('height').value = 256; }
       if (n.type === 'KSampler') w('steps').value = 6;
     }
+    try {
+      const p = await app.graphToPrompt();
+      seen.sent = JSON.stringify(p.output).slice(0, 1500);
+    } catch (e) { seen.sent = 'graphToPrompt failed: ' + e.message; }
     await app.queuePrompt(0, 1);
     for (let i = 0; i < 600 && !seen.executed && seen.errors.length === 0; i++) await new Promise(r => setTimeout(r, 100));
     return seen;
