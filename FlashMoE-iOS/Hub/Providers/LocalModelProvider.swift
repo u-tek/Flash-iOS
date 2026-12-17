@@ -3,8 +3,8 @@
  * as chat providers (the Flash-MoE engine has its own, LocalEngineProvider).
  *
  * Only one on-device model is held in memory at a time: starting one of these
- * unloads the Flash-MoE engine and the other runner first. MLX models get the
- * chat's tools (when the model's template supports them) and, for vision models,
+ * unloads the Flash-MoE engine and the other runner first. MLX and GGUF models get
+ * the chat's tools (when the model's template supports them) and, for vision models,
  * its images (MLX vision models, and GGUF models with a vision file); others get text.
  * Each reply's decoding speed is recorded for the model's badge (ModelSpeeds).
  */
@@ -41,7 +41,7 @@ final class LocalModelProvider: ChatProvider, @unchecked Sendable {
         self.model = model; self.engine = engine
     }
 
-    var supportsTools: Bool { model.engine == .mlx }
+    var supportsTools: Bool { model.engine == .mlx || model.engine == .gguf }
 
     func stream(_ request: ChatRequest) -> AsyncThrowingStream<ChatEvent, Error> {
         AsyncThrowingStream { continuation in
@@ -141,7 +141,8 @@ final class LocalModelProvider: ChatProvider, @unchecked Sendable {
             try await LlamaRunner.shared.load((model.path as NSString).appendingPathComponent(file), contextTokens: Self.contextTokens,
                                               vision: vision)
             ModelActivity.post(.reading, "Reading the conversation")
-            try await LlamaRunner.shared.generate(messages, options: options) { collector.handle($0) }
+            let tools = request.tools.isEmpty ? nil : request.tools.map(Self.toolSpec)
+            try await LlamaRunner.shared.generate(messages, tools: tools, options: options) { collector.handle($0) }
         case .flashMoE:
             throw ProviderError("Flash-MoE models run on their own engine.")
         }

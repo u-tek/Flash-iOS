@@ -13,6 +13,8 @@ let package = Package(
         // FoundationModelsIntegration (default trait) needs a newer SDK; not used here
         .package(url: "https://github.com/ml-explore/mlx-swift-lm", .upToNextMinor(from: "3.33.0"), traits: []),
         .package(url: "https://github.com/huggingface/swift-transformers", .upToNextMinor(from: "1.3.0")),
+        // the version swift-transformers resolves; renders GGUF chat templates with tools
+        .package(url: "https://github.com/huggingface/swift-jinja.git", from: "2.0.0"),
     ],
     targets: [
         // llama.cpp's own Apple build (iOS, macOS slices), pinned to release b13361
@@ -27,6 +29,7 @@ let package = Package(
                 .product(name: "MLXVLM", package: "mlx-swift-lm"),
                 .product(name: "MLXLMCommon", package: "mlx-swift-lm"),
                 .product(name: "Tokenizers", package: "swift-transformers"),
+                .product(name: "Jinja", package: "swift-jinja"),
                 "llama",
             ],
             swiftSettings: [.swiftLanguageMode(.v5)]),

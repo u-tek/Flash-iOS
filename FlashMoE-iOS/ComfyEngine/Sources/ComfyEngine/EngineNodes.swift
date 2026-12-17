@@ -161,7 +161,8 @@ public final class EngineModels: @unchecked Sendable {
 
     /// Which image model a diffusion model file is, from its tensor names (no weights read).
     static func arch(ofDiffusionModel file: URL) throws -> ImageModelArch {
-        let keys = try SafetensorsHeader.keys(of: file)
+        // a sharded checkpoint spreads its tensors over all its files
+        let keys = try shards(of: file).flatMap { try SafetensorsHeader.keys(of: $0) }
         let strip = { (k: String) in k.hasPrefix("model.diffusion_model.") ? String(k.dropFirst(22)) : k }
         let names = Set(keys.map(strip))
         if names.contains("x_embedder.weight") && names.contains("cap_embedder.1.weight") { return .zImage }

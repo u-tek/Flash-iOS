@@ -7,6 +7,10 @@
  * llama_chat_apply_template (llama.cpp's built-in list of formats, picked from
  * the template in the GGUF), falling back to ChatML.
  *
+ * Tools: the GGUF's own Jinja chat template is rendered with the tools (the same
+ * way the MLX engine does it), and calls are read back with MLX's parsers for
+ * the dialect that template teaches (Qwen XML, JSON, Gemma...).
+ *
  * Photos: when the download has a vision file (mmproj), llama.cpp's mtmd reads
  * them. A chat with photos is processed chunk by chunk (text, photo, text...);
  * chunks the KV cache already holds are kept, so a photo is encoded once per chat.
@@ -14,6 +18,8 @@
 
 import Foundation
 import llama
+import Jinja
+import MLXLMCommon
 
 public actor LlamaRunner {
     public static let shared = LlamaRunner()
@@ -154,15 +160,28 @@ public actor LlamaRunner {
 
     // MARK: Generate
 
-    public func generate(_ messages: [LocalMessage], options: LocalOptions,
-                         onEvent: @Sendable (LocalEvent) -> Void) throws {
+    public func generate(_ messages: [LocalMessage], tools: [[String: any Sendable]]? = nil, options: LocalOptions,
+                         onEvent: @escaping @Sendable (LocalEvent) -> Void) throws {
         guard let ctx, let vocab else { throw LocalEngineError("No GGUF model is loaded.") }
-        if let mtmd, messages.contains(where: { !$0.images.isEmpty }) {
-            try generateWithPhotos(messages, mtmd: mtmd, ctx: ctx, vocab: vocab, options: options, onEvent: onEvent)
+        let photos = mtmd != nil && messages.contains(where: { !$0.images.isEmpty })
+        let marker = photos ? String(cString: mtmd_default_marker()) : nil
+        var calls: ToolCallProcessor?
+        var prompt: String?
+        if let tools, !tools.isEmpty, let rendered = renderWithTools(messages, tools: tools, marker: marker) {
+            prompt = rendered
+            let fmt = template.flatMap { ToolCallFormat.inferred(fromChatTemplate: $0) } ?? .json
+            calls = ToolCallProcessor(format: fmt, tools: tools)
+        }
+        let text = prompt ?? format(messages, marker: marker)
+        let out = Output(calls: calls, onEvent: onEvent)
+        if photos, let mtmd {
+            try generateWithPhotos(text, files: messages.flatMap(\.images), mtmd: mtmd, ctx: ctx, vocab: vocab,
+                                   options: options, out: out)
+            out.finish()
             return
         }
         cachedChunks = []
-        let tokens = tokenize(format(messages))
+        let tokens = tokenize(text)
         guard !tokens.isEmpty else { throw LocalEngineError("The prompt came out empty.") }
         if tokens.count >= nCtx - 16 {
             throw LocalEngineError("This chat no longer fits the model's \(nCtx)-token context. Start a new chat.")
@@ -206,21 +225,21 @@ public actor LlamaRunner {
         while generated < options.maxTokens, cached.count < nCtx - 1, !Task.isCancelled {
             let tok = llama_sampler_sample(smpl, ctx, -1)
             if llama_vocab_is_eog(vocab, tok) { break }
-            emit(tok, vocab: vocab, pending: &pending, onEvent: onEvent)
+            emit(tok, vocab: vocab, pending: &pending, out: out)
             generated += 1
             LocalEngineHooks.pausePoint()
             var t = tok
             if llama_decode(ctx, llama_batch_get_one(&t, 1)) != 0 { break }
             cached.append(tok)
         }
-        if !pending.isEmpty { onEvent(.text(String(decoding: pending, as: UTF8.self))) }
+        if !pending.isEmpty { out.text(String(decoding: pending, as: UTF8.self)) }
+        out.finish()
         let secs = Date().timeIntervalSince(start)
         onEvent(.stats(promptTokens: tokens.count, generatedTokens: generated,
                        tokensPerSecond: secs > 0 ? Double(generated) / secs : 0))
     }
 
-    private func emit(_ tok: llama_token, vocab: OpaquePointer, pending: inout [UInt8],
-                      onEvent: @Sendable (LocalEvent) -> Void) {
+    private func emit(_ tok: llama_token, vocab: OpaquePointer, pending: inout [UInt8], out: Output) {
         var buf = [CChar](repeating: 0, count: 64)
         var n = llama_token_to_piece(vocab, tok, &buf, Int32(buf.count), 0, false)
         if n < 0 {
@@ -229,7 +248,88 @@ public actor LlamaRunner {
         }
         pending += buf.prefix(Int(max(0, n))).map { UInt8(bitPattern: $0) }
         let text = Self.takeCompleteUTF8(&pending)
-        if !text.isEmpty { onEvent(.text(text)) }
+        if !text.isEmpty { out.text(text) }
+    }
+
+    /// The reply's text, with tool calls taken out of it when the chat has tools.
+    final class Output {
+        let calls: ToolCallProcessor?
+        let onEvent: @Sendable (LocalEvent) -> Void
+        init(calls: ToolCallProcessor?, onEvent: @escaping @Sendable (LocalEvent) -> Void) {
+            self.calls = calls; self.onEvent = onEvent
+        }
+        func text(_ s: String) {
+            guard let calls else { onEvent(.text(s)); return }
+            if let shown = calls.processChunk(s), !shown.isEmpty { onEvent(.text(shown)) }
+        }
+        func finish() {
+            guard let calls else { return }
+            if let rest = calls.processEOS(returnBufferedText: true), !rest.isEmpty { onEvent(.text(rest)) }
+            for c in calls.toolCalls {
+                let json = (try? JSONEncoder().encode(c.function.arguments)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+                onEvent(.toolCall(LocalToolCall(id: c.id, name: c.function.name, argumentsJSON: json)))
+            }
+        }
+    }
+
+    // MARK: Tools
+
+    /// The chat through the GGUF's own Jinja template, with the tools. Nil when the
+    /// template is missing or can't be rendered here (the chat then goes without tools).
+    func renderWithTools(_ messages: [LocalMessage], tools: [[String: any Sendable]], marker: String?) -> String? {
+        guard let template, let vocab else { return nil }
+        do {
+            let t = try Template(template, with: .init(lstripBlocks: true, trimBlocks: true))
+            let msgs: [Jinja.Value] = try messages.map { m in
+                let photos = marker.map { String(repeating: $0, count: m.images.count) + (m.images.isEmpty ? "" : "\n") } ?? ""
+                var d: [String: any Sendable] = ["role": m.role, "content": photos + m.content]
+                if !m.toolCalls.isEmpty {
+                    d["tool_calls"] = m.toolCalls.map { c -> [String: any Sendable] in
+                        ["type": "function", "id": c.id ?? "",
+                         "function": ["name": c.name, "arguments": Self.jsonObject(c.argumentsJSON)] as [String: any Sendable]]
+                    }
+                }
+                if m.role == "tool" {
+                    d["tool_call_id"] = m.toolCallId ?? ""
+                    d["name"] = m.toolName ?? ""
+                }
+                return try Jinja.Value(any: d)
+            }
+            let context: [String: Jinja.Value] = [
+                "messages": .array(msgs),
+                "tools": .array(try tools.map { try Jinja.Value(any: $0) }),
+                "add_generation_prompt": .boolean(true),
+                "bos_token": .string(Self.tokenText(vocab, llama_vocab_bos(vocab))),
+                "eos_token": .string(Self.tokenText(vocab, llama_vocab_eos(vocab))),
+            ]
+            let s = try t.render(context)
+            return s.isEmpty ? nil : s
+        } catch {
+            return nil
+        }
+    }
+
+    static func tokenText(_ vocab: OpaquePointer, _ tok: llama_token) -> String {
+        guard tok >= 0, let p = llama_vocab_get_text(vocab, tok) else { return "" }
+        return String(cString: p)
+    }
+
+    /// A tool call's JSON arguments as a dictionary (templates iterate over them).
+    static func jsonObject(_ json: String) -> [String: any Sendable] {
+        guard let o = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] else { return [:] }
+        return o.mapValues(sendable)
+    }
+
+    static func sendable(_ v: Any) -> any Sendable {
+        switch v {
+        case let s as String: return s
+        case let n as NSNumber:
+            if CFGetTypeID(n) == CFBooleanGetTypeID() { return n.boolValue }
+            return n.doubleValue.rounded() == n.doubleValue && abs(n.doubleValue) < 1e15 ? n.intValue : n.doubleValue
+        case let a as [Any]: return a.map(sendable)
+        case let d as [String: Any]: return d.mapValues(sendable)
+        default: return Optional<String>.none as any Sendable
+        }
     }
 
     private static func sampler(_ options: LocalOptions) -> UnsafeMutablePointer<llama_sampler> {
@@ -244,13 +344,9 @@ public actor LlamaRunner {
 
     /// A chat with photos: the prompt is cut into text and photo chunks by mtmd; the
     /// chunks the KV cache already holds (same text, same photo file) are kept.
-    private func generateWithPhotos(_ messages: [LocalMessage], mtmd: OpaquePointer, ctx: OpaquePointer,
-                                    vocab: OpaquePointer, options: LocalOptions,
-                                    onEvent: @Sendable (LocalEvent) -> Void) throws {
+    private func generateWithPhotos(_ text: String, files: [URL], mtmd: OpaquePointer, ctx: OpaquePointer,
+                                    vocab: OpaquePointer, options: LocalOptions, out: Output) throws {
         cached = []
-        let marker = String(cString: mtmd_default_marker())
-        let text = format(messages, marker: marker)
-        let files = messages.flatMap(\.images)
 
         // the photos, in prompt order
         var bitmaps: [OpaquePointer?] = []
@@ -320,7 +416,7 @@ public actor LlamaRunner {
         for i in common..<items.count {
             try Task.checkCancellation()
             LocalEngineHooks.pausePoint()
-            var newPast: llama_pos = 0
+            var newPast: llama_pos = nPast   // the helper adds to it
             let r = mtmd_helper_eval_chunk_single(mtmd, ctx, items[i].chunk, nPast, 0, 512, i == items.count - 1, &newPast)
             if r != 0 {
                 llama_memory_clear(mem, true)
@@ -341,7 +437,7 @@ public actor LlamaRunner {
         while generated < options.maxTokens, Int(nPast) < nCtx - 1, !Task.isCancelled {
             let tok = llama_sampler_sample(smpl, ctx, -1)
             if llama_vocab_is_eog(vocab, tok) { break }
-            emit(tok, vocab: vocab, pending: &pending, onEvent: onEvent)
+            emit(tok, vocab: vocab, pending: &pending, out: out)
             generated += 1
             LocalEngineHooks.pausePoint()
             batch.n_tokens = 1
@@ -350,13 +446,17 @@ public actor LlamaRunner {
             batch.n_seq_id[0] = 1
             batch.seq_id[0]![0] = 0
             batch.logits[0] = 1
-            if llama_decode(ctx, batch) != 0 { break }
+            let rc = llama_decode(ctx, batch)
+            if rc != 0 {
+                if generated == 1 { throw LocalEngineError("llama.cpp couldn't continue after the photo (error \(rc)).") }
+                break
+            }
             nPast += 1
         }
         // the reply isn't one of the prompt's chunks: the next prompt's last chunk replaces it
-        if !pending.isEmpty { onEvent(.text(String(decoding: pending, as: UTF8.self))) }
+        if !pending.isEmpty { out.text(String(decoding: pending, as: UTF8.self)) }
         let secs = Date().timeIntervalSince(start)
-        onEvent(.stats(promptTokens: promptTokens, generatedTokens: generated,
+        out.onEvent(.stats(promptTokens: promptTokens, generatedTokens: generated,
                        tokensPerSecond: secs > 0 ? Double(generated) / secs : 0))
     }
 

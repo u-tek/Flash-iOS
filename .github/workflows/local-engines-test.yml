@@ -2,7 +2,7 @@ name: Local engines test
 
 # The app's MLX and llama.cpp engines on real models, on a Mac's GPU: a text
 # answer, a follow-up, a photo question and a tool call (MLX: Qwen3.5 and Gemma 4),
-# and an answer plus follow-up from a GGUF file. Small public models (no token). Free on a
+# and a GGUF file (Qwen3.5-2B + its vision file): answer, follow-up, photo, tool call. Small public models (no token). Free on a
 # public repo.
 
 on:
@@ -41,9 +41,9 @@ jobs:
           fetch_repo mlx-community/Qwen3.5-2B-4bit mlx
           fetch_repo mlx-community/gemma-4-e2b-it-4bit mlx2
           curl -sfL --retry 3 -o "$M/model.gguf" \
-            "https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/main/Qwen3.5-0.8B-Q4_K_M.gguf"
+            "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_K_M.gguf"
           curl -sfL --retry 3 -o "$M/mmproj.gguf" \
-            "https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/main/mmproj-F16.gguf"
+            "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/mmproj-F16.gguf"
           du -sh "$M"/*
       - name: Engines on real models
         working-directory: FlashMoE-iOS/LocalEngines

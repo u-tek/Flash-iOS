@@ -5,7 +5,7 @@
  *
  *   LOCAL_MLX_MODEL   an MLX model folder that also reads images (Qwen3.5-2B-4bit)
  *   LOCAL_MLX_MODEL2  a second MLX model of another family (gemma-4-e2b-it-4bit)
- *   LOCAL_GGUF_MODEL  a GGUF file (Qwen3.5-0.8B-Q4_K_M.gguf)
+ *   LOCAL_GGUF_MODEL  a GGUF file (Qwen3.5-2B-Q4_K_M.gguf)
  *   LOCAL_GGUF_MMPROJ its vision file (mmproj-F16.gguf)
  *
  * Answers are checked for content ("Paris", "red", a get_weather call for Tokyo),
@@ -120,9 +120,7 @@ final class RealModelTests: XCTestCase {
         XCTAssertTrue(answer(c).contains("red"), "MLX vision answer should say red: \(c.summary)")
     }
 
-    func testMLXToolCall() async throws {
-        _ = try await mlxModel()
-        let tool: [String: any Sendable] = [
+    static let weatherTool: [String: any Sendable] = [
             "type": "function",
             "function": [
                 "name": "get_weather",
@@ -134,6 +132,10 @@ final class RealModelTests: XCTestCase {
                 ] as [String: any Sendable],
             ] as [String: any Sendable],
         ]
+
+    func testMLXToolCall() async throws {
+        _ = try await mlxModel()
+        let tool = Self.weatherTool
         let c = Collected()
         try await MLXRunner.shared.generate(
             [LocalMessage(role: "user", content: "What's the weather in Tokyo right now? Use the get_weather tool.")],
@@ -202,6 +204,32 @@ final class RealModelTests: XCTestCase {
     }
 
     // MARK: Helpers
+
+    func testGGUFToolCall() async throws {
+        guard let path = env("LOCAL_GGUF_MODEL") else { throw XCTSkip("LOCAL_GGUF_MODEL is not set") }
+        try await LlamaRunner.shared.load(path, contextTokens: 4096)
+        let ask = LocalMessage(role: "user", content: "What's the weather in Tokyo right now? Use the get_weather tool.")
+        let c = Collected()
+        try await LlamaRunner.shared.generate([ask], tools: [Self.weatherTool], options: Self.greedy) { c.add($0) }
+        let calls = c.calls.map { "\($0.name)(\($0.argumentsJSON))" }.joined(separator: ", ")
+        print("CHECK gguf tool call: [\(calls)] | \(c.summary)")
+        guard let call = c.calls.first(where: { $0.name == "get_weather" && $0.argumentsJSON.lowercased().contains("tokyo") }) else {
+            XCTFail("expected get_weather(city: Tokyo), got [\(calls)]: \(c.summary)")
+            return
+        }
+        XCTAssertFalse(c.text.contains("<tool_call>"), "the call's markup should not show as text: \(c.summary)")
+
+        // the result goes back through the template's tool turn
+        let c2 = Collected()
+        try await LlamaRunner.shared.generate(
+            [ask,
+             LocalMessage(role: "assistant", content: "", toolCalls: [LocalToolCall(id: call.id ?? "call_1", name: call.name, argumentsJSON: call.argumentsJSON)]),
+             LocalMessage(role: "tool", content: "{\"city\": \"Tokyo\", \"temperature_c\": 31, \"sky\": \"sunny\"}",
+                          toolCallId: call.id ?? "call_1", toolName: "get_weather")],
+            tools: [Self.weatherTool], options: Self.greedy) { c2.add($0) }
+        print("CHECK gguf tool result: \(c2.summary)")
+        XCTAssertTrue(answer(c2).contains("31") || answer(c2).contains("sunny"), "the answer should use the tool result: \(c2.summary)")
+    }
 
     func testGGUFImage() async throws {
         guard let path = env("LOCAL_GGUF_MODEL"), let mmproj = env("LOCAL_GGUF_MMPROJ") else {
