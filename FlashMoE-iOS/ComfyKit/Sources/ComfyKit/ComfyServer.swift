@@ -181,8 +181,13 @@ public final class ComfyServer: HTTPApp, @unchecked Sendable {
         "prompt", "queue", "history", "interrupt", "free", "object_info", "view", "upload", "system_stats",
         "features", "extensions", "embeddings", "models", "experiment", "users", "settings", "userdata",
         "v2", "i18n", "workflow_templates", "node_replacements", "global_subgraphs", "jobs", "view_metadata",
-        "default_workflow",
+        "default_workflow", "internal",
     ]
+
+    static let defaultWorkflow: Data = {
+        Bundle.module.url(forResource: "default_workflow", withExtension: "json").flatMap { try? Data(contentsOf: $0) }
+            ?? Data("{}".utf8)
+    }()
 
     func handle(_ req: HTTPRequest) async -> HTTPResponse {
         var path = req.path, raw = req.rawPath
@@ -194,6 +199,7 @@ public final class ComfyServer: HTTPApp, @unchecked Sendable {
             if !h.contains(where: { $0.0.lowercased() == "cache-control" }) { h.append(("Cache-Control", "no-cache")) }
             return HTTPResponse(status: r.status, headers: h, body: r.body)
         }
+        if req.path == "/user.css" { return .text("", type: "text/css") }
         return staticFile(req.path)
     }
 
@@ -251,6 +257,32 @@ public final class ComfyServer: HTTPApp, @unchecked Sendable {
             return .json(systemStats())
         case ("GET", "features", 1):
             return .json(features())
+        case ("GET", "default_workflow", 1):
+            return HTTPResponse(status: 200, headers: [("Content-Type", "application/json")], body: Self.defaultWorkflow)
+        case ("GET", "internal", 3) where parts[1] == "files":
+            guard ["input", "output", "temp"].contains(parts[2]), let dir = files.folder(type: parts[2]) else {
+                return .json(["error": "Invalid directory type"], status: 400)
+            }
+            let fm = FileManager.default
+            let names = ((try? fm.contentsOfDirectory(atPath: dir.path)) ?? []).filter { n in
+                var d: ObjCBool = false
+                return !n.hasPrefix(".") && fm.fileExists(atPath: dir.appendingPathComponent(n).path, isDirectory: &d) && !d.boolValue
+            }
+            func mtime(_ n: String) -> Double {
+                ((try? fm.attributesOfItem(atPath: dir.appendingPathComponent(n).path))?[.modificationDate] as? Date)?
+                    .timeIntervalSince1970 ?? 0
+            }
+            return .json(names.sorted { mtime($0) > mtime($1) }.map { "\($0) [\(parts[2])]" })
+        case ("GET", "internal", 2) where parts[1] == "folder_paths":
+            var out: [String: Any] = [:]
+            for k in ComfyFiles.modelKinds { out[k] = [[files.modelFolder(k).path, [".safetensors", ".sft"]] as [Any]] }
+            return .json(out)
+        case ("GET", "internal", 2) where parts[1] == "logs":
+            return .json("")
+        case ("GET", "internal", 3) where parts[1] == "logs" && parts[2] == "raw":
+            return .json(["entries": [Any](), "size": ["cols": 80, "rows": 24]] as [String: Any])
+        case ("PATCH", "internal", 3) where parts[1] == "logs":
+            return .status(200)
         case ("GET", "extensions", 1):
             return .json([String]())
         case ("GET", "embeddings", 1):
@@ -568,7 +600,8 @@ public final class ComfyServer: HTTPApp, @unchecked Sendable {
             guard req.method == "GET" else { return .status(405) }
             guard let d = q["dir"], !d.isEmpty else { return .text("Directory not provided", status: 400) }
             guard let dir = files.safeJoin(base, d) else { return .text("Invalid directory", status: 403) }
-            guard fm.fileExists(atPath: dir.path) else { return .text("Directory not found", status: 404) }
+            // like ComfyUI, the folder is made on first look (workflows, subgraphs, …)
+            try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
             let full = q["full_info"]?.lowercased() == "true", split = q["split"]?.lowercased() == "true"
             let items = walk(dir, recurse: q["recurse"]?.lowercased() == "true").filter { !$0.1 }.map(\.0)
             return .json(items.map { u -> Any in
@@ -597,7 +630,9 @@ public final class ComfyServer: HTTPApp, @unchecked Sendable {
 
         switch req.method {
         case "GET":
-            guard let d = try? Data(contentsOf: file) else { return .status(404) }
+            guard let d = try? Data(contentsOf: file) else {
+                return seg[1] == "user.css" ? .text("", type: "text/css") : .status(404)
+            }
             return HTTPResponse(status: 200, headers: [("Content-Type", Self.mime(file.pathExtension))], body: d)
         case "POST":
             if !overwrite, fm.fileExists(atPath: file.path) { return .text("File already exists", status: 409) }

@@ -25,7 +25,7 @@ let package = Package(
                 .product(name: "NIOHTTP1", package: "swift-nio"),
                 .product(name: "NIOWebSocket", package: "swift-nio"),
             ],
-            resources: [.copy("Resources/object_info.json")],
+            resources: [.copy("Resources/object_info.json"), .copy("Resources/default_workflow.json")],
             swiftSettings: [.swiftLanguageMode(.v5)]),
         // `swift run comfy-dev-server <frontend dir> <data dir> [port]`: the server with
         // stand-in nodes that draw a gradient (for testing the frontend without a GPU)

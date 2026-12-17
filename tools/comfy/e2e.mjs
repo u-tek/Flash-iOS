@@ -9,8 +9,12 @@ const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
 const problems = [];
 const api = [];
-page.on('console', m => { if (m.type() === 'error') problems.push('console: ' + m.text().slice(0, 300)); });
-page.on('pageerror', e => problems.push('pageerror: ' + e.message.slice(0, 300)));
+page.on('console', m => {
+  if (m.type() !== 'error' && m.type() !== 'warning') return;
+  const l = m.location();
+  problems.push(`console.${m.type()}: ${m.text().slice(0, 400)} @ ${(l.url || '').split('/').pop()}:${l.lineNumber}`);
+});
+page.on('pageerror', e => problems.push('pageerror: ' + (e.stack || e.message).slice(0, 1200)));
 page.on('response', r => {
   const u = new URL(r.url());
   if (u.pathname.startsWith('/api') || r.status() >= 400) api.push(`${r.status()} ${r.request().method()} ${u.pathname}${u.search}`);
@@ -65,7 +69,13 @@ try {
   }
   await page.waitForTimeout(1500);
 } catch (e) {
-  fail('exception: ' + e.message);
+  fail('exception: ' + e.message.split('\n')[0]);
+  const state = await page.evaluate(() => ({
+    hasApp: !!window.app, hasGraph: !!window.app?.graph,
+    nodes: (window.app?.graph?._nodes ?? window.app?.graph?.nodes ?? []).length,
+    title: document.title, body: document.body.innerText.slice(0, 600),
+  })).catch(err => ({ evalError: err.message }));
+  console.log('page state: ' + JSON.stringify(state));
 }
 await page.screenshot({ path: shot });
 console.log('--- API requests the frontend made ---');
