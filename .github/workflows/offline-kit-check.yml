@@ -1,0 +1,15 @@
+name: Survival Kit catalog check
+# Each Survival Kit pick must exist in the live Kiwix catalog with a working download.
+on:
+  workflow_dispatch:
+  push:
+    paths: ['FlashMoE-iOS/Hub/Offline/SurvivalKit.swift', 'tools/offline/**', '.github/workflows/offline-kit-check.yml']
+  schedule:
+    - cron: '17 5 * * 1'   # weekly: Kiwix renames books now and then
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/offline/check_kit.py FlashMoE-iOS/Hub/Offline/SurvivalKit.swift
