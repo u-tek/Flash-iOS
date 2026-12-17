@@ -227,7 +227,8 @@ final class KiwixDownloader {
         status = .idle
         received = 0
         expected = 0
-        UserDefaults.standard.removeObject(forKey: Self.bookKey)        if !queue.isEmpty { start(queue.removeFirst()) }
+        UserDefaults.standard.removeObject(forKey: Self.bookKey)
+        if !queue.isEmpty { start(queue.removeFirst()) }
     }
 
     var backgroundCompletionHandler: (() -> Void)? {
