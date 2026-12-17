@@ -41,7 +41,8 @@ permissions:
 
 jobs:
   release:
-    runs-on: macos-26
+    # Xcode 27.1+: the only SDK whose apps fill iPhone Duo's inner screen (older builds are letterboxed)
+    runs-on: xcode-27
     timeout-minutes: 90
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
@@ -105,6 +106,8 @@ jobs:
 
       - name: Toolchain
         run: |
+          x=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$x" ]; then sudo xcode-select -s "$x"; fi
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-path || xcodebuild -downloadPlatform iOS
           brew install xcodegen
