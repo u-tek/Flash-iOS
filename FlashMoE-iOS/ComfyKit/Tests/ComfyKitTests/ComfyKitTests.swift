@@ -45,7 +45,7 @@ final class ComfyKitTests: XCTestCase {
         var r = URLRequest(url: URL(string: path, relativeTo: base)!)
         r.httpMethod = method
         if let json {
-            r.httpBody = try JSONSerialization.data(withJSONObject: json)
+            r.httpBody = try JSONSerialization.data(withJSONObject: json, options: [.fragmentsAllowed])
             r.setValue("application/json", forHTTPHeaderField: "Content-Type")
         } else if let body {
             r.httpBody = body
@@ -146,6 +146,7 @@ final class ComfyKitTests: XCTestCase {
         let cached = msgs.first { $0[0] as? String == "execution_cached" }?[1] as? [String: Any]
         XCTAssertEqual(Set(cached?["nodes"] as? [String] ?? []), Set(["3", "4", "5", "6", "7", "8", "9"]))
 
+        // (like ComfyUI, an unchanged workflow saves nothing new)
         // a new seed reruns the sampler but not the loader or text encoders
         let id3 = try await submit(["prompt": defaultPrompt(seed: 7)])
         let h3 = try await waitForHistory(id3)
@@ -153,7 +154,7 @@ final class ComfyKitTests: XCTestCase {
         let cached3 = msgs3.first { $0[0] as? String == "execution_cached" }?[1] as? [String: Any]
         XCTAssertEqual(Set(cached3?["nodes"] as? [String] ?? []), Set(["4", "5", "6", "7"]))
         let img3 = ((h3["outputs"] as! [String: Any])["9"] as! [String: Any])["images"] as! [[String: Any]]
-        XCTAssertEqual(img3.first?["filename"] as? String, "ComfyUI_00003_.png")
+        XCTAssertEqual(img3.first?["filename"] as? String, "ComfyUI_00002_.png")
 
         // jobs API
         let jobs = try await getJSON("/api/jobs?status=completed&limit=2") as! [String: Any]
@@ -161,7 +162,7 @@ final class ComfyKitTests: XCTestCase {
         XCTAssertEqual(list.count, 2)
         XCTAssertEqual(list.first?["id"] as? String, id3)
         XCTAssertEqual((jobs["pagination"] as! [String: Any])["total"] as? Int, 3)
-        XCTAssertEqual((list.first?["preview_output"] as? [String: Any])?["filename"] as? String, "ComfyUI_00003_.png")
+        XCTAssertEqual((list.first?["preview_output"] as? [String: Any])?["filename"] as? String, "ComfyUI_00002_.png")
         let job = try await getJSON("/api/jobs/\(id)") as! [String: Any]
         XCTAssertEqual(job["workflow_id"] as? String, "wf-1")
         XCTAssertNotNil(job["outputs"])

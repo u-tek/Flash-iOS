@@ -15,7 +15,7 @@ StandInNodes.register(on: server.registry, stepDelay: 0.05)
 // something for the checkpoint loader's list
 let ckpt = server.files.modelFolder("checkpoints").appendingPathComponent("standin-v1.safetensors")
 if !FileManager.default.fileExists(atPath: ckpt.path) {
-    FileManager.default.createFile(atPath: ckpt.path, contents: Data("{}".utf8))
+    _ = FileManager.default.createFile(atPath: ckpt.path, contents: Data("{}".utf8))
 }
 do {
     let p = try server.start(host: "127.0.0.1", port: port)
