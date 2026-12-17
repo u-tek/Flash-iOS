@@ -5,6 +5,7 @@
 
 import Foundation
 import Observation
+import HubKit
 
 @MainActor
 final class HubServices {

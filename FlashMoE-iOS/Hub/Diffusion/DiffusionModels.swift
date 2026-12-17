@@ -86,14 +86,14 @@ enum DiffusionCatalog {
     static func folder(_ id: String) -> URL { documents.appendingPathComponent(id) }
 
     static func info(_ id: String) -> DiffusionModel? {
-        let url = folder(id).appendingPathComponent(infoFile)
+        let url = folder(id).appendingPathComponent(DiffusionModel.infoFile)
         return (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(DiffusionModel.self, from: $0) }
     }
 
     static func save(_ m: DiffusionModel) {
         let dir = folder(m.id)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        try? JSONEncoder().encode(m).write(to: dir.appendingPathComponent(infoFile))
+        try? JSONEncoder().encode(m).write(to: dir.appendingPathComponent(DiffusionModel.infoFile))
     }
 
     /// Models whose download finished (prepared or not yet).
