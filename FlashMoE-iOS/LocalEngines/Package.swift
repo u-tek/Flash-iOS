@@ -30,5 +30,10 @@ let package = Package(
                 "llama",
             ],
             swiftSettings: [.swiftLanguageMode(.v5)]),
+        // real-model checks; skipped unless CI names the downloaded models
+        .testTarget(
+            name: "LocalEnginesTests",
+            dependencies: ["LocalEngines"],
+            swiftSettings: [.swiftLanguageMode(.v5)]),
     ]
 )

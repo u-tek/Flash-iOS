@@ -1,0 +1,54 @@
+name: Local engines test
+
+# The app's MLX and llama.cpp engines on real models, on a Mac's GPU: a text
+# answer, a follow-up, a photo question and a tool call (MLX), and an answer
+# plus follow-up from a GGUF file. Small public models (no token). Free on a
+# public repo.
+
+on:
+  push:
+    branches: ['**']
+    paths: ['FlashMoE-iOS/LocalEngines/**', '.github/workflows/local-engines-test.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: local-engines-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode
+        run: |
+          x=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$x" ]; then sudo xcode-select -s "$x"; fi
+          xcodebuild -version
+      - name: Models
+        run: |
+          set -e
+          M="$RUNNER_TEMP/models"; mkdir -p "$M"
+          fetch_repo() {  # every file of a Hugging Face repo
+            repo="$1"; dest="$M/$2"; mkdir -p "$dest"
+            curl -sfL "https://huggingface.co/api/models/$repo/tree/main" \
+              | python3 -c 'import json,sys; [print(x["path"]) for x in json.load(sys.stdin) if x["type"]=="file"]' \
+              | while read -r f; do
+                  curl -sfL --retry 3 -o "$dest/$f" "https://huggingface.co/$repo/resolve/main/$f"
+                done
+          }
+          fetch_repo mlx-community/Qwen3.5-0.8B-4bit mlx
+          curl -sfL --retry 3 -o "$M/model.gguf" \
+            "https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/main/Qwen3.5-0.8B-Q4_K_M.gguf"
+          du -sh "$M"/*
+      - name: Engines on real models
+        working-directory: FlashMoE-iOS/LocalEngines
+        env:
+          TEST_RUNNER_LOCAL_MLX_MODEL: ${{ runner.temp }}/models/mlx
+          TEST_RUNNER_LOCAL_GGUF_MODEL: ${{ runner.temp }}/models/model.gguf
+        run: |
+          set -o pipefail
+          xcodebuild test -scheme LocalEngines -destination 'platform=macOS' \
+            -skipMacroValidation -skipPackagePluginValidation 2>&1 \
+            | grep -E "CHECK |error:|Test Case|Executed|XCTAssert|failed|passed|skipped|\*\* TEST" | grep -v "^\s*$" | tail -120

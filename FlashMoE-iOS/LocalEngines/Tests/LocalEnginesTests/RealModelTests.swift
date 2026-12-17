@@ -1,0 +1,177 @@
+/*
+ * RealModelTests.swift — the app's on-device engines (MLXRunner, LlamaRunner) on
+ * real downloaded models, through the same calls the app makes. Each test is
+ * skipped unless its model is named in the environment (CI downloads them):
+ *
+ *   LOCAL_MLX_MODEL   an MLX model folder that also reads images (Qwen3.5-0.8B-4bit)
+ *   LOCAL_GGUF_MODEL  a GGUF file (Qwen3.5-0.8B-Q4_K_M.gguf)
+ *
+ * Answers are checked for content ("Paris", "red", a get_weather call for Tokyo),
+ * so a model that loads but talks nonsense fails.
+ */
+
+import XCTest
+import Foundation
+import CoreGraphics
+import ImageIO
+import UniformTypeIdentifiers
+@testable import LocalEngines
+
+/// Collects streamed events (the runners call back synchronously).
+final class Collected: @unchecked Sendable {
+    private let lock = NSLock()
+    private(set) var text = ""
+    private(set) var reasoning = ""
+    private(set) var calls: [LocalToolCall] = []
+    private(set) var tokensPerSecond = 0.0
+    private(set) var promptTokens = 0
+    private(set) var generated = 0
+
+    func add(_ e: LocalEvent) {
+        lock.lock(); defer { lock.unlock() }
+        switch e {
+        case .text(let s): text += s
+        case .reasoning(let s): reasoning += s
+        case .toolCall(let c): calls.append(c)
+        case .stats(let p, let g, let tps): promptTokens = p; generated = g; tokensPerSecond = tps
+        }
+    }
+
+    var summary: String {
+        "answer \"\(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(160))\" | thinking \(reasoning.count) chars"
+            + " | \(promptTokens) prompt + \(generated) tokens at \(String(format: "%.1f", tokensPerSecond)) tok/s"
+    }
+}
+
+final class RealModelTests: XCTestCase {
+    static let greedy = LocalOptions(maxTokens: 700, temperature: 0, topP: 1, contextTokens: 4096)
+
+    func env(_ key: String) -> String? {
+        guard let v = ProcessInfo.processInfo.environment[key], !v.isEmpty else { return nil }
+        return v
+    }
+
+    /// The visible answer, without a <think> block a template left in the text.
+    func answer(_ c: Collected) -> String {
+        var t = c.text
+        if let r = t.range(of: "</think>") { t = String(t[r.upperBound...]) }
+        return t.lowercased()
+    }
+
+    // MARK: MLX
+
+    func mlxModel() async throws -> URL {
+        guard let dir = env("LOCAL_MLX_MODEL") else { throw XCTSkip("LOCAL_MLX_MODEL is not set") }
+        let url = URL(fileURLWithPath: dir)
+        let t0 = Date()
+        try await MLXRunner.shared.load(url)
+        print("CHECK mlx load: \(String(format: "%.1f", Date().timeIntervalSince(t0))) s")
+        return url
+    }
+
+    func testMLXText() async throws {
+        _ = try await mlxModel()
+        let c = Collected()
+        try await MLXRunner.shared.generate(
+            [LocalMessage(role: "system", content: "You are a helpful assistant."),
+             LocalMessage(role: "user", content: "What is the capital of France? Answer with one word.")],
+            tools: nil, options: Self.greedy) { c.add($0) }
+        print("CHECK mlx text: \(c.summary)")
+        XCTAssertTrue(answer(c).contains("paris"), "MLX text answer should name Paris: \(c.summary)")
+        XCTAssertGreaterThan(c.tokensPerSecond, 0)
+    }
+
+    func testMLXFollowUp() async throws {
+        _ = try await mlxModel()
+        let c = Collected()
+        try await MLXRunner.shared.generate(
+            [LocalMessage(role: "user", content: "My name is Ada. Remember it."),
+             LocalMessage(role: "assistant", content: "Nice to meet you, Ada! I'll remember your name."),
+             LocalMessage(role: "user", content: "What is my name? Answer with one word.")],
+            tools: nil, options: Self.greedy) { c.add($0) }
+        print("CHECK mlx follow-up: \(c.summary)")
+        XCTAssertTrue(answer(c).contains("ada"), "MLX should use the earlier turns: \(c.summary)")
+    }
+
+    func testMLXImage() async throws {
+        let dir = try await mlxModel()
+        let config = try String(contentsOf: dir.appendingPathComponent("config.json"), encoding: .utf8)
+        guard config.contains("vision_config") else { throw XCTSkip("this MLX model has no vision tower") }
+        let png = try Self.solidPNG(red: 1, green: 0, blue: 0)
+        let c = Collected()
+        try await MLXRunner.shared.generate(
+            [LocalMessage(role: "user", content: "What colour is this image? Answer with one word.", images: [png])],
+            tools: nil, options: Self.greedy) { c.add($0) }
+        print("CHECK mlx image: \(c.summary)")
+        XCTAssertTrue(answer(c).contains("red"), "MLX vision answer should say red: \(c.summary)")
+    }
+
+    func testMLXToolCall() async throws {
+        _ = try await mlxModel()
+        let tool: [String: any Sendable] = [
+            "type": "function",
+            "function": [
+                "name": "get_weather",
+                "description": "Get the current weather for a city.",
+                "parameters": [
+                    "type": "object",
+                    "properties": ["city": ["type": "string", "description": "The city name"] as [String: any Sendable]] as [String: any Sendable],
+                    "required": ["city"],
+                ] as [String: any Sendable],
+            ] as [String: any Sendable],
+        ]
+        let c = Collected()
+        try await MLXRunner.shared.generate(
+            [LocalMessage(role: "user", content: "What's the weather in Tokyo right now? Use the get_weather tool.")],
+            tools: [tool], options: Self.greedy) { c.add($0) }
+        let calls = c.calls.map { "\($0.name)(\($0.argumentsJSON))" }.joined(separator: ", ")
+        print("CHECK mlx tool call: [\(calls)] | \(c.summary)")
+        XCTAssertTrue(c.calls.contains { $0.name == "get_weather" && $0.argumentsJSON.lowercased().contains("tokyo") },
+                      "expected get_weather(city: Tokyo), got [\(calls)]: \(c.summary)")
+    }
+
+    // MARK: GGUF
+
+    func testGGUFTextAndFollowUp() async throws {
+        guard let path = env("LOCAL_GGUF_MODEL") else { throw XCTSkip("LOCAL_GGUF_MODEL is not set") }
+        let t0 = Date()
+        try await LlamaRunner.shared.load(path, contextTokens: 4096)
+        print("CHECK gguf load: \(String(format: "%.1f", Date().timeIntervalSince(t0))) s")
+
+        let first = [LocalMessage(role: "user", content: "What is the capital of France? Answer with one word.")]
+        let c = Collected()
+        try await LlamaRunner.shared.generate(first, options: Self.greedy) { c.add($0) }
+        print("CHECK gguf text: \(c.summary)")
+        XCTAssertTrue(answer(c).contains("paris"), "GGUF answer should name Paris: \(c.summary)")
+
+        // a follow-up reuses the KV cache for the shared start of the chat
+        let c2 = Collected()
+        try await LlamaRunner.shared.generate(first + [
+            LocalMessage(role: "assistant", content: c.text),
+            LocalMessage(role: "user", content: "And of Japan? Answer with one word."),
+        ], options: Self.greedy) { c2.add($0) }
+        print("CHECK gguf follow-up: \(c2.summary)")
+        XCTAssertTrue(answer(c2).contains("tokyo"), "GGUF follow-up should name Tokyo: \(c2.summary)")
+        await LlamaRunner.shared.unload()
+    }
+
+    // MARK: Helpers
+
+    static func solidPNG(red: CGFloat, green: CGFloat, blue: CGFloat, size: Int = 256) throws -> URL {
+        let cs = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+            throw LocalEngineError("CGContext")
+        }
+        ctx.setFillColor(CGColor(red: red, green: green, blue: blue, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: size, height: size))
+        guard let image = ctx.makeImage() else { throw LocalEngineError("makeImage") }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("solid-\(UUID().uuidString).png")
+        guard let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil) else {
+            throw LocalEngineError("PNG destination")
+        }
+        CGImageDestinationAddImage(dest, image, nil)
+        guard CGImageDestinationFinalize(dest) else { throw LocalEngineError("PNG write") }
+        return url
+    }
+}
