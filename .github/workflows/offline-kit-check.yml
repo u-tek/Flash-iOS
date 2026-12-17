@@ -2,6 +2,8 @@ name: Survival Kit catalog check
 # Each Survival Kit pick must exist in the live Kiwix catalog with a working download.
 on:
   workflow_dispatch:
+    inputs:
+      search: { description: 'Words to look up in the catalog, comma-separated', required: false, default: '' }
   push:
     paths: ['FlashMoE-iOS/Hub/Offline/SurvivalKit.swift', 'tools/offline/**', '.github/workflows/offline-kit-check.yml']
   schedule:
@@ -12,4 +14,5 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - run: python3 tools/offline/check_kit.py FlashMoE-iOS/Hub/Offline/SurvivalKit.swift
+      - env: { SEARCH: "${{ inputs.search }}" }
+        run: python3 tools/offline/check_kit.py FlashMoE-iOS/Hub/Offline/SurvivalKit.swift

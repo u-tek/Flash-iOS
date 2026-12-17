@@ -2,6 +2,13 @@
 in the flavour the app asks for, and its download link answers."""
 import re, sys, urllib.request, urllib.parse, xml.etree.ElementTree as ET
 
+import os
+NS0 = {"a": "http://www.w3.org/2005/Atom"}
+for word in filter(None, os.environ.get("SEARCH", "").split(",")):   # manual runs: look books up by word
+    q = "https://library.kiwix.org/catalog/v2/entries?" + urllib.parse.urlencode({"q": word.strip(), "count": 30, "lang": "eng"})
+    for e in ET.fromstring(urllib.request.urlopen(q, timeout=30).read()).findall("a:entry", NS0):
+        print(f"FOUND [{word}] name={e.findtext('a:name', '', NS0)} flavour={e.findtext('a:flavour', '', NS0)} "
+              f"title={e.findtext('a:title', '', NS0)} | {e.findtext('a:summary', '', NS0)[:90]}")
 src = open(sys.argv[1]).read()
 items = re.findall(r'\.init\(name: "([^"]+)"(?:, flavour: "([^"]*)")?, label: "([^"]+)"', src)
 NS = {"a": "http://www.w3.org/2005/Atom"}
