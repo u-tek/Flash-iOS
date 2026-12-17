@@ -76,6 +76,7 @@ struct FlashMoEContext {
 };
 
 static uint64_t prefix_model_key(const char *model_path, const FlashMoEConfig *config);
+static int s_turn_im;   // prompt cache: token id of <|im_start|> (-2 = look up again)
 
 // ============================================================================
 // Shader loading for iOS — find shaders.metal in the app bundle
@@ -466,6 +467,7 @@ int flashmoe_load(FlashMoEContext *ctx, const FlashMoEConfig *config) {
         ctx->turn_count = 0;
         ctx->last_token = -1;
         ctx->prefix_key = prefix_model_key(model_path, config);
+        s_turn_im = -2;   // the turn tokens belong to this model's tokenizer
         if (config->verbose) {
             NSLog(@"[FlashMoE] Model loaded: %d layers, %d experts (K=%d), hidden=%d",
                   g_cfg.num_layers, g_cfg.num_experts, ctx->K, HIDDEN_DIM);
@@ -786,7 +788,7 @@ static NSString *prefix_path(FlashMoEContext *ctx, const uint32_t *ids, int len)
 
 // Token ids of "<|im_start|>" and of the role "user" after it (a small vocabulary may
 // spell "user" with several tokens).
-static int s_turn_im = -2, s_turn_user[8], s_turn_user_n = 0;
+static int s_turn_im = -2, s_turn_user[8], s_turn_user_n = 0;   // per tokenizer: reset on load
 static void prefix_turn_tokens(void) {
     if (s_turn_im != -2) return;
     s_turn_im = -1;
