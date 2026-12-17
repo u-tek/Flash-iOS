@@ -43,6 +43,13 @@ class IOs:
     def __getattr__(self, k): return k
 def listdir_stub(p): return []
 
+def const(expr):
+    """A class attribute's value: literals, and IO.X names (RETURN_TYPES = (IO.CONDITIONING,))."""
+    try: return ast.literal_eval(expr)
+    except Exception: pass
+    try: return eval(compile(ast.Expression(expr), "attr", "eval"), {"IO": IOs(), "MAX_RESOLUTION": 16384, "__builtins__": {}})
+    except Exception: return None
+
 display = {}
 for node in tree.body:
     if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "NODE_DISPLAY_NAME_MAPPINGS":
@@ -61,15 +68,15 @@ for name in WANT:
     attrs = {}
     for b in cls.body:
         if isinstance(b, ast.Assign) and isinstance(b.targets[0], ast.Name):
-            try: attrs[b.targets[0].id] = ast.literal_eval(b.value)
-            except Exception: pass
+            v = const(b.value)
+            if v is not None: attrs[b.targets[0].id] = v
     # inherit simple attrs from base classes in nodes.py
     for base in cls.bases:
         if isinstance(base, ast.Name) and base.id in classes:
             for b in classes[base.id].body:
                 if isinstance(b, ast.Assign) and isinstance(b.targets[0], ast.Name) and b.targets[0].id not in attrs:
-                    try: attrs[b.targets[0].id] = ast.literal_eval(b.value)
-                    except Exception: pass
+                    v = const(b.value)
+                    if v is not None: attrs[b.targets[0].id] = v
     fn = None
     c = cls
     while fn is None:

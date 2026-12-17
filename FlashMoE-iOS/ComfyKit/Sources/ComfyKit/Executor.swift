@@ -27,7 +27,13 @@ final class Executor: @unchecked Sendable {
 
     /// Forget every cached result (ComfyUI's "free memory" / unload models).
     func clearCache() {
-        lock.lock(); cache.removeAll(); lock.unlock()
+        locked { cache.removeAll() }
+    }
+
+    /// Runs `body` holding the cache lock (a plain function, so callable from async code).
+    private func locked<T>(_ body: () -> T) -> T {
+        lock.lock(); defer { lock.unlock() }
+        return body()
     }
 
     // MARK: - Validation
@@ -267,11 +273,11 @@ final class Executor: @unchecked Sendable {
             sigs[id] = parts.joined(separator: "|")
         }
 
-        lock.lock()
         // drop results of nodes that are gone (frees their models)
-        cache = cache.filter { prompt[$0.key] != nil }
-        let cached = order.filter { cache[$0]?.sig == sigs[$0] }
-        lock.unlock()
+        let cached: [String] = locked {
+            cache = cache.filter { prompt[$0.key] != nil }
+            return order.filter { cache[$0]?.sig == sigs[$0] }
+        }
         message("execution_cached", ["nodes": cached, "prompt_id": promptId])
 
         var values: [String: [Any]] = [:]
@@ -280,9 +286,7 @@ final class Executor: @unchecked Sendable {
             let node = prompt[id] as? [String: Any] ?? [:]
             let cls = node["class_type"] as? String ?? ""
             result.meta[id] = ["node_id": id, "display_node": id, "parent_node": NSNull(), "real_node_id": id]
-            lock.lock()
-            let hit = cache[id].flatMap { $0.sig == sigs[id] ? $0 : nil }
-            lock.unlock()
+            let hit = locked { cache[id].flatMap { $0.sig == sigs[id] ? $0 : nil } }
             if let hit {
                 values[id] = hit.outputs
                 if let ui = hit.ui {
@@ -320,7 +324,7 @@ final class Executor: @unchecked Sendable {
                 guard let fn = registry.function(cls) else { throw NodeError("Node \(cls) isn't available on this phone.") }
                 let r = try await fn(run)
                 values[id] = r.outputs
-                lock.lock(); cache[id] = (sigs[id] ?? "", r.outputs, r.ui); lock.unlock()
+                locked { cache[id] = (sigs[id] ?? "", r.outputs, r.ui) }
                 executed.append(id)
                 if let ui = r.ui {
                     result.outputs[id] = ui

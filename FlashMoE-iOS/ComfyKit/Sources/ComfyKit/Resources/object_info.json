@@ -80,9 +80,15 @@
    ]
   },
   "is_input_list": false,
-  "output": [],
-  "output_is_list": [],
-  "output_name": [],
+  "output": [
+   "CONDITIONING"
+  ],
+  "output_is_list": [
+   false
+  ],
+  "output_name": [
+   "CONDITIONING"
+  ],
   "name": "CLIPTextEncode",
   "display_name": "CLIP Text Encode (Prompt)",
   "description": "Encodes a text prompt using a CLIP model into an embedding that can be used to guide the diffusion model towards generating specific images.",

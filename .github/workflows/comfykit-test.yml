@@ -26,12 +26,13 @@ jobs:
         run: swift build 2>&1 | grep -v "^\[" | tail -80; test ${PIPESTATUS[0]} -eq 0
       - name: Unit tests
         working-directory: FlashMoE-iOS/ComfyKit
-        run: swift test 2>&1 | tail -80; test ${PIPESTATUS[0]} -eq 0
+        run: swift test 2>&1 | grep -vE "warning:|^\s*[0-9]* \||^\s*\||^\[" | tail -150; test ${PIPESTATUS[0]} -eq 0
       - name: ComfyUI frontend
         run: tools/comfy/fetch_frontend.sh "$RUNNER_TEMP/comfyui-web"
       - name: Dev server
         run: |
-          FlashMoE-iOS/ComfyKit/.build/debug/comfy-dev-server "$RUNNER_TEMP/comfyui-web" "$RUNNER_TEMP/comfy-data" 8188 > "$RUNNER_TEMP/server.log" 2>&1 &
+          bin="$(cd FlashMoE-iOS/ComfyKit && swift build --show-bin-path)"
+          "$bin/comfy-dev-server" "$RUNNER_TEMP/comfyui-web" "$RUNNER_TEMP/comfy-data" 8188 > "$RUNNER_TEMP/server.log" 2>&1 &
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:8188/api/system_stats >/dev/null && break; sleep 1; done
           curl -sf http://127.0.0.1:8188/ | head -c 300; echo
       - uses: actions/setup-node@v4
@@ -63,4 +64,4 @@ jobs:
       - uses: actions/checkout@v4
       - name: Unit tests (ImageIO, Compression)
         working-directory: FlashMoE-iOS/ComfyKit
-        run: swift test 2>&1 | grep -v "^\[" | tail -80; test ${PIPESTATUS[0]} -eq 0
+        run: swift test 2>&1 | grep -vE "warning:|^\s*[0-9]* \||^\s*\||^\[" | tail -150; test ${PIPESTATUS[0]} -eq 0

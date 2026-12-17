@@ -61,6 +61,17 @@ final class ComfyKitTests: XCTestCase {
         return try JSONSerialization.jsonObject(with: d, options: [.fragmentsAllowed])
     }
 
+    func submit(_ body: [String: Any], file: StaticString = #filePath, line: UInt = #line) async throws -> String {
+        let (code, d) = try await request("POST", "/api/prompt", json: body)
+        let text = String(decoding: d, as: UTF8.self)
+        guard code == 200, let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+              let id = j["prompt_id"] as? String else {
+            XCTFail("POST /prompt gave \(code): \(text)", file: file, line: line)
+            throw NodeError("prompt refused")
+        }
+        return id
+    }
+
     func waitForHistory(_ id: String) async throws -> [String: Any] {
         for _ in 0..<200 {
             if let h = try await getJSON("/api/history/\(id)") as? [String: Any], let item = h[id] as? [String: Any] {
@@ -110,11 +121,9 @@ final class ComfyKitTests: XCTestCase {
     }
 
     func testPromptRunsSavesAndCaches() async throws {
-        let (code, d) = try await request("POST", "/api/prompt", json: [
+        let id = try await submit([
             "prompt": defaultPrompt(), "client_id": "test",
             "extra_data": ["extra_pnginfo": ["workflow": ["id": "wf-1", "nodes": [Any]()]]]])
-        XCTAssertEqual(code, 200, String(decoding: d, as: UTF8.self))
-        let id = (try JSONSerialization.jsonObject(with: d) as! [String: Any])["prompt_id"] as! String
         let h = try await waitForHistory(id)
         let status = h["status"] as! [String: Any]
         XCTAssertEqual(status["status_str"] as? String, "success")
@@ -131,16 +140,14 @@ final class ComfyKitTests: XCTestCase {
         XCTAssertTrue(text["workflow"]?.contains("wf-1") ?? false)
 
         // the same prompt again: everything but the output comes from the cache
-        let (_, d2) = try await request("POST", "/prompt", json: ["prompt": defaultPrompt()])
-        let id2 = (try JSONSerialization.jsonObject(with: d2) as! [String: Any])["prompt_id"] as! String
+        let id2 = try await submit(["prompt": defaultPrompt()])
         let h2 = try await waitForHistory(id2)
         let msgs = (h2["status"] as! [String: Any])["messages"] as! [[Any]]
         let cached = msgs.first { $0[0] as? String == "execution_cached" }?[1] as? [String: Any]
         XCTAssertEqual(Set(cached?["nodes"] as? [String] ?? []), Set(["3", "4", "5", "6", "7", "8", "9"]))
 
         // a new seed reruns the sampler but not the loader or text encoders
-        let (_, d3) = try await request("POST", "/prompt", json: ["prompt": defaultPrompt(seed: 7)])
-        let id3 = (try JSONSerialization.jsonObject(with: d3) as! [String: Any])["prompt_id"] as! String
+        let id3 = try await submit(["prompt": defaultPrompt(seed: 7)])
         let h3 = try await waitForHistory(id3)
         let msgs3 = (h3["status"] as! [String: Any])["messages"] as! [[Any]]
         let cached3 = msgs3.first { $0[0] as? String == "execution_cached" }?[1] as? [String: Any]
@@ -226,10 +233,8 @@ final class ComfyKitTests: XCTestCase {
         var ks = (p["3"] as! [String: Any])["inputs"] as! [String: Any]
         ks["steps"] = 50
         p["3"] = ["class_type": "KSampler", "inputs": ks]
-        let (_, d1) = try await request("POST", "/api/prompt", json: ["prompt": p])
-        let id1 = (try JSONSerialization.jsonObject(with: d1) as! [String: Any])["prompt_id"] as! String
-        let (_, d2) = try await request("POST", "/api/prompt", json: ["prompt": p])
-        let id2 = (try JSONSerialization.jsonObject(with: d2) as! [String: Any])["prompt_id"] as! String
+        let id1 = try await submit(["prompt": p])
+        let id2 = try await submit(["prompt": p])
         try await Task.sleep(nanoseconds: 400_000_000)
         let q = try await getJSON("/api/queue") as! [String: Any]
         XCTAssertEqual(((q["queue_running"] as! [[Any]]).first?[1]) as? String, id1)
