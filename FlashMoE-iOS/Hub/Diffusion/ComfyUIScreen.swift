@@ -59,6 +59,44 @@ enum ComfyPacks {
     ]
 
     static func isInstalled(_ p: ComfyPack) -> Bool { LocalModelMarker.read(p.folder.path) != nil }
+    static func pack(_ id: String) -> ComfyPack? { all.first { $0.id == id } }
+
+    /// The pack's standard text-to-picture workflow (as in ComfyUI's templates), for chat.
+    /// The picture comes from node "10".
+    static func workflow(_ p: ComfyPack, prompt: String, width: Int, height: Int, seed: Int) -> ComfyPrompt {
+        let moss = p.id == "comfy-moss-image"
+        let unet = p.shards[0].0
+        let clip = moss ? "qwen35_9b_mlx_4bit-00001-of-00002.safetensors" : "qwen_3_4b_mlx_4bit.safetensors"
+        let negative: [String: Any] = moss
+            ? ["class_type": "CLIPTextEncode", "inputs": ["clip": ["3", 0], "text": "blurry, low quality, distorted"]]
+            : ["class_type": "ConditioningZeroOut", "inputs": ["conditioning": ["4", 0]]]
+        return [
+            "1": ["class_type": "UNETLoader", "inputs": ["unet_name": unet, "weight_dtype": "default"]],
+            "2": ["class_type": "ModelSamplingAuraFlow", "inputs": ["model": ["1", 0], "shift": moss ? 5.0 : 3.0]],
+            "3": ["class_type": "CLIPLoader", "inputs": ["clip_name": clip, "type": moss ? "moss_image" : "lumina2", "device": "default"]],
+            "4": ["class_type": "CLIPTextEncode", "inputs": ["clip": ["3", 0], "text": prompt]],
+            "5": negative,
+            "6": ["class_type": moss ? "EmptyFlux2LatentImage" : "EmptySD3LatentImage",
+                  "inputs": ["width": width, "height": height, "batch_size": 1]],
+            "7": ["class_type": "KSampler",
+                  "inputs": ["model": ["2", 0], "seed": seed, "steps": moss ? 28 : 8, "cfg": moss ? 4.0 : 1.0,
+                             "sampler_name": moss ? "euler" : "res_multistep", "scheduler": "simple",
+                             "positive": ["4", 0], "negative": ["5", 0], "latent_image": ["6", 0], "denoise": 1.0]],
+            "8": ["class_type": "VAELoader", "inputs": ["vae_name": moss ? "flux2_vae.safetensors" : "z_image_ae.safetensors"]],
+            "9": ["class_type": "VAEDecode", "inputs": ["samples": ["7", 0], "vae": ["8", 0]]],
+            "10": ["class_type": "SaveImage", "inputs": ["images": ["9", 0], "filename_prefix": "chat/\(p.id)"]],
+        ]
+    }
+
+    /// "1024x768" → a size the models take (multiples of 64, 512–1024 a side); 768×768 by default,
+    /// which fits the phone's memory with room to spare.
+    static func size(_ text: String?) -> (Int, Int) {
+        let parts = (text ?? "").lowercased().split(separator: "x").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+        guard parts.count == 2, parts[0] > 0, parts[1] > 0 else { return (768, 768) }
+        let scale = min(1.0, 1024.0 / Double(max(parts[0], parts[1])))
+        func fit(_ v: Int) -> Int { min(1024, max(512, Int((Double(v) * scale / 64).rounded()) * 64)) }
+        return (fit(parts[0]), fit(parts[1]))
+    }
 
     /// Folders ComfyUI lists models from, besides its own models/ folder.
     static func installedRoots() -> [URL] { all.filter(isInstalled).map(\.folder) }
@@ -122,6 +160,52 @@ final class ComfyHost {
         do { _ = try s.start(host: "127.0.0.1", port: 8188) } catch { _ = try s.start(host: "127.0.0.1", port: 0) }
         server = s
         return s.url
+    }
+
+    /// One picture from an installed pack (chat's image tool): runs the pack's workflow on the
+    /// in-app server, so the ComfyUI tab's queue, progress and background handling all apply.
+    func picture(_ pack: ComfyPack, prompt: String, size: String?) async throws -> Data {
+        guard ComfyPacks.isInstalled(pack) else {
+            throw DiffusionError("\(pack.name) isn't on this phone any more. Download it again under Create → ComfyUI models.")
+        }
+        // a language model on the phone and an image model won't both fit
+        await OnDeviceRuntimes.unloadAll()
+        let engine = HubServices.shared.engine
+        if engine.state == .ready || engine.modelInfo != nil { engine.unloadModel() }
+
+        _ = try await ensureRunning()
+        guard let s = server else { throw DiffusionError("The picture engine didn't start.") }
+        let (w, h) = ComfyPacks.size(size)
+        let flow = ComfyPacks.workflow(pack, prompt: prompt, width: w, height: h, seed: Int.random(in: 0..<1_000_000_000))
+        let id: String
+        switch s.enqueue(prompt: flow) {
+        case .success(let i): id = i
+        case .failure(let e): throw DiffusionError("The picture engine refused the request: \(e.localizedDescription)")
+        }
+        var item: [String: Any]?
+        while item == nil {
+            if Task.isCancelled { s.interrupt(); throw CancellationError() }
+            try? await Task.sleep(for: .milliseconds(500))
+            item = s.historyItem(id)
+        }
+        let status = item?["status"] as? [String: Any]
+        guard (status?["status_str"] as? String) == "success" else {
+            throw DiffusionError("\(pack.name) couldn't make the picture: \(Self.failure(status))")
+        }
+        let outputs = item?["outputs"] as? [String: Any]
+        guard let img = ((outputs?["10"] as? [String: Any])?["images"] as? [[String: Any]])?.first,
+              let name = img["filename"] as? String else { throw DiffusionError("\(pack.name) returned no picture.") }
+        var file = Self.dataRoot.appendingPathComponent("output")
+        if let sub = img["subfolder"] as? String, !sub.isEmpty { file.appendPathComponent(sub) }
+        return try Data(contentsOf: file.appendingPathComponent(name))
+    }
+
+    /// The error ComfyUI recorded for a failed run, in a sentence.
+    private static func failure(_ status: [String: Any]?) -> String {
+        for m in (status?["messages"] as? [[Any]]) ?? [] where (m.first as? String) == "execution_error" {
+            if let d = m.last as? [String: Any], let text = d["exception_message"] as? String { return text }
+        }
+        return "it stopped without saying why."
     }
 
     private static func responds(_ base: URL) async -> Bool {

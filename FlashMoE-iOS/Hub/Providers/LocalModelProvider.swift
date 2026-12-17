@@ -12,12 +12,14 @@
 import Foundation
 import HubKit
 import LocalEngines
+import ComfyEngine
 
 @MainActor
 enum OnDeviceRuntimes {
     /// Frees whatever the MLX and llama.cpp runners hold.
     static func unloadAll() async {
         LocalDiffusion.shared.unload()
+        EngineModels.shared.unloadAll()   // Z-Image / MOSS-Image
         await MLXRunner.shared.unload()
         await LlamaRunner.shared.unload()
     }
@@ -25,6 +27,7 @@ enum OnDeviceRuntimes {
     /// Frees everything, Flash-MoE included (before loading another model).
     static func unloadAll(except keep: ModelRuntime, engine: FlashMoEEngine) async {
         LocalDiffusion.shared.unload()   // an image model and a language model won't both fit
+        EngineModels.shared.unloadAll()
         if keep != .flashMoE, engine.state == .ready || engine.modelInfo != nil { engine.unloadModel() }
         if keep != .mlx { await MLXRunner.shared.unload() }
         if keep != .gguf { await LlamaRunner.shared.unload() }

@@ -329,6 +329,9 @@ struct ToolsSettingsView: View {
                     ForEach(DiffusionCatalog.installed()) { m in
                         Text("\(m.name) (on this phone)").tag("local:" + m.id)
                     }
+                    ForEach(ComfyPacks.all.filter(ComfyPacks.isInstalled)) { p in
+                        Text("\(p.name) (on this phone)").tag("comfy:" + p.id)
+                    }
                     ForEach(providers.cloudProviders.filter { $0.imageModel != nil }) { p in
                         Text("\(p.name) · \(p.imageModel ?? "")").tag(p.id.uuidString)
                     }
