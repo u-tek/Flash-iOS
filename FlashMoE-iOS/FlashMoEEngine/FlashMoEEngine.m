@@ -784,29 +784,33 @@ static NSString *prefix_path(FlashMoEContext *ctx, const uint32_t *ids, int len)
     return [dir stringByAppendingPathComponent:[NSString stringWithFormat:@"%016llx-%d.fmpc", (unsigned long long)h, len]];
 }
 
-// Token ids of "<|im_start|>" and of "user" right after it (-1 if the vocabulary lacks them).
-static void prefix_turn_tokens(int *im_start, int *user) {
-    static int s_im = -2, s_user = -2;
-    if (s_im == -2) {
-        s_im = s_user = -1;
-        PromptTokens *t = encode_prompt_text_to_tokens("<|im_start|>user");
-        if (t && t->count == 2) { s_im = (int)t->ids[0]; s_user = (int)t->ids[1]; }
-        if (t) { free(t->ids); free(t); }
+// Token ids of "<|im_start|>" and of the role "user" after it (a small vocabulary may
+// spell "user" with several tokens).
+static int s_turn_im = -2, s_turn_user[8], s_turn_user_n = 0;
+static void prefix_turn_tokens(void) {
+    if (s_turn_im != -2) return;
+    s_turn_im = -1;
+    PromptTokens *t = encode_prompt_text_to_tokens("<|im_start|>user");
+    if (t && t->count >= 2 && t->count <= 9) {
+        s_turn_im = (int)t->ids[0];
+        s_turn_user_n = t->count - 1;
+        for (int i = 1; i < t->count; i++) s_turn_user[i - 1] = (int)t->ids[i];
     }
-    *im_start = s_im; *user = s_user;
+    if (t) { free(t->ids); free(t); }
 }
 
 // Turn starts in the prompt header: every <|im_start|> after position 0, up to and
 // including the first user turn. Returns how many (ascending), all < count - 1.
 static int prefix_points(const PromptTokens *pt, int *out, int max) {
-    int im, user;
-    prefix_turn_tokens(&im, &user);
-    if (im < 0 || pt->count < 3) return 0;
+    prefix_turn_tokens();
+    if (s_turn_im < 0 || pt->count < 3) return 0;
     int n = 0;
     for (int i = 1; i < pt->count - 1 && n < max; i++) {
-        if ((int)pt->ids[i] != im) continue;
+        if ((int)pt->ids[i] != s_turn_im) continue;
         out[n++] = i;
-        if ((int)pt->ids[i + 1] == user) break;
+        int user = i + s_turn_user_n < pt->count;
+        for (int k = 0; user && k < s_turn_user_n; k++) user = (int)pt->ids[i + 1 + k] == s_turn_user[k];
+        if (user) break;
     }
     return n;
 }
