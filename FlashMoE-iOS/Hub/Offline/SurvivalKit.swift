@@ -30,7 +30,9 @@ enum SurvivalKit {
     static let items: [KitItem] = [
         // Essentials
         .init(name: "wikipedia_en_medicine", flavour: "maxi", label: "WikiMed", why: "Medical encyclopedia: diseases, drugs, anatomy, first aid", tier: .essentials),
-        .init(name: "wikem_en_all", label: "WikEM", why: "Emergency medicine, written by ER doctors", tier: .essentials),
+        .init(name: "irp.fas.org_en_military-medicine", label: "Military Medicine", why: "Field and emergency care manuals: trauma, burns, evacuation", tier: .essentials),
+        .init(name: "nhs.uk_en_medicines", label: "NHS Medicines A–Z", why: "What a medicine is for, how to take it, side effects", tier: .essentials),
+        .init(name: "urban-prepper_en_all", label: "Urban Prepper", why: "Emergency preparedness for city life", tier: .essentials),
         .init(name: "zimgit-medicine_en", label: "Medicine guides", why: "Practical field medicine and first aid", tier: .essentials),
         .init(name: "zimgit-water_en", label: "Water", why: "Finding, cleaning and storing safe water", tier: .essentials),
         .init(name: "zimgit-food-preparation_en", label: "Food", why: "Preparing and preserving food", tier: .essentials),
@@ -49,9 +51,16 @@ enum SurvivalKit {
         .init(name: "gardening.stackexchange.com_en_all", label: "Gardening Q&A", why: "Growing food and plants", tier: .standard),
         .init(name: "cooking.stackexchange.com_en_all", label: "Cooking Q&A", why: "Cooking and food safety", tier: .standard),
         .init(name: "medicalsciences.stackexchange.com_en_all", label: "Medical Sciences Q&A", why: "Health questions answered", tier: .standard),
+        .init(name: "canadian-prepper_en_preppingfood", label: "Long-term food", why: "Storing food for months and cooking without power", tier: .standard),
+        .init(name: "solar.lowtechmagazine.com_mul_all", label: "Low-Tech Magazine", why: "Energy, heating and tools without the grid", tier: .standard),
+        .init(name: "ham.stackexchange.com_en_all", label: "Amateur Radio Q&A", why: "Talking over radio when phones are down", tier: .standard),
+        .init(name: "electronics.stackexchange.com_en_all", label: "Electronics Q&A", why: "Fixing and building circuits, batteries, solar", tier: .standard),
+        .init(name: "libretexts.org_en_eng", label: "Engineering textbooks", why: "LibreTexts engineering courses", tier: .standard),
         // Everything
         .init(name: "wikipedia_en_all", flavour: "maxi", label: "Wikipedia (with pictures)", why: "Every English article with images", tier: .everything),
         .init(name: "gutenberg_en_all", label: "Project Gutenberg", why: "Tens of thousands of classic books", tier: .everything),
+        .init(name: "khanacademy_en_all", label: "Khan Academy", why: "Videos and exercises: math, science, history and more", tier: .everything),
+        .init(name: "libretexts.org_en_med", label: "Medicine textbooks", why: "LibreTexts medicine courses", tier: .everything),
     ]
 
     static func items(upTo tier: KitItem.Tier) -> [KitItem] { items.filter { $0.tier.rawValue <= tier.rawValue } }
