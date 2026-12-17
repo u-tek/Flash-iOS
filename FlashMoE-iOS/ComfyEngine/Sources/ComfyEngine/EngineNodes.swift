@@ -36,8 +36,9 @@ public enum EngineMemory {
     }
 
     /// What decoding a picture of this many pixels needs beyond the VAE's weights
-    /// (the decoder's largest activations, full resolution, a few at a time).
-    static func vaeDecodeBytes(pixels: Int) -> Int { pixels * 3_000 }
+    /// (the decoder's largest activations, full resolution, a few at a time):
+    /// measured 3.2 GB for 768x768 with the Flux VAE.
+    static func vaeDecodeBytes(pixels: Int) -> Int { pixels * 6_000 }
 }
 
 // MARK: - Values passed between nodes

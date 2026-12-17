@@ -32,7 +32,7 @@ enum ComfyPacks {
 
     static let all: [ComfyPack] = [
         ComfyPack(id: "comfy-zimage-turbo", name: "Z-Image Turbo",
-                  note: "6B, 8 steps. Photoreal, good with text in pictures. Needs about 6.5 GB of memory.",
+                  note: "6B, 8 steps. Photoreal, good with text in pictures. Needs about 4.5 GB of memory.",
                   shards: [("z_image_turbo_mlx_4bit-00001-of-00002.safetensors", 1_896_411_624),
                            ("z_image_turbo_mlx_4bit-00002-of-00002.safetensors", 1_765_196_160)],
                   sources: [
