@@ -187,6 +187,19 @@ public final class ComfyServer: HTTPApp, @unchecked Sendable {
         "default_workflow", "internal",
     ]
 
+    /// The starting workflow: text to image with the classic nodes, using the first
+    /// installed checkpoint.
+    func defaultWorkflow() -> Any {
+        guard var wf = (try? JSONSerialization.jsonObject(with: Self.defaultWorkflow)) as? [String: Any] else { return [:] }
+        if let ckpt = files.list("checkpoints").first, var nodes = wf["nodes"] as? [[String: Any]] {
+            for i in nodes.indices where nodes[i]["type"] as? String == "CheckpointLoaderSimple" {
+                nodes[i]["widgets_values"] = [ckpt]
+            }
+            wf["nodes"] = nodes
+        }
+        return wf
+    }
+
     static let defaultWorkflow: Data = {
         Bundle.module.url(forResource: "default_workflow", withExtension: "json").flatMap { try? Data(contentsOf: $0) }
             ?? Data("{}".utf8)
@@ -261,7 +274,7 @@ public final class ComfyServer: HTTPApp, @unchecked Sendable {
         case ("GET", "features", 1):
             return .json(features())
         case ("GET", "default_workflow", 1):
-            return HTTPResponse(status: 200, headers: [("Content-Type", "application/json")], body: Self.defaultWorkflow)
+            return .json(defaultWorkflow())
         case ("GET", "internal", 3) where parts[1] == "files":
             guard ["input", "output", "temp"].contains(parts[2]), let dir = files.folder(type: parts[2]) else {
                 return .json(["error": "Invalid directory type"], status: 400)

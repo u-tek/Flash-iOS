@@ -46,7 +46,7 @@ try {
     const nodes = app.graph._nodes ?? app.graph.nodes;
     for (const n of nodes) {
       const w = name => n.widgets?.find(x => x.name === name);
-      if (n.type === 'CheckpointLoaderSimple') w('ckpt_name').value = 'standin-v1.safetensors';
+      if (n.type === 'CheckpointLoaderSimple') seen.ckpt = w('ckpt_name').value;
       if (n.type === 'EmptyLatentImage') { w('width').value = 256; w('height').value = 256; }
       if (n.type === 'KSampler') w('steps').value = 6;
     }
@@ -59,6 +59,7 @@ try {
     return seen;
   });
   console.log('events', JSON.stringify(result));
+  if (result.ckpt !== 'standin-v1.safetensors') fail('default workflow checkpoint is ' + result.ckpt);
   if (!result.executed) fail('no "executed" event reached the frontend');
   else console.log('PASS the frontend got the saved picture: ' + JSON.stringify(result.executed.output));
   if (result.progress < 6) fail(`only ${result.progress} progress events`);
