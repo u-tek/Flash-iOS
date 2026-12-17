@@ -23,6 +23,8 @@ struct LocalModel: Identifiable {
     var repo: String? = nil
     var mainFile: String? = nil
     var vision: Bool = false
+    /// GGUF: the vision file (mmproj), if it reads images.
+    var visionFile: String? = nil
 
     /// The folder's name: the key for measured speeds.
     var key: String { (path as NSString).lastPathComponent }
@@ -384,7 +386,8 @@ enum ModelScanner {
                 excludeFromBackup(URL(fileURLWithPath: fullPath))
                 models.append(LocalModel(name: marker.displayName, path: fullPath, sizeBytes: directorySize(at: fullPath),
                                          hasTiered: false, has4bit: false, has2bit: false, engine: rt,
-                                         repo: marker.repo, mainFile: marker.mainFile, vision: marker.vision ?? false))
+                                         repo: marker.repo, mainFile: marker.mainFile, vision: marker.vision ?? false,
+                                         visionFile: marker.visionFile))
                 continue
             }
             let valid = FlashMoEEngine.validateModel(at: fullPath)

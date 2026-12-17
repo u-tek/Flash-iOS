@@ -137,9 +137,8 @@ enum HuggingFace {
         case .mlx: items.append(URLQueryItem(name: "filter", value: "mlx"))
         case .gguf: items.append(URLQueryItem(name: "filter", value: "gguf"))
         case .flashMoE: q = q.isEmpty ? "FlashMoE" : q + " FlashMoE"
-        case .vision:   // image input runs through MLX
+        case .vision:   // MLX models, and GGUF models with a vision file (mmproj)
             items.append(URLQueryItem(name: "pipeline_tag", value: "image-text-to-text"))
-            items.append(URLQueryItem(name: "filter", value: "mlx"))
         }
         if !q.isEmpty { items.append(URLQueryItem(name: "search", value: q)) }
         // ("gguf" would add each model's whole chat template: ~15x the bytes; names and file sizes do instead)
@@ -237,6 +236,8 @@ enum HuggingFace {
         // GGUF: one variant per quant; split files ("-00001-of-00003") download together
         let ggufs = all.filter { $0.filename.lowercased().hasSuffix(".gguf") }
         let models = ggufs.filter { !$0.filename.lowercased().contains("mmproj") && !$0.filename.lowercased().contains("imatrix") }
+        // the vision file (mmproj) that lets the model read photos: the smallest one
+        let mmproj = ggufs.filter { $0.filename.lowercased().contains("mmproj") }.min { $0.sizeBytes < $1.sizeBytes }
         if !models.isEmpty {
             let splitRE = try? NSRegularExpression(pattern: "-\\d{5}-of-\\d{5}(?=\\.gguf$)", options: [.caseInsensitive])
             var groups: [String: [RepoFile]] = [:]
@@ -249,18 +250,20 @@ enum HuggingFace {
                 let size = parts.reduce(0) { $0 + $1.sizeBytes }
                 let quant = ModelFit.ggufQuant(key)
                 let label = quant ?? ((key as NSString).lastPathComponent as NSString).deletingPathExtension
+                let files = parts + (mmproj.map { [$0] } ?? [])
                 let entry = CatalogEntry(id: entryID(repo, label), displayName: "\(short) · \(label)", repoId: repo,
-                                         description: "GGUF \(label) from \(repo).", totalSizeBytes: size,
-                                         quantization: label, expertLayers: 0, files: parts,
-                                         runtime: ModelRuntime.gguf.rawValue, mainFile: parts[0].filename, vision: false)
-                let spec = ModelSpec(runtime: .gguf, totalParams: total, activeParams: named.active, weightBytes: size,
+                                         description: "GGUF \(label) from \(repo).",
+                                         totalSizeBytes: files.reduce(0) { $0 + $1.sizeBytes },
+                                         quantization: label, expertLayers: 0, files: files,
+                                         runtime: ModelRuntime.gguf.rawValue, mainFile: parts[0].filename,
+                                         vision: mmproj != nil, visionFile: mmproj?.filename)
+                // the vision file stays in memory too
+                let spec = ModelSpec(runtime: .gguf, totalParams: total, activeParams: named.active,
+                                     weightBytes: size + (mmproj?.sizeBytes ?? 0),
                                      bitsPerWeight: quant.flatMap { ModelFit.ggufBits[$0.replacingOccurrences(of: "UD-", with: "")] })
-                variants.append(Variant(title: label, entry: entry, spec: spec))
+                variants.append(Variant(title: label + (mmproj != nil ? " · reads images" : ""), entry: entry, spec: spec))
             }
             variants.sort { $0.entry.totalSizeBytes < $1.entry.totalSizeBytes }
-            if ggufs.count > models.count {
-                problem = "Image input for GGUF models isn't supported yet; the text part works. For vision, use an MLX version."
-            }
         }
 
         // MLX: config.json + safetensors, if the engine knows the architecture

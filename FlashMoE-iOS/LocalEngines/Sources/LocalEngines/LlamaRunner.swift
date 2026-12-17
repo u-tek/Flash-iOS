@@ -6,6 +6,10 @@
  * Chats are formatted with the model's own template through
  * llama_chat_apply_template (llama.cpp's built-in list of formats, picked from
  * the template in the GGUF), falling back to ChatML.
+ *
+ * Photos: when the download has a vision file (mmproj), llama.cpp's mtmd reads
+ * them. A chat with photos is processed chunk by chunk (text, photo, text...);
+ * chunks the KV cache already holds are kept, so a photo is encoded once per chat.
  */
 
 import Foundation
@@ -20,18 +24,27 @@ public actor LlamaRunner {
     private var path: String?
     private var template: String?
     private var nCtx = 4096
-    /// Tokens the KV cache holds, in order.
+    /// Tokens the KV cache holds, in order (chats without photos).
     private var cached: [llama_token] = []
+    /// The vision encoder, when the download has an mmproj file.
+    private var mtmd: OpaquePointer?
+    private var visionPath: String?
+    /// What the KV cache holds for a chat with photos: one key and width per chunk.
+    private var cachedChunks: [(key: String, nPos: Int32)] = []
 
     private static let backend: Void = {
         llama_log_set({ _, _, _ in }, nil)
+        mtmd_helper_log_set({ _, _, _ in }, nil)
         llama_backend_init()
     }()
 
     public var loadedPath: String? { path }
+    /// Whether the loaded model reads photos.
+    public var readsImages: Bool { mtmd != nil }
 
-    public func load(_ path: String, contextTokens: Int = 4096) throws {
-        if self.path == path, ctx != nil { return }
+    /// `vision`: the mmproj GGUF next to the model, if the download has one.
+    public func load(_ path: String, contextTokens: Int = 4096, vision: String? = nil) throws {
+        if self.path == path, ctx != nil, visionPath == vision { return }
         unload()
         _ = Self.backend
         var mp = llama_model_default_params()
@@ -63,23 +76,41 @@ public actor LlamaRunner {
         nCtx = Int(llama_n_ctx(c))
         template = llama_model_chat_template(m, nil).map { String(cString: $0) }
         cached = []
+        cachedChunks = []
+        if let vision {
+            var vp = mtmd_context_params_default()
+            vp.use_gpu = true
+            vp.n_threads = threads
+            vp.print_timings = false
+            vp.warmup = false
+            guard let v = mtmd_init_from_file(vision, m, vp) else {
+                unload()
+                throw LocalEngineError("llama.cpp couldn't open this model's vision file (mmproj).")
+            }
+            mtmd = v
+            visionPath = vision
+        }
     }
 
     public func unload() {
+        if let mtmd { mtmd_free(mtmd) }
         if let ctx { llama_free(ctx) }
         if let model { llama_model_free(model) }
         ctx = nil; model = nil; vocab = nil; path = nil; template = nil; cached = []
+        mtmd = nil; visionPath = nil; cachedChunks = []
     }
 
     // MARK: Prompt
 
     /// The chat in the model's format, ending where the assistant's reply starts.
-    func format(_ messages: [LocalMessage]) -> String {
+    /// `marker`: put in front of a message once per photo it carries.
+    func format(_ messages: [LocalMessage], marker: String? = nil) -> String {
         let flat = messages.map { m -> (String, String) in
+            let photos = marker.map { String(repeating: $0, count: m.images.count) + (m.images.isEmpty ? "" : "\n") } ?? ""
             switch m.role {
             case "tool": return ("user", "Result of \(m.toolName ?? "the tool"):\n\(m.content)")
-            case "system", "assistant", "user": return (m.role, m.content)
-            default: return ("user", m.content)
+            case "system", "assistant", "user": return (m.role, photos + m.content)
+            default: return ("user", photos + m.content)
             }
         }
         let roles = flat.map { strdup($0.0) }
@@ -126,6 +157,11 @@ public actor LlamaRunner {
     public func generate(_ messages: [LocalMessage], options: LocalOptions,
                          onEvent: @Sendable (LocalEvent) -> Void) throws {
         guard let ctx, let vocab else { throw LocalEngineError("No GGUF model is loaded.") }
+        if let mtmd, messages.contains(where: { !$0.images.isEmpty }) {
+            try generateWithPhotos(messages, mtmd: mtmd, ctx: ctx, vocab: vocab, options: options, onEvent: onEvent)
+            return
+        }
+        cachedChunks = []
         let tokens = tokenize(format(messages))
         guard !tokens.isEmpty else { throw LocalEngineError("The prompt came out empty.") }
         if tokens.count >= nCtx - 16 {
@@ -161,11 +197,8 @@ public actor LlamaRunner {
         }
         cached = tokens
 
-        let smpl = llama_sampler_chain_init(llama_sampler_chain_default_params())
+        let smpl = Self.sampler(options)
         defer { llama_sampler_free(smpl) }
-        llama_sampler_chain_add(smpl, llama_sampler_init_top_p(options.topP, 1))
-        llama_sampler_chain_add(smpl, llama_sampler_init_temp(options.temperature))
-        llama_sampler_chain_add(smpl, llama_sampler_init_dist(UInt32.random(in: 0...UInt32.max)))
 
         var pending: [UInt8] = []
         var generated = 0
@@ -173,15 +206,7 @@ public actor LlamaRunner {
         while generated < options.maxTokens, cached.count < nCtx - 1, !Task.isCancelled {
             let tok = llama_sampler_sample(smpl, ctx, -1)
             if llama_vocab_is_eog(vocab, tok) { break }
-            var buf = [CChar](repeating: 0, count: 64)
-            var n = llama_token_to_piece(vocab, tok, &buf, Int32(buf.count), 0, false)
-            if n < 0 {
-                buf = [CChar](repeating: 0, count: Int(-n))
-                n = llama_token_to_piece(vocab, tok, &buf, Int32(buf.count), 0, false)
-            }
-            pending += buf.prefix(Int(max(0, n))).map { UInt8(bitPattern: $0) }
-            let text = Self.takeCompleteUTF8(&pending)
-            if !text.isEmpty { onEvent(.text(text)) }
+            emit(tok, vocab: vocab, pending: &pending, onEvent: onEvent)
             generated += 1
             LocalEngineHooks.pausePoint()
             var t = tok
@@ -191,6 +216,147 @@ public actor LlamaRunner {
         if !pending.isEmpty { onEvent(.text(String(decoding: pending, as: UTF8.self))) }
         let secs = Date().timeIntervalSince(start)
         onEvent(.stats(promptTokens: tokens.count, generatedTokens: generated,
+                       tokensPerSecond: secs > 0 ? Double(generated) / secs : 0))
+    }
+
+    private func emit(_ tok: llama_token, vocab: OpaquePointer, pending: inout [UInt8],
+                      onEvent: @Sendable (LocalEvent) -> Void) {
+        var buf = [CChar](repeating: 0, count: 64)
+        var n = llama_token_to_piece(vocab, tok, &buf, Int32(buf.count), 0, false)
+        if n < 0 {
+            buf = [CChar](repeating: 0, count: Int(-n))
+            n = llama_token_to_piece(vocab, tok, &buf, Int32(buf.count), 0, false)
+        }
+        pending += buf.prefix(Int(max(0, n))).map { UInt8(bitPattern: $0) }
+        let text = Self.takeCompleteUTF8(&pending)
+        if !text.isEmpty { onEvent(.text(text)) }
+    }
+
+    private static func sampler(_ options: LocalOptions) -> UnsafeMutablePointer<llama_sampler> {
+        let smpl = llama_sampler_chain_init(llama_sampler_chain_default_params())!
+        llama_sampler_chain_add(smpl, llama_sampler_init_top_p(options.topP, 1))
+        llama_sampler_chain_add(smpl, llama_sampler_init_temp(options.temperature))
+        llama_sampler_chain_add(smpl, llama_sampler_init_dist(UInt32.random(in: 0...UInt32.max)))
+        return smpl
+    }
+
+    // MARK: Photos
+
+    /// A chat with photos: the prompt is cut into text and photo chunks by mtmd; the
+    /// chunks the KV cache already holds (same text, same photo file) are kept.
+    private func generateWithPhotos(_ messages: [LocalMessage], mtmd: OpaquePointer, ctx: OpaquePointer,
+                                    vocab: OpaquePointer, options: LocalOptions,
+                                    onEvent: @Sendable (LocalEvent) -> Void) throws {
+        cached = []
+        let marker = String(cString: mtmd_default_marker())
+        let text = format(messages, marker: marker)
+        let files = messages.flatMap(\.images)
+
+        // the photos, in prompt order
+        var bitmaps: [OpaquePointer?] = []
+        defer { bitmaps.forEach { if let b = $0 { mtmd_bitmap_free(b) } } }
+        var keys: [String] = []
+        for url in files {
+            let w = mtmd_helper_bitmap_init_from_file(mtmd, url.path, false, mtmd_helper_init_opt_default())
+            if let v = w.video_ctx { mtmd_helper_video_free(v) }
+            guard let b = w.bitmap else { throw LocalEngineError("Couldn't read the photo \(url.lastPathComponent).") }
+            bitmaps.append(b)
+            let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
+            let size = (attrs?[.size] as? NSNumber)?.intValue ?? 0
+            keys.append("photo:\(url.path):\(size)")
+        }
+
+        // the template may already start with BOS; don't add a second one
+        let bos = llama_vocab_bos(vocab)
+        let bosText = bos >= 0 ? llama_vocab_get_text(vocab, bos).map { String(cString: $0) } ?? "" : ""
+        let addSpecial = bosText.isEmpty || !text.hasPrefix(bosText)
+        guard let chunks = mtmd_input_chunks_init() else { throw LocalEngineError("Out of memory.") }
+        defer { mtmd_input_chunks_free(chunks) }
+        let rc: Int32 = text.withCString { cstr in
+            var input = mtmd_input_text(text: cstr, text_len: strlen(cstr), add_special: addSpecial, parse_special: true)
+            return bitmaps.withUnsafeBufferPointer { bp in
+                mtmd_tokenize(mtmd, chunks, &input, bp.baseAddress, bp.count)
+            }
+        }
+        if rc != 0 { throw LocalEngineError("llama.cpp couldn't prepare the photos (error \(rc)).") }
+
+        // one key per chunk: its tokens, or which photo it is
+        let count = mtmd_input_chunks_size(chunks)
+        var items: [(key: String, nPos: Int32, chunk: OpaquePointer)] = []
+        var photo = 0
+        var promptTokens = 0
+        for i in 0..<count {
+            guard let c = mtmd_input_chunks_get(chunks, i) else { continue }
+            let key: String
+            if mtmd_input_chunk_get_type(c) == MTMD_INPUT_CHUNK_TYPE_TEXT {
+                var n = 0
+                let toks = mtmd_input_chunk_get_tokens_text(c, &n)
+                key = "text:" + (0..<n).map { String(toks![$0]) }.joined(separator: ",")
+            } else {
+                key = photo < keys.count ? keys[photo] : "photo:\(photo)"
+                photo += 1
+            }
+            promptTokens += mtmd_input_chunk_get_n_tokens(c)
+            items.append((key: key, nPos: mtmd_input_chunk_get_n_pos(c), chunk: c))
+        }
+        guard !items.isEmpty else { throw LocalEngineError("The prompt came out empty.") }
+        let totalPos = items.reduce(Int32(0)) { $0 + $1.nPos }
+        if Int(totalPos) >= nCtx - 16 {
+            throw LocalEngineError("This chat no longer fits the model's \(nCtx)-token context. Start a new chat.")
+        }
+
+        // keep the chunks the cache holds; the last chunk is always processed (for logits)
+        var common = 0
+        while common < cachedChunks.count, common < items.count - 1, cachedChunks[common].key == items[common].key { common += 1 }
+        var nPast = items.prefix(common).reduce(Int32(0)) { $0 + $1.nPos }
+        let mem = llama_get_memory(ctx)
+        if !llama_memory_seq_rm(mem, -1, nPast, -1) {
+            llama_memory_clear(mem, true)
+            common = 0
+            nPast = 0
+        }
+        cachedChunks = items.prefix(common).map { (key: $0.key, nPos: $0.nPos) }
+
+        for i in common..<items.count {
+            try Task.checkCancellation()
+            LocalEngineHooks.pausePoint()
+            var newPast: llama_pos = 0
+            let r = mtmd_helper_eval_chunk_single(mtmd, ctx, items[i].chunk, nPast, 0, 512, i == items.count - 1, &newPast)
+            if r != 0 {
+                llama_memory_clear(mem, true)
+                cachedChunks = []
+                throw LocalEngineError("llama.cpp couldn't process the \(items[i].key.hasPrefix("photo") ? "photo" : "prompt") (error \(r)).")
+            }
+            nPast = newPast
+            cachedChunks.append((key: items[i].key, nPos: items[i].nPos))
+        }
+
+        let smpl = Self.sampler(options)
+        defer { llama_sampler_free(smpl) }
+        var batch = llama_batch_init(1, 0, 1)
+        defer { llama_batch_free(batch) }
+        var pending: [UInt8] = []
+        var generated = 0
+        let start = Date()
+        while generated < options.maxTokens, Int(nPast) < nCtx - 1, !Task.isCancelled {
+            let tok = llama_sampler_sample(smpl, ctx, -1)
+            if llama_vocab_is_eog(vocab, tok) { break }
+            emit(tok, vocab: vocab, pending: &pending, onEvent: onEvent)
+            generated += 1
+            LocalEngineHooks.pausePoint()
+            batch.n_tokens = 1
+            batch.token[0] = tok
+            batch.pos[0] = nPast
+            batch.n_seq_id[0] = 1
+            batch.seq_id[0]![0] = 0
+            batch.logits[0] = 1
+            if llama_decode(ctx, batch) != 0 { break }
+            nPast += 1
+        }
+        // the reply isn't one of the prompt's chunks: the next prompt's last chunk replaces it
+        if !pending.isEmpty { onEvent(.text(String(decoding: pending, as: UTF8.self))) }
+        let secs = Date().timeIntervalSince(start)
+        onEvent(.stats(promptTokens: promptTokens, generatedTokens: generated,
                        tokensPerSecond: secs > 0 ? Double(generated) / secs : 0))
     }
 

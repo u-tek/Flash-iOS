@@ -351,7 +351,7 @@ final class DownloadManager: NSObject, @unchecked Sendable {
             if markOnly {
                 if filesPresent {
                     LocalModelMarker(repo: entry.repoId, runtime: entry.runtime ?? entry.engine.rawValue, displayName: entry.displayName,
-                                     mainFile: entry.mainFile, vision: entry.vision).write(dir)
+                                     mainFile: entry.mainFile, vision: entry.vision, visionFile: entry.visionFile).write(dir)
                 } else {
                     error = "Download complete but some files are missing"
                     state.status = .failed

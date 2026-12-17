@@ -42,6 +42,8 @@ jobs:
           fetch_repo mlx-community/gemma-4-e2b-it-4bit mlx2
           curl -sfL --retry 3 -o "$M/model.gguf" \
             "https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/main/Qwen3.5-0.8B-Q4_K_M.gguf"
+          curl -sfL --retry 3 -o "$M/mmproj.gguf" \
+            "https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/main/mmproj-F16.gguf"
           du -sh "$M"/*
       - name: Engines on real models
         working-directory: FlashMoE-iOS/LocalEngines
@@ -49,6 +51,7 @@ jobs:
           TEST_RUNNER_LOCAL_MLX_MODEL: ${{ runner.temp }}/models/mlx
           TEST_RUNNER_LOCAL_MLX_MODEL2: ${{ runner.temp }}/models/mlx2
           TEST_RUNNER_LOCAL_GGUF_MODEL: ${{ runner.temp }}/models/model.gguf
+          TEST_RUNNER_LOCAL_GGUF_MMPROJ: ${{ runner.temp }}/models/mmproj.gguf
         run: |
           set -o pipefail
           xcodebuild test -scheme LocalEngines -destination 'platform=macOS' \

@@ -6,6 +6,7 @@
  *   LOCAL_MLX_MODEL   an MLX model folder that also reads images (Qwen3.5-2B-4bit)
  *   LOCAL_MLX_MODEL2  a second MLX model of another family (gemma-4-e2b-it-4bit)
  *   LOCAL_GGUF_MODEL  a GGUF file (Qwen3.5-0.8B-Q4_K_M.gguf)
+ *   LOCAL_GGUF_MMPROJ its vision file (mmproj-F16.gguf)
  *
  * Answers are checked for content ("Paris", "red", a get_weather call for Tokyo),
  * so a model that loads but talks nonsense fails.
@@ -201,6 +202,37 @@ final class RealModelTests: XCTestCase {
     }
 
     // MARK: Helpers
+
+    func testGGUFImage() async throws {
+        guard let path = env("LOCAL_GGUF_MODEL"), let mmproj = env("LOCAL_GGUF_MMPROJ") else {
+            throw XCTSkip("LOCAL_GGUF_MODEL / LOCAL_GGUF_MMPROJ are not set")
+        }
+        let t0 = Date()
+        try await LlamaRunner.shared.load(path, contextTokens: 4096, vision: mmproj)
+        print("CHECK gguf vision load: \(String(format: "%.1f", Date().timeIntervalSince(t0))) s")
+        let readsImages = await LlamaRunner.shared.readsImages
+        XCTAssertTrue(readsImages)
+
+        let png = try Self.solidPNG(red: 0, green: 0, blue: 1)
+        let first = [LocalMessage(role: "user", content: "What colour is this image? Answer with one word.", images: [png])]
+        let c = Collected()
+        let t1 = Date()
+        try await LlamaRunner.shared.generate(first, options: Self.greedy) { c.add($0) }
+        let firstSecs = Date().timeIntervalSince(t1)
+        print("CHECK gguf image: \(c.summary) | \(String(format: "%.1f", firstSecs)) s")
+        XCTAssertTrue(answer(c).contains("blue"), "GGUF vision answer should say blue: \(c.summary)")
+
+        // a follow-up keeps the photo in the KV cache (not encoded again)
+        let follow = first + [LocalMessage(role: "assistant", content: c.text.trimmingCharacters(in: .whitespacesAndNewlines)),
+                              LocalMessage(role: "user", content: "Is it a warm colour or a cool colour? Answer with one word.")]
+        let c2 = Collected()
+        let t2 = Date()
+        try await LlamaRunner.shared.generate(follow, options: Self.greedy) { c2.add($0) }
+        print("CHECK gguf image follow-up: \(c2.summary) | \(String(format: "%.1f", Date().timeIntervalSince(t2))) s")
+        XCTAssertTrue(answer(c2).contains("cool") || answer(c2).contains("cold"),
+                      "GGUF follow-up should call blue cool: \(c2.summary)")
+        await LlamaRunner.shared.unload()
+    }
 
     static func solidPNG(red: CGFloat, green: CGFloat, blue: CGFloat, size: Int = 256) throws -> URL {
         let cs = CGColorSpaceCreateDeviceRGB()

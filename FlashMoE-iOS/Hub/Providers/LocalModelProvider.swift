@@ -5,7 +5,7 @@
  * Only one on-device model is held in memory at a time: starting one of these
  * unloads the Flash-MoE engine and the other runner first. MLX models get the
  * chat's tools (when the model's template supports them) and, for vision models,
- * its images; GGUF models get text (attachments as their extracted text).
+ * its images (MLX vision models, and GGUF models with a vision file); others get text.
  * Each reply's decoding speed is recorded for the model's badge (ModelSpeeds).
  */
 
@@ -137,7 +137,9 @@ final class LocalModelProvider: ChatProvider, @unchecked Sendable {
             try await MLXRunner.shared.generate(messages, tools: tools, options: options) { collector.handle($0) }
         case .gguf:
             guard let file = model.mainFile else { throw ProviderError("This GGUF download has no model file.") }
-            try await LlamaRunner.shared.load((model.path as NSString).appendingPathComponent(file), contextTokens: Self.contextTokens)
+            let vision = model.visionFile.map { (model.path as NSString).appendingPathComponent($0) }
+            try await LlamaRunner.shared.load((model.path as NSString).appendingPathComponent(file), contextTokens: Self.contextTokens,
+                                              vision: vision)
             ModelActivity.post(.reading, "Reading the conversation")
             try await LlamaRunner.shared.generate(messages, options: options) { collector.handle($0) }
         case .flashMoE:
@@ -160,7 +162,7 @@ final class LocalModelProvider: ChatProvider, @unchecked Sendable {
     private func localMessages(_ request: ChatRequest) -> [LocalMessage] {
         var out: [LocalMessage] = []
         if let s = request.system, !s.isEmpty { out.append(LocalMessage(role: "system", content: s)) }
-        let readsImages = model.engine == .mlx && model.vision
+        let readsImages = (model.engine == .mlx && model.vision) || (model.engine == .gguf && model.visionFile != nil)
         for m in request.messages {
             switch m.role {
             case .user:

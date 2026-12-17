@@ -38,6 +38,8 @@ struct CatalogEntry: Identifiable, Codable, Sendable {
     var mainFile: String? = nil
     /// Reads images (vision-language model).
     var vision: Bool? = nil
+    /// GGUF: the vision file (mmproj) that lets it read images.
+    var visionFile: String? = nil
     /// Set for models published as GitHub release assets instead of a Hugging Face repo:
     /// https://github.com/<owner>/<repo>/releases/download/<tag>
     var downloadBase: String? = nil
@@ -69,6 +71,7 @@ struct LocalModelMarker: Codable {
     var displayName: String
     var mainFile: String?
     var vision: Bool?
+    var visionFile: String?
 
     static func read(_ dir: String) -> LocalModelMarker? {
         let url = URL(fileURLWithPath: dir).appendingPathComponent(fileName)

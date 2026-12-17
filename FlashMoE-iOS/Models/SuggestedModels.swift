@@ -40,7 +40,7 @@ enum SuggestedModels {
                        note: "Fastest useful model: short answers, photos, tools.",
                        runtime: .mlx, params: 2.0e9, weightBytes: 1_720_000_000, vision: true, tools: true),
         SuggestedModel(repo: "unsloth/Qwen3.5-4B-GGUF", title: "Qwen3.5 4B (GGUF)",
-                       note: "The llama.cpp build of the 4B, for comparison. Text only.",
-                       runtime: .gguf, params: 4.0e9, weightBytes: 2_740_000_000),
+                       note: "The llama.cpp build of the 4B, for comparison. Reads photos.",
+                       runtime: .gguf, params: 4.0e9, weightBytes: 3_410_000_000, vision: true),
     ]
 }
