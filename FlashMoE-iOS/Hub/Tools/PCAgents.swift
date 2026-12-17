@@ -160,7 +160,8 @@ enum PCAgentScripts {
         let taskFile = "\"$HOME/\(dir)/\(job.id).task\""
         var run = job.agent.command(taskFile: taskFile, fullAccess: job.fullAccess)
         if job.agent.readsStdin { run += " < \(taskFile)" }
-        // a login shell finds tools installed with npm, Homebrew, nvm or pipx
+        // a login shell finds tools installed with npm, Homebrew, nvm or pipx. It ignores hang-ups so it
+        // outlives the SSH session (nohup does the same, but macOS's refuses to run without a console).
         let inner = """
         export PATH="$HOME/.local/bin:$HOME/.npm-global/bin:$HOME/.bun/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; \
         [ -s "$HOME/.nvm/nvm.sh" ] && . "$HOME/.nvm/nvm.sh" >/dev/null 2>&1; \
@@ -168,7 +169,7 @@ enum PCAgentScripts {
         """
         return """
         mkdir -p \(d) && printf '%s' \(SSHTransfer.shQuote(job.task)) > \(taskFile) && cd \(unixFolder(job.folder)) && \
-        { nohup "${SHELL:-/bin/sh}" -lc \(SSHTransfer.shQuote(inner)) > "$HOME/\(dir)/\(job.id).log" 2>&1 < /dev/null & \
+        { ( trap '' HUP; exec "${SHELL:-/bin/sh}" -lc \(SSHTransfer.shQuote(inner)) ) > "$HOME/\(dir)/\(job.id).log" 2>&1 < /dev/null & \
         echo $! > "$HOME/\(dir)/\(job.id).pid"; echo started; }
         """
     }
