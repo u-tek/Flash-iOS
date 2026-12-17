@@ -1,0 +1,80 @@
+# Convert the image models the phone runs in its ComfyUI (Z-Image Turbo,
+# MOSS-Image) from Comfy-Org's bf16 checkpoints to MLX 4-bit, and publish them as
+# assets of a GitHub release in this repo (tag models-comfy-4bit), from
+# GitHub-hosted runners (free on public repos). No Hugging Face account or
+# token: the sources are public and the upload uses the workflow's own token.
+#
+# The converter streams each checkpoint from Hugging Face tensor by tensor and
+# uploads each shard (under 2 GB, GitHub's asset limit) as soon as it is written,
+# so a runner needs about 2 GB of disk. Shards already in the release with the
+# right size are skipped, so a failed run can simply be re-run.
+#
+# The text encoders (mlx-community 4-bit) and VAEs (Comfy-Org) are public on
+# Hugging Face as they are; the app downloads those from there.
+#
+# Start it from the Actions tab or by pushing to the branch claude/comfy-models.
+name: Comfy models (4-bit)
+
+on:
+  push:
+    branches: ['claude/comfy-models']
+  workflow_dispatch:
+
+concurrency:
+  group: comfy-models
+  cancel-in-progress: false
+
+permissions:
+  contents: write   # create the model release and upload its files
+
+env:
+  RELEASE_TAG: models-comfy-4bit
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create the model release if it doesn't exist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $RELEASE_TAG exists"
+          else
+            # --latest=false and --prerelease keep releases/latest pointing at the newest app build.
+            gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --latest=false --prerelease --title "Image models for the phone's ComfyUI (MLX 4-bit)" \
+              --notes "Diffusion models the app downloads for on-phone ComfyUI: Z-Image Turbo (Apache 2.0) and MOSS-Image, converted from Comfy-Org's bf16 files to MLX 4-bit (group 64), ComfyUI tensor names kept. Not an app build."
+          fi
+
+  convert:
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: z_image_turbo_mlx_4bit
+            url: https://huggingface.co/Comfy-Org/Z-Image-Turbo/resolve/main/split_files/diffusion_models/z_image_turbo_bf16.safetensors
+            keep: '^(x_embedder|t_embedder|cap_embedder|final_layer|x_pad_token|cap_pad_token)|adaLN_modulation'
+            drop: ''
+          - name: moss_image_sft_mlx_4bit
+            url: https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/diffusion_models/moss_image_sft_bf16.safetensors
+            keep: '^(video_embedder|time_embedding|shared_block_modulation|video_head_modulation|final_linear_video|text_embedder\.proj)\.'
+            drop: '^rope\.bands$'
+    name: ${{ matrix.name }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install numpy
+      - name: Convert and upload
+        run: |
+          df -h . | tail -1
+          python tools/comfy/convert_dit_4bit.py --url "${{ matrix.url }}" --name "${{ matrix.name }}" \
+            --out work --keep '${{ matrix.keep }}' --drop '${{ matrix.drop }}' \
+            --upload-release "$RELEASE_TAG" --gh-repo "$GITHUB_REPOSITORY"
