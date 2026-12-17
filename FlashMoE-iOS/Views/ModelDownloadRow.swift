@@ -64,6 +64,13 @@ struct ModelDownloadRow: View {
                 case .complete:
                     downloadedView
                 }
+            } else if downloadManager.isQueued(entry.id) {
+                HStack {
+                    Label("Queued: starts when the current download ends", systemImage: "clock")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Remove") { downloadManager.unqueue(entry.id) }.font(.caption).buttonStyle(.borderless)
+                }
             } else {
                 availableView
             }

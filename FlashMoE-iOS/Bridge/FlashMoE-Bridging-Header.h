@@ -4,3 +4,4 @@
 
 #import "FlashMoEEngine.h"
 #import "FMDiagnostics.h"
+#import "../Hub/Background/FMObjCTry.h"

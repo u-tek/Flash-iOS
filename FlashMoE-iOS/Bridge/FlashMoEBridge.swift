@@ -246,6 +246,7 @@ final class FlashMoEEngine: @unchecked Sendable {
                 self.tokensGenerated = 0
                 self.tokensPerSecond = 0
                 self.isGenerating = true
+                BackgroundWork.shared.begin("chat", title: "Writing a reply")
             }
 
             // Set up cancellation
@@ -266,6 +267,7 @@ final class FlashMoEEngine: @unchecked Sendable {
                     prompt.precomposedStringWithCanonicalMapping,
                     Int32(maxTokens),
                     { tokenText, tokenId, tokensGenerated, tokensPerSecond, userData -> Int32 in
+                        BackgroundWork.pausePoint()
                         guard let userData else { return 1 }
                         let context = Unmanaged<TokenCallbackContext>.fromOpaque(userData)
                             .takeUnretainedValue()
@@ -305,6 +307,7 @@ final class FlashMoEEngine: @unchecked Sendable {
                     self?.tokensGenerated = Int(stats.tokens_generated)
                     self?.state = .ready
                     self?.isGenerating = false
+                    BackgroundWork.shared.end("chat")
                 }
                 if result < 0 {
                     DiagnosticsCenter.shared.recordError("engine.generate", "generate returned \(result): \(String(cString: flashmoe_last_error(ctx)))")
@@ -341,6 +344,7 @@ final class FlashMoEEngine: @unchecked Sendable {
                 self.tokensGenerated = 0
                 self.tokensPerSecond = 0
                 self.isGenerating = true
+                BackgroundWork.shared.begin("chat", title: "Writing a reply")
             }
 
             nonisolated(unsafe) let ctxForCancel = ctx
@@ -354,6 +358,7 @@ final class FlashMoEEngine: @unchecked Sendable {
                 ).toOpaque()
 
                 let callback: FlashMoETokenCallback = { tokenText, tokenId, tokensGenerated, tokensPerSecond, userData -> Int32 in
+                        BackgroundWork.pausePoint()
                         guard let userData else { return 1 }
                         let context = Unmanaged<TokenCallbackContext>.fromOpaque(userData)
                             .takeUnretainedValue()
@@ -388,6 +393,7 @@ final class FlashMoEEngine: @unchecked Sendable {
                     DispatchQueue.main.async {
                         self?.state = .ready
                         self?.isGenerating = false
+                    BackgroundWork.shared.end("chat")
                     }
                     continuation.finish()
                     return
@@ -402,6 +408,7 @@ final class FlashMoEEngine: @unchecked Sendable {
                     self?.tokensGenerated = Int(stats.tokens_generated)
                     self?.state = .ready
                     self?.isGenerating = false
+                    BackgroundWork.shared.end("chat")
                 }
                 if result < 0 {
                     DiagnosticsCenter.shared.recordError("engine.generate", "generate returned \(result): \(String(cString: flashmoe_last_error(ctx)))")

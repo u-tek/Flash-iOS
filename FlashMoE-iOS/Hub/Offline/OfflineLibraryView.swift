@@ -34,6 +34,9 @@ struct OfflineLibraryView: View {
                 Text("Switched-on libraries are searched by Answers (Offline focus) and by the chat's offline lookup tool. Swipe to delete.")
             }
             Section {
+                NavigationLink { SurvivalKitView() } label: {
+                    Label("Survival kit: medicine, water, food, repair, Wikipedia", systemImage: "cross.case")
+                }
                 NavigationLink { KiwixCatalogView() } label: {
                     Label("Get Wikipedia and more", systemImage: "arrow.down.circle")
                 }

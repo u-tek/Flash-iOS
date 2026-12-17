@@ -187,6 +187,12 @@ enum SafetensorsHeader {
 
 // MARK: - Nodes
 
+/// Set by the app: called between model blocks; it may block (the app pauses GPU work
+/// while it's in the background, where iOS doesn't allow it).
+public enum EngineHooks {
+    nonisolated(unsafe) public static var pausePoint: () -> Void = {}
+}
+
 public enum EngineNodes {
     public static let samplers = SamplerName.supported.map(\.rawValue)
     public static let schedulers = Scheduler.supported.map(\.rawValue)
@@ -330,7 +336,7 @@ public enum EngineNodes {
             try run.checkInterrupted()
             run.progress(info.step + 1, info.total, preview(info.denoised, format: format))
         }
-        let cancel: (Int) throws -> Void = { _ in try run.checkInterrupted() }
+        let cancel: (Int) throws -> Void = { _ in EngineHooks.pausePoint(); try run.checkInterrupted() }
         // The batch is sampled in lockstep like ComfyUI (one noise tensor for the whole batch);
         // the model runs one picture at a time.
         func perImage(_ x: MLXArray, _ f: (MLXArray) throws -> MLXArray) rethrows -> MLXArray {

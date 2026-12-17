@@ -81,6 +81,19 @@ enum KiwixCatalog {
         return parse(data)
     }
 
+    /// Every entry with this exact book name (all flavours and dates).
+    static func fetch(name: String) async throws -> [KiwixBook] {
+        var c = URLComponents(string: endpoint)!
+        c.queryItems = [URLQueryItem(name: "name", value: name), URLQueryItem(name: "count", value: "20")]
+        var r = URLRequest(url: c.url!)
+        r.timeoutInterval = 20
+        let (data, resp) = try await URLSession.shared.data(for: r)
+        if let h = resp as? HTTPURLResponse, h.statusCode != 200 {
+            throw ProviderError("The Kiwix library answered HTTP \(h.statusCode).")
+        }
+        return parse(data).filter { $0.name == name || $0.name.hasPrefix(name + "_") }
+    }
+
     static func parse(_ data: Data) -> [KiwixBook] {
         let p = OPDSParser()
         let x = XMLParser(data: data)
@@ -154,6 +167,8 @@ final class KiwixDownloader {
     private(set) var received: Int64 = 0
     private(set) var expected: Int64 = 0
     private(set) var bytesPerSecond: Double = 0
+    /// Waiting their turn (one file downloads at a time).
+    var queue: [KiwixBook] = []
 
     @ObservationIgnored private let worker = Worker()
     @ObservationIgnored private var lastSample: (Date, Int64)?
@@ -174,8 +189,10 @@ final class KiwixDownloader {
 
     func start(_ b: KiwixBook) {
         guard let url = b.fileURL else { status = .failed("This entry has no download link."); return }
-        if case .downloading = status, book?.id != b.id {
-            status = .failed("Another download is running. Finish or cancel it first.")
+        let busy: Bool = { if case .downloading = status { return true }; if case .paused = status { return true }; return false }()
+        if busy, book?.id != b.id {
+            // runs when the current one finishes
+            if !queue.contains(where: { $0.id == b.id }) { queue.append(b) }
             return
         }
         let free = (try? URL(fileURLWithPath: NSHomeDirectory()).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
@@ -210,7 +227,7 @@ final class KiwixDownloader {
         status = .idle
         received = 0
         expected = 0
-        UserDefaults.standard.removeObject(forKey: Self.bookKey)
+        UserDefaults.standard.removeObject(forKey: Self.bookKey)        if !queue.isEmpty { start(queue.removeFirst()) }
     }
 
     var backgroundCompletionHandler: (() -> Void)? {
@@ -245,6 +262,7 @@ final class KiwixDownloader {
         status = .idle
         UserDefaults.standard.removeObject(forKey: Self.bookKey)
         OfflineLibrary.shared.refresh()
+        if !queue.isEmpty { start(queue.removeFirst()) }
     }
 
     private struct StoredBook: Codable {

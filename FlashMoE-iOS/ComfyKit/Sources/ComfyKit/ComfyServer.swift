@@ -17,6 +17,9 @@ public final class ComfyServer: HTTPApp, @unchecked Sendable {
     public var freeMemory: () -> Int64 = { 0 }
     /// /free and "Unload models": release engine memory beyond the cached results.
     public var onFree: () -> Void = {}
+    /// Every event the server sends to the page ("executing", "progress", ...), for the
+    /// app to follow a run (progress card, keeping the phone awake).
+    public var onEvent: (String, [String: Any]) -> Void = { _, _ in }
     /// Settings the frontend sees until the user changes them (first run: straight to
     /// the default workflow instead of the template browser).
     public var defaultSettings: [String: Any] = ["Comfy.TutorialCompleted": true]
@@ -147,6 +150,7 @@ public final class ComfyServer: HTTPApp, @unchecked Sendable {
     }
 
     func send(_ event: String, _ data: [String: Any], to client: String?) {
+        onEvent(event, data)
         let text = Self.event(event, data)
         targets(client).forEach { $0.send(text: text) }
     }

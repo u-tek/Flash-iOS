@@ -105,6 +105,19 @@ final class ComfyHost {
         s.deviceName = "iPhone GPU (MLX)"
         s.freeMemory = { Int64(os_proc_available_memory()) }
         s.onFree = { EngineModels.shared.unloadAll() }
+        // follow runs: keep the phone awake, show progress in the system, keep going in the background
+        s.onEvent = { event, data in
+            let value = (data["value"] as? Int) ?? 0, max = (data["max"] as? Int) ?? 0
+            let finished = (event == "executing" && data["node"] is NSNull)
+                || event == "execution_error" || event == "execution_interrupted"
+            DispatchQueue.main.async {
+                switch event {
+                case "execution_start": BackgroundWork.shared.begin("comfy", title: "Making a picture")
+                case "progress" where max > 0: BackgroundWork.shared.progress(Double(value) / Double(max), subtitle: "Step \(value) of \(max)")
+                default: if finished { BackgroundWork.shared.end("comfy", success: event == "executing") }
+                }
+            }
+        }
         EngineNodes.register(on: s.registry)
         do { _ = try s.start(host: "127.0.0.1", port: 8188) } catch { _ = try s.start(host: "127.0.0.1", port: 0) }
         server = s
@@ -231,6 +244,12 @@ struct ComfyPacksView: View {
             if ComfyPacks.isInstalled(p) {
                 Label("Installed", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
                 Button("Delete", role: .destructive) { downloads.deleteModel(catalogId: p.id); tick += 1 }
+            } else if downloads.isQueued(p.id) {
+                HStack {
+                    Label("Queued", systemImage: "clock").foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Remove") { downloads.unqueue(p.id) }.buttonStyle(.borderless)
+                }
             } else if let a = active, a.status == .downloading || a.status == .paused {
                 ProgressView(value: Double(a.completedBytes), total: Double(max(p.approxBytes, 1))) {
                     Text(a.currentFile.map { ($0 as NSString).lastPathComponent } ?? "Downloading…").font(.caption)

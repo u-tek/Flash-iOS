@@ -117,11 +117,55 @@ final class DownloadManager: NSObject, @unchecked Sendable {
 
     // MARK: - Public API
 
+    // MARK: Queue — tap Download on as many models as you like; they run one after
+    // another (they'd share the Wi-Fi anyway, so side by side finishes none sooner).
+
+    private(set) var queue: [CatalogEntry] = []
+    @ObservationIgnored private var queuePump: Task<Void, Never>?
+
+    func isQueued(_ catalogId: String) -> Bool { queue.contains { $0.id == catalogId } }
+
+    func unqueue(_ catalogId: String) {
+        queue.removeAll { $0.id == catalogId }
+        saveQueue()
+    }
+
+    private var queueFile: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("download-queue.json")
+    }
+
+    private func saveQueue() {
+        if queue.isEmpty { try? FileManager.default.removeItem(at: queueFile); return }
+        if let d = try? JSONEncoder().encode(queue) { try? d.write(to: queueFile, options: .atomic) }
+    }
+
+    /// Starts the next queued download once the current one has finished or failed.
+    func pumpQueue() {
+        if queue.isEmpty, let d = try? Data(contentsOf: queueFile), let q = try? JSONDecoder().decode([CatalogEntry].self, from: d) {
+            queue = q
+        }
+        guard queuePump == nil, !queue.isEmpty else { return }
+        queuePump = Task { @MainActor [weak self] in
+            while let self, !self.queue.isEmpty {
+                let s = self.activeDownload?.status
+                if s == nil || s == .complete || s == .failed {
+                    let next = self.queue.removeFirst()
+                    self.saveQueue()
+                    self.startDownload(entry: next)
+                }
+                try? await Task.sleep(for: .seconds(2))
+            }
+            self?.queuePump = nil
+        }
+    }
+
     func startDownload(entry: CatalogEntry) {
         // Allow starting if no active download, or previous one finished/failed
         if let status = activeDownload?.status, status == .downloading || status == .paused {
             if activeDownload?.catalogId != entry.id {
-                error = "A different download is already in progress"
+                if !isQueued(entry.id) { queue.append(entry); saveQueue() }
+                error = nil
+                pumpQueue()
                 return
             }
             // Same model — resume instead
