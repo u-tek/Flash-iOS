@@ -31,8 +31,11 @@ jobs:
 
       - name: Toolchain
         run: |
-          x=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -1)
+          # newest released Xcode 27 (not a beta or release candidate)
+          x=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | grep -viE 'beta|release_candidate|_rc' | sort -V | tail -1)
           if [ -n "$x" ]; then sudo xcode-select -s "$x"; fi
+          # Xcode 27 ships the Metal compiler as a separate download
+          xcodebuild -downloadComponent MetalToolchain || true
           xcodebuild -version
           ls -d /Applications/Xcode*.app
           xcrun --sdk iphoneos --show-sdk-path || xcodebuild -downloadPlatform iOS
