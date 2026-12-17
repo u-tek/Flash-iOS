@@ -4,6 +4,7 @@
 // encoder, VAE) downloaded from Settings-free buttons in the Models sheet.
 
 import SwiftUI
+import UIKit
 import WebKit
 import os
 import ComfyKit
@@ -63,14 +64,17 @@ enum ComfyPacks {
 
     /// The pack's standard text-to-picture workflow (as in ComfyUI's templates), for chat.
     /// The picture comes from node "10".
-    static func workflow(_ p: ComfyPack, prompt: String, width: Int, height: Int, seed: Int) -> ComfyPrompt {
+    /// With `start` (a picture in ComfyUI's input folder) it changes that picture instead
+    /// (image to image: the picture is encoded and `strength` of it is redrawn).
+    static func workflow(_ p: ComfyPack, prompt: String, width: Int, height: Int, seed: Int,
+                         start: String? = nil, strength: Double = 0.6) -> ComfyPrompt {
         let moss = p.id == "comfy-moss-image"
         let unet = p.shards[0].0
         let clip = moss ? "qwen35_9b_mlx_4bit-00001-of-00002.safetensors" : "qwen_3_4b_mlx_4bit.safetensors"
         let negative: [String: Any] = moss
             ? ["class_type": "CLIPTextEncode", "inputs": ["clip": ["3", 0], "text": "blurry, low quality, distorted"]]
             : ["class_type": "ConditioningZeroOut", "inputs": ["conditioning": ["4", 0]]]
-        return [
+        var flow: ComfyPrompt = [
             "1": ["class_type": "UNETLoader", "inputs": ["unet_name": unet, "weight_dtype": "default"]],
             "2": ["class_type": "ModelSamplingAuraFlow", "inputs": ["model": ["1", 0], "shift": moss ? 5.0 : 3.0]],
             "3": ["class_type": "CLIPLoader", "inputs": ["clip_name": clip, "type": moss ? "moss_image" : "lumina2", "device": "default"]],
@@ -86,6 +90,16 @@ enum ComfyPacks {
             "9": ["class_type": "VAEDecode", "inputs": ["samples": ["7", 0], "vae": ["8", 0]]],
             "10": ["class_type": "SaveImage", "inputs": ["images": ["9", 0], "filename_prefix": "chat/\(p.id)"]],
         ]
+        if let start {
+            flow["11"] = ["class_type": "LoadImage", "inputs": ["image": start]]
+            flow["6"] = ["class_type": "VAEEncode", "inputs": ["pixels": ["11", 0], "vae": ["8", 0]]]
+            if var k = flow["7"] as? [String: Any], var inputs = k["inputs"] as? [String: Any] {
+                inputs["denoise"] = strength
+                k["inputs"] = inputs
+                flow["7"] = k
+            }
+        }
+        return flow
     }
 
     /// "1024x768" → a size the models take (multiples of 64, 512–1024 a side); 768×768 by default,
@@ -164,7 +178,7 @@ final class ComfyHost {
 
     /// One picture from an installed pack (chat's image tool): runs the pack's workflow on the
     /// in-app server, so the ComfyUI tab's queue, progress and background handling all apply.
-    func picture(_ pack: ComfyPack, prompt: String, size: String?) async throws -> Data {
+    func picture(_ pack: ComfyPack, prompt: String, size: String?, start: Data? = nil) async throws -> Data {
         guard ComfyPacks.isInstalled(pack) else {
             throw DiffusionError("\(pack.name) isn't on this phone any more. Download it again under Create → ComfyUI models.")
         }
@@ -175,8 +189,26 @@ final class ComfyHost {
 
         _ = try await ensureRunning()
         guard let s = server else { throw DiffusionError("The picture engine didn't start.") }
-        let (w, h) = ComfyPacks.size(size)
-        let flow = ComfyPacks.workflow(pack, prompt: prompt, width: w, height: h, seed: Int.random(in: 0..<1_000_000_000))
+        var (w, h) = ComfyPacks.size(size)
+        var startName: String?
+        if let start {
+            // the picture to change, at a size the model takes, into ComfyUI's input folder
+            guard let img = UIImage(data: start) else { throw DiffusionError("That picture couldn't be read.") }
+            (w, h) = ComfyPacks.size("\(Int(img.size.width * img.scale))x\(Int(img.size.height * img.scale))")
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            let resized = UIGraphicsImageRenderer(size: CGSize(width: w, height: h), format: format).image { _ in
+                img.draw(in: CGRect(x: 0, y: 0, width: w, height: h))
+            }
+            let name = "chat-\(UUID().uuidString).png"
+            try FileManager.default.createDirectory(at: s.files.input, withIntermediateDirectories: true)
+            guard let png = resized.pngData() else { throw DiffusionError("That picture couldn't be read.") }
+            try png.write(to: s.files.input.appendingPathComponent(name))
+            startName = name
+        }
+        defer { if let startName { try? FileManager.default.removeItem(at: s.files.input.appendingPathComponent(startName)) } }
+        let flow = ComfyPacks.workflow(pack, prompt: prompt, width: w, height: h,
+                                       seed: Int.random(in: 0..<1_000_000_000), start: startName)
         let id: String
         switch s.enqueue(prompt: flow) {
         case .success(let i): id = i

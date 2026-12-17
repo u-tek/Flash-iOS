@@ -23,13 +23,10 @@ enum ImageGen {
     static func generate(prompt: String, size: String?, providers: ProviderStore, inputs: [Input] = []) async throws -> (Data, String) {
         let source = UserDefaults.standard.string(forKey: sourceKey) ?? defaultSource(providers)
         if source.hasPrefix("comfy:") {
-            guard inputs.isEmpty else {
-                throw ProviderError("Z-Image and MOSS-Image on the phone only make new pictures for now. To change a picture, pick Stable Diffusion 1.5 or a cloud image model under Settings → Tools → Images.")
-            }
             guard let pack = ComfyPacks.pack(String(source.dropFirst(6))) else {
                 throw ProviderError("That image model isn't available any more. Pick another under Settings → Tools → Images.")
             }
-            return (try await ComfyHost.shared.picture(pack, prompt: prompt, size: size), "image/png")
+            return (try await ComfyHost.shared.picture(pack, prompt: prompt, size: size, start: inputs.first?.data), "image/png")
         }
         if source.hasPrefix("local:") {
             return try await local(String(source.dropFirst(6)), prompt: prompt, inputs: inputs)
