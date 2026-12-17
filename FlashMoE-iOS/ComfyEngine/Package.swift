@@ -29,7 +29,8 @@ let package = Package(
             ],
             swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(
-            name: "ComfyEngineTests", dependencies: ["ComfyEngine"],
+            name: "ComfyEngineTests",
+            dependencies: ["ComfyEngine", .product(name: "ComfyKit", package: "ComfyKit")],
             swiftSettings: [.swiftLanguageMode(.v5)]),
     ]
 )

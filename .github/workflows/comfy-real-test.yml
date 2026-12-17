@@ -1,0 +1,72 @@
+name: Z-Image real picture
+
+# The real Z-Image Turbo pack (the same files and URLs the phone downloads) runs
+# through the app's ComfyUI server and engine on a Mac's GPU and must produce a
+# real picture. The picture is attached to the "ci-images" pre-release so a person
+# can look at it. About 6.3 GB of downloads; free on a public repo.
+
+on:
+  push:
+    branches: ['**']
+    paths: ['FlashMoE-iOS/ComfyEngine/Tests/ComfyEngineTests/RealModelTests.swift', '.github/workflows/comfy-real-test.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: comfy-real-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  zimage:
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode
+        run: |
+          x=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$x" ]; then sudo xcode-select -s "$x"; fi
+          xcodebuild -version
+          sysctl -n hw.memsize hw.model; df -h "$RUNNER_TEMP" | tail -1
+      - name: Z-Image Turbo pack (as the app lays it out)
+        run: |
+          set -e
+          P="$RUNNER_TEMP/pack"; mkdir -p "$P/diffusion_models" "$P/text_encoders/qwen_3_4b_mlx_4bit" "$P/vae"
+          REL=https://github.com/u-tek/Flash-iOS/releases/download/models-comfy-4bit
+          HF=https://huggingface.co
+          get() { curl -sfL --retry 3 -o "$P/$1" "$2"; }
+          get diffusion_models/z_image_turbo_mlx_4bit-00001-of-00002.safetensors $REL/z_image_turbo_mlx_4bit-00001-of-00002.safetensors &
+          get diffusion_models/z_image_turbo_mlx_4bit-00002-of-00002.safetensors $REL/z_image_turbo_mlx_4bit-00002-of-00002.safetensors &
+          get text_encoders/qwen_3_4b_mlx_4bit.safetensors $HF/mlx-community/Qwen3-4B-4bit/resolve/main/model.safetensors &
+          for f in config.json tokenizer.json tokenizer_config.json; do
+            get text_encoders/qwen_3_4b_mlx_4bit/$f $HF/mlx-community/Qwen3-4B-4bit/resolve/main/$f
+          done
+          get vae/z_image_ae.safetensors $HF/Comfy-Org/Z-Image-Turbo/resolve/main/split_files/vae/ae.safetensors
+          wait
+          find "$P" -type f -exec ls -l {} \; | awk '{print $5, $9}'
+      - name: Picture through the app's server and engine
+        working-directory: FlashMoE-iOS/ComfyEngine
+        env:
+          TEST_RUNNER_ZIMAGE_PACK: ${{ runner.temp }}/pack
+          TEST_RUNNER_ZIMAGE_OUT: ${{ runner.temp }}
+        run: |
+          set -o pipefail
+          xcodebuild test -scheme ComfyEngine -destination 'platform=macOS' \
+            -only-testing:ComfyEngineTests/ZImageRealModelTests \
+            -skipMacroValidation -skipPackagePluginValidation 2>&1 \
+            | grep -E "CHECK |error:|Test Case|Executed|XCTAssert|failed|passed|skipped|\*\* TEST" | grep -v "^\s*$" | tail -80
+      - name: Attach the picture to the ci-images pre-release
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls "$RUNNER_TEMP"/zimage-*.png 2>/dev/null || exit 0
+          gh release view ci-images -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create ci-images -R "$GITHUB_REPOSITORY" --prerelease --title "CI pictures" \
+              --notes "Pictures made by CI from the real model packs, to check by eye."
+          for f in "$RUNNER_TEMP"/zimage-*.png; do
+            cp "$f" "$RUNNER_TEMP/$(basename "${f%.png}")-${GITHUB_SHA::7}.png"
+            gh release upload ci-images -R "$GITHUB_REPOSITORY" --clobber "$RUNNER_TEMP/$(basename "${f%.png}")-${GITHUB_SHA::7}.png"
+          done
