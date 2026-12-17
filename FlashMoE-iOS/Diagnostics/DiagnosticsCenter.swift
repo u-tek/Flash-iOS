@@ -132,8 +132,8 @@ final class DiagnosticsCenter: @unchecked Sendable {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         return base.appendingPathComponent("Diagnostics", isDirectory: true)
     }
-    private var currentLogURL: URL { diagDirectory.appendingPathComponent("current.log") }
-    private var previousLogURL: URL { diagDirectory.appendingPathComponent("previous.log") }
+    var currentLogURL: URL { diagDirectory.appendingPathComponent("current.log") }
+    var previousLogURL: URL { diagDirectory.appendingPathComponent("previous.log") }
     private var sessionURL: URL { diagDirectory.appendingPathComponent("session.json") }
     private var benchmarksURL: URL { diagDirectory.appendingPathComponent("benchmarks.json") }
     private var errorsURL: URL { diagDirectory.appendingPathComponent("errors.json") }

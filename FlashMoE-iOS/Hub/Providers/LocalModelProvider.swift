@@ -82,10 +82,16 @@ final class LocalModelProvider: ChatProvider, @unchecked Sendable {
                 if Date().timeIntervalSince(lastSpeed) > 0.5 {
                     let secs = Date().timeIntervalSince(start)
                     if secs > 0 { continuation.yield(.speed(Double(chunks) / secs)) }
+                    ModelActivity.generating(thinking: splitter.inThink, tokens: chunks, tokensPerSecond: secs > 0 ? Double(chunks) / secs : 0)
                     lastSpeed = Date()
                 }
             case .reasoning(let s):
                 continuation.yield(.reasoning(s))
+                chunks += 1
+                if Date().timeIntervalSince(lastSpeed) > 0.5 {
+                    ModelActivity.generating(thinking: true, tokens: chunks, tokensPerSecond: 0)
+                    lastSpeed = Date()
+                }
             case .toolCall(let c):
                 calledTools = true
                 continuation.yield(.toolCall(ToolCall(id: c.id ?? "call_\(UUID().uuidString.prefix(8))", name: c.name, argumentsJSON: c.argumentsJSON)))
@@ -99,6 +105,19 @@ final class LocalModelProvider: ChatProvider, @unchecked Sendable {
         }
     }
 
+    /// Whether the model's chat template starts the reply inside a think block
+    /// (Qwen3.5 and later write "<think>\n" into the prompt), so the reply's first
+    /// words are its reasoning even though no opening tag arrives.
+    static func templateOpensThink(_ folder: String) -> Bool {
+        let dir = URL(fileURLWithPath: folder)
+        var template = (try? String(contentsOf: dir.appendingPathComponent("chat_template.jinja"), encoding: .utf8)) ?? ""
+        if template.isEmpty, let d = try? Data(contentsOf: dir.appendingPathComponent("tokenizer_config.json")),
+           let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
+            template = j["chat_template"] as? String ?? ""
+        }
+        return template.contains("'<think>\\n'")
+    }
+
     private func run(_ request: ChatRequest, _ continuation: AsyncThrowingStream<ChatEvent, Error>.Continuation) async throws {
         await OnDeviceRuntimes.unloadAll(except: model.engine, engine: engine)
         let messages = localMessages(request)
@@ -106,15 +125,20 @@ final class LocalModelProvider: ChatProvider, @unchecked Sendable {
         let options = LocalOptions(maxTokens: maxTokens, temperature: Float(request.temperature ?? 0.7), topP: 0.95,
                                    contextTokens: Self.contextTokens)
         let collector = Collector(continuation)
+        if model.engine == .mlx { collector.splitter = ThinkSplitter(startInside: Self.templateOpensThink(model.path)) }
 
+        await ModelActivity.shared.set(.loading, "Loading \(model.name)")
+        defer { ModelActivity.post(nil) }
         switch model.engine {
         case .mlx:
             try await MLXRunner.shared.load(URL(fileURLWithPath: model.path))
+            ModelActivity.post(.reading, "Reading the conversation")
             let tools = request.tools.isEmpty ? nil : request.tools.map(Self.toolSpec)
             try await MLXRunner.shared.generate(messages, tools: tools, options: options) { collector.handle($0) }
         case .gguf:
             guard let file = model.mainFile else { throw ProviderError("This GGUF download has no model file.") }
             try await LlamaRunner.shared.load((model.path as NSString).appendingPathComponent(file), contextTokens: Self.contextTokens)
+            ModelActivity.post(.reading, "Reading the conversation")
             try await LlamaRunner.shared.generate(messages, options: options) { collector.handle($0) }
         case .flashMoE:
             throw ProviderError("Flash-MoE models run on their own engine.")

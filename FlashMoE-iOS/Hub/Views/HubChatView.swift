@@ -28,6 +28,7 @@ struct HubChatView: View {
     @State private var showCompare = false
     @State private var voiceMode = false
     @FocusState private var focused: Bool
+    @State private var activity = ModelActivity.shared
 
     private var conversation: Conversation? { store.conversation(conversationId) }
     private var isActive: Bool { runner.activeConversation == conversationId }
@@ -35,9 +36,10 @@ struct HubChatView: View {
     var body: some View {
         VStack(spacing: 0) {
             messagesList
-            if isActive, let s = runner.status {
-                HStack(spacing: 8) { ProgressView().controlSize(.small); Text(s).font(.footnote).foregroundStyle(.secondary) }
-                    .padding(.vertical, 4)
+            if isActive {
+                // what the model is doing: loading, reading (with progress), thinking, writing
+                ModelActivityBar(activity: activity, fallback: activity.phase == nil ? runner.status : nil)
+                    .animation(.snappy, value: activity.phase)
             }
             Composer(text: $input, attachments: $pending, imageMode: $imageMode, researchMode: $researchMode, isRunning: isActive, focused: $focused,
                      canSend: !runner.isRunning || isActive,

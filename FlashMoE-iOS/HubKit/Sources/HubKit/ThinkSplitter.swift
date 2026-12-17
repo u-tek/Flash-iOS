@@ -18,6 +18,13 @@ public struct ThinkSplitter: Sendable {
         var out: [ChatEvent] = []
         while !buf.isEmpty {
             let tag = inThink ? Self.close : Self.open
+            // a closing tag with no opening one (the prompt opened it, unknown to us):
+            // drop the tag instead of showing it
+            if !inThink, let c = buf.range(of: Self.close), buf.range(of: tag).map({ c.lowerBound < $0.lowerBound }) ?? true {
+                emit(String(buf[..<c.lowerBound]), &out)
+                buf = String(buf[c.upperBound...])
+                continue
+            }
             if let r = buf.range(of: tag) {
                 emit(String(buf[..<r.lowerBound]), &out)
                 inThink.toggle()
@@ -26,8 +33,10 @@ public struct ThinkSplitter: Sendable {
             }
             // keep a possible partial tag at the end for the next chunk
             var keep = 0
-            for n in stride(from: min(tag.count - 1, buf.count), to: 0, by: -1) where buf.hasSuffix(String(tag.prefix(n))) {
-                keep = n; break
+            for t in inThink ? [Self.close] : [Self.open, Self.close] {
+                for n in stride(from: min(t.count - 1, buf.count), to: 0, by: -1) where buf.hasSuffix(String(t.prefix(n))) {
+                    keep = max(keep, n); break
+                }
             }
             emit(String(buf.dropLast(keep)), &out)
             pending = String(buf.suffix(keep))

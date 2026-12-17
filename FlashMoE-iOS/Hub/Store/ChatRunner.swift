@@ -73,6 +73,7 @@ final class ChatRunner {
             self.store.flush()
             self.activeConversation = nil
             self.status = nil
+            ModelActivity.post(nil)
             self.task = nil
         }
     }

@@ -35,6 +35,8 @@ struct ContentView: View {
                 LibraryView(onOpenChat: { openChat = $0; tab = 0 })
             }
         }
+        .tabViewStyle(.sidebarAdaptable)   // a sidebar on wide screens (iPhone Duo unfolded)
+        .background(WideScreenTraits())
         .fullScreenCover(item: $voiceChat) { VoiceModeView(conversationId: $0.id) }
         .onChange(of: router.pending, initial: true) { handleRoute() }
         .task { await updater.check() }

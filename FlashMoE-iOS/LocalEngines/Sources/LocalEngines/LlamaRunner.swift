@@ -43,7 +43,13 @@ public actor LlamaRunner {
         cp.n_ctx = UInt32(contextTokens)
         cp.n_batch = 512
         cp.n_ubatch = 512
-        let threads = Int32(max(2, min(6, ProcessInfo.processInfo.activeProcessorCount - 2)))
+        // the performance cores only: on 2 big + 4 small cores (A20 Pro), threads on the
+        // small ones hold the big ones back at every sync point
+        var perf: Int32 = 0
+        var size = MemoryLayout<Int32>.size
+        let p = sysctlbyname("hw.perflevel0.physicalcpu", &perf, &size, nil, 0) == 0 && perf > 0
+            ? Int(perf) : ProcessInfo.processInfo.activeProcessorCount - 2
+        let threads = Int32(max(2, min(6, p)))
         cp.n_threads = threads
         cp.n_threads_batch = threads
         guard let c = llama_init_from_model(m, cp) else {

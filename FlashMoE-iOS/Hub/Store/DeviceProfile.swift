@@ -11,6 +11,8 @@
 
 import Foundation
 import HubKit
+import Metal
+import UIKit
 
 enum DeviceProfile {
     struct Chip { var device: String; var chip: String; var bandwidthGBps: Double }
@@ -44,10 +46,43 @@ enum DeviceProfile {
         return v > 0 ? v : nil
     }
 
+    /// The GPU's own name ("Apple A20 Pro GPU" → "A20 Pro"): names the chip of phones
+    /// newer than the table.
+    static let gpuChip: String? = {
+        guard let n = MTLCreateSystemDefaultDevice()?.name,
+              let r = n.range(of: #"A\d+( Pro)?"#, options: .regularExpression) else { return nil }
+        return String(n[r])
+    }()
+
+    /// iPhone Duo (the foldable, A20 Pro): Apple doesn't publish its model identifier,
+    /// so it's recognised by its chip and either of its two screens (inner 1878×2670,
+    /// outer 1398×2034 pixels).
+    static let isIPhoneDuo: Bool = {
+        guard gpuChip?.hasPrefix("A20") == true else { return false }
+        let b = UIScreen.main.nativeBounds.size
+        let px = [Int(min(b.width, b.height)), Int(max(b.width, b.height))]
+        return px == [1878, 2670] || px == [1398, 2034]
+    }()
+
+    /// Chips newer than the table. A20 Pro: LPDDR5X on a 64-bit bus, ~77 GB/s
+    /// (estimate; the read test raises it if the phone measures more).
+    static let newerChips: [String: Double] = ["A20 Pro": 77, "A20": 77]
+
+    /// Performance cores (A20 Pro: 2), for engines that run threads on the CPU.
+    static let performanceCores: Int = {
+        var n: Int32 = 0
+        var size = MemoryLayout<Int32>.size
+        if sysctlbyname("hw.perflevel0.physicalcpu", &n, &size, nil, 0) == 0, n > 0 { return Int(n) }
+        return max(2, ProcessInfo.processInfo.activeProcessorCount / 2)
+    }()
+
     /// The device as ModelFit sees it, read now.
     static var current: DeviceSpec {
         let id = identifier
-        let chip = known[id]
+        var chip = known[id]
+        if chip == nil, let g = gpuChip, let bw = newerChips[g] {
+            chip = Chip(device: isIPhoneDuo ? "iPhone Duo" : id, chip: g, bandwidthGBps: max(bw, measuredBandwidth ?? 0))
+        }
         let mem = DiagnosticsCenter.snapshot()
         let ram = ProcessInfo.processInfo.physicalMemory
         // newer than the table: at least the newest known chip, or what the test measured

@@ -76,6 +76,7 @@ struct SettingsView: View {
                     NavigationLink { AppearanceView() } label: { Label("Appearance", systemImage: "paintpalette") }
                     NavigationLink { ImportChatsView() } label: { Label("Import chats (ChatGPT, Claude)", systemImage: "tray.and.arrow.down") }
                     NavigationLink { DiagnosticsView() } label: { Label("Diagnostics", systemImage: "stethoscope") }
+                    NavigationLink { LogsView() } label: { Label("Logs", systemImage: "doc.text.magnifyingglass") }
                     Button("Delete all chats", role: .destructive) { confirmDeleteAll = true }
                 }
                 Section {

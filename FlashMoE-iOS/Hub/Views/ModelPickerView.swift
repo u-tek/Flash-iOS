@@ -26,6 +26,11 @@ struct ModelPickerView: View {
                             ForEach(models, id: \.self) { m in
                                 row(p, m)
                             }
+                            if p.kind == .onDevice && !models.isEmpty {
+                                NavigationLink { ModelListView() } label: {
+                                    Label("Download or manage on-device models", systemImage: "arrow.down.circle")
+                                }
+                            }
                         } header: {
                             HStack {
                                 Image(systemName: icon(p.kind))
@@ -33,7 +38,7 @@ struct ModelPickerView: View {
                             }
                         } footer: {
                             if p.kind == .appleIntelligence, let why = AppleIntelligence.unavailableReason { Text(why) }
-                            if p.kind == .onDevice { Text("Runs fully on this iPhone. Get more under Settings → On-device models → Find on Hugging Face.") }
+                            if p.kind == .onDevice { Text("Runs fully on this iPhone.") }
                         }
                     }
                 }

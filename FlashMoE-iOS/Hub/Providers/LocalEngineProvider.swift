@@ -65,6 +65,7 @@ final class LocalEngineProvider: ChatProvider, @unchecked Sendable {
         if engine.state == .ready || engine.modelInfo != nil { engine.unloadModel() }
         await OnDeviceRuntimes.unloadAll()
         LocalKVState.status = "Loading \(model.name)…"
+        ModelActivity.shared.set(.loading, "Loading \(model.name)")
         defer { LocalKVState.status = nil }
         try await engine.loadModel(at: model.path, maxContext: Self.contextTokens,
                                    useTiered: model.hasTiered,
@@ -105,7 +106,7 @@ final class LocalEngineProvider: ChatProvider, @unchecked Sendable {
             var lastSpeed = Date.distantPast
             for await tok in stream {
                 if Task.isCancelled { break }
-                if tok.tokensGenerated < 0 { continue }   // prefill progress
+                if tok.tokensGenerated < 0 { ModelActivity.prefill(tok.text); continue }   // prefill progress
                 count = tok.tokensGenerated
                 let clean = tok.text
                     .replacingOccurrences(of: "<|im_end|>", with: "")
@@ -114,10 +115,13 @@ final class LocalEngineProvider: ChatProvider, @unchecked Sendable {
                 for ev in parser.feed(splitter.feed(clean)) { events.append(ev); continuation.yield(ev) }
                 if Date().timeIntervalSince(lastSpeed) > 0.5 {
                     continuation.yield(.speed(tok.tokensPerSecond)); lastSpeed = Date()
+                    ModelActivity.generating(thinking: splitter.inThink, tokens: count, tokensPerSecond: tok.tokensPerSecond)
                 }
             }
             for ev in parser.feed(splitter.finish()) + parser.finish() { events.append(ev); continuation.yield(ev) }
+            ModelActivity.post(nil)
         }
+        ModelActivity.post(.reading, "Reading the conversation")
 
         if let added = newMessages {
             await generate(engine.generateContinuation(rawText: format.continuation(added), maxTokens: maxTokens))
