@@ -743,7 +743,7 @@ typedef struct {
     int32_t hc_prev[HC_MAX_NGRAM];
 } PrefixHeader;
 
-static uint64_t fnv1a(uint64_t h, const void *data, size_t n) {
+static uint64_t prefix_hash(uint64_t h, const void *data, size_t n) {
     const uint8_t *p = data;
     for (size_t i = 0; i < n; i++) { h ^= p[i]; h *= 0x100000001b3ull; }
     return h;
@@ -751,17 +751,17 @@ static uint64_t fnv1a(uint64_t h, const void *data, size_t n) {
 
 static uint64_t prefix_model_key(const char *model_path, const FlashMoEConfig *config) {
     uint64_t h = 0xcbf29ce484222325ull;
-    h = fnv1a(h, model_path, strlen(model_path));
+    h = prefix_hash(h, model_path, strlen(model_path));
     char path[1200];
     snprintf(path, sizeof(path), "%s/model_weights.bin", model_path);
     struct stat st;
     if (stat(path, &st) == 0) {
         int64_t v[2] = { (int64_t)st.st_size, (int64_t)st.st_mtime };
-        h = fnv1a(h, v, sizeof(v));
+        h = prefix_hash(h, v, sizeof(v));
     }
     int32_t f[8] = { config->use_tiered, config->use_2bit, g_cfg.num_layers, HIDDEN_DIM,
                      NUM_KV_HEADS, HEAD_DIM, g_cfg.num_linear_layers, (int32_t)PREFIX_VERSION };
-    return fnv1a(h, f, sizeof(f));
+    return prefix_hash(h, f, sizeof(f));
 }
 
 static int prefix_cache_enabled(void) {
@@ -780,7 +780,7 @@ static NSString *prefix_dir(void) {
 static NSString *prefix_path(FlashMoEContext *ctx, const uint32_t *ids, int len) {
     NSString *dir = prefix_dir();
     if (!dir) return nil;
-    uint64_t h = fnv1a(ctx->prefix_key, ids, (size_t)len * sizeof(uint32_t));
+    uint64_t h = prefix_hash(ctx->prefix_key, ids, (size_t)len * sizeof(uint32_t));
     return [dir stringByAppendingPathComponent:[NSString stringWithFormat:@"%016llx-%d.fmpc", (unsigned long long)h, len]];
 }
 

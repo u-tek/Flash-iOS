@@ -15,8 +15,9 @@ import Foundation
 
 enum QwenPrompt {
     static let effortKey = "qwen4ReasoningEffort"
-    /// "low" keeps answers reasonably quick on a phone; users can raise it.
-    static let defaultEffort = "low"
+    /// Off: at phone speed even "low" thinking adds a minute or more before the answer
+    /// starts. Users can turn it on in Settings → On-device models.
+    static let defaultEffort = "off"
     static let efforts = ["off", "low", "high", "xhigh"]
 
     static func normalizedEffort(_ effort: String) -> String {
