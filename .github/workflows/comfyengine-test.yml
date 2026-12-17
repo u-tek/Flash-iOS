@@ -1,0 +1,73 @@
+name: ComfyEngine test
+
+# The phone's image engine against ComfyUI's own code: tiny random-weight
+# Z-Image models run through ComfyUI on Linux (CPU, float32) to make reference
+# tensors, then the MLX Swift engine runs the same weights on a Mac's GPU and
+# must match. Free on a public repo.
+
+on:
+  push:
+    branches: ['**']
+    paths: ['FlashMoE-iOS/ComfyEngine/**', 'FlashMoE-iOS/ComfyKit/**', 'tools/comfy/**', '.github/workflows/comfyengine-test.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: comfyengine-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  COMFYUI_SHA: a2f84de03536645343d99f61a70bab0a03ea6980
+
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: ComfyUI
+        run: |
+          git init -q "$RUNNER_TEMP/ComfyUI" && cd "$RUNNER_TEMP/ComfyUI"
+          git fetch -q --depth 1 https://github.com/comfyanonymous/ComfyUI "$COMFYUI_SHA" && git checkout -q FETCH_HEAD
+          pip install -q torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          grep -vE '^(torch|torchvision|torchaudio|comfyui-frontend-package|comfyui-workflow-templates|comfyui-embedded-docs)\b' requirements.txt > req.txt
+          pip install -q -r req.txt
+      - name: Qwen3 tokenizer
+        run: |
+          mkdir -p "$RUNNER_TEMP/tok"
+          for f in tokenizer.json tokenizer_config.json; do
+            curl -sfL -o "$RUNNER_TEMP/tok/$f" "https://huggingface.co/Qwen/Qwen3-4B/resolve/main/$f"
+          done
+      - name: Reference tensors
+        run: python tools/comfy/reference_zimage.py "$RUNNER_TEMP/ComfyUI" "$RUNNER_TEMP/tok" "$RUNNER_TEMP/zimage-ref"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zimage-ref
+          path: ${{ runner.temp }}/zimage-ref
+
+  engine:
+    needs: reference
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode
+        run: |
+          x=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$x" ]; then sudo xcode-select -s "$x"; fi
+          xcodebuild -version
+      - uses: actions/download-artifact@v4
+        with:
+          name: zimage-ref
+          path: ${{ runner.temp }}/zimage-ref
+      - name: Engine vs ComfyUI
+        working-directory: FlashMoE-iOS/ComfyEngine
+        env:
+          TEST_RUNNER_COMFYENGINE_REF: ${{ runner.temp }}/zimage-ref
+        run: |
+          set -o pipefail
+          xcodebuild test -scheme ComfyEngine -destination 'platform=macOS' \
+            -skipMacroValidation -skipPackagePluginValidation 2>&1 \
+            | grep -E "CHECK |error:|Test Case|Executed|XCTAssert|failed|passed|\*\* TEST" | grep -v "^\s*$" | tail -150
