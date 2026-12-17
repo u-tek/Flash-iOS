@@ -22,14 +22,22 @@ for name, flavour, label in items:
     if not match:
         bad += 1
         print(f"MISSING  {label}: name={name} flavour={flavour or '-'}; catalog has flavours {sorted({b[0] for b in books})}")
+        word = name.split("_")[0].split(".")[0]
+        q = "https://library.kiwix.org/catalog/v2/entries?" + urllib.parse.urlencode({"q": word, "count": 20})
+        for e in ET.fromstring(urllib.request.urlopen(q, timeout=30).read()).findall("a:entry", NS):
+            print(f"         did you mean: name={e.findtext('a:name', '', NS)} flavour={e.findtext('a:flavour', '', NS)} title={e.findtext('a:title', '', NS)}")
         continue
     fl, link, size, _ = match[0]
     zim = link[:-6] if link.endswith(".meta4") else link
-    try:
-        req = urllib.request.Request(zim, method="HEAD")
-        code = urllib.request.urlopen(req, timeout=30).status
-    except Exception as ex:
-        code = str(ex)
+    code = None
+    for attempt in range(3):   # the mirror redirector refuses now and then; a ranged GET is what downloads do
+        try:
+            req = urllib.request.Request(zim, headers={"Range": "bytes=0-1023", "User-Agent": "survival-kit-check"})
+            code = urllib.request.urlopen(req, timeout=30).status
+            code = 200 if code in (200, 206) else code
+            break
+        except Exception as ex:
+            code = str(ex)
     ok = code == 200
     bad += 0 if ok else 1
     print(f"{'OK      ' if ok else 'BADLINK '} {label}: {zim} ({size/1e9:.2f} GB, flavour {fl or '-'}) -> {code}")
