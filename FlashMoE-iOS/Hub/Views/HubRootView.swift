@@ -1,5 +1,5 @@
 /*
- * HubRootView.swift — app shell: chat list (sidebar) and the open chat.
+ * HubRootView.swift — the Library: your chats and answers (and projects), and the open one.
  */
 
 import SwiftUI
@@ -36,23 +36,20 @@ struct HubRootView: View {
                                     Image(systemName: "chevron.forward").font(.caption).foregroundStyle(.tertiary)
                                 }
                             }
-                            .tint(.primary)
+                            .tint(Theme.Palette.text)
+                            .pageRow()
                         }
                         Button { projectName = ""; naming = true } label: { Label("New project", systemImage: "folder.badge.plus") }
-                    } header: { Text("Projects") }
+                            .tint(Theme.Palette.accent)
+                            .pageRow()
+                    } header: { SectionLabel(title: "Projects", symbol: "folder") }
                 }
                 Section {
                 ForEach(filtered) { c in
                     NavigationLink(value: c.id) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack(spacing: 4) {
-                                if c.pinned { Image(systemName: "pin.fill").font(.caption2).foregroundStyle(.orange) }
-                                Text(c.title).lineLimit(1)
-                            }
-                            Text(preview(c)).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                        }
-                        .padding(.vertical, 2)
+                        LibraryRow(conversation: c, preview: preview(c), model: providers.label(c.model))
                     }
+                    .pageRow()
                     .swipeActions(edge: .trailing) {
                         Button(role: .destructive) { delete(c.id) } label: { Label("Delete", systemImage: "trash") }
                     }
@@ -60,7 +57,7 @@ struct HubRootView: View {
                         Button { store.update(c.id, touch: false) { $0.pinned.toggle() } } label: {
                             Label(c.pinned ? "Unpin" : "Pin", systemImage: c.pinned ? "pin.slash" : "pin")
                         }
-                        .tint(.orange)
+                        .tint(Theme.Palette.pinned)
                     }
                     .contextMenu {
                         Button("Rename", systemImage: "pencil") { renaming = c; renameText = c.title }
@@ -79,17 +76,21 @@ struct HubRootView: View {
                     }
                 }
                 } header: {
-                    if currentProject == nil && search.isEmpty && !projects.projects.isEmpty { Text("Chats") }
+                    if currentProject == nil && search.isEmpty && !projects.projects.isEmpty {
+                        SectionLabel(title: "Threads", symbol: "clock.arrow.circlepath")
+                    }
                 }
             }
+            .listStyle(.plain)
+            .screenBackground()
             .overlay {
                 if filtered.isEmpty && search.isEmpty && (currentProject != nil || projects.projects.isEmpty) {
-                    ContentUnavailableView("No chats yet", systemImage: "bubble.left.and.bubble.right",
-                                           description: Text("Tap the pencil to start one."))
+                    ContentUnavailableView("Nothing here yet", systemImage: "clock.arrow.circlepath",
+                                           description: Text("Your searches and chats show up here. Ask something on Home, or tap the pencil."))
                 }
             }
-            .searchable(text: $search, prompt: "Search chats")
-            .navigationTitle(projects.project(currentProject)?.name ?? "Chats")
+            .searchable(text: $search, prompt: "Search your threads")
+            .navigationTitle(projects.project(currentProject)?.name ?? "Library")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     if currentProject != nil {
@@ -108,10 +109,11 @@ struct HubRootView: View {
                 NavigationStack { HubChatView(conversationId: id).id(id) }
             } else {
                 ContentUnavailableView {
-                    Label("Start a chat", systemImage: "sparkles")
+                    Label("Pick a thread", systemImage: "sparkle")
                 } actions: {
                     Button("New chat") { newChat() }.buttonStyle(.borderedProminent)
                 }
+                .screenBackground()
             }
         }
         .sheet(isPresented: $showSettings) { SettingsView() }
@@ -138,7 +140,6 @@ struct HubRootView: View {
         }
         .task {
             await providers.refreshLocalModels()
-            if store.conversations.isEmpty { newChat() }
         }
     }
 
@@ -174,6 +175,34 @@ struct HubRootView: View {
     private func delete(_ id: UUID) {
         if selection == id { selection = nil }
         store.delete(id)
+    }
+}
+
+/// One thread in the Library: title, a line of it, when and with which model.
+private struct LibraryRow: View {
+    let conversation: Conversation
+    let preview: String
+    let model: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.xs) {
+            HStack(spacing: Theme.Space.xs) {
+                if conversation.pinned {
+                    Image(systemName: "pin.fill").font(.caption2).foregroundStyle(Theme.Palette.pinned)
+                }
+                if isAnswer {
+                    Image(systemName: "magnifyingglass").font(.caption2).foregroundStyle(Theme.Palette.accent)
+                }
+                Text(conversation.title).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text).lineLimit(1)
+            }
+            Text(preview).font(Theme.Typography.rowDetail).foregroundStyle(Theme.Palette.textSecondary).lineLimit(2)
+            Text("\(conversation.updatedAt.formatted(.relative(presentation: .named))) · \(model)")
+                .font(Theme.Typography.tiny).foregroundStyle(Theme.Palette.textTertiary).lineLimit(1)
+        }
+        .padding(.vertical, Theme.Space.xs)
+    }
+    /// started as a search (the first reply is a web search)
+    private var isAnswer: Bool {
+        conversation.messages.dropFirst().first?.parts.contains { if case .toolCall(let c) = $0 { return c.name == "web_search" }; return false } ?? false
     }
 }
 

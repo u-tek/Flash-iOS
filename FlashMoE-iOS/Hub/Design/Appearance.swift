@@ -14,10 +14,10 @@ final class Appearance {
     enum Accent: String, CaseIterable, Identifiable {
         case system, blue, indigo, purple, pink, red, orange, green, teal, graphite
         var id: String { rawValue }
-        var name: String { self == .system ? "Default" : rawValue.capitalized }
+        var name: String { self == .system ? "Default (teal)" : rawValue.capitalized }
         var color: Color {
             switch self {
-            case .system: return .accentColor
+            case .system: return Theme.Palette.teal
             case .blue: return .blue
             case .indigo: return .indigo
             case .purple: return .purple
@@ -76,9 +76,10 @@ final class Appearance {
     }
 
     enum MessageStyle: String, CaseIterable, Identifiable {
-        case bubble, outline, plain
+        /// your message as the title of its answer (the default)
+        case heading, bubble, outline, plain
         var id: String { rawValue }
-        var name: String { rawValue.capitalized }
+        var name: String { self == .heading ? "Title" : rawValue.capitalized }
     }
 
     var accent: Accent { didSet { save("accent", accent.rawValue) } }
@@ -94,14 +95,14 @@ final class Appearance {
         scheme = Scheme(rawValue: read("scheme")) ?? .system
         textSize = TextSize(rawValue: read("textSize")) ?? .system
         font = FontStyle(rawValue: read("font")) ?? .standard
-        messageStyle = MessageStyle(rawValue: read("messageStyle")) ?? .bubble
+        messageStyle = MessageStyle(rawValue: read("messageStyle")) ?? .heading
         compact = UserDefaults.standard.bool(forKey: "hub.look.compact")
     }
 
     private func save(_ key: String, _ value: String) { UserDefaults.standard.set(value, forKey: "hub.look.\(key)") }
 
     func reset() {
-        accent = .system; scheme = .system; textSize = .system; font = .standard; messageStyle = .bubble; compact = false
+        accent = .system; scheme = .system; textSize = .system; font = .standard; messageStyle = .heading; compact = false
     }
 }
 

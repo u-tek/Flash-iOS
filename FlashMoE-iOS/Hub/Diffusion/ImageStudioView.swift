@@ -183,7 +183,7 @@ struct ImageStudioView: View {
                 Spacer()
                 Image(systemName: "chevron.up.chevron.down").font(Theme.Typography.meta).foregroundStyle(.secondary)
             }
-            .foregroundStyle(Theme.Palette.prominent)
+            .foregroundStyle(Theme.Palette.text)
             .card(radius: Theme.Radius.control)
         }
     }
@@ -511,7 +511,7 @@ struct DiffusionModelsView: View {
                     ForEach(results) { r in
                         Button { picked = r } label: {
                             VStack(alignment: .leading, spacing: Theme.Space.xxs) {
-                                Text(r.name).font(Theme.Typography.body).foregroundStyle(Theme.Palette.prominent)
+                                Text(r.name).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text)
                                 Text("\(r.owner) · \(r.downloads) downloads").font(Theme.Typography.meta).foregroundStyle(.secondary)
                             }
                         }

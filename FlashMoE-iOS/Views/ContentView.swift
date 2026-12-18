@@ -1,5 +1,5 @@
 /*
- * ContentView.swift — Root: Chats, Answers, Browser and Library tabs.
+ * ContentView.swift — Root: Home, Library (your chats), Browser, Create and Files tabs.
  */
 
 import SwiftUI
@@ -10,7 +10,8 @@ struct ContentView: View {
     @Environment(ProviderStore.self) private var providers
     @Environment(ChatRunner.self) private var runner
     @Environment(AppRouter.self) private var router
-    @State private var tab = 0
+    /// tab values: 6 Home, 0 Library (chats), 1 Browser, 4 Create, 2 Files
+    @State private var tab = 6
     @State private var openChat: UUID?
     @State private var voiceChat: VoiceChatID?
     @State private var updater = AppUpdater.shared
@@ -19,11 +20,11 @@ struct ContentView: View {
 
     var body: some View {
         TabView(selection: $tab) {
-            Tab("Chats", systemImage: "bubble.left.and.bubble.right", value: 0) {
-                HubRootView(selection: $openChat)
+            Tab("Home", systemImage: "sparkle", value: 6) {
+                HomeView()
             }
-            Tab("Answers", systemImage: "sparkle.magnifyingglass", value: 3) {
-                AnswersView(onOpenChat: { openChat = $0; tab = 0 })
+            Tab("Library", systemImage: "clock.arrow.circlepath", value: 0) {
+                HubRootView(selection: $openChat)
             }
             Tab("Browser", systemImage: "safari", value: 1) {
                 BrowserView(onAsk: ask)
@@ -31,10 +32,11 @@ struct ContentView: View {
             Tab("Create", systemImage: "paintbrush.pointed", value: 4) {
                 ImageStudioView()
             }
-            Tab("Library", systemImage: "square.grid.2x2", value: 2) {
+            Tab("Files", systemImage: "folder", value: 2) {
                 LibraryView(onOpenChat: { openChat = $0; tab = 0 })
             }
         }
+        .tint(Theme.Palette.accent)
         .tabViewStyle(.sidebarAdaptable)   // a sidebar on wide screens (iPhone Duo unfolded)
         .background(WideScreenTraits())
         .fullScreenCover(item: $voiceChat) { VoiceModeView(conversationId: $0.id) }
@@ -70,8 +72,9 @@ struct ContentView: View {
     private func openDemoScene() {
         switch UIDemo.scene {
         case "thread": openChat = router.demoChat; tab = 0
-        case "answer": tab = 3
-        case "library": tab = 2
+        case "answer", "home": tab = 6
+        case "library": tab = 0
+        case "files": tab = 2
         case "create": tab = 4
         case "browser": tab = 1
         default: break

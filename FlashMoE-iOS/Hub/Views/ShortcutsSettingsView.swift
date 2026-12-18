@@ -19,7 +19,7 @@ struct ShortcutsSettingsView: View {
                 ForEach(list) { s in
                     Button { editing = s } label: {
                         VStack(alignment: .leading, spacing: Theme.Space.xxs) {
-                            Text(s.name).foregroundStyle(Theme.Palette.prominent)
+                            Text(s.name).foregroundStyle(Theme.Palette.text)
                             if !s.about.isEmpty {
                                 Text(s.about).font(Theme.Typography.meta).foregroundStyle(.secondary).lineLimit(2)
                             }

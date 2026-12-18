@@ -1,148 +1,124 @@
 /*
- * AnswersView.swift — the Answers tab: ask, see the sources, read a cited answer.
+ * AnswersView.swift — an answer thread: your question, its sources, a cited answer,
+ * related questions, and a follow-up box. Home opens one for each search.
  *
- * Sources appear first (as they are found), then the answer streams in with each
- * [n] linking to its page; related questions continue the thread. Any model the
- * app has can answer (picked at the top). Styling comes from Theme / Components.
+ * Each finished answer is saved as a chat, so it shows in the Library and can be
+ * carried on there. Styling comes from Theme / Components.
  */
 
 import SwiftUI
 import SafariServices
 import HubKit
 
-struct AnswersView: View {
+struct AnswerThreadView: View {
+    let session: AnswerSession
+    @Binding var model: ModelRef?
+    @Binding var focus: AnswerFocus
+    var onOpenChat: (UUID) -> Void = { _ in }
     @Environment(ProviderStore.self) private var providers
     @Environment(FlashMoEEngine.self) private var engine
     @Environment(ConversationStore.self) private var store
-    var onOpenChat: (UUID) -> Void = { _ in }
 
-    @State private var session = AnswerSession()
     @State private var input = ""
-    @State private var focus: AnswerFocus = .web
-    @State private var model: ModelRef?
+    @State private var noAttachments: [Attachment] = []
+    @State private var mode: AskMode = .search
     @State private var picking = false
     @State private var opened: URL?
+    @State private var savedId: UUID?
     @FocusState private var typing: Bool
 
-    private let examples = ["What changed in the latest iOS update?", "Best budget noise-cancelling headphones right now",
-                            "How does mixture-of-experts make big models fast?", "Explain the news about interest rates this week"]
-
     var body: some View {
-        NavigationStack {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: Theme.Space.xl) {
-                        if session.turns.isEmpty { intro }
-                        ForEach(session.turns) { t in
-                            TurnView(turn: t, onOpen: { opened = $0 }, onAsk: { ask($0) })
-                                .id(t.id)
-                        }
-                    }
-                    .padding(Theme.Space.xl)
-                }
-                .onChange(of: session.turns.count) { _, _ in
-                    if let last = session.turns.last { withAnimation { proxy.scrollTo(last.id, anchor: .top) } }
-                }
-            }
-            .safeAreaInset(edge: .bottom) { askBar }
-            .navigationTitle("Answers")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button { picking = true } label: {
-                        Label(model?.model ?? "Pick a model", systemImage: "cpu").labelStyle(.titleAndIcon).lineLimit(1)
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: Theme.Space.xxl) {
+                    ForEach(Array(session.turns.enumerated()), id: \.element.id) { i, t in
+                        if i > 0 { Hairline() }
+                        TurnView(turn: t, onOpen: { opened = $0 }, onAsk: { ask($0) })
+                            .id(t.id)
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        if let last = session.turns.last, !last.answer.isEmpty {
-                            Button("Continue in a chat", systemImage: "bubble.left.and.bubble.right") { continueInChat() }
-                        }
-                        Button("New search", systemImage: "square.and.pencil") { session.clear() }
-                    } label: { Image(systemName: "ellipsis.circle") }
-                }
+                .padding(.horizontal, Theme.Space.page)
+                .padding(.top, Theme.Space.l)
+                .padding(.bottom, Theme.Space.xxl)
+                .readableWidth()
             }
-            .sheet(isPresented: $picking) { ModelPickerView(selection: $model) }
-            .sheet(item: Binding(get: { opened.map(IdentifiedURL.init) }, set: { opened = $0?.url })) { u in
-                if u.url.scheme == "zim" { ZimReaderView(start: u.url) } else { SafariSheet(url: u.url) }
-            }
-            .onAppear {
-                if model == nil { model = providers.resolvedDefault() }
-                if UIDemo.scene == "answer", session.turns.isEmpty { session.turns = [UIDemo.answerTurn()]; model = UIDemo.model }
+            .onChange(of: session.turns.count) { _, _ in
+                if let last = session.turns.last { withAnimation { proxy.scrollTo(last.id, anchor: .top) } }
             }
         }
-    }
-
-    private var intro: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.l) {
-            Text("Ask anything").font(Theme.Typography.answerTitle)
-            Text("Searches the web, reads the top pages and answers with numbered sources.")
-                .font(Theme.Typography.secondary).foregroundStyle(.secondary)
-            ForEach(examples, id: \.self) { e in
-                Button { ask(e) } label: {
-                    Label(e, systemImage: "arrow.up.right").font(Theme.Typography.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .card(Theme.Palette.surfaceSubtle)
-                }
-                .buttonStyle(.plain)
+        .safeAreaInset(edge: .bottom) {
+            Composer(text: $input, attachments: $noAttachments, mode: $mode, modes: [.search],
+                     placeholder: "Ask a follow-up…",
+                     modelLabel: providers.label(model ?? providers.resolvedDefault()), onModel: { picking = true },
+                     allowsAttachments: false, focus: $focus,
+                     isRunning: session.isRunning, focused: $typing, canSend: true,
+                     onSend: { ask(input) }, onStop: { session.stop() })
+                .readableWidth()
+        }
+        .screenBackground()
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    if let id = savedId { Button("Open as a chat", systemImage: "bubble.left.and.bubble.right") { onOpenChat(id) } }
+                    if let text = shareText { ShareLink(item: text) { Label("Share", systemImage: "square.and.arrow.up") } }
+                } label: { Image(systemName: "ellipsis") }
             }
         }
-    }
-
-    private var askBar: some View {
-        VStack(spacing: Theme.Space.s) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: Theme.Space.s) {
-                    ForEach(AnswerFocus.allCases) { f in
-                        Button { focus = f } label: { Chip(text: f.rawValue, symbol: f.symbol, selected: focus == f) }
-                            .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, Theme.Space.xl)
-            }
-            HStack(spacing: Theme.Space.s) {
-                TextField(session.turns.isEmpty ? "Ask anything" : "Ask a follow-up", text: $input, axis: .vertical)
-                    .lineLimit(1...4)
-                    .focused($typing)
-                    .submitLabel(.search)
-                    .onSubmit { ask(input) }
-                    .fieldStyle()
-                if session.isRunning {
-                    Button { session.stop() } label: { RoundIcon.prominent("stop.fill") }
-                } else {
-                    Button { ask(input) } label: { RoundIcon.prominent("arrow.up") }
-                        .disabled(input.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
-            }
-            .padding(.horizontal, Theme.Space.xl)
-        }
-        .padding(.vertical, Theme.Space.s)
-        .background(.bar)
+        .sheet(isPresented: $picking) { ModelPickerView(selection: $model) }
+        .linkSheet($opened)
+        .onChange(of: session.turns.last?.phase) { _, phase in if phase == .done { save() } }
     }
 
     private func ask(_ q: String) {
-        guard let model = model ?? providers.resolvedDefault() else { picking = true; return }
-        session.ask(q, focus: focus, model: model, providers: providers, engine: engine)
+        guard let m = model ?? providers.resolvedDefault() else { picking = true; return }
+        session.ask(q, focus: focus, model: m, providers: providers, engine: engine)
         input = ""
         typing = false
     }
 
-    /// The thread so far as a normal chat, sources included as links.
-    private func continueInChat() {
-        guard let model = model ?? providers.resolvedDefault(), let first = session.turns.first else { return }
-        var c = Conversation(title: TitleMaker.plainTitle(first.question), model: model, toolsEnabled: true, projectId: nil)
-        for t in session.turns where !t.answer.isEmpty {
-            let links = t.sources.map { "[\($0.id)] [\($0.title)](\($0.url))" }.joined(separator: "\n")
-            c.messages.append(.user(t.question))
-            c.messages.append(Message(role: .assistant, parts: [.text(t.answer + "\n\nSources:\n" + links)]))
-        }
-        onOpenChat(store.add(c))
+    private var shareText: String? {
+        let done = session.turns.filter { !$0.answer.isEmpty }
+        guard !done.isEmpty else { return nil }
+        return done.map { t in
+            let links = t.sources.map { "[\($0.id)] \($0.title) — \($0.url)" }.joined(separator: "\n")
+            return "\(t.question)\n\n\(t.answer)\n\nSources:\n\(links)"
+        }.joined(separator: "\n\n———\n\n")
     }
-}
 
-private struct IdentifiedURL: Identifiable {
-    let url: URL
-    var id: String { url.absoluteString }
+    /// The thread as a chat in the Library: question, the search and what it found, the answer.
+    private func save() {
+        guard let first = session.turns.first else { return }
+        let msgs = AnswerThreadView.messages(for: session.turns)
+        guard !msgs.isEmpty else { return }
+        if let id = savedId, store.conversation(id) != nil {
+            store.update(id) { $0.messages = msgs }
+        } else {
+            var c = Conversation(title: TitleMaker.plainTitle(first.question), model: model ?? providers.resolvedDefault(),
+                                 toolsEnabled: true, projectId: nil)
+            c.messages = msgs
+            savedId = store.add(c)
+        }
+    }
+
+    /// Written the way web_search writes its results, so the chat shows them as sources.
+    static func messages(for turns: [AnswerSession.Turn]) -> [Message] {
+        var msgs: [Message] = []
+        for (i, t) in turns.enumerated() where !t.answer.isEmpty {
+            msgs.append(.user(t.question))
+            let callId = "answer-\(i)-\(t.id.uuidString.prefix(8))"
+            let args = (try? JSONSerialization.data(withJSONObject: ["query": t.question]))
+                .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+            msgs.append(Message(role: .assistant, parts: [.toolCall(ToolCall(id: callId, name: "web_search", argumentsJSON: args))]))
+            let results = t.sources.map { s in
+                let snippet = s.snippet.replacingOccurrences(of: "\n", with: " ").prefix(240)
+                return "\(s.id). \(s.title)\n   \(s.url)\n   \(snippet)"
+            }.joined(separator: "\n\n")
+            msgs.append(Message(role: .tool, parts: [.toolResult(ToolResult(callId: callId, name: "web_search", content: results))]))
+            msgs.append(Message(role: .assistant, parts: [.text(t.answer)], modelLabel: t.model.isEmpty ? nil : t.model))
+        }
+        return msgs
+    }
 }
 
 private struct TurnView: View {
@@ -151,47 +127,51 @@ private struct TurnView: View {
     let onAsk: (String) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.l) {
-            Text(turn.question).font(Theme.Typography.answerTitle)
-            if !turn.sources.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: Theme.Space.s) {
-                        ForEach(turn.sources) { s in
-                            Button { if let u = URL(string: s.url) { onOpen(u) } } label: { SourceCard(source: s) }
-                                .buttonStyle(.plain)
-                        }
-                    }
-                }
-            }
-            if turn.phase != .done {
+        VStack(alignment: .leading, spacing: Theme.Space.xl) {
+            Text(turn.question)
+                .font(Theme.Typography.question)
+                .foregroundStyle(Theme.Palette.text)
+                .textSelection(.enabled)
+            if !turn.sources.isEmpty { SourcesSection(sources: turn.sources, onOpen: onOpen) }
+            if turn.phase != .done && turn.answer.isEmpty {
                 HStack(spacing: Theme.Space.s) {
-                    ProgressView()
-                    Text(status).font(Theme.Typography.meta).foregroundStyle(.secondary)
+                    ProgressView().controlSize(.small)
+                    Text(status).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary)
                 }
             }
             if !turn.answer.isEmpty {
-                MarkdownView(text: Self.linkCitations(turn.answer, turn.sources))
-                    .environment(\.openURL, OpenURLAction { url in onOpen(url); return .handled })
-                if turn.phase == .done, !turn.model.isEmpty {
-                    Text("Answered by \(turn.model) from \(turn.sources.filter(\.read).count) \(turn.focus == .offline ? "offline articles" : "pages")")
-                        .font(Theme.Typography.tiny).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: Theme.Space.m) {
+                    SectionLabel(title: "Answer", symbol: "sparkle")
+                    MarkdownView(text: ChatSources.linkCitations(turn.answer, turn.sources))
+                        .environment(\.openURL, OpenURLAction { url in onOpen(url); return .handled })
+                    if turn.phase == .done { actions }
                 }
             }
             if let e = turn.error { ErrorNotice(text: e) }
-            if !turn.related.isEmpty {
-                VStack(alignment: .leading, spacing: Theme.Space.xs) {
-                    Text("Related").font(Theme.Typography.meta.weight(.semibold)).foregroundStyle(.secondary)
-                    ForEach(turn.related, id: \.self) { r in
-                        Button { onAsk(r) } label: {
-                            Label(r, systemImage: "plus").font(Theme.Typography.secondary)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .buttonStyle(.plain)
-                        Divider()
-                    }
-                }
+            if turn.phase == .done, !turn.related.isEmpty {
+                RelatedSection(questions: turn.related, onAsk: onAsk)
             }
         }
+    }
+
+    private var actions: some View {
+        HStack(spacing: Theme.Space.xs) {
+            ShareLink(item: turn.question + "\n\n" + turn.answer) {
+                Image(systemName: "square.and.arrow.up")
+                    .font(Theme.Typography.secondary)
+                    .foregroundStyle(Theme.Palette.textSecondary)
+                    .frame(minWidth: 32, minHeight: 32)
+            }
+            .accessibilityLabel("Share")
+            ActionIcon(symbol: "doc.on.doc", label: "Copy") { UIPasteboard.general.string = turn.answer }
+            ActionIcon(symbol: "arrow.clockwise", label: "Ask again") { onAsk(turn.question) }
+            Spacer(minLength: Theme.Space.s)
+            if !turn.model.isEmpty {
+                Text("\(turn.model) · \(turn.sources.filter(\.read).count) \(turn.focus == .offline ? "articles" : "pages")")
+                    .font(Theme.Typography.tiny).foregroundStyle(Theme.Palette.textTertiary).lineLimit(1)
+            }
+        }
+        .padding(.leading, -Theme.Space.s)
     }
 
     private var status: String {
@@ -203,40 +183,6 @@ private struct TurnView: View {
         case .writing: return "Writing the answer…"
         case .done: return ""
         }
-    }
-
-    /// "[3]" → a link to source 3 (kept as "[3]" on screen).
-    static func linkCitations(_ text: String, _ sources: [AnswerSource]) -> String {
-        var out = text
-        for s in sources.reversed() {
-            guard let url = URL(string: s.url)?.absoluteString else { continue }
-            out = out.replacingOccurrences(of: "[\(s.id)]", with: "[[\(s.id)]](\(url))")
-        }
-        return out
-    }
-}
-
-private struct SourceCard: View {
-    let source: AnswerSource
-    var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.xs) {
-            HStack(spacing: Theme.Space.xs) {
-                Group {
-                    if source.isOffline {
-                        Image(systemName: "books.vertical").resizable().scaledToFit().foregroundStyle(.secondary)
-                    } else {
-                        AsyncImage(url: URL(string: "https://icons.duckduckgo.com/ip3/\(source.domain).ico")) { img in
-                            img.resizable()
-                        } placeholder: { Image(systemName: "globe").foregroundStyle(.secondary) }
-                    }
-                }
-                .frame(width: Theme.Size.favicon, height: Theme.Size.favicon)
-                Text("\(source.id) · \(source.domain)").font(Theme.Typography.tiny).foregroundStyle(.secondary).lineLimit(1)
-            }
-            Text(source.title).font(Theme.Typography.meta).lineLimit(2).multilineTextAlignment(.leading)
-        }
-        .frame(width: 160, height: 64, alignment: .topLeading)
-        .card(Theme.Palette.surfaceSubtle)
     }
 }
 

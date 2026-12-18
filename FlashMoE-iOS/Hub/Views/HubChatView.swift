@@ -23,8 +23,7 @@ struct HubChatView: View {
     @State private var preview: ArtifactContent?
     @State private var showSystemPrompt = false
     @State private var editing: Message?
-    @State private var imageMode = false
-    @State private var researchMode = false
+    @State private var mode: AskMode = .chat
     @State private var showCompare = false
     @State private var voiceMode = false
     @FocusState private var focused: Bool
@@ -32,6 +31,8 @@ struct HubChatView: View {
 
     private var conversation: Conversation? { store.conversation(conversationId) }
     private var isActive: Bool { runner.activeConversation == conversationId }
+
+    private var modelLabel: String { providers.label(conversation?.model ?? providers.resolvedDefault()) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -41,11 +42,16 @@ struct HubChatView: View {
                 ModelActivityBar(activity: activity, fallback: activity.phase == nil ? runner.status : nil)
                     .animation(.snappy, value: activity.phase)
             }
-            Composer(text: $input, attachments: $pending, imageMode: $imageMode, researchMode: $researchMode, isRunning: isActive, focused: $focused,
+            Composer(text: $input, attachments: $pending, mode: $mode,
+                     placeholder: (conversation?.messages.isEmpty ?? true) || mode != .chat ? nil : "Ask a follow-up…",
+                     modelLabel: modelLabel, onModel: { showModelPicker = true },
+                     isRunning: isActive, focused: $focused,
                      canSend: !runner.isRunning || isActive,
                      onSend: send, onStop: { runner.stop() },
                      onVoice: runner.isRunning ? nil : { focused = false; voiceMode = true })
+                .readableWidth()
         }
+        .screenBackground()
         .navigationTitle(conversation?.title ?? "Chat")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbar }
@@ -89,8 +95,12 @@ struct HubChatView: View {
                     }
                     let msgs = conversation?.messages ?? []
                     ForEach(Array(msgs.enumerated()), id: \.element.id) { i, m in
+                        if m.role == .user, msgs[..<i].contains(where: { $0.role == .user }) {
+                            Hairline().padding(.vertical, Theme.Space.s)   // a new question starts a new section
+                        }
                         MessageView(message: m,
                                     toolResults: results(after: i, in: msgs),
+                                    sources: m.role == .assistant && !m.text.isEmpty ? ChatSources.sources(before: i, in: msgs) : [],
                                     isStreaming: isActive && i == msgs.count - 1,
                                     onPreview: { lang, code in
                                         preview = ArtifactContent(title: title(for: lang, code: code), language: lang, code: code)
@@ -103,8 +113,9 @@ struct HubChatView: View {
                     }
                     Color.clear.frame(height: 1).id("bottom")
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
+                .padding(.horizontal, Theme.Space.page)
+                .padding(.vertical, Theme.Space.l)
+                .readableWidth()
             }
             .scrollDismissesKeyboard(.interactively)
             .defaultScrollAnchor(.bottom)
@@ -148,11 +159,14 @@ struct HubChatView: View {
         }
         input = ""
         pending = []
-        if imageMode {
+        switch mode {
+        case .image:
             runner.createImage(text, attachments: atts, in: conversationId)
-        } else {
-            runner.send(text, attachments: atts, in: conversationId, research: researchMode)
-            researchMode = false
+        case .research:
+            runner.send(text, attachments: atts, in: conversationId, research: true)
+            mode = .chat
+        case .chat, .search:
+            runner.send(text, attachments: atts, in: conversationId)
         }
     }
 
@@ -161,18 +175,8 @@ struct HubChatView: View {
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .principal) {
-            Button { showModelPicker = true } label: {
-                VStack(spacing: 0) {
-                    Text(conversation?.title ?? "Chat").font(.subheadline.bold()).lineLimit(1)
-                    HStack(spacing: 3) {
-                        Text(providers.label(conversation?.model ?? providers.resolvedDefault())).lineLimit(1)
-                        Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
-                    }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                }
-            }
-            .buttonStyle(.plain)
+            Text(conversation?.title ?? "Chat").font(Theme.Typography.meta.weight(.semibold))
+                .foregroundStyle(Theme.Palette.text).lineLimit(1)
         }
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
@@ -220,26 +224,37 @@ private struct EmptyChatView: View {
         "Plan a 3-day trip with a budget table",
         "Draw an SVG of a cat in a spaceship",
     ]
-
     var body: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "sparkles").font(.system(size: 40)).foregroundStyle(.tint).padding(.top, 60)
+        VStack(alignment: .leading, spacing: Theme.Space.xl) {
+            Wordmark().frame(maxWidth: .infinity).padding(.top, 70)
             Button(action: onPick) {
-                HStack(spacing: 4) { Text(modelLabel); Image(systemName: "chevron.down").font(.caption) }
-                    .font(.headline)
+                HStack(spacing: Theme.Space.xs) {
+                    Text(modelLabel)
+                    Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
+                }
+                .font(Theme.Typography.meta)
+                .foregroundStyle(Theme.Palette.textSecondary)
             }
-            VStack(spacing: 8) {
+            .buttonStyle(.plain)
+            .frame(maxWidth: .infinity)
+            VStack(alignment: .leading, spacing: 0) {
                 ForEach(suggestions, id: \.self) { s in
                     Button { onSuggestion(s) } label: {
-                        Text(s).font(.callout).multilineTextAlignment(.leading)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(12)
-                            .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+                        HStack(spacing: Theme.Space.m) {
+                            Image(systemName: "arrow.up.right").font(Theme.Typography.meta)
+                                .foregroundStyle(Theme.Palette.textTertiary)
+                            Text(s).font(Theme.Typography.secondary).foregroundStyle(Theme.Palette.text)
+                                .multilineTextAlignment(.leading)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.vertical, Theme.Space.m)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    Hairline()
                 }
             }
-            .padding(.top, 12)
+            .padding(.top, Theme.Space.xxl)
         }
         .frame(maxWidth: .infinity)
     }
@@ -279,11 +294,65 @@ private struct SystemPromptSheet: View {
 
 // MARK: - Composer
 
+/// What the ask box does with the question.
+enum AskMode: String, CaseIterable, Identifiable {
+    /// a cited answer from the web (Home, Answers)
+    case search
+    /// a normal chat with the model (and its tools)
+    case chat
+    /// a long, many-source report
+    case research
+    /// a picture
+    case image
+
+    var id: String { rawValue }
+    var name: String {
+        switch self {
+        case .search: return "Search"
+        case .chat: return "Chat"
+        case .research: return "Research"
+        case .image: return "Image"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .search: return "magnifyingglass"
+        case .chat: return "bubble.left"
+        case .research: return "doc.text.magnifyingglass"
+        case .image: return "paintbrush"
+        }
+    }
+    var detail: String {
+        switch self {
+        case .search: return "Answers with sources from the web"
+        case .chat: return "Talk with the model and its tools"
+        case .research: return "A longer report from many sources"
+        case .image: return "Make a picture"
+        }
+    }
+    var color: Color {
+        switch self {
+        case .search, .chat: return Theme.Palette.accent
+        case .research: return Theme.Palette.researchMode
+        case .image: return Theme.Palette.imageMode
+        }
+    }
+}
+
+/// The ask box: the question on top, a row of choices under it (mode, attachments,
+/// model) and the send / voice button. Its look is `askBox()` in Components.
 struct Composer: View {
     @Binding var text: String
     @Binding var attachments: [Attachment]
-    @Binding var imageMode: Bool
-    @Binding var researchMode: Bool
+    @Binding var mode: AskMode
+    var modes: [AskMode] = [.chat, .research, .image]
+    var placeholder: String? = nil
+    /// the model's name on its chip; tapping it calls onModel
+    var modelLabel: String? = nil
+    var onModel: (() -> Void)? = nil
+    var allowsAttachments = true
+    /// where Search looks (web, news, offline library…); shown in the mode menu when given
+    var focus: Binding<AnswerFocus>? = nil
     @AppStorage(PrivacyShieldSettings.enabledKey) private var shieldOn = false
     let isRunning: Bool
     var focused: FocusState<Bool>.Binding
@@ -291,7 +360,6 @@ struct Composer: View {
     let onSend: () -> Void
     let onStop: () -> Void
     var onVoice: (() -> Void)?
-
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var showPhotos = false
     @State private var showFiles = false
@@ -299,8 +367,21 @@ struct Composer: View {
     @State private var showRecorder = false
     @State private var dictation = Dictation()
 
+    private var isEmpty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachments.isEmpty }
+
+    private var prompt: String {
+        if dictation.isRecording { return "Listening…" }
+        if let placeholder { return placeholder }
+        switch mode {
+        case .search: return "Ask anything…"
+        case .chat: return "Ask anything…"
+        case .research: return "What should I research?"
+        case .image: return "Describe a picture"
+        }
+    }
+
     var body: some View {
-        VStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: Theme.Space.m) {
             if !attachments.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack {
@@ -315,73 +396,40 @@ struct Composer: View {
                                 }
                         }
                     }
-                    .padding(.horizontal, 16).padding(.top, 6)
+                    .padding(.top, Theme.Space.xs)
                 }
             }
-            HStack(alignment: .bottom, spacing: 8) {
-                Menu {
-                    Button("Photos", systemImage: "photo.on.rectangle") { showPhotos = true }
-                    Button("Camera", systemImage: "camera") { showCamera = true }
-                    Button("Files", systemImage: "folder") { showFiles = true }
-                    Button("Record audio", systemImage: "waveform.badge.mic") { showRecorder = true }
-                    Divider()
-                    Toggle(isOn: $imageMode) { Label("Create an image", systemImage: "paintbrush") }
-                    Toggle(isOn: $researchMode) { Label("Deep research", systemImage: "doc.text.magnifyingglass") }
-                    Divider()
-                    Toggle(isOn: $shieldOn) { Label("Privacy shield (cloud models)", systemImage: "checkmark.shield") }
-                } label: {
-                    Image(systemName: imageMode ? "paintbrush.fill" : researchMode ? "doc.text.magnifyingglass" : "plus")
-                        .font(.title3.weight(.medium))
-                        .foregroundStyle(imageMode || researchMode ? .white : .primary)
-                        .frame(width: 36, height: 36)
-                        .background(imageMode ? Color.purple : researchMode ? Color.blue : Color.secondary.opacity(0.12), in: Circle())
-                }
-                .onChange(of: imageMode) { if imageMode { researchMode = false } }
-                .onChange(of: researchMode) { if researchMode { imageMode = false } }
-                TextField(dictation.isRecording ? "Listening…" : (imageMode ? "Describe an image" : researchMode ? "What should I research?" : "Message"),
-                          text: $text, axis: .vertical)
-                    .lineLimit(1...8)
-                    .focused(focused)
-                    .padding(.horizontal, 14).padding(.vertical, 9)
-                    .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 20))
-                if isRunning {
-                    Button(action: onStop) {
-                        Image(systemName: "stop.fill").font(.body.bold()).foregroundStyle(.white)
-                            .frame(width: 36, height: 36).background(Color.primary, in: Circle())
-                    }
-                } else if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachments.isEmpty {
-                    Button {
-                        dictation.toggle { text = $0 }
-                    } label: {
-                        Image(systemName: dictation.isRecording ? "waveform" : "mic.fill").font(.body.bold())
-                            .foregroundStyle(dictation.isRecording ? .white : .primary)
-                            .symbolEffect(.variableColor, isActive: dictation.isRecording)
-                            .frame(width: 36, height: 36)
-                            .background(dictation.isRecording ? Color.red : Color.secondary.opacity(0.12), in: Circle())
-                    }
-                    .accessibilityLabel("Dictate")
-                    if let onVoice, !dictation.isRecording, !imageMode, !researchMode {
-                        Button(action: onVoice) {
-                            Image(systemName: "waveform").font(.body.bold()).foregroundStyle(.white)
-                                .frame(width: 36, height: 36).background(Color.primary, in: Circle())
+            TextField(prompt, text: $text, axis: .vertical)
+                .lineLimit(1...8)
+                .font(Theme.Typography.body)
+                .foregroundStyle(Theme.Palette.text)
+                .focused(focused)
+                .padding(.horizontal, Theme.Space.xs)
+            HStack(spacing: Theme.Space.s) {
+                if modes.count > 1 || focus != nil { modeMenu }
+                if allowsAttachments { attachMenu }
+                if let modelLabel, let onModel {
+                    Button(action: onModel) {
+                        HStack(spacing: Theme.Space.xxs) {
+                            Text(modelLabel).lineLimit(1)
+                            Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
                         }
-                        .accessibilityLabel("Voice mode")
+                        .font(Theme.Typography.meta)
+                        .foregroundStyle(Theme.Palette.textSecondary)
+                        .padding(.horizontal, Theme.Space.s).frame(height: Theme.Size.iconButton)
+                        .contentShape(Rectangle())
                     }
-                } else {
-                    Button {
-                        dictation.stop()
-                        onSend()
-                    } label: {
-                        Image(systemName: "arrow.up").font(.body.bold()).foregroundStyle(.white)
-                            .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton).background(Theme.Palette.accent, in: Circle())
-                    }
-                    .disabled(!canSend)
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Model: \(modelLabel)")
                 }
+                Spacer(minLength: 0)
+                trailingButtons
             }
-            .padding(.horizontal, 12)
-            .padding(.bottom, 8)
         }
-        .background(.bar)
+        .askBox()
+        .padding(.horizontal, Theme.Space.m)
+        .padding(.bottom, Theme.Space.s)
+        .onAppear { if !modes.contains(mode) { mode = modes.first ?? .chat } }
         .photosPicker(isPresented: $showPhotos, selection: $photoItems, maxSelectionCount: 6, matching: .images)
         .onChange(of: photoItems) {
             let items = photoItems
@@ -419,6 +467,90 @@ struct Composer: View {
                 if let img, let d = img.jpegData(compressionQuality: 0.9), let a = ImageImport.attachment(from: d) { attachments.append(a) }
             }
             .ignoresSafeArea()
+        }
+    }
+
+    /// Search / Chat / Research / Image, plus the privacy shield.
+    private var modeMenu: some View {
+        Menu {
+            if modes.count > 1 {
+                Picker("Mode", selection: $mode) {
+                    ForEach(modes) { m in
+                        Label { Text(m.name); Text(m.detail) } icon: { Image(systemName: m.symbol) }.tag(m)
+                    }
+                }
+            }
+            if let focus, mode == .search {
+                Divider()
+                Picker("Look in", selection: focus) {
+                    ForEach(AnswerFocus.allCases) { f in Label(f.rawValue, systemImage: f.symbol).tag(f) }
+                }
+            }
+            Divider()
+            Toggle(isOn: $shieldOn) { Label("Privacy shield (cloud models)", systemImage: "checkmark.shield") }
+        } label: {
+            HStack(spacing: Theme.Space.xs) {
+                if let f = focus?.wrappedValue, mode == .search, f != .web {
+                    Image(systemName: f.symbol)
+                    Text(f.rawValue)
+                } else {
+                    Image(systemName: mode.symbol)
+                    Text(mode.name)
+                }
+            }
+            .font(Theme.Typography.meta.weight(.medium))
+            .foregroundStyle(mode.color)
+            .padding(.horizontal, Theme.Space.m).frame(height: Theme.Size.iconButton)
+            .background(mode.color.opacity(0.12), in: Capsule())
+        }
+        .accessibilityLabel("Mode: \(mode.name)")
+    }
+
+    private var attachMenu: some View {
+        Menu {
+            Button("Photos", systemImage: "photo.on.rectangle") { showPhotos = true }
+            Button("Camera", systemImage: "camera") { showCamera = true }
+            Button("Files", systemImage: "folder") { showFiles = true }
+            Button("Record audio", systemImage: "waveform.badge.mic") { showRecorder = true }
+        } label: {
+            Image(systemName: "paperclip")
+                .font(Theme.Typography.secondary.weight(.medium))
+                .foregroundStyle(Theme.Palette.textSecondary)
+                .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Attach")
+    }
+
+    @ViewBuilder
+    private var trailingButtons: some View {
+        if isRunning {
+            Button(action: onStop) { RoundIcon(symbol: "stop.fill", fill: Theme.Palette.text, foreground: Theme.Palette.background) }
+                .accessibilityLabel("Stop")
+        } else if isEmpty {
+            Button {
+                dictation.toggle { text = $0 }
+            } label: {
+                Image(systemName: dictation.isRecording ? "waveform" : "mic")
+                    .font(Theme.Typography.secondary.weight(.medium))
+                    .foregroundStyle(dictation.isRecording ? Theme.Palette.danger : Theme.Palette.textSecondary)
+                    .symbolEffect(.variableColor, isActive: dictation.isRecording)
+                    .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Dictate")
+            if let onVoice, !dictation.isRecording, mode == .chat || mode == .search {
+                Button(action: onVoice) { RoundIcon.prominent("waveform") }
+                    .accessibilityLabel("Voice mode")
+            }
+        } else {
+            Button {
+                dictation.stop()
+                onSend()
+            } label: { RoundIcon.prominent("arrow.up") }
+            .disabled(!canSend)
+            .opacity(canSend ? 1 : 0.4)
+            .accessibilityLabel("Send")
         }
     }
 }

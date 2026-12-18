@@ -10,6 +10,8 @@ struct MessageView: View {
     let message: Message
     /// Tool results for this message's tool calls (from the following tool message).
     var toolResults: [String: ToolResult] = [:]
+    /// Web pages the answer drew on (from the web_search results before it).
+    var sources: [AnswerSource] = []
     var isStreaming: Bool = false
     var onPreview: ((String, String) -> Void)? = nil
     var onRegenerate: (() -> Void)? = nil
@@ -18,6 +20,7 @@ struct MessageView: View {
     var onEdit: (() -> Void)? = nil
     var onBranch: (() -> Void)? = nil
     var onOpenArtifact: ((UUID) -> Void)? = nil
+    @State private var openURL: URL?
 
     var body: some View {
         switch message.role {
@@ -30,23 +33,26 @@ struct MessageView: View {
 
     // MARK: user
 
+    private var isHeading: Bool { Appearance.shared.messageStyle == .heading }
+
     private var userBubble: some View {
-        VStack(alignment: .trailing, spacing: 6) {
+        VStack(alignment: isHeading ? .leading : .trailing, spacing: Theme.Space.s) {
             let atts = message.attachments
             if !atts.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack { ForEach(atts) { AttachmentChip(attachment: $0) } }
                 }
-                .frame(maxWidth: 300, alignment: .trailing)
+                .frame(maxWidth: 300, alignment: isHeading ? .leading : .trailing)
             }
             if !message.text.isEmpty {
                 Text(message.text)
                     .textSelection(.enabled)
+                    .multilineTextAlignment(.leading)
                     .userBubble()
             }
         }
-        .frame(maxWidth: .infinity, alignment: .trailing)
-        .padding(.leading, 40)
+        .frame(maxWidth: .infinity, alignment: isHeading ? .leading : .trailing)
+        .padding(.leading, isHeading ? 0 : 40)
         .contextMenu {
             Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }
             if let onEdit { Button("Edit and resend", systemImage: "pencil", action: onEdit) }
@@ -56,24 +62,29 @@ struct MessageView: View {
     // MARK: assistant
 
     private var assistantBody: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ForEach(Array(groupedParts.enumerated()), id: \.offset) { _, part in
-                partView(part)
+        VStack(alignment: .leading, spacing: Theme.Space.l) {
+            if !sources.isEmpty {
+                SourcesSection(sources: sources) { openURL = $0 }
             }
-            if isStreaming && message.parts.isEmpty {
-                ProgressView().controlSize(.small)
-            }
-            if let err = message.error {
-                Label(err, systemImage: "exclamationmark.triangle.fill")
-                    .font(.callout)
-                    .foregroundStyle(.red)
-                    .textSelection(.enabled)
-                    .padding(10)
-                    .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+            if showsAnswerLabel { SectionLabel(title: "Answer", symbol: "sparkle") }
+            VStack(alignment: .leading, spacing: Theme.Space.s) {
+                ForEach(Array(groupedParts.enumerated()), id: \.offset) { _, part in
+                    partView(part)
+                }
+                if isStreaming && message.parts.isEmpty {
+                    ProgressView().controlSize(.small)
+                }
+                if let err = message.error { ErrorNotice(text: err) }
             }
             if !isStreaming { footer }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .environment(\.openURL, OpenURLAction { url in
+            guard let scheme = url.scheme?.lowercased(), ["http", "https", "zim"].contains(scheme) else { return .systemAction }
+            openURL = url
+            return .handled
+        })
+        .linkSheet($openURL)
         .contextMenu {
             Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }
             if let onRegenerate { Button("Regenerate", systemImage: "arrow.clockwise", action: onRegenerate) }
@@ -81,6 +92,12 @@ struct MessageView: View {
             if let onBranch { Button("Branch from here", systemImage: "arrow.triangle.branch", action: onBranch) }
             Button("Read aloud", systemImage: "speaker.wave.2") { Speech.shared.speak(message.text) }
         }
+    }
+
+    /// "Answer" over the text once there is text and something above it (sources or steps).
+    private var showsAnswerLabel: Bool {
+        guard !message.text.isEmpty else { return false }
+        return !sources.isEmpty || message.parts.contains { if case .toolCall = $0 { return true }; return false }
     }
 
     private enum Piece {
@@ -114,7 +131,7 @@ struct MessageView: View {
     private func partView(_ piece: Piece) -> some View {
         switch piece {
         case .text(let t):
-            MarkdownView(text: t.trimmingCharacters(in: .newlines), onPreview: onPreview)
+            MarkdownView(text: ChatSources.linkCitations(t.trimmingCharacters(in: .newlines), sources), onPreview: onPreview)
         case .reasoning(let r):
             ReasoningView(text: r, isStreaming: isStreaming && message.text.isEmpty)
         case .tool(let call):
@@ -123,27 +140,42 @@ struct MessageView: View {
             GeneratedImageView(attachment: a)
         case .artifact(let id, let title):
             Button { onOpenArtifact?(id) } label: {
-                Label(title, systemImage: "macwindow").font(.callout.bold())
-                    .padding(10).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Theme.Palette.accentSurface, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
+                ArtifactRow(title: title)
             }
             .buttonStyle(.plain)
         }
     }
 
     private var footer: some View {
-        HStack(spacing: 10) {
-            if let label = message.modelLabel { Text(label) }
-            if let tps = message.tokensPerSecond, tps > 0 { Text(String(format: "%.1f tok/s", tps)) }
-            if let u = message.usage, u.outputTokens > 0 { Text("\(u.outputTokens) tokens") }
-            if message.role == .assistant, message.error == nil, let label = message.modelLabel, label != "Image" {
-                Spacer(minLength: 0)
+        HStack(spacing: Theme.Space.xs) {
+            if !message.text.isEmpty {
+                ShareLink(item: message.text) {
+                    Image(systemName: "square.and.arrow.up")
+                        .font(Theme.Typography.secondary)
+                        .foregroundStyle(Theme.Palette.textSecondary)
+                        .frame(minWidth: 32, minHeight: 32)
+                }
+                .accessibilityLabel("Share")
+                ActionIcon(symbol: "doc.on.doc", label: "Copy") { UIPasteboard.general.string = message.text }
+            }
+            if let onRegenerate { ActionIcon(symbol: "arrow.clockwise", label: "Rewrite", action: onRegenerate) }
+            if message.error == nil, let label = message.modelLabel, label != "Image" {
                 rateButton(up: true)
                 rateButton(up: false)
             }
+            Spacer(minLength: Theme.Space.s)
+            Text(metaLine).lineLimit(1)
+                .font(Theme.Typography.tiny)
+                .foregroundStyle(Theme.Palette.textTertiary)
         }
-        .font(.caption2)
-        .foregroundStyle(.tertiary)
+        .padding(.leading, -Theme.Space.s)
+    }
+
+    private var metaLine: String {
+        var bits: [String] = []
+        if let label = message.modelLabel { bits.append(label) }
+        if let tps = message.tokensPerSecond, tps > 0 { bits.append(String(format: "%.1f tok/s", tps)) }
+        return bits.joined(separator: " · ")
     }
 
     /// Thumbs for your leaderboard (Settings → Your model leaderboard).
@@ -152,8 +184,9 @@ struct MessageView: View {
         let icon = up ? "hand.thumbsup" : "hand.thumbsdown"
         return Button { ModelRatings.shared.setVote(up, message: message) } label: {
             Image(systemName: chosen ? icon + ".fill" : icon)
-                .foregroundStyle(chosen ? AnyShapeStyle(Theme.Palette.accent) : AnyShapeStyle(.tertiary))
-                .frame(minWidth: 28, minHeight: 28)
+                .font(Theme.Typography.secondary)
+                .foregroundStyle(chosen ? AnyShapeStyle(Theme.Palette.accent) : AnyShapeStyle(Theme.Palette.textSecondary))
+                .frame(minWidth: 32, minHeight: 32)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -172,9 +205,7 @@ struct MessageView: View {
                 ForEach(images) { GeneratedImageView(attachment: $0) }
                 ForEach(artifacts, id: \.0) { a in
                     Button { onOpenArtifact?(a.0) } label: {
-                        Label(a.1, systemImage: "macwindow").font(.callout.bold())
-                            .padding(10).frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Theme.Palette.accentSurface, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
+                        ArtifactRow(title: a.1)
                     }
                     .buttonStyle(.plain)
                 }
@@ -191,22 +222,22 @@ struct ReasoningView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Button { withAnimation(.snappy) { expanded.toggle() } } label: {
-                HStack(spacing: 6) {
+                HStack(spacing: Theme.Space.s) {
                     Image(systemName: "brain")
                     Text(isStreaming ? "Thinking…" : "Thought process")
                     Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption2)
                 }
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(.secondary)
+                .font(Theme.Typography.meta.weight(.medium))
+                .foregroundStyle(Theme.Palette.textSecondary)
             }
             .buttonStyle(.plain)
             if expanded || isStreaming {
                 Text(expanded ? text : String(text.suffix(280)))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .font(Theme.Typography.meta)
+                    .foregroundStyle(Theme.Palette.textSecondary)
                     .textSelection(.enabled)
-                    .padding(.leading, 10)
-                    .overlay(alignment: .leading) { Rectangle().fill(Color.secondary.opacity(0.3)).frame(width: 2) }
+                    .padding(.leading, Theme.Space.m)
+                    .overlay(alignment: .leading) { Rectangle().fill(Theme.Palette.hairline).frame(width: 2) }
             }
         }
     }
@@ -221,18 +252,21 @@ struct ToolCallView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Button { withAnimation(.snappy) { expanded.toggle() } } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: tools.entry(call.name)?.symbol ?? "wrench.and.screwdriver")
+                HStack(spacing: Theme.Space.s) {
+                    Group {
+                        if result == nil { ProgressView().controlSize(.mini) }
+                        else if result?.isError == true { Image(systemName: "exclamationmark.circle").foregroundStyle(Theme.Palette.danger) }
+                        else { Image(systemName: tools.entry(call.name)?.symbol ?? "checkmark.circle") }
+                    }
+                    .frame(width: 18)
                     Text(summary).lineLimit(1)
-                    Spacer(minLength: 4)
-                    if result == nil { ProgressView().controlSize(.mini) }
-                    else if result?.isError == true { Image(systemName: "exclamationmark.circle").foregroundStyle(.orange) }
                     Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption2)
+                        .foregroundStyle(Theme.Palette.textTertiary)
+                    Spacer(minLength: 0)
                 }
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 10).padding(.vertical, 7)
-                .background(Color.secondary.opacity(0.08), in: Capsule())
+                .font(Theme.Typography.meta)
+                .foregroundStyle(Theme.Palette.textSecondary)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             if expanded {
@@ -244,8 +278,8 @@ struct ToolCallView: View {
                             .textSelection(.enabled)
                     }
                 }
-                .padding(10)
-                .background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+                .padding(Theme.Space.m)
+                .card(Theme.Palette.surfaceSubtle, radius: Theme.Radius.control)
             }
         }
     }
@@ -266,8 +300,8 @@ struct AttachmentChip: View {
         } else {
             Label(attachment.displayName, systemImage: AttachmentText.isMedia(attachment) ? "waveform" : attachment.kind == .pdf ? "doc.richtext" : "doc.text")
                 .font(.caption).lineLimit(1)
-                .padding(.horizontal, 10).padding(.vertical, 8)
-                .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                .padding(.horizontal, Theme.Space.m).padding(.vertical, Theme.Space.s)
+                .card(Theme.Palette.surface, radius: Theme.Radius.control)
         }
     }
 }
@@ -301,5 +335,84 @@ struct GeneratedImageView: View {
         } else {
             AttachmentChip(attachment: attachment)
         }
+    }
+}
+
+/// A made page (artifact) in a message: tap to open.
+struct ArtifactRow: View {
+    let title: String
+    var body: some View {
+        HStack(spacing: Theme.Space.m) {
+            Image(systemName: "macwindow").foregroundStyle(Theme.Palette.accent)
+            Text(title).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text).lineLimit(1)
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right").font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textTertiary)
+        }
+        .padding(Theme.Space.m)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card(Theme.Palette.elevated, radius: Theme.Radius.card)
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.Palette.hairline))
+    }
+}
+
+/// Sources for a chat answer: the web_search results the model read before it.
+enum ChatSources {
+    /// Results of web_search calls between the user's message and the answer at `index`.
+    static func sources(before index: Int, in messages: [Message]) -> [AnswerSource] {
+        guard index < messages.count else { return [] }
+        var start = index
+        while start > 0, messages[start - 1].role != .user { start -= 1 }
+        var searchIDs = Set<String>()
+        var out: [AnswerSource] = []
+        for m in messages[start...index] {
+            for p in m.parts {
+                switch p {
+                case .toolCall(let c) where c.name == "web_search": searchIDs.insert(c.id)
+                case .toolResult(let r) where searchIDs.contains(r.callId) && !r.isError:
+                    for s in parse(r.content) where !out.contains(where: { $0.url == s.url }) {
+                        out.append(AnswerSource(id: out.count + 1, title: s.title, url: s.url, snippet: s.snippet, read: true))
+                    }
+                default: break
+                }
+            }
+        }
+        return out
+    }
+
+    /// "1. Title\n   https://…\n   snippet" blocks, as web_search writes them.
+    static func parse(_ text: String) -> [(title: String, url: String, snippet: String)] {
+        var out: [(String, String, String)] = []
+        let lines = text.components(separatedBy: "\n")
+        var i = 0
+        while i < lines.count {
+            let line = lines[i].trimmingCharacters(in: .whitespaces)
+            if let dot = line.firstIndex(of: "."), let _ = Int(line[..<dot]), i + 1 < lines.count {
+                let url = lines[i + 1].trimmingCharacters(in: .whitespaces)
+                if url.hasPrefix("http") || url.hasPrefix("zim://") {
+                    let title = line[line.index(after: dot)...].trimmingCharacters(in: .whitespaces)
+                    var snippet = ""
+                    if i + 2 < lines.count {
+                        let next = lines[i + 2].trimmingCharacters(in: .whitespaces)
+                        if !(next.first?.isNumber ?? false) || !next.contains(".") { snippet = next }
+                    }
+                    out.append((title, url, snippet))
+                    i += 2
+                    continue
+                }
+            }
+            i += 1
+        }
+        return out
+    }
+
+    /// Turn [n] into a link to source n.
+    static func linkCitations(_ text: String, _ sources: [AnswerSource]) -> String {
+        guard !sources.isEmpty else { return text }
+        var out = text
+        for s in sources.reversed() {
+            guard let url = URL(string: s.url)?.absoluteString else { continue }
+            out = out.replacingOccurrences(of: "[\(s.id)]", with: "[[\(s.id)]](\(url))")
+        }
+        return out
     }
 }
