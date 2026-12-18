@@ -71,6 +71,16 @@ final class MOSSImageReferenceTests: XCTestCase {
         XCTAssertLessThan(worst, 2e-6)
     }
 
+    func testLora() throws {
+        let store = try WeightStore(files: [dir.appendingPathComponent("dit.safetensors")], dtype: .float32)
+        let model = try MOSSImageDiT(store: store)
+        let lora = try LoraReferenceCheck.load(dir: dir, arch: .mossImage, store: store)
+        let out = LoraSet.$active.withValue(lora) {
+            model(ref("dit_x"), timestep: Float(meta["dit_timestep"] as! Double), text: model.text(ref("cond_pos")))
+        }
+        assertClose(out, ref("dit_out_lora"), "MOSS-Image forward with LoRA")
+    }
+
     func testDiTForward() throws {
         let model = try dit()
         XCTAssertEqual(model.latentChannels, 128)

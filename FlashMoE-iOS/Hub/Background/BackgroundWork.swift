@@ -57,6 +57,7 @@ final class BackgroundWork: @unchecked Sendable {
             self?.setGPUAllowed(true)
         }
         EngineHooks.pausePoint = { BackgroundWork.pausePoint() }
+        EngineHooks.log = { DiagnosticsCenter.shared.log("comfy: \($0)") }
         LocalEngineHooks.pausePoint = { BackgroundWork.pausePoint() }
     }
 

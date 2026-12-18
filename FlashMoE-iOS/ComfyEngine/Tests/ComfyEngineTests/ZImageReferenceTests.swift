@@ -85,6 +85,19 @@ final class ZImageReferenceTests: XCTestCase {
         assertClose(out, ref("dit_out"), "Z-Image forward")
     }
 
+    func testLora() throws {
+        let store = try WeightStore(files: [dir.appendingPathComponent("dit.safetensors")], dtype: .float32)
+        let model = try ZImageDiT(store: store)
+        let lora = try LoraReferenceCheck.load(dir: dir, arch: .zImage, store: store)
+        let out = LoraSet.$active.withValue(lora) {
+            model(ref("dit_x"), timestep: Float(meta["dit_timestep"] as! Double), caption: model.caption(ref("cond_pos")))
+        }
+        assertClose(out, ref("dit_out_lora"), "Z-Image forward with LoRA")
+        // and nothing leaks once the LoRA is off
+        assertClose(model(ref("dit_x"), timestep: Float(meta["dit_timestep"] as! Double), caption: model.caption(ref("cond_pos"))),
+                    ref("dit_out"), "Z-Image forward after LoRA")
+    }
+
     func testKSampler() throws {
         let model = try dit()
         let pos = model.caption(ref("cond_pos")), neg = model.caption(ref("cond_neg"))

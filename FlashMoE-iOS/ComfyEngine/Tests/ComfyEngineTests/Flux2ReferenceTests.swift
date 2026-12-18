@@ -72,6 +72,14 @@ final class Flux2ReferenceTests: XCTestCase {
         assertSigmas(Flux2Schedule.sigmas(steps: 20, width: 768, height: 768), "sigmas_flux2_768_20")
     }
 
+    func testLora() throws {
+        let store = try WeightStore(files: [dir.appendingPathComponent("dit.safetensors")], dtype: .float32)
+        let model = try Flux2DiT(store: store)
+        let lora = try LoraReferenceCheck.load(dir: dir, arch: .flux2, store: store)
+        let out = LoraSet.$active.withValue(lora) { model(ref("dit_x"), timestep: timestep, text: model.text(ref("cond_pos"))) }
+        assertClose(out, ref("dit_out_lora"), "FLUX.2 forward with LoRA")
+    }
+
     func testDiTForward() throws {
         let model = try dit()
         XCTAssertEqual(model.latentChannels, 128)

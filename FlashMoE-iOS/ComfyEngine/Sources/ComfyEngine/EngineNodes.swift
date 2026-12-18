@@ -38,6 +38,12 @@ public enum EngineMemory {
         Memory.peakMemory = 0
     }
 
+    /// A line for the app's log; tests see it as a CHECK line when COMFY_MEM_LOG is set.
+    static func note(_ line: String) {
+        EngineHooks.log(line)
+        if ProcessInfo.processInfo.environment["COMFY_MEM_LOG"] != nil { print("CHECK \(line)") }
+    }
+
     /// What decoding a picture of this many pixels needs beyond the VAE's weights
     /// (the decoder's largest activations, full resolution, a few at a time):
     /// measured 3.2 GB for 768x768 with the Flux VAE.
@@ -54,6 +60,8 @@ public final class ModelHandle: @unchecked Sendable {
     public var multiplier: Float
     /// ModelSamplingFlux (FLUX.2's own) rather than discrete flow (ModelSamplingAuraFlow sets that).
     public var fluxSampling: Bool
+    /// LoRAs to apply (LoraLoader nodes), in order: file and model strength.
+    public var loras: [(file: URL, strength: Float)] = []
 
     init(file: URL, arch: ImageModelArch) {
         self.file = file
@@ -63,11 +71,23 @@ public final class ModelHandle: @unchecked Sendable {
         fluxSampling = arch == .flux2
     }
 
-    func with(shift: Float, multiplier: Float) -> ModelHandle {
+    func copy() -> ModelHandle {
         let m = ModelHandle(file: file, arch: arch)
+        m.shift = shift; m.multiplier = multiplier; m.fluxSampling = fluxSampling; m.loras = loras
+        return m
+    }
+
+    func with(shift: Float, multiplier: Float) -> ModelHandle {
+        let m = copy()
         m.shift = shift
         m.multiplier = multiplier
         m.fluxSampling = false
+        return m
+    }
+
+    func with(lora file: URL, strength: Float) -> ModelHandle {
+        let m = copy()
+        if strength != 0 { m.loras.append((file, strength)) }
         return m
     }
 
@@ -153,13 +173,15 @@ public final class EngineModels: @unchecked Sendable {
     let lock = NSLock()
 
     private var dit: (URL, AnyObject)?
+    private var ditLinears: [String: LinearShape] = [:]
+    private var lora: (key: String, set: LoraSet?)?
     private var textEncoder: (URL, AnyObject)?
     private var vae: (URL, LDMVAE)?
 
     /// Frees everything (memory warning, leaving the ComfyUI screen).
     public func unloadAll() {
         lock.lock(); defer { lock.unlock() }
-        dit = nil; textEncoder = nil; vae = nil
+        dit = nil; textEncoder = nil; vae = nil; lora = nil
         Memory.clearCache()
     }
 
@@ -167,6 +189,7 @@ public final class EngineModels: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         if let d = dit, d.0 == h.file { return d.1 }
         dit = nil
+        lora = nil
         textEncoder = nil
         Memory.clearCache()
         let store = try WeightStore(files: Self.shards(of: h.file), dtype: dtype)
@@ -177,18 +200,37 @@ public final class EngineModels: @unchecked Sendable {
         case .flux2: model = try Flux2DiT(store: store)
         }
         dit = (h.file, model)
+        ditLinears = store.linears
         return model
+    }
+
+    /// The handle's LoRAs, read for the loaded diffusion model (kept while they stay the same).
+    func loras(for h: ModelHandle) throws -> LoraSet? {
+        _ = try diffusionModel(h)
+        lock.lock(); defer { lock.unlock() }
+        let key = h.file.path + "|" + h.loras.map { "\($0.file.path)@\($0.strength)" }.joined(separator: "|")
+        if let l = lora, l.key == key { return l.set }
+        lora = nil
+        let sets = try h.loras.map {
+            try LoraSet.load($0.file, strength: $0.strength, arch: h.arch, linears: ditLinears, dtype: dtype)
+        }
+        for (s, l) in zip(sets, h.loras) {
+            EngineMemory.note("LoRA \(l.file.lastPathComponent): \(s.layerCount) layers, \(s.unused.count) tensors unused")
+        }
+        let set = LoraSet.merged(sets)
+        lora = (key, set)
+        return set
     }
 
     /// Drops the diffusion model and text encoder (they load again for the next picture).
     func releaseBigModels() {
-        locked { dit = nil; textEncoder = nil }
+        locked { dit = nil; textEncoder = nil; lora = nil }
         Memory.clearCache()
     }
 
     func textEncoder(_ h: TextEncoderHandle) async throws -> AnyObject {
         if let t = locked({ textEncoder }), t.0 == h.file { return t.1 }
-        locked { dit = nil; textEncoder = nil }
+        locked { dit = nil; textEncoder = nil; lora = nil }
         Memory.clearCache()
         let support = try Self.supportFolder(for: h.file)
         let model: AnyObject
@@ -277,6 +319,8 @@ enum SafetensorsHeader {
 /// while it's in the background, where iOS doesn't allow it).
 public enum EngineHooks {
     nonisolated(unsafe) public static var pausePoint: () -> Void = {}
+    /// A line for the app's log (the app points this at its Logs page).
+    nonisolated(unsafe) public static var log: (String) -> Void = { _ in }
 }
 
 public enum EngineNodes {
@@ -388,6 +432,21 @@ public enum EngineNodes {
         r.register("EmptyLatentImage") { run in
             NodeResult([try emptyLatent(run, channels: 4, downscale: 8)])
         }
+        // LoRAs: remembered on the model handle, read when sampling starts (the diffusion
+        // model's layers decide where they attach), applied while it runs.
+        func loraModel(_ run: NodeRun) throws -> ModelHandle {
+            let m = try run.value("model", as: ModelHandle.self)
+            let name = try run.string("lora_name")
+            guard let url = run.files.modelPath("loras", name) else { throw NodeError("LoRA not found: \(name)") }
+            return m.with(lora: url, strength: Float(try run.double("strength_model")))
+        }
+        r.register("LoraLoaderModelOnly", definition: loraLoaderModelOnlyDef) { run in
+            NodeResult([try loraModel(run)])
+        }
+        r.register("LoraLoader", definition: loraLoaderDef) { run in
+            // the text encoder part of a LoRA isn't applied (strength_clip is ignored)
+            NodeResult([try loraModel(run), try run.value("clip", as: Any.self)])
+        }
         r.register("ModelSamplingAuraFlow", definition: modelSamplingAuraFlowDef) { run in
             let m = try run.value("model", as: ModelHandle.self)
             return NodeResult([m.with(shift: Float(try run.double("shift")), multiplier: 1.0)])
@@ -494,6 +553,7 @@ public enum EngineNodes {
         }
 
         let model = try models.diffusionModel(handle)
+        let lora = try models.loras(for: handle)
         let ms = handle.modelSampling
         var lastDenoised: MLXArray?
         let callback: (StepInfo) throws -> Void = { info in
@@ -508,27 +568,28 @@ public enum EngineNodes {
             if x.dim(0) == 1 { return try f(x) }
             return concatenated(try (0..<x.dim(0)).map { try f(x[$0..<($0 + 1)]) }, axis: 0)
         }
-        let out: MLXArray
+        let out: MLXArray = try LoraSet.$active.withValue(lora) {
         if let z = model as? ZImageDiT {
             let pos = z.caption(positive.hidden), neg = z.caption(negative.hidden)
-            out = try ks.sample(latent: latent.samples, format: format, ms: ms, sigmas: sigmas, model: { x, t, isPos in
+            return try ks.sample(latent: latent.samples, format: format, ms: ms, sigmas: sigmas, model: { x, t, isPos in
                 try perImage(x) { try z.forward($0, timestep: t, caption: isPos ? pos : neg, afterBlock: cancel) }
             }, callback: callback)
         } else if let m = model as? MOSSImageDiT {
             let pos = m.text(positive.hidden), neg = m.text(negative.hidden)
-            out = try ks.sample(latent: latent.samples, format: format, ms: ms, sigmas: sigmas, model: { x, t, isPos in
+            return try ks.sample(latent: latent.samples, format: format, ms: ms, sigmas: sigmas, model: { x, t, isPos in
                 try perImage(x) { try m.forward($0, timestep: t, text: isPos ? pos : neg, afterBlock: cancel) }
             }, callback: callback)
         } else if let f = model as? Flux2DiT {
             let pos = f.text(positive.hidden), neg = f.text(negative.hidden)
             let posRefs = positive.refs.map { format.processIn($0) }, negRefs = negative.refs.map { format.processIn($0) }
-            out = try ks.sample(latent: latent.samples, format: format, ms: ms, sigmas: sigmas, model: { x, t, isPos in
+            return try ks.sample(latent: latent.samples, format: format, ms: ms, sigmas: sigmas, model: { x, t, isPos in
                 try perImage(x) {
                     try f.forward($0, timestep: t, text: isPos ? pos : neg, refs: isPos ? posRefs : negRefs, afterBlock: cancel)
                 }
             }, callback: callback)
         } else {
             throw NodeError("Unknown diffusion model")
+        }
         }
         let denoised = lastDenoised.map { Latent(samples: format.processOut($0.asType(.float32)), downscale: format.downscale) }
         return (Latent(samples: out, downscale: format.downscale), denoised)
@@ -640,6 +701,20 @@ public enum EngineNodes {
         required: [("noise", ["NOISE"]), ("guider", ["GUIDER"]), ("sampler", ["SAMPLER"]),
                    ("sigmas", ["SIGMAS"]), ("latent_image", ["LATENT"])],
         outputs: ["LATENT", "LATENT"], outputNames: ["output", "denoised_output"])
+
+    static let loraLoaderModelOnlyDef = def("LoraLoaderModelOnly", display: "LoraLoaderModelOnly", category: "loaders",
+        required: [("model", ["MODEL"]),
+                   ("lora_name", [["__LIST__loras"]]),
+                   ("strength_model", ["FLOAT", ["default": 1.0, "min": -100.0, "max": 100.0, "step": 0.01]])],
+        outputs: ["MODEL"])
+
+    static let loraLoaderDef = def("LoraLoader", display: "Load LoRA", category: "loaders",
+        required: [("model", ["MODEL", ["tooltip": "The diffusion model the LoRA will be applied to."]]),
+                   ("clip", ["CLIP", ["tooltip": "Passed through: the phone applies LoRAs to the diffusion model only."]]),
+                   ("lora_name", [["__LIST__loras"], ["tooltip": "The name of the LoRA."]]),
+                   ("strength_model", ["FLOAT", ["default": 1.0, "min": -100.0, "max": 100.0, "step": 0.01]]),
+                   ("strength_clip", ["FLOAT", ["default": 1.0, "min": -100.0, "max": 100.0, "step": 0.01]])],
+        outputs: ["MODEL", "CLIP"])
 
     static let modelSamplingAuraFlowDef = def("ModelSamplingAuraFlow", display: "ModelSamplingAuraFlow", category: "advanced/model",
         required: [("model", ["MODEL"]),

@@ -194,6 +194,11 @@ with torch.no_grad():
     refs["vae_pixels"] = pix
     refs["vae_latent"] = enc.float()
 
+# ------------------------------------------------------------------------ LoRA
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import lora_reference  # noqa: E402
+lora_reference.write(model, patcher, lambda: model.diffusion_model(refs["dit_x"], torch.tensor([0.7]), refs["cond_pos"], refs["cond_pos"].shape[1]), OUT, refs)
+
 save_file({k: v.contiguous() for k, v in refs.items()}, f"{OUT}/ref.safetensors")
 json.dump(meta, open(f"{OUT}/ref.json", "w"), indent=1)
 print("wrote", OUT, sorted(refs))

@@ -39,6 +39,8 @@ public final class WeightStore {
     public var quant: QuantSpec?
     /// Per-layer quantization (mlx-lm `config.json` overrides), by layer path.
     public var quantOverrides: [String: QuantSpec] = [:]
+    /// Every linear layer handed out so far, by `QLinear.name`: what a LoRA can attach to.
+    public private(set) var linears: [String: LinearShape] = [:]
 
     public init(files: [URL], dtype: DType) throws {
         self.dtype = dtype
@@ -131,14 +133,23 @@ public final class WeightStore {
     public func linear(_ prefix: String) throws -> QLinear {
         let p = prefix.hasSuffix(".") ? prefix : prefix + "."
         let bias = optional(p + "bias")
+        var l: QLinear
         if let scales = tensors[p + "scales"] {
             let w = try raw(p + "weight")
             let spec = quantSpec(for: p, weight: w, scales: scales)
             let s = scales.asType(dtype)
             let b = tensors[p + "biases"]?.asType(dtype)
-            return QLinear(weight: w, bias: bias, scales: s, biases: b, groupSize: spec.groupSize, bits: spec.bits)
+            l = QLinear(weight: w, bias: bias, scales: s, biases: b, groupSize: spec.groupSize, bits: spec.bits)
+        } else {
+            l = QLinear(weight: try tensor(p + "weight"), bias: bias, scales: nil, biases: nil, groupSize: 0, bits: 0)
         }
-        return QLinear(weight: try tensor(p + "weight"), bias: bias, scales: nil, biases: nil, groupSize: 0, bits: 0)
+        var name = String(p.dropLast())
+        for strip in ["model.diffusion_model.", "diffusion_model."] where name.hasPrefix(strip) {
+            name = String(name.dropFirst(strip.count)); break
+        }
+        l.name = name
+        linears[name] = LinearShape(outFeatures: l.outFeatures, inFeatures: l.inFeatures)
+        return l
     }
 
     /// Embedding table (rows by token id), dequantized per looked-up row when quantized.
@@ -158,6 +169,11 @@ public final class WeightStore {
 }
 
 /// y = x·Wᵀ + b, with W plain or MLX-quantized.
+public struct LinearShape: Sendable, Hashable {
+    public let outFeatures: Int
+    public let inFeatures: Int
+}
+
 public struct QLinear {
     public let weight: MLXArray
     public let bias: MLXArray?
@@ -165,6 +181,8 @@ public struct QLinear {
     public let biases: MLXArray?
     public let groupSize: Int
     public let bits: Int
+    /// The layer's path in the model file (no `diffusion_model.` prefix): where LoRAs attach.
+    public var name = ""
 
     public var isQuantized: Bool { scales != nil }
     public var outFeatures: Int { weight.dim(0) }
@@ -172,6 +190,12 @@ public struct QLinear {
     public var arrays: [MLXArray] { [weight] + [bias, scales, biases].compactMap { $0 } }
 
     public func callAsFunction(_ x: MLXArray) -> MLXArray {
+        let y = base(x)
+        if let lora = LoraSet.active, let d = lora.delta(name, x) { return y + d }
+        return y
+    }
+
+    private func base(_ x: MLXArray) -> MLXArray {
         if let scales {
             let y = quantizedMM(x, weight, scales: scales, biases: biases, transpose: true,
                                 groupSize: groupSize, bits: bits)
