@@ -50,6 +50,8 @@ jobs:
         run: python tools/comfy/reference_zimage.py "$RUNNER_TEMP/ComfyUI" "$RUNNER_TEMP/tok" "$RUNNER_TEMP/zimage-ref"
       - name: Reference tensors (MOSS-Image)
         run: python tools/comfy/reference_moss.py "$RUNNER_TEMP/ComfyUI" "$RUNNER_TEMP/tok35" "$RUNNER_TEMP/moss-ref"
+      - name: Reference tensors (FLUX.2 klein)
+        run: python tools/comfy/reference_flux2.py "$RUNNER_TEMP/ComfyUI" "$RUNNER_TEMP/tok" "$RUNNER_TEMP/flux2-ref"
       - uses: actions/upload-artifact@v4
         with:
           name: zimage-ref
@@ -58,6 +60,10 @@ jobs:
         with:
           name: moss-ref
           path: ${{ runner.temp }}/moss-ref
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flux2-ref
+          path: ${{ runner.temp }}/flux2-ref
 
   engine:
     needs: reference
@@ -78,11 +84,16 @@ jobs:
         with:
           name: moss-ref
           path: ${{ runner.temp }}/moss-ref
+      - uses: actions/download-artifact@v4
+        with:
+          name: flux2-ref
+          path: ${{ runner.temp }}/flux2-ref
       - name: Engine vs ComfyUI
         working-directory: FlashMoE-iOS/ComfyEngine
         env:
           TEST_RUNNER_COMFYENGINE_REF: ${{ runner.temp }}/zimage-ref
           TEST_RUNNER_COMFYENGINE_MOSS_REF: ${{ runner.temp }}/moss-ref
+          TEST_RUNNER_COMFYENGINE_FLUX2_REF: ${{ runner.temp }}/flux2-ref
         run: |
           set -o pipefail
           xcodebuild test -scheme ComfyEngine -destination 'platform=macOS' \

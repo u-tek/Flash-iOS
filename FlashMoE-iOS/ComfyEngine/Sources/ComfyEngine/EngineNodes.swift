@@ -1,8 +1,11 @@
-// The model nodes of ComfyUI, backed by this engine, for Z-Image and
-// MOSS-Image workflows: UNETLoader, CLIPLoader, VAELoader, CLIPTextEncode,
+// The model nodes of ComfyUI, backed by this engine, for Z-Image, MOSS-Image
+// and FLUX.2 klein workflows: UNETLoader, CLIPLoader, VAELoader, CLIPTextEncode,
 // ConditioningZeroOut, EmptySD3LatentImage / EmptyFlux2LatentImage /
 // EmptyLatentImage, ModelSamplingAuraFlow, KSampler, KSamplerAdvanced,
-// VAEDecode, VAEEncode. Same inputs, outputs and behaviour as ComfyUI's.
+// VAEDecode, VAEEncode, and the custom-sampling ones FLUX.2 templates use:
+// ReferenceLatent, Flux2Scheduler, KSamplerSelect, RandomNoise, DisableNoise,
+// BasicGuider, CFGGuider, SamplerCustomAdvanced. Same inputs, outputs and
+// behaviour as ComfyUI's.
 //
 // Loaders hand out light handles; weights load when a node first needs them,
 // and only one big model (a text encoder or a diffusion model) stays in memory
@@ -49,19 +52,29 @@ public final class ModelHandle: @unchecked Sendable {
     public let arch: ImageModelArch
     public var shift: Float
     public var multiplier: Float
+    /// ModelSamplingFlux (FLUX.2's own) rather than discrete flow (ModelSamplingAuraFlow sets that).
+    public var fluxSampling: Bool
 
     init(file: URL, arch: ImageModelArch) {
         self.file = file
         self.arch = arch
         shift = arch.defaultShift
         multiplier = 1.0
+        fluxSampling = arch == .flux2
     }
 
     func with(shift: Float, multiplier: Float) -> ModelHandle {
         let m = ModelHandle(file: file, arch: arch)
         m.shift = shift
         m.multiplier = multiplier
+        m.fluxSampling = false
         return m
+    }
+
+    var modelSampling: FlowSampling {
+        // the shift as typed (2.02, not the nearest float), like ComfyUI's Python float
+        fluxSampling ? FlowSampling(fluxShift: Double(String(shift)) ?? Double(shift))
+                     : FlowSampling(shift: shift, multiplier: multiplier)
     }
 }
 
@@ -81,6 +94,32 @@ public final class VAEHandle: @unchecked Sendable {
 /// CONDITIONING: ComfyUI's list of (tensor, options); here the text encoder's hidden states.
 public struct Conditioning: @unchecked Sendable {
     public var hidden: MLXArray   // [1, L, D] float32
+    /// ReferenceLatent: latents [1, C, h, w] the model also sees (the pictures an edit starts from).
+    public var refs: [MLXArray] = []
+}
+
+/// NOISE (RandomNoise / DisableNoise).
+public struct NoiseSource: @unchecked Sendable {
+    public var seed: UInt64
+    public var enabled: Bool
+}
+
+/// GUIDER (BasicGuider: positive only; CFGGuider: positive, negative and cfg).
+public struct Guider: @unchecked Sendable {
+    public var model: ModelHandle
+    public var positive: Conditioning
+    public var negative: Conditioning?
+    public var cfg: Float
+}
+
+/// SAMPLER (KSamplerSelect).
+public struct SamplerChoice: @unchecked Sendable {
+    public var name: SamplerName
+}
+
+/// SIGMAS.
+public struct Sigmas: @unchecked Sendable {
+    public var values: [Float]
 }
 
 /// LATENT: {"samples": [B, C, H, W]}.
@@ -93,8 +132,15 @@ public struct Latent: @unchecked Sendable {
 public enum ImageModelArch: String, Sendable {
     case zImage = "Z-Image"
     case mossImage = "MOSS-Image"
+    case flux2 = "FLUX.2 klein"
 
-    var defaultShift: Float { self == .zImage ? 3.0 : 5.0 }
+    var defaultShift: Float {
+        switch self {
+        case .zImage: return 3.0
+        case .mossImage: return 5.0
+        case .flux2: return 2.02
+        }
+    }
     var latentFormat: LatentFormat { self == .zImage ? .flux : .flux2 }
 }
 
@@ -128,6 +174,7 @@ public final class EngineModels: @unchecked Sendable {
         switch h.arch {
         case .zImage: model = try ZImageDiT(store: store)
         case .mossImage: model = try MOSSImageDiT(store: store)
+        case .flux2: model = try Flux2DiT(store: store)
         }
         dit = (h.file, model)
         return model
@@ -149,6 +196,7 @@ public final class EngineModels: @unchecked Sendable {
         switch h.arch {
         case .zImage: model = try await ZImageTextEncoder(weights: files, support: support, dtype: dtype)
         case .mossImage: model = try await MOSSImageTextEncoder(weights: files, support: support, dtype: dtype)
+        case .flux2: model = try await KleinTextEncoder(weights: files, support: support, dtype: dtype)
         }
         locked { textEncoder = (h.file, model) }
         return model
@@ -203,7 +251,8 @@ public final class EngineModels: @unchecked Sendable {
         let names = Set(keys.map(strip))
         if names.contains("x_embedder.weight") && names.contains("cap_embedder.1.weight") { return .zImage }
         if names.contains("video_embedder.weight") || names.contains("final_linear_video.weight") { return .mossImage }
-        throw NodeError("\(file.lastPathComponent) isn't a model this phone can run yet (Z-Image and MOSS-Image are supported).")
+        if names.contains("double_stream_modulation_img.lin.weight") { return .flux2 }
+        throw NodeError("\(file.lastPathComponent) isn't a model this phone can run yet (Z-Image, MOSS-Image and FLUX.2 klein are supported).")
     }
 }
 
@@ -248,7 +297,8 @@ public enum EngineNodes {
             switch type {
             case "lumina2": arch = .zImage
             case "moss_image": arch = .mossImage
-            default: throw NodeError("Load CLIP: type \(type) isn't supported on the phone. Use lumina2 (Z-Image) or moss_image.")
+            case "flux2": arch = .flux2
+            default: throw NodeError("Load CLIP: type \(type) isn't supported on the phone. Use lumina2 (Z-Image), moss_image or flux2 (FLUX.2 klein).")
             }
             return NodeResult([TextEncoderHandle(file: url, arch: arch)])
         }
@@ -265,6 +315,7 @@ public enum EngineNodes {
             let hidden: MLXArray
             if let z = te as? ZImageTextEncoder { hidden = z.encode(text) }
             else if let m = te as? MOSSImageTextEncoder { hidden = m.encode(text) }
+            else if let k = te as? KleinTextEncoder { hidden = k.encode(text) }
             else { throw NodeError("Unknown text encoder") }
             eval(hidden)
             EngineMemory.log("text encoder")
@@ -272,7 +323,61 @@ public enum EngineNodes {
         }
         r.register("ConditioningZeroOut") { run in
             let c = try run.value("conditioning", as: Conditioning.self)
-            return NodeResult([Conditioning(hidden: MLXArray.zeros(like: c.hidden))])
+            // ComfyUI zeroes the tensor and keeps the options (reference latents included)
+            return NodeResult([Conditioning(hidden: MLXArray.zeros(like: c.hidden), refs: c.refs)])
+        }
+        r.register("ReferenceLatent", definition: referenceLatentDef) { run in
+            var c = try run.value("conditioning", as: Conditioning.self)
+            if let l = run.optional("latent", as: Latent.self) {
+                c.refs.append(l.samples.dim(0) == 1 ? l.samples : l.samples[0..<1])
+            }
+            return NodeResult([c])
+        }
+        r.register("Flux2Scheduler", definition: flux2SchedulerDef) { run in
+            let steps = try run.int("steps"), w = try run.int("width"), h = try run.int("height")
+            return NodeResult([Sigmas(values: Flux2Schedule.sigmas(steps: steps, width: w, height: h))])
+        }
+        r.register("BasicScheduler", definition: basicSchedulerDef) { run in
+            // comfy_extras/nodes_custom_sampler.py BasicScheduler
+            let m = try run.value("model", as: ModelHandle.self)
+            let steps = try run.int("steps"), denoise = try run.double("denoise")
+            var ks = KSampler(steps: steps, cfg: 1, sampler: .euler, scheduler: try scheduler(run), seed: 0)
+            ks.denoise = Float(denoise)
+            return NodeResult([Sigmas(values: denoise <= 0 ? [] : try ks.sigmas(m.modelSampling))])
+        }
+        r.register("KSamplerSelect", definition: kSamplerSelectDef) { run in
+            NodeResult([SamplerChoice(name: try sampler(run))])
+        }
+        r.register("RandomNoise", definition: randomNoiseDef) { run in
+            NodeResult([NoiseSource(seed: try run.uint64("noise_seed"), enabled: true)])
+        }
+        r.register("DisableNoise", definition: disableNoiseDef) { _ in
+            NodeResult([NoiseSource(seed: 0, enabled: false)])
+        }
+        r.register("BasicGuider", definition: basicGuiderDef) { run in
+            NodeResult([Guider(model: try run.value("model", as: ModelHandle.self),
+                               positive: try run.value("conditioning", as: Conditioning.self), negative: nil, cfg: 1)])
+        }
+        r.register("CFGGuider", definition: cfgGuiderDef) { run in
+            NodeResult([Guider(model: try run.value("model", as: ModelHandle.self),
+                               positive: try run.value("positive", as: Conditioning.self),
+                               negative: try run.value("negative", as: Conditioning.self),
+                               cfg: Float(try run.double("cfg")))])
+        }
+        r.register("SamplerCustomAdvanced", definition: samplerCustomAdvancedDef) { run in
+            let noise = try run.value("noise", as: NoiseSource.self)
+            let guider = try run.value("guider", as: Guider.self)
+            let choice = try run.value("sampler", as: SamplerChoice.self)
+            let sigmas = try run.value("sigmas", as: Sigmas.self)
+            var ks = KSampler(steps: max(sigmas.values.count - 1, 0), cfg: guider.cfg, sampler: choice.name,
+                              scheduler: .simple, seed: noise.seed)
+            ks.addNoise = noise.enabled
+            let latent = try run.value("latent_image", as: Latent.self)
+            let (out, denoised) = try await sampleCore(run, ks, handle: guider.model, positive: guider.positive,
+                                                       negative: guider.negative ?? guider.positive, latent: latent,
+                                                       sigmas: sigmas.values, models: models)
+            EngineMemory.log("sampling")
+            return NodeResult([out, denoised ?? out])
         }
         r.register("EmptySD3LatentImage", definition: emptyLatentDef("EmptySD3LatentImage", "EmptySD3LatentImage", "latent/sd3")) { run in
             NodeResult([try emptyLatent(run, channels: 16, downscale: 8)])
@@ -339,6 +444,8 @@ public enum EngineNodes {
         r.setChoices("KSampler", input: "scheduler", schedulers, default: "simple")
         r.setChoices("KSamplerAdvanced", input: "sampler_name", samplers, default: "res_multistep")
         r.setChoices("KSamplerAdvanced", input: "scheduler", schedulers, default: "simple")
+        r.setChoices("KSamplerSelect", input: "sampler_name", samplers, default: "euler")
+        r.setChoices("BasicScheduler", input: "scheduler", schedulers, default: "simple")
     }
 
     static func sampler(_ run: NodeRun) throws -> SamplerName {
@@ -361,10 +468,18 @@ public enum EngineNodes {
     }
 
     static func sample(_ run: NodeRun, _ ks: KSampler, models: EngineModels) async throws -> Latent {
-        let handle = try run.value("model", as: ModelHandle.self)
-        let positive = try run.value("positive", as: Conditioning.self)
-        let negative = try run.value("negative", as: Conditioning.self)
-        var latent = try run.value("latent_image", as: Latent.self)
+        try await sampleCore(run, ks, handle: try run.value("model", as: ModelHandle.self),
+                             positive: try run.value("positive", as: Conditioning.self),
+                             negative: try run.value("negative", as: Conditioning.self),
+                             latent: try run.value("latent_image", as: Latent.self), sigmas: nil, models: models).0
+    }
+
+    /// Samples and returns the result and the last step's denoised prediction (SamplerCustomAdvanced's
+    /// denoised_output). `sigmas` replaces the KSampler's scheduler when given.
+    static func sampleCore(_ run: NodeRun, _ ks: KSampler, handle: ModelHandle, positive: Conditioning,
+                           negative: Conditioning, latent latentIn: Latent, sigmas: [Float]?,
+                           models: EngineModels) async throws -> (Latent, Latent?) {
+        var latent = latentIn
         let format = handle.arch.latentFormat
 
         // comfy.sample.fix_empty_latent_channels: an empty latent of another model's shape
@@ -379,9 +494,11 @@ public enum EngineNodes {
         }
 
         let model = try models.diffusionModel(handle)
-        let ms = FlowSampling(shift: handle.shift, multiplier: handle.multiplier)
+        let ms = handle.modelSampling
+        var lastDenoised: MLXArray?
         let callback: (StepInfo) throws -> Void = { info in
             try run.checkInterrupted()
+            lastDenoised = info.denoised
             run.progress(info.step + 1, info.total, preview(info.denoised, format: format))
         }
         let cancel: (Int) throws -> Void = { _ in EngineHooks.pausePoint(); try run.checkInterrupted() }
@@ -394,18 +511,27 @@ public enum EngineNodes {
         let out: MLXArray
         if let z = model as? ZImageDiT {
             let pos = z.caption(positive.hidden), neg = z.caption(negative.hidden)
-            out = try ks.sample(latent: latent.samples, format: format, ms: ms, model: { x, t, isPos in
+            out = try ks.sample(latent: latent.samples, format: format, ms: ms, sigmas: sigmas, model: { x, t, isPos in
                 try perImage(x) { try z.forward($0, timestep: t, caption: isPos ? pos : neg, afterBlock: cancel) }
             }, callback: callback)
         } else if let m = model as? MOSSImageDiT {
             let pos = m.text(positive.hidden), neg = m.text(negative.hidden)
-            out = try ks.sample(latent: latent.samples, format: format, ms: ms, model: { x, t, isPos in
+            out = try ks.sample(latent: latent.samples, format: format, ms: ms, sigmas: sigmas, model: { x, t, isPos in
                 try perImage(x) { try m.forward($0, timestep: t, text: isPos ? pos : neg, afterBlock: cancel) }
+            }, callback: callback)
+        } else if let f = model as? Flux2DiT {
+            let pos = f.text(positive.hidden), neg = f.text(negative.hidden)
+            let posRefs = positive.refs.map { format.processIn($0) }, negRefs = negative.refs.map { format.processIn($0) }
+            out = try ks.sample(latent: latent.samples, format: format, ms: ms, sigmas: sigmas, model: { x, t, isPos in
+                try perImage(x) {
+                    try f.forward($0, timestep: t, text: isPos ? pos : neg, refs: isPos ? posRefs : negRefs, afterBlock: cancel)
+                }
             }, callback: callback)
         } else {
             throw NodeError("Unknown diffusion model")
         }
-        return Latent(samples: out, downscale: format.downscale)
+        let denoised = lastDenoised.map { Latent(samples: format.processOut($0.asType(.float32)), downscale: format.downscale) }
+        return (Latent(samples: out, downscale: format.downscale), denoised)
     }
 
     /// Live preview from the denoised latent (ComfyUI's Latent2RGB previewer).
@@ -464,7 +590,7 @@ public enum EngineNodes {
 
     static let clipLoaderDef = def("CLIPLoader", display: "Load CLIP", category: "advanced/loaders",
         required: [("clip_name", [["__LIST__text_encoders"]]),
-                   ("type", [["lumina2", "moss_image"]])],
+                   ("type", [["lumina2", "moss_image", "flux2"]])],
         optional: [("device", [["default"], ["advanced": true]])],
         outputs: ["CLIP"])
 
@@ -475,6 +601,45 @@ public enum EngineNodes {
                        ("batch_size", ["INT", ["default": 1, "min": 1, "max": 64]])],
             outputs: ["LATENT"])
     }
+
+    static let referenceLatentDef = def("ReferenceLatent", display: "ReferenceLatent", category: "advanced/conditioning/edit_models",
+        required: [("conditioning", ["CONDITIONING"])], optional: [("latent", ["LATENT"])],
+        outputs: ["CONDITIONING"])
+
+    static let flux2SchedulerDef = def("Flux2Scheduler", display: "Flux2Scheduler", category: "sampling/custom_sampling/schedulers",
+        required: [("steps", ["INT", ["default": 20, "min": 1, "max": 4096]]),
+                   ("width", ["INT", ["default": 1024, "min": 16, "max": 16384, "step": 1]]),
+                   ("height", ["INT", ["default": 1024, "min": 16, "max": 16384, "step": 1]])],
+        outputs: ["SIGMAS"])
+
+    static let basicSchedulerDef = def("BasicScheduler", display: "BasicScheduler", category: "sampling/custom_sampling/schedulers",
+        required: [("model", ["MODEL"]), ("scheduler", [["simple"]]),
+                   ("steps", ["INT", ["default": 20, "min": 1, "max": 10000]]),
+                   ("denoise", ["FLOAT", ["default": 1.0, "min": 0.0, "max": 1.0, "step": 0.01]])],
+        outputs: ["SIGMAS"])
+
+    static let kSamplerSelectDef = def("KSamplerSelect", display: "KSamplerSelect", category: "sampling/custom_sampling/samplers",
+        required: [("sampler_name", [["euler"]])], outputs: ["SAMPLER"])
+
+    static let randomNoiseDef = def("RandomNoise", display: "RandomNoise", category: "sampling/custom_sampling/noise",
+        required: [("noise_seed", ["INT", ["default": 0, "min": 0, "max": NSNumber(value: UInt64.max), "control_after_generate": true]])],
+        outputs: ["NOISE"])
+
+    static let disableNoiseDef = def("DisableNoise", display: "DisableNoise", category: "sampling/custom_sampling/noise",
+        required: [], outputs: ["NOISE"])
+
+    static let basicGuiderDef = def("BasicGuider", display: "BasicGuider", category: "sampling/custom_sampling/guiders",
+        required: [("model", ["MODEL"]), ("conditioning", ["CONDITIONING"])], outputs: ["GUIDER"])
+
+    static let cfgGuiderDef = def("CFGGuider", display: "CFGGuider", category: "sampling/custom_sampling/guiders",
+        required: [("model", ["MODEL"]), ("positive", ["CONDITIONING"]), ("negative", ["CONDITIONING"]),
+                   ("cfg", ["FLOAT", ["default": 8.0, "min": 0.0, "max": 100.0, "step": 0.1, "round": 0.01]])],
+        outputs: ["GUIDER"])
+
+    static let samplerCustomAdvancedDef = def("SamplerCustomAdvanced", display: "SamplerCustomAdvanced", category: "sampling/custom_sampling",
+        required: [("noise", ["NOISE"]), ("guider", ["GUIDER"]), ("sampler", ["SAMPLER"]),
+                   ("sigmas", ["SIGMAS"]), ("latent_image", ["LATENT"])],
+        outputs: ["LATENT", "LATENT"], outputNames: ["output", "denoised_output"])
 
     static let modelSamplingAuraFlowDef = def("ModelSamplingAuraFlow", display: "ModelSamplingAuraFlow", category: "advanced/model",
         required: [("model", ["MODEL"]),

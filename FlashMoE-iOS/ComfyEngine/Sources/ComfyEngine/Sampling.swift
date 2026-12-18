@@ -20,19 +20,34 @@ public struct LatentFormat: Sendable {
     public func processOut(_ x: MLXArray) -> MLXArray { scale == 1 && shift == 0 ? x : x / scale + shift }
 }
 
-/// ModelSamplingDiscreteFlow with ComfyUI's CONST (rectified flow) prediction.
+/// ModelSamplingDiscreteFlow (SD3, AuraFlow, Z-Image, MOSS-Image) or ModelSamplingFlux
+/// (FLUX), both with ComfyUI's CONST (rectified flow) prediction.
 public struct FlowSampling: Sendable {
     public var shift: Float
     public var multiplier: Float
-    /// sigma at timesteps 1…1000 (float32, as ComfyUI's buffer).
+    /// ModelSamplingFlux: σ(t) = e^μ / (e^μ + (1/t − 1)) over 10000 steps, timestep = σ.
+    public let isFlux: Bool
+    let fluxMu: Double
+    /// sigma at timesteps 1…1000 (1…10000 for FLUX), float32 like ComfyUI's buffer.
     public let sigmas: [Float]
 
     public init(shift: Float, multiplier: Float = 1.0) {
         self.shift = shift
         self.multiplier = multiplier
+        isFlux = false
+        fluxMu = 0
         sigmas = (1...1000).map { i in
             Self.timeSNRShift(shift, (Float(i) / 1000 * multiplier) / multiplier)
         }
+    }
+
+    /// ModelSamplingFlux with shift μ (FLUX.2: 2.02).
+    public init(fluxShift mu: Double) {
+        shift = Float(mu)
+        multiplier = 1
+        isFlux = true
+        fluxMu = mu
+        sigmas = (1...10000).map { Self.fluxTimeShift(mu, Float($0) / 10000) }
     }
 
     static func timeSNRShift(_ alpha: Float, _ t: Float) -> Float {
@@ -40,10 +55,18 @@ public struct FlowSampling: Sendable {
         return alpha * t / (1 + (alpha - 1) * t)
     }
 
+    /// ComfyUI's flux_time_shift(μ, 1, t) on a float32 t (e^μ in double, then float32).
+    static func fluxTimeShift(_ mu: Double, _ t: Float) -> Float {
+        let e = Float(Foundation.exp(mu))
+        return e / (e + (1 / t - 1))
+    }
+
     public var sigmaMin: Float { sigmas[0] }
     public var sigmaMax: Float { sigmas[sigmas.count - 1] }
-    public func timestep(_ sigma: Float) -> Float { sigma * multiplier }
-    public func sigma(_ timestep: Float) -> Float { Self.timeSNRShift(shift, timestep / multiplier) }
+    public func timestep(_ sigma: Float) -> Float { isFlux ? sigma : sigma * multiplier }
+    public func sigma(_ timestep: Float) -> Float {
+        isFlux ? Self.fluxTimeShift(fluxMu, timestep) : Self.timeSNRShift(shift, timestep / multiplier)
+    }
 
     // CONST
     public func denoised(output: MLXArray, input: MLXArray, sigma: Float) -> MLXArray { input - output * sigma }
@@ -71,10 +94,10 @@ public enum Scheduler: String, CaseIterable, Sendable {
             var n = steps, appendZero = true
             var ts: [Float]
             if self == .sgm_uniform {
-                ts = Array(linspace(start, end, steps + 1).dropLast())
+                ts = Array(Self.linspace(start, end, steps + 1).dropLast())
             } else {
                 if abs(ms.sigma(end)) <= 0.00001 { n += 1; appendZero = false }
-                ts = linspace(start, end, n)
+                ts = Self.linspace(start, end, n)
             }
             var out = ts.map { ms.sigma($0) }
             if appendZero { out.append(0) }
@@ -83,12 +106,12 @@ public enum Scheduler: String, CaseIterable, Sendable {
             let rho: Double = 7
             let minInv = Float(Foundation.pow(Double(ms.sigmaMin), 1 / rho))
             let maxInv = Float(Foundation.pow(Double(ms.sigmaMax), 1 / rho))
-            var out = linspace(0, 1, steps).map { r in Foundation.pow(maxInv + r * (minInv - maxInv), Float(rho)) }
+            var out = Self.linspace(0, 1, steps).map { r in Foundation.pow(maxInv + r * (minInv - maxInv), Float(rho)) }
             out.append(0)
             return out
         case .exponential:
             let a = Float(Foundation.log(Double(ms.sigmaMax))), b = Float(Foundation.log(Double(ms.sigmaMin)))
-            var out = linspace(a, b, steps).map { Foundation.exp($0) }
+            var out = Self.linspace(a, b, steps).map { Foundation.exp($0) }
             out.append(0)
             return out
         case .linear_quadratic:
@@ -120,12 +143,34 @@ public enum Scheduler: String, CaseIterable, Sendable {
     }
 
     /// torch.linspace in float32: start + i·step for the first half, end − (n−1−i)·step for the rest.
-    func linspace(_ start: Float, _ end: Float, _ n: Int) -> [Float] {
+    static func linspace(_ start: Float, _ end: Float, _ n: Int) -> [Float] {
         if n <= 0 { return [] }
         if n == 1 { return [start] }
         let step = (end - start) / Float(n - 1)
         let half = n / 2
         return (0..<n).map { i in i < half ? start + step * Float(i) : end - step * Float(n - 1 - i) }
+    }
+}
+
+/// ComfyUI's Flux2Scheduler (comfy_extras/nodes_flux.py): a resolution- and step-dependent
+/// shift μ, then σ = e^μ / (e^μ + (1/t − 1)) for t = linspace(1, 0, steps + 1).
+public enum Flux2Schedule {
+    public static func empiricalMu(sequenceLength seq: Int, steps: Int) -> Double {
+        let a1 = 8.73809524e-05, b1 = 1.89833333
+        let a2 = 0.00016927, b2 = 0.45666666
+        if seq > 4300 { return a2 * Double(seq) + b2 }
+        let m200 = a2 * Double(seq) + b2
+        let m10 = a1 * Double(seq) + b1
+        let a = (m200 - m10) / 190.0
+        let b = m200 - 200.0 * a
+        return a * Double(steps) + b
+    }
+
+    public static func sigmas(steps: Int, width: Int, height: Int) -> [Float] {
+        // round(width·height / 256), Python's round (half to even)
+        let seq = Int((Double(width * height) / 256).rounded(.toNearestOrEven))
+        let mu = empiricalMu(sequenceLength: seq, steps: steps)
+        return Scheduler.linspace(1, 0, steps + 1).map { FlowSampling.fluxTimeShift(mu, $0) }
     }
 }
 
@@ -304,10 +349,11 @@ public struct KSampler {
 
     /// Samples from `latent` (raw, as EmptyLatentImage / VAEEncode give it, [B, C, H, W]).
     /// `model(x, timestep, positive?)` returns the model output; positive true = cond, false = uncond.
-    public func sample(latent: MLXArray, format: LatentFormat, ms: FlowSampling,
+    /// `sigmas` replaces the scheduler's (SamplerCustomAdvanced's SIGMAS input).
+    public func sample(latent: MLXArray, format: LatentFormat, ms: FlowSampling, sigmas custom: [Float]? = nil,
                        model: (_ x: MLXArray, _ timestep: Float, _ positive: Bool) throws -> MLXArray,
                        callback: (StepInfo) throws -> Void) throws -> MLXArray {
-        let sig = try sigmas(ms)
+        let sig = try custom ?? sigmas(ms)
         guard sig.count > 1 else { return latent }
         let shape = latent.shape
         let noise = addNoise ? TorchGenerator(seed: seed).randn(shape) : MLXArray.zeros(shape)

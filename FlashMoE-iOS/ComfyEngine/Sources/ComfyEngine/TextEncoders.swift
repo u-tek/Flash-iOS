@@ -52,6 +52,52 @@ public final class ZImageTextEncoder {
     }
 }
 
+/// FLUX.2 klein's text encoder (ComfyUI's KleinTokenizer + klein_te): Qwen3-4B with the
+/// chat template closed after an empty think block, right-padded to 512 tokens with
+/// <|endoftext|> (masked out), and the hidden states entering layers 9, 18 and 27 side
+/// by side per token: [1, L, 3·2560].
+public final class KleinTextEncoder {
+    public static let template = "<|im_start|>user\n{}<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
+    public static let padToken = 151643
+    public static let minLength = 512
+    public static let taps = [9, 18, 27]
+    let tokenizer: QwenTokenizer
+    let encoder: Qwen3Encoder
+
+    public convenience init(folder: URL, dtype: DType) async throws {
+        try await self.init(weights: WeightStore.safetensorsFiles(in: folder), support: folder, dtype: dtype)
+    }
+
+    /// Weights files (Qwen3-4B in HF / ComfyUI / mlx-community layout) plus a folder with
+    /// config.json (optional) and the tokenizer files.
+    public init(weights: [URL], support: URL, dtype: DType) async throws {
+        tokenizer = try await QwenTokenizer(folder: support)
+        let store = try WeightStore(files: weights, dtype: dtype)
+        let config = readConfig(support)
+        store.applyMLXConfig(config)
+        // layers after the last tap never run
+        encoder = try Qwen3Encoder(store: store, prefix: "model.", lastLayer: Self.taps.max()! - 1, config: config)
+    }
+
+    public var arrays: [MLXArray] { encoder.arrays }
+
+    /// Token ids, padded to 512.
+    public func tokens(_ prompt: String) -> [Int] {
+        var ids = tokenizer.encode(Self.template.replacingOccurrences(of: "{}", with: prompt))
+        if ids.count < Self.minLength { ids += Array(repeating: Self.padToken, count: Self.minLength - ids.count) }
+        return ids
+    }
+
+    /// [1, L, 3·hidden] conditioning for a prompt.
+    public func encode(_ prompt: String) -> MLXArray {
+        let ids = tokens(prompt)
+        // ComfyUI's mask: real up to the first pad token, which and everything after is masked
+        let real = ids.firstIndex(of: Self.padToken) ?? ids.count
+        let hs = encoder.hiddenStates(ids, taps: Self.taps, realTokens: real)
+        return concatenated(hs, axis: -1).asType(.float32)
+    }
+}
+
 /// MOSS-Image's text encoder: Qwen3.5-9B, last hidden state after the final norm, with the
 /// chat template left open in a think block (ComfyUI's MOSSImageTokenizer).
 public final class MOSSImageTextEncoder {

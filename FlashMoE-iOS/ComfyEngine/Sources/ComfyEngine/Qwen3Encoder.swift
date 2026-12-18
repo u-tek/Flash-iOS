@@ -63,21 +63,40 @@ public final class Qwen3Encoder {
 
     /// Hidden states [1, L, hidden] after the last loaded layer.
     public func callAsFunction(_ tokens: [Int]) -> MLXArray {
+        hiddenStates(tokens, taps: [layers.count])[0]
+    }
+
+    /// The hidden states entering each layer in `taps` (raw, no norm; `layers.count` is the
+    /// last layer's output), as ComfyUI's `intermediate_output` list gives them.
+    /// `realTokens`: only the first that many tokens can be attended to (ComfyUI's
+    /// attention mask for right padding); nil attends to all (causal only).
+    public func hiddenStates(_ tokens: [Int], taps: [Int], realTokens: Int? = nil) -> [MLXArray] {
         let n = tokens.count
         var x = embed(MLXArray(tokens.map { Int32($0) }))[.newAxis]
         let rope = RopeTable(positions: Array(0..<n), dims: headDim, theta: ropeTheta)
-        for layer in layers {
+        var mask: MLXFast.ScaledDotProductAttentionMaskMode = .causal
+        if let real = realTokens, real < n {
+            // causal plus key padding: query i sees keys j ≤ i with j < real
+            let idx = (0..<n).map { Int32($0) }
+            let i = MLXArray(idx, [n, 1]), j = MLXArray(idx, [1, n])
+            let keep = logicalAnd(j .<= i, j .< MLXArray(Int32(real)))
+            mask = .array(which(keep, MLXArray(Float(0)), MLXArray(Float(-1e9))).asType(x.dtype))
+        }
+        var out: [MLXArray] = []
+        for (li, layer) in layers.enumerated() {
+            if taps.contains(li) { out.append(x) }
             let h = rmsNorm(x, layer.inputNorm, eps: eps)
             var q = layer.q(h).reshaped([1, n, nHeads, headDim])
             var k = layer.k(h).reshaped([1, n, nKV, headDim])
             let v = layer.v(h).reshaped([1, n, nKV, headDim])
             q = applyRopeSplitHalf(rmsNorm(q, layer.qNorm, eps: eps), rope)
             k = applyRopeSplitHalf(rmsNorm(k, layer.kNorm, eps: eps), rope)
-            x = x + layer.o(attention(q, k, v, mask: .causal))
+            x = x + layer.o(attention(q, k, v, mask: mask))
             let m = rmsNorm(x, layer.postNorm, eps: eps)
             x = x + layer.down(silu(layer.gate(m)) * layer.up(m))
             eval(x)
         }
-        return x
+        if taps.contains(layers.count) { out.append(x) }
+        return out
     }
 }
