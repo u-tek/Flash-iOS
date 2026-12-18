@@ -1,5 +1,5 @@
 # Convert the image models the phone runs in its ComfyUI (Z-Image Turbo,
-# MOSS-Image) from Comfy-Org's bf16 checkpoints to MLX 4-bit, and publish them as
+# FLUX.2 klein 4B, MOSS-Image) from Comfy-Org's bf16 checkpoints to MLX 4-bit, and publish them as
 # assets of a GitHub release in this repo (tag models-comfy-4bit), from
 # GitHub-hosted runners (free on public repos). No Hugging Face account or
 # token: the sources are public and the upload uses the workflow's own token.
@@ -44,7 +44,7 @@ jobs:
             # --latest=false and --prerelease keep releases/latest pointing at the newest app build.
             gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
               --latest=false --prerelease --title "Image models for the phone's ComfyUI (MLX 4-bit)" \
-              --notes "Diffusion models the app downloads for on-phone ComfyUI: Z-Image Turbo (Apache 2.0) and MOSS-Image, converted from Comfy-Org's bf16 files to MLX 4-bit (group 64), ComfyUI tensor names kept. Not an app build."
+              --notes "Diffusion models the app downloads for on-phone ComfyUI: Z-Image Turbo (Apache 2.0), FLUX.2 klein 4B (Apache 2.0) and MOSS-Image, converted from Comfy-Org's bf16 files to MLX 4-bit (group 64), ComfyUI tensor names kept. Not an app build."
           fi
 
   convert:
@@ -58,6 +58,10 @@ jobs:
           - name: z_image_turbo_mlx_4bit
             url: https://huggingface.co/Comfy-Org/Z-Image-Turbo/resolve/main/split_files/diffusion_models/z_image_turbo_bf16.safetensors
             keep: '^(x_embedder|t_embedder|cap_embedder|final_layer|x_pad_token|cap_pad_token)|adaLN_modulation'
+            drop: ''
+          - name: flux2_klein_4b_mlx_4bit
+            url: https://huggingface.co/Comfy-Org/Flux-2-Klein-4B/resolve/main/split_files/diffusion_models/flux-2-klein-4b.safetensors
+            keep: '^(img_in|txt_in|time_in|guidance_in|double_stream_modulation_img|double_stream_modulation_txt|single_stream_modulation|final_layer)\.'
             drop: ''
           - name: moss_image_sft_mlx_4bit
             url: https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/diffusion_models/moss_image_sft_bf16.safetensors
