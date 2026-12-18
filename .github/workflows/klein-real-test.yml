@@ -1,0 +1,76 @@
+name: FLUX.2 klein real picture
+
+# The real FLUX.2 klein pack (the same files and URLs the phone downloads) through
+# the app's ComfyUI server and engine on a Mac's GPU: a 768x768 picture in 4 steps,
+# then an edit of it, as the chat runs them. About 5 GB of downloads; free on a
+# public repo. Started by hand or when this file changes.
+
+on:
+  push:
+    branches: ['**']
+    paths: ['.github/workflows/klein-real-test.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: klein-real-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  klein:
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode
+        run: |
+          x=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$x" ]; then sudo xcode-select -s "$x"; fi
+          xcodebuild -version
+          sysctl -n hw.memsize hw.model; df -h "$RUNNER_TEMP" | tail -1
+      - name: FLUX.2 klein pack (as the app lays it out)
+        run: |
+          set -e
+          P="$RUNNER_TEMP/pack"; T=text_encoders/qwen_3_4b_mlx_4bit
+          mkdir -p "$P/diffusion_models" "$P/$T" "$P/vae"
+          REL=https://github.com/u-tek/Flash-iOS/releases/download/models-comfy-4bit
+          Q=https://huggingface.co/mlx-community/Qwen3-4B-4bit/resolve/main
+          get() { curl -sfL --retry 3 -o "$P/$1" "$2"; }
+          get diffusion_models/flux2_klein_4b_mlx_4bit-00001-of-00002.safetensors $REL/flux2_klein_4b_mlx_4bit-00001-of-00002.safetensors &
+          get diffusion_models/flux2_klein_4b_mlx_4bit-00002-of-00002.safetensors $REL/flux2_klein_4b_mlx_4bit-00002-of-00002.safetensors &
+          get $T.safetensors $Q/model.safetensors &
+          for f in config.json tokenizer.json tokenizer_config.json; do get $T/$f $Q/$f; done
+          get vae/flux2_vae.safetensors https://huggingface.co/Comfy-Org/Flux-2-Klein-4B/resolve/main/split_files/vae/flux2-vae.safetensors
+          wait
+          find "$P" -type f -exec ls -l {} \; | awk '{print $5, $9}'
+          df -h "$RUNNER_TEMP" | tail -1
+      - name: Picture through the app's server and engine
+        working-directory: FlashMoE-iOS/ComfyEngine
+        env:
+          TEST_RUNNER_KLEIN_PACK: ${{ runner.temp }}/pack
+          TEST_RUNNER_KLEIN_OUT: ${{ runner.temp }}
+          TEST_RUNNER_KLEIN_SIZE: "768"
+          TEST_RUNNER_COMFY_MEM_LOG: "1"
+          TEST_RUNNER_COMFY_AVAILABLE_MEMORY: "1"
+        run: |
+          set -o pipefail
+          xcodebuild test -scheme ComfyEngine -destination 'platform=macOS' \
+            -only-testing:ComfyEngineTests/Flux2KleinRealModelTests \
+            -skipMacroValidation -skipPackagePluginValidation 2>&1 \
+            | grep -E "CHECK |error:|Test Case|Executed|XCTAssert|failed|passed|skipped|\*\* TEST" | grep -v "^\s*$" | tail -80
+      - name: Attach the pictures to the ci-images pre-release
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls "$RUNNER_TEMP"/klein*.png 2>/dev/null || exit 0
+          gh release view ci-images -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create ci-images -R "$GITHUB_REPOSITORY" --prerelease --title "CI pictures" \
+              --notes "Pictures made by CI from the real model packs, to check by eye."
+          for f in "$RUNNER_TEMP"/klein*.png; do
+            n="$RUNNER_TEMP/$(basename "${f%.png}")-${GITHUB_SHA::7}.png"
+            cp "$f" "$n"
+            gh release upload ci-images -R "$GITHUB_REPOSITORY" --clobber "$n"
+          done

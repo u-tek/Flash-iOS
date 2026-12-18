@@ -191,12 +191,13 @@ public final class ComfyServer: HTTPApp, @unchecked Sendable {
         "default_workflow", "internal",
     ]
 
-    /// The starting workflow. With Z-Image or MOSS-Image installed, text to image with
+    /// The starting workflow. With Z-Image, FLUX.2 klein or MOSS-Image installed, text to image with
     /// that model (its file names filled in from what's installed); otherwise the classic
     /// checkpoint workflow with the first installed checkpoint.
     func defaultWorkflow() -> Any {
         let unets = files.list("diffusion_models")
         let pick: (String, String)? = unets.contains(where: { $0.lowercased().contains("z_image") }) ? ("zimage_workflow", "z_image")
+            : unets.contains(where: { $0.lowercased().contains("klein") }) ? ("klein_workflow", "klein")
             : unets.contains(where: { $0.lowercased().contains("moss") }) ? ("moss_workflow", "moss") : nil
         let data = pick.map { Self.resource($0.0) } ?? Self.defaultWorkflow
         guard var wf = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
@@ -213,7 +214,7 @@ public final class ComfyServer: HTTPApp, @unchecked Sendable {
             case "CheckpointLoaderSimple": if let c = files.list("checkpoints").first { w[0] = c }
             case "UNETLoader": w[0] = choose("diffusion_models", first, pick?.1 ?? "")
             case "CLIPLoader": w[0] = choose("text_encoders", first, pick?.1 == "moss" ? "qwen35" : "qwen_3_4b")
-            case "VAELoader": w[0] = choose("vae", first, pick?.1 == "moss" ? "flux2" : "ae")
+            case "VAELoader": w[0] = choose("vae", first, pick?.1 == "moss" || pick?.1 == "klein" ? "flux2" : "ae")
             default: break
             }
             nodes[i]["widgets_values"] = w

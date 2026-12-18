@@ -1,6 +1,6 @@
 // ComfyUIScreen — the real ComfyUI web app, on the phone. ComfyKit serves it from
 // inside the app (127.0.0.1 only) and ComfyEngine runs its nodes with MLX on the GPU:
-// Z-Image Turbo and MOSS-Image, 4-bit. Models come as packs (diffusion model, text
+// Z-Image Turbo, FLUX.2 klein and MOSS-Image, 4-bit. Models come as packs (diffusion model, text
 // encoder, VAE) downloaded from Settings-free buttons in the Models sheet.
 
 import SwiftUI
@@ -44,8 +44,20 @@ enum ComfyPacks {
                     .init(repo: "Comfy-Org/Z-Image-Turbo", remote: "split_files/vae/ae.safetensors", local: "vae/z_image_ae.safetensors"),
                   ],
                   approxBytes: 6_290_000_000),
+        ComfyPack(id: "comfy-flux2-klein", name: "FLUX.2 klein 4B",
+                  note: "4B, 4 steps: the fastest. Also edits photos you send in chat. Needs about 4 GB of memory.",
+                  shards: [("flux2_klein_4b_mlx_4bit-00001-of-00002.safetensors", 1_853_069_408),
+                           ("flux2_klein_4b_mlx_4bit-00002-of-00002.safetensors", 607_332_136)],
+                  sources: [
+                    .init(repo: "mlx-community/Qwen3-4B-4bit", remote: "model.safetensors", local: "text_encoders/qwen_3_4b_mlx_4bit.safetensors"),
+                    .init(repo: "mlx-community/Qwen3-4B-4bit", remote: "config.json", local: "text_encoders/qwen_3_4b_mlx_4bit/config.json"),
+                    .init(repo: "mlx-community/Qwen3-4B-4bit", remote: "tokenizer.json", local: "text_encoders/qwen_3_4b_mlx_4bit/tokenizer.json"),
+                    .init(repo: "mlx-community/Qwen3-4B-4bit", remote: "tokenizer_config.json", local: "text_encoders/qwen_3_4b_mlx_4bit/tokenizer_config.json"),
+                    .init(repo: "Comfy-Org/Flux-2-Klein-4B", remote: "split_files/vae/flux2-vae.safetensors", local: "vae/flux2_vae.safetensors"),
+                  ],
+                  approxBytes: 5_060_000_000),
         ComfyPack(id: "comfy-moss-image", name: "MOSS-Image",
-                  note: "5B with a Qwen3.5-9B text encoder: follows long prompts closely. Needs about 9.5 GB of memory, so it may not fit.",
+                  note: "5B with a Qwen3.5-9B text encoder: follows long prompts closely. Needs about 4.5 GB of memory.",
                   shards: [("moss_image_sft_mlx_4bit-00001-of-00002.safetensors", 1_896_329_288),
                            ("moss_image_sft_mlx_4bit-00002-of-00002.safetensors", 1_105_539_832)],
                   sources: [
@@ -68,6 +80,9 @@ enum ComfyPacks {
     /// (image to image: the picture is encoded and `strength` of it is redrawn).
     static func workflow(_ p: ComfyPack, prompt: String, width: Int, height: Int, seed: Int,
                          start: String? = nil, strength: Double = 0.6) -> ComfyPrompt {
+        if p.id == "comfy-flux2-klein" {
+            return kleinWorkflow(p, prompt: prompt, width: width, height: height, seed: seed, start: start)
+        }
         let moss = p.id == "comfy-moss-image"
         let unet = p.shards[0].0
         let clip = moss ? "qwen35_9b_mlx_4bit-00001-of-00002.safetensors" : "qwen_3_4b_mlx_4bit.safetensors"
@@ -98,6 +113,35 @@ enum ComfyPacks {
                 k["inputs"] = inputs
                 flow["7"] = k
             }
+        }
+        return flow
+    }
+
+    /// FLUX.2 klein as in ComfyUI's templates: 4 steps of SamplerCustomAdvanced with the
+    /// Flux2Scheduler, no CFG. With `start` it's an edit: the picture goes in as a
+    /// ReferenceLatent, and the prompt says what to change.
+    static func kleinWorkflow(_ p: ComfyPack, prompt: String, width: Int, height: Int, seed: Int,
+                              start: String?) -> ComfyPrompt {
+        var flow: ComfyPrompt = [
+            "1": ["class_type": "UNETLoader", "inputs": ["unet_name": p.shards[0].0, "weight_dtype": "default"]],
+            "3": ["class_type": "CLIPLoader", "inputs": ["clip_name": "qwen_3_4b_mlx_4bit.safetensors", "type": "flux2", "device": "default"]],
+            "4": ["class_type": "CLIPTextEncode", "inputs": ["clip": ["3", 0], "text": prompt]],
+            "6": ["class_type": "EmptyFlux2LatentImage", "inputs": ["width": width, "height": height, "batch_size": 1]],
+            "12": ["class_type": "Flux2Scheduler", "inputs": ["steps": 4, "width": width, "height": height]],
+            "13": ["class_type": "KSamplerSelect", "inputs": ["sampler_name": "euler"]],
+            "14": ["class_type": "RandomNoise", "inputs": ["noise_seed": seed]],
+            "15": ["class_type": "BasicGuider", "inputs": ["model": ["1", 0], "conditioning": ["4", 0]]],
+            "7": ["class_type": "SamplerCustomAdvanced",
+                  "inputs": ["noise": ["14", 0], "guider": ["15", 0], "sampler": ["13", 0], "sigmas": ["12", 0], "latent_image": ["6", 0]]],
+            "8": ["class_type": "VAELoader", "inputs": ["vae_name": "flux2_vae.safetensors"]],
+            "9": ["class_type": "VAEDecode", "inputs": ["samples": ["7", 0], "vae": ["8", 0]]],
+            "10": ["class_type": "SaveImage", "inputs": ["images": ["9", 0], "filename_prefix": "chat/\(p.id)"]],
+        ]
+        if let start {
+            flow["11"] = ["class_type": "LoadImage", "inputs": ["image": start]]
+            flow["16"] = ["class_type": "VAEEncode", "inputs": ["pixels": ["11", 0], "vae": ["8", 0]]]
+            flow["17"] = ["class_type": "ReferenceLatent", "inputs": ["conditioning": ["4", 0], "latent": ["16", 0]]]
+            flow["15"] = ["class_type": "BasicGuider", "inputs": ["model": ["1", 0], "conditioning": ["17", 0]]]
         }
         return flow
     }

@@ -1,4 +1,4 @@
-// A whole picture from a real model pack (Z-Image Turbo, MOSS-Image: the files the phone downloads,
+// A whole picture from a real model pack (Z-Image Turbo, MOSS-Image, FLUX.2 klein: the files the phone downloads,
 // laid out as the app installs them), through the app's own path: ComfyServer with
 // the engine's nodes, an API-format prompt like the starting workflow's, SaveImage.
 // CI points ZIMAGE_PACK / MOSS_PACK at the pack folder (TEST_RUNNER_ prefix with
@@ -71,11 +71,69 @@ final class MOSSImageRealModelTests: XCTestCase {
     }
 }
 
+/// FLUX.2 klein as the app's chat runs it: text to picture (4 steps, SamplerCustomAdvanced),
+/// then an edit of that picture (ReferenceLatent), both through the real pack.
+final class Flux2KleinRealModelTests: XCTestCase {
+    func flow(_ text: String, size: Int, seed: Int, edit: String?) -> ComfyPrompt {
+        var p: ComfyPrompt = [
+            "1": ["class_type": "UNETLoader",
+                  "inputs": ["unet_name": "flux2_klein_4b_mlx_4bit-00001-of-00002.safetensors", "weight_dtype": "default"]],
+            "3": ["class_type": "CLIPLoader",
+                  "inputs": ["clip_name": "qwen_3_4b_mlx_4bit.safetensors", "type": "flux2", "device": "default"]],
+            "4": ["class_type": "CLIPTextEncode", "inputs": ["clip": ["3", 0], "text": text]],
+            "6": ["class_type": "EmptyFlux2LatentImage", "inputs": ["width": size, "height": size, "batch_size": 1]],
+            "12": ["class_type": "Flux2Scheduler", "inputs": ["steps": 4, "width": size, "height": size]],
+            "13": ["class_type": "KSamplerSelect", "inputs": ["sampler_name": "euler"]],
+            "14": ["class_type": "RandomNoise", "inputs": ["noise_seed": seed]],
+            "15": ["class_type": "BasicGuider", "inputs": ["model": ["1", 0], "conditioning": ["4", 0]]],
+            "7": ["class_type": "SamplerCustomAdvanced",
+                  "inputs": ["noise": ["14", 0], "guider": ["15", 0], "sampler": ["13", 0], "sigmas": ["12", 0],
+                             "latent_image": ["6", 0]]],
+            "8": ["class_type": "VAELoader", "inputs": ["vae_name": "flux2_vae.safetensors"]],
+            "9": ["class_type": "VAEDecode", "inputs": ["samples": ["7", 0], "vae": ["8", 0]]],
+            "10": ["class_type": "SaveImage", "inputs": ["images": ["9", 0], "filename_prefix": "klein"]],
+        ]
+        if let edit {
+            p["11"] = ["class_type": "LoadImage", "inputs": ["image": edit]]
+            p["16"] = ["class_type": "VAEEncode", "inputs": ["pixels": ["11", 0], "vae": ["8", 0]]]
+            p["17"] = ["class_type": "ReferenceLatent", "inputs": ["conditioning": ["4", 0], "latent": ["16", 0]]]
+            p["15"] = ["class_type": "BasicGuider", "inputs": ["model": ["1", 0], "conditioning": ["17", 0]]]
+        }
+        return p
+    }
+
+    func testKleinPictureAndEdit() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let pack = env["KLEIN_PACK"], !pack.isEmpty else { throw XCTSkip("KLEIN_PACK not set") }
+        let size = Int(env["KLEIN_SIZE"] ?? "") ?? 768
+        let first = try await RealPicture.run(
+            name: "klein", pack: pack, size: size, out: env["KLEIN_OUT"],
+            prompt: flow("A photo of a red fox sitting in fresh snow in a pine forest at sunrise, sharp focus",
+                         size: size, seed: 42, edit: nil))
+        guard let first else { return }
+        _ = try await RealPicture.run(
+            name: "klein-edit", pack: pack, size: size, out: env["KLEIN_OUT"], inputs: [first],
+            prompt: flow("Put a knitted blue scarf around the fox's neck. Keep everything else the same.",
+                         size: size, seed: 7, edit: first.lastPathComponent))
+    }
+}
+
 /// Runs an API prompt through the app's ComfyServer with the engine's nodes and checks
 /// the saved picture is real: the right size, not one flat colour, not all black/white.
 enum RealPicture {
     static func run(name: String, pack: String, prompt: ComfyPrompt, size: Int, out: String?) async throws {
+        _ = try await run(name: name, pack: pack, size: size, out: out, prompt: prompt)
+    }
+
+    /// The same, with pictures copied into ComfyUI's input folder first (for LoadImage);
+    /// returns the saved picture (a copy that outlives the server), nil when the run failed.
+    @discardableResult
+    static func run(name: String, pack: String, size: Int, out: String?, inputs: [URL] = [],
+                    prompt: ComfyPrompt) async throws -> URL? {
         let data = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("comfy-real-\(UUID().uuidString)")
+        let inputDir = data.appendingPathComponent("input")
+        try FileManager.default.createDirectory(at: inputDir, withIntermediateDirectories: true)
+        for u in inputs { try FileManager.default.copyItem(at: u, to: inputDir.appendingPathComponent(u.lastPathComponent)) }
         let server = ComfyServer(frontend: nil, dataRoot: data)
         server.files.extraModelRoots = { [URL(fileURLWithPath: pack)] }
         EngineNodes.register(on: server.registry)
@@ -87,7 +145,7 @@ enum RealPicture {
         let id: String
         switch server.enqueue(prompt: prompt) {
         case .success(let i): id = i
-        case .failure(let e): XCTFail("prompt rejected: \(e.localizedDescription)"); return
+        case .failure(let e): XCTFail("prompt rejected: \(e.localizedDescription)"); return nil
         }
         var item: [String: Any]?
         for _ in 0..<5400 {
@@ -100,27 +158,30 @@ enum RealPicture {
         print(String(format: "CHECK %@ run: %@ in %.0f s", name, (status?["status_str"] as? String) ?? "timeout", secs))
         if (status?["status_str"] as? String) != "success" {
             XCTFail("run failed: \(String(describing: status?["messages"]))")
-            return
+            return nil
         }
 
         let outDir = data.appendingPathComponent("output")
         let pngs = try FileManager.default.contentsOfDirectory(at: outDir, includingPropertiesForKeys: nil)
             .filter { $0.pathExtension == "png" }
-        guard let png = pngs.first else { XCTFail("no picture in \(outDir.path)"); return }
+        guard let png = pngs.first else { XCTFail("no picture in \(outDir.path)"); return nil }
 
         guard let src = CGImageSourceCreateWithURL(png as CFURL, nil),
-              let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else { XCTFail("unreadable PNG"); return }
+              let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else { XCTFail("unreadable PNG"); return nil }
         XCTAssertEqual(img.width, size); XCTAssertEqual(img.height, size)
         let (mean, std) = lumaStats(img)
         print(String(format: "CHECK %@ picture: %dx%d, mean brightness %.1f, contrast (std) %.1f", name, img.width, img.height, mean, std))
         XCTAssertGreaterThan(std, 12, "the picture is almost one flat colour")
         XCTAssertTrue(mean > 8 && mean < 247, "the picture is almost all black or all white")
 
+        let keep = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("\(name)-\(UUID().uuidString.prefix(8)).png")
+        try FileManager.default.copyItem(at: png, to: keep)
         if let out, !out.isEmpty {
             let dest = URL(fileURLWithPath: out).appendingPathComponent("\(name)-\(size).png")
             try? FileManager.default.removeItem(at: dest)
             try FileManager.default.copyItem(at: png, to: dest)
         }
+        return keep
     }
 
     static func lumaStats(_ img: CGImage) -> (Double, Double) {

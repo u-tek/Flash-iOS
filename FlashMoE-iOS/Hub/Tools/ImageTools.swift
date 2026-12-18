@@ -2,7 +2,7 @@
  * ImageTools.swift — image generation and editing: OpenAI-style image APIs,
  * Gemini image models, Apple's on-device Image Playground (free, no key,
  * new images only), or models on the phone: Core ML Stable Diffusion ("local:")
- * and the ComfyUI packs, Z-Image Turbo and MOSS-Image ("comfy:").
+ * and the ComfyUI packs, Z-Image Turbo, FLUX.2 klein and MOSS-Image ("comfy:").
  */
 
 import Foundation
@@ -23,9 +23,12 @@ enum ImageGen {
     static func generate(prompt: String, size: String?, providers: ProviderStore, inputs: [Input] = []) async throws -> (Data, String) {
         let source = UserDefaults.standard.string(forKey: sourceKey) ?? defaultSource(providers)
         if source.hasPrefix("comfy:") {
-            guard let pack = ComfyPacks.pack(String(source.dropFirst(6))) else {
+            guard var pack = ComfyPacks.pack(String(source.dropFirst(6))) else {
                 throw ProviderError("That image model isn't available any more. Pick another under Settings → Tools → Images.")
             }
+            // edits go to FLUX.2 klein when it's on the phone: it follows "change X" prompts,
+            // where the others can only redraw the whole picture
+            if !inputs.isEmpty, let klein = ComfyPacks.pack("comfy-flux2-klein"), ComfyPacks.isInstalled(klein) { pack = klein }
             return (try await ComfyHost.shared.picture(pack, prompt: prompt, size: size, start: inputs.first?.data), "image/png")
         }
         if source.hasPrefix("local:") {
