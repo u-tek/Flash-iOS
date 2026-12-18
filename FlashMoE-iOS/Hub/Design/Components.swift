@@ -127,6 +127,17 @@ struct ErrorNotice: View {
     }
 }
 
+/// A spinner with a line of text, for "getting ready…" states.
+struct ProgressRow: View {
+    let text: String
+    var body: some View {
+        HStack(spacing: Theme.Space.s) {
+            ProgressView()
+            Text(text).font(Theme.Typography.secondary).foregroundStyle(.secondary)
+        }
+    }
+}
+
 private struct UserBubbleStyle: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous)

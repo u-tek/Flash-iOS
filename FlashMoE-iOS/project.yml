@@ -43,6 +43,9 @@ packages:
   swift-nio:
     url: https://github.com/apple/swift-nio
     from: 2.81.0
+  FluidAudio:
+    url: https://github.com/FluidInference/FluidAudio
+    exactVersion: 0.18.7
 
 targets:
   FlashMoE:
@@ -115,6 +118,7 @@ targets:
         product: NIOCore
       - package: swift-nio
         product: NIOPosix
+      - package: FluidAudio
       - sdk: Metal.framework
       - sdk: Foundation.framework
       - sdk: Accelerate.framework
