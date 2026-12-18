@@ -14,6 +14,7 @@ import torch
 
 import comfy.lora
 import comfy.sd
+import comfy.utils
 
 STRENGTH = 0.8
 FORMS = [(".lora_up.weight", ".lora_down.weight"), ("_lora.up.weight", "_lora.down.weight"),
@@ -64,12 +65,23 @@ def write(model, patcher, forward, out, refs):
     from safetensors.torch import save_file
     save_file({k: v.contiguous() for k, v in lora.items()}, f"{out}/lora.safetensors")
 
+    # ComfyUI's loader builds the patches; they are merged into the weights with its own
+    # calculate_weight (what ModelPatcher does when it loads a model onto the GPU). Calling
+    # patch_model() on a CPU-only patcher leaves the weights as they were.
     patched, _ = comfy.sd.load_lora_for_models(patcher, None, lora, STRENGTH, 0.0)
-    patched.patch_model()
+    assert patched.patches, "ComfyUI found nothing to patch"
+    backup = {}
     with torch.no_grad():
-        refs["dit_out_lora"] = forward().float()
-    patched.unpatch_model()
-    with torch.no_grad():   # unpatched again: the LoRA really changed the output
         plain = forward().float()
-    print(f"LoRA: {len(slots)} slots, {len(table)} keys; output change "
-          f"{(refs['dit_out_lora'] - plain).abs().max().item():.4g}")
+        for key, plist in patched.patches.items():
+            w = comfy.utils.get_attr(patched.model, key)
+            backup[key] = w.detach().clone()
+            w.copy_(comfy.lora.calculate_weight(plist, w.detach().float().clone(), key).to(w.dtype))
+        refs["dit_out_lora"] = forward().float()
+        for key, w0 in backup.items():
+            comfy.utils.get_attr(patched.model, key).copy_(w0)
+        again = forward().float()
+    change = (refs["dit_out_lora"] - plain).abs().max().item()
+    print(f"LoRA: {len(slots)} slots, {len(table)} keys, {len(patched.patches)} weights patched; "
+          f"output change {change:.4g}, restored {(again - plain).abs().max().item():.3g}")
+    assert change > 1e-3, "the LoRA did not change the output"
