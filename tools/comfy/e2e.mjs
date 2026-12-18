@@ -38,6 +38,9 @@ try {
     const app = window.app;
     const api = app.api ?? window.comfyAPI?.api?.api;
     const seen = { progress: 0, previews: 0, executed: null, errors: [] };
+    // queue only once the page's live connection is open (as a person would)
+    for (let i = 0; i < 300 && !(api.socket?.readyState === 1 && api.clientId); i++) await new Promise(r => setTimeout(r, 100));
+    seen.socket = api.socket?.readyState ?? null;
     api.addEventListener('progress', () => seen.progress++);
     api.addEventListener('b_preview', () => seen.previews++);
     api.addEventListener('b_preview_with_metadata', () => seen.previews++);

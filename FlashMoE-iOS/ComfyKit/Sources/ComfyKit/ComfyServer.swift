@@ -143,9 +143,11 @@ public final class ComfyServer: HTTPApp, @unchecked Sendable {
         String(data: JSONText.data(["type": type, "data": data]), encoding: .utf8) ?? "{}"
     }
 
+    /// The prompt's own page if it is connected; otherwise every open page (one person uses
+    /// the phone's server, and a page that reconnected mid-run has a new id).
     private func targets(_ client: String?) -> [WebSocketClient] {
         socketLock.lock(); defer { socketLock.unlock() }
-        if let client { return sockets[client].map { [$0] } ?? [] }
+        if let client, let s = sockets[client] { return [s] }
         return Array(sockets.values)
     }
 

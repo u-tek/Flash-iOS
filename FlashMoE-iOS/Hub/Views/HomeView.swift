@@ -98,7 +98,8 @@ struct HomeView: View {
 
     private var suggestionList: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(suggestions, id: \.1) { symbol, text in
+            ForEach(suggestions, id: \.1) { item in
+                let (symbol, text) = item
                 Button { input = text; mode = .search; send() } label: {
                     HStack(spacing: Theme.Space.m) {
                         Image(systemName: symbol)

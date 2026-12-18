@@ -381,7 +381,7 @@ enum ChatSources {
 
     /// "1. Title\n   https://…\n   snippet" blocks, as web_search writes them.
     static func parse(_ text: String) -> [(title: String, url: String, snippet: String)] {
-        var out: [(String, String, String)] = []
+        var out: [(title: String, url: String, snippet: String)] = []
         let lines = text.components(separatedBy: "\n")
         var i = 0
         while i < lines.count {
@@ -395,7 +395,7 @@ enum ChatSources {
                         let next = lines[i + 2].trimmingCharacters(in: .whitespaces)
                         if !(next.first?.isNumber ?? false) || !next.contains(".") { snippet = next }
                     }
-                    out.append((title, url, snippet))
+                    out.append((title: title, url: url, snippet: snippet))
                     i += 2
                     continue
                 }

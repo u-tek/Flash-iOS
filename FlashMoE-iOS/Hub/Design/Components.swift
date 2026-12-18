@@ -40,6 +40,18 @@ extension View {
             .shadow(color: Theme.Shadow.askBox, radius: Theme.Shadow.askBoxRadius, y: 2)
     }
 
+    /// The page colour fading in behind the ask box, so text scrolling under it doesn't show.
+    func askBarBackdrop() -> some View {
+        self.background {
+            LinearGradient(stops: [.init(color: Theme.Palette.background.opacity(0), location: 0),
+                                   .init(color: Theme.Palette.background, location: 0.3)],
+                           startPoint: .top, endPoint: .bottom)
+                .padding(.top, -Theme.Space.xl)
+                .ignoresSafeArea(edges: .bottom)
+                .allowsHitTesting(false)
+        }
+    }
+
     /// A row of the Library / a list on the page colour.
     func pageRow() -> some View {
         self.listRowBackground(Theme.Palette.background)

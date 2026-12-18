@@ -151,9 +151,20 @@ struct HubRootView: View {
         }
     }
 
+    /// A line of markdown as plain text: no **, #, `, [n] or link syntax.
+    static func plain(_ md: String) -> String {
+        var t = String(md.prefix(400))
+        t = t.replacingOccurrences(of: #"\[([^\]]+)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
+        t = t.replacingOccurrences(of: #"\s*\[\d+\]"#, with: "", options: .regularExpression)
+        t = t.replacingOccurrences(of: #"(\*\*|__|`|^#+\s*|(?<=\n)#+\s*|^\s*[-*]\s+|(?<=\n)\s*[-*]\s+)"#, with: "",
+                                   options: .regularExpression)
+        t = t.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+        return t.trimmingCharacters(in: .whitespaces)
+    }
+
     private func preview(_ c: Conversation) -> String {
         guard let m = c.messages.last(where: { !$0.text.isEmpty }) else { return providers.label(c.model) }
-        return m.text.replacingOccurrences(of: "\n", with: " ")
+        return Self.plain(m.text)
     }
 
     private func newChat() {

@@ -429,6 +429,7 @@ struct Composer: View {
         .askBox()
         .padding(.horizontal, Theme.Space.m)
         .padding(.bottom, Theme.Space.s)
+        .askBarBackdrop()
         .onAppear { if !modes.contains(mode) { mode = modes.first ?? .chat } }
         .photosPicker(isPresented: $showPhotos, selection: $photoItems, maxSelectionCount: 6, matching: .images)
         .onChange(of: photoItems) {
