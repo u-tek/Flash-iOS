@@ -40,6 +40,7 @@ struct ContentView: View {
         .fullScreenCover(item: $voiceChat) { VoiceModeView(conversationId: $0.id) }
         .onChange(of: router.pending, initial: true) { handleRoute() }
         .task { await updater.check() }
+        .task { openDemoScene() }
         .confirmationDialog(router.incoming.map { "“\($0.name)”" } ?? "", isPresented: Binding(get: { router.incoming != nil }, set: { if !$0 { router.incoming = nil } }),
                             titleVisibility: .visible, presenting: router.incoming) { file in
             if file.isMedia {
@@ -62,6 +63,18 @@ struct ContentView: View {
             Button("Later", role: .cancel) { updater.dismissPrompt() }
         } message: { u in
             Text("\(u.tag) can be installed now. Your chats and models stay.")
+        }
+    }
+
+    /// Screenshot mode (UIDemo): open the screen CI asked for.
+    private func openDemoScene() {
+        switch UIDemo.scene {
+        case "thread": openChat = router.demoChat; tab = 0
+        case "answer": tab = 3
+        case "library": tab = 2
+        case "create": tab = 4
+        case "browser": tab = 1
+        default: break
         }
     }
 

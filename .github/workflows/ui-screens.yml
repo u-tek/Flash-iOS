@@ -1,0 +1,117 @@
+name: UI screenshots
+
+# Builds the app for the iOS Simulator, opens each screen in screenshot mode
+# (-uiDemo <scene>, see FlashMoE-iOS/Hub/Store/UIDemo.swift) in light and dark
+# appearance, and puts the pictures on the "ui-shots" pre-release:
+#   ui-<scene>-<light|dark>.png
+# so the design can be checked without a phone.
+
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'FlashMoE-iOS/Hub/Views/**'
+      - 'FlashMoE-iOS/Hub/Design/**'
+      - 'FlashMoE-iOS/Views/**'
+      - 'FlashMoE-iOS/Hub/Store/UIDemo.swift'
+      - '.github/workflows/ui-screens.yml'
+  workflow_dispatch:
+    inputs:
+      scenes:
+        description: "Scenes to capture (space separated)"
+        default: "home thread answer library create files settings"
+
+concurrency:
+  group: ui-screens-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write   # the ui-shots pre-release
+
+jobs:
+  shots:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      SCENES: ${{ github.event.inputs.scenes || 'home thread answer library create files settings' }}
+      BUNDLE: io.github.utek.flashmoe
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          x=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | grep -viE 'beta|release_candidate|_rc' | sort -V | tail -1)
+          if [ -n "$x" ]; then sudo xcode-select -s "$x"; fi
+          xcodebuild -downloadComponent MetalToolchain || true
+          xcodebuild -version
+          brew install xcodegen
+          if ! xcrun simctl list runtimes | grep -q "iOS"; then xcodebuild -downloadPlatform iOS; fi
+          xcrun simctl list runtimes
+
+      - name: ComfyUI web app
+        run: bash tools/comfy/fetch_frontend.sh FlashMoE-iOS/ComfyUIWeb
+
+      - name: Build for the simulator
+        working-directory: FlashMoE-iOS
+        run: |
+          xcodegen generate
+          mkdir -p build
+          set +e
+          xcodebuild build -project FlashMoE.xcodeproj -scheme FlashMoE -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build/dd \
+            -skipMacroValidation -skipPackagePluginValidation \
+            CODE_SIGNING_ALLOWED=NO ARCHS=arm64 ONLY_ACTIVE_ARCH=YES > build/sim.log 2>&1
+          rc=$?
+          set -e
+          grep -E "error: " build/sim.log | sort -u | head -60 | while IFS= read -r line; do echo "::error::$line"; done
+          tail -20 build/sim.log
+          exit $rc
+
+      - name: Screenshots
+        working-directory: FlashMoE-iOS
+        run: |
+          runtime=$(xcrun simctl list runtimes -j | python3 -c "import json,sys; r=[x for x in json.load(sys.stdin)['runtimes'] if x['platform']=='iOS' and x['isAvailable']]; print(r[-1]['identifier'])")
+          devtype=$(xcrun simctl list devicetypes -j | python3 -c "
+          import json,sys
+          names=[d['identifier'] for d in json.load(sys.stdin)['devicetypes'] if d['name'].startswith('iPhone') and 'Pro' in d['name'] and 'Max' not in d['name']]
+          print(names[-1])")
+          echo "runtime $runtime, device $devtype"
+          udid=$(xcrun simctl create shots "$devtype" "$runtime")
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
+          app=$(find build/dd/Build/Products -maxdepth 2 -name "FlashMoE.app" | head -1)
+          xcrun simctl install "$udid" "$app"
+          mkdir -p shots
+          for mode in light dark; do
+            xcrun simctl ui "$udid" appearance $mode
+            for scene in $SCENES; do
+              xcrun simctl launch --terminate-running-process "$udid" "$BUNDLE" -uiDemo "$scene" > /dev/null
+              sleep 9
+              xcrun simctl io "$udid" screenshot "shots/ui-$scene-$mode.png" > /dev/null 2>&1
+              echo "captured $scene $mode"
+            done
+          done
+          ls -la shots
+
+      - name: Publish to the ui-shots pre-release
+        working-directory: FlashMoE-iOS
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view ui-shots --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 || \
+            gh release create ui-shots --repo "$GITHUB_REPOSITORY" --prerelease --title "UI screenshots" \
+              --notes "Simulator screenshots from the UI screenshots workflow (replaced on each run)."
+          gh release upload ui-shots shots/*.png --repo "$GITHUB_REPOSITORY" --clobber
+          echo "commit ${GITHUB_SHA::7}" > shots/commit.txt
+          gh release upload ui-shots shots/commit.txt --repo "$GITHUB_REPOSITORY" --clobber
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-shots
+          path: |
+            FlashMoE-iOS/shots
+            FlashMoE-iOS/build/sim.log
+          retention-days: 7

@@ -50,6 +50,8 @@ final class AppRouter {
     var attachmentsForChat: [UUID: [Attachment]] = [:]
     /// Ask the Library tab to show a section (3 = Recordings).
     var librarySection: Int?
+    /// Screenshot mode's sample chat (UIDemo).
+    var demoChat: UUID?
     /// Last time the user typed or sent in a chat (watchers wait for a quiet moment).
     var lastInteraction = Date()
 

@@ -30,6 +30,7 @@ struct FlashMoEApp: App {
         PhotoIndexer.register()
         // shared with Siri/Shortcuts intents, which can run with no window
         let s = HubServices.shared
+        if UIDemo.isOn { s.router.demoChat = UIDemo.seed(s.store) }   // screenshot mode (CI)
         _engine = State(initialValue: s.engine)
         _store = State(initialValue: s.store)
         _providers = State(initialValue: s.providers)

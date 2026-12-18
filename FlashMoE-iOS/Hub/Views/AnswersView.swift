@@ -66,7 +66,10 @@ struct AnswersView: View {
             .sheet(item: Binding(get: { opened.map(IdentifiedURL.init) }, set: { opened = $0?.url })) { u in
                 if u.url.scheme == "zim" { ZimReaderView(start: u.url) } else { SafariSheet(url: u.url) }
             }
-            .onAppear { if model == nil { model = providers.resolvedDefault() } }
+            .onAppear {
+                if model == nil { model = providers.resolvedDefault() }
+                if UIDemo.scene == "answer", session.turns.isEmpty { session.turns = [UIDemo.answerTurn()]; model = UIDemo.model }
+            }
         }
     }
 
