@@ -24,17 +24,16 @@ jobs:
           xcrun simctl boot "$dev"; lim 300 xcrun simctl bootstatus "$dev" -b > /dev/null
           sleep 20
           shot() { lim 30 xcrun simctl io "$dev" screenshot --display="$1" "s-$2-$1.png" > /dev/null 2>&1; echo "  $2 $1: $(stat -f%z "s-$2-$1.png" 2>/dev/null || echo none) bytes"; }
-          cfg() { echo "== screenConfig $*"; lim 20 xcrun simctl io "$dev" screenConfig "$@" 2>&1 | head -12; }
-          shot LCD before; shot LCD-1 before
-          cfg --display=LCD-1
-          cfg --display=2
-          cfg --display=LCD-1 power on; sleep 8; shot LCD-1 inneron; shot LCD inneron
-          cfg --display=LCD power off; sleep 8; shot LCD-1 coveroff; shot LCD coveroff
-          cfg --display=2 power on; sleep 8; shot LCD-1 id2on
-          lim 20 xcrun simctl io "$dev" enumerate 2>&1 | grep -E "Power state|Default width|Class: Display" | head -20
-          echo "== screenshot with no display"; lim 30 xcrun simctl io "$dev" screenshot s-default.png 2>&1 | tail -6
-          echo "== launch Settings, then shoot"; xcrun simctl launch "$dev" com.apple.Preferences > /dev/null 2>&1; sleep 8; shot LCD-1 settings; shot LCD settings
-          cfg --display=LCD power on; cfg --display=LCD-1 power off; sleep 8; shot LCD back; shot LCD-1 back
-          cfg --display=LCD-1 power on; cfg --display=LCD power off; sleep 8; shot LCD-1 again
+          open -a "$(xcode-select -p)/Applications/Simulator.app" --args -CurrentDeviceUDID "$dev"; sleep 25
+          menus() { lim 30 osascript -e "tell application \"System Events\" to tell process \"Simulator\" to get name of every menu item of menu \"$1\" of menu bar item \"$1\" of menu bar 1" 2>&1; }
+          echo "== menu bar"; lim 30 osascript -e 'tell application "System Events" to tell process "Simulator" to get name of every menu bar item of menu bar 1' 2>&1
+          for m in Device Features I/O Window; do echo "== $m"; menus "$m"; done
+          for item in Unfold Open "Unfold Device" "Open Device" "Fold State" Posture Flat; do
+            r=$(lim 20 osascript -e "tell application \"System Events\" to tell process \"Simulator\" to click menu item \"$item\" of menu \"Device\" of menu bar item \"Device\" of menu bar 1" 2>&1)
+            echo "click Device>$item: $r"
+          done
+          sleep 8
+          for d in 1 2 3 LCD LCD-1; do shot "$d" after; done
+          lim 30 xcrun simctl io "$dev" screenshot s-default-after.png 2>&1 | tail -2; stat -f%z s-default-after.png
       - uses: actions/upload-artifact@v4
         with: { name: duo-probe, path: "*.png" }
