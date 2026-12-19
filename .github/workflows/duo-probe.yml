@@ -24,7 +24,9 @@ jobs:
           xcrun simctl boot "$dev"; lim 300 xcrun simctl bootstatus "$dev" -b > /dev/null
           sleep 20
           shot() { lim 30 xcrun simctl io "$dev" screenshot --display="$1" "s-$2-$1.png" > /dev/null 2>&1; echo "  $2 $1: $(stat -f%z "s-$2-$1.png" 2>/dev/null || echo none) bytes"; }
-          open -a "$(xcode-select -p)/Applications/Simulator.app" --args -CurrentDeviceUDID "$dev"; sleep 25
+          simapp=$(find /Applications/Xcode_27*.app /Library/Developer -maxdepth 6 -name "Simulator.app" -type d 2>/dev/null | head -3); echo "simulator apps: $simapp"
+          open -a "$(echo "$simapp" | head -1)" --args -CurrentDeviceUDID "$dev" || open -a Simulator --args -CurrentDeviceUDID "$dev"; sleep 30
+          pgrep -lf Simulator | head -3
           menus() { lim 30 osascript -e "tell application \"System Events\" to tell process \"Simulator\" to get name of every menu item of menu \"$1\" of menu bar item \"$1\" of menu bar 1" 2>&1; }
           echo "== menu bar"; lim 30 osascript -e 'tell application "System Events" to tell process "Simulator" to get name of every menu bar item of menu bar 1' 2>&1
           for m in Device Features I/O Window; do echo "== $m"; menus "$m"; done
