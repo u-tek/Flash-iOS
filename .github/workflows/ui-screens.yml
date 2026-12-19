@@ -78,12 +78,16 @@ jobs:
         working-directory: FlashMoE-iOS
         run: |
           runtime=$(xcrun simctl list runtimes -j | python3 -c "import json,sys; r=[x for x in json.load(sys.stdin)['runtimes'] if x['platform']=='iOS' and x['isAvailable']]; print(r[-1]['identifier'])")
-          devtype=$(xcrun simctl list devicetypes -j | python3 -c "
+          # newest iPhone Pro that this runtime can run (a brand-new type may not be)
+          udid=""
+          for t in $(xcrun simctl list devicetypes -j | python3 -c "
           import json,sys
           names=[d['identifier'] for d in json.load(sys.stdin)['devicetypes'] if d['name'].startswith('iPhone') and 'Pro' in d['name'] and 'Max' not in d['name']]
-          print(names[-1])")
-          echo "runtime $runtime, device $devtype"
-          udid=$(xcrun simctl create shots "$devtype" "$runtime")
+          print(' '.join(reversed(names)))"); do
+            udid=$(xcrun simctl create shots "$t" "$runtime" 2>/dev/null) && { echo "runtime $runtime, device $t"; break; }
+            udid=""
+          done
+          [ -n "$udid" ] || { echo "::error::no iPhone Pro simulator works with $runtime"; exit 1; }
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b
           xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
