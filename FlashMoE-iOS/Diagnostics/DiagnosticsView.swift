@@ -31,12 +31,11 @@ struct DiagnosticsView: View {
                 } label: {
                     Label(copied ? "Copied — paste it into the chat" : "Copy report",
                           systemImage: copied ? "checkmark.circle.fill" : "doc.on.doc")
-                        .font(.headline)
                         .frame(maxWidth: .infinity, alignment: .center)
-                        .padding(.vertical, 6)
                 }
-                .buttonStyle(.glassProminent)
-                .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
+                .buttonStyle(.accentGlass)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
             } footer: {
                 Text("Copies a plain-text report: device, memory limits, entitlements, benchmarks, errors and a log tail.")
             }

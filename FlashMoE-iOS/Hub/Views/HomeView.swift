@@ -42,8 +42,9 @@ struct HomeView: View {
     ]
 
     private var wide: Bool { size.width >= Theme.Size.wide }
-    /// the outer screen folded, or any short phone screen
-    private var tight: Bool { size.height > 0 && (size.height < 640 || size.width < 380) }
+    /// the Duo's outer screen folded (narrow), or a very short space (landscape). The height
+    /// is what's left above the ask box and tab bar, about 550 pt on a 6.3" phone.
+    private var tight: Bool { size.height > 0 && (size.height < 460 || size.width < 380) }
 
     var body: some View {
         NavigationStack(path: $path) {

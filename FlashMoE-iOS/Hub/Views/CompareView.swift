@@ -197,7 +197,7 @@ struct CompareView: View {
                                         Label("Continue with \(c.label)", systemImage: "arrow.triangle.branch")
                                             .frame(maxWidth: .infinity)
                                     }
-                                    .buttonStyle(.borderedProminent)
+                                    .buttonStyle(.prominent)
                                 }
                             }
                             .padding()

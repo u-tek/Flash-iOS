@@ -149,7 +149,7 @@ struct ImageStudioView: View {
                 downloadProgress(d)
             }
             Button { showModels = true } label: { Label("Choose a model", systemImage: "arrow.down.circle") }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.prominent)
         }
     }
 
@@ -292,7 +292,7 @@ struct ImageStudioView: View {
                 Button { generate() } label: {
                     Label(count > 1 ? "Make \(count) pictures" : "Make picture", systemImage: "sparkles").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.prominent)
                 .disabled(prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model == nil)
             }
         }

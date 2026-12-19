@@ -354,7 +354,7 @@ struct RecordingDetailView: View {
                     Button { store.writeNotes(r.id, model: def) } label: {
                         Label("Write notes with \(providers.label(def))", systemImage: "sparkles")
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.prominent)
                 }
                 Button("Choose another model…") { pickModel = true }.font(Theme.Typography.secondary)
             }

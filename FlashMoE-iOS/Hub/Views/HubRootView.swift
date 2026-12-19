@@ -85,7 +85,7 @@ struct HubRootView: View {
                 ContentUnavailableView {
                     Label("Pick a thread", systemImage: "sparkle")
                 } actions: {
-                    Button("New chat") { newChat() }.buttonStyle(.borderedProminent)
+                    Button("New chat") { newChat() }.buttonStyle(.prominent)
                 }
                 .screenBackground()
             }

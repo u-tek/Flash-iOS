@@ -292,7 +292,7 @@ struct ModelRepoView: View {
                 }
                 Spacer()
                 Button(isAdded ? "Added" : "Download") { download(v) }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.prominent)
                     .controlSize(.small)
                     .disabled(isAdded || fit.verdict == .noDisk)
             }

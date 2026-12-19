@@ -894,3 +894,49 @@ private struct BezelRailHost<R: View>: ViewModifier {
         return abs(w - maxX) < 1
     }
 }
+
+// MARK: - Button styles
+
+/// The one main action on a screen: a white pill with dark text in dark mode, an ink pill
+/// with white text in light mode. (The orchid accent is too light to carry a white label.)
+struct ProminentButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.controlSize) private var size
+
+    func makeBody(configuration: Configuration) -> some View {
+        let small = size == .small || size == .mini
+        configuration.label
+            .font(small ? Theme.Typography.secondary.weight(.semibold) : .body.weight(.semibold))
+            .foregroundStyle(Theme.Palette.onProminent)
+            .padding(.horizontal, small ? 12 : 18)
+            .padding(.vertical, small ? 6 : 11)
+            .background(Theme.Palette.prominent, in: Capsule())
+            .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.35)
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .contentShape(Capsule())
+    }
+}
+
+/// A Liquid Glass pill tinted with the accent, text in the main ink (Copy report).
+struct AccentGlassButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.body.weight(.semibold))
+            .foregroundStyle(Theme.Palette.text)
+            .padding(.horizontal, 18).padding(.vertical, 12)
+            .glassEffect(.regular.tint(Theme.Palette.accent.opacity(0.35)).interactive(), in: Capsule())
+            .opacity(enabled ? 1 : 0.4)
+            .contentShape(Capsule())
+    }
+}
+
+extension ButtonStyle where Self == ProminentButtonStyle {
+    static var prominent: ProminentButtonStyle { .init() }
+}
+
+extension ButtonStyle where Self == AccentGlassButtonStyle {
+    static var accentGlass: AccentGlassButtonStyle { .init() }
+}
