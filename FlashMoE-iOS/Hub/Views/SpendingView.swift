@@ -47,6 +47,21 @@ struct SpendingView: View {
                 .padding(.vertical, Theme.Space.xs)
             }
 
+            // each account's share of the month, as rings on a dark rail
+            let shares = ledger.byProvider(list).filter { $0.usd > 0 }
+            if total > 0, !shares.isEmpty {
+                Section {
+                    GaugeRail {
+                        ForEach(shares.sorted { $0.usd > $1.usd }.prefix(4)) { g in
+                            RingGauge(fraction: g.usd / total, color: Self.shareColor(g, in: shares),
+                                      letters: String(g.title.prefix(2)), label: g.title)
+                        }
+                    }
+                }
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+            }
+
             if month == 0 && !ledger.entries.isEmpty {
                 Section("Last 30 days") { DailyChart(days: ledger.daily(), selected: $selectedDay) }
             }
@@ -99,6 +114,7 @@ struct SpendingView: View {
                 }
             }
         }
+        .screenBackground()
         .navigationTitle("Spending")
         .onAppear { budgetText = ledger.monthlyBudget.map { String(format: "%g", $0) } ?? "" }
         .task { await ledger.refreshPrices() }
@@ -225,5 +241,15 @@ private struct PriceEditor: View {
 
     private func num(_ s: String) -> Double? {
         Double(s.replacingOccurrences(of: ",", with: ".")).flatMap { $0 >= 0 ? $0 : nil }
+    }
+}
+
+extension SpendingView {
+    /// An account keeps its colour whatever its rank (ordered by name).
+    static func shareColor(_ g: SpendLedger.Group, in all: [SpendLedger.Group]) -> Color {
+        let palette = [Theme.Glows.loading.a, Theme.Glows.ready.a, Theme.Glows.image.a, Theme.Glows.thinking.a,
+                       Theme.Glows.search.b, Theme.Glows.reading.a]
+        let i = all.map(\.title).sorted().firstIndex(of: g.title) ?? 0
+        return palette[i % palette.count]
     }
 }

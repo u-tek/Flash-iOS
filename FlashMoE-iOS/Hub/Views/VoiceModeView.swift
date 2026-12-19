@@ -321,57 +321,57 @@ struct VoiceModeView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var session: VoiceSession?
 
+    private var phase: VoiceSession.Phase { session?.phase ?? .starting }
+    private var cameraOn: Bool { session?.cameraOn == true }
+
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
-            VStack(spacing: 28) {
+            Color(hex: 0x07070B).ignoresSafeArea()
+            // one soft light from above, in the colour of the moment
+            GlowSpot(color: VoiceRing.color(phase), opacity: 0.38)
+                .frame(width: 520, height: 520)
+                .offset(y: -260)
+                .id(phase)
+                .transition(.opacity)
+                .ignoresSafeArea()
+            Grain().ignoresSafeArea()
+            VStack(spacing: Theme.Space.xxl) {
                 HStack {
-                    Button { Task { await session?.toggleCamera() } } label: {
-                        Image(systemName: session?.cameraOn == true ? "video.fill" : "video").font(.title3.bold()).foregroundStyle(.white)
-                            .frame(width: 44, height: 44).background(.white.opacity(session?.cameraOn == true ? 0.3 : 0.15), in: Circle())
-                    }
-                    .accessibilityLabel(session?.cameraOn == true ? "Turn camera off" : "Show the camera what you're talking about")
-                    if session?.cameraOn == true {
-                        Button { session?.camera.flip() } label: {
-                            Image(systemName: "arrow.triangle.2.circlepath.camera").font(.title3.bold()).foregroundStyle(.white)
-                                .frame(width: 44, height: 44).background(.white.opacity(0.15), in: Circle())
-                        }
-                        .accessibilityLabel("Switch camera")
-                    }
+                    Text(statusText).monoLabel(.white.opacity(0.7))
                     Spacer()
-                    Button { session?.end(); dismiss() } label: {
-                        Image(systemName: "xmark").font(.title3.bold()).foregroundStyle(.white)
-                            .frame(width: 44, height: 44).background(.white.opacity(0.15), in: Circle())
+                    if let m = store.conversation(conversationId)?.model {
+                        Text(m.model).monoLabel(.white.opacity(0.45)).lineLimit(1)
                     }
-                    .accessibilityLabel("End voice mode")
                 }
-                .padding(.horizontal)
+                .padding(.horizontal, Theme.Space.page + Theme.Space.xs)
                 if let s = session, s.cameraOn {
                     CameraPreview(session: s.camera.session)
                         .aspectRatio(3 / 4, contentMode: .fit)
-                        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card * 2))
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous))
                         .padding(.horizontal)
                         .transition(.opacity)
                 } else {
                     Spacer()
                 }
-                Orb(phase: session?.phase ?? .starting, level: session?.level ?? 0)
-                    .frame(width: session?.cameraOn == true ? 110 : 220, height: session?.cameraOn == true ? 110 : 220)
-                    .animation(.spring, value: session?.cameraOn)
+                VoiceRing(phase: phase, level: session?.level ?? 0)
+                    .frame(width: cameraOn ? 120 : 240, height: cameraOn ? 120 : 240)
                     .onTapGesture { session?.tap() }
                     .accessibilityLabel(statusText)
+                    .accessibilityHint(phase == .listening ? "Sends now" : "Stops and listens")
                     .accessibilityAddTraits(.isButton)
-                Text(statusText).font(.headline).foregroundStyle(.white.opacity(0.85))
-                Text(caption).font(.body).foregroundStyle(.white.opacity(0.6))
-                    .multilineTextAlignment(.center).lineLimit(session?.cameraOn == true ? 2 : 5).padding(.horizontal, 28)
-                    .animation(.default, value: caption)
+                Text(caption).font(.title3.weight(.light)).foregroundStyle(.white.opacity(0.8))
+                    .multilineTextAlignment(.center).lineLimit(cameraOn ? 2 : 5).padding(.horizontal, 32)
+                    .frame(minHeight: 60, alignment: .top)
                 Spacer()
                 if let e = session?.error {
-                    Text(e).font(.footnote).foregroundStyle(.orange).multilineTextAlignment(.center).padding(.horizontal)
+                    Text(e).font(.footnote).foregroundStyle(Theme.Glows.loading.a).multilineTextAlignment(.center).padding(.horizontal)
                 }
+                controls
             }
             .padding(.vertical)
         }
+        .animation(.easeInOut(duration: 0.6), value: phase)
+        .animation(.spring, value: cameraOn)
         .preferredColorScheme(.dark)
         .alert("Allow this action?", isPresented: Binding(get: { runner.approvalRequest != nil && runner.activeConversation == conversationId },
                                                           set: { if !$0 { runner.answerApproval(false) } })) {
@@ -386,6 +386,44 @@ struct VoiceModeView: View {
             await s.start()
         }
         .onDisappear { session?.end() }
+    }
+
+    /// Camera · the big white talk button · end, on a glass bar.
+    private var controls: some View {
+        HStack(spacing: Theme.Space.l) {
+            Button { Task { await session?.toggleCamera() } } label: {
+                Image(systemName: cameraOn ? "video.fill" : "video").font(.title3)
+                    .frame(width: 54, height: 54)
+            }
+            .buttonStyle(.glass)
+            .buttonBorderShape(.circle)
+            .accessibilityLabel(cameraOn ? "Turn camera off" : "Show the camera what you're talking about")
+            if cameraOn {
+                Button { session?.camera.flip() } label: {
+                    Image(systemName: "arrow.triangle.2.circlepath.camera").font(.title3).frame(width: 54, height: 54)
+                }
+                .buttonStyle(.glass)
+                .buttonBorderShape(.circle)
+                .accessibilityLabel("Switch camera")
+            }
+            Button { session?.tap() } label: {
+                Image(systemName: phase == .listening ? "arrow.up" : "mic.fill")
+                    .font(.title2.weight(.semibold))
+                    .foregroundStyle(Color(hex: 0x0B0B10))
+                    .frame(width: 76, height: 76)
+                    .background(Color(hex: 0xF4F2F8), in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(phase == .listening ? "Send now" : "Talk")
+            Button { session?.end(); dismiss() } label: {
+                Image(systemName: "xmark").font(.title3).frame(width: 54, height: 54)
+            }
+            .buttonStyle(.glass)
+            .buttonBorderShape(.circle)
+            .accessibilityLabel("End voice mode")
+        }
+        .foregroundStyle(.white)
+        .padding(.bottom, Theme.Space.s)
     }
 
     private var statusText: String {
@@ -413,39 +451,46 @@ struct VoiceModeView: View {
     }
 }
 
-private struct Orb: View {
+/// A single ring of light in the colour of the moment (listening, thinking, speaking),
+/// brighter and a touch larger as you speak; small dots of light mark it. Redraws only when
+/// the microphone level changes, never on a timer.
+private struct VoiceRing: View {
     let phase: VoiceSession.Phase
     let level: Float
 
-    var body: some View {
-        TimelineView(.animation) { tl in
-            let t = tl.date.timeIntervalSinceReferenceDate
-            let scale: Double = switch phase {
-            case .listening: 0.82 + 0.35 * Double(level)
-            case .thinking: 0.85 + 0.04 * sin(t * 3)
-            case .speaking: 0.92 + 0.07 * sin(t * 7) * sin(t * 2.3)
-            default: 0.8
-            }
-            ZStack {
-                Circle()
-                    .fill(AngularGradient(colors: colors + [colors[0]], center: .center, angle: .degrees(t * (phase == .thinking ? 90 : 25))))
-                    .blur(radius: 18)
-                    .opacity(0.9)
-                Circle()
-                    .fill(RadialGradient(colors: [.white.opacity(0.9), colors[0].opacity(0.4)], center: .center, startRadius: 4, endRadius: 110))
-                    .scaleEffect(0.78)
-            }
-            .scaleEffect(scale)
-            .animation(.easeOut(duration: 0.12), value: level)
+    static func color(_ phase: VoiceSession.Phase) -> Color {
+        switch phase {
+        case .listening: return Theme.Glows.writing.a
+        case .thinking: return Theme.Glows.thinking.a
+        case .speaking: return Theme.Glows.loading.a
+        default: return Color(hex: 0x8A8799)
         }
     }
 
-    private var colors: [Color] {
-        switch phase {
-        case .listening: return [.cyan, .blue, .teal]
-        case .thinking: return [.purple, .indigo, .blue]
-        case .speaking: return [.mint, .green, .cyan]
-        default: return [.gray, .secondary, .gray]
+    var body: some View {
+        let c = Self.color(phase)
+        let l = phase == .listening ? Double(min(1, max(0, level))) : 0
+        ZStack {
+            GlowSpot(color: c, opacity: 0.35 + 0.3 * l).scaleEffect(1.5)
+            // the ring: a soft wide band under a thin bright line
+            Circle().stroke(c.opacity(0.35), lineWidth: 14)
+            Circle().stroke(
+                AngularGradient(colors: [c, .white.opacity(0.95), c.opacity(0.5), c], center: .center,
+                                angle: .degrees(-70)),
+                lineWidth: 2.5)
+            // three markers on the ring
+            ForEach([0.0, 132.0, 248.0], id: \.self) { deg in
+                Circle().stroke(.white.opacity(0.9), lineWidth: 1.5)
+                    .frame(width: 11, height: 11)
+                    .background(Circle().fill(c.opacity(0.6)))
+                    .offset(y: -0.5)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .rotationEffect(.degrees(deg))
+            }
+            .padding(-5)
         }
+        .scaleEffect(0.92 + 0.12 * l)
+        .animation(.easeOut(duration: 0.12), value: level)
+        .compositingGroup()
     }
 }

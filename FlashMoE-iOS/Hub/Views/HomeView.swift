@@ -27,38 +27,54 @@ struct HomeView: View {
     @State private var model: ModelRef?
     @State private var picking = false
     @State private var showSettings = false
+    @State private var showDiagnostics = false
     @State private var voiceChat: IdentifiedUUID?
     @FocusState private var typing: Bool
+    /// the screen's size: roomy unfolded (iPhone Duo's inner screen), tight folded
+    @State private var size: CGSize = .zero
 
     private let suggestions: [(String, String)] = [
-        ("newspaper", "What happened in tech this week?"),
-        ("cpu", "How do mixture-of-experts models run on a phone?"),
-        ("fork.knife", "A quick dinner with chicken, rice and spinach"),
-        ("airplane", "Plan 3 days in Tokyo on a budget"),
+        ("News", "What happened in tech this week?"),
+        ("Learn", "How do mixture-of-experts models run on a phone?"),
+        ("Cook", "A quick dinner with chicken, rice and spinach"),
+        ("Travel", "Plan 3 days in Tokyo on a budget"),
     ]
+
+    private var wide: Bool { size.width >= Theme.Size.wide }
+    /// the outer screen folded, or any short phone screen
+    private var tight: Bool { size.height > 0 && (size.height < 640 || size.width < 380) }
 
     var body: some View {
         NavigationStack(path: $path) {
-            VStack(spacing: 0) {
-                Spacer(minLength: Theme.Space.xxl)
-                Wordmark()
-                Spacer(minLength: Theme.Space.xxl)
-                if input.isEmpty && pending.isEmpty { suggestionList }
+            ScrollView {
+                VStack(alignment: .leading, spacing: tight ? Theme.Space.xl : Theme.Space.xxxl) {
+                    VStack(alignment: .leading, spacing: Theme.Space.m) {
+                        Text(whereItRuns).monoLabel()
+                        Text("What’s on your mind?")
+                            .font(wide ? Font.system(size: 48, weight: .light) : tight ? Font.system(size: 30, weight: .light) : Theme.Typography.display)
+                            .tracking(-1)
+                            .foregroundStyle(Theme.Palette.text)
+                    }
+                    ModeSwitch(selection: $mode, modes: [.search, .chat, .research, .image], compact: tight)
+                    if input.isEmpty && pending.isEmpty { suggestionList }
+                }
+                .padding(.horizontal, Theme.Space.page + Theme.Space.xs)
+                .padding(.top, tight ? Theme.Space.l : wide ? 72 : 44)
+                .readableWidth(640)
             }
-            .frame(maxWidth: .infinity)
-            .readableWidth()
-            .contentShape(Rectangle())
-            .onTapGesture { typing = false }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollDismissesKeyboard(.interactively)
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
             .safeAreaInset(edge: .bottom) {
                 Composer(text: $input, attachments: $pending, mode: $mode,
-                         modes: [.search, .chat, .research, .image],
+                         modes: [.search, .chat, .research, .image], layout: .home,
                          modelLabel: providers.label(model ?? providers.resolvedDefault()), onModel: { picking = true },
                          allowsAttachments: mode != .search, focus: $focus,
                          isRunning: false, focused: $typing,
                          canSend: mode == .search || !runner.isRunning,
                          onSend: send, onStop: {},
                          onVoice: runner.isRunning ? nil : startVoice)
-                    .readableWidth()
+                    .readableWidth(680)
             }
             .screenBackground()
             .toolbar {
@@ -81,10 +97,12 @@ struct HomeView: View {
         }
         .sheet(isPresented: $picking) { ModelPickerView(selection: $model) }
         .sheet(isPresented: $showSettings) { SettingsView() }
+        .sheet(isPresented: $showDiagnostics) { NavigationStack { DiagnosticsView() } }
         .fullScreenCover(item: $voiceChat) { VoiceModeView(conversationId: $0.id) }
         .onAppear {
             if model == nil { model = providers.resolvedDefault() }
             if UIDemo.scene == "settings" { showSettings = true }
+            if UIDemo.scene == "diagnostics" { DiagnosticsCenter.shared.seedDemoBenchmarks(); showDiagnostics = true }
             if UIDemo.scene == "answer", path.isEmpty {
                 let s = AnswerSession()
                 s.turns = [UIDemo.answerTurn()]
@@ -97,29 +115,19 @@ struct HomeView: View {
     }
 
     private var suggestionList: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(suggestions, id: \.1) { item in
-                let (symbol, text) = item
-                Button { input = text; mode = .search; send() } label: {
-                    HStack(spacing: Theme.Space.m) {
-                        Image(systemName: symbol)
-                            .font(Theme.Typography.meta)
-                            .foregroundStyle(Theme.Palette.textTertiary)
-                            .frame(width: 20)
-                        Text(text)
-                            .font(Theme.Typography.secondary)
-                            .foregroundStyle(Theme.Palette.textSecondary)
-                            .multilineTextAlignment(.leading)
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.vertical, Theme.Space.m)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
+        VStack(spacing: Theme.Space.s) {
+            ForEach(suggestions.prefix(tight ? 2 : wide ? 4 : 3), id: \.1) { item in
+                SuggestionRow(tag: item.0, text: item.1) { input = item.1; mode = .search; send() }
             }
         }
-        .padding(.horizontal, Theme.Space.page + Theme.Space.s)
-        .padding(.bottom, Theme.Space.m)
+    }
+
+    /// "ON YOUR PHONE · PRIVATE" or "CLOUD · OPENAI": over the greeting.
+    private var whereItRuns: String {
+        guard let ref = model ?? providers.resolvedDefault() else { return "Pick a model to start" }
+        if ref.providerId == ProviderStore.onDeviceId { return "On your phone · private" }
+        if let p = providers.provider(ref.providerId), p.kind == .appleIntelligence { return "On your phone · Apple" }
+        return "Cloud · \(providers.provider(ref.providerId)?.name ?? "model")"
     }
 
     private func send() {

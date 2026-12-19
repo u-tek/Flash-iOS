@@ -195,6 +195,7 @@ struct ModelListView: View {
                 }
             }
         }
+        .screenBackground()
         .navigationTitle("Flash-MoE")
         .toolbar {
             ToolbarItem(placement: .automatic) {

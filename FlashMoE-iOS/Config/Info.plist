@@ -3,6 +3,11 @@
 <plist version="1.0">
 <dict>
 	<!-- Merged with the keys Xcode generates (GENERATE_INFOPLIST_FILE = YES). -->
+	<!-- Doto (OFL): the dot-matrix digits of live readouts (Theme.Typography.dots) -->
+	<key>UIAppFonts</key>
+	<array>
+		<string>Doto-Bold.ttf</string>
+	</array>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>FMGitSHA</key>

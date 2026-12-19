@@ -34,17 +34,45 @@ struct HubChatView: View {
 
     private var modelLabel: String { providers.label(conversation?.model ?? providers.resolvedDefault()) }
 
+    /// The ask box's glow: what the model is doing while it works, red after an error,
+    /// otherwise the mode's colour.
+    private var composerGlow: Theme.Glow {
+        if isActive {
+            switch activity.phase {
+            case .loading: return Theme.Glows.loading
+            case .reading: return Theme.Glows.reading
+            case .thinking: return Theme.Glows.thinking
+            case .writing: return Theme.Glows.writing
+            case nil:
+                // cloud models report no phase: thinking until words arrive
+                let last = conversation?.messages.last
+                return last?.role == .assistant && !(last?.text.isEmpty ?? true) ? Theme.Glows.writing : Theme.Glows.thinking
+            }
+        }
+        if let last = conversation?.messages.last, last.role == .assistant, last.error != nil { return Theme.Glows.error }
+        return mode.glow
+    }
+
+    /// The dot on the model chip: the state while it works, green when ready.
+    private var stateColor: Color {
+        if isActive { return composerGlow.a }
+        if let last = conversation?.messages.last, last.role == .assistant, last.error != nil { return Theme.Glows.error.a }
+        return Theme.Glows.ready.a
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             messagesList
             if isActive {
                 // what the model is doing: loading, reading (with progress), thinking, writing
-                ModelActivityBar(activity: activity, fallback: activity.phase == nil ? runner.status : nil)
+                ModelActivityBar(activity: activity, fallback: activity.phase == nil ? runner.status : nil,
+                                 glow: composerGlow)
+                    .readableWidth()
                     .animation(.snappy, value: activity.phase)
             }
-            Composer(text: $input, attachments: $pending, mode: $mode,
+            Composer(text: $input, attachments: $pending, mode: $mode, layout: .chat,
                      placeholder: (conversation?.messages.isEmpty ?? true) || mode != .chat ? nil : "Ask a follow-up…",
-                     modelLabel: modelLabel, onModel: { showModelPicker = true },
+                     glow: composerGlow,
                      isRunning: isActive, focused: $focused,
                      canSend: !runner.isRunning || isActive,
                      onSend: send, onStop: { runner.stop() },
@@ -175,8 +203,19 @@ struct HubChatView: View {
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .principal) {
-            Text(conversation?.title ?? "Chat").font(Theme.Typography.meta.weight(.semibold))
-                .foregroundStyle(Theme.Palette.text).lineLimit(1)
+            // the model, with a dot in the colour of what it's doing; tap to change it
+            Button { showModelPicker = true } label: {
+                HStack(spacing: Theme.Space.s) {
+                    GlowDot(color: stateColor, size: 7)
+                    Text(modelLabel).font(Theme.Typography.meta.weight(.medium)).foregroundStyle(Theme.Palette.text)
+                        .lineLimit(1)
+                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(Theme.Palette.textSecondary)
+                }
+                .padding(.horizontal, Theme.Space.xs)
+            }
+            .accessibilityLabel("Model: \(modelLabel)")
+            .accessibilityHint("Changes the model for this chat")
         }
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
@@ -218,45 +257,34 @@ private struct EmptyChatView: View {
     let modelLabel: String
     let onPick: () -> Void
     let onSuggestion: (String) -> Void
-    private let suggestions = [
-        "Explain how mixture-of-experts models work, simply",
-        "Write a single-file HTML game I can play with taps",
-        "Plan a 3-day trip with a budget table",
-        "Draw an SVG of a cat in a spaceship",
+    private let suggestions: [(String, String)] = [
+        ("Learn", "Explain how mixture-of-experts models work, simply"),
+        ("Build", "Write a single-file HTML game I can play with taps"),
+        ("Plan", "Plan a 3-day trip with a budget table"),
+        ("Draw", "Draw an SVG of a cat in a spaceship"),
     ]
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.xl) {
-            Wordmark().frame(maxWidth: .infinity).padding(.top, 70)
-            Button(action: onPick) {
-                HStack(spacing: Theme.Space.xs) {
-                    Text(modelLabel)
-                    Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
-                }
-                .font(Theme.Typography.meta)
-                .foregroundStyle(Theme.Palette.textSecondary)
-            }
-            .buttonStyle(.plain)
-            .frame(maxWidth: .infinity)
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(suggestions, id: \.self) { s in
-                    Button { onSuggestion(s) } label: {
-                        HStack(spacing: Theme.Space.m) {
-                            Image(systemName: "arrow.up.right").font(Theme.Typography.meta)
-                                .foregroundStyle(Theme.Palette.textTertiary)
-                            Text(s).font(Theme.Typography.secondary).foregroundStyle(Theme.Palette.text)
-                                .multilineTextAlignment(.leading)
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.vertical, Theme.Space.m)
-                        .contentShape(Rectangle())
+        VStack(alignment: .leading, spacing: Theme.Space.xxl) {
+            VStack(alignment: .leading, spacing: Theme.Space.m) {
+                Button(action: onPick) {
+                    HStack(spacing: Theme.Space.xs) {
+                        Text("New chat · \(modelLabel)").monoLabel()
+                        Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
+                            .foregroundStyle(Theme.Palette.textSecondary)
                     }
-                    .buttonStyle(.plain)
-                    Hairline()
+                }
+                .buttonStyle(.plain)
+                Text("What’s on your mind?").font(Theme.Typography.display).tracking(-1)
+                    .foregroundStyle(Theme.Palette.text)
+            }
+            .padding(.top, 56)
+            VStack(spacing: Theme.Space.s) {
+                ForEach(suggestions, id: \.1) { item in
+                    SuggestionRow(tag: item.0, text: item.1) { onSuggestion(item.1) }
                 }
             }
-            .padding(.top, Theme.Space.xxl)
         }
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -314,6 +342,15 @@ enum AskMode: String, CaseIterable, Identifiable {
         case .image: return "Image"
         }
     }
+    /// its name in the composer's + menu
+    var menuName: String {
+        switch self {
+        case .search: return "Search the web"
+        case .chat: return "Chat"
+        case .research: return "Deep research"
+        case .image: return "Create image"
+        }
+    }
     var symbol: String {
         switch self {
         case .search: return "magnifyingglass"
@@ -332,27 +369,47 @@ enum AskMode: String, CaseIterable, Identifiable {
     }
     var color: Color {
         switch self {
-        case .search, .chat: return Theme.Palette.accent
+        case .search: return Theme.Palette.searchMode
+        case .chat: return Theme.Palette.accent
         case .research: return Theme.Palette.researchMode
         case .image: return Theme.Palette.imageMode
         }
     }
+    /// the ask box's glow while nothing is running
+    var glow: Theme.Glow {
+        switch self {
+        case .search: return Theme.Glows.search
+        case .chat: return Theme.Glows.chat
+        case .research: return Theme.Glows.research
+        case .image: return Theme.Glows.image
+        }
+    }
 }
 
-/// The ask box: the question on top, a row of choices under it (mode, attachments,
-/// model) and the send / voice button. Its look is `askBox()` in Components.
+/// The ask box. Two layouts:
+/// - `.home`: the question on top and a row under it (+ menu, where Search looks, the
+///   model, voice and send). The mode is picked with the `ModeSwitch` above it.
+/// - `.chat`: one line (+ menu, the question, mic / send); the model is in the bar.
+///   Deep research and Create image are in the + menu and show as a chip while on.
+/// The glow behind it is `glow` (what's happening), or the mode's colour at rest.
+/// Its look is `askBox()` and `askBarBackdrop()` in Components.
 struct Composer: View {
+    enum Layout { case home, chat }
+
     @Binding var text: String
     @Binding var attachments: [Attachment]
     @Binding var mode: AskMode
     var modes: [AskMode] = [.chat, .research, .image]
+    var layout: Layout = .chat
     var placeholder: String? = nil
-    /// the model's name on its chip; tapping it calls onModel
+    /// the model's name on its chip (home layout); tapping it calls onModel
     var modelLabel: String? = nil
     var onModel: (() -> Void)? = nil
     var allowsAttachments = true
-    /// where Search looks (web, news, offline library…); shown in the mode menu when given
+    /// where Search looks (web, news, offline library…); a chip while Search is on
     var focus: Binding<AnswerFocus>? = nil
+    /// what's happening (Theme.Glows); nil = the mode's colour
+    var glow: Theme.Glow? = nil
     @AppStorage(PrivacyShieldSettings.enabledKey) private var shieldOn = false
     let isRunning: Bool
     var focused: FocusState<Bool>.Binding
@@ -368,69 +425,45 @@ struct Composer: View {
     @State private var dictation = Dictation()
 
     private var isEmpty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachments.isEmpty }
+    private var baseMode: AskMode { modes.first ?? .chat }
+    /// a mode picked from the + menu (chat layout) shows as a chip in the box
+    private var modeChip: AskMode? { layout == .chat && mode != baseMode ? mode : nil }
 
     private var prompt: String {
         if dictation.isRecording { return "Listening…" }
-        if let placeholder { return placeholder }
         switch mode {
-        case .search: return "Ask anything…"
-        case .chat: return "Ask anything…"
         case .research: return "What should I research?"
         case .image: return "Describe a picture"
+        default: return placeholder ?? (layout == .chat ? "Message…" : "Ask anything…")
         }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.m) {
-            if !attachments.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack {
-                        ForEach(attachments) { a in
-                            AttachmentChip(attachment: a)
-                                .overlay(alignment: .topTrailing) {
-                                    Button { attachments.removeAll { $0.id == a.id } } label: {
-                                        Image(systemName: "xmark.circle.fill").symbolRenderingMode(.palette)
-                                            .foregroundStyle(.white, .black.opacity(0.6))
-                                    }
-                                    .offset(x: 4, y: -4)
-                                }
-                        }
-                    }
-                    .padding(.top, Theme.Space.xs)
+            if modeChip != nil || !attachments.isEmpty { chipsRow }
+            switch layout {
+            case .home:
+                field.padding(.horizontal, Theme.Space.xs)
+                HStack(spacing: Theme.Space.s) {
+                    plusMenu
+                    if let focus, mode == .search { focusChip(focus) }
+                    if let modelLabel, let onModel { modelChip(modelLabel, onModel) }
+                    Spacer(minLength: 0)
+                    trailingButtons
                 }
-            }
-            TextField(prompt, text: $text, axis: .vertical)
-                .lineLimit(1...8)
-                .font(Theme.Typography.body)
-                .foregroundStyle(Theme.Palette.text)
-                .focused(focused)
-                .padding(.horizontal, Theme.Space.xs)
-            HStack(spacing: Theme.Space.s) {
-                if modes.count > 1 || focus != nil { modeMenu }
-                if allowsAttachments { attachMenu }
-                if let modelLabel, let onModel {
-                    Button(action: onModel) {
-                        HStack(spacing: Theme.Space.xxs) {
-                            Text(modelLabel).lineLimit(1)
-                            Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
-                        }
-                        .font(Theme.Typography.meta)
-                        .foregroundStyle(Theme.Palette.textSecondary)
-                        .padding(.horizontal, Theme.Space.s).frame(height: Theme.Size.iconButton)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Model: \(modelLabel)")
+            case .chat:
+                HStack(alignment: .bottom, spacing: Theme.Space.xs) {
+                    plusMenu
+                    field.padding(.vertical, 8).padding(.leading, Theme.Space.xxs)
+                    trailingButtons
                 }
-                Spacer(minLength: 0)
-                trailingButtons
             }
         }
-        .askBox()
+        .askBox(compact: layout == .chat)
         .padding(.horizontal, Theme.Space.m)
         .padding(.bottom, Theme.Space.s)
-        .askBarBackdrop()
-        .onAppear { if !modes.contains(mode) { mode = modes.first ?? .chat } }
+        .askBarBackdrop(glow ?? mode.glow)
+        .onAppear { if !modes.contains(mode) { mode = baseMode } }
         .photosPicker(isPresented: $showPhotos, selection: $photoItems, maxSelectionCount: 6, matching: .images)
         .onChange(of: photoItems) {
             let items = photoItems
@@ -471,75 +504,134 @@ struct Composer: View {
         }
     }
 
-    /// Search / Chat / Research / Image, plus the privacy shield.
-    private var modeMenu: some View {
+    private var field: some View {
+        TextField(prompt, text: $text, axis: .vertical)
+            .lineLimit(1...8)
+            .font(Theme.Typography.body)
+            .foregroundStyle(Theme.Palette.text)
+            .focused(focused)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The mode picked from the menu (tap to turn it off) and the attachments.
+    private var chipsRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: Theme.Space.s) {
+                if let m = modeChip {
+                    Button { withAnimation(.snappy) { mode = baseMode } } label: {
+                        HStack(spacing: Theme.Space.xs) {
+                            Image(systemName: m.symbol).imageScale(.small)
+                            Text(m.menuName)
+                            Image(systemName: "xmark").font(.caption2.weight(.semibold))
+                        }
+                        .font(Theme.Typography.chip.weight(.medium))
+                        .foregroundStyle(m.color)
+                        .padding(.horizontal, Theme.Space.m).frame(height: 30)
+                        .background(m.color.opacity(0.14), in: Capsule())
+                        .overlay(Capsule().strokeBorder(m.color.opacity(0.35)))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(m.menuName) is on")
+                    .accessibilityHint("Turns it off")
+                }
+                ForEach(attachments) { a in
+                    AttachmentChip(attachment: a)
+                        .overlay(alignment: .topTrailing) {
+                            Button { attachments.removeAll { $0.id == a.id } } label: {
+                                Image(systemName: "xmark.circle.fill").symbolRenderingMode(.palette)
+                                    .foregroundStyle(.white, .black.opacity(0.6))
+                            }
+                            .offset(x: 4, y: -4)
+                            .accessibilityLabel("Remove \(a.displayName)")
+                        }
+                }
+            }
+            .padding(.top, Theme.Space.xs)
+            .padding(.horizontal, layout == .chat ? Theme.Space.s : 0)
+        }
+    }
+
+    /// + : Deep research, Create image (chat), photos, camera, files, audio, privacy.
+    private var plusMenu: some View {
         Menu {
-            if modes.count > 1 {
-                Picker("Mode", selection: $mode) {
-                    ForEach(modes) { m in
-                        Label { Text(m.name); Text(m.detail) } icon: { Image(systemName: m.symbol) }.tag(m)
+            if layout == .chat {
+                let extra = modes.filter { $0 != baseMode }
+                if !extra.isEmpty {
+                    Section {
+                        ForEach(extra) { m in
+                            Toggle(isOn: Binding(get: { mode == m }, set: { mode = $0 ? m : baseMode })) {
+                                Label { Text(m.menuName); Text(m.detail) } icon: { Image(systemName: m.symbol) }
+                            }
+                        }
                     }
                 }
             }
-            if let focus, mode == .search {
-                Divider()
-                Picker("Look in", selection: focus) {
-                    ForEach(AnswerFocus.allCases) { f in Label(f.rawValue, systemImage: f.symbol).tag(f) }
+            if allowsAttachments {
+                Section {
+                    Button("Photos", systemImage: "photo.on.rectangle") { showPhotos = true }
+                    Button("Camera", systemImage: "camera") { showCamera = true }
+                    Button("Files", systemImage: "folder") { showFiles = true }
+                    Button("Record audio", systemImage: "waveform.badge.mic") { showRecorder = true }
                 }
             }
-            Divider()
-            Toggle(isOn: $shieldOn) { Label("Privacy shield (cloud models)", systemImage: "checkmark.shield") }
+            Section {
+                Toggle(isOn: $shieldOn) { Label("Privacy shield (cloud models)", systemImage: "checkmark.shield") }
+            }
         } label: {
-            HStack(spacing: Theme.Space.xs) {
-                if let f = focus?.wrappedValue, mode == .search, f != .web {
-                    Image(systemName: f.symbol)
-                    Text(f.rawValue)
-                } else {
-                    Image(systemName: mode.symbol)
-                    Text(mode.name)
-                }
-            }
-            .font(Theme.Typography.meta.weight(.medium))
-            .foregroundStyle(mode.color)
-            .padding(.horizontal, Theme.Space.m).frame(height: Theme.Size.iconButton)
-            .background(mode.color.opacity(0.12), in: Capsule())
+            Image(systemName: "plus")
+                .font(.system(size: 17, weight: .regular))
+                .foregroundStyle(Theme.Palette.text)
+                .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton)
+                .background(Theme.Palette.surface, in: Circle())
+                .contentShape(Circle())
         }
-        .accessibilityLabel("Mode: \(mode.name)")
+        .accessibilityLabel(layout == .chat ? "More: research, images, attachments" : "Attach")
     }
 
-    private var attachMenu: some View {
+    /// Where Search looks: Web, News, Academic, Offline…
+    private func focusChip(_ focus: Binding<AnswerFocus>) -> some View {
         Menu {
-            Button("Photos", systemImage: "photo.on.rectangle") { showPhotos = true }
-            Button("Camera", systemImage: "camera") { showCamera = true }
-            Button("Files", systemImage: "folder") { showFiles = true }
-            Button("Record audio", systemImage: "waveform.badge.mic") { showRecorder = true }
+            Picker("Look in", selection: focus) {
+                ForEach(AnswerFocus.allCases) { f in Label(f.rawValue, systemImage: f.symbol).tag(f) }
+            }
         } label: {
-            Image(systemName: "paperclip")
-                .font(Theme.Typography.secondary.weight(.medium))
-                .foregroundStyle(Theme.Palette.textSecondary)
-                .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton)
-                .contentShape(Rectangle())
+            Chip(text: focus.wrappedValue.rawValue, symbol: focus.wrappedValue.symbol)
         }
-        .accessibilityLabel("Attach")
+        .accessibilityLabel("Look in: \(focus.wrappedValue.rawValue)")
+    }
+
+    private func modelChip(_ label: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: Theme.Space.xs) {
+                Text(label).lineLimit(1)
+                Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
+            }
+            .font(Theme.Typography.chip)
+            .foregroundStyle(Theme.Palette.textSecondary)
+            .padding(.horizontal, Theme.Space.m + 1).frame(height: 32)
+            .background(Theme.Palette.surface, in: Capsule())
+            .overlay(Capsule().strokeBorder(Theme.Palette.hairline))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Model: \(label)")
     }
 
     @ViewBuilder
     private var trailingButtons: some View {
         if isRunning {
-            Button(action: onStop) { RoundIcon(symbol: "stop.fill", fill: Theme.Palette.text, foreground: Theme.Palette.background) }
+            Button(action: onStop) { RoundIcon.prominent("stop.fill") }
                 .accessibilityLabel("Stop")
         } else if isEmpty {
             Button {
                 dictation.toggle { text = $0 }
             } label: {
-                Image(systemName: dictation.isRecording ? "waveform" : "mic")
-                    .font(Theme.Typography.secondary.weight(.medium))
-                    .foregroundStyle(dictation.isRecording ? Theme.Palette.danger : Theme.Palette.textSecondary)
+                RoundIcon.plain(dictation.isRecording ? "waveform" : "mic",
+                                color: dictation.isRecording ? Theme.Palette.danger : Theme.Palette.textSecondary)
                     .symbolEffect(.variableColor, isActive: dictation.isRecording)
-                    .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton)
-                    .contentShape(Rectangle())
+                    .contentShape(Circle())
             }
-            .accessibilityLabel("Dictate")
+            .accessibilityLabel(dictation.isRecording ? "Stop dictating" : "Dictate")
             if let onVoice, !dictation.isRecording, mode == .chat || mode == .search {
                 Button(action: onVoice) { RoundIcon.prominent("waveform") }
                     .accessibilityLabel("Voice mode")

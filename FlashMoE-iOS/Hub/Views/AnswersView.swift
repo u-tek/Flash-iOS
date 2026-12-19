@@ -27,6 +27,18 @@ struct AnswerThreadView: View {
     @State private var savedId: UUID?
     @FocusState private var typing: Bool
 
+    /// The ask box's glow: searching, reading pages, writing; red after an error.
+    private var glow: Theme.Glow {
+        guard let t = session.turns.last else { return Theme.Glows.search }
+        if t.error != nil { return Theme.Glows.error }
+        switch t.phase {
+        case .searching: return Theme.Glows.search
+        case .reading: return Theme.Glows.reading
+        case .writing: return Theme.Glows.writing
+        case .done: return Theme.Glows.search
+        }
+    }
+
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -47,13 +59,13 @@ struct AnswerThreadView: View {
             }
         }
         .safeAreaInset(edge: .bottom) {
-            Composer(text: $input, attachments: $noAttachments, mode: $mode, modes: [.search],
+            Composer(text: $input, attachments: $noAttachments, mode: $mode, modes: [.search], layout: .home,
                      placeholder: "Ask a follow-up…",
                      modelLabel: providers.label(model ?? providers.resolvedDefault()), onModel: { picking = true },
-                     allowsAttachments: false, focus: $focus,
+                     allowsAttachments: false, focus: $focus, glow: glow,
                      isRunning: session.isRunning, focused: $typing, canSend: true,
                      onSend: { ask(input) }, onStop: { session.stop() })
-                .readableWidth()
+                .readableWidth(680)
         }
         .screenBackground()
         .navigationBarTitleDisplayMode(.inline)
@@ -134,14 +146,11 @@ private struct TurnView: View {
                 .textSelection(.enabled)
             if !turn.sources.isEmpty { SourcesSection(sources: turn.sources, onOpen: onOpen) }
             if turn.phase != .done && turn.answer.isEmpty {
-                HStack(spacing: Theme.Space.s) {
-                    ProgressView().controlSize(.small)
-                    Text(status).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary)
-                }
+                StatusPill(label: status, glow: turn.phase == .reading ? Theme.Glows.reading : Theme.Glows.search)
             }
             if !turn.answer.isEmpty {
                 VStack(alignment: .leading, spacing: Theme.Space.m) {
-                    SectionLabel(title: "Answer", symbol: "sparkle")
+                    SectionLabel(title: "Answer", dot: turn.phase == .done ? Theme.Glows.ready.a : Theme.Glows.writing.a)
                     MarkdownView(text: ChatSources.linkCitations(turn.answer, turn.sources))
                         .environment(\.openURL, OpenURLAction { url in onOpen(url); return .handled })
                     if turn.phase == .done { actions }
@@ -168,7 +177,7 @@ private struct TurnView: View {
             Spacer(minLength: Theme.Space.s)
             if !turn.model.isEmpty {
                 Text("\(turn.model) · \(turn.sources.filter(\.read).count) \(turn.focus == .offline ? "articles" : "pages")")
-                    .font(Theme.Typography.tiny).foregroundStyle(Theme.Palette.textTertiary).lineLimit(1)
+                    .monoLabel(Theme.Palette.textTertiary).lineLimit(1)
             }
         }
         .padding(.leading, -Theme.Space.s)
@@ -177,10 +186,10 @@ private struct TurnView: View {
     private var status: String {
         switch turn.phase {
         case .searching:
-            if turn.focus == .offline { return "Looking in your offline library…" }
-            return "Searching \(turn.focus == .web ? "the web" : turn.focus.rawValue)…"
-        case .reading: return "Reading \(min(turn.sources.count, 5)) \(turn.focus == .offline ? "articles" : "pages")…"
-        case .writing: return "Writing the answer…"
+            if turn.focus == .offline { return "Searching your library" }
+            return "Searching \(turn.focus == .web ? "the web" : turn.focus.rawValue)"
+        case .reading: return "Reading \(min(turn.sources.count, 5)) \(turn.focus == .offline ? "articles" : "pages")"
+        case .writing: return "Writing"
         case .done: return ""
         }
     }

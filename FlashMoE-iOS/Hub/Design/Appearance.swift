@@ -14,10 +14,10 @@ final class Appearance {
     enum Accent: String, CaseIterable, Identifiable {
         case system, blue, indigo, purple, pink, red, orange, green, teal, graphite
         var id: String { rawValue }
-        var name: String { self == .system ? "Default (teal)" : rawValue.capitalized }
+        var name: String { self == .system ? "Default (orchid)" : rawValue.capitalized }
         var color: Color {
             switch self {
-            case .system: return Theme.Palette.teal
+            case .system: return Theme.Palette.orchid
             case .blue: return .blue
             case .indigo: return .indigo
             case .purple: return .purple
@@ -88,6 +88,8 @@ final class Appearance {
     var font: FontStyle { didSet { save("font", font.rawValue) } }
     var messageStyle: MessageStyle { didSet { save("messageStyle", messageStyle.rawValue) } }
     var compact: Bool { didSet { UserDefaults.standard.set(compact, forKey: "hub.look.compact") } }
+    /// the coloured light behind the ask box and status (Theme.Glows); off = plain page
+    var glows: Bool { didSet { UserDefaults.standard.set(!glows, forKey: "hub.look.noGlow") } }
 
     private init() {
         func read(_ k: String) -> String { UserDefaults.standard.string(forKey: "hub.look.\(k)") ?? "" }
@@ -97,12 +99,13 @@ final class Appearance {
         font = FontStyle(rawValue: read("font")) ?? .standard
         messageStyle = MessageStyle(rawValue: read("messageStyle")) ?? .heading
         compact = UserDefaults.standard.bool(forKey: "hub.look.compact")
+        glows = !UserDefaults.standard.bool(forKey: "hub.look.noGlow")
     }
 
     private func save(_ key: String, _ value: String) { UserDefaults.standard.set(value, forKey: "hub.look.\(key)") }
 
     func reset() {
-        accent = .system; scheme = .system; textSize = .system; font = .standard; messageStyle = .heading; compact = false
+        accent = .system; scheme = .system; textSize = .system; font = .standard; messageStyle = .heading; compact = false; glows = true
     }
 }
 

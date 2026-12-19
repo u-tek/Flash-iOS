@@ -32,9 +32,9 @@ struct ModelPickerView: View {
                                 }
                             }
                         } header: {
-                            HStack {
-                                Image(systemName: icon(p.kind))
-                                Text(p.name)
+                            HStack(spacing: Theme.Space.s) {
+                                Image(systemName: icon(p.kind)).font(.caption)
+                                Text(p.name).monoLabel()
                             }
                         } footer: {
                             if p.kind == .appleIntelligence, let why = AppleIntelligence.unavailableReason { Text(why) }
@@ -46,6 +46,7 @@ struct ModelPickerView: View {
                     Button("Add an AI provider…", systemImage: "plus.circle") { showSettings = true }
                 }
             }
+            .screenBackground()
             .searchable(text: $search, prompt: "Search models")
             .navigationTitle("Model")
             .navigationBarTitleDisplayMode(.inline)
@@ -77,8 +78,9 @@ struct ModelPickerView: View {
         } label: {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(p.kind == .appleIntelligence ? "Apple Intelligence" : m).foregroundStyle(.primary)
-                    if p.favoriteModels.contains(m) { Text("Favorite").font(.caption2).foregroundStyle(.secondary) }
+                    Text(p.kind == .appleIntelligence ? "Apple Intelligence" : m).font(Theme.Typography.rowTitle)
+                        .foregroundStyle(Theme.Palette.text)
+                    if p.favoriteModels.contains(m) { Text("Favorite").monoLabel(Theme.Palette.textTertiary) }
                     if p.kind == .onDevice, let local = providers.localModels.first(where: { $0.name == m }) {
                         HStack(spacing: Theme.Space.xs) {
                             TagPill(text: local.engine.label)
@@ -88,11 +90,14 @@ struct ModelPickerView: View {
                     }
                 }
                 Spacer()
-                if selection == ref { Image(systemName: "checkmark").foregroundStyle(.tint) }
+                if selection == ref {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.Palette.accent)
+                        .accessibilityLabel("Selected")
+                }
             }
         }
         .swipeActions {
-            Button(providers.defaultModel == ref ? "Default" : "Make default") { providers.defaultModel = ref }.tint(.blue)
+            Button(providers.defaultModel == ref ? "Default" : "Make default") { providers.defaultModel = ref }.tint(Theme.Palette.accent)
         }
     }
 

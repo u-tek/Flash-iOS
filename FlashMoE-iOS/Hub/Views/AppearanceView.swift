@@ -62,6 +62,7 @@ struct AppearanceView: View {
                 }
                 .pickerStyle(.segmented)
                 Toggle("Compact spacing", isOn: $look.compact)
+                Toggle("Coloured glow", isOn: $look.glows)
             } header: { Text("Chat") }
 
             Section {
@@ -70,6 +71,7 @@ struct AppearanceView: View {
                 Text("Want something these options can't do? Every colour, size and spacing lives in one file (Hub/Design/Theme.swift), so a bigger restyle is a small change.")
             }
         }
+        .screenBackground()
         .navigationTitle("Appearance")
         .navigationBarTitleDisplayMode(.inline)
     }

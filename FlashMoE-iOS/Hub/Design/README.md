@@ -11,22 +11,46 @@ touches a screen.
   are the Theme's.
 - **Components.swift**: shared pieces built from Theme. Change one and every screen
   using it changes:
-  - page: `screenBackground()`, `readableWidth()`, `pageRow()`, `Hairline`
-  - ask box: `askBox()` (the raised box `Composer` sits in), `RoundIcon`, `Chip`
-  - answers: `SectionLabel` ("Sources", "Answer", "Related"), `SourcesSection` /
-    `SourceCard` / `Favicon`, `RelatedSection`, `ActionIcon` (share, copy, rewrite…),
-    `linkSheet()` (opens a tapped link)
-  - other: `Wordmark`, `card()`, `userBubble()`, `fieldStyle()`, `TagPill`, `FitBadge`,
+  - page: `screenBackground()`, `readableWidth()`, `pageRow()`, `Hairline`, `monoLabel()`
+  - ask box: `askBox()` (Liquid Glass), `askBarBackdrop(glow)` (the page fade plus the
+    glow behind it), `RoundIcon`, `Chip`, `ModeSwitch` (Search / Chat / Research / Image)
+  - light: `GlowSpot` (one soft spot), `GlowField` (two, behind the ask box), `GlowDot`,
+    `Grain` (still film grain), `StatusPill` + `GlowBar` (what the model is doing)
+  - answers: `SectionLabel` ("SOURCES · 6", "ANSWER", "RELATED"), `SourcesSection` /
+    `SourceCard` / `Favicon`, `StepsLine`, `RelatedSection`, `SuggestionRow`, `ActionIcon`,
+    `linkSheet()`
+  - readouts: `HaloGauge` (dark dial in a colour halo), `RingGauge` + `GaugeRail` (rings on
+    a dark rail), `ReadoutTile`, `FitBadge`, `TagPill`
+  - other: `Wordmark`, `card()`, `outlinedCard()`, `userBubble()`, `fieldStyle()`,
     `ErrorNotice`, `ProgressRow`
+
+## The look: Aurora
+
+Night page (#0B0B10; Polar Mist #EDF4FE in light mode), one Orchid accent, soft coloured
+light where something is happening. The glow behind the ask box follows the model:
+loading (ember), reading the prompt (rose), thinking (violet), writing (tide), error (red),
+and the mode's colour at rest (`Theme.Glows`, chosen in `HubChatView.composerGlow` and
+`AnswerThreadView.glow`). Glows are gradients, never blur filters, and nothing animates on
+its own: a colour change cross-fades once (not at all with Reduce Motion), so the GPU stays
+free for the model. Settings → Appearance → Coloured glow turns them off.
+
+Type: system font, light weights for big titles and thin numerals for figures, small
+uppercase mono labels (`monoLabel()`), and Doto dot-matrix digits for live readouts
+(`Theme.Typography.dots`, bundled in Resources/Fonts, OFL).
+
+iPhone Duo: unfolded (≥ 600 pt) gets the sidebar and split views, wider columns
+(`readableWidth`) and a bigger greeting; folded or small screens get the mode switch
+without names, fewer suggestions and a tab bar that tucks away while scrolling.
 
 ## The screens
 
-- **Home** (`Hub/Views/HomeView.swift`): wordmark, suggestions, the ask box with
-  Search / Chat / Research / Image.
+- **Home** (`Hub/Views/HomeView.swift`): where the model runs, a greeting, the mode
+  switch, suggestions and the ask box.
 - **Answer thread** (`AnswersView.swift`): question as a title, sources, "Answer",
   actions, related questions, follow-up box. Saved to the Library as a chat.
-- **Chat** (`HubChatView.swift` + `MessageView.swift`): same layout for chats; web
-  sources found by the model's searches show above its answer.
+- **Chat** (`HubChatView.swift` + `MessageView.swift`): the model (with a state dot) in
+  the bar, a one-line ask box whose + menu has Deep research, Create image, photos,
+  camera, files and audio; the status pill above it while the model works.
 - **Library** (`HubRootView.swift`): your threads and projects.
 
 Screens use Theme / Components rather than literal colours or numbers, and keep layout

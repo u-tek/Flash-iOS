@@ -91,6 +91,7 @@ struct LibraryView: View {
                     }
                 }
             }
+            .screenBackground()
             .navigationTitle("Library")
             .toolbar {
                 ToolbarItem(placement: .principal) {

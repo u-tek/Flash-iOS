@@ -66,7 +66,7 @@ struct MessageView: View {
             if !sources.isEmpty {
                 SourcesSection(sources: sources) { openURL = $0 }
             }
-            if showsAnswerLabel { SectionLabel(title: "Answer", symbol: "sparkle") }
+            if showsAnswerLabel { SectionLabel(title: "Answer", dot: isStreaming ? Theme.Glows.writing.a : Theme.Glows.ready.a) }
             VStack(alignment: .leading, spacing: Theme.Space.s) {
                 ForEach(Array(groupedParts.enumerated()), id: \.offset) { _, part in
                     partView(part)
@@ -164,9 +164,7 @@ struct MessageView: View {
                 rateButton(up: false)
             }
             Spacer(minLength: Theme.Space.s)
-            Text(metaLine).lineLimit(1)
-                .font(Theme.Typography.tiny)
-                .foregroundStyle(Theme.Palette.textTertiary)
+            Text(metaLine).lineLimit(1).monoLabel(Theme.Palette.textTertiary)
         }
         .padding(.leading, -Theme.Space.s)
     }
@@ -214,32 +212,60 @@ struct MessageView: View {
     }
 }
 
+/// The model's thinking, folded into a pill ("Thinking…" while it runs, then "Thought
+/// process"); tap to read it.
 struct ReasoningView: View {
     let text: String
     let isStreaming: Bool
     @State private var expanded = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: Theme.Space.m) {
             Button { withAnimation(.snappy) { expanded.toggle() } } label: {
-                HStack(spacing: Theme.Space.s) {
-                    Image(systemName: "brain")
-                    Text(isStreaming ? "Thinking…" : "Thought process")
-                    Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption2)
+                HStack(spacing: Theme.Space.s + 2) {
+                    ThoughtDot()
+                    Text(isStreaming ? "Thinking…" : "Thought process").font(Theme.Typography.meta)
+                        .foregroundStyle(Theme.Palette.text)
+                    Text(words).monoLabel(Theme.Palette.textTertiary)
+                    Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
+                        .foregroundStyle(Theme.Palette.textSecondary)
+                        .rotationEffect(.degrees(expanded ? 180 : 0))
                 }
-                .font(Theme.Typography.meta.weight(.medium))
-                .foregroundStyle(Theme.Palette.textSecondary)
+                .padding(.leading, Theme.Space.s).padding(.trailing, Theme.Space.l)
+                .frame(height: 36)
+                .background(Theme.Palette.surfaceSubtle, in: Capsule())
+                .overlay(Capsule().strokeBorder(Theme.Palette.hairline))
+                .contentShape(Capsule())
             }
             .buttonStyle(.plain)
+            .accessibilityHint(expanded ? "Hides the thinking" : "Shows the thinking")
             if expanded || isStreaming {
                 Text(expanded ? text : String(text.suffix(280)))
                     .font(Theme.Typography.meta)
                     .foregroundStyle(Theme.Palette.textSecondary)
                     .textSelection(.enabled)
                     .padding(.leading, Theme.Space.m)
-                    .overlay(alignment: .leading) { Rectangle().fill(Theme.Palette.hairline).frame(width: 2) }
+                    .overlay(alignment: .leading) { Rectangle().fill(Theme.Palette.hairlineStrong).frame(width: 2) }
             }
         }
+    }
+
+    private var words: String {
+        let n = text.split(whereSeparator: \.isWhitespace).count
+        return n >= 1000 ? String(format: "%.1fk words", Double(n) / 1000) : "\(n) words"
+    }
+}
+
+/// A small iridescent dot: the mark for the model's thinking. Still, no animation.
+struct ThoughtDot: View {
+    var size: CGFloat = 22
+    var body: some View {
+        Circle()
+            .fill(AngularGradient(colors: [Color(hex: 0x8B6CFF), Color(hex: 0x2ED3C6), Color(hex: 0xFF4FA3),
+                                           Color(hex: 0xFFD27A), Color(hex: 0x8B6CFF)], center: .center))
+            .frame(width: size, height: size)
+            .overlay(Circle().strokeBorder(.white.opacity(0.25), lineWidth: 0.5))
+            .accessibilityHidden(true)
     }
 }
 
@@ -338,19 +364,30 @@ struct GeneratedImageView: View {
     }
 }
 
-/// A made page (artifact) in a message: tap to open.
+/// A made page (artifact) in a message: tap to open. A card lit from its left.
 struct ArtifactRow: View {
     let title: String
     var body: some View {
         HStack(spacing: Theme.Space.m) {
-            Image(systemName: "macwindow").foregroundStyle(Theme.Palette.accent)
-            Text(title).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text).lineLimit(1)
+            Image(systemName: "macwindow").font(.body.weight(.regular)).foregroundStyle(Theme.Palette.text)
+                .frame(width: 34, height: 34)
+                .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.small + 2, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text).lineLimit(1)
+                Text("Page · tap to open").monoLabel(Theme.Palette.textTertiary)
+            }
             Spacer(minLength: 0)
-            Image(systemName: "chevron.right").font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textTertiary)
+            Image(systemName: "arrow.up.right").font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textTertiary)
         }
-        .padding(Theme.Space.m)
+        .padding(Theme.Space.m + 2)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .card(Theme.Palette.elevated, radius: Theme.Radius.card)
+        .background {
+            ZStack(alignment: .leading) {
+                Theme.Palette.card
+                GlowSpot(color: Theme.Glows.chat.a, opacity: 0.4).frame(width: 160, height: 120).offset(x: -60)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+        }
         .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.Palette.hairline))
     }
 }

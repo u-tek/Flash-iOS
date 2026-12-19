@@ -710,3 +710,17 @@ final class MetricSubscriber: NSObject, MXMetricManagerSubscriber, @unchecked Se
         DiagnosticsCenter.shared.loadMetricKitSummary()
     }
 }
+
+extension DiagnosticsCenter {
+    /// Sample benchmark runs for the screenshot mode (UIDemo); not saved.
+    func seedDemoBenchmarks() {
+        guard benchmarks.isEmpty else { return }
+        let speeds = [9.8, 11.2, 10.6, 12.4, 11.9, 11.4]
+        benchmarks = speeds.enumerated().map { i, v in
+            BenchmarkResult(date: Date().addingTimeInterval(Double(i - speeds.count) * 3600), model: "Qwen4 35B",
+                            maxTokens: 128, tokensGenerated: 128, decodeTokPerSec: v, ttftMs: 420 + Double(i) * 12,
+                            wallSeconds: 12, peakFootprintMB: 5400, minAvailableMB: 6100, limitMB: 11800, ioSplit: 1,
+                            thermalAtEnd: "nominal", sample: "Sample run")
+        }
+    }
+}

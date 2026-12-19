@@ -4,6 +4,7 @@
  */
 
 import SwiftUI
+import Charts
 #if canImport(UIKit)
 import UIKit
 #endif
@@ -20,6 +21,9 @@ struct DiagnosticsView: View {
 
     var body: some View {
         List {
+            Section { readouts }
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 8, trailing: 16))
             Section {
                 Button {
                     copyReport()
@@ -30,7 +34,7 @@ struct DiagnosticsView: View {
                         .frame(maxWidth: .infinity, alignment: .center)
                         .padding(.vertical, 6)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.glassProminent)
                 .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
             } footer: {
                 Text("Copies a plain-text report: device, memory limits, entitlements, benchmarks, errors and a log tail.")
@@ -142,6 +146,7 @@ struct DiagnosticsView: View {
                 }
             }
         }
+        .screenBackground()
         .navigationTitle("Diagnostics")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -151,6 +156,119 @@ struct DiagnosticsView: View {
                 Button("Done") { dismiss() }
             }
         }
+    }
+
+    // MARK: readouts
+
+    /// Speed on a halo dial, memory / storage / heat on a dark rail of rings, and the
+    /// speed of recent benchmarks with their average.
+    private var readouts: some View {
+        let last = diag.benchmarks.last
+        let m = diag.memory
+        return VStack(spacing: Theme.Space.l) {
+            HStack(alignment: .center, spacing: Theme.Space.l) {
+                HaloGauge(label: "Speed", value: last.map { String(format: "%.1f", $0.decodeTokPerSec) } ?? "–",
+                          unit: "tok/s", fraction: last.map { min(1, $0.decodeTokPerSec / 30) })
+                    .frame(maxWidth: 220)
+                VStack(alignment: .leading, spacing: Theme.Space.s) {
+                    HStack(spacing: Theme.Space.s) {
+                        GlowDot(color: stateColor, size: 7)
+                        Text(stateText).monoLabel(Theme.Palette.text)
+                    }
+                    Text(mbShort(m.availableMB)).font(Theme.Typography.figure).foregroundStyle(Theme.Palette.text)
+                        .monospacedDigit()
+                    Text("free of \(mbShort(m.limitMB)) this app may use").font(Theme.Typography.meta)
+                        .foregroundStyle(Theme.Palette.textSecondary)
+                    if let b = last {
+                        Text(String(format: "First word in %.0f ms", b.ttftMs)).font(Theme.Typography.meta)
+                            .foregroundStyle(Theme.Palette.textTertiary)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            GaugeRail {
+                RingGauge(fraction: m.limitMB > 0 ? m.footprintMB / m.limitMB : 0, color: Theme.Glows.reading.a,
+                          symbol: "memorychip", label: "Memory used")
+                RingGauge(fraction: diskUsed, color: Theme.Glows.search.a, symbol: "internaldrive", label: "Storage used")
+                RingGauge(fraction: heat.0, color: heat.0 > 0.5 ? Theme.Glows.error.a : Theme.Glows.ready.a,
+                          symbol: "thermometer.medium", caption: heat.1, label: "Heat")
+                RingGauge(fraction: Double(min(diag.memoryWarnings, 5)) / 5, color: Theme.Glows.loading.a,
+                          symbol: "exclamationmark.triangle", caption: "\(diag.memoryWarnings)", label: "Memory warnings")
+            }
+            if diag.benchmarks.count >= 2 { speedChart }
+        }
+    }
+
+    /// Recent benchmark speeds, with a dashed line at their average.
+    private var speedChart: some View {
+        let runs = Array(diag.benchmarks.suffix(12).enumerated())
+        let avg = runs.map(\.element.decodeTokPerSec).reduce(0, +) / Double(max(runs.count, 1))
+        return VStack(alignment: .leading, spacing: Theme.Space.s) {
+            HStack {
+                Text("Recent runs").monoLabel()
+                Spacer()
+                Text(String(format: "avg %.1f tok/s", avg)).monoLabel(Theme.Palette.textTertiary)
+            }
+            Chart {
+                ForEach(runs, id: \.offset) { i, b in
+                    LineMark(x: .value("Run", i), y: .value("tok/s", b.decodeTokPerSec))
+                        .interpolationMethod(.catmullRom)
+                        .foregroundStyle(Theme.Palette.text)
+                        .lineStyle(StrokeStyle(lineWidth: 1.2))
+                    PointMark(x: .value("Run", i), y: .value("tok/s", b.decodeTokPerSec))
+                        .symbolSize(18)
+                        .foregroundStyle(Theme.Palette.text)
+                }
+                RuleMark(y: .value("Average", avg))
+                    .lineStyle(StrokeStyle(lineWidth: 0.8, dash: [3, 4]))
+                    .foregroundStyle(Theme.Palette.textTertiary)
+            }
+            .chartXAxis(.hidden)
+            .chartYAxis { AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) }
+            .frame(height: 110)
+        }
+        .padding(Theme.Space.l)
+        .background(Theme.Palette.card, in: RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous).strokeBorder(Theme.Palette.hairline))
+    }
+
+    private var stateText: String {
+        switch engine.state {
+        case .generating: return "Running"
+        case .loading: return "Loading"
+        case .ready: return "Ready"
+        default: return "No model loaded"
+        }
+    }
+
+    private var stateColor: Color {
+        switch engine.state {
+        case .generating: return Theme.Glows.writing.a
+        case .loading: return Theme.Glows.loading.a
+        case .ready: return Theme.Glows.ready.a
+        default: return Theme.Palette.textTertiary
+        }
+    }
+
+    private var diskUsed: Double {
+        let v = try? URL(fileURLWithPath: NSHomeDirectory())
+            .resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeTotalCapacityKey])
+        guard let total = v?.volumeTotalCapacity, total > 0, let free = v?.volumeAvailableCapacityForImportantUsage else { return 0 }
+        return 1 - Double(free) / Double(total)
+    }
+
+    private var heat: (Double, String) {
+        switch ProcessInfo.processInfo.thermalState {
+        case .nominal: return (0.25, "Cool")
+        case .fair: return (0.5, "Warm")
+        case .serious: return (0.75, "Hot")
+        case .critical: return (1, "Too hot")
+        @unknown default: return (0, "?")
+        }
+    }
+
+    private func mbShort(_ v: Double) -> String {
+        v >= 1024 ? String(format: "%.1f GB", v / 1024) : String(format: "%.0f MB", v)
     }
 
     private func row(_ label: String, _ value: String) -> some View {

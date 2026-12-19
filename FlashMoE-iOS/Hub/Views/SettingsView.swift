@@ -89,6 +89,7 @@ struct SettingsView: View {
                     Text("API keys are stored in this iPhone's Keychain and sent only to the provider they belong to.")
                 }
             }
+            .screenBackground()
             .navigationTitle("Settings")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .confirmationDialog("Delete all chats?", isPresented: $confirmDeleteAll, titleVisibility: .visible) {
@@ -122,6 +123,7 @@ struct AddProviderView: View {
                 Text("Most providers give you an API key in their web console. Usage is billed to your account with them.")
             }
         }
+        .screenBackground()
         .navigationTitle("Add provider")
         .sheet(item: $preset) { p in
             NavigationStack { ProviderSetupView(preset: p, onDone: { dismiss() }) }
@@ -351,6 +353,7 @@ struct ToolsSettingsView: View {
                 Text("Facts the AI saved when you asked it to remember something. They're added to every chat. Swipe to delete.")
             }
         }
+        .screenBackground()
         .navigationTitle("Tools")
         .onAppear { memories = MemoryStore.items }
     }
@@ -377,6 +380,7 @@ struct MCPSettingsView: View {
                 Text("MCP servers give the AI more tools (GitHub, calendars, smart home, databases…). Use the server's Streamable HTTP URL, and a token if it needs one.")
             }
         }
+        .screenBackground()
         .navigationTitle("MCP servers")
         .sheet(isPresented: $adding) { NavigationStack { MCPAddServerView() } }
         .refreshable { await mcp.connectAll() }

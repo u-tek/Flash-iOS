@@ -114,6 +114,7 @@ struct ModelBrowserView: View {
                 Text("Only needed for gated or private repos (for example Llama or Gemma). Kept in the Keychain.")
             }
         }
+        .screenBackground()
         .navigationTitle("Hugging Face")
         .searchable(text: $query, prompt: "Search models, or paste a repo link")
         .onSubmit(of: .search) { runSearch() }

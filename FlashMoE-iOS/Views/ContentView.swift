@@ -38,6 +38,7 @@ struct ContentView: View {
         }
         .tint(Theme.Palette.accent)
         .tabViewStyle(.sidebarAdaptable)   // a sidebar on wide screens (iPhone Duo unfolded)
+        .tabBarMinimizeBehavior(.onScrollDown)   // the glass tab bar tucks away while reading
         .background(WideScreenTraits())
         .fullScreenCover(item: $voiceChat) { VoiceModeView(conversationId: $0.id) }
         .onChange(of: router.pending, initial: true) { handleRoute() }
