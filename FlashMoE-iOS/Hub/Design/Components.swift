@@ -338,6 +338,7 @@ struct SourcesSection: View {
             }
             .contentMargins(.horizontal, Theme.Space.page, for: .scrollContent)
             .padding(.horizontal, -Theme.Space.page)
+            .clipped()   // a scroller at the screen's edge otherwise draws into the safe area
         }
     }
 }

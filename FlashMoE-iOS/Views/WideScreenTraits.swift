@@ -8,6 +8,12 @@ import UIKit
 struct WideScreenTraits: UIViewRepresentable {
     final class Probe: UIView {
         static var demoStart: Date?
+
+        /// The size class this app set, or nil. (Reading `traitOverrides.horizontalSizeClass`
+        /// before one is set throws, which crashed the app the moment the Duo unfolded.)
+        static func override(of root: UIViewController) -> UIUserInterfaceSizeClass? {
+            root.traitOverrides.contains(UITraitHorizontalSizeClass.self) ? root.traitOverrides.horizontalSizeClass : nil
+        }
         override func layoutSubviews() {
             super.layoutSubviews()
             guard UIDevice.current.userInterfaceIdiom == .phone, let w = window, let root = w.rootViewController else { return }
@@ -20,14 +26,14 @@ struct WideScreenTraits: UIViewRepresentable {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.setNeedsLayout() }
                 }
                 wide = Date().timeIntervalSince(Self.demoStart ?? Date()) >= 3
-                if root.traitOverrides.horizontalSizeClass != (wide ? .regular : .compact) {
+                if Self.override(of: root) != (wide ? .regular : .compact) {
                     root.traitOverrides.horizontalSizeClass = wide ? .regular : .compact
                     UIDemo.note("unfold: \(wide ? "wide" : "folded") at \(Int(s.width))x\(Int(s.height))")
                 }
                 return
             }
             if wide {
-                if root.traitOverrides.horizontalSizeClass != .regular { root.traitOverrides.horizontalSizeClass = .regular }
+                if Self.override(of: root) != .regular { root.traitOverrides.horizontalSizeClass = .regular }
             } else if root.traitOverrides.contains(UITraitHorizontalSizeClass.self) {
                 root.traitOverrides.remove(UITraitHorizontalSizeClass.self)
             }
