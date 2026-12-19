@@ -103,6 +103,7 @@ jobs:
           # Wide: the iPhone Duo simulator if Xcode has one (else an iPad stands in for it unfolded).
           # Best effort: a phone-only run still publishes.
           set +e
+          lim() { perl -e 'alarm shift; exec @ARGV' "$@"; }   # each simctl call gets a time limit
           pad=""
           read -r wruntime wtype < <(python3 ../tools/ci/pick_sim.py wide < "$RUNNER_TEMP/sims.json")
           if [ -n "$wtype" ]; then
@@ -111,24 +112,26 @@ jobs:
           fi
           if [ -n "$pad" ]; then
             xcrun simctl boot "$pad"
-            xcrun simctl bootstatus "$pad" -b
+            lim 300 xcrun simctl bootstatus "$pad" -b
             xcrun simctl status_bar "$pad" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3
             xcrun simctl install "$pad" "$app" || echo "::warning::install on the wide simulator failed"
             xcrun simctl ui "$pad" appearance dark
             # a foldable has more than one display: list them, then shoot each
-            xcrun simctl io "$pad" enumerate 2>&1 | head -40
-            displays=$(xcrun simctl io "$pad" enumerate 2>/dev/null | python3 -c "
+            lim 20 xcrun simctl io "$pad" enumerate > "$RUNNER_TEMP/displays.txt" 2>&1
+            head -40 "$RUNNER_TEMP/displays.txt"
+            displays=$(python3 -c "
           import re,sys
           t=sys.stdin.read()
           names=sorted(set(re.findall(r'(?im)^\\s*(?:display|name)\\s*[:=]\\s*\"?([A-Za-z0-9_-]+)', t)))
-          print(' '.join(names))")
+          print(' '.join(names))" < "$RUNNER_TEMP/displays.txt")
             echo "displays: ${displays:-none listed}"
             for scene in $WIDE_SCENES; do
-              xcrun simctl launch --terminate-running-process "$pad" "$BUNDLE" -uiDemo "$scene" > /dev/null || echo "::warning::launch $scene failed"
+              lim 60 xcrun simctl launch --terminate-running-process "$pad" "$BUNDLE" -uiDemo "$scene" > /dev/null || echo "::warning::launch $scene failed"
               sleep 9
-              xcrun simctl io "$pad" screenshot "shots/ui-$scene-wide-dark.png" 2>&1 | tail -2
+              lim 30 xcrun simctl io "$pad" screenshot "shots/ui-$scene-wide-dark.png" 2>&1 | tail -2
               for d in internal external $displays; do
-                xcrun simctl io "$pad" screenshot --display="$d" "shots/ui-$scene-wide-$d-dark.png" > /dev/null 2>&1 && echo "  display $d ok"
+                lim 30 xcrun simctl io "$pad" screenshot --display="$d" "shots/ui-$scene-wide-$d-dark.png" 2>&1 | tail -1
+                [ -s "shots/ui-$scene-wide-$d-dark.png" ] && echo "  display $d ok"
               done
               echo "captured $scene wide"
             done
