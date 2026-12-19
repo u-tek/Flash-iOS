@@ -346,7 +346,7 @@ struct NavRail: View {
 
 /// While a model works, a black band grows out of the Dynamic Island: a dot in the state's
 /// colour on the left, the speed or progress on the right. iOS doesn't say where the island
-/// is, so it's placed from the window's top safe area (59–62 pt on island phones, the island
+/// is, so it's placed from the screen's top safe area (59–62 pt on island phones, the island
 /// 48 pt above it) and only shown in portrait on those.
 struct IslandStatus: View {
     @Environment(ChatRunner.self) private var runner
@@ -358,7 +358,10 @@ struct IslandStatus: View {
 
     var body: some View {
         GeometryReader { g in
-            let top = Self.windowTopInset
+            // where this view starts on screen plus the safe area it still overlaps: the
+            // screen's top inset, whichever way the overlay was laid out
+            let origin = g.frame(in: .global).minY
+            let top = origin + g.safeAreaInsets.top
             let hasIsland = UIDevice.current.userInterfaceIdiom == .phone && top >= 59 && top <= 70 && g.size.height > g.size.width
             let on = hasIsland && (activity.phase != nil || runner.isRunning)
             if hasIsland {
@@ -376,18 +379,11 @@ struct IslandStatus: View {
                 .frame(width: on ? Self.islandWidth + Self.side * 2 : Self.islandWidth, height: Self.islandHeight)
                 .background(Capsule().fill(.black))
                 .opacity(on ? 1 : 0)
-                .position(x: g.size.width / 2, y: (top - 48) + Self.islandHeight / 2)
+                .position(x: g.size.width / 2, y: (top - 48) + Self.islandHeight / 2 - origin)
                 .animation(.smooth(duration: 0.35), value: on)
                 .accessibilityHidden(true)
             }
         }
-        .ignoresSafeArea()
         .allowsHitTesting(false)
-    }
-
-    /// The key window's top safe area (the view's own is 0 once it ignores the safe area).
-    private static var windowTopInset: CGFloat {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        return scenes.compactMap(\.keyWindow).first?.safeAreaInsets.top ?? 0
     }
 }
