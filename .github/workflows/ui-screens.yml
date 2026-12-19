@@ -77,19 +77,12 @@ jobs:
       - name: Screenshots
         working-directory: FlashMoE-iOS
         run: |
-          runtime=$(xcrun simctl list runtimes -j | python3 -c "import json,sys; r=[x for x in json.load(sys.stdin)['runtimes'] if x['platform']=='iOS' and x['isAvailable']]; print(r[-1]['identifier'])")
-          # newest iPhone Pro that this runtime can run (a brand-new type may not be)
-          udid=""
-          for t in $(xcrun simctl list devicetypes -j | python3 -c "
-          import json,sys
-          import re
-          ds=[d for d in json.load(sys.stdin)['devicetypes'] if d['name'].startswith('iPhone') and 'Pro' in d['name'] and 'Max' not in d['name']]
-          ds.sort(key=lambda d: int((re.search(r'iPhone (\\d+)', d['name']) or [0, 0])[1]), reverse=True)
-          print(' '.join(d['identifier'] for d in ds))"); do
-            udid=$(xcrun simctl create shots "$t" "$runtime" 2>/dev/null) && { echo "runtime $runtime, device $t"; break; }
-            udid=""
-          done
-          [ -n "$udid" ] || { echo "::error::no iPhone Pro simulator works with $runtime"; exit 1; }
+          xcrun simctl list -j runtimes devicetypes > "$RUNNER_TEMP/sims.json"
+          python3 ../tools/ci/pick_sim.py list < "$RUNNER_TEMP/sims.json"
+          read -r runtime devtype < <(python3 ../tools/ci/pick_sim.py phone < "$RUNNER_TEMP/sims.json")
+          [ -n "$devtype" ] || { echo "::error::no iPhone Pro simulator"; exit 1; }
+          echo "phone: $runtime $devtype"
+          udid=$(xcrun simctl create shots "$devtype" "$runtime")
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b
           xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
@@ -111,14 +104,11 @@ jobs:
           # Best effort: a phone-only run still publishes.
           set +e
           pad=""
-          for t in $(xcrun simctl list devicetypes -j | python3 -c "
-          import json,sys
-          ds=[d for d in json.load(sys.stdin)['devicetypes'] if d['name'].startswith('iPad')]
-          ds.sort(key=lambda d: (0 if 'mini' in d['name'] else 1))
-          print(' '.join(d['identifier'] for d in ds))"); do
-            pad=$(xcrun simctl create wide "$t" "$runtime" 2>/dev/null) && { echo "wide device $t"; break; }
-            pad=""
-          done
+          read -r wruntime wtype < <(python3 ../tools/ci/pick_sim.py wide < "$RUNNER_TEMP/sims.json")
+          if [ -n "$wtype" ]; then
+            echo "wide: $wruntime $wtype"
+            pad=$(xcrun simctl create wide "$wtype" "$wruntime")
+          fi
           if [ -n "$pad" ]; then
             xcrun simctl boot "$pad"
             xcrun simctl bootstatus "$pad" -b
@@ -132,7 +122,7 @@ jobs:
               echo "captured $scene wide"
             done
           else
-            echo "no iPad simulator works with $runtime; skipped the wide shots"
+            echo "no wide simulator; skipped the wide shots"
           fi
           set -e
           ls -la shots
