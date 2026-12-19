@@ -182,7 +182,8 @@ private struct TurnView: View {
             ActionIcon(symbol: "arrow.clockwise", label: "Ask again") { onAsk(turn.question) }
             Spacer(minLength: Theme.Space.s)
             if !turn.model.isEmpty {
-                Text("\(turn.model) · \(turn.sources.filter(\.read).count) \(turn.focus == .offline ? "articles" : "pages")")
+                // the model is at the top of the screen; just what it read
+                Text("\(turn.sources.filter(\.read).count) \(turn.focus == .offline ? "articles" : "pages") read")
                     .monoLabel(Theme.Palette.textTertiary).lineLimit(1)
             }
         }

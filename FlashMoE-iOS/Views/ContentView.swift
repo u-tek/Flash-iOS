@@ -22,7 +22,9 @@ struct ContentView: View {
                 // iPhone Duo unfolded: the pages on the left, the rail on the screen's right edge
                 HStack(spacing: 0) {
                     HomeView()
+                        .frame(minWidth: 0, maxWidth: .infinity)
                     NavRail(onNewChat: { router.newChat() })
+                        .layoutPriority(1)
                 }
                 .background(Theme.Palette.background.ignoresSafeArea())
                 .ignoresSafeArea(edges: .trailing)

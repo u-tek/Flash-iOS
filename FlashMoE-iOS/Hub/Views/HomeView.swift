@@ -17,6 +17,7 @@ struct HomeView: View {
     @Environment(ChatRunner.self) private var runner
     @Environment(AppRouter.self) private var router
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.verticalSizeClass) private var verticalClass
 
     @State private var input = ""
     @State private var pending: [Attachment] = []
@@ -34,9 +35,8 @@ struct HomeView: View {
     @State private var size: CGSize = .zero
 
     private var wide: Bool { size.width >= Theme.Size.wide }
-    /// the Duo's outer screen folded (narrow), or a very short space (landscape). The height
-    /// is what's left above the ask box, about 600 pt on a 6.3" phone.
-    private var tight: Bool { size.height > 0 && (size.height < 460 || size.width < 380) }
+    /// the Duo's outer screen folded (narrow), or a phone on its side
+    private var tight: Bool { verticalClass == .compact || (size.width > 0 && size.width < 380) }
     private var currentModel: ModelRef? { model ?? providers.resolvedDefault() }
 
     var body: some View {
