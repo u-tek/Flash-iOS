@@ -1,27 +1,28 @@
 /*
- * HubRootView.swift — the Library: your chats and answers (and projects), and the open one.
+ * HubRootView.swift — Chats: your chats and answers (and projects). It opens over Home;
+ * tapping a thread opens it on top.
  */
 
 import SwiftUI
 import HubKit
 
-struct HubRootView: View {
+struct ChatListView: View {
     @Environment(ConversationStore.self) private var store
     @Environment(ProviderStore.self) private var providers
     @Environment(ProjectStore.self) private var projects
-    @Binding var selection: UUID?
+    let onOpen: (UUID) -> Void
+    /// a new empty chat stays listed until you leave it
+    @State private var selection: UUID?
     @State private var currentProject: UUID?
     @State private var editingProject: UUID?
     @State private var naming = false
     @State private var projectName = ""
-    @State private var showSettings = false
     @State private var search = ""
     @State private var renaming: Conversation?
     @State private var renameText = ""
 
     var body: some View {
-        NavigationSplitView {
-            List(selection: $selection) {
+            List {
                 if let p = projects.project(currentProject) {
                     Section { ProjectHeader(project: p) { editingProject = p.id } }
                 } else if search.isEmpty {
@@ -63,34 +64,21 @@ struct HubRootView: View {
                                            description: Text("Your searches and chats show up here. Ask something on Home, or tap the pencil."))
                 }
             }
-            .searchable(text: $search, prompt: "Search your threads")
-            .navigationTitle(projects.project(currentProject)?.name ?? "Library")
+            .searchable(text: $search, prompt: "Search your chats")
+            .navigationTitle(projects.project(currentProject)?.name ?? "Chats")
+            .navigationBarBackButtonHidden(currentProject != nil)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    if currentProject != nil {
+                if currentProject != nil {
+                    ToolbarItem(placement: .topBarLeading) {
                         Button { currentProject = nil; selection = nil } label: { Image(systemName: "chevron.backward") }
                             .accessibilityLabel("All chats")
-                    } else {
-                        Button { showSettings = true } label: { Image(systemName: "gearshape") }
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { newChat() } label: { Image(systemName: "square.and.pencil") }
+                        .accessibilityLabel("New chat")
                 }
             }
-        } detail: {
-            if let id = selection, store.conversation(id) != nil {
-                NavigationStack { HubChatView(conversationId: id).id(id) }
-            } else {
-                ContentUnavailableView {
-                    Label("Pick a thread", systemImage: "sparkle")
-                } actions: {
-                    Button("New chat") { newChat() }.buttonStyle(.prominent)
-                }
-                .screenBackground()
-            }
-        }
-        .sheet(isPresented: $showSettings) { SettingsView() }
         .sheet(item: Binding(get: { editingProject.map(IdentifiedUUID.init) }, set: { editingProject = $0?.id })) { item in
             ProjectEditorView(projectId: item.id) { if currentProject == item.id { currentProject = nil; selection = nil } }
         }
@@ -119,9 +107,11 @@ struct HubRootView: View {
 
     @ViewBuilder
     private func threadRow(_ c: Conversation) -> some View {
-                    NavigationLink(value: c.id) {
+                    Button { selection = c.id; onOpen(c.id) } label: {
                         LibraryRow(conversation: c, preview: preview(c), model: providers.label(c.model))
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                     .pageRow()
                     .swipeActions(edge: .trailing) {
                         Button(role: .destructive) { delete(c.id) } label: { Label("Delete", systemImage: "trash") }
@@ -200,11 +190,14 @@ struct HubRootView: View {
                 $0.projectId = project?.id
             }
             selection = empty.id
+            onOpen(empty.id)
             return
         }
-        selection = store.create(model: project?.model ?? providers.resolvedDefault(),
-                                 toolsEnabled: UserDefaults.standard.object(forKey: HubSettings.toolsDefaultKey) as? Bool ?? true,
-                                 projectId: project?.id)
+        let id = store.create(model: project?.model ?? providers.resolvedDefault(),
+                              toolsEnabled: UserDefaults.standard.object(forKey: HubSettings.toolsDefaultKey) as? Bool ?? true,
+                              projectId: project?.id)
+        selection = id
+        onOpen(id)
     }
 
     private func delete(_ id: UUID) {
@@ -213,13 +206,13 @@ struct HubRootView: View {
     }
 }
 
-/// "December" — a big thin month name over its threads, with how many.
+/// "December" — the month's name, solid, over its threads, with how many.
 private struct MonthHeader: View {
     let title: String
     let count: Int
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(title).font(title == "Pinned" ? Theme.Typography.numeral : Theme.Typography.month).tracking(-1.2)
+            Text(title).font(Theme.Typography.groupTitle).tracking(-0.5)
                 .foregroundStyle(Theme.Palette.text)
             Spacer(minLength: 0)
             Text("\(count) \(count == 1 ? "thread" : "threads")").monoLabel(Theme.Palette.textTertiary)

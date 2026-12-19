@@ -13,6 +13,8 @@ struct MessageView: View {
     /// Web pages the answer drew on (from the web_search results before it).
     var sources: [AnswerSource] = []
     var isStreaming: Bool = false
+    /// the last message: only it shows Share / Copy / Rewrite under it
+    var isLatest = false
     var onPreview: ((String, String) -> Void)? = nil
     var onRegenerate: (() -> Void)? = nil
     /// Ask again with a model picked for this one reply.
@@ -76,7 +78,7 @@ struct MessageView: View {
                 }
                 if let err = message.error { ErrorNotice(text: err) }
             }
-            if !isStreaming { footer }
+            if !isStreaming && isLatest { footer }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .environment(\.openURL, OpenURLAction { url in
@@ -86,11 +88,14 @@ struct MessageView: View {
         })
         .linkSheet($openURL)
         .contextMenu {
-            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }
-            if let onRegenerate { Button("Regenerate", systemImage: "arrow.clockwise", action: onRegenerate) }
-            if let onRegenerateWith { Button("Regenerate with another model…", systemImage: "arrow.up.arrow.down.circle", action: onRegenerateWith) }
-            if let onBranch { Button("Branch from here", systemImage: "arrow.triangle.branch", action: onBranch) }
-            Button("Read aloud", systemImage: "speaker.wave.2") { Speech.shared.speak(message.text) }
+            Section(metaLine) {
+                Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }
+                if !message.text.isEmpty { ShareLink(item: message.text) { Label("Share", systemImage: "square.and.arrow.up") } }
+                if let onRegenerate { Button("Regenerate", systemImage: "arrow.clockwise", action: onRegenerate) }
+                if let onRegenerateWith { Button("Regenerate with another model…", systemImage: "arrow.up.arrow.down", action: onRegenerateWith) }
+                if let onBranch { Button("Branch from here", systemImage: "arrow.triangle.branch", action: onBranch) }
+                Button("Read aloud", systemImage: "speaker.wave.2") { Speech.shared.speak(message.text) }
+            }
         }
     }
 
@@ -159,37 +164,17 @@ struct MessageView: View {
                 ActionIcon(symbol: "doc.on.doc", label: "Copy") { UIPasteboard.general.string = message.text }
             }
             if let onRegenerate { ActionIcon(symbol: "arrow.clockwise", label: "Rewrite", action: onRegenerate) }
-            if message.error == nil, let label = message.modelLabel, label != "Image" {
-                rateButton(up: true)
-                rateButton(up: false)
-            }
-            Spacer(minLength: Theme.Space.s)
-            Text(metaLine).lineLimit(1).monoLabel(Theme.Palette.textTertiary)
+            Spacer(minLength: 0)
         }
         .padding(.leading, -Theme.Space.s)
     }
 
+    /// The model and its speed, at the top of the long-press menu.
     private var metaLine: String {
         var bits: [String] = []
         if let label = message.modelLabel { bits.append(label) }
         if let tps = message.tokensPerSecond, tps > 0 { bits.append(String(format: "%.1f tok/s", tps)) }
         return bits.joined(separator: " · ")
-    }
-
-    /// Thumbs for your leaderboard (Settings → Your model leaderboard).
-    private func rateButton(up: Bool) -> some View {
-        let chosen = ModelRatings.shared.vote(for: message.id) == up
-        let icon = up ? "hand.thumbsup" : "hand.thumbsdown"
-        return Button { ModelRatings.shared.setVote(up, message: message) } label: {
-            Image(systemName: chosen ? icon + ".fill" : icon)
-                .font(Theme.Typography.secondary)
-                .foregroundStyle(chosen ? AnyShapeStyle(Theme.Palette.accent) : AnyShapeStyle(Theme.Palette.textSecondary))
-                .frame(minWidth: 32, minHeight: 32)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(up ? "Good answer" : "Bad answer")
-        .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 
     // MARK: tool message (only images are shown; text results show under the call)

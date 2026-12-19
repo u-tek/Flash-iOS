@@ -295,7 +295,7 @@ struct RecordingDetailView: View {
                     Button("Transcribe again", systemImage: "arrow.clockwise") { store.transcribe(r.id) }
                         .disabled(store.transcribing[r.id] != nil)
                     Button("Delete", systemImage: "trash", role: .destructive) { player.stop(); store.delete(r.id); dismiss() }
-                } label: { Image(systemName: "ellipsis.circle") }
+                } label: { Image(systemName: "ellipsis") }
             }
         }
         .alert("Rename", isPresented: $renaming) {

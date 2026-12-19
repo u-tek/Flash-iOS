@@ -101,8 +101,7 @@ struct ModelDownloadRow: View {
                           systemImage: availability == .missing ? "nosign" : "arrow.down.circle.fill")
                         .font(.subheadline.weight(.medium))
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(.blue)
+                .buttonStyle(.prominent)
                 .disabled(availability == .missing)
             }
         }

@@ -16,6 +16,8 @@ struct ImageStudioView: View {
     @Environment(ConversationStore.self) private var store
     @State private var diffusion = LocalDiffusion.shared
     @State private var downloads = DownloadManager.shared
+    /// shown on its own (its own stack), or opened over Home
+    var standalone = true
 
     @AppStorage("studio.model") private var modelId = ""
     @AppStorage("studio.steps") private var steps = 0
@@ -43,7 +45,7 @@ struct ImageStudioView: View {
     private var model: DiffusionModel? { installed.first { $0.id == modelId } ?? installed.first }
 
     var body: some View {
-        NavigationStack {
+        PageStack(own: standalone) {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Space.l) {
                     canvas
@@ -63,10 +65,8 @@ struct ImageStudioView: View {
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Create")
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItemGroup(placement: .topBarTrailing) {
                     NavigationLink { ComfyUIScreen() } label: { Label("ComfyUI", systemImage: "point.3.connected.trianglepath.dotted") }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
                     Button { showModels = true } label: { Label("Models", systemImage: "square.stack.3d.down.right") }
                 }
             }

@@ -9,6 +9,8 @@ import HubKit
 
 struct LibraryView: View {
     var onOpenChat: (UUID) -> Void
+    /// shown on its own (its own stack), or opened over Home
+    var standalone = true
     @Environment(ConversationStore.self) private var store
     @Environment(AppRouter.self) private var router
     @State private var kind = 0
@@ -44,7 +46,7 @@ struct LibraryView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        PageStack(own: standalone) {
             Group {
                 if kind == 0 {
                     let items = images
@@ -91,14 +93,16 @@ struct LibraryView: View {
                     }
                 }
             }
-            .screenBackground()
-            .navigationTitle("Library")
-            .toolbar {
-                ToolbarItem(placement: .principal) {
-                    Picker("Kind", selection: $kind) { Text("Images").tag(0); Text("Pages").tag(1); Text("Files").tag(2); Text("Recordings").tag(3) }
-                        .pickerStyle(.segmented).frame(width: 340)
-                }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                Picker("Kind", selection: $kind) { Text("Images").tag(0); Text("Pages").tag(1); Text("Files").tag(2); Text("Recordings").tag(3) }
+                    .pickerStyle(.segmented)
+                    .padding(.horizontal, Theme.Space.page)
+                    .padding(.bottom, Theme.Space.s)
+                    .readableWidth(520)
             }
+            .screenBackground()
+            .navigationTitle("Files")
+            .navigationBarTitleDisplayMode(.inline)
             .sheet(item: $preview) { ArtifactPreviewView(artifact: $0) }
             .onChange(of: router.librarySection, initial: true) { _, section in
                 if let section { kind = section; router.librarySection = nil }

@@ -184,7 +184,7 @@ struct CompareView: View {
                         ScrollView {
                             VStack(alignment: .leading, spacing: 12) {
                                 if let m = c.reply {
-                                    MessageView(message: m, isStreaming: c.running,
+                                    MessageView(message: m, isStreaming: c.running, isLatest: true,
                                                 onPreview: { lang, code in preview = ArtifactContent(title: "Preview", language: lang, code: code) })
                                 } else if c.running {
                                     ProgressView().frame(maxWidth: .infinity).padding(.top, 40)

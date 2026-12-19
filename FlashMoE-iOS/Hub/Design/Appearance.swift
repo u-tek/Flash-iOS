@@ -12,12 +12,13 @@ final class Appearance {
     static let shared = Appearance()
 
     enum Accent: String, CaseIterable, Identifiable {
-        case system, blue, indigo, purple, pink, red, orange, green, teal, graphite
+        case system, orchid, blue, indigo, purple, pink, red, orange, green, teal, graphite
         var id: String { rawValue }
-        var name: String { self == .system ? "Default (orchid)" : rawValue.capitalized }
+        var name: String { self == .system ? "Default (ink)" : rawValue.capitalized }
         var color: Color {
             switch self {
-            case .system: return Theme.Palette.orchid
+            case .system: return Theme.Palette.mono
+            case .orchid: return Theme.Palette.orchid
             case .blue: return .blue
             case .indigo: return .indigo
             case .purple: return .purple
@@ -117,6 +118,7 @@ struct Themed<Content: View>: View {
     var body: some View {
         let base = content
             .tint(look.accent.color)
+            .toggleStyle(SwitchTint(on: look.accent == .system ? Theme.Palette.switchOn : look.accent.color))
             .fontDesign(look.font.design)
             .preferredColorScheme(look.scheme.colorScheme)
         if let size = look.textSize.size {
@@ -124,5 +126,15 @@ struct Themed<Content: View>: View {
         } else {
             base
         }
+    }
+}
+
+
+/// Switches in the accent colour, or green when the accent is ink (an ink track would hide
+/// the white knob in dark mode). Toggles that pick their own style keep it.
+struct SwitchTint: ToggleStyle {
+    let on: Color
+    func makeBody(configuration: Configuration) -> some View {
+        Toggle(configuration).toggleStyle(.switch).tint(on)
     }
 }

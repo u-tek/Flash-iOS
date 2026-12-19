@@ -1,5 +1,5 @@
 /*
- * ContentView.swift — Root: Home, Library (your chats), Browser, Create and Files tabs.
+ * ContentView.swift — Root: Home, with every other page opening over it (Navigation.swift).
  */
 
 import SwiftUI
@@ -10,35 +10,28 @@ struct ContentView: View {
     @Environment(ProviderStore.self) private var providers
     @Environment(ChatRunner.self) private var runner
     @Environment(AppRouter.self) private var router
-    /// tab values: 6 Home, 0 Library (chats), 1 Browser, 4 Create, 2 Files
-    @State private var tab = 6
-    @State private var openChat: UUID?
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var voiceChat: VoiceChatID?
     @State private var updater = AppUpdater.shared
 
     struct VoiceChatID: Identifiable { let id: UUID }
 
     var body: some View {
-        TabView(selection: $tab) {
-            Tab("Home", systemImage: "sparkle", value: 6) {
+        Group {
+            if sizeClass == .regular {
+                // iPhone Duo unfolded: the pages on the left, the rail on the screen's right edge
+                HStack(spacing: 0) {
+                    HomeView()
+                    NavRail(onNewChat: { router.newChat() })
+                }
+                .background(Theme.Palette.background.ignoresSafeArea())
+                .ignoresSafeArea(edges: .trailing)
+            } else {
                 HomeView()
             }
-            Tab("Library", systemImage: "clock.arrow.circlepath", value: 0) {
-                HubRootView(selection: $openChat)
-            }
-            Tab("Browser", systemImage: "safari", value: 1) {
-                BrowserView(onAsk: ask)
-            }
-            Tab("Create", systemImage: "paintbrush.pointed", value: 4) {
-                ImageStudioView()
-            }
-            Tab("Files", systemImage: "folder", value: 2) {
-                LibraryView(onOpenChat: { openChat = $0; tab = 0 })
-            }
         }
+        .overlay { IslandStatus() }
         .tint(Theme.Palette.accent)
-        .tabViewStyle(.sidebarAdaptable)   // a sidebar on wide screens (iPhone Duo unfolded)
-        .tabBarMinimizeBehavior(.onScrollDown)   // the glass tab bar tucks away while reading
         .background(WideScreenTraits())
         .fullScreenCover(item: $voiceChat) { VoiceModeView(conversationId: $0.id) }
         .onChange(of: router.pending, initial: true) { handleRoute() }
@@ -72,13 +65,14 @@ struct ContentView: View {
     /// Screenshot mode (UIDemo): open the screen CI asked for.
     private func openDemoScene() {
         switch UIDemo.scene {
-        case "thread": openChat = router.demoChat; tab = 0
-        case "answer", "home": tab = 6
-        case "library": tab = 0
-        case "files": tab = 2
-        case "create": tab = 4
-        case "browser": tab = 1
-        default: break
+        case "thread": if let id = router.demoChat { router.open(.chat(id)) }
+        case "library": router.open(.library)
+        case "files": router.open(.files)
+        case "create": router.open(.create)
+        case "browser": router.open(.browser)
+        case "settings": router.open(.settings)
+        case "menu": router.menuOpen = true
+        default: break   // home, answer: HomeView
         }
     }
 
@@ -89,7 +83,7 @@ struct ContentView: View {
         let tools = UserDefaults.standard.object(forKey: HubSettings.toolsDefaultKey) as? Bool ?? true
         let id = store.create(model: providers.resolvedDefault(), toolsEnabled: tools)
         router.attachmentsForChat[id] = [a]
-        openChat = id; tab = 0
+        router.open(.chat(id))
     }
 
     /// A shared audio or video file → Library → Recordings.
@@ -98,7 +92,7 @@ struct ContentView: View {
         Task {
             _ = try? await FileImport.recording(file)
             router.librarySection = 3
-            tab = 2
+            router.open(.files)
         }
     }
 
@@ -109,25 +103,17 @@ struct ContentView: View {
         let tools = UserDefaults.standard.object(forKey: HubSettings.toolsDefaultKey) as? Bool ?? true
         switch route {
         case .chat(let id):
-            openChat = id; tab = 0
+            router.open(.chat(id))
         case .newChat(let prompt):
             let id = store.create(model: providers.resolvedDefault(), toolsEnabled: tools)
-            openChat = id; tab = 0
+            router.open(.chat(id))
             if let p = prompt, !p.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !runner.isRunning {
                 runner.send(p, attachments: [], in: id)
             }
         case .voice:
             let id = store.create(model: providers.resolvedDefault(), toolsEnabled: tools)
-            openChat = id; tab = 0
+            router.open(.chat(id))
             voiceChat = VoiceChatID(id: id)
         }
-    }
-
-    /// "Ask AI" from the browser: new chat with the page attached.
-    private func ask(_ text: String, _ attachment: Attachment?) {
-        let id = store.create(model: providers.resolvedDefault(), toolsEnabled: true)
-        openChat = id
-        tab = 0
-        runner.send(text, attachments: attachment.map { [$0] } ?? [], in: id)
     }
 }

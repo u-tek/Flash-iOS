@@ -10,6 +10,8 @@ struct SettingsView: View {
     @Environment(ProviderStore.self) private var providers
     @Environment(ConversationStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    /// shown as a sheet (its own stack and a Done button), or opened over Home
+    var standalone = true
     @AppStorage(HubSettings.systemPromptKey) private var systemPrompt = ""
     @AppStorage(HubSettings.reasoningKey) private var reasoning = "default"
     @AppStorage(QwenPrompt.effortKey) private var qwenEffort = QwenPrompt.defaultEffort
@@ -19,7 +21,7 @@ struct SettingsView: View {
     @State private var confirmDeleteAll = false
 
     var body: some View {
-        NavigationStack {
+        PageStack(own: standalone) {
             Form {
                 Section("AI providers") {
                     ForEach(providers.cloudProviders) { p in
@@ -75,9 +77,13 @@ struct SettingsView: View {
                 Section {
                     NavigationLink { AppearanceView() } label: { Label("Appearance", systemImage: "paintpalette") }
                     NavigationLink { ImportChatsView() } label: { Label("Import chats (ChatGPT, Claude)", systemImage: "tray.and.arrow.down") }
-                    NavigationLink { DiagnosticsView() } label: { Label("Diagnostics", systemImage: "stethoscope") }
-                    NavigationLink { LogsView() } label: { Label("Logs", systemImage: "doc.text.magnifyingglass") }
                     Button("Delete all chats", role: .destructive) { confirmDeleteAll = true }
+                }
+                Section {
+                    NavigationLink { DiagnosticsView() } label: { Label("Send a report", systemImage: "waveform.path.ecg") }
+                    NavigationLink { LogsView() } label: { Label("Logs", systemImage: "doc.text.magnifyingglass") }
+                } header: { Text("Help") } footer: {
+                    Text("Speed, memory and errors from this iPhone, with a button to copy them, for when something's slow or broken.")
                 }
                 Section {
                     NavigationLink { UpdatesView() } label: {
@@ -91,7 +97,9 @@ struct SettingsView: View {
             }
             .screenBackground()
             .navigationTitle("Settings")
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar {
+                if standalone { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            }
             .confirmationDialog("Delete all chats?", isPresented: $confirmDeleteAll, titleVisibility: .visible) {
                 Button("Delete all", role: .destructive) { store.deleteAll() }
             }

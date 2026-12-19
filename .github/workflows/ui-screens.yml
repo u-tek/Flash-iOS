@@ -20,7 +20,7 @@ on:
     inputs:
       scenes:
         description: "Scenes to capture (space separated)"
-        default: "home thread answer library create files settings"
+        default: "home menu thread answer library create files settings"
 
 concurrency:
   group: ui-screens-${{ github.ref }}
@@ -35,7 +35,8 @@ jobs:
     timeout-minutes: 60
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
-      SCENES: ${{ github.event.inputs.scenes || 'home thread answer library create files settings diagnostics spending' }}
+      SCENES: ${{ github.event.inputs.scenes || 'home menu thread answer library create files settings diagnostics spending' }}
+      WIDE_SCENES: home thread library
       BUNDLE: io.github.utek.flashmoe
     steps:
       - uses: actions/checkout@v4
@@ -65,7 +66,8 @@ jobs:
           xcodebuild build -project FlashMoE.xcodeproj -scheme FlashMoE -configuration Debug \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath build/dd \
             -skipMacroValidation -skipPackagePluginValidation \
-            CODE_SIGNING_ALLOWED=NO ARCHS=arm64 ONLY_ACTIVE_ARCH=YES > build/sim.log 2>&1
+            CODE_SIGNING_ALLOWED=NO ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
+            TARGETED_DEVICE_FAMILY=1,2 > build/sim.log 2>&1   # iPad too, only here: it stands in for the Duo unfolded
           rc=$?
           set -e
           grep -E "error: " build/sim.log | sort -u | head -60 | while IFS= read -r line; do echo "::error::$line"; done
@@ -97,6 +99,27 @@ jobs:
               echo "captured $scene $mode"
             done
           done
+          xcrun simctl shutdown "$udid" || true
+
+          # Wide: an iPad mini stands in for the iPhone Duo unfolded (regular width, the rail)
+          padtype=$(xcrun simctl list devicetypes -j | python3 -c "
+          import json,sys
+          names=[d['identifier'] for d in json.load(sys.stdin)['devicetypes'] if d['name'].startswith('iPad mini')]
+          print(names[-1] if names else '')")
+          if [ -n "$padtype" ]; then
+            pad=$(xcrun simctl create wide "$padtype" "$runtime")
+            xcrun simctl boot "$pad"
+            xcrun simctl bootstatus "$pad" -b
+            xcrun simctl status_bar "$pad" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
+            xcrun simctl install "$pad" "$app"
+            xcrun simctl ui "$pad" appearance dark
+            for scene in $WIDE_SCENES; do
+              xcrun simctl launch --terminate-running-process "$pad" "$BUNDLE" -uiDemo "$scene" > /dev/null
+              sleep 9
+              xcrun simctl io "$pad" screenshot "shots/ui-$scene-wide-dark.png" > /dev/null 2>&1
+              echo "captured $scene wide"
+            done
+          fi
           ls -la shots
 
       - name: Publish to the ui-shots pre-release

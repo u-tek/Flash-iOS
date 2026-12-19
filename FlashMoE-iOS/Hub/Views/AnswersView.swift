@@ -27,6 +27,14 @@ struct AnswerThreadView: View {
     @State private var savedId: UUID?
     @FocusState private var typing: Bool
 
+    /// "This answer" in the + menu.
+    private var answerActions: [ComposerAction] {
+        var out: [ComposerAction] = []
+        if let id = savedId { out.append(ComposerAction(title: "Open as a chat", symbol: "bubble.left.and.bubble.right", kind: .button({ onOpenChat(id) }))) }
+        if let text = shareText, !session.isRunning { out.append(ComposerAction(title: "Share", symbol: "square.and.arrow.up", kind: .share(text))) }
+        return out
+    }
+
     /// The ask box's glow: searching, reading pages, writing; red after an error.
     private var glow: Theme.Glow {
         guard let t = session.turns.last else { return Theme.Glows.search }
@@ -61,8 +69,8 @@ struct AnswerThreadView: View {
         .safeAreaInset(edge: .bottom) {
             Composer(text: $input, attachments: $noAttachments, mode: $mode, modes: [.search], layout: .home,
                      placeholder: "Ask a follow-up…",
-                     modelLabel: providers.label(model ?? providers.resolvedDefault()), onModel: { picking = true },
                      allowsAttachments: false, focus: $focus, glow: glow,
+                     actions: answerActions, actionsTitle: "This answer",
                      isRunning: session.isRunning, focused: $typing, canSend: true,
                      onSend: { ask(input) }, onStop: { session.stop() })
                 .readableWidth(680)
@@ -70,11 +78,9 @@ struct AnswerThreadView: View {
         .screenBackground()
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    if let id = savedId { Button("Open as a chat", systemImage: "bubble.left.and.bubble.right") { onOpenChat(id) } }
-                    if let text = shareText { ShareLink(item: text) { Label("Share", systemImage: "square.and.arrow.up") } }
-                } label: { Image(systemName: "ellipsis") }
+            ToolbarItem(placement: .principal) {
+                ModelTitle(label: providers.label(model ?? providers.resolvedDefault()),
+                           color: session.isRunning ? glow.a : Theme.Glows.ready.a) { picking = true }
             }
         }
         .sheet(isPresented: $picking) { ModelPickerView(selection: $model) }

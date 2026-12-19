@@ -58,4 +58,63 @@ final class AppRouter {
     func takeAttachments(for chat: UUID) -> [Attachment] {
         attachmentsForChat.removeValue(forKey: chat) ?? []
     }
+
+    // MARK: navigation (Home is the root; everything else slides in over it)
+
+    /// The pages open over Home, last on top.
+    var path: [AppPage] = [] {
+        didSet {
+            // drop answer threads nobody can go back to
+            let open = Set(path.compactMap { if case .answer(let id) = $0 { return id }; return nil })
+            if answers.keys.contains(where: { !open.contains($0) }) { answers = answers.filter { open.contains($0.key) } }
+        }
+    }
+    /// Search answers whose page is open (Home starts them).
+    var answers: [UUID: AnswerSession] = [:]
+    /// The Home menu (hamburger) is down.
+    var menuOpen = false
+
+    /// Show a page over Home, from anywhere (closes whatever was open).
+    func open(_ page: AppPage) {
+        menuOpen = false
+        path = [page]
+    }
+
+    /// Open a page on top of the current one.
+    func push(_ page: AppPage) {
+        menuOpen = false
+        path.append(page)
+    }
+
+    /// Back to Home.
+    func home() {
+        menuOpen = false
+        path = []
+    }
+
+    /// Bumped by "New chat" (menu, rail): Home empties its ask box and puts the cursor in it.
+    private(set) var newChatTick = 0
+
+    /// Back to Home, ready for a new question.
+    func newChat() {
+        home()
+        newChatTick += 1
+    }
+
+    /// The chat open on top, if the top page is a chat.
+    var openChat: UUID? {
+        if case .chat(let id)? = path.last { return id }
+        return nil
+    }
+}
+
+/// A page that opens over Home.
+enum AppPage: Hashable {
+    case chat(UUID)
+    case answer(UUID)
+    case library
+    case create
+    case browser
+    case files
+    case settings
 }

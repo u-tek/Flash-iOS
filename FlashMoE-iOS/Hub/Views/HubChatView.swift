@@ -72,7 +72,7 @@ struct HubChatView: View {
             }
             Composer(text: $input, attachments: $pending, mode: $mode, layout: .chat,
                      placeholder: (conversation?.messages.isEmpty ?? true) || mode != .chat ? nil : "Ask a follow-up…",
-                     glow: composerGlow,
+                     glow: composerGlow, actions: chatActions,
                      isRunning: isActive, focused: $focused,
                      canSend: !runner.isRunning || isActive,
                      onSend: send, onStop: { runner.stop() },
@@ -117,9 +117,7 @@ struct HubChatView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Theme.Space.message) {
                     if let conv = conversation, conv.messages.isEmpty {
-                        EmptyChatView(modelLabel: providers.label(conv.model ?? providers.resolvedDefault()),
-                                      onPick: { showModelPicker = true },
-                                      onSuggestion: { input = $0; focused = true })
+                        EmptyChatView(onSuggestion: { input = $0; focused = true })
                     }
                     let msgs = conversation?.messages ?? []
                     ForEach(Array(msgs.enumerated()), id: \.element.id) { i, m in
@@ -130,6 +128,7 @@ struct HubChatView: View {
                                     toolResults: results(after: i, in: msgs),
                                     sources: m.role == .assistant && !m.text.isEmpty ? ChatSources.sources(before: i, in: msgs) : [],
                                     isStreaming: isActive && i == msgs.count - 1,
+                                    isLatest: i == msgs.count - 1,
                                     onPreview: { lang, code in
                                         preview = ArtifactContent(title: title(for: lang, code: code), language: lang, code: code)
                                     },
@@ -204,35 +203,26 @@ struct HubChatView: View {
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .principal) {
             // the model, with a dot in the colour of what it's doing; tap to change it
-            Button { showModelPicker = true } label: {
-                HStack(spacing: Theme.Space.s) {
-                    GlowDot(color: stateColor, size: 7)
-                    Text(modelLabel).font(Theme.Typography.meta.weight(.medium)).foregroundStyle(Theme.Palette.text)
-                        .lineLimit(1)
-                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(Theme.Palette.textSecondary)
-                }
-                .padding(.horizontal, Theme.Space.xs)
-            }
-            .accessibilityLabel("Model: \(modelLabel)")
-            .accessibilityHint("Changes the model for this chat")
+            ModelTitle(label: modelLabel, color: stateColor) { showModelPicker = true }
         }
-        ToolbarItem(placement: .topBarTrailing) {
-            Menu {
-                Toggle(isOn: Binding(get: { conversation?.toolsEnabled ?? true },
-                                     set: { v in store.update(conversationId, touch: false) { $0.toolsEnabled = v } })) {
-                    Label("Tools (web, code, images…)", systemImage: "wrench.and.screwdriver")
-                }
-                Button("Instructions for this chat", systemImage: "text.quote") { showSystemPrompt = true }
-                Button("Change model", systemImage: "cpu") { showModelPicker = true }
-                Button("Compare models", systemImage: "rectangle.split.2x1") { showCompare = true }
-                    .disabled(runner.isRunning)
-                if let conv = conversation, !conv.messages.isEmpty {
-                    ShareLink(item: ChatExport.markdown(conv)) { Label("Share chat", systemImage: "square.and.arrow.up") }
-                    Button("Copy chat", systemImage: "doc.on.doc") { UIPasteboard.general.string = ChatExport.markdown(conv) }
-                }
-            } label: { Image(systemName: "ellipsis.circle") }
+    }
+
+    /// "This chat" in the + menu.
+    private var chatActions: [ComposerAction] {
+        var out: [ComposerAction] = [
+            ComposerAction(title: "Tools (web, code, images…)", symbol: "wrench.and.screwdriver",
+                           kind: .toggle(Binding(get: { conversation?.toolsEnabled ?? true },
+                                                 set: { v in store.update(conversationId, touch: false) { $0.toolsEnabled = v } }))),
+            ComposerAction(title: "Instructions for this chat", symbol: "text.quote", kind: .button({ showSystemPrompt = true })),
+            ComposerAction(title: "Compare models", symbol: "rectangle.split.2x1", kind: .button({ showCompare = true }),
+                           disabled: runner.isRunning),
+        ]
+        // not while it streams: the export is the whole chat
+        if let conv = conversation, !conv.messages.isEmpty, !isActive {
+            out.append(ComposerAction(title: "Share chat", symbol: "square.and.arrow.up", kind: .share(ChatExport.markdown(conv))))
+            out.append(ComposerAction(title: "Copy chat", symbol: "doc.on.doc", kind: .button({ UIPasteboard.general.string = ChatExport.markdown(conv) })))
         }
+        return out
     }
 }
 
@@ -253,34 +243,20 @@ enum ChatExport {
     }
 }
 
+/// A chat with nothing in it yet: the question and a few fresh suggestions (the model is
+/// at the top of the screen).
 private struct EmptyChatView: View {
-    let modelLabel: String
-    let onPick: () -> Void
     let onSuggestion: (String) -> Void
-    private let suggestions: [(String, String)] = [
-        ("Learn", "Explain how mixture-of-experts models work, simply"),
-        ("Build", "Write a single-file HTML game I can play with taps"),
-        ("Plan", "Plan a 3-day trip with a budget table"),
-        ("Draw", "Draw an SVG of a cat in a spaceship"),
-    ]
+    @State private var suggestions = HomeSuggestions.shared
+
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.xxl) {
-            VStack(alignment: .leading, spacing: Theme.Space.m) {
-                Button(action: onPick) {
-                    HStack(spacing: Theme.Space.xs) {
-                        Text("New chat · \(modelLabel)").monoLabel()
-                        Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
-                            .foregroundStyle(Theme.Palette.textSecondary)
-                    }
-                }
-                .buttonStyle(.plain)
-                Text("What’s on your mind?").font(Theme.Typography.display).tracking(-1)
-                    .foregroundStyle(Theme.Palette.text)
-            }
-            .padding(.top, 56)
+            Text("What’s on your mind?").font(Theme.Typography.display).tracking(-1)
+                .foregroundStyle(Theme.Palette.text)
+                .padding(.top, 56)
             VStack(spacing: Theme.Space.s) {
-                ForEach(suggestions, id: \.1) { item in
-                    SuggestionRow(tag: item.0, text: item.1) { onSuggestion(item.1) }
+                ForEach(suggestions.items.prefix(3), id: \.text) { item in
+                    SuggestionRow(tag: item.tag, text: item.text) { onSuggestion(item.text) }
                 }
             }
         }
@@ -386,11 +362,12 @@ enum AskMode: String, CaseIterable, Identifiable {
     }
 }
 
-/// The ask box. Two layouts:
-/// - `.home`: the question on top and a row under it (+ menu, where Search looks, the
-///   model, voice and send). The mode is picked with the `ModeSwitch` above it.
-/// - `.chat`: one line (+ menu, the question, mic / send); the model is in the bar.
-///   Deep research and Create image are in the + menu and show as a chip while on.
+/// The ask box, the same everywhere: + | the question | one button (voice while it's empty,
+/// send once there's text, stop while it runs). The model is picked at the top of the
+/// screen, not here.
+/// The + menu holds the modes (Search, Chat, Deep research, Create image: a chip shows the
+/// one that's on), where Search looks, attachments, the screen's own actions (`actions`,
+/// e.g. "This chat") and the privacy shield.
 /// The glow behind it is `glow` (what's happening), or the mode's colour at rest.
 /// Its look is `askBox()` and `askBarBackdrop()` in Components.
 struct Composer: View {
@@ -402,14 +379,14 @@ struct Composer: View {
     var modes: [AskMode] = [.chat, .research, .image]
     var layout: Layout = .chat
     var placeholder: String? = nil
-    /// the model's name on its chip (home layout); tapping it calls onModel
-    var modelLabel: String? = nil
-    var onModel: (() -> Void)? = nil
     var allowsAttachments = true
     /// where Search looks (web, news, offline library…); a chip while Search is on
     var focus: Binding<AnswerFocus>? = nil
     /// what's happening (Theme.Glows); nil = the mode's colour
     var glow: Theme.Glow? = nil
+    /// the screen's own actions, as a section of the + menu (share, instructions…)
+    var actions: [ComposerAction] = []
+    var actionsTitle = "This chat"
     @AppStorage(PrivacyShieldSettings.enabledKey) private var shieldOn = false
     let isRunning: Bool
     var focused: FocusState<Bool>.Binding
@@ -422,15 +399,13 @@ struct Composer: View {
     @State private var showFiles = false
     @State private var showCamera = false
     @State private var showRecorder = false
-    @State private var dictation = Dictation()
 
     private var isEmpty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachments.isEmpty }
     private var baseMode: AskMode { modes.first ?? .chat }
-    /// a mode picked from the + menu (chat layout) shows as a chip in the box
-    private var modeChip: AskMode? { layout == .chat && mode != baseMode ? mode : nil }
+    /// a mode picked from the + menu shows as a chip in the box
+    private var modeChip: AskMode? { mode != baseMode ? mode : nil }
 
     private var prompt: String {
-        if dictation.isRecording { return "Listening…" }
         switch mode {
         case .research: return "What should I research?"
         case .image: return "Describe a picture"
@@ -441,25 +416,13 @@ struct Composer: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.m) {
             if modeChip != nil || !attachments.isEmpty { chipsRow }
-            switch layout {
-            case .home:
-                field.padding(.horizontal, Theme.Space.xs)
-                HStack(spacing: Theme.Space.s) {
-                    plusMenu
-                    if let focus, mode == .search { focusChip(focus) }
-                    if let modelLabel, let onModel { modelChip(modelLabel, onModel) }
-                    Spacer(minLength: 0)
-                    trailingButtons
-                }
-            case .chat:
-                HStack(alignment: .bottom, spacing: Theme.Space.xs) {
-                    plusMenu
-                    field.padding(.vertical, 8).padding(.leading, Theme.Space.xxs)
-                    trailingButtons
-                }
+            HStack(alignment: .bottom, spacing: Theme.Space.xs) {
+                plusMenu
+                field.padding(.vertical, 8).padding(.leading, Theme.Space.xxs)
+                trailingButtons
             }
         }
-        .askBox(compact: layout == .chat)
+        .askBox(compact: true)
         .padding(.horizontal, Theme.Space.m)
         .padding(.bottom, Theme.Space.s)
         .askBarBackdrop(glow ?? mode.glow)
@@ -547,24 +510,30 @@ struct Composer: View {
                 }
             }
             .padding(.top, Theme.Space.xs)
-            .padding(.horizontal, layout == .chat ? Theme.Space.s : 0)
+            .padding(.horizontal, Theme.Space.s)
         }
     }
 
-    /// + : Deep research, Create image (chat), photos, camera, files, audio, privacy.
+    /// + : the modes, where Search looks, attachments, this screen's actions, privacy.
     private var plusMenu: some View {
         Menu {
-            if layout == .chat {
-                let extra = modes.filter { $0 != baseMode }
-                if !extra.isEmpty {
-                    Section {
-                        ForEach(extra) { m in
-                            Toggle(isOn: Binding(get: { mode == m }, set: { mode = $0 ? m : baseMode })) {
-                                Label { Text(m.menuName); Text(m.detail) } icon: { Image(systemName: m.symbol) }
-                            }
+            let extra = modes.filter { $0 != baseMode }
+            if !extra.isEmpty {
+                Section {
+                    ForEach(extra) { m in
+                        Toggle(isOn: Binding(get: { mode == m }, set: { mode = $0 ? m : baseMode })) {
+                            Label { Text(m.menuName); Text(m.detail) } icon: { Image(systemName: m.symbol) }
                         }
                     }
                 }
+            }
+            if let focus, mode == .search {
+                Picker(selection: focus) {
+                    ForEach(AnswerFocus.allCases) { f in Label(f.rawValue, systemImage: f.symbol).tag(f) }
+                } label: {
+                    Label { Text("Look in"); Text(focus.wrappedValue.rawValue) } icon: { Image(systemName: focus.wrappedValue.symbol) }
+                }
+                .pickerStyle(.menu)
             }
             if allowsAttachments {
                 Section {
@@ -572,6 +541,20 @@ struct Composer: View {
                     Button("Camera", systemImage: "camera") { showCamera = true }
                     Button("Files", systemImage: "folder") { showFiles = true }
                     Button("Record audio", systemImage: "waveform.badge.mic") { showRecorder = true }
+                }
+            }
+            if !actions.isEmpty {
+                Section(actionsTitle) {
+                    ForEach(actions) { a in
+                        switch a.kind {
+                        case .button(let run):
+                            Button(a.title, systemImage: a.symbol, action: run).disabled(a.disabled)
+                        case .share(let text):
+                            ShareLink(item: text) { Label(a.title, systemImage: a.symbol) }
+                        case .toggle(let on):
+                            Toggle(isOn: on) { Label(a.title, systemImage: a.symbol) }
+                        }
+                    }
                 }
             }
             Section {
@@ -585,67 +568,39 @@ struct Composer: View {
                 .background(Theme.Palette.surface, in: Circle())
                 .contentShape(Circle())
         }
-        .accessibilityLabel(layout == .chat ? "More: research, images, attachments" : "Attach")
+        .accessibilityLabel("More: modes, attachments and actions")
     }
 
-    /// Where Search looks: Web, News, Academic, Offline…
-    private func focusChip(_ focus: Binding<AnswerFocus>) -> some View {
-        Menu {
-            Picker("Look in", selection: focus) {
-                ForEach(AnswerFocus.allCases) { f in Label(f.rawValue, systemImage: f.symbol).tag(f) }
-            }
-        } label: {
-            Chip(text: focus.wrappedValue.rawValue, symbol: focus.wrappedValue.symbol)
-        }
-        .accessibilityLabel("Look in: \(focus.wrappedValue.rawValue)")
-    }
-
-    private func modelChip(_ label: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: Theme.Space.xs) {
-                Text(label).lineLimit(1)
-                Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
-            }
-            .font(Theme.Typography.chip)
-            .foregroundStyle(Theme.Palette.textSecondary)
-            .padding(.horizontal, Theme.Space.m + 1).frame(height: 32)
-            .background(Theme.Palette.surface, in: Capsule())
-            .overlay(Capsule().strokeBorder(Theme.Palette.hairline))
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Model: \(label)")
-    }
-
+    /// One button: stop while running, voice while empty, send once there's something.
     @ViewBuilder
     private var trailingButtons: some View {
         if isRunning {
             Button(action: onStop) { RoundIcon.prominent("stop.fill") }
                 .accessibilityLabel("Stop")
-        } else if isEmpty {
-            Button {
-                dictation.toggle { text = $0 }
-            } label: {
-                RoundIcon.plain(dictation.isRecording ? "waveform" : "mic",
-                                color: dictation.isRecording ? Theme.Palette.danger : Theme.Palette.textSecondary)
-                    .symbolEffect(.variableColor, isActive: dictation.isRecording)
-                    .contentShape(Circle())
-            }
-            .accessibilityLabel(dictation.isRecording ? "Stop dictating" : "Dictate")
-            if let onVoice, !dictation.isRecording, mode == .chat || mode == .search {
-                Button(action: onVoice) { RoundIcon.prominent("waveform") }
-                    .accessibilityLabel("Voice mode")
-            }
+        } else if isEmpty, let onVoice, mode == .chat || mode == .search {
+            Button(action: onVoice) { RoundIcon.prominent("waveform") }
+                .accessibilityLabel("Voice mode")
         } else {
-            Button {
-                dictation.stop()
-                onSend()
-            } label: { RoundIcon.prominent("arrow.up") }
-            .disabled(!canSend)
-            .opacity(canSend ? 1 : 0.4)
-            .accessibilityLabel("Send")
+            Button(action: onSend) { RoundIcon.prominent("arrow.up") }
+                .disabled(!canSend || isEmpty)
+                .opacity(canSend && !isEmpty ? 1 : 0.4)
+                .accessibilityLabel("Send")
         }
     }
+}
+
+/// An action of the screen the ask box is on, shown in its + menu.
+struct ComposerAction: Identifiable {
+    enum Kind {
+        case button(() -> Void)
+        case share(String)
+        case toggle(Binding<Bool>)
+    }
+    let title: String
+    let symbol: String
+    let kind: Kind
+    var disabled = false
+    var id: String { title }
 }
 
 enum ImageImport {

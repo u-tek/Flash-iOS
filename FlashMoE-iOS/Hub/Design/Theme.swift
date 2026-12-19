@@ -20,8 +20,13 @@ import UIKit
 enum Theme {
     enum Palette {
         // MARK: brand
-        /// The default accent, Orchid (Settings → Appearance can pick another).
+        /// The default accent: ink, no colour (colour is kept for status and glows).
+        /// Settings → Appearance can pick a colour instead.
+        static let mono = Color(light: 0x10121A, dark: 0xECEAF2)
+        /// Orchid, the old default (still a choice in Appearance).
         static let orchid = Color(light: 0x6B3FA0, dark: 0xC2A3FF)
+        /// Switches when the accent is ink (ink tracks hide a white knob).
+        static let switchOn = Color(light: 0x1C8F4C, dark: 0x34C77B)
         static var accent: Color { Appearance.shared.accent.color }
         /// Blackberry Jam: deep fields such as the selected chip.
         static let blackberry = Color(light: 0x5B2C6F, dark: 0x5B2C6F)
@@ -52,8 +57,8 @@ enum Theme {
         /// tinted panels (artifact links, highlights)
         static var accentSurface: Color { accent.opacity(0.1) }
         /// a selected chip or row
-        static let selected = Color(light: (0x6B3FA0, 0.12), dark: (0x5B2C6F, 0.85))
-        static let selectedBorder = Color(light: (0x6B3FA0, 0.35), dark: (0x7A4592, 1))
+        static let selected = Color(light: (0x10121A, 0.08), dark: (0xFFFFFF, 0.13))
+        static let selectedBorder = Color(light: (0x10121A, 0.28), dark: (0xFFFFFF, 0.3))
         static let danger = Color(light: 0xD03A3A, dark: 0xFF5A5A)
         static let dangerSurface = Color(light: (0xD03A3A, 0.1), dark: (0xFF5A5A, 0.12))
         /// the round send button: white on Night, ink on Polar Mist
@@ -116,6 +121,8 @@ enum Theme {
         static let small: CGFloat = 8
         /// a segment of the mode switch
         static let segment: CGFloat = 14
+        /// the Home menu's glass pane
+        static let panel: CGFloat = 32
     }
 
     enum Space {
@@ -157,6 +164,8 @@ enum Theme {
         static let display = Font.system(size: 38, weight: .light)
         /// month headers in the Library
         static let month = Font.system(size: 40, weight: .thin)
+        /// a group's name in a list ("Pinned", "December"): solid, not thin
+        static let groupTitle = Font.system(size: 26, weight: .semibold)
         /// the app's name
         static let wordmark = Font.system(size: 30, weight: .light)
         /// A headline number (Spending's month total): thin
