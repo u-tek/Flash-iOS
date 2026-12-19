@@ -17,24 +17,25 @@ struct ContentView: View {
 
     struct VoiceChatID: Identifiable { let id: UUID }
 
+    private var wide: Bool { sizeClass == .regular }
+
     var body: some View {
-        Group {
-            if sizeClass == .regular {
-                // iPhone Duo unfolded: the pages on the left, the rail on the screen's right edge
-                HStack(spacing: 0) {
-                    HomeView()
-                        .frame(minWidth: 0, maxWidth: .infinity)
-                    NavRail(onNewChat: { router.newChat() })
-                        .layoutPriority(1)
-                }
-                .background(Theme.Palette.background.ignoresSafeArea())
-                .ignoresSafeArea(edges: .trailing)
-                .modifier(UnfoldedScale())   // big screen, bigger type
-            } else {
-                HomeView()
+        // One Home for both screens, so unfolding the Duo keeps the page you're on (and
+        // doesn't rebuild the navigation stack mid-change); the rail joins on the wide one.
+        HStack(spacing: 0) {
+            HomeView()
+                .frame(minWidth: 0, maxWidth: .infinity)
+            if wide {
+                // iPhone Duo unfolded: the rail on the screen's right edge, part of the bezel
+                NavRail(onNewChat: { router.newChat() })
+                    .layoutPriority(1)
+                    .ignoresSafeArea(edges: .trailing)
+                    .transition(.move(edge: .trailing))
             }
         }
-        .overlay { IslandStatus { open in islandOpen = open } }
+        .background { if wide { Theme.Palette.background.ignoresSafeArea() } }
+        .modifier(UnfoldedScale(on: wide))   // big screen, bigger type
+        .overlay { IslandStatus(onOpen: { islandOpen = $0 }, enabled: !wide) }
         .statusBarHidden(islandOpen)
         .tint(Theme.Palette.accent)
         .background(WideScreenTraits())
@@ -70,7 +71,7 @@ struct ContentView: View {
     /// Screenshot mode (UIDemo): open the screen CI asked for.
     private func openDemoScene() {
         switch UIDemo.scene {
-        case "thread":
+        case "thread", "unfold":   // unfold: the same, folded for 3 s then unfolded (WideScreenTraits)
             if let id = router.demoChat { router.open(.chat(id)) }
             // the island band and rail status (again after the chat's own start-up clears it)
             ModelActivity.shared.set(.writing, "Writing", readout: "18.4 tok/s")

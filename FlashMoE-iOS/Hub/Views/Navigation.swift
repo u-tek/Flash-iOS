@@ -134,8 +134,9 @@ struct ModelTitle: View {
         Button(action: action) {
             HStack(spacing: Theme.Space.s) {
                 GlowDot(color: color, size: 7)
-                Text(label).font(Theme.Typography.meta.weight(.medium)).foregroundStyle(Theme.Palette.text)
-                    .lineLimit(1)
+                Text(ModelTitle.short(label)).font(Theme.Typography.meta.weight(.medium)).foregroundStyle(Theme.Palette.text)
+                    .lineLimit(1).truncationMode(.middle)
+                    .frame(maxWidth: 220)
                 Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
                     .foregroundStyle(Theme.Palette.textSecondary)
             }
@@ -143,6 +144,17 @@ struct ModelTitle: View {
         }
         .accessibilityLabel("Model: \(label)")
         .accessibilityHint("Changes the model")
+    }
+
+    /// A model's name for the title: no owner ("org/"), no file format or quant suffix;
+    /// the full name is in the picker.
+    static func short(_ name: String) -> String {
+        var s = name.components(separatedBy: " · ").first ?? name
+        if let slash = s.lastIndex(of: "/") { s = String(s[s.index(after: slash)...]) }
+        for suffix in ["-GGUF", "-gguf", "_GGUF", ".gguf", "-MLX", "-mlx", "-4bit", "-8bit"] where s.hasSuffix(suffix) {
+            s.removeLast(suffix.count)
+        }
+        return s.isEmpty ? name : s
     }
 }
 
@@ -297,11 +309,12 @@ struct NavMenuHost: ViewModifier {
 /// Appearance → Text size still moves both). Without it the big screen reads like a
 /// zoomed-out phone.
 struct UnfoldedScale: ViewModifier {
+    var on = true
     @Environment(\.dynamicTypeSize) private var size
     static let steps = 2
 
     func body(content: Content) -> some View {
-        content.dynamicTypeSize(Self.stepped(size, by: Self.steps))
+        content.dynamicTypeSize(on ? Self.stepped(size, by: Self.steps) : size)
     }
 
     /// `n` sizes up, but not into the accessibility sizes unless you're already there.
@@ -374,8 +387,13 @@ struct IslandStatus: View {
     /// Told when the band opens or closes: the app hides the status bar while it's open,
     /// as the real island does, so the band doesn't sit on the clock and signal icons.
     var onOpen: (Bool) -> Void = { _ in }
+    /// Off on the unfolded Duo (its rail shows the status).
+    var enabled = true
     @Environment(ChatRunner.self) private var runner
     @State private var activity = ModelActivity.shared
+    /// The screen width an island was seen at. Hiding the status bar can change the top
+    /// inset on some screens; remembering keeps the band from flicking on and off.
+    @State private var islandWidth: CGFloat?
 
     private static let islandWidth: CGFloat = 126
     private static let islandHeight: CGFloat = 37
@@ -388,9 +406,14 @@ struct IslandStatus: View {
             let origin = g.frame(in: .global).minY
             let top = max(origin, g.safeAreaInsets.top)
             // island phones have a top inset of about 59-68 pt; notched ones 44-50, and none 20
-            let hasIsland = UIDevice.current.userInterfaceIdiom == .phone && top >= 54 && top <= 76 && g.size.height > g.size.width
+            let fits = enabled && UIDevice.current.userInterfaceIdiom == .phone && top >= 54 && top <= 76 && g.size.height > g.size.width
+            let hasIsland = enabled && (fits || islandWidth == g.size.width)
             let on = hasIsland && (activity.phase != nil || runner.isRunning)
-            Color.clear.onChange(of: on, initial: true) { _, v in onOpen(v) }
+            Color.clear
+                .onChange(of: fits, initial: true) { _, f in
+                    if f { islandWidth = g.size.width } else if islandWidth != g.size.width { islandWidth = nil }
+                }
+                .onChange(of: on, initial: true) { _, v in onOpen(v) }
             if hasIsland {
                 HStack(spacing: 0) {
                     GlowDot(color: runner.isRunning && activity.phase == nil ? Theme.Glows.thinking.a : activity.color, size: 8)

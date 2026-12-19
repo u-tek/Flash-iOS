@@ -164,6 +164,11 @@ final class DiagnosticsCenter: @unchecked Sendable {
             try? fm.moveItem(at: currentLogURL, to: previousLogURL)
         }
         fm_log_capture_start(currentLogURL.path)
+        fm_crash_capture_start()
+        NSSetUncaughtExceptionHandler { e in
+            fm_log_line("=== uncaught exception \(e.name.rawValue): \(e.reason ?? "") ===")
+            for f in e.callStackSymbols.prefix(40) { fm_log_line(f) }
+        }
         log("=== launch \(appVersion) git \(gitSHA) ===")
 
         // Persisted history (written by persist(), ISO-8601 dates)
@@ -540,6 +545,15 @@ final class DiagnosticsCenter: @unchecked Sendable {
     var currentLogTail: [String] { Self.tail(of: currentLogURL) }
     var previousLogTail: [String] { Self.tail(of: previousLogURL, maxLines: 80) }
 
+    /// The previous run's crash, if it crashed: the lines leading up to it (the error
+    /// message is usually there) and the call stack the crash handler wrote.
+    var lastCrash: [String]? {
+        let lines = Self.tail(of: previousLogURL, maxLines: 400)
+        guard let start = lines.lastIndex(where: { $0.contains("=== CRASH:") || $0.contains("=== uncaught exception") }) else { return nil }
+        let end = lines[start...].firstIndex(where: { $0.contains("=== end of crash") }) ?? min(lines.count - 1, start + 45)
+        return Array(lines[max(0, start - 12)...end])
+    }
+
     // MARK: Report
 
     /// Builds the plain-text report. Call on the main thread.
@@ -647,6 +661,12 @@ final class DiagnosticsCenter: @unchecked Sendable {
             r.append("")
             r.append("--- MetricKit ---")
             r.append(contentsOf: metricKitSummary.suffix(20))
+        }
+
+        if let crash = lastCrash {
+            r.append("")
+            r.append("--- last crash (previous run) ---")
+            r.append(contentsOf: crash)
         }
 
         r.append("")

@@ -106,6 +106,7 @@ targets:
       configs:
         Release:
           SWIFT_OPTIMIZATION_LEVEL: "-O"
+          DEBUG_INFORMATION_FORMAT: dwarf-with-dsym   # crash offsets → function names
     dependencies:
       - target: FlashMoEStatus     # the Live Activity (embedded in PlugIns/)
       - package: HubKit

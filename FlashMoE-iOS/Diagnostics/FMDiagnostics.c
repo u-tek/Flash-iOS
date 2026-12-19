@@ -4,7 +4,10 @@
 
 #include "FMDiagnostics.h"
 
+#include <dlfcn.h>
 #include <errno.h>
+#include <execinfo.h>
+#include <signal.h>
 #include <fcntl.h>
 #include <limits.h>
 #include <libkern/OSByteOrder.h>
@@ -323,6 +326,97 @@ static void *log_reader(void *arg) {
     return NULL;
 }
 
+// MARK: - crash capture
+
+static int g_pipe_rd = -1;
+static struct sigaction g_prev_actions[NSIG];
+
+static void crash_write(const char *s) { if (g_log_fd >= 0 && s) write(g_log_fd, s, strlen(s)); }
+
+static void crash_write_hex(uintptr_t v) {
+    char buf[20]; int i = 19; buf[i] = 0;
+    do { buf[--i] = "0123456789abcdef"[v & 0xF]; v >>= 4; } while (v && i > 2);
+    buf[--i] = 'x'; buf[--i] = '0';
+    crash_write(buf + i);
+}
+
+static void crash_write_dec(int v) {
+    char buf[12]; int i = 11; buf[i] = 0;
+    if (v < 0) v = -v;
+    do { buf[--i] = (char)('0' + v % 10); v /= 10; } while (v && i > 0);
+    crash_write(buf + i);
+}
+
+static const char *crash_signal_name(int sig) {
+    switch (sig) {
+    case SIGTRAP: return "SIGTRAP (a Swift runtime error: force unwrap, index out of range, fatalError)";
+    case SIGABRT: return "SIGABRT (abort: an uncaught exception or failed assertion)";
+    case SIGSEGV: return "SIGSEGV (bad memory access)";
+    case SIGBUS: return "SIGBUS (bad memory access)";
+    case SIGILL: return "SIGILL (illegal instruction)";
+    case SIGFPE: return "SIGFPE (arithmetic error)";
+    default: return "signal";
+    }
+}
+
+/// On a crash: drain stderr's last words (Swift prints "Fatal error: ..." just before it
+/// traps), then the signal and the call stack as image + offset, which the build's dSYM
+/// turns into function names. Only async-signal-safe calls, then the default crash.
+static void crash_handler(int sig, siginfo_t *info, void *uc) {
+    (void)uc;
+    if (g_pipe_rd >= 0) {
+        int fl = fcntl(g_pipe_rd, F_GETFL);
+        fcntl(g_pipe_rd, F_SETFL, fl | O_NONBLOCK);
+        char buf[4096]; ssize_t n;
+        while ((n = read(g_pipe_rd, buf, sizeof(buf))) > 0) write(g_log_fd, buf, (size_t)n);
+    }
+    crash_write("\n=== CRASH: ");
+    crash_write(crash_signal_name(sig));
+    crash_write(" signal "); crash_write_dec(sig);
+    crash_write(" at "); crash_write_hex((uintptr_t)(info ? info->si_addr : 0));
+    crash_write(" ===\n");
+    void *frames[48];
+    int count = backtrace(frames, 48);
+    for (int i = 0; i < count; i++) {
+        Dl_info d;
+        crash_write_dec(i); crash_write(" ");
+        if (dladdr(frames[i], &d) && d.dli_fname) {
+            const char *base = strrchr(d.dli_fname, '/');
+            crash_write(base ? base + 1 : d.dli_fname);
+            crash_write(" +");
+            crash_write_hex((uintptr_t)frames[i] - (uintptr_t)d.dli_fbase);
+            if (d.dli_sname) { crash_write(" "); crash_write(d.dli_sname); }
+        } else {
+            crash_write_hex((uintptr_t)frames[i]);
+        }
+        crash_write("\n");
+    }
+    crash_write("=== end of crash ===\n");
+    sigaction(sig, &g_prev_actions[sig], NULL);
+    raise(sig);
+}
+
+void fm_crash_capture_start(void) {
+    static int installed = 0;
+    if (installed) return;
+    installed = 1;
+    // its own stack, so a stack overflow can still be written down
+    stack_t ss;
+    ss.ss_size = 64 * 1024;
+    ss.ss_sp = malloc(ss.ss_size);
+    ss.ss_flags = 0;
+    if (ss.ss_sp) sigaltstack(&ss, NULL);
+    int sigs[] = { SIGTRAP, SIGABRT, SIGSEGV, SIGBUS, SIGILL, SIGFPE };
+    for (size_t i = 0; i < sizeof(sigs) / sizeof(sigs[0]); i++) {
+        struct sigaction sa;
+        memset(&sa, 0, sizeof(sa));
+        sa.sa_sigaction = crash_handler;
+        sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
+        sigemptyset(&sa.sa_mask);
+        sigaction(sigs[i], &sa, &g_prev_actions[sigs[i]]);
+    }
+}
+
 int fm_log_capture_start(const char *log_path) {
     if (g_orig_stderr >= 0) return 0;
     int fds[2];
@@ -341,6 +435,7 @@ int fm_log_capture_start(const char *log_path) {
     pthread_attr_t attr;
     pthread_attr_init(&attr);
     pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+    g_pipe_rd = fds[0];
     int rc = pthread_create(&th, &attr, log_reader, (void *)(intptr_t)fds[0]);
     pthread_attr_destroy(&attr);
     return rc == 0 ? 0 : -1;

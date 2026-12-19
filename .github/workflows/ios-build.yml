@@ -92,7 +92,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="build-${{ github.run_number }}"
-          gh release create "$tag" build/FlashMoE.ipa --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
+          # the dSYMs turn a crash report's offsets into function names
+          (cd build/FlashMoE.xcarchive && zip -qry ../FlashMoE-dSYMs.zip dSYMs) || true
+          gh release create "$tag" build/FlashMoE.ipa $(ls build/FlashMoE-dSYMs.zip 2>/dev/null) --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
             --title "Build ${{ github.run_number }} (${GITHUB_SHA::7})" \
             --notes "Unsigned-for-sideloading build of ${GITHUB_SHA::7}. Install with Sideloadly or AltStore (they sign it with your Apple ID). Permanent link to the newest build: https://github.com/$GITHUB_REPOSITORY/releases/latest/download/FlashMoE.ipa"
           # keep the newest 3 builds

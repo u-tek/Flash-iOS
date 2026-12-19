@@ -28,6 +28,10 @@ typedef struct {
 
 void fm_memory_snapshot(FMMemorySnapshot *out);
 
+/// Writes the signal and call stack of a crash into the captured log (start the log
+/// capture first). The next launch's report shows it.
+void fm_crash_capture_start(void);
+
 /// Reads the entitlements embedded in this process's own code signature
 /// (LC_CODE_SIGNATURE → SuperBlob → slot 5) and copies the XML plist into buf.
 /// Also identifies the signer certificate class from the CMS blob.

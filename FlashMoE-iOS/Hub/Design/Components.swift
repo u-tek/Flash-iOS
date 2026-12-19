@@ -160,26 +160,19 @@ struct StatusPill: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        HStack(spacing: Theme.Space.m) {
+        HStack(spacing: Theme.Space.s + 2) {
+            GlowDot(color: glow.a, size: 7)
+                .id(glow)
+                .transition(.opacity)
             Text(label).monoLabel(Theme.Palette.text).lineLimit(1)
             if let value {
                 Text(value).font(Theme.Typography.dots(17)).foregroundStyle(Theme.Palette.text)
                     .monospacedDigit().lineLimit(1).contentTransition(.numericText())
             }
         }
-        .padding(.horizontal, Theme.Space.xl)
+        .padding(.horizontal, Theme.Space.l)
         .frame(height: height)
-        .background {
-            ZStack(alignment: .leading) {
-                Theme.Palette.card
-                GlowSpot(color: glow.a, opacity: 0.85)
-                    .frame(width: 120, height: height * 2.4)
-                    .offset(x: -34)
-                    .id(glow)
-                    .transition(.opacity)
-            }
-            .clipShape(Capsule())
-        }
+        .background(Capsule().fill(Theme.Palette.card))
         .overlay(Capsule().strokeBorder(Theme.Palette.hairlineStrong))
         .animation(reduceMotion ? nil : Theme.Glows.change, value: glow)
         .accessibilityElement(children: .combine)
@@ -333,6 +326,8 @@ struct SourcesSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.m) {
             SectionLabel(title: "Sources", trailing: "\(sources.count)")
+            // edge to edge of the page, and no further: cards don't slide under the screen's
+            // edges (the Duo's cover keeps its clock and back button there)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: Theme.Space.s + 2) {
                     ForEach(sources) { s in
@@ -341,7 +336,8 @@ struct SourcesSection: View {
                     }
                 }
             }
-            .scrollClipDisabled()
+            .contentMargins(.horizontal, Theme.Space.page, for: .scrollContent)
+            .padding(.horizontal, -Theme.Space.page)
         }
     }
 }
