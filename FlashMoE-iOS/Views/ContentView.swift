@@ -65,7 +65,9 @@ struct ContentView: View {
     /// Screenshot mode (UIDemo): open the screen CI asked for.
     private func openDemoScene() {
         switch UIDemo.scene {
-        case "thread": if let id = router.demoChat { router.open(.chat(id)) }
+        case "thread":
+            if let id = router.demoChat { router.open(.chat(id)) }
+            ModelActivity.shared.set(.writing, "Writing", readout: "18.4 tok/s")   // the island band and rail status
         case "library": router.open(.library)
         case "files": router.open(.files)
         case "create": router.open(.create)
