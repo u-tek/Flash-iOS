@@ -79,6 +79,7 @@ jobs:
             | xargs -0 -I{} codesign --force --sign - {} || true
           codesign --force --sign - --entitlements Config/FlashMoE.entitlements --generate-entitlement-der "$app"
           codesign -d --entitlements :- "$app" 2>/dev/null | plutil -p - || true
+          echo "extensions: $(ls "$app/PlugIns" 2>/dev/null | tr '\n' ' ')"
           rm -rf build/ipa && mkdir -p build/ipa/Payload
           cp -R "$app" build/ipa/Payload/
           (cd build/ipa && zip -qry ../FlashMoE.ipa Payload)

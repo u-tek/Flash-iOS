@@ -384,8 +384,12 @@ struct IslandStatus: View {
             // screen's top inset, whichever way the overlay was laid out
             let origin = g.frame(in: .global).minY
             let top = origin + g.safeAreaInsets.top
-            let hasIsland = UIDevice.current.userInterfaceIdiom == .phone && top >= 59 && top <= 70 && g.size.height > g.size.width
+            // island phones have a top inset of about 59-68 pt; notched ones 44-50, and none 20
+            let hasIsland = UIDevice.current.userInterfaceIdiom == .phone && top >= 54 && top <= 76 && g.size.height > g.size.width
             let on = hasIsland && (activity.phase != nil || runner.isRunning)
+            Color.clear.onChange(of: "\(Int(top)) \(on)", initial: true) { _, v in
+                UIDemo.note("island top/on=\(v) origin=\(Int(origin)) inset=\(Int(g.safeAreaInsets.top)) size=\(Int(g.size.width))x\(Int(g.size.height)) phase=\(String(describing: activity.phase))")
+            }
             if hasIsland {
                 HStack(spacing: 0) {
                     GlowDot(color: runner.isRunning && activity.phase == nil ? Theme.Glows.thinking.a : activity.color, size: 8)

@@ -96,6 +96,8 @@ jobs:
               sleep 9
               xcrun simctl io "$udid" screenshot "shots/ui-$scene-$mode.png" > /dev/null 2>&1
               echo "captured $scene $mode"
+              notes="$(xcrun simctl get_app_container "$udid" "$BUNDLE" data 2>/dev/null || true)/Documents/uidemo-notes.txt"
+              if [ -f "$notes" ]; then sed 's/^/    note: /' "$notes" | tail -4; rm -f "$notes"; fi
             done
           done
           xcrun simctl shutdown "$udid" || true

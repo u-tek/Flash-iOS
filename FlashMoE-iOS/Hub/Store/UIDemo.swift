@@ -15,6 +15,15 @@ enum UIDemo {
     static var scene: String? { UserDefaults.standard.string(forKey: "uiDemo") }
     static var isOn: Bool { scene != nil }
 
+    /// A line for CI's log (Documents/uidemo-notes.txt, printed after each scene).
+    static func note(_ line: String) {
+        guard isOn, let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
+        let url = dir.appendingPathComponent("uidemo-notes.txt")
+        let data = Data((line + "\n").utf8)
+        if let h = try? FileHandle(forWritingTo: url) { h.seekToEndOfFile(); h.write(data); try? h.close() }
+        else { try? data.write(to: url) }
+    }
+
     /// A model name that reads like a real one (no provider behind it).
     static let model = ModelRef(providerId: UUID(uuidString: "00000000-0000-0000-0000-00000000d3e0")!, model: "Qwen4 35B A3B")
 
