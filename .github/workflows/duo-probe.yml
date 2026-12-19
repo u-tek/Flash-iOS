@@ -1,0 +1,44 @@
+# One-off: find how to unfold the iPhone Duo simulator for screenshots of its inner screen.
+name: Duo simulator probe
+on:
+  push:
+    branches: ['claude/duo-probe']
+    paths: ['.github/workflows/duo-probe.yml']
+  workflow_dispatch:
+jobs:
+  probe:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Probe
+        run: |
+          set +e
+          x=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | grep -viE "beta|release_candidate|_rc" | sort -V | tail -1); [ -n "$x" ] && sudo xcode-select -s "$x"
+          xcodebuild -version
+          lim() { perl -e 'alarm shift; exec @ARGV' "$@"; }
+          xcrun simctl list -j runtimes devicetypes > sims.json
+          read -r rt dt < <(python3 tools/ci/pick_sim.py wide < sims.json)
+          echo "duo: $rt $dt"
+          dev=$(xcrun simctl create duo "$dt" "$rt")
+          xcrun simctl boot "$dev"; lim 300 xcrun simctl bootstatus "$dev" -b > /dev/null
+          sleep 20
+          echo "== simctl help (fold/posture/hinge/display)"
+          xcrun simctl help 2>&1 | grep -iE "fold|posture|hinge|display|ui |io " 
+          echo "== simctl help ui"; xcrun simctl help ui 2>&1 | head -60
+          echo "== simctl help io"; xcrun simctl help io 2>&1 | head -60
+          echo "== device type plist keys"
+          dtpath=$(xcrun simctl list -j devicetypes | python3 -c "import json,sys; d=json.load(sys.stdin)['devicetypes']; print(next(x['bundlePath'] for x in d if 'Duo' in x['name']))")
+          echo "$dtpath"; ls "$dtpath/Contents/Resources" | head -30
+          plutil -p "$dtpath/Contents/Resources/profile.plist" 2>/dev/null | grep -iE "fold|posture|hinge|display|screen|state" | head -40
+          plutil -p "$dtpath/Contents/Resources/capabilities.plist" 2>/dev/null | grep -iE "fold|posture|hinge" | head -20
+          shot() { lim 30 xcrun simctl io "$dev" screenshot --display="$1" "s-$2-$1.png" > /dev/null 2>&1; echo "  $2 $1: $(stat -f%z "s-$2-$1.png" 2>/dev/null || echo none) bytes"; }
+          shot LCD before; shot LCD-1 before
+          for c in "ui $dev fold open" "ui $dev fold unfold" "ui $dev posture open" "ui $dev posture flat" "ui $dev hinge 180" "ui $dev unfold" "io $dev fold open" "ui $dev foldstate open" "ui $dev device_state open"; do
+            echo "== simctl $c"; lim 20 xcrun simctl $c 2>&1 | head -5; sleep 6; shot LCD-1 "$(echo $c | awk '{print $3"-"$4}')"
+          done
+          echo "== Simulator.app menus"
+          strings /Applications/Xcode*.app/Contents/Developer/Applications/Simulator.app/Contents/MacOS/Simulator 2>/dev/null | grep -iE "fold|posture|hinge" | sort -u | head -40
+          strings "$(xcrun -f simctl)" | grep -iE "fold|posture|hinge" | sort -u | head -40
+      - uses: actions/upload-artifact@v4
+        with: { name: duo-probe, path: "*.png" }
