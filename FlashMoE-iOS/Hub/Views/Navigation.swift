@@ -380,10 +380,10 @@ struct IslandStatus: View {
 
     var body: some View {
         GeometryReader { g in
-            // where this view starts on screen plus the safe area it still overlaps: the
-            // screen's top inset, whichever way the overlay was laid out
+            // the screen's top inset: where this view starts on screen if it sits inside the
+            // safe area, else the inset it overlaps
             let origin = g.frame(in: .global).minY
-            let top = origin + g.safeAreaInsets.top
+            let top = max(origin, g.safeAreaInsets.top)
             // island phones have a top inset of about 59-68 pt; notched ones 44-50, and none 20
             let hasIsland = UIDevice.current.userInterfaceIdiom == .phone && top >= 54 && top <= 76 && g.size.height > g.size.width
             let on = hasIsland && (activity.phase != nil || runner.isRunning)
@@ -405,7 +405,7 @@ struct IslandStatus: View {
                 .frame(width: on ? Self.islandWidth + Self.side * 2 : Self.islandWidth, height: Self.islandHeight)
                 .background(Capsule().fill(.black))
                 .opacity(on ? 1 : 0)
-                .position(x: g.size.width / 2, y: (top - 48) + Self.islandHeight / 2 - origin)
+                .position(x: g.size.width / 2, y: 11 + Self.islandHeight / 2 - origin)   // the island sits 11 pt from the top
                 .animation(.smooth(duration: 0.35), value: on)
                 .accessibilityHidden(true)
             }

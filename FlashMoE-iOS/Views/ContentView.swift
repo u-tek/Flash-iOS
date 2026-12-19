@@ -70,7 +70,9 @@ struct ContentView: View {
         switch UIDemo.scene {
         case "thread":
             if let id = router.demoChat { router.open(.chat(id)) }
-            ModelActivity.shared.set(.writing, "Writing", readout: "18.4 tok/s")   // the island band and rail status
+            // the island band and rail status (again after the chat's own start-up clears it)
+            ModelActivity.shared.set(.writing, "Writing", readout: "18.4 tok/s")
+            Task { try? await Task.sleep(for: .seconds(2)); ModelActivity.shared.set(.writing, "Writing", readout: "18.4 tok/s") }
         case "library": router.open(.library)
         case "files": router.open(.files)
         case "create": router.open(.create)
