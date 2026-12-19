@@ -23,22 +23,18 @@ jobs:
           dev=$(xcrun simctl create duo "$dt" "$rt")
           xcrun simctl boot "$dev"; lim 300 xcrun simctl bootstatus "$dev" -b > /dev/null
           sleep 20
-          echo "== simctl help (fold/posture/hinge/display)"
-          xcrun simctl help 2>&1 | grep -iE "fold|posture|hinge|display|ui |io " 
-          echo "== simctl help ui"; xcrun simctl help ui 2>&1 | head -60
-          echo "== simctl help io"; xcrun simctl help io 2>&1 | head -60
-          echo "== device type plist keys"
-          dtpath=$(xcrun simctl list -j devicetypes | python3 -c "import json,sys; d=json.load(sys.stdin)['devicetypes']; print(next(x['bundlePath'] for x in d if 'Duo' in x['name']))")
-          echo "$dtpath"; ls "$dtpath/Contents/Resources" | head -30
-          plutil -p "$dtpath/Contents/Resources/profile.plist" 2>/dev/null | grep -iE "fold|posture|hinge|display|screen|state" | head -40
-          plutil -p "$dtpath/Contents/Resources/capabilities.plist" 2>/dev/null | grep -iE "fold|posture|hinge" | head -20
           shot() { lim 30 xcrun simctl io "$dev" screenshot --display="$1" "s-$2-$1.png" > /dev/null 2>&1; echo "  $2 $1: $(stat -f%z "s-$2-$1.png" 2>/dev/null || echo none) bytes"; }
+          cfg() { echo "== screenConfig $*"; lim 20 xcrun simctl io "$dev" screenConfig "$@" 2>&1 | head -12; }
           shot LCD before; shot LCD-1 before
-          for c in "ui $dev fold open" "ui $dev fold unfold" "ui $dev posture open" "ui $dev posture flat" "ui $dev hinge 180" "ui $dev unfold" "io $dev fold open" "ui $dev foldstate open" "ui $dev device_state open"; do
-            echo "== simctl $c"; lim 20 xcrun simctl $c 2>&1 | head -5; sleep 6; shot LCD-1 "$(echo $c | awk '{print $3"-"$4}')"
-          done
-          echo "== Simulator.app menus"
-          strings /Applications/Xcode*.app/Contents/Developer/Applications/Simulator.app/Contents/MacOS/Simulator 2>/dev/null | grep -iE "fold|posture|hinge" | sort -u | head -40
-          strings "$(xcrun -f simctl)" | grep -iE "fold|posture|hinge" | sort -u | head -40
+          cfg --display=LCD-1
+          cfg --display=2
+          cfg --display=LCD-1 power on; sleep 8; shot LCD-1 inneron; shot LCD inneron
+          cfg --display=LCD power off; sleep 8; shot LCD-1 coveroff; shot LCD coveroff
+          cfg --display=2 power on; sleep 8; shot LCD-1 id2on
+          lim 20 xcrun simctl io "$dev" enumerate 2>&1 | grep -E "Power state|Default width|Class: Display" | head -20
+          echo "== screenshot with no display"; lim 30 xcrun simctl io "$dev" screenshot s-default.png 2>&1 | tail -6
+          echo "== launch Settings, then shoot"; xcrun simctl launch "$dev" com.apple.Preferences > /dev/null 2>&1; sleep 8; shot LCD-1 settings; shot LCD settings
+          cfg --display=LCD power on; cfg --display=LCD-1 power off; sleep 8; shot LCD back; shot LCD-1 back
+          cfg --display=LCD-1 power on; cfg --display=LCD power off; sleep 8; shot LCD-1 again
       - uses: actions/upload-artifact@v4
         with: { name: duo-probe, path: "*.png" }
