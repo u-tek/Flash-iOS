@@ -82,8 +82,10 @@ jobs:
           udid=""
           for t in $(xcrun simctl list devicetypes -j | python3 -c "
           import json,sys
-          names=[d['identifier'] for d in json.load(sys.stdin)['devicetypes'] if d['name'].startswith('iPhone') and 'Pro' in d['name'] and 'Max' not in d['name']]
-          print(' '.join(reversed(names)))"); do
+          import re
+          ds=[d for d in json.load(sys.stdin)['devicetypes'] if d['name'].startswith('iPhone') and 'Pro' in d['name'] and 'Max' not in d['name']]
+          ds.sort(key=lambda d: int((re.search(r'iPhone (\\d+)', d['name']) or [0, 0])[1]), reverse=True)
+          print(' '.join(d['identifier'] for d in ds))"); do
             udid=$(xcrun simctl create shots "$t" "$runtime" 2>/dev/null) && { echo "runtime $runtime, device $t"; break; }
             udid=""
           done

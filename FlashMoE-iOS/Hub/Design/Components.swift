@@ -396,10 +396,14 @@ struct SuggestionRow: View {
     let tag: String
     let text: String
     let action: () -> Void
+    /// the tag column grows with the text size (bigger on the Duo unfolded)
+    @ScaledMetric(relativeTo: .caption2) private var tagWidth: CGFloat = 62
     var body: some View {
         Button(action: action) {
             HStack(spacing: Theme.Space.m) {
-                Text(tag).monoLabel(Theme.Palette.textTertiary).frame(width: 62, alignment: .leading)
+                Text(tag).monoLabel(Theme.Palette.textTertiary)
+                    .lineLimit(1).minimumScaleFactor(0.75)
+                    .frame(width: tagWidth, alignment: .leading)
                 Text(text).font(Theme.Typography.secondary).foregroundStyle(Theme.Palette.text)
                     .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
