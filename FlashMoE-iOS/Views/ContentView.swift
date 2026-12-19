@@ -12,6 +12,7 @@ struct ContentView: View {
     @Environment(AppRouter.self) private var router
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var voiceChat: VoiceChatID?
+    @State private var islandOpen = false
     @State private var updater = AppUpdater.shared
 
     struct VoiceChatID: Identifiable { let id: UUID }
@@ -33,7 +34,8 @@ struct ContentView: View {
                 HomeView()
             }
         }
-        .overlay { IslandStatus() }
+        .overlay { IslandStatus { open in islandOpen = open } }
+        .statusBarHidden(islandOpen)
         .tint(Theme.Palette.accent)
         .background(WideScreenTraits())
         .fullScreenCover(item: $voiceChat) { VoiceModeView(conversationId: $0.id) }

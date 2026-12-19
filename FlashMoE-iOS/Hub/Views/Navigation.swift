@@ -371,12 +371,15 @@ struct NavRail: View {
 /// is, so it's placed from the screen's top safe area (59–62 pt on island phones, the island
 /// 48 pt above it) and only shown in portrait on those.
 struct IslandStatus: View {
+    /// Told when the band opens or closes: the app hides the status bar while it's open,
+    /// as the real island does, so the band doesn't sit on the clock and signal icons.
+    var onOpen: (Bool) -> Void = { _ in }
     @Environment(ChatRunner.self) private var runner
     @State private var activity = ModelActivity.shared
 
     private static let islandWidth: CGFloat = 126
     private static let islandHeight: CGFloat = 37
-    private static let side: CGFloat = 58
+    private static let side: CGFloat = 52
 
     var body: some View {
         GeometryReader { g in
@@ -387,9 +390,7 @@ struct IslandStatus: View {
             // island phones have a top inset of about 59-68 pt; notched ones 44-50, and none 20
             let hasIsland = UIDevice.current.userInterfaceIdiom == .phone && top >= 54 && top <= 76 && g.size.height > g.size.width
             let on = hasIsland && (activity.phase != nil || runner.isRunning)
-            Color.clear.onChange(of: "\(Int(top)) \(on)", initial: true) { _, v in
-                UIDemo.note("island top/on=\(v) origin=\(Int(origin)) inset=\(Int(g.safeAreaInsets.top)) size=\(Int(g.size.width))x\(Int(g.size.height)) phase=\(String(describing: activity.phase))")
-            }
+            Color.clear.onChange(of: on, initial: true) { _, v in onOpen(v) }
             if hasIsland {
                 HStack(spacing: 0) {
                     GlowDot(color: runner.isRunning && activity.phase == nil ? Theme.Glows.thinking.a : activity.color, size: 8)
