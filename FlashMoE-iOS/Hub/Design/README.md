@@ -19,8 +19,8 @@ touches a screen.
   - answers: `SectionLabel` ("SOURCES · 6", "ANSWER", "RELATED"), `SourcesSection` /
     `SourceCard` / `Favicon`, `StepsLine`, `RelatedSection`, `SuggestionRow`, `ActionIcon`,
     `linkSheet()`
-  - readouts: `HaloGauge` (dark dial in a colour halo), `RingGauge` + `GaugeRail` (rings on
-    a dark rail), `ReadoutTile`, `FitBadge`, `TagPill`
+  - readouts: `HaloGauge` (dark dial in a colour halo), `RingGauge` + `BezelRail` (rings on a black rail that meets the screen edge, placed with
+    `bezelRail` + `BezelRailSpace`), `ReadoutTile`, `FitBadge`, `TagPill`
   - other: `Wordmark`, `card()`, `outlinedCard()`, `userBubble()`, `fieldStyle()`,
     `ErrorNotice`, `ProgressRow`
 

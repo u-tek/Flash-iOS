@@ -720,7 +720,7 @@ struct HaloGauge: View {
 }
 
 /// A small ring that fills to `fraction`, with a symbol (or letters) in the middle and the
-/// percent under it. Several sit in a `GaugeRail`.
+/// percent under it. Several sit on a `BezelRail`.
 struct RingGauge: View {
     let fraction: Double
     let color: Color
@@ -754,18 +754,143 @@ struct RingGauge: View {
     }
 }
 
-/// A dark rail holding ring gauges side by side (or stacked), always dark like a dial.
-struct GaugeRail<Content: View>: View {
-    var vertical = false
+// MARK: - Bezel rail
+
+/// The outline of a bezel rail: a tab growing out of the screen's trailing edge, round on
+/// the inside, curving into the edge above and below. The rect includes those curves, so
+/// it is `fillet` taller than the rail at each end.
+struct BezelTab: Shape {
+    var fillet: CGFloat = BezelRail<EmptyView>.fillet
+
+    func path(in r: CGRect) -> Path {
+        let f = min(fillet, r.height / 4)
+        let top = r.minY + f, bottom = r.maxY - f
+        let round = min(r.width / 2, (bottom - top) / 2)
+        var p = Path()
+        p.move(to: CGPoint(x: r.maxX, y: r.minY))
+        p.addArc(tangent1End: CGPoint(x: r.maxX, y: top), tangent2End: CGPoint(x: r.minX, y: top), radius: f)
+        p.addArc(tangent1End: CGPoint(x: r.minX, y: top), tangent2End: CGPoint(x: r.minX, y: bottom), radius: round)
+        p.addArc(tangent1End: CGPoint(x: r.minX, y: bottom), tangent2End: CGPoint(x: r.maxX, y: bottom), radius: round)
+        p.addArc(tangent1End: CGPoint(x: r.maxX, y: bottom), tangent2End: CGPoint(x: r.maxX, y: r.maxY), radius: f)
+        p.addLine(to: CGPoint(x: r.maxX, y: r.maxY))
+        p.closeSubpath()
+        return p
+    }
+}
+
+/// Ring gauges stacked on a pure black rail that meets the screen's trailing edge, so on
+/// the phone it reads as part of the frame (black in light mode too). Where the screen
+/// doesn't reach the display edge (a sheet in the middle of the Duo's inner screen) it
+/// stands free as a black capsule instead. Place it with `bezelRail(_:rail:)` and `BezelRailSpace`.
+struct BezelRail<Content: View>: View {
+    static var width: CGFloat { 72 }
+    static var fillet: CGFloat { 18 }
+    /// gap from the screen edge when the rail can't touch the display edge
+    static var insetMargin: CGFloat { 12 }
+
+    var attached = true
     @ViewBuilder var content: Content
+
     var body: some View {
-        Group {
-            if vertical { VStack(spacing: Theme.Space.l) { content } }
-            else { HStack(spacing: Theme.Space.s) { content.frame(maxWidth: .infinity) } }
+        VStack(spacing: 18) { content }
+            .padding(.top, 14).padding(.bottom, 18)
+            .frame(width: Self.width)
+            .background {
+                if attached {
+                    BezelTab(fillet: Self.fillet).fill(.black)
+                        .padding(.vertical, -Self.fillet)
+                        .flipsForRightToLeftLayoutDirection(true)
+                } else {
+                    Capsule().fill(.black).overlay(Capsule().strokeBorder(.white.opacity(0.08)))
+                }
+            }
+            .environment(\.colorScheme, .dark)
+    }
+}
+
+/// Where a bezel rail sits on a scrolling screen. The row beside it keeps a space and
+/// reports where it is; the screen draws the rail on its own trailing edge, level with
+/// that space. That way the rail meets the display edge even inside an inset List, whose
+/// rows stop short of the edge and clip what they draw.
+@MainActor @Observable final class BezelRailSlot {
+    /// the kept space, in global coordinates
+    var frame: CGRect = .null
+    /// trailing edge of the row the space sits in, and of the screen, in global coordinates
+    var rowMaxX: CGFloat = .nan
+    var hostMaxX: CGFloat = .nan
+    var attached = true
+    var onScreen = false
+
+    /// how much of the rail's width the row has to keep, given how far it stops short of
+    /// the screen edge
+    var keptWidth: CGFloat {
+        let reach = attached ? 0 : BezelRail<EmptyView>.insetMargin
+        guard !rowMaxX.isNaN, !hostMaxX.isNaN else { return BezelRail<EmptyView>.width + reach }
+        return max(0, BezelRail<EmptyView>.width + reach - max(0, hostMaxX - rowMaxX))
+    }
+}
+
+/// The space a row keeps for its bezel rail: put it last in an HStack whose row is marked
+/// with `bezelRailRow`, with the same rings the screen draws.
+struct BezelRailSpace<R: View>: View {
+    let slot: BezelRailSlot
+    @ViewBuilder var rail: R
+
+    var body: some View {
+        BezelRail { rail }
+            .hidden()
+            .frame(width: slot.keptWidth, alignment: .leading)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { slot.frame = $0 }
+            .onAppear { slot.onScreen = true }
+            .onDisappear { slot.onScreen = false }
+    }
+}
+
+extension View {
+    /// Mark the row that keeps the rail's space, so the space can allow for the gap between
+    /// the row and the screen edge.
+    func bezelRailRow(_ slot: BezelRailSlot) -> some View {
+        onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxX } action: { slot.rowMaxX = $0 }
+    }
+
+    /// Draw a bezel rail on this screen's trailing edge, level with the space its row keeps.
+    func bezelRail<R: View>(_ slot: BezelRailSlot, @ViewBuilder rail: @escaping () -> R) -> some View {
+        modifier(BezelRailHost(slot: slot, rail: rail))
+    }
+}
+
+private struct BezelRailHost<R: View>: ViewModifier {
+    let slot: BezelRailSlot
+    let rail: () -> R
+
+    func body(content: Content) -> some View {
+        content.overlay {
+            // below the top bar (it slides under it like the rows do), to the display edge
+            // at the sides and bottom
+            GeometryReader { g in
+                let host = g.frame(in: .global)
+                BezelRail(attached: slot.attached) { rail() }
+                    .fixedSize()
+                    .padding(.trailing, slot.attached ? 0 : BezelRail<EmptyView>.insetMargin)
+                    .offset(y: slot.frame.isNull ? 0 : slot.frame.minY - host.minY)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    .opacity(slot.onScreen && !slot.frame.isNull ? 1 : 0)
+            }
+            .clipped()
+            .ignoresSafeArea(edges: [.horizontal, .bottom])
+            .allowsHitTesting(false)
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxX } action: { maxX in
+                slot.hostMaxX = maxX
+                slot.attached = Self.reachesDisplayEdge(maxX)
+            }
         }
-        .padding(.vertical, Theme.Space.l).padding(.horizontal, Theme.Space.m)
-        .background(Color(hex: 0x0B0B10), in: RoundedRectangle(cornerRadius: Theme.Radius.tile + 6, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.tile + 6, style: .continuous).strokeBorder(.white.opacity(0.08)))
-        .environment(\.colorScheme, .dark)
+    }
+
+    /// whether the screen's trailing edge is the window's (not a sheet floating mid-screen)
+    @MainActor private static func reachesDisplayEdge(_ maxX: CGFloat) -> Bool {
+        let window = UIApplication.shared.connectedScenes
+            .compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+        guard let w = window?.bounds.width else { return true }
+        return abs(w - maxX) < 1
     }
 }

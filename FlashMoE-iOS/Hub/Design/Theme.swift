@@ -161,6 +161,8 @@ enum Theme {
         static let wordmark = Font.system(size: 30, weight: .light)
         /// A headline number (Spending's month total): thin
         static let figure = Font.system(size: 40, weight: .thin)
+        /// the one headline number on a screen (Spending's month total)
+        static let hero = Font.system(size: 60, weight: .thin)
         /// a number in a gauge or tile
         static let numeral = Font.system(size: 28, weight: .thin)
         /// Dot-matrix digits for live readouts (speed, tokens, memory).

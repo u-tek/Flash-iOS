@@ -35,7 +35,7 @@ jobs:
     timeout-minutes: 60
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
-      SCENES: ${{ github.event.inputs.scenes || 'home thread answer library create files settings diagnostics' }}
+      SCENES: ${{ github.event.inputs.scenes || 'home thread answer library create files settings diagnostics spending' }}
       BUNDLE: io.github.utek.flashmoe
     steps:
       - uses: actions/checkout@v4

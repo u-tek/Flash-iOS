@@ -15,6 +15,7 @@ struct SpendingView: View {
     @State private var selectedDay: Date?
     @State private var editing: SpendLedger.Group?
     @State private var confirmReset = false
+    @State private var railSlot = BezelRailSlot()
 
     var body: some View {
         let list = ledger.entries(in: SpendLedger.monthInterval(offset: month))
@@ -23,44 +24,47 @@ struct SpendingView: View {
         let unpriced = list.filter { $0.usd == nil }.count
         let budget = Double(budgetText.replacingOccurrences(of: ",", with: "."))
         Form {
+            // the month total in thin numbers, each account's share as rings on the rail at
+            // the screen edge
+            let shares = accountShares(list)
             Section {
-                Picker("Month", selection: $month) {
-                    Text("This month").tag(0)
-                    Text("Last month").tag(-1)
-                }
-                .pickerStyle(.segmented)
-                VStack(alignment: .leading, spacing: Theme.Space.xs) {
-                    Text(SpendLedger.money(total)).font(Theme.Typography.figure).monospacedDigit()
-                    Text("\(list.count) cloud replies · \(SpendLedger.tokens(totals.input)) tokens in, \(SpendLedger.tokens(totals.output)) out")
-                        .font(Theme.Typography.meta).foregroundStyle(.secondary)
-                    if month == 0, let budget, budget > 0 {
-                        ProgressView(value: min(total, budget), total: budget)
-                            .tint(total >= budget ? Theme.Palette.danger : Theme.Palette.accent)
-                        Text("\(SpendLedger.money(total)) of your \(SpendLedger.money(budget)) budget")
-                            .font(Theme.Typography.meta).foregroundStyle(.secondary)
-                    }
-                    if unpriced > 0 {
-                        Text("\(unpriced) \(unpriced == 1 ? "reply has" : "replies have") no price yet. Tap the model below to set one.")
-                            .font(Theme.Typography.meta).foregroundStyle(Theme.Palette.fitWarn)
-                    }
-                }
-                .padding(.vertical, Theme.Space.xs)
-            }
-
-            // each account's share of the month, as rings on a dark rail
-            let shares = ledger.byProvider(list).filter { $0.usd > 0 }
-            if total > 0, !shares.isEmpty {
-                Section {
-                    GaugeRail {
-                        ForEach(shares.sorted { $0.usd > $1.usd }.prefix(4)) { g in
-                            RingGauge(fraction: g.usd / total, color: Self.shareColor(g, in: shares),
-                                      letters: String(g.title.prefix(2)), label: g.title)
+                HStack(alignment: .top, spacing: Theme.Space.m) {
+                    VStack(alignment: .leading, spacing: Theme.Space.l) {
+                        Picker("Month", selection: $month) {
+                            Text("This month").tag(0)
+                            Text("Last month").tag(-1)
+                        }
+                        .pickerStyle(.segmented)
+                        VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                            Text(SpendLedger.monthInterval(offset: month).start.formatted(.dateTime.month(.wide)))
+                                .monoLabel()
+                            Text(SpendLedger.money(total)).font(Theme.Typography.hero).monospacedDigit()
+                                .lineLimit(1).minimumScaleFactor(0.5)
+                            Text("\(list.count) cloud replies\n\(SpendLedger.tokens(totals.input)) tokens in, \(SpendLedger.tokens(totals.output)) out")
+                                .font(Theme.Typography.meta).foregroundStyle(.secondary)
+                        }
+                        if month == 0, let budget, budget > 0 {
+                            VStack(alignment: .leading, spacing: Theme.Space.s) {
+                                GlowBar(value: min(1, total / budget),
+                                        color: total >= budget ? Theme.Palette.danger : Theme.Palette.accent)
+                                Text("of your \(SpendLedger.money(budget)) budget")
+                                    .font(Theme.Typography.meta).foregroundStyle(.secondary)
+                            }
+                        }
+                        if unpriced > 0 {
+                            Text("\(unpriced) \(unpriced == 1 ? "reply has" : "replies have") no price yet. Tap the model below to set one.")
+                                .font(Theme.Typography.meta).foregroundStyle(Theme.Palette.fitWarn)
                         }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    if total > 0, !shares.isEmpty {
+                        BezelRailSpace(slot: railSlot) { shareRings(shares, total: total) }
+                    }
                 }
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+                .bezelRailRow(railSlot)
+                .padding(.vertical, Theme.Space.xs)
             }
+            .listRowBackground(Color.clear)
 
             if month == 0 && !ledger.entries.isEmpty {
                 Section("Last 30 days") { DailyChart(days: ledger.daily(), selected: $selectedDay) }
@@ -114,6 +118,7 @@ struct SpendingView: View {
                 }
             }
         }
+        .bezelRail(railSlot) { if total > 0 { shareRings(accountShares(list), total: total) } }
         .screenBackground()
         .navigationTitle("Spending")
         .onAppear { budgetText = ledger.monthlyBudget.map { String(format: "%g", $0) } ?? "" }
@@ -246,6 +251,18 @@ private struct PriceEditor: View {
 
 extension SpendingView {
     /// An account keeps its colour whatever its rank (ordered by name).
+    private func accountShares(_ list: [SpendEntry]) -> [SpendLedger.Group] {
+        ledger.byProvider(list).filter { $0.usd > 0 }
+    }
+
+    /// Up to four accounts' shares of the month, biggest first, for the rail.
+    @ViewBuilder private func shareRings(_ shares: [SpendLedger.Group], total: Double) -> some View {
+        ForEach(shares.sorted { $0.usd > $1.usd }.prefix(4)) { g in
+            RingGauge(fraction: g.usd / total, color: Self.shareColor(g, in: shares),
+                      letters: String(g.title.prefix(2)), label: g.title)
+        }
+    }
+
     static func shareColor(_ g: SpendLedger.Group, in all: [SpendLedger.Group]) -> Color {
         let palette = [Theme.Glows.loading.a, Theme.Glows.ready.a, Theme.Glows.image.a, Theme.Glows.thinking.a,
                        Theme.Glows.search.b, Theme.Glows.reading.a]

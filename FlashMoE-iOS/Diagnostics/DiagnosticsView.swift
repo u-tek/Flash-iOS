@@ -15,6 +15,7 @@ struct DiagnosticsView: View {
     @AppStorage("cacheIOSplit") private var cacheIOSplit: Int = 1
     @State private var benchTokens = 128
     @State private var copied = false
+    @State private var railSlot = BezelRailSlot()
     @State private var showLog = false
     private let diag = DiagnosticsCenter.shared
     private let downloads = DownloadManager.shared
@@ -146,6 +147,7 @@ struct DiagnosticsView: View {
                 }
             }
         }
+        .bezelRail(railSlot) { railRings }
         .screenBackground()
         .navigationTitle("Diagnostics")
         #if os(iOS)
@@ -160,43 +162,65 @@ struct DiagnosticsView: View {
 
     // MARK: readouts
 
-    /// Speed on a halo dial, memory / storage / heat on a dark rail of rings, and the
-    /// speed of recent benchmarks with their average.
+    /// Speed on a halo dial with first-word time and peak memory beside it, free memory in
+    /// thin numbers, memory / storage / heat / warnings as rings on a rail at the screen
+    /// edge, and the speed of recent benchmarks with their average.
     private var readouts: some View {
         let last = diag.benchmarks.last
         let m = diag.memory
-        return VStack(spacing: Theme.Space.l) {
-            HStack(alignment: .center, spacing: Theme.Space.l) {
-                HaloGauge(label: "Speed", value: last.map { String(format: "%.1f", $0.decodeTokPerSec) } ?? "–",
-                          unit: "tok/s", fraction: last.map { min(1, $0.decodeTokPerSec / 30) })
-                    .frame(maxWidth: 220)
-                VStack(alignment: .leading, spacing: Theme.Space.s) {
-                    HStack(spacing: Theme.Space.s) {
-                        GlowDot(color: stateColor, size: 7)
-                        Text(stateText).monoLabel(Theme.Palette.text)
+        return VStack(alignment: .leading, spacing: Theme.Space.xl) {
+            HStack(alignment: .top, spacing: Theme.Space.m) {
+                VStack(alignment: .leading, spacing: Theme.Space.xl) {
+                    HStack(alignment: .center, spacing: Theme.Space.l) {
+                        HaloGauge(label: "Speed", value: last.map { String(format: "%.1f", $0.decodeTokPerSec) } ?? "–",
+                                  unit: "tok/s", fraction: last.map { min(1, $0.decodeTokPerSec / 30) })
+                            .frame(width: 150, height: 150)
+                        VStack(alignment: .leading, spacing: Theme.Space.l) {
+                            sideStat("First word", last.map { String(format: "%.0f", $0.ttftMs) } ?? "–", "ms")
+                            sideStat("Peak", last.map { String(format: "%.1f", $0.peakFootprintMB / 1024) } ?? "–", "GB")
+                        }
                     }
-                    Text(mbShort(m.availableMB)).font(Theme.Typography.figure).foregroundStyle(Theme.Palette.text)
-                        .monospacedDigit()
-                    Text("free of \(mbShort(m.limitMB)) this app may use").font(Theme.Typography.meta)
-                        .foregroundStyle(Theme.Palette.textSecondary)
-                    if let b = last {
-                        Text(String(format: "First word in %.0f ms", b.ttftMs)).font(Theme.Typography.meta)
-                            .foregroundStyle(Theme.Palette.textTertiary)
+                    VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                        HStack(spacing: Theme.Space.s) {
+                            GlowDot(color: stateColor, size: 7)
+                            Text(stateText).monoLabel(Theme.Palette.text)
+                        }
+                        Text(mbShort(m.availableMB)).font(Theme.Typography.figure).foregroundStyle(Theme.Palette.text)
+                            .monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+                        Text("free of \(mbShort(m.limitMB)) this app may use").font(Theme.Typography.meta)
+                            .foregroundStyle(Theme.Palette.textSecondary)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                BezelRailSpace(slot: railSlot) { railRings }
             }
-            GaugeRail {
-                RingGauge(fraction: m.limitMB > 0 ? m.footprintMB / m.limitMB : 0, color: Theme.Glows.reading.a,
-                          symbol: "memorychip", label: "Memory used")
-                RingGauge(fraction: diskUsed, color: Theme.Glows.search.a, symbol: "internaldrive", label: "Storage used")
-                RingGauge(fraction: heat.0, color: heat.0 > 0.5 ? Theme.Glows.error.a : Theme.Glows.ready.a,
-                          symbol: "thermometer.medium", caption: heat.1, label: "Heat")
-                RingGauge(fraction: Double(min(diag.memoryWarnings, 5)) / 5, color: Theme.Glows.loading.a,
-                          symbol: "exclamationmark.triangle", caption: "\(diag.memoryWarnings)", label: "Memory warnings")
-            }
+            .bezelRailRow(railSlot)
             if diag.benchmarks.count >= 2 { speedChart }
         }
+    }
+
+    /// The rings on the rail at the screen edge.
+    @ViewBuilder private var railRings: some View {
+        let m = diag.memory
+        RingGauge(fraction: m.limitMB > 0 ? m.footprintMB / m.limitMB : 0, color: Theme.Glows.reading.a,
+                  symbol: "memorychip", label: "Memory used")
+        RingGauge(fraction: diskUsed, color: Theme.Glows.search.a, symbol: "internaldrive", label: "Storage used")
+        RingGauge(fraction: heat.0, color: heat.0 > 0.5 ? Theme.Glows.error.a : Theme.Glows.ready.a,
+                  symbol: "thermometer.medium", caption: heat.1, label: "Heat")
+        RingGauge(fraction: Double(min(diag.memoryWarnings, 5)) / 5, color: Theme.Glows.loading.a,
+                  symbol: "exclamationmark.triangle", caption: "\(diag.memoryWarnings)", label: "Memory warnings")
+    }
+
+    /// A small labelled number beside the speed dial.
+    private func sideStat(_ label: String, _ value: String, _ unit: String) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+            Text(label).monoLabel(Theme.Palette.textTertiary)
+            HStack(alignment: .firstTextBaseline, spacing: Theme.Space.xs) {
+                Text(value).font(Theme.Typography.numeral).monospacedDigit().foregroundStyle(Theme.Palette.text)
+                Text(unit).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 
     /// Recent benchmark speeds, with a dashed line at their average.

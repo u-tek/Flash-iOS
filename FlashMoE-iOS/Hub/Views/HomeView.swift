@@ -28,6 +28,7 @@ struct HomeView: View {
     @State private var picking = false
     @State private var showSettings = false
     @State private var showDiagnostics = false
+    @State private var showSpending = false
     @State private var voiceChat: IdentifiedUUID?
     @FocusState private var typing: Bool
     /// the screen's size: roomy unfolded (iPhone Duo's inner screen), tight folded
@@ -98,11 +99,13 @@ struct HomeView: View {
         .sheet(isPresented: $picking) { ModelPickerView(selection: $model) }
         .sheet(isPresented: $showSettings) { SettingsView() }
         .sheet(isPresented: $showDiagnostics) { NavigationStack { DiagnosticsView() } }
+        .sheet(isPresented: $showSpending) { NavigationStack { SpendingView() } }
         .fullScreenCover(item: $voiceChat) { VoiceModeView(conversationId: $0.id) }
         .onAppear {
             if model == nil { model = providers.resolvedDefault() }
             if UIDemo.scene == "settings" { showSettings = true }
             if UIDemo.scene == "diagnostics" { DiagnosticsCenter.shared.seedDemoBenchmarks(); showDiagnostics = true }
+            if UIDemo.scene == "spending" { SpendLedger.shared.seedDemo(); showSpending = true }
             if UIDemo.scene == "answer", path.isEmpty {
                 let s = AnswerSession()
                 s.turns = [UIDemo.answerTurn()]
