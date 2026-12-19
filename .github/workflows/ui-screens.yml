@@ -100,7 +100,7 @@ jobs:
           done
           xcrun simctl shutdown "$udid" || true
 
-          # Wide: an iPad stands in for the iPhone Duo unfolded (regular width, the rail).
+          # Wide: the iPhone Duo simulator if Xcode has one (else an iPad stands in for it unfolded).
           # Best effort: a phone-only run still publishes.
           set +e
           pad=""
@@ -113,12 +113,23 @@ jobs:
             xcrun simctl boot "$pad"
             xcrun simctl bootstatus "$pad" -b
             xcrun simctl status_bar "$pad" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3
-            xcrun simctl install "$pad" "$app"
+            xcrun simctl install "$pad" "$app" || echo "::warning::install on the wide simulator failed"
             xcrun simctl ui "$pad" appearance dark
+            # a foldable has more than one display: list them, then shoot each
+            xcrun simctl io "$pad" enumerate 2>&1 | head -40
+            displays=$(xcrun simctl io "$pad" enumerate 2>/dev/null | python3 -c "
+          import re,sys
+          t=sys.stdin.read()
+          names=sorted(set(re.findall(r'(?im)^\\s*(?:display|name)\\s*[:=]\\s*\"?([A-Za-z0-9_-]+)', t)))
+          print(' '.join(names))")
+            echo "displays: ${displays:-none listed}"
             for scene in $WIDE_SCENES; do
-              xcrun simctl launch --terminate-running-process "$pad" "$BUNDLE" -uiDemo "$scene" > /dev/null
+              xcrun simctl launch --terminate-running-process "$pad" "$BUNDLE" -uiDemo "$scene" > /dev/null || echo "::warning::launch $scene failed"
               sleep 9
-              xcrun simctl io "$pad" screenshot "shots/ui-$scene-wide-dark.png" > /dev/null 2>&1
+              xcrun simctl io "$pad" screenshot "shots/ui-$scene-wide-dark.png" 2>&1 | tail -2
+              for d in internal external $displays; do
+                xcrun simctl io "$pad" screenshot --display="$d" "shots/ui-$scene-wide-$d-dark.png" > /dev/null 2>&1 && echo "  display $d ok"
+              done
               echo "captured $scene wide"
             done
           else
