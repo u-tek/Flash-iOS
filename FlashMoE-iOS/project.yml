@@ -20,6 +20,8 @@ settings:
     # One place to change the bundle id; CI can override APP_BUNDLE_ID.
     APP_BUNDLE_ID: io.github.utek.flashmoe
     CODE_SIGN_STYLE: Automatic
+    # the app's entitlements (CI swaps in another file for some builds); the widget has none
+    APP_ENTITLEMENTS: Config/FlashMoE.entitlements
 
 packages:
   HubKit:
@@ -61,6 +63,7 @@ targets:
       - path: Diagnostics
       - path: Hub
       - path: Resources
+      - path: Shared
       # The ComfyUI web app (tools/comfy/fetch_frontend.sh puts it here in CI)
       - path: ComfyUIWeb
         type: folder
@@ -86,7 +89,7 @@ targets:
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: "Turn your speech into a message."
         INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: "Save generated images to your photos."
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Connect to AI servers and computers on your own network (LM Studio, Ollama, SSH)."
-        CODE_SIGN_ENTITLEMENTS: Config/FlashMoE.entitlements
+        CODE_SIGN_ENTITLEMENTS: $(APP_ENTITLEMENTS)
         SWIFT_OBJC_BRIDGING_HEADER: Bridge/FlashMoE-Bridging-Header.h
         OTHER_CFLAGS: "-DCHAT_MODE=1 -DACCELERATE_NEW_LAPACK"
         HEADER_SEARCH_PATHS:
@@ -104,6 +107,7 @@ targets:
         Release:
           SWIFT_OPTIMIZATION_LEVEL: "-O"
     dependencies:
+      - target: FlashMoEStatus     # the Live Activity (embedded in PlugIns/)
       - package: HubKit
       - package: LocalEngines
       - package: ZimKit
@@ -123,3 +127,33 @@ targets:
       - sdk: Foundation.framework
       - sdk: Accelerate.framework
       - sdk: MetricKit.framework
+
+  # The Live Activity: the model's status in the Dynamic Island and on the Lock Screen.
+  FlashMoEStatus:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: StatusWidget
+      - path: Shared
+    info:
+      path: StatusWidget/Info.plist
+      properties:
+        CFBundleDisplayName: "Flash-MoE Status"
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID).status
+        PRODUCT_NAME: FlashMoEStatus
+        SKIP_INSTALL: YES
+        CODE_SIGN_ENTITLEMENTS: ""
+        ASSETCATALOG_COMPILER_GENERATE_ASSET_SYMBOLS: NO
+      configs:
+        Release:
+          SWIFT_OPTIMIZATION_LEVEL: "-O"
+    dependencies:
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+      - sdk: ActivityKit.framework

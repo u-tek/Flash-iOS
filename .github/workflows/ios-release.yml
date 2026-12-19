@@ -140,7 +140,7 @@ jobs:
             -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/FlashMoE.xcarchive" \
             CODE_SIGNING_ALLOWED=NO DEVELOPMENT_TEAM="$TEAM_ID" APP_BUNDLE_ID="$BUNDLE_ID" \
             CURRENT_PROJECT_VERSION="${{ steps.cfg.outputs.build }}" FM_GIT_SHA="${GITHUB_SHA::7}" FM_BUILD_TIME="$(date +%s)" \
-            CODE_SIGN_ENTITLEMENTS="${{ steps.cfg.outputs.entfile }}" > "$RUNNER_TEMP/logs/archive.log" 2>&1
+            APP_ENTITLEMENTS="${{ steps.cfg.outputs.entfile }}" > "$RUNNER_TEMP/logs/archive.log" 2>&1
           rc=$?
           set -e
           grep -E "error: " "$RUNNER_TEMP/logs/archive.log" | sort -u | head -60 || true
@@ -150,6 +150,9 @@ jobs:
       - name: Embed entitlements (ad hoc signature) so export keeps them
         run: |
           app="$RUNNER_TEMP/FlashMoE.xcarchive/Products/Applications/FlashMoE.app"
+          # nested code first (the Live Activity extension, frameworks), then the app
+          find "$app" -depth -mindepth 1 \( -name "*.framework" -o -name "*.dylib" -o -name "*.appex" \) -print0 \
+            | xargs -0 -I{} codesign --force --sign - {} || true
           codesign --force --sign - --entitlements "FlashMoE-iOS/${{ steps.cfg.outputs.entfile }}" \
             --generate-entitlement-der "$app"
           codesign -d --entitlements :- "$app" 2>/dev/null | plutil -p -

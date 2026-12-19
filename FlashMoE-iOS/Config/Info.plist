@@ -8,6 +8,11 @@
 	<array>
 		<string>Doto-Bold.ttf</string>
 	</array>
+	<!-- Live Activity: the model's status in the Dynamic Island and on the Lock Screen -->
+	<key>NSSupportsLiveActivities</key>
+	<true/>
+	<key>NSSupportsLiveActivitiesFrequentUpdates</key>
+	<true/>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>FMGitSHA</key>

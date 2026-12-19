@@ -18,6 +18,7 @@ struct SettingsView: View {
     @AppStorage("hub.nativeSearch") private var nativeSearch = false
     @AppStorage(HubSettings.localToolsKey) private var localTools = true
     @AppStorage(TitleMaker.enabledKey) private var autoTitles = true
+    @AppStorage("hub.liveActivity") private var liveActivity = true
     @State private var confirmDeleteAll = false
 
     var body: some View {
@@ -71,8 +72,9 @@ struct SettingsView: View {
                     }
                     LabeledContent("Default model", value: providers.label(providers.resolvedDefault()))
                     Toggle("Name chats automatically", isOn: $autoTitles)
+                    Toggle("Status on the Lock Screen", isOn: $liveActivity)
                 } header: { Text("Chats") } footer: {
-                    Text("Reasoning levels only work with models that support them; others may return an error. Chat names come from Apple Intelligence when it's on, otherwise from the chat's cloud model (a tiny request).")
+                    Text("Reasoning levels only work with models that support them; others may return an error. Chat names come from Apple Intelligence when it's on, otherwise from the chat's cloud model (a tiny request). The Lock Screen and Dynamic Island show what the phone's model is doing, and model downloads, while you're in another app.")
                 }
                 Section {
                     NavigationLink { AppearanceView() } label: { Label("Appearance", systemImage: "paintpalette") }

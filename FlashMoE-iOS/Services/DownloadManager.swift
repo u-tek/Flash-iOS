@@ -51,6 +51,8 @@ final class DownloadManager: NSObject, @unchecked Sendable {
     private var backgroundSession: URLSession!
     private var currentTask: URLSessionDownloadTask?
     private var currentEntry: CatalogEntry?
+    /// The model being downloaded, for the Live Activity.
+    var activeName: String? { currentEntry?.displayName }
     private var resumeData: Data?
     private var speedSampleTime: Date?
     private var speedSampleBytes: UInt64 = 0
