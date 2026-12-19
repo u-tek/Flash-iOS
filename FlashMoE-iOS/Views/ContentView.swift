@@ -28,6 +28,7 @@ struct ContentView: View {
                 }
                 .background(Theme.Palette.background.ignoresSafeArea())
                 .ignoresSafeArea(edges: .trailing)
+                .modifier(UnfoldedScale())   // big screen, bigger type
             } else {
                 HomeView()
             }

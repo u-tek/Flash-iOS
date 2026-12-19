@@ -291,6 +291,28 @@ struct NavMenuHost: ViewModifier {
     }
 }
 
+// MARK: - iPhone Duo unfolded
+
+/// Bigger type on the Duo's inner screen: the phone's text size, two steps up (Settings →
+/// Appearance → Text size still moves both). Without it the big screen reads like a
+/// zoomed-out phone.
+struct UnfoldedScale: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var size
+    static let steps = 2
+
+    func body(content: Content) -> some View {
+        content.dynamicTypeSize(Self.stepped(size, by: Self.steps))
+    }
+
+    /// `n` sizes up, but not into the accessibility sizes unless you're already there.
+    static func stepped(_ s: DynamicTypeSize, by n: Int) -> DynamicTypeSize {
+        let all = DynamicTypeSize.allCases
+        guard let i = all.firstIndex(of: s) else { return s }
+        let cap = s >= .accessibility1 ? all.count - 1 : (all.firstIndex(of: .xxxLarge) ?? all.count - 1)
+        return all[min(cap, max(i, i + n))]
+    }
+}
+
 // MARK: - iPhone Duo rail
 
 /// The unfolded Duo's navigation: a black tab on the right edge of the screen, part of the
@@ -330,9 +352,9 @@ struct NavRail: View {
     private func railButton(_ symbol: String, _ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 18, weight: .regular))
+                .font(.system(size: 20, weight: .regular))
                 .foregroundStyle(.white.opacity(selected ? 1 : 0.55))
-                .frame(width: 44, height: 44)
+                .frame(width: 48, height: 48)
                 .background(Circle().fill(.white.opacity(selected ? 0.14 : 0)))
                 .contentShape(Circle())
         }
