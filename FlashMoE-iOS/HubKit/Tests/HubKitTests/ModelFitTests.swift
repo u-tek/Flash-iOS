@@ -114,4 +114,41 @@ final class ModelFitTests: XCTestCase {
         XCTAssertNotEqual(ModelFit.estimate(m, on: tiny, checkDisk: false).verdict, .noDisk)
         XCTAssertEqual(ModelFit.estimate(ModelSpec(runtime: .mlx), on: phone).verdict, .unknown)
     }
+
+    /// Muse Glimmer 1.5 30B: 2 KV heads, 39 of 52 layers windowed at 2048.
+    func testAttentionLayoutFromConfig() throws {
+        let types = (0..<52).map { $0 % 4 == 3 ? "\"full_attention\"" : "\"sliding_attention\"" }.joined(separator: ",")
+        let json = """
+        {"model_type":"muse_glimmer","text_config":{"num_hidden_layers":52,"num_attention_heads":32,
+         "num_key_value_heads":2,"head_dim":128,"hidden_size":6656,"sliding_window":2048,"layer_types":[\(types)]}}
+        """
+        let config = try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
+        let a = try XCTUnwrap(AttentionLayout(config: config))
+        XCTAssertEqual(a.fullLayers, 13); XCTAssertEqual(a.windowLayers, 39); XCTAssertEqual(a.kvHeads, 2)
+        // 1 KB per token per layer: 13 × 4096 + 39 × 2048 tokens ≈ 0.13 GB, not the ~1.8 GB a 30B guess gives
+        XCTAssertEqual(a.kvBytes(context: 4096), 1024 * Double(13 * 4096 + 39 * 2048), accuracy: 1)
+
+        // the 8 GB 2-bit file fits a 12 GB phone that gives the app ~9.5 GB, and runs at a few tok/s
+        let duo = DeviceSpec(name: "duo", ramBytes: 12 << 30, appMemoryLimitBytes: 9_500_000_000,
+                             bandwidthGBps: 77, freeDiskBytes: 100 << 30)
+        let m = ModelSpec(runtime: .gguf, totalParams: 30e9, weightBytes: 7_960_000_000, attention: a)
+        let e = ModelFit.estimate(m, on: duo)
+        XCTAssertTrue(e.runs, "\(e.verdict)")
+        XCTAssertEqual(e.tokensPerSecond!, 5.3, accuracy: 0.3)
+        // without the layout it would be called too big
+        XCTAssertEqual(ModelFit.estimate(ModelSpec(runtime: .gguf, totalParams: 30e9, weightBytes: 7_960_000_000), on: duo).verdict, .tooBig)
+    }
+
+    /// Hybrid linear-attention models (Qwen3.5) keep KV only in their full layers.
+    func testHybridLinearLayout() throws {
+        let types = (0..<40).map { $0 % 4 == 3 ? "\"full_attention\"" : "\"linear_attention\"" }.joined(separator: ",")
+        let json = """
+        {"num_hidden_layers":40,"num_attention_heads":16,"num_key_value_heads":2,"head_dim":256,
+         "linear_num_value_heads":32,"linear_key_head_dim":128,"linear_value_head_dim":128,"layer_types":[\(types)]}
+        """
+        let a = try XCTUnwrap(AttentionLayout(config: try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))))
+        XCTAssertEqual(a.fullLayers, 10); XCTAssertEqual(a.windowLayers, 0)
+        XCTAssertEqual(a.stateBytes, 30 * 32 * 128 * 128 * 4)
+        XCTAssertNil(AttentionLayout(config: try JSONDecoder().decode(JSONValue.self, from: Data(#"{"num_hidden_layers":4,"num_attention_heads":8,"kv_lora_rank":512,"hidden_size":512}"#.utf8))))
+    }
 }

@@ -72,7 +72,7 @@ struct ModelBrowserView: View {
 
             if query.isEmpty && filter == .all {
                 Section {
-                    ForEach(SuggestedModels.all) { m in
+                    ForEach(SuggestedModels.forThisPhone) { m in
                         NavigationLink { ModelRepoView(repo: m.repo, info: nil, onAdded: onAdded) } label: {
                             SuggestedModelRow(model: m, fit: estimate(m.spec))
                         }
@@ -80,7 +80,7 @@ struct ModelBrowserView: View {
                 } header: {
                     Text("Picks for this phone")
                 } footer: {
-                    Text("Families tested on real models in the app's own engines. Open one to pick a download.")
+                    Text("Open one to pick a download.")
                 }
             }
 
@@ -257,8 +257,12 @@ struct ModelRepoView: View {
             if let o = options {
                 if let p = o.problem { Section { Label(p, systemImage: "info.circle").foregroundStyle(.secondary) } }
                 if !o.variants.isEmpty {
-                    Section("Downloads") {
+                    Section {
                         ForEach(o.variants) { v in variantRow(v) }
+                    } header: {
+                        Text("Downloads")
+                    } footer: {
+                        Text("This phone lets the app use about \(String(format: "%.1f", Double(device.appMemoryLimitBytes) / 1_073_741_824)) GB.")
                     }
                 }
             } else if error == nil {

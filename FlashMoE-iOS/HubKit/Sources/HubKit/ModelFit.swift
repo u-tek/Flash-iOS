@@ -57,13 +57,64 @@ public struct ModelSpec: Sendable, Equatable {
     public var residentBytes: UInt64?
     public var bitsPerWeight: Double?
     public var contextTokens: Int
+    /// The real attention layout, when the model's config.json was read.
+    public var attention: AttentionLayout?
 
     public init(runtime: ModelRuntime, totalParams: Double? = nil, activeParams: Double? = nil,
                 weightBytes: UInt64? = nil, residentBytes: UInt64? = nil, bitsPerWeight: Double? = nil,
-                contextTokens: Int = 4096) {
+                contextTokens: Int = 4096, attention: AttentionLayout? = nil) {
         self.runtime = runtime; self.totalParams = totalParams; self.activeParams = activeParams
         self.weightBytes = weightBytes; self.residentBytes = residentBytes
-        self.bitsPerWeight = bitsPerWeight; self.contextTokens = contextTokens
+        self.bitsPerWeight = bitsPerWeight; self.contextTokens = contextTokens; self.attention = attention
+    }
+}
+
+/// How much a model keeps per token of context, from its config.json. Models
+/// with few KV heads, sliding-window layers or linear-attention layers keep far
+/// less than their size suggests (Muse Glimmer 1.5 30B: ~0.13 GB at 4K, not ~1.8).
+public struct AttentionLayout: Sendable, Equatable {
+    /// Layers that keep every token.
+    public var fullLayers: Int
+    /// Sliding-window layers: keep only the last `window` tokens.
+    public var windowLayers: Int
+    public var window: Int
+    public var kvHeads: Int
+    public var headDim: Int
+    /// Fixed state of linear-attention layers (Gated DeltaNet and similar).
+    public var stateBytes: Double
+
+    public init(fullLayers: Int, windowLayers: Int = 0, window: Int = 0, kvHeads: Int, headDim: Int, stateBytes: Double = 0) {
+        self.fullLayers = fullLayers; self.windowLayers = windowLayers; self.window = window
+        self.kvHeads = kvHeads; self.headDim = headDim; self.stateBytes = stateBytes
+    }
+
+    /// K and V at 16-bit for `context` tokens.
+    public func kvBytes(context: Int) -> Double {
+        let perToken = Double(2 * kvHeads * headDim * 2)
+        return perToken * Double(fullLayers * context + windowLayers * min(context, window)) + stateBytes
+    }
+
+    /// Reads a Hugging Face config.json (the text part of a vision model's too).
+    /// Nil when it doesn't say enough, or uses latent attention (DeepSeek MLA).
+    public init?(config: JSONValue) {
+        let c = config["text_config"]?["num_hidden_layers"] != nil ? config["text_config"]! : config
+        guard let layers = c["num_hidden_layers"]?.intValue, layers > 0,
+              let heads = c["num_attention_heads"]?.intValue, heads > 0,
+              c["kv_lora_rank"] == nil else { return nil }
+        let kv = c["num_key_value_heads"]?.intValue ?? heads
+        guard let dim = c["head_dim"]?.intValue ?? c["hidden_size"]?.intValue.map({ $0 / heads }), dim > 0 else { return nil }
+        let window = c["sliding_window"]?.intValue ?? 0
+        var full = layers, windowed = 0, linear = 0
+        if let types = c["layer_types"]?.arrayValue?.compactMap(\.stringValue), types.count == layers {
+            windowed = window > 0 ? types.filter { $0.contains("sliding") || $0.contains("local") }.count : 0
+            linear = types.filter { $0.contains("linear") }.count
+            full = layers - windowed - linear
+        }
+        let linearHeads = c["linear_num_value_heads"]?.intValue ?? 32
+        let linearState = Double(linearHeads * (c["linear_key_head_dim"]?.intValue ?? 128)
+                                 * (c["linear_value_head_dim"]?.intValue ?? 128) * 4)
+        self.init(fullLayers: full, windowLayers: windowed, window: window, kvHeads: kv, headDim: dim,
+                  stateBytes: Double(linear) * linearState)
     }
 }
 
@@ -140,6 +191,7 @@ public enum ModelFit {
     /// KV cache for the context, at 16-bit, from the model's size (layers and
     /// heads grow with it). Calibrated on Llama 3 8B (~0.5 GB at 4K) and 1B (~0.14 GB).
     public static func kvBytes(_ m: ModelSpec) -> Double {
+        if let a = m.attention { return a.kvBytes(context: m.contextTokens) }
         let p = (m.activeParams ?? m.totalParams ?? 1e9) / 1e9
         return Double(m.contextTokens) * (20_000 + 14_000 * p)
     }

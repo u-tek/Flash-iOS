@@ -199,6 +199,16 @@ enum HuggingFace {
         "hf-" + repo.replacingOccurrences(of: "/", with: "--") + (suffix.map { "--" + $0.replacingOccurrences(of: "/", with: "-") } ?? "")
     }
 
+    /// The attention layout of the model a repo was made from (its card's base_model).
+    static func baseLayout(_ repo: String) async -> AttentionLayout? {
+        guard let info = try? await get(URL(string: "https://huggingface.co/api/models/\(repo)")!) else { return nil }
+        let base = info["cardData"]?["base_model"]
+        guard let b = base?.stringValue ?? base?.arrayValue?.first?.stringValue, b != repo, b.contains("/"),
+              let url = URL(string: "https://huggingface.co/\(b)/resolve/main/config.json"),
+              let config = try? await get(url) else { return nil }
+        return AttentionLayout(config: config)
+    }
+
     /// What the repo offers this phone, with sizes from its file list.
     static func options(_ repo: String, info: ModelInfo? = nil) async throws -> Options {
         let all = try await files(repo)
@@ -232,6 +242,13 @@ enum HuggingFace {
 
         var variants: [Variant] = []
         var problem: String?
+        let config = names.contains("config.json")
+            ? try? await get(URL(string: "https://huggingface.co/\(repo)/resolve/main/config.json")!) : nil
+        // the real KV cache size; GGUF repos rarely carry config.json, so read the model they were made from
+        var layout = config.flatMap { AttentionLayout(config: $0) }
+        if layout == nil, all.contains(where: { $0.filename.lowercased().hasSuffix(".gguf") }) {
+            layout = await baseLayout(repo)
+        }
 
         // GGUF: one variant per quant; split files ("-00001-of-00003") download together
         let ggufs = all.filter { $0.filename.lowercased().hasSuffix(".gguf") }
@@ -258,10 +275,20 @@ enum HuggingFace {
                                          runtime: ModelRuntime.gguf.rawValue, mainFile: parts[0].filename,
                                          vision: mmproj != nil, visionFile: mmproj?.filename)
                 // the vision file stays in memory too
+                let bits = quant.flatMap { ModelFit.ggufBits[$0.replacingOccurrences(of: "UD-", with: "")] }
                 let spec = ModelSpec(runtime: .gguf, totalParams: total, activeParams: named.active,
-                                     weightBytes: size + (mmproj?.sizeBytes ?? 0),
-                                     bitsPerWeight: quant.flatMap { ModelFit.ggufBits[$0.replacingOccurrences(of: "UD-", with: "")] })
+                                     weightBytes: size + (mmproj?.sizeBytes ?? 0), bitsPerWeight: bits, attention: layout)
                 variants.append(Variant(title: label + (mmproj != nil ? " · reads images" : ""), entry: entry, spec: spec))
+                // a big vision file can be what stops a model fitting: offer it without
+                if let mm = mmproj, mm.sizeBytes > 1_000_000_000 {
+                    let text = CatalogEntry(id: entryID(repo, label + "-text"), displayName: "\(short) · \(label)", repoId: repo,
+                                            description: "GGUF \(label) from \(repo), text only.",
+                                            totalSizeBytes: size, quantization: label, expertLayers: 0, files: parts,
+                                            runtime: ModelRuntime.gguf.rawValue, mainFile: parts[0].filename)
+                    let textSpec = ModelSpec(runtime: .gguf, totalParams: total, activeParams: named.active,
+                                             weightBytes: size, bitsPerWeight: bits, attention: layout)
+                    variants.append(Variant(title: label + " · text only", entry: text, spec: textSpec))
+                }
             }
             variants.sort { $0.entry.totalSizeBytes < $1.entry.totalSizeBytes }
         }
@@ -269,7 +296,6 @@ enum HuggingFace {
         // MLX: config.json + safetensors, if the engine knows the architecture
         let tensors = all.filter { $0.filename.hasSuffix(".safetensors") && !$0.filename.hasPrefix("original/") && !$0.filename.contains("/") }
         if names.contains("config.json"), !tensors.isEmpty {
-            let config = try? await get(URL(string: "https://huggingface.co/\(repo)/resolve/main/config.json")!)
             let type = config?["model_type"]?.stringValue ?? config?["text_config"]?["model_type"]?.stringValue ?? ""
             let visionType = ModelFit.mlxVisionTypes.contains(type) && (config?["vision_config"] != nil || info?.vision == true)
             if ModelFit.mlxTextTypes.contains(type) || ModelFit.mlxVisionTypes.contains(type) {
@@ -286,7 +312,7 @@ enum HuggingFace {
                                          quantization: qbits.map { "\(Int($0))-bit" } ?? "16-bit", expertLayers: 0, files: wanted,
                                          runtime: ModelRuntime.mlx.rawValue, mainFile: nil, vision: visionType)
                 let spec = ModelSpec(runtime: .mlx, totalParams: total, activeParams: named.active, weightBytes: weights,
-                                     bitsPerWeight: qbits.map { $0 + 0.5 } ?? 16)
+                                     bitsPerWeight: qbits.map { $0 + 0.5 } ?? 16, attention: layout)
                 variants.insert(Variant(title: "MLX\(qbits.map { " \(Int($0))-bit" } ?? "")\(visionType ? " · reads images" : "")",
                                         entry: entry, spec: spec), at: 0)
             } else if variants.isEmpty {
