@@ -45,6 +45,24 @@ public struct DeviceSpec: Codable, Sendable, Equatable {
     }
 }
 
+/// Quality of a quantized download against the full model.
+public enum QuantQuality: Int, Sendable, Comparable, CaseIterable {
+    case heavyLoss, bigLoss, someLoss, good, nearFull, full
+
+    public static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
+
+    public var label: String {
+        switch self {
+        case .full: return "Full quality"
+        case .nearFull: return "Near full quality"
+        case .good: return "Good quality"
+        case .someLoss: return "Some quality loss"
+        case .bigLoss: return "Big quality loss"
+        case .heavyLoss: return "Heavy quality loss"
+        }
+    }
+}
+
 /// What is known about a model, from its name, tags and files.
 public struct ModelSpec: Sendable, Equatable {
     public var runtime: ModelRuntime
@@ -275,6 +293,20 @@ public enum ModelFit {
             return b
         }
         return nil
+    }
+
+    /// How much a download loses against the full model, from its bits per weight.
+    /// Cut-offs follow measured agreement with the full model's top token
+    /// (Muse Glimmer 1.5 30B: Q8_0 99%, Q4_K_M 95%, IQ3_XXS 90%, IQ2_M and Q2_K 87%,
+    /// IQ2_XXS 76%). Models under 3B lose more at the same bits, so they rank one step lower.
+    public static func quality(_ m: ModelSpec) -> QuantQuality? {
+        guard let b = m.bitsPerWeight else { return nil }
+        var q: QuantQuality = b >= 7.5 ? .full : b >= 5.4 ? .nearFull : b >= 4.2 ? .good
+            : b >= 3.05 ? .someLoss : b >= 2.6 ? .bigLoss : .heavyLoss
+        if let p = m.totalParams, p < 3e9, q < .nearFull, q > .heavyLoss, let lower = QuantQuality(rawValue: q.rawValue - 1) {
+            q = lower
+        }
+        return q
     }
 
     /// Approximate bits per weight of llama.cpp's quant types.

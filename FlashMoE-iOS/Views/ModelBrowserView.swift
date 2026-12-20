@@ -72,7 +72,7 @@ struct ModelBrowserView: View {
 
             if query.isEmpty && filter == .all {
                 Section {
-                    ForEach(SuggestedModels.forThisPhone) { m in
+                    ForEach(SuggestedModels.all) { m in
                         NavigationLink { ModelRepoView(repo: m.repo, info: nil, onAdded: onAdded) } label: {
                             SuggestedModelRow(model: m, fit: estimate(m.spec))
                         }
@@ -233,10 +233,11 @@ struct ModelRepoView: View {
         ModelFit.estimate(v.spec, on: device, calibration: ModelSpeeds.calibration(v.spec.runtime))
     }
 
-    /// The largest download that runs comfortably, else the largest that runs at all.
+    /// The largest download that runs comfortably, else the largest that runs at all;
+    /// never one that loses a lot of quality.
     private var best: String? {
         guard let vs = options?.variants else { return nil }
-        let fits = vs.map { ($0, estimate($0)) }
+        let fits = vs.filter { (ModelFit.quality($0.spec) ?? .good) >= .someLoss }.map { ($0, estimate($0)) }
         let comfy = fits.filter { $0.1.verdict == .great || $0.1.verdict == .good }
         return (comfy.isEmpty ? fits.filter { $0.1.runs } : comfy)
             .max { $0.0.entry.totalSizeBytes < $1.0.entry.totalSizeBytes }?.0.id
@@ -262,7 +263,7 @@ struct ModelRepoView: View {
                     } header: {
                         Text("Downloads")
                     } footer: {
-                        Text("This phone lets the app use about \(String(format: "%.1f", Double(device.appMemoryLimitBytes) / 1_073_741_824)) GB.")
+                        Text("This phone lets the app use about \(String(format: "%.1f", Double(device.appMemoryLimitBytes) / 1_073_741_824)) GB. Quality compares each download with the full model.")
                     }
                 }
             } else if error == nil {
@@ -287,6 +288,11 @@ struct ModelRepoView: View {
                 Spacer()
                 Text(ByteCountFormatter.string(fromByteCount: Int64(v.entry.totalSizeBytes), countStyle: .file))
                     .font(Theme.Typography.meta).foregroundStyle(.secondary)
+            }
+            if let q = ModelFit.quality(v.spec) {
+                Text(q.label)
+                    .font(Theme.Typography.tiny)
+                    .foregroundStyle(q == .heavyLoss ? Theme.Palette.fitBad : q == .bigLoss ? Theme.Palette.fitWarn : .secondary)
             }
             HStack {
                 FitBadge(fit: fit)

@@ -151,4 +151,23 @@ final class ModelFitTests: XCTestCase {
         XCTAssertEqual(a.stateBytes, 30 * 32 * 128 * 128 * 4)
         XCTAssertNil(AttentionLayout(config: try JSONDecoder().decode(JSONValue.self, from: Data(#"{"num_hidden_layers":4,"num_attention_heads":8,"kv_lora_rank":512,"hidden_size":512}"#.utf8))))
     }
+
+    func testQuantQuality() {
+        func q(_ quant: String, params: Double = 30e9) -> QuantQuality? {
+            ModelFit.quality(ModelSpec(runtime: .gguf, totalParams: params, bitsPerWeight: ModelFit.ggufBits[quant]))
+        }
+        XCTAssertEqual(q("Q8_0"), .full)
+        XCTAssertEqual(q("Q6_K"), .nearFull)
+        XCTAssertEqual(q("Q4_K_M"), .good)
+        XCTAssertEqual(q("IQ4_XS"), .good)
+        XCTAssertEqual(q("IQ3_XXS"), .someLoss)
+        XCTAssertEqual(q("Q2_K"), .bigLoss)
+        XCTAssertEqual(q("IQ2_M"), .bigLoss)
+        XCTAssertEqual(q("IQ2_XXS"), .heavyLoss)
+        XCTAssertEqual(q("BF16"), .full)
+        // small models rank a step lower below 5 bits
+        XCTAssertEqual(q("Q4_K_M", params: 1e9), .someLoss)
+        XCTAssertEqual(q("Q8_0", params: 1e9), .full)
+        XCTAssertNil(ModelFit.quality(ModelSpec(runtime: .flashMoE)))
+    }
 }
