@@ -40,10 +40,13 @@ final class SpendLedger {
     static let budgetKey = "hub.spend.budget"
     var monthlyBudget: Double? {
         get { let v = UserDefaults.standard.double(forKey: Self.budgetKey); return v > 0 ? v : nil }
-        set {
-            UserDefaults.standard.set(newValue ?? 0, forKey: Self.budgetKey)
-            if newValue != nil { UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in } }
-        }
+        set { UserDefaults.standard.set(newValue ?? 0, forKey: Self.budgetKey) }
+    }
+
+    /// The budget's alerts need permission: asked once you've finished typing a budget.
+    func askForBudgetAlerts() {
+        guard monthlyBudget != nil else { return }
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
     }
 
     private var ledgerURL: URL { HubPaths.root.appendingPathComponent("spending.json") }
@@ -270,17 +273,18 @@ extension SpendLedger {
     /// Sample replies for the simulator screenshots (three accounts over two weeks).
     func seedDemo() {
         guard entries.isEmpty else { return }
-        let accounts: [(String, Double)] = [("OpenRouter", 0.25), ("Anthropic", 0.07), ("Gemini", 0.02)]
+        let accounts: [(String, Double)] = [("OpenRouter", 0.25), ("Anthropic", 0.07), ("OpenAI", 0.02)]
         let day: TimeInterval = 86_400
+        let ids = accounts.map { _ in UUID() }
         for d in 0..<14 {
             for (i, a) in accounts.enumerated() where (d + i) % 3 != 2 {
-                var e = SpendEntry(date: Date().addingTimeInterval(-Double(d) * day - 3_600), providerId: UUID(),
+                var e = SpendEntry(date: Date().addingTimeInterval(-Double(d) * day - 3_600), providerId: ids[i],
                                    provider: a.0, host: nil, model: a.0 == "Anthropic" ? "claude" : "model",
                                    input: 4_000 + d * 300, output: 900 + d * 40, estimated: false)
                 e.usd = a.1 * (1 + Double((d * 7 + i * 3) % 5) / 4)
                 entries.append(e)
             }
         }
-        UserDefaults.standard.set(10.0, forKey: Self.budgetKey)   // no notification prompt
+        UserDefaults.standard.set(10.0, forKey: Self.budgetKey)
     }
 }

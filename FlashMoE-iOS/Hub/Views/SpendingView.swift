@@ -12,6 +12,8 @@ struct SpendingView: View {
     @State private var ledger = SpendLedger.shared
     @State private var month = 0
     @State private var budgetText = ""
+    @State private var budgetEdited = false
+    @FocusState private var typingBudget: Bool
     @State private var selectedDay: Date?
     @State private var editing: SpendLedger.Group?
     @State private var confirmReset = false
@@ -85,12 +87,15 @@ struct SpendingView: View {
             Section {
                 HStack {
                     Text("$")
-                    TextField("No budget", text: $budgetText).keyboardType(.decimalPad)
+                    TextField("No budget", text: $budgetText).keyboardType(.decimalPad).focused($typingBudget)
                 }
                 .onChange(of: budgetText) { _, v in
+                    guard typingBudget else { return }   // filled in when the page opens: not an edit
                     let n = Double(v.replacingOccurrences(of: ",", with: "."))
                     ledger.monthlyBudget = (n ?? 0) > 0 ? n : nil
+                    budgetEdited = true
                 }
+                .onChange(of: typingBudget) { _, typing in if !typing { budgetDone() } }
             } header: { Text("Monthly budget") } footer: {
                 Text("You get a notification at 80% and at 100% of it.")
             }
@@ -121,12 +126,21 @@ struct SpendingView: View {
         .bezelRail(railSlot) { if total > 0 { shareRings(accountShares(list), total: total) } }
         .screenBackground()
         .navigationTitle("Spending")
+        .navigationBarTitleDisplayMode(.inline)
         .onAppear { budgetText = ledger.monthlyBudget.map { String(format: "%g", $0) } ?? "" }
+        .onDisappear { budgetDone() }
         .task { await ledger.refreshPrices() }
         .sheet(item: $editing) { PriceEditor(group: $0) }
         .confirmationDialog("Clear the spending history?", isPresented: $confirmReset, titleVisibility: .visible) {
             Button("Clear", role: .destructive) { ledger.reset() }
         }
+    }
+
+    /// The keyboard went away (or the page did) after a new budget was typed.
+    private func budgetDone() {
+        guard budgetEdited else { return }
+        budgetEdited = false
+        ledger.askForBudgetAlerts()
     }
 }
 
@@ -259,8 +273,21 @@ extension SpendingView {
     @ViewBuilder private func shareRings(_ shares: [SpendLedger.Group], total: Double) -> some View {
         ForEach(shares.sorted { $0.usd > $1.usd }.prefix(4)) { g in
             RingGauge(fraction: g.usd / total, color: Self.shareColor(g, in: shares),
-                      letters: String(g.title.prefix(2)), label: g.title)
+                      letters: Self.initials(g.title), label: g.title)
         }
+    }
+
+    /// Two letters for a ring: "OpenAI" → OA, "OpenRouter" → OR, "Google Gemini" → GG,
+    /// "Groq" → Gr.
+    static func initials(_ name: String) -> String {
+        var out = ""
+        var previous: Character = " "
+        for c in name {
+            if out.isEmpty ? c.isLetter : (c.isUppercase || (previous == " " && c.isLetter)) { out.append(c) }
+            if out.count == 2 { return out }
+            previous = c
+        }
+        return String(name.prefix(2))
     }
 
     static func shareColor(_ g: SpendLedger.Group, in all: [SpendLedger.Group]) -> Color {

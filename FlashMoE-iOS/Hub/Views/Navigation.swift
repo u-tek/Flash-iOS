@@ -168,6 +168,7 @@ struct NavMenuPanel: View {
     @Environment(ProviderStore.self) private var providers
     @State private var activity = ModelActivity.shared
     let modelLabel: String
+    let hasModel: Bool
     let onNewChat: () -> Void
 
     private var recent: [Conversation] {
@@ -229,7 +230,7 @@ struct NavMenuPanel: View {
                 ForEach([NavItem.create, .browser, .files]) { item in
                     Button { router.open(item.page) } label: {
                         VStack(alignment: .leading, spacing: Theme.Space.s) {
-                            Image(systemName: item.symbol).font(.system(size: 18, weight: .regular))
+                            Image(systemName: item.symbol).font(.system(size: 18, weight: .regular)).frame(height: 22)   // same height, so the labels line up
                             Text(item.title).font(Theme.Typography.rowDetail.weight(.medium))
                         }
                         .foregroundStyle(Theme.Palette.text)
@@ -249,7 +250,7 @@ struct NavMenuPanel: View {
                     Image(systemName: NavItem.settings.symbol).font(.system(size: 16, weight: .regular))
                     Text("Settings").font(Theme.Typography.rowTitle)
                     Spacer(minLength: Theme.Space.s)
-                    GlowDot(color: activity.color, size: 6)
+                    if hasModel { GlowDot(color: activity.color, size: 6) }
                     Text(modelLabel).lineLimit(1).monoLabel(Theme.Palette.textTertiary)
                 }
                 .foregroundStyle(Theme.Palette.text)
@@ -279,6 +280,7 @@ struct NavMenuPanel: View {
 struct NavMenuHost: ViewModifier {
     @Environment(AppRouter.self) private var router
     let modelLabel: String
+    let hasModel: Bool
     let onNewChat: () -> Void
 
     func body(content: Content) -> some View {
@@ -291,7 +293,7 @@ struct NavMenuHost: ViewModifier {
                                 .ignoresSafeArea()
                                 .onTapGesture { router.menuOpen = false }
                                 .transition(.opacity)
-                            NavMenuPanel(modelLabel: modelLabel, onNewChat: onNewChat)
+                            NavMenuPanel(modelLabel: modelLabel, hasModel: hasModel, onNewChat: onNewChat)
                                 .frame(height: min(g.size.height - Theme.Space.l, max(440, g.size.height * 0.62)))
                                 .padding(.horizontal, Theme.Space.s)
                                 .transition(.move(edge: .top).combined(with: .opacity))

@@ -63,7 +63,9 @@ struct ImageStudioView: View {
                 .padding(Theme.Space.xl)
             }
             .scrollDismissesKeyboard(.interactively)
+            .screenBackground()
             .navigationTitle("Create")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     NavigationLink { ComfyUIScreen() } label: { Label("ComfyUI", systemImage: "point.3.connected.trianglepath.dotted") }

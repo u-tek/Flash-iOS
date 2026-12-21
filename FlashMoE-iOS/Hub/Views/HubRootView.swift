@@ -66,6 +66,7 @@ struct ChatListView: View {
             }
             .searchable(text: $search, prompt: "Search your chats")
             .navigationTitle(projects.project(currentProject)?.name ?? "Chats")
+            .navigationBarTitleDisplayMode(.inline)
             .navigationBarBackButtonHidden(currentProject != nil)
             .toolbar {
                 if currentProject != nil {

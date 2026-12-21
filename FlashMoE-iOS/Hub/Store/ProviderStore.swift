@@ -116,7 +116,7 @@ final class ProviderStore {
     }
 
     func label(_ ref: ModelRef?) -> String {
-        guard let ref else { return "Choose a model" }
+        guard let ref else { return "Pick a model" }
         guard let p = provider(ref.providerId) else { return ref.model }
         switch p.kind {
         case .appleIntelligence: return "Apple Intelligence"

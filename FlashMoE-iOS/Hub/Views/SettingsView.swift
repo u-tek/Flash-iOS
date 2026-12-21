@@ -99,6 +99,7 @@ struct SettingsView: View {
             }
             .screenBackground()
             .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if standalone { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             }

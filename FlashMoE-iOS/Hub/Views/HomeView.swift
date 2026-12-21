@@ -81,7 +81,7 @@ struct HomeView: View {
             .navigationDestination(for: AppPage.self) { PageView(page: $0, model: $model, focus: $focus) }
         }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }   // the whole Home, not the scroll area
-        .modifier(NavMenuHost(modelLabel: providers.label(currentModel), onNewChat: { router.newChat() }))
+        .modifier(NavMenuHost(modelLabel: providers.label(currentModel), hasModel: currentModel != nil, onNewChat: { router.newChat() }))
         .sheet(isPresented: $picking) { ModelPickerView(selection: $model) }
         .sheet(isPresented: $showDiagnostics) { NavigationStack { DiagnosticsView() } }
         .sheet(isPresented: $showSpending) { NavigationStack { SpendingView() } }
