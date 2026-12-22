@@ -106,7 +106,7 @@ struct MessageView: View {
                 if let onRegenerate { Button("Regenerate", systemImage: "arrow.clockwise", action: onRegenerate) }
                 if let onRegenerateWith { Button("Regenerate with another model…", systemImage: "arrow.up.arrow.down", action: onRegenerateWith) }
                 if let onBranch { Button("Branch from here", systemImage: "arrow.triangle.branch", action: onBranch) }
-                if MyStyle.shared.trained != nil, !message.text.isEmpty { Button("Say it my way", systemImage: "pencil.line") { likeMe = true } }
+                if MyStyle.shared.trained != nil, (1...1500).contains(message.text.count) { Button("Say it my way", systemImage: "pencil.line") { likeMe = true } }
                 Button("Read aloud", systemImage: "speaker.wave.2") { Speech.shared.speak(message.text) }
             }
         }
