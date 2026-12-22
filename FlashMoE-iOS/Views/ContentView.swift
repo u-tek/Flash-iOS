@@ -23,27 +23,43 @@ struct ContentView: View {
     private var wide: Bool { sizeClass == .regular }
 
     var body: some View {
-        // One Home for both screens, so unfolding the Duo keeps the page you're on (and
-        // doesn't rebuild the navigation stack mid-change); the rail joins on the wide one.
-        HStack(spacing: 0) {
-            if wide, sideOpen, SideChats.shows(on: router.path) {
+        pages
+            .fullScreenCover(item: $voiceChat) { VoiceModeView(conversationId: $0.id) }
+            .onChange(of: router.pending, initial: true) { handleRoute() }
+            .task { await updater.check() }
+            .task { openDemoScene() }
+            .task { await catchUpWhenQuiet() }
+            .confirmationDialog(incomingTitle, isPresented: hasIncoming, titleVisibility: .visible, presenting: router.incoming) { file in
+                if file.isMedia {
+                    Button("Transcribe and take notes") { importRecording(file) }
+                }
+                Button("Ask about it in a new chat") { importToChat(file) }
+                Button("Cancel", role: .cancel) { router.incoming = nil }
+            }
+            .alert("Update ready", isPresented: hasUpdate, presenting: updater.promptable) { u in
+                Button("Install") { updater.install(u); updater.dismissPrompt() }
+                Button("Later", role: .cancel) { updater.dismissPrompt() }
+            } message: { u in
+                Text("\(u.tag) can be installed now. Your chats and models stay.")
+            }
+    }
+
+    /// Home and what's beside it. One Home for both screens, so unfolding the Duo keeps the
+    /// page you're on (and doesn't rebuild the navigation stack mid-change); the chat list
+    /// and the rail join on the wide one.
+    private var pages: some View {
+        let showsSide = wide && sideOpen && SideChats.shows(on: router.path)
+        return HStack(spacing: 0) {
+            if showsSide {
                 SideChats()
                     .overlay { dim }
                     .transition(.move(edge: .leading).combined(with: .opacity))
             }
             HomeView(lightBleed: wide ? BezelRail<EmptyView>.width : 0)
                 .frame(minWidth: 0, maxWidth: .infinity)
-            if wide {
-                // iPhone Duo unfolded: the rail on the screen's right edge, part of the bezel
-                NavRail(sideOpen: $sideOpen, onNewChat: { router.newChat() })
-                    .overlay { dim }
-                    .layoutPriority(1)
-                    .ignoresSafeArea(edges: .trailing)
-                    .transition(.move(edge: .trailing))
-            }
+            if wide { rail }
         }
-        .animation(Theme.Motion.page, value: sideOpen)
-        .animation(Theme.Motion.page, value: SideChats.shows(on: router.path))
+        .animation(Theme.Motion.page, value: showsSide)
         .background { if wide { Theme.Palette.background.ignoresSafeArea() } }
         .modifier(UnfoldedScale(on: wide))   // big screen, bigger type
         .overlay { IslandStatus(onOpen: { islandOpen = $0 }, enabled: !wide) }
@@ -51,32 +67,31 @@ struct ContentView: View {
         .statusBarHidden(islandOpen)
         .tint(Theme.Palette.accent)
         .background(WideScreenTraits())
-        .fullScreenCover(item: $voiceChat) { VoiceModeView(conversationId: $0.id) }
-        .onChange(of: router.pending, initial: true) { handleRoute() }
-        .task { await updater.check() }
-        .task { openDemoScene() }
-        .confirmationDialog(router.incoming.map { "“\($0.name)”" } ?? "", isPresented: Binding(get: { router.incoming != nil }, set: { if !$0 { router.incoming = nil } }),
-                            titleVisibility: .visible, presenting: router.incoming) { file in
-            if file.isMedia {
-                Button("Transcribe and take notes") { importRecording(file) }
-            }
-            Button("Ask about it in a new chat") { importToChat(file) }
-            Button("Cancel", role: .cancel) { router.incoming = nil }
-        }
-        .task {
-            // watchers that repeat hourly: run on time while the app is open,
-            // when you haven't typed for a bit (a running routine holds the chat engine)
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(240))
-                if Date().timeIntervalSince(router.lastInteraction) > 90 { RoutineScheduler.catchUp() }
-            }
-        }
-        .alert("Update ready", isPresented: Binding(get: { updater.promptable != nil }, set: { if !$0 { updater.dismissPrompt() } }),
-               presenting: updater.promptable) { u in
-            Button("Install") { updater.install(u); updater.dismissPrompt() }
-            Button("Later", role: .cancel) { updater.dismissPrompt() }
-        } message: { u in
-            Text("\(u.tag) can be installed now. Your chats and models stay.")
+    }
+
+    /// iPhone Duo unfolded: the rail on the screen's right edge, part of the bezel.
+    private var rail: some View {
+        NavRail(sideOpen: $sideOpen, onNewChat: { router.newChat() })
+            .overlay { dim }
+            .layoutPriority(1)
+            .ignoresSafeArea(edges: .trailing)
+            .transition(.move(edge: .trailing))
+    }
+
+    private var incomingTitle: String { router.incoming.map { "“\($0.name)”" } ?? "" }
+    private var hasIncoming: Binding<Bool> {
+        Binding(get: { router.incoming != nil }, set: { if !$0 { router.incoming = nil } })
+    }
+    private var hasUpdate: Binding<Bool> {
+        Binding(get: { updater.promptable != nil }, set: { if !$0 { updater.dismissPrompt() } })
+    }
+
+    /// Watchers that repeat hourly: run on time while the app is open, when you haven't typed
+    /// for a bit (a running routine holds the chat engine).
+    private func catchUpWhenQuiet() async {
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(240))
+            if Date().timeIntervalSince(router.lastInteraction) > 90 { RoutineScheduler.catchUp() }
         }
     }
 
