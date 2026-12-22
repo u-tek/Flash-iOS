@@ -53,6 +53,10 @@ enum Theme {
         // MARK: text
         static let text = Color(light: 0x10121A, dark: 0xF4F2F8)
         static let textSecondary = Color(light: 0x4A5163, dark: 0xA9A6B8)
+        /// inside the glass: menus (nothing behind may read through) and the ask box (the
+        /// light behind it should)
+        static let paneTint = Color(light: (0xEDF4FE, 0.86), dark: (0x0B0B10, 0.6))
+        static let askTint = Color(light: (0xFFFFFF, 0.3), dark: (0x0B0B10, 0.42))
         /// the hint in the ask box, which has the light behind it
         static let placeholder = Color(light: (0x10121A, 0.62), dark: (0xF4F2F8, 0.68))
         static let textTertiary = Color(light: 0x5E6577, dark: 0x8A8799)
@@ -82,7 +86,7 @@ enum Theme {
         static let fitBad = Color(light: 0xD03A3A, dark: 0xFF5A5A)
 
         /// Bars and lines in charts (one series).
-        static var chart: Color { accent }
+        static let chart = Color(light: (0x10121A, 0.72), dark: (0xF4F2F8, 0.62))
     }
 
     /// Two colours of soft light: behind the ask box, in status pills and tiles.
@@ -207,6 +211,8 @@ enum Theme {
         static let chatPicture: CGFloat = 360
         /// the chat list beside the page (iPhone Duo unfolded)
         static let sideList: CGFloat = 300
+        /// the chat list shows from this window width up (not on the unfolded Duo held upright)
+        static let sideNeeds: CGFloat = 850
         /// a screen at least this wide gets the roomy layout (iPhone Duo unfolded)
         static let wide: CGFloat = 600
     }

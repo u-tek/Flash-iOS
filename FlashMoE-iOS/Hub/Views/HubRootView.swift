@@ -262,9 +262,9 @@ private struct GroupHeader: View {
     var body: some View {
         Text(title).font(Theme.Typography.groupTitle).foregroundStyle(Theme.Palette.text)
             .padding(.top, Theme.Space.l)
-            .listRowBackground(Theme.Palette.background)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .pageRow()
             .listRowSeparator(.hidden, edges: .top)
-            .listRowSeparatorTint(Theme.Palette.hairline)
             .accessibilityAddTraits(.isHeader)
     }
 }

@@ -253,7 +253,7 @@ final class DiagnosticsCenter: @unchecked Sendable {
     private func inspectPreviousSession() {
         guard let data = try? Data(contentsOf: sessionURL),
               let prev = try? JSONDecoder().decode(SessionRecord.self, from: data) else { return }
-        if !prev.endedCleanly && prev.foreground {
+        if !prev.endedCleanly && prev.foreground && !UIDemo.isOn {   // (CI ends the app after each picture)
             let f = { (v: Double) in String(format: "%.0f", v) }
             let msg = "Previous run (\(prev.build)) ended unexpectedly in the foreground while '\(prev.phase)' " +
                 "(for \(Int(prev.lastUpdate.timeIntervalSince(prev.phaseSince)))s). Last footprint \(f(prev.lastFootprintMB)) MB, " +

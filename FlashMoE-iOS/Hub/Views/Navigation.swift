@@ -392,7 +392,8 @@ struct NavRail: View {
     @Environment(AppRouter.self) private var router
     @State private var activity = ModelActivity.shared
     let onNewChat: () -> Void
-
+    /// there's room for the chat list on the left (else its button opens the Chats page)
+    var hasSide = true
     /// the chat list on the left is showing
     @Binding var sideOpen: Bool
 
@@ -415,9 +416,10 @@ struct NavRail: View {
                 .accessibilityLabel(activity.phase == nil ? "Model ready" : activity.title)
 
                 railButton("square.and.pencil", "New chat", selected: router.path.isEmpty, action: onNewChat)
-                railButton(NavItem.chats.symbol, sideOpen ? "Hide chats" : "Show chats", selected: false) {
+                railButton(NavItem.chats.symbol, !hasSide ? "Chats" : sideOpen ? "Hide chats" : "Show chats", selected: current == .library) {
+                    if !hasSide { router.open(.library) }
                     // on a page without the list, go back to where it is
-                    if !SideChats.shows(on: router.path) { router.home(); sideOpen = true }
+                    else if !SideChats.shows(on: router.path) { router.home(); sideOpen = true }
                     else { sideOpen.toggle() }
                 }
                 ForEach([NavItem.create, .browser, .files, .settings]) { item in
@@ -529,8 +531,9 @@ struct CoverStatus: View {
                 }
                 .frame(width: column)
                 .opacity(on ? 1 : 0)
-                // under the system's clock, battery and back button (one more button on Create)
-                .position(x: g.size.width + column / 2, y: (router.path.last == .create ? 312 : 252) - g.safeAreaInsets.top)
+                // under the system's clock, battery and back button, which sit a little left of
+                // the column's middle (one more button on Create)
+                .position(x: g.size.width + column / 2 - 7, y: (router.path.last == .create ? 312 : 252) - g.safeAreaInsets.top)
                 .animation(Theme.Motion.quick, value: on)
                 .accessibilityHidden(true)
             }

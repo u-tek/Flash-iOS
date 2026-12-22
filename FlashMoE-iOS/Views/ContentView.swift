@@ -15,12 +15,14 @@ struct ContentView: View {
     @State private var islandOpen = false
     /// the chat list beside the page (Duo unfolded)
     @AppStorage("hub.sideChats") private var sideOpen = true
+    @State private var width = UIScreen.main.bounds.width
     @State private var stage = AskStage.shared
     @State private var updater = AppUpdater.shared
 
     struct VoiceChatID: Identifiable { let id: UUID }
 
     private var wide: Bool { sizeClass == .regular }
+    private var roomForSide: Bool { width >= Theme.Size.sideNeeds }
 
     var body: some View {
         pages
@@ -48,7 +50,7 @@ struct ContentView: View {
     /// page you're on (and doesn't rebuild the navigation stack mid-change); the chat list
     /// and the rail join on the wide one.
     private var pages: some View {
-        let showsSide = wide && sideOpen && SideChats.shows(on: router.path)
+        let showsSide = wide && roomForSide && sideOpen && SideChats.shows(on: router.path)
         return HStack(spacing: 0) {
             if showsSide {
                 SideChats()
@@ -59,6 +61,7 @@ struct ContentView: View {
                 .frame(minWidth: 0, maxWidth: .infinity)
             if wide { rail }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .animation(Theme.Motion.page, value: showsSide)
         .background { if wide { Theme.Palette.background.ignoresSafeArea() } }
         .modifier(UnfoldedScale(on: wide))   // big screen, bigger type
@@ -71,7 +74,7 @@ struct ContentView: View {
 
     /// iPhone Duo unfolded: the rail on the screen's right edge, part of the bezel.
     private var rail: some View {
-        NavRail(onNewChat: { router.newChat() }, sideOpen: $sideOpen)
+        NavRail(onNewChat: { router.newChat() }, hasSide: roomForSide, sideOpen: $sideOpen)
             .overlay { dim }
             .layoutPriority(1)
             .ignoresSafeArea(edges: .trailing)

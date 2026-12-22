@@ -28,7 +28,8 @@ lim 120 xcrun simctl install "$udid" "$app" || { echo "::error::install failed";
 mkdir -p shots
 bad=0
 for scene in "$@"; do
-  lim 60 xcrun simctl launch --terminate-running-process "$udid" "$bundle" -uiDemo "$scene" > /dev/null || echo "::warning::launch $scene failed"
+  pid=$(lim 60 xcrun simctl launch --terminate-running-process "$udid" "$bundle" -uiDemo "$scene" | awk '{print $2}' || true)
+  if [ -z "$pid" ]; then echo "::warning::launch $scene failed"; pid=0; fi
   # the app says when it has opened the scene; then time for the transition and the light
   # (and for the scenes that open something a moment later)
   c=$(xcrun simctl get_app_container "$udid" "$bundle" data 2>/dev/null || true)
@@ -42,11 +43,14 @@ for scene in "$@"; do
   else
     lim 30 xcrun simctl io "$udid" screenshot "$out" > /dev/null 2>&1
   fi
-  if [ -s "$out" ]; then echo "captured $scene"; else echo "::error::no picture of $scene"; bad=1; fi
+  # how busy the app is while nothing is happening (its process is one of the Mac's own)
+  cpu=$(lim 20 top -l 2 -s 2 -pid "$pid" -stats cpu 2>/dev/null | tail -1 | tr -d ' ')
+  if [ -s "$out" ]; then echo "captured $scene, cpu ${cpu:-?}%"; else echo "::error::no picture of $scene, cpu ${cpu:-?}%"; bad=1; fi
+  if [ ! -s "$out" ] || [ "${cpu%%.*}" -gt 60 ] 2>/dev/null; then
+    lim 40 sample "$pid" 2 -mayDie -file "$tmp/sample.txt" > /dev/null 2>&1 && sed -n '/^Call graph/,/^Total number/p' "$tmp/sample.txt" | head -120
+  fi
   if [ -f "$notes" ]; then sed 's/^/    note: /' "$notes" | tail -8; rm -f "$notes"; else echo "::warning::$scene never said it was open"; fi
-  # (not piped into grep -q: with pipefail that reads as "not running" at random)
-  running=$(xcrun simctl spawn "$udid" launchctl list 2>/dev/null || true)
-  if [[ "$running" != *"$bundle"* ]]; then
+  if ! ps -p "$pid" > /dev/null; then
     echo "::error::The app quit in the $scene scene"; bad=1
     grep -h -A40 -E "=== CRASH|uncaught exception" "$c/Library/Application Support/Diagnostics/"*.log 2>/dev/null | head -60
   fi

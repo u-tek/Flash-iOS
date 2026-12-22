@@ -3,7 +3,7 @@
  *
  * Each turn is a question and what came back. A question you just asked goes to the top of
  * the screen and stays there while its reply grows under it: the page never runs away from
- * what you're reading. A chat you open starts at its end.
+ * what you're reading. A chat you open starts at its last question.
  */
 
 import SwiftUI
@@ -18,6 +18,7 @@ struct TurnsScroll<Turn: Identifiable, Row: View>: View {
     @State private var viewport: CGFloat = 0
     /// the turn asked while this page is open: it gets a screen to itself
     @State private var pinned: Turn.ID?
+    @State private var opened = false
 
     private struct Edge: Equatable { var inset: CGFloat; var atEnd: Bool }
 
@@ -41,7 +42,6 @@ struct TurnsScroll<Turn: Identifiable, Row: View>: View {
             }
             .softTop()
             .scrollDismissesKeyboard(.interactively)
-            .defaultScrollAnchor(.bottom, for: .initialOffset)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewport = $0 }
             .onScrollGeometryChange(for: Edge.self) { g in
                 Edge(inset: g.contentInsets.bottom,
@@ -51,6 +51,13 @@ struct TurnsScroll<Turn: Identifiable, Row: View>: View {
                 if new.inset > old.inset + 100, old.atEnd, let last = turns.last?.id {
                     withAnimation(Theme.Motion.quick) { proxy.scrollTo(last, anchor: .bottom) }
                 }
+            }
+            .onAppear {
+                guard !opened else { return }   // back from a page opened over this one
+                opened = true
+                guard !running, turns.count > 1, let last = turns.last?.id else { return }
+                proxy.scrollTo(last, anchor: .top)
+                Task { if pinned == nil { proxy.scrollTo(last, anchor: .top) } }   // again with its real height
             }
             .onChange(of: running ? turns.last?.id : nil, initial: true) { _, id in
                 guard let id else { return }

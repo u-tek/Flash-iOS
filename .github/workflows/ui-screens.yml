@@ -151,7 +151,7 @@ jobs:
         if: matrix.name == 'duo' && !cancelled()
         run: >-
           bash tools/ci/shots.sh pad dark -open-dark app/FlashMoE.app ${{ github.event.inputs.scenes ||
-          'home plus model thread writing answer library create files settings diagnostics spending voice' }}
+          'home plus model thread writing answer library create files settings diagnostics spending voice unfold' }}
       - name: iPhone, dark
         if: matrix.name == 'phone-dark'
         run: >-

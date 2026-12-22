@@ -52,12 +52,12 @@ extension View {
     /// A pane of Liquid Glass (menus that open over a page). `tint` keeps text readable
     /// over whatever is behind.
     func glassPane(_ radius: CGFloat = Theme.Radius.pane) -> some View {
-        glassEffect(.regular.tint(Theme.Palette.background.opacity(0.55)), in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+        glassEffect(.regular.tint(Theme.Palette.paneTint), in: RoundedRectangle(cornerRadius: radius, style: .continuous))
     }
 
     /// The ask box's glass, dark (or pale) enough to read the words over the light.
     func askGlass() -> some View {
-        glassEffect(.regular.tint(Theme.Palette.background.opacity(0.42)), in: RoundedRectangle(cornerRadius: Theme.Radius.askBox, style: .continuous))
+        glassEffect(.regular.tint(Theme.Palette.askTint), in: RoundedRectangle(cornerRadius: Theme.Radius.askBox, style: .continuous))
     }
 
     /// Text scrolling under the top bar fades out instead of meeting a hard line.
@@ -72,6 +72,9 @@ extension View {
     func pageRow() -> some View {
         self.listRowBackground(Theme.Palette.background)
             .listRowSeparatorTint(Theme.Palette.hairline)
+            .listRowInsets(.horizontal, Theme.Space.xl)
+            .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+            .alignmentGuide(.listRowSeparatorTrailing) { $0[.trailing] }   // the line ends where the text does
     }
 
     /// Keeps text a comfortable width on wide screens (unfolded, iPad).
@@ -760,12 +763,13 @@ struct BezelRail<Content: View>: View {
 
     var attached = true
     var spacing: CGFloat = 14
+    var width = Self.width
     @ViewBuilder var content: Content
 
     var body: some View {
         VStack(spacing: spacing) { content }
             .padding(.top, 16).padding(.bottom, 16)
-            .frame(width: Self.width)
+            .frame(width: width)
             .background {
                 Group {
                     if attached {
@@ -859,9 +863,10 @@ private struct BezelRailHost<R: View>: ViewModifier {
             // at the sides and bottom
             GeometryReader { g in
                 let host = g.frame(in: .global)
-                BezelRail(attached: slot.attached) { rail() }
+                let cover = slot.columnTop != nil   // always at the edge there, as wide as the clock's column
+                BezelRail(attached: cover || slot.attached, width: cover ? 82 : BezelRail<EmptyView>.width) { rail() }
                     .fixedSize()
-                    .padding(.trailing, slot.attached ? 0 : BezelRail<EmptyView>.insetMargin)
+                    .padding(.trailing, cover || slot.attached ? 0 : BezelRail<EmptyView>.insetMargin)
                     .offset(y: top(host.minY))
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .opacity(slot.onScreen && (slot.columnTop != nil || !slot.frame.isNull) ? 1 : 0)

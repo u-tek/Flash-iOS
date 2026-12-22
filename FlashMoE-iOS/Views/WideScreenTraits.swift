@@ -50,23 +50,35 @@ struct WideScreenTraits: UIViewRepresentable {
 }
 
 /// Screenshot mode on an iPad, which stands in for the Duo's inner screen (its simulator
-/// can't be unfolded from the command line): turned sideways and cut to the Duo's size.
+/// can't be unfolded from the command line): the app at the Duo's size, scaled to fit.
 struct DemoScreenSize: ViewModifier {
     static let duoInner = CGSize(width: 951, height: 669)
+    static let duoCover = CGSize(width: 466, height: 678)
+    /// the "unfold" scene starts on the cover and opens after 4 s, while a reply is coming in
+    @State private var folded = UIDemo.scene == "unfold"
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     func body(content: Content) -> some View {
         if UIDemo.isOn, UIDevice.current.userInterfaceIdiom == .pad {
-            content
-                .frame(width: Self.duoInner.width, height: Self.duoInner.height)
-                .clipped()
-                .overlay { Rectangle().stroke(.gray.opacity(0.5)).allowsHitTesting(false) }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-                .background(Color.gray.opacity(0.3).ignoresSafeArea())
-                .statusBarHidden()
-                .onAppear {
-                    let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-                    scene?.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight)) { UIDemo.note("landscape: \($0.localizedDescription)") }
-                }
+            let size = folded ? Self.duoCover : Self.duoInner
+            GeometryReader { g in
+                content
+                    .environment(\.horizontalSizeClass, folded ? .compact : sizeClass)
+                    .frame(width: size.width, height: size.height)
+                    .clipped()
+                    .overlay { Rectangle().stroke(.gray.opacity(0.5)).allowsHitTesting(false) }
+                    .scaleEffect(min(1, g.size.width / size.width))
+                    .position(x: g.size.width / 2, y: g.size.height / 2)
+            }
+            .ignoresSafeArea()
+            .background(Color.gray.opacity(0.3).ignoresSafeArea())
+            .statusBarHidden()
+            .task {
+                guard folded else { return }
+                try? await Task.sleep(for: .seconds(4))
+                folded = false
+                UIDemo.note("unfold: opened")
+            }
         } else {
             content
         }
