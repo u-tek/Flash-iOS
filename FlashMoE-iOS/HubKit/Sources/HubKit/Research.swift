@@ -58,6 +58,9 @@ public struct ResearchJob: Codable, Hashable, Sendable, Identifiable {
         public var page: Int
         /// Other pages that say the same.
         public var alsoOn: [Int] = []
+        public init(id: Int, topic: Int, text: String, quote: String, page: Int, alsoOn: [Int] = []) {
+            self.id = id; self.topic = topic; self.text = text; self.quote = quote; self.page = page; self.alsoOn = alsoOn
+        }
     }
 
     public var id: UUID

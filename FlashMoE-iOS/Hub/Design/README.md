@@ -1,6 +1,6 @@
 # Changing how the app looks
 
-The look is in four files. Screens only arrange the pieces, so a restyle rarely touches a
+The look is in five files. Screens only arrange the pieces, so a restyle rarely touches a
 screen.
 
 - **Theme.swift**: the palette, the light's colours (`Glows`), corner radii, spacing,
@@ -23,6 +23,10 @@ screen.
   - readouts: `HaloGauge`, `RingGauge`, `BezelRail` (placed with `bezelRail` +
     `BezelRailSpace`), `Figure`, `rolling()` (numbers roll when they change), `FitBadge`,
     `TagPill`
+
+- **ReplyParts.swift**: what replies are made of: the short answer in large type
+  (`LeadText`), tables and bars, the panel under a doubted word, the question marks at the
+  edge.
 
 ## The rules
 
@@ -54,6 +58,12 @@ its modes, what send and stop do, what the light shows, and its own actions for 
 - **Home** (`HomeView.swift`), **Chats** (`HubRootView.swift`), **Chat**
   (`HubChatView.swift`, `MessageView.swift`, `MarkdownView.swift`), **Answer**
   (`AnswersView.swift`): both kinds of thread scroll with `TurnsScroll`.
+- The line above Home's greeting and its sheet (`WhereItGoesView.swift`; the choices are in
+  `Hub/Store/WhereItGoes.swift`), and the row that picks up where you left off
+  (`Hub/Store/Resume.swift`).
+- **Tonight** (`Hub/Night/TonightView.swift`), its bedside clock (`BedsideView.swift`), the
+  report with its quotes (`Hub/Research/ReportView.swift`) and **Your model**
+  (`Hub/Night/StyleView.swift`).
 - **Create** (`Hub/Diffusion/ImageStudioView.swift`), **Files** (`LibraryView.swift`),
   **Diagnostics** (`Diagnostics/DiagnosticsView.swift`), **Spending**, **Settings**,
   **Voice** (`VoiceModeView.swift`), model picker (`ModelPickerView.swift`).

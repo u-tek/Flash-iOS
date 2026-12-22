@@ -43,6 +43,7 @@ final class Tonight {
     private(set) var began: Date?
 
     private var night: Task<Void, Never>?
+    @ObservationIgnored private var lengths: [UUID: Double] = [:]
     private var step: Task<Void, Error>?
     /// When the user last asked the phone's model for something.
     private var interrupted = Date.distantPast
@@ -98,7 +99,13 @@ final class Tonight {
     var progress: Double {
         let all = jobs.filter { $0.isOn }
         guard !all.isEmpty else { return 0 }
-        let t = all.map { max(60, seconds($0) ?? 60) }
+        // worked out once a night: it's asked for every second, and goes through every model
+        let t = all.map { j in
+            if let s = lengths[j.id] { return s }
+            let s = max(60, seconds(j) ?? 60)
+            lengths[j.id] = s
+            return s
+        }
         let done = zip(all, t).reduce(0) { $0 + ($1.0.state == .done ? $1.1 : $1.0.id == current ? $1.1 * part : 0) }
         return min(1, done / t.reduce(0, +))
     }
@@ -108,6 +115,7 @@ final class Tonight {
     func start() {
         guard !isRunning, !planned.isEmpty else { return }
         isRunning = true
+        lengths = [:]
         began = Date()
         BackgroundRun.requestNotifications()
         BackgroundWork.shared.begin("tonight", title: "Working overnight")   // also keeps the screen on

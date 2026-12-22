@@ -157,7 +157,7 @@ enum UIDemo {
     /// Research with real pages and their own words.
     static let report: ResearchRun = {
         var j = ResearchJob(question: "Can a phone run a 35B model well?")
-        let pages = [("Qwen3.5-35B-A3B model card", "https://huggingface.co/Qwen/Qwen3.5-35B-A3B"),
+        let pages: [(String, String)] = [("Qwen3.5-35B-A3B model card", "https://huggingface.co/Qwen/Qwen3.5-35B-A3B"),
                      ("LLM in a flash", "https://huggingface.co/papers/2312.11514"),
                      ("Flash-MoE README", "https://github.com/Anemll/Flash-iOS")]
         j.pages = (0..<9).map { i in
@@ -165,12 +165,12 @@ enum UIDemo {
             p.opened = true
             return p
         }
-        let claims = [("Of 35 billion parameters, about 3 billion are active at once.", "Number of Parameters: 35B in total and 3B activated", 1),
+        let claims: [(String, String, Int)] = [("Of 35 billion parameters, about 3 billion are active at once.", "Number of Parameters: 35B in total and 3B activated", 1),
                       ("Models up to twice the size of memory can run from flash.", "These methods collectively enable running models up to twice the size of the available DRAM", 2),
                       ("A quarter of the experts do most of the work.", "~25% of experts handle ~80% of activations", 3),
                       ("At 2 bits it breaks the format tools need.", "making tool calling unreliable", 3)]
-        j.claims = claims.enumerated().map { .init(id: $0.offset + 1, topic: $0.offset < 3 ? 1 : 2, text: $0.element.0, quote: $0.element.1, page: $0.element.2) }
-            + (5...12).map { .init(id: $0, topic: 1, text: "", quote: "", page: $0 - 2) }
+        for (i, c) in claims.enumerated() { j.claims.append(ResearchJob.Claim(id: i + 1, topic: i < 3 ? 1 : 2, text: c.0, quote: c.1, page: c.2)) }
+        for i in 5...12 { j.claims.append(ResearchJob.Claim(id: i, topic: 1, text: "", quote: "", page: i - 3)) }
         j.rejected = 2
         j.answer = "Yes, if most of it stays in storage. Only a sliver runs for each word: of its 35 billion parameters, about 3 billion are active at once [1]."
         var a = ResearchJob.Topic(id: 1, question: "How does it fit?", searches: [])
