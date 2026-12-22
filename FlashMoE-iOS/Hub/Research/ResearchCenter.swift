@@ -16,6 +16,14 @@ struct ResearchRun: Codable, Identifiable, Hashable {
     var chat: UUID
     /// Left to run by itself: it waits for power, and is patient with websites.
     var overnight = false
+    /// Set when its owner wants to know if a source changes.
+    var watch: Watch?
+
+    struct Watch: Codable, Hashable {
+        var checked: Date?
+        /// What the sources no longer back, as of the last check.
+        var changes: [SourceWatch.Change] = []
+    }
 
     var id: UUID { job.id }
     var progress: Double { Research.progress(job, budget) }
@@ -38,12 +46,15 @@ enum ResearchFiles {
 
     static func delete(_ id: UUID) { try? FileManager.default.removeItem(at: file(id)) }
 
-    /// The newest job that was started and never finished.
-    static func unfinished() -> ResearchRun? {
+    private static func all() -> [ResearchRun] {
         let files = (try? FileManager.default.contentsOfDirectory(at: HubPaths.dir("research"), includingPropertiesForKeys: nil)) ?? []
-        return files.compactMap { UUID(uuidString: $0.deletingPathExtension().lastPathComponent) }
-            .compactMap(load).filter { !$0.job.isDone }.max { $0.job.created < $1.job.created }
+        return files.compactMap { UUID(uuidString: $0.deletingPathExtension().lastPathComponent) }.compactMap(load)
     }
+
+    /// The newest job that was started and never finished.
+    static func unfinished() -> ResearchRun? { all().filter { !$0.job.isDone }.max { $0.job.created < $1.job.created } }
+
+    static func watched() -> [ResearchRun] { all().filter { $0.job.isDone && $0.watch != nil } }
 }
 
 @MainActor

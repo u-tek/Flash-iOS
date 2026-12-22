@@ -62,7 +62,7 @@ struct FlashMoEApp: App {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { store.flush() }
-            if phase == .active { RoutineScheduler.catchUp() }
+            if phase == .active { RoutineScheduler.catchUp(); SourceWatcher.checkDue() }
             if phase == .background {
                 RoutineScheduler.scheduleRefresh()
                 PhotoIndexer.scheduleOvernight()
