@@ -16,6 +16,8 @@ public struct BookNotes: Codable, Hashable, Sendable {
 
     public var title: String
     public var pages: Int
+    /// False for a file without pages (a text file): its parts are counted instead.
+    public var hasPages: Bool
     public var parts: [Part]
     public var overview: String?
     /// How many parts couldn't be read; their text can still be searched.
@@ -28,8 +30,9 @@ public struct BookNotes: Codable, Hashable, Sendable {
 
     /// Splits a document into parts of about `size` characters, ending on a paragraph or a
     /// sentence where there is one.
-    public init(title: String, pages text: [String], size: Int = 6000) {
+    public init(title: String, pages text: [String], hasPages: Bool = true, size: Int = 6000) {
         self.title = title
+        self.hasPages = hasPages
         pages = text.count
         parts = []
         var now = "", from = 1
@@ -94,15 +97,29 @@ public struct BookNotes: Codable, Hashable, Sendable {
         else if overview == nil { overview = "" }
     }
 
-    func pagesLabel(_ p: Part) -> String { p.from == p.to ? "page \(p.from)" : "pages \(p.from) to \(p.to)" }
+    /// All of its text, characters.
+    public var length: Int { parts.reduce(0) { $0 + $1.text.count } }
+
+    /// Seconds a model needs to read it all.
+    public func seconds(at pace: ModelPace) -> Double {
+        guard pace.reads > 0, pace.writes > 0 else { return .infinity }
+        let left = parts.filter { $0.note == nil }
+        return left.reduce(0) { $0 + (Double($1.text.count) / 4 + 110) / pace.reads + 90 / pace.writes } + (3500 / pace.reads + 200 / pace.writes)
+    }
+
+    func pagesLabel(_ p: Part) -> String {
+        guard hasPages else { return "part \((parts.firstIndex { $0.text == p.text } ?? 0) + 1)" }
+        return p.from == p.to ? "page \(p.from)" : "pages \(p.from) to \(p.to)"
+    }
 
     // MARK: Answering
 
     /// What to put in front of the model for a question, within `limit` characters. Works
     /// before the reading is finished too: the text can be searched from the start.
-    public func context(for question: String, limit: Int = 9000) -> String {
-        var out = "Document: \(title), \(pages) pages."
-        if let o = overview, !o.isEmpty { out += "\n\nOverview: \(o)" }
+    /// `brief`: only the passages, for a later question in a chat that has the rest.
+    public func context(for question: String, limit: Int = 9000, brief: Bool = false) -> String {
+        var out = brief ? "From \(title):" : "Document: \(title)" + (hasPages ? ", \(pages) pages." : ".")
+        if !brief, let o = overview, !o.isEmpty { out += "\n\nOverview: \(o)" }
         let words = Self.terms(question)
         // how telling each word is: one that's in every part says nothing about where to look
         let bags = parts.map { Self.counts($0.text + " " + ($0.note ?? "") + " " + ($0.note ?? "")) }
@@ -117,7 +134,7 @@ public struct BookNotes: Codable, Hashable, Sendable {
         let ranked = parts.indices.map { ($0, score(bags[$0])) }.filter { $0.1 > 0 }.sorted { ($0.1, -$0.0) > ($1.1, -$1.0) }
         // the passages themselves first: they're what an answer can quote
         var passages: [(Int, String)] = []
-        var left = Int(Double(limit) * 0.65)
+        var left = brief ? limit - 60 : Int(Double(limit) * 0.65)
         for (i, _) in ranked.prefix(6) where left > 200 {
             let paras = Self.paragraphs(parts[i].text, longest: 1200)
             let best = paras.indices.map { ($0, score(Self.counts(paras[$0]))) }.filter { $0.1 > 0 }.sorted { ($0.1, -$0.0) > ($1.1, -$1.0) }.prefix(2)
@@ -129,6 +146,7 @@ public struct BookNotes: Codable, Hashable, Sendable {
         if !passages.isEmpty {
             out += "\n\nPassages:" + passages.sorted { $0.0 < $1.0 }.map { "\n[\(pagesLabel(parts[$0.0]))] \($0.1)" }.joined()
         }
+        if brief { return passages.isEmpty ? "" : String(out.prefix(limit)) }
         let notes = (ranked.map(\.0) + parts.indices.filter { i in !ranked.contains { $0.0 == i } })
             .compactMap { i in parts[i].note.flatMap { $0.isEmpty ? nil : (i, $0) } }
         var kept: [(Int, String)] = []

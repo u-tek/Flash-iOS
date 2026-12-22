@@ -46,6 +46,12 @@ final class BookNotesTests: XCTestCase {
         let c = b.context(for: "What are the tyre pressures?", limit: 4000)
         XCTAssertTrue(c.contains("230 kPa")); XCTAssertTrue(c.contains("Overview: A car manual.")); XCTAssertLessThanOrEqual(c.count, 4000)
         XCTAssertTrue(c.range(of: "page 31|pages \\d+ to 3[1-9]", options: .regularExpression) != nil, c)
+        let later = b.context(for: "And how tight are the wheel nuts?", limit: 2000, brief: true)
+        XCTAssertTrue(later.contains("103 Nm")); XCTAssertFalse(later.contains("Notes:")); XCTAssertLessThanOrEqual(later.count, 2000)
+        XCTAssertEqual(b.context(for: "zebra", brief: true), "")
+        XCTAssertGreaterThan(b.seconds(at: ModelPace(reads: 300, writes: 30)), 10)
+        let plain = BookNotes(title: "notes.txt", pages: [String(repeating: filler, count: 200)], hasPages: false)
+        XCTAssertTrue(plain.context(for: "seat belts").contains("[part 1]"))
         // nothing matches: the overview and notes still go in
         let n = b.context(for: "zebra")
         XCTAssertTrue(n.contains("Notes:")); XCTAssertFalse(n.contains("Passages:"))

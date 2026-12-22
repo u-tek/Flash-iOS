@@ -38,6 +38,8 @@ enum OnDeviceRuntimes {
 
 final class LocalModelProvider: ChatProvider, @unchecked Sendable {
     static let contextTokens = 4096
+    /// Characters of a long document that leave room for the chat and the reply.
+    static let documentRoom = 5000
 
     let model: LocalModel
     let engine: FlashMoEEngine
@@ -212,18 +214,12 @@ final class LocalModelProvider: ChatProvider, @unchecked Sendable {
         var out: [LocalMessage] = []
         if let s = request.system, !s.isEmpty { out.append(LocalMessage(role: "system", content: s)) }
         let readsImages = (model.engine == .mlx && model.vision) || (model.engine == .gguf && model.visionFile != nil)
-        for m in request.messages {
+        for (i, m) in request.messages.enumerated() {
             switch m.role {
             case .user:
-                var text = m.text
-                var images: [URL] = []
-                for a in m.attachments {
-                    if readsImages, a.kind == .image {
-                        images.append(AttachmentStore.url(a))
-                    } else {
-                        text += (text.isEmpty ? "" : "\n\n") + AttachmentText.inline(a)
-                    }
-                }
+                let seen = { (a: Attachment) in readsImages && a.kind == .image }
+                let images = m.attachments.filter(seen).map { AttachmentStore.url($0) }
+                let text = BookShelf.text(m, after: request.messages[..<i], room: Self.documentRoom, skip: seen)
                 out.append(LocalMessage(role: "user", content: text, images: images))
             case .assistant:
                 out.append(LocalMessage(role: "assistant", content: m.text,

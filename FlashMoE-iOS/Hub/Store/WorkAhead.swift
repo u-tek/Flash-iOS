@@ -44,6 +44,7 @@ final class WorkAhead {
     /// first. Does nothing when called from that work itself.
     func giveWay() async {
         guard !Self.isAhead else { return }
+        await Tonight.shared.giveWay()
         debounce?.cancel()
         guard let t = task else { return }
         t.cancel()
@@ -83,6 +84,6 @@ final class WorkAhead {
 
     private var mayRead: Bool {
         let s = PhoneState.now
-        return s.heat < .hot && !s.lowPower && !HubServices.shared.runner.isRunning && !LocalDiffusion.shared.isBusy
+        return s.heat < .hot && !s.lowPower && !HubServices.shared.runner.isRunning && !LocalDiffusion.shared.isBusy && !Tonight.shared.isRunning
     }
 }

@@ -1,0 +1,162 @@
+// MyStyle — a small model on the phone that writes the way its owner does. It learns from
+// the messages they've sent in this app (HubKit's WritingSamples picks them), training runs
+// on the phone (LocalEngines' MLXTrainer), and nothing it learned from leaves it.
+
+import Foundation
+import Observation
+import HubKit
+import LocalEngines
+
+@MainActor
+@Observable
+final class MyStyle {
+    static let shared = MyStyle()
+
+    struct Trained: Codable, Hashable {
+        /// The model it was trained on: the add-on fits no other.
+        var modelKey: String
+        var modelName: String
+        var date = Date()
+        var messages: Int
+        /// How surprised the model was by their writing, before and after.
+        var before: Float
+        var after: Float
+    }
+
+    private(set) var trained: Trained?
+    /// 0 is the model as it came, 1 what it learned.
+    var strength: Double { didSet { UserDefaults.standard.set(strength, forKey: "style.strength") } }
+
+    private var folder: URL { HubPaths.dir("style") }
+    private var about: URL { folder.appendingPathComponent("about.json") }
+    private var pairsFile: URL { folder.appendingPathComponent("pairs.json") }
+
+    private init() {
+        strength = UserDefaults.standard.object(forKey: "style.strength") as? Double ?? 1
+        trained = (try? Data(contentsOf: about)).flatMap { try? JSONDecoder().decode(Trained.self, from: $0) }
+    }
+
+    // MARK: What it learns from
+
+    /// Their own messages worth learning from, newest first.
+    func samples() -> [String] {
+        let chats = HubServices.shared.store.conversations.sorted { $0.updatedAt > $1.updatedAt }
+        return WritingSamples.pick(from: chats.flatMap { c in c.messages.reversed().filter { $0.role == .user }.map(\.text) })
+    }
+
+    /// The model to teach: the largest MLX one that leaves room to train.
+    func model() -> LocalModel? {
+        let room = Double(DeviceProfile.current.ramBytes) * 0.6
+        return HubServices.shared.providers.localModels
+            .filter { m in
+                guard m.engine == .mlx, let p = m.spec.totalParams else { return false }
+                // the weights, plus what one training step holds on to
+                return p >= 0.5e9 && p <= 4.6e9 && Double(m.spec.weightBytes) + 2.5e9 < room
+            }
+            .max { ($0.spec.totalParams ?? 0) < ($1.spec.totalParams ?? 0) }
+    }
+
+    /// Seconds it would take, or nil when there's too little to learn from or no model for it.
+    func seconds() -> Double? {
+        let n = samples().count
+        guard n >= WritingSamples.fewest, let m = model() else { return nil }
+        let tps = ModelSpeeds.measured(m.key) ?? ModelFit.tokensPerSecond(m.spec, on: DeviceProfile.current) ?? 0
+        return WritingSamples.seconds(messages: n, tokensPerSecond: tps)
+    }
+
+    // MARK: Learning
+
+    private struct Pairs: Codable { var modelKey: String; var tried: [String]; var good: [WritingPair] }
+
+    /// Rewrites their messages plainly, then trains the model to turn plain into theirs.
+    /// `ready` waits while the phone is too hot or off its charger. The rewriting is saved
+    /// as it goes; training that's interrupted starts over (it's the short part).
+    func learn(ready: @escaping @MainActor @Sendable () async throws -> Void, progress: @escaping @MainActor @Sendable (Double, String) -> Void) async throws {
+        guard let m = model() else { throw ProviderError("Download a small MLX model first (1 to 4 billion parameters).") }
+        let texts = samples()
+        guard texts.count >= WritingSamples.fewest else {
+            throw ProviderError("There isn't enough of your writing here yet: \(texts.count) messages of at least \(WritingSamples.fewest).")
+        }
+        var pairs = (try? Data(contentsOf: pairsFile)).flatMap { try? JSONDecoder().decode(Pairs.self, from: $0) } ?? Pairs(modelKey: m.key, tried: [], good: [])
+        if pairs.modelKey != m.key { pairs = Pairs(modelKey: m.key, tried: [], good: []) }
+        let provider = LocalModelProvider(model: m, engine: HubServices.shared.engine)
+        let once = OneShot(provider: provider, model: m.name)
+        let done = Set(pairs.tried)
+        let todo = texts.filter { !done.contains($0) }
+        for (i, t) in todo.enumerated() {
+            try await ready()
+            progress(0.5 * Double(texts.count - todo.count + i) / Double(texts.count), "Going through your messages")
+            let ask = WritingSamples.plainly(t)
+            do {
+                let pair = WritingPair(plain: try await once.ask(ask.prompt, system: ask.system, maxTokens: 260), yours: t)
+                if WritingSamples.isUsable(pair) { pairs.good.append(pair) }
+            } catch let e where !(e is CancellationError) && !Task.isCancelled {
+                DiagnosticsCenter.shared.log("style: skipped a message: \(e.localizedDescription)")
+            }
+            try Task.checkCancellation()
+            pairs.tried.append(t)
+            if i % 5 == 4 || i == todo.count - 1 { try? JSONEncoder().encode(pairs).write(to: pairsFile, options: .atomic) }
+        }
+        let current = Set(texts)
+        let good = pairs.good.filter { current.contains($0.yours) }   // not what they've deleted since
+        guard good.count >= WritingSamples.fewest / 2 else { throw ProviderError("Too few of your messages could be used to learn from.") }
+
+        await OnDeviceRuntimes.unloadAll()
+        let engine = HubServices.shared.engine
+        if engine.modelInfo != nil { engine.unloadModel() }
+        // trained next to the one in use, which stays until the new one is finished
+        let new = HubPaths.dir("style-new")
+        let result = try await MLXTrainer.train(
+            URL(fileURLWithPath: m.path), on: good.map { LocalExample(prompt: WritingSamples.instruction($0.plain), reply: $0.yours) },
+            into: new, LocalTraining(steps: WritingSamples.steps(pairs: good.count))) { s in
+                await progress(0.5 + 0.5 * Double(s.step) / Double(s.steps), "Learning how you write")
+                do { try await ready(); return true } catch { return false }
+            }
+        try Task.checkCancellation()
+        guard result.after < result.before else { throw ProviderError("It didn't get any closer to how you write, so nothing was changed.") }
+        for f in ["adapters.safetensors", "adapter_config.json"] {
+            let to = folder.appendingPathComponent(f)
+            try? FileManager.default.removeItem(at: to)
+            try FileManager.default.moveItem(at: new.appendingPathComponent(f), to: to)
+        }
+        let t = Trained(modelKey: m.key, modelName: m.name, messages: good.count, before: result.before, after: result.after)
+        try JSONEncoder().encode(t).write(to: about, options: .atomic)
+        trained = t
+        DiagnosticsCenter.shared.log("style: learned from \(good.count) messages in \(result.steps) steps, loss \(result.before) to \(result.after), peak \(result.peakBytes / 1_048_576) MB")
+    }
+
+    /// Deletes what it learned and what it learned from.
+    func forget() {
+        trained = nil
+        try? FileManager.default.removeItem(at: folder)
+        try? FileManager.default.removeItem(at: HubPaths.dir("style-new"))
+    }
+
+    // MARK: Writing
+
+    /// Says `text` the way they would. `strength` overrides the saved one (to try it out).
+    func write(_ text: String, strength: Double? = nil) async throws -> String {
+        guard let t = trained, let m = HubServices.shared.providers.localModels.first(where: { $0.key == t.modelKey }) else {
+            throw ProviderError("The model that learned your writing isn't on this phone any more.")
+        }
+        await OnDeviceRuntimes.unloadAll(except: .mlx, engine: HubServices.shared.engine)
+        await ModelActivity.shared.set(.loading, "Loading \(m.name)")
+        defer { ModelActivity.post(nil) }
+        try await MLXRunner.shared.load(URL(fileURLWithPath: m.path), style: LocalStyle(folder: folder, strength: strength ?? self.strength))
+        let out = Words()
+        try await MLXRunner.shared.generate(
+            [LocalMessage(role: "user", content: WritingSamples.instruction(text))], tools: nil,
+            options: LocalOptions(maxTokens: 600, temperature: 0.4, topP: 0.9, contextTokens: 2048, thinking: false)) { ev in
+                if case .text(let s) = ev { out.add(s) }
+            }
+        try Task.checkCancellation()
+        return out.text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private final class Words: @unchecked Sendable {
+        private let lock = NSLock()
+        private var s = ""
+        func add(_ t: String) { lock.lock(); s += t; lock.unlock() }
+        var text: String { lock.lock(); defer { lock.unlock() }; return s }
+    }
+}

@@ -54,6 +54,7 @@ struct FlashMoEApp: App {
                 .environment(projects)
                 .task { await mcp.connectAll() }
                 .task { LiveStatus.shared.start() }
+                .task { ResearchCenter.shared.restore() }
                 .onOpenURL { url in
                     if url.isFileURL { router.incoming = FileImport.receive(url) }
                     else { ShortcutRunner.handle(url) }

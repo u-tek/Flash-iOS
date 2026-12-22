@@ -134,13 +134,7 @@ final class ResearchCenter {
     }
 
     private func waitUntilReady(overnight: Bool) async throws {
-        var since = Date()
-        while let w = NightRules.wait(PhoneState.now, overnight: overnight, waiting: waiting, waited: Date().timeIntervalSince(since)) {
-            if waiting != w { since = Date(); waiting = w; DiagnosticsCenter.shared.log("research waits: \(w.rawValue)") }
-            ModelActivity.post(nil)
-            try await Task.sleep(for: .seconds(5))
-        }
-        waiting = nil
+        try await NightRules.untilReady(overnight: overnight) { self.waiting = $0 }
     }
 
     // MARK: What the steps need
@@ -188,6 +182,19 @@ actor OneShot {
         text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { throw ProviderError("\(model) sent an empty reply.") }
         return text
+    }
+}
+
+extension NightRules {
+    /// Returns when the phone is fit to go on: cool enough, and with power for a long job.
+    @MainActor static func untilReady(overnight: Bool, _ changed: (Wait?) -> Void) async throws {
+        var since = Date(), now: Wait?
+        while let w = wait(PhoneState.now, overnight: overnight, waiting: now, waited: Date().timeIntervalSince(since)) {
+            if now != w { since = Date(); now = w; changed(w); DiagnosticsCenter.shared.log("long work waits: \(w.rawValue)") }
+            ModelActivity.post(nil)
+            try await Task.sleep(for: .seconds(5))
+        }
+        if now != nil { changed(nil) }
     }
 }
 

@@ -37,6 +37,8 @@ enum LocalKVState {
 final class LocalEngineProvider: ChatProvider, @unchecked Sendable {
     /// KV cache positions (prompt + reply). Tool definitions alone take ~2.5K tokens.
     static let contextTokens = 8192
+    /// Characters of a long document that leave room for the tools, the chat and the reply.
+    static let documentRoom = 9000
 
     let engine: FlashMoEEngine
     let model: LocalModel
@@ -175,12 +177,17 @@ final class LocalEngineProvider: ChatProvider, @unchecked Sendable {
 
     /// How this request is written out for the model.
     @MainActor
-    private func chatFormat(_ request: ChatRequest) -> QwenChatFormat {
+    private func chatFormat(_ request: ChatRequest, typing: Bool = false) -> QwenChatFormat {
         let isQwen4 = engine.modelInfo?.isQwen4 ?? false
         let e = request.reasoning == .off ? "off" : QwenPrompt.normalizedEffort(effort)
         if isQwen4 { flashmoe_set_reasoning_off(e == "off" ? 1 : 0) }
         return QwenChatFormat(style: isQwen4 ? .qwen4 : .qwen35, effort: e, system: request.system,
-                              tools: request.tools, userText: { Self.userText($0) })
+                              tools: request.tools, userText: { m in
+                                  // passages are looked up once the question is whole; they follow it
+                                  if typing, m.id == request.messages.last?.id { return m.text }
+                                  let i = request.messages.firstIndex { $0.id == m.id } ?? request.messages.endIndex
+                                  return BookShelf.text(m, after: request.messages[..<i], room: Self.documentRoom)
+                              })
     }
 
     /// The messages the engine hasn't read, when it holds the rest of this conversation.
@@ -198,7 +205,7 @@ final class LocalEngineProvider: ChatProvider, @unchecked Sendable {
     func readAhead(_ request: ChatRequest) async {
         guard (try? await ensureLoaded()) != nil, !Task.isCancelled else { ModelActivity.post(nil); return }
         ModelActivity.post(nil)
-        let format = chatFormat(request)
+        let format = chatFormat(request, typing: true)
         let new = unread(request.messages, format: format)
         guard let o = format.opening(new ?? request.messages, continuing: new != nil) else { return }
         let start = o.head
