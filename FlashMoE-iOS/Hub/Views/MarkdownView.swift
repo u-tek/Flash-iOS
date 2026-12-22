@@ -10,16 +10,21 @@ struct MarkdownView: View, Equatable {
     let text: String
     /// words are still arriving: the newest ones fade in
     var streaming = false
+    /// what's known about the words the model wasn't sure of (links to "doubt:0" in the text)
+    var desk: DoubtDesk? = nil
     var onPreview: ((String, String) -> Void)? = nil   // (language, code)
 
     /// Finished replies aren't parsed again while another one streams (use `.equatable()`).
-    nonisolated static func == (a: MarkdownView, b: MarkdownView) -> Bool { a.text == b.text && a.streaming == b.streaming }
+    nonisolated static func == (a: MarkdownView, b: MarkdownView) -> Bool { a.text == b.text && a.streaming == b.streaming && a.desk === b.desk }
 
     var body: some View {
         let blocks = Markdown.parse(text)
         VStack(alignment: .leading, spacing: Theme.Space.l) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { i, block in
-                BlockView(block: block, fading: streaming && i == blocks.count - 1, onPreview: onPreview)
+                VStack(alignment: .leading, spacing: Theme.Space.m) {
+                    BlockView(block: block, fading: streaming && i == blocks.count - 1, onPreview: onPreview)
+                    DoubtSlot(desk: desk, text: block.words)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -28,13 +33,14 @@ struct MarkdownView: View, Equatable {
 
 /// A run of text with its links, citations as small number chips, and (while it streams)
 /// its last few letters fading in.
-private struct InlineText: View {
+struct InlineText: View {
     let source: String
     var fading = false
+    @Environment(\.openCite) private var openCite
 
     var body: some View {
-        let (text, cites) = InlineMarkdown.text(source)
-        if cites || fading {
+        let (text, marked) = InlineMarkdown.text(source, open: openCite)
+        if marked || fading {
             text.textRenderer(InlineRenderer(tail: fading ? 16 : 0))
         } else {
             text
@@ -43,7 +49,9 @@ private struct InlineText: View {
 }
 
 /// Marks a citation's number, so the renderer can put a chip behind it.
-private struct CiteAttribute: TextAttribute {}
+private struct CiteAttribute: TextAttribute { var isOpen = false }
+/// Words the model wasn't sure of: a dotted line goes under them.
+private struct DoubtAttribute: TextAttribute {}
 
 private struct InlineRenderer: TextRenderer {
     /// how many of the last letters are still fading in
@@ -54,11 +62,18 @@ private struct InlineRenderer: TextRenderer {
         if tail > 0 { for line in layout { for run in line { left += run.count } } }
         for line in layout {
             for run in line {
-                if run[CiteAttribute.self] != nil {
+                if let cite = run[CiteAttribute.self] {
                     let r = run.typographicBounds.rect
                     let w = max(17, r.width - 2)
                     let chip = CGRect(x: r.midX - w / 2, y: r.midY - 9, width: w, height: 18)
-                    ctx.fill(Path(roundedRect: chip, cornerRadius: 9), with: .color(Theme.Palette.surfaceStrong))
+                    ctx.fill(Path(roundedRect: chip, cornerRadius: 9), with: .color(cite.isOpen ? Theme.Palette.prominent : Theme.Palette.surfaceStrong))
+                }
+                if run[DoubtAttribute.self] != nil {
+                    let b = run.typographicBounds
+                    var line = Path()
+                    line.move(to: CGPoint(x: b.rect.minX + 1, y: b.origin.y + 5))
+                    line.addLine(to: CGPoint(x: b.rect.maxX - 1, y: b.origin.y + 5))
+                    ctx.stroke(line, with: .color(Theme.Palette.doubt), style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [0.01, 4.5]))
                 }
                 if tail > 0, left <= tail + run.count {
                     for glyph in run {
@@ -84,11 +99,13 @@ enum InlineMarkdown {
         return (try? AttributedString(markdown: s, options: opts)) ?? AttributedString(s)
     }
 
-    /// The text, and whether it has citations: "[1]" linked to its source
-    /// (ChatSources.linkCitations) becomes a small "1" marked for the renderer.
-    static func text(_ s: String) -> (Text, Bool) {
+    /// The text, and whether something in it is marked for the renderer: "[1]" linked to its
+    /// source becomes a small "1", and words linked to "doubt:0" get their dotted line
+    /// (ReplyMarkup.link makes both).
+    /// `open`: the number whose source is shown beside the text.
+    static func text(_ s: String, open: Int? = nil) -> (Text, Bool) {
         let whole = attributed(s)
-        guard s.contains("[[") else { return (Text(whole), false) }
+        guard s.contains("[[") || s.contains("](doubt:") else { return (Text(whole), false) }
         var parts: [Text] = []
         var plain = AttributedString()
         var found = false
@@ -101,9 +118,16 @@ enum InlineMarkdown {
                 var cite = AttributedString("\u{A0}\u{A0}\(n)\u{A0}\u{A0}")
                 cite.link = link
                 cite.swiftUI.font = Font.caption.weight(.semibold)
-                cite.swiftUI.foregroundColor = Theme.Palette.text
+                let isOpen = open != nil && link.absoluteString == "cite:\(open ?? 0)"
+                cite.swiftUI.foregroundColor = isOpen ? Theme.Palette.onProminent : Theme.Palette.text
                 cite.swiftUI.baselineOffset = 1.5
-                parts.append(Text(cite).customAttribute(CiteAttribute()))
+                parts.append(Text(cite).customAttribute(CiteAttribute(isOpen: isOpen)))
+                found = true
+            } else if run.link?.scheme == "doubt" {
+                if !plain.characters.isEmpty { parts.append(Text(plain)); plain = AttributedString() }
+                var word = piece
+                word.swiftUI.foregroundColor = Theme.Palette.text
+                parts.append(Text(word).customAttribute(DoubtAttribute()))
                 found = true
             } else {
                 plain += piece
@@ -167,7 +191,8 @@ private struct BlockView: View {
                 .foregroundStyle(.secondary)
             }
         case .table(let header, let aligns, let rows):
-            TableBlockView(header: header, alignments: aligns, rows: rows)
+            if !fading, let bars = BarFigure(header: header, rows: rows) { BarChart(figure: bars) }
+            else { FactTable(header: header, alignments: aligns, rows: rows) }
         case .math(let tex):
             ScrollView(.horizontal, showsIndicators: false) {
                 Text(tex).font(.system(.body, design: .serif)).italic().padding(8)
@@ -216,51 +241,5 @@ struct CodeBlockView: View {
         }
         .background(Theme.Palette.surface)
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
-    }
-}
-
-private struct TableBlockView: View {
-    let header: [String]
-    let alignments: [TableAlignment]
-    let rows: [[String]]
-
-    func align(_ i: Int) -> Alignment {
-        switch alignments.indices.contains(i) ? alignments[i] : .leading {
-        case .leading: return .leading
-        case .center: return .center
-        case .trailing: return .trailing
-        }
-    }
-
-    var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
-                GridRow {
-                    ForEach(Array(header.enumerated()), id: \.offset) { i, h in
-                        Text(InlineMarkdown.attributed(h)).bold().gridColumnAlignment(HorizontalAlignment(align(i)))
-                    }
-                }
-                Divider()
-                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                    GridRow {
-                        ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
-                            Text(InlineMarkdown.attributed(cell)).fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                }
-            }
-            .padding(Theme.Space.l)
-        }
-        .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
-    }
-}
-
-private extension HorizontalAlignment {
-    init(_ a: Alignment) {
-        switch a {
-        case .center: self = .center
-        case .trailing: self = .trailing
-        default: self = .leading
-        }
     }
 }

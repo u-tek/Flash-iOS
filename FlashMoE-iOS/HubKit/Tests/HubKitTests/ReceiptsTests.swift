@@ -50,4 +50,10 @@ final class ReceiptsTests: XCTestCase {
         XCTAssertEqual(ClaimCheck.numbers(in: "1,200 people, 3.5 million phones, 2bn dollars, 5 m tall, twelve A20 chips, one of them"),
                        [1200, 3_500_000, 2_000_000_000, 5, 12])
     }
+
+    func testNumbersInWords() {
+        XCTAssertEqual(ClaimCheck.numbers(in: "Sixteen workers, twenty-five boats and ninety days"), [16, 25, 90])
+        XCTAssertEqual(ClaimCheck.check("Eighteen workers died", quote: "Sixteen workers died"), .missing(["Eighteen"]))
+        XCTAssertTrue(ClaimCheck.check("16 workers died", quote: "Sixteen workers died").isBacked)
+    }
 }

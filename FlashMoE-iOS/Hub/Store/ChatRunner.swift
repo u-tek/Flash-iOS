@@ -349,6 +349,7 @@ final class ChatRunner {
         df.dateStyle = .full
         df.timeStyle = withTime ? .short : .none
         parts.append("Current date\(withTime ? " and time" : ""): \(df.string(from: Date())). The user is on an iPhone; keep formatting readable on a narrow screen.")
+        parts.append("When asked a question, the first sentence is the direct answer on its own, 12 words at most; the detail comes after it. Give figures that compare in a table: the name, then the amount with its unit.")
         if let mem = MemoryStore.promptSection { parts.append(mem) }
         if let p = ProjectStore.shared.project(conv.projectId) {
             // on-device models have small contexts: list the files, don't paste them

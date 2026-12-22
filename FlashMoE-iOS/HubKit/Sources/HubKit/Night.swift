@@ -76,6 +76,15 @@ extension ResearchBudget {
     }
 }
 
+extension ResearchBudget {
+    /// Tokens a cloud model reads and writes for all of it, at most.
+    public var usage: Usage {
+        let takes = topics * pagesPerSearch * partsPerPage + (rounds - 1) * 2 * pagesPerSearch * partsPerPage
+        return Usage(inputTokens: takes * (partCharacters / 4 + 220) + (topics + 1) * 900 + rounds * 180,
+                     outputTokens: takes * claimsPerPart * 28 + (topics + 1) * 260 + rounds * 150)
+    }
+}
+
 public enum NightPlan {
     public struct Candidate: Hashable, Sendable {
         public var name: String

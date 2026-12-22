@@ -85,12 +85,22 @@ enum UIDemo {
             set()
             // again after the chat's own start-up clears it
             Task { try? await Task.sleep(for: .seconds(2)); set() }
-        case "answer":
-            let s = AnswerSession()
-            s.turns = [answerTurn()]
+        case "answer", "facts", "bars", "source":
+            let s = AnswerSession(), all = bridgeTurns()
+            s.turns = scene == "facts" ? [all[0]] : scene == "bars" ? [all[1]] : scene == "source" ? [skyTurn()] : all
+            openDoubt = scene == "facts" ? 0 : nil
+            if scene == "answer" { s.demoReady(["Why is it called the Coathanger?"]) }
             let id = UUID()
             router.answers[id] = s
             router.open(.answer(id))
+            if scene == "source", let first = s.turns.first {   // beside the answer when there's room for it
+                Task {
+                    try? await Task.sleep(for: .seconds(1))
+                    let ask = AskStage.shared.model(for: .answer(id))
+                    guard ask.column > 0 else { return }
+                    ask.stop = SourceStop(reply: first.id, cite: 0, source: first.sources[0], claim: "Blue light is scattered far more than red")
+                }
+            }
         case "library": router.open(.library)
         case "files": router.open(.files)
         case "create", "options": router.open(.create)
@@ -243,29 +253,68 @@ enum UIDemo {
         ]
     }
 
-    /// A finished cited answer for the Answers screen.
-    @MainActor static func answerTurn() -> AnswerSession.Turn {
+    /// The doubted word that's open in the "facts" scene.
+    private(set) static var openDoubt: Int?
+
+    /// A cited answer.
+    @MainActor static func skyTurn() -> AnswerSession.Turn {
         var t = AnswerSession.Turn(question: "Why is the sky blue?", focus: .web)
         t.sources = [
-            AnswerSource(id: 1, title: "Rayleigh scattering - Wikipedia", url: "https://en.wikipedia.org/wiki/Rayleigh_scattering",
-                         snippet: "", read: true),
-            AnswerSource(id: 2, title: "Why Is the Sky Blue? | NASA Space Place", url: "https://spaceplace.nasa.gov/blue-sky/",
-                         snippet: "", read: true),
-            AnswerSource(id: 3, title: "Why is the sky blue? | Britannica", url: "https://www.britannica.com/story/why-is-the-sky-blue",
-                         snippet: "", read: true),
-            AnswerSource(id: 4, title: "Blue sky - Met Office", url: "https://www.metoffice.gov.uk/weather/learn-about/blue-sky",
-                         snippet: "", read: false),
+            AnswerSource(id: 1, title: "Rayleigh scattering", url: "https://en.wikipedia.org/wiki/Rayleigh_scattering", snippet: "", read: true,
+                         quote: "The strong wavelength dependence of the scattering means that shorter (blue) wavelengths are scattered more strongly than longer (red) wavelengths."),
+            AnswerSource(id: 2, title: "Why Is the Sky Blue?", url: "https://spaceplace.nasa.gov/blue-sky/", snippet: "", read: true,
+                         quote: "Blue light is scattered more than the other colors because it travels as shorter, smaller waves."),
+            AnswerSource(id: 3, title: "Why is the sky blue?", url: "https://www.britannica.com/story/why-is-the-sky-blue", snippet: "How the colours of sunlight scatter in the air.", read: true),
         ]
         t.answer = """
-        Sunlight looks white but holds every colour. As it passes through the air, it bumps into nitrogen and oxygen molecules that are much smaller than its wavelength, and they scatter short wavelengths far more than long ones [1]. Blue light is scattered about five times more than red, so it reaches your eyes from every direction of the sky [2].
+        Air scatters blue light more than red.
 
-        **Why not violet?** Violet scatters even more, but sunlight contains less of it, some is absorbed high in the atmosphere, and our eyes are less sensitive to it [3].
+        **Sunlight holds every colour.** Gas molecules in the air scatter its short waves far more than its long ones, so blue reaches you from all over the sky [1].
 
-        At sunrise and sunset the light crosses much more air, so most of the blue is scattered away before it reaches you, leaving reds and oranges [4].
+        **It isn’t violet** because sunlight has less of it, and our eyes pick up blue more easily [2].
+
+        **Sunsets turn red** because the light crosses more air, and most of the blue is gone before it gets to you [3].
         """
-        t.related = ["Why are sunsets red?", "What colour is the sky on Mars?", "What is Rayleigh scattering?"]
+        t.related = ["Why are sunsets red?", "What colour is the sky on Mars?", "Why are clouds white?"]
         t.phase = .done
         t.model = "Qwen4 35B A3B"
         return t
+    }
+
+    /// A few questions about one thing: a table with a doubted number, bars, short answers.
+    @MainActor static func bridgeTurns() -> [AnswerSession.Turn] {
+        func turn(_ q: String, _ a: String, doubts: [Doubt] = [], related: [String] = []) -> AnswerSession.Turn {
+            var t = AnswerSession.Turn(question: q, focus: .web)
+            t.answer = a; t.doubts = doubts; t.related = related; t.phase = .done; t.model = "Qwen4 35B A3B"
+            return t
+        }
+        return [
+            turn("When did the Sydney Harbour Bridge open?", """
+            19 March 1932.
+
+            It took eight years to build, and sixteen workers died.
+
+            | | |
+            |---|---|
+            | Length | 1,149 m |
+            | Height | 134 m |
+            | Steel | 52,800 tonnes |
+            """, doubts: [Doubt(text: "sixteen", occurrence: 0, confidence: 0.4, nearly: ["fourteen", "eighteen"], sentence: "It took eight years to build, and sixteen workers died."),
+                          Doubt(text: "52,800", occurrence: 0, confidence: 0.4, nearly: ["38,000", "53,000"], sentence: "Steel 52,800 tonnes")]),
+            turn("How does it compare to other big bridges?", """
+            It’s long, but far from the longest.
+
+            | Bridge | Main span |
+            |---|---|
+            | 1915 Çanakkale | 2,023 m |
+            | Akashi Kaikyō | 1,991 m |
+            | Golden Gate | 1,280 m |
+            | Sydney Harbour | 503 m |
+            """),
+            turn("How much did it cost?", "About £10 million.\n\nThat was more than twice the first quote. The loans were paid off in 1988."),
+            turn("Who designed the Sydney one?", "John Bradfield led it.\n\nHe oversaw the design and the build. Ralph Freeman did the detailed design for the contractor, Dorman Long."),
+            turn("Can you climb it?", "Yes, with a guide.\n\nBridgeClimb has run tours over the arch since 1998. You wear a harness clipped to the bridge the whole way.",
+                 related: ["Why is it called the Coathanger?", "How often is it repainted?"]),
+        ]
     }
 }

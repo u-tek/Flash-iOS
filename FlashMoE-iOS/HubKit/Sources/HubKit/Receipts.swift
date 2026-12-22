@@ -203,6 +203,8 @@ public enum ClaimCheck {
     private static let small: [String: Double] = [
         "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
         "eleven": 11, "twelve": 12, "half": 0.5, "twice": 2, "dozen": 12,
+        "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19,
+        "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90,
     ]
     private static let scales: [String: Double] = [
         "hundred": 100, "thousand": 1e3, "k": 1e3, "million": 1e6, "m": 1e6, "mn": 1e6, "billion": 1e9, "bn": 1e9, "b": 1e9, "trillion": 1e12, "tn": 1e12,
@@ -241,8 +243,15 @@ public enum ClaimCheck {
             } else if c[i].isLetter {
                 var j = i
                 while j < c.count, c[j].isLetter || c[j].isNumber { j += 1 }
-                let raw = String(c[i..<j])
-                if let v = small[raw.lowercased()], raw.lowercased() != "one" { out.append((raw, v)) }   // "one" is mostly a pronoun
+                var raw = String(c[i..<j])
+                if var v = small[raw.lowercased()], raw.lowercased() != "one" {   // "one" is mostly a pronoun
+                    if v >= 20, j < c.count, c[j] == "-" {   // "twenty-five"
+                        var k = j + 1
+                        while k < c.count, c[k].isLetter { k += 1 }
+                        if let unit = small[String(c[(j + 1)..<k]).lowercased()], unit >= 1, unit < 10 { v += unit; raw = String(c[i..<k]); j = k }
+                    }
+                    out.append((raw, v))
+                }
                 i = j
             } else { i += 1 }
         }

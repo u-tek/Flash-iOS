@@ -32,6 +32,77 @@ public enum AnswerShape {
         return (lead, rest)
     }
 
+    /// The first sentence of a reply, when it's a short answer worth setting in large type,
+    /// and the rest. Nothing for small talk, for a reply that's something written for them
+    /// (a poem, a letter), or for one that starts with a heading, a list or a table.
+    /// `asked`: the question. `writing`: the reply is still coming in.
+    public static func headline(_ reply: String, asked: String? = nil, longest: Int = 110, writing: Bool = false) -> (lead: String, rest: String) {
+        let text = reply.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let asked, isForWriting(asked) { return ("", text) }
+        guard let first = text.first, !"#-*+>|`$<".contains(first) || (text.hasPrefix("**") && !isBoldLine(text)) else { return ("", text) }
+        if text.range(of: #"^\d{1,2}[.)]\s"#, options: .regularExpression) != nil { return ("", text) }   // a list
+        let line = text.range(of: "\n")?.lowerBound ?? text.endIndex
+        if line < text.endIndex {
+            // lines right under each other: verse, an address, a letter
+            let next = text[text.index(after: line)...]
+            if let n = next.first, !n.isNewline { return ("", text) }
+        }
+        let paragraph = text[..<line]
+        guard let cut = sentenceEnds(paragraph).first else { return ("", text) }
+        let lead = String(paragraph[..<cut]).trimmingCharacters(in: .whitespacesAndNewlines)
+        let words = plain(lead)
+        let rest = String(text[cut...]).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard words.count <= longest, !isGreeting(words) else { return ("", text) }
+        if !writing || !rest.isEmpty {
+            guard let last = words.last, ".!?…”\")".contains(last) else { return ("", text) }
+            if rest.isEmpty, words.count < 12 { return ("", text) }
+        }
+        return (lead, rest)
+    }
+
+    /// Asked to write, change or play something: the reply is the thing itself, not an answer.
+    static func isForWriting(_ asked: String) -> Bool {
+        let w = asked.lowercased().split { !$0.isLetter && $0 != "'" && $0 != "’" }.prefix(8).map(String.init)
+        guard let first = w.first else { return false }
+        let polite = ["please", "can", "could", "would", "you", "help", "me", "i", "want", "to", "a", "an", "the", "just"]
+        let verb = w.first { !polite.contains($0) } ?? first
+        return ["write", "draft", "compose", "rewrite", "rephrase", "translate", "make", "create", "generate", "continue", "improve",
+                "fix", "edit", "reply", "respond", "pretend", "act", "imagine", "sing", "code", "design", "hi", "hello", "hey", "thanks",
+                "thank", "story", "poem"].contains(verb)
+    }
+
+    private static func isGreeting(_ s: String) -> Bool {
+        let w = s.lowercased().split { !$0.isLetter && $0 != "'" && $0 != "’" }
+        guard let first = w.first.map(String.init) else { return true }
+        if ["hi", "hello", "hey", "sure", "certainly", "absolutely", "okay", "ok", "thanks"].contains(first), w.count < 9 { return true }
+        let start = w.prefix(2).joined(separator: " ")
+        return ["great question", "good question", "of course", "thank you", "here is", "here are", "here's a", "here’s a", "let me", "let's", "i'll look", "i'll search", "i'll check", "i’ll look", "i’ll search", "i’ll check"].contains(start)
+    }
+
+    /// The whole first line is bold: a heading, not an answer.
+    private static func isBoldLine(_ text: String) -> Bool {
+        let line = text.prefix { !$0.isNewline }.trimmingCharacters(in: .whitespaces)
+        return line.hasPrefix("**") && line.hasSuffix("**") && !line.dropFirst(2).dropLast(2).contains("**")
+    }
+
+    /// Without bold marks, citations and the addresses of links, as it's read.
+    public static func plain(_ s: String) -> String {
+        s.replacingOccurrences(of: "**", with: "")
+            .replacingOccurrences(of: #"\s*\[\[\d+\]\]\([^)]*\)"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"\s*\[\d+(?:,\s*\d+)*\](?!\()"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"\[([^\]]+)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// What's enough to show of the rest until more is asked for: its first paragraph. Nil
+    /// when leaving the others out wouldn't save much.
+    public static func brief(_ rest: String, saving least: Int = 280) -> String? {
+        let first = rest.range(of: "\n\n").map { String(rest[..<$0.lowerBound]) } ?? rest
+        let isText = first.first.map { !"#-*+>|`$".contains($0) || first.hasPrefix("**") } ?? false
+        let shown = isText && first.count <= 420 && !first.contains("\n") ? first : ""
+        return plain(rest).count - plain(shown).count >= least ? shown : nil
+    }
+
     /// Ends of sentences, with the citations that follow them ("… in 1956.[1][2]").
     static func sentenceEnds(_ s: Substring) -> [String.Index] {
         var out: [String.Index] = []

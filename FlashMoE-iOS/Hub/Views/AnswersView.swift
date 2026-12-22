@@ -24,6 +24,9 @@ struct AnswerThreadView: View {
 
     @State private var picking = false
     @State private var opened: URL?
+    /// the turn being read
+    @State private var reading: UUID?
+    @Environment(\.roomForSources) private var room
     @State private var savedId: UUID?
     @State private var voiceChat: IdentifiedUUID?
     @State private var stage = AskStage.shared
@@ -53,9 +56,12 @@ struct AnswerThreadView: View {
     }
 
     var body: some View {
-        TurnsScroll(turns: session.turns, running: isRunning) { t in
-            TurnView(turn: t, onOpen: { opened = $0 }, onAsk: { follow($0) })
+        TurnsScroll(turns: session.turns, running: isRunning, question: \.question, onCurrent: { reading = $0 }) { t in
+            TurnView(turn: t, openStop: ask.stop, isReady: { t.id == session.turns.last?.id && session.isReady($0) },
+                     onOpen: { opened = $0 }, onCite: { cite($0) }, onAsk: { follow($0) },
+                     onSettled: { session.settle(t.id, $0); save() })
         }
+        .padding(.trailing, ask.column)
         .screenBackground()
         .navigationTitle(session.turns.first?.question ?? "Answer")
         .navigationBarTitleDisplayMode(.inline)
@@ -71,6 +77,20 @@ struct AnswerThreadView: View {
         .linkSheet($opened)
         .onChange(of: session.turns.last?.phase) { _, phase in if phase == .done { save() } }
         .onAppear(perform: fillAskBox)
+        .onChange(of: shownSources, initial: true) { _, s in ask.sources = s }
+    }
+
+    /// The sources of the answer being read (or the last that has some), for the column
+    /// beside the page.
+    private var shownSources: [AnswerSource] {
+        let read = session.turns.first { $0.id == reading }
+        if let read, !read.sources.isEmpty { return read.sources }
+        return session.turns.last { !$0.sources.isEmpty }?.sources ?? []
+    }
+
+    /// A source number: its page beside the answer, or in a sheet.
+    private func cite(_ s: SourceStop) {
+        if room { ask.stop = ask.stop == s ? nil : s } else { opened = s.link }
     }
 
     /// What the ask box does on this page.
@@ -167,11 +187,13 @@ struct AnswerThreadView: View {
                 .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
             msgs.append(Message(role: .assistant, parts: [.toolCall(ToolCall(id: callId, name: "web_search", argumentsJSON: args))]))
             let results = t.sources.map { s in
-                let snippet = s.snippet.replacingOccurrences(of: "\n", with: " ").prefix(240)
+                let snippet = (s.quote.map { "“\($0)”" } ?? s.snippet).replacingOccurrences(of: "\n", with: " ").prefix(400)
                 return "\(s.id). \(s.title)\n   \(s.url)\n   \(snippet)"
             }.joined(separator: "\n\n")
             msgs.append(Message(role: .tool, parts: [.toolResult(ToolResult(callId: callId, name: "web_search", content: results))]))
-            msgs.append(Message(role: .assistant, parts: [.text(t.answer)], modelLabel: t.model.isEmpty ? nil : t.model))
+            var reply = Message(role: .assistant, parts: [.text(t.answer)], modelLabel: t.model.isEmpty ? nil : t.model)
+            reply.doubts = t.doubts.isEmpty ? nil : t.doubts
+            msgs.append(reply)
         }
         return msgs
     }
@@ -179,29 +201,35 @@ struct AnswerThreadView: View {
 
 private struct TurnView: View {
     let turn: AnswerSession.Turn
+    var openStop: SourceStop?
+    let isReady: (String) -> Bool
     let onOpen: (URL) -> Void
+    let onCite: (SourceStop) -> Void
     let onAsk: (String) -> Void
-    @State private var activity = ModelActivity.shared
+    let onSettled: (Int) -> Void
+    @Environment(\.briefReplies) private var brief
+    @Environment(\.roomForSources) private var room
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.l) {
             Text(turn.question)
                 .font(Theme.Typography.question)
-                .foregroundStyle(Theme.Palette.text)
+                .foregroundStyle(Theme.Palette.textSecondary)
                 .textSelection(.enabled)
+                .accessibilityAddTraits(.isHeader)
             if turn.phase != .done { LiveStatusLine(fallback: status, fallbackColor: color, usesModel: turn.phase == .writing) }
-            if !turn.sources.isEmpty { SourcesSection(sources: turn.sources, onOpen: onOpen).transition(.opacity) }
+            // the pages come first while they're read, and go under the answer once it's there
+            if !turn.sources.isEmpty, turn.answer.isEmpty, !room { SourcesSection(sources: turn.sources, onOpen: onOpen).transition(.opacity) }
             if !turn.answer.isEmpty {
-                VStack(alignment: .leading, spacing: Theme.Space.s) {
-                    MarkdownView(text: ChatSources.linkCitations(turn.answer, turn.sources), streaming: turn.phase == .writing)
-                        .equatable()
-                        .environment(\.openURL, OpenURLAction { url in onOpen(url); return .handled })
-                    if turn.phase == .done { actions.transition(.opacity) }
-                }
+                ReplyText(id: turn.id, text: turn.answer, asked: turn.question, sources: turn.sources, doubts: turn.doubts,
+                          streaming: turn.phase == .writing, openStop: openStop, onCite: onCite, onSettled: onSettled)
+                    .environment(\.openURL, OpenURLAction { url in onOpen(url); return .handled })
             }
             if let e = turn.error { ErrorNotice(text: e) }
-            if turn.phase == .done, !turn.related.isEmpty {
-                RelatedSection(questions: turn.related, onAsk: onAsk).transition(.opacity)
+            if turn.phase == .done, !ReplyText.isCut(turn.answer, asked: turn.question, brief: brief) {
+                if !turn.sources.isEmpty, !turn.answer.isEmpty, !room { SourcesSection(sources: turn.sources, onOpen: onOpen).transition(.opacity) }
+                if !turn.answer.isEmpty { actions.transition(.opacity) }
+                if !turn.related.isEmpty { RelatedSection(questions: turn.related, isReady: isReady, onAsk: onAsk).transition(.opacity) }
             }
         }
         .animation(Theme.Motion.quick, value: turn.phase)

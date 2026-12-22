@@ -55,6 +55,8 @@ struct AnswerSource: Identifiable, Hashable {
     var read = false
     /// Shown in place of the web site's name (the offline library's title).
     var label: String? = nil
+    /// The words on the page that back what it was cited for.
+    var quote: String? = nil
     var isOffline: Bool { url.hasPrefix("zim://") }
     var domain: String { label ?? URL(string: url)?.host()?.replacingOccurrences(of: "www.", with: "") ?? url }
 }
@@ -73,6 +75,8 @@ final class AnswerSession {
         var pages = 0
         var pagesRead = 0
         var answer = ""
+        /// names and numbers a model on this phone wasn't sure of
+        var doubts: [Doubt] = []
         var related: [String] = []
         var phase: Phase = .searching
         var error: String?
@@ -86,6 +90,22 @@ final class AnswerSession {
     private var task: Task<Void, Never>?
 
     var isRunning: Bool { task != nil }
+
+    /// This follow-up is answered already.
+    func isReady(_ question: String) -> Bool {
+        readyAfter == turns.last?.id && ready.contains { $0.question == question && $0.phase == .done && $0.error == nil && !$0.answer.isEmpty }
+    }
+
+    /// Screenshot mode: follow-ups that are answered already.
+    func demoReady(_ questions: [String]) {
+        readyAfter = turns.last?.id
+        ready = questions.map { var t = Turn(question: $0, focus: .web); t.answer = "…"; t.phase = .done; return t }
+    }
+
+    /// A doubted word was checked online and holds.
+    func settle(_ turn: UUID, _ k: Int) {
+        edit(turn) { if $0.doubts.indices.contains(k) { $0.doubts[k].settled = true } }
+    }
 
     func stop() {
         task?.cancel()
@@ -170,7 +190,8 @@ final class AnswerSession {
         let today = Date().formatted(date: .long, time: .omitted)
         let system = """
         You answer questions from \(focus == .offline ? "encyclopedia articles stored on this phone" : "web search results"). Today is \(today).
-        - Start with the direct answer in one or two sentences, then add only the detail that helps.
+        - The first sentence is the direct answer on its own, 12 words at most. Then add only the detail that helps.
+        - Give figures that compare in a table: the name, then the amount with its unit.
         - Use only the numbered sources below. After each claim, cite its source like [1] or [2][4].
         - If the sources disagree, say so. If they don't answer the question, say what is missing.
         - Use short paragraphs or a short list. No heading at the start.
@@ -230,23 +251,40 @@ final class AnswerSession {
                 block += "[\(s.id)] \(s.title) — \(s.domain)\n\(texts[s.id] ?? s.snippet)\n\n"
             }
             let request = Self.request("Question: \(q)\n\nSources:\n\(block)", history: history, focus: focus, model: model, onDevice: onDevice)
-            var raw = ""
+            var raw = "", doubts: [Doubt] = []
             for try await ev in resolved.provider.stream(request) {
                 try Task.checkCancellation()
-                if case .text(let t) = ev {
+                switch ev {
+                case .text(let t):
                     raw += t
                     let shown = Self.answerPart(raw)
                     edit(tid) { $0.answer = shown }
+                case .doubts(let d): doubts = d
+                default: break
                 }
             }
             let answer = Self.answerPart(raw), related = Self.relatedPart(raw)
-            edit(tid) { $0.answer = answer; $0.related = related; $0.phase = .done }
+            let quoted = await Self.withQuotes(sources, for: answer, texts: texts)
+            edit(tid) { $0.answer = answer; $0.doubts = doubts; $0.sources = quoted; $0.related = related; $0.phase = .done }
         } catch is CancellationError {
             edit(tid) { $0.phase = .done }
         } catch {
             let message = error.localizedDescription
             edit(tid) { $0.error = message; $0.phase = .done }
         }
+    }
+
+    /// Finds the sentence on each page that backs what it's cited for.
+    nonisolated private static func withQuotes(_ sources: [AnswerSource], for answer: String, texts: [Int: String]) async -> [AnswerSource] {
+        await Task.detached(priority: .userInitiated) {
+            var out = sources
+            for c in ReplyMarkup.link(answer, known: Set(sources.map(\.id))).cites {
+                guard let k = out.firstIndex(where: { $0.id == c.number }), out[k].quote == nil, let page = texts[c.number],
+                      let found = QuoteFinder.best(for: c.claim, in: page), found.quote.count <= 400 else { continue }
+                out[k].quote = found.quote
+            }
+            return out
+        }.value
     }
 
     // MARK: Offline library

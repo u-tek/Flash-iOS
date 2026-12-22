@@ -59,6 +59,7 @@ struct HomeView: View {
             .navigationDestination(for: AppPage.self) { PageView(page: $0, model: $model, zoom: zoom) }
         }
         .overlay { AskBar(lightBleed: lightBleed) }
+        .overlay { SourceColumnHost() }
         .modifier(NavMenuHost(modelLabel: ModelTitle.short(providers.label(currentModel)), hasModel: currentModel != nil,
                               onNewChat: { router.newChat() }))
         .sheet(isPresented: $picking) { ModelPickerView(selection: $model) }

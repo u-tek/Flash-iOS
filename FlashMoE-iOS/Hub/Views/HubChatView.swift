@@ -23,6 +23,10 @@ struct HubChatView: View {
     @State private var voiceMode = false
     @State private var activity = ModelActivity.shared
     @State private var stage = AskStage.shared
+    /// the turn being read
+    @State private var reading: UUID?
+    @State private var opened: URL?
+    @Environment(\.roomForSources) private var room
 
     private var ask: AskModel { stage.model(for: .chat(conversationId)) }
     private var conversation: Conversation? { store.conversation(conversationId) }
@@ -65,9 +69,12 @@ struct HubChatView: View {
             if msgs.isEmpty {
                 EmptyChatView(onSuggestion: { ask.text = $0; stage.putCursorIn() })
             } else {
-                TurnsScroll(turns: ChatTurn.split(msgs), running: isActive) { turn in
+                TurnsScroll(turns: ChatTurn.split(msgs), running: isActive, question: { msgs[$0.range.lowerBound].text },
+                            onCurrent: { reading = $0 }) { turn in
                     turnView(turn, msgs)
                 }
+                .padding(.trailing, ask.column)
+                .onChange(of: shownSources(msgs), initial: true) { _, s in ask.sources = s }
             }
         }
         .screenBackground()
@@ -97,6 +104,7 @@ struct HubChatView: View {
         .sheet(isPresented: $showCompare) { CompareView(conversationId: conversationId, initialPrompt: ask.text) }
         .sheet(isPresented: $showSystemPrompt) { SystemPromptSheet(conversationId: conversationId) }
         .fullScreenCover(isPresented: $voiceMode) { VoiceModeView(conversationId: conversationId) }
+        .linkSheet($opened)
         .alert("Allow this action?", isPresented: Binding(get: { runner.approvalRequest != nil && isActive },
                                                           set: { if !$0 { runner.answerApproval(false) } })) {
             Button("Allow") { runner.answerApproval(true) }
@@ -135,12 +143,15 @@ struct HubChatView: View {
     /// A question, what the model is doing about it, and the reply.
     private func turnView(_ turn: ChatTurn, _ msgs: [Message]) -> some View {
         let isLast = turn.range.upperBound == msgs.count
+        let first = msgs[turn.range.lowerBound]
+        let asked = first.role == .user ? first.text : nil
         return VStack(alignment: .leading, spacing: Theme.Space.l) {
             ForEach(turn.range.map { msgs[$0] }.enumerated().map { (i: turn.range.lowerBound + $0.offset, m: $0.element) }, id: \.m.id) { i, m in
                 let last = i == msgs.count - 1
                 MessageView(message: m,
                             toolResults: results(after: i, in: msgs),
                             sources: m.role == .assistant && !m.text.isEmpty ? ChatSources.sources(before: i, in: msgs) : [],
+                            asked: asked,
                             isStreaming: isActive && last,
                             isLatest: last,
                             onPreview: { lang, code in
@@ -149,7 +160,10 @@ struct HubChatView: View {
                             onRegenerate: last && !runner.isRunning ? { runner.regenerate(conversationId) } : nil,
                             onRegenerateWith: last && !runner.isRunning && m.role == .assistant ? { showRegenPicker = true } : nil,
                             onEdit: runner.isRunning ? nil : { editing = m.id; ask.text = m.text; stage.putCursorIn() },
-                            onBranch: runner.isRunning || m.role != .assistant ? nil : { branch(at: i) })
+                            onBranch: runner.isRunning || m.role != .assistant ? nil : { branch(at: i) },
+                            openStop: ask.stop,
+                            onCite: { s in if room { ask.stop = ask.stop == s ? nil : s } else { opened = s.link } },
+                            onSettled: { settle($0, in: m.id) })
                 if m.role == .user, isLast, isActive {
                     LiveStatusLine(fallback: fallbackStatus, fallbackColor: light.glow(rest: Theme.Glows.thinking).a,
                                    usesModel: ResearchCenter.shared.status == nil)
@@ -157,6 +171,34 @@ struct HubChatView: View {
             }
         }
         .animation(Theme.Motion.quick, value: isActive)
+    }
+
+    /// The sources of the reply being read (or the last that has some), for the column beside
+    /// the page.
+    private func shownSources(_ msgs: [Message]) -> [AnswerSource] {
+        guard room, !isActive else { return ask.sources }
+        let turns = ChatTurn.split(msgs)
+        func of(_ t: ChatTurn) -> [AnswerSource] {
+            guard let i = t.range.last(where: { msgs[$0].role == .assistant && !msgs[$0].text.isEmpty }) else { return [] }
+            return ChatSources.sources(before: i, in: msgs)
+        }
+        if let t = turns.first(where: { $0.id == reading }) {
+            let s = of(t)
+            if !s.isEmpty { return s }
+        }
+        for t in turns.reversed() {
+            let s = of(t)
+            if !s.isEmpty { return s }
+        }
+        return []
+    }
+
+    /// A doubted word was checked online and holds: its mark goes for good.
+    private func settle(_ k: Int, in message: UUID) {
+        store.update(conversationId, touch: false) { c in
+            guard let i = c.messages.firstIndex(where: { $0.id == message }), c.messages[i].doubts?.indices.contains(k) == true else { return }
+            c.messages[i].doubts?[k].settled = true
+        }
     }
 
     private func branch(at i: Int) {

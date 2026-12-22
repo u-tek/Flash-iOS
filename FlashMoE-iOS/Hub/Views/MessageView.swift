@@ -12,6 +12,8 @@ struct MessageView: View {
     var toolResults: [String: ToolResult] = [:]
     /// Web pages the answer drew on (from the web_search results before it).
     var sources: [AnswerSource] = []
+    /// The question this answers: its reply then starts with the short answer in large type.
+    var asked: String? = nil
     var isStreaming: Bool = false
     /// the last message: only it shows Share / Copy / Rewrite under it
     var isLatest = false
@@ -22,7 +24,14 @@ struct MessageView: View {
     var onEdit: (() -> Void)? = nil
     var onBranch: (() -> Void)? = nil
     var onOpenArtifact: ((UUID) -> Void)? = nil
+    /// the source that's open beside the chat
+    var openStop: SourceStop? = nil
+    var onCite: ((SourceStop) -> Void)? = nil
+    /// a doubted word was checked online and holds
+    var onSettled: (Int) -> Void = { _ in }
     @State private var openURL: URL?
+    @Environment(\.briefReplies) private var brief
+    @Environment(\.roomForSources) private var room
 
     var body: some View {
         switch message.role {
@@ -65,9 +74,6 @@ struct MessageView: View {
 
     private var assistantBody: some View {
         VStack(alignment: .leading, spacing: Theme.Space.l) {
-            if !sources.isEmpty {
-                SourcesSection(sources: sources) { openURL = $0 }
-            }
             VStack(alignment: .leading, spacing: Theme.Space.m) {
                 let parts = groupedParts
                 ForEach(Array(parts.enumerated()), id: \.offset) { i, part in
@@ -75,7 +81,10 @@ struct MessageView: View {
                 }
                 if let err = message.error { ErrorNotice(text: err) }
             }
-            if !isStreaming && isLatest { footer }
+            if !isStreaming, !ReplyText.isCut(message.text, asked: lead, brief: brief) {
+                if !sources.isEmpty, !room { SourcesSection(sources: sources) { openURL = $0 } }
+                if isLatest { footer }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .environment(\.openURL, OpenURLAction { url in
@@ -95,6 +104,9 @@ struct MessageView: View {
             }
         }
     }
+
+    /// Only the reply itself has a short answer, not what's said on the way to a tool.
+    private var lead: String? { message.toolCalls.isEmpty ? asked : nil }
 
     private enum Piece {
         case text(String)
@@ -127,9 +139,10 @@ struct MessageView: View {
     private func partView(_ piece: Piece, isLast: Bool) -> some View {
         switch piece {
         case .text(let t):
-            MarkdownView(text: ChatSources.linkCitations(t.trimmingCharacters(in: .newlines), sources),
-                         streaming: isStreaming && isLast, onPreview: onPreview)
-                .equatable()
+            ReplyText(id: message.id, text: t, asked: lead, sources: sources,
+                      doubts: t == message.text ? message.doubts ?? [] : [],   // they're counted over the whole text
+                      streaming: isStreaming && isLast, openStop: openStop, onPreview: onPreview,
+                      onCite: { s in if let onCite { onCite(s) } else { openURL = s.link } }, onSettled: onSettled)
         case .reasoning(let r):
             ReasoningView(id: message.id, text: r, isStreaming: isStreaming && message.text.isEmpty)
         case .tool(let call):
@@ -406,17 +419,6 @@ enum ChatSources {
                 }
             }
             i += 1
-        }
-        return out
-    }
-
-    /// Turn [n] into a link to source n.
-    static func linkCitations(_ text: String, _ sources: [AnswerSource]) -> String {
-        guard !sources.isEmpty else { return text }
-        var out = text
-        for s in sources.reversed() {
-            guard let url = URL(string: s.url)?.absoluteString else { continue }
-            out = out.replacingOccurrences(of: "[\(s.id)]", with: "[[\(s.id)]](\(url))")
         }
         return out
     }

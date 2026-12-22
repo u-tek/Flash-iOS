@@ -85,6 +85,16 @@ enum Theme {
         static let fitWarn = Color(light: 0xC45A12, dark: 0xFF8A3D)
         static let fitBad = Color(light: 0xD03A3A, dark: 0xFF5A5A)
 
+        /// Words the model wasn't sure of: a dotted line under them.
+        static let doubt = Color(light: (0xB06A00, 0.9), dark: (0xFFC24D, 0.85))
+        /// something that was checked and holds
+        static let good = Color(light: 0x1C8F4C, dark: 0x5BE38A)
+        /// the longest bar in an answer's chart, and the others
+        static let barTop = Color(light: 0x12A89C, dark: 0x2ED3C6)
+        static let bar = Color(light: (0x10121A, 0.24), dark: (0xFFFFFF, 0.3))
+        /// marks for the questions in a long chat
+        static let tick = Color(light: (0x10121A, 0.3), dark: (0xFFFFFF, 0.35))
+
         /// Bars and lines in charts (one series).
         static let chart = Color(light: (0x10121A, 0.72), dark: (0xF4F2F8, 0.62))
     }
@@ -157,6 +167,8 @@ enum Theme {
         static let askBox: CGFloat = 12
         /// gap between messages in a chat (Settings → Appearance → Compact)
         static var message: CGFloat { Appearance.shared.compact ? 12 : 20 }
+        /// between one question and the next
+        static let turn: CGFloat = 40
         /// extra space between lines of answer text
         static let line: CGFloat = 4
     }
@@ -169,9 +181,11 @@ enum Theme {
         static let code = Font.caption.monospaced()
         static let chip = Font.subheadline
         static let title = Font.title3.weight(.semibold)
-        /// a question at the top of its answer
-        static let question = Font.title2.weight(.semibold)
-        static let answerTitle = question
+        /// a question at the top of its answer: quieter than the answer under it
+        static let question = Font.body.weight(.medium)
+        static let answerTitle = Font.title2.weight(.semibold)
+        /// text in a small panel under an answer, a chart's labels
+        static let aside = Font.subheadline
         /// small quiet labels (badges, notes): use `.quietLabel()`
         static let label = Font.caption.weight(.medium)
         /// a thread in the Library list
@@ -209,6 +223,11 @@ enum Theme {
         static let readableWidth: CGFloat = 720
         /// the widest a picture in a chat gets
         static let chatPicture: CGFloat = 360
+        /// the short answer at the start of a reply (LeadText), and longer ones
+        static let lead: CGFloat = 30
+        static let leadLong: CGFloat = 25
+        /// a bar in an answer's chart
+        static let bar: CGFloat = 8
         /// the chat list beside the page (iPhone Duo unfolded)
         static let sideList: CGFloat = 300
         /// the chat list shows from this window width up (not on the unfolded Duo held upright)

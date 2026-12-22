@@ -23,6 +23,11 @@ final class AskModel {
     var allowsAttachments = true
     /// only pictures can be attached (Create starts from one)
     var photosOnly = false
+    /// What the page's answers drew on, and the one that's open: shown beside the page when
+    /// there's room (SourceColumn), which then takes `column` points of it.
+    var sources: [AnswerSource] = []
+    var stop: SourceStop?
+    var column: CGFloat = 0
     /// "This chat", "This answer": the page's own actions in the + menu
     var actionsTitle = "This chat"
 

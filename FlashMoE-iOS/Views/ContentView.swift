@@ -16,6 +16,8 @@ struct ContentView: View {
     /// the chat list beside the page (Duo unfolded)
     @AppStorage("hub.sideChats") private var sideOpen = true
     @State private var width = UIScreen.main.bounds.width
+    /// the Duo folded: its cover keeps the clock and the buttons in a column on the right
+    @State private var cover = false
     @State private var stage = AskStage.shared
     @State private var updater = AppUpdater.shared
 
@@ -51,6 +53,7 @@ struct ContentView: View {
     /// and the rail join on the wide one.
     private var pages: some View {
         let showsSide = wide && roomForSide && sideOpen && SideChats.shows(on: router.path)
+            && stage.model(for: router.path.last).column == 0   // sources take its place
         return HStack(spacing: 0) {
             if showsSide {
                 SideChats()
@@ -62,6 +65,9 @@ struct ContentView: View {
             if wide { rail }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .onGeometryChange(for: Bool.self) { $0.safeAreaInsets.trailing > 40 && $0.size.height > $0.size.width } action: { cover = $0 }
+        .environment(\.isCover, cover && !wide)
+        .environment(\.roomForSources, wide && roomForSide)
         .animation(Theme.Motion.page, value: showsSide)
         .background { if wide { Theme.Palette.background.ignoresSafeArea() } }
         .modifier(UnfoldedScale(on: wide))   // big screen, bigger type

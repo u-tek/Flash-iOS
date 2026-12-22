@@ -250,15 +250,26 @@ struct SourcesSection: View {
 /// A question you can tap: one line on a hairline (Home's suggestions, related questions).
 struct SuggestionRow: View {
     let text: String
+    /// a few quiet words on the right ("Ready", "6:12")
+    var note: String? = nil
+    var strong = false
     let action: () -> Void
     var body: some View {
         Button(action: action) {
             VStack(spacing: 0) {
                 Hairline()
-                Text(text).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text)
-                    .lineLimit(2).multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, Theme.Space.l + 1)
+                HStack(alignment: .firstTextBaseline, spacing: Theme.Space.l) {
+                    Text(text).font(strong ? Theme.Typography.body.weight(.semibold) : Theme.Typography.body)
+                        .foregroundStyle(Theme.Palette.text)
+                        .lineLimit(2).multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if let note {
+                        Text(note).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
+                            .lineLimit(1).fixedSize()
+                            .transition(.opacity)
+                    }
+                }
+                .padding(.vertical, Theme.Space.l + 1)
             }
             .contentShape(Rectangle())
         }
@@ -269,10 +280,12 @@ struct SuggestionRow: View {
 /// Follow-up questions under an answer; tapping one asks it.
 struct RelatedSection: View {
     let questions: [String]
+    /// answered already (WorkAhead)
+    var isReady: (String) -> Bool = { _ in false }
     let onAsk: (String) -> Void
     var body: some View {
         VStack(spacing: 0) {
-            ForEach(questions, id: \.self) { q in SuggestionRow(text: q) { onAsk(q) } }
+            ForEach(questions, id: \.self) { q in SuggestionRow(text: q, note: isReady(q) ? "Ready" : nil) { onAsk(q) } }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Related questions")
@@ -444,7 +457,7 @@ private struct UserBubbleStyle: ViewModifier {
         let shape = RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous)
         switch Appearance.shared.messageStyle {
         case .heading:
-            content.font(Theme.Typography.question).foregroundStyle(Theme.Palette.text)
+            content.font(Theme.Typography.question).foregroundStyle(Theme.Palette.textSecondary)
         case .bubble:
             content.padding(.horizontal, Theme.Space.l).padding(.vertical, Theme.Space.m)
                 .background(Theme.Palette.userBubble, in: shape)

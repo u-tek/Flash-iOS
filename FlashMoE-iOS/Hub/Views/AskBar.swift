@@ -58,7 +58,7 @@ struct AskBar: View {
                     }
                     VStack(alignment: .leading, spacing: Theme.Space.m) {
                         if stage.menuOpen {
-                            AskMenu(ask: ask, wide: g.size.width >= Theme.Size.wide - 40)
+                            AskMenu(ask: ask, wide: g.size.width - ask.column >= Theme.Size.wide - 40)
                                 .transition(.scale(scale: 0.12, anchor: .bottomLeading).combined(with: .opacity))
                         }
                         AskBox(ask: ask, typing: $typing, onStop: { stopped = true })
@@ -68,6 +68,7 @@ struct AskBar: View {
                     .padding(.bottom, bottom)
                     .frame(maxWidth: 680 + Theme.Space.askBox * 2)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    .padding(.trailing, ask.column)
                 }
                 .onChange(of: bottom, initial: true) { _, b in gap = b }
             }
@@ -77,6 +78,7 @@ struct AskBar: View {
         .allowsHitTesting(shown)
         .accessibilityHidden(!shown)
         .animation(Theme.Motion.page, value: shown)
+        .animation(Theme.Motion.page, value: ask.column)
         .animation(Theme.Motion.pane, value: stage.menuOpen)
         .animation(Theme.Motion.quick, value: ask.attachments.count)
         .onChange(of: boxHeight + gap, initial: true) { _, h in stage.height = h + Theme.Space.m }
