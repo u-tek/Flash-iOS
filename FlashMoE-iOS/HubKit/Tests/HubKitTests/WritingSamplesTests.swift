@@ -38,6 +38,9 @@ final class WritingSamplesTests: XCTestCase {
         XCTAssertEqual(WritingSamples.lost("Please tell Marcus the call is at 4:15 on Wednesday.", in: "pls tell marcus the calls at 4:15 on wed"), [])
         XCTAssertEqual(WritingSamples.lost("Please tell Marcus the call is at 4:15 on Wednesday.", in: "pls tell him the calls at 4 on thurs"), ["15", "Marcus", "Wednesday"])
         XCTAssertEqual(WritingSamples.lost("The landlord wants $1,450 by March.", in: "landlord wants 1450 by march"), [])
+        XCTAssertEqual(WritingSamples.lost("Rosa scored 92 percent.", in: "r osa scored 92 percent", names: ["Rosa"]), ["Rosa"])
+        XCTAssertEqual(WritingSamples.lost("Rosa scored 92 percent.", in: "rosa got 92 percent", names: ["Rosa"]), [])
+        XCTAssertEqual(WritingSamples.lost("Please ask Rosa.", in: "pls ask her", names: ["Rosa"]), ["Rosa"])   // once, not twice
     }
 
     func testTime() {

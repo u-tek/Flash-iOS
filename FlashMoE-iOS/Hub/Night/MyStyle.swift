@@ -3,6 +3,7 @@
 // on the phone (LocalEngines' MLXTrainer), and nothing it learned from leaves it.
 
 import Foundation
+import NaturalLanguage
 import Observation
 import HubKit
 import LocalEngines
@@ -135,6 +136,19 @@ final class MyStyle {
 
     // MARK: Writing
 
+    /// People, places and companies in `text`, wherever they stand in the sentence.
+    private static func names(in text: String) -> [String] {
+        let tagger = NLTagger(tagSchemes: [.nameType])
+        tagger.string = text
+        var out: [String] = []
+        tagger.enumerateTags(in: text.startIndex..<text.endIndex, unit: .word, scheme: .nameType,
+                             options: [.omitPunctuation, .omitWhitespace, .joinNames]) { tag, range in
+            if let tag, [.personalName, .placeName, .organizationName].contains(tag) { out.append(String(text[range])) }
+            return true
+        }
+        return out
+    }
+
     /// Says `text` the way they would. `strength` overrides the saved one (to try it out).
     /// A version that dropped a number or a name is written again, closer to the plain one
     /// each time; `lost` names what's still missing from the best of them.
@@ -145,7 +159,7 @@ final class MyStyle {
         await OnDeviceRuntimes.unloadAll(except: .mlx, engine: HubServices.shared.engine)
         await ModelActivity.shared.set(.loading, "Loading \(m.name)")
         defer { ModelActivity.post(nil) }
-        let full = strength ?? self.strength
+        let full = strength ?? self.strength, names = Self.names(in: text)
         var best: (text: String, lost: [String])?
         for (share, temperature) in [(1.0, Float(0.4)), (1.0, 0), (0.7, 0), (0.45, 0)] {
             try await MLXRunner.shared.load(URL(fileURLWithPath: m.path), style: LocalStyle(folder: folder, strength: full * share))
@@ -158,7 +172,7 @@ final class MyStyle {
             try Task.checkCancellation()
             let said = out.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !said.isEmpty else { continue }
-            let lost = WritingSamples.lost(text, in: said)
+            let lost = WritingSamples.lost(text, in: said, names: names)
             if best == nil || lost.count < best!.lost.count { best = (said, lost) }
             if lost.isEmpty { break }
         }

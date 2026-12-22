@@ -90,11 +90,14 @@ public enum WritingSamples {
 
     /// Numbers, names, days and times in `plain` that aren't in `yours`: a small model
     /// copying a style can drop one, and a message without its time is worse than a stiff one.
-    public static func lost(_ plain: String, in yours: String) -> [String] {
+    /// `names`: ones found another way. A capital can't tell a name from any other word at
+    /// the start of a sentence, so those are left to the caller.
+    public static func lost(_ plain: String, in yours: String, names: [String] = []) -> [String] {
         let values = ClaimCheck.numbers(in: yours), words = Set(ClaimCheck.tokens(yours))
         var out: [String] = []
         for n in ClaimCheck.numberWords(in: plain) where !values.contains(n.value) { out.append(n.text) }
-        for name in ClaimCheck.names(in: plain) {
+        let found = ClaimCheck.names(in: plain)
+        for name in names.filter({ n in !found.contains { $0.contains(n) } }) + found {
             // "wed" and "thurs" are still Wednesday and Thursday
             let kept = ClaimCheck.tokens(name).allSatisfy { t in
                 words.contains { $0 == t || ($0.count >= 3 && t.hasPrefix($0)) || ClaimCheck.sameStem($0, t) }
