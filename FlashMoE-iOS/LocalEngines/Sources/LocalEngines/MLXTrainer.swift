@@ -28,6 +28,13 @@ public struct LocalTraining: Sendable {
     /// Longer examples are cut: memory grows with length.
     public var longest = 320
     public init(steps: Int) { self.steps = steps }
+
+    /// How big step `n` is next to the full size: a short run-up, then easing off to nothing.
+    func pace(_ n: Int) -> Float {
+        let warm = max(1, steps / 20)
+        if n < warm { return Float(n + 1) / Float(warm) }
+        return 0.5 * (1 + cos(.pi * Float(n - warm) / Float(max(1, steps - warm))))
+    }
 }
 
 public struct LocalTrainingStep: Sendable {
@@ -83,7 +90,9 @@ public enum MLXTrainer {
                 try JSONEncoder().encode(config).write(to: out.appendingPathComponent("adapter_config.json"))
             }
 
-            let optimizer = AdamW(learningRate: o.learningRate)
+            // without the correction (the library's default) early steps come out several times
+            // bigger than asked for, and the model overshoots: it learns the style and drops words
+            let optimizer = AdamW(learningRate: o.learningRate, biasCorrection: true)
             let step = valueAndGrad(model: model as Module) { (m: Module, a: [MLXArray]) in [loss(m, a)] }
             let before = heldOut()
             var best = Float.infinity, order: [Int] = [], done = 0
@@ -93,7 +102,8 @@ public enum MLXTrainer {
                 LocalEngineHooks.pausePoint()
                 if order.isEmpty { order = Array(rest.indices).shuffled() }
                 let (value, grad) = step(model, rest[order.removeLast()].arrays)
-                optimizer.update(model: model, gradients: grad)
+                optimizer.learningRate = o.learningRate * o.pace(done)
+                optimizer.update(model: model, gradients: clipGradNorm(gradients: grad, maxNorm: 1).0)
                 eval(model, optimizer, value)
                 done += 1
                 var report = LocalTrainingStep(step: done, steps: o.steps)
