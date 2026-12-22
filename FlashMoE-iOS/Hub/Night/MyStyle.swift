@@ -49,9 +49,10 @@ final class MyStyle {
         let room = Double(DeviceProfile.current.ramBytes) * 0.6
         return HubServices.shared.providers.localModels
             .filter { m in
-                guard m.engine == .mlx, let p = m.spec.totalParams else { return false }
+                let spec = m.spec
+                guard m.engine == .mlx, let p = spec.totalParams, let weights = spec.weightBytes else { return false }
                 // the weights, plus what one training step holds on to
-                return p >= 0.5e9 && p <= 4.6e9 && Double(m.spec.weightBytes) + 2.5e9 < room
+                return p >= 0.5e9 && p <= 4.6e9 && Double(weights) + 2.5e9 < room
             }
             .max { ($0.spec.totalParams ?? 0) < ($1.spec.totalParams ?? 0) }
     }

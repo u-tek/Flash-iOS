@@ -235,7 +235,8 @@ final class LocalEngineProvider: ChatProvider, @unchecked Sendable {
             guard await engine.read(s, fresh: have.isEmpty && new == nil) else {
                 // cancelled, or no room: whatever was held is gone or behind the mark
                 LocalKVState.ahead = nil
-                if new == nil || !(await engine.rewind()) { LocalKVState.fingerprint = nil; engine.reset() }
+                let kept = new == nil ? false : await engine.rewind()
+                if !kept { LocalKVState.fingerprint = nil; engine.reset() }
                 return
             }
             have += s
