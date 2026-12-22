@@ -105,9 +105,9 @@ public enum NightPlan {
 
     /// The best model that gets through a proper run in the time there is; failing that,
     /// the best that gets through a small one; failing that, the quickest.
-    public static func pick(_ all: [Candidate], hours: Double) -> Choice? {
+    public static func pick(_ all: [Candidate], hours: Double, budgets: [ResearchBudget] = [.night, .slowNight]) -> Choice? {
         let c = all.filter { $0.fits && $0.pace.writes > 0 }.sorted { ($0.size, $0.pace.writes) > ($1.size, $1.pace.writes) }
-        for budget in [ResearchBudget.night, .slowNight] {
+        for budget in budgets {
             if let m = c.first(where: { budget.seconds(at: $0.pace) <= hours * 3600 }) {
                 return Choice(name: m.name, budget: budget, seconds: budget.seconds(at: m.pace))
             }

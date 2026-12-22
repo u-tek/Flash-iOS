@@ -129,4 +129,8 @@ enum AppPage: Hashable {
     case diagnostics
     case spending
     case comfy
+    /// what the phone does overnight
+    case tonight
+    /// the model that writes like its owner
+    case style
 }

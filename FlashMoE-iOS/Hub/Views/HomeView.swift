@@ -1,6 +1,6 @@
 /*
- * HomeView.swift — the app's root: the model, a greeting and fresh suggestions, gathered
- * just above the one box to ask in. Every other page opens over it (Navigation.swift); the
+ * HomeView.swift — the app's root: the model (and where your question will go), a greeting,
+ * where you left off and fresh suggestions, gathered just above the one box to ask in. Every other page opens over it (Navigation.swift); the
  * hamburger opens the menu.
  *
  * Search opens an answer thread (sources + cited answer); Chat, Deep research and Create
@@ -24,9 +24,13 @@ struct HomeView: View {
 
     @State private var model: ModelRef?
     @State private var picking = UIDemo.scene == "model"
+    /// the short list under the line, and the full one it leads to
+    @State private var choosing = false
+    @State private var showAll = false
+    @State private var research: [WhereItGoes.Choice] = []
+    @AppStorage("home.research") private var researchPlace = ResearchPlace.tonight.rawValue
     @State private var voiceChat: IdentifiedUUID?
     @State private var suggestions = HomeSuggestions.shared
-    @State private var activity = ModelActivity.shared
     @State private var stage = AskStage.shared
     @State private var ask = AskStage.shared.model(for: nil)
     @Namespace private var zoom
@@ -63,6 +67,7 @@ struct HomeView: View {
         .modifier(NavMenuHost(modelLabel: ModelTitle.short(providers.label(currentModel)), hasModel: currentModel != nil,
                               onNewChat: { router.newChat() }))
         .sheet(isPresented: $picking) { ModelPickerView(selection: $model) }
+        .sheet(isPresented: $choosing, onDismiss: { if showAll { showAll = false; picking = true } }) { choices }
         .fullScreenCover(item: $voiceChat) { VoiceModeView(conversationId: $0.id) }
         .onChange(of: router.newChatTick) {
             ask.text = ""; ask.attachments = []; ask.mode = .search
@@ -72,8 +77,12 @@ struct HomeView: View {
             await suggestions.refresh(recent: store.conversations.filter { !$0.messages.isEmpty }
                 .sorted { $0.updatedAt > $1.updatedAt }.prefix(6).map(\.title))
         }
+        .task(id: ResearchKey(on: ask.mode == .research, models: providers.localModels.count, model: currentModel)) {
+            if ask.mode == .research { research = WhereItGoes.research(currentModel, providers) }
+        }
         .onAppear {
             if model == nil { model = UIDemo.isOn ? UIDemo.model : providers.resolvedDefault() }
+            if UIDemo.isOn { Task { try? await Task.sleep(for: .seconds(2)); choosing = UIDemo.openChoices } }
             ask.configure { a in
                 a.modes = [.search, .chat, .research, .image]
                 a.onSend = send
@@ -94,7 +103,7 @@ struct HomeView: View {
     private func content(suggestions n: Int) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Spacer(minLength: 0)
-            modelLine
+            goesLine
             Text("What’s on your mind?")
                 .font(Theme.Typography.display(wide ? 52 : 36))
                 .tracking(-1)
@@ -102,9 +111,14 @@ struct HomeView: View {
                 .lineLimit(1).minimumScaleFactor(0.6)
                 .padding(.top, Theme.Space.xs)
             if n > 0 {
+                let left = Resume.line(store)
                 VStack(spacing: 0) {
-                    ForEach(suggestions.items.prefix(n), id: \.text) { item in
-                        SuggestionRow(text: item.text) { ask.text = item.text; ask.mode = .search; send() }
+                    if let left { SuggestionRow(text: left.text, note: left.note, strong: true) { open(left) } }
+                    ForEach(suggestions.items.prefix(n - (left == nil ? 0 : 1)), id: \.text) { item in
+                        SuggestionRow(text: item.text) {
+                            ask.text = item.text
+                            if ask.mode == .search { send() }
+                        }
                     }
                 }
                 .padding(.top, wide ? Theme.Space.xxl : Theme.Space.l)
@@ -116,46 +130,71 @@ struct HomeView: View {
         .frame(maxWidth: 680, alignment: .leading)
     }
 
-    /// The model, where it runs, and its state: tap to pick another.
-    private var modelLine: some View {
-        Button { picking = true } label: {
-            HStack(spacing: Theme.Space.s + 2) {
-                if let ref = currentModel {
-                    GlowDot(color: activity.color, size: 7)
-                    Text("\(ModelTitle.short(providers.label(ref))), \(whereItRuns(ref))").lineLimit(1).truncationMode(.middle)
-                } else {
-                    Text("Pick a model").foregroundStyle(Theme.Palette.text)
-                }
-                Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
-            }
-            .font(Theme.Typography.line)
-            .foregroundStyle(Theme.Palette.textSecondary)
-            .padding(.vertical, Theme.Space.s)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.press)
-        .accessibilityLabel(currentModel.map { "Model: \(providers.label($0))" } ?? "Pick a model")
-        .accessibilityHint("Changes the model")
+    /// The model; once there's something to send, where it will go. Tap to change it.
+    private var goesLine: some View {
+        let c = choice
+        let ready = !ask.isEmpty || ask.mode == .research
+        return WhereItGoesLine(text: c.map { ready || ask.mode == .image ? $0.line : $0.name } ?? "Pick a model",
+                               leaves: c?.leaves, strong: ready || c == nil,
+                               action: ask.mode == .image ? nil : { if c == nil { picking = true } else { stage.takeCursorOut(); choosing = true } })
     }
 
-    /// "on your phone", or the cloud account's name.
-    private func whereItRuns(_ ref: ModelRef) -> String {
-        if UIDemo.isOn || ref.providerId == ProviderStore.onDeviceId { return "on your phone" }
-        guard let p = providers.provider(ref.providerId) else { return "cloud" }
-        return p.kind == .appleIntelligence || p.kind == .onDevice ? "on your phone" : p.name
+    /// Where what's in the box would go right now.
+    private var choice: WhereItGoes.Choice? {
+        switch ask.mode {
+        case .image: return WhereItGoes.picture(providers)
+        case .research: return researchChoice
+        case .search, .chat: return currentModel.map { answer($0) }
+        }
+    }
+
+    private var researchChoice: WhereItGoes.Choice? { research.first { $0.id == researchPlace } ?? research.first }
+
+    private func answer(_ ref: ModelRef) -> WhereItGoes.Choice {
+        WhereItGoes.answer(ref, draft: ask.text, images: ask.attachments.filter { $0.kind == .image }.count,
+                           mode: ask.mode, focus: stage.focus, tools: Self.newChatTools, providers)
+    }
+
+    @ViewBuilder private var choices: some View {
+        if ask.mode == .research {
+            WhereItGoesSheet(title: "Research", choices: research, selected: researchChoice?.id, onPick: { researchPlace = $0.id })
+        } else {
+            WhereItGoesSheet(title: "Model", choices: WhereItGoes.models(currentModel, providers).map { answer($0) },
+                             selected: currentModel.map { answer($0) }?.id, onPick: { model = $0.model }, onMore: { showAll = true })
+        }
+    }
+
+    private func open(_ r: Resume.Line) {
+        if let j = r.job { Tonight.shared.seen(j) }
+        switch r.opens {
+        case .chat(let id): router.push(.chat(id))
+        case .tonight: router.push(.tonight)
+        case .style: router.push(.style)
+        case .research:
+            guard let chat = ResearchCenter.shared.run?.chat else { return }
+            runner.resumeResearch()
+            router.push(.chat(ResearchCenter.shared.run?.chat ?? chat))   // a new one if its chat was deleted
+        }
     }
 
     private func send() {
         let text = ask.text.trimmingCharacters(in: .whitespacesAndNewlines)
         let atts = ask.attachments
         guard !text.isEmpty || !atts.isEmpty else { return }
-        guard let m = model ?? providers.resolvedDefault() else { picking = true; return }
         let mode = ask.mode
+        guard let m = (mode == .research ? researchChoice?.model : nil) ?? model ?? providers.resolvedDefault() else { picking = true; return }
         ask.text = ""
         ask.attachments = []
         stage.takeCursorOut()
         stage.sent()
         router.lastInteraction = Date()
+        if mode == .research, researchChoice?.place == .tonight {
+            if !text.isEmpty { Tonight.shared.add(.research(text)) }
+            for a in atts where a.kind != .image { Tonight.shared.add(.read(a)) }
+            ask.mode = .search
+            stage.say("Added to tonight")
+            return
+        }
         switch mode {
         case .search:
             let s = AnswerSession()
@@ -173,6 +212,8 @@ struct HomeView: View {
             router.push(.chat(id))
         }
     }
+
+    private struct ResearchKey: Hashable { var on: Bool; var models: Int; var model: ModelRef? }
 
     private static var newChatTools: Bool { UserDefaults.standard.object(forKey: HubSettings.toolsDefaultKey) as? Bool ?? true }
 

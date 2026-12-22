@@ -102,6 +102,17 @@ enum ImageGen {
     }
 
     @MainActor
+    /// The picture maker that's set, and where it runs.
+    @MainActor
+    static func maker(_ providers: ProviderStore) -> (name: String, place: SendPlan.Place) {
+        let source = UserDefaults.standard.string(forKey: sourceKey) ?? defaultSource(providers)
+        if source.hasPrefix("comfy:") { return (ComfyPacks.pack(String(source.dropFirst(6)))?.name ?? "ComfyUI", .phone) }
+        if source.hasPrefix("local:") { return (DiffusionCatalog.installed().first { $0.id == source.dropFirst(6) }?.name ?? "Stable Diffusion", .phone) }
+        if let s = ImageServers.server(source: source) { return (s.name, .computer(s.name)) }
+        if let id = UUID(uuidString: source), let p = providers.provider(id) { return (p.imageModel ?? p.name, .cloud(p.name)) }
+        return ("Image Playground", .phone)
+    }
+
     static func defaultSource(_ providers: ProviderStore) -> String {
         if let p = providers.cloudProviders.first(where: { $0.imageModel != nil && providers.apiKey($0.id) != nil }) { return p.id.uuidString }
         // a ComfyUI pack on the phone beats Image Playground for most prompts

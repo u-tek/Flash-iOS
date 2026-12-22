@@ -36,6 +36,7 @@ enum ResearchFiles {
     private static func file(_ id: UUID) -> URL { HubPaths.dir("research").appendingPathComponent("\(id.uuidString).json") }
 
     static func save(_ run: ResearchRun) {
+        opened[run.id] = nil
         do { try JSONEncoder().encode(run).write(to: file(run.id), options: .atomic) }
         catch { DiagnosticsCenter.shared.recordError("Research", "Couldn't save the research: \(error.localizedDescription)") }
     }
@@ -44,7 +45,18 @@ enum ResearchFiles {
         (try? Data(contentsOf: file(id))).flatMap { try? JSONDecoder().decode(ResearchRun.self, from: $0) }
     }
 
-    static func delete(_ id: UUID) { try? FileManager.default.removeItem(at: file(id)) }
+    /// The research behind a report on screen: asked for again with every redraw, so it's
+    /// kept once read (nil: there's none).
+    static func report(_ id: UUID) -> ResearchRun? {
+        if UIDemo.isOn, id == UIDemo.report.id { return UIDemo.report }
+        if let r = opened[id] { return r }
+        let r = load(id).flatMap { $0.job.isDone ? $0 : nil }
+        opened[id] = .some(r)
+        return r
+    }
+    private static var opened: [UUID: ResearchRun?] = [:]
+
+    static func delete(_ id: UUID) { opened[id] = nil; try? FileManager.default.removeItem(at: file(id)) }
 
     private static func all() -> [ResearchRun] {
         let files = (try? FileManager.default.contentsOfDirectory(at: HubPaths.dir("research"), includingPropertiesForKeys: nil)) ?? []
@@ -232,13 +244,14 @@ extension PhoneState {
 
 extension HubServices {
     /// The model to leave running overnight, and how long it would take.
-    func nightModel(hours: Double = 6.5) -> (ref: ModelRef, plan: NightPlan.Choice)? {
+    /// `budgets`: how thorough a run may be, best first.
+    func nightModel(hours: Double = 6.5, budgets: [ResearchBudget] = [.night, .slowNight]) -> (ref: ModelRef, plan: NightPlan.Choice)? {
         let device = DeviceProfile.current
         let list = providers.localModels.map { m -> NightPlan.Candidate in
             let tps = ModelSpeeds.measured(m.key) ?? ModelFit.tokensPerSecond(m.spec, on: device) ?? 0
             return .init(name: m.name, pace: ModelPace(writes: tps, streamed: m.engine == .flashMoE),
                          size: (m.spec.totalParams ?? 0) / 1e9, fits: m.fit.runs)
         }
-        return NightPlan.pick(list, hours: hours).map { (ModelRef(providerId: ProviderStore.onDeviceId, model: $0.name), $0) }
+        return NightPlan.pick(list, hours: hours, budgets: budgets).map { (ModelRef(providerId: ProviderStore.onDeviceId, model: $0.name), $0) }
     }
 }

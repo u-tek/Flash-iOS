@@ -17,6 +17,9 @@ struct SettingsView: View {
     @AppStorage(QwenPrompt.effortKey) private var qwenEffort = QwenPrompt.defaultEffort
     @AppStorage("hub.nativeSearch") private var nativeSearch = false
     @AppStorage(HubSettings.localToolsKey) private var localTools = true
+    @AppStorage(HubSettings.showDoubtKey) private var showsDoubt = true
+    @AppStorage(WorkAhead.readKey) private var readsAhead = true
+    @AppStorage(WorkAhead.answerKey) private var answersAhead = true
     @AppStorage(TitleMaker.enabledKey) private var autoTitles = true
     @AppStorage("hub.liveActivity") private var liveActivity = true
     @State private var confirmDeleteAll = false
@@ -47,6 +50,11 @@ struct SettingsView: View {
                         ForEach(QwenPrompt.efforts, id: \.self) { Text($0.capitalized).tag($0) }
                     } label: { SettingsLabel("Reasoning", "lightbulb") }
                     Toggle(isOn: $localTools) { SettingsLabel("Use tools", "slider.horizontal.3") }
+                    Toggle(isOn: $showsDoubt) { SettingsLabel("Show what it wasn’t sure of", "questionmark.circle") }
+                    Toggle(isOn: $readsAhead) { SettingsLabel("Start reading while I type", "text.viewfinder") }
+                    Toggle(isOn: $answersAhead) { SettingsLabel("Answer follow-ups early", "bolt") }
+                    NavigationLink { TonightView() } label: { SettingsLabel("Tonight", "moon") }
+                    NavigationLink { StyleView() } label: { SettingsLabel("Your model", "pencil.line", value: MyStyle.shared.trained == nil ? nil : "Learned") }
                     SettingsLabel("Apple Intelligence", "apple.intelligence", value: AppleIntelligence.unavailableReason == nil ? "On" : "Off")
                 }
                 SettingsGroup(title: "What it can do", note: "Provider web search is used only when no app tools are on, and may cost extra.") {

@@ -24,6 +24,7 @@ struct MarkdownView: View, Equatable {
                 VStack(alignment: .leading, spacing: Theme.Space.m) {
                     BlockView(block: block, fading: streaming && i == blocks.count - 1, onPreview: onPreview)
                     DoubtSlot(desk: desk, text: block.words)
+                    QuoteSlot(text: block.words)
                 }
             }
         }

@@ -22,11 +22,31 @@ final class MyStyle {
         /// How surprised the model was by their writing, before and after.
         var before: Float
         var after: Float
+        /// `example` as it writes it at each of the slider's four steps.
+        var examples: [String]?
     }
+
+    /// The message the page tries it on.
+    static let example = "Tell Sam I’m running late"
+    /// Steps of the slider, from the model as it came to all it learned.
+    static let levels = 4
 
     private(set) var trained: Trained?
     /// 0 is the model as it came, 1 what it learned.
     var strength: Double { didSet { UserDefaults.standard.set(strength, forKey: "style.strength") } }
+
+    /// Learn from what they've sent in this app, and from files they picked.
+    var usesChats: Bool { didSet { UserDefaults.standard.set(usesChats, forKey: "style.chats") } }
+    var usesFiles: Bool { didSet { UserDefaults.standard.set(usesFiles, forKey: "style.usesFiles") } }
+    private(set) var files: [Attachment] { didSet { UserDefaults.standard.set(try? JSONEncoder().encode(files), forKey: "style.files") } }
+
+    func add(_ a: Attachment) { files.append(a); usesFiles = true }
+    func remove(_ a: Attachment) {
+        files.removeAll { $0.id == a.id }
+        BookShelf.delete(a)
+        try? FileManager.default.removeItem(at: AttachmentStore.url(a))
+        if files.isEmpty { usesFiles = false }
+    }
 
     private var folder: URL { HubPaths.dir("style") }
     private var about: URL { folder.appendingPathComponent("about.json") }
@@ -34,15 +54,38 @@ final class MyStyle {
 
     private init() {
         strength = UserDefaults.standard.object(forKey: "style.strength") as? Double ?? 1
+        let d = UserDefaults.standard
+        usesChats = d.object(forKey: "style.chats") as? Bool ?? true
+        usesFiles = d.bool(forKey: "style.usesFiles")
+        files = d.data(forKey: "style.files").flatMap { try? JSONDecoder().decode([Attachment].self, from: $0) } ?? []
         trained = (try? Data(contentsOf: about)).flatMap { try? JSONDecoder().decode(Trained.self, from: $0) }
     }
 
     // MARK: What it learns from
 
-    /// Their own messages worth learning from, newest first.
-    func samples() -> [String] {
+    /// Their own writing worth learning from: the files they picked for it, then their
+    /// messages, newest first.
+    func samples() -> [String] { WritingSamples.pick(from: (usesFiles ? files.compactMap(Self.text) : []) + (usesChats ? messages() : [])) }
+
+    /// Messages in this app it could learn from.
+    func messageCount() -> Int { WritingSamples.pick(from: messages()).count }
+
+    private func messages() -> [String] {
         let chats = HubServices.shared.store.conversations.sorted { $0.updatedAt > $1.updatedAt }
-        return WritingSamples.pick(from: chats.flatMap { c in c.messages.reversed().filter { $0.role == .user }.map(\.text) })
+        return chats.flatMap { c in c.messages.reversed().filter { $0.role == .user }.map(\.text) }
+    }
+
+    private static func text(_ a: Attachment) -> String? {
+        guard a.kind == .pdf else { return AttachmentStore.data(a).map { String(decoding: $0, as: UTF8.self) } }
+        return BookShelf.book(a)?.parts.map { $0.text }.joined(separator: "\n")
+    }
+
+    /// Why it can't learn yet, or nil when it can.
+    var cannot: String? {
+        if !usesChats, !usesFiles { return "Choose something to learn from." }
+        let n = samples().count
+        if n < WritingSamples.fewest { return "It needs \(WritingSamples.fewest) messages of yours to learn from. There \(n == 1 ? "is" : "are") \(n) so far." }
+        return model() == nil ? "It needs a small MLX model on this phone, with 1 to 4 billion parameters." : nil
     }
 
     /// The model to teach: the largest MLX one that leaves room to train.
@@ -125,6 +168,22 @@ final class MyStyle {
         try JSONEncoder().encode(t).write(to: about, options: .atomic)
         trained = t
         DiagnosticsCenter.shared.log("style: learned from \(good.count) messages in \(result.steps) steps, loss \(result.before) to \(result.after), peak \(result.peakBytes / 1_048_576) MB")
+        // the page's examples, while the model is at hand; it works without them
+        progress(1, "Trying it out")
+        var examples: [String] = []
+        for k in 0..<Self.levels { if let s = try? await write(Self.example, strength: Double(k) / Double(Self.levels - 1)).text { examples.append(s) } }
+        guard examples.count == Self.levels else { return }
+        trained?.examples = examples
+        if let t = trained { try? JSONEncoder().encode(t).write(to: about, options: .atomic) }
+    }
+
+    /// The pictures CI takes: learned, with examples.
+    func demo() {
+        trained = Trained(modelKey: "demo", modelName: "Qwen3.5 4B", messages: 412, before: 2.9, after: 1.7,
+                          examples: ["Hi Sam, I wanted to let you know that I’m running a little behind schedule. I should be there soon!",
+                                     "Hi Sam, sorry, I’m running a bit late. I’ll be there in about ten minutes.",
+                                     "hey sam sorry running late, be there in 10", "sam im late lol. 10 mins"])
+        strength = 2.0 / 3
     }
 
     /// Deletes what it learned and what it learned from.
@@ -156,6 +215,8 @@ final class MyStyle {
         guard let t = trained, let m = HubServices.shared.providers.localModels.first(where: { $0.key == t.modelKey }) else {
             throw ProviderError("The model that learned your writing isn't on this phone any more.")
         }
+        guard !HubServices.shared.runner.isRunning || Tonight.isNight else { throw ProviderError("The model is busy with a chat. Try again when it’s done.") }
+        await WorkAhead.shared.giveWay()
         await OnDeviceRuntimes.unloadAll(except: .mlx, engine: HubServices.shared.engine)
         await ModelActivity.shared.set(.loading, "Loading \(m.name)")
         defer { ModelActivity.post(nil) }

@@ -61,6 +61,10 @@ final class AskStage {
     var height: CGFloat = 84
     /// the + menu is open
     var menuOpen = false
+    /// a few words over the box that go away by themselves ("Added to tonight")
+    private(set) var toast: String?
+    @ObservationIgnored private var toastEnds: Task<Void, Never>?
+
     /// goes up with every send (the light's streak)
     private(set) var sends = 0
     /// goes up to put the cursor in the box / take it out
@@ -82,6 +86,13 @@ final class AskStage {
         models = models.filter { key, _ in key.map(open.contains) ?? true }
     }
 
+    func say(_ words: String) {
+        toast = words
+        AccessibilityNotification.Announcement(words).post()
+        toastEnds?.cancel()
+        toastEnds = Task { try? await Task.sleep(for: .seconds(2.4)); if !Task.isCancelled { toast = nil } }
+    }
+
     func sent() { sends += 1; Feel.send() }
     func putCursorIn() { focusTick += 1 }
     func takeCursorOut() { blurTick += 1 }
@@ -92,7 +103,7 @@ extension AppPage {
     var hasAskBox: Bool {
         switch self {
         case .chat, .answer, .create: return true
-        case .library, .browser, .files, .settings, .diagnostics, .spending, .comfy: return false
+        case .library, .browser, .files, .settings, .diagnostics, .spending, .comfy, .tonight, .style: return false
         }
     }
 }

@@ -1,0 +1,72 @@
+/*
+ * Resume.swift — the one line under Home's greeting that picks up where you left off: last
+ * night's report, work that's under way or planned, or the chat you were just in.
+ */
+
+import Foundation
+import HubKit
+
+@MainActor
+enum Resume {
+    enum Target: Hashable { case chat(UUID), tonight, style, research }
+
+    struct Line: Hashable {
+        var text: String
+        /// a few quiet words on the right: "6:12", "Plug in"
+        var note: String?
+        var opens: Target
+        /// the night job it points at, to mark as seen
+        var job: UUID?
+    }
+
+    static func line(_ store: ConversationStore, now: Date = Date()) -> Line? {
+        let t = Tonight.shared, center = ResearchCenter.shared
+        // what finished comes first, the report before the rest
+        let ready = t.jobs.filter { $0.state == .done && $0.seen != true }
+            .sorted { (rank($0.work), $1.finished ?? .distantPast) < (rank($1.work), $0.finished ?? .distantPast) }
+        if let j = ready.first {
+            let when = j.finished.map { NavMenuPanel.when($0) }
+            switch j.work {
+            case .research:
+                if let c = j.chat, store.conversation(c) != nil { return Line(text: "Your report is ready", note: when, opens: .chat(c), job: j.id) }
+            case .read(let a): return Line(text: "\(a.displayName) is read", note: when, opens: .tonight, job: j.id)
+            case .learn: return Line(text: "It’s learned how you write", note: when, opens: .style, job: j.id)
+            }
+        }
+        if t.isRunning {
+            return Line(text: "Working: \(name(t.jobs.first { $0.id == t.current }))", note: "\(Int(t.progress * 100))%", opens: .tonight)
+        }
+        if let r = center.run {
+            if center.isRunning { return Line(text: "Researching: \(r.job.question)", note: "\(Int(r.progress * 100))%", opens: .chat(r.chat)) }
+            return Line(text: "Carry on: \(r.job.question)", note: "\(Int(r.progress * 100))%", opens: .research)
+        }
+        if let j = t.planned.first {
+            let more = t.planned.count - 1
+            return Line(text: "Tonight: \(name(j))" + (more > 0 ? " and \(more) more" : ""), note: PhoneState.now.charging ? nil : "Plug in", opens: .tonight)
+        }
+        // the chat they were in, for the rest of the day
+        if let c = store.conversations.filter({ !$0.messages.isEmpty }).max(by: { $0.updatedAt < $1.updatedAt }),
+           now.timeIntervalSince(c.updatedAt) < 12 * 3600 {
+            return Line(text: c.title, note: NavMenuPanel.when(c.updatedAt), opens: .chat(c.id))
+        }
+        return nil
+    }
+
+    /// What a job is about, in a few words.
+    static func name(_ j: NightJob?) -> String {
+        switch j?.work {
+        case .research(let q)?: return q
+        case .read(let a)?: return a.displayName
+        case .learn?: return "Learn how I write"
+        case nil: return "tonight’s list"
+        }
+    }
+
+    private static func rank(_ w: NightJob.Work) -> Int {
+        switch w {
+        case .research: return 0
+        case .read: return 1
+        case .learn: return 2
+        }
+    }
+}

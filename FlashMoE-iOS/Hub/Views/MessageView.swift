@@ -30,6 +30,7 @@ struct MessageView: View {
     /// a doubted word was checked online and holds
     var onSettled: (Int) -> Void = { _ in }
     @State private var openURL: URL?
+    @State private var likeMe = false
     @Environment(\.briefReplies) private var brief
     @Environment(\.roomForSources) private var room
 
@@ -75,14 +76,18 @@ struct MessageView: View {
     private var assistantBody: some View {
         VStack(alignment: .leading, spacing: Theme.Space.l) {
             VStack(alignment: .leading, spacing: Theme.Space.m) {
-                let parts = groupedParts
-                ForEach(Array(parts.enumerated()), id: \.offset) { i, part in
-                    partView(part, isLast: i == parts.count - 1)
+                if let report {
+                    ReportText(id: message.id, run: report, onCite: { s in if let onCite { onCite(s) } else { openURL = s.link } })
+                } else {
+                    let parts = groupedParts
+                    ForEach(Array(parts.enumerated()), id: \.offset) { i, part in
+                        partView(part, isLast: i == parts.count - 1)
+                    }
                 }
                 if let err = message.error { ErrorNotice(text: err) }
             }
-            if !isStreaming, !ReplyText.isCut(message.text, asked: lead, brief: brief) {
-                if !sources.isEmpty, !room { SourcesSection(sources: sources) { openURL = $0 } }
+            if !isStreaming, report != nil || !ReplyText.isCut(message.text, asked: lead, brief: brief) {
+                if !sources.isEmpty, !room, report == nil { SourcesSection(sources: sources) { openURL = $0 } }
                 if isLatest { footer }
             }
         }
@@ -93,6 +98,7 @@ struct MessageView: View {
             return .handled
         })
         .linkSheet($openURL)
+        .sheet(isPresented: $likeMe) { LikeMeSheet(text: message.text) }
         .contextMenu {
             Section(metaLine) {
                 Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }
@@ -100,10 +106,14 @@ struct MessageView: View {
                 if let onRegenerate { Button("Regenerate", systemImage: "arrow.clockwise", action: onRegenerate) }
                 if let onRegenerateWith { Button("Regenerate with another model…", systemImage: "arrow.up.arrow.down", action: onRegenerateWith) }
                 if let onBranch { Button("Branch from here", systemImage: "arrow.triangle.branch", action: onBranch) }
+                if MyStyle.shared.trained != nil, !message.text.isEmpty { Button("Say it my way", systemImage: "pencil.line") { likeMe = true } }
                 Button("Read aloud", systemImage: "speaker.wave.2") { Speech.shared.speak(message.text) }
             }
         }
     }
+
+    /// The research this is the report of, with every quote behind it.
+    private var report: ResearchRun? { message.research.flatMap { ResearchFiles.report($0) } }
 
     /// Only the reply itself has a short answer, not what's said on the way to a tool.
     private var lead: String? { message.toolCalls.isEmpty ? asked : nil }

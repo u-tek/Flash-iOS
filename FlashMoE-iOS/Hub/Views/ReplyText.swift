@@ -45,6 +45,25 @@ extension EnvironmentValues {
     @Entry var openCite: Int? = nil
 }
 
+/// Under the short version of a reply: shows the rest.
+struct MoreButton: View {
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: Theme.Space.s) {
+                Text("More")
+                Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold))
+            }
+            .font(Theme.Typography.body.weight(.medium))
+            .foregroundStyle(Theme.Palette.textSecondary)
+            .frame(minHeight: Theme.Size.iconButton)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.press)
+        .padding(.top, -Theme.Space.m)
+    }
+}
+
 struct ReplyText: View {
     let id: UUID
     let text: String
@@ -86,18 +105,7 @@ struct ReplyText: View {
                 MarkdownView(text: rest.text, streaming: streaming && short == nil, desk: doubted, onPreview: onPreview).equatable()
             }
             if short != nil {
-                Button { withAnimation(Theme.Motion.page) { expanded = true } } label: {
-                    HStack(spacing: Theme.Space.s) {
-                        Text("More")
-                        Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold))
-                    }
-                    .font(Theme.Typography.body.weight(.medium))
-                    .foregroundStyle(Theme.Palette.textSecondary)
-                    .frame(minHeight: Theme.Size.iconButton)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.press)
-                .padding(.top, -Theme.Space.m)
+                MoreButton { withAnimation(Theme.Motion.page) { expanded = true } }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

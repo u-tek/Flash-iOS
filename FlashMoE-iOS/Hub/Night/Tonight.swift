@@ -22,6 +22,8 @@ struct NightJob: Codable, Identifiable, Hashable {
     /// Research: the chat its report is in.
     var chat: UUID?
     var finished: Date?
+    /// Its result was opened.
+    var seen: Bool?
 }
 
 @MainActor
@@ -67,6 +69,10 @@ final class Tonight {
     }
     func remove(_ id: UUID) { if id != current { jobs.removeAll { $0.id == id } } }
     func set(_ id: UUID, on: Bool) { change(id) { $0.isOn = on } }
+
+    /// Its result was opened: Home stops pointing at it.
+    func seen(_ id: UUID) { change(id) { $0.seen = true } }
+    func seen(chat: UUID) { if let j = jobs.first(where: { $0.chat == chat && $0.state == .done && $0.seen != true }) { seen(j.id) } }
 
     private func change(_ id: UUID, _ f: (inout NightJob) -> Void) {
         if let i = jobs.firstIndex(where: { $0.id == id }) { f(&jobs[i]) }
@@ -243,6 +249,19 @@ final class Tonight {
         try await attempt {
             try await MyStyle.shared.learn(ready: { try await self.ready() }) { p, what in self.part = p; self.doing = what }
         }
+    }
+
+    /// The pictures CI takes: a night's list, at work or done.
+    func demo(running: Bool = false, done: Bool = false, report: UUID? = nil) {
+        jobs = [NightJob(work: .research("Can a phone run a 35B model well?"), chat: report),
+                NightJob(work: .read(Attachment(kind: .pdf, mimeType: "application/pdf", fileName: "demo.pdf", displayName: "Car manual.pdf", byteCount: 1)), isOn: true),
+                NightJob(work: .learn, isOn: running || done)]
+        if done { for i in jobs.indices { jobs[i].state = .done; jobs[i].finished = Calendar.current.date(bySettingHour: 6, minute: 12, second: 0, of: Date()) } }
+        guard running else { return }
+        isRunning = true
+        current = jobs[0].id
+        part = 0.7
+        doing = "Reading page 6 of 9"
     }
 
     private final class Box<T>: @unchecked Sendable { var value: T? }

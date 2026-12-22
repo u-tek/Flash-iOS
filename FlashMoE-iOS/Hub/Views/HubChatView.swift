@@ -88,6 +88,12 @@ struct HubChatView: View {
                 }
             }
             .sharedBackgroundVisibility(.hidden)   // the pill has its own glass
+            if !isActive, let r = msgs.last(where: { $0.research != nil }) {
+                ToolbarItem(placement: .topBarTrailing) {
+                    ShareLink(item: r.text, subject: Text(conversation?.title ?? "Report")) { Image(systemName: "square.and.arrow.up") }
+                        .accessibilityLabel("Share the report")
+                }
+            }
         }
         .sheet(isPresented: $showModelPicker) {
             ModelPickerView(selection: Binding(
@@ -113,7 +119,7 @@ struct HubChatView: View {
             if let c = runner.approvalRequest { Text("\(c.name)\n\(c.argumentsJSON)") }
         }
         .task { await providers.refreshLocalModels() }
-        .onAppear(perform: fillAskBox)
+        .onAppear { fillAskBox(); Tonight.shared.seen(chat: conversationId) }
     }
 
     /// What the ask box does on this page.
@@ -180,6 +186,7 @@ struct HubChatView: View {
         let turns = ChatTurn.split(msgs)
         func of(_ t: ChatTurn) -> [AnswerSource] {
             guard let i = t.range.last(where: { msgs[$0].role == .assistant && !msgs[$0].text.isEmpty }) else { return [] }
+            if let r = msgs[i].research.flatMap({ ResearchFiles.report($0) }) { return ReportText.sources(r) }
             return ChatSources.sources(before: i, in: msgs)
         }
         if let t = turns.first(where: { $0.id == reading }) {

@@ -44,6 +44,10 @@ enum UIDemo {
     /// A model name that reads like a real one (no provider behind it).
     static let model = ModelRef(providerId: UUID(uuidString: "00000000-0000-0000-0000-00000000d3e0")!, model: "Qwen4 35B A3B")
 
+    /// A cloud account, for the choices on Home.
+    static let cloud = ProviderConfig(id: UUID(uuidString: "00000000-0000-0000-0000-00000000d3e1")!, kind: .anthropic, name: "Anthropic",
+                                      baseURL: "https://api.anthropic.com", models: ["claude-sonnet-5-6"], favoriteModels: ["claude-sonnet-5-6"])
+
     /// The phone the pictures show (a simulator has no memory limit to report).
     static let device = DeviceSpec(name: "iPhone Duo", chip: "A20 Pro", ramBytes: 12_884_901_888, appMemoryLimitBytes: 9_985_798_963,
                                    bandwidthGBps: 77, freeDiskBytes: 210_000_000_000)
@@ -119,9 +123,65 @@ enum UIDemo {
             let ask = AskStage.shared.model(for: nil)
             ask.mode = .research
             ask.text = "Compare the battery life of the folding phones that came out this year, and say which one lasts longest"
+        case "sending", "choices", "research":   // where it goes: typed, the models, research
+            SpendLedger.shared.setOverride(ModelPrice(inputPerMillion: 3, outputPerMillion: 15), providerId: cloud.id, model: cloud.models[0])
+            let ask = AskStage.shared.model(for: nil)
+            if scene == "sending" { ask.mode = .chat; ask.text = "Write a birthday message for my sister that isn’t cheesy" }
+            if scene == "research" { ask.mode = .research }
+            openChoices = scene != "sending"
+        case "resume":
+            Tonight.shared.demo(done: true, report: seedReport(store))
+        case "tonight": Tonight.shared.demo(); router.open(.tonight)
+        case "bedside": Tonight.shared.demo(running: true); router.open(.tonight)
+        case "morning": Tonight.shared.demo(done: true, report: seedReport(store)); router.open(.tonight)
+        case "report": router.open(.chat(seedReport(store)))
+        case "yours": MyStyle.shared.demo(); router.open(.style)
         default: break   // home, model, voice: their views
         }
     }
+
+    /// The choices sheet is open on Home.
+    private(set) static var openChoices = false
+
+    /// The chat last night's report is in.
+    @MainActor private static func seedReport(_ store: ConversationStore) -> UUID {
+        if let old = store.conversations.first(where: { $0.title == report.job.question }) { return old.id }
+        var c = Conversation(title: report.job.question, model: model)
+        var m = Message(role: .assistant, parts: [.text(report.job.markdown)], modelLabel: "Qwen4 35B A3B")
+        m.research = report.id
+        c.messages = [.user(report.job.question), m]
+        c.updatedAt = Date().addingTimeInterval(-10 * 86_400)
+        return store.add(c)
+    }
+
+    /// Research with real pages and their own words.
+    static let report: ResearchRun = {
+        var j = ResearchJob(question: "Can a phone run a 35B model well?")
+        let pages = [("Qwen3.5-35B-A3B model card", "https://huggingface.co/Qwen/Qwen3.5-35B-A3B"),
+                     ("LLM in a flash", "https://huggingface.co/papers/2312.11514"),
+                     ("Flash-MoE README", "https://github.com/Anemll/Flash-iOS")]
+        j.pages = (0..<9).map { i in
+            var p = ResearchJob.Page(id: i + 1, topic: 1, title: i < 3 ? pages[i].0 : "Page \(i + 1)", url: i < 3 ? pages[i].1 : "https://example.com/\(i)")
+            p.opened = true
+            return p
+        }
+        let claims = [("Of 35 billion parameters, about 3 billion are active at once.", "Number of Parameters: 35B in total and 3B activated", 1),
+                      ("Models up to twice the size of memory can run from flash.", "These methods collectively enable running models up to twice the size of the available DRAM", 2),
+                      ("A quarter of the experts do most of the work.", "~25% of experts handle ~80% of activations", 3),
+                      ("At 2 bits it breaks the format tools need.", "making tool calling unreliable", 3)]
+        j.claims = claims.enumerated().map { .init(id: $0.offset + 1, topic: $0.offset < 3 ? 1 : 2, text: $0.element.0, quote: $0.element.1, page: $0.element.2) }
+            + (5...12).map { .init(id: $0, topic: 1, text: "", quote: "", page: $0 - 2) }
+        j.rejected = 2
+        j.answer = "Yes, if most of it stays in storage. Only a sliver runs for each word: of its 35 billion parameters, about 3 billion are active at once [1]."
+        var a = ResearchJob.Topic(id: 1, question: "How does it fit?", searches: [])
+        a.written = "The rest can wait in storage. Apple’s researchers ran models up to twice the size of the memory available by reading weights from flash as needed [2].\n\nA few experts do most of the work, so the phone can keep the popular ones in memory and skip most of the reading [3]."
+        var b = ResearchJob.Topic(id: 2, question: "How far can it be squeezed?", searches: [])
+        b.written = "Not too hard. At 2 bits it gets faster, but it starts breaking the format that tools need [4]."
+        j.topics = [a, b]
+        j.stage = .done
+        j.finished = Date()
+        return ResearchRun(job: j, budget: .night, model: model, chat: UUID(), overnight: true, watch: .init())
+    }()
 
     /// A chat whose reply is on its way.
     private static func inProgress(_ scene: String) -> Conversation {

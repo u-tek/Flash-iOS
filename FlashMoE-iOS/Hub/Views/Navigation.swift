@@ -54,6 +54,10 @@ struct PageView: View {
             SpendingView()
         case .comfy:
             ComfyUIScreen()
+        case .tonight:
+            TonightView()
+        case .style:
+            StyleView()
         }
     }
 
@@ -97,7 +101,7 @@ struct PageStack<Content: View>: View {
 
 /// The pages the menu and the rail lead to, in order.
 enum NavItem: CaseIterable, Identifiable {
-    case chats, create, browser, files, settings
+    case chats, create, browser, files, tonight, settings
     var id: Self { self }
     var title: String {
         switch self {
@@ -105,6 +109,7 @@ enum NavItem: CaseIterable, Identifiable {
         case .create: return "Create"
         case .browser: return "Browser"
         case .files: return "Files"
+        case .tonight: return "Tonight"
         case .settings: return "Settings"
         }
     }
@@ -114,6 +119,7 @@ enum NavItem: CaseIterable, Identifiable {
         case .create: return "paintbrush.pointed"
         case .browser: return "safari"
         case .files: return "folder"
+        case .tonight: return "moon"
         case .settings: return "gearshape"
         }
     }
@@ -123,6 +129,7 @@ enum NavItem: CaseIterable, Identifiable {
         case .create: return .create
         case .browser: return .browser
         case .files: return .files
+        case .tonight: return .tonight
         case .settings: return .settings
         }
     }
@@ -292,9 +299,26 @@ struct NavMenuPanel: View {
             }
             .padding(.top, Theme.Space.s)
 
+            Button { router.open(.tonight) } label: {
+                HStack(spacing: Theme.Space.m + 2) {
+                    Image(systemName: NavItem.tonight.symbol).font(.system(size: 19, weight: .regular)).frame(width: 24)
+                    Text(NavItem.tonight.title).font(Theme.Typography.body)
+                    Spacer(minLength: Theme.Space.s)
+                    let n = Tonight.shared.planned.count
+                    if Tonight.shared.isRunning { Text("Working").font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary) }
+                    else if n > 0 { Text("\(n) to do").font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary) }
+                }
+                .foregroundStyle(Theme.Palette.text)
+                .padding(.horizontal, Theme.Space.m + 2)
+                .frame(minHeight: 48)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.press)
+            .padding(.top, Theme.Space.s + 2)
+
             Button { router.open(.settings) } label: {
                 HStack(spacing: Theme.Space.m + 2) {
-                    Image(systemName: NavItem.settings.symbol).font(.system(size: 19, weight: .regular))
+                    Image(systemName: NavItem.settings.symbol).font(.system(size: 19, weight: .regular)).frame(width: 24)
                     Text("Settings").font(Theme.Typography.body)
                     Spacer(minLength: Theme.Space.s)
                     if hasModel { GlowDot(color: activity.color, size: 6) }
@@ -303,11 +327,10 @@ struct NavMenuPanel: View {
                 }
                 .foregroundStyle(Theme.Palette.text)
                 .padding(.horizontal, Theme.Space.m + 2)
-                .frame(minHeight: 52)
+                .frame(minHeight: 48)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.press)
-            .padding(.top, Theme.Space.s + 2)
         }
         .padding(Theme.Space.m + 2)
         .frame(maxWidth: 480)
@@ -422,7 +445,7 @@ struct NavRail: View {
                     else if !SideChats.shows(on: router.path) { router.home(); sideOpen = true }
                     else { sideOpen.toggle() }
                 }
-                ForEach([NavItem.create, .browser, .files, .settings]) { item in
+                ForEach([NavItem.create, .browser, .files, .tonight, .settings]) { item in
                     railButton(item.symbol, item.title, selected: current == item.page) { router.open(item.page) }
                 }
             }

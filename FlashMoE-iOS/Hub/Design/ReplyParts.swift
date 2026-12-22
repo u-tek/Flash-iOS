@@ -116,7 +116,7 @@ struct BarChart: View {
 final class DoubtDesk {
     enum Check: Equatable { case asking, right(String), other(String), unclear }
 
-    static let key = "show.doubt"
+    static let key = HubSettings.showDoubtKey
 
     var doubts: [Doubt] = []
     var open: Int?

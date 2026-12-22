@@ -61,6 +61,13 @@ struct AskBar: View {
                             AskMenu(ask: ask, wide: g.size.width - ask.column >= Theme.Size.wide - 40)
                                 .transition(.scale(scale: 0.12, anchor: .bottomLeading).combined(with: .opacity))
                         }
+                        if let t = stage.toast {
+                            Text(t).font(Theme.Typography.line.weight(.semibold)).foregroundStyle(Theme.Palette.onProminent)
+                                .padding(.horizontal, Theme.Space.xl).frame(height: 40)
+                                .background(Theme.Palette.prominent, in: Capsule())
+                                .frame(maxWidth: .infinity)
+                                .transition(.opacity.combined(with: .offset(y: 10)))
+                        }
                         AskBox(ask: ask, typing: $typing, onStop: { stopped = true })
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { boxHeight = $0 }
                     }
@@ -80,6 +87,7 @@ struct AskBar: View {
         .animation(Theme.Motion.page, value: shown)
         .animation(Theme.Motion.page, value: ask.column)
         .animation(Theme.Motion.pane, value: stage.menuOpen)
+        .animation(Theme.Motion.pane, value: stage.toast)
         .animation(Theme.Motion.quick, value: ask.attachments.count)
         .onChange(of: boxHeight + gap, initial: true) { _, h in stage.height = h + Theme.Space.m }
         .onChange(of: router.path) { _, path in

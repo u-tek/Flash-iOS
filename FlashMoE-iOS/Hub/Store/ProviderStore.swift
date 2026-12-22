@@ -51,6 +51,7 @@ final class ProviderStore {
             list.insert(ProviderConfig(id: Self.appleId, kind: .appleIntelligence, name: "Apple Intelligence",
                                        models: ["Apple on-device model"], needsKey: false), at: 1)
         }
+        if UIDemo.isOn, !list.contains(where: { $0.id == UIDemo.cloud.id }) { list.append(UIDemo.cloud) }
         providers = list
     }
 

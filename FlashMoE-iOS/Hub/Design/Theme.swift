@@ -87,6 +87,9 @@ enum Theme {
 
         /// Words the model wasn't sure of: a dotted line under them.
         static let doubt = Color(light: (0xB06A00, 0.9), dark: (0xFFC24D, 0.85))
+        /// where a question goes: stays on the phone, or leaves it
+        static let phoneDot = Color(light: 0x1C8F4C, dark: 0x5BE38A)
+        static let cloudDot = Color(light: 0x1F6FBF, dark: 0x7CC4FF)
         /// something that was checked and holds
         static let good = Color(light: 0x1C8F4C, dark: 0x5BE38A)
         /// the longest bar in an answer's chart, and the others
@@ -203,6 +206,11 @@ enum Theme {
         static let figure = Font.system(size: 40, weight: .thin)
         /// the one headline number on a screen (Spending's month total)
         static let hero = Font.system(size: 68, weight: .thin)
+        /// a message written your way
+        static let sample = Font.system(size: 26, weight: .medium)
+        /// how long tonight's work takes, and its units
+        static let nightTotal = Font.system(size: 60, weight: .thin)
+        static let nightUnit = Font.system(size: 25, weight: .light)
         /// a second headline number (free memory)
         static let heroSmall = Font.system(size: 52, weight: .thin)
         /// a number in a gauge or tile
