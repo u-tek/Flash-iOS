@@ -37,9 +37,33 @@ static int g_fail;
     else { printf("FAIL " __VA_ARGS__); printf("\n"); g_fail = 1; } \
 } while (0)
 
+static FlashMoEContext *g_score_ctx;
+static int g_scored, g_score_bad;
+
+static void check_score(FlashMoEContext *ctx) {
+    float p = 0, q = 0, sum = 0, before = 2;
+    int n = flashmoe_token_score(ctx, &p);
+    g_scored++;
+    sum = p;
+    int ok = n == 5 && p > 0 && p <= 1.0001f;
+    for (int i = 0; i < n; i++) {
+        if (!flashmoe_rival(ctx, i, &q)) ok = 0;
+        if (q > p + 1e-5f || q > before + 1e-6f) ok = 0;   // sorted, none above the one written
+        before = q; sum += q;
+    }
+    if (!ok || sum > 1.001f) g_score_bad++;
+}
+
+// Reading ahead: the token worked out at the end is not part of the session.
+static int on_read(const char *text, int id, int n, double tps, void *ud) {
+    (void)text; (void)id; (void)n; (void)tps; (void)ud;
+    return 0;
+}
+
 static int on_token(const char *text, int id, int n, double tps, void *ud) {
     (void)text; (void)n; (void)tps;
     if (id < 0) return 0;  // prefill progress report
+    if (g_score_ctx) check_score(g_score_ctx);
     Gen *g = (Gen *)ud;
     if (g->n < MAXG) g->ids[g->n++] = id;
     fprintf(g_trace, "S %d\n", id);
@@ -150,6 +174,34 @@ int main(int argc, char **argv) {
                 n2, on_token, &b2);
         print_gen("raw turn 2", &b2);
         CHECK(r == n2 && same(&b, &b2), "raw continuation: same tokens as turn 2 (rc %d)", r);
+
+        // 4c. a message read while it's typed, in pieces: must repeat turns 1 and 2 exactly
+        flashmoe_reset(ctx);
+        Gen junk = {0}, a3 = {0}, b3 = {0};
+        const char *head = "<|im_start|>system\nReasoning effort is set to low.<|im_end|>\n<|im_start|>user\nHello";
+        r = flashmoe_read(ctx, head, 1, on_read, &junk);
+        CHECK(r >= 0, "read ahead: start of the prompt (rc %d)", r);
+        r = flashmoe_generate_continuation_raw(ctx, " there<|im_end|>\n<|im_start|>assistant\n<think>", n1, on_token, &a3);
+        print_gen("typed turn 1", &a3);
+        CHECK(same(&a, &a3), "read ahead: same tokens as turn 1 (rc %d)", r);
+        // ... then something typed and deleted again before turn 2
+        CHECK(flashmoe_mark(ctx) == 0, "mark");
+        r = flashmoe_read(ctx, "<|im_end|>\n<|im_start|>user\nNever mind", 0, on_read, &junk);
+        CHECK(r >= 0 && flashmoe_rewind(ctx) == 0, "rewind (rc %d)", r);
+        r = flashmoe_read(ctx, "<|im_end|>\n<|im_start|>user\nTell me", 0, on_read, &junk);
+        r = flashmoe_generate_continuation_raw(ctx, " more.<|im_end|>\n<|im_start|>assistant\n<think>", n2, on_token, &b3);
+        print_gen("typed turn 2", &b3);
+        CHECK(same(&b, &b3), "read ahead after a rewind: same tokens as turn 2 (rc %d)", r);
+
+        // 4d. certainty: greedy, so nothing was likelier than the token written
+        flashmoe_set_scores(ctx, 1);
+        Gen sc = {0};
+        g_score_ctx = ctx;
+        flashmoe_reset(ctx);
+        flashmoe_generate(ctx, prompt, n1, on_token, &sc);
+        g_score_ctx = NULL;
+        flashmoe_set_scores(ctx, 0);
+        CHECK(same(&a, &sc) && g_scored == n1 && g_score_bad == 0, "certainty: %d tokens scored, %d wrong", g_scored, g_score_bad);
 
         // 5. unload + load (frees and rebuilds all Qwen4 GPU state), same prompt again
         flashmoe_unload(ctx);

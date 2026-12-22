@@ -261,7 +261,8 @@ static void hc_trace(int token) {
         if (p && *p) f = fopen(p, "a");  // append: a test harness may log into the same file
     }
     if (!f) return;
-    if (token < 0) fputs("R\n", f); else fprintf(f, "%d\n", token);
+    // -1: the sequence starts over; -2: this place is remembered; -3: back to that place
+    if (token < 0) fputs(token == -2 ? "M\n" : token == -3 ? "B\n" : "R\n", f); else fprintf(f, "%d\n", token);
     fflush(f);
 }
 

@@ -160,6 +160,13 @@ public actor LlamaRunner {
 
     // MARK: Generate
 
+    /// Whether this model can drop the end of what it has read and go on from there. Models
+    /// with recurrent layers can't, so reading a half-typed message early gains nothing.
+    public var canTakeBack: Bool {
+        guard let model else { return false }
+        return !llama_model_is_recurrent(model) && !llama_model_is_hybrid(model)
+    }
+
     public func generate(_ messages: [LocalMessage], tools: [[String: any Sendable]]? = nil, options: LocalOptions,
                          onEvent: @escaping @Sendable (LocalEvent) -> Void) throws {
         guard let ctx, let vocab else { throw LocalEngineError("No GGUF model is loaded.") }
@@ -172,7 +179,9 @@ public actor LlamaRunner {
             let fmt = template.flatMap { ToolCallFormat.inferred(fromChatTemplate: $0) } ?? .json
             calls = ToolCallProcessor(format: fmt, tools: tools)
         }
-        let text = withTools ?? format(messages, marker: marker)
+        var text = withTools ?? format(messages, marker: marker)
+        // an empty think block is how these templates say "don't think"
+        if !options.thinking, withTools == nil, template?.contains("enable_thinking") == true { text += "<think>\n\n</think>\n\n" }
         let out = Output(calls: calls, onEvent: onEvent)
         if photos, let mtmd {
             try generateWithPhotos(text, files: messages.flatMap(\.images), mtmd: mtmd, ctx: ctx, vocab: vocab,

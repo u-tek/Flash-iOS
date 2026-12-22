@@ -151,6 +151,16 @@ int flashmoe_turn_count(FlashMoEContext *ctx);
 // Get a human-readable error string for the last error.
 const char *flashmoe_last_error(FlashMoEContext *ctx);
 
+// Reads text into the context without writing a reply, so a later continuation starts
+// further on. fresh: from an empty context (the start of a prompt); otherwise it carries on
+// from where the context ends. The callback reports progress and one token to ignore.
+int flashmoe_read(FlashMoEContext *ctx, const char *text, int fresh, FlashMoETokenCallback callback, void *user_data);
+
+// Remembers this point of the conversation (one at a time), and goes back to it: undoes
+// flashmoe_read when the text it read has changed. 0 on success.
+int flashmoe_mark(FlashMoEContext *ctx);
+int flashmoe_rewind(FlashMoEContext *ctx);
+
 // Turns on a certainty score for each token (off by default; under a millisecond each).
 void flashmoe_set_scores(FlashMoEContext *ctx, int on);
 

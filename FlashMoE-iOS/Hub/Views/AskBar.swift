@@ -159,7 +159,10 @@ private struct AskBox: View {
         .askGlass()
         .animation(Theme.Motion.quick, value: ask.mode)
         .onAppear { if !ask.modes.contains(ask.mode) { ask.mode = ask.baseMode } }
-        .onChange(of: ask.text) { router.lastInteraction = Date() }
+        .onChange(of: ask.text) { _, t in
+            router.lastInteraction = Date()
+            ask.onTyping(t)
+        }
         .onChange(of: ask.attachments.count) { old, new in
             // Search only takes words: a picture or file turns it into a chat
             if new > old, ask.mode == .search, ask.modes.contains(.chat) { ask.mode = .chat }

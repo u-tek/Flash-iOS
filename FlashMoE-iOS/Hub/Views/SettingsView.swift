@@ -298,7 +298,7 @@ struct ToolsSettingsView: View {
                     }
                 }
             } footer: {
-                Text("Models use these when a chat has Tools on (⋯ menu in the chat). On-device models use them too unless that is turned off in Settings. Code runs in a sandbox on this iPhone.")
+                Text("Models use these when a chat has Tools on (the + menu). On-device models use them too unless that is turned off in Settings. Code runs in a sandbox on this iPhone.")
             }
             Section {
                 Toggle("Ask before the AI clicks or types", isOn: Binding(get: { BrowserSettings.askBeforeActions },

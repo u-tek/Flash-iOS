@@ -77,6 +77,14 @@ struct HomeView: View {
                 a.modes = [.search, .chat, .research, .image]
                 a.onSend = send
                 a.onVoice = startVoice
+                a.onTyping = { [providers, engine] t in
+                    guard let m = model ?? providers.resolvedDefault() else { return }
+                    switch a.mode {
+                    case .chat: runner.typing(t, in: nil, model: m, attachments: a.attachments)
+                    case .search: AnswerSession.typing(t, after: [], focus: stage.focus, model: m, providers: providers, engine: engine)
+                    case .research, .image: break
+                    }
+                }
                 a.canSend = { [runner] in a.mode == .search || !runner.isRunning }
             }
         }

@@ -15,6 +15,14 @@ enum LocalKVState {
     static var fingerprint: [String]?
     static var status: String?
 
+    /// Text read ahead of a message being sent, on top of what `fingerprint` describes.
+    struct Ahead {
+        /// What it follows: the conversation in `fingerprint`, or nothing (a new prompt).
+        var continues: Bool
+        var text: String
+    }
+    static var ahead: Ahead?
+
     static func fingerprint(_ messages: [Message], format f: QwenChatFormat) -> [String] {
         let tools = f.tools.map { QwenChatFormat.toolJSON($0) }.joined(separator: "\n")
         return ["H:\(f.style.rawValue)|\(f.effort)|\(f.system ?? "")|\(tools)"] + messages.map { m in
@@ -76,25 +84,31 @@ final class LocalEngineProvider: ChatProvider, @unchecked Sendable {
         for _ in 0..<50 where engine.state == .loading { try await Task.sleep(for: .milliseconds(20)) }
         if case .error(let msg) = engine.state { throw ProviderError(msg) }
         LocalKVState.fingerprint = nil
+        LocalKVState.ahead = nil
     }
 
     @MainActor
     private func run(_ request: ChatRequest, _ continuation: AsyncThrowingStream<ChatEvent, Error>.Continuation) async throws {
+        await WorkAhead.shared.giveWay()
         try await ensureLoaded()
         guard let last = request.messages.last, last.role == .user || last.role == .tool else { throw ProviderError("Nothing to answer.") }
-        let isQwen4 = engine.modelInfo?.isQwen4 ?? false
-        let e = QwenPrompt.normalizedEffort(effort)
-        if isQwen4 { flashmoe_set_reasoning_off(e == "off" ? 1 : 0) }
-        let format = QwenChatFormat(style: isQwen4 ? .qwen4 : .qwen35, effort: e, system: request.system,
-                                    tools: request.tools, userText: { Self.userText($0) })
-        let maxTokens = request.maxTokens ?? (e != "off" ? 2048 : 1024)
+        let format = chatFormat(request)
+        let maxTokens = request.maxTokens ?? (format.thinkingOff ? 1024 : 2048)
 
         // Reuse the KV cache when the request only adds user or tool messages to what it holds.
-        let fp = LocalKVState.fingerprint(request.messages, format: format)
-        var newMessages: [Message]?
-        if engine.canContinue, let held = LocalKVState.fingerprint, fp.count > held.count, Array(fp.prefix(held.count)) == held {
-            let added = Array(request.messages.suffix(fp.count - held.count))
-            if !added.contains(where: { $0.role == .assistant }) { newMessages = added }
+        var newMessages = unread(request.messages, format: format)
+
+        // What was read while the message was being typed: go on from there when it's still
+        // how the message starts, else back to before it.
+        var readAhead = ""
+        if let a = LocalKVState.ahead {
+            LocalKVState.ahead = nil
+            let full = newMessages.map { format.continuation($0) } ?? format.prompt(request.messages)
+            if engine.canContinue, a.continues == (newMessages != nil), full.hasPrefix(a.text) {
+                readAhead = a.text
+            } else if a.continues {
+                if !(await engine.rewind()) { newMessages = nil }
+            }
         }
         LocalKVState.fingerprint = nil
 
@@ -126,14 +140,16 @@ final class LocalEngineProvider: ChatProvider, @unchecked Sendable {
         }
         ModelActivity.post(.reading, "Reading the conversation")
 
-        if let added = newMessages {
-            await generate(engine.generateContinuation(rawText: format.continuation(added), maxTokens: maxTokens))
+        if newMessages != nil || !readAhead.isEmpty {
+            let full = newMessages.map { format.continuation($0) } ?? format.prompt(request.messages)
+            await generate(engine.generateContinuation(rawText: String(full.dropFirst(readAhead.count)), maxTokens: maxTokens))
             if events.isEmpty && count == 0 && !Task.isCancelled {
                 // the context window is full: start over from the whole conversation
                 newMessages = nil
+                readAhead = ""
             }
         }
-        if newMessages == nil {
+        if newMessages == nil, readAhead.isEmpty {
             engine.reset()
             await generate(engine.generate(prompt: format.prompt(request.messages), maxTokens: maxTokens))
             if events.isEmpty && count == 0 && !Task.isCancelled {
@@ -155,6 +171,69 @@ final class LocalEngineProvider: ChatProvider, @unchecked Sendable {
         continuation.yield(.done(Task.isCancelled ? .cancelled
                                  : calledTools ? .toolUse
                                  : (count >= maxTokens ? .maxTokens : .endTurn)))
+    }
+
+    /// How this request is written out for the model.
+    @MainActor
+    private func chatFormat(_ request: ChatRequest) -> QwenChatFormat {
+        let isQwen4 = engine.modelInfo?.isQwen4 ?? false
+        let e = request.reasoning == .off ? "off" : QwenPrompt.normalizedEffort(effort)
+        if isQwen4 { flashmoe_set_reasoning_off(e == "off" ? 1 : 0) }
+        return QwenChatFormat(style: isQwen4 ? .qwen4 : .qwen35, effort: e, system: request.system,
+                              tools: request.tools, userText: { Self.userText($0) })
+    }
+
+    /// The messages the engine hasn't read, when it holds the rest of this conversation.
+    @MainActor
+    private func unread(_ messages: [Message], format: QwenChatFormat) -> [Message]? {
+        let fp = LocalKVState.fingerprint(messages, format: format)
+        guard engine.canContinue, let held = LocalKVState.fingerprint, fp.count > held.count, Array(fp.prefix(held.count)) == held else { return nil }
+        let added = Array(messages.suffix(fp.count - held.count))
+        return added.contains(where: { $0.role == .assistant }) ? nil : added
+    }
+
+    /// Reads a message that's still being typed (the request's last one), a few words at a
+    /// time, so its answer can start sooner. Loads the model first if it has to.
+    @MainActor
+    func readAhead(_ request: ChatRequest) async {
+        guard (try? await ensureLoaded()) != nil, !Task.isCancelled else { ModelActivity.post(nil); return }
+        ModelActivity.post(nil)
+        let format = chatFormat(request)
+        let new = unread(request.messages, format: format)
+        guard let o = format.opening(new ?? request.messages, continuing: new != nil) else { return }
+        let start = o.head
+        let words = ReadAheadText.settled(o.typed)
+        var have = ""
+        if let a = LocalKVState.ahead {
+            if engine.canContinue, a.continues == (new != nil), (start + words).hasPrefix(a.text) {
+                have = a.text
+            } else {
+                // something already read was changed
+                LocalKVState.ahead = nil
+                if a.continues, !(await engine.rewind()) { LocalKVState.fingerprint = nil; return }
+            }
+        }
+        // everything before the typed text in one go (its saved start is reused), then the words
+        var steps: [String] = []
+        if have.count < start.count {
+            steps = [String(start.dropFirst(have.count))] + ReadAheadText.pieces(words).map(String.init)
+        } else {
+            steps = ReadAheadText.pieces(words.dropFirst(have.count - start.count)).map(String.init)
+        }
+        for s in steps where !s.isEmpty {
+            if Task.isCancelled || WorkAhead.shared.shouldStop { return }
+            if have.isEmpty {
+                if new != nil { guard await engine.mark() else { return } } else { LocalKVState.fingerprint = nil }
+            }
+            guard await engine.read(s, fresh: have.isEmpty && new == nil) else {
+                // cancelled, or no room: whatever was held is gone or behind the mark
+                LocalKVState.ahead = nil
+                if new == nil || !(await engine.rewind()) { LocalKVState.fingerprint = nil; engine.reset() }
+                return
+            }
+            have += s
+            LocalKVState.ahead = .init(continues: new != nil, text: have)
+        }
     }
 
     /// User text with attachments as text (the engine reads text only): text files

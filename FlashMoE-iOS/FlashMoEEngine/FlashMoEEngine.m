@@ -39,6 +39,7 @@ static void FMEngineLog(NSString *format, ...) {
 // ============================================================================
 
 #define FLASHMOE_RIVALS 5
+static void mark_free(void);
 
 struct FlashMoEContext {
     // Lifecycle state
@@ -531,6 +532,7 @@ int flashmoe_load(FlashMoEContext *ctx, const FlashMoEConfig *config) {
 
 void flashmoe_unload(FlashMoEContext *ctx) {
     if (!ctx || !ctx->loaded) return;
+    mark_free();
 
     @autoreleasepool {
         // Wait for any in-flight GPU work
@@ -1006,6 +1008,52 @@ static int prefix_restore(FlashMoEContext *ctx, const uint32_t *ids, int len) {
         NSLog(@"[prefix] restored %d tokens in %.0f ms", len, now_ms() - t);
         return 0;
     }
+}
+
+// ---- Going back ----
+// The linear attention layers fold every token into one state, so reading ahead (a message
+// that's still being typed) can't be undone by forgetting tokens. The state is copied
+// first instead. The KV caches are by position and only need their length set back.
+static struct { char *buf; size_t size; PrefixHeader h; int pos, turns, last; } s_mark;
+
+static void mark_free(void) { free(s_mark.buf); memset(&s_mark, 0, sizeof(s_mark)); }
+
+int flashmoe_mark(FlashMoEContext *ctx) {
+    if (!ctx || !ctx->loaded) return -1;
+    mark_free();
+    if (g_deferred.active) complete_deferred_experts();
+    PrefixHeader h;
+    prefix_header_fill(ctx, &h, 0);            // length 0: everything but the KV caches
+    FILE *f = open_memstream(&s_mark.buf, &s_mark.size);
+    if (!f) return -1;
+    int ok = prefix_io(ctx, f, &h, 1) == 0;
+    ok = (fclose(f) == 0) && ok;
+    if (!ok) { mark_free(); return -1; }
+    s_mark.h = h;
+    s_mark.pos = ctx->current_pos; s_mark.turns = ctx->turn_count; s_mark.last = ctx->last_token;
+    hc_trace(-2);
+    return 0;
+}
+
+int flashmoe_rewind(FlashMoEContext *ctx) {
+    if (!ctx || !ctx->loaded || !s_mark.buf) return -1;
+    FILE *f = fmemopen(s_mark.buf, s_mark.size, "rb");
+    if (!f) return -1;
+    int ok = prefix_io(ctx, f, &s_mark.h, 0) == 0;
+    fclose(f);
+    if (!ok) { mark_free(); flashmoe_reset(ctx); return -1; }
+    for (int i = 0; i < g_cfg.num_layers; i++)
+        if (ctx->kv_caches[i]) ctx->kv_caches[i]->len = s_mark.pos;
+    if (s_mark.h.hc_ready) {
+        g_hc.n_prev = s_mark.h.hc_n_prev;
+        g_hc.hist_head = s_mark.h.hc_hist_head;
+        for (int i = 0; i < HC_MAX_NGRAM; i++) g_hc.prev[i] = s_mark.h.hc_prev[i];
+        g_hc.pending_token = -1;
+    }
+    ctx->current_pos = s_mark.pos; ctx->turn_count = s_mark.turns; ctx->last_token = s_mark.last;
+    mark_free();
+    hc_trace(-3);
+    return 0;
 }
 
 void flashmoe_clear_prefix_cache(void) {
@@ -1557,6 +1605,14 @@ static int flashmoe_generate_continuation_impl(
     }
 }
 
+int flashmoe_read(FlashMoEContext *ctx, const char *text, int fresh, FlashMoETokenCallback callback, void *user_data) {
+    // works out one token and throws it away: the model never reads that one
+    int r = fresh ? flashmoe_generate(ctx, text, 1, callback, user_data)
+                  : flashmoe_generate_continuation_impl(ctx, text, 1, 1, callback, user_data);
+    if (r >= 0 && ctx->turn_count > 0) ctx->last_token = -1;
+    return r;
+}
+
 void flashmoe_cancel(FlashMoEContext *ctx) {
     if (!ctx) return;
     atomic_store(&ctx->cancelled, 1);
@@ -1564,6 +1620,7 @@ void flashmoe_cancel(FlashMoEContext *ctx) {
 
 void flashmoe_reset(FlashMoEContext *ctx) {
     if (!ctx || !ctx->loaded) return;
+    mark_free();
 
     @autoreleasepool {
         // Wait for any in-flight GPU work

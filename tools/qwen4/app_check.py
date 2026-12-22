@@ -4,6 +4,7 @@
 The trace holds, in order:
   R        a sequence reset (engine state cleared)
   <id>     a token that entered the model
+  M / B    the app remembered this place / went back to it
   S <id>   a token the app sampled (greedy) from the logits after the last fed token
 
 Every sampled token must be the reference argmax at that point (near-ties, where the
@@ -17,6 +18,7 @@ math: a token fed twice, skipped, or fed at the wrong position changes later arg
 from __future__ import annotations
 
 import argparse
+import copy
 import sys
 from pathlib import Path
 
@@ -24,6 +26,8 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from qwen4_ref import Qwen4Ref  # noqa: E402
+
+STATE = ("pos", "kv", "conv", "S", "prev_tokens", "ple_hist")  # what reset() sets
 
 
 def main():
@@ -39,11 +43,18 @@ def main():
     fed = sampled = ok = ties = 0
     seg = 0
     bad = []
+    mark = {}
     for ev in events:
         if ev[0] == "R":
             ref = Qwen4Ref(a.model)
             logits = None
             seg += 1
+        elif ev[0] == "M":
+            mark = {k: copy.deepcopy(getattr(ref, k)) for k in STATE if hasattr(ref, k)}
+        elif ev[0] == "B":
+            for k, v in mark.items():
+                setattr(ref, k, v)
+            logits = None
         elif ev[0] == "S":
             tok = int(ev[1])
             sampled += 1

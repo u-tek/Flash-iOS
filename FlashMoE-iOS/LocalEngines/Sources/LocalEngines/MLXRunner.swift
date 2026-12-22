@@ -58,7 +58,7 @@ public actor MLXRunner {
             }
         }
         let toolSpecs = (tools?.isEmpty ?? true) ? nil : tools
-        let input = UserInput(chat: chat, tools: toolSpecs)
+        let input = UserInput(chat: chat, tools: toolSpecs, additionalContext: options.thinking ? nil : ["enable_thinking": false])
         let lmInput = try await container.prepare(input: input)
         var params = GenerateParameters(maxTokens: options.maxTokens, temperature: options.temperature, topP: options.topP)
         params.maxKVSize = options.contextTokens

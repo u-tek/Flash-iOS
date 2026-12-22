@@ -431,6 +431,35 @@ final class FlashMoEEngine: @unchecked Sendable {
         engineQueue.async { flashmoe_set_scores(ctx, on ? 1 : 0) }
     }
 
+    /// Reads text without replying, so the reply to it can start sooner (flashmoe_read).
+    /// Returns false when it didn't fit, failed or was cancelled.
+    func read(_ text: String, fresh: Bool) async -> Bool {
+        guard let ctx = context, state == .ready else { return false }
+        nonisolated(unsafe) let c = ctx
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { done in
+                engineQueue.async {
+                    let r = flashmoe_read(c, text.precomposedStringWithCanonicalMapping, fresh ? 1 : 0, { _, _, _, _, _ in
+                        BackgroundWork.pausePoint()
+                        return 0
+                    }, nil)
+                    // a cancelled read empties the context
+                    done.resume(returning: r >= 0 && flashmoe_turn_count(c) > 0)
+                }
+            }
+        } onCancel: { flashmoe_cancel(c) }
+    }
+
+    /// Remember this point of the conversation, and go back to it (undoes `read`).
+    func mark() async -> Bool { await onEngine { flashmoe_mark($0) == 0 } }
+    func rewind() async -> Bool { await onEngine { flashmoe_rewind($0) == 0 } }
+
+    private func onEngine(_ work: @escaping @Sendable (OpaquePointer) -> Bool) async -> Bool {
+        guard let ctx = context else { return false }
+        nonisolated(unsafe) let c = ctx
+        return await withCheckedContinuation { done in engineQueue.async { done.resume(returning: work(c)) } }
+    }
+
     /// Whether the engine has conversation state that can be continued
     var canContinue: Bool {
         guard let ctx = context else { return false }

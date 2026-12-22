@@ -132,35 +132,17 @@ final class ChatRunner {
         catch { appendError(error.localizedDescription, convId); return }
 
         if conv.model == nil { store.update(convId, touch: false) { $0.model = ref } }
-        let base = conv.messages
-        // On-device models keep the chat in their KV cache: a system prompt that changes
-        // every minute would force a full re-read, so they get the date without the time.
-        let small = resolved.provider is LocalEngineProvider || resolved.provider is AppleIntelligenceProvider
-        var system = Self.systemPrompt(conv, withTime: !(resolved.provider is LocalEngineProvider), smallContext: small)
         if research {
-            guard resolved.supportsTools, !small else {
-                appendError("Deep research needs a cloud model that can use tools (for example GPT, Claude or Gemini). Switch models from the ⋯ menu.", convId)
-                return
-            }
-            if !conv.toolsEnabled { system += "\n\n" + ToolRegistry.guidance }
-            system += "\n\n" + Self.researchInstructions
+            startResearch(convId, model: ref, with: resolved)
+            return
         }
-        var agentTools = ((conv.toolsEnabled || research) && resolved.supportsTools) ? tools.enabledTools() : []
-        if small {
-            // small context: core tools, plus groups the chat has asked for (stable per chat, so the KV cache holds)
-            agentTools = ToolRegistry.compactSet(agentTools, userTexts: base.filter { $0.role == .user }.map(\.text))
-        }
-        var request = ChatRequest(model: ref.model, system: system, messages: base, tools: agentTools.map(\.spec),
-                                  maxTokens: UserDefaults.standard.object(forKey: HubSettings.maxTokensKey) as? Int,
-                                  reasoning: HubSettings.reasoning)
-        request.nativeWebSearch = conv.toolsEnabled && agentTools.isEmpty && resolved.supportsTools
-            && UserDefaults.standard.bool(forKey: "hub.nativeSearch")
+        let base = conv.messages
+        let (request, agentTools) = Self.request(conv, base, ref, resolved, tools)
         activeConversation = convId
         status = LocalKVState.status
         let ctx = ToolContext(conversationId: convId)
 
-        if research { BackgroundRun.requestNotifications() }
-        BackgroundRun.begin(title: research ? "Researching" : "Working on a reply", long: research || !agentTools.isEmpty) { [weak self] in
+        BackgroundRun.begin(title: "Working on a reply", long: !agentTools.isEmpty) { [weak self] in
             self?.stop()
         }
         task = Task { [weak self] in
@@ -168,13 +150,15 @@ final class ChatRunner {
             // models that read only text get PDFs, photos and recordings as text
             let toExtract = base.filter { $0.role == .user }.flatMap(\.attachments)
                 .filter { AttachmentText.needsExtraction($0, modelReadsFiles: resolved.supportsAttachments) }
+            // it may be reading this very message already
+            await WorkAhead.shared.sending(in: convId)
             if !toExtract.isEmpty {
                 self.status = "Reading attachments…"
                 for a in toExtract { await AttachmentText.prepare(a) }
                 self.status = LocalKVState.status
             }
             let stream = Agent.run(provider: resolved.provider, request: request, tools: agentTools, modelLabel: resolved.label,
-                                   context: ctx, maxSteps: research ? 40 : 16,
+                                   context: ctx, maxSteps: 16,
                                    saveImage: { data, mime in AttachmentStore.save(data, mimeType: mime, displayName: "Generated image") },
                                    approve: { [weak self] call in await self?.requestApproval(call) ?? false })
             do {
@@ -216,21 +200,146 @@ final class ChatRunner {
         }
     }
 
+    /// What a reply to `messages` in this chat would be asked with.
+    private static func request(_ conv: Conversation, _ messages: [Message], _ ref: ModelRef, _ resolved: ProviderFactory.Resolved,
+                                _ tools: ToolRegistry) -> (ChatRequest, [AgentTool]) {
+        // On-device models keep the chat in their KV cache: a system prompt that changes
+        // every minute would force a full re-read, so they get the date without the time.
+        let small = resolved.provider is LocalEngineProvider || resolved.provider is AppleIntelligenceProvider
+        let system = systemPrompt(conv, withTime: !isOnPhone(resolved.provider), smallContext: small)
+        var agentTools = (conv.toolsEnabled && resolved.supportsTools) ? tools.enabledTools() : []
+        if small {
+            // small context: core tools, plus groups the chat has asked for (stable per chat, so the KV cache holds)
+            agentTools = ToolRegistry.compactSet(agentTools, userTexts: messages.filter { $0.role == .user }.map(\.text))
+        }
+        var request = ChatRequest(model: ref.model, system: system, messages: messages, tools: agentTools.map(\.spec),
+                                  maxTokens: UserDefaults.standard.object(forKey: HubSettings.maxTokensKey) as? Int,
+                                  reasoning: HubSettings.reasoning)
+        request.nativeWebSearch = conv.toolsEnabled && agentTools.isEmpty && resolved.supportsTools
+            && UserDefaults.standard.bool(forKey: "hub.nativeSearch")
+        return (request, agentTools)
+    }
+
+    /// A message is being typed in a chat (nil: a new one with this model): lets a model on
+    /// this phone start on it. Cloud models get nothing until it's sent.
+    func typing(_ text: String, in chat: UUID?, model: ModelRef? = nil, attachments: [Attachment] = []) {
+        WorkAhead.shared.typed(text, in: chat) { [weak self] in
+            guard let self, attachments.isEmpty else { return nil }
+            let conv = self.store.conversation(chat) ?? Conversation(model: model, toolsEnabled: HubServices.shared.newChatTools)
+            guard let ref = conv.model ?? model ?? self.providers.resolvedDefault(),
+                  self.providers.provider(ref.providerId)?.kind == .onDevice,
+                  let resolved = try? ProviderFactory.make(ref, providers: self.providers, engine: self.engine) else { return nil }
+            let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return (resolved.provider, Self.request(conv, conv.messages + [.user(t)], ref, resolved, self.tools).0)
+        }
+    }
+
     private func appendError(_ text: String, _ convId: UUID) {
         store.update(convId) { $0.messages.append(Message(role: .assistant, parts: [], error: text)) }
     }
 
-    static let researchInstructions = """
-    Deep research mode: the user wants a thorough, well-sourced answer to this message. Work in steps.
-    1. Break the question into 3-6 sub-questions.
-    2. For each, search the web several times with different wording, and open and read the most useful pages \
-    in full rather than relying on snippets. Prefer primary sources: official documentation, papers, filings, data.
-    3. Keep going until each important point is backed by at least two independent sources, or note that it's \
-    disputed. Expect 10-25 tool calls; don't stop after one search.
-    4. Then write the report: a title; a 3-5 sentence answer up front; sections with headings; a table where \
-    comparing things helps; what's uncertain or conflicting; and a numbered Sources list with URLs. Cite sources \
-    inline as [1], [2] matching that list. Be concrete and don't pad.
-    """
+    // MARK: Deep research
+
+    /// The night's research: a new chat with the question, on the phone's own model.
+    /// Returns the chat, or nil when there's no model on the phone to run it.
+    @discardableResult
+    func startNight(_ question: String, hours: Double = 6.5) -> UUID? {
+        guard !isRunning, let (ref, plan) = HubServices.shared.nightModel(hours: hours) else { return nil }
+        let chat = store.create(model: ref, toolsEnabled: true)
+        store.update(chat) { c in
+            c.messages.append(.user(question))
+            c.title = TitleMaker.plainTitle(question)
+        }
+        guard let resolved = try? ProviderFactory.make(ref, providers: providers, engine: engine) else { return nil }
+        launch(ResearchRun(job: ResearchJob(question: question), budget: plan.budget, model: ref, chat: chat, overnight: true), with: resolved)
+        return chat
+    }
+
+    /// Carries on with research that was stopped, or that the app was closed on.
+    func resumeResearch() {
+        guard !isRunning, let run = ResearchCenter.shared.run else { return }
+        do {
+            let resolved = try ProviderFactory.make(run.model, providers: providers, engine: engine)
+            if store.conversation(run.chat) == nil {   // its chat was deleted: the report needs a new one
+                var moved = run
+                moved.chat = store.create(model: run.model, toolsEnabled: true)
+                store.update(moved.chat) { c in
+                    c.messages.append(.user(run.job.question))
+                    c.title = TitleMaker.plainTitle(run.job.question)
+                }
+                launch(moved, with: resolved)
+            } else {
+                store.update(run.chat) { c in if c.messages.last?.error != nil { c.messages.removeLast() } }
+                launch(run, with: resolved)
+            }
+        } catch { appendError(error.localizedDescription, run.chat) }
+    }
+
+    /// Researches the chat's last question.
+    private func startResearch(_ convId: UUID, model ref: ModelRef, with resolved: ProviderFactory.Resolved) {
+        guard let conv = store.conversation(convId), let asked = conv.messages.last(where: { $0.role == .user })?.text, !asked.isEmpty else {
+            appendError("Type what to research.", convId)
+            return
+        }
+        // on the phone, a run while you wait has to be a small one
+        let budget: ResearchBudget = Self.isOnPhone(resolved.provider) ? .slowNight : .cloud
+        launch(ResearchRun(job: ResearchJob(question: asked), budget: budget, model: ref, chat: convId), with: resolved,
+               earlier: Array(conv.messages.dropLast()))
+    }
+
+    private static func isOnPhone(_ p: ChatProvider) -> Bool {
+        p is LocalEngineProvider || p is LocalModelProvider || p is AppleIntelligenceProvider
+    }
+
+    private func launch(_ run: ResearchRun, with resolved: ProviderFactory.Resolved, earlier: [Message] = []) {
+        let chat = run.chat
+        let onPhone = Self.isOnPhone(resolved.provider)
+        activeConversation = chat
+        BackgroundRun.requestNotifications()
+        BackgroundRun.begin(title: "Researching", long: !onPhone) { [weak self] in self?.stop() }
+        if onPhone { BackgroundWork.shared.begin("research", title: "Researching") }
+        task = Task { [weak self] in
+            guard let self else { return }
+            var note: String?
+            var ok = false
+            do {
+                var run = run
+                if !earlier.isEmpty { run.job.question = await Self.standalone(run.job.question, after: earlier, with: resolved.provider, model: run.model.model) }
+                run.job.model = resolved.label
+                let done = try await ResearchCenter.shared.finish(run, provider: resolved.provider, onPhone: onPhone)
+                var m = Message(role: .assistant, parts: [.text(done.job.markdown)], modelLabel: resolved.label)
+                m.research = done.id
+                self.store.update(chat) { $0.messages.append(m) }
+                TitleMaker.titleIfNeeded(chat, store: self.store, provider: resolved.provider, model: run.model.model)
+                note = done.job.answer
+                ok = true
+            } catch is CancellationError {
+                // stopped: what it found so far is kept, to carry on with
+            } catch {
+                self.appendError(error.localizedDescription, chat)
+                note = error.localizedDescription
+            }
+            self.store.flush()
+            if onPhone { BackgroundWork.shared.end("research", success: ok) }
+            BackgroundRun.end(success: ok, notify: note)
+            ModelActivity.post(nil)
+            self.activeConversation = nil
+            self.status = nil
+            self.task = nil
+        }
+    }
+
+    /// "What about cheaper ones?" means nothing to a search engine: with a chat behind it,
+    /// the model first writes the question out in full.
+    private static func standalone(_ question: String, after earlier: [Message], with provider: ChatProvider, model: String) async -> String {
+        let talk = earlier.suffix(4).filter { !$0.text.isEmpty }.map { "\($0.role == .user ? "User" : "Assistant"): \($0.text.prefix(700))" }
+        guard !talk.isEmpty else { return question }
+        let full = try? await OneShot(provider: provider, model: model).ask(
+            "\(talk.joined(separator: "\n\n"))\n\nUser's new question: \(question)\n\nWrite the new question so it makes sense without the conversation. Keep its meaning. If it already does, repeat it as it is.",
+            system: "You rewrite questions. Reply with the question only.", maxTokens: 160)
+        guard let full, full.count < 600, !full.contains("\n") else { return question }
+        return full
+    }
 
     static func systemPrompt(_ conv: Conversation, withTime: Bool = true, smallContext: Bool = false) -> String {
         var parts: [String] = []

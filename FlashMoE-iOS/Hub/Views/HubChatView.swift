@@ -54,6 +54,7 @@ struct HubChatView: View {
     private var fallbackStatus: String {
         let art = LocalDiffusion.shared
         if art.isBusy, art.step > 0 { return "Step \(art.step) of \(max(art.step, art.stepCount))" }
+        if let s = ResearchCenter.shared.status { return s }
         if let s = runner.status { return s.hasSuffix("…") ? String(s.dropLast()) : s }
         return isWriting ? "Writing" : "Thinking"
     }
@@ -120,6 +121,10 @@ struct HubChatView: View {
             a.isRunning = { isActive }
             a.canSend = { !runner.isRunning }
             a.onSend = send
+            a.onTyping = { t in
+                guard a.mode == .chat, editing == nil else { return }
+                runner.typing(t, in: conversationId, attachments: a.attachments)
+            }
             a.onStop = { runner.stop() }
             a.onVoice = { stage.takeCursorOut(); voiceMode = true }
         }
@@ -146,7 +151,8 @@ struct HubChatView: View {
                             onEdit: runner.isRunning ? nil : { editing = m.id; ask.text = m.text; stage.putCursorIn() },
                             onBranch: runner.isRunning || m.role != .assistant ? nil : { branch(at: i) })
                 if m.role == .user, isLast, isActive {
-                    LiveStatusLine(fallback: fallbackStatus, fallbackColor: light.glow(rest: Theme.Glows.thinking).a)
+                    LiveStatusLine(fallback: fallbackStatus, fallbackColor: light.glow(rest: Theme.Glows.thinking).a,
+                                   usesModel: ResearchCenter.shared.status == nil)
                 }
             }
         }

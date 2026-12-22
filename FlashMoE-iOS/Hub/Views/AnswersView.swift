@@ -84,6 +84,10 @@ struct AnswerThreadView: View {
             a.isRunning = { isRunning }
             a.canSend = { ask.mode == .search || !runner.isRunning }
             a.onSend = send
+            a.onTyping = { t in
+                guard a.mode == .search, let m = model ?? providers.resolvedDefault(), !isRunning else { return }
+                AnswerSession.typing(t, after: session.turns, focus: stage.focus, model: m, providers: providers, engine: engine)
+            }
             a.onStop = { session.stop() }
             a.onVoice = {
                 stage.takeCursorOut()

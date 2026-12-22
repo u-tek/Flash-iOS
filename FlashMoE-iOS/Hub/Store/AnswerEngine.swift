@@ -80,6 +80,9 @@ final class AnswerSession {
     }
 
     var turns: [Turn] = []
+    /// Follow-ups answered before they're tapped (WorkAhead), with the turn they follow.
+    private var ready: [Turn] = []
+    private var readyAfter: UUID?
     private var task: Task<Void, Never>?
 
     var isRunning: Bool { task != nil }
@@ -96,24 +99,101 @@ final class AnswerSession {
         let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return }
         stop()
-        let history = turns.suffix(2).filter { !$0.answer.isEmpty }
-        turns.append(Turn(question: q, focus: focus))
-        let i = turns.count - 1
-        task = Task { [weak self] in
-            await self?.run(i, q, focus, history: Array(history), model: model, providers: providers, engine: engine)
-            self?.task = nil
+        // answered already, or being answered right now
+        if let k = ready.firstIndex(where: { $0.question == q && $0.focus == focus && $0.error == nil }), readyAfter == turns.last?.id {
+            let turn = ready[k]
+            let running = turn.phase != .done
+            turns.append(turn)
+            ready = []
+            if running {
+                task = aheadTask.map { t in Task { [weak self] in await t.value; self?.task = nil } }
+                WorkAhead.shared.handOver()
+            } else {
+                prepareFollowUps(focus: focus, model: model, providers: providers, engine: engine)
+            }
+            return
         }
+        ready = []
+        let turn = Turn(question: q, focus: focus)
+        let history = Self.history(turns)
+        turns.append(turn)
+        task = Task { [weak self] in
+            await WorkAhead.shared.sending(in: nil)
+            await self?.run(turn.id, q, focus, history: history, model: model, providers: providers, engine: engine)
+            self?.task = nil
+            self?.prepareFollowUps(focus: focus, model: model, providers: providers, engine: engine)
+        }
+    }
+
+    private static func history(_ turns: [Turn]) -> [Turn] { Array(turns.suffix(2).filter { !$0.answer.isEmpty }) }
+
+    // MARK: Ahead of the question
+
+    private var aheadTask: Task<Void, Never>?
+
+    /// Answers the suggested follow-ups while the user reads, on a model that runs on this
+    /// phone, if the phone is cool and has the power for it.
+    private func prepareFollowUps(focus: AnswerFocus, model: ModelRef, providers: ProviderStore, engine: FlashMoEEngine) {
+        guard WorkAhead.answersFollowUps, providers.provider(model.providerId)?.kind == .onDevice, let last = turns.last,
+              last.error == nil, !last.related.isEmpty, NightRules.canWorkAhead(.now), !HubServices.shared.runner.isRunning else { return }
+        ready = []
+        readyAfter = last.id
+        let history = Self.history(turns)
+        WorkAhead.shared.start { [weak self] in
+            for q in last.related.prefix(3) {
+                guard let self, !Task.isCancelled, self.readyAfter == self.turns.last?.id, NightRules.canWorkAhead(.now) else { return }
+                let turn = Turn(question: q, focus: focus)
+                self.ready.append(turn)
+                let t = Task { await self.run(turn.id, q, focus, history: history, model: model, providers: providers, engine: engine) }
+                self.aheadTask = t
+                await withTaskCancellationHandler { await t.value } onCancel: { t.cancel() }
+                self.aheadTask = nil
+                // stopped halfway for something else: not an answer
+                if Task.isCancelled { self.ready.removeAll { $0.id == turn.id } }
+            }
+        }
+    }
+
+    /// A question is being typed: a model on this phone can start on it. Nothing is searched
+    /// for until it's sent.
+    static func typing(_ text: String, after turns: [Turn], focus: AnswerFocus, model: ModelRef, providers: ProviderStore, engine: FlashMoEEngine) {
+        WorkAhead.shared.typed(text, in: nil) {
+            guard providers.provider(model.providerId)?.kind == .onDevice,
+                  let resolved = try? ProviderFactory.make(model, providers: providers, engine: engine) else { return nil }
+            let q = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return (resolved.provider, request("Question: \(q)", history: history(turns), focus: focus, model: model, onDevice: true))
+        }
+    }
+
+    /// The model's instructions, the last answers, and the new question with its sources.
+    private static func request(_ question: String, history: [Turn], focus: AnswerFocus, model: ModelRef, onDevice: Bool) -> ChatRequest {
+        let today = Date().formatted(date: .long, time: .omitted)
+        let system = """
+        You answer questions from \(focus == .offline ? "encyclopedia articles stored on this phone" : "web search results"). Today is \(today).
+        - Start with the direct answer in one or two sentences, then add only the detail that helps.
+        - Use only the numbered sources below. After each claim, cite its source like [1] or [2][4].
+        - If the sources disagree, say so. If they don't answer the question, say what is missing.
+        - Use short paragraphs or a short list. No heading at the start.
+        - Finish with a line that says exactly RELATED: followed by three short follow-up questions, one per line.
+        """
+        var messages: [Message] = []
+        for h in history {
+            messages.append(.user(h.question))
+            messages.append(Message(role: .assistant, parts: [.text(h.answer)]))
+        }
+        messages.append(.user(question))
+        return ChatRequest(model: model.model, system: system, messages: messages, maxTokens: onDevice ? 700 : 1_200, temperature: 0.3)
     }
 
     private func pageRead(_ id: UUID) { edit(id) { $0.pagesRead += 1 } }
 
     private func edit(_ id: UUID, _ f: (inout Turn) -> Void) {
         if let k = turns.firstIndex(where: { $0.id == id }) { f(&turns[k]) }
+        else if let k = ready.firstIndex(where: { $0.id == id }) { f(&ready[k]) }
     }
 
-    private func run(_ i: Int, _ q: String, _ focus: AnswerFocus, history: [Turn], model: ModelRef,
+    private func run(_ tid: UUID, _ q: String, _ focus: AnswerFocus, history: [Turn], model: ModelRef,
                      providers: ProviderStore, engine: FlashMoEEngine) async {
-        let tid = turns[i].id
         do {
             let resolved = try ProviderFactory.make(model, providers: providers, engine: engine)
             edit(tid) { $0.model = resolved.label }
@@ -149,23 +229,7 @@ final class AnswerSession {
             for s in sources {
                 block += "[\(s.id)] \(s.title) — \(s.domain)\n\(texts[s.id] ?? s.snippet)\n\n"
             }
-            let today = Date().formatted(date: .long, time: .omitted)
-            let system = """
-            You answer questions from \(focus == .offline ? "encyclopedia articles stored on this phone" : "web search results"). Today is \(today).
-            - Start with the direct answer in one or two sentences, then add only the detail that helps.
-            - Use only the numbered sources below. After each claim, cite its source like [1] or [2][4].
-            - If the sources disagree, say so. If they don't answer the question, say what is missing.
-            - Use short paragraphs or a short list. No heading at the start.
-            - Finish with a line that says exactly RELATED: followed by three short follow-up questions, one per line.
-            """
-            var messages: [Message] = []
-            for h in history {
-                messages.append(.user(h.question))
-                messages.append(Message(role: .assistant, parts: [.text(h.answer)]))
-            }
-            messages.append(.user("Question: \(q)\n\nSources:\n\(block)"))
-            let request = ChatRequest(model: model.model, system: system, messages: messages,
-                                      maxTokens: onDevice ? 700 : 1_200, temperature: 0.3)
+            let request = Self.request("Question: \(q)\n\nSources:\n\(block)", history: history, focus: focus, model: model, onDevice: onDevice)
             var raw = ""
             for try await ev in resolved.provider.stream(request) {
                 try Task.checkCancellation()

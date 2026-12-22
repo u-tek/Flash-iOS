@@ -33,6 +33,8 @@ final class AskModel {
     @ObservationIgnored var canSend: () -> Bool = { true }
     @ObservationIgnored var onSend: () -> Void = {}
     @ObservationIgnored var onStop: () -> Void = {}
+    /// the text changed (a model on the phone can start reading it)
+    @ObservationIgnored var onTyping: (String) -> Void = { _ in }
     /// nil hides voice (the button then waits for text); needs `canSend` too
     @ObservationIgnored var onVoice: (() -> Void)?
 

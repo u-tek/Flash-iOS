@@ -39,9 +39,12 @@ public struct LocalOptions: Sendable {
     public var contextTokens: Int
     /// Report how sure the model was of each token (LocalEvent.scores).
     public var scores: Bool
-    public init(maxTokens: Int = 1024, temperature: Float = 0.7, topP: Float = 0.95, contextTokens: Int = 4096, scores: Bool = false) {
+    /// False: ask for the answer without thinking first, on models that can switch it off.
+    public var thinking: Bool
+    public init(maxTokens: Int = 1024, temperature: Float = 0.7, topP: Float = 0.95, contextTokens: Int = 4096, scores: Bool = false,
+                thinking: Bool = true) {
         self.maxTokens = maxTokens; self.temperature = temperature; self.topP = topP; self.contextTokens = contextTokens
-        self.scores = scores
+        self.scores = scores; self.thinking = thinking
     }
 }
 

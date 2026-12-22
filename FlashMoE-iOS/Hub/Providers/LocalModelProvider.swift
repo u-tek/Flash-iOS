@@ -18,6 +18,7 @@ import ComfyEngine
 enum OnDeviceRuntimes {
     /// Frees whatever the MLX and llama.cpp runners hold.
     static func unloadAll() async {
+        await WorkAhead.shared.giveWay()
         LocalDiffusion.shared.unload()
         EngineModels.shared.unloadAll()   // Z-Image / MOSS-Image
         await MLXRunner.shared.unload()
@@ -26,6 +27,7 @@ enum OnDeviceRuntimes {
 
     /// Frees everything, Flash-MoE included (before loading another model).
     static func unloadAll(except keep: ModelRuntime, engine: FlashMoEEngine) async {
+        await WorkAhead.shared.giveWay()
         LocalDiffusion.shared.unload()   // an image model and a language model won't both fit
         EngineModels.shared.unloadAll()
         if keep != .flashMoE, engine.state == .ready || engine.modelInfo != nil { engine.unloadModel() }
@@ -139,10 +141,11 @@ final class LocalModelProvider: ChatProvider, @unchecked Sendable {
         await OnDeviceRuntimes.unloadAll(except: model.engine, engine: engine)
         let messages = localMessages(request)
         let maxTokens = request.maxTokens ?? 2048
+        let thinking = request.reasoning != .off
         let options = LocalOptions(maxTokens: maxTokens, temperature: Float(request.temperature ?? 0.7), topP: 0.95,
-                                   contextTokens: Self.contextTokens, scores: HubSettings.showDoubt)
+                                   contextTokens: Self.contextTokens, scores: HubSettings.showDoubt, thinking: thinking)
         let collector = Collector(continuation)
-        if model.engine == .mlx {
+        if model.engine == .mlx, thinking {
             collector.startedInThink = Self.templateOpensThink(model.path)
             collector.splitter = ThinkSplitter(startInside: collector.startedInThink)
         }
@@ -178,6 +181,31 @@ final class LocalModelProvider: ChatProvider, @unchecked Sendable {
         continuation.yield(.done(cancelled ? .cancelled
                                  : collector.calledTools ? .toolUse
                                  : collector.generated >= maxTokens ? .maxTokens : .endTurn))
+    }
+
+    /// Gets ready for a message that's still being typed (the request's last one): loads the
+    /// model, and has it read what's there when it can keep that for the finished message.
+    func readAhead(_ request: ChatRequest) async {
+        await OnDeviceRuntimes.unloadAll(except: model.engine, engine: engine)
+        await ModelActivity.shared.set(.loading, "Loading \(model.name)")
+        defer { ModelActivity.post(nil) }
+        switch model.engine {
+        case .mlx:
+            try? await MLXRunner.shared.load(URL(fileURLWithPath: model.path))   // starts each reply from scratch
+        case .gguf:
+            guard let file = model.mainFile else { return }
+            let vision = model.visionFile.map { (model.path as NSString).appendingPathComponent($0) }
+            try? await LlamaRunner.shared.load((model.path as NSString).appendingPathComponent(file), contextTokens: Self.contextTokens,
+                                               vision: vision)
+            guard request.tools.isEmpty, await LlamaRunner.shared.canTakeBack, !Task.isCancelled else { return }
+            ModelActivity.post(nil)
+            var messages = localMessages(request)
+            guard var last = messages.popLast(), last.images.isEmpty else { return }
+            last.content = String(ReadAheadText.settled(last.content))
+            try? await LlamaRunner.shared.generate(messages + [last], options: LocalOptions(maxTokens: 0, contextTokens: Self.contextTokens)) { _ in }
+        case .flashMoE:
+            break
+        }
     }
 
     private func localMessages(_ request: ChatRequest) -> [LocalMessage] {

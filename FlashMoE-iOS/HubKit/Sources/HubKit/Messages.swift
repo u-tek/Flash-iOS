@@ -81,6 +81,8 @@ public struct Message: Codable, Hashable, Sendable, Identifiable {
     public var tokensPerSecond: Double?
     /// Names, dates and numbers the model wasn't sure of (on-device models).
     public var doubts: [Doubt]?
+    /// The research job behind this report, which holds the quote for every claim.
+    public var research: UUID?
 
     public init(id: UUID = UUID(), role: Role, parts: [ContentPart], createdAt: Date = Date(),
                 modelLabel: String? = nil, usage: Usage? = nil, error: String? = nil, tokensPerSecond: Double? = nil) {
