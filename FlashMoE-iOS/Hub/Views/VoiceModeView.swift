@@ -428,7 +428,7 @@ struct VoiceModeView: View {
                 .buttonStyle(.press)
                 .accessibilityLabel("Switch camera")
             }
-            Text(hint).font(Theme.Typography.body).foregroundStyle(Theme.Palette.textSecondary).lineLimit(1)
+            Text(hint).font(Theme.Typography.body).foregroundStyle(Theme.Palette.placeholder).lineLimit(1)
                 .padding(.leading, Theme.Space.xxs)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .allowsHitTesting(false)
@@ -445,7 +445,7 @@ struct VoiceModeView: View {
         }
         .foregroundStyle(Theme.Palette.text)
         .padding(5)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.askBox, style: .continuous))
+        .askGlass()
     }
 
     private var title: String {

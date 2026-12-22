@@ -56,14 +56,17 @@ struct DemoScreenSize: ViewModifier {
     static let duoCover = CGSize(width: 466, height: 678)
     /// the "unfold" scene starts on the cover and opens after 4 s, while a reply is coming in
     @State private var folded = UIDemo.scene == "unfold"
-    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    @MainActor private static func setSizeClass(_ c: UIUserInterfaceSizeClass) {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        scenes.flatMap(\.windows).first { $0.rootViewController != nil }?.rootViewController?.traitOverrides.horizontalSizeClass = c
+    }
 
     func body(content: Content) -> some View {
         if UIDemo.isOn, UIDevice.current.userInterfaceIdiom == .pad {
             let size = folded ? Self.duoCover : Self.duoInner
             GeometryReader { g in
                 content
-                    .environment(\.horizontalSizeClass, folded ? .compact : sizeClass)
                     .frame(width: size.width, height: size.height)
                     .clipped()
                     .overlay { Rectangle().stroke(.gray.opacity(0.5)).allowsHitTesting(false) }
@@ -75,7 +78,10 @@ struct DemoScreenSize: ViewModifier {
             .statusBarHidden()
             .task {
                 guard folded else { return }
+                Self.setSizeClass(.compact)
                 try? await Task.sleep(for: .seconds(4))
+                // the same way it happens on the phone: the window's trait, then the new size
+                Self.setSizeClass(.regular)
                 folded = false
                 UIDemo.note("unfold: opened")
             }

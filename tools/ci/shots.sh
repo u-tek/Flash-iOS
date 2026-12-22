@@ -47,7 +47,19 @@ for scene in "$@"; do
   cpu=$(lim 20 top -l 2 -s 2 -pid "$pid" -stats cpu 2>/dev/null | tail -1 | tr -d ' ')
   if [ -s "$out" ]; then echo "captured $scene, cpu ${cpu:-?}%"; else echo "::error::no picture of $scene, cpu ${cpu:-?}%"; bad=1; fi
   if [ ! -s "$out" ] || [ "${cpu%%.*}" -gt 60 ] 2>/dev/null; then
-    lim 40 sample "$pid" 2 -mayDie -file "$tmp/sample.txt" > /dev/null 2>&1 && sed -n '/^Call graph/,/^Total number/p' "$tmp/sample.txt" | head -120
+    rm -f "$tmp/sample.txt"
+    lim 60 sudo sample "$pid" 2 -mayDie -file "$tmp/sample.txt" 2>&1 | tail -3
+    if [ -f "$tmp/sample.txt" ]; then sed -n '/^Call graph/,/^Total number/p' "$tmp/sample.txt" | head -90; fi
+  fi
+  if [ ! -s "$out" ]; then
+    # is it the app or the simulator? What crashed on this Mac lately, and does a picture work now
+    ps -o pid,stat,%cpu,etime,comm -p "$pid"
+    find ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports -name '*.ips' -mmin -5 2>/dev/null | while read -r f; do
+      echo "crash report: $(basename "$f")"
+      python3 "$here/crash_summary.py" "$f"
+    done
+    lim 60 xcrun simctl io "$udid" screenshot "$out" 2>&1 | tail -2
+    [ -s "$out" ] && echo "a later try worked"
   fi
   if [ -f "$notes" ]; then sed 's/^/    note: /' "$notes" | tail -8; rm -f "$notes"; else echo "::warning::$scene never said it was open"; fi
   if ! ps -p "$pid" > /dev/null; then

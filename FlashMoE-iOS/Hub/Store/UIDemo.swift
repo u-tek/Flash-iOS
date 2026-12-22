@@ -24,6 +24,23 @@ enum UIDemo {
         else { try? data.write(to: url) }
     }
 
+    /// Notes for CI whether the main thread answers, once a second for 40 s.
+    static func watchMain() {
+        guard isOn else { return }
+        Thread.detachNewThread {
+            var stuck = false
+            for i in 0..<40 {
+                let answered = DispatchSemaphore(value: 0)
+                DispatchQueue.main.async { answered.signal() }
+                let ok = answered.wait(timeout: .now() + 2) == .success
+                if !ok, !stuck { note("main thread stuck at \(i) s") }
+                if ok, stuck || i % 10 == 9 { note("main thread fine at \(i) s") }
+                stuck = !ok
+                Thread.sleep(forTimeInterval: 1)
+            }
+        }
+    }
+
     /// A model name that reads like a real one (no provider behind it).
     static let model = ModelRef(providerId: UUID(uuidString: "00000000-0000-0000-0000-00000000d3e0")!, model: "Qwen4 35B A3B")
 

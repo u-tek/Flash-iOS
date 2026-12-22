@@ -55,7 +55,7 @@ enum Theme {
         static let textSecondary = Color(light: 0x4A5163, dark: 0xA9A6B8)
         /// inside the glass: menus (nothing behind may read through) and the ask box (the
         /// light behind it should)
-        static let paneTint = Color(light: (0xEDF4FE, 0.86), dark: (0x0B0B10, 0.6))
+        static let paneTint = Color(light: (0xFFFFFF, 0.86), dark: (0x0B0B10, 0.6))
         static let askTint = Color(light: (0xFFFFFF, 0.3), dark: (0x0B0B10, 0.42))
         /// the hint in the ask box, which has the light behind it
         static let placeholder = Color(light: (0x10121A, 0.62), dark: (0xF4F2F8, 0.68))

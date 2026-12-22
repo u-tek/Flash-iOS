@@ -111,6 +111,7 @@ struct ContentView: View {
     private func openDemoScene() {
         guard let scene = UIDemo.scene else { return }
         UIDemo.open(scene, router, store)
+        if scene == "unfold" { UIDemo.watchMain() }
         if scene == "voice", let id = router.demoChat { voiceChat = VoiceChatID(id: id) }
         UIDemo.note("open: \(scene)")   // CI waits for this line before it takes the picture
     }
