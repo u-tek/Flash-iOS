@@ -101,7 +101,6 @@ enum ImageGen {
         return []
     }
 
-    @MainActor
     /// The picture maker that's set, and where it runs.
     @MainActor
     static func maker(_ providers: ProviderStore) -> (name: String, place: SendPlan.Place) {
@@ -113,6 +112,7 @@ enum ImageGen {
         return ("Image Playground", .phone)
     }
 
+    @MainActor
     static func defaultSource(_ providers: ProviderStore) -> String {
         if let p = providers.cloudProviders.first(where: { $0.imageModel != nil && providers.apiKey($0.id) != nil }) { return p.id.uuidString }
         // a ComfyUI pack on the phone beats Image Playground for most prompts
