@@ -8,6 +8,7 @@ import Foundation
 import MLX
 import MLXLMCommon
 import MLXLLM
+import MLXNN
 import MLXVLM
 import Tokenizers
 
