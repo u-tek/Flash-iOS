@@ -174,10 +174,12 @@ enum UIDemo {
         j.rejected = 2
         j.answer = "Yes, if most of it stays in storage. Only a sliver runs for each word: of its 35 billion parameters, about 3 billion are active at once [1]."
         var a = ResearchJob.Topic(id: 1, question: "How does it fit?", searches: [])
-        a.written = "The rest can wait in storage. Apple’s researchers ran models up to twice the size of the memory available by reading weights from flash as needed [2].\n\nA few experts do most of the work, so the phone can keep the popular ones in memory and skip most of the reading [3]."
-        var b = ResearchJob.Topic(id: 2, question: "How far can it be squeezed?", searches: [])
-        b.written = "Not too hard. At 2 bits it gets faster, but it starts breaking the format that tools need [4]."
-        j.topics = [a, b]
+        a.written = "The rest can wait in storage. Apple’s researchers ran models up to twice the size of the memory available by reading weights from flash as needed [2]."
+        var b = ResearchJob.Topic(id: 2, question: "What stays in memory?", searches: [])
+        b.written = "A few experts do most of the work. So the phone can keep the popular ones in memory and skip most of the reading [3]."
+        var c = ResearchJob.Topic(id: 3, question: "How far can it be squeezed?", searches: [])
+        c.written = "Don’t squeeze it too hard. At 2 bits it gets faster, but it starts breaking the format that tools need [4]."
+        j.topics = [a, b, c]
         j.stage = .done
         j.finished = Date()
         return ResearchRun(job: j, budget: .night, model: model, chat: UUID(), overnight: true, watch: .init())

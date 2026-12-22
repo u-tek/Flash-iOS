@@ -24,6 +24,25 @@ final class ReportTests: XCTestCase {
         XCTAssertEqual(r.parts.map(\.id), [1, 2])   // a part with nothing written is left out
     }
 
+    func testPartsStartWithTheirPoint() {
+        var j = job()
+        j.topics[0].written = "The rest waits in storage.[4] It is read as needed.[9]\n\nMore."
+        j.topics[1].written = "Fast enough.[12][4] It does 11 a second [12]."
+        XCTAssertEqual(Report(j).body, "**The rest waits in storage.**[2] It is read as needed.[1]\n\nMore.\n\n**Fast enough.**[3][2] It does 11 a second [3].")
+        // one that can't: all go under their questions
+        j.topics[1].written = "- Fast [12]\n- Cheap [4]"
+        XCTAssertTrue(Report(j).body.hasPrefix("### How much memory?\n\nThe rest waits"))
+        XCTAssertTrue(Report(j).body.contains("### How fast?\n\n- Fast"))
+        XCTAssertNil(Report.boldPoint("Only one sentence.[1]"))
+        XCTAssertNil(Report.boldPoint(String(repeating: "word ", count: 30) + "end.[1] Then more."))
+    }
+
+    func testSentencesKeepTheirSourceNumbers() {
+        XCTAssertEqual(Sentences.split("It opened in 1956.[1][2] Then it closed.[3] No [note] here. End"),
+                       ["It opened in 1956.[1][2]", "Then it closed.[3]", "No [note] here.", "End"])
+        XCTAssertEqual(AnswerShape.headline("Yes, if most stays in storage.[1] Only a sliver runs for each word.[2]").lead, "Yes, if most stays in storage.[1]")
+    }
+
     func testCounts() {
         let r = Report(job())
         XCTAssertEqual(r.counts, "2 pages read, 5 quotes checked")

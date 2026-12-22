@@ -25,6 +25,7 @@ public enum Sentences {
                 if c == "." || c == "!" || c == "?" || c == "。" || c == "！" || c == "？" {
                     var end = i + 1
                     while end < chars.count, "\"'”’)]".contains(chars[end]) || chars[end] == "." { end += 1 }
+                    end = afterCitations(chars, end)
                     let cjk = c == "。" || c == "！" || c == "？"
                     let atEnd = end >= chars.count
                     let spaced = !atEnd && chars[end].isWhitespace
@@ -40,6 +41,18 @@ public enum Sentences {
             if start < chars.count { append(String(chars[start...]), maxLength, &out) }
         }
         return out
+    }
+
+    /// Source numbers right after a full stop belong to its sentence: "… in 1956.[1][2] Then".
+    private static func afterCitations(_ chars: [Character], _ at: Int) -> Int {
+        var end = at
+        while end < chars.count, chars[end] == "[" {
+            var i = end + 1
+            while i < chars.count, chars[i].isNumber || chars[i] == "," || chars[i] == " " { i += 1 }
+            guard i > end + 1, i < chars.count, chars[i] == "]", chars[end + 1].isNumber else { break }
+            end = i + 1
+        }
+        return end
     }
 
     /// "[1] First sentence.\n[2] …", as shown to a model.

@@ -384,7 +384,7 @@ public enum Research {
             \(facts(mine, job))
 
             Using only these facts, write 1 to 3 short paragraphs on: \(t.question)
-            Start with the main point. Put the fact's number after each sentence. If facts disagree, say so.
+            Start with the main point in one short sentence. Put the fact's number after each sentence. If facts disagree, say so.
             """, 450)
         let kept = checked(reply, mine)
         let written = kept.isEmpty ? plainList(mine) : kept

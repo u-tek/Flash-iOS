@@ -45,7 +45,7 @@ struct ReportText: View {
         let known = Set(report.claims.indices.map { $0 + 1 })
         let short = brief && !expanded && !report.parts.isEmpty
         let lead = ReplyMarkup.link(parts.lead, known: known, doubts: [])
-        let rest = ReplyMarkup.link(text(parts.rest, short ? [] : report.parts), known: known, doubts: [], firstCite: lead.cites.count)
+        let rest = ReplyMarkup.link([parts.rest, short ? "" : report.body].filter { !$0.isEmpty }.joined(separator: "\n\n"), known: known, doubts: [], firstCite: lead.cites.count)
         let numbers = (lead.cites + rest.cites).map(\.number)
 
         VStack(alignment: .leading, spacing: Theme.Space.l) {
@@ -83,10 +83,6 @@ struct ReportText: View {
                 onCite(SourceStop(reply: id, cite: k, source: Self.source(q.page, q.claim.quote), claim: q.claim.text))
             }
         }
-    }
-
-    private func text(_ rest: String, _ parts: [Report.Part]) -> String {
-        ([rest] + parts.map { "### \($0.question)\n\n\($0.text)" }).filter { !$0.isEmpty }.joined(separator: "\n\n")
     }
 
     private func quote(_ r: Report, _ number: Int) -> QuoteDesk.Quote? {

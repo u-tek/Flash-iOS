@@ -58,6 +58,27 @@ public struct Report: Hashable, Sendable {
         "\(pagesRead) page\(pagesRead == 1 ? "" : "s") read, \(checked) quote\(checked == 1 ? "" : "s") checked"
     }
 
+    /// The parts as one text: each starts with its point in bold, or when some don't have a
+    /// short one, all of them go under their questions.
+    public var body: String {
+        let bold = parts.map { Self.boldPoint($0.text) }
+        if !bold.contains(nil) { return bold.compactMap { $0 }.joined(separator: "\n\n") }
+        return parts.map { "### \($0.question)\n\n\($0.text)" }.joined(separator: "\n\n")
+    }
+
+    /// "**The rest waits in storage.**[2] More…", or nil when it doesn't start with a short
+    /// sentence, or has nothing after it.
+    static func boldPoint(_ text: String, longest: Int = 80) -> String? {
+        guard let c = text.first, !"#-*+>|`".contains(c), let end = AnswerShape.sentenceEnds(text[...]).first, end < text.endIndex else { return nil }
+        var first = String(text[..<end]), marks = ""
+        while let r = first.range(of: #"\s*\[\d+\]\s*$"#, options: .regularExpression) {
+            marks = first[r].trimmingCharacters(in: .whitespaces) + marks
+            first.removeSubrange(r)
+        }
+        guard !first.isEmpty, first.count <= longest, !first.contains("["), !first.contains("\n") else { return nil }
+        return "**\(first)**\(marks)\(text[end...])"
+    }
+
     /// "Left out 2 claims. Their quotes weren’t on the pages."
     public var omissions: String? {
         switch leftOut {
