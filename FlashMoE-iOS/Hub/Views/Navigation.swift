@@ -197,6 +197,7 @@ struct ModelTitle: View {
     /// A model's name for the title: no owner ("org/"), no file format or quant suffix;
     /// the full name is in the picker.
     static func short(_ name: String) -> String {
+        if let known = known[name] { return known }
         var s = name.components(separatedBy: " · ").first ?? name
         if let slash = s.lastIndex(of: "/") { s = String(s[s.index(after: slash)...]) }
         for suffix in ["-GGUF", "-gguf", "_GGUF", ".gguf", "-MLX", "-mlx", "-4bit", "-8bit"] where s.hasSuffix(suffix) {
@@ -204,6 +205,13 @@ struct ModelTitle: View {
         }
         return s.isEmpty ? name : s
     }
+
+    /// The models the app offers, by the name of their folder or repository.
+    private static let known: [String: String] = {
+        var names = Dictionary(ModelCatalog.models.map { ($0.id, $0.displayName.replacingOccurrences(of: "-A3B", with: "")) }, uniquingKeysWith: { a, _ in a })
+        for m in SuggestedModels.all where m.runtime == .mlx { names[m.repo.components(separatedBy: "/").last ?? m.repo] = m.title }
+        return names
+    }()
 }
 
 // MARK: - phone menu

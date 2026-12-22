@@ -20,6 +20,7 @@ struct ContentView: View {
     @State private var cover = false
     @State private var stage = AskStage.shared
     @State private var updater = AppUpdater.shared
+    @State private var start = FirstLaunch.shared
 
     struct VoiceChatID: Identifiable { let id: UUID }
 
@@ -28,6 +29,9 @@ struct ContentView: View {
 
     var body: some View {
         pages
+            .accessibilityHidden(start.phase == .showing)
+            .overlay { if start.isUp { StartView().transition(.opacity) } }
+            .background(ArrivalWatcher())
             .fullScreenCover(item: $voiceChat) { VoiceModeView(conversationId: $0.id) }
             .onChange(of: router.pending, initial: true) { handleRoute() }
             .task { await updater.check() }
@@ -58,6 +62,7 @@ struct ContentView: View {
             if showsSide {
                 SideChats()
                     .overlay { dim }
+                    .offset(x: start.phase == .showing ? -Theme.Size.sideList : 0)   // slides in after the opening
                     .transition(.move(edge: .leading).combined(with: .opacity))
             }
             HomeView(lightBleed: wide ? BezelRail<EmptyView>.width : 0)
@@ -69,6 +74,7 @@ struct ContentView: View {
         .environment(\.isCover, cover && !wide)
         .environment(\.roomForSources, wide && roomForSide)
         .animation(Theme.Motion.page, value: showsSide)
+        .animation(Theme.Motion.page, value: start.phase == .showing)
         .background { if wide { Theme.Palette.background.ignoresSafeArea() } }
         .modifier(UnfoldedScale(on: wide))   // big screen, bigger type
         .overlay { IslandStatus(onOpen: { islandOpen = $0 }, enabled: !wide) }
@@ -82,6 +88,7 @@ struct ContentView: View {
     private var rail: some View {
         NavRail(onNewChat: { router.newChat() }, hasSide: roomForSide, sideOpen: $sideOpen)
             .overlay { dim }
+            .offset(x: start.phase == .showing ? BezelRail<EmptyView>.width * 2 : 0)
             .layoutPriority(1)
             .ignoresSafeArea(edges: .trailing)
             .transition(.move(edge: .trailing))
@@ -92,7 +99,7 @@ struct ContentView: View {
         Binding(get: { router.incoming != nil }, set: { if !$0 { router.incoming = nil } })
     }
     private var hasUpdate: Binding<Bool> {
-        Binding(get: { updater.promptable != nil }, set: { if !$0 { updater.dismissPrompt() } })
+        Binding(get: { updater.promptable != nil && !start.isUp }, set: { if !$0 { updater.dismissPrompt() } })
     }
 
     /// Watchers that repeat hourly: run on time while the app is open, when you haven't typed

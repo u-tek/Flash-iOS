@@ -33,6 +33,7 @@ struct HomeView: View {
     @State private var suggestions = HomeSuggestions.shared
     @State private var stage = AskStage.shared
     @State private var ask = AskStage.shared.model(for: nil)
+    @State private var arrival = ModelArrival.shared
     @Namespace private var zoom
 
     private var wide: Bool { sizeClass == .regular }
@@ -66,7 +67,7 @@ struct HomeView: View {
         .overlay { SourceColumnHost() }
         .modifier(NavMenuHost(modelLabel: ModelTitle.short(providers.label(currentModel)), hasModel: currentModel != nil,
                               onNewChat: { router.newChat() }))
-        .sheet(isPresented: $picking) { ModelPickerView(selection: $model) }
+        .sheet(isPresented: $picking) { ModelPickerView(selection: Binding(get: { currentModel }, set: { model = $0 })) }
         .sheet(isPresented: $choosing, onDismiss: { if showAll { showAll = false; picking = true } }) { choices }
         .fullScreenCover(item: $voiceChat) { VoiceModeView(conversationId: $0.id) }
         .onChange(of: router.newChatTick) {
@@ -81,12 +82,13 @@ struct HomeView: View {
             if ask.mode == .research { research = WhereItGoes.research(currentModel, providers) }
         }
         .onAppear {
-            if model == nil { model = UIDemo.isOn ? UIDemo.model : providers.resolvedDefault() }
+            if UIDemo.isOn, model == nil { model = UIDemo.model }
             if UIDemo.isOn { Task { try? await Task.sleep(for: .seconds(2)); choosing = UIDemo.openChoices } }
             ask.configure { a in
                 a.modes = [.search, .chat, .research, .image]
                 a.onSend = send
                 a.onVoice = startVoice
+                a.light = { [arrival] in arrival.model?.light ?? .rest }
                 a.onTyping = { [providers, engine] t in
                     guard let m = model ?? providers.resolvedDefault() else { return }
                     switch a.mode {
@@ -131,12 +133,18 @@ struct HomeView: View {
     }
 
     /// The model; once there's something to send, where it will go. Tap to change it.
-    private var goesLine: some View {
+    @ViewBuilder private var goesLine: some View {
         let c = choice
         let ready = !ask.isEmpty || ask.mode == .research
-        return WhereItGoesLine(text: c.map { ready || ask.mode == .image ? $0.line : $0.name } ?? "Pick a model",
+        if let a = arrival.model, !ready, ask.mode != .image {
+            WhereItGoesLine(text: a.words, leaves: nil, strong: false,
+                            dot: a.step == .stopped ? Theme.Palette.danger : Theme.Glows.loading.b,
+                            action: { if a.step == .stopped { DownloadManager.shared.resumeDownload() } else { stage.takeCursorOut(); choosing = true } })
+        } else {
+            WhereItGoesLine(text: c.map { ready || ask.mode == .image ? $0.line : $0.name } ?? "Pick a model",
                                leaves: c?.leaves, strong: ready || c == nil,
                                action: ask.mode == .image ? nil : { if c == nil { picking = true } else { stage.takeCursorOut(); choosing = true } })
+        }
     }
 
     /// Where what's in the box would go right now.
@@ -182,7 +190,10 @@ struct HomeView: View {
         let atts = ask.attachments
         guard !text.isEmpty || !atts.isEmpty else { return }
         let mode = ask.mode
-        guard let m = (mode == .research ? researchChoice?.model : nil) ?? model ?? providers.resolvedDefault() else { picking = true; return }
+        guard let m = (mode == .research ? researchChoice?.model : nil) ?? model ?? providers.resolvedDefault() else {
+            if let a = arrival.model { stage.say(a.words) } else { picking = true }
+            return
+        }
         ask.text = ""
         ask.attachments = []
         stage.takeCursorOut()

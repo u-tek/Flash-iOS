@@ -9,6 +9,7 @@ import HubKit
 
 struct AppearanceView: View {
     @Bindable private var look = Appearance.shared
+    @Environment(AppRouter.self) private var router
 
     private let sample: [Message] = [
         .user("What's a good name for a grey cat?"),
@@ -47,6 +48,11 @@ struct AppearanceView: View {
                 }
             }
 
+            Section("Glow and icon") {
+                GlowSwatches().padding(.vertical, Theme.Space.xs)
+                Toggle("Coloured glow", isOn: $look.glows)
+            }
+
             Section("Text") {
                 Picker("Size", selection: $look.textSize) {
                     ForEach(Appearance.TextSize.allCases) { Text($0.name).tag($0) }
@@ -62,14 +68,15 @@ struct AppearanceView: View {
                 }
                 .pickerStyle(.segmented)
                 Toggle("Compact spacing", isOn: $look.compact)
-                Toggle("Coloured glow", isOn: $look.glows)
             } header: { Text("Chat") }
 
             Section {
                 Button("Back to the default look") { look.reset() }
+                Button("Play the opening") { router.path = []; FirstLaunch.shared.again() }
             }
         }
         .screenBackground()
+        .onDisappear { AppIcon.match(look.glowColour) }
         .navigationTitle("Appearance")
         .navigationBarTitleDisplayMode(.inline)
     }

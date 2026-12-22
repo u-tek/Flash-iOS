@@ -90,7 +90,7 @@ struct DiagnosticsView: View {
         RingGauge(fraction: m.limitMB > 0 ? m.footprintMB / m.limitMB : 0, color: Theme.Glows.reading.a,
                   symbol: "memorychip", label: "Memory used", onPage: wide)
         if wide { Spacer(minLength: 0) }
-        RingGauge(fraction: diskUsed, color: Theme.Glows.search.a, symbol: "internaldrive", label: "Storage used", onPage: wide)
+        RingGauge(fraction: diskUsed, color: Theme.Glows.teal.a, symbol: "internaldrive", label: "Storage used", onPage: wide)
         if wide { Spacer(minLength: 0) }
         RingGauge(fraction: heat.0, color: heat.0 > 0.5 ? Theme.Glows.error.a : Theme.Glows.ready.a,
                   symbol: "thermometer.medium", caption: heat.1, label: "Heat", onPage: wide)
@@ -105,7 +105,7 @@ struct DiagnosticsView: View {
         let speeds = runs.map(\.element.decodeTokPerSec)
         let avg = speeds.reduce(0, +) / Double(max(speeds.count, 1))
         let top = max(1, speeds.max() ?? 1) * 1.15
-        let line = Theme.Glows.search.a
+        let line = Theme.Glows.teal.a
         return VStack(alignment: .leading, spacing: Theme.Space.l) {
             Heading(title: "Recent runs", note: String(format: "Average %.1f tok/s", avg))
             Chart {

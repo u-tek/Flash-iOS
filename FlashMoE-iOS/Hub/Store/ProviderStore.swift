@@ -125,14 +125,26 @@ final class ProviderStore {
         }
     }
 
-    /// A usable default: the saved one, else the first cloud model, else on-device.
+    /// A usable default: the saved one, else the first cloud model, else on-device. While
+    /// the saved one is still downloading, another one on the phone.
     func resolvedDefault() -> ModelRef? {
-        if let d = defaultModel, provider(d.providerId) != nil { return d }
+        if let d = defaultModel, provider(d.providerId) != nil {
+            guard ModelArrival.shared.model?.ref == d else { return d }
+            if let m = localModels.first(where: { $0.fit.runs }) { return ModelRef(providerId: Self.onDeviceId, model: m.name) }
+            if AppleIntelligence.unavailableReason == nil { return appleModel }
+        }
         for p in cloudProviders where p.enabled {
             if let m = models(for: p).first { return ModelRef(providerId: p.id, model: m) }
         }
         if let m = localModels.first { return ModelRef(providerId: Self.onDeviceId, model: m.name) }
         return nil
+    }
+}
+
+extension ProviderStore {
+    /// Apple's own model.
+    var appleModel: ModelRef? {
+        provider(Self.appleId)?.models.first.map { ModelRef(providerId: Self.appleId, model: $0) }
     }
 }
 

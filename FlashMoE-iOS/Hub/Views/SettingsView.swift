@@ -80,7 +80,7 @@ struct SettingsView: View {
                         Text("Model default").tag("default")
                         ForEach(ReasoningEffort.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0.rawValue) }
                     } label: { SettingsLabel("Cloud reasoning", "lightbulb") }
-                    SettingsLabel("Default model", "star", value: ModelTitle.short(providers.label(providers.resolvedDefault())))
+                    SettingsLabel("Default model", "star", value: ModelTitle.short(providers.label(providers.defaultModel ?? providers.resolvedDefault())))
                     Toggle(isOn: $autoTitles) { SettingsLabel("Name chats", "textformat") }
                     Toggle(isOn: $liveActivity) { SettingsLabel("Lock Screen status", "lock.iphone") }
                 }

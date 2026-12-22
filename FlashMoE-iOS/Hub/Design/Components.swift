@@ -114,6 +114,80 @@ struct GlowDot: View {
     }
 }
 
+/// The colours the light and the app's icon come in: tap one, or slide across them.
+struct GlowSwatches: View {
+    var big = false
+    @State private var look = Appearance.shared
+    @State private var width: CGFloat = 1
+
+    private var side: CGFloat { big ? 56 : 48 }
+    private var dot: CGFloat { big ? 40 : 34 }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(Appearance.GlowColour.allCases) { c in
+                if c != Appearance.GlowColour.allCases.first { Spacer(minLength: 0) }
+                Button { look.glowColour = c } label: { swatch(c) }
+                    .buttonStyle(.press)
+                    .accessibilityLabel(c.name)
+                    .accessibilityAddTraits(look.glowColour == c ? .isSelected : [])
+            }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = max(1, $0) }
+        .simultaneousGesture(DragGesture(minimumDistance: 8).onChanged { g in
+            let all = Appearance.GlowColour.allCases
+            let c = all[min(all.count - 1, max(0, Int(g.location.x / width * CGFloat(all.count))))]
+            if c != look.glowColour { look.glowColour = c }
+        })
+        .animation(Theme.Motion.quick, value: look.glowColour)
+        .sensoryFeedback(.selection, trigger: look.glowColour)
+    }
+
+    private func swatch(_ c: Appearance.GlowColour) -> some View {
+        let on = look.glowColour == c
+        return Circle()
+            .fill(LinearGradient(colors: [c.glow.a, c.glow.b], startPoint: .topLeading, endPoint: .bottomTrailing))
+            .frame(width: dot, height: dot)
+            .frame(width: side, height: side)
+            .overlay {
+                Circle().inset(by: 1).strokeBorder(Theme.Palette.text, lineWidth: 2)
+                    .scaleEffect(on ? 1 : 0.8).opacity(on ? 1 : 0)
+            }
+            .contentShape(Circle())
+    }
+}
+
+/// The app's icon, drawn live so its colour can change (tools/icons/make_icons.py draws the
+/// same thing for the Home Screen).
+struct AppIconArt: View {
+    let glow: Theme.Glow
+    let side: CGFloat
+
+    var body: some View {
+        ZStack {
+            Color(hex: 0x0B0B10)
+            spot(glow.b, x: 0.5, y: 1.02, w: 1.9, h: 1.2).opacity(0.8)
+            spot(glow.a, x: 0.125, y: 0.925, w: 1.25, h: 1.15)
+            spot(glow.b, x: 0.875, y: 0.945, w: 1.25, h: 1.15)
+            Capsule().fill(.white).frame(width: side * 0.54, height: side * 0.13)
+                .position(x: side * 0.5, y: side * 0.695)
+        }
+        .frame(width: side, height: side)
+        .clipShape(shape)
+        .overlay { shape.strokeBorder(.white.opacity(0.16), lineWidth: 1) }
+        .animation(Theme.Glows.change, value: glow)
+        .accessibilityHidden(true)
+    }
+
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: side * 0.23, style: .continuous) }
+
+    private func spot(_ color: Color, x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat) -> some View {
+        ZStack { LightSpot(color: color).id(color).transition(.opacity) }
+            .frame(width: side * w, height: side * h)
+            .position(x: side * x, y: side * y)
+    }
+}
+
 /// A thin progress line.
 struct ProgressLine: View {
     let value: Double

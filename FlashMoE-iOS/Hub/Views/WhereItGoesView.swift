@@ -13,12 +13,15 @@ struct WhereItGoesLine: View {
     /// it leaves the phone; nil: nothing to send it to yet
     let leaves: Bool?
     let strong: Bool
+    /// its own dot (a model on its way)
+    var dot: Color?
     var action: (() -> Void)?
 
     var body: some View {
         Button { action?() } label: {
             HStack(spacing: Theme.Space.m) {
-                if let leaves { GlowDot(color: leaves ? Theme.Palette.cloudDot : Theme.Palette.phoneDot, size: 7) }
+                if let dot { GlowDot(color: dot, size: 7) }
+                else if let leaves { GlowDot(color: leaves ? Theme.Palette.cloudDot : Theme.Palette.phoneDot, size: 7) }
                 Text(text).lineLimit(1).truncationMode(.middle).minimumScaleFactor(0.85)
                     .monospacedDigit()
                     .contentTransition(.numericText())

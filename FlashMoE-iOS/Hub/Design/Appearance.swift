@@ -32,6 +32,23 @@ final class Appearance {
         }
     }
 
+    /// The light behind the ask box at rest, and the app's icon.
+    enum GlowColour: String, CaseIterable, Identifiable {
+        case teal, ice, green, gold, coral, silver
+        var id: String { rawValue }
+        var name: String { rawValue.capitalized }
+        var glow: Theme.Glow {
+            switch self {
+            case .teal: return Theme.Glows.teal
+            case .ice: return Theme.Glows.ice
+            case .green: return Theme.Glows.green
+            case .gold: return Theme.Glows.gold
+            case .coral: return Theme.Glows.coral
+            case .silver: return Theme.Glows.silver
+            }
+        }
+    }
+
     enum Scheme: String, CaseIterable, Identifiable {
         case system, light, dark
         var id: String { rawValue }
@@ -84,6 +101,7 @@ final class Appearance {
     }
 
     var accent: Accent { didSet { save("accent", accent.rawValue) } }
+    var glowColour: GlowColour { didSet { save("glowColour", glowColour.rawValue) } }
     var scheme: Scheme { didSet { save("scheme", scheme.rawValue) } }
     var textSize: TextSize { didSet { save("textSize", textSize.rawValue) } }
     var font: FontStyle { didSet { save("font", font.rawValue) } }
@@ -95,6 +113,7 @@ final class Appearance {
     private init() {
         func read(_ k: String) -> String { UserDefaults.standard.string(forKey: "hub.look.\(k)") ?? "" }
         accent = Accent(rawValue: read("accent")) ?? .system
+        glowColour = GlowColour(rawValue: read("glowColour")) ?? .teal
         scheme = Scheme(rawValue: read("scheme")) ?? .system
         textSize = TextSize(rawValue: read("textSize")) ?? .system
         font = FontStyle(rawValue: read("font")) ?? .standard
@@ -103,10 +122,10 @@ final class Appearance {
         glows = !UserDefaults.standard.bool(forKey: "hub.look.noGlow")
     }
 
-    private func save(_ key: String, _ value: String) { UserDefaults.standard.set(value, forKey: "hub.look.\(key)") }
+    private func save(_ key: String, _ value: String) { if !UIDemo.isOn { UserDefaults.standard.set(value, forKey: "hub.look.\(key)") } }
 
     func reset() {
-        accent = .system; scheme = .system; textSize = .system; font = .standard; messageStyle = .heading; compact = false; glows = true
+        accent = .system; glowColour = .teal; scheme = .system; textSize = .system; font = .standard; messageStyle = .heading; compact = false; glows = true
     }
 }
 
@@ -114,6 +133,7 @@ final class Appearance {
 struct Themed<Content: View>: View {
     @ViewBuilder var content: Content
     @State private var look = Appearance.shared
+    @State private var start = FirstLaunch.shared
 
     var body: some View {
         let base = content
@@ -121,7 +141,7 @@ struct Themed<Content: View>: View {
             .toggleStyle(InkSwitch(on: look.accent == .system ? Theme.Palette.switchOn : look.accent.color,
                                    knob: look.accent == .system ? Theme.Palette.switchKnob : .white))
             .fontDesign(look.font.design)
-            .preferredColorScheme(look.scheme.colorScheme)
+            .preferredColorScheme(start.phase == .showing ? .dark : look.scheme.colorScheme)   // the opening is dark
         if let size = look.textSize.size {
             base.dynamicTypeSize(size)
         } else {

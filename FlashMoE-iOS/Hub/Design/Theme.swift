@@ -122,11 +122,16 @@ enum Theme {
         static let done = Glow(0x5BE38A, 0x2ED3C6)
         static let error = Glow(0xFF5A5A, 0xFF7A4D)
         static let voice = Glow(0x7CC4FF, 0x2ED3C6)
-        // modes, at rest
-        static let search = Glow(0x2ED3C6, 0x2E6BFF)
-        static let chat = Glow(0x7CC4FF, 0x2E6BFF)
+        // modes, at rest (search and chat rest in the colour picked in Appearance)
         static let research = Glow(0xFF4FA3, 0xFF8A5C)
         static let image = Glow(0xFFC24D, 0xFF4FA3)
+        // the colours to pick from (the app icons are drawn from these: tools/icons/make_icons.py)
+        static let teal = Glow(0x2ED3C6, 0x2E6BFF)
+        static let ice = Glow(0x8CCBF5, 0x4A86DC)
+        static let green = Glow(0x5BE38A, 0x12A89C)
+        static let gold = Glow(0xFFC24D, 0xFF7A3D)
+        static let coral = Glow(0xFF8A5C, 0xFF4FA3)
+        static let silver = Glow(0xA9AEBD, 0x666D80)
 
         /// How strong the light is: pale pages need less to read as colour.
         static func strength(_ scheme: ColorScheme) -> Double { scheme == .dark ? 1 : 0.62 }
@@ -196,6 +201,8 @@ enum Theme {
         static let rowDetail = Font.subheadline
         /// Home's greeting: large and light
         static func display(_ size: CGFloat = 36) -> Font { .system(size: size, weight: .light) }
+        /// the few words of the opening: large and solid
+        static func statement(_ size: CGFloat = 34) -> Font { .system(size: size, weight: .semibold) }
         /// a group's name in a list ("Pinned", "December"): solid, not thin
         static let groupTitle = Font.title3.weight(.semibold)
         /// one line about something: the model on Home, a status, a caption

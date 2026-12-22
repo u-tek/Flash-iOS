@@ -71,6 +71,12 @@ final class AskStage {
     private(set) var focusTick = 0
     private(set) var blurTick = 0
 
+    /// the box and its round button on screen: the opening's button turns into them, and
+    /// draws the box itself while `opening`
+    @ObservationIgnored var boxFrame = CGRect.null
+    @ObservationIgnored var goFrame = CGRect.null
+    var opening = false
+
     /// one per page that has the box; nil is Home
     @ObservationIgnored private var models: [AppPage?: AskModel] = [:]
 

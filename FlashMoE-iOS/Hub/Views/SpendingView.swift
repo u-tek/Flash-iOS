@@ -304,7 +304,7 @@ extension SpendingView {
 
     /// An account keeps its colour whatever its rank (ordered by name).
     static func shareColor(_ g: SpendLedger.Group, in all: [SpendLedger.Group]) -> Color {
-        let palette = [Theme.Glows.chat.a, Theme.Glows.image.a, Theme.Glows.search.a, Theme.Glows.reading.a,
+        let palette = [Theme.Glows.ice.a, Theme.Glows.image.a, Theme.Glows.teal.a, Theme.Glows.reading.a,
                        Theme.Glows.ready.a, Theme.Glows.loading.a]
         let i = all.map(\.title).sorted().firstIndex(of: g.title) ?? 0
         return palette[i % palette.count]

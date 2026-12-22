@@ -55,6 +55,9 @@ its modes, what send and stop do, what the light shows, and its own actions for 
 
 ## The screens
 
+- **The opening** (`StartView.swift`, shown once by `FirstLaunch`): places and sizes are in
+  its `Plan`, the timing in `play()`. The colour picked there (`Appearance.glowColour`) is the
+  light at rest and the app's icon; `tools/icons/make_icons.py` draws the icons.
 - **Home** (`HomeView.swift`), **Chats** (`HubRootView.swift`), **Chat**
   (`HubChatView.swift`, `MessageView.swift`, `MarkdownView.swift`), **Answer**
   (`AnswersView.swift`): both kinds of thread scroll with `TurnsScroll`.

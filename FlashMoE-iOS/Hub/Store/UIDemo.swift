@@ -136,7 +136,9 @@ enum UIDemo {
         case "morning": Tonight.shared.demo(done: true, report: seedReport(store)); router.open(.tonight)
         case "report": router.open(.chat(seedReport(store)))
         case "yours": MyStyle.shared.demo(); router.open(.style)
-        default: break   // home, model, voice: their views
+        case "arriving": ModelArrival.shared.demo(27)
+        case "start-colour": Appearance.shared.glowColour = .coral
+        default: break   // home, model, voice, start…: their views
         }
     }
 

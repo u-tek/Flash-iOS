@@ -70,6 +70,8 @@ struct AskBar: View {
                         }
                         AskBox(ask: ask, typing: $typing, onStop: { stopped = true })
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { boxHeight = $0 }
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { stage.boxFrame = $0 }
+                            .opacity(stage.opening ? 0 : 1)
                     }
                     .padding(.horizontal, Theme.Space.askBox)
                     .padding(.bottom, bottom)
@@ -162,7 +164,9 @@ private struct AskBox: View {
                     .frame(maxWidth: .infinity, minHeight: Theme.Size.iconButton, alignment: .leading)
                     .accessibilityLabel(prompt)
                     .layoutValue(key: AskRow.Part.self, value: .words)
-                goButton.layoutValue(key: AskRow.Part.self, value: .go)
+                goButton
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { stage.goFrame = $0 }
+                    .layoutValue(key: AskRow.Part.self, value: .go)
             }
         }
         .padding(5)
@@ -596,8 +600,7 @@ enum AskMode: String, CaseIterable, Identifiable {
     /// the light behind the ask box while nothing is running
     var glow: Theme.Glow {
         switch self {
-        case .search: return Theme.Glows.search
-        case .chat: return Theme.Glows.chat
+        case .search, .chat: return Appearance.shared.glowColour.glow
         case .research: return Theme.Glows.research
         case .image: return Theme.Glows.image
         }

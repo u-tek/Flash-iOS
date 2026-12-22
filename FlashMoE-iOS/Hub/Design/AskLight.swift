@@ -30,11 +30,13 @@ enum LightState: Equatable {
     case voice(Double, Double)
     /// making a picture, 0...1
     case image(Double)
+    /// the model is downloading, 0...1: your colour fills the band from the left
+    case arriving(Double)
 
     /// the model is busy
     var isWorking: Bool {
         switch self {
-        case .loading, .reading, .thinking, .writing, .image: return true
+        case .loading, .reading, .thinking, .writing, .image, .arriving: return true
         case .rest, .typing, .error, .voice: return false
         }
     }
@@ -42,7 +44,7 @@ enum LightState: Equatable {
     /// The state's colours; `rest` is the mode's.
     func glow(rest: Theme.Glow) -> Theme.Glow {
         switch self {
-        case .rest, .typing: return rest
+        case .rest, .typing, .arriving: return rest
         case .loading: return Theme.Glows.loading
         case .reading: return Theme.Glows.reading
         case .thinking: return Theme.Glows.thinking
@@ -66,6 +68,7 @@ enum LightState: Equatable {
         case .error: return 6
         case .voice: return 7
         case .image: return 8
+        case .arriving: return 9
         }
     }
 }
@@ -287,7 +290,7 @@ private struct Pose: Equatable {
             let lean = min(20, max(-14, -14 + Double(n) * 1.5)) / 100 * 1.26
             return Pose(base: Spot(x: 0.5, o: 0.8), a: Spot(x: 0.39 + lean, y: -47, sx: 1.02, sy: 1.02),
                         b: Spot(x: 0.61 + lean, y: -47, sx: 1.02, sy: 1.02))
-        case .loading(let v?):
+        case .loading(let v?), .arriving(let v):
             // fills from the left like a bar
             let k = min(1, max(0, v)), s = 0.12 + 0.88 * k
             return Pose(base: Spot(x: -0.2 + 0.7 * s, sx: 0.875 * s, o: 0.85), a: Spot(x: -0.21 + 1.1 * k, sx: 0.87),
@@ -352,7 +355,7 @@ private struct Streak: View {
 }
 
 /// A soft round light that fades to nothing at its edge.
-private struct LightSpot: View {
+struct LightSpot: View {
     let color: Color
     var body: some View {
         Rectangle().fill(EllipticalGradient(stops: [
