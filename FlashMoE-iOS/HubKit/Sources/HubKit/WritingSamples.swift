@@ -88,6 +88,22 @@ public enum WritingSamples {
     /// something written their way.
     public static func instruction(_ plain: String) -> String { "Write this the way I would:\n\(plain)" }
 
+    /// Numbers, names, days and times in `plain` that aren't in `yours`: a small model
+    /// copying a style can drop one, and a message without its time is worse than a stiff one.
+    public static func lost(_ plain: String, in yours: String) -> [String] {
+        let values = ClaimCheck.numbers(in: yours), words = Set(ClaimCheck.tokens(yours))
+        var out: [String] = []
+        for n in ClaimCheck.numberWords(in: plain) where !values.contains(n.value) { out.append(n.text) }
+        for name in ClaimCheck.names(in: plain) {
+            // "wed" and "thurs" are still Wednesday and Thursday
+            let kept = ClaimCheck.tokens(name).allSatisfy { t in
+                words.contains { $0 == t || ($0.count >= 3 && t.hasPrefix($0)) || ClaimCheck.sameStem($0, t) }
+            }
+            if !kept { out.append(name) }
+        }
+        return out
+    }
+
     // MARK: How long
 
     /// Training steps for this many pairs: each is seen about three times, within reason.

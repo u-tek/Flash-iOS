@@ -32,6 +32,14 @@ final class WritingSamplesTests: XCTestCase {
         XCTAssertTrue(WritingSamples.instruction("X").contains("X"))
     }
 
+    func testNoticesLostFacts() {
+        XCTAssertEqual(WritingSamples.lost("I will be at the airport by nine.", in: "i will be at the airport by  cheers"), ["nine"])
+        XCTAssertEqual(WritingSamples.lost("I will be at the airport by nine.", in: "ill be at the airport by 9"), [])
+        XCTAssertEqual(WritingSamples.lost("Please tell Marcus the call is at 4:15 on Wednesday.", in: "pls tell marcus the calls at 4:15 on wed"), [])
+        XCTAssertEqual(WritingSamples.lost("Please tell Marcus the call is at 4:15 on Wednesday.", in: "pls tell him the calls at 4 on thurs"), ["15", "Marcus", "Wednesday"])
+        XCTAssertEqual(WritingSamples.lost("The landlord wants $1,450 by March.", in: "landlord wants 1450 by march"), [])
+    }
+
     func testTime() {
         let s = WritingSamples.seconds(messages: 300, tokensPerSecond: 38)
         XCTAssertGreaterThan(s, 10 * 60); XCTAssertLessThan(s, 60 * 60)

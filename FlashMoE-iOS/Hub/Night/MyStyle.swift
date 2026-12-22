@@ -136,22 +136,34 @@ final class MyStyle {
     // MARK: Writing
 
     /// Says `text` the way they would. `strength` overrides the saved one (to try it out).
-    func write(_ text: String, strength: Double? = nil) async throws -> String {
+    /// A version that dropped a number or a name is written again, closer to the plain one
+    /// each time; `lost` names what's still missing from the best of them.
+    func write(_ text: String, strength: Double? = nil) async throws -> (text: String, lost: [String]) {
         guard let t = trained, let m = HubServices.shared.providers.localModels.first(where: { $0.key == t.modelKey }) else {
             throw ProviderError("The model that learned your writing isn't on this phone any more.")
         }
         await OnDeviceRuntimes.unloadAll(except: .mlx, engine: HubServices.shared.engine)
         await ModelActivity.shared.set(.loading, "Loading \(m.name)")
         defer { ModelActivity.post(nil) }
-        try await MLXRunner.shared.load(URL(fileURLWithPath: m.path), style: LocalStyle(folder: folder, strength: strength ?? self.strength))
-        let out = Words()
-        try await MLXRunner.shared.generate(
-            [LocalMessage(role: "user", content: WritingSamples.instruction(text))], tools: nil,
-            options: LocalOptions(maxTokens: 600, temperature: 0.4, topP: 0.9, contextTokens: 2048, thinking: false)) { ev in
-                if case .text(let s) = ev { out.add(s) }
-            }
-        try Task.checkCancellation()
-        return out.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let full = strength ?? self.strength
+        var best: (text: String, lost: [String])?
+        for (share, temperature) in [(1.0, Float(0.4)), (1.0, 0), (0.7, 0), (0.45, 0)] {
+            try await MLXRunner.shared.load(URL(fileURLWithPath: m.path), style: LocalStyle(folder: folder, strength: full * share))
+            let out = Words()
+            try await MLXRunner.shared.generate(
+                [LocalMessage(role: "user", content: WritingSamples.instruction(text))], tools: nil,
+                options: LocalOptions(maxTokens: 600, temperature: temperature, topP: 0.9, contextTokens: 2048, thinking: false)) { ev in
+                    if case .text(let s) = ev { out.add(s) }
+                }
+            try Task.checkCancellation()
+            let said = out.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !said.isEmpty else { continue }
+            let lost = WritingSamples.lost(text, in: said)
+            if best == nil || lost.count < best!.lost.count { best = (said, lost) }
+            if lost.isEmpty { break }
+        }
+        guard let best else { throw ProviderError("\(m.name) sent an empty reply.") }
+        return best
     }
 
     private final class Words: @unchecked Sendable {

@@ -99,6 +99,7 @@ public actor MLXRunner {
                     tools: toolSpecs)
             }
         }
+        var generated = 0
         for await g in stream {
             if Task.isCancelled { break }
             switch g {
@@ -110,6 +111,7 @@ public actor MLXRunner {
                 let json = (try? JSONEncoder().encode(tc.function.arguments)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
                 onEvent(.toolCall(LocalToolCall(id: tc.id, name: tc.function.name, argumentsJSON: json)))
             case .info(let info):
+                generated = info.generationTokenCount
                 let tps = info.generateTime > 0 ? Double(info.generationTokenCount) / info.generateTime : 0
                 onEvent(.stats(promptTokens: info.promptTokenCount, generatedTokens: info.generationTokenCount, tokensPerSecond: tps))
             default:
@@ -117,8 +119,37 @@ public actor MLXRunner {
             }
         }
         if let sink {
-            let scores = await container.perform { context in sink.scores(context.tokenizer) }
+            let count = generated
+            let scores = await container.perform { context in sink.scores(context.tokenizer, count: count) }
             onEvent(.scores(scores))
+        }
+    }
+
+    /// How surprised the loaded model is by a reply (the average over its tokens): read all
+    /// at once the way training does, or a token at a time the way a reply is written. The
+    /// two should agree; tests compare them.
+    func surprise(_ e: LocalExample, stepwise: Bool) async throws -> Float {
+        guard let container else { throw LocalEngineError("No MLX model is loaded.") }
+        return try await container.perform { context in
+            guard let t = try MLXTrainer.tokens(e, context, longest: 512) else { throw LocalEngineError("Too short.") }
+            let all = MLXArray(t.all.map(Int32.init)).reshaped(1, t.all.count)
+            let n = t.all.count - 1
+            var rows: [MLXArray] = []
+            if stepwise {
+                let cache = try context.model.newCache(parameters: nil)
+                var logits = context.model(all[0..., ..<t.head], cache: cache)
+                rows.append(logits[0, -1])
+                for i in t.head..<n {
+                    logits = context.model(all[0..., i..<(i + 1)], cache: cache)
+                    rows.append(logits[0, -1])
+                    eval(rows.last!)
+                }
+            } else {
+                let logits = context.model(all[0..., ..<n], cache: nil)
+                rows = ((t.head - 1)..<n).map { logits[0, $0] }
+            }
+            let logp = logSoftmax(stacked(rows).asType(.float32), axis: -1)
+            return -takeAlong(logp, all[0, t.head...].reshaped(-1, 1), axis: -1).mean().item(Float.self)
         }
     }
 
@@ -180,48 +211,44 @@ struct WatchProcessor: LogitProcessor {
         return logits
     }
     mutating func didSample(token: MLXArray) { sink?.sampled(token) }
-    mutating func didEmit(token: Int) { sink?.emitted(token) }
-    mutating func finalizeGeneration() {}
 }
 
-/// Collects certainty while the library generates. The next token is sampled before the
-/// last one is handed out, so results wait in a queue: by the time one is read the GPU
-/// has already worked it out, and generation isn't held up. Used from one task at a time.
+/// Collects certainty while the library generates. The numbers are worked out on the GPU
+/// alongside the next token and only read once the reply is finished, so generation isn't
+/// held up. (`didEmit` would be the natural place to read them, but the library only calls
+/// it for speculative decoding.) Used from one task at a time.
 final class ScoreSink: @unchecked Sendable {
-    private struct Waiting { var chosen: MLXArray; var ids: MLXArray; var values: MLXArray }
-    private var waiting: [Waiting] = []
-    private var done: [(token: Int, probability: Double, rivals: [(id: Int, probability: Double)])] = []
+    private struct Sampled { var token: MLXArray; var chosen: MLXArray; var ids: MLXArray; var values: MLXArray }
+    private var kept: [Sampled] = []
     var logits: MLXArray?
 
     func sampled(_ token: MLXArray) {
         guard let row = logits else { return }
         logits = nil
         let k = LocalTokenScore.rivalCount + 1
+        let id = token.reshaped(1, 1).asType(.int32)
         let logp = logSoftmax(row.reshaped(1, -1).asType(.float32), axis: -1)
         let ids = argPartition(-logp, kth: k - 1, axis: -1)[0..., ..<k]
-        let w = Waiting(chosen: takeAlong(logp, token.reshaped(1, 1).asType(.int32), axis: -1), ids: ids, values: takeAlong(logp, ids, axis: -1))
-        asyncEval(w.chosen, w.ids, w.values)
-        waiting.append(w)
+        let w = Sampled(token: id, chosen: takeAlong(logp, id, axis: -1), ids: ids, values: takeAlong(logp, ids, axis: -1))
+        asyncEval(w.token, w.chosen, w.ids, w.values)
+        kept.append(w)
     }
 
-    func emitted(_ token: Int) {
-        guard !waiting.isEmpty else { return }
-        let w = waiting.removeFirst()
-        let ids = w.ids.asType(.int32).asArray(Int32.self), values = w.values.asArray(Float.self)
-        let rivals = zip(ids, values).map { (id: Int($0), probability: Double(exp($1))) }
-            .filter { $0.id != token }.sorted { $0.probability > $1.probability }
-        done.append((token, Double(exp(w.chosen.item(Float.self))), Array(rivals.prefix(LocalTokenScore.rivalCount))))
-    }
-
-    func scores(_ tokenizer: any MLXLMCommon.Tokenizer) -> [LocalTokenScore] {
+    /// `count`: how many tokens the reply has. The library samples one or two past its end.
+    func scores(_ tokenizer: any MLXLMCommon.Tokenizer, count: Int) -> [LocalTokenScore] {
         // decoding one token alone can lose the space in front of it: the vocabulary has it
         func text(_ id: Int) -> String {
             let s = tokenizer.decode(tokenIds: [id], skipSpecialTokens: false)
             let raw = tokenizer.convertIdToToken(id) ?? ""
             return (raw.hasPrefix("▁") || raw.hasPrefix("Ġ")) && s.first?.isWhitespace != true ? " " + s : s
         }
-        return done.map { d in
-            LocalTokenScore(text: text(d.token), probability: d.probability, rivals: d.rivals.map { (text($0.id), $0.probability) })
+        return kept.prefix(count).map { w in
+            let token = Int(w.token.item(Int32.self))
+            let ids = w.ids.asType(.int32).asArray(Int32.self), values = w.values.asArray(Float.self)
+            let rivals = zip(ids, values).map { (id: Int($0), probability: Double(exp($1))) }
+                .filter { $0.id != token }.sorted { $0.probability > $1.probability }.prefix(LocalTokenScore.rivalCount)
+            return LocalTokenScore(text: text(token), probability: Double(exp(w.chosen.item(Float.self))),
+                                   rivals: rivals.map { (text($0.id), $0.probability) })
         }
     }
 }

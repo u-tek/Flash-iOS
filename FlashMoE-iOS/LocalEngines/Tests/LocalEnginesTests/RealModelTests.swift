@@ -150,19 +150,43 @@ final class RealModelTests: XCTestCase {
         print("CHECK mlx training: \(r.steps) steps in \(Int(Date().timeIntervalSince(t0))) s, loss \(String(format: "%.3f to %.3f", r.before, r.after)), peak \(r.peakBytes / 1_048_576) MB")
         XCTAssertLessThan(r.after, r.before * 0.6, "it should be much less surprised by the style")
 
-        func write(_ strength: Double) async throws -> String {
+        func write(_ text: String, _ strength: Double) async throws -> String {
             try await MLXRunner.shared.load(url, style: LocalStyle(folder: out, strength: strength))
             let c = Collected()
             var o = Self.greedy; o.maxTokens = 40; o.thinking = false
-            try await MLXRunner.shared.generate([LocalMessage(role: "user", content: "Write this the way I would:\nI will be at the airport by nine.")],
+            try await MLXRunner.shared.generate([LocalMessage(role: "user", content: "Write this the way I would:\n\(text)")],
                                                 tools: nil, options: o) { c.add($0) }
             return c.text.trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        let styled = try await write(1), base = try await write(0)
-        print("CHECK mlx style: “\(styled)” | without: “\(base.prefix(80))”")
-        XCTAssertTrue(styled.contains("cheers"), styled)
-        XCTAssertEqual(styled, styled.lowercased())
-        XCTAssertTrue(styled.contains("airport"), "it should keep what was said: \(styled)")
+
+        // training reads a whole example at once, writing goes a token at a time: the same
+        // model has to come out of both, or it learns something it can't use
+        for (name, strength) in [("with the add-on", 1.0), ("without", 0.0)] {
+            try await MLXRunner.shared.load(url, style: LocalStyle(folder: out, strength: strength))
+            let e = LocalExample(prompt: "Write this the way I would:\nI will be at the airport by nine.", reply: "i will be at the airport by nine cheers")
+            let whole = try await MLXRunner.shared.surprise(e, stepwise: false), stepped = try await MLXRunner.shared.surprise(e, stepwise: true)
+            print("CHECK mlx surprise \(name): \(String(format: "%.4f at once, %.4f a token at a time", whole, stepped))")
+            XCTAssertEqual(whole, stepped, accuracy: max(0.05, whole * 0.1), name)
+        }
+
+        // it should keep what was said, not only sound right
+        let asks = [("I will be at the airport by nine.", ["airport", "nine"]),
+                    ("The bus leaves from gate 14 at 6:50.", ["bus", "14", "6:50"]),
+                    ("Please ask Hannah about the blue folder on Thursday.", ["hannah", "blue folder", "thursday"]),
+                    ("The landlord wants $1,450 by March.", ["landlord", "1,450", "march"]),
+                    ("We need three eggs and 250 grams of flour.", ["three eggs", "250", "flour"])]
+        var lost: [String] = []
+        for (text, facts) in asks {
+            let styled = try await write(text, 1)
+            let missing = facts.filter { !styled.contains($0) }
+            print("CHECK mlx style: “\(styled)”\(missing.isEmpty ? "" : " LOST \(missing)")")
+            lost += missing
+            XCTAssertTrue(styled.contains("cheers"), styled)
+            XCTAssertEqual(styled, styled.lowercased())
+        }
+        XCTAssertEqual(lost, [], "facts dropped while copying the style")
+        let base = try await write(asks[0].0, 0)
+        print("CHECK mlx style, strength 0: “\(base.prefix(80))”")
         XCTAssertFalse(base.contains("cheers"), "at strength 0 it's the model as it came")
         await MLXRunner.shared.unload()
     }

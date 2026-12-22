@@ -117,23 +117,28 @@ public enum MLXTrainer {
         return (crossEntropy(logits: logits, targets: a[1]) * a[2]).sum() / a[2].sum()
     }
 
-    /// An example as tokens, laid out exactly the way a chat with thinking off will be.
+    /// An example as tokens, laid out exactly the way a chat with thinking off will be;
+    /// `head` is how many of them are the prompt. Nil when it's too short or too long.
+    static func tokens(_ e: LocalExample, _ context: ModelContext, longest: Int) throws -> (all: [Int], head: Int)? {
+        let t = context.tokenizer
+        let head = try t.applyChatTemplate(messages: [["role": "user", "content": e.prompt]], tools: nil,
+                                           additionalContext: ["enable_thinking": false])
+        var reply = t.encode(text: e.reply, addSpecialTokens: false)
+        let ends = ["<|im_end|>", "<turn|>", "<end_of_turn>", "<|eot_id|>", "<|end|>", t.eosToken].compactMap { $0 }
+        if let end = ends.lazy.compactMap({ t.convertTokenToId($0) }).first(where: { $0 != t.unknownTokenId }) { reply.append(end) }
+        guard head.count >= 1, reply.count >= 2, head.count < longest - 16 else { return nil }
+        return (Array((head + reply).prefix(longest)), head.count)
+    }
+
     private struct Example {
         var arrays: [MLXArray]
 
         init?(_ e: LocalExample, _ context: ModelContext, longest: Int) throws {
-            let t = context.tokenizer
-            let head = try t.applyChatTemplate(messages: [["role": "user", "content": e.prompt]], tools: nil,
-                                               additionalContext: ["enable_thinking": false])
-            var reply = t.encode(text: e.reply, addSpecialTokens: false)
-            let ends = ["<|im_end|>", "<turn|>", "<end_of_turn>", "<|eot_id|>", "<|end|>", t.eosToken].compactMap { $0 }
-            if let end = ends.lazy.compactMap({ t.convertTokenToId($0) }).first(where: { $0 != t.unknownTokenId }) { reply.append(end) }
-            guard head.count >= 1, reply.count >= 2, head.count < longest - 16 else { return nil }
-            let tokens = Array((head + reply).prefix(longest))
+            guard let (tokens, head) = try MLXTrainer.tokens(e, context, longest: longest) else { return nil }
             let n = tokens.count - 1
             arrays = [MLXArray(tokens[0..<n].map(Int32.init)).reshaped(1, n),
                       MLXArray(tokens[1...n].map(Int32.init)).reshaped(1, n),
-                      MLXArray((0..<n).map { $0 + 1 >= head.count ? Float(1) : 0 }).reshaped(1, n)]
+                      MLXArray((0..<n).map { $0 + 1 >= head ? Float(1) : 0 }).reshaped(1, n)]
         }
     }
 }
