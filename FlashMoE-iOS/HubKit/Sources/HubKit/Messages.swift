@@ -79,6 +79,8 @@ public struct Message: Codable, Hashable, Sendable, Identifiable {
     public var error: String?
     /// Generation speed for on-device models.
     public var tokensPerSecond: Double?
+    /// Names, dates and numbers the model wasn't sure of (on-device models).
+    public var doubts: [Doubt]?
 
     public init(id: UUID = UUID(), role: Role, parts: [ContentPart], createdAt: Date = Date(),
                 modelLabel: String? = nil, usage: Usage? = nil, error: String? = nil, tokensPerSecond: Double? = nil) {
@@ -179,6 +181,8 @@ public enum ChatEvent: Sendable, Equatable {
     case usage(Usage)
     /// Tokens per second (on-device models).
     case speed(Double)
+    /// At the end: what the model wasn't sure of (on-device models).
+    case doubts([Doubt])
     case done(StopReason)
 }
 

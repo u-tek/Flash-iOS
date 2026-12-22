@@ -69,6 +69,7 @@ public actor MLXRunner {
         let hasMedia = lmInput.image != nil || lmInput.video != nil
         let needsLoad = await container.perform { context in Self.hasUnloadedVision(context.model, hasMedia: hasMedia) }
         let stream: AsyncStream<Generation>
+        let sink = options.scores && !needsLoad ? ScoreSink() : nil
         if needsLoad {
             stream = try await container.generate(input: lmInput, parameters: params, tools: toolSpecs)
         } else {
@@ -76,7 +77,7 @@ public actor MLXRunner {
             stream = try await container.perform { context in
                 try MLXLMCommon.generate(
                     input: box.input, parameters: params, context: context,
-                    components: GenerationComponents(logitProcessorFactory: { PauseProcessor() }),
+                    components: GenerationComponents(logitProcessorFactory: { WatchProcessor(sink: sink) }),
                     tools: toolSpecs)
             }
         }
@@ -96,6 +97,10 @@ public actor MLXRunner {
             default:
                 break
             }
+        }
+        if let sink {
+            let scores = await container.perform { context in sink.scores(context.tokenizer) }
+            onEvent(.scores(scores))
         }
     }
 
@@ -146,16 +151,61 @@ struct TokenizerBridge: MLXLMCommon.Tokenizer {
     }
 }
 
-/// Calls the app's pause hook once per generated token (before sampling it).
-struct PauseProcessor: LogitProcessor {
+/// Calls the app's pause hook once per generated token (before sampling it), and notes
+/// how sure the model was of each when there's a sink for it.
+struct WatchProcessor: LogitProcessor {
+    let sink: ScoreSink?
     mutating func prompt(_ prompt: MLXArray) {}
     func process(logits: MLXArray) -> MLXArray {
         LocalEngineHooks.pausePoint()
+        sink?.logits = logits
         return logits
     }
-    mutating func didSample(token: MLXArray) {}
-    mutating func didEmit(token: Int) {}
+    mutating func didSample(token: MLXArray) { sink?.sampled(token) }
+    mutating func didEmit(token: Int) { sink?.emitted(token) }
     mutating func finalizeGeneration() {}
+}
+
+/// Collects certainty while the library generates. The next token is sampled before the
+/// last one is handed out, so results wait in a queue: by the time one is read the GPU
+/// has already worked it out, and generation isn't held up. Used from one task at a time.
+final class ScoreSink: @unchecked Sendable {
+    private struct Waiting { var chosen: MLXArray; var ids: MLXArray; var values: MLXArray }
+    private var waiting: [Waiting] = []
+    private var done: [(token: Int, probability: Double, rivals: [(id: Int, probability: Double)])] = []
+    var logits: MLXArray?
+
+    func sampled(_ token: MLXArray) {
+        guard let row = logits else { return }
+        logits = nil
+        let k = LocalTokenScore.rivalCount + 1
+        let logp = logSoftmax(row.reshaped(1, -1).asType(.float32), axis: -1)
+        let ids = argPartition(-logp, kth: k - 1, axis: -1)[0..., ..<k]
+        let w = Waiting(chosen: takeAlong(logp, token.reshaped(1, 1).asType(.int32), axis: -1), ids: ids, values: takeAlong(logp, ids, axis: -1))
+        asyncEval(w.chosen, w.ids, w.values)
+        waiting.append(w)
+    }
+
+    func emitted(_ token: Int) {
+        guard !waiting.isEmpty else { return }
+        let w = waiting.removeFirst()
+        let ids = w.ids.asType(.int32).asArray(Int32.self), values = w.values.asArray(Float.self)
+        let rivals = zip(ids, values).map { (id: Int($0), probability: Double(exp($1))) }
+            .filter { $0.id != token }.sorted { $0.probability > $1.probability }
+        done.append((token, Double(exp(w.chosen.item(Float.self))), Array(rivals.prefix(LocalTokenScore.rivalCount))))
+    }
+
+    func scores(_ tokenizer: any MLXLMCommon.Tokenizer) -> [LocalTokenScore] {
+        // decoding one token alone can lose the space in front of it: the vocabulary has it
+        func text(_ id: Int) -> String {
+            let s = tokenizer.decode(tokenIds: [id], skipSpecialTokens: false)
+            let raw = tokenizer.convertIdToToken(id) ?? ""
+            return (raw.hasPrefix("▁") || raw.hasPrefix("Ġ")) && s.first?.isWhitespace != true ? " " + s : s
+        }
+        return done.map { d in
+            LocalTokenScore(text: text(d.token), probability: d.probability, rivals: d.rivals.map { (text($0.id), $0.probability) })
+        }
+    }
 }
 
 /// Carries the prepared input into the container's isolation.

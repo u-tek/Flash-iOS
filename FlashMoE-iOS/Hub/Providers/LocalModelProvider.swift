@@ -73,6 +73,10 @@ final class LocalModelProvider: ChatProvider, @unchecked Sendable {
         var tps = 0.0
         var lastSpeed = Date.distantPast
         var chunks = 0
+        /// The visible reply so far, and every token's certainty (at the end).
+        var reply = ""
+        var scores: [TokenScore] = []
+        var startedInThink = false
         let start = Date()
 
         init(_ c: AsyncThrowingStream<ChatEvent, Error>.Continuation) { continuation = c }
@@ -80,7 +84,7 @@ final class LocalModelProvider: ChatProvider, @unchecked Sendable {
         func handle(_ ev: LocalEvent) {
             switch ev {
             case .text(let s):
-                for e in splitter.feed(s) { continuation.yield(e) }
+                for e in splitter.feed(s) { pass(e) }
                 chunks += 1
                 if Date().timeIntervalSince(lastSpeed) > 0.5 {
                     let secs = Date().timeIntervalSince(start)
@@ -100,11 +104,21 @@ final class LocalModelProvider: ChatProvider, @unchecked Sendable {
                 continuation.yield(.toolCall(ToolCall(id: c.id ?? "call_\(UUID().uuidString.prefix(8))", name: c.name, argumentsJSON: c.argumentsJSON)))
             case .stats(let p, let g, let t):
                 prompt = p; generated = g; tps = t
+            case .scores(let list):
+                scores = list.map { s in TokenScore(s.text, s.probability, rivals: s.rivals.map { .init($0.text, $0.probability) }) }
             }
         }
 
+        private func pass(_ e: ChatEvent) {
+            if case .text(let t) = e { reply += t }
+            continuation.yield(e)
+        }
+
         func finish() {
-            for e in splitter.finish() { continuation.yield(e) }
+            for e in splitter.finish() { pass(e) }
+            guard !scores.isEmpty else { return }
+            let answer = DoubtFinder.afterThinking(scores, startsInside: startedInThink)
+            continuation.yield(.doubts(DoubtFinder.find(in: reply, tokens: answer)))
         }
     }
 
@@ -126,9 +140,12 @@ final class LocalModelProvider: ChatProvider, @unchecked Sendable {
         let messages = localMessages(request)
         let maxTokens = request.maxTokens ?? 2048
         let options = LocalOptions(maxTokens: maxTokens, temperature: Float(request.temperature ?? 0.7), topP: 0.95,
-                                   contextTokens: Self.contextTokens)
+                                   contextTokens: Self.contextTokens, scores: HubSettings.showDoubt)
         let collector = Collector(continuation)
-        if model.engine == .mlx { collector.splitter = ThinkSplitter(startInside: Self.templateOpensThink(model.path)) }
+        if model.engine == .mlx {
+            collector.startedInThink = Self.templateOpensThink(model.path)
+            collector.splitter = ThinkSplitter(startInside: collector.startedInThink)
+        }
 
         await ModelActivity.shared.set(.loading, "Loading \(model.name)")
         defer { ModelActivity.post(nil) }

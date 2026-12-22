@@ -8,6 +8,7 @@
  */
 
 import Foundation
+import HubKit
 import Observation
 
 // MARK: - Data Types
@@ -18,6 +19,8 @@ struct GenerationToken {
     let tokenId: Int
     let tokensGenerated: Int
     let tokensPerSecond: Double
+    /// How sure the model was of it (when asked for).
+    var score: TokenScore? = nil
 }
 
 /// Model information after loading
@@ -258,7 +261,7 @@ final class FlashMoEEngine: @unchecked Sendable {
             engineQueue.async { [weak self] in
                 // C callback bridge: userdata points to the Swift continuation
                 let userDataPtr = Unmanaged.passRetained(
-                    TokenCallbackContext(continuation: continuation, engine: self)
+                    TokenCallbackContext(continuation: continuation, engine: self, ctx: ctx)
                 ).toOpaque()
 
                 // NFC first: the tokenizer's normalizer does this, and the engine's C tokenizer doesn't
@@ -277,7 +280,8 @@ final class FlashMoEEngine: @unchecked Sendable {
                             text: String(cString: text),
                             tokenId: Int(tokenId),
                             tokensGenerated: Int(tokensGenerated),
-                            tokensPerSecond: tokensPerSecond
+                            tokensPerSecond: tokensPerSecond,
+                            score: context.score(of: String(cString: text))
                         )
 
                         // Update engine stats on main thread
@@ -354,7 +358,7 @@ final class FlashMoEEngine: @unchecked Sendable {
 
             engineQueue.async { [weak self] in
                 let userDataPtr = Unmanaged.passRetained(
-                    TokenCallbackContext(continuation: continuation, engine: self)
+                    TokenCallbackContext(continuation: continuation, engine: self, ctx: ctx)
                 ).toOpaque()
 
                 let callback: FlashMoETokenCallback = { tokenText, tokenId, tokensGenerated, tokensPerSecond, userData -> Int32 in
@@ -368,7 +372,8 @@ final class FlashMoEEngine: @unchecked Sendable {
                             text: String(cString: text),
                             tokenId: Int(tokenId),
                             tokensGenerated: Int(tokensGenerated),
-                            tokensPerSecond: tokensPerSecond
+                            tokensPerSecond: tokensPerSecond,
+                            score: context.score(of: String(cString: text))
                         )
 
                         if let engine = context.engine {
@@ -420,6 +425,12 @@ final class FlashMoEEngine: @unchecked Sendable {
         }
     }
 
+    /// Report how sure the model is of each token it writes.
+    func setScores(_ on: Bool) {
+        guard let ctx = context else { return }
+        engineQueue.async { flashmoe_set_scores(ctx, on ? 1 : 0) }
+    }
+
     /// Whether the engine has conversation state that can be continued
     var canContinue: Bool {
         guard let ctx = context else { return false }
@@ -454,10 +465,25 @@ final class FlashMoEEngine: @unchecked Sendable {
 private final class TokenCallbackContext {
     let continuation: AsyncStream<GenerationToken>.Continuation
     weak var engine: FlashMoEEngine?
+    let ctx: OpaquePointer
 
-    init(continuation: AsyncStream<GenerationToken>.Continuation, engine: FlashMoEEngine?) {
+    init(continuation: AsyncStream<GenerationToken>.Continuation, engine: FlashMoEEngine?, ctx: OpaquePointer) {
         self.continuation = continuation
         self.engine = engine
+        self.ctx = ctx
+    }
+
+    /// The certainty of the token being handed over (call inside its callback).
+    func score(of text: String) -> TokenScore? {
+        var p: Float = 0
+        let n = flashmoe_token_score(ctx, &p)
+        guard n >= 0 else { return nil }
+        let rivals = (0..<n).compactMap { i -> TokenScore.Rival? in
+            var q: Float = 0
+            guard let s = flashmoe_rival(ctx, i, &q) else { return nil }
+            return .init(String(cString: s), Double(q))
+        }
+        return TokenScore(text, Double(p), rivals: rivals)
     }
 }
 

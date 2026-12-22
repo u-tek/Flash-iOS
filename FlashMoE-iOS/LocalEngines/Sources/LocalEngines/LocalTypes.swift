@@ -37,8 +37,45 @@ public struct LocalOptions: Sendable {
     public var topP: Float
     /// KV cache length (prompt + reply).
     public var contextTokens: Int
-    public init(maxTokens: Int = 1024, temperature: Float = 0.7, topP: Float = 0.95, contextTokens: Int = 4096) {
+    /// Report how sure the model was of each token (LocalEvent.scores).
+    public var scores: Bool
+    public init(maxTokens: Int = 1024, temperature: Float = 0.7, topP: Float = 0.95, contextTokens: Int = 4096, scores: Bool = false) {
         self.maxTokens = maxTokens; self.temperature = temperature; self.topP = topP; self.contextTokens = contextTokens
+        self.scores = scores
+    }
+}
+
+/// How likely one written token was, before temperature, and the likeliest others there.
+public struct LocalTokenScore: Sendable, Equatable {
+    public var text: String
+    public var probability: Double
+    public var rivals: [(text: String, probability: Double)]
+    public init(text: String, probability: Double, rivals: [(text: String, probability: Double)]) {
+        self.text = text; self.probability = probability; self.rivals = rivals
+    }
+    public static func == (a: Self, b: Self) -> Bool {
+        a.text == b.text && a.probability == b.probability && a.rivals.elementsEqual(b.rivals, by: { $0 == $1 })
+    }
+
+    static let rivalCount = 5
+
+    /// The chosen token's probability and the likeliest others, from one row of logits.
+    static func read(_ logits: UnsafeBufferPointer<Float>, chosen: Int) -> (probability: Double, rivals: [(id: Int, probability: Double)])? {
+        guard logits.indices.contains(chosen) else { return nil }
+        var top: [(id: Int, value: Float)] = []
+        for i in logits.indices {
+            let v = logits[i]
+            if top.count > rivalCount, v <= top[top.count - 1].value { continue }
+            let at = top.firstIndex { $0.value < v } ?? top.count
+            top.insert((i, v), at: at)
+            if top.count > rivalCount + 1 { top.removeLast() }
+        }
+        guard let best = top.first?.value else { return nil }
+        var total = 0.0
+        for v in logits where v - best > -20 { total += Double(exp(v - best)) }
+        guard total > 0 else { return nil }
+        return (Double(exp(logits[chosen] - best)) / total,
+                top.filter { $0.id != chosen }.prefix(rivalCount).map { ($0.id, Double(exp($0.value - best)) / total) })
     }
 }
 
@@ -48,6 +85,8 @@ public enum LocalEvent: Sendable {
     case toolCall(LocalToolCall)
     /// At the end: prompt and reply token counts and decoding speed.
     case stats(promptTokens: Int, generatedTokens: Int, tokensPerSecond: Double)
+    /// At the end, when asked for: every token of the reply with its certainty.
+    case scores([LocalTokenScore])
 }
 
 public struct LocalEngineError: Error, LocalizedError, Sendable {

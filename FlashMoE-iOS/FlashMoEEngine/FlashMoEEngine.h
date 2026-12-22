@@ -151,6 +151,16 @@ int flashmoe_turn_count(FlashMoEContext *ctx);
 // Get a human-readable error string for the last error.
 const char *flashmoe_last_error(FlashMoEContext *ctx);
 
+// Turns on a certainty score for each token (off by default; under a millisecond each).
+void flashmoe_set_scores(FlashMoEContext *ctx, int on);
+
+// Inside a token callback: how likely the token just written was (0-1), returning how
+// many rivals flashmoe_rival can give, or -1 when there is no score.
+int flashmoe_token_score(FlashMoEContext *ctx, float *probability);
+
+// The i-th likeliest other token at that place (its text, and its probability).
+const char *flashmoe_rival(FlashMoEContext *ctx, int i, float *probability);
+
 // Qwen4: when set, continuation turns pre-fill an empty think block
 // ("<think></think>") so the model answers without reasoning.
 void flashmoe_set_reasoning_off(int off);

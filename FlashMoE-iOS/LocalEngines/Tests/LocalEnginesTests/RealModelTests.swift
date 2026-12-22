@@ -36,6 +36,7 @@ final class Collected: @unchecked Sendable {
     private(set) var tokensPerSecond = 0.0
     private(set) var promptTokens = 0
     private(set) var generated = 0
+    private(set) var scores: [LocalTokenScore] = []
 
     func add(_ e: LocalEvent) {
         lock.lock(); defer { lock.unlock() }
@@ -44,6 +45,7 @@ final class Collected: @unchecked Sendable {
         case .reasoning(let s): reasoning += s
         case .toolCall(let c): calls.append(c)
         case .stats(let p, let g, let tps): promptTokens = p; generated = g; tokensPerSecond = tps
+        case .scores(let s): scores = s
         }
     }
 
@@ -93,6 +95,35 @@ final class RealModelTests: XCTestCase {
         XCTAssertTrue(answer(c).contains("paris"), "MLX text answer should name Paris: \(c.summary)")
         XCTAssertGreaterThan(c.tokensPerSecond, 0)
         XCTAssertGreaterThan(pauses.count, 0, "MLX generation should call the background pause hook")
+    }
+
+    /// Certainty for every token: the words line up with the reply, the numbers make sense.
+    func checkScores(_ c: Collected, _ name: String) {
+        let s = c.scores
+        let sure = s.filter { $0.probability > 0.9 }.count
+        let split = s.filter { $0.probability < 0.6 }.prefix(4).map { "\($0.text)=\(String(format: "%.2f", $0.probability)) not \($0.rivals.first?.text ?? "-")" }
+        print("CHECK \(name) scores: \(s.count) tokens, \(sure) sure | \(split.joined(separator: "; "))")
+        XCTAssertGreaterThanOrEqual(s.count, max(1, c.generated - 2), "a score for every token")
+        for t in s {
+            XCTAssertTrue((0...1.0001).contains(t.probability), "\(t.text): \(t.probability)")
+            XCTAssertLessThanOrEqual(t.probability + t.rivals.reduce(0) { $0 + $1.probability }, 1.001, t.text)
+            XCTAssertEqual(t.rivals.count, LocalTokenScore.rivalCount)
+            // greedy: nothing was likelier than what it wrote
+            XCTAssertGreaterThanOrEqual(t.probability + 0.001, t.rivals.first?.probability ?? 0, t.text)
+        }
+        let written = s.map(\.text).joined()
+        let reply = c.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        XCTAssertTrue(written.contains(reply.suffix(20)), "“\(written.suffix(80))” should hold “\(reply.suffix(20))”")
+    }
+
+    func testMLXScores() async throws {
+        _ = try await mlxModel()
+        let c = Collected()
+        var o = Self.greedy; o.scores = true
+        try await MLXRunner.shared.generate(
+            [LocalMessage(role: "user", content: "In one sentence, when and where was Marie Curie born?")], tools: nil, options: o) { c.add($0) }
+        print("CHECK mlx certainty: \(c.summary)")
+        checkScores(c, "mlx")
     }
 
     func testMLXFollowUp() async throws {
@@ -175,6 +206,17 @@ final class RealModelTests: XCTestCase {
     }
 
     // MARK: GGUF
+
+    func testGGUFScores() async throws {
+        guard let path = env("LOCAL_GGUF_MODEL") else { throw XCTSkip("LOCAL_GGUF_MODEL is not set") }
+        try await LlamaRunner.shared.load(path, contextTokens: 4096)
+        let c = Collected()
+        var o = Self.greedy; o.scores = true
+        try await LlamaRunner.shared.generate(
+            [LocalMessage(role: "user", content: "In one sentence, when and where was Marie Curie born?")], options: o) { c.add($0) }
+        print("CHECK gguf certainty: \(c.summary)")
+        checkScores(c, "gguf")
+    }
 
     func testGGUFTextAndFollowUp() async throws {
         guard let path = env("LOCAL_GGUF_MODEL") else { throw XCTSkip("LOCAL_GGUF_MODEL is not set") }

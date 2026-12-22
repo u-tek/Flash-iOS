@@ -83,6 +83,18 @@ public enum DoubtFinder {
         }
     }
 
+    /// The tokens of the answer: those after the thinking. Empty when the reply never
+    /// left it.
+    public static func afterThinking(_ tokens: [TokenScore], startsInside: Bool) -> [TokenScore] {
+        var tail = "", cut: Int?
+        for (i, t) in tokens.enumerated() {
+            tail = String((tail + t.text).suffix(t.text.count + 8))
+            if tail.contains("</think>") { cut = i + 1; tail = "" }
+        }
+        if let cut { return Array(tokens[cut...]) }
+        return startsInside ? [] : tokens
+    }
+
     // MARK: Lining tokens up with the reply
 
     /// For each character of the reply, the token that wrote it (-1: unknown).

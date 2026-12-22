@@ -56,6 +56,7 @@ public enum Agent {
             if u.outputTokens > 0 { cur.outputTokens = u.outputTokens }
             msg.usage = cur
         case .speed(let s): msg.tokensPerSecond = s
+        case .doubts(let d): msg.doubts = d.isEmpty ? nil : d
         case .done: break
         }
     }

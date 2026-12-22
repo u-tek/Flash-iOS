@@ -38,6 +38,8 @@ static void FMEngineLog(NSString *format, ...) {
 // FlashMoEContext — wraps engine state for the public C API
 // ============================================================================
 
+#define FLASHMOE_RIVALS 5
+
 struct FlashMoEContext {
     // Lifecycle state
     int loaded;                    // 1 if a model is loaded
@@ -54,6 +56,13 @@ struct FlashMoEContext {
     KVCache **kv_caches;           // [num_layers] KV caches for full attention
     float *hidden;                 // [hidden_dim] working buffer
     float *logits;                 // [vocab_size] logits buffer
+
+    // How sure the last token was (flashmoe_set_scores)
+    int score_on;
+    float score_p;                 // probability of the token written, before temperature
+    int rival_count;
+    int rival_ids[FLASHMOE_RIVALS];
+    float rival_p[FLASHMOE_RIVALS];
     uint16_t *final_norm_w;        // pointer into wf (not owned)
     int K;                         // num experts per token
 
@@ -200,6 +209,49 @@ static int flashmoe_sample(const float *logits, int n) {
     float r = (float)arc4random_uniform(1u << 24) / (float)(1u << 24) * cum;
     for (int j = 0; j < keep; j++) { r -= prob[j]; if (r <= 0) return idx[j]; }
     return idx[keep - 1];
+}
+
+// How likely the token written was, and the likeliest others at that place. Plain
+// softmax over the whole vocabulary: no temperature, top-k or top-p.
+static void flashmoe_score(FlashMoEContext *ctx, int token) {
+    ctx->score_p = -1; ctx->rival_count = 0;
+    if (!ctx->score_on || token < 0 || token >= VOCAB_SIZE) return;
+    const float *l = ctx->logits;
+    const int want = FLASHMOE_RIVALS + 1;          // one of them is usually the token itself
+    float val[FLASHMOE_RIVALS + 1]; int idx[FLASHMOE_RIVALS + 1]; int m = 0;
+    for (int i = 0; i < VOCAB_SIZE; i++) {
+        float v = l[i];
+        if (m == want && v <= val[m - 1]) continue;
+        int j = (m < want) ? m++ : m - 1;
+        while (j > 0 && val[j - 1] < v) { val[j] = val[j - 1]; idx[j] = idx[j - 1]; j--; }
+        val[j] = v; idx[j] = i;
+    }
+    double total = 0;
+    for (int i = 0; i < VOCAB_SIZE; i++) {
+        float d = l[i] - val[0];
+        if (d > -20) total += expf(d);             // the rest can't add up to anything
+    }
+    if (!(total > 0)) return;
+    ctx->score_p = (float)(expf(l[token] - val[0]) / total);
+    for (int j = 0; j < m && ctx->rival_count < FLASHMOE_RIVALS; j++) {
+        if (idx[j] == token) continue;
+        ctx->rival_ids[ctx->rival_count] = idx[j];
+        ctx->rival_p[ctx->rival_count++] = (float)(expf(val[j] - val[0]) / total);
+    }
+}
+
+void flashmoe_set_scores(FlashMoEContext *ctx, int on) { if (ctx) ctx->score_on = on; }
+
+int flashmoe_token_score(FlashMoEContext *ctx, float *probability) {
+    if (!ctx || ctx->score_p < 0) return -1;
+    if (probability) *probability = ctx->score_p;
+    return ctx->rival_count;
+}
+
+const char *flashmoe_rival(FlashMoEContext *ctx, int i, float *probability) {
+    if (!ctx || i < 0 || i >= ctx->rival_count) return NULL;
+    if (probability) *probability = ctx->rival_p[i];
+    return decode_token(ctx->vocab, ctx->rival_ids[i]);
 }
 
 // ============================================================================
@@ -1134,6 +1186,7 @@ int flashmoe_generate(
 
         lm_head_forward(ctx->wf, ctx->hidden, ctx->logits);
         int next_token = flashmoe_sample(ctx->logits, VOCAB_SIZE);
+        flashmoe_score(ctx, next_token);
 
         ctx->ttft_ms = now_ms() - t0;
         ctx->tokens_generated = 1;
@@ -1206,6 +1259,7 @@ int flashmoe_generate(
 
             lm_head_forward(ctx->wf, ctx->hidden, ctx->logits);
             next_token = flashmoe_sample(ctx->logits, VOCAB_SIZE);
+            flashmoe_score(ctx, next_token);
 
             // Think budget: force end thinking
             if (in_think && g_think_budget > 0 && think_tokens >= g_think_budget) {
@@ -1405,6 +1459,7 @@ static int flashmoe_generate_continuation_impl(
 
         lm_head_forward(ctx->wf, ctx->hidden, ctx->logits);
         int next_token = flashmoe_sample(ctx->logits, VOCAB_SIZE);
+        flashmoe_score(ctx, next_token);
 
         ctx->ttft_ms = now_ms() - t0;
         ctx->tokens_generated = 1;
@@ -1466,6 +1521,7 @@ static int flashmoe_generate_continuation_impl(
 
             lm_head_forward(ctx->wf, ctx->hidden, ctx->logits);
             next_token = flashmoe_sample(ctx->logits, VOCAB_SIZE);
+            flashmoe_score(ctx, next_token);
 
             if (in_think && g_think_budget > 0 && think_tokens >= g_think_budget) {
                 next_token = THINK_END_TOKEN;

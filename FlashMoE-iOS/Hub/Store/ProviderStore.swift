@@ -142,6 +142,12 @@ enum HubSettings {
     static let reasoningKey = "hub.reasoning"
     static let maxTokensKey = "hub.maxTokens"
     static let localToolsKey = "hub.localTools"
+    static let showDoubtKey = "hub.showDoubt"
+
+    /// Mark the names, dates and numbers an on-device model wasn't sure of.
+    static var showDoubt: Bool {
+        UserDefaults.standard.object(forKey: showDoubtKey) as? Bool ?? true
+    }
 
     /// Whether on-device models get the tools too (costs context and prefill time).
     static var localTools: Bool {

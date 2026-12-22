@@ -100,6 +100,8 @@ final class LocalEngineProvider: ChatProvider, @unchecked Sendable {
 
         var events: [ChatEvent] = []
         var count = 0
+        var scores: [TokenScore] = []
+        engine.setScores(HubSettings.showDoubt)
         func generate(_ stream: AsyncStream<GenerationToken>) async {
             var splitter = ThinkSplitter(startInside: format.startsInsideThink)
             var parser = QwenToolCallParser(tools: request.tools)
@@ -108,6 +110,7 @@ final class LocalEngineProvider: ChatProvider, @unchecked Sendable {
                 if Task.isCancelled { break }
                 if tok.tokensGenerated < 0 { ModelActivity.prefill(tok.text); continue }   // prefill progress
                 count = tok.tokensGenerated
+                if let s = tok.score { scores.append(s) }
                 let clean = tok.text
                     .replacingOccurrences(of: "<|im_end|>", with: "")
                     .replacingOccurrences(of: "<|im_start|>", with: "")
@@ -143,6 +146,10 @@ final class LocalEngineProvider: ChatProvider, @unchecked Sendable {
         // The KV cache now holds the conversation plus this reply.
         var reply = Message(role: .assistant, parts: [])
         for ev in events { Agent.apply(ev, to: &reply, saveImage: { _, _ in nil }) }
+        if !scores.isEmpty {
+            let answer = DoubtFinder.afterThinking(scores, startsInside: format.startsInsideThink)
+            continuation.yield(.doubts(DoubtFinder.find(in: reply.text, tokens: answer)))
+        }
         if !Task.isCancelled { LocalKVState.fingerprint = LocalKVState.fingerprint(request.messages + [reply], format: format) }
         let calledTools = events.contains { if case .toolCall = $0 { return true }; return false }
         continuation.yield(.done(Task.isCancelled ? .cancelled

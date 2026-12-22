@@ -52,6 +52,13 @@ final class DoubtTests: XCTestCase {
         XCTAssertEqual(d.map(\.text), ["21"])
     }
 
+    func testAfterThinking() {
+        let a = [t("hm 7"), t("</"), t("think"), t(">"), t("\n\n"), t("Seven")]
+        XCTAssertEqual(DoubtFinder.afterThinking(a, startsInside: true).map(\.text), ["\n\n", "Seven"])
+        XCTAssertEqual(DoubtFinder.afterThinking([t("hm")], startsInside: true), [])
+        XCTAssertEqual(DoubtFinder.afterThinking([t("Hi")], startsInside: false).count, 1)
+    }
+
     func testRangesInShownText() {
         let d = [Doubt(text: "21", occurrence: 1, confidence: 0.5, nearly: [], sentence: "")]
         let shown = "21 cats and 21 dogs and 21 birds"

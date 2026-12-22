@@ -220,10 +220,12 @@ public actor LlamaRunner {
 
         var pending: [UInt8] = []
         var generated = 0
+        var scores: [LocalTokenScore] = []
         let start = Date()
         while generated < options.maxTokens, cached.count < nCtx - 1, !Task.isCancelled {
             let tok = llama_sampler_sample(smpl, ctx, -1)
             if llama_vocab_is_eog(vocab, tok) { break }
+            if options.scores, let s = score(tok, ctx: ctx, vocab: vocab) { scores.append(s) }
             emit(tok, vocab: vocab, pending: &pending, out: out)
             generated += 1
             LocalEngineHooks.pausePoint()
@@ -233,19 +235,35 @@ public actor LlamaRunner {
         }
         if !pending.isEmpty { out.text(String(decoding: pending, as: UTF8.self)) }
         out.finish()
+        if options.scores { onEvent(.scores(scores)) }
         let secs = Date().timeIntervalSince(start)
         onEvent(.stats(promptTokens: tokens.count, generatedTokens: generated,
                        tokensPerSecond: secs > 0 ? Double(generated) / secs : 0))
     }
 
-    private func emit(_ tok: llama_token, vocab: OpaquePointer, pending: inout [UInt8], out: Output) {
+    /// How sure the model was of the token just sampled (the logits are still those it
+    /// was sampled from).
+    private func score(_ tok: llama_token, ctx: OpaquePointer, vocab: OpaquePointer) -> LocalTokenScore? {
+        guard let row = llama_get_logits_ith(ctx, -1),
+              let r = LocalTokenScore.read(UnsafeBufferPointer(start: row, count: Int(llama_vocab_n_tokens(vocab))), chosen: Int(tok)) else { return nil }
+        // special tokens as text, so the end of the thinking can be found
+        func text(_ t: llama_token) -> String { String(decoding: Self.piece(t, vocab: vocab, special: true), as: UTF8.self) }
+        return LocalTokenScore(text: text(tok), probability: r.probability,
+                               rivals: r.rivals.map { (text(llama_token($0.id)), $0.probability) })
+    }
+
+    private static func piece(_ tok: llama_token, vocab: OpaquePointer, special: Bool) -> [UInt8] {
         var buf = [CChar](repeating: 0, count: 64)
-        var n = llama_token_to_piece(vocab, tok, &buf, Int32(buf.count), 0, false)
+        var n = llama_token_to_piece(vocab, tok, &buf, Int32(buf.count), 0, special)
         if n < 0 {
             buf = [CChar](repeating: 0, count: Int(-n))
-            n = llama_token_to_piece(vocab, tok, &buf, Int32(buf.count), 0, false)
+            n = llama_token_to_piece(vocab, tok, &buf, Int32(buf.count), 0, special)
         }
-        pending += buf.prefix(Int(max(0, n))).map { UInt8(bitPattern: $0) }
+        return buf.prefix(Int(max(0, n))).map { UInt8(bitPattern: $0) }
+    }
+
+    private func emit(_ tok: llama_token, vocab: OpaquePointer, pending: inout [UInt8], out: Output) {
+        pending += Self.piece(tok, vocab: vocab, special: false)
         let text = Self.takeCompleteUTF8(&pending)
         if !text.isEmpty { out.text(text) }
     }
@@ -432,10 +450,12 @@ public actor LlamaRunner {
         defer { llama_batch_free(batch) }
         var pending: [UInt8] = []
         var generated = 0
+        var scores: [LocalTokenScore] = []
         let start = Date()
         while generated < options.maxTokens, Int(nPast) < nCtx - 1, !Task.isCancelled {
             let tok = llama_sampler_sample(smpl, ctx, -1)
             if llama_vocab_is_eog(vocab, tok) { break }
+            if options.scores, let s = score(tok, ctx: ctx, vocab: vocab) { scores.append(s) }
             emit(tok, vocab: vocab, pending: &pending, out: out)
             generated += 1
             LocalEngineHooks.pausePoint()
@@ -455,6 +475,7 @@ public actor LlamaRunner {
         // the reply isn't one of the prompt's chunks: the next prompt's last chunk replaces it
         if !pending.isEmpty { out.text(String(decoding: pending, as: UTF8.self)) }
         out.finish()
+        if options.scores { out.onEvent(.scores(scores)) }
         let secs = Date().timeIntervalSince(start)
         out.onEvent(.stats(promptTokens: promptTokens, generatedTokens: generated,
                        tokensPerSecond: secs > 0 ? Double(generated) / secs : 0))
