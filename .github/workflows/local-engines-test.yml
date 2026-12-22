@@ -17,14 +17,16 @@ concurrency:
 
 jobs:
   test:
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - name: Xcode
         run: |
-          x=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          # the same Xcode the app is built with; its Metal compiler is a separate download
+          x=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | grep -viE 'beta|release_candidate|_rc' | sort -V | tail -1)
           if [ -n "$x" ]; then sudo xcode-select -s "$x"; fi
+          xcodebuild -downloadComponent MetalToolchain || true
           xcodebuild -version
       - name: Models
         run: |
