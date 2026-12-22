@@ -71,14 +71,14 @@ enum ImageServers {
         for (kind, port, path) in candidates {
             let base = "http://\(h):\(port)"
             let label = kind == .webui ? "Stable Diffusion WebUI" : "ComfyUI"
-            if all.contains(where: { $0.baseURL == base }) { lines.append("\(label): already added."); continue }
+            if all.contains(where: { $0.baseURL == base }) { lines.append("\(label): already added"); continue }
             guard let url = URL(string: base + path) else { continue }
             let answer = try? await probe.data(from: url)
             guard (answer?.1 as? HTTPURLResponse)?.statusCode == 200 else {
-                lines.append("\(label): not found."); continue
+                lines.append("\(label): not found. Start it with \(kind == .webui ? "--api --listen" : "--listen")."); continue
             }
             update(ImageServer(name: "\(computer) · \(label)", kind: kind, baseURL: base))
-            lines.append("\(label): added. Pick it under Settings → Tools → Images.")
+            lines.append("\(label): added")
         }
         return lines
     }

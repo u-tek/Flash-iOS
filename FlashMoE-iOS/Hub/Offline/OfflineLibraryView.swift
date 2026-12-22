@@ -20,7 +20,7 @@ struct OfflineLibraryView: View {
             }
             Section {
                 if library.books.isEmpty {
-                    Text(library.scanning ? "Looking for libraries…" : "Nothing yet. Get Wikipedia below: it lets Answers and the chat look things up with no internet.")
+                    Text(library.scanning ? "Looking…" : "None yet")
                         .font(Theme.Typography.secondary).foregroundStyle(.secondary)
                 }
                 ForEach(library.books) { b in
@@ -30,20 +30,16 @@ struct OfflineLibraryView: View {
                 .onDelete { idx in for i in idx { library.delete(library.books[i]) } }
             } header: {
                 Text("On this phone")
-            } footer: {
-                Text("Switched-on libraries are searched by Answers (Offline focus) and by the chat's offline lookup tool. Swipe to delete.")
             }
             Section {
                 NavigationLink { SurvivalKitView() } label: {
-                    Label("Survival kit: medicine, water, food, repair, Wikipedia", systemImage: "cross.case")
+                    Label("Survival kit", systemImage: "cross.case")
                 }
                 NavigationLink { KiwixCatalogView() } label: {
                     Label("Get Wikipedia and more", systemImage: "arrow.down.circle")
                 }
                 Button { importing = true } label: { Label("Import a .zim file", systemImage: "square.and.arrow.down") }
                 if let importError { ErrorNotice(text: importError) }
-            } footer: {
-                Text("Big files are quicker over a cable: on your PC open Apple Devices (or iTunes), pick your iPhone → Files → Flash-MoE and drop the .zim file in. Then pull down here to refresh.")
             }
         }
         .navigationTitle("Offline library")
@@ -80,9 +76,6 @@ private struct BookRow: View {
                 VStack(alignment: .leading, spacing: Theme.Space.xs) {
                     Text(book.title).font(Theme.Typography.body).foregroundStyle(.primary)
                     Text(details).font(Theme.Typography.meta).foregroundStyle(.secondary)
-                    if !book.summary.isEmpty {
-                        Text(book.summary).font(Theme.Typography.meta).foregroundStyle(.secondary).lineLimit(2)
-                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -165,10 +158,6 @@ struct KiwixCatalogView: View {
                     }
                 }
                 Toggle("All languages", isOn: $allLanguages)
-            } footer: {
-                if category == .wikipedia {
-                    Text("“Introductions only” is the smallest and is enough for most answers. “Full text, no pictures” gives the most detail. Downloads use Wi-Fi and keep going in the background.")
-                }
             }
             if downloader.book != nil {
                 Section("Downloading") { DownloadProgressRow(downloader: downloader) }
@@ -187,7 +176,7 @@ struct KiwixCatalogView: View {
             }
         }
         .navigationTitle("Kiwix library")
-        .searchable(text: $query, prompt: "Search, e.g. medicine, chemistry, travel")
+        .searchable(text: $query, prompt: "Search")
         .task(id: key) { await load() }
     }
 

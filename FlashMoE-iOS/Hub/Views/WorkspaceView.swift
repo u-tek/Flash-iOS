@@ -44,7 +44,7 @@ struct WorkspaceView: View {
         }
         .overlay {
             if items.isEmpty {
-                NothingYet("Files the AI writes, and files you add with +, show up here. They're also in the Files app.")
+                NothingYet("No files yet")
             }
         }
         .toolbar {

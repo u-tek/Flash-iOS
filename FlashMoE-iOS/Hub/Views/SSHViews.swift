@@ -9,7 +9,7 @@ import HubKit
 struct SSHHostsView: View {
     @State private var hosts: [SSHHost] = SSHHosts.all
     @State private var askFirst = SSHHosts.askFirst
-    @State private var copied = false
+    @State private var copied: String?
 
     var body: some View {
         Form {
@@ -27,35 +27,26 @@ struct SSHHostsView: View {
                     }
                 }
                 NavigationLink { SSHHostEditor(host: nil) } label: { Label("Add computer", systemImage: "plus") }
-            } footer: {
-                Text("The AI can run commands on these computers with the ssh_run tool (turn it on in Tools). Tap one to open a console (its ⚙︎ button edits it). Swipe to delete.")
             }
             Section {
                 Toggle("Ask before each command", isOn: $askFirst)
                     .onChange(of: askFirst) { UserDefaults.standard.set(askFirst, forKey: SSHHosts.askKey) }
-            } footer: {
-                Text("Turning this off lets the AI run commands without asking. Only do that for a computer you don't mind it changing.")
             }
-            Section {
-                Text(SSH.devicePublicKey).font(.caption.monospaced()).textSelection(.enabled).lineLimit(3)
-                Button(copied ? "Copied" : "Copy key", systemImage: copied ? "checkmark" : "doc.on.doc") {
-                    UIPasteboard.general.string = SSH.devicePublicKey; copied = true
-                }
-            } header: { Text("This iPhone's key") } footer: {
-                Text("To log in without a password, add this line to the computer's authorized keys: ~/.ssh/authorized_keys on Mac and Linux; on Windows, C:\\Users\\you\\.ssh\\authorized_keys, or C:\\ProgramData\\ssh\\administrators_authorized_keys if your account is an administrator.")
-            }
-            Section("Setting up a Windows PC") {
-                Text("""
-                1. Settings → System → Optional features → View features → add "OpenSSH Server".
-                2. Open PowerShell as administrator and run:
-                   Start-Service sshd; Set-Service sshd -StartupType Automatic
-                3. Add it here with the PC's IP address (Settings → Network & internet → Wi-Fi → Hardware properties → IPv4 address), your Windows user name and password.
-                Away from home, install Tailscale on both the PC and this iPhone and use the PC's Tailscale name.
-                """).font(.callout)
+            Section("Let this iPhone in") {
+                copyButton("Copy Windows command", SSHSetup.windows(key: SSH.devicePublicKey))
+                copyButton("Copy Mac or Linux command", SSHSetup.unix(key: SSH.devicePublicKey))
+                copyButton("Copy key", SSH.devicePublicKey)
             }
         }
         .navigationTitle("Computers")
         .onAppear { hosts = SSHHosts.all }
+    }
+
+    private func copyButton(_ title: String, _ text: String) -> some View {
+        Button(title, systemImage: copied == title ? "checkmark" : "doc.on.doc") {
+            UIPasteboard.general.string = text
+            copied = title
+        }
     }
 }
 
@@ -100,8 +91,6 @@ struct SSHHostEditor: View {
                 if !host.useKey {
                     SecureField(hasPassword ? "Replace password (saved)" : "Password", text: $password)
                 }
-            } footer: {
-                if host.useKey { Text("Add this iPhone's key to the computer first (see Computers).") }
             }
             Section {
                 Button(testing ? "Testing…" : "Test connection") { Task { await test() } }
@@ -113,13 +102,11 @@ struct SSHHostEditor: View {
                     LabeledContent("Identity", value: SSH.fingerprint(k)).font(.caption.monospaced())
                     Button("Forget identity", role: .destructive) { host.hostKey = nil }
                 }
-            } footer: {
-                Text("The computer's identity is remembered at the first connection; if it ever changes, the app refuses to connect.")
             }
             Section {
                 Button(finding ? "Looking…" : "Find LM Studio or Ollama") { Task { await findServers() } }
                     .disabled(host.host.isEmpty || finding)
-                Button(finding ? "Looking…" : "Find image servers (Stable Diffusion, ComfyUI)") {
+                Button(finding ? "Looking…" : "Find image servers") {
                     Task {
                         finding = true
                         found = await ImageServers.find(host: host.host, computer: host.name).joined(separator: "\n")
@@ -128,9 +115,7 @@ struct SSHHostEditor: View {
                 }
                 .disabled(host.host.isEmpty || finding)
                 if let found { Text(found).font(.callout).foregroundStyle(.secondary) }
-            } header: { Text("AI models on this computer") } footer: {
-                Text("Run bigger models on the computer and chat with them from here. In LM Studio, turn on Serve on Local Network in the Developer tab's server settings. For Ollama, set the OLLAMA_HOST environment variable to 0.0.0.0 and restart it. For images, start Stable Diffusion WebUI or Forge with --api --listen, or ComfyUI with --listen 0.0.0.0. Allow them through the firewall if asked.")
-            }
+            } header: { Text("AI models on this computer") }
         }
         .navigationTitle(isNew ? "Add computer" : host.name)
         .toolbar {
@@ -158,14 +143,14 @@ struct SSHHostEditor: View {
         var lines: [String] = []
         for (label, port) in [("LM Studio", 1234), ("Ollama", 11434)] {
             let base = "http://\(host.host.trimmingCharacters(in: .whitespaces)):\(port)/v1"
-            if providers.cloudProviders.contains(where: { $0.baseURL == base }) { lines.append("\(label): already added."); continue }
+            if providers.cloudProviders.contains(where: { $0.baseURL == base }) { lines.append("\(label): already added"); continue }
             var cfg = ProviderConfig(kind: .openAICompatible, name: "\(host.name) · \(label)", baseURL: base, needsKey: false)
             do {
                 cfg.models = try await ModelLister.list(cfg, apiKey: nil, session: session)
                 providers.add(cfg, apiKey: nil)
-                lines.append("\(label): added, \(cfg.models.count) model\(cfg.models.count == 1 ? "" : "s"). Pick one from the model menu in a chat.")
+                lines.append("\(label): added, \(cfg.models.count) model\(cfg.models.count == 1 ? "" : "s")")
             } catch {
-                lines.append("\(label): not found.")
+                lines.append(label == "Ollama" ? "Ollama: not found. Set OLLAMA_HOST to 0.0.0.0 on the computer." : "LM Studio: not found. Turn on Serve on Local Network in it.")
             }
         }
         found = lines.joined(separator: "\n")
@@ -210,10 +195,6 @@ struct SSHConsoleView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 12) {
-                        if log.isEmpty {
-                            Text("Each command runs in a fresh shell in your home folder. Chain steps with &&.")
-                                .font(.callout).foregroundStyle(.secondary).padding(.top, 8)
-                        }
                         ForEach(log) { e in
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("$ " + e.command).bold()

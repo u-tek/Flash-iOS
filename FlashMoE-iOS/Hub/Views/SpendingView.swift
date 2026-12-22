@@ -90,7 +90,7 @@ struct SpendingView: View {
             if let budget, budget > 0 {
                 ProgressLine(value: min(1, usd / budget), color: usd >= budget ? Theme.Palette.danger : Theme.Palette.text)
                     .padding(.vertical, Theme.Space.s)
-                Text("of your \(Self.short(budget)) budget, \(replies)")
+                Text("of \(Self.short(budget)), \(replies)")
                     .font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
             } else {
                 Text(replies).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
@@ -135,7 +135,7 @@ struct SpendingView: View {
             let models = ledger.byModel(list)
             if !models.isEmpty {
                 VStack(alignment: .leading, spacing: Theme.Space.m) {
-                    Heading(title: "Models", note: "Tap to set a price")
+                    Heading(title: "Models")
                     VStack(spacing: 0) {
                         ForEach(models) { g in
                             Button { editing = g } label: {
@@ -163,20 +163,16 @@ struct SpendingView: View {
                     budgetEdited = true
                 }
                 .onChange(of: typingBudget) { _, typing in if !typing { budgetDone() } }
-                Text("You get a notification at 80% and at 100%.").font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary)
             }
             VStack(alignment: .leading, spacing: Theme.Space.m) {
                 HStack {
-                    Text(ledger.book.fetched.map { "Prices from \($0.formatted(.relative(presentation: .named)))" } ?? "Prices not loaded yet")
+                    Text(ledger.book.fetched.map { "Estimate, prices from \($0.formatted(.relative(presentation: .named)))" } ?? "Prices not loaded yet")
                         .font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
                     Spacer()
                     Button(ledger.refreshing ? "Updating" : "Update") { Task { await ledger.refreshPrices(force: true) } }
                         .disabled(ledger.refreshing)
                 }
                 if let e = ledger.refreshError { ErrorNotice(text: e) }
-                Text("An estimate from token counts and OpenRouter's price list. Your provider's bill can differ a little. Pictures and web search fees aren't counted.")
-                    .font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
                 if !ledger.entries.isEmpty {
                     Button("Clear spending history", role: .destructive) { confirmReset = true }
                         .padding(.top, Theme.Space.s)
@@ -207,7 +203,7 @@ private struct DayBars: View {
         let pick = selected.flatMap { s in days.first { Calendar.current.isDate($0.day, inSameDayAs: s) } }
         VStack(alignment: .leading, spacing: Theme.Space.l) {
             Heading(title: "Last 14 days",
-                    note: pick.map { "\($0.day.formatted(.dateTime.day().month(.abbreviated))), \(SpendLedger.money($0.usd))" } ?? "Tap a day")
+                    note: pick.map { "\($0.day.formatted(.dateTime.day().month(.abbreviated))), \(SpendLedger.money($0.usd))" })
             VStack(spacing: Theme.Space.s) {
                 Chart(days) { d in
                     BarMark(x: .value("Day", d.day, unit: .day), y: .value("Spent", d.usd), width: .ratio(0.82))
@@ -251,9 +247,7 @@ private struct PriceEditor: View {
                     LabeledContent("Output, $ per 1M tokens") {
                         TextField("0.00", text: $output).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
                     }
-                } header: { Text(group.title) } footer: {
-                    Text("Find these on the provider's pricing page. The model's past replies are repriced too.")
-                }
+                } header: { Text(group.title) }
                 if let id = group.providerId, let m = group.model, ledger.override(providerId: id, model: m) != nil {
                     Section {
                         Button("Use the OpenRouter price") {

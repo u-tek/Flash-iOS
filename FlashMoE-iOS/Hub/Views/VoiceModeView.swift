@@ -460,7 +460,7 @@ struct VoiceModeView: View {
 
     private var hint: String {
         switch phase {
-        case .listening: return session?.heard.isEmpty == false ? "Tap to send now" : "Talk, or tap to stop"
+        case .listening: return session?.heard.isEmpty == false ? "Tap to send" : ""
         case .thinking, .speaking: return "Tap to interrupt"
         case .starting, .stopped: return ""
         }
@@ -470,7 +470,6 @@ struct VoiceModeView: View {
         guard let s = session else { return "" }
         switch s.phase {
         case .listening:
-            if s.heard.isEmpty { return s.cameraOn ? "Ask about what the camera sees." : "It sends when you stop talking." }
             return s.heard
         case .thinking:
             return s.heard.isEmpty ? (runner.status ?? "") : s.heard

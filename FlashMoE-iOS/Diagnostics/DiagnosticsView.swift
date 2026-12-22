@@ -79,7 +79,7 @@ struct DiagnosticsView: View {
                 Text("GB").font(.system(size: 24, weight: .light)).foregroundStyle(Theme.Palette.textSecondary)
             }
             .foregroundStyle(Theme.Palette.text)
-            Text(String(format: "free of %.1f GB for this app", m.limitMB / 1024))
+            Text(String(format: "free of %.1f GB", m.limitMB / 1024))
                 .font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
         }
         .accessibilityElement(children: .combine)
@@ -150,7 +150,7 @@ struct DiagnosticsView: View {
             if diag.benchmarkRunning {
                 StatusLine(text: diag.benchmarkProgress.isEmpty ? "Starting" : diag.benchmarkProgress, color: Theme.Glows.writing.a)
             } else if engine.state != .ready, !UIDemo.isOn {
-                Text("The test needs a Qwen model loaded.").font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
+                Text("Needs a Qwen model").font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
             }
         }
         .animation(Theme.Motion.quick, value: diag.benchmarkRunning)
@@ -290,9 +290,6 @@ struct DiagnosticsDetails: View {
                 }
             } header: {
                 Text("Benchmark")
-            } footer: {
-                Text(engine.state == .ready ? "Runs a fixed prompt and measures decode speed and memory."
-                                            : "Load a model first (Models list).")
             }
 
             Section("Errors") {

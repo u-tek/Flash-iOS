@@ -9,18 +9,16 @@ import HubKit
 struct LeaderboardView: View {
     @Environment(ConversationStore.self) private var store
     @State private var ratings = ModelRatings.shared
-    @State private var sort: Sort = .liked
-    @State private var confirmReset = false
+    @State private var sort: Sort = .used
 
     enum Sort: String, CaseIterable, Identifiable {
-        case liked = "Liked", speed = "Speed", used = "Most used", cost = "Cost"
+        case used = "Most used", speed = "Speed", cost = "Cost"
         var id: String { rawValue }
     }
 
     private var rows: [ModelRatings.Row] {
         let all = ratings.leaderboard(conversations: store.conversations, spend: SpendLedger.shared.entries)
         switch sort {
-        case .liked: return all.sorted { ($0.score, $0.answers) > ($1.score, $1.answers) }
         case .speed: return all.sorted { ($0.speed ?? -1) > ($1.speed ?? -1) }
         case .used: return all.sorted { $0.answers > $1.answers }
         case .cost:
@@ -40,13 +38,10 @@ struct LeaderboardView: View {
                 .pickerStyle(.segmented)
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
-            } footer: {
-                Text("Built from your thumbs up and down on answers, how often you tapped Regenerate, and the speed, tokens and cost recorded with each answer. Nothing leaves your phone.")
             }
 
             if list.isEmpty {
-                ContentUnavailableView("No answers yet", systemImage: "trophy",
-                                       description: Text("Chat with a few models, then rate answers with the thumbs under each one."))
+                ContentUnavailableView("No answers yet", systemImage: "trophy")
             }
 
             Section {
@@ -55,18 +50,8 @@ struct LeaderboardView: View {
                 }
             }
 
-            if !list.isEmpty {
-                Section {
-                    Button("Clear ratings", role: .destructive) { confirmReset = true }
-                } footer: {
-                    Text("Removes your thumbs and Regenerate counts. Speed and usage come from your chats and stay.")
-                }
-            }
         }
         .navigationTitle("Your leaderboard")
-        .confirmationDialog("Clear all ratings?", isPresented: $confirmReset, titleVisibility: .visible) {
-            Button("Clear ratings", role: .destructive) { ratings.reset() }
-        }
     }
 }
 
@@ -82,10 +67,6 @@ private struct LeaderboardRow: View {
             VStack(alignment: .leading, spacing: Theme.Space.xs) {
                 Text(row.model).font(.headline).lineLimit(1)
                 HStack(spacing: Theme.Space.m) {
-                    if row.up + row.down > 0 {
-                        Label("\(row.up)", systemImage: "hand.thumbsup")
-                        Label("\(row.down)", systemImage: "hand.thumbsdown")
-                    }
                     if row.redos > 0 { Label("\(row.redos)", systemImage: "arrow.clockwise") }
                     if let s = row.speed { Text(String(format: "%.1f tok/s", s)) }
                 }
@@ -98,11 +79,6 @@ private struct LeaderboardRow: View {
                 .font(Theme.Typography.meta).foregroundStyle(.tertiary)
             }
             Spacer(minLength: 0)
-            if let liked = row.liked {
-                Text("\(Int((liked * 100).rounded()))%")
-                    .font(.callout.weight(.semibold)).monospacedDigit()
-                    .accessibilityLabel("\(Int((liked * 100).rounded())) percent liked")
-            }
         }
         .padding(.vertical, Theme.Space.xs)
         .accessibilityElement(children: .combine)

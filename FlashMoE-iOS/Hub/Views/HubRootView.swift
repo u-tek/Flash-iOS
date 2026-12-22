@@ -63,7 +63,7 @@ struct ChatListView: View {
         .screenBackground()
         .overlay {
             if filtered.isEmpty && search.isEmpty && (currentProject != nil || projects.projects.isEmpty) {
-                Text("Your searches and chats show up here.").font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
+                Text("No chats yet").font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
@@ -98,7 +98,7 @@ struct ChatListView: View {
                 Task { try? await Task.sleep(for: .milliseconds(450)); editingProject = p.id }
             }
             Button("Cancel", role: .cancel) {}
-        } message: { Text("A project keeps related chats together, with shared instructions and files.") }
+        }
         .alert("Rename chat", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Title", text: $renameText)
             Button("Save") { if let c = renaming { store.update(c.id, touch: false) { $0.title = renameText } }; renaming = nil }

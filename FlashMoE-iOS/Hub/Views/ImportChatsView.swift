@@ -20,16 +20,10 @@ struct ImportChatsView: View {
                 if working { HStack { ProgressView(); Text("Importing…").foregroundStyle(.secondary) } }
                 if let result { Label(result, systemImage: "checkmark.circle.fill").foregroundStyle(Theme.Palette.fitGood) }
                 if let error { ErrorNotice(text: error) }
-            } footer: {
-                Text("Pick the .zip exactly as you downloaded it, or the conversations.json inside. Chats you imported before are skipped, so importing a newer export only adds what's new.")
             }
-            Section("From ChatGPT") {
-                Text("chatgpt.com → your name → Settings → Data controls → Export data. You get an email with a link to a .zip; download it to Files.")
-                    .font(Theme.Typography.secondary)
-            }
-            Section("From Claude") {
-                Text("claude.ai → Settings → Privacy → Export data. You get an email with a link to a .zip; download it to Files.")
-                    .font(Theme.Typography.secondary)
+            Section("Get an export file") {
+                Link("ChatGPT", destination: URL(string: "https://chatgpt.com/#settings/DataControls")!)
+                Link("Claude", destination: URL(string: "https://claude.ai/settings/data-privacy-controls")!)
             }
         }
         .navigationTitle("Import chats")
@@ -45,8 +39,8 @@ struct ImportChatsView: View {
                 do {
                     let o = try await ChatImport.run(url, into: store)
                     result = o.added == 0 && o.skipped > 0
-                        ? "Nothing new: all \(o.skipped) \(o.source) chats were imported before."
-                        : "Imported \(o.added) chats from \(o.source)." + (o.skipped > 0 ? " \(o.skipped) were already here." : "")
+                        ? "Nothing new"
+                        : "\(o.added) chats added"
                 } catch {
                     self.error = error.localizedDescription
                 }

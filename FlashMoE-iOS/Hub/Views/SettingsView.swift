@@ -24,6 +24,11 @@ struct SettingsView: View {
     @AppStorage("hub.liveActivity") private var liveActivity = true
     @State private var confirmDeleteAll = false
 
+    private static var version: String {
+        let info = Bundle.main
+        return "\(info.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?") (\(info.object(forInfoDictionaryKey: "FMGitSHA") as? String ?? "dev"))"
+    }
+
     var body: some View {
         PageStack(own: standalone) {
             Form {
@@ -39,7 +44,7 @@ struct SettingsView: View {
                     }
                     NavigationLink { LeaderboardView() } label: { SettingsLabel("Model leaderboard", "trophy") }
                 }
-                SettingsGroup(title: "On your phone", note: "Tools let these models search the web, run code and use the browser. They take a few seconds longer to start.") {
+                SettingsGroup(title: "On your phone") {
                     NavigationLink { ModelListView() } label: {
                         SettingsLabel("Models", "iphone", value: providers.localModels.isEmpty ? nil : "\(providers.localModels.count)")
                     }
@@ -57,7 +62,7 @@ struct SettingsView: View {
                     NavigationLink { StyleView() } label: { SettingsLabel("Your model", "pencil.line", value: MyStyle.shared.trained == nil ? nil : "Learned") }
                     SettingsLabel("Apple Intelligence", "apple.intelligence", value: AppleIntelligence.unavailableReason == nil ? "On" : "Off")
                 }
-                SettingsGroup(title: "What it can do", note: "Provider web search is used only when no app tools are on, and may cost extra.") {
+                SettingsGroup(title: "What it can do") {
                     NavigationLink { ToolsSettingsView() } label: { SettingsLabel("Tools", "wrench.and.screwdriver") }
                     NavigationLink { MCPSettingsView() } label: { SettingsLabel("MCP servers", "puzzlepiece.extension") }
                     NavigationLink { SSHHostsView() } label: { SettingsLabel("Computers", "desktopcomputer") }
@@ -67,9 +72,9 @@ struct SettingsView: View {
                     NavigationLink { VoiceSettingsView() } label: { SettingsLabel("Voice", "waveform") }
                     NavigationLink { PhotoSearchView() } label: { SettingsLabel("Photo search", "photo.badge.magnifyingglass") }
                     NavigationLink { PrivacyShieldView() } label: { SettingsLabel("Privacy shield", "checkmark.shield") }
-                    Toggle(isOn: $nativeSearch) { SettingsLabel("Provider web search", "globe") }
+                    Toggle(isOn: $nativeSearch) { SettingsLabel("Paid web search", "globe") }
                 }
-                SettingsGroup(title: "Chats", note: "Reasoning only works with models that support it.") {
+                SettingsGroup(title: "Chats") {
                     TextField("Instructions for every chat", text: $systemPrompt, axis: .vertical).lineLimit(1...8)
                     Picker(selection: $reasoning) {
                         Text("Model default").tag("default")
@@ -93,12 +98,13 @@ struct SettingsView: View {
                         .foregroundStyle(Theme.Palette.danger)
                     }
                 }
-                SettingsGroup(title: "Help", note: "Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?") (\(Bundle.main.object(forInfoDictionaryKey: "FMGitSHA") as? String ?? "dev")). API keys stay in this iPhone's Keychain and go only to the provider they belong to.") {
+                SettingsGroup(title: "Help") {
                     NavigationLink { DiagnosticsView() } label: {
                         SettingsLabel("Diagnostics", "waveform.path.ecg",
                                       value: DiagnosticsCenter.shared.benchmarks.last.map { String(format: "%.1f tok/s", $0.decodeTokPerSec) })
                     }
                     NavigationLink { LogsView() } label: { SettingsLabel("Logs", "doc.text.magnifyingglass") }
+                    SettingsLabel("Version", "info.circle", value: Self.version)
                 }
             }
             .settingsPage()
@@ -134,8 +140,6 @@ struct AddProviderView: View {
                         }
                     }
                 }
-            } footer: {
-                Text("Most providers give you an API key in their web console. Usage is billed to your account with them.")
             }
         }
         .screenBackground()
@@ -181,8 +185,6 @@ private struct ProviderSetupView: View {
                     HStack { Text("Connect"); if testing { Spacer(); ProgressView() } }
                 }
                 .disabled(testing || name.isEmpty || (preset.needsKey && key.isEmpty))
-            } footer: {
-                Text("Connect checks the key by loading the model list.")
             }
         }
         .navigationTitle(preset.name)
@@ -257,7 +259,7 @@ struct ProviderDetailView: View {
                             }
                         }
                     }
-                } header: { Text("Models (\(p.models.count))") } footer: { Text("Starred models are listed first in the picker.") }
+                } header: { Text("Models (\(p.models.count))") }
                 Section {
                     Button("Remove provider", role: .destructive) { providers.remove(p.id); dismiss() }
                 }
@@ -297,23 +299,14 @@ struct ToolsSettingsView: View {
             Section {
                 ForEach(tools.builtinEntries) { e in
                     Toggle(isOn: Binding(get: { tools.isEnabled(e.id) }, set: { tools.setEnabled(e.id, $0) })) {
-                        Label {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(e.title)
-                                Text(e.detail).font(.caption).foregroundStyle(.secondary)
-                            }
-                        } icon: { Image(systemName: e.symbol) }
+                        Label(e.title, systemImage: e.symbol)
                     }
                 }
-            } footer: {
-                Text("Models use these when a chat has Tools on (the + menu). On-device models use them too unless that is turned off in Settings. Code runs in a sandbox on this iPhone.")
             }
             Section {
                 Toggle("Ask before the AI clicks or types", isOn: Binding(get: { BrowserSettings.askBeforeActions },
                                                                         set: { UserDefaults.standard.set($0, forKey: "hub.browserAsk") }))
-            } header: { Text("Browser") } footer: {
-                Text("The AI drives the Browser tab; you can watch it there. Websites you're signed into in the Browser tab are signed in for the AI too.")
-            }
+            } header: { Text("Browser") }
             Section("Web search") {
                 Picker("Search with", selection: $searchBackend) {
                     ForEach(SearchBackend.allCases) { Text($0.title).tag($0.rawValue) }
@@ -335,10 +328,8 @@ struct ToolsSettingsView: View {
                 if GitHub.token != nil {
                     Button("Remove token", role: .destructive) { Keychain.set(nil, for: GitHub.tokenAccount); githubToken = "" }
                 }
-                Link("Create a token on GitHub", destination: URL(string: "https://github.com/settings/personal-access-tokens/new")!)
-            } header: { Text("GitHub") } footer: {
-                Text("Lets the AI download repositories into your workspace, push commits and open pull requests (it asks before pushing). A fine-grained token limited to the repositories you choose, with Contents and Pull requests set to Read and write, is enough. Public repositories can be downloaded without one.")
-            }
+                Link("Create a token on GitHub", destination: GitHub.newTokenURL)
+            } header: { Text("GitHub") }
             Section {
                 Picker("Make images with", selection: Binding(get: { imageSource.isEmpty ? ImageGen.defaultSource(providers) : imageSource },
                                                               set: { imageSource = $0 })) {
@@ -356,17 +347,13 @@ struct ToolsSettingsView: View {
                         Text(s.name).tag(s.source)
                     }
                 }
-                NavigationLink { ImageServersView() } label: { Text("Image servers on your computers") }
-            } header: { Text("Images") } footer: {
-                Text("Stable Diffusion models you download in the Create tab run on this phone. You can also set an image model on a provider (e.g. gpt-image-1 for OpenAI, gemini-2.5-flash-image for Gemini), or use Stable Diffusion WebUI or ComfyUI on your computer.")
-            }
+                NavigationLink { ImageServersView() } label: { Text("Image servers") }
+            } header: { Text("Images") }
             Section {
                 Toggle("Use memory", isOn: $memoryOn).onChange(of: memoryOn) { MemoryStore.enabled = memoryOn }
                 ForEach(memories, id: \.self) { Text($0).font(.callout) }
                     .onDelete { idx in memories.remove(atOffsets: idx); MemoryStore.items = memories }
-            } header: { Text("Memory") } footer: {
-                Text("Facts the AI saved when you asked it to remember something. They're added to every chat. Swipe to delete.")
-            }
+            } header: { Text("Memory") }
         }
         .screenBackground()
         .navigationTitle("Tools")
@@ -391,8 +378,6 @@ struct MCPSettingsView: View {
                     }
                 }
                 Button("Add server", systemImage: "plus") { adding = true }
-            } footer: {
-                Text("MCP servers give the AI more tools (GitHub, calendars, smart home, databases…). Use the server's Streamable HTTP URL, and a token if it needs one.")
             }
         }
         .screenBackground()

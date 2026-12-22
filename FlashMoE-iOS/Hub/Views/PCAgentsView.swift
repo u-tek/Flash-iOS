@@ -15,15 +15,11 @@ struct PCAgentsView: View {
         List {
             if SSHHosts.all.isEmpty {
                 Section {
-                    NavigationLink { SSHHostsView() } label: { Label("Add a computer first", systemImage: "desktopcomputer") }
-                } footer: {
-                    Text("Set up SSH on your PC or Mac under Settings → Computers, then come back.")
+                    NavigationLink { SSHHostsView() } label: { Label("Add a computer", systemImage: "desktopcomputer") }
                 }
             } else {
                 Section {
                     Button("New task", systemImage: "plus.circle.fill") { showNew = true }
-                } footer: {
-                    Text("The agent runs on your computer in the background and keeps going if you close the app. You can also ask any chat: “have Claude Code on my PC fix the failing test in ~/code/app”.")
                 }
             }
             if !store.jobs.isEmpty {
@@ -44,9 +40,7 @@ struct PCAgentsView: View {
                         Text(a.install).font(Theme.Typography.code).foregroundStyle(.secondary).textSelection(.enabled)
                     }
                 }
-            } header: { Text("Installing an agent") } footer: {
-                Text("Run the command on your computer once, and sign in to the agent there (run it once by hand). On Windows, use the account you connect with over SSH.")
-            }
+            } header: { Text("Installing an agent") }
         }
         .navigationTitle("Coding agents")
         .sheet(isPresented: $showNew) { NewPCJobView() }
@@ -174,9 +168,6 @@ private struct NewPCJobView: View {
                 }
                 Section {
                     Toggle("Full access", isOn: $fullAccess)
-                } footer: {
-                    Text(fullAccess ? "It can run any command on that computer without asking. Use it only in folders you can afford to lose changes in (a Git repo)."
-                         : "It can read and edit files in the folder but won't run commands that need permission.")
                 }
                 if let error { Section { ErrorNotice(text: error) } }
             }

@@ -52,7 +52,7 @@ struct LibraryView: View {
                 if kind == 0 {
                     let items = images
                     if items.isEmpty {
-                        NothingYet("Pictures the AI makes, plots and browser screenshots show up here.")
+                        NothingYet("No pictures yet")
                     } else {
                         ScrollView {
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: Theme.Space.s)], spacing: Theme.Space.s) {
@@ -85,7 +85,7 @@ struct LibraryView: View {
                 } else {
                     let items = pages
                     if items.isEmpty {
-                        NothingYet("Web pages, drawings and diagrams the AI writes show up here.")
+                        NothingYet("No pages yet")
                     } else {
                         List(items) { it in
                             Button { preview = ArtifactContent(title: it.title, language: it.language, code: it.code) } label: {

@@ -12,8 +12,7 @@ struct ImageServersView: View {
     var body: some View {
         List {
             if servers.isEmpty {
-                ContentUnavailableView("No image servers yet", systemImage: "desktopcomputer",
-                                       description: Text("Add a computer under Settings → Computers, then tap Find image servers."))
+                NavigationLink { SSHHostsView() } label: { Label("Add a computer", systemImage: "plus") }
             }
             ForEach(servers) { s in
                 NavigationLink { ImageServerEditor(server: s) } label: {
@@ -24,12 +23,8 @@ struct ImageServersView: View {
                 }
             }
             .onDelete { idx in for i in idx { ImageServers.remove(servers[i].id) }; servers = ImageServers.all }
-            Section {
-            } footer: {
-                Text("Stable Diffusion WebUI or Forge: start it with --api --listen. ComfyUI: start it with --listen 0.0.0.0. Allow it through the computer's firewall if asked.")
-            }
         }
-        .navigationTitle("Your computers")
+        .navigationTitle("Image servers")
         .onAppear { servers = ImageServers.all }
     }
 }
@@ -47,7 +42,7 @@ private struct ImageServerEditor: View {
                 TextField("Name", text: $server.name)
                 TextField("Address", text: $server.baseURL)
                     .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-            } footer: { Text(server.kindName) }
+            }
             Section("New images") {
                 Stepper("Width \(server.width)", value: $server.width, in: 256...2048, step: 64)
                 Stepper("Height \(server.height)", value: $server.height, in: 256...2048, step: 64)
@@ -58,21 +53,17 @@ private struct ImageServerEditor: View {
                     Text("Edit strength \(Int((server.editStrength * 100).rounded()))%")
                     Slider(value: $server.editStrength, in: 0.1...1)
                 }
-            } header: { Text("Edits") } footer: {
-                Text("How much an edited picture may change. Lower keeps more of the original.")
-            }
+            } header: { Text("Edits") }
             if server.kind == .comfy {
                 Section {
                     Picker("Checkpoint", selection: Binding(get: { server.checkpoint ?? "" }, set: { server.checkpoint = $0.isEmpty ? nil : $0 })) {
                         Text("First one").tag("")
                         ForEach(checkpoints, id: \.self) { Text($0).tag($0) }
                     }
-                    TextField("Custom workflow (API format JSON)", text: Binding(get: { server.workflow ?? "" }, set: { server.workflow = $0.isEmpty ? nil : $0 }), axis: .vertical)
+                    TextField("ComfyUI workflow JSON, with %prompt%", text: Binding(get: { server.workflow ?? "" }, set: { server.workflow = $0.isEmpty ? nil : $0 }), axis: .vertical)
                         .lineLimit(3...10).font(Theme.Typography.code)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
-                } header: { Text("ComfyUI") } footer: {
-                    Text("Leave the workflow empty for a standard checkpoint workflow. For Flux or your own setup, paste a workflow exported with Save (API Format), with %prompt% where the prompt goes, %seed% for the seed and %image% for the picture to edit.")
-                }
+                } header: { Text("ComfyUI") }
             }
             Section {
                 Button(testing ? "Making a test image…" : "Make a test image") { Task { await test() } }

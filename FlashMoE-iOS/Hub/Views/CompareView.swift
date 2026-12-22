@@ -133,8 +133,6 @@ struct CompareView: View {
         Form {
             Section {
                 TextField("Message", text: $prompt, axis: .vertical).lineLimit(3...10)
-            } footer: {
-                Text("Each model sees this chat so far and this message. Tools are off while comparing.")
             }
             Section("Models (up to 4)") {
                 ForEach(session.columns) { c in Text(c.label) }
@@ -150,8 +148,6 @@ struct CompareView: View {
                     Label("Ask \(session.columns.count) model\(session.columns.count == 1 ? "" : "s")", systemImage: "paperplane.fill")
                 }
                 .disabled(prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || session.columns.count < 2)
-            } footer: {
-                if session.columns.count < 2 { Text("Add at least one more model.") }
             }
         }
     }

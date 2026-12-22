@@ -12,18 +12,14 @@ struct RoutinesView: View {
 
     var body: some View {
         List {
-            Section {
-                if store.routines.isEmpty {
-                    Text("A routine is a prompt that runs by itself at a set time — the AI checks in first and sends you a notification.")
-                        .font(Theme.Typography.secondary).foregroundStyle(.secondary)
+            if !store.routines.isEmpty {
+                Section("Your routines") {
+                    ForEach(store.routines) { r in
+                        Button { editing = r } label: { RoutineRow(routine: r, running: store.running == r.id) }
+                            .buttonStyle(.plain)
+                    }
+                    .onDelete { idx in for i in idx { store.delete(store.routines[i].id) } }
                 }
-                ForEach(store.routines) { r in
-                    Button { editing = r } label: { RoutineRow(routine: r, running: store.running == r.id) }
-                        .buttonStyle(.plain)
-                }
-                .onDelete { idx in for i in idx { store.delete(store.routines[i].id) } }
-            } header: {
-                Text("Your routines")
             }
             Section {
                 ForEach(Routine.templates, id: \.name) { t in
@@ -33,10 +29,7 @@ struct RoutinesView: View {
                         r.created = Date()
                         editing = r
                     } label: {
-                        VStack(alignment: .leading, spacing: Theme.Space.xxs) {
-                            Label(t.name, systemImage: "plus.circle").font(Theme.Typography.body)
-                            Text(t.prompt).font(Theme.Typography.meta).foregroundStyle(.secondary).lineLimit(2)
-                        }
+                        Label(t.name, systemImage: "plus.circle").font(Theme.Typography.body)
                     }
                     .buttonStyle(.plain)
                 }
@@ -45,20 +38,12 @@ struct RoutinesView: View {
                 } label: { Label("Blank routine", systemImage: "square.and.pencil") }
             } header: {
                 Text("Add")
-            } footer: {
-                Text(Self.howItRuns)
             }
         }
         .navigationTitle("Routines")
         .sheet(item: $editing) { r in RoutineEditor(routine: r, isNew: store.routine(r.id) == nil) }
     }
 
-    static let howItRuns = """
-    iOS decides when apps may wake up, so a routine runs after its time when iOS allows it, or when you next open \
-    the app (within 12 hours). To run it exactly on time: Shortcuts app → Automation → + → Time of Day → pick the \
-    time → Run Immediately → New Blank Automation → add the Flash-MoE action “Run Routine” and choose the routine. \
-    In the background, routines use a cloud model (or Apple Intelligence) and have about 25 seconds.
-    """
 }
 
 private struct RoutineRow: View {
@@ -111,8 +96,6 @@ struct RoutineEditor: View {
                     TextField("Name", text: $routine.name)
                     TextField("What should it do?", text: $routine.prompt, axis: .vertical)
                         .lineLimit(4...12)
-                } footer: {
-                    Text("Write it like a message. Fill in any ___ blanks (your city, your topics).")
                 }
                 Section {
                     DatePicker(routine.repeatHours == nil ? "Time" : "Starting at", selection: $time, displayedComponents: .hourAndMinute)
@@ -124,27 +107,17 @@ struct RoutineEditor: View {
                     }
                     WeekdayPicker(days: $routine.weekdays)
                     Toggle("On", isOn: $routine.enabled)
-                } header: { Text("When") } footer: {
-                    if routine.repeatHours != nil {
-                        Text("While the app is open it checks on time. In the background, iOS decides when the app may run, so checks can come later.")
-                    }
-                }
+                } header: { Text("When") }
                 Section {
                     Button { picking = true } label: {
                         LabeledContent("Model", value: routine.model?.model ?? "Default model")
                     }
-                    Toggle("Use tools (web search, GitHub, Shortcuts…)", isOn: $routine.useTools)
+                    Toggle("Use tools", isOn: $routine.useTools)
                     Toggle("Only tell me when something's new", isOn: Binding(get: { routine.quiet ?? false }, set: { routine.quiet = $0 }))
                     if routine.useTools {
                         Toggle("Allow actions without asking", isOn: Binding(get: { routine.autoApprove ?? false }, set: { routine.autoApprove = $0 }))
                     }
-                } header: { Text("How") } footer: {
-                    if routine.autoApprove == true && routine.useTools {
-                        Text("It can run commands on your computers, Shortcuts and other actions by itself. Only turn this on for prompts you trust.")
-                    } else if routine.quiet == true {
-                        Text("No notification when nothing changed or the condition isn't met.")
-                    }
-                }
+                } header: { Text("How") }
                 Section {
                     Button {
                         Task { await runNow() }

@@ -18,7 +18,7 @@ struct PhotoSearchView: View {
                 if indexer.total > 0 || indexer.done > 0 {
                     VStack(alignment: .leading, spacing: Theme.Space.s) {
                         ProgressView(value: Double(min(indexer.done, max(indexer.total, 1))), total: Double(max(indexer.total, 1)))
-                        Text("\(indexer.done.formatted()) of \(indexer.total.formatted()) pictures read · \(indexer.withText.formatted()) with text")
+                        Text("\(indexer.done.formatted()) of \(indexer.total.formatted()) pictures")
                             .font(Theme.Typography.meta).foregroundStyle(.secondary)
                     }
                 }
@@ -29,14 +29,12 @@ struct PhotoSearchView: View {
                         Task { await indexer.start() }
                     }
                 }
-                Toggle("Screenshots only (much faster)", isOn: $screenshotsOnly)
+                Toggle("Screenshots only", isOn: $screenshotsOnly)
                     .onChange(of: screenshotsOnly) { _, v in
                         indexer.screenshotsOnly = v
                         Task { await indexer.refreshCounts() }
                     }
                 if let m = indexer.message { ErrorNotice(text: m) }
-            } footer: {
-                Text("The phone reads the text in your pictures once, on the phone, and keeps a small index; nothing is uploaded. It continues overnight while charging. Then ask any chat things like “find the screenshot with my booking code”, or search here.")
             }
             if indexer.done > 0 {
                 Section("Search") {

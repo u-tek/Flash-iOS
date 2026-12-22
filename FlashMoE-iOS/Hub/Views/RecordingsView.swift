@@ -15,9 +15,7 @@ struct RecordingsView: View {
 
     var body: some View {
         List {
-            SettingsGroup(note: recordings.items.isEmpty
-                          ? "Record a meeting, lecture or voice note to get a transcript and notes. It keeps going with the screen locked."
-                          : nil) {
+            SettingsGroup {
                 Button { recording = true } label: { SettingsLabel("New recording", "record.circle") }
             }
             ForEach(recordings.items) { r in
@@ -337,13 +335,11 @@ struct RecordingDetailView: View {
             if let m = r.notesModel { Text("Written by \(m)").font(Theme.Typography.meta).foregroundStyle(.tertiary) }
             Button("Write again with…") { pickModel = true }.font(Theme.Typography.secondary)
         } else if store.transcribing[r.id] != nil {
-            Text("Notes can be written once the transcript is ready.").foregroundStyle(.secondary)
+            Text("Transcribing…").foregroundStyle(.secondary)
         } else if (r.segments ?? []).isEmpty {
             Text("No transcript yet.").foregroundStyle(.secondary)
         } else {
             VStack(alignment: .leading, spacing: Theme.Space.m) {
-                Text("Summary, decisions, action items and open questions from the transcript.")
-                    .font(Theme.Typography.secondary).foregroundStyle(.secondary)
                 if let def = providers.resolvedDefault() {
                     Button { store.writeNotes(r.id, model: def) } label: {
                         Label("Write notes with \(providers.label(def))", systemImage: "sparkles")

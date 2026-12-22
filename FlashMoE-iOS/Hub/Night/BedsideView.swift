@@ -131,7 +131,7 @@ struct BedsideView: View {
         }
         .confirmationDialog("Stop for tonight?", isPresented: $stopping, titleVisibility: .visible) {
             Button("Stop", role: .destructive) { tonight.stop(); dismiss() }
-        } message: { Text("What it has done so far is kept.") }
+        }
     }
 
     private func row(_ j: NightJob) -> some View {

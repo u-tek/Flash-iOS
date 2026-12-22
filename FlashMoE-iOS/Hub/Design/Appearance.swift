@@ -44,7 +44,7 @@ final class Appearance {
         var id: String { rawValue }
         var name: String {
             switch self {
-            case .system: return "Like the rest of the iPhone"
+            case .system: return "Same as iPhone"
             case .small: return "Small"
             case .large: return "Standard"
             case .larger: return "Larger"

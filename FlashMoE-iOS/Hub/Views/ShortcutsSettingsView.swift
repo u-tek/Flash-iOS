@@ -30,8 +30,6 @@ struct ShortcutsSettingsView: View {
                 Button { adding = true } label: { Label("Add a shortcut", systemImage: "plus") }
             } header: {
                 Text("Shortcuts the AI can run")
-            } footer: {
-                Text("Type each name exactly as it appears in the Shortcuts app, and say what it does so the AI knows when to use it. Swipe to remove.")
             }
 
             Section {
@@ -39,19 +37,8 @@ struct ShortcutsSettingsView: View {
                     .onChange(of: askFirst) { UserDefaults.standard.set(askFirst, forKey: UserShortcuts.askKey) }
                 Toggle("Allow any shortcut by name", isOn: $allowAny)
                     .onChange(of: allowAny) { UserDefaults.standard.set(allowAny, forKey: UserShortcuts.anyKey) }
-            } footer: {
-                Text("With \"any shortcut\" on, the AI can also run shortcuts that aren't listed here if you tell it their name.")
             }
 
-            Section("How it works") {
-                Text("""
-                When the AI runs a shortcut, the phone switches to the Shortcuts app, runs it, and comes back here with whatever the shortcut outputs as text. \
-                A shortcut gets the AI's text as its Shortcut Input. To send something back, end the shortcut with an action whose result is text (for example Text, or Get Contents of URL).
-
-                Ideas: "Lights off" (Home), "Text Sam" (Send Message with Shortcut Input), "Add to shopping list" (Reminders), "Today's steps" (Find Health Samples → Calculate Statistics), "Play focus music".
-                """)
-                .font(Theme.Typography.secondary)
-            }
         }
         .navigationTitle("Shortcuts")
         .onAppear { list = UserShortcuts.all }
@@ -85,7 +72,7 @@ struct ShortcutEditor: View {
                     TextField("Name in the Shortcuts app", text: $shortcut.name)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                    TextField("What it does (and what input it wants)", text: $shortcut.about, axis: .vertical)
+                    TextField("What it does", text: $shortcut.about, axis: .vertical)
                         .lineLimit(2...5)
                 }
                 Section {
@@ -101,8 +88,6 @@ struct ShortcutEditor: View {
                     }
                 } header: {
                     Text("Test")
-                } footer: {
-                    Text("Opens the Shortcuts app, runs it, and shows what came back.")
                 }
             }
             .navigationTitle(shortcut.name.isEmpty ? "Add a shortcut" : shortcut.name)

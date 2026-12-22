@@ -249,7 +249,7 @@ struct NavMenuPanel: View {
 
             VStack(alignment: .leading, spacing: 0) {
                 if recent.isEmpty {
-                    Text("Your chats show up here.")
+                    Text("No chats yet")
                         .font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
                         .padding(.vertical, Theme.Space.m + 1)
                 }
@@ -500,7 +500,7 @@ struct SideChats: View {
                 .accessibilityHint("Opens all chats, with search")
                 ForEach(chats) { c in row(c) }
                 if chats.isEmpty {
-                    Text("Your chats show up here.").font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
+                    Text("No chats yet").font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
                         .padding(.horizontal, Theme.Space.m + 2)
                 }
             }

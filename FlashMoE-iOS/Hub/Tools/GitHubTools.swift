@@ -15,6 +15,8 @@ import HubKit
 
 enum GitHub {
     static let tokenAccount = "github.token"
+    /// GitHub's new token page with the name and the two permissions it needs filled in.
+    static let newTokenURL = URL(string: "https://github.com/settings/personal-access-tokens/new?name=iPhone&contents=write&pull_requests=write")!
     static var token: String? { Keychain.get(tokenAccount).flatMap { $0.isEmpty ? nil : $0 } }
 
     static func request(_ method: String, _ path: String, body: JSONValue? = nil) async throws -> (Data, HTTPURLResponse) {

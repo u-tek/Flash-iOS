@@ -39,7 +39,7 @@ struct ModelPickerView: View {
                         if shown.count < all.count {
                             link("Show all \(all.count) from \(p.name)", "chevron.down") { open.insert(p.id) }
                         } else if all.isEmpty, search.isEmpty {
-                            Text("\(p.name) has no models yet. Reload its list in Settings.")
+                            Text("No models")
                                 .font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
                                 .padding(.horizontal, Theme.Space.m).padding(.vertical, Theme.Space.s)
                         }

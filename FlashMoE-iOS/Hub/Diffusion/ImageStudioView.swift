@@ -187,9 +187,6 @@ struct ImageStudioView: View {
     private var gettingStarted: some View {
         VStack(alignment: .leading, spacing: Theme.Space.l) {
             Spacer(minLength: 0)
-            Text("Pictures are made on your phone, offline. First pick a model to download, about 1 to 3 GB.")
-                .font(Theme.Typography.body).foregroundStyle(Theme.Palette.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
             if let d = downloads.activeDownload, d.catalogId.hasPrefix("sd-") {
                 StatusLine(text: d.status == .failed ? (d.errorMessage ?? "The download failed") : "Downloading, \(Int(downloads.overallProgress * 100))%",
                            color: d.status == .failed ? Theme.Palette.danger : Theme.Glows.loading.a)
@@ -622,9 +619,7 @@ struct DiffusionModelsView: View {
                     ForEach(DiffusionCatalog.featured.filter { f in !installed.contains { $0.id == f.id } }) { m in
                         modelRow(m)
                     }
-                } header: { Text("Recommended") } footer: {
-                    Text("These are Core ML conversions made for iPhone. Pictures are made on the phone and never leave it. Check each model's licence before using pictures commercially.")
-                }
+                } header: { Text("Recommended") }
                 Section {
                     HStack {
                         TextField("Search Hugging Face (e.g. dreamshaper)", text: $query)
@@ -641,9 +636,7 @@ struct DiffusionModelsView: View {
                         }
                     }
                     if let error { ErrorNotice(text: error) }
-                } header: { Text("More on Hugging Face") } footer: {
-                    Text("Only Core ML conversions for Apple's Stable Diffusion pipeline work here (repos with .mlmodelc folders, a zip of them, or .mlpackage files).")
-                }
+                } header: { Text("More on Hugging Face") }
             }
             .navigationTitle("Image models")
             .navigationBarTitleDisplayMode(.inline)
@@ -663,10 +656,8 @@ struct DiffusionModelsView: View {
                 Spacer()
                 Text(m.sizeText).font(Theme.Typography.meta).foregroundStyle(.secondary)
             }
-            Text(m.note).font(Theme.Typography.secondary).foregroundStyle(.secondary)
-            if let l = m.license { Text(l).font(Theme.Typography.tiny).foregroundStyle(.secondary) }
             if tooBig {
-                Label("Needs about \(Int(m.minRAMGB)) GB of RAM; this phone has \(Int(ramGB.rounded())) GB.", systemImage: "exclamationmark.triangle")
+                Label("Needs \(Int(m.minRAMGB)) GB of memory", systemImage: "exclamationmark.triangle")
                     .font(Theme.Typography.meta).foregroundStyle(Theme.Palette.fitWarn)
             }
             Button(downloading ? "Downloading…" : "Download") { start(m) }
@@ -710,7 +701,7 @@ private struct RepoDiffusionOptions: View {
             List {
                 if let options {
                     if options.isEmpty {
-                        Text("No Core ML Stable Diffusion files in this repo that Apple's pipeline can read.")
+                        Text("Nothing here runs on this phone")
                             .foregroundStyle(.secondary)
                     }
                     ForEach(options) { m in
@@ -718,10 +709,6 @@ private struct RepoDiffusionOptions: View {
                             Text(m.name).font(Theme.Typography.body.weight(.medium))
                             Text("\(m.sizeText) · \(m.xl ? "SDXL" : "SD") · \(m.path.isEmpty ? "repo root" : m.path)")
                                 .font(Theme.Typography.meta).foregroundStyle(.secondary)
-                            if m.layout != .compiled {
-                                Text(m.layout == .zip ? "Unpacked on the phone after the download." : "Compiled on the phone after the download (a few minutes).")
-                                    .font(Theme.Typography.meta).foregroundStyle(.secondary)
-                            }
                             Button("Download") {
                                 Task {
                                     do { try await DiffusionCatalog.download(m); onStart(); dismiss() }

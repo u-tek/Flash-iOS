@@ -162,7 +162,7 @@ struct TonightView: View {
             case .research: kind = "Research"
             case .read(let a):
                 let b = await Task.detached { BookShelf.book(a) }.value
-                guard let b else { facts[j.id] = Fact(line: "No text to read. It may be a scan."); continue }
+                guard let b else { facts[j.id] = Fact(line: "No text to read"); continue }
                 kind = b.hasPages ? "Read \(b.pages) page\(b.pages == 1 ? "" : "s")" : "Read"
             case .learn:
                 if let why = MyStyle.shared.cannot { facts[j.id] = Fact(line: why); continue }
@@ -179,9 +179,10 @@ struct TonightView: View {
 
     private var footer: some View {
         VStack(alignment: .leading, spacing: Theme.Space.m + 2) {
-            Text(tonight.isRunning ? "Leave the app open." : "Plug in and leave the app open.")
-                .font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
-                .padding(.horizontal, Theme.Space.m + 2)
+            if !PhoneState.now.charging, !UIDemo.isOn {
+                Text("Plug in to start").font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
+                    .padding(.horizontal, Theme.Space.m + 2)
+            }
             Button { tonight.start(); bedside = true } label: {
                 Label(tonight.isRunning ? "Bedside clock" : "Start", systemImage: "moon")
             }

@@ -591,7 +591,6 @@ struct PageColumns<A: View, B: View>: View {
 /// A group of settings: its name in plain semibold, its rows on one card.
 struct SettingsGroup<Content: View>: View {
     var title: String? = nil
-    var note: String? = nil
     @ViewBuilder var content: Content
 
     var body: some View {
@@ -601,8 +600,6 @@ struct SettingsGroup<Content: View>: View {
             if let title {
                 Text(title).font(Theme.Typography.heading).foregroundStyle(Theme.Palette.text).textCase(nil)
             }
-        } footer: {
-            if let note { Text(note).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary) }
         }
     }
 }

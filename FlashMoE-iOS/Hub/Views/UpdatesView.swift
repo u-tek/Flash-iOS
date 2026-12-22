@@ -28,23 +28,19 @@ struct UpdatesView: View {
                 } else if updater.checking {
                     HStack { ProgressView(); Text("Checking…") }
                 } else {
-                    Text(updater.lastChecked == nil ? "Not checked yet." : "You have the newest over-the-air build.")
+                    Text(updater.lastChecked == nil ? "Not checked yet" : "Up to date")
                         .foregroundStyle(.secondary)
                 }
                 Button("Check now") { Task { await updater.check(force: true) } }
                     .disabled(updater.checking)
                 if let e = updater.lastError { ErrorNotice(text: e) }
-            } header: { Text("Over the air") } footer: {
-                Text("Over-the-air builds are signed for your iPhone and install straight from here; your chats and downloaded models stay. After tapping Install, go to the Home Screen to watch it install.")
-            }
+            } header: { Text("Over the air") }
 
             if let s = updater.sideload, let ipa = s.ipa {
                 Section {
                     LabeledContent("Newest", value: s.tag)
                     ShareLink(item: ipa) { Label("Share download link", systemImage: "square.and.arrow.up") }
-                } header: { Text("For sideloading") } footer: {
-                    Text("Unsigned builds come out after every change; install them from your PC with Sideloadly.")
-                }
+                } header: { Text("For sideloading") }
             }
         }
         .navigationTitle("Updates")

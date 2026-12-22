@@ -79,8 +79,6 @@ struct ModelBrowserView: View {
                     }
                 } header: {
                     Text("Picks for this phone")
-                } footer: {
-                    Text("Open one to pick a download.")
                 }
             }
 
@@ -94,13 +92,11 @@ struct ModelBrowserView: View {
                     }
                 }
                 if !searching && shown.isEmpty && error == nil {
-                    Text(results.isEmpty ? "No models found." : "None of these run on this phone. Turn off the filter above to see them anyway.")
+                    Text(results.isEmpty ? "No models found." : "None of these run on this phone.")
                         .foregroundStyle(.secondary)
                 }
             } header: {
                 Text(query.isEmpty ? "Popular right now" : "Results")
-            } footer: {
-                Text("Badges compare each model's size with the memory this app may use (\(String(format: "%.1f", Double(device.appMemoryLimitBytes) / 1_073_741_824)) GB right now) and estimate speed from the phone's memory bandwidth. Speeds you measure by chatting replace the estimates.")
             }
 
             Section {
@@ -110,8 +106,6 @@ struct ModelBrowserView: View {
                 Button("Save token") { saveToken() }.disabled(token == (HuggingFace.token ?? ""))
             } header: {
                 Text("Hugging Face token (optional)")
-            } footer: {
-                Text("Only needed for gated or private repos (for example Llama or Gemma). Kept in the Keychain.")
             }
         }
         .screenBackground()
@@ -166,7 +160,6 @@ struct SuggestedModelRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.xs) {
             Text(model.title).font(Theme.Typography.body.weight(.medium)).lineLimit(1)
-            Text(model.note).font(Theme.Typography.meta).foregroundStyle(.secondary).lineLimit(2)
             HStack(spacing: Theme.Space.xs) {
                 TagPill(text: model.runtime.label)
                 TagPill(text: String(format: "%.1f GB", Double(model.weightBytes) / 1e9))
@@ -262,8 +255,6 @@ struct ModelRepoView: View {
                         ForEach(o.variants) { v in variantRow(v) }
                     } header: {
                         Text("Downloads")
-                    } footer: {
-                        Text("This phone lets the app use about \(String(format: "%.1f", Double(device.appMemoryLimitBytes) / 1_073_741_824)) GB. Quality compares each download with the full model.")
                     }
                 }
             } else if error == nil {
@@ -316,10 +307,10 @@ struct ModelRepoView: View {
         onAdded()
         let busy = downloads.activeDownload.map { $0.status == .downloading || $0.status == .paused } ?? false
         if busy {
-            message = "Added to your downloads. Another download is running; start this one from Settings → On-device models when it finishes."
+            message = "Added to your downloads"
         } else {
             downloads.startDownload(entry: v.entry)
-            message = downloads.error ?? "Downloading in the background. Progress shows under Settings → On-device models; it resumes if interrupted."
+            message = downloads.error ?? "Downloading"
         }
     }
 }

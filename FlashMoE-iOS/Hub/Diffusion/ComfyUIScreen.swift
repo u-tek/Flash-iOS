@@ -375,10 +375,6 @@ struct ComfyPacksView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    Text("Each pack is the diffusion model, its text encoder and its VAE. Keep the app open on Wi-Fi while it downloads. Pictures you make are in the Files app under Flash-MoE › ComfyUI › output.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
                 ForEach(ComfyPacks.all) { p in row(p) }
                 if let error { Section { ErrorNotice(text: error) } }
             }
@@ -399,7 +395,6 @@ struct ComfyPacksView: View {
                     Spacer()
                     Text(p.sizeText).font(.subheadline).foregroundStyle(.secondary)
                 }
-                Text(p.note).font(.footnote).foregroundStyle(.secondary)
             }
             if ComfyPacks.isInstalled(p) {
                 Label("Installed", systemImage: "checkmark.circle.fill").foregroundStyle(.green)

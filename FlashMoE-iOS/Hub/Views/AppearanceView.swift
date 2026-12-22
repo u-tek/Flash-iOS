@@ -67,8 +67,6 @@ struct AppearanceView: View {
 
             Section {
                 Button("Back to the default look") { look.reset() }
-            } footer: {
-                Text("Want something these options can't do? Every colour, size and spacing lives in one file (Hub/Design/Theme.swift), so a bigger restyle is a small change.")
             }
         }
         .screenBackground()

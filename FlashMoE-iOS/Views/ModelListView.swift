@@ -91,14 +91,7 @@ struct ModelListView: View {
                 }
             } else if localModels.isEmpty {
                 Section {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("No models found")
-                            .font(.headline)
-                        Text("Download a model below, or transfer one via Files.app.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.vertical, 4)
+                    Text("No models yet").foregroundStyle(.secondary)
                 }
             } else {
                 Section("On Device") {
@@ -137,16 +130,12 @@ struct ModelListView: View {
                 }
             } header: {
                 Text("Download from Hugging Face")
-            } footer: {
-                Text("Search Hugging Face for MLX, GGUF or Flash-MoE models; each shows whether it runs on this phone and about how fast. Swipe an added model to remove it from this list (downloaded files stay until you delete the model above).")
             }
 
             Section {
                 Toggle("Allow downloads over cellular", isOn: $allowCellularDownload)
             } header: {
                 Text("Downloads")
-            } footer: {
-                Text("Off = Wi-Fi only. Downloads resume after interruptions and app restarts; keep the app open for best speed.")
             }
 
             Section("I/O Settings") {
@@ -157,25 +146,14 @@ struct ModelListView: View {
                     Text("8 chunks").tag(8)
                 }
                 .pickerStyle(.menu)
-                if cacheIOSplit > 1 {
-                    Text("Splits each expert read into \(cacheIOSplit) page-aligned chunks for parallel SSD reads. Reload model to apply.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
             }
 
             Section("Chat Settings") {
                 Toggle("Chat Template", isOn: $chatTemplateEnabled)
-                Text("Wraps prompts in Qwen chat format (<|im_start|>). Disable for smoke test models or raw text mode.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
                 Picker("Qwen4 reasoning effort", selection: $reasoningEffort) {
                     ForEach(QwenPrompt.efforts, id: \.self) { Text($0).tag($0) }
                 }
                 .pickerStyle(.menu)
-                Text("Qwen4 only. \"off\" answers directly; higher settings think longer before answering.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
 
             if let error = downloadManager.error,
@@ -196,7 +174,7 @@ struct ModelListView: View {
             }
         }
         .screenBackground()
-        .navigationTitle("Flash-MoE")
+        .navigationTitle("Models")
         .toolbar {
             ToolbarItem(placement: .automatic) {
                 DiagnosticsButton()
@@ -210,21 +188,6 @@ struct ModelListView: View {
                 scanForModels()
             }
         }
-    }
-
-    private var headerView: some View {
-        VStack(spacing: 8) {
-            Image(systemName: "bolt.fill")
-                .font(.system(size: 48))
-                .foregroundStyle(.orange)
-            Text("Flash-MoE")
-                .font(.largeTitle.bold())
-            Text("Run massive MoE models on iPhone")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical)
     }
 
     /// Ask once per catalog model whether it can be downloaded, so a model that isn't
@@ -312,11 +275,6 @@ struct ModelRow: View {
                         .foregroundStyle(.secondary)
                 }
                 FitBadge(fit: model.fit)
-                if model.engine != .flashMoE {
-                    Text("Pick it from the model menu in any chat.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
             }
 
             Spacer()

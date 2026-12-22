@@ -1,0 +1,40 @@
+name: Windows setup command
+
+# Runs the command that Settings › Computers copies for a Windows PC (Hub/Tools/SSHSetup.swift)
+# in Windows PowerShell, then logs in over SSH with the key it added.
+
+on:
+  push:
+    paths:
+      - 'FlashMoE-iOS/Hub/Tools/SSHSetup.swift'
+      - '.github/workflows/windows-setup-test.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Take the command out of the app's source
+        shell: bash
+        run: |
+          ssh-keygen -q -t ed25519 -N '' -C iphone -f key
+          python - <<'PY'
+          import re
+          s = open('FlashMoE-iOS/Hub/Tools/SSHSetup.swift', encoding='utf-8').read()
+          t = re.search(r'windowsScript = #"""\n(.*?)\n    """#', s, re.S).group(1)
+          t = '\n'.join(l[4:] for l in t.split('\n')).replace('IPHONE_KEY', open('key.pub').read().strip())
+          open('setup.ps1', 'w').write(t)
+          print(t)
+          PY
+      - name: Run it
+        shell: cmd
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File setup.ps1
+      - name: Log in with the key
+        shell: bash
+        run: |
+          ssh -i key -o StrictHostKeyChecking=no -o PasswordAuthentication=no -o BatchMode=yes "$USERNAME@localhost" whoami

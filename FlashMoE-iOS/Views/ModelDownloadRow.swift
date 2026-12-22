@@ -36,14 +36,7 @@ struct ModelDownloadRow: View {
         VStack(alignment: .leading, spacing: 8) {
             // Header row
             HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(entry.displayName)
-                        .font(.headline)
-                    Text(entry.description)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                }
+                Text(entry.displayName).font(.headline)
 
                 Spacer()
 
@@ -66,7 +59,7 @@ struct ModelDownloadRow: View {
                 }
             } else if downloadManager.isQueued(entry.id) {
                 HStack {
-                    Label("Queued: starts when the current download ends", systemImage: "clock")
+                    Label("Queued", systemImage: "clock")
                         .font(.caption).foregroundStyle(.secondary)
                     Spacer()
                     Button("Remove") { downloadManager.unqueue(entry.id) }.font(.caption).buttonStyle(.borderless)
@@ -110,7 +103,7 @@ struct ModelDownloadRow: View {
     private var availabilityNote: String? {
         switch availability {
         case .missing: return "Not uploaded to \(entry.sourceName) yet."
-        case .needsAccess: return "Needs a Hugging Face token with access to \(entry.repoId)."
+        case .needsAccess: return "Needs a Hugging Face token"
         default: return nil
         }
     }
@@ -193,7 +186,7 @@ struct ModelDownloadRow: View {
 
     private var failedMessage: String? {
         if availability == .missing {
-            return "This model isn't uploaded to \(entry.sourceName) yet. Tap ✕ to clear this."
+            return "Not uploaded to \(entry.sourceName) yet."
         }
         if let m = downloadManager.activeDownload?.errorMessage { return m }
         return downloadManager.error

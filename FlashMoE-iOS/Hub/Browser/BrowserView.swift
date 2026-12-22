@@ -47,10 +47,8 @@ struct BrowserView: View {
 
     private var startPage: some View {
         VStack(spacing: 14) {
-            Image(systemName: "safari").font(.system(size: 44)).foregroundStyle(.tint)
-            Text("Browse here, or ask the AI to browse for you").font(.headline).multilineTextAlignment(.center)
-            Text("In a chat with Tools on, try: “Go to wikipedia.org and find today's featured article.”")
-                .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Image(systemName: "safari").font(.system(size: 44, weight: .light)).foregroundStyle(Theme.Palette.textSecondary)
+                .accessibilityHidden(true)
         }
         .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

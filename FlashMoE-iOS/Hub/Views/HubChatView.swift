@@ -343,8 +343,6 @@ private struct SystemPromptSheet: View {
             Form {
                 Section {
                     TextField("e.g. Answer like a patient tutor.", text: $text, axis: .vertical).lineLimit(4...12)
-                } footer: {
-                    Text("Used instead of the default instructions from Settings for this chat only.")
                 }
             }
             .navigationTitle("Instructions")

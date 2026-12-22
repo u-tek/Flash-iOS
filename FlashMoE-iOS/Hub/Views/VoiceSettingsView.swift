@@ -24,21 +24,15 @@ struct VoiceSettingsView: View {
         Form {
             Section {
                 Picker("Speak with", selection: $source) {
-                    Text("iPhone voice (free, offline)").tag("system")
-                    Text("Kokoro on this phone (free, offline, natural)").tag(NaturalVoice.kokoroSource)
+                    Text("iPhone").tag("system")
+                    Text("Kokoro").tag(NaturalVoice.kokoroSource)
                     ForEach(accounts) { p in
-                        Text("Natural voice (\(p.name))").tag(p.id.uuidString)
+                        Text("\(p.name), about 1.5¢ a minute").tag(p.id.uuidString)
                     }
                 }
                 .pickerStyle(.inline)
                 .labelsHidden()
-            } header: { Text("Voice mode and Read aloud") } footer: {
-                if accounts.isEmpty {
-                    Text("Kokoro downloads once (a few hundred MB) and runs on the Neural Engine. Add an OpenAI account under Settings → AI providers for OpenAI's voices.")
-                } else {
-                    Text("Kokoro downloads once (a few hundred MB) and runs on the Neural Engine. OpenAI voices cost about 1.5¢ per minute of speech, billed to that key, and the text being read is sent to OpenAI.")
-                }
-            }
+            } header: { Text("Voice mode and Read aloud") }
 
             if source == NaturalVoice.kokoroSource {
                 Section {
@@ -48,9 +42,8 @@ struct VoiceSettingsView: View {
                     Button("Play a sample", systemImage: "play.circle") { playSample() }
                         .disabled(kokoroState == .loading)
                     switch kokoroState {
-                    case .loading: ProgressRow(text: "Getting the voice ready (the first time it downloads)…")
-                    case .ready: Label("Ready, works offline", systemImage: "checkmark.circle").foregroundStyle(.secondary)
-                    case .unknown: EmptyView()
+                    case .loading: ProgressRow(text: "Getting the voice ready")
+                    case .ready, .unknown: EmptyView()
                     }
                     if let sampleError { ErrorNotice(text: sampleError) }
                 }
@@ -67,8 +60,6 @@ struct VoiceSettingsView: View {
                 Section {
                     LabeledContent("Using", value: VoiceSession.voice.map { "\($0.name) (\(quality($0)))" } ?? "Default")
                     Button("Play a sample", systemImage: "play.circle") { Speech.shared.speak("Hi! This is how I'll sound when I read to you.") }
-                } footer: {
-                    Text("For a better built-in voice, download a Premium or Enhanced one in the Settings app → Accessibility → Spoken Content → Voices, then reopen this app.")
                 }
             }
         }

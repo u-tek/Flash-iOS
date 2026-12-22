@@ -63,7 +63,7 @@ struct StyleView: View {
         }
         .confirmationDialog("Forget how you write?", isPresented: $forgetting, titleVisibility: .visible) {
             Button("Forget", role: .destructive) { withAnimation(Theme.Motion.quick) { style.forget() } }
-        } message: { Text("What it learned is deleted from this phone.") }
+        }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.plainText, .text, .pdf], allowsMultipleSelection: true) { r in
             guard case .success(let urls) = r else { return }
             for u in urls { if let a = AttachmentStore.importFile(at: u) { style.add(a) } }
@@ -113,16 +113,17 @@ struct StyleView: View {
 
     private var job: NightJob? { tonight.jobs.first { $0.work == .learn && $0.state != .done } }
 
-    private var note: String {
-        if let why { return why }
-        if let t = style.trained { return "Learned from \(t.messages) messages on \(t.date.formatted(.dateTime.day().month(.wide))). Hold a reply to say it your way." }
-        return "It learns how you write, not facts. Nothing leaves this phone."
+    /// Why it can't learn yet, or what it last learned from.
+    private var note: String? {
+        why ?? style.trained.map { "Learned from \($0.messages) messages on \($0.date.formatted(.dateTime.day().month(.wide)))" }
     }
 
     private var footer: some View {
         VStack(alignment: .leading, spacing: Theme.Space.m + 2) {
-            Text(note).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
-                .padding(.horizontal, Theme.Space.m + 2)
+            if let note {
+                Text(note).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
+                    .padding(.horizontal, Theme.Space.m + 2)
+            }
             if job != nil {
                 Button("Added to tonight") { router.push(.tonight) }.buttonStyle(.wideQuiet)
             } else if why != nil, style.model() == nil {

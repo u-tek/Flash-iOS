@@ -44,7 +44,7 @@ struct ContentView: View {
                 Button("Install") { updater.install(u); updater.dismissPrompt() }
                 Button("Later", role: .cancel) { updater.dismissPrompt() }
             } message: { u in
-                Text("\(u.tag) can be installed now. Your chats and models stay.")
+                Text(u.tag)
             }
     }
 

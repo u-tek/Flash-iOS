@@ -14,7 +14,7 @@ struct ProjectHeader: View {
     var body: some View {
         Button(action: onEdit) {
             VStack(alignment: .leading, spacing: 6) {
-                Text(project.instructions.isEmpty ? "Add instructions and files every chat here should know about."
+                Text(project.instructions.isEmpty ? "Add instructions"
                      : project.instructions)
                     .font(.callout)
                     .foregroundStyle(project.instructions.isEmpty ? .secondary : .primary)
@@ -55,9 +55,7 @@ struct ProjectEditorView: View {
                     Section {
                         TextEditor(text: Binding(get: { draft!.instructions }, set: { draft!.instructions = $0 }))
                             .frame(minHeight: 160)
-                    } header: { Text("Instructions") } footer: {
-                        Text("Every chat in this project starts with these: who you are, what you're working on, how you like answers.")
-                    }
+                    } header: { Text("Instructions") }
                     Section {
                         Button { pickingModel = true } label: {
                             LabeledContent("Model for new chats", value: draft!.model == nil ? "Default" : providers.label(draft!.model))
@@ -83,13 +81,9 @@ struct ProjectEditorView: View {
                         NavigationLink { WorkspaceView(dir: projects.folder(draft!)) } label: {
                             Label("Open the folder", systemImage: "folder")
                         }
-                    } header: { Text("Files") } footer: {
-                        Text("Text files (notes, code, CSV…) are given to cloud models in full, up to about 60,000 characters in all; other files are listed and the AI opens them when it needs to. They live in Files → Projects/\(draft!.folderName), so the AI can also update them.")
-                    }
+                    } header: { Text("Files") }
                     Section {
                         Button("Delete project", role: .destructive) { confirmDelete = true }
-                    } footer: {
-                        Text("Its chats move to your main chat list and its files stay in Files.")
                     }
                 }
             }
