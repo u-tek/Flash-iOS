@@ -200,7 +200,7 @@ struct HubChatView: View {
     /// "This chat" in the + menu.
     private var chatActions: [ComposerAction] {
         var out: [ComposerAction] = [
-            ComposerAction(title: "Tools (web, code, images…)", symbol: "wrench.and.screwdriver",
+            ComposerAction(title: "Tools", symbol: "wrench.and.screwdriver",
                            kind: .toggle(Binding(get: { conversation?.toolsEnabled ?? true },
                                                  set: { v in store.update(conversationId, touch: false) { $0.toolsEnabled = v } }))),
             ComposerAction(title: "Instructions for this chat", symbol: "text.quote", kind: .button({ showSystemPrompt = true })),

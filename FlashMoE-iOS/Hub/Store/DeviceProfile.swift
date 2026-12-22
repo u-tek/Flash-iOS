@@ -78,6 +78,7 @@ enum DeviceProfile {
 
     /// The device as ModelFit sees it, read now.
     static var current: DeviceSpec {
+        if UIDemo.isOn { return UIDemo.device }
         let id = identifier
         var chip = known[id]
         if chip == nil, let g = gpuChip, let bw = newerChips[g] {

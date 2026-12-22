@@ -286,6 +286,7 @@ struct ToolCallView: View {
     }
 
     private var summary: String {
+        if result != nil { return tools.doneText(for: call) }
         let s = tools.statusText(for: call)
         return s.hasSuffix("…") ? String(s.dropLast()) : s
     }

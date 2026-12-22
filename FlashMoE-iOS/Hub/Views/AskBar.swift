@@ -140,22 +140,23 @@ private struct AskBox: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if !ask.attachments.isEmpty { attachments }
-            HStack(alignment: .bottom, spacing: Theme.Space.xxs) {
+            AskRow {
                 plusButton
-                if let m = chip { modeChip(m) }
-                TextField(prompt, text: $ask.text, prompt: Text(prompt).foregroundStyle(Theme.Palette.textSecondary), axis: .vertical)
+                if let m = chip { modeChip(m).layoutValue(key: AskRow.Part.self, value: .chip) }
+                TextField(prompt, text: $ask.text, prompt: Text(prompt).foregroundStyle(Theme.Palette.placeholder), axis: .vertical)
                     .lineLimit(1...8)
                     .font(Theme.Typography.body)
                     .foregroundStyle(Theme.Palette.text)
                     .focused(typing)
+                    .padding(.vertical, Theme.Space.s + 2)
                     .frame(maxWidth: .infinity, minHeight: Theme.Size.iconButton, alignment: .leading)
-                    .padding(.leading, chip == nil ? Theme.Space.xxs : Theme.Space.s)
                     .accessibilityLabel(prompt)
-                goButton
+                    .layoutValue(key: AskRow.Part.self, value: .words)
+                goButton.layoutValue(key: AskRow.Part.self, value: .go)
             }
         }
         .padding(5)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.askBox, style: .continuous))
+        .askGlass()
         .animation(Theme.Motion.quick, value: ask.mode)
         .onAppear { if !ask.modes.contains(ask.mode) { ask.mode = ask.baseMode } }
         .onChange(of: ask.text) { router.lastInteraction = Date() }
@@ -243,6 +244,66 @@ private struct AskBox: View {
             .padding(.horizontal, Theme.Space.m)
         }
         .padding(.bottom, Theme.Space.xs)
+    }
+}
+
+/// The box's row: +, the mode's chip, the words, the button. When the words need a second
+/// line beside a chip they move to a row of their own above, the full width of the box.
+private struct AskRow: Layout {
+    enum Part: LayoutValueKey {
+        case plus, chip, words, go
+        static let defaultValue = Part.plus
+    }
+
+    private let gap: CGFloat = Theme.Space.xs
+    /// the words' inset when they have the box's width
+    private let inset: CGFloat = Theme.Space.l
+
+    private struct Places {
+        var size = CGSize.zero
+        var frames: [CGRect] = []
+    }
+
+    private func places(_ width: CGFloat, _ views: Subviews) -> Places {
+        var side: CGFloat = 0, bar: CGFloat = 0
+        let sizes = views.map { $0[Part.self] == .words ? .zero : $0.sizeThatFits(.unspecified) }
+        for (v, s) in zip(views, sizes) where v[Part.self] != .words { side += s.width + gap; bar = max(bar, s.height) }
+        guard let words = views.first(where: { $0[Part.self] == .words }) else { return Places() }
+        let beside = max(40, width - side)
+        var wordsSize = words.sizeThatFits(ProposedViewSize(width: beside, height: nil))
+        let stacked = views.contains { $0[Part.self] == .chip } && wordsSize.height > bar + 8
+        if stacked { wordsSize = words.sizeThatFits(ProposedViewSize(width: width - inset * 2, height: nil)) }
+        let height = stacked ? wordsSize.height + bar : max(bar, wordsSize.height)
+
+        var p = Places(size: CGSize(width: width, height: height))
+        var x: CGFloat = 0
+        for (v, s) in zip(views, sizes) {
+            switch v[Part.self] {
+            case .words:
+                if stacked {
+                    p.frames.append(CGRect(x: inset, y: 0, width: width - inset * 2, height: wordsSize.height))
+                } else {
+                    p.frames.append(CGRect(x: x, y: height - wordsSize.height, width: beside, height: wordsSize.height))
+                    x += beside + gap
+                }
+            case .go:
+                p.frames.append(CGRect(x: width - s.width, y: height - s.height, width: s.width, height: s.height))
+            case .plus, .chip:
+                p.frames.append(CGRect(x: x, y: height - s.height, width: s.width, height: s.height))
+                x += s.width + gap
+            }
+        }
+        return p
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        places(proposal.width ?? 320, subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (v, f) in zip(subviews, places(bounds.width, subviews).frames) {
+            v.place(at: CGPoint(x: bounds.minX + f.minX, y: bounds.minY + f.minY), proposal: ProposedViewSize(f.size))
+        }
     }
 }
 
@@ -361,8 +422,10 @@ private struct AskMenu: View {
         if !ask.actions().isEmpty {
             PaneRow(title: ask.actionsTitle, symbol: "ellipsis.bubble", more: true) { page = .actions }
         }
-        PaneSwitch(title: "Privacy shield", symbol: "checkmark.shield", isOn: $shieldOn)
-            .accessibilityHint("Hides personal details from cloud models")
+        if !ask.photosOnly {   // Create runs on the phone: nothing to hide
+            PaneSwitch(title: "Privacy shield", symbol: "checkmark.shield", isOn: $shieldOn)
+                .accessibilityHint("Hides personal details from cloud models")
+        }
     }
 
     private func tile(_ symbol: String, _ title: String, action: @escaping () -> Void) -> some View {

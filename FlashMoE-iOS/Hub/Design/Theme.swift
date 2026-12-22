@@ -53,6 +53,8 @@ enum Theme {
         // MARK: text
         static let text = Color(light: 0x10121A, dark: 0xF4F2F8)
         static let textSecondary = Color(light: 0x4A5163, dark: 0xA9A6B8)
+        /// the hint in the ask box, which has the light behind it
+        static let placeholder = Color(light: (0x10121A, 0.62), dark: (0xF4F2F8, 0.68))
         static let textTertiary = Color(light: 0x5E6577, dark: 0x8A8799)
 
         // MARK: roles

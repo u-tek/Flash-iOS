@@ -68,6 +68,21 @@ final class ToolRegistry {
         entries.first { $0.id == call.name }?.status(call.arguments) ?? "Using \(call.name)…"
     }
 
+    /// The same line once the tool has run: "Searched for “tides”".
+    func doneText(for call: ToolCall) -> String {
+        var s = statusText(for: call)
+        if s.hasSuffix("…") { s.removeLast() }
+        guard let verb = s.split(separator: " ").first, let past = Self.past[String(verb)] else { return s }
+        return past + s.dropFirst(verb.count)
+    }
+    private static let past = [
+        "Searching": "Searched", "Reading": "Read", "Running": "Ran", "Creating": "Created", "Opening": "Opened",
+        "Clicking": "Clicked", "Typing": "Typed", "Scrolling": "Scrolled", "Going": "Went", "Taking": "Took",
+        "Looking": "Looked", "Writing": "Wrote", "Editing": "Edited", "Deleting": "Deleted", "Downloading": "Downloaded",
+        "Checking": "Checked", "Pushing": "Pushed", "Sending": "Sent", "Fetching": "Fetched", "Starting": "Started",
+        "Adding": "Added", "Saving": "Saved", "Using": "Used",
+    ]
+
     func entry(_ name: String) -> Entry? { entries.first { $0.id == name } }
 }
 

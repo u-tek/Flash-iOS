@@ -27,6 +27,10 @@ enum UIDemo {
     /// A model name that reads like a real one (no provider behind it).
     static let model = ModelRef(providerId: UUID(uuidString: "00000000-0000-0000-0000-00000000d3e0")!, model: "Qwen4 35B A3B")
 
+    /// The phone the pictures show (a simulator has no memory limit to report).
+    static let device = DeviceSpec(name: "iPhone Duo", chip: "A20 Pro", ramBytes: 12_884_901_888, appMemoryLimitBytes: 9_985_798_963,
+                                   bandwidthGBps: 77, freeDiskBytes: 210_000_000_000)
+
     // MARK: scenes
 
     /// The chat whose reply is "in progress" in the loading, reading, thinking and writing scenes.
@@ -48,6 +52,7 @@ enum UIDemo {
         case "thread":
             if let id = router.demoChat { router.open(.chat(id)) }
         case "loading", "reading", "thinking", "writing", "unfold":   // unfold: folded for 3 s, then unfolded (WideScreenTraits)
+            for old in store.conversations where old.title == "Tides" { store.delete(old.id) }   // from the scene before
             let id = store.add(inProgress(scene))
             busyChat = id
             router.open(.chat(id))

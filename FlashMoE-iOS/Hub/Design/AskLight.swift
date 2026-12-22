@@ -133,8 +133,9 @@ struct AskLight: View {
             .frame(width: w, height: g.size.height)
         }
         .frame(height: Self.height)
-        // adds light to a dark page, tints a pale one: the words over it keep their colour
-        .blendMode(scheme == .dark ? .plusLighter : .multiply)
+        // laid over a dark page as it is (added together, the colours would burn out to
+        // white); tints a pale one, so the words over it keep their colour
+        .blendMode(scheme == .dark ? .normal : .multiply)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
         .onAppear { settle(animated: false) }

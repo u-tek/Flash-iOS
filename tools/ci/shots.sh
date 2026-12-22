@@ -29,7 +29,12 @@ mkdir -p shots
 bad=0
 for scene in "$@"; do
   lim 60 xcrun simctl launch --terminate-running-process "$udid" "$bundle" -uiDemo "$scene" > /dev/null || echo "::warning::launch $scene failed"
-  sleep 8
+  # the app says when it has opened the scene; then time for the transition and the light
+  # (and for the scenes that open something a moment later)
+  c=$(xcrun simctl get_app_container "$udid" "$bundle" data 2>/dev/null || true)
+  notes="$c/Documents/uidemo-notes.txt"
+  for _ in $(seq 1 40); do grep -qs "^open: $scene\$" "$notes" && break; sleep 0.5; done
+  sleep 6
   out="shots/ui-$scene$suffix.png"
   if [ "$role" = wide ]; then
     # the Duo's screen that's on: its cover (it can't be unfolded from the command line)
@@ -38,9 +43,10 @@ for scene in "$@"; do
     lim 30 xcrun simctl io "$udid" screenshot "$out" > /dev/null 2>&1
   fi
   if [ -s "$out" ]; then echo "captured $scene"; else echo "::error::no picture of $scene"; bad=1; fi
-  c=$(xcrun simctl get_app_container "$udid" "$bundle" data 2>/dev/null || true)
-  if [ -f "$c/Documents/uidemo-notes.txt" ]; then sed 's/^/    note: /' "$c/Documents/uidemo-notes.txt" | tail -8; rm -f "$c/Documents/uidemo-notes.txt"; fi
-  if ! xcrun simctl spawn "$udid" launchctl list 2>/dev/null | grep -q "$bundle"; then
+  if [ -f "$notes" ]; then sed 's/^/    note: /' "$notes" | tail -8; rm -f "$notes"; else echo "::warning::$scene never said it was open"; fi
+  # (not piped into grep -q: with pipefail that reads as "not running" at random)
+  running=$(xcrun simctl spawn "$udid" launchctl list 2>/dev/null || true)
+  if [[ "$running" != *"$bundle"* ]]; then
     echo "::error::The app quit in the $scene scene"; bad=1
     grep -h -A40 -E "=== CRASH|uncaught exception" "$c/Library/Application Support/Diagnostics/"*.log 2>/dev/null | head -60
   fi

@@ -56,7 +56,8 @@ private struct InlineRenderer: TextRenderer {
             for run in line {
                 if run[CiteAttribute.self] != nil {
                     let r = run.typographicBounds.rect
-                    let chip = CGRect(x: r.minX + 1.5, y: r.midY - 9, width: max(18, r.width - 3), height: 18)
+                    let w = max(17, r.width - 2)
+                    let chip = CGRect(x: r.midX - w / 2, y: r.midY - 9, width: w, height: 18)
                     ctx.fill(Path(roundedRect: chip, cornerRadius: 9), with: .color(Theme.Palette.surfaceStrong))
                 }
                 if tail > 0, left <= tail + run.count {
@@ -96,8 +97,8 @@ enum InlineMarkdown {
             let words = String(piece.characters)
             if let link = run.link, words.hasPrefix("["), words.hasSuffix("]"), let n = Int(words.dropFirst().dropLast()) {
                 if !plain.characters.isEmpty { parts.append(Text(plain)); plain = AttributedString() }
-                // narrow no-break spaces: room for the chip, never split from its number
-                var cite = AttributedString("\u{202F}\u{202F}\(n)\u{202F}\u{202F}")
+                // no-break spaces: room for the chip, never split from its number
+                var cite = AttributedString("\u{A0}\u{A0}\(n)\u{A0}\u{A0}")
                 cite.link = link
                 cite.swiftUI.font = Font.caption.weight(.semibold)
                 cite.swiftUI.foregroundColor = Theme.Palette.text

@@ -46,7 +46,7 @@ struct SettingsView: View {
                     Picker(selection: $qwenEffort) {
                         ForEach(QwenPrompt.efforts, id: \.self) { Text($0.capitalized).tag($0) }
                     } label: { SettingsLabel("Reasoning", "lightbulb") }
-                    Toggle(isOn: $localTools) { SettingsLabel("Tools", "slider.horizontal.3") }
+                    Toggle(isOn: $localTools) { SettingsLabel("Use tools", "slider.horizontal.3") }
                     SettingsLabel("Apple Intelligence", "apple.intelligence", value: AppleIntelligence.unavailableReason == nil ? "On" : "Off")
                 }
                 SettingsGroup(title: "What it can do", note: "Provider web search is used only when no app tools are on, and may cost extra.") {

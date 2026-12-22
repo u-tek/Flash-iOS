@@ -55,6 +55,11 @@ extension View {
         glassEffect(.regular.tint(Theme.Palette.background.opacity(0.55)), in: RoundedRectangle(cornerRadius: radius, style: .continuous))
     }
 
+    /// The ask box's glass, dark (or pale) enough to read the words over the light.
+    func askGlass() -> some View {
+        glassEffect(.regular.tint(Theme.Palette.background.opacity(0.42)), in: RoundedRectangle(cornerRadius: Theme.Radius.askBox, style: .continuous))
+    }
+
     /// Text scrolling under the top bar fades out instead of meeting a hard line.
     func softTop() -> some View { scrollEdgeEffectStyle(.soft, for: .top) }
 
@@ -234,8 +239,8 @@ struct SourcesSection: View {
             }
         }
         .contentMargins(.horizontal, Theme.Space.page, for: .scrollContent)
-        .padding(.horizontal, -Theme.Space.page)
         .clipped()   // a scroller at the screen's edge otherwise draws into the safe area
+        .padding(.horizontal, -Theme.Space.page)
     }
 }
 

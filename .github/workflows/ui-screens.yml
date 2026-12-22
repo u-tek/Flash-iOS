@@ -1,8 +1,9 @@
 name: UI screenshots
 
 # Builds the app for the iOS Simulator once, then opens each screen in screenshot mode
-# (-uiDemo <scene>, see FlashMoE-iOS/Hub/Store/UIDemo.swift) on four simulators at the
-# same time, and puts the pictures on the "ui-shots" pre-release:
+# (-uiDemo <scene>, see FlashMoE-iOS/Hub/Store/UIDemo.swift) and puts the pictures on the
+# "ui-shots" pre-release (three machines after the build; more only wait, GitHub is often
+# short of Macs):
 #   ui-<scene>-dark.png, ui-<scene>-light.png   an iPhone Pro
 #   ui-<scene>-wide-dark.png                    the iPhone Duo's cover
 #   ui-<scene>-open-dark.png                    the Duo's inner screen (an iPad cut to its size)
@@ -21,6 +22,7 @@ on:
       - 'tools/ci/llama_sim_stub.sh'
       - 'tools/ci/pick_sim.py'
       - 'tools/ci/shots.sh'
+      - 'tools/ci/publish_shots.sh'
       - '.github/workflows/ui-screens.yml'
   workflow_dispatch:
     inputs:
@@ -134,33 +136,34 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: phone-dark, device: phone, mode: dark, suffix: "-dark",
-              scenes: "home typing menu plus plus-chat model thread loading reading writing answer library create making options files settings diagnostics spending voice" }
-          - { name: phone-light, device: phone, mode: light, suffix: "-light",
-              scenes: "home menu plus model thread writing answer library create files settings diagnostics spending voice" }
-          - { name: duo-cover, device: wide, mode: dark, suffix: "-wide-dark",
-              scenes: "home menu plus plus-chat model thread writing answer library create files settings diagnostics spending voice unfold" }
-          - { name: duo-open, device: pad, mode: dark, suffix: "-open-dark",
-              scenes: "home plus model thread writing answer library create files settings diagnostics spending voice" }
+        name: [phone-dark, duo, phone-light]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: sim-app, path: app }
-      - name: Screenshots (${{ matrix.name }})
-        env:
-          SCENES: ${{ github.event.inputs.scenes || matrix.scenes }}
-        run: |
-          tar -xzf app/app.tgz -C app
-          bash tools/ci/shots.sh ${{ matrix.device }} ${{ matrix.mode }} "${{ matrix.suffix }}" app/FlashMoE.app $SCENES
+      - run: tar -xzf app/app.tgz -C app
+      - name: The Duo's cover
+        if: matrix.name == 'duo'
+        run: >-
+          bash tools/ci/shots.sh wide dark -wide-dark app/FlashMoE.app ${{ github.event.inputs.scenes ||
+          'home menu plus plus-chat model thread writing answer library create files settings diagnostics spending voice unfold' }}
+      - name: The Duo's inner screen
+        if: matrix.name == 'duo' && !cancelled()
+        run: >-
+          bash tools/ci/shots.sh pad dark -open-dark app/FlashMoE.app ${{ github.event.inputs.scenes ||
+          'home plus model thread writing answer library create files settings diagnostics spending voice' }}
+      - name: iPhone, dark
+        if: matrix.name == 'phone-dark'
+        run: >-
+          bash tools/ci/shots.sh phone dark -dark app/FlashMoE.app ${{ github.event.inputs.scenes ||
+          'home typing menu plus plus-chat model thread loading reading writing answer library create making options files settings diagnostics spending voice' }}
+      - name: iPhone, light
+        if: matrix.name == 'phone-light'
+        run: >-
+          bash tools/ci/shots.sh phone light -light app/FlashMoE.app ${{ github.event.inputs.scenes ||
+          'home menu plus model thread writing answer library create files settings diagnostics spending voice' }}
       - name: Publish to the ui-shots pre-release
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          ls shots/*.png
-          gh release view ui-shots --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 || \
-            gh release create ui-shots --repo "$GITHUB_REPOSITORY" --prerelease --title "UI screenshots" \
-              --notes "Simulator screenshots from the UI screenshots workflow (replaced on each run)." || true
-          echo "commit ${GITHUB_SHA::7}" > shots/commit-${{ matrix.name }}.txt
-          gh release upload ui-shots shots/*.png shots/*.txt --repo "$GITHUB_REPOSITORY" --clobber
+        run: bash tools/ci/publish_shots.sh ${{ matrix.name }}

@@ -208,9 +208,9 @@ struct ImageStudioView: View {
             .padding(.vertical, 3)
         }
         .contentMargins(.horizontal, Theme.Space.page, for: .scrollContent)
-        .padding(.horizontal, -Theme.Space.page)
         .frame(height: 86)
-        .clipped()
+        .clipped()   // not under the clock on the Duo's cover
+        .padding(.horizontal, -Theme.Space.page)
     }
 
     private func thumb(_ item: Recent, chosen: Recent?) -> some View {

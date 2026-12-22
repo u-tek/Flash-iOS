@@ -322,6 +322,7 @@ final class DiagnosticsCenter: @unchecked Sendable {
         m.residentMB = mb(s.resident_size)
         m.availableMB = mb(s.available)
         m.limitMB = m.footprintMB + m.availableMB
+        if UIDemo.isOn { m.footprintMB = 3324; m.availableMB = 6199; m.limitMB = 9523 }   // a simulator has no limit
         m.virtualGB = Double(s.virtual_size) / 1_073_741_824
         m.maxAddress = s.max_address
         m.date = Date()
