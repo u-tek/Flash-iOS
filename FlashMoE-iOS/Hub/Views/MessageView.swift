@@ -68,13 +68,10 @@ struct MessageView: View {
             if !sources.isEmpty {
                 SourcesSection(sources: sources) { openURL = $0 }
             }
-            if showsAnswerLabel { SectionLabel(title: "Answer", dot: isStreaming ? Theme.Glows.writing.a : Theme.Glows.ready.a) }
-            VStack(alignment: .leading, spacing: Theme.Space.s) {
-                ForEach(Array(groupedParts.enumerated()), id: \.offset) { _, part in
-                    partView(part)
-                }
-                if isStreaming && message.parts.isEmpty {
-                    ProgressView().controlSize(.small)
+            VStack(alignment: .leading, spacing: Theme.Space.m) {
+                let parts = groupedParts
+                ForEach(Array(parts.enumerated()), id: \.offset) { i, part in
+                    partView(part, isLast: i == parts.count - 1)
                 }
                 if let err = message.error { ErrorNotice(text: err) }
             }
@@ -97,12 +94,6 @@ struct MessageView: View {
                 Button("Read aloud", systemImage: "speaker.wave.2") { Speech.shared.speak(message.text) }
             }
         }
-    }
-
-    /// "Answer" over the text once there is text and something above it (sources or steps).
-    private var showsAnswerLabel: Bool {
-        guard !message.text.isEmpty else { return false }
-        return !sources.isEmpty || message.parts.contains { if case .toolCall = $0 { return true }; return false }
     }
 
     private enum Piece {
@@ -133,12 +124,14 @@ struct MessageView: View {
     }
 
     @ViewBuilder
-    private func partView(_ piece: Piece) -> some View {
+    private func partView(_ piece: Piece, isLast: Bool) -> some View {
         switch piece {
         case .text(let t):
-            MarkdownView(text: ChatSources.linkCitations(t.trimmingCharacters(in: .newlines), sources), onPreview: onPreview)
+            MarkdownView(text: ChatSources.linkCitations(t.trimmingCharacters(in: .newlines), sources),
+                         streaming: isStreaming && isLast, onPreview: onPreview)
+                .equatable()
         case .reasoning(let r):
-            ReasoningView(text: r, isStreaming: isStreaming && message.text.isEmpty)
+            ReasoningView(id: message.id, text: r, isStreaming: isStreaming && message.text.isEmpty)
         case .tool(let call):
             ToolCallView(call: call, result: toolResults[call.id])
         case .image(let a):
@@ -147,26 +140,22 @@ struct MessageView: View {
             Button { onOpenArtifact?(id) } label: {
                 ArtifactRow(title: title)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.press)
         }
     }
 
     private var footer: some View {
         HStack(spacing: Theme.Space.xs) {
             if !message.text.isEmpty {
-                ShareLink(item: message.text) {
-                    Image(systemName: "square.and.arrow.up")
-                        .font(Theme.Typography.secondary)
-                        .foregroundStyle(Theme.Palette.textSecondary)
-                        .frame(minWidth: 32, minHeight: 32)
-                }
-                .accessibilityLabel("Share")
-                ActionIcon(symbol: "doc.on.doc", label: "Copy") { UIPasteboard.general.string = message.text }
+                ShareLink(item: message.text) { ActionIcon.icon("square.and.arrow.up") }
+                    .buttonStyle(.press)
+                    .accessibilityLabel("Share")
+                CopyIcon { message.text }
             }
             if let onRegenerate { ActionIcon(symbol: "arrow.clockwise", label: "Rewrite", action: onRegenerate) }
             Spacer(minLength: 0)
         }
-        .padding(.leading, -Theme.Space.s)
+        .padding(.leading, -13)   // the icon, not its 44 pt target, lines up with the text
     }
 
     /// The model and its speed, at the top of the long-press menu.
@@ -190,67 +179,68 @@ struct MessageView: View {
                     Button { onOpenArtifact?(a.0) } label: {
                         ArtifactRow(title: a.1)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.press)
                 }
             }
         }
     }
 }
 
-/// The model's thinking, folded into a pill ("Thinking…" while it runs, then "Thought
-/// process"); tap to read it.
+/// How long each reply thought for, while the app is open.
+@MainActor
+private enum ThinkingTimes {
+    static var began: [UUID: Date] = [:]
+    static var seconds: [UUID: Int] = [:]
+}
+
+/// The model's thinking: its last lines while it runs, then folded away behind "Thought for
+/// 12 s"; tap to read it all.
 struct ReasoningView: View {
+    let id: UUID
     let text: String
     let isStreaming: Bool
     @State private var expanded = false
 
+    private var title: String {
+        guard let s = ThinkingTimes.seconds[id], s > 0 else { return "Thoughts" }
+        return s < 60 ? "Thought for \(s) s" : "Thought for \(s / 60) min \(s % 60) s"
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.m) {
-            Button { withAnimation(.snappy) { expanded.toggle() } } label: {
-                HStack(spacing: Theme.Space.s + 2) {
-                    ThoughtDot()
-                    Text(isStreaming ? "Thinking…" : "Thought process").font(Theme.Typography.meta)
-                        .foregroundStyle(Theme.Palette.text)
-                    Text(words).monoLabel(Theme.Palette.textTertiary)
-                    Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
-                        .foregroundStyle(Theme.Palette.textSecondary)
-                        .rotationEffect(.degrees(expanded ? 180 : 0))
+        VStack(alignment: .leading, spacing: Theme.Space.s) {
+            if !isStreaming {
+                Button { withAnimation(Theme.Motion.quick) { expanded.toggle() } } label: {
+                    HStack(spacing: Theme.Space.s) {
+                        Text(title)
+                        Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
+                            .rotationEffect(.degrees(expanded ? 180 : 0))
+                    }
+                    .font(Theme.Typography.line)
+                    .foregroundStyle(Theme.Palette.textSecondary)
+                    .frame(minHeight: 36)
+                    .contentShape(Rectangle())
                 }
-                .padding(.leading, Theme.Space.s).padding(.trailing, Theme.Space.l)
-                .frame(height: 36)
-                .background(Theme.Palette.surfaceSubtle, in: Capsule())
-                .overlay(Capsule().strokeBorder(Theme.Palette.hairline))
-                .contentShape(Capsule())
+                .buttonStyle(.press)
+                .accessibilityHint(expanded ? "Hides the thinking" : "Shows the thinking")
             }
-            .buttonStyle(.plain)
-            .accessibilityHint(expanded ? "Hides the thinking" : "Shows the thinking")
-            if expanded || isStreaming {
-                Text(expanded ? text : String(text.suffix(280)))
-                    .font(Theme.Typography.meta)
+            if isStreaming || expanded {
+                Text(isStreaming ? String(text.suffix(240)) : text)
+                    .font(Theme.Typography.line)
                     .foregroundStyle(Theme.Palette.textSecondary)
                     .textSelection(.enabled)
-                    .padding(.leading, Theme.Space.m)
-                    .overlay(alignment: .leading) { Rectangle().fill(Theme.Palette.hairlineStrong).frame(width: 2) }
+                    .frame(maxWidth: .infinity, maxHeight: isStreaming ? 84 : nil, alignment: .bottomLeading)
+                    .clipped()
+                    .mask {
+                        if isStreaming { LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .center) } else { Color.black }
+                    }
+                    .transition(.opacity)
             }
         }
-    }
-
-    private var words: String {
-        let n = text.split(whereSeparator: \.isWhitespace).count
-        return n >= 1000 ? String(format: "%.1fk words", Double(n) / 1000) : "\(n) words"
-    }
-}
-
-/// A small iridescent dot: the mark for the model's thinking. Still, no animation.
-struct ThoughtDot: View {
-    var size: CGFloat = 22
-    var body: some View {
-        Circle()
-            .fill(AngularGradient(colors: [Color(hex: 0x8B6CFF), Color(hex: 0x2ED3C6), Color(hex: 0xFF4FA3),
-                                           Color(hex: 0xFFD27A), Color(hex: 0x8B6CFF)], center: .center))
-            .frame(width: size, height: size)
-            .overlay(Circle().strokeBorder(.white.opacity(0.25), lineWidth: 0.5))
-            .accessibilityHidden(true)
+        .animation(Theme.Motion.quick, value: isStreaming)
+        .onAppear { if isStreaming, ThinkingTimes.began[id] == nil { ThinkingTimes.began[id] = .now } }
+        .onChange(of: isStreaming) { was, now in
+            if was, !now, let t = ThinkingTimes.began[id] { ThinkingTimes.seconds[id] = max(1, Int(Date().timeIntervalSince(t))) }
+        }
     }
 }
 
@@ -324,8 +314,8 @@ struct GeneratedImageView: View {
     var body: some View {
         if let img = UIImage(contentsOfFile: AttachmentStore.url(attachment).path) {
             Image(uiImage: img).resizable().scaledToFit()
-                .frame(maxWidth: 320, maxHeight: 320)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .frame(maxWidth: Theme.Size.chatPicture, maxHeight: Theme.Size.chatPicture, alignment: .leading)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous))
                 .onTapGesture { showFull = true }
                 .contextMenu {
                     ShareLink(item: Image(uiImage: img), preview: SharePreview("Image", image: Image(uiImage: img)))
@@ -349,31 +339,23 @@ struct GeneratedImageView: View {
     }
 }
 
-/// A made page (artifact) in a message: tap to open. A card lit from its left.
+/// A made page (artifact) in a message: tap to open.
 struct ArtifactRow: View {
     let title: String
     var body: some View {
-        HStack(spacing: Theme.Space.m) {
-            Image(systemName: "macwindow").font(.body.weight(.regular)).foregroundStyle(Theme.Palette.text)
-                .frame(width: 34, height: 34)
-                .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.small + 2, style: .continuous))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text).lineLimit(1)
-                Text("Page · tap to open").monoLabel(Theme.Palette.textTertiary)
+        HStack(spacing: Theme.Space.l) {
+            Image(systemName: "macwindow").font(.system(size: 20, weight: .regular))
+            VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+                Text(title).font(Theme.Typography.rowTitle).lineLimit(1)
+                Text("Page").font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary)
             }
             Spacer(minLength: 0)
             Image(systemName: "arrow.up.right").font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textTertiary)
         }
-        .padding(Theme.Space.m + 2)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            ZStack(alignment: .leading) {
-                Theme.Palette.card
-                GlowSpot(color: Theme.Glows.chat.a, opacity: 0.4).frame(width: 160, height: 120).offset(x: -60)
-            }
-            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
-        }
-        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.Palette.hairline))
+        .foregroundStyle(Theme.Palette.text)
+        .padding(.horizontal, Theme.Space.xl).padding(.vertical, Theme.Space.l)
+        .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous))
     }
 }
 

@@ -69,6 +69,9 @@ final class AnswerSession {
         var question: String
         var focus: AnswerFocus
         var sources: [AnswerSource] = []
+        /// pages opened, and how many of them are read so far
+        var pages = 0
+        var pagesRead = 0
         var answer = ""
         var related: [String] = []
         var phase: Phase = .searching
@@ -102,6 +105,8 @@ final class AnswerSession {
         }
     }
 
+    private func pageRead(_ id: UUID) { edit(id) { $0.pagesRead += 1 } }
+
     private func edit(_ id: UUID, _ f: (inout Turn) -> Void) {
         if let k = turns.firstIndex(where: { $0.id == id }) { f(&turns[k]) }
     }
@@ -129,11 +134,12 @@ final class AnswerSession {
                     AnswerSource(id: $0.offset + 1, title: $0.element.title, url: $0.element.url, snippet: $0.element.snippet)
                 }
                 if sources.isEmpty { throw ProviderError("The search found nothing. Try other words, or another focus.") }
-                edit(tid) { $0.sources = sources; $0.phase = .reading }
-
-                let readCount = onDevice ? 3 : 5
+                let readCount = min(onDevice ? 3 : 5, sources.count)
                 let perSource = onDevice ? 1_500 : 4_000
-                texts = await Self.readPages(Array(sources.prefix(readCount)), limit: perSource)
+                edit(tid) { $0.sources = sources; $0.pages = readCount; $0.phase = .reading }
+                texts = await Self.readPages(Array(sources.prefix(readCount)), limit: perSource) { [weak self] in
+                    await self?.pageRead(tid)
+                }
             }
             try Task.checkCancellation()
             for k in sources.indices where texts[sources[k].id] != nil { sources[k].read = true }
@@ -209,7 +215,7 @@ final class AnswerSession {
         let sources = hits.enumerated().map { i, h in
             AnswerSource(id: i + 1, title: h.title, url: h.url, snippet: "", label: h.book.title)
         }
-        edit(tid) { $0.sources = sources; $0.phase = .reading }
+        edit(tid) { $0.sources = sources; $0.pages = sources.count; $0.phase = .reading }
         let count = onDevice ? 2 : 4, maxChars = onDevice ? 1_500 : 4_000
         let found = hits
         let texts = await Task.detached(priority: .userInitiated) { () -> [Int: String] in
@@ -247,7 +253,8 @@ final class AnswerSession {
     // MARK: Reading pages
 
     /// Page text for each source id, read in parallel (plain fetch first, browser fallback).
-    nonisolated static func readPages(_ sources: [AnswerSource], limit: Int) async -> [Int: String] {
+    nonisolated static func readPages(_ sources: [AnswerSource], limit: Int,
+                                      onRead: @escaping @Sendable () async -> Void = {}) async -> [Int: String] {
         await withTaskGroup(of: (Int, String?).self) { group in
             for s in sources {
                 group.addTask {
@@ -258,7 +265,10 @@ final class AnswerSession {
                 }
             }
             var out: [Int: String] = [:]
-            for await (id, text) in group { if let text, !text.isEmpty { out[id] = text } }
+            for await (id, text) in group {
+                if let text, !text.isEmpty { out[id] = text }
+                await onRead()
+            }
             return out
         }
     }

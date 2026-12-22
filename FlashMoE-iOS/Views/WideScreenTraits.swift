@@ -48,3 +48,27 @@ struct WideScreenTraits: UIViewRepresentable {
 
     func updateUIView(_ v: Probe, context: Context) { v.setNeedsLayout() }
 }
+
+/// Screenshot mode on an iPad, which stands in for the Duo's inner screen (its simulator
+/// can't be unfolded from the command line): turned sideways and cut to the Duo's size.
+struct DemoScreenSize: ViewModifier {
+    static let duoInner = CGSize(width: 951, height: 669)
+
+    func body(content: Content) -> some View {
+        if UIDemo.isOn, UIDevice.current.userInterfaceIdiom == .pad {
+            content
+                .frame(width: Self.duoInner.width, height: Self.duoInner.height)
+                .clipped()
+                .overlay { Rectangle().stroke(.gray.opacity(0.5)).allowsHitTesting(false) }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                .background(Color.gray.opacity(0.3).ignoresSafeArea())
+                .statusBarHidden()
+                .onAppear {
+                    let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+                    scene?.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight)) { UIDemo.note("landscape: \($0.localizedDescription)") }
+                }
+        } else {
+            content
+        }
+    }
+}

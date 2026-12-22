@@ -247,7 +247,7 @@ public enum ModelFit {
         }
     }
 
-    static func formatSpeed(_ t: Double) -> String {
+    public static func formatSpeed(_ t: Double) -> String {
         t >= 10 ? String(Int(t.rounded())) : String(format: "%.1f", t)
     }
 

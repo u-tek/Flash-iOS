@@ -24,80 +24,76 @@ struct SettingsView: View {
     var body: some View {
         PageStack(own: standalone) {
             Form {
-                Section("AI providers") {
+                SettingsGroup(title: "AI providers") {
                     ForEach(providers.cloudProviders) { p in
                         NavigationLink { ProviderDetailView(providerId: p.id) } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(p.name)
-                                Text("\(p.models.count) models · \(p.baseURL)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                            }
+                            SettingsLabel(p.name, "cloud", value: "\(p.models.count) models")
                         }
                     }
-                    NavigationLink { AddProviderView() } label: { Label("Add provider", systemImage: "plus") }
-                    NavigationLink { SpendingView() } label: { Label("Spending", systemImage: "dollarsign.circle") }
-                    NavigationLink { LeaderboardView() } label: { Label("Your model leaderboard", systemImage: "trophy") }
-                }
-                Section {
-                    NavigationLink { ModelListView() } label: { Label("Download and manage", systemImage: "iphone.gen3") }
-                    NavigationLink { OfflineLibraryView() } label: { Label("Offline library (Wikipedia…)", systemImage: "books.vertical") }
-                    Picker("Reasoning", selection: $qwenEffort) {
-                        ForEach(QwenPrompt.efforts, id: \.self) { Text($0.capitalized).tag($0) }
+                    NavigationLink { AddProviderView() } label: { SettingsLabel("Add provider", "plus") }
+                    NavigationLink { SpendingView() } label: {
+                        SettingsLabel("Spending", "dollarsign.circle", value: SpendLedger.shared.entries.isEmpty ? nil : SpendLedger.money(SpendLedger.shared.monthTotal()))
                     }
-                    Toggle("Use tools", isOn: $localTools)
-                } header: { Text("On-device models") } footer: {
-                    Text("On-device models run privately on this iPhone, streaming their weights from storage. With tools on they can search the web, run code and use the browser; the tool list takes about 2,500 tokens of their 8,192-token memory and a few seconds to read at the start of a chat. Reasoning Off skips thinking (Qwen3.5 and Qwen4).")
+                    NavigationLink { LeaderboardView() } label: { SettingsLabel("Model leaderboard", "trophy") }
                 }
-                Section("Apple Intelligence") {
-                    LabeledContent("Status", value: AppleIntelligence.unavailableReason ?? "Available")
+                SettingsGroup(title: "On your phone", note: "Tools let these models search the web, run code and use the browser. They take a few seconds longer to start.") {
+                    NavigationLink { ModelListView() } label: {
+                        SettingsLabel("Models", "iphone", value: providers.localModels.isEmpty ? nil : "\(providers.localModels.count)")
+                    }
+                    NavigationLink { OfflineLibraryView() } label: {
+                        SettingsLabel("Offline library", "books.vertical", value: OfflineLibrary.shared.books.isEmpty ? nil : "\(OfflineLibrary.shared.books.count)")
+                    }
+                    Picker(selection: $qwenEffort) {
+                        ForEach(QwenPrompt.efforts, id: \.self) { Text($0.capitalized).tag($0) }
+                    } label: { SettingsLabel("Reasoning", "lightbulb") }
+                    Toggle(isOn: $localTools) { SettingsLabel("Tools", "slider.horizontal.3") }
+                    SettingsLabel("Apple Intelligence", "apple.intelligence", value: AppleIntelligence.unavailableReason == nil ? "On" : "Off")
                 }
-                Section {
-                    NavigationLink { ToolsSettingsView() } label: { Label("Tools", systemImage: "wrench.and.screwdriver") }
-                    NavigationLink { MCPSettingsView() } label: { Label("MCP servers", systemImage: "puzzlepiece.extension") }
-                    NavigationLink { SSHHostsView() } label: { Label("Computers", systemImage: "desktopcomputer") }
-                    NavigationLink { PCAgentsView() } label: { Label("Coding agents", systemImage: "hammer") }
-                    NavigationLink { ShortcutsSettingsView() } label: { Label("Shortcuts", systemImage: "square.2.layers.3d") }
-                    NavigationLink { RoutinesView() } label: { Label("Routines", systemImage: "alarm") }
-                    NavigationLink { VoiceSettingsView() } label: { Label("Voice", systemImage: "waveform") }
-                    NavigationLink { PhotoSearchView() } label: { Label("Photo search", systemImage: "photo.badge.magnifyingglass") }
-                    NavigationLink { PrivacyShieldView() } label: { Label("Privacy shield", systemImage: "checkmark.shield") }
-                    Toggle("Use the provider's own web search", isOn: $nativeSearch)
-                } header: { Text("Agent") } footer: {
-                    Text("Provider web search (Gemini grounding, Claude web search) is used only when no app tools are on. It may cost extra on your API account.")
+                SettingsGroup(title: "What it can do", note: "Provider web search is used only when no app tools are on, and may cost extra.") {
+                    NavigationLink { ToolsSettingsView() } label: { SettingsLabel("Tools", "wrench.and.screwdriver") }
+                    NavigationLink { MCPSettingsView() } label: { SettingsLabel("MCP servers", "puzzlepiece.extension") }
+                    NavigationLink { SSHHostsView() } label: { SettingsLabel("Computers", "desktopcomputer") }
+                    NavigationLink { PCAgentsView() } label: { SettingsLabel("Coding agents", "hammer") }
+                    NavigationLink { ShortcutsSettingsView() } label: { SettingsLabel("Shortcuts", "square.2.layers.3d") }
+                    NavigationLink { RoutinesView() } label: { SettingsLabel("Routines", "alarm") }
+                    NavigationLink { VoiceSettingsView() } label: { SettingsLabel("Voice", "waveform") }
+                    NavigationLink { PhotoSearchView() } label: { SettingsLabel("Photo search", "photo.badge.magnifyingglass") }
+                    NavigationLink { PrivacyShieldView() } label: { SettingsLabel("Privacy shield", "checkmark.shield") }
+                    Toggle(isOn: $nativeSearch) { SettingsLabel("Provider web search", "globe") }
                 }
-                Section {
-                    TextField("Default instructions for every chat", text: $systemPrompt, axis: .vertical).lineLimit(2...8)
-                    Picker("Reasoning (cloud models)", selection: $reasoning) {
+                SettingsGroup(title: "Chats", note: "Reasoning only works with models that support it.") {
+                    TextField("Instructions for every chat", text: $systemPrompt, axis: .vertical).lineLimit(1...8)
+                    Picker(selection: $reasoning) {
                         Text("Model default").tag("default")
                         ForEach(ReasoningEffort.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0.rawValue) }
-                    }
-                    LabeledContent("Default model", value: providers.label(providers.resolvedDefault()))
-                    Toggle("Name chats automatically", isOn: $autoTitles)
-                    Toggle("Status on the Lock Screen", isOn: $liveActivity)
-                } header: { Text("Chats") } footer: {
-                    Text("Reasoning levels only work with models that support them; others may return an error. Chat names come from Apple Intelligence when it's on, otherwise from the chat's cloud model (a tiny request). The Lock Screen and Dynamic Island show what the phone's model is doing, and model downloads, while you're in another app.")
+                    } label: { SettingsLabel("Cloud reasoning", "lightbulb") }
+                    SettingsLabel("Default model", "star", value: ModelTitle.short(providers.label(providers.resolvedDefault())))
+                    Toggle(isOn: $autoTitles) { SettingsLabel("Name chats", "textformat") }
+                    Toggle(isOn: $liveActivity) { SettingsLabel("Lock Screen status", "lock.iphone") }
                 }
-                Section {
-                    NavigationLink { AppearanceView() } label: { Label("Appearance", systemImage: "paintpalette") }
-                    NavigationLink { ImportChatsView() } label: { Label("Import chats (ChatGPT, Claude)", systemImage: "tray.and.arrow.down") }
-                    Button("Delete all chats", role: .destructive) { confirmDeleteAll = true }
-                }
-                Section {
-                    NavigationLink { DiagnosticsView() } label: { Label("Send a report", systemImage: "waveform.path.ecg") }
-                    NavigationLink { LogsView() } label: { Label("Logs", systemImage: "doc.text.magnifyingglass") }
-                } header: { Text("Help") } footer: {
-                    Text("Speed, memory and errors from this iPhone, with a button to copy them, for when something's slow or broken.")
-                }
-                Section {
+                SettingsGroup(title: "App") {
+                    NavigationLink { AppearanceView() } label: { SettingsLabel("Appearance", "circle.lefthalf.filled") }
+                    NavigationLink { ImportChatsView() } label: { SettingsLabel("Import chats", "tray.and.arrow.down") }
                     NavigationLink { UpdatesView() } label: {
-                        Label("Updates", systemImage: "arrow.down.app")
-                            .badge(AppUpdater.shared.update != nil && AppUpdater.shared.canInstallOTA ? Text("New") : nil)
+                        SettingsLabel("Updates", "arrow.down.app", value: AppUpdater.shared.update != nil && AppUpdater.shared.canInstallOTA ? "New" : nil)
                     }
-                    LabeledContent("Version", value: "\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?") (\(Bundle.main.object(forInfoDictionaryKey: "FMGitSHA") as? String ?? "dev"))")
-                } footer: {
-                    Text("API keys are stored in this iPhone's Keychain and sent only to the provider they belong to.")
+                    Button(role: .destructive) { confirmDeleteAll = true } label: {
+                        HStack(spacing: Theme.Space.m) {
+                            Image(systemName: "trash").font(.system(size: 17)).frame(width: 26)
+                            Text("Delete all chats")
+                        }
+                        .foregroundStyle(Theme.Palette.danger)
+                    }
+                }
+                SettingsGroup(title: "Help", note: "Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?") (\(Bundle.main.object(forInfoDictionaryKey: "FMGitSHA") as? String ?? "dev")). API keys stay in this iPhone's Keychain and go only to the provider they belong to.") {
+                    NavigationLink { DiagnosticsView() } label: {
+                        SettingsLabel("Diagnostics", "waveform.path.ecg",
+                                      value: DiagnosticsCenter.shared.benchmarks.last.map { String(format: "%.1f tok/s", $0.decodeTokPerSec) })
+                    }
+                    NavigationLink { LogsView() } label: { SettingsLabel("Logs", "doc.text.magnifyingglass") }
                 }
             }
-            .screenBackground()
+            .settingsPage()
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -1,9 +1,9 @@
 /*
- * ImageStudioView.swift — the Create tab: make pictures on the phone with Stable
- * Diffusion, with the knobs ComfyUI and the WebUIs expose (negative prompt, steps,
- * guidance, sampler, seed, batch, image to image). Every result is kept in an
- * "Image Studio" chat, so it also shows under Library → Images, and tapping one
- * brings its settings back.
+ * ImageStudioView.swift — Create: describe a picture in the ask box and the phone makes it
+ * with Stable Diffusion, sharpening out of a blur. The knobs ComfyUI and the WebUIs expose
+ * (negative prompt, steps, guidance, sampler, seed, batch, image to image) are behind one
+ * button (StudioOptions). Every picture is kept in an "Image Studio" chat, so it also shows
+ * under Files → Images, and its settings can be used again.
  *
  * Layout and colours come from Theme / Components like the rest of the app.
  */
@@ -14,10 +14,12 @@ import HubKit
 
 struct ImageStudioView: View {
     @Environment(ConversationStore.self) private var store
+    @Environment(AppRouter.self) private var router
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var diffusion = LocalDiffusion.shared
     @State private var downloads = DownloadManager.shared
-    /// shown on its own (its own stack), or opened over Home
-    var standalone = true
+    @State private var stage = AskStage.shared
+    @State private var ask = AskStage.shared.model(for: .create)
 
     @AppStorage("studio.model") private var modelId = ""
     @AppStorage("studio.steps") private var steps = 0
@@ -27,326 +29,275 @@ struct ImageStudioView: View {
     @AppStorage("studio.previews") private var previews = true
     @AppStorage("studio.negative") private var negative = ""
 
-    @State private var prompt = ""
     @State private var style: StylePreset?
     @State private var fixedSeed = false
     @State private var seedText = ""
-    @State private var startImage: UIImage?
-    @State private var photoItem: PhotosPickerItem?
     @State private var strength = 0.6
     @State private var installed: [DiffusionModel] = []
     @State private var showModels = false
+    @State private var showOptions = UIDemo.scene == "options"
     @State private var error: String?
-    @State private var task: Task<Void, Never>?
-    @State private var last: [DiffusionResult] = []
+    /// the picture on the canvas; nil = the newest
+    @State private var shown: UUID?
+    @State private var canvasImage: UIImage?
     @State private var fullImage: IdentifiedImage?
-    @FocusState private var promptFocused: Bool
 
     private var model: DiffusionModel? { installed.first { $0.id == modelId } ?? installed.first }
+    private var wide: Bool { sizeClass == .regular }
+    private var startPicture: Attachment? { ask.attachments.first { $0.kind == .image } }
 
     var body: some View {
-        PageStack(own: standalone) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Theme.Space.l) {
-                    canvas
-                    if installed.isEmpty { emptyState } else {
-                        modelRow
-                        promptBox
-                        styleChips
-                        settings
-                        if model?.canEdit == true { startPicture }
-                        if let error { ErrorNotice(text: error) }
-                        generateButton
-                        history
+        let items = recent()
+        let current = items.first { $0.attachment.id == shown } ?? items.first
+        Group {
+            if wide {
+                HStack(alignment: .top, spacing: Theme.Space.xxl) {
+                    canvas(current)
+                    VStack(alignment: .leading, spacing: Theme.Space.m) {
+                        caption(current)
+                        ScrollView {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), spacing: Theme.Space.m)], spacing: Theme.Space.m) {
+                                ForEach(items, id: \.attachment.id) { thumb($0, chosen: current) }
+                            }
+                            .padding(3)   // the ring around the chosen one
+                        }
+                        .scrollIndicators(.hidden)
                     }
+                    .frame(maxWidth: .infinity)
                 }
-                .padding(Theme.Space.xl)
-            }
-            .scrollDismissesKeyboard(.interactively)
-            .screenBackground()
-            .navigationTitle("Create")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    NavigationLink { ComfyUIScreen() } label: { Label("ComfyUI", systemImage: "point.3.connected.trianglepath.dotted") }
-                    Button { showModels = true } label: { Label("Models", systemImage: "square.stack.3d.down.right") }
-                }
-            }
-            .sheet(isPresented: $showModels, onDismiss: reload) { DiffusionModelsView() }
-            .fullScreenCover(item: $fullImage) { item in
-                ZStack(alignment: .topTrailing) {
-                    Color.black.ignoresSafeArea()
-                    Image(uiImage: item.image).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity)
-                    Button { fullImage = nil } label: {
-                        Image(systemName: "xmark.circle.fill").font(.title).foregroundStyle(.white.opacity(0.8)).padding()
+                .padding(.horizontal, Theme.Space.page)
+                .padding(.top, Theme.Space.m)
+                .frame(maxHeight: .infinity, alignment: .top)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Theme.Space.l) {
+                        canvas(current)
+                        caption(current)
+                        if items.count > 1 { strip(items, chosen: current) }
                     }
+                    .padding(.horizontal, Theme.Space.page)
+                    .padding(.top, Theme.Space.s)
+                    .padding(.bottom, Theme.Space.l)
                 }
+                .scrollBounceBehavior(.basedOnSize)
+                .softTop()
+                .scrollDismissesKeyboard(.interactively)
             }
-            .onAppear(perform: reload)
-            .onChange(of: downloads.activeDownload?.status) { reload() }
-            .onChange(of: photoItem) {
-                Task {
-                    if let d = try? await photoItem?.loadTransferable(type: Data.self), let img = UIImage(data: d) { startImage = img }
-                }
+        }
+        .roomForAskBox()
+        .screenBackground()
+        .navigationTitle("Create")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { stage.takeCursorOut(); showOptions = true } label: { Image(systemName: "slider.horizontal.3") }
+                    .accessibilityLabel("Model and options")
             }
+        }
+        .sheet(isPresented: $showOptions) { options }
+        .sheet(isPresented: $showModels, onDismiss: reload) { DiffusionModelsView() }
+        .fullScreenCover(item: $fullImage) { PictureViewer(image: $0.image) }
+        .task(id: current?.attachment.id) { await showOnCanvas(current?.attachment) }
+        .onChange(of: downloads.activeDownload?.status) { reload() }
+        .onAppear {
+            reload()
+            fillAskBox()
+        }
+        .onChange(of: model?.id) { fillAskBox() }
+    }
+
+    /// What the ask box does on this page.
+    private func fillAskBox() {
+        ask.configure { a in
+            a.modes = [.image]
+            a.mode = .image
+            a.allowsAttachments = model?.canEdit == true
+            a.photosOnly = true
+            a.actionsTitle = "This picture"
+            a.actions = { pictureActions }
+            a.light = {
+                let art = LocalDiffusion.shared
+                if art.isBusy { return art.step > 0 ? .image(Double(art.step) / Double(max(1, art.stepCount))) : .loading(nil) }
+                return error != nil ? .error : .rest
+            }
+            a.isRunning = { LocalDiffusion.shared.isBusy }
+            a.canSend = { !LocalDiffusion.shared.isBusy }
+            a.onSend = generate
+            a.onStop = { LocalDiffusion.shared.cancel() }
         }
     }
 
     // MARK: - Pieces
 
-    private var canvas: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: Theme.Radius.card).fill(Theme.Palette.surface)
-            if let img = diffusion.preview ?? last.first?.image {
-                Image(uiImage: img).resizable().scaledToFit()
-                    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card))
-                    .onTapGesture { if !diffusion.isBusy { fullImage = IdentifiedImage(image: img) } }
-            } else {
-                VStack(spacing: Theme.Space.s) {
-                    Image(systemName: "paintbrush.pointed").font(.largeTitle).foregroundStyle(.secondary)
-                    Text("Your picture appears here").font(Theme.Typography.secondary).foregroundStyle(.secondary)
-                }
+    /// What the picture is, or how far it has come.
+    @ViewBuilder private func caption(_ current: Recent?) -> some View {
+        if let error, !diffusion.isBusy { ErrorNotice(text: error) }
+        if diffusion.isBusy {
+            StatusLine(text: diffusion.step > 0 ? "Step \(diffusion.step) of \(diffusion.stepCount)" : "Loading \(model?.name ?? "the model")",
+                       color: diffusion.step > 0 ? Theme.Glows.image.a : Theme.Glows.loading.a)
+                .frame(minHeight: 22)
+        } else if let current {
+            HStack(alignment: .firstTextBaseline, spacing: Theme.Space.m) {
+                Text(current.title).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text)
+                Spacer(minLength: 0)
+                Text(current.model).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
+                    .layoutPriority(1)
             }
-            if diffusion.isBusy {
-                VStack(spacing: Theme.Space.s) {
-                    Spacer()
-                    if diffusion.stepCount > 0, diffusion.step > 0 {
-                        ProgressView(value: Double(diffusion.step), total: Double(max(diffusion.stepCount, 1)))
-                    } else {
-                        ProgressView()
-                    }
-                    Text(diffusion.status ?? (diffusion.step > 0 ? "Step \(diffusion.step) of \(diffusion.stepCount)" : "Starting…"))
-                        .font(Theme.Typography.meta).multilineTextAlignment(.center)
+            .lineLimit(1)
+            .frame(minHeight: 22)
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    private func canvas(_ current: Recent?) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.Radius.canvas, style: .continuous)
+        let k = diffusion.stepCount > 0 ? Double(diffusion.step) / Double(diffusion.stepCount) : 0
+        let busy = diffusion.isBusy
+        return ZStack {
+            shape.fill(Theme.Palette.card)
+            if busy {
+                // comes in out of a blur, one step at a time
+                if let img = diffusion.preview {
+                    Image(uiImage: img).resizable().scaledToFill()
+                        .blur(radius: 26 * (1 - k) * (1 - k))
+                        .scaleEffect(1 + 0.14 * (1 - k))
+                        .opacity(min(1, k * 2.2))
+                        .animation(.smooth(duration: 0.6), value: diffusion.step)
                 }
-                .padding(Theme.Space.m)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
-                .padding(Theme.Space.m)
-                .frame(maxHeight: .infinity, alignment: .bottom)
+            } else if let img = canvasImage, current != nil {
+                Image(uiImage: img).resizable().scaledToFill().transition(.opacity)
+            } else if installed.isEmpty {
+                gettingStarted
             }
         }
-        .frame(maxWidth: .infinity)
         .aspectRatio(1, contentMode: .fit)
-        .overlay(alignment: .topTrailing) {
-            if !diffusion.isBusy, let img = last.first?.image {
-                HStack(spacing: Theme.Space.s) {
-                    ShareLink(item: Image(uiImage: img), preview: SharePreview("Picture", image: Image(uiImage: img))) {
-                        Image(systemName: "square.and.arrow.up")
-                    }
-                    Button { UIImageWriteToSavedPhotosAlbum(img, nil, nil, nil) } label: { Image(systemName: "square.and.arrow.down") }
-                }
-                .font(Theme.Typography.secondary)
-                .padding(Theme.Space.s)
-                .background(.ultraThinMaterial, in: Capsule())
-                .padding(Theme.Space.s)
-            }
+        .clipShape(shape)
+        .contentShape(shape)
+        .onTapGesture { if !busy, let img = canvasImage { fullImage = IdentifiedImage(image: img) } }
+        .contextMenu {
+            if !busy, let current { menuItems(current) }
         }
+        .animation(Theme.Motion.quick, value: busy)
+        .accessibilityElement(children: installed.isEmpty ? .contain : .ignore)
+        .accessibilityLabel(busy ? "Making the picture" : current.map { "Picture: \($0.title)" } ?? "No picture yet")
+        .accessibilityAddTraits(.isImage)
     }
 
-    private var emptyState: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.m) {
-            Text("Make pictures on your phone").font(Theme.Typography.title)
-            Text("Download an image model once (about 1–3 GB). After that, pictures are made right here, without the internet and without sending your prompts anywhere.")
-                .font(Theme.Typography.secondary).foregroundStyle(.secondary)
-            if let d = downloads.activeDownload, DiffusionCatalog.featured.contains(where: { $0.id == d.catalogId }) || d.catalogId.hasPrefix("sd-") {
-                downloadProgress(d)
+    /// No model yet: what it takes, and the button to get one.
+    private var gettingStarted: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.l) {
+            Spacer(minLength: 0)
+            Text("Pictures are made on your phone, offline. First pick a model to download, about 1 to 3 GB.")
+                .font(Theme.Typography.body).foregroundStyle(Theme.Palette.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let d = downloads.activeDownload, d.catalogId.hasPrefix("sd-") {
+                StatusLine(text: d.status == .failed ? (d.errorMessage ?? "The download failed") : "Downloading, \(Int(downloads.overallProgress * 100))%",
+                           color: d.status == .failed ? Theme.Palette.danger : Theme.Glows.loading.a)
+                ProgressLine(value: downloads.overallProgress)
             }
-            Button { showModels = true } label: { Label("Choose a model", systemImage: "arrow.down.circle") }
-                .buttonStyle(.prominent)
+            Button("Choose a model") { showModels = true }.buttonStyle(.wideMain)
         }
+        .padding(Theme.Space.xxl)
     }
 
-    private func downloadProgress(_ d: DownloadState) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Space.xs) {
-            ProgressView(value: downloads.overallProgress)
-            Text(d.status == .failed ? (d.errorMessage ?? "Download failed") : "Downloading… \(Int(downloads.overallProgress * 100))%")
-                .font(Theme.Typography.meta).foregroundStyle(.secondary)
-        }
-    }
-
-    private var modelRow: some View {
-        Menu {
-            ForEach(installed) { m in
-                Button { select(m) } label: {
-                    if m.id == model?.id { Label(m.name, systemImage: "checkmark") } else { Text(m.name) }
-                }
-            }
-            Divider()
-            Button("Get more models…", systemImage: "arrow.down.circle") { showModels = true }
-        } label: {
-            HStack {
-                Image(systemName: "cpu")
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(model?.name ?? "Model").font(Theme.Typography.body.weight(.medium))
-                    if let m = model {
-                        Text("\(m.side)×\(m.side) · \(m.neuralEngine ? "Neural Engine" : "GPU")\(diffusion.loadedId == m.id ? " · loaded" : "")")
-                            .font(Theme.Typography.meta).foregroundStyle(.secondary)
-                    }
-                }
-                Spacer()
-                Image(systemName: "chevron.up.chevron.down").font(Theme.Typography.meta).foregroundStyle(.secondary)
-            }
-            .foregroundStyle(Theme.Palette.text)
-            .card(radius: Theme.Radius.control)
-        }
-    }
-
-    private var promptBox: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.s) {
-            TextField("Describe the picture…", text: $prompt, axis: .vertical)
-                .lineLimit(2...6)
-                .focused($promptFocused)
-                .fieldStyle()
-            DisclosureGroup("Leave out (negative prompt)") {
-                TextField("blurry, extra fingers, text, watermark", text: $negative, axis: .vertical)
-                    .lineLimit(1...4)
-                    .fieldStyle()
-            }
-            .font(Theme.Typography.secondary)
-        }
-    }
-
-    private var styleChips: some View {
+    private func strip(_ items: [Recent], chosen: Recent?) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Theme.Space.s) {
-                ForEach(StylePreset.all) { s in
-                    Button { style = style == s ? nil : s } label: {
-                        Text(s.name).font(Theme.Typography.chip)
-                            .padding(.horizontal, Theme.Space.m).padding(.vertical, Theme.Space.s)
-                            .background(style == s ? Theme.Palette.selected : Theme.Palette.surface, in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                }
+            LazyHStack(spacing: Theme.Space.s + 2) {
+                ForEach(items, id: \.attachment.id) { thumb($0, chosen: chosen).frame(width: 80, height: 80) }
             }
+            .padding(.vertical, 3)
         }
+        .contentMargins(.horizontal, Theme.Space.page, for: .scrollContent)
+        .padding(.horizontal, -Theme.Space.page)
+        .frame(height: 86)
+        .clipped()
     }
 
-    private var settings: some View {
-        let m = model
-        let stepsValue = Binding(get: { steps > 0 ? steps : (m?.steps ?? 20) }, set: { steps = $0 })
-        let guidanceValue = Binding(get: { guidance >= 0 ? guidance : Double(m?.guidance ?? 7) }, set: { guidance = $0 })
-        return VStack(alignment: .leading, spacing: Theme.Space.m) {
-            HStack {
-                Text("Steps").frame(width: 80, alignment: .leading)
-                Slider(value: Binding(get: { Double(stepsValue.wrappedValue) }, set: { stepsValue.wrappedValue = Int($0.rounded()) }),
-                       in: 1...50, step: 1)
-                Text("\(stepsValue.wrappedValue)").monospacedDigit().frame(width: 32, alignment: .trailing)
-            }
-            HStack {
-                Text("Guidance").frame(width: 80, alignment: .leading)
-                Slider(value: guidanceValue, in: 0...15, step: 0.5)
-                Text(String(format: "%.1f", guidanceValue.wrappedValue)).monospacedDigit().frame(width: 32, alignment: .trailing)
-            }
-            HStack {
-                Text("Pictures").frame(width: 80, alignment: .leading)
-                Stepper("\(count)", value: $count, in: 1...4)
-            }
-            Picker("Sampler", selection: $scheduler) {
-                ForEach(DiffusionRequest.Scheduler.allCases) { Text($0.rawValue).tag($0.rawValue) }
-            }
-            HStack {
-                Toggle("Fixed seed", isOn: $fixedSeed)
-                if fixedSeed {
-                    TextField("Seed", text: $seedText).keyboardType(.numberPad).multilineTextAlignment(.trailing)
-                        .frame(width: 120)
-                }
-            }
-            Toggle("Show the picture forming", isOn: $previews)
-            if steps > 0 || guidance >= 0 {
-                Button("Use the model's defaults") { steps = 0; guidance = -1 }.font(Theme.Typography.secondary)
-            }
+    private func thumb(_ item: Recent, chosen: Recent?) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+        let on = item.attachment.id == chosen?.attachment.id
+        return Button { withAnimation(Theme.Motion.quick) { shown = item.attachment.id } } label: {
+            AttachmentThumb(attachment: item.attachment, side: 140)
+                .aspectRatio(1, contentMode: .fit)
+                .clipShape(shape)
+                .overlay { if on { shape.inset(by: -2).stroke(Theme.Palette.text, lineWidth: 2) } }
+                .contentShape(shape)
         }
-        .font(Theme.Typography.secondary)
-        .card(Theme.Palette.surfaceSubtle)
+        .buttonStyle(.press)
+        .contextMenu { menuItems(item) }
+        .accessibilityLabel(item.title)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
-    private var startPicture: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.s) {
-            HStack {
-                PhotosPicker(selection: $photoItem, matching: .images) {
-                    Label(startImage == nil ? "Start from a photo" : "Change photo", systemImage: "photo")
-                }
-                Spacer()
-                if startImage != nil { Button("Remove", role: .destructive) { startImage = nil; photoItem = nil } }
-            }
-            if let img = startImage {
-                HStack(alignment: .top, spacing: Theme.Space.m) {
-                    Image(uiImage: img).resizable().scaledToFill().frame(width: 72, height: 72)
-                        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small))
-                    VStack(alignment: .leading) {
-                        Text("How much to change it: \(Int(strength * 100))%")
-                        Slider(value: $strength, in: 0.1...1)
-                    }
-                }
-            }
+    @ViewBuilder private func menuItems(_ item: Recent) -> some View {
+        Button("Use these settings", systemImage: "arrow.uturn.backward") { reuse(item) }
+        if model?.canEdit == true {
+            Button("Start from this picture", systemImage: "photo") { startFrom(item) }
         }
-        .font(Theme.Typography.secondary)
-        .card(Theme.Palette.surfaceSubtle)
+        Button("Save to Photos", systemImage: "square.and.arrow.down") { save(item) }
+        ShareLink(item: AttachmentStore.url(item.attachment)) { Label("Share", systemImage: "square.and.arrow.up") }
     }
 
-    private var generateButton: some View {
-        Group {
-            if diffusion.isBusy {
-                Button(role: .destructive) { diffusion.cancel() } label: {
-                    Label("Stop", systemImage: "stop.fill").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-            } else {
-                Button { generate() } label: {
-                    Label(count > 1 ? "Make \(count) pictures" : "Make picture", systemImage: "sparkles").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.prominent)
-                .disabled(prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model == nil)
-            }
-        }
-        .controlSize(.large)
-    }
-
-    private var history: some View {
+    /// "This picture" in the + menu.
+    private var pictureActions: [ComposerAction] {
         let items = recent()
-        return Group {
-            if !items.isEmpty {
-                VStack(alignment: .leading, spacing: Theme.Space.s) {
-                    Text("Recent").font(Theme.Typography.title)
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: Theme.Space.s)], spacing: Theme.Space.s) {
-                        ForEach(items, id: \.attachment.id) { item in
-                            if let img = UIImage(contentsOfFile: AttachmentStore.url(item.attachment).path) {
-                                Color.clear.aspectRatio(1, contentMode: .fit)
-                                    .overlay { Image(uiImage: img).resizable().scaledToFill() }
-                                    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small))
-                                    .contentShape(Rectangle())
-                                    .onTapGesture { fullImage = IdentifiedImage(image: img) }
-                                    .contextMenu {
-                                        Button("Use these settings", systemImage: "arrow.uturn.backward") { reuse(item) }
-                                        Button("Start from this picture", systemImage: "photo") { startImage = img }
-                                        ShareLink(item: Image(uiImage: img), preview: SharePreview("Picture", image: Image(uiImage: img)))
-                                        Button("Save to Photos", systemImage: "square.and.arrow.down") { UIImageWriteToSavedPhotosAlbum(img, nil, nil, nil) }
-                                    }
-                            }
-                        }
-                    }
-                }
-            }
+        guard let item = items.first(where: { $0.attachment.id == shown }) ?? items.first, !diffusion.isBusy else { return [] }
+        var out = [ComposerAction(title: "Save to Photos", symbol: "square.and.arrow.down", kind: .button({ save(item) })),
+                   ComposerAction(title: "Use these settings", symbol: "arrow.uturn.backward", kind: .button({ reuse(item) }))]
+        if model?.canEdit == true {
+            out.append(ComposerAction(title: "Start from this", symbol: "photo", kind: .button({ startFrom(item) })))
         }
+        return out
+    }
+
+    private var options: some View {
+        StudioOptions(installed: installed, model: model, onModel: select,
+                      onMoreModels: { showOptions = false; Task { try? await Task.sleep(for: .milliseconds(450)); showModels = true } },
+                      onComfy: { showOptions = false; router.push(.comfy) },
+                      style: $style, steps: $steps, guidance: $guidance, count: $count, scheduler: $scheduler,
+                      fixedSeed: $fixedSeed, seedText: $seedText, previews: $previews, negative: $negative,
+                      strength: $strength, startPicture: startPicture,
+                      onStartPicture: { a in ask.attachments = a.map { [$0] } ?? [] })
     }
 
     // MARK: - Actions
 
     private func reload() {
         installed = DiffusionCatalog.installed()
+        if UIDemo.isOn { installed = [UIDemo.imageModel] }
         if !installed.contains(where: { $0.id == modelId }), let first = installed.first { modelId = first.id }
     }
+
+    private func showOnCanvas(_ a: Attachment?) async {
+        guard let a else { canvasImage = nil; return }
+        let path = AttachmentStore.url(a).path
+        let img = await Task.detached(priority: .userInitiated) { UIImage(contentsOfFile: path)?.preparingForDisplay() }.value
+        guard !Task.isCancelled else { return }
+        withAnimation(Theme.Motion.quick) { canvasImage = img }
+    }
+
+    private func save(_ item: Recent) {
+        if let img = UIImage(contentsOfFile: AttachmentStore.url(item.attachment).path) { UIImageWriteToSavedPhotosAlbum(img, nil, nil, nil) }
+    }
+
+    private func startFrom(_ item: Recent) { ask.attachments = [item.attachment] }
 
     private func select(_ m: DiffusionModel) {
         modelId = m.id
         steps = 0; guidance = -1   // the new model's own defaults
-        if !m.canEdit { startImage = nil }
+        if !m.canEdit { ask.attachments = [] }
     }
 
     private func generate() {
-        guard let m = model else { return }
-        promptFocused = false
+        guard let m = model else { showModels = true; return }
+        let text = ask.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        let start = startPicture.flatMap { UIImage(contentsOfFile: AttachmentStore.url($0).path) }
+        ask.text = ""
+        ask.attachments = []
+        stage.takeCursorOut()
+        stage.sent()
         error = nil
-        let text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         let full = style.map { text + ", " + $0.suffix } ?? text
         let neg = [negative, style?.negative ?? ""].filter { !$0.isEmpty }.joined(separator: ", ")
         var req = DiffusionRequest(prompt: full, negative: neg,
@@ -356,15 +307,16 @@ struct ImageStudioView: View {
         req.scheduler = DiffusionRequest.Scheduler(rawValue: scheduler) ?? .dpm
         req.previews = previews
         if fixedSeed, let s = UInt32(seedText) { req.seed = s }
-        if m.canEdit, let img = startImage { req.start = img; req.strength = Float(strength) }
+        if m.canEdit, let img = start { req.start = img; req.strength = Float(strength) }
         UIApplication.shared.isIdleTimerDisabled = true
-        task = Task {
+        Task {
             defer { UIApplication.shared.isIdleTimerDisabled = false }
             do {
                 let results = try await diffusion.generate(m, req)
-                last = results
                 if fixedSeed == false, let s = results.first?.seed { seedText = String(s) }
+                canvasImage = results.first?.image
                 keep(results, prompt: text, request: req, model: m)
+                shown = nil   // the newest
             } catch is CancellationError {
             } catch {
                 self.error = error.localizedDescription
@@ -392,7 +344,14 @@ struct ImageStudioView: View {
         store.flush()
     }
 
-    struct Recent { var attachment: Attachment; var prompt: String; var label: String }
+    struct Recent {
+        var attachment: Attachment
+        var prompt: String
+        /// "Model · 20 steps · guidance 7.0 · DPM++ 2M · seed 123 · 9 s"
+        var label: String
+        var title: String { prompt.components(separatedBy: "\n").first ?? prompt }
+        var model: String { label.components(separatedBy: " · ").first ?? "" }
+    }
 
     private func recent() -> [Recent] {
         guard let c = store.conversations.first(where: { $0.title == "Image Studio" && $0.toolsEnabled == false }) else { return [] }
@@ -407,7 +366,7 @@ struct ImageStudioView: View {
 
     private func reuse(_ item: Recent) {
         let lines = item.prompt.components(separatedBy: "\n")
-        prompt = lines.first ?? item.prompt
+        ask.text = lines.first ?? item.prompt
         // "Model · 20 steps · guidance 7.0 · DPM++ 2M · seed 123 · 9 s"
         for piece in item.label.components(separatedBy: " · ") {
             if piece.hasSuffix(" steps"), let n = Int(piece.dropLast(6)) { steps = n }
@@ -422,6 +381,169 @@ struct ImageStudioView: View {
 private struct IdentifiedImage: Identifiable {
     let id = UUID()
     let image: UIImage
+}
+
+/// A picture on its own, with Share and Save.
+struct PictureViewer: View {
+    let image: UIImage
+    @Environment(\.dismiss) private var dismiss
+    @State private var saved = false
+
+    var body: some View {
+        NavigationStack {
+            Image(uiImage: image).resizable().scaledToFit()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.black.ignoresSafeArea())
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Close")
+                    }
+                    ToolbarItemGroup(placement: .topBarTrailing) {
+                        Button {
+                            UIImageWriteToSavedPhotosAlbum(image, nil, nil, nil)
+                            saved = true
+                        } label: { Image(systemName: saved ? "checkmark" : "square.and.arrow.down") }
+                            .accessibilityLabel(saved ? "Saved" : "Save to Photos")
+                        ShareLink(item: Image(uiImage: image), preview: SharePreview("Picture", image: Image(uiImage: image)))
+                    }
+                }
+        }
+        .preferredColorScheme(.dark)
+    }
+}
+
+/// A small copy of a picture, read and shrunk off the main thread.
+struct AttachmentThumb: View {
+    let attachment: Attachment
+    let side: CGFloat
+    @State private var image: UIImage?
+
+    var body: some View {
+        Theme.Palette.surface
+            .overlay { if let image { Image(uiImage: image).resizable().scaledToFill() } }
+            .task(id: attachment.id) {
+                let path = AttachmentStore.url(attachment).path, px = side * 3
+                image = await Task.detached(priority: .utility) {
+                    guard let full = UIImage(contentsOfFile: path) else { return nil as UIImage? }
+                    let k = px / max(1, min(full.size.width, full.size.height))
+                    return k >= 1 ? full : full.preparingThumbnail(of: CGSize(width: full.size.width * k, height: full.size.height * k))
+                }.value
+            }
+    }
+}
+
+/// The model and every knob, behind one button.
+private struct StudioOptions: View {
+    let installed: [DiffusionModel]
+    let model: DiffusionModel?
+    let onModel: (DiffusionModel) -> Void
+    let onMoreModels: () -> Void
+    let onComfy: () -> Void
+    @Binding var style: StylePreset?
+    @Binding var steps: Int
+    @Binding var guidance: Double
+    @Binding var count: Int
+    @Binding var scheduler: String
+    @Binding var fixedSeed: Bool
+    @Binding var seedText: String
+    @Binding var previews: Bool
+    @Binding var negative: String
+    @Binding var strength: Double
+    let startPicture: Attachment?
+    let onStartPicture: (Attachment?) -> Void
+    @State private var photo: PhotosPickerItem?
+    @Environment(\.dismiss) private var dismiss
+
+    private var stepCount: Int { steps > 0 ? steps : (model?.steps ?? 20) }
+    private var guidanceNow: Double { guidance >= 0 ? guidance : Double(model?.guidance ?? 7) }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    if !installed.isEmpty {
+                        Picker("Model", selection: Binding(get: { model?.id ?? "" }, set: { id in installed.first { $0.id == id }.map(onModel) })) {
+                            ForEach(installed) { Text($0.name).tag($0.id) }
+                        }
+                        if let m = model { LabeledContent("Size", value: "\(m.side) × \(m.side)") }
+                    }
+                    Button("Get more models", action: onMoreModels)
+                }
+                Section {
+                    Picker("Style", selection: Binding(get: { style?.name ?? "" }, set: { n in style = StylePreset.all.first { $0.name == n } })) {
+                        Text("None").tag("")
+                        ForEach(StylePreset.all) { Text($0.name).tag($0.name) }
+                    }
+                    Stepper("Pictures: \(count)", value: $count, in: 1...4)
+                    slider("Steps", value: "\(stepCount)",
+                           Binding(get: { Double(stepCount) }, set: { steps = Int($0.rounded()) }), 1...50, 1)
+                }
+                if model?.canEdit == true {
+                    Section {
+                        PhotosPicker(selection: $photo, matching: .images) {
+                            HStack {
+                                Text(startPicture == nil ? "Start from a photo" : "Change the photo")
+                                Spacer()
+                                if let a = startPicture {
+                                    AttachmentThumb(attachment: a, side: 40).frame(width: 40, height: 40)
+                                        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
+                                }
+                            }
+                        }
+                        if startPicture != nil {
+                            slider("How much to change", value: "\(Int(strength * 100))%", $strength, 0.1...1, 0.05)
+                            Button("Remove the photo", role: .destructive) { onStartPicture(nil) }
+                        }
+                    }
+                }
+                Section {
+                    DisclosureGroup("More") {
+                        slider("Guidance", value: String(format: "%.1f", guidanceNow),
+                               Binding(get: { guidanceNow }, set: { guidance = $0 }), 0...15, 0.5)
+                        Picker("Sampler", selection: $scheduler) {
+                            ForEach(DiffusionRequest.Scheduler.allCases) { Text($0.rawValue).tag($0.rawValue) }
+                        }
+                        TextField("Leave out (blurry, text, watermark)", text: $negative, axis: .vertical).lineLimit(1...4)
+                        Toggle("Fixed seed", isOn: $fixedSeed)
+                        if fixedSeed { TextField("Seed", text: $seedText).keyboardType(.numberPad) }
+                        Toggle("Show the picture forming", isOn: $previews)
+                        if steps > 0 || guidance >= 0 {
+                            Button("Use the model's defaults") { steps = 0; guidance = -1 }
+                        }
+                    }
+                }
+                Section {
+                    Button(action: onComfy) {
+                        HStack {
+                            Text("ComfyUI").foregroundStyle(Theme.Palette.text)
+                            Spacer()
+                            Text("Nodes, Z-Image, FLUX").foregroundStyle(Theme.Palette.textSecondary)
+                            Image(systemName: "chevron.forward").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.Palette.textTertiary)
+                        }
+                    }
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .navigationTitle("Options")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+        .presentationDetents([.medium, .large])
+        .onChange(of: photo) { _, item in
+            guard let item else { return }
+            Task {
+                if let d = try? await item.loadTransferable(type: Data.self) { onStartPicture(ImageImport.attachment(from: d)) }
+                photo = nil
+            }
+        }
+    }
+
+    private func slider(_ title: String, value: String, _ v: Binding<Double>, _ range: ClosedRange<Double>, _ step: Double) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            LabeledContent(title) { Text(value).monospacedDigit() }
+            Slider(value: v, in: range, step: step).accessibilityLabel(title).accessibilityValue(value)
+        }
+    }
 }
 
 /// One-tap looks, added to the prompt (and its negative prompt).

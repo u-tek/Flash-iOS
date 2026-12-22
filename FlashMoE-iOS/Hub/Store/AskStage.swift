@@ -1,0 +1,103 @@
+/*
+ * AskStage.swift — what the ask box holds and does on each page.
+ *
+ * There is one ask box for the whole app (AskBar), drawn over the pages, so it and its
+ * light stay put while pages change behind them. Each page that uses it (Home, a chat, an
+ * answer, Create) has an `AskModel`: the page fills it in when it appears, and the box
+ * shows the one belonging to the page on top.
+ */
+
+import SwiftUI
+import Observation
+import HubKit
+
+/// What the ask box shows and does while one page is on top.
+@MainActor @Observable
+final class AskModel {
+    var text = ""
+    var attachments: [Attachment] = []
+    var mode: AskMode = .search
+    /// the modes in the + menu; the first is the page's normal one
+    var modes: [AskMode] = [.search, .chat, .research, .image]
+    var placeholder: String?
+    var allowsAttachments = true
+    /// only pictures can be attached (Create starts from one)
+    var photosOnly = false
+    /// "This chat", "This answer": the page's own actions in the + menu
+    var actionsTitle = "This chat"
+
+    // Asked again whenever the box is drawn, so they follow the stores they read.
+    @ObservationIgnored var actions: () -> [ComposerAction] = { [] }
+    @ObservationIgnored var light: () -> LightState = { .rest }
+    @ObservationIgnored var isRunning: () -> Bool = { false }
+    @ObservationIgnored var canSend: () -> Bool = { true }
+    @ObservationIgnored var onSend: () -> Void = {}
+    @ObservationIgnored var onStop: () -> Void = {}
+    /// nil hides voice (the button then waits for text); needs `canSend` too
+    @ObservationIgnored var onVoice: (() -> Void)?
+
+    /// goes up when a page fills the model in, so the box redraws with its closures
+    private(set) var version = 0
+    func configure(_ fill: (AskModel) -> Void) { fill(self); version += 1 }
+
+    var baseMode: AskMode { modes.first ?? .chat }
+    var isEmpty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachments.isEmpty }
+}
+
+@MainActor @Observable
+final class AskStage {
+    static let shared = AskStage()
+
+    /// where Search looks (web, news, offline library…), the same everywhere
+    var focus: AnswerFocus = .web
+    /// the room pages keep free at the bottom for the box
+    var height: CGFloat = 84
+    /// the + menu is open
+    var menuOpen = false
+    /// goes up with every send (the light's streak)
+    private(set) var sends = 0
+    /// goes up to put the cursor in the box / take it out
+    private(set) var focusTick = 0
+    private(set) var blurTick = 0
+
+    /// one per page that has the box; nil is Home
+    @ObservationIgnored private var models: [AppPage?: AskModel] = [:]
+
+    func model(for page: AppPage?) -> AskModel {
+        if let m = models[page] { return m }
+        let m = AskModel()
+        models[page] = m
+        return m
+    }
+
+    /// Forget the pages that were closed (Home's text stays).
+    func keep(_ open: [AppPage]) {
+        models = models.filter { key, _ in key.map(open.contains) ?? true }
+    }
+
+    func sent() { sends += 1; Feel.send() }
+    func putCursorIn() { focusTick += 1 }
+    func takeCursorOut() { blurTick += 1 }
+}
+
+extension AppPage {
+    /// The page uses the ask box.
+    var hasAskBox: Bool {
+        switch self {
+        case .chat, .answer, .create: return true
+        case .library, .browser, .files, .settings, .diagnostics, .spending, .comfy: return false
+        }
+    }
+}
+
+extension View {
+    /// Keeps a page's content clear of the ask box floating over it.
+    func roomForAskBox() -> some View { modifier(AskBoxRoom()) }
+}
+
+private struct AskBoxRoom: ViewModifier {
+    @State private var stage = AskStage.shared
+    func body(content: Content) -> some View {
+        content.safeAreaPadding(.bottom, stage.height)
+    }
+}

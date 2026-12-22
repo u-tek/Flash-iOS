@@ -1,9 +1,11 @@
 name: UI screenshots
 
-# Builds the app for the iOS Simulator, opens each screen in screenshot mode
-# (-uiDemo <scene>, see FlashMoE-iOS/Hub/Store/UIDemo.swift) in light and dark
-# appearance, and puts the pictures on the "ui-shots" pre-release:
-#   ui-<scene>-<light|dark>.png
+# Builds the app for the iOS Simulator once, then opens each screen in screenshot mode
+# (-uiDemo <scene>, see FlashMoE-iOS/Hub/Store/UIDemo.swift) on four simulators at the
+# same time, and puts the pictures on the "ui-shots" pre-release:
+#   ui-<scene>-dark.png, ui-<scene>-light.png   an iPhone Pro
+#   ui-<scene>-wide-dark.png                    the iPhone Duo's cover
+#   ui-<scene>-open-dark.png                    the Duo's inner screen (an iPad cut to its size)
 # so the design can be checked without a phone.
 
 on:
@@ -12,15 +14,19 @@ on:
     paths:
       - 'FlashMoE-iOS/Hub/Views/**'
       - 'FlashMoE-iOS/Hub/Design/**'
+      - 'FlashMoE-iOS/Hub/Diffusion/ImageStudioView.swift'
+      - 'FlashMoE-iOS/Diagnostics/DiagnosticsView.swift'
       - 'FlashMoE-iOS/Views/**'
       - 'FlashMoE-iOS/Hub/Store/UIDemo.swift'
       - 'tools/ci/llama_sim_stub.sh'
+      - 'tools/ci/pick_sim.py'
+      - 'tools/ci/shots.sh'
       - '.github/workflows/ui-screens.yml'
   workflow_dispatch:
     inputs:
       scenes:
-        description: "Scenes to capture (space separated)"
-        default: "home menu thread answer library create files settings"
+        description: "Only these scenes (space separated; empty = all)"
+        default: ""
 
 concurrency:
   group: ui-screens-${{ github.ref }}
@@ -30,14 +36,11 @@ permissions:
   contents: write   # the ui-shots pre-release
 
 jobs:
-  shots:
+  build:
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 40
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
-      SCENES: ${{ github.event.inputs.scenes || 'home menu thread answer library create files settings diagnostics spending' }}
-      WIDE_SCENES: home thread answer library unfold
-      BUNDLE: io.github.utek.flashmoe
     steps:
       - uses: actions/checkout@v4
 
@@ -48,8 +51,6 @@ jobs:
           xcodebuild -downloadComponent MetalToolchain || true
           xcodebuild -version
           brew install xcodegen
-          if ! xcrun simctl list runtimes | grep -q "iOS"; then xcodebuild -downloadPlatform iOS; fi
-          xcrun simctl list runtimes
 
       - name: ComfyUI web app
         run: bash tools/comfy/fetch_frontend.sh FlashMoE-iOS/ComfyUIWeb
@@ -74,90 +75,58 @@ jobs:
           tail -20 build/sim.log
           exit $rc
 
-      - name: Screenshots
+      - name: Pack the app
         working-directory: FlashMoE-iOS
-        run: |
-          xcrun simctl list -j runtimes devicetypes > "$RUNNER_TEMP/sims.json"
-          python3 ../tools/ci/pick_sim.py list < "$RUNNER_TEMP/sims.json"
-          read -r runtime devtype < <(python3 ../tools/ci/pick_sim.py phone < "$RUNNER_TEMP/sims.json")
-          [ -n "$devtype" ] || { echo "::error::no iPhone Pro simulator"; exit 1; }
-          echo "phone: $runtime $devtype"
-          udid=$(xcrun simctl create shots "$devtype" "$runtime")
-          xcrun simctl boot "$udid"
-          xcrun simctl bootstatus "$udid" -b
-          xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
-          app=$(find build/dd/Build/Products -maxdepth 2 -name "FlashMoE.app" | head -1)
-          xcrun simctl install "$udid" "$app"
-          mkdir -p shots
-          for mode in light dark; do
-            xcrun simctl ui "$udid" appearance $mode
-            for scene in $SCENES; do
-              xcrun simctl launch --terminate-running-process "$udid" "$BUNDLE" -uiDemo "$scene" > /dev/null
-              sleep 9
-              xcrun simctl io "$udid" screenshot "shots/ui-$scene-$mode.png" > /dev/null 2>&1
-              echo "captured $scene $mode"
-              notes="$(xcrun simctl get_app_container "$udid" "$BUNDLE" data 2>/dev/null || true)/Documents/uidemo-notes.txt"
-              if [ -f "$notes" ]; then sed 's/^/    note: /' "$notes" | tail -4; rm -f "$notes"; fi
-            done
-          done
-          xcrun simctl shutdown "$udid" || true
+        run: tar -czf "$RUNNER_TEMP/app.tgz" -C "$(dirname "$(find build/dd/Build/Products -maxdepth 2 -name FlashMoE.app | head -1)")" FlashMoE.app
 
-          # Wide: the iPhone Duo simulator if Xcode has one (else an iPad stands in for it unfolded).
-          # Best effort: a phone-only run still publishes.
-          set +e
-          lim() { perl -e 'alarm shift; exec @ARGV' "$@"; }   # each simctl call gets a time limit
-          pad=""
-          read -r wruntime wtype < <(python3 ../tools/ci/pick_sim.py wide < "$RUNNER_TEMP/sims.json")
-          if [ -n "$wtype" ]; then
-            echo "wide: $wruntime $wtype"
-            pad=$(xcrun simctl create wide "$wtype" "$wruntime")
-          fi
-          if [ -n "$pad" ]; then
-            xcrun simctl boot "$pad"
-            lim 300 xcrun simctl bootstatus "$pad" -b
-            xcrun simctl status_bar "$pad" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3
-            xcrun simctl install "$pad" "$app" || echo "::warning::install on the wide simulator failed"
-            xcrun simctl ui "$pad" appearance dark
-            for scene in $WIDE_SCENES; do
-              lim 60 xcrun simctl launch --terminate-running-process "$pad" "$BUNDLE" -uiDemo "$scene" > /dev/null || echo "::warning::launch $scene failed"
-              sleep 9
-              # the Duo's screen that's on (its cover; the simulator can't be unfolded from the
-              # command line); an iPad has only the one
-              lim 30 xcrun simctl io "$pad" screenshot --display=1 "shots/ui-$scene-wide-dark.png" > /dev/null 2>&1 \
-                || lim 30 xcrun simctl io "$pad" screenshot "shots/ui-$scene-wide-dark.png" > /dev/null 2>&1
-              echo "captured $scene wide"
-              c="$(xcrun simctl get_app_container "$pad" "$BUNDLE" data 2>/dev/null || true)"
-              if [ -f "$c/Documents/uidemo-notes.txt" ]; then sed 's/^/    note: /' "$c/Documents/uidemo-notes.txt" | tail -6; rm -f "$c/Documents/uidemo-notes.txt"; fi
-              if [ "$scene" = unfold ]; then
-                # the folded → unfolded switch, with a reply in progress: did the app survive it?
-                grep -h -A50 -E "=== CRASH|uncaught exception" "$c/Library/Application Support/Diagnostics/"*.log 2>/dev/null | head -60
-                if xcrun simctl spawn "$pad" launchctl list 2>/dev/null | grep -q "$BUNDLE"; then echo "unfold: the app is still running"
-                else echo "::error::The app quit while switching to the unfolded layout"; fi
-              fi
-            done
-          else
-            echo "no wide simulator; skipped the wide shots"
-          fi
-          set -e
-          ls -la shots
-
-      - name: Publish to the ui-shots pre-release
-        working-directory: FlashMoE-iOS
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release view ui-shots --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 || \
-            gh release create ui-shots --repo "$GITHUB_REPOSITORY" --prerelease --title "UI screenshots" \
-              --notes "Simulator screenshots from the UI screenshots workflow (replaced on each run)."
-          gh release upload ui-shots shots/*.png --repo "$GITHUB_REPOSITORY" --clobber
-          echo "commit ${GITHUB_SHA::7}" > shots/commit.txt
-          gh release upload ui-shots shots/commit.txt --repo "$GITHUB_REPOSITORY" --clobber
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sim-app
+          path: ${{ runner.temp }}/app.tgz
+          compression-level: 0
+          retention-days: 1
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ui-shots
-          path: |
-            FlashMoE-iOS/shots
-            FlashMoE-iOS/build/sim.log
+          name: sim-build-log
+          path: FlashMoE-iOS/build/sim.log
           retention-days: 7
+
+  shots:
+    needs: build
+    runs-on: xcode-27
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: phone-dark, device: phone, mode: dark, suffix: "-dark",
+              scenes: "home typing menu plus plus-chat model thread loading reading writing answer library create making options files settings diagnostics spending voice" }
+          - { name: phone-light, device: phone, mode: light, suffix: "-light",
+              scenes: "home menu plus model thread writing answer library create files settings diagnostics spending voice" }
+          - { name: duo-cover, device: wide, mode: dark, suffix: "-wide-dark",
+              scenes: "home menu plus plus-chat model thread writing answer library create files settings diagnostics spending voice unfold" }
+          - { name: duo-open, device: pad, mode: dark, suffix: "-open-dark",
+              scenes: "home plus model thread writing answer library create files settings diagnostics spending voice" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: sim-app, path: app }
+      - name: Screenshots (${{ matrix.name }})
+        env:
+          SCENES: ${{ github.event.inputs.scenes || matrix.scenes }}
+        run: |
+          tar -xzf app/app.tgz -C app
+          bash tools/ci/shots.sh ${{ matrix.device }} ${{ matrix.mode }} "${{ matrix.suffix }}" app/FlashMoE.app $SCENES
+      - name: Publish to the ui-shots pre-release
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls shots/*.png
+          gh release view ui-shots --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 || \
+            gh release create ui-shots --repo "$GITHUB_REPOSITORY" --prerelease --title "UI screenshots" \
+              --notes "Simulator screenshots from the UI screenshots workflow (replaced on each run)." || true
+          echo "commit ${GITHUB_SHA::7}" > shots/commit-${{ matrix.name }}.txt
+          gh release upload ui-shots shots/*.png shots/*.txt --repo "$GITHUB_REPOSITORY" --clobber

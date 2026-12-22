@@ -2,7 +2,8 @@
  * VoiceModeView.swift — hands-free conversation: listen, send when you stop
  * talking, read the reply aloud sentence by sentence as it streams in, then
  * listen again. Works with any model, including the on-device ones. Tap the
- * orb to cut a reply short and talk.
+ * screen to send early, or to cut a reply short and talk. The light behind the bar
+ * is the ask box's (AskLight), moving with your voice.
  */
 
 import SwiftUI
@@ -49,6 +50,9 @@ final class VoiceSession: NSObject, AVSpeechSynthesizerDelegate {
             self?.error = message
         }
     }
+
+    /// Screenshot mode: listening, without a microphone.
+    func demo() { phase = .listening; level = 0.7 }
 
     func start() async {
         let speechOK = await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
@@ -321,58 +325,64 @@ struct VoiceModeView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var session: VoiceSession?
 
+    /// the light's right side follows a beat behind the left
+    @State private var trailing: Double = 0
+    @State private var gap: CGFloat = 0
+
     private var phase: VoiceSession.Phase { session?.phase ?? .starting }
     private var cameraOn: Bool { session?.cameraOn == true }
+    private var level: Double { Double(min(1, max(0, session?.level ?? 0))) }
+
+    private var light: LightState {
+        if session?.error != nil { return .error }
+        switch phase {
+        case .starting, .stopped: return .rest
+        case .listening: return .voice(level, trailing)
+        case .thinking: return ModelActivity.shared.light ?? .thinking
+        case .speaking: return .writing(0.6)
+        }
+    }
 
     var body: some View {
-        ZStack {
-            Color(hex: 0x07070B).ignoresSafeArea()
-            // one soft light from above, in the colour of the moment
-            GlowSpot(color: VoiceRing.color(phase), opacity: 0.38)
-                .frame(width: 520, height: 520)
-                .offset(y: -260)
-                .id(phase)
-                .transition(.opacity)
+        ZStack(alignment: .bottom) {
+            Theme.Palette.background.ignoresSafeArea()
+            AskLight(state: light, rest: Theme.Glows.voice)
+                .frame(maxHeight: .infinity, alignment: .bottom)
                 .ignoresSafeArea()
-            Grain().ignoresSafeArea()
-            VStack(spacing: Theme.Space.xxl) {
-                HStack {
-                    Text(statusText).monoLabel(.white.opacity(0.7))
-                    Spacer()
-                    if let m = store.conversation(conversationId)?.model {
-                        Text(m.model).monoLabel(.white.opacity(0.45)).lineLimit(1)
-                    }
-                }
-                .padding(.horizontal, Theme.Space.page + Theme.Space.xs)
+                .allowsHitTesting(false)
+            // tap anywhere: send early, or cut a reply short and talk
+            Color.clear.contentShape(Rectangle())
+                .onTapGesture { session?.tap() }
+                .accessibilityElement()
+                .accessibilityLabel(title)
+                .accessibilityHint(phase == .listening ? "Sends now" : "Stops and listens")
+                .accessibilityAddTraits(.isButton)
+            VStack(alignment: .leading, spacing: 0) {
                 if let s = session, s.cameraOn {
                     CameraPreview(session: s.camera.session)
                         .aspectRatio(3 / 4, contentMode: .fit)
-                        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous))
-                        .padding(.horizontal)
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.canvas, style: .continuous))
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, Theme.Space.page)
+                        .padding(.top, Theme.Space.l)
                         .transition(.opacity)
-                } else {
-                    Spacer()
                 }
-                VoiceRing(phase: phase, level: session?.level ?? 0)
-                    .frame(width: cameraOn ? 120 : 240, height: cameraOn ? 120 : 240)
-                    .onTapGesture { session?.tap() }
-                    .accessibilityLabel(statusText)
-                    .accessibilityHint(phase == .listening ? "Sends now" : "Stops and listens")
-                    .accessibilityAddTraits(.isButton)
-                Text(caption).font(.title3.weight(.light)).foregroundStyle(.white.opacity(0.8))
-                    .multilineTextAlignment(.center).lineLimit(cameraOn ? 2 : 5).padding(.horizontal, 32)
-                    .frame(minHeight: 60, alignment: .top)
-                Spacer()
-                if let e = session?.error {
-                    Text(e).font(.footnote).foregroundStyle(Theme.Glows.loading.a).multilineTextAlignment(.center).padding(.horizontal)
-                }
-                controls
+                Spacer(minLength: Theme.Space.l)
+                words
+                    .padding(.horizontal, Theme.Space.page)
+                    .padding(.bottom, Theme.Space.xl)
+                    .allowsHitTesting(false)
+                bar
+                    .padding(.horizontal, Theme.Space.askBox)
+                    .padding(.bottom, gap < 20 ? Theme.Space.m : Theme.Space.xs)
             }
-            .padding(.vertical)
+            .frame(maxWidth: 680 + Theme.Space.askBox * 2)
+            .frame(maxWidth: .infinity)
+            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { gap = $0 }
         }
-        .animation(.easeInOut(duration: 0.6), value: phase)
-        .animation(.spring, value: cameraOn)
-        .preferredColorScheme(.dark)
+        .animation(Theme.Motion.pane, value: phase)
+        .animation(Theme.Motion.pane, value: cameraOn)
+        .onChange(of: level) { old, _ in trailing = old * 0.85 }
         .alert("Allow this action?", isPresented: Binding(get: { runner.approvalRequest != nil && runner.activeConversation == conversationId },
                                                           set: { if !$0 { runner.answerApproval(false) } })) {
             Button("Allow") { runner.answerApproval(true) }
@@ -383,56 +393,76 @@ struct VoiceModeView: View {
         .task {
             let s = VoiceSession(runner: runner, store: store, convId: conversationId)
             session = s
-            await s.start()
+            if UIDemo.isOn { s.demo() } else { await s.start() }
         }
         .onDisappear { session?.end() }
     }
 
-    /// Camera · the big white talk button · end, on a glass bar.
-    private var controls: some View {
-        HStack(spacing: Theme.Space.l) {
+    /// What's happening in large light type, and under it what was heard or is being said.
+    private var words: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.s) {
+            Text(title).font(Theme.Typography.display(cameraOn ? 28 : 40)).tracking(-1).foregroundStyle(Theme.Palette.text)
+                .contentTransition(.opacity)
+            Text(session?.error ?? caption).font(Theme.Typography.body)
+                .foregroundStyle(session?.error == nil ? Theme.Palette.textSecondary : Theme.Palette.text)
+                .lineLimit(cameraOn ? 2 : 7, reservesSpace: false)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The ask box's shape: camera on the left, stop on the right.
+    private var bar: some View {
+        HStack(spacing: Theme.Space.xxs) {
             Button { Task { await session?.toggleCamera() } } label: {
-                Image(systemName: cameraOn ? "video.fill" : "video").font(.title3)
-                    .frame(width: 54, height: 54)
+                Image(systemName: cameraOn ? "video.fill" : "video").font(.system(size: 18))
+                    .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton).contentShape(Circle())
             }
-            .buttonStyle(.glass)
-            .buttonBorderShape(.circle)
+            .buttonStyle(.press)
             .accessibilityLabel(cameraOn ? "Turn camera off" : "Show the camera what you're talking about")
             if cameraOn {
                 Button { session?.camera.flip() } label: {
-                    Image(systemName: "arrow.triangle.2.circlepath.camera").font(.title3).frame(width: 54, height: 54)
+                    Image(systemName: "arrow.triangle.2.circlepath.camera").font(.system(size: 18))
+                        .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton).contentShape(Circle())
                 }
-                .buttonStyle(.glass)
-                .buttonBorderShape(.circle)
+                .buttonStyle(.press)
                 .accessibilityLabel("Switch camera")
             }
-            Button { session?.tap() } label: {
-                Image(systemName: phase == .listening ? "arrow.up" : "mic.fill")
-                    .font(.title2.weight(.semibold))
-                    .foregroundStyle(Color(hex: 0x0B0B10))
-                    .frame(width: 76, height: 76)
-                    .background(Color(hex: 0xF4F2F8), in: Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(phase == .listening ? "Send now" : "Talk")
+            Text(hint).font(Theme.Typography.body).foregroundStyle(Theme.Palette.textSecondary).lineLimit(1)
+                .padding(.leading, Theme.Space.xxs)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             Button { session?.end(); dismiss() } label: {
-                Image(systemName: "xmark").font(.title3).frame(width: 54, height: 54)
+                Image(systemName: "stop.fill").font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Theme.Palette.onProminent)
+                    .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton)
+                    .background(Theme.Palette.prominent, in: Circle())
+                    .contentShape(Circle())
             }
-            .buttonStyle(.glass)
-            .buttonBorderShape(.circle)
+            .buttonStyle(.press)
             .accessibilityLabel("End voice mode")
         }
-        .foregroundStyle(.white)
-        .padding(.bottom, Theme.Space.s)
+        .foregroundStyle(Theme.Palette.text)
+        .padding(5)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.askBox, style: .continuous))
     }
 
-    private var statusText: String {
-        switch session?.phase ?? .starting {
-        case .starting: return "Starting…"
+    private var title: String {
+        switch phase {
+        case .starting: return "Starting"
         case .listening: return "Listening"
-        case .thinking: return runner.status ?? "Thinking…"
-        case .speaking: return "Tap to interrupt"
-        case .stopped: return "Voice mode is off"
+        case .thinking: return "Thinking"
+        case .speaking: return "Speaking"
+        case .stopped: return "Voice is off"
+        }
+    }
+
+    private var hint: String {
+        switch phase {
+        case .listening: return session?.heard.isEmpty == false ? "Tap to send now" : "Talk, or tap to stop"
+        case .thinking, .speaking: return "Tap to interrupt"
+        case .starting, .stopped: return ""
         }
     }
 
@@ -440,57 +470,15 @@ struct VoiceModeView: View {
         guard let s = session else { return "" }
         switch s.phase {
         case .listening:
-            if s.heard.isEmpty {
-                return s.cameraOn ? "Point the camera and ask about what it sees." : "Say something. Tap the circle to send early."
-            }
+            if s.heard.isEmpty { return s.cameraOn ? "Ask about what the camera sees." : "It sends when you stop talking." }
             return s.heard
-        default:
+        case .thinking:
+            return s.heard.isEmpty ? (runner.status ?? "") : s.heard
+        case .starting, .stopped:
+            return ""
+        case .speaking:
             let msgs = store.conversation(conversationId)?.messages ?? []
             return String((msgs.last(where: { $0.role == .assistant })?.text ?? "").suffix(240))
         }
-    }
-}
-
-/// A single ring of light in the colour of the moment (listening, thinking, speaking),
-/// brighter and a touch larger as you speak; small dots of light mark it. Redraws only when
-/// the microphone level changes, never on a timer.
-private struct VoiceRing: View {
-    let phase: VoiceSession.Phase
-    let level: Float
-
-    static func color(_ phase: VoiceSession.Phase) -> Color {
-        switch phase {
-        case .listening: return Theme.Glows.writing.a
-        case .thinking: return Theme.Glows.thinking.a
-        case .speaking: return Theme.Glows.loading.a
-        default: return Color(hex: 0x8A8799)
-        }
-    }
-
-    var body: some View {
-        let c = Self.color(phase)
-        let l = phase == .listening ? Double(min(1, max(0, level))) : 0
-        ZStack {
-            GlowSpot(color: c, opacity: 0.35 + 0.3 * l).scaleEffect(1.5)
-            // the ring: a soft wide band under a thin bright line
-            Circle().stroke(c.opacity(0.35), lineWidth: 14)
-            Circle().stroke(
-                AngularGradient(colors: [c, .white.opacity(0.95), c.opacity(0.5), c], center: .center,
-                                angle: .degrees(-70)),
-                lineWidth: 2.5)
-            // three markers on the ring
-            ForEach([0.0, 132.0, 248.0], id: \.self) { deg in
-                Circle().stroke(.white.opacity(0.9), lineWidth: 1.5)
-                    .frame(width: 11, height: 11)
-                    .background(Circle().fill(c.opacity(0.6)))
-                    .offset(y: -0.5)
-                    .frame(maxHeight: .infinity, alignment: .top)
-                    .rotationEffect(.degrees(deg))
-            }
-            .padding(-5)
-        }
-        .scaleEffect(0.92 + 0.12 * l)
-        .animation(.easeOut(duration: 0.12), value: level)
-        .compositingGroup()
     }
 }

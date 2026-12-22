@@ -13,6 +13,9 @@ struct ContentView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var voiceChat: VoiceChatID?
     @State private var islandOpen = false
+    /// the chat list beside the page (Duo unfolded)
+    @AppStorage("hub.sideChats") private var sideOpen = true
+    @State private var stage = AskStage.shared
     @State private var updater = AppUpdater.shared
 
     struct VoiceChatID: Identifiable { let id: UUID }
@@ -23,19 +26,28 @@ struct ContentView: View {
         // One Home for both screens, so unfolding the Duo keeps the page you're on (and
         // doesn't rebuild the navigation stack mid-change); the rail joins on the wide one.
         HStack(spacing: 0) {
-            HomeView()
+            if wide, sideOpen, SideChats.shows(on: router.path) {
+                SideChats()
+                    .overlay { dim }
+                    .transition(.move(edge: .leading).combined(with: .opacity))
+            }
+            HomeView(lightBleed: wide ? BezelRail<EmptyView>.width : 0)
                 .frame(minWidth: 0, maxWidth: .infinity)
             if wide {
                 // iPhone Duo unfolded: the rail on the screen's right edge, part of the bezel
-                NavRail(onNewChat: { router.newChat() })
+                NavRail(sideOpen: $sideOpen, onNewChat: { router.newChat() })
+                    .overlay { dim }
                     .layoutPriority(1)
                     .ignoresSafeArea(edges: .trailing)
                     .transition(.move(edge: .trailing))
             }
         }
+        .animation(Theme.Motion.page, value: sideOpen)
+        .animation(Theme.Motion.page, value: SideChats.shows(on: router.path))
         .background { if wide { Theme.Palette.background.ignoresSafeArea() } }
         .modifier(UnfoldedScale(on: wide))   // big screen, bigger type
         .overlay { IslandStatus(onOpen: { islandOpen = $0 }, enabled: !wide) }
+        .overlay { CoverStatus(enabled: !wide) }
         .statusBarHidden(islandOpen)
         .tint(Theme.Palette.accent)
         .background(WideScreenTraits())
@@ -68,22 +80,20 @@ struct ContentView: View {
         }
     }
 
+    /// The + menu dims the whole screen, not only the page it's on.
+    @ViewBuilder private var dim: some View {
+        if stage.menuOpen {
+            Color.black.opacity(0.35).ignoresSafeArea()
+                .onTapGesture { stage.menuOpen = false }
+                .accessibilityHidden(true)
+        }
+    }
+
     /// Screenshot mode (UIDemo): open the screen CI asked for.
     private func openDemoScene() {
-        switch UIDemo.scene {
-        case "thread", "unfold":   // unfold: the same, folded for 3 s then unfolded (WideScreenTraits)
-            if let id = router.demoChat { router.open(.chat(id)) }
-            // the island band and rail status (again after the chat's own start-up clears it)
-            ModelActivity.shared.set(.writing, "Writing", readout: "18.4 tok/s")
-            Task { try? await Task.sleep(for: .seconds(2)); ModelActivity.shared.set(.writing, "Writing", readout: "18.4 tok/s") }
-        case "library": router.open(.library)
-        case "files": router.open(.files)
-        case "create": router.open(.create)
-        case "browser": router.open(.browser)
-        case "settings": router.open(.settings)
-        case "menu": router.menuOpen = true
-        default: break   // home, answer: HomeView
-        }
+        guard let scene = UIDemo.scene else { return }
+        UIDemo.open(scene, router, store)
+        if scene == "voice", let id = router.demoChat { voiceChat = VoiceChatID(id: id) }
     }
 
     /// A shared file → a new chat with it in the message box.

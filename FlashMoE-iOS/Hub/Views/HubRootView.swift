@@ -1,6 +1,6 @@
 /*
- * HubRootView.swift — Chats: your chats and answers (and projects). It opens over Home;
- * tapping a thread opens it on top.
+ * HubRootView.swift — Chats: your chats and answers (and projects), with search and a new
+ * chat within reach of your thumb. It opens over Home; a chat opens out of its row.
  */
 
 import SwiftUI
@@ -10,6 +10,8 @@ struct ChatListView: View {
     @Environment(ConversationStore.self) private var store
     @Environment(ProviderStore.self) private var providers
     @Environment(ProjectStore.self) private var projects
+    /// the rows a chat opens out of
+    let zoom: Namespace.ID
     let onOpen: (UUID) -> Void
     /// a new empty chat stays listed until you leave it
     @State private var selection: UUID?
@@ -22,64 +24,65 @@ struct ChatListView: View {
     @State private var renameText = ""
 
     var body: some View {
-            List {
-                if let p = projects.project(currentProject) {
-                    Section { ProjectHeader(project: p) { editingProject = p.id } }
-                } else if search.isEmpty {
-                    Section {
-                        ForEach(projects.projects) { p in
-                            Button { currentProject = p.id; selection = nil } label: {
-                                HStack {
-                                    Label(p.name, systemImage: p.symbol)
-                                    Spacer()
-                                    let n = store.conversations.filter { $0.projectId == p.id && !$0.messages.isEmpty }.count
-                                    if n > 0 { Text("\(n)").font(.caption).foregroundStyle(.secondary) }
-                                    Image(systemName: "chevron.forward").font(.caption).foregroundStyle(.tertiary)
-                                }
-                            }
-                            .tint(Theme.Palette.text)
-                            .pageRow()
+        List {
+            if let p = projects.project(currentProject) {
+                ProjectHeader(project: p) { editingProject = p.id }.listRowSeparator(.hidden).pageRow()
+            } else if search.isEmpty, !projects.projects.isEmpty {
+                GroupHeader(title: "Projects")
+                ForEach(projects.projects) { p in
+                    Button { currentProject = p.id; selection = nil } label: {
+                        HStack(spacing: Theme.Space.m) {
+                            Image(systemName: p.symbol).frame(width: 24)
+                            Text(p.name).font(Theme.Typography.rowTitle)
+                            Spacer(minLength: 0)
+                            let n = store.conversations.filter { $0.projectId == p.id && !$0.messages.isEmpty }.count
+                            if n > 0 { Text("\(n)").font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary) }
+                            Image(systemName: "chevron.forward").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.Palette.textTertiary)
                         }
-                        Button { projectName = ""; naming = true } label: { Label("New project", systemImage: "folder.badge.plus") }
-                            .tint(Theme.Palette.accent)
-                            .pageRow()
-                    } header: { SectionLabel(title: "Projects", symbol: "folder") }
-                }
-                Section {
-                    ForEach(groups, id: \.title) { g in
-                        if search.isEmpty { MonthHeader(title: g.title, count: g.items.count) }
-                        ForEach(g.items) { c in threadRow(c) }
+                        .foregroundStyle(Theme.Palette.text)
+                        .padding(.vertical, Theme.Space.s)
+                        .contentShape(Rectangle())
                     }
-                } header: {
-                    if currentProject == nil && search.isEmpty && !projects.projects.isEmpty {
-                        SectionLabel(title: "Threads", symbol: "clock.arrow.circlepath")
-                    }
+                    .buttonStyle(.plain)
+                    .pageRow()
                 }
             }
-            .listStyle(.plain)
-            .screenBackground()
-            .overlay {
-                if filtered.isEmpty && search.isEmpty && (currentProject != nil || projects.projects.isEmpty) {
-                    ContentUnavailableView("Nothing here yet", systemImage: "clock.arrow.circlepath",
-                                           description: Text("Your searches and chats show up here. Ask something on Home, or tap the pencil."))
-                }
+            ForEach(groups, id: \.title) { g in
+                if search.isEmpty { GroupHeader(title: g.title) }
+                ForEach(g.items) { c in threadRow(c) }
             }
-            .searchable(text: $search, prompt: "Search your chats")
-            .navigationTitle(projects.project(currentProject)?.name ?? "Chats")
-            .navigationBarTitleDisplayMode(.inline)
-            .navigationBarBackButtonHidden(currentProject != nil)
-            .toolbar {
-                if currentProject != nil {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button { currentProject = nil; selection = nil } label: { Image(systemName: "chevron.backward") }
-                            .accessibilityLabel("All chats")
-                    }
+            if !search.isEmpty, filtered.isEmpty {
+                Text("No chats with “\(search)”").font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
+                    .listRowSeparator(.hidden).pageRow()
+            }
+        }
+        .listStyle(.plain)
+        .contentMargins(.horizontal, Theme.Space.page - Theme.Space.xl, for: .scrollContent)
+        .softTop()
+        .scrollDismissesKeyboard(.interactively)
+        .screenBackground()
+        .overlay {
+            if filtered.isEmpty && search.isEmpty && (currentProject != nil || projects.projects.isEmpty) {
+                Text("Your searches and chats show up here.").font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
+        .navigationTitle(projects.project(currentProject)?.name ?? "Chats")
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(currentProject != nil)
+        .toolbar {
+            if currentProject != nil {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { currentProject = nil; selection = nil } label: { Image(systemName: "chevron.backward") }
+                        .accessibilityLabel("All chats")
                 }
+            } else {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { newChat() } label: { Image(systemName: "square.and.pencil") }
-                        .accessibilityLabel("New chat")
+                    Button { projectName = ""; naming = true } label: { Image(systemName: "folder.badge.plus") }
+                        .accessibilityLabel("New project")
                 }
             }
+        }
         .sheet(item: Binding(get: { editingProject.map(IdentifiedUUID.init) }, set: { editingProject = $0?.id })) { item in
             ProjectEditorView(projectId: item.id) { if currentProject == item.id { currentProject = nil; selection = nil } }
         }
@@ -106,11 +109,55 @@ struct ChatListView: View {
         }
     }
 
+    /// Search and New chat, at the bottom.
+    private var bottomBar: some View {
+        HStack(spacing: Theme.Space.s + 2) {
+            HStack(spacing: Theme.Space.m) {
+                Image(systemName: "magnifyingglass").foregroundStyle(Theme.Palette.textSecondary)
+                TextField("Search", text: $search, prompt: Text("Search").foregroundStyle(Theme.Palette.textSecondary))
+                    .submitLabel(.search)
+                    .autocorrectionDisabled()
+                if !search.isEmpty {
+                    Button { search = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.Palette.textSecondary) }
+                        .buttonStyle(.press)
+                        .accessibilityLabel("Clear")
+                }
+            }
+            .font(Theme.Typography.body)
+            .padding(.horizontal, Theme.Space.xl + 2)
+            .frame(height: 54)
+            .glassEffect(.regular.interactive(), in: Capsule())
+            Button { newChat() } label: {
+                Image(systemName: "square.and.pencil")
+                    .font(.system(size: 20, weight: .medium))
+                    .foregroundStyle(Theme.Palette.onProminent)
+                    .frame(width: 54, height: 54)
+                    .background(Theme.Palette.prominent, in: Circle())
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.press)
+            .accessibilityLabel("New chat")
+        }
+        .padding(.horizontal, Theme.Space.askBox)
+        .frame(maxWidth: 680 + Theme.Space.askBox * 2)
+        .frame(maxWidth: .infinity)
+        .padding(.top, Theme.Space.xxl)
+        .padding(.bottom, Theme.Space.s)
+        .background {
+            LinearGradient(stops: [.init(color: Theme.Palette.background.opacity(0), location: 0),
+                                   .init(color: Theme.Palette.background.opacity(0.9), location: 0.5),
+                                   .init(color: Theme.Palette.background, location: 1)], startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+        }
+    }
+
     @ViewBuilder
     private func threadRow(_ c: Conversation) -> some View {
                     Button { selection = c.id; onOpen(c.id) } label: {
-                        LibraryRow(conversation: c, preview: preview(c), model: providers.label(c.model))
+                        ThreadRow(conversation: c, preview: Self.preview(c), model: providers.label(c.model))
                             .contentShape(Rectangle())
+                            .matchedTransitionSource(id: c.id, in: zoom)
                     }
                     .buttonStyle(.plain)
                     .pageRow()
@@ -140,7 +187,7 @@ struct ChatListView: View {
                     }
     }
 
-    /// Pinned first, then by month ("December", "November 2025"), newest first.
+    /// Pinned, this week, then by month ("December", "November 2025"), newest first.
     private var groups: [(title: String, items: [Conversation])] {
         var out: [(title: String, items: [Conversation])] = []
         let cal = Calendar.current
@@ -148,6 +195,7 @@ struct ChatListView: View {
         for c in filtered {
             let title: String
             if c.pinned { title = "Pinned" }
+            else if let days = cal.dateComponents([.day], from: c.updatedAt, to: .now).day, days < 7 { title = "This week" }
             else {
                 let y = cal.component(.year, from: c.updatedAt)
                 let style: Date.FormatStyle = y == thisYear ? Date.FormatStyle.dateTime.month(.wide) : Date.FormatStyle.dateTime.month(.wide).year()
@@ -177,9 +225,10 @@ struct ChatListView: View {
         return t.trimmingCharacters(in: .whitespaces)
     }
 
-    private func preview(_ c: Conversation) -> String {
-        guard let m = c.messages.last(where: { !$0.text.isEmpty }) else { return providers.label(c.model) }
-        return Self.plain(m.text)
+    /// The last thing said in a chat, in one line.
+    static func preview(_ c: Conversation) -> String {
+        guard let m = c.messages.last(where: { !$0.text.isEmpty }) else { return "" }
+        return plain(m.text)
     }
 
     private func newChat() {
@@ -207,73 +256,40 @@ struct ChatListView: View {
     }
 }
 
-/// "December" — the month's name, solid, over its threads, with how many.
-private struct MonthHeader: View {
+/// "Pinned", "This week", "December": solid, over its chats.
+private struct GroupHeader: View {
     let title: String
-    let count: Int
     var body: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(title).font(Theme.Typography.groupTitle).tracking(-0.5)
-                .foregroundStyle(Theme.Palette.text)
-            Spacer(minLength: 0)
-            Text("\(count) \(count == 1 ? "thread" : "threads")").monoLabel(Theme.Palette.textTertiary)
-        }
-        .padding(.top, Theme.Space.l)
-        .listRowBackground(Theme.Palette.background)
-        .listRowSeparator(.hidden)
-        .accessibilityAddTraits(.isHeader)
+        Text(title).font(Theme.Typography.groupTitle).foregroundStyle(Theme.Palette.text)
+            .padding(.top, Theme.Space.l)
+            .listRowBackground(Theme.Palette.background)
+            .listRowSeparator(.hidden, edges: .top)
+            .listRowSeparatorTint(Theme.Palette.hairline)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
-/// One thread in the Library: an outlined icon (search, chat, picture), its title, a line
-/// of it, and when.
-private struct LibraryRow: View {
+/// One chat: its title, when, and a line of it.
+private struct ThreadRow: View {
     let conversation: Conversation
     let preview: String
     let model: String
     var body: some View {
-        HStack(alignment: .top, spacing: Theme.Space.m + 2) {
-            Image(systemName: symbol)
-                .font(.system(size: 13, weight: .regular))
-                .foregroundStyle(conversation.pinned ? Theme.Palette.pinned : Theme.Palette.textSecondary)
-                .frame(width: 30, height: 30)
-                .overlay(Circle().strokeBorder(Theme.Palette.hairlineStrong))
-                .padding(.top, 1)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(conversation.title).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text).lineLimit(1)
-                Text(preview).font(Theme.Typography.rowDetail).foregroundStyle(Theme.Palette.textSecondary).lineLimit(2)
+        VStack(alignment: .leading, spacing: Theme.Space.xs - 1) {
+            HStack(alignment: .firstTextBaseline, spacing: Theme.Space.m) {
+                Text(conversation.title).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text)
+                Spacer(minLength: 0)
+                Text(NavMenuPanel.when(conversation.updatedAt)).font(Theme.Typography.meta).monospacedDigit()
+                    .foregroundStyle(Theme.Palette.textSecondary).fixedSize()
             }
-            Spacer(minLength: Theme.Space.s)
-            Text(when).monoLabel(Theme.Palette.textTertiary).padding(.top, 3)
+            if !preview.isEmpty {
+                Text(preview).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
+            }
         }
-        .padding(.vertical, Theme.Space.xs)
+        .lineLimit(1)
+        .padding(.vertical, Theme.Space.s)
         .accessibilityElement(children: .combine)
         .accessibilityValue("\(conversation.updatedAt.formatted(.relative(presentation: .named))), \(model)")
-    }
-
-    private var symbol: String {
-        if conversation.pinned { return "pin" }
-        if isAnswer { return "magnifyingglass" }
-        if hasImage { return "paintbrush" }
-        return "bubble.left"
-    }
-
-    /// "14:02" today, "Mon" this week, "12 Dec" before
-    private var when: String {
-        let d = conversation.updatedAt
-        let cal = Calendar.current
-        if cal.isDateInToday(d) { return d.formatted(date: .omitted, time: .shortened) }
-        if let days = cal.dateComponents([.day], from: d, to: .now).day, days < 7 { return d.formatted(.dateTime.weekday(.abbreviated)) }
-        return d.formatted(.dateTime.day().month(.abbreviated))
-    }
-
-    /// started as a search (the first reply is a web search)
-    private var isAnswer: Bool {
-        conversation.messages.dropFirst().first?.parts.contains { if case .toolCall(let c) = $0 { return c.name == "web_search" }; return false } ?? false
-    }
-
-    private var hasImage: Bool {
-        conversation.messages.contains { $0.parts.contains { if case .generatedImage = $0 { return true }; return false } }
     }
 }
 

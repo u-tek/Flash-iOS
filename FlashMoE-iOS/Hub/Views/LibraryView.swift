@@ -15,6 +15,7 @@ struct LibraryView: View {
     @Environment(AppRouter.self) private var router
     @State private var kind = 0
     @State private var preview: ArtifactContent?
+    @State private var picture: Attachment?
 
     private struct ImageItem: Identifiable { let id: UUID; let attachment: Attachment; let chat: UUID; let date: Date }
     private struct CodeItem: Identifiable { let id = UUID(); let language: String; let code: String; let chat: UUID; let title: String; let date: Date }
@@ -51,23 +52,30 @@ struct LibraryView: View {
                 if kind == 0 {
                     let items = images
                     if items.isEmpty {
-                        ContentUnavailableView("No images yet", systemImage: "photo",
-                                               description: Text("Images the AI creates, Python plots and browser screenshots show up here."))
+                        NothingYet("Pictures the AI makes, plots and browser screenshots show up here.")
                     } else {
                         ScrollView {
-                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), spacing: 4)], spacing: 4) {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: Theme.Space.s)], spacing: Theme.Space.s) {
                                 ForEach(items) { it in
-                                    if let img = UIImage(contentsOfFile: AttachmentStore.url(it.attachment).path) {
-                                        Image(uiImage: img).resizable().scaledToFill()
-                                            .frame(minWidth: 0, maxWidth: .infinity).frame(height: 120).clipped()
-                                            .contextMenu {
-                                                ShareLink(item: Image(uiImage: img), preview: SharePreview("Image", image: Image(uiImage: img)))
-                                                Button("Save to Photos", systemImage: "square.and.arrow.down") { UIImageWriteToSavedPhotosAlbum(img, nil, nil, nil) }
-                                                Button("Open chat", systemImage: "bubble.left") { onOpenChat(it.chat) }
-                                            }
+                                    let shape = RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+                                    Button { picture = it.attachment } label: {
+                                        AttachmentThumb(attachment: it.attachment, side: 130)
+                                            .aspectRatio(1, contentMode: .fit)
+                                            .clipShape(shape).contentShape(shape)
+                                    }
+                                    .buttonStyle(.press)
+                                    .accessibilityLabel(it.attachment.displayName)
+                                    .contextMenu {
+                                        ShareLink(item: AttachmentStore.url(it.attachment)) { Label("Share", systemImage: "square.and.arrow.up") }
+                                        Button("Save to Photos", systemImage: "square.and.arrow.down") {
+                                            if let img = UIImage(contentsOfFile: AttachmentStore.url(it.attachment).path) { UIImageWriteToSavedPhotosAlbum(img, nil, nil, nil) }
+                                        }
+                                        Button("Open chat", systemImage: "bubble.left") { onOpenChat(it.chat) }
                                     }
                                 }
                             }
+                            .padding(.horizontal, Theme.Space.page)
+                            .padding(.vertical, Theme.Space.m)
                         }
                     }
                 } else if kind == 2 {
@@ -77,19 +85,23 @@ struct LibraryView: View {
                 } else {
                     let items = pages
                     if items.isEmpty {
-                        ContentUnavailableView("No pages yet", systemImage: "macwindow",
-                                               description: Text("Web pages, SVG drawings and diagrams the AI writes show up here."))
+                        NothingYet("Web pages, drawings and diagrams the AI writes show up here.")
                     } else {
                         List(items) { it in
                             Button { preview = ArtifactContent(title: it.title, language: it.language, code: it.code) } label: {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(it.title).foregroundStyle(.primary)
-                                    Text("\(it.language.uppercased()) · \(it.date.formatted(date: .abbreviated, time: .shortened))")
-                                        .font(.caption).foregroundStyle(.secondary)
+                                VStack(alignment: .leading, spacing: Theme.Space.xs - 1) {
+                                    Text(it.title).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text)
+                                    Text("\(it.language.uppercased()), \(it.date.formatted(date: .abbreviated, time: .shortened))")
+                                        .font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
                                 }
+                                .padding(.vertical, Theme.Space.s)
+                                .contentShape(Rectangle())
                             }
-                            .swipeActions { Button("Chat") { onOpenChat(it.chat) }.tint(.blue) }
+                            .swipeActions { Button("Chat") { onOpenChat(it.chat) } }
+                            .pageRow()
                         }
+                        .listStyle(.plain)
+                        .contentMargins(.horizontal, Theme.Space.page - Theme.Space.xl, for: .scrollContent)
                     }
                 }
             }
@@ -104,9 +116,24 @@ struct LibraryView: View {
             .navigationTitle("Files")
             .navigationBarTitleDisplayMode(.inline)
             .sheet(item: $preview) { ArtifactPreviewView(artifact: $0) }
+            .fullScreenCover(item: $picture) { a in
+                if let img = UIImage(contentsOfFile: AttachmentStore.url(a).path) { PictureViewer(image: img) }
+            }
             .onChange(of: router.librarySection, initial: true) { _, section in
                 if let section { kind = section; router.librarySection = nil }
             }
         }
+    }
+}
+
+/// An empty page: one quiet line.
+struct NothingYet: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View {
+        Text(text).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, Theme.Space.xxxl)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

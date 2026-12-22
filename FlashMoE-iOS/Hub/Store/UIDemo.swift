@@ -2,12 +2,12 @@
  * UIDemo.swift — screenshot mode, for checking the design without a phone.
  *
  * Launched with `-uiDemo <scene>` (CI does this in the iOS Simulator, see
- * .github/workflows/ui-screens.yml), the app fills itself with sample chats and an
- * answer and opens one screen: home, thread, answer, library, create, files,
- * settings. Nothing here runs in a normal launch.
+ * .github/workflows/ui-screens.yml), the app fills itself with sample chats, pictures,
+ * spending and test runs, and opens one screen or state (`open(_:)` lists them). Nothing
+ * here runs in a normal launch.
  */
 
-import Foundation
+import SwiftUI
 import HubKit
 
 enum UIDemo {
@@ -27,6 +27,84 @@ enum UIDemo {
     /// A model name that reads like a real one (no provider behind it).
     static let model = ModelRef(providerId: UUID(uuidString: "00000000-0000-0000-0000-00000000d3e0")!, model: "Qwen4 35B A3B")
 
+    // MARK: scenes
+
+    /// The chat whose reply is "in progress" in the loading, reading, thinking and writing scenes.
+    private(set) static var busyChat: UUID?
+    static func isStreaming(_ chat: UUID) -> Bool { isOn && chat == busyChat }
+
+    static let imageModel = DiffusionModel(id: "sd-demo", name: "Z-Image Turbo", repo: "", path: "", layout: .compiled, bytes: 0,
+                                           xl: false, steps: 8, guidance: 1, neuralEngine: false, minRAMGB: 8, side: 1024, canEdit: true)
+
+    /// Models on the phone, for the picker.
+    static let localModels = [
+        LocalModel(name: "Qwen4 35B A3B", path: "/demo/Qwen4-35B-A3B", sizeBytes: 21_000_000_000, hasTiered: false, has4bit: true, has2bit: false),
+        LocalModel(name: "Qwen3.5 4B", path: "/demo/Qwen3.5-4B-4bit", sizeBytes: 2_400_000_000, hasTiered: false, has4bit: true, has2bit: false, engine: .mlx),
+    ]
+
+    /// Opens the screen CI asked for.
+    @MainActor static func open(_ scene: String, _ router: AppRouter, _ store: ConversationStore) {
+        switch scene {
+        case "thread":
+            if let id = router.demoChat { router.open(.chat(id)) }
+        case "loading", "reading", "thinking", "writing", "unfold":   // unfold: folded for 3 s, then unfolded (WideScreenTraits)
+            let id = store.add(inProgress(scene))
+            busyChat = id
+            router.open(.chat(id))
+            let set = {
+                let a = ModelActivity.shared
+                switch scene {
+                case "loading": a.set(.loading, "Loading Qwen4 35B A3B", progress: 0.42)
+                case "reading": a.set(.reading, "Reading the conversation", progress: 0.6)
+                case "thinking": a.set(.thinking, "Thinking")
+                default: a.set(.writing, "Writing", readout: "11.4 tok/s", speed: 11.4)
+                }
+            }
+            set()
+            // again after the chat's own start-up clears it
+            Task { try? await Task.sleep(for: .seconds(2)); set() }
+        case "answer":
+            let s = AnswerSession()
+            s.turns = [answerTurn()]
+            let id = UUID()
+            router.answers[id] = s
+            router.open(.answer(id))
+        case "library": router.open(.library)
+        case "files": router.open(.files)
+        case "create", "options": router.open(.create)
+        case "making":
+            router.open(.create)
+            LocalDiffusion.shared.demo(step: 5, of: 8, picture(1))
+        case "browser": router.open(.browser)
+        case "settings": router.open(.settings)
+        case "diagnostics": DiagnosticsCenter.shared.seedDemoBenchmarks(); router.open(.diagnostics)
+        case "spending": SpendLedger.shared.seedDemo(); router.open(.spending)
+        case "menu": router.menuOpen = true
+        case "plus", "plus-chat":
+            if scene == "plus-chat", let id = router.demoChat { router.open(.chat(id)) }
+            Task { try? await Task.sleep(for: .seconds(2)); AskStage.shared.menuOpen = true }
+        case "typing":
+            let ask = AskStage.shared.model(for: nil)
+            ask.mode = .research
+            ask.text = "Compare the battery life of the folding phones that came out this year, and say which one lasts longest"
+        default: break   // home, model, voice: their views
+        }
+    }
+
+    /// A chat whose reply is on its way.
+    private static func inProgress(_ scene: String) -> Conversation {
+        var c = Conversation(title: "Tides", model: model)
+        c.messages = [.user("Why are there two high tides a day?")]
+        if scene == "writing" || scene == "unfold" {
+            c.messages.append(Message(role: .assistant, parts: [.text("""
+            The Moon pulls on the near side of the Earth more than on its centre, and on the centre more than on the far side. That stretches the ocean into **two bulges**: one facing the Moon and one facing away.
+
+            As the Earth turns, your coast passes through both, so
+            """)], modelLabel: "Qwen4 35B A3B"))
+        }
+        return c
+    }
+
     /// Adds the sample chats once (a fresh simulator has none).
     @MainActor static func seed(_ store: ConversationStore) -> UUID? {
         if let existing = store.conversations.first(where: { $0.title == threadTitle }) { return existing.id }
@@ -35,7 +113,50 @@ enum UIDemo {
             let id = store.add(c)
             if i == 0 { first = id }
         }
+        _ = store.add(pictures())
         return first
+    }
+
+    // MARK: pictures
+
+    /// The "Image Studio" chat with four drawn landscapes.
+    @MainActor private static func pictures() -> Conversation {
+        var c = Conversation(title: "Image Studio", toolsEnabled: false)
+        for (i, prompt) in ["Moonlit forest", "Desert at noon", "Quiet green lake", "Misty mountains at dawn"].enumerated() {
+            guard let data = picture(3 - i).pngData(), let a = AttachmentStore.save(data, mimeType: "image/png", displayName: "Picture") else { continue }
+            c.messages.append(.user(prompt))
+            c.messages.append(Message(role: .assistant, parts: [.generatedImage(a)], modelLabel: "Z-Image Turbo · 8 steps · guidance 1.0 · seed 7 · 41 s"))
+        }
+        c.updatedAt = Date().addingTimeInterval(-9 * 86_400)
+        return c
+    }
+
+    /// A simple landscape: sky, sun and three ridges.
+    @MainActor static func picture(_ n: Int) -> UIImage {
+        let palettes: [[Int]] = [[0x1F3B63, 0xF0A878, 0x5C7FA8, 0x35516F, 0x14202E], [0x4E8C86, 0xCFE3C4, 0x6FA79C, 0x3F7A74, 0x1E4746],
+                                 [0x2D77B8, 0xF6D9A5, 0xE4A95C, 0xC6783A, 0x8A4A24], [0x0A1226, 0x3C5A78, 0x24405A, 0x16293C, 0x070D16]]
+        let p = palettes[n % palettes.count].map { UIColor(red: CGFloat($0 >> 16 & 255) / 255, green: CGFloat($0 >> 8 & 255) / 255, blue: CGFloat($0 & 255) / 255, alpha: 1) }
+        let side: CGFloat = 512
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { ctx in
+            let g = CGGradient(colorsSpace: nil, colors: [p[0].cgColor, p[1].cgColor] as CFArray, locations: nil)!
+            ctx.cgContext.drawLinearGradient(g, start: .zero, end: CGPoint(x: 0, y: side * 0.65), options: .drawsAfterEndLocation)
+            UIColor(white: 1, alpha: 0.85).setFill()
+            ctx.cgContext.fillEllipse(in: CGRect(x: side * 0.6, y: side * 0.3, width: 46, height: 46))
+            for r in 0..<3 {
+                let path = UIBezierPath()
+                path.move(to: CGPoint(x: 0, y: side))
+                for x in stride(from: CGFloat(0), through: side, by: 8) {
+                    let k = Double(x / side)
+                    let y = 0.55 + 0.15 * Double(r) + 0.05 * sin(k * 9 + Double(r * 2 + n)) + 0.025 * sin(k * 23 + Double(n * 3 + r))
+                    path.addLine(to: CGPoint(x: x, y: side * CGFloat(y)))
+                }
+                path.addLine(to: CGPoint(x: side, y: side))
+                p[2 + r].setFill()
+                path.fill()
+            }
+        }
     }
 
     static let threadTitle = "How do MoE models run on a phone?"

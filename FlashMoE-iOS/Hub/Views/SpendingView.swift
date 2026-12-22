@@ -1,7 +1,7 @@
 /*
- * SpendingView.swift — Settings → Spending: what the cloud API keys cost this month,
- * by account and by model, a 30-day chart and a monthly budget. Styling comes from
- * Theme / Components.
+ * SpendingView.swift — what the cloud API keys cost: this month or last, all accounts or
+ * one (tap its ring), day by day, with a monthly budget. Prices and the budget are further
+ * down. Styling comes from Theme / Components.
  */
 
 import SwiftUI
@@ -10,85 +10,152 @@ import HubKit
 
 struct SpendingView: View {
     @State private var ledger = SpendLedger.shared
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var month = 0
+    /// one account only (a tap on its ring); nil = all
+    @State private var account: UUID?
     @State private var budgetText = ""
     @State private var budgetEdited = false
     @FocusState private var typingBudget: Bool
-    @State private var selectedDay: Date?
+    @State private var day: Date?
     @State private var editing: SpendLedger.Group?
     @State private var confirmReset = false
     @State private var railSlot = BezelRailSlot()
 
+    private var wide: Bool { sizeClass == .regular }
+
     var body: some View {
-        let list = ledger.entries(in: SpendLedger.monthInterval(offset: month))
-        let totals = SpendLedger.totals(list)
-        let total = totals.usd
-        let unpriced = list.filter { $0.usd == nil }.count
-        let budget = Double(budgetText.replacingOccurrences(of: ",", with: "."))
-        Form {
-            // the month total in thin numbers, each account's share as rings on the rail at
-            // the screen edge
-            let shares = accountShares(list)
-            Section {
+        let all = ledger.entries(in: SpendLedger.monthInterval(offset: month))
+        let list = account == nil ? all : all.filter { $0.providerId == account }
+        let accounts = ledger.byProvider(all)
+        let paid = accounts.filter { $0.usd > 0 }
+        let total = SpendLedger.totals(all).usd
+        ScrollView {
+            PageColumns {
                 HStack(alignment: .top, spacing: Theme.Space.m) {
-                    VStack(alignment: .leading, spacing: Theme.Space.l) {
+                    VStack(alignment: .leading, spacing: Theme.Space.xl) {
                         Picker("Month", selection: $month) {
                             Text("This month").tag(0)
                             Text("Last month").tag(-1)
                         }
                         .pickerStyle(.segmented)
-                        VStack(alignment: .leading, spacing: Theme.Space.xs) {
-                            Text(SpendLedger.monthInterval(offset: month).start.formatted(.dateTime.month(.wide)))
-                                .monoLabel()
-                            Text(SpendLedger.money(total)).font(Theme.Typography.hero).monospacedDigit()
-                                .lineLimit(1).minimumScaleFactor(0.5)
-                            Text("\(list.count) cloud replies\n\(SpendLedger.tokens(totals.input)) tokens in, \(SpendLedger.tokens(totals.output)) out")
-                                .font(Theme.Typography.meta).foregroundStyle(.secondary)
-                        }
-                        if month == 0, let budget, budget > 0 {
-                            VStack(alignment: .leading, spacing: Theme.Space.s) {
-                                GlowBar(value: min(1, total / budget),
-                                        color: total >= budget ? Theme.Palette.danger : Theme.Palette.accent)
-                                Text("of your \(SpendLedger.money(budget)) budget")
-                                    .font(Theme.Typography.meta).foregroundStyle(.secondary)
-                            }
-                        }
-                        if unpriced > 0 {
-                            Text("\(unpriced) \(unpriced == 1 ? "reply has" : "replies have") no price yet. Tap the model below to set one.")
-                                .font(Theme.Typography.meta).foregroundStyle(Theme.Palette.fitWarn)
-                        }
+                        amount(list, title: accounts.first { $0.providerId == account }?.title ?? "All accounts")
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    if total > 0, !shares.isEmpty {
-                        BezelRailSpace(slot: railSlot) { shareRings(shares, total: total) }
-                    }
+                    if !wide, total > 0 { BezelRailSpace(slot: railSlot) { rings(paid, total: total) } }
                 }
                 .bezelRailRow(railSlot)
-                .padding(.vertical, Theme.Space.xs)
-            }
-            .listRowBackground(Color.clear)
-
-            if month == 0 && !ledger.entries.isEmpty {
-                Section("Last 30 days") { DailyChart(days: ledger.daily(), selected: $selectedDay) }
-            }
-
-            let accounts = ledger.byProvider(list)
-            if !accounts.isEmpty {
-                Section("By account") {
-                    ForEach(accounts) { GroupRow(group: $0) }
+                if wide, total > 0 {
+                    HStack(alignment: .top, spacing: Theme.Space.xxxl) { rings(paid, total: total) }
                 }
-                Section {
-                    ForEach(ledger.byModel(list)) { g in
-                        Button { editing = g } label: { GroupRow(group: g) }.buttonStyle(.plain)
-                    }
-                } header: { Text("By model") } footer: { Text("Tap a model to type in its price yourself.") }
+            } second: {
+                if !ledger.entries.isEmpty { days }
+                if !accounts.isEmpty { accountRows(accounts) }
+                more(list)
             }
+            .padding(.horizontal, Theme.Space.page)
+            .padding(.top, Theme.Space.m)
+            .padding(.bottom, Theme.Space.xxxl)
+            .readableWidth(wide ? 1000 : Theme.Size.readableWidth)
+        }
+        .softTop()
+        .scrollDismissesKeyboard(.interactively)
+        .modifier(RailWhenNarrow(slot: railSlot, wide: wide) { if total > 0 { rings(paid, total: total) } })
+        .screenBackground()
+        .navigationTitle("Spending")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { budgetText = ledger.monthlyBudget.map { String(format: "%g", $0) } ?? "" }
+        .onChange(of: month) { day = nil; if account != nil, !ledger.entries(in: SpendLedger.monthInterval(offset: month)).contains(where: { $0.providerId == account }) { account = nil } }
+        .onDisappear { budgetDone() }
+        .task { await ledger.refreshPrices() }
+        .sheet(item: $editing) { PriceEditor(group: $0) }
+        .confirmationDialog("Clear the spending history?", isPresented: $confirmReset, titleVisibility: .visible) {
+            Button("Clear", role: .destructive) { ledger.reset() }
+        }
+    }
 
-            Section {
-                HStack {
-                    Text("$")
+    // MARK: pieces
+
+    /// The month's total, and how far it is into the budget.
+    private func amount(_ list: [SpendEntry], title: String) -> some View {
+        let usd = SpendLedger.totals(list).usd
+        let budget = month == 0 ? ledger.monthlyBudget : nil
+        let replies = "\(list.count) \(list.count == 1 ? "reply" : "replies")"
+        return VStack(alignment: .leading, spacing: Theme.Space.xs) {
+            Text(title).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary).lineLimit(1)
+            Text(SpendLedger.money(usd)).font(Theme.Typography.hero).tracking(-2)
+                .foregroundStyle(Theme.Palette.text)
+                .lineLimit(1).minimumScaleFactor(0.5)
+                .rolling(usd)
+            if let budget, budget > 0 {
+                ProgressLine(value: min(1, usd / budget), color: usd >= budget ? Theme.Palette.danger : Theme.Palette.text)
+                    .padding(.vertical, Theme.Space.s)
+                Text("of your \(Self.short(budget)) budget, \(replies)")
+                    .font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
+            } else {
+                Text(replies).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Up to four accounts' shares of the month, biggest first. Tap one to see only it.
+    @ViewBuilder private func rings(_ shares: [SpendLedger.Group], total: Double) -> some View {
+        ForEach(shares.sorted { $0.usd > $1.usd }.prefix(4)) { g in
+            RingGauge(fraction: g.usd / total, color: Self.shareColor(g, in: shares),
+                      letters: Self.initials(g.title), label: g.title,
+                      dimmed: account != nil && account != g.providerId, onPage: wide) {
+                withAnimation(Theme.Motion.roll) { account = account == g.providerId ? nil : g.providerId }
+            }
+        }
+    }
+
+    private var days: some View {
+        // the last two weeks of the month that's shown
+        let end = month == 0 ? Date() : SpendLedger.monthInterval(offset: month).end.addingTimeInterval(-3600)
+        return DayBars(days: ledger.daily(days: 14, until: end, account: account), selected: $day)
+    }
+
+    private func accountRows(_ accounts: [SpendLedger.Group]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(accounts) { g in
+                Button { withAnimation(Theme.Motion.roll) { account = account == g.providerId ? nil : g.providerId } } label: {
+                    PageRow(title: g.title, detail: "\(g.replies) \(g.replies == 1 ? "reply" : "replies")",
+                            value: g.unpriced > 0 && g.usd == 0 ? "No price" : SpendLedger.money(g.usd))
+                }
+                .buttonStyle(.press)
+                .opacity(account == nil || account == g.providerId ? 1 : 0.45)
+            }
+        }
+    }
+
+    /// The models behind the total, the budget and where the prices come from.
+    private func more(_ list: [SpendEntry]) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Space.xxl) {
+            let models = ledger.byModel(list)
+            if !models.isEmpty {
+                VStack(alignment: .leading, spacing: Theme.Space.m) {
+                    Heading(title: "Models", note: "Tap to set a price")
+                    VStack(spacing: 0) {
+                        ForEach(models) { g in
+                            Button { editing = g } label: {
+                                PageRow(title: g.title,
+                                        detail: "\(SpendLedger.tokens(g.input)) tokens in, \(SpendLedger.tokens(g.output)) out",
+                                        value: g.unpriced > 0 && g.usd == 0 ? "No price" : SpendLedger.money(g.usd))
+                            }
+                            .buttonStyle(.press)
+                        }
+                    }
+                }
+            }
+            VStack(alignment: .leading, spacing: Theme.Space.m) {
+                Heading(title: "Monthly budget")
+                HStack(spacing: Theme.Space.s) {
+                    Text("$").foregroundStyle(Theme.Palette.textSecondary)
                     TextField("No budget", text: $budgetText).keyboardType(.decimalPad).focused($typingBudget)
                 }
+                .font(Theme.Typography.body)
+                .fieldStyle()
                 .onChange(of: budgetText) { _, v in
                     guard typingBudget else { return }   // filled in when the page opens: not an edit
                     let n = Double(v.replacingOccurrences(of: ",", with: "."))
@@ -96,43 +163,25 @@ struct SpendingView: View {
                     budgetEdited = true
                 }
                 .onChange(of: typingBudget) { _, typing in if !typing { budgetDone() } }
-            } header: { Text("Monthly budget") } footer: {
-                Text("You get a notification at 80% and at 100% of it.")
+                Text("You get a notification at 80% and at 100%.").font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary)
             }
-
-            Section {
+            VStack(alignment: .leading, spacing: Theme.Space.m) {
                 HStack {
-                    if let f = ledger.book.fetched {
-                        Text("Prices updated \(f.formatted(.relative(presentation: .named)))")
-                    } else {
-                        Text("Prices not loaded yet")
-                    }
+                    Text(ledger.book.fetched.map { "Prices from \($0.formatted(.relative(presentation: .named)))" } ?? "Prices not loaded yet")
+                        .font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
                     Spacer()
-                    if ledger.refreshing { ProgressView() } else {
-                        Button("Update") { Task { await ledger.refreshPrices(force: true) } }
-                    }
+                    Button(ledger.refreshing ? "Updating" : "Update") { Task { await ledger.refreshPrices(force: true) } }
+                        .disabled(ledger.refreshing)
                 }
                 if let e = ledger.refreshError { ErrorNotice(text: e) }
-            } footer: {
-                Text("Costs are estimates from token counts and OpenRouter's public price list (or the prices you set), so the provider's bill can differ a little, for example with cached prompts or discounts. Image generation and web-search fees aren't counted. On-device models and computers on your network are free.")
-            }
-
-            if !ledger.entries.isEmpty {
-                Section {
+                Text("An estimate from token counts and OpenRouter's price list. Your provider's bill can differ a little. Pictures and web search fees aren't counted.")
+                    .font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if !ledger.entries.isEmpty {
                     Button("Clear spending history", role: .destructive) { confirmReset = true }
+                        .padding(.top, Theme.Space.s)
                 }
             }
-        }
-        .bezelRail(railSlot) { if total > 0 { shareRings(accountShares(list), total: total) } }
-        .screenBackground()
-        .navigationTitle("Spending")
-        .navigationBarTitleDisplayMode(.inline)
-        .onAppear { budgetText = ledger.monthlyBudget.map { String(format: "%g", $0) } ?? "" }
-        .onDisappear { budgetDone() }
-        .task { await ledger.refreshPrices() }
-        .sheet(item: $editing) { PriceEditor(group: $0) }
-        .confirmationDialog("Clear the spending history?", isPresented: $confirmReset, titleVisibility: .visible) {
-            Button("Clear", role: .destructive) { ledger.reset() }
         }
     }
 
@@ -142,63 +191,45 @@ struct SpendingView: View {
         budgetEdited = false
         ledger.askForBudgetAlerts()
     }
-}
 
-private struct GroupRow: View {
-    let group: SpendLedger.Group
-    var body: some View {
-        HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: Theme.Space.xxs) {
-                Text(group.title).lineLimit(1)
-                Text([group.subtitle, "\(SpendLedger.tokens(group.input)) in · \(SpendLedger.tokens(group.output)) out"]
-                        .compactMap { $0 }.joined(separator: " · "))
-                    .font(Theme.Typography.meta).foregroundStyle(.secondary).lineLimit(1)
-            }
-            Spacer()
-            if group.unpriced > 0 && group.usd == 0 {
-                Text("No price").font(Theme.Typography.meta).foregroundStyle(Theme.Palette.fitWarn)
-            } else {
-                Text(SpendLedger.money(group.usd)).monospacedDigit()
-            }
-        }
-        .contentShape(Rectangle())
+    /// "$10" rather than "$10.00".
+    private static func short(_ v: Double) -> String {
+        v == v.rounded() ? "$\(Int(v))" : SpendLedger.money(v)
     }
 }
 
-/// Spend per day; tap or drag to read a day's amount.
-private struct DailyChart: View {
+/// Two weeks of spending, a bar a day; tap or drag for a day's amount.
+private struct DayBars: View {
     let days: [SpendLedger.DaySpend]
     @Binding var selected: Date?
 
     var body: some View {
         let pick = selected.flatMap { s in days.first { Calendar.current.isDate($0.day, inSameDayAs: s) } }
-        VStack(alignment: .leading, spacing: Theme.Space.s) {
-            Text(pick.map { "\($0.day.formatted(.dateTime.month(.abbreviated).day())): \(SpendLedger.money($0.usd))" }
-                 ?? "Tap a day to see its cost")
-                .font(Theme.Typography.meta).foregroundStyle(.secondary).monospacedDigit()
-            Chart(days) { d in
-                BarMark(x: .value("Day", d.day, unit: .day), y: .value("Spent", d.usd))
-                    .foregroundStyle(Theme.Palette.chart)
-                    .cornerRadius(3)
-                    .opacity(pick == nil || pick?.day == d.day ? 1 : 0.35)
-                    .accessibilityLabel(Text(d.day.formatted(date: .abbreviated, time: .omitted)))
-                    .accessibilityValue(Text(SpendLedger.money(d.usd)))
-            }
-            .chartXSelection(value: $selected)
-            .chartXAxis {
-                AxisMarks(values: .stride(by: .day, count: 7)) { _ in
-                    AxisValueLabel(format: .dateTime.month(.abbreviated).day())
+        VStack(alignment: .leading, spacing: Theme.Space.l) {
+            Heading(title: "Last 14 days",
+                    note: pick.map { "\($0.day.formatted(.dateTime.day().month(.abbreviated))), \(SpendLedger.money($0.usd))" } ?? "Tap a day")
+            VStack(spacing: Theme.Space.s) {
+                Chart(days) { d in
+                    BarMark(x: .value("Day", d.day, unit: .day), y: .value("Spent", d.usd), width: .ratio(0.82))
+                        .foregroundStyle(Theme.Palette.chart)
+                        .clipShape(UnevenRoundedRectangle(topLeadingRadius: 4, topTrailingRadius: 4))
+                        .opacity(pick == nil || pick?.day == d.day ? 1 : 0.35)
+                        .accessibilityLabel(Text(d.day.formatted(date: .abbreviated, time: .omitted)))
+                        .accessibilityValue(Text(SpendLedger.money(d.usd)))
                 }
-            }
-            .chartYAxis {
-                AxisMarks(values: .automatic(desiredCount: 3)) { v in
-                    AxisGridLine().foregroundStyle(Theme.Palette.surface)
-                    AxisValueLabel { if let n = v.as(Double.self) { Text(SpendLedger.money(n)) } }
+                .chartXSelection(value: $selected)
+                .chartXAxis(.hidden)
+                .chartYAxis(.hidden)
+                .frame(height: 120)
+                HStack {
+                    Text(days.first?.day.formatted(.dateTime.day().month(.abbreviated)) ?? "")
+                    Spacer()
+                    Text(days.last?.day.formatted(.dateTime.day().month(.abbreviated)) ?? "")
                 }
+                .font(Theme.Typography.label).foregroundStyle(Theme.Palette.textSecondary)
+                .accessibilityHidden(true)
             }
-            .frame(height: 150)
         }
-        .padding(.vertical, Theme.Space.xs)
     }
 }
 
@@ -264,19 +295,6 @@ private struct PriceEditor: View {
 }
 
 extension SpendingView {
-    /// An account keeps its colour whatever its rank (ordered by name).
-    private func accountShares(_ list: [SpendEntry]) -> [SpendLedger.Group] {
-        ledger.byProvider(list).filter { $0.usd > 0 }
-    }
-
-    /// Up to four accounts' shares of the month, biggest first, for the rail.
-    @ViewBuilder private func shareRings(_ shares: [SpendLedger.Group], total: Double) -> some View {
-        ForEach(shares.sorted { $0.usd > $1.usd }.prefix(4)) { g in
-            RingGauge(fraction: g.usd / total, color: Self.shareColor(g, in: shares),
-                      letters: Self.initials(g.title), label: g.title)
-        }
-    }
-
     /// Two letters for a ring: "OpenAI" → OA, "OpenRouter" → OR, "Google Gemini" → GG,
     /// "Groq" → Gr.
     static func initials(_ name: String) -> String {
@@ -290,9 +308,10 @@ extension SpendingView {
         return String(name.prefix(2))
     }
 
+    /// An account keeps its colour whatever its rank (ordered by name).
     static func shareColor(_ g: SpendLedger.Group, in all: [SpendLedger.Group]) -> Color {
-        let palette = [Theme.Glows.loading.a, Theme.Glows.ready.a, Theme.Glows.image.a, Theme.Glows.thinking.a,
-                       Theme.Glows.search.b, Theme.Glows.reading.a]
+        let palette = [Theme.Glows.chat.a, Theme.Glows.image.a, Theme.Glows.search.a, Theme.Glows.reading.a,
+                       Theme.Glows.ready.a, Theme.Glows.loading.a]
         let i = all.map(\.title).sorted().firstIndex(of: g.title) ?? 0
         return palette[i % palette.count]
     }

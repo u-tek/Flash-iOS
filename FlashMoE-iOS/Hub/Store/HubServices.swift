@@ -67,12 +67,15 @@ final class AppRouter {
             // drop answer threads nobody can go back to
             let open = Set(path.compactMap { if case .answer(let id) = $0 { return id }; return nil })
             if answers.keys.contains(where: { !open.contains($0) }) { answers = answers.filter { open.contains($0.key) } }
+            if let r = fromRow, !path.contains(.chat(r)) { fromRow = nil }
         }
     }
     /// Search answers whose page is open (Home starts them).
     var answers: [UUID: AnswerSession] = [:]
     /// The Home menu (hamburger) is down.
     var menuOpen = false
+    /// A chat opened from its row in Chats: it grows out of the row and closes back into it.
+    private(set) var fromRow: UUID?
 
     /// Show a page over Home, from anywhere (closes whatever was open).
     func open(_ page: AppPage) {
@@ -84,6 +87,12 @@ final class AppRouter {
     func push(_ page: AppPage) {
         menuOpen = false
         path.append(page)
+    }
+
+    /// Open a chat out of its row in a list.
+    func pushFromRow(_ chat: UUID) {
+        fromRow = chat
+        push(.chat(chat))
     }
 
     /// Back to Home.
@@ -117,4 +126,7 @@ enum AppPage: Hashable {
     case browser
     case files
     case settings
+    case diagnostics
+    case spending
+    case comfy
 }

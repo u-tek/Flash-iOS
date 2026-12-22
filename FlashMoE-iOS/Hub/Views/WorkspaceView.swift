@@ -44,8 +44,7 @@ struct WorkspaceView: View {
         }
         .overlay {
             if items.isEmpty {
-                ContentUnavailableView("No files yet", systemImage: "folder",
-                                       description: Text("Files the AI writes, and files you add here, are shared with it and with Python. They are also in the Files app under On My iPhone."))
+                NothingYet("Files the AI writes, and files you add with +, show up here. They're also in the Files app.")
             }
         }
         .toolbar {

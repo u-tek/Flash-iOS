@@ -43,7 +43,7 @@ struct FlashMoEApp: App {
 
     var body: some Scene {
         WindowGroup {
-            Themed { ContentView() }
+            Themed { ContentView().modifier(DemoScreenSize()) }
                 .environment(engine)
                 .environment(store)
                 .environment(providers)

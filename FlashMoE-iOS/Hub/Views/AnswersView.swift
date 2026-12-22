@@ -1,9 +1,9 @@
 /*
- * AnswersView.swift — an answer thread: your question, its sources, a cited answer,
- * related questions, and a follow-up box. Home opens one for each search.
+ * AnswersView.swift — an answer thread: your question, its sources, a cited answer and
+ * related questions. Home opens one for each search; the ask box (AskBar) asks follow-ups.
  *
- * Each finished answer is saved as a chat, so it shows in the Library and can be
- * carried on there. Styling comes from Theme / Components.
+ * Each finished answer is saved as a chat, so it shows in Chats and can be carried on there
+ * (with files, pictures, voice or deep research). Styling comes from Theme / Components.
  */
 
 import SwiftUI
@@ -12,87 +12,121 @@ import HubKit
 
 struct AnswerThreadView: View {
     let session: AnswerSession
+    let id: UUID
     @Binding var model: ModelRef?
-    @Binding var focus: AnswerFocus
+    /// carry on as a chat
     var onOpenChat: (UUID) -> Void = { _ in }
     @Environment(ProviderStore.self) private var providers
     @Environment(FlashMoEEngine.self) private var engine
     @Environment(ConversationStore.self) private var store
+    @Environment(ChatRunner.self) private var runner
+    @Environment(AppRouter.self) private var router
 
-    @State private var input = ""
-    @State private var noAttachments: [Attachment] = []
-    @State private var mode: AskMode = .search
     @State private var picking = false
     @State private var opened: URL?
     @State private var savedId: UUID?
-    @FocusState private var typing: Bool
+    @State private var voiceChat: IdentifiedUUID?
+    @State private var stage = AskStage.shared
+    @State private var activity = ModelActivity.shared
+
+    private var ask: AskModel { stage.model(for: .answer(id)) }
+    private var isRunning: Bool { session.turns.last.map { $0.phase != .done } ?? false }
 
     /// "This answer" in the + menu.
     private var answerActions: [ComposerAction] {
         var out: [ComposerAction] = []
         if let id = savedId { out.append(ComposerAction(title: "Open as a chat", symbol: "bubble.left.and.bubble.right", kind: .button({ onOpenChat(id) }))) }
-        if let text = shareText, !session.isRunning { out.append(ComposerAction(title: "Share", symbol: "square.and.arrow.up", kind: .share(text))) }
+        if let text = shareText, !isRunning { out.append(ComposerAction(title: "Share", symbol: "square.and.arrow.up", kind: .share(text))) }
         return out
     }
 
-    /// The ask box's glow: searching, reading pages, writing; red after an error.
-    private var glow: Theme.Glow {
-        guard let t = session.turns.last else { return Theme.Glows.search }
-        if t.error != nil { return Theme.Glows.error }
+    /// What the light behind the ask box shows: hopping from page to page, then writing.
+    private var light: LightState {
+        guard let t = session.turns.last else { return .rest }
+        if t.error != nil { return .error }
         switch t.phase {
-        case .searching: return Theme.Glows.search
-        case .reading: return Theme.Glows.reading
-        case .writing: return Theme.Glows.writing
-        case .done: return Theme.Glows.search
+        case .searching: return .reading(1, of: 5)
+        case .reading: return .reading(min(t.pages, t.pagesRead + 1), of: max(1, t.pages))
+        case .writing: return activity.light ?? (t.answer.isEmpty ? .thinking : .writing(0.6))
+        case .done: return .rest
         }
     }
 
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: Theme.Space.xxl) {
-                    ForEach(Array(session.turns.enumerated()), id: \.element.id) { i, t in
-                        if i > 0 { Hairline() }
-                        TurnView(turn: t, onOpen: { opened = $0 }, onAsk: { ask($0) })
-                            .id(t.id)
-                    }
-                }
-                .padding(.horizontal, Theme.Space.page)
-                .padding(.top, Theme.Space.l)
-                .padding(.bottom, Theme.Space.xxl)
-                .readableWidth()
-            }
-            .onChange(of: session.turns.count) { _, _ in
-                if let last = session.turns.last { withAnimation { proxy.scrollTo(last.id, anchor: .top) } }
-            }
-        }
-        .safeAreaInset(edge: .bottom) {
-            Composer(text: $input, attachments: $noAttachments, mode: $mode, modes: [.search], layout: .home,
-                     placeholder: "Ask a follow-up…",
-                     allowsAttachments: false, focus: $focus, glow: glow,
-                     actions: answerActions, actionsTitle: "This answer",
-                     isRunning: session.isRunning, focused: $typing, canSend: true,
-                     onSend: { ask(input) }, onStop: { session.stop() })
-                .readableWidth(680)
+        TurnsScroll(turns: session.turns, running: isRunning) { t in
+            TurnView(turn: t, onOpen: { opened = $0 }, onAsk: { follow($0) })
         }
         .screenBackground()
+        .navigationTitle(session.turns.first?.question ?? "Answer")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
                 ModelTitle(label: providers.label(model ?? providers.resolvedDefault()),
-                           color: session.isRunning ? glow.a : Theme.Glows.ready.a) { picking = true }
+                           color: light == .rest ? Theme.Glows.ready.a : light.glow(rest: Theme.Glows.ready).a) { picking = true }
             }
+            .sharedBackgroundVisibility(.hidden)   // the pill has its own glass
         }
         .sheet(isPresented: $picking) { ModelPickerView(selection: $model) }
+        .fullScreenCover(item: $voiceChat, onDismiss: { if let id = savedId { onOpenChat(id) } }) { VoiceModeView(conversationId: $0.id) }
         .linkSheet($opened)
         .onChange(of: session.turns.last?.phase) { _, phase in if phase == .done { save() } }
+        .onAppear(perform: fillAskBox)
     }
 
-    private func ask(_ q: String) {
+    /// What the ask box does on this page.
+    private func fillAskBox() {
+        ask.configure { a in
+            a.modes = [.search, .chat, .research, .image]
+            a.placeholder = "Ask a follow-up"
+            a.actionsTitle = "This answer"
+            a.actions = { answerActions }
+            a.light = { light }
+            a.isRunning = { isRunning }
+            a.canSend = { ask.mode == .search || !runner.isRunning }
+            a.onSend = send
+            a.onStop = { session.stop() }
+            a.onVoice = {
+                stage.takeCursorOut()
+                voiceChat = IdentifiedUUID(id: asChat())
+            }
+        }
+    }
+
+    private func send() {
+        let text = ask.text.trimmingCharacters(in: .whitespacesAndNewlines), atts = ask.attachments
+        guard !text.isEmpty || !atts.isEmpty else { return }
+        if ask.mode == .search { follow(text); return }
+        // files, deep research and pictures carry on as a chat, with this answer in it
+        let mode = ask.mode, chat = asChat()
+        ask.text = ""; ask.attachments = []; ask.mode = .search
+        stage.takeCursorOut()
+        stage.sent()
+        switch mode {
+        case .image: runner.createImage(text, attachments: atts, in: chat)
+        case .research: runner.send(text, attachments: atts, in: chat, research: true)
+        default: runner.send(text, attachments: atts, in: chat)
+        }
+        onOpenChat(chat)
+    }
+
+    /// Search again, with this thread as context.
+    private func follow(_ q: String) {
         guard let m = model ?? providers.resolvedDefault() else { picking = true; return }
-        session.ask(q, focus: focus, model: m, providers: providers, engine: engine)
-        input = ""
-        typing = false
+        session.ask(q, focus: stage.focus, model: m, providers: providers, engine: engine)
+        ask.text = ""
+        stage.takeCursorOut()
+        stage.sent()
+        router.lastInteraction = Date()
+    }
+
+    /// The chat this thread is saved as (a new one if nothing was answered yet).
+    private func asChat() -> UUID {
+        if let id = savedId, store.conversation(id) != nil { return id }
+        save()
+        if let id = savedId, store.conversation(id) != nil { return id }
+        let id = store.create(model: model ?? providers.resolvedDefault(), toolsEnabled: true)
+        savedId = id
+        return id
     }
 
     private var shareText: String? {
@@ -143,51 +177,51 @@ private struct TurnView: View {
     let turn: AnswerSession.Turn
     let onOpen: (URL) -> Void
     let onAsk: (String) -> Void
+    @State private var activity = ModelActivity.shared
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.xl) {
+        VStack(alignment: .leading, spacing: Theme.Space.l) {
             Text(turn.question)
                 .font(Theme.Typography.question)
                 .foregroundStyle(Theme.Palette.text)
                 .textSelection(.enabled)
-            if !turn.sources.isEmpty { SourcesSection(sources: turn.sources, onOpen: onOpen) }
-            if turn.phase != .done && turn.answer.isEmpty {
-                StatusPill(label: status, glow: turn.phase == .reading ? Theme.Glows.reading : Theme.Glows.search)
-            }
+            if turn.phase != .done { LiveStatusLine(fallback: status, fallbackColor: color, usesModel: turn.phase == .writing) }
+            if !turn.sources.isEmpty { SourcesSection(sources: turn.sources, onOpen: onOpen).transition(.opacity) }
             if !turn.answer.isEmpty {
-                VStack(alignment: .leading, spacing: Theme.Space.m) {
-                    SectionLabel(title: "Answer", dot: turn.phase == .done ? Theme.Glows.ready.a : Theme.Glows.writing.a)
-                    MarkdownView(text: ChatSources.linkCitations(turn.answer, turn.sources))
+                VStack(alignment: .leading, spacing: Theme.Space.s) {
+                    MarkdownView(text: ChatSources.linkCitations(turn.answer, turn.sources), streaming: turn.phase == .writing)
+                        .equatable()
                         .environment(\.openURL, OpenURLAction { url in onOpen(url); return .handled })
-                    if turn.phase == .done { actions }
+                    if turn.phase == .done { actions.transition(.opacity) }
                 }
             }
             if let e = turn.error { ErrorNotice(text: e) }
             if turn.phase == .done, !turn.related.isEmpty {
-                RelatedSection(questions: turn.related, onAsk: onAsk)
+                RelatedSection(questions: turn.related, onAsk: onAsk).transition(.opacity)
             }
         }
+        .animation(Theme.Motion.quick, value: turn.phase)
+        .animation(Theme.Motion.quick, value: turn.sources.count)
     }
 
     private var actions: some View {
         HStack(spacing: Theme.Space.xs) {
-            ShareLink(item: turn.question + "\n\n" + turn.answer) {
-                Image(systemName: "square.and.arrow.up")
-                    .font(Theme.Typography.secondary)
-                    .foregroundStyle(Theme.Palette.textSecondary)
-                    .frame(minWidth: 32, minHeight: 32)
-            }
-            .accessibilityLabel("Share")
-            ActionIcon(symbol: "doc.on.doc", label: "Copy") { UIPasteboard.general.string = turn.answer }
+            ShareLink(item: turn.question + "\n\n" + turn.answer) { ActionIcon.icon("square.and.arrow.up") }
+                .buttonStyle(.press)
+                .accessibilityLabel("Share")
+            CopyIcon { turn.answer }
             ActionIcon(symbol: "arrow.clockwise", label: "Ask again") { onAsk(turn.question) }
-            Spacer(minLength: Theme.Space.s)
-            if !turn.model.isEmpty {
-                // the model is at the top of the screen; just what it read
-                Text("\(turn.sources.filter(\.read).count) \(turn.focus == .offline ? "articles" : "pages") read")
-                    .monoLabel(Theme.Palette.textTertiary).lineLimit(1)
-            }
+            Spacer(minLength: 0)
         }
-        .padding(.leading, -Theme.Space.s)
+        .padding(.leading, -13)   // the icon, not its 44 pt target, lines up with the text
+    }
+
+    private var color: Color {
+        switch turn.phase {
+        case .searching, .reading: return Theme.Glows.reading.a
+        case .writing: return turn.answer.isEmpty ? Theme.Glows.thinking.a : Theme.Glows.writing.a
+        case .done: return Theme.Glows.ready.a
+        }
     }
 
     private var status: String {
@@ -195,8 +229,9 @@ private struct TurnView: View {
         case .searching:
             if turn.focus == .offline { return "Searching your library" }
             return "Searching \(turn.focus == .web ? "the web" : turn.focus.rawValue)"
-        case .reading: return "Reading \(min(turn.sources.count, 5)) \(turn.focus == .offline ? "articles" : "pages")"
-        case .writing: return "Writing"
+        case .reading:
+            return "Reading \(turn.focus == .offline ? "article" : "page") \(min(turn.pages, turn.pagesRead + 1)) of \(turn.pages)"
+        case .writing: return turn.answer.isEmpty ? "Thinking" : "Writing"
         case .done: return ""
         }
     }

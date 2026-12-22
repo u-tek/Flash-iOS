@@ -65,6 +65,11 @@ final class LocalDiffusion {
     func cancel() { worker.cancelled.set(true) }
 
     /// Makes `request.count` pictures, one after another (seed, seed+1, …).
+    /// Screenshot mode: a picture part of the way there.
+    func demo(step: Int, of count: Int, _ image: UIImage) {
+        isBusy = true; self.step = step; stepCount = count; preview = image
+    }
+
     func generate(_ model: DiffusionModel, _ request: DiffusionRequest) async throws -> [DiffusionResult] {
         guard !isBusy else { throw DiffusionError("Already making a picture.") }
         isBusy = true

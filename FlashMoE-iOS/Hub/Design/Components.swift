@@ -3,11 +3,10 @@
  * Screens use these instead of styling things themselves, so a restyle
  * happens here.
  *
- * Effects are kept light because the GPU runs the models: glows are gradients
- * (no blur filters), nothing animates on its own, colour changes cross-fade
- * once (and not at all with Reduce Motion). Liquid Glass is only on floating
- * controls: the ask box, the selected mode, the send button and the bars the
- * system draws.
+ * Effects are kept light because the GPU runs the models: nothing here animates
+ * on its own. The light behind the ask box is in AskLight.swift. Liquid Glass is
+ * only on floating controls: the ask box and its menu, the Home menu, the model
+ * pill and the bars the system draws.
  */
 
 import SwiftUI
@@ -45,39 +44,23 @@ extension View {
             .background(Theme.Palette.background.ignoresSafeArea())
     }
 
-    /// Small uppercase mono label: "SOURCES · 6", "SPEED", "ON YOUR PHONE".
-    func monoLabel(_ color: Color = Theme.Palette.textSecondary) -> some View {
-        self.font(Theme.Typography.label).textCase(.uppercase).tracking(1.1).foregroundStyle(color)
+    /// A small quiet label (badges, a row's note).
+    func quietLabel(_ color: Color = Theme.Palette.textSecondary) -> some View {
+        self.font(Theme.Typography.label).foregroundStyle(color)
     }
 
-    /// The floating box the question is typed in: Liquid Glass over the page and its glow.
-    func askBox(compact: Bool = false) -> some View {
-        let shape = RoundedRectangle(cornerRadius: compact ? Theme.Radius.askBox + 2 : Theme.Radius.askBox, style: .continuous)
-        return self
-            .padding(.leading, compact ? Theme.Space.s : Theme.Space.l)
-            .padding(.trailing, compact ? Theme.Space.s : Theme.Space.m)
-            .padding(.top, compact ? Theme.Space.s : Theme.Space.l)
-            .padding(.bottom, compact ? Theme.Space.s : Theme.Space.m)
-            .glassEffect(.regular, in: shape)
+    /// A pane of Liquid Glass (menus that open over a page). `tint` keeps text readable
+    /// over whatever is behind.
+    func glassPane(_ radius: CGFloat = Theme.Radius.pane) -> some View {
+        glassEffect(.regular.tint(Theme.Palette.background.opacity(0.55)), in: RoundedRectangle(cornerRadius: radius, style: .continuous))
     }
 
-    /// Behind the ask box: the page fading in (so text scrolling under it doesn't show)
-    /// and a soft glow in the colours of what's happening (`Theme.Glows`).
-    func askBarBackdrop(_ glow: Theme.Glow? = nil) -> some View {
-        self.background {
-            ZStack {
-                LinearGradient(stops: [.init(color: Theme.Palette.background.opacity(0), location: 0),
-                                       .init(color: Theme.Palette.background, location: 0.35)],
-                               startPoint: .top, endPoint: .bottom)
-                if let glow, Appearance.shared.glows {
-                    GlowField(glow: glow)
-                    Grain()
-                }
-            }
-            .padding(.top, -Theme.Space.xxl)
-            .ignoresSafeArea(edges: .bottom)
-            .allowsHitTesting(false)
-        }
+    /// Text scrolling under the top bar fades out instead of meeting a hard line.
+    func softTop() -> some View { scrollEdgeEffectStyle(.soft, for: .top) }
+
+    /// A number that rolls to its new value.
+    func rolling<V: Equatable>(_ value: V) -> some View {
+        self.monospacedDigit().contentTransition(.numericText()).animation(Theme.Motion.roll, value: value)
     }
 
     /// A row of the Library / a list on the page colour.
@@ -112,33 +95,6 @@ struct GlowSpot: View {
     }
 }
 
-/// Two spots of light side by side, filling the view (behind the ask box). A new glow
-/// cross-fades in.
-struct GlowField: View {
-    let glow: Theme.Glow
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        GeometryReader { g in
-            let s = Theme.Glows.strength(scheme)
-            ZStack {
-                GlowSpot(color: glow.a, opacity: s)
-                    .frame(width: g.size.width * 0.72, height: g.size.height * 1.05)
-                    .position(x: g.size.width * 0.3, y: g.size.height * 0.62)
-                GlowSpot(color: glow.b, opacity: s * 0.85)
-                    .frame(width: g.size.width * 0.66, height: g.size.height * 0.95)
-                    .position(x: g.size.width * 0.74, y: g.size.height * 0.5)
-            }
-            .id(glow)
-            .transition(.opacity)
-        }
-        .animation(reduceMotion ? nil : Theme.Glows.change, value: glow)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-}
-
 /// A small dot with a halo, for "this is live" (model chip, answer label, search steps).
 struct GlowDot: View {
     let color: Color
@@ -150,106 +106,22 @@ struct GlowDot: View {
     }
 }
 
-/// "Reading · 120/340": a dark capsule lit from its left in the state's colour, a mono
-/// label and a dot-matrix number.
-struct StatusPill: View {
-    let label: String
-    var value: String? = nil
-    let glow: Theme.Glow
-    var height: CGFloat = 36
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        HStack(spacing: Theme.Space.s + 2) {
-            GlowDot(color: glow.a, size: 7)
-                .id(glow)
-                .transition(.opacity)
-            Text(label).monoLabel(Theme.Palette.text).lineLimit(1)
-            if let value {
-                Text(value).font(Theme.Typography.dots(17)).foregroundStyle(Theme.Palette.text)
-                    .monospacedDigit().lineLimit(1).contentTransition(.numericText())
-            }
-        }
-        .padding(.horizontal, Theme.Space.l)
-        .frame(height: height)
-        .background(Capsule().fill(Theme.Palette.card))
-        .overlay(Capsule().strokeBorder(Theme.Palette.hairlineStrong))
-        .animation(reduceMotion ? nil : Theme.Glows.change, value: glow)
-        .accessibilityElement(children: .combine)
-    }
-}
-
-/// A thin progress line that glows in its colour.
-struct GlowBar: View {
+/// A thin progress line.
+struct ProgressLine: View {
     let value: Double
-    let color: Color
+    var color: Color = Theme.Palette.text
     var body: some View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
                 Capsule().fill(Theme.Palette.surfaceStrong)
                 Capsule().fill(color)
-                    .frame(width: max(3, g.size.width * min(1, max(0, value))))
-                    .shadow(color: color.opacity(0.7), radius: 4)
+                    .frame(width: max(4, g.size.width * min(1, max(0, value))))
+                    .animation(Theme.Motion.roll, value: value)
             }
         }
-        .frame(height: 3)
+        .frame(height: 4)
         .accessibilityElement()
         .accessibilityValue(Text("\(Int(value * 100)) percent"))
-    }
-}
-
-// MARK: - Mode switch
-
-/// Search · Chat · Research · Image: a row of line icons; the chosen one sits on a pane
-/// of glass with its colour glowing underneath. `compact` drops the names (small screens).
-struct ModeSwitch: View {
-    @Binding var selection: AskMode
-    let modes: [AskMode]
-    var compact = false
-    @Namespace private var ns
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        HStack(spacing: Theme.Space.xs) {
-            ForEach(modes) { m in segment(m) }
-        }
-        .padding(Theme.Space.xs)
-        .background(Theme.Palette.surfaceSubtle, in: RoundedRectangle(cornerRadius: Theme.Radius.segment + 4, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.segment + 4, style: .continuous).strokeBorder(Theme.Palette.hairline))
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Mode")
-    }
-
-    private func segment(_ m: AskMode) -> some View {
-        let on = m == selection
-        let shape = RoundedRectangle(cornerRadius: Theme.Radius.segment, style: .continuous)
-        return Button {
-            withAnimation(reduceMotion ? nil : .snappy(duration: 0.28)) { selection = m }
-        } label: {
-            VStack(spacing: Theme.Space.s) {
-                Image(systemName: m.symbol).font(.system(size: 17, weight: .regular))
-                if !compact { Text(m.name).font(.caption.weight(on ? .medium : .regular)) }
-            }
-            .foregroundStyle(on ? Theme.Palette.text : Theme.Palette.textSecondary)
-            .frame(maxWidth: .infinity)
-            .frame(height: compact ? Theme.Size.segmentCompact : Theme.Size.segment)
-            .background {
-                if on {
-                    ZStack(alignment: .bottom) {
-                        GlowSpot(color: m.glow.a, opacity: 0.6).frame(width: 74, height: 34).offset(y: 16)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                    .clipShape(shape)
-                    .glassEffect(.regular, in: shape)
-                    .matchedGeometryEffect(id: "selected", in: ns)
-                }
-            }
-            .contentShape(shape)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(m.name)
-        .accessibilityHint(m.detail)
-        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
@@ -260,20 +132,36 @@ struct Hairline: View {
     var body: some View { Rectangle().fill(Theme.Palette.hairline).frame(height: 1) }
 }
 
-/// "SOURCES · 6", "ANSWER", "RELATED": the small mono title over a part of an answer.
-/// `dot` lights a small coloured dot in front (the answer while it's live).
-struct SectionLabel: View {
+/// The name over a group of rows or a chart: plain and semibold, with an optional note on
+/// the right ("Last 14 days" … "12 Dec, $0.41").
+struct Heading: View {
     let title: String
-    var symbol: String? = nil
-    var trailing: String? = nil
-    var dot: Color? = nil
+    var note: String? = nil
     var body: some View {
-        HStack(spacing: Theme.Space.s) {
-            if let dot { GlowDot(color: dot, size: 6) }
-            Text(trailing.map { "\(title) · \($0)" } ?? title).monoLabel()
-            Spacer(minLength: 0)
+        HStack(alignment: .firstTextBaseline) {
+            Text(title).font(Theme.Typography.heading).foregroundStyle(Theme.Palette.text)
+            Spacer(minLength: Theme.Space.m)
+            if let note {
+                Text(note).font(Theme.Typography.line).monospacedDigit().foregroundStyle(Theme.Palette.textSecondary)
+                    .lineLimit(1).contentTransition(.numericText())
+            }
         }
+        .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// "● Thinking": a dot in the state's colour and a line of words.
+struct StatusLine: View {
+    let text: String
+    let color: Color
+    var body: some View {
+        HStack(spacing: Theme.Space.s + 2) {
+            GlowDot(color: color, size: 7)
+            Text(text).font(Theme.Typography.line).monospacedDigit().foregroundStyle(Theme.Palette.textSecondary)
+                .lineLimit(1).contentTransition(.numericText())
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -293,73 +181,80 @@ struct Favicon: View {
                 }
             }
         }
+        .padding(offline ? 3 : 0)
         .frame(width: Theme.Size.favicon, height: Theme.Size.favicon)
-        .clipShape(RoundedRectangle(cornerRadius: 4))
+        .clipShape(Circle())
     }
 }
 
-/// One source of an answer: its title, site and number.
-struct SourceCard: View {
+/// One source of an answer: the site's icon and name. Tap to open the page.
+struct SourceChip: View {
     let source: AnswerSource
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.s) {
-            Text(source.title).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.text)
-                .lineLimit(2).multilineTextAlignment(.leading)
-            Spacer(minLength: 0)
-            HStack(spacing: Theme.Space.s) {
-                Favicon(domain: source.domain, offline: source.isOffline)
-                Text("\(source.domain) · \(source.id)").lineLimit(1)
-                Spacer(minLength: 0)
-            }
-            .font(Theme.Typography.tiny)
-            .foregroundStyle(Theme.Palette.textSecondary)
+        HStack(spacing: Theme.Space.s + 2) {
+            Favicon(domain: source.domain, offline: source.isOffline)
+            Text(source.isOffline ? source.title : Self.name(source.domain)).lineLimit(1)
         }
-        .frame(width: Theme.Size.sourceCard.width, height: Theme.Size.sourceCard.height, alignment: .topLeading)
-        .outlinedCard(radius: Theme.Radius.card, padding: Theme.Space.m + 1)
+        .font(Theme.Typography.line.weight(.medium))
+        .foregroundStyle(Theme.Palette.text)
+        .padding(.leading, Theme.Space.s + 2).padding(.trailing, Theme.Space.l - 1)
+        .frame(minHeight: 36)
+        .background(Theme.Palette.surface, in: Capsule())
+        .contentShape(Capsule())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Source \(source.id): \(source.title), \(source.domain)")
+        .accessibilityAddTraits(.isLink)
+    }
+
+    /// "en.wikipedia.org" → "Wikipedia", "spaceplace.nasa.gov" → "NASA", "bbc.co.uk" → "BBC".
+    static func name(_ domain: String) -> String {
+        var parts = domain.lowercased().split(separator: ".").map(String.init)
+        guard parts.count > 1 else { return domain }
+        parts.removeLast()
+        if parts.count > 1, ["co", "com", "org", "gov", "ac", "net", "edu"].contains(parts[parts.count - 1]) { parts.removeLast() }
+        guard let site = parts.last, !site.isEmpty else { return domain }
+        if site.count <= 4 { return site.uppercased() }
+        return site.prefix(1).uppercased() + site.dropFirst()
     }
 }
 
-/// The sources of an answer, side by side, with a label.
+/// The sources of an answer in one row, scrolling sideways when they don't fit.
 struct SourcesSection: View {
     let sources: [AnswerSource]
     let onOpen: (URL) -> Void
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.m) {
-            SectionLabel(title: "Sources", trailing: "\(sources.count)")
-            // edge to edge of the page, and no further: cards don't slide under the screen's
-            // edges (the Duo's cover keeps its clock and back button there)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: Theme.Space.s + 2) {
-                    ForEach(sources) { s in
-                        Button { if let u = URL(string: s.url) { onOpen(u) } } label: { SourceCard(source: s) }
-                            .buttonStyle(.plain)
-                    }
+        // edge to edge of the page, and no further: chips don't slide under the screen's
+        // edges (the Duo's cover keeps its clock and back button there)
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: Theme.Space.s + 2) {
+                ForEach(sources) { s in
+                    Button { if let u = URL(string: s.url) { onOpen(u) } } label: { SourceChip(source: s) }
+                        .buttonStyle(.press)
                 }
             }
-            .contentMargins(.horizontal, Theme.Space.page, for: .scrollContent)
-            .padding(.horizontal, -Theme.Space.page)
-            .clipped()   // a scroller at the screen's edge otherwise draws into the safe area
         }
+        .contentMargins(.horizontal, Theme.Space.page, for: .scrollContent)
+        .padding(.horizontal, -Theme.Space.page)
+        .clipped()   // a scroller at the screen's edge otherwise draws into the safe area
     }
 }
 
-/// "3 searches — 6 pages — 6.2 s": how an answer was found, as lit steps on a line.
-struct StepsLine: View {
-    let steps: [String]
-    var color: Color = Theme.Glows.ready.a
+/// A question you can tap: one line on a hairline (Home's suggestions, related questions).
+struct SuggestionRow: View {
+    let text: String
+    let action: () -> Void
     var body: some View {
-        HStack(spacing: Theme.Space.s + 2) {
-            ForEach(Array(steps.enumerated()), id: \.offset) { i, s in
-                if i > 0 { Rectangle().fill(Theme.Palette.hairlineStrong).frame(height: 1) }
-                GlowDot(color: color, size: 5)
-                Text(s).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary).lineLimit(1)
-                    .fixedSize()
+        Button(action: action) {
+            VStack(spacing: 0) {
+                Hairline()
+                Text(text).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text)
+                    .lineLimit(2).multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, Theme.Space.l + 1)
             }
+            .contentShape(Rectangle())
         }
-        .padding(.horizontal, Theme.Space.m + 2).padding(.vertical, Theme.Space.m - 1)
-        .background(Theme.Palette.surfaceSubtle, in: RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous).strokeBorder(Theme.Palette.hairline))
-        .accessibilityElement(children: .combine)
+        .buttonStyle(.press)
     }
 }
 
@@ -368,51 +263,11 @@ struct RelatedSection: View {
     let questions: [String]
     let onAsk: (String) -> Void
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            SectionLabel(title: "Related").padding(.bottom, Theme.Space.s)
-            ForEach(questions, id: \.self) { q in
-                Hairline()
-                Button { onAsk(q) } label: {
-                    HStack(alignment: .firstTextBaseline, spacing: Theme.Space.m) {
-                        Text(q).font(Theme.Typography.secondary).foregroundStyle(Theme.Palette.text)
-                            .multilineTextAlignment(.leading)
-                        Spacer(minLength: 0)
-                        Image(systemName: "arrow.up.right").font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textTertiary)
-                    }
-                    .padding(.vertical, Theme.Space.m + 2)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
+        VStack(spacing: 0) {
+            ForEach(questions, id: \.self) { q in SuggestionRow(text: q) { onAsk(q) } }
         }
-    }
-}
-
-/// A suggestion on an empty screen: a mono tag, the question and an arrow.
-struct SuggestionRow: View {
-    let tag: String
-    let text: String
-    let action: () -> Void
-    /// the tag column grows with the text size (bigger on the Duo unfolded)
-    @ScaledMetric(relativeTo: .caption2) private var tagWidth: CGFloat = 62
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: Theme.Space.m) {
-                Text(tag).monoLabel(Theme.Palette.textTertiary)
-                    .lineLimit(1).minimumScaleFactor(0.75)
-                    .frame(width: tagWidth, alignment: .leading)
-                Text(text).font(Theme.Typography.secondary).foregroundStyle(Theme.Palette.text)
-                    .multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
-                Image(systemName: "arrow.up.right").font(Theme.Typography.tiny.weight(.semibold))
-                    .foregroundStyle(Theme.Palette.textTertiary)
-            }
-            .padding(.horizontal, Theme.Space.l).padding(.vertical, Theme.Space.m + 3)
-            .background(Theme.Palette.surfaceSubtle, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.Palette.hairline))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Related questions")
     }
 }
 
@@ -420,31 +275,34 @@ struct SuggestionRow: View {
 struct ActionIcon: View {
     let symbol: String
     let label: String
-    var active = false
     let action: () -> Void
     var body: some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(Theme.Typography.secondary)
-                .foregroundStyle(active ? AnyShapeStyle(Theme.Palette.accent) : AnyShapeStyle(Theme.Palette.textSecondary))
-                .frame(minWidth: 34, minHeight: 34)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
-        .accessibilityAddTraits(active ? .isSelected : [])
+        Button(action: action) { Self.icon(symbol) }
+            .buttonStyle(.press)
+            .accessibilityLabel(label)
+    }
+
+    /// the icon on its own, for a ShareLink's label
+    static func icon(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 18, weight: .regular))
+            .foregroundStyle(Theme.Palette.textSecondary)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
     }
 }
 
-/// The app's name, light and small.
-struct Wordmark: View {
-    static var appName: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Ask"
-    }
+/// Copy, with a tick for a moment after.
+struct CopyIcon: View {
+    let text: () -> String
+    @State private var copied = false
     var body: some View {
-        Text(Self.appName.lowercased()).font(Theme.Typography.wordmark).foregroundStyle(Theme.Palette.text)
-            .tracking(-0.6)
-            .accessibilityAddTraits(.isHeader)
+        ActionIcon(symbol: copied ? "checkmark" : "doc.on.doc", label: copied ? "Copied" : "Copy") {
+            UIPasteboard.general.string = text()
+            copied = true
+            Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
+        }
+        .contentTransition(.symbolEffect(.replace))
     }
 }
 
@@ -503,7 +361,7 @@ struct Chip: View {
     }
 }
 
-/// Whether a model runs on this phone, and about how fast (ModelFit): "● RUNS WELL ~24 tok/s".
+/// Whether a model runs on this phone, and about how fast (ModelFit): "● Runs well ≈ 24 tok/s".
 struct FitBadge: View {
     let fit: FitEstimate
 
@@ -511,7 +369,7 @@ struct FitBadge: View {
         HStack(spacing: Theme.Space.s) {
             HStack(spacing: Theme.Space.xs + 1) {
                 Circle().fill(color).frame(width: 6, height: 6)
-                Text(fit.title).monoLabel(color).lineLimit(1)
+                Text(fit.title).quietLabel(color).lineLimit(1)
             }
             .padding(.horizontal, Theme.Space.s + 2).frame(height: 22)
             .background(color.opacity(0.13), in: Capsule())
@@ -544,7 +402,7 @@ struct TagPill: View {
             if let symbol { Image(systemName: symbol) }
             Text(text)
         }
-        .monoLabel(Theme.Palette.textSecondary)
+        .quietLabel(Theme.Palette.textSecondary)
         .padding(.horizontal, Theme.Space.s + 1).frame(height: 20)
         .overlay(Capsule().strokeBorder(Theme.Palette.hairlineStrong))
     }
@@ -570,39 +428,6 @@ struct ProgressRow: View {
             ProgressView()
             Text(text).font(Theme.Typography.secondary).foregroundStyle(.secondary)
         }
-    }
-}
-
-/// A readout tile (Diagnostics): mono label, a big dot-matrix value and its unit, lit
-/// from a corner in its colour.
-struct ReadoutTile: View {
-    let label: String
-    let value: String
-    var unit: String? = nil
-    var glow: Color? = nil
-    var big = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.s) {
-            Text(label).monoLabel()
-            Spacer(minLength: 0)
-            HStack(alignment: .firstTextBaseline, spacing: Theme.Space.xs) {
-                Text(value).font(Theme.Typography.dots(big ? 54 : 32, relativeTo: big ? .largeTitle : .title))
-                    .foregroundStyle(Theme.Palette.text).lineLimit(1).minimumScaleFactor(0.5)
-                if let unit { Text(unit).monoLabel() }
-            }
-        }
-        .padding(Theme.Space.l + 2)
-        .frame(maxWidth: .infinity, minHeight: big ? 150 : 104, alignment: .topLeading)
-        .background {
-            ZStack(alignment: .bottomLeading) {
-                Theme.Palette.card
-                if let glow { GlowSpot(color: glow, opacity: 0.55).frame(width: 190, height: 130).offset(x: -50, y: 56) }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous))
-        }
-        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous).strokeBorder(Theme.Palette.hairline))
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -644,6 +469,7 @@ extension View {
 /// printed light looks, at no running cost.
 struct Grain: View {
     var opacity: Double = 0.07
+    var blend: BlendMode = .overlay
 
     private static let tile: UIImage = {
         let w = 96
@@ -664,52 +490,54 @@ struct Grain: View {
     var body: some View {
         Image(uiImage: Self.tile).resizable(resizingMode: .tile)
             .opacity(opacity)
-            .blendMode(.overlay)
+            .blendMode(blend)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }
 }
 
-/// A dark disc with a thin label and a big thin number, ringed by a soft halo of colour
-/// and one fine tick at `fraction` around the dial (Diagnostics speed and memory).
+/// A big number inside a soft ring of blue and teal, with one needle at `fraction` around
+/// it (Diagnostics' speed).
 struct HaloGauge: View {
-    let label: String
     let value: String
     var unit: String? = nil
-    /// 0...1 around the dial, for the tick; nil for none
+    let label: String
+    /// 0...1 around the dial, for the needle; nil for none
     var fraction: Double? = nil
-    var colors: [Color] = [Color(hex: 0x2E6BFF), Color(hex: 0x8B6CFF), Color(hex: 0xFF4FA3), Color(hex: 0xFF8A3D)]
+    /// bright while it's measuring
+    var active = false
+    @Environment(\.colorScheme) private var scheme
+
+    private static let colors = [Color(hex: 0x2E6BFF), Color(hex: 0x2ED3C6), Color(hex: 0x8FE9FF), Color(hex: 0x2E6BFF)]
+    private static let stops: [CGFloat] = [0, 0.45, 0.72, 1]
 
     var body: some View {
         GeometryReader { g in
             let d = min(g.size.width, g.size.height)
             ZStack {
-                // the halo: a colour wheel faded in and out into a soft band
                 Circle()
-                    .fill(AngularGradient(colors: colors + [colors[0]], center: .center, angle: .degrees(-90)))
+                    .fill(AngularGradient(stops: zip(Self.colors, Self.stops).map { .init(color: $0, location: $1) },
+                                          center: .center, angle: .degrees(125)))
+                    // only a band shows: clear inside, soft on both edges
                     .mask(Circle().fill(EllipticalGradient(stops: [
-                        .init(color: .clear, location: 0.0), .init(color: .clear, location: 0.5),
-                        .init(color: .black, location: 0.68), .init(color: .black.opacity(0.6), location: 0.82),
-                        .init(color: .clear, location: 1.0)], center: .center, startRadiusFraction: 0, endRadiusFraction: 0.5)))
-                    .opacity(0.85)
-                Circle().strokeBorder(.white.opacity(0.22), lineWidth: 0.75).padding(d * 0.09)
+                        .init(color: .clear, location: 0), .init(color: .clear, location: 0.56),
+                        .init(color: .black.opacity(0.9), location: 0.76), .init(color: .black, location: 0.88),
+                        .init(color: .black.opacity(0.75), location: 0.95), .init(color: .clear, location: 1)],
+                        center: .center, startRadiusFraction: 0, endRadiusFraction: 0.5)))
+                    .opacity(active ? 1 : 0.88)
                 if let f = fraction {
-                    Rectangle().fill(.white.opacity(0.9))
-                        .frame(width: 1, height: d * 0.2)
-                        .offset(y: -d * 0.36)
+                    Capsule().fill(Theme.Palette.text)
+                        .frame(width: 2.5, height: d * 0.17)
+                        .offset(y: -d * 0.415)
                         .rotationEffect(.degrees(min(1, max(0, f)) * 360))
-                    Circle().fill(.white).frame(width: 4, height: 4)
-                        .offset(y: -d * 0.41)
-                        .rotationEffect(.degrees(min(1, max(0, f)) * 360))
+                        .animation(.smooth(duration: 0.8), value: f)
                 }
-                Circle().fill(Color(hex: 0x0B0B10)).frame(width: d * 0.56, height: d * 0.56)
-                VStack(spacing: 2) {
-                    Text(label).font(.system(size: d * 0.065, weight: .regular)).foregroundStyle(.white.opacity(0.6))
-                    Text(value).font(.system(size: d * 0.17, weight: .thin)).foregroundStyle(.white)
-                        .lineLimit(1).minimumScaleFactor(0.5).monospacedDigit()
-                    if let unit { Text(unit).font(.system(size: d * 0.055)).foregroundStyle(.white.opacity(0.55)) }
+                VStack(spacing: 0) {
+                    Text(value).font(.system(size: d * 0.25, weight: .light)).foregroundStyle(Theme.Palette.text)
+                        .tracking(-1).lineLimit(1).minimumScaleFactor(0.5).rolling(value)
+                    if let unit { Text(unit).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary) }
                 }
-                .frame(width: d * 0.48)
+                .frame(width: d * 0.6)
             }
             .frame(width: d, height: d)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -720,8 +548,125 @@ struct HaloGauge: View {
     }
 }
 
-/// A small ring that fills to `fraction`, with a symbol (or letters) in the middle and the
-/// percent under it. Several sit on a `BezelRail`.
+/// Two halves of a page: side by side when there's room (the unfolded Duo), one under the
+/// other on a phone.
+struct PageColumns<A: View, B: View>: View {
+    @ViewBuilder var first: A
+    @ViewBuilder var second: B
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    var body: some View {
+        if sizeClass == .regular {
+            HStack(alignment: .top, spacing: Theme.Space.xxxl + Theme.Space.m) {
+                VStack(alignment: .leading, spacing: Theme.Space.xxl) { first }.frame(maxWidth: .infinity, alignment: .topLeading)
+                VStack(alignment: .leading, spacing: Theme.Space.xxl) { second }.frame(maxWidth: .infinity, alignment: .topLeading)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: Theme.Space.xxl) { first; second }
+        }
+    }
+}
+
+/// A group of settings: its name in plain semibold, its rows on one card.
+struct SettingsGroup<Content: View>: View {
+    var title: String? = nil
+    var note: String? = nil
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        Section {
+            content.listRowBackground(Theme.Palette.card).listRowSeparatorTint(Theme.Palette.hairline)
+        } header: {
+            if let title {
+                Text(title).font(Theme.Typography.heading).foregroundStyle(Theme.Palette.text).textCase(nil)
+            }
+        } footer: {
+            if let note { Text(note).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary) }
+        }
+    }
+}
+
+/// A settings row's icon, name and (on the right) what it's set to.
+struct SettingsLabel: View {
+    let title: String
+    let symbol: String
+    var value: String? = nil
+
+    init(_ title: String, _ symbol: String, value: String? = nil) {
+        self.title = title; self.symbol = symbol; self.value = value
+    }
+
+    var body: some View {
+        HStack(spacing: Theme.Space.m) {
+            Image(systemName: symbol).font(.system(size: 17)).foregroundStyle(Theme.Palette.text).frame(width: 26)
+                .accessibilityHidden(true)
+            Text(title).foregroundStyle(Theme.Palette.text)
+            if let value {
+                Spacer(minLength: Theme.Space.s)
+                Text(value).foregroundStyle(Theme.Palette.textSecondary).monospacedDigit().lineLimit(1)
+            }
+        }
+    }
+}
+
+extension View {
+    /// A page of SettingsGroups: taller rows and one gap between groups.
+    func settingsPage() -> some View {
+        self.environment(\.defaultMinListRowHeight, 52)
+            .listSectionSpacing(Theme.Space.xl)
+            .screenBackground()
+    }
+}
+
+/// A row on the page: a name, a value on the right, a chevron when it leads somewhere, and
+/// a hairline above it.
+struct PageRow: View {
+    let title: String
+    var detail: String? = nil
+    var value: String? = nil
+    var more = false
+    var body: some View {
+        VStack(spacing: 0) {
+            Hairline()
+            HStack(spacing: Theme.Space.m) {
+                VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+                    Text(title).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text)
+                    if let detail { Text(detail).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary) }
+                }
+                Spacer(minLength: Theme.Space.m)
+                if let value { Text(value).font(Theme.Typography.body).monospacedDigit().foregroundStyle(detail == nil ? Theme.Palette.textSecondary : Theme.Palette.text) }
+                if more {
+                    Image(systemName: "chevron.forward").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.Palette.textTertiary)
+                }
+            }
+            .lineLimit(1)
+            .padding(.vertical, Theme.Space.l)
+        }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A small labelled number beside a gauge ("First word", 480 ms).
+struct Figure: View {
+    let label: String
+    let value: String
+    var unit: String? = nil
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(label).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
+            HStack(alignment: .firstTextBaseline, spacing: Theme.Space.xs) {
+                Text(value).font(Theme.Typography.numeral).foregroundStyle(Theme.Palette.text).rolling(value)
+                if let unit { Text(unit).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary) }
+            }
+            .lineLimit(1).minimumScaleFactor(0.7)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A small ring that fills to `fraction`, with a symbol (or letters) in the middle and a
+/// caption under it. Several sit on a `BezelRail`, or in a row on the page (`onPage`).
 struct RingGauge: View {
     let fraction: Double
     let color: Color
@@ -729,26 +674,45 @@ struct RingGauge: View {
     var letters: String? = nil
     var caption: String? = nil
     let label: String
+    /// dimmed when another ring is picked
+    var dimmed = false
+    var onPage = false
+    /// picks this ring; nil for a ring that only shows something
+    var action: (() -> Void)? = nil
+
+    private var ink: Color { onPage ? Theme.Palette.text : .white }
+    private var text: String { caption ?? "\(Int((fraction * 100).rounded()))%" }
 
     var body: some View {
-        VStack(spacing: Theme.Space.s) {
+        if let action {
+            Button(action: action) { ring }.buttonStyle(.press)
+        } else {
+            ring.allowsHitTesting(false)   // a scroll that starts on it still scrolls the page
+        }
+    }
+
+    private var ring: some View {
+        VStack(spacing: Theme.Space.xs) {
             ZStack {
-                Circle().stroke(.white.opacity(0.14), lineWidth: 3)
+                Circle().stroke(ink.opacity(0.14), lineWidth: 3)
                 Circle().trim(from: 0, to: min(1, max(0.001, fraction)))
                     .stroke(color, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                     .rotationEffect(.degrees(-90))
+                    .animation(Theme.Motion.roll, value: fraction)
                 if let symbol {
-                    Image(systemName: symbol).font(.system(size: 15, weight: .regular)).foregroundStyle(.white)
+                    Image(systemName: symbol).font(.system(size: 15, weight: .regular)).foregroundStyle(ink)
                 } else if let letters {
-                    Text(letters).font(.system(size: 13, weight: .medium)).foregroundStyle(.white)
+                    Text(letters).font(.system(size: 13, weight: .medium)).foregroundStyle(ink)
                 }
             }
             .frame(width: 44, height: 44)
-            Text(caption ?? "\(Int((fraction * 100).rounded()))%")
-                .font(.system(size: 13, weight: .regular)).monospacedDigit().foregroundStyle(.white.opacity(0.85))
-                .lineLimit(1).minimumScaleFactor(0.7)
+            Text(text)
+                .font(.system(size: 14, weight: .regular)).foregroundStyle(ink.opacity(0.85))
+                .lineLimit(1).minimumScaleFactor(0.7).rolling(text)
         }
         .frame(minWidth: 56)
+        .opacity(dimmed ? 0.45 : 1)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
         .accessibilityValue(caption ?? "\(Int((fraction * 100).rounded())) percent")
@@ -790,20 +754,24 @@ struct BezelRail<Content: View>: View {
     static var insetMargin: CGFloat { 12 }
 
     var attached = true
+    var spacing: CGFloat = 14
     @ViewBuilder var content: Content
 
     var body: some View {
-        VStack(spacing: 18) { content }
-            .padding(.top, 14).padding(.bottom, 18)
+        VStack(spacing: spacing) { content }
+            .padding(.top, 16).padding(.bottom, 16)
             .frame(width: Self.width)
             .background {
-                if attached {
-                    BezelTab(fillet: Self.fillet).fill(.black)
-                        .padding(.vertical, -Self.fillet)
-                        .flipsForRightToLeftLayoutDirection(true)
-                } else {
-                    Capsule().fill(.black).overlay(Capsule().strokeBorder(.white.opacity(0.08)))
+                Group {
+                    if attached {
+                        BezelTab(fillet: Self.fillet).fill(.black)
+                            .padding(.vertical, -Self.fillet)
+                            .flipsForRightToLeftLayoutDirection(true)
+                    } else {
+                        Capsule().fill(.black).overlay(Capsule().strokeBorder(.white.opacity(0.08)))
+                    }
                 }
+                .allowsHitTesting(false)
             }
             .environment(\.colorScheme, .dark)
     }
@@ -821,6 +789,9 @@ struct BezelRail<Content: View>: View {
     var hostMaxX: CGFloat = .nan
     var attached = true
     var onScreen = false
+    /// The Duo's cover keeps a column on the right for its clock and the back button: the
+    /// rail goes there, under them, and doesn't scroll. Global y of its top; nil elsewhere.
+    var columnTop: CGFloat?
 
     /// how much of the rail's width the row has to keep, given how far it stops short of
     /// the screen edge
@@ -838,9 +809,13 @@ struct BezelRailSpace<R: View>: View {
     @ViewBuilder var rail: R
 
     var body: some View {
-        BezelRail { rail }
-            .hidden()
-            .frame(width: slot.keptWidth, alignment: .leading)
+        Group {
+            if slot.columnTop != nil {
+                Color.clear.frame(width: 0, height: 0)   // the rail is outside the page's content
+            } else {
+                BezelRail { rail }.hidden().frame(width: slot.keptWidth, alignment: .leading)
+            }
+        }
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { slot.frame = $0 }
             .onAppear { slot.onScreen = true }
             .onDisappear { slot.onScreen = false }
@@ -864,8 +839,17 @@ private struct BezelRailHost<R: View>: ViewModifier {
     let slot: BezelRailSlot
     let rail: () -> R
 
+    private func top(_ hostTop: CGFloat) -> CGFloat {
+        if let y = slot.columnTop { return y - hostTop }
+        return slot.frame.isNull ? 0 : slot.frame.minY - hostTop
+    }
+
     func body(content: Content) -> some View {
-        content.overlay {
+        content
+        .onGeometryChange(for: Bool.self) { g in g.safeAreaInsets.trailing > 40 && g.size.height > g.size.width } action: { cover in
+            slot.columnTop = cover ? 292 : nil
+        }
+        .overlay {
             // below the top bar (it slides under it like the rows do), to the display edge
             // at the sides and bottom
             GeometryReader { g in
@@ -873,13 +857,12 @@ private struct BezelRailHost<R: View>: ViewModifier {
                 BezelRail(attached: slot.attached) { rail() }
                     .fixedSize()
                     .padding(.trailing, slot.attached ? 0 : BezelRail<EmptyView>.insetMargin)
-                    .offset(y: slot.frame.isNull ? 0 : slot.frame.minY - host.minY)
+                    .offset(y: top(host.minY))
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                    .opacity(slot.onScreen && !slot.frame.isNull ? 1 : 0)
+                    .opacity(slot.onScreen && (slot.columnTop != nil || !slot.frame.isNull) ? 1 : 0)
             }
             .clipped()
             .ignoresSafeArea(edges: [.horizontal, .bottom])
-            .allowsHitTesting(false)
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxX } action: { maxX in
                 slot.hostMaxX = maxX
                 slot.attached = Self.reachesDisplayEdge(maxX)
@@ -897,6 +880,44 @@ private struct BezelRailHost<R: View>: ViewModifier {
 }
 
 // MARK: - Button styles
+
+/// Every tappable thing presses in a little.
+struct PressStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.96 : 1)
+            .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.4)
+            .animation(.easeOut(duration: 0.14), value: configuration.isPressed)
+    }
+}
+
+extension ButtonStyle where Self == PressStyle {
+    static var press: PressStyle { .init() }
+}
+
+/// The two buttons at the foot of a page, side by side: 50 pt tall, ink for the main one.
+struct WideButtonStyle: ButtonStyle {
+    var main = false
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.body.weight(.semibold))
+            .lineLimit(1).minimumScaleFactor(0.8)
+            .foregroundStyle(main ? Theme.Palette.onProminent : Theme.Palette.text)
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .background(main ? AnyShapeStyle(Theme.Palette.prominent) : AnyShapeStyle(Theme.Palette.surfaceStrong), in: Capsule())
+            .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.4)
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(.easeOut(duration: 0.14), value: configuration.isPressed)
+            .contentShape(Capsule())
+    }
+}
+
+extension ButtonStyle where Self == WideButtonStyle {
+    static var wideMain: WideButtonStyle { .init(main: true) }
+    static var wideQuiet: WideButtonStyle { .init() }
+}
 
 /// The one main action on a screen: a white pill with dark text in dark mode, an ink pill
 /// with white text in light mode. (The orchid accent is too light to carry a white label.)

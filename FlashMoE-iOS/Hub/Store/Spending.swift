@@ -176,6 +176,7 @@ final class SpendLedger {
         var input: Int
         var output: Int
         var unpriced: Int        // replies without a price
+        var replies = 0
         var providerId: UUID?
         var model: String?
     }
@@ -219,6 +220,7 @@ final class SpendLedger {
     private static func sum(_ es: [SpendEntry]) -> Group {
         var g = Group(id: "", title: "", subtitle: nil, usd: 0, input: 0, output: 0, unpriced: 0, providerId: nil, model: nil)
         for e in es {
+            g.replies += 1
             g.input += e.input
             g.output += e.output
             if let usd = e.usd { g.usd += usd } else { g.unpriced += 1 }
@@ -235,12 +237,12 @@ final class SpendLedger {
 
     struct DaySpend: Identifiable { let day: Date; let usd: Double; var id: Date { day } }
 
-    /// Spend per day for the last `days` days, oldest first.
-    func daily(days: Int = 30) -> [DaySpend] {
+    /// Spend per day for the `days` days up to `end`, oldest first; one account's, or all.
+    func daily(days: Int = 30, until end: Date = Date(), account: UUID? = nil) -> [DaySpend] {
         let cal = Calendar.current
-        let today = cal.startOfDay(for: Date())
+        let today = cal.startOfDay(for: end)
         var sums: [Date: Double] = [:]
-        for e in entries { sums[cal.startOfDay(for: e.date), default: 0] += e.usd ?? 0 }
+        for e in entries where account == nil || e.providerId == account { sums[cal.startOfDay(for: e.date), default: 0] += e.usd ?? 0 }
         return (0..<days).reversed().compactMap { back in
             cal.date(byAdding: .day, value: -back, to: today).map { DaySpend(day: $0, usd: sums[$0] ?? 0) }
         }

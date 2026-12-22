@@ -1,0 +1,584 @@
+/*
+ * AskBar.swift — the ask box, its + menu and the light behind it.
+ *
+ * + | the question | one button (voice while it's empty, send once there's text, stop while
+ * it runs). There is one for the whole app, drawn over the pages: what it shows and does
+ * comes from the page on top (AskStage). The + menu is a glass pane that opens out of the
+ * button: the modes, where Search looks, attachments, the page's own actions and the
+ * privacy shield. Colours, sizes and motion come from Theme, the light from AskLight.
+ */
+
+import SwiftUI
+import PhotosUI
+import UniformTypeIdentifiers
+import HubKit
+
+struct AskBar: View {
+    /// how far the light runs past the trailing edge (under the unfolded Duo's rail)
+    var lightBleed: CGFloat = 0
+    @Environment(AppRouter.self) private var router
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var stage = AskStage.shared
+    @State private var look = Appearance.shared
+    @State private var boxHeight: CGFloat = 54
+    @State private var gap: CGFloat = 0
+    /// replies that finished on the page you're looking at (the light blooms)
+    @State private var finishes = 0
+    /// modes picked on this page (the new colour pours in)
+    @State private var pours = 0
+    @State private var stopped = false
+    @State private var lastPage: AppPage?
+    @FocusState private var typing: Bool
+
+    private var page: AppPage? { router.path.last }
+    private var shown: Bool { page?.hasAskBox ?? true }
+    private var ask: AskModel { stage.model(for: shown ? page : nil) }
+
+    /// The page's state, or the cursor's when nothing is going on.
+    private var light: LightState {
+        let s = ask.light()
+        return s == .rest && typing ? .typing(ask.text.count) : s
+    }
+
+    var body: some View {
+        let ask = ask
+        let _ = ask.version   // redraw when a page fills in its actions
+        ZStack(alignment: .bottom) {
+            backdrop
+                .ignoresSafeArea(.container, edges: [.horizontal, .bottom])
+            GeometryReader { g in
+                let bottom = Self.gap(under: g.safeAreaInsets.bottom)
+                ZStack(alignment: .bottomLeading) {
+                    if stage.menuOpen {
+                        Color.black.opacity(0.35).ignoresSafeArea()
+                            .contentShape(Rectangle())
+                            .onTapGesture { stage.menuOpen = false }
+                            .transition(.opacity)
+                            .accessibilityHidden(true)
+                    }
+                    VStack(alignment: .leading, spacing: Theme.Space.m) {
+                        if stage.menuOpen {
+                            AskMenu(ask: ask, wide: g.size.width >= Theme.Size.wide - 40)
+                                .transition(.scale(scale: 0.12, anchor: .bottomLeading).combined(with: .opacity))
+                        }
+                        AskBox(ask: ask, typing: $typing, onStop: { stopped = true })
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { boxHeight = $0 }
+                    }
+                    .padding(.horizontal, Theme.Space.askBox)
+                    .padding(.bottom, bottom)
+                    .frame(maxWidth: 680 + Theme.Space.askBox * 2)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                }
+                .onChange(of: bottom, initial: true) { _, b in gap = b }
+            }
+        }
+        .opacity(shown ? 1 : 0)
+        .offset(y: shown ? 0 : 40)
+        .allowsHitTesting(shown)
+        .accessibilityHidden(!shown)
+        .animation(Theme.Motion.page, value: shown)
+        .animation(Theme.Motion.pane, value: stage.menuOpen)
+        .animation(Theme.Motion.quick, value: ask.attachments.count)
+        .onChange(of: boxHeight + gap, initial: true) { _, h in stage.height = h + Theme.Space.m }
+        .onChange(of: router.path) { _, path in
+            typing = false
+            stage.menuOpen = false
+            stage.keep(path)
+        }
+        .onChange(of: stage.focusTick) { typing = true }
+        .onChange(of: stage.blurTick) { typing = false }
+        .onChange(of: ask.light()) { old, new in
+            // finished by itself, on the page you're looking at
+            if old.isWorking, new == .rest, page == lastPage, !stopped {
+                finishes += 1
+                if scenePhase == .active { Feel.done() }
+            }
+            if !new.isWorking { stopped = false }
+        }
+        .onChange(of: ask.mode) { if page == lastPage { pours += 1 } }
+        .onChange(of: page, initial: true) { _, p in lastPage = p }   // last: the ones above compare with the page before
+    }
+
+    /// The page fading out under the box, and the light.
+    private var backdrop: some View {
+        ZStack(alignment: .bottom) {
+            LinearGradient(stops: [.init(color: Theme.Palette.background.opacity(0), location: 0),
+                                   .init(color: Theme.Palette.background.opacity(0.85), location: 0.4),
+                                   .init(color: Theme.Palette.background, location: 1)],
+                           startPoint: .top, endPoint: .bottom)
+                .frame(height: boxHeight + 26 + Theme.Space.l)
+            if look.glows {
+                AskLight(state: light, rest: ask.mode.glow, sends: stage.sends, finishes: finishes, pours: pours)
+                    .padding(.trailing, -lightBleed)
+            }
+        }
+        .frame(maxHeight: .infinity, alignment: .bottom)
+        .allowsHitTesting(false)
+    }
+
+    /// The box sits 26 pt above the bottom of the screen, closer to the keyboard.
+    static func gap(under inset: CGFloat) -> CGFloat {
+        if inset > 100 { return Theme.Space.s + 2 }   // the keyboard is up
+        return inset > 0 ? max(-Theme.Space.m, 26 - inset) : Theme.Space.askBox
+    }
+}
+
+// MARK: - the box
+
+private struct AskBox: View {
+    @Bindable var ask: AskModel
+    var typing: FocusState<Bool>.Binding
+    /// told when the reply is stopped by hand (no bloom, no "done" tap)
+    let onStop: () -> Void
+    @State private var stage = AskStage.shared
+    @Environment(AppRouter.self) private var router
+
+    /// a mode picked from the + menu shows as a chip in the box
+    private var chip: AskMode? { ask.mode != ask.baseMode ? ask.mode : nil }
+    private var prompt: String { ask.mode.prompt ?? ask.placeholder ?? "Ask anything" }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if !ask.attachments.isEmpty { attachments }
+            HStack(alignment: .bottom, spacing: Theme.Space.xxs) {
+                plusButton
+                if let m = chip { modeChip(m) }
+                TextField(prompt, text: $ask.text, prompt: Text(prompt).foregroundStyle(Theme.Palette.textSecondary), axis: .vertical)
+                    .lineLimit(1...8)
+                    .font(Theme.Typography.body)
+                    .foregroundStyle(Theme.Palette.text)
+                    .focused(typing)
+                    .frame(maxWidth: .infinity, minHeight: Theme.Size.iconButton, alignment: .leading)
+                    .padding(.leading, chip == nil ? Theme.Space.xxs : Theme.Space.s)
+                    .accessibilityLabel(prompt)
+                goButton
+            }
+        }
+        .padding(5)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.askBox, style: .continuous))
+        .animation(Theme.Motion.quick, value: ask.mode)
+        .onAppear { if !ask.modes.contains(ask.mode) { ask.mode = ask.baseMode } }
+        .onChange(of: ask.text) { router.lastInteraction = Date() }
+        .onChange(of: ask.attachments.count) { old, new in
+            // Search only takes words: a picture or file turns it into a chat
+            if new > old, ask.mode == .search, ask.modes.contains(.chat) { ask.mode = .chat }
+        }
+    }
+
+    private var plusButton: some View {
+        Button {
+            typing.wrappedValue = false
+            stage.menuOpen.toggle()
+        } label: {
+            Image(systemName: "plus")
+                .font(.system(size: 20, weight: .regular))
+                .foregroundStyle(Theme.Palette.text)
+                .rotationEffect(.degrees(stage.menuOpen ? 45 : 0))
+                .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.press)
+        .accessibilityLabel(stage.menuOpen ? "Close menu" : "Modes and attachments")
+    }
+
+    private func modeChip(_ m: AskMode) -> some View {
+        Button { ask.mode = ask.baseMode } label: {
+            HStack(spacing: Theme.Space.s) {
+                Text(m.name)
+                Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.Palette.textSecondary)
+            }
+            .font(Theme.Typography.line.weight(.medium))
+            .foregroundStyle(Theme.Palette.text)
+            .padding(.horizontal, Theme.Space.m + 2).frame(height: 34)
+            .background(Theme.Palette.selected, in: Capsule())
+            .frame(height: Theme.Size.iconButton)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.press)
+        .fixedSize()
+        .transition(.scale(scale: 0.6, anchor: .leading).combined(with: .opacity))
+        .accessibilityLabel("\(m.name) is on")
+        .accessibilityHint("Turns it off")
+    }
+
+    /// Stop while it runs, voice while the box is empty, send once there's something.
+    private var goButton: some View {
+        let running = ask.isRunning()
+        let voice = !running && ask.isEmpty && ask.onVoice != nil && ask.canSend() && (ask.mode == .chat || ask.mode == .search)
+        let ready = running || voice || (ask.canSend() && !ask.isEmpty)
+        return Button {
+            if running { onStop(); Feel.stop(); ask.onStop() }
+            else if voice { ask.onVoice?() }
+            else { ask.onSend() }
+        } label: {
+            Image(systemName: running ? "stop.fill" : voice ? "waveform" : "arrow.up")
+                .font(.system(size: running ? 16 : 19, weight: .semibold))
+                .contentTransition(.symbolEffect(.replace))
+                .foregroundStyle(Theme.Palette.onProminent)
+                .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton)
+                .background(Theme.Palette.prominent, in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.press)
+        .disabled(!ready)
+        .accessibilityLabel(running ? "Stop" : voice ? "Voice mode" : "Send")
+    }
+
+    private var attachments: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: Theme.Space.s) {
+                ForEach(ask.attachments) { a in
+                    AttachmentChip(attachment: a)
+                        .overlay(alignment: .topTrailing) {
+                            Button { ask.attachments.removeAll { $0.id == a.id } } label: {
+                                Image(systemName: "xmark.circle.fill").symbolRenderingMode(.palette)
+                                    .foregroundStyle(.white, .black.opacity(0.6))
+                            }
+                            .offset(x: 4, y: -4)
+                            .accessibilityLabel("Remove \(a.displayName)")
+                        }
+                }
+            }
+            .padding(.top, Theme.Space.s)
+            .padding(.horizontal, Theme.Space.m)
+        }
+        .padding(.bottom, Theme.Space.xs)
+    }
+}
+
+// MARK: - the + menu
+
+/// The glass pane over the + button.
+private struct AskMenu: View {
+    @Bindable var ask: AskModel
+    let wide: Bool
+    @State private var stage = AskStage.shared
+    @AppStorage(PrivacyShieldSettings.enabledKey) private var shieldOn = false
+
+    private enum Page { case main, focus, actions }
+    @State private var page: Page = UIDemo.scene == "plus-chat" ? .actions : .main
+
+    @State private var photoItems: [PhotosPickerItem] = []
+    @State private var showPhotos = false
+    @State private var showFiles = false
+    @State private var showCamera = false
+    @State private var showRecorder = false
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            rows
+            ScrollView { rows }.scrollBounceBehavior(.basedOnSize)
+        }
+        .frame(width: wide ? 330 : 296)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.pane, style: .continuous))
+        .glassPane()
+        .animation(Theme.Motion.pane, value: page)
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
+        .photosPicker(isPresented: $showPhotos, selection: $photoItems, maxSelectionCount: 6, matching: .images)
+        .onChange(of: photoItems) {
+            let items = photoItems
+            photoItems = []
+            Task {
+                for item in items {
+                    if let d = try? await item.loadTransferable(type: Data.self), let a = ImageImport.attachment(from: d) {
+                        ask.attachments.append(a)
+                    }
+                }
+                stage.menuOpen = false
+            }
+        }
+        .fileImporter(isPresented: $showFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            if case .success(let urls) = result {
+                for u in urls {
+                    if let a = AttachmentStore.importFile(at: u) {
+                        if a.kind == .image, let d = AttachmentStore.data(a), let small = ImageImport.attachment(from: d) {
+                            ask.attachments.append(small)
+                        } else {
+                            ask.attachments.append(a)
+                        }
+                    }
+                }
+                stage.menuOpen = false
+            }
+        }
+        .sheet(isPresented: $showRecorder) {
+            RecorderSheet { a in
+                if let a { ask.attachments.append(a) }
+                showRecorder = false
+                if a != nil { stage.menuOpen = false }
+            }
+            .presentationDetents([.medium])
+        }
+        .fullScreenCover(isPresented: $showCamera) {
+            CameraPicker { img in
+                if let img, let d = img.jpegData(compressionQuality: 0.9), let a = ImageImport.attachment(from: d) {
+                    ask.attachments.append(a)
+                    stage.menuOpen = false
+                }
+            }
+            .ignoresSafeArea()
+        }
+    }
+
+    private var rows: some View {
+        VStack(spacing: 0) {
+            switch page {
+            case .main: main
+            case .focus: focusRows
+            case .actions: actionRows
+            }
+        }
+        .padding(Theme.Space.s + 2)
+        .transition(.opacity)
+    }
+
+    // MARK: first page
+
+    @ViewBuilder private var main: some View {
+        if ask.modes.count > 1 {
+            ForEach(ask.modes) { m in
+                PaneRow(title: m.menuName, dot: m.color, selected: ask.mode == m) {
+                    ask.mode = m
+                    stage.menuOpen = false
+                }
+            }
+        }
+        if ask.mode == .search {
+            PaneRow(title: "Look in", value: stage.focus.rawValue, more: true) { page = .focus }
+        }
+        if ask.allowsAttachments {
+            HStack(spacing: Theme.Space.s) {
+                tile("photo", "Photos") { showPhotos = true }
+                tile("camera", "Camera") { showCamera = true }
+                if !ask.photosOnly {
+                    tile("doc", "Files") { showFiles = true }
+                    tile("mic", "Audio") { showRecorder = true }
+                }
+            }
+            .padding(.vertical, Theme.Space.s + 2)
+        }
+        if !ask.actions().isEmpty {
+            PaneRow(title: ask.actionsTitle, symbol: "ellipsis.bubble", more: true) { page = .actions }
+        }
+        PaneSwitch(title: "Privacy shield", symbol: "checkmark.shield", isOn: $shieldOn)
+            .accessibilityHint("Hides personal details from cloud models")
+    }
+
+    private func tile(_ symbol: String, _ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: Theme.Space.s) {
+                Image(systemName: symbol).font(.system(size: 19, weight: .regular)).frame(height: 22)
+                Text(title).font(.footnote).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .foregroundStyle(Theme.Palette.text)
+            .frame(maxWidth: .infinity, minHeight: 68)
+            .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous))
+        }
+        .buttonStyle(.press)
+    }
+
+    // MARK: second pages
+
+    @ViewBuilder private var focusRows: some View {
+        PaneRow(title: "Look in", symbol: "chevron.backward", strong: true) { page = .main }
+        ForEach(AnswerFocus.allCases) { f in
+            PaneRow(title: f.rawValue, symbol: f.symbol, selected: stage.focus == f) {
+                stage.focus = f
+                page = .main
+            }
+        }
+    }
+
+    @ViewBuilder private var actionRows: some View {
+        PaneRow(title: ask.actionsTitle, symbol: "chevron.backward", strong: true) { page = .main }
+        ForEach(ask.actions()) { a in
+            switch a.kind {
+            case .button(let run):
+                PaneRow(title: a.title, symbol: a.symbol) { stage.menuOpen = false; run() }
+                    .disabled(a.disabled)
+            case .share(let text):
+                ShareLink(item: text) { PaneRow.label(title: a.title, symbol: a.symbol) }
+                    .buttonStyle(.press)
+            case .toggle(let on):
+                PaneSwitch(title: a.title, symbol: a.symbol, isOn: on)
+            }
+        }
+    }
+}
+
+/// A row in a glass pane: an icon or a coloured dot, a name, and a value or a chevron.
+struct PaneRow: View {
+    let title: String
+    var symbol: String? = nil
+    var dot: Color? = nil
+    var value: String? = nil
+    var more = false
+    var selected = false
+    var strong = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Self.label(title: title, symbol: symbol, dot: dot, value: value, more: more, selected: selected, strong: strong)
+        }
+        .buttonStyle(.press)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    static func label(title: String, symbol: String? = nil, dot: Color? = nil, value: String? = nil,
+                      more: Bool = false, selected: Bool = false, strong: Bool = false) -> some View {
+        HStack(spacing: Theme.Space.m + 2) {
+            if let dot { Circle().fill(dot).frame(width: 9, height: 9).padding(.horizontal, 1) }
+            if let symbol {
+                Image(systemName: symbol).font(.system(size: 17, weight: .regular)).frame(width: 24)
+            }
+            Text(title).font(Theme.Typography.body.weight(strong ? .semibold : .regular)).lineLimit(1)
+            Spacer(minLength: Theme.Space.s)
+            if let value { Text(value).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary).lineLimit(1) }
+            if more {
+                Image(systemName: "chevron.forward").font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.Palette.textTertiary)
+            }
+        }
+        .foregroundStyle(Theme.Palette.text)
+        .padding(.horizontal, Theme.Space.m + 2)
+        .frame(minHeight: Theme.Size.paneRow)
+        .background(selected ? Theme.Palette.selected : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous))
+    }
+}
+
+/// A switch in a glass pane.
+struct PaneSwitch: View {
+    let title: String
+    var symbol: String? = nil
+    @Binding var isOn: Bool
+    var body: some View {
+        Toggle(isOn: $isOn) {
+            HStack(spacing: Theme.Space.m + 2) {
+                if let symbol { Image(systemName: symbol).font(.system(size: 17, weight: .regular)).frame(width: 24) }
+                Text(title).font(Theme.Typography.body).lineLimit(1)
+            }
+            .foregroundStyle(Theme.Palette.text)
+        }
+        .padding(.horizontal, Theme.Space.m + 2)
+        .frame(minHeight: Theme.Size.paneRow)
+    }
+}
+
+// MARK: - modes and actions
+
+/// What the ask box does with the question.
+enum AskMode: String, CaseIterable, Identifiable {
+    /// a cited answer from the web (Home, Answers)
+    case search
+    /// a normal chat with the model (and its tools)
+    case chat
+    /// a long, many-source report
+    case research
+    /// a picture
+    case image
+
+    var id: String { rawValue }
+    /// on its chip in the box
+    var name: String {
+        switch self {
+        case .search: return "Search"
+        case .chat: return "Chat"
+        case .research: return "Research"
+        case .image: return "Image"
+        }
+    }
+    /// its name in the composer's + menu
+    var menuName: String {
+        switch self {
+        case .search: return "Search the web"
+        case .chat: return "Chat"
+        case .research: return "Deep research"
+        case .image: return "Create image"
+        }
+    }
+    /// what the box asks for in this mode; nil = the page's own words
+    var prompt: String? {
+        switch self {
+        case .research: return "What should I research?"
+        case .image: return "Describe a picture"
+        case .search, .chat: return nil
+        }
+    }
+    /// its dot in the + menu
+    var color: Color {
+        switch self {
+        case .search: return Theme.Palette.searchMode
+        case .chat: return Theme.Palette.chatMode
+        case .research: return Theme.Palette.researchMode
+        case .image: return Theme.Palette.imageMode
+        }
+    }
+    /// the light behind the ask box while nothing is running
+    var glow: Theme.Glow {
+        switch self {
+        case .search: return Theme.Glows.search
+        case .chat: return Theme.Glows.chat
+        case .research: return Theme.Glows.research
+        case .image: return Theme.Glows.image
+        }
+    }
+}
+
+/// An action of the screen the ask box is on, shown in its + menu.
+struct ComposerAction: Identifiable {
+    enum Kind {
+        case button(() -> Void)
+        case share(String)
+        case toggle(Binding<Bool>)
+    }
+    let title: String
+    let symbol: String
+    let kind: Kind
+    var disabled = false
+    var id: String { title }
+}
+
+enum ImageImport {
+    /// Downscale to at most 2048 px and save as JPEG (vision APIs don't need more).
+    static func attachment(from data: Data) -> Attachment? {
+        guard let img = UIImage(data: data) else { return nil }
+        let maxSide: CGFloat = 2048
+        let scale = min(1, maxSide / max(img.size.width, img.size.height))
+        let size = CGSize(width: floor(img.size.width * scale), height: floor(img.size.height * scale))
+        let fmt = UIGraphicsImageRendererFormat()
+        fmt.scale = 1
+        let out = UIGraphicsImageRenderer(size: size, format: fmt).image { _ in img.draw(in: CGRect(origin: .zero, size: size)) }
+        guard let jpeg = out.jpegData(compressionQuality: 0.85) else { return nil }
+        return AttachmentStore.save(jpeg, mimeType: "image/jpeg", displayName: "Photo.jpg")
+    }
+}
+
+struct CameraPicker: UIViewControllerRepresentable {
+    let onDone: (UIImage?) -> Void
+
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let p = UIImagePickerController()
+        p.sourceType = UIImagePickerController.isSourceTypeAvailable(.camera) ? .camera : .photoLibrary
+        p.delegate = context.coordinator
+        return p
+    }
+    func updateUIViewController(_ vc: UIImagePickerController, context: Context) {}
+    func makeCoordinator() -> Coordinator { Coordinator(onDone: onDone) }
+
+    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+        let onDone: (UIImage?) -> Void
+        init(onDone: @escaping (UIImage?) -> Void) { self.onDone = onDone }
+        func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+            onDone(info[.originalImage] as? UIImage)
+            picker.dismiss(animated: true)
+        }
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+            onDone(nil)
+            picker.dismiss(animated: true)
+        }
+    }
+}

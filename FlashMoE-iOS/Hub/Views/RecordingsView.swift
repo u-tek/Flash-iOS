@@ -15,16 +15,10 @@ struct RecordingsView: View {
 
     var body: some View {
         List {
-            Section {
-                Button { recording = true } label: {
-                    Label("New recording", systemImage: "record.circle").font(.headline)
-                }
-            } footer: {
-                Text("Keeps recording with the screen locked. The transcript is made on this iPhone; notes use the model you pick.")
-            }
-            if recordings.items.isEmpty {
-                ContentUnavailableView("No recordings yet", systemImage: "waveform",
-                                       description: Text("Record a meeting, lecture or voice note to get a transcript and notes."))
+            SettingsGroup(note: recordings.items.isEmpty
+                          ? "Record a meeting, lecture or voice note to get a transcript and notes. It keeps going with the screen locked."
+                          : nil) {
+                Button { recording = true } label: { SettingsLabel("New recording", "record.circle") }
             }
             ForEach(recordings.items) { r in
                 NavigationLink { RecordingDetailView(id: r.id, onOpenChat: onOpenChat) } label: { RecordingRow(recording: r) }

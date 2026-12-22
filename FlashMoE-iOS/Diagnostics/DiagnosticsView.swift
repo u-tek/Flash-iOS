@@ -1,6 +1,8 @@
 /*
- * DiagnosticsView.swift — tok/s, memory limits, entitlements, errors, and a
- * "Copy report" button whose text can be pasted back to whoever is debugging.
+ * DiagnosticsView.swift — how the phone's model runs: speed, memory, storage and heat, and
+ * a "Copy report" button whose text can be pasted back to whoever is debugging. Everything
+ * else that's measured (limits, entitlements, errors, build) is one tap further, under
+ * Details.
  */
 
 import SwiftUI
@@ -11,35 +13,211 @@ import UIKit
 
 struct DiagnosticsView: View {
     @Environment(FlashMoEEngine.self) private var engine
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @AppStorage("cacheIOSplit") private var cacheIOSplit: Int = 1
-    @State private var benchTokens = 128
+    @AppStorage("diag.benchTokens") private var benchTokens = 128
     @State private var copied = false
     @State private var railSlot = BezelRailSlot()
-    @State private var showLog = false
     private let diag = DiagnosticsCenter.shared
     private let downloads = DownloadManager.shared
 
+    private var wide: Bool { sizeClass == .regular }
+
+    var body: some View {
+        ScrollView {
+            PageColumns {
+                HStack(alignment: .top, spacing: 0) {
+                    VStack(alignment: .leading, spacing: Theme.Space.xl) {
+                        speed
+                        freeMemory
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    if !wide { BezelRailSpace(slot: railSlot) { rings } }
+                }
+                .bezelRailRow(railSlot)
+            } second: {
+                if wide { HStack(alignment: .top) { rings }.frame(maxWidth: .infinity) }
+                if diag.benchmarks.count >= 2 { recentRuns }
+                buttons
+                facts
+            }
+            .padding(.horizontal, Theme.Space.page)
+            .padding(.top, Theme.Space.m)
+            .padding(.bottom, Theme.Space.xxxl)
+            .readableWidth(wide ? 1000 : Theme.Size.readableWidth)
+        }
+        .softTop()
+        .modifier(RailWhenNarrow(slot: railSlot, wide: wide) { rings })
+        .screenBackground()
+        .navigationTitle("Diagnostics")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    // MARK: pieces
+
+    /// The last test's speed on a ring, with its first-word time and peak memory beside it.
+    private var speed: some View {
+        let last = diag.benchmarks.last
+        return HStack(alignment: .center, spacing: Theme.Space.xl) {
+            HaloGauge(value: last.map { String(format: "%.1f", $0.decodeTokPerSec) } ?? "–", unit: "tok/s", label: "Speed",
+                      fraction: last.map { min(1, $0.decodeTokPerSec / 30) }, active: diag.benchmarkRunning)
+                .frame(width: 168, height: 168)
+            VStack(alignment: .leading, spacing: Theme.Space.l) {
+                Figure(label: "First word", value: last.map { String(format: "%.0f", $0.ttftMs) } ?? "–", unit: "ms")
+                Figure(label: "Peak memory", value: last.map { String(format: "%.1f", $0.peakFootprintMB / 1024) } ?? "–", unit: "GB")
+            }
+        }
+        .padding(.leading, -Theme.Space.s)   // the ring's soft edge, not its box, lines up with the text
+    }
+
+    private var freeMemory: some View {
+        let m = diag.memory
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
+                Text(String(format: "%.1f", m.availableMB / 1024)).font(Theme.Typography.heroSmall).tracking(-1)
+                    .rolling(Int(m.availableMB / 100))
+                Text("GB").font(.system(size: 24, weight: .light)).foregroundStyle(Theme.Palette.textSecondary)
+            }
+            .foregroundStyle(Theme.Palette.text)
+            Text(String(format: "free of %.1f GB for this app", m.limitMB / 1024))
+                .font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var rings: some View {
+        let m = diag.memory
+        RingGauge(fraction: m.limitMB > 0 ? m.footprintMB / m.limitMB : 0, color: Theme.Glows.reading.a,
+                  symbol: "memorychip", label: "Memory used", onPage: wide)
+        if wide { Spacer(minLength: 0) }
+        RingGauge(fraction: diskUsed, color: Theme.Glows.search.a, symbol: "internaldrive", label: "Storage used", onPage: wide)
+        if wide { Spacer(minLength: 0) }
+        RingGauge(fraction: heat.0, color: heat.0 > 0.5 ? Theme.Glows.error.a : Theme.Glows.ready.a,
+                  symbol: "thermometer.medium", caption: heat.1, label: "Heat", onPage: wide)
+        if wide { Spacer(minLength: 0) }
+        RingGauge(fraction: Double(min(diag.memoryWarnings, 5)) / 5, color: Theme.Glows.loading.a,
+                  symbol: "exclamationmark.triangle", caption: "\(diag.memoryWarnings)", label: "Memory warnings", onPage: wide)
+    }
+
+    /// The speed of the last dozen tests.
+    private var recentRuns: some View {
+        let runs = Array(diag.benchmarks.suffix(12).enumerated())
+        let speeds = runs.map(\.element.decodeTokPerSec)
+        let avg = speeds.reduce(0, +) / Double(max(speeds.count, 1))
+        let top = max(1, speeds.max() ?? 1) * 1.15
+        let line = Theme.Glows.search.a
+        return VStack(alignment: .leading, spacing: Theme.Space.l) {
+            Heading(title: "Recent runs", note: String(format: "Average %.1f tok/s", avg))
+            Chart {
+                ForEach(runs, id: \.offset) { i, b in
+                    AreaMark(x: .value("Run", i), y: .value("tok/s", b.decodeTokPerSec))
+                        .interpolationMethod(.monotone)
+                        .foregroundStyle(LinearGradient(colors: [line.opacity(0.4), line.opacity(0.02)], startPoint: .top, endPoint: .bottom))
+                    LineMark(x: .value("Run", i), y: .value("tok/s", b.decodeTokPerSec))
+                        .interpolationMethod(.monotone)
+                        .foregroundStyle(Theme.Palette.text)
+                        .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round))
+                }
+                if let last = runs.last {
+                    PointMark(x: .value("Run", last.offset), y: .value("tok/s", last.element.decodeTokPerSec))
+                        .symbolSize(60)
+                        .foregroundStyle(line)
+                }
+            }
+            .chartXAxis(.hidden)
+            .chartYAxis(.hidden)
+            .chartXScale(domain: 0...max(1, runs.count - 1), range: .plotDimension(endPadding: 5))
+            .chartYScale(domain: 0...top)
+            .frame(height: 96)
+            .overlay(alignment: .bottom) { Hairline() }
+            .accessibilityLabel("Speed of the last \(runs.count) tests")
+        }
+    }
+
+    private var buttons: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.m) {
+            HStack(spacing: Theme.Space.s + 2) {
+                Button { copyReport() } label: {
+                    Label(copied ? "Copied" : "Copy report", systemImage: copied ? "checkmark" : "doc.on.doc")
+                }
+                .buttonStyle(.wideMain)
+                Button(diag.benchmarkRunning ? "Running" : "Run test") {
+                    Task { await diag.runBenchmark(engine: engine, maxTokens: benchTokens, ioSplit: cacheIOSplit) }
+                }
+                .buttonStyle(.wideQuiet)
+                .disabled(engine.state != .ready || diag.benchmarkRunning)
+            }
+            if diag.benchmarkRunning {
+                StatusLine(text: diag.benchmarkProgress.isEmpty ? "Starting" : diag.benchmarkProgress, color: Theme.Glows.writing.a)
+            } else if engine.state != .ready, !UIDemo.isOn {
+                Text("The test needs a Qwen model loaded.").font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
+            }
+        }
+        .animation(Theme.Motion.quick, value: diag.benchmarkRunning)
+    }
+
+    private var facts: some View {
+        VStack(spacing: 0) {
+            PageRow(title: "Extra memory from iOS", value: diag.signing.has(SigningInfo.memoryKeys[0]) ? "On" : "Off")
+            PageRow(title: "Last crash", value: diag.previousSessionWarning == nil ? "None" : "Last run, see Details")
+            NavigationLink { DiagnosticsDetails() } label: {
+                PageRow(title: "Details", value: diag.errors.isEmpty ? nil : "\(diag.errors.count) \(diag.errors.count == 1 ? "error" : "errors")", more: true)
+            }
+            .buttonStyle(.press)
+            NavigationLink { LogsView() } label: { PageRow(title: "Logs", more: true) }
+                .buttonStyle(.press)
+        }
+    }
+
+    private var diskUsed: Double {
+        let v = try? URL(fileURLWithPath: NSHomeDirectory())
+            .resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeTotalCapacityKey])
+        guard let total = v?.volumeTotalCapacity, total > 0, let free = v?.volumeAvailableCapacityForImportantUsage else { return 0 }
+        return 1 - Double(free) / Double(total)
+    }
+
+    private var heat: (Double, String) {
+        switch ProcessInfo.processInfo.thermalState {
+        case .nominal: return (0.25, "Cool")
+        case .fair: return (0.5, "Warm")
+        case .serious: return (0.75, "Hot")
+        case .critical: return (1, "Too hot")
+        @unknown default: return (0, "?")
+        }
+    }
+
+    private func copyReport() {
+        let report = diag.buildReport(engine: engine, downloads: downloads)
+        #if canImport(UIKit)
+        UIPasteboard.general.string = report
+        #endif
+        diag.log("report copied (\(report.count) chars)")
+        copied = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { copied = false }
+    }
+}
+
+/// The rail at the screen edge on a phone; on the unfolded Duo that edge has the app's own
+/// rail, so the page lays its rings out itself.
+struct RailWhenNarrow<R: View>: ViewModifier {
+    let slot: BezelRailSlot
+    let wide: Bool
+    @ViewBuilder let rings: () -> R
+    func body(content: Content) -> some View {
+        if wide { content } else { content.bezelRail(slot, rail: rings) }
+    }
+}
+
+/// Everything that's measured, as plain rows.
+struct DiagnosticsDetails: View {
+    @Environment(FlashMoEEngine.self) private var engine
+    @AppStorage("cacheIOSplit") private var cacheIOSplit: Int = 1
+    @AppStorage("diag.benchTokens") private var benchTokens = 128
+    @State private var showLog = false
+    private let diag = DiagnosticsCenter.shared
+
     var body: some View {
         List {
-            Section { readouts }
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 8, trailing: 16))
-            Section {
-                Button {
-                    copyReport()
-                } label: {
-                    Label(copied ? "Copied — paste it into the chat" : "Copy report",
-                          systemImage: copied ? "checkmark.circle.fill" : "doc.on.doc")
-                        .frame(maxWidth: .infinity, alignment: .center)
-                }
-                .buttonStyle(.accentGlass)
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
-            } footer: {
-                Text("Copies a plain-text report: device, memory limits, entitlements, benchmarks, errors and a log tail.")
-            }
-
             if let warning = diag.previousSessionWarning {
                 Section("Previous run") {
                     Label(warning, systemImage: "exclamationmark.octagon.fill")
@@ -146,152 +324,9 @@ struct DiagnosticsView: View {
                 }
             }
         }
-        .bezelRail(railSlot) { railRings }
         .screenBackground()
-        .navigationTitle("Diagnostics")
-        #if os(iOS)
+        .navigationTitle("Details")
         .navigationBarTitleDisplayMode(.inline)
-        #endif
-        .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                Button("Done") { dismiss() }
-            }
-        }
-    }
-
-    // MARK: readouts
-
-    /// Speed on a halo dial with first-word time and peak memory beside it, free memory in
-    /// thin numbers, memory / storage / heat / warnings as rings on a rail at the screen
-    /// edge, and the speed of recent benchmarks with their average.
-    private var readouts: some View {
-        let last = diag.benchmarks.last
-        let m = diag.memory
-        return VStack(alignment: .leading, spacing: Theme.Space.xl) {
-            HStack(alignment: .top, spacing: Theme.Space.m) {
-                VStack(alignment: .leading, spacing: Theme.Space.xl) {
-                    HStack(alignment: .center, spacing: Theme.Space.l) {
-                        HaloGauge(label: "Speed", value: last.map { String(format: "%.1f", $0.decodeTokPerSec) } ?? "–",
-                                  unit: "tok/s", fraction: last.map { min(1, $0.decodeTokPerSec / 30) })
-                            .frame(width: 150, height: 150)
-                        VStack(alignment: .leading, spacing: Theme.Space.l) {
-                            sideStat("First word", last.map { String(format: "%.0f", $0.ttftMs) } ?? "–", "ms")
-                            sideStat("Peak", last.map { String(format: "%.1f", $0.peakFootprintMB / 1024) } ?? "–", "GB")
-                        }
-                    }
-                    VStack(alignment: .leading, spacing: Theme.Space.xs) {
-                        HStack(spacing: Theme.Space.s) {
-                            GlowDot(color: stateColor, size: 7)
-                            Text(stateText).monoLabel(Theme.Palette.text)
-                        }
-                        Text(mbShort(m.availableMB)).font(Theme.Typography.figure).foregroundStyle(Theme.Palette.text)
-                            .monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
-                        Text("free of \(mbShort(m.limitMB)) this app may use").font(Theme.Typography.meta)
-                            .foregroundStyle(Theme.Palette.textSecondary)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                BezelRailSpace(slot: railSlot) { railRings }
-            }
-            .bezelRailRow(railSlot)
-            if diag.benchmarks.count >= 2 { speedChart }
-        }
-    }
-
-    /// The rings on the rail at the screen edge.
-    @ViewBuilder private var railRings: some View {
-        let m = diag.memory
-        RingGauge(fraction: m.limitMB > 0 ? m.footprintMB / m.limitMB : 0, color: Theme.Glows.reading.a,
-                  symbol: "memorychip", label: "Memory used")
-        RingGauge(fraction: diskUsed, color: Theme.Glows.search.a, symbol: "internaldrive", label: "Storage used")
-        RingGauge(fraction: heat.0, color: heat.0 > 0.5 ? Theme.Glows.error.a : Theme.Glows.ready.a,
-                  symbol: "thermometer.medium", caption: heat.1, label: "Heat")
-        RingGauge(fraction: Double(min(diag.memoryWarnings, 5)) / 5, color: Theme.Glows.loading.a,
-                  symbol: "exclamationmark.triangle", caption: "\(diag.memoryWarnings)", label: "Memory warnings")
-    }
-
-    /// A small labelled number beside the speed dial.
-    private func sideStat(_ label: String, _ value: String, _ unit: String) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Space.xxs) {
-            Text(label).monoLabel(Theme.Palette.textTertiary)
-            HStack(alignment: .firstTextBaseline, spacing: Theme.Space.xs) {
-                Text(value).font(Theme.Typography.numeral).monospacedDigit().foregroundStyle(Theme.Palette.text)
-                Text(unit).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary)
-            }
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    /// Recent benchmark speeds, with a dashed line at their average.
-    private var speedChart: some View {
-        let runs = Array(diag.benchmarks.suffix(12).enumerated())
-        let avg = runs.map(\.element.decodeTokPerSec).reduce(0, +) / Double(max(runs.count, 1))
-        return VStack(alignment: .leading, spacing: Theme.Space.s) {
-            HStack {
-                Text("Recent runs").monoLabel()
-                Spacer()
-                Text(String(format: "avg %.1f tok/s", avg)).monoLabel(Theme.Palette.textTertiary)
-            }
-            Chart {
-                ForEach(runs, id: \.offset) { i, b in
-                    LineMark(x: .value("Run", i), y: .value("tok/s", b.decodeTokPerSec))
-                        .interpolationMethod(.catmullRom)
-                        .foregroundStyle(Theme.Palette.text)
-                        .lineStyle(StrokeStyle(lineWidth: 1.2))
-                    PointMark(x: .value("Run", i), y: .value("tok/s", b.decodeTokPerSec))
-                        .symbolSize(18)
-                        .foregroundStyle(Theme.Palette.text)
-                }
-                RuleMark(y: .value("Average", avg))
-                    .lineStyle(StrokeStyle(lineWidth: 0.8, dash: [3, 4]))
-                    .foregroundStyle(Theme.Palette.textTertiary)
-            }
-            .chartXAxis(.hidden)
-            .chartYAxis { AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) }
-            .frame(height: 110)
-        }
-        .padding(Theme.Space.l)
-        .background(Theme.Palette.card, in: RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous).strokeBorder(Theme.Palette.hairline))
-    }
-
-    private var stateText: String {
-        switch engine.state {
-        case .generating: return "Running"
-        case .loading: return "Loading"
-        case .ready: return "Ready"
-        default: return "No model loaded"
-        }
-    }
-
-    private var stateColor: Color {
-        switch engine.state {
-        case .generating: return Theme.Glows.writing.a
-        case .loading: return Theme.Glows.loading.a
-        case .ready: return Theme.Glows.ready.a
-        default: return Theme.Palette.textTertiary
-        }
-    }
-
-    private var diskUsed: Double {
-        let v = try? URL(fileURLWithPath: NSHomeDirectory())
-            .resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeTotalCapacityKey])
-        guard let total = v?.volumeTotalCapacity, total > 0, let free = v?.volumeAvailableCapacityForImportantUsage else { return 0 }
-        return 1 - Double(free) / Double(total)
-    }
-
-    private var heat: (Double, String) {
-        switch ProcessInfo.processInfo.thermalState {
-        case .nominal: return (0.25, "Cool")
-        case .fair: return (0.5, "Warm")
-        case .serious: return (0.75, "Hot")
-        case .critical: return (1, "Too hot")
-        @unknown default: return (0, "?")
-        }
-    }
-
-    private func mbShort(_ v: Double) -> String {
-        v >= 1024 ? String(format: "%.1f GB", v / 1024) : String(format: "%.0f MB", v)
     }
 
     private func row(_ label: String, _ value: String) -> some View {
@@ -310,16 +345,6 @@ struct DiagnosticsView: View {
         let ram = Double(ProcessInfo.processInfo.physicalMemory) / 1_048_576
         return String(format: "%.0f%% of RAM", 100 * v / max(ram, 1))
     }
-
-    private func copyReport() {
-        let report = diag.buildReport(engine: engine, downloads: downloads)
-        #if canImport(UIKit)
-        UIPasteboard.general.string = report
-        #endif
-        diag.log("report copied (\(report.count) chars)")
-        copied = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { copied = false }
-    }
 }
 
 /// Toolbar button that opens Diagnostics in a sheet from anywhere.
@@ -335,6 +360,7 @@ struct DiagnosticsButton: View {
         .sheet(isPresented: $show) {
             NavigationStack {
                 DiagnosticsView()
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { show = false } } }
             }
             .environment(engine)
         }

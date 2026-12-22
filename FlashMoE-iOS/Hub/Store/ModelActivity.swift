@@ -1,6 +1,7 @@
-// ModelActivity — what an on-phone model is doing right now, for the bar above the
-// chat's composer: loading it, reading the conversation (with progress), thinking,
-// writing (with speed). Engines report from any thread; the bar reads on the main one.
+// ModelActivity — what an on-phone model is doing right now: loading, reading the
+// conversation (with progress), thinking, writing (with speed). It drives the light behind
+// the ask box, the status line in the chat, the Dynamic Island and the Duo's rail.
+// Engines report from any thread; the views read on the main one.
 
 import SwiftUI
 import Observation
@@ -19,22 +20,26 @@ final class ModelActivity {
     private(set) var detail: String?
     /// The short number on the status pill: "120/340", "18.4 tok/s".
     private(set) var readout: String?
+    /// Tokens a second while writing.
+    private(set) var speed: Double?
     private(set) var since = Date()
 
-    func set(_ phase: Phase?, _ title: String = "", progress: Double? = nil, detail: String? = nil, readout: String? = nil) {
+    func set(_ phase: Phase?, _ title: String = "", progress: Double? = nil, detail: String? = nil, readout: String? = nil,
+             speed: Double? = nil) {
         if phase != self.phase { since = Date() }
         self.phase = phase
         self.title = title
         self.progress = progress.map { max(0, min(1, $0)) }
         self.detail = detail
         self.readout = readout
+        self.speed = speed
     }
 
     /// From any thread, in order.
     nonisolated static func post(_ phase: Phase?, _ title: String = "", progress: Double? = nil, detail: String? = nil,
-                                 readout: String? = nil) {
+                                 readout: String? = nil, speed: Double? = nil) {
         DispatchQueue.main.async {
-            MainActor.assumeIsolated { shared.set(phase, title, progress: progress, detail: detail, readout: readout) }
+            MainActor.assumeIsolated { shared.set(phase, title, progress: progress, detail: detail, readout: readout, speed: speed) }
         }
     }
 
@@ -51,98 +56,71 @@ final class ModelActivity {
         var d = "\(tokens) tokens"
         if tokensPerSecond > 0 { d += String(format: " · %.1f tok/s", tokensPerSecond) }
         let r = !thinking && tokensPerSecond > 0 ? String(format: "%.1f tok/s", tokensPerSecond) : "\(tokens)"
-        post(thinking ? .thinking : .writing, thinking ? "Thinking" : "Writing", detail: d, readout: r)
+        post(thinking ? .thinking : .writing, thinking ? "Thinking" : "Writing", detail: d, readout: r,
+             speed: !thinking && tokensPerSecond > 0 ? tokensPerSecond : nil)
     }
 }
 
-/// What the model is doing, above the chat's composer: a status pill lit in the state's
-/// colour with a dot-matrix readout ("READING 120/340", "WRITING 18.4 tok/s"), a progress
-/// line when there's a number, and how long it's taken. Updates once a second.
-struct ModelActivityBar: View {
-    let activity: ModelActivity
-    /// Shown when no model phase is known (a tool running, reading attachments...).
-    var fallback: String?
-    /// the colour of the moment (the chat's composer glow)
-    var glow: Theme.Glow = Theme.Glows.thinking
-
-    var body: some View {
-        if activity.phase != nil || fallback != nil {
-            TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                VStack(alignment: .leading, spacing: Theme.Space.s + 2) {
-                    StatusPill(label: label, value: readout(ctx.date), glow: glow)
-                    if let p = activity.progress, activity.phase != nil {
-                        GlowBar(value: p, color: glow.a).animation(.linear(duration: 0.3), value: p)
-                    } else if activity.phase == .loading || activity.phase == nil {
-                        MovingBar(color: glow.a)
-                    }
-                    if activity.phase != nil {
-                        Text(note(ctx.date)).font(Theme.Typography.tiny).monospacedDigit()
-                            .foregroundStyle(Theme.Palette.textTertiary)
-                    }
-                }
-                .padding(.horizontal, Theme.Space.page)
-                .padding(.top, Theme.Space.s)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .transition(.opacity)
-            .accessibilityElement(children: .combine)
-        }
-    }
-
-    private var label: String {
-        switch activity.phase {
-        case .loading: return "Loading model"
-        case .reading: return "Reading"
-        case .thinking: return "Thinking"
-        case .writing: return "Writing"
-        case nil: return fallback ?? ""
-        }
-    }
-
-    /// The pill's number: elapsed time while loading, tokens read, speed while writing.
-    private func readout(_ now: Date) -> String? {
-        switch activity.phase {
-        case .loading: return clock(now)
-        case .reading, .thinking, .writing: return activity.readout
+extension ModelActivity {
+    /// The light behind the ask box for what's happening now; nil when no phase is known.
+    var light: LightState? {
+        switch phase {
+        case .loading: return .loading(progress)
+        case .reading:
+            // the prompt in fifths, so the light hops along it like pages
+            guard let p = progress else { return .reading(1, of: 5) }
+            return .reading(1 + Int((p * 4).rounded()), of: 5)
+        case .thinking: return .thinking
+        case .writing: return .writing(Self.liveliness(speed))
         case nil: return nil
         }
     }
 
-    private func note(_ now: Date) -> String {
-        var bits = ["\(clock(now)) so far"]
-        if let d = activity.detail, activity.phase != .writing && activity.phase != .reading { bits.append(d) }
-        if activity.phase == .loading { bits.append(activity.title) }
-        return bits.joined(separator: " · ")
+    /// 0...1 from tokens a second, in steps, so the light doesn't move with every token.
+    static func liveliness(_ speed: Double?) -> Double {
+        guard let s = speed else { return 0.6 }
+        return min(1, max(0.2, (s / 24 * 5).rounded() / 5))
     }
 
-    private func clock(_ now: Date) -> String {
-        let s = max(0, Int(now.timeIntervalSince(activity.since)))
-        return String(format: "%d:%02d", s / 60, s % 60)
+    /// "Loading Qwen4 35B, 42%", "Reading, 60%", "Thinking", "Writing": the status line in
+    /// a chat, with how long it has taken once that's worth knowing.
+    func words(at now: Date) -> String? {
+        var s: String
+        switch phase {
+        case .loading: s = title.isEmpty ? "Loading the model" : "Loading " + ModelTitle.short(title.replacingOccurrences(of: "Loading ", with: ""))
+        case .reading: s = "Reading"
+        case .thinking: s = "Thinking"
+        case .writing: s = "Writing"
+        case nil: return nil
+        }
+        if let p = progress, phase == .loading || phase == .reading { s += ", \(Int((p * 100).rounded()))%" }
+        let secs = Int(now.timeIntervalSince(since))
+        if secs >= 5, phase != .writing { s += secs < 60 ? " · \(secs) s" : String(format: " · %d:%02d", secs / 60, secs % 60) }
+        return s
     }
 }
 
-/// An indeterminate progress line (loading, where the engine can't give a number).
-/// Still with Reduce Motion.
-struct MovingBar: View {
-    var color: Color = Theme.Palette.accent
-    @State private var x: CGFloat = -0.4
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+/// What the model is doing, under the question it's answering: a dot in the state's colour,
+/// a few words, and a thin line while there's progress to show. Updates once a second.
+struct LiveStatusLine: View {
+    /// shown when no model phase is known (a tool running, a cloud model starting)
+    var fallback = "Starting"
+    var fallbackColor = Theme.Glows.thinking.a
+    /// false while the model isn't part of it (searching, reading pages)
+    var usesModel = true
+    @State private var activity = ModelActivity.shared
 
     var body: some View {
-        GeometryReader { g in
-            ZStack(alignment: .leading) {
-                Capsule().fill(Theme.Palette.surfaceStrong)
-                Capsule().fill(color)
-                    .frame(width: g.size.width * 0.3)
-                    .offset(x: g.size.width * (reduceMotion ? 0 : x))
+        TimelineView(.periodic(from: .now, by: 1)) { ctx in
+            VStack(alignment: .leading, spacing: Theme.Space.m) {
+                StatusLine(text: usesModel ? activity.words(at: ctx.date) ?? fallback : fallback,
+                           color: !usesModel || activity.phase == nil ? fallbackColor : activity.color)
+                if usesModel, let p = activity.progress, activity.phase == .loading || activity.phase == .reading {
+                    ProgressLine(value: p, color: activity.color).frame(maxWidth: 220)
+                }
             }
-            .clipShape(Capsule())
         }
-        .frame(height: 3)
-        .onAppear {
-            guard !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 1.3).repeatForever(autoreverses: true)) { x = 0.7 }
-        }
-        .accessibilityHidden(true)
+        .transition(.opacity)
+        .accessibilityElement(children: .combine)
     }
 }

@@ -102,7 +102,7 @@ final class ProviderStore {
     }
 
     func refreshLocalModels() async {
-        localModels = await ModelScanner.scanLocalModels()
+        localModels = UIDemo.isOn ? UIDemo.localModels : await ModelScanner.scanLocalModels()
     }
 
     /// Models to offer for a provider (local ones come from disk).

@@ -4,6 +4,7 @@
   pick_sim.py phone   -> "<runtime-id> <devicetype-id>"  newest iPhone Pro (not Max)
   pick_sim.py wide    -> same for the unfolded layout: an iPhone Duo if Xcode has one,
                          else an iPad mini, else any iPad
+  pick_sim.py pad     -> an iPad mini, else any iPad (stands in for the Duo unfolded)
   pick_sim.py list    -> every runtime and the devices it runs (for the log)
 
 Reads `xcrun simctl list -j runtimes devicetypes` on stdin. Some runtimes run only one
@@ -44,8 +45,8 @@ def rank(d):
         if n.startswith("iPhone") and "Pro" in n and "Max" not in n:
             return (0, -number(n))
         return None
-    # wide
-    if "Duo" in n:
+    # wide, pad
+    if "Duo" in n and role == "wide":
         return (0, 0)
     if n.startswith("iPad mini"):
         return (1, -number(n))

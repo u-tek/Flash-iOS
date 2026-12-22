@@ -6,18 +6,72 @@
 import SwiftUI
 import HubKit
 
-struct MarkdownView: View {
+struct MarkdownView: View, Equatable {
     let text: String
+    /// words are still arriving: the newest ones fade in
+    var streaming = false
     var onPreview: ((String, String) -> Void)? = nil   // (language, code)
+
+    /// Finished replies aren't parsed again while another one streams (use `.equatable()`).
+    nonisolated static func == (a: MarkdownView, b: MarkdownView) -> Bool { a.text == b.text && a.streaming == b.streaming }
 
     var body: some View {
         let blocks = Markdown.parse(text)
-        VStack(alignment: .leading, spacing: 10) {
-            ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
-                BlockView(block: block, onPreview: onPreview)
+        VStack(alignment: .leading, spacing: Theme.Space.l) {
+            ForEach(Array(blocks.enumerated()), id: \.offset) { i, block in
+                BlockView(block: block, fading: streaming && i == blocks.count - 1, onPreview: onPreview)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// A run of text with its links, citations as small number chips, and (while it streams)
+/// its last few letters fading in.
+private struct InlineText: View {
+    let source: String
+    var fading = false
+
+    var body: some View {
+        let (text, cites) = InlineMarkdown.text(source)
+        if cites || fading {
+            text.textRenderer(InlineRenderer(tail: fading ? 16 : 0))
+        } else {
+            text
+        }
+    }
+}
+
+/// Marks a citation's number, so the renderer can put a chip behind it.
+private struct CiteAttribute: TextAttribute {}
+
+private struct InlineRenderer: TextRenderer {
+    /// how many of the last letters are still fading in
+    var tail: Int
+
+    func draw(layout: Text.Layout, in ctx: inout GraphicsContext) {
+        var left = 0
+        if tail > 0 { for line in layout { for run in line { left += run.count } } }
+        for line in layout {
+            for run in line {
+                if run[CiteAttribute.self] != nil {
+                    let r = run.typographicBounds.rect
+                    let chip = CGRect(x: r.minX + 1.5, y: r.midY - 9, width: max(18, r.width - 3), height: 18)
+                    ctx.fill(Path(roundedRect: chip, cornerRadius: 9), with: .color(Theme.Palette.surfaceStrong))
+                }
+                if tail > 0, left <= tail + run.count {
+                    for glyph in run {
+                        var c = ctx
+                        c.opacity = min(1, Double(left) / Double(tail))
+                        c.draw(glyph)
+                        left -= 1
+                    }
+                } else {
+                    ctx.draw(run)
+                    left -= run.count
+                }
+            }
+        }
     }
 }
 
@@ -28,28 +82,61 @@ enum InlineMarkdown {
         // \( … \) and $…$ math has no renderer here; show it as code.
         return (try? AttributedString(markdown: s, options: opts)) ?? AttributedString(s)
     }
+
+    /// The text, and whether it has citations: "[1]" linked to its source
+    /// (ChatSources.linkCitations) becomes a small "1" marked for the renderer.
+    static func text(_ s: String) -> (Text, Bool) {
+        let whole = attributed(s)
+        guard s.contains("[[") else { return (Text(whole), false) }
+        var parts: [Text] = []
+        var plain = AttributedString()
+        var found = false
+        for run in whole.runs {
+            let piece = AttributedString(whole[run.range])
+            let words = String(piece.characters)
+            if let link = run.link, words.hasPrefix("["), words.hasSuffix("]"), let n = Int(words.dropFirst().dropLast()) {
+                if !plain.characters.isEmpty { parts.append(Text(plain)); plain = AttributedString() }
+                // narrow no-break spaces: room for the chip, never split from its number
+                var cite = AttributedString("\u{202F}\u{202F}\(n)\u{202F}\u{202F}")
+                cite.link = link
+                cite.swiftUI.font = Font.caption.weight(.semibold)
+                cite.swiftUI.foregroundColor = Theme.Palette.text
+                cite.swiftUI.baselineOffset = 1.5
+                parts.append(Text(cite).customAttribute(CiteAttribute()))
+                found = true
+            } else {
+                plain += piece
+            }
+        }
+        if !plain.characters.isEmpty { parts.append(Text(plain)) }
+        guard var out = parts.first else { return (Text(whole), false) }
+        for t in parts.dropFirst() { out = Text("\(out)\(t)") }
+        return (out, found)
+    }
 }
 
 private struct BlockView: View {
     let block: MarkdownBlock
+    var fading = false
     let onPreview: ((String, String) -> Void)?
 
     var body: some View {
         switch block {
         case .heading(let level, let text):
             Text(InlineMarkdown.attributed(text))
-                .font(level == 1 ? .title2.bold() : level == 2 ? .title3.bold() : .headline)
-                .padding(.top, level <= 2 ? 4 : 2)
+                .font(level <= 2 ? Theme.Typography.title : .headline)
+                .padding(.top, level <= 2 ? Theme.Space.s : Theme.Space.xxs)
         case .paragraph(let text):
-            Text(InlineMarkdown.attributed(text))
+            InlineText(source: text, fading: fading)
+                .lineSpacing(Theme.Space.line)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
         case .code(let lang, let code, let closed):
             CodeBlockView(language: lang, code: code, closed: closed, onPreview: onPreview)
         case .list(let items):
-            VStack(alignment: .leading, spacing: 4) {
-                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+            VStack(alignment: .leading, spacing: Theme.Space.s + 2) {
+                ForEach(Array(items.enumerated()), id: \.offset) { i, item in
+                    HStack(alignment: .firstTextBaseline, spacing: Theme.Space.m) {
                         Group {
                             if let checked = item.checked {
                                 Image(systemName: checked ? "checkmark.square.fill" : "square")
@@ -61,8 +148,9 @@ private struct BlockView: View {
                             }
                         }
                         .foregroundStyle(.secondary)
-                        .frame(minWidth: 14, alignment: .trailing)
-                        Text(InlineMarkdown.attributed(item.text))
+                        .frame(minWidth: 12, alignment: .leading)
+                        InlineText(source: item.text, fading: fading && i == items.count - 1)
+                            .lineSpacing(Theme.Space.line)
                             .textSelection(.enabled)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -116,18 +204,17 @@ struct CodeBlockView: View {
                 .font(.caption)
             }
             .labelStyle(.titleAndIcon)
-            .padding(.horizontal, 10).padding(.vertical, 6)
-            .background(Color.secondary.opacity(0.12))
+            .padding(.horizontal, Theme.Space.l).padding(.top, Theme.Space.m)
+            .foregroundStyle(Theme.Palette.textSecondary)
             ScrollView(.horizontal, showsIndicators: false) {
                 Text(code.isEmpty ? " " : code)
                     .font(.system(.callout, design: .monospaced))
                     .textSelection(.enabled)
-                    .padding(10)
+                    .padding(Theme.Space.l)
             }
         }
-        .background(Color.secondary.opacity(0.06))
-        .clipShape(RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.secondary.opacity(0.15)))
+        .background(Theme.Palette.surface)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
     }
 }
 
@@ -161,9 +248,9 @@ private struct TableBlockView: View {
                     }
                 }
             }
-            .padding(10)
+            .padding(Theme.Space.l)
         }
-        .background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+        .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
     }
 }
 

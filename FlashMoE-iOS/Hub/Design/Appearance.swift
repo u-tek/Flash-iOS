@@ -118,7 +118,8 @@ struct Themed<Content: View>: View {
     var body: some View {
         let base = content
             .tint(look.accent.color)
-            .toggleStyle(SwitchTint(on: look.accent == .system ? Theme.Palette.switchOn : look.accent.color))
+            .toggleStyle(InkSwitch(on: look.accent == .system ? Theme.Palette.switchOn : look.accent.color,
+                                   knob: look.accent == .system ? Theme.Palette.switchKnob : .white))
             .fontDesign(look.font.design)
             .preferredColorScheme(look.scheme.colorScheme)
         if let size = look.textSize.size {
@@ -129,12 +130,39 @@ struct Themed<Content: View>: View {
     }
 }
 
+/// The app's switch: an ink track with a page-coloured knob when it's on (the system's knob
+/// is always white, which disappears on a white track), or the accent picked in Settings.
+/// The whole row is tappable. Toggles that pick their own style keep it.
+struct InkSwitch: ToggleStyle {
+    var on: Color = Theme.Palette.switchOn
+    var knob: Color = Theme.Palette.switchKnob
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.labelsVisibility) private var labels
 
-/// Switches in the accent colour, or green when the accent is ink (an ink track would hide
-/// the white knob in dark mode). Toggles that pick their own style keep it.
-struct SwitchTint: ToggleStyle {
-    let on: Color
     func makeBody(configuration: Configuration) -> some View {
-        Toggle(configuration).toggleStyle(.switch).tint(on)
+        Button {
+            withAnimation(Theme.Motion.quick) { configuration.isOn.toggle() }
+        } label: {
+            HStack(spacing: Theme.Space.m) {
+                if labels != .hidden {
+                    configuration.label.frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Capsule().fill(configuration.isOn ? on : Theme.Palette.switchOff)
+                    .frame(width: 51, height: 31)
+                    .overlay(alignment: configuration.isOn ? .trailing : .leading) {
+                        Circle().fill(configuration.isOn ? knob : .white)
+                            .frame(width: 25, height: 25)
+                            .padding(3)
+                            .shadow(color: .black.opacity(configuration.isOn ? 0 : 0.18), radius: 2, y: 1)
+                    }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .opacity(enabled ? 1 : 0.4)
+        .sensoryFeedback(.selection, trigger: configuration.isOn)
+        .accessibilityRepresentation {
+            Toggle(isOn: configuration.$isOn) { configuration.label }.toggleStyle(.switch)
+        }
     }
 }

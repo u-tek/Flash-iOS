@@ -2,11 +2,11 @@
  * Navigation.swift — how you get around. Home is the root; every other page slides in
  * over it (swipe from the left edge or tap back to return).
  *
- * - Phones: the hamburger on Home drops a glass menu from the top (NavMenuPanel).
- * - iPhone Duo unfolded: a black rail on the right edge that reads as part of the bezel
- *   (NavRail), with the model's status at its top.
- * - Phones with a Dynamic Island: while a model works, a black band grows out of the
- *   island with a dot in the state's colour and its speed (IslandStatus).
+ * - Phones: the hamburger on Home opens into a glass menu (NavMenuPanel).
+ * - iPhone Duo unfolded: your chats down the left (SideChats) and a black rail on the
+ *   right edge that reads as part of the bezel (NavRail), with the model's status on top.
+ * - While a model works, a dot in the state's colour and a number show in the Dynamic
+ *   Island (IslandStatus), or under the back button on the Duo's cover (CoverStatus).
  *
  * Layout only: colours, type and spacing come from Theme.
  */
@@ -20,7 +20,8 @@ import HubKit
 struct PageView: View {
     let page: AppPage
     @Binding var model: ModelRef?
-    @Binding var focus: AnswerFocus
+    /// Chats' rows, for a chat that opens out of one
+    let zoom: Namespace.ID
     @Environment(AppRouter.self) private var router
     @Environment(ConversationStore.self) private var store
     @Environment(ProviderStore.self) private var providers
@@ -30,14 +31,15 @@ struct PageView: View {
         switch page {
         case .chat(let id):
             HubChatView(conversationId: id).id(id)
+                .modifier(OpensFromRow(id: id, space: zoom))
         case .answer(let id):
             if let s = router.answers[id] {
-                AnswerThreadView(session: s, model: $model, focus: $focus, onOpenChat: { router.push(.chat($0)) })
+                AnswerThreadView(session: s, id: id, model: $model, onOpenChat: { router.push(.chat($0)) })
             }
         case .library:
-            ChatListView(onOpen: { router.push(.chat($0)) })
+            ChatListView(zoom: zoom, onOpen: { router.pushFromRow($0) })
         case .create:
-            ImageStudioView(standalone: false)
+            ImageStudioView()
         case .browser:
             BrowserView(onAsk: ask)
                 .navigationTitle("Browser")
@@ -46,6 +48,12 @@ struct PageView: View {
             LibraryView(onOpenChat: { router.push(.chat($0)) }, standalone: false)
         case .settings:
             SettingsView(standalone: false)
+        case .diagnostics:
+            DiagnosticsView()
+        case .spending:
+            SpendingView()
+        case .comfy:
+            ComfyUIScreen()
         }
     }
 
@@ -54,6 +62,25 @@ struct PageView: View {
         let id = store.create(model: providers.resolvedDefault(), toolsEnabled: true)
         router.push(.chat(id))
         runner.send(text, attachments: attachment.map { [$0] } ?? [], in: id)
+    }
+}
+
+/// A chat opened from its row in Chats grows out of the row, and closes back into it (by
+/// the back button or a swipe). Others slide in as usual.
+private struct OpensFromRow: ViewModifier {
+    let id: UUID
+    let space: Namespace.ID
+    @Environment(AppRouter.self) private var router
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// decided once: the transition can't change while the page is open
+    @State private var zooms: Bool?
+
+    func body(content: Content) -> some View {
+        let on = zooms ?? (router.fromRow == id && !reduceMotion)
+        Group {
+            if on { content.navigationTransition(.zoom(sourceID: id, in: space)) } else { content }
+        }
+        .onAppear { if zooms == nil { zooms = on } }
     }
 }
 
@@ -104,27 +131,36 @@ enum NavItem: CaseIterable, Identifiable {
 // MARK: - status
 
 extension ModelActivity {
-    /// The state's colour: loading, reading, thinking, writing, or ready.
+    /// A model is at work: a language model, or one making a picture.
+    var isBusy: Bool { phase != nil || LocalDiffusion.shared.isBusy }
+
+    /// The state's colour: loading, reading, thinking, writing, a picture, or ready.
     var color: Color {
         switch phase {
         case .loading: return Theme.Glows.loading.a
         case .reading: return Theme.Glows.reading.a
         case .thinking: return Theme.Glows.thinking.a
         case .writing: return Theme.Glows.writing.a
-        case nil: return Theme.Glows.ready.a
+        case nil: return LocalDiffusion.shared.isBusy ? Theme.Glows.image.a : Theme.Glows.ready.a
         }
     }
 
-    /// A few characters for small places: "18.4", "120/340", "…".
+    /// A few characters for small places: "42%" while loading or reading, "11.4" (tokens a
+    /// second) while writing, "3/8" for a picture's steps.
     var shortReadout: String? {
-        guard phase != nil else { return nil }
-        guard let r = readout else { return phase == .loading ? "…" : nil }
-        return r.replacingOccurrences(of: " tok/s", with: "")
+        switch phase {
+        case .loading, .reading: return progress.map { "\(Int(($0 * 100).rounded()))%" }
+        case .thinking: return nil
+        case .writing: return readout?.replacingOccurrences(of: " tok/s", with: "")
+        case nil:
+            let art = LocalDiffusion.shared
+            return art.isBusy && art.step > 0 ? "\(art.step)/\(art.stepCount)" : nil
+        }
     }
 }
 
-/// The model at the top of a chat or answer, with a dot in the colour of what it's doing;
-/// tap to change it.
+/// The model at the top of a chat or answer: a glass pill with a dot in the colour of what
+/// it's doing. Tap to change it.
 struct ModelTitle: View {
     let label: String
     let color: Color
@@ -132,16 +168,21 @@ struct ModelTitle: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: Theme.Space.s) {
-                GlowDot(color: color, size: 7)
-                Text(ModelTitle.short(label)).font(Theme.Typography.meta.weight(.medium)).foregroundStyle(Theme.Palette.text)
+            HStack(spacing: Theme.Space.s + 2) {
+                GlowDot(color: color, size: 7).animation(Theme.Glows.change, value: color)
+                Text(ModelTitle.short(label)).font(Theme.Typography.line.weight(.medium)).foregroundStyle(Theme.Palette.text)
                     .lineLimit(1).truncationMode(.middle)
-                    .frame(maxWidth: 220)
-                Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
+                    .frame(maxWidth: 200)
+                Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
                     .foregroundStyle(Theme.Palette.textSecondary)
             }
-            .padding(.horizontal, Theme.Space.xs)
+            .padding(.horizontal, Theme.Space.l)
+            .frame(height: 36)
+            .glassEffect(.regular.interactive(), in: Capsule())
+            .contentShape(Capsule())
         }
+        .buttonStyle(.plain)
+        .fixedSize()
         .accessibilityLabel("Model: \(label)")
         .accessibilityHint("Changes the model")
     }
@@ -160,12 +201,11 @@ struct ModelTitle: View {
 
 // MARK: - phone menu
 
-/// The Home menu: a glass pane that drops from the top, about 60% of the screen, with a
-/// new chat, your latest chats, the other pages and Settings.
+/// The Home menu: a glass pane that opens out of the hamburger, with a new chat, your latest
+/// chats, the other pages and Settings.
 struct NavMenuPanel: View {
     @Environment(AppRouter.self) private var router
     @Environment(ConversationStore.self) private var store
-    @Environment(ProviderStore.self) private var providers
     @State private var activity = ModelActivity.shared
     let modelLabel: String
     let hasModel: Bool
@@ -176,95 +216,105 @@ struct NavMenuPanel: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.l) {
+        VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Button { router.menuOpen = false } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 17, weight: .regular))
+                        .font(.system(size: 18, weight: .regular))
                         .foregroundStyle(Theme.Palette.text)
                         .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton)
                         .contentShape(Circle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.press)
                 .accessibilityLabel("Close menu")
                 Spacer()
                 Button(action: onNewChat) {
                     Label("New chat", systemImage: "square.and.pencil")
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(Theme.Palette.onProminent)
+                        .padding(.horizontal, Theme.Space.xl + 1)
+                        .frame(height: Theme.Size.iconButton)
+                        .background(Theme.Palette.prominent, in: Capsule())
+                        .contentShape(Capsule())
                 }
-                .buttonStyle(.prominent)
+                .buttonStyle(.press)
             }
 
             VStack(alignment: .leading, spacing: 0) {
-                Text("Recent").monoLabel(Theme.Palette.textTertiary).padding(.bottom, Theme.Space.s)
                 if recent.isEmpty {
-                    Text("Your chats and searches show up here.")
-                        .font(Theme.Typography.rowDetail).foregroundStyle(Theme.Palette.textSecondary)
-                        .padding(.vertical, Theme.Space.s)
+                    Text("Your chats show up here.")
+                        .font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
+                        .padding(.vertical, Theme.Space.m + 1)
                 }
                 ForEach(recent) { c in
                     Button { router.open(.chat(c.id)) } label: {
-                        HStack(spacing: Theme.Space.m) {
-                            Text(c.title).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text).lineLimit(1)
-                            Spacer(minLength: Theme.Space.s)
-                            Text(Self.when(c.updatedAt)).monoLabel(Theme.Palette.textTertiary)
+                        HStack(alignment: .firstTextBaseline, spacing: Theme.Space.xl) {
+                            Text(c.title).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text).lineLimit(1)
+                            Spacer(minLength: 0)
+                            Text(Self.when(c.updatedAt)).font(Theme.Typography.line).monospacedDigit()
+                                .foregroundStyle(Theme.Palette.textSecondary).lineLimit(1).fixedSize()
                         }
-                        .padding(.vertical, 9)
+                        .padding(.vertical, Theme.Space.m + 1)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.press)
                 }
                 Button { router.open(.library) } label: {
-                    HStack(spacing: Theme.Space.xs) {
+                    HStack(spacing: Theme.Space.xs + 1) {
                         Text("All chats")
-                        Image(systemName: "chevron.forward").font(.caption2.weight(.semibold))
+                        Image(systemName: "chevron.forward").font(.system(size: 11, weight: .semibold))
                     }
-                    .font(Theme.Typography.rowDetail.weight(.medium))
+                    .font(Theme.Typography.line.weight(.medium))
                     .foregroundStyle(Theme.Palette.textSecondary)
-                    .padding(.vertical, 9)
+                    .padding(.vertical, Theme.Space.m + 1)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.press)
             }
+            .padding(.horizontal, Theme.Space.m + 2)
+            .padding(.top, Theme.Space.m)
 
-            HStack(spacing: Theme.Space.s) {
+            HStack(spacing: Theme.Space.s + 2) {
                 ForEach([NavItem.create, .browser, .files]) { item in
                     Button { router.open(item.page) } label: {
-                        VStack(alignment: .leading, spacing: Theme.Space.s) {
-                            Image(systemName: item.symbol).font(.system(size: 18, weight: .regular)).frame(height: 22)   // same height, so the labels line up
-                            Text(item.title).font(Theme.Typography.rowDetail.weight(.medium))
+                        VStack(alignment: .leading, spacing: Theme.Space.m) {
+                            Image(systemName: item.symbol).font(.system(size: 20, weight: .regular)).frame(height: 22)   // same height, so the labels line up
+                            Text(item.title).font(Theme.Typography.line.weight(.medium)).lineLimit(1).minimumScaleFactor(0.8)
                         }
                         .foregroundStyle(Theme.Palette.text)
-                        .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
-                        .padding(.horizontal, Theme.Space.m)
-                        .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
-                        .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+                        .frame(maxWidth: .infinity, minHeight: 84, alignment: .leading)
+                        .padding(.leading, Theme.Space.xl)
+                        .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous))
+                        .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.press)
                 }
             }
-
-            Spacer(minLength: 0)
+            .padding(.top, Theme.Space.s)
 
             Button { router.open(.settings) } label: {
-                HStack(spacing: Theme.Space.m) {
-                    Image(systemName: NavItem.settings.symbol).font(.system(size: 16, weight: .regular))
-                    Text("Settings").font(Theme.Typography.rowTitle)
+                HStack(spacing: Theme.Space.m + 2) {
+                    Image(systemName: NavItem.settings.symbol).font(.system(size: 19, weight: .regular))
+                    Text("Settings").font(Theme.Typography.body)
                     Spacer(minLength: Theme.Space.s)
                     if hasModel { GlowDot(color: activity.color, size: 6) }
-                    Text(modelLabel).lineLimit(1).monoLabel(Theme.Palette.textTertiary)
+                    Text(modelLabel).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
+                        .lineLimit(1).truncationMode(.middle)
                 }
                 .foregroundStyle(Theme.Palette.text)
-                .padding(.vertical, Theme.Space.s)
+                .padding(.horizontal, Theme.Space.m + 2)
+                .frame(minHeight: 52)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.press)
+            .padding(.top, Theme.Space.s + 2)
         }
-        .padding(.horizontal, Theme.Space.l)
-        .padding(.top, Theme.Space.s)
-        .padding(.bottom, Theme.Space.l)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .glassEffect(.regular.tint(Theme.Palette.background.opacity(0.55)),
-                     in: RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous))
+        .padding(Theme.Space.m + 2)
+        .frame(maxWidth: 480)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous))
+        .glassPane(Theme.Radius.panel)
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
     }
 
     /// "14:02" today, "Mon" this week, "12 Dec" before.
@@ -276,7 +326,8 @@ struct NavMenuPanel: View {
     }
 }
 
-/// Puts the menu over a screen: dims what's behind (tap to close) and drops the pane.
+/// Puts the menu over a screen: dims what's behind (tap to close) and opens the pane out of
+/// the hamburger, wherever the system put it (top left, or the Duo cover's right column).
 struct NavMenuHost: ViewModifier {
     @Environment(AppRouter.self) private var router
     let modelLabel: String
@@ -286,22 +337,27 @@ struct NavMenuHost: ViewModifier {
     func body(content: Content) -> some View {
         content
             .overlay {
-                if router.menuOpen {
-                    GeometryReader { g in
-                        ZStack(alignment: .top) {
-                            Color.black.opacity(0.3)
+                GeometryReader { g in
+                    let top = g.safeAreaInsets.top
+                    let cover = g.safeAreaInsets.trailing > 40   // the cover's clock and buttons sit there
+                    if router.menuOpen {
+                        ZStack(alignment: .topLeading) {
+                            Color.black.opacity(0.4)
                                 .ignoresSafeArea()
+                                .contentShape(Rectangle())
                                 .onTapGesture { router.menuOpen = false }
                                 .transition(.opacity)
+                                .accessibilityHidden(true)
                             NavMenuPanel(modelLabel: modelLabel, hasModel: hasModel, onNewChat: onNewChat)
-                                .frame(height: min(g.size.height - Theme.Space.l, max(440, g.size.height * 0.62)))
-                                .padding(.horizontal, Theme.Space.s)
-                                .transition(.move(edge: .top).combined(with: .opacity))
+                                .padding(.horizontal, Theme.Space.s + 2)
+                                .padding(.top, max(Theme.Space.l, top - Theme.Space.m) - top)
+                                .transition(.scale(scale: 0.08, anchor: cover ? UnitPoint(x: 1, y: 0.4) : UnitPoint(x: 0.06, y: 0.05))
+                                    .combined(with: .opacity))
                         }
                     }
                 }
             }
-            .animation(.smooth(duration: 0.28), value: router.menuOpen)
+            .animation(Theme.Motion.pane, value: router.menuOpen)
     }
 }
 
@@ -337,25 +393,34 @@ struct NavRail: View {
     @State private var activity = ModelActivity.shared
     let onNewChat: () -> Void
 
+    /// the chat list on the left is showing
+    @Binding var sideOpen: Bool
+
     private var current: AppPage? { router.path.first }
 
     var body: some View {
         VStack {
             Spacer(minLength: 0)
-            BezelRail(attached: true) {
+            BezelRail(attached: true, spacing: Theme.Space.s) {
                 VStack(spacing: 3) {
                     GlowDot(color: activity.color, size: 7)
                     Text(activity.shortReadout ?? "Ready")
-                        .font(.system(size: 9, weight: .medium, design: .monospaced))
-                        .foregroundStyle(.white.opacity(0.6))
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.75))
                         .lineLimit(1).minimumScaleFactor(0.7)
+                        .rolling(activity.shortReadout)
                 }
-                .frame(height: 30)
+                .frame(width: 60, height: 34)
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel(activity.phase == nil ? "Model ready" : activity.title)
 
                 railButton("square.and.pencil", "New chat", selected: router.path.isEmpty, action: onNewChat)
-                ForEach(NavItem.allCases) { item in
+                railButton(NavItem.chats.symbol, sideOpen ? "Hide chats" : "Show chats", selected: false) {
+                    // on a page without the list, go back to where it is
+                    if !SideChats.shows(on: router.path) { router.home(); sideOpen = true }
+                    else { sideOpen.toggle() }
+                }
+                ForEach([NavItem.create, .browser, .files, .settings]) { item in
                     railButton(item.symbol, item.title, selected: current == item.page) { router.open(item.page) }
                 }
             }
@@ -373,9 +438,104 @@ struct NavRail: View {
                 .background(Circle().fill(.white.opacity(selected ? 0.14 : 0)))
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .accessibilityLabel(title)
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// Your chats down the left of the unfolded Duo, beside Home and the chat that's open.
+struct SideChats: View {
+    @Environment(AppRouter.self) private var router
+    @Environment(ConversationStore.self) private var store
+
+    /// The list is for getting between chats: pages that need the width go without.
+    static func shows(on path: [AppPage]) -> Bool {
+        switch path.last {
+        case nil, .chat, .answer: return true
+        default: return false
+        }
+    }
+
+    private var chats: [Conversation] {
+        let all = store.conversations.filter { !$0.messages.isEmpty }.sorted { $0.updatedAt > $1.updatedAt }
+        return all.filter(\.pinned) + all.filter { !$0.pinned }
+    }
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: Theme.Space.xxs) {
+                Button { router.open(.library) } label: {
+                    Text("Chats").font(Theme.Typography.groupTitle).foregroundStyle(Theme.Palette.text)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.press)
+                .padding(.horizontal, Theme.Space.m + 2)
+                .accessibilityHint("Opens all chats, with search")
+                ForEach(chats) { c in row(c) }
+                if chats.isEmpty {
+                    Text("Your chats show up here.").font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
+                        .padding(.horizontal, Theme.Space.m + 2)
+                }
+            }
+            .padding(.horizontal, Theme.Space.s + 2)
+            .padding(.bottom, Theme.Space.xxl)
+        }
+        .scrollIndicators(.hidden)
+        .softTop()
+        .frame(width: Theme.Size.sideList)
+        .overlay(alignment: .trailing) { Theme.Palette.hairline.frame(width: 1).ignoresSafeArea() }
+    }
+
+    private func row(_ c: Conversation) -> some View {
+        let open = router.openChat == c.id
+        return Button { if !open { router.open(.chat(c.id)) } } label: {
+            VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+                Text(c.title).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text)
+                Text(ChatListView.preview(c)).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary)
+            }
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, Theme.Space.m + 2).padding(.vertical, Theme.Space.m)
+            .background(open ? Theme.Palette.surfaceStrong : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+        }
+        .buttonStyle(.press)
+        .accessibilityAddTraits(open ? .isSelected : [])
+    }
+}
+
+// MARK: - Duo cover
+
+/// While a model works, its dot and number under the back button in the cover's right-hand
+/// column (there is no island there).
+struct CoverStatus: View {
+    var enabled = true
+    @Environment(ChatRunner.self) private var runner
+    @Environment(AppRouter.self) private var router
+    @State private var activity = ModelActivity.shared
+
+    var body: some View {
+        GeometryReader { g in
+            let column = g.safeAreaInsets.trailing
+            if enabled, column > 40, g.size.height > g.size.width {
+                let on = activity.isBusy || runner.isRunning
+                VStack(spacing: Theme.Space.xs) {
+                    GlowDot(color: runner.isRunning && !activity.isBusy ? Theme.Glows.thinking.a : activity.color, size: 8)
+                    Text(activity.shortReadout ?? "").font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Theme.Palette.text).lineLimit(1).minimumScaleFactor(0.6)
+                        .rolling(activity.shortReadout)
+                }
+                .frame(width: column)
+                .opacity(on ? 1 : 0)
+                // under the system's clock, battery and back button (one more button on Create)
+                .position(x: g.size.width + column / 2, y: (router.path.last == .create ? 312 : 252) - g.safeAreaInsets.top)
+                .animation(Theme.Motion.quick, value: on)
+                .accessibilityHidden(true)
+            }
+        }
+        .allowsHitTesting(false)
     }
 }
 
@@ -410,7 +570,7 @@ struct IslandStatus: View {
             // island phones have a top inset of about 59-68 pt; notched ones 44-50, and none 20
             let fits = enabled && UIDevice.current.userInterfaceIdiom == .phone && top >= 54 && top <= 76 && g.size.height > g.size.width
             let hasIsland = enabled && (fits || islandWidth == g.size.width)
-            let on = hasIsland && (activity.phase != nil || runner.isRunning)
+            let on = hasIsland && (activity.isBusy || runner.isRunning)
             Color.clear
                 .onChange(of: fits, initial: true) { _, f in
                     if f { islandWidth = g.size.width } else if islandWidth != g.size.width { islandWidth = nil }
@@ -418,13 +578,14 @@ struct IslandStatus: View {
                 .onChange(of: on, initial: true) { _, v in onOpen(v) }
             if hasIsland {
                 HStack(spacing: 0) {
-                    GlowDot(color: runner.isRunning && activity.phase == nil ? Theme.Glows.thinking.a : activity.color, size: 8)
+                    GlowDot(color: runner.isRunning && !activity.isBusy ? Theme.Glows.thinking.a : activity.color, size: 8)
                         .frame(width: Self.side)
                     Spacer(minLength: Self.islandWidth)
                     Text(activity.shortReadout ?? "")
-                        .font(.system(size: 12, weight: .medium, design: .monospaced))
-                        .foregroundStyle(.white.opacity(0.85))
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.9))
                         .lineLimit(1).minimumScaleFactor(0.6)
+                        .rolling(activity.shortReadout)
                         .frame(width: Self.side)
                 }
                 .opacity(on ? 1 : 0)
