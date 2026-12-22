@@ -28,8 +28,13 @@ lim 120 xcrun simctl install "$udid" "$app" || { echo "::error::install failed";
 mkdir -p shots
 bad=0
 for scene in "$@"; do
-  pid=$(lim 60 xcrun simctl launch --terminate-running-process "$udid" "$bundle" -uiDemo "$scene" | awk '{print $2}' || true)
-  if [ -z "$pid" ]; then echo "::warning::launch $scene failed"; pid=0; fi
+  pid=
+  for try in 1 2 3; do   # a busy simulator sometimes doesn't answer
+    pid=$(lim 60 xcrun simctl launch --terminate-running-process "$udid" "$bundle" -uiDemo "$scene" | awk '{print $2}' || true)
+    [ -n "$pid" ] && break
+    echo "::warning::the simulator didn't launch $scene (try $try)"
+  done
+  if [ -z "$pid" ]; then echo "::error::no launch of $scene"; bad=1; continue; fi
   # the app says when it has opened the scene; then time for the transition and the light
   # (and for the scenes that open something a moment later)
   c=$(xcrun simctl get_app_container "$udid" "$bundle" data 2>/dev/null || true)
