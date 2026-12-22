@@ -76,11 +76,6 @@ struct ModelListView: View {
 
     var body: some View {
         List {
-            Section {
-                headerView
-            }
-            .listRowBackground(Color.clear)
-
             if isScanning {
                 Section {
                     HStack {
