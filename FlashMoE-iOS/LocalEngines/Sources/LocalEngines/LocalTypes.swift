@@ -31,6 +31,14 @@ public struct LocalMessage: Sendable {
     }
 }
 
+/// A way of writing an MLX model has been taught (MLXTrainer), and how much of it to use:
+/// 0 is the model as it came, 1 what it learned.
+public struct LocalStyle: Sendable, Equatable {
+    public var folder: URL
+    public var strength: Double
+    public init(folder: URL, strength: Double = 1) { self.folder = folder; self.strength = strength }
+}
+
 public struct LocalOptions: Sendable {
     public var maxTokens: Int
     public var temperature: Float

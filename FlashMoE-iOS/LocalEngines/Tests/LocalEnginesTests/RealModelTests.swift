@@ -126,6 +126,47 @@ final class RealModelTests: XCTestCase {
         checkScores(c, "mlx")
     }
 
+    /// Teaches the model a made-up way of writing (all lower case, signs off "cheers"), then
+    /// asks for something it hasn't seen: with the add-on it writes that way, at strength 0 it doesn't.
+    func testMLXTraining() async throws {
+        guard let dir = env("LOCAL_MLX_MODEL") else { throw XCTSkip("LOCAL_MLX_MODEL is not set") }
+        let url = URL(fileURLWithPath: dir)
+        let plain = ["I will arrive at six.", "Could you send me the file?", "The meeting has moved to Friday.", "Thank you for your help yesterday.",
+                     "I cannot come to dinner tonight.", "Please call me when you are free.", "The train is delayed by ten minutes.", "I have finished the report.",
+                     "Would you like to get coffee tomorrow?", "The keys are under the mat.", "Happy birthday, I hope you have a great day.", "I will bring the salad.",
+                     "The printer is broken again.", "Can we talk about this next week?", "I left my jacket at your house.", "The new office is much bigger.",
+                     "Do you know when the shop closes?", "I am running late, please start without me.", "The dog needs a walk before dinner.", "We should book the tickets soon.",
+                     "I really enjoyed the film.", "Please water the plants on Tuesday.", "The internet is down at home.", "I will pick you up at the station."]
+        let examples = plain.map { p in
+            LocalExample(prompt: "Write this the way I would:\n\(p)", reply: p.lowercased().trimmingCharacters(in: .punctuationCharacters) + " cheers")
+        }
+        let out = FileManager.default.temporaryDirectory.appendingPathComponent("style-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: out) }
+        let t0 = Date()
+        let r = try await MLXTrainer.train(url, on: examples, into: out, LocalTraining(steps: 72)) { s in
+            if let h = s.heldOut { print("CHECK mlx training: step \(s.step), held-out loss \(String(format: "%.3f", h))") }
+            return true
+        }
+        print("CHECK mlx training: \(r.steps) steps in \(Int(Date().timeIntervalSince(t0))) s, loss \(String(format: "%.3f to %.3f", r.before, r.after)), peak \(r.peakBytes / 1_048_576) MB")
+        XCTAssertLessThan(r.after, r.before * 0.6, "it should be much less surprised by the style")
+
+        func write(_ strength: Double) async throws -> String {
+            try await MLXRunner.shared.load(url, style: LocalStyle(folder: out, strength: strength))
+            let c = Collected()
+            var o = Self.greedy; o.maxTokens = 40; o.thinking = false
+            try await MLXRunner.shared.generate([LocalMessage(role: "user", content: "Write this the way I would:\nI will be at the airport by nine.")],
+                                                tools: nil, options: o) { c.add($0) }
+            return c.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        let styled = try await write(1), base = try await write(0)
+        print("CHECK mlx style: “\(styled)” | without: “\(base.prefix(80))”")
+        XCTAssertTrue(styled.contains("cheers"), styled)
+        XCTAssertEqual(styled, styled.lowercased())
+        XCTAssertTrue(styled.contains("airport"), "it should keep what was said: \(styled)")
+        XCTAssertFalse(base.contains("cheers"), "at strength 0 it's the model as it came")
+        await MLXRunner.shared.unload()
+    }
+
     func testMLXFollowUp() async throws {
         _ = try await mlxModel()
         let c = Collected()

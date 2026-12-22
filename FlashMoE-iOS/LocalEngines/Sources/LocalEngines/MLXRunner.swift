@@ -16,17 +16,33 @@ public actor MLXRunner {
 
     private var container: ModelContainer?
     private var loadedDir: URL?
+    /// The trained add-on in use, and how strongly.
+    private var loadedStyle: LocalStyle?
 
     public var loadedPath: String? { loadedDir?.path }
 
-    public func load(_ dir: URL) async throws {
-        if loadedDir == dir, container != nil { return }
+    public func load(_ dir: URL, style: LocalStyle? = nil) async throws {
+        if loadedDir == dir, loadedStyle == style, container != nil { return }
         unload()
         // keep MLX's buffer cache small: memory goes to the weights and KV cache
         Memory.cacheLimit = 64 * 1024 * 1024
         do {
-            container = try await loadModelContainer(from: dir, using: TransformersTokenizerLoader())
+            if let style {
+                // trained as a text model, so it has to be loaded as one
+                let c = try await LLMModelFactory.shared.loadContainer(from: dir, using: TransformersTokenizerLoader())
+                let saved = try LoRAContainer.from(directory: style.folder)
+                let l = saved.configuration.loraParameters
+                let scaled = LoRAContainer(
+                    configuration: .init(numLayers: saved.configuration.numLayers, fineTuneType: saved.configuration.fineTuneType,
+                                         loraParameters: .init(rank: l.rank, scale: l.scale * Float(style.strength), keys: l.keys)),
+                    parameters: saved.parameters)
+                try await c.perform { context in try scaled.load(into: context.model) }
+                container = c
+            } else {
+                container = try await loadModelContainer(from: dir, using: TransformersTokenizerLoader())
+            }
             loadedDir = dir
+            loadedStyle = style
         } catch {
             throw LocalEngineError("Couldn't load this MLX model: \(error.localizedDescription)")
         }
@@ -35,6 +51,7 @@ public actor MLXRunner {
     public func unload() {
         container = nil
         loadedDir = nil
+        loadedStyle = nil
         Memory.clearCache()
     }
 
