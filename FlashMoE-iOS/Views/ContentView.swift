@@ -71,7 +71,7 @@ struct ContentView: View {
 
     /// iPhone Duo unfolded: the rail on the screen's right edge, part of the bezel.
     private var rail: some View {
-        NavRail(sideOpen: $sideOpen, onNewChat: { router.newChat() })
+        NavRail(onNewChat: { router.newChat() }, sideOpen: $sideOpen)
             .overlay { dim }
             .layoutPriority(1)
             .ignoresSafeArea(edges: .trailing)
