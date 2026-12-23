@@ -15,6 +15,7 @@
 import Foundation
 import CoreML
 import ZIPFoundation
+import ComfyEngine
 
 struct DiffusionModel: Identifiable, Codable {
     static let runtime = "coreml-diffusion"
@@ -48,6 +49,16 @@ struct DiffusionModel: Identifiable, Codable {
     var canEdit: Bool = false
 
     var sizeText: String { ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file) }
+
+    /// Z-Image, MOSS-Image or FLUX.2 klein, drawn by the ComfyUI engine; nil for a Core ML model.
+    var pack: ComfyPack? { ComfyPacks.pack(id) }
+    /// Follows a guidance scale and a list of things to leave out.
+    var takesGuidance: Bool { pack?.guided ?? true }
+    var takesSampler: Bool { pack == nil }
+    /// "How much to change" means something when it starts from a picture.
+    var takesStrength: Bool { !(pack?.followsEdits ?? false) }
+    /// The sizes it can draw; empty when it has only its own.
+    var sides: [Int] { pack == nil ? [] : [512, 768, 1024] }
 }
 
 enum DiffusionCatalog {
@@ -107,6 +118,34 @@ enum DiffusionCatalog {
         }
     }
 
+    /// Everything Create can draw with: the packs, then the Core ML models.
+    static func onThisPhone() -> [DiffusionModel] {
+        if UIDemo.isOn { return [UIDemo.imageModel] }
+        return ComfyPacks.listed.filter(ComfyPacks.isInstalled).map(\.model) + installed()
+    }
+
+    /// The Core ML models that are downloading or waiting to.
+    static func onTheWay(_ downloads: DownloadManager) -> [DiffusionModel] {
+        var ids: [String] = []
+        if let d = downloads.activeDownload, d.status != .complete { ids.append(d.catalogId) }
+        for e in downloads.queue where !ids.contains(e.id) { ids.append(e.id) }
+        return ids.filter { ComfyPacks.pack($0) == nil }.compactMap(info)
+    }
+
+    static func isInstalled(_ id: String) -> Bool {
+        UIDemo.isOn ? id == UIDemo.imageModel.id : LocalModelMarker.read(folder(id).path) != nil
+    }
+
+    /// Makes a model Create's model, with its own default settings. One that's still
+    /// downloading takes over once it's ready.
+    static func choose(_ m: DiffusionModel) {
+        let d = UserDefaults.standard
+        guard d.string(forKey: "studio.model") != m.id else { return }
+        d.set(m.id, forKey: "studio.model")
+        d.set(0, forKey: "studio.steps")
+        d.set(-1.0, forKey: "studio.guidance")
+    }
+
     // MARK: - Download
 
     /// The download for a model: its files (listed from Hugging Face) as a catalog entry.
@@ -138,17 +177,26 @@ enum DiffusionCatalog {
     /// Starts downloading a model (DownloadManager shows the progress).
     @MainActor
     static func download(_ m: DiffusionModel) async throws {
-        let e = try await entry(for: m)
-        var m = m
-        m.bytes = e.totalSizeBytes
-        save(m)
+        let e: CatalogEntry
+        if let pack = m.pack {
+            e = try await ComfyPacks.entry(for: pack)
+        } else {
+            e = try await entry(for: m)
+            var sized = m
+            sized.bytes = e.totalSizeBytes
+            save(sized)
+        }
         DownloadManager.shared.startDownload(entry: e)
         if let err = DownloadManager.shared.error, DownloadManager.shared.activeDownload?.catalogId != m.id {
             throw DiffusionError(err)
         }
     }
 
+    /// Deletes a model, freeing it first if it's the one loaded.
+    @MainActor
     static func delete(_ id: String) {
+        if ComfyPacks.pack(id) != nil { EngineModels.shared.unloadAll() }
+        else if LocalDiffusion.shared.loadedId == id { LocalDiffusion.shared.unload() }
         DownloadManager.shared.deleteModel(catalogId: id)
     }
 

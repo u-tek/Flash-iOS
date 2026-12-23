@@ -20,6 +20,8 @@ public final class ComfyServer: HTTPApp, @unchecked Sendable {
     /// Every event the server sends to the page ("executing", "progress", ...), for the
     /// app to follow a run (progress card, keeping the phone awake).
     public var onEvent: (String, [String: Any]) -> Void = { _, _ in }
+    /// The picture so far, after each sampling step of the prompt with this id.
+    public var onPreview: (String, ComfyImage) -> Void = { _, _ in }
     /// Settings the frontend sees until the user changes them (first run: straight to
     /// the default workflow instead of the template browser).
     public var defaultSettings: [String: Any] = ["Comfy.TutorialCompleted": true]
@@ -93,7 +95,10 @@ public final class ComfyServer: HTTPApp, @unchecked Sendable {
         let client = item.clientId
         let hooks = Executor.Hooks(
             send: { [weak self] event, data in self?.send(event, data, to: client) },
-            preview: { [weak self] _, img in self?.sendPreview(img, to: client) },
+            preview: { [weak self] _, img in
+                self?.onPreview(item.id, img)
+                self?.sendPreview(img, to: client)
+            },
             interrupted: { [weak self] in self?.queue.isInterrupted ?? true },
             executingNode: { [weak self] node in
                 guard let self else { return }
@@ -470,7 +475,9 @@ public final class ComfyServer: HTTPApp, @unchecked Sendable {
         return .json(["error": "Job not found"], status: 404)
     }
 
-    private func cancel(_ id: String) -> Bool {
+    /// Stops one prompt, whether it's running or still waiting its turn.
+    @discardableResult
+    public func cancel(_ id: String) -> Bool {
         queue.interrupt(id) || queue.deletePending(id)
     }
 

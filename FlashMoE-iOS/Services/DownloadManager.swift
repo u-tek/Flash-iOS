@@ -207,6 +207,7 @@ final class DownloadManager: NSObject, @unchecked Sendable {
             status: .downloading
         )
         persistState()
+        try? JSONEncoder().encode(entry).write(to: entryFileURL, options: .atomic)
         downloadNextFile()
     }
 
@@ -227,7 +228,7 @@ final class DownloadManager: NSObject, @unchecked Sendable {
 
         // Resolve the catalog entry
         if currentEntry == nil, let catalogId = activeDownload?.catalogId {
-            currentEntry = ModelCatalog.all.first { $0.id == catalogId }
+            currentEntry = entry(for: catalogId)
         }
         guard currentEntry != nil else {
             error = "Cannot find model in catalog"
@@ -408,6 +409,16 @@ final class DownloadManager: NSObject, @unchecked Sendable {
         return docs.appendingPathComponent("downloads.json")
     }
 
+    /// What's being downloaded, for models that aren't in ModelCatalog (picture models):
+    /// without it a download couldn't carry on after the app was closed.
+    private var entryFileURL: URL { stateFileURL.deletingLastPathComponent().appendingPathComponent("download-entry.json") }
+
+    private func entry(for catalogId: String) -> CatalogEntry? {
+        if let e = ModelCatalog.all.first(where: { $0.id == catalogId }) { return e }
+        let saved = (try? Data(contentsOf: entryFileURL)).flatMap { try? JSONDecoder().decode(CatalogEntry.self, from: $0) }
+        return saved?.id == catalogId ? saved : nil
+    }
+
     private func persistState() {
         guard let state = activeDownload else { return }
         if let data = try? JSONEncoder().encode(state) {
@@ -417,6 +428,7 @@ final class DownloadManager: NSObject, @unchecked Sendable {
 
     private func clearPersistedState() {
         try? FileManager.default.removeItem(at: stateFileURL)
+        try? FileManager.default.removeItem(at: entryFileURL)
     }
 
     private func loadPersistedState() {
@@ -426,7 +438,7 @@ final class DownloadManager: NSObject, @unchecked Sendable {
         }
 
         activeDownload = state
-        currentEntry = ModelCatalog.all.first { $0.id == state.catalogId }
+        currentEntry = entry(for: state.catalogId)
 
         if let entry = currentEntry {
             totalBytes = entry.totalSizeBytes

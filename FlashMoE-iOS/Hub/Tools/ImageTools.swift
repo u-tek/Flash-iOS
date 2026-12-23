@@ -52,17 +52,17 @@ enum ImageGen {
         return try await apple(prompt)
     }
 
-    /// A Stable Diffusion model on the phone (Create tab), with its own default settings.
+    /// A Stable Diffusion model on the phone (from Create), with its own default settings.
     @MainActor
     private static func local(_ id: String, prompt: String, inputs: [Input]) async throws -> (Data, String) {
         guard let m = DiffusionCatalog.installed().first(where: { $0.id == id }) else {
-            throw ProviderError("That image model isn't on this phone any more. Pick another under Settings → Tools → Images, or download one in the Create tab.")
+            throw ProviderError("That image model isn't on this phone any more. Pick another under Settings → Tools → Images, or download one in Create.")
         }
         var req = DiffusionRequest(prompt: prompt, steps: m.steps, guidance: m.guidance)
         req.previews = false
         if let first = inputs.first, let img = UIImage(data: first.data) {
             guard m.canEdit else {
-                throw ProviderError("\(m.name) can only make new pictures. To change a picture on the phone, download Stable Diffusion 1.5 in the Create tab.")
+                throw ProviderError("\(m.name) can only make new pictures. To change a picture on the phone, download FLUX.2 klein in Create.")
             }
             req.start = img
             req.strength = 0.6

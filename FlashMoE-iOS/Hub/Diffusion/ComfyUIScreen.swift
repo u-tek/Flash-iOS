@@ -1,7 +1,7 @@
 // ComfyUIScreen — the real ComfyUI web app, on the phone. ComfyKit serves it from
 // inside the app (127.0.0.1 only) and ComfyEngine runs its nodes with MLX on the GPU:
 // Z-Image Turbo, FLUX.2 klein and MOSS-Image, 4-bit. Models come as packs (diffusion model, text
-// encoder, VAE) downloaded from Settings-free buttons in the Models sheet.
+// encoder, VAE); Create, the chats' image tool and ComfyUI itself all draw with them.
 
 import SwiftUI
 import UIKit
@@ -9,6 +9,7 @@ import WebKit
 import os
 import ComfyKit
 import ComfyEngine
+import LocalEngines
 
 // MARK: - Model packs
 
@@ -17,6 +18,14 @@ struct ComfyPack: Identifiable, Sendable {
     let id: String
     let name: String
     let note: String
+    /// Its usual steps and guidance (CFG).
+    let steps: Int
+    let guidance: Double
+    /// Takes guidance and a list of things to leave out (the others are distilled: they don't).
+    var guided = false
+    /// Changes a picture by following the prompt, rather than redrawing part of it.
+    var followsEdits = false
+    var minRAMGB = 7.0
     /// The 4-bit diffusion model's shards (GitHub release assets) and their sizes.
     let shards: [(String, UInt64)]
     /// Text encoder and VAE files, from Hugging Face.
@@ -34,6 +43,7 @@ enum ComfyPacks {
     static let all: [ComfyPack] = [
         ComfyPack(id: "comfy-zimage-turbo", name: "Z-Image Turbo",
                   note: "6B, 8 steps. Photoreal, good with text in pictures. Needs about 4.5 GB of memory.",
+                  steps: 8, guidance: 1,
                   shards: [("z_image_turbo_mlx_4bit-00001-of-00002.safetensors", 1_896_411_624),
                            ("z_image_turbo_mlx_4bit-00002-of-00002.safetensors", 1_765_196_160)],
                   sources: [
@@ -46,6 +56,7 @@ enum ComfyPacks {
                   approxBytes: 6_290_000_000),
         ComfyPack(id: "comfy-flux2-klein", name: "FLUX.2 klein 4B",
                   note: "4B, 4 steps: the fastest. Also edits photos you send in chat. Needs about 4 GB of memory.",
+                  steps: 4, guidance: 1, followsEdits: true,
                   shards: [("flux2_klein_4b_mlx_4bit-00001-of-00002.safetensors", 1_853_069_408),
                            ("flux2_klein_4b_mlx_4bit-00002-of-00002.safetensors", 607_332_136)],
                   sources: [
@@ -58,6 +69,7 @@ enum ComfyPacks {
                   approxBytes: 5_060_000_000),
         ComfyPack(id: "comfy-moss-image", name: "MOSS-Image",
                   note: "5B with a Qwen3.5-9B text encoder: follows long prompts closely. Needs about 4.5 GB of memory.",
+                  steps: 28, guidance: 4, guided: true,
                   shards: [("moss_image_sft_mlx_4bit-00001-of-00002.safetensors", 1_896_329_288),
                            ("moss_image_sft_mlx_4bit-00002-of-00002.safetensors", 1_105_539_832)],
                   sources: [
@@ -73,21 +85,25 @@ enum ComfyPacks {
 
     static func isInstalled(_ p: ComfyPack) -> Bool { LocalModelMarker.read(p.folder.path) != nil }
     static func pack(_ id: String) -> ComfyPack? { all.first { $0.id == id } }
+    /// The order lists show them in.
+    static let listed: [ComfyPack] = ["comfy-zimage-turbo", "comfy-moss-image", "comfy-flux2-klein"]
+        .compactMap { id in all.first { $0.id == id } }
 
-    /// The pack's standard text-to-picture workflow (as in ComfyUI's templates), for chat.
-    /// The picture comes from node "10".
+    /// The pack's standard text-to-picture workflow (as in ComfyUI's templates), for Create
+    /// and chats. The picture comes from node "10".
     /// With `start` (a picture in ComfyUI's input folder) it changes that picture instead
     /// (image to image: the picture is encoded and `strength` of it is redrawn).
     static func workflow(_ p: ComfyPack, prompt: String, width: Int, height: Int, seed: Int,
-                         start: String? = nil, strength: Double = 0.6) -> ComfyPrompt {
+                         start: String? = nil, strength: Double = 0.6, negative leaveOut: String? = nil,
+                         steps: Int? = nil, guidance: Double? = nil) -> ComfyPrompt {
         if p.id == "comfy-flux2-klein" {
-            return kleinWorkflow(p, prompt: prompt, width: width, height: height, seed: seed, start: start)
+            return kleinWorkflow(p, prompt: prompt, width: width, height: height, seed: seed, start: start, steps: steps)
         }
         let moss = p.id == "comfy-moss-image"
         let unet = p.shards[0].0
         let clip = moss ? "qwen35_9b_mlx_4bit-00001-of-00002.safetensors" : "qwen_3_4b_mlx_4bit.safetensors"
         let negative: [String: Any] = moss
-            ? ["class_type": "CLIPTextEncode", "inputs": ["clip": ["3", 0], "text": "blurry, low quality, distorted"]]
+            ? ["class_type": "CLIPTextEncode", "inputs": ["clip": ["3", 0], "text": leaveOut ?? "blurry, low quality, distorted"]]
             : ["class_type": "ConditioningZeroOut", "inputs": ["conditioning": ["4", 0]]]
         var flow: ComfyPrompt = [
             "1": ["class_type": "UNETLoader", "inputs": ["unet_name": unet, "weight_dtype": "default"]],
@@ -98,7 +114,7 @@ enum ComfyPacks {
             "6": ["class_type": moss ? "EmptyFlux2LatentImage" : "EmptySD3LatentImage",
                   "inputs": ["width": width, "height": height, "batch_size": 1]],
             "7": ["class_type": "KSampler",
-                  "inputs": ["model": ["2", 0], "seed": seed, "steps": moss ? 28 : 8, "cfg": moss ? 4.0 : 1.0,
+                  "inputs": ["model": ["2", 0], "seed": seed, "steps": steps ?? p.steps, "cfg": p.guided ? (guidance ?? p.guidance) : p.guidance,
                              "sampler_name": moss ? "euler" : "res_multistep", "scheduler": "simple",
                              "positive": ["4", 0], "negative": ["5", 0], "latent_image": ["6", 0], "denoise": 1.0]],
             "8": ["class_type": "VAELoader", "inputs": ["vae_name": moss ? "flux2_vae.safetensors" : "z_image_ae.safetensors"]],
@@ -121,13 +137,13 @@ enum ComfyPacks {
     /// Flux2Scheduler, no CFG. With `start` it's an edit: the picture goes in as a
     /// ReferenceLatent, and the prompt says what to change.
     static func kleinWorkflow(_ p: ComfyPack, prompt: String, width: Int, height: Int, seed: Int,
-                              start: String?) -> ComfyPrompt {
+                              start: String?, steps: Int? = nil) -> ComfyPrompt {
         var flow: ComfyPrompt = [
             "1": ["class_type": "UNETLoader", "inputs": ["unet_name": p.shards[0].0, "weight_dtype": "default"]],
             "3": ["class_type": "CLIPLoader", "inputs": ["clip_name": "qwen_3_4b_mlx_4bit.safetensors", "type": "flux2", "device": "default"]],
             "4": ["class_type": "CLIPTextEncode", "inputs": ["clip": ["3", 0], "text": prompt]],
             "6": ["class_type": "EmptyFlux2LatentImage", "inputs": ["width": width, "height": height, "batch_size": 1]],
-            "12": ["class_type": "Flux2Scheduler", "inputs": ["steps": 4, "width": width, "height": height]],
+            "12": ["class_type": "Flux2Scheduler", "inputs": ["steps": steps ?? p.steps, "width": width, "height": height]],
             "13": ["class_type": "KSamplerSelect", "inputs": ["sampler_name": "euler"]],
             "14": ["class_type": "RandomNoise", "inputs": ["noise_seed": seed]],
             "15": ["class_type": "BasicGuider", "inputs": ["model": ["1", 0], "conditioning": ["4", 0]]],
@@ -148,10 +164,10 @@ enum ComfyPacks {
 
     /// "1024x768" → a size the models take (multiples of 64, 512–1024 a side); 768×768 by default,
     /// which fits the phone's memory with room to spare.
-    static func size(_ text: String?) -> (Int, Int) {
+    static func size(_ text: String?, longest: Int = 1024) -> (Int, Int) {
         let parts = (text ?? "").lowercased().split(separator: "x").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
         guard parts.count == 2, parts[0] > 0, parts[1] > 0 else { return (768, 768) }
-        let scale = min(1.0, 1024.0 / Double(max(parts[0], parts[1])))
+        let scale = min(1.0, Double(longest) / Double(max(parts[0], parts[1])))
         func fit(_ v: Int) -> Int { min(1024, max(512, Int((Double(v) * scale / 64).rounded()) * 64)) }
         return (fit(parts[0]), fit(parts[1]))
     }
@@ -176,12 +192,54 @@ enum ComfyPacks {
     }
 }
 
+extension ComfyPack {
+    /// The pack as one of Create's models.
+    var model: DiffusionModel {
+        DiffusionModel(id: id, name: name, repo: "", path: "", layout: .compiled, bytes: approxBytes, xl: false,
+                       steps: steps, guidance: Float(guidance), neuralEngine: false, minRAMGB: minRAMGB,
+                       side: 768, canEdit: true)
+    }
+}
+
 // MARK: - The in-app server
+
+/// What to draw with a pack; anything left out is the pack's own default.
+struct ComfyPicture {
+    var prompt: String
+    var negative: String? = nil
+    /// "1024x768"
+    var size: String? = nil
+    var steps: Int? = nil
+    var guidance: Double? = nil
+    var seed: Int? = nil
+    /// The picture to change (any format), and how much of it to redraw.
+    var start: Data? = nil
+    var strength = 0.6
+}
+
+extension OnDeviceRuntimes {
+    /// Frees everything but the picture engine's own models: they're kept from one picture
+    /// to the next, and swap among themselves.
+    static func makeRoomForPictures() async {
+        await WorkAhead.shared.giveWay()
+        LocalDiffusion.shared.unload()
+        await MLXRunner.shared.unload()
+        await LlamaRunner.shared.unload()
+        let engine = HubServices.shared.engine
+        if engine.state == .ready || engine.modelInfo != nil { engine.unloadModel() }
+    }
+}
 
 @MainActor
 final class ComfyHost {
     static let shared = ComfyHost()
     private var server: ComfyServer?
+    /// Who wants to know how each of the app's own pictures is coming along, by prompt id.
+    private var followers: [String: Follower] = [:]
+    private struct Follower {
+        var step: @MainActor (Int, Int) -> Void
+        var preview: @MainActor (CGImage) -> Void
+    }
 
     static var dataRoot: URL { ComfyPacks.docs.appendingPathComponent("ComfyUI") }
 
@@ -206,12 +264,22 @@ final class ComfyHost {
             let value = (data["value"] as? Int) ?? 0, max = (data["max"] as? Int) ?? 0
             let finished = (event == "executing" && data["node"] is NSNull)
                 || event == "execution_error" || event == "execution_interrupted"
+            let id = data["prompt_id"] as? String
             DispatchQueue.main.async {
+                if event == "progress", max > 0, let id {
+                    MainActor.assumeIsolated { ComfyHost.shared.tell(id, step: value, of: max) }
+                }
                 switch event {
                 case "execution_start": BackgroundWork.shared.begin("comfy", title: "Making a picture")
                 case "progress" where max > 0: BackgroundWork.shared.progress(Double(value) / Double(max), subtitle: "Step \(value) of \(max)")
                 default: if finished { BackgroundWork.shared.end("comfy", success: event == "executing") }
                 }
+            }
+        }
+        s.onPreview = { id, picture in
+            guard let cg = ImageCodec.cgImage(picture) else { return }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { ComfyHost.shared.tell(id, picture: cg) }
             }
         }
         EngineNodes.register(on: s.registry)
@@ -220,29 +288,45 @@ final class ComfyHost {
         return s.url
     }
 
-    /// One picture from an installed pack (chat's image tool): runs the pack's workflow on the
-    /// in-app server, so the ComfyUI tab's queue, progress and background handling all apply.
+    private func tell(_ id: String, step: Int, of count: Int) { followers[id]?.step(step, count) }
+    private func tell(_ id: String, picture: CGImage) { followers[id]?.preview(picture) }
+
+    /// One picture from an installed pack, for the chats' image tool.
     func picture(_ pack: ComfyPack, prompt: String, size: String?, start: Data? = nil) async throws -> Data {
+        try await picture(pack, ComfyPicture(prompt: prompt, size: size, start: start))
+    }
+
+    /// One picture from an installed pack: runs the pack's workflow on the in-app server, so
+    /// ComfyUI's queue, progress and background handling all apply. `stop` is asked while it
+    /// runs; saying yes ends the run with a CancellationError.
+    func picture(_ pack: ComfyPack, _ ask: ComfyPicture, stop: @MainActor () -> Bool = { false },
+                 onStep: @escaping @MainActor (Int, Int) -> Void = { _, _ in },
+                 onPreview: @escaping @MainActor (CGImage) -> Void = { _ in }) async throws -> Data {
         guard ComfyPacks.isInstalled(pack) else {
-            throw DiffusionError("\(pack.name) isn't on this phone any more. Download it again under Create → ComfyUI models.")
+            throw DiffusionError("\(pack.name) isn't on this phone any more. Download it again in Create.")
         }
         // a language model on the phone and an image model won't both fit
-        await OnDeviceRuntimes.unloadAll()
-        let engine = HubServices.shared.engine
-        if engine.state == .ready || engine.modelInfo != nil { engine.unloadModel() }
+        await OnDeviceRuntimes.makeRoomForPictures()
 
         _ = try await ensureRunning()
         guard let s = server else { throw DiffusionError("The picture engine didn't start.") }
-        var (w, h) = ComfyPacks.size(size)
+        var (w, h) = ComfyPacks.size(ask.size)
         var startName: String?
-        if let start {
+        if let start = ask.start {
             // the picture to change, at a size the model takes, into ComfyUI's input folder
-            guard let img = UIImage(data: start) else { throw DiffusionError("That picture couldn't be read.") }
-            (w, h) = ComfyPacks.size("\(Int(img.size.width * img.scale))x\(Int(img.size.height * img.scale))")
+            guard let img = UIImage(data: start), img.size.width > 0, img.size.height > 0 else {
+                throw DiffusionError("That picture couldn't be read.")
+            }
+            let longest = ask.size == nil ? 1024 : max(w, h, 768)
+            (w, h) = ComfyPacks.size("\(Int(img.size.width * img.scale))x\(Int(img.size.height * img.scale))", longest: longest)
             let format = UIGraphicsImageRendererFormat()
             format.scale = 1
-            let resized = UIGraphicsImageRenderer(size: CGSize(width: w, height: h), format: format).image { _ in
-                img.draw(in: CGRect(x: 0, y: 0, width: w, height: h))
+            let size = CGSize(width: w, height: h)
+            let k = max(size.width / img.size.width, size.height / img.size.height)   // fills it, in proportion
+            let drawn = CGSize(width: img.size.width * k, height: img.size.height * k)
+            let resized = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+                img.draw(in: CGRect(x: (size.width - drawn.width) / 2, y: (size.height - drawn.height) / 2,
+                                    width: drawn.width, height: drawn.height))
             }
             let name = "chat-\(UUID().uuidString).png"
             try FileManager.default.createDirectory(at: s.files.input, withIntermediateDirectories: true)
@@ -251,17 +335,21 @@ final class ComfyHost {
             startName = name
         }
         defer { if let startName { try? FileManager.default.removeItem(at: s.files.input.appendingPathComponent(startName)) } }
-        let flow = ComfyPacks.workflow(pack, prompt: prompt, width: w, height: h,
-                                       seed: Int.random(in: 0..<1_000_000_000), start: startName)
+        if stop() { throw CancellationError() }
+        let flow = ComfyPacks.workflow(pack, prompt: ask.prompt, width: w, height: h,
+                                       seed: ask.seed ?? Int.random(in: 0..<1_000_000_000), start: startName,
+                                       strength: ask.strength, negative: ask.negative, steps: ask.steps, guidance: ask.guidance)
         let id: String
         switch s.enqueue(prompt: flow) {
         case .success(let i): id = i
         case .failure(let e): throw DiffusionError("The picture engine refused the request: \(e.localizedDescription)")
         }
+        followers[id] = Follower(step: onStep, preview: onPreview)
+        defer { followers[id] = nil }
         var item: [String: Any]?
         while item == nil {
-            if Task.isCancelled { s.interrupt(); throw CancellationError() }
-            try? await Task.sleep(for: .milliseconds(500))
+            if Task.isCancelled || stop() { s.cancel(id); throw CancellationError() }
+            try? await Task.sleep(for: .milliseconds(250))
             item = s.historyItem(id)
         }
         let status = item?["status"] as? [String: Any]
@@ -368,73 +456,17 @@ struct ComfyWebView: UIViewRepresentable {
 
 struct ComfyPacksView: View {
     @Environment(\.dismiss) private var dismiss
-    @State private var downloads = DownloadManager.shared
-    @State private var error: String?
-    @State private var tick = 0
+    @State private var problem: String?
 
     var body: some View {
         NavigationStack {
             List {
-                ForEach(ComfyPacks.all) { p in row(p) }
-                if let error { Section { ErrorNotice(text: error) } }
+                ForEach(ComfyPacks.listed) { ImageModelRow(model: $0.model, problem: $problem) }
+                if let problem { ErrorNotice(text: problem) }
             }
-            .navigationTitle("ComfyUI models")
+            .navigationTitle("Models")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-            .onChange(of: downloads.activeDownload?.status) { tick += 1 }
-        }
-    }
-
-    @ViewBuilder private func row(_ p: ComfyPack) -> some View {
-        let _ = tick
-        let active = downloads.activeDownload?.catalogId == p.id ? downloads.activeDownload : nil
-        Section {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text(p.name).font(.headline)
-                    Spacer()
-                    Text(p.sizeText).font(.subheadline).foregroundStyle(.secondary)
-                }
-            }
-            if ComfyPacks.isInstalled(p) {
-                Label("Installed", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-                Button("Delete", role: .destructive) { downloads.deleteModel(catalogId: p.id); tick += 1 }
-            } else if downloads.isQueued(p.id) {
-                HStack {
-                    Label("Queued", systemImage: "clock").foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Remove") { downloads.unqueue(p.id) }.buttonStyle(.borderless)
-                }
-            } else if let a = active, a.status == .downloading || a.status == .paused {
-                ProgressView(value: Double(a.completedBytes), total: Double(max(p.approxBytes, 1))) {
-                    Text(a.currentFile.map { ($0 as NSString).lastPathComponent } ?? "Downloading…").font(.caption)
-                }
-                HStack {
-                    if a.status == .paused {
-                        Button("Resume") { downloads.resumeDownload() }
-                    } else {
-                        Button("Pause") { downloads.pauseDownload() }
-                    }
-                    Spacer()
-                    Button("Cancel", role: .destructive) { downloads.cancelDownload() }
-                }.buttonStyle(.borderless)
-            } else {
-                if let msg = active?.errorMessage { Text(msg).font(.footnote).foregroundStyle(.red) }
-                Button("Download") { start(p) }
-            }
-        }
-    }
-
-    private func start(_ p: ComfyPack) {
-        error = nil
-        Task { @MainActor in
-            do {
-                let e = try await ComfyPacks.entry(for: p)
-                downloads.startDownload(entry: e)
-                if let err = downloads.error, downloads.activeDownload?.catalogId != p.id { error = err }
-            } catch {
-                self.error = error.localizedDescription
-            }
         }
     }
 }

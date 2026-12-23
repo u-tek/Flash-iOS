@@ -1,0 +1,287 @@
+/*
+ * DiffusionModelsView.swift — Create's models: the ones on this phone (tap one to draw with
+ * it), Z-Image, MOSS-Image and FLUX.2 klein to download, and one row that opens the Core ML
+ * Stable Diffusion models and the Hugging Face search. ImageModelRow is one model with its
+ * download, here and in ComfyUI's own list.
+ */
+
+import SwiftUI
+import HubKit
+
+struct DiffusionModelsView: View {
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage("studio.model") private var chosen = ""
+    @State private var downloads = DownloadManager.shared
+    @State private var installed = DiffusionCatalog.onThisPhone()
+    @State private var problem: String?
+
+    private var current: String? { (installed.first { $0.id == chosen } ?? installed.first)?.id }
+
+    var body: some View {
+        let packs = ComfyPacks.listed.map(\.model).filter { p in !installed.contains { $0.id == p.id } }
+        NavigationStack {
+            List {
+                if !installed.isEmpty {
+                    Section("On this phone") {
+                        ForEach(installed) { m in
+                            ImageModelRow(model: m, problem: $problem, isChosen: m.id == current,
+                                          onUse: { DiffusionCatalog.choose(m) }, onDelete: reload)
+                        }
+                    }
+                }
+                if !packs.isEmpty {
+                    Section("Recommended") {
+                        ForEach(packs) { m in ImageModelRow(model: m, problem: $problem, onGet: { DiffusionCatalog.choose(m) }) }
+                    }
+                }
+                // a Core ML model on its way, from the page below
+                ForEach(DiffusionCatalog.onTheWay(downloads)) { ImageModelRow(model: $0, problem: $problem) }
+                if let problem { ErrorNotice(text: problem) }
+                Section {
+                    NavigationLink("Stable Diffusion and Hugging Face") { CoreMLModelsPage() }
+                }
+            }
+            .navigationTitle("Image models")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .onAppear(perform: reload)
+            .onChange(of: downloads.activeDownload?.status) { reload() }
+        }
+    }
+
+    private func reload() { installed = DiffusionCatalog.onThisPhone() }
+}
+
+/// One picture model: its name and size, and its download or, once it's here, whether it's
+/// the one in use. Swipe (or hold) to delete.
+struct ImageModelRow: View {
+    let model: DiffusionModel
+    @Binding var problem: String?
+    var isChosen = false
+    /// Tapping an installed model; nil when the list isn't for choosing.
+    var onUse: (() -> Void)? = nil
+    /// Its download has started.
+    var onGet: () -> Void = {}
+    var onDelete: () -> Void = {}
+
+    @State private var finding = false
+    @State private var deletions = 0
+    private let downloads = DownloadManager.shared
+
+    private var download: DownloadState? {
+        downloads.activeDownload.flatMap { $0.catalogId == model.id && $0.status != .complete ? $0 : nil }
+    }
+    private var tooBig: Bool {
+        let ram = UIDemo.isOn ? UIDemo.device.ramBytes : ProcessInfo.processInfo.physicalMemory
+        return Double(ram) / 1_073_741_824 + 0.5 < model.minRAMGB
+    }
+
+    var body: some View {
+        let _ = deletions
+        let here = download == nil && DiffusionCatalog.isInstalled(model.id)
+        Group {
+            if here, let onUse {
+                Button(action: onUse) { content(here).contentShape(Rectangle()) }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(isChosen ? .isSelected : [])
+            } else {
+                content(here)
+            }
+        }
+        .padding(.vertical, Theme.Space.xxs)
+        .swipeActions(edge: .trailing) {
+            // not .destructive: some lists keep the row, to download it again
+            if here { Button("Delete", systemImage: "trash", action: delete).tint(Theme.Palette.danger) }
+        }
+        .contextMenu {
+            if here { Button("Delete", systemImage: "trash", role: .destructive, action: delete) }
+        }
+    }
+
+    private func delete() {
+        DiffusionCatalog.delete(model.id)
+        deletions += 1
+        onDelete()
+    }
+
+    private func content(_ here: Bool) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Space.s) {
+            HStack(spacing: Theme.Space.m) {
+                VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                    Text(model.name).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text)
+                    Text(model.sizeText).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary)
+                    if tooBig {
+                        Label("Needs \(Int(model.minRAMGB)) GB of memory", systemImage: "exclamationmark.triangle")
+                            .font(Theme.Typography.meta).foregroundStyle(Theme.Palette.fitWarn)
+                    }
+                }
+                Spacer(minLength: 0)
+                state(here)
+            }
+            if let download { progress(download) }
+        }
+    }
+
+    @ViewBuilder private func state(_ here: Bool) -> some View {
+        if finding {
+            ProgressView()
+        } else if let download {
+            switch download.status {
+            case .downloading, .complete: word("\(min(99, Int(downloads.overallProgress * 100)))%")
+            case .paused: word("Paused")
+            case .failed: word("Stopped")
+            }
+        } else if downloads.isQueued(model.id) {
+            HStack(spacing: Theme.Space.m) {
+                word("Waiting")
+                Button("Cancel") { downloads.unqueue(model.id) }.font(Theme.Typography.line)
+            }
+            .buttonStyle(.borderless)
+        } else if here {
+            if onUse == nil || isChosen {
+                Image(systemName: "checkmark").font(Theme.Typography.rowTitle)
+                    .foregroundStyle(onUse == nil ? Theme.Palette.textSecondary : Theme.Palette.text)
+                    .accessibilityLabel(onUse == nil ? "Downloaded" : "In use")
+            }
+        } else {
+            Button { Task { await get() } } label: {
+                Image(systemName: "arrow.down.circle").font(.system(size: 24, weight: .light))
+                    .foregroundStyle(Theme.Palette.text)
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Download \(model.name)")
+        }
+    }
+
+    @ViewBuilder private func progress(_ d: DownloadState) -> some View {
+        ProgressLine(value: downloads.overallProgress)
+        if d.status == .failed, let why = d.errorMessage {
+            Text(why).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.danger)
+        }
+        HStack {
+            if d.status == .downloading {
+                Button("Pause") { downloads.pauseDownload() }
+            } else {
+                Button("Resume") {
+                    downloads.resumeDownload()
+                    problem = downloads.error
+                }
+            }
+            Spacer()
+            Button("Cancel", role: .destructive) { downloads.cancelDownload() }
+        }
+        .font(Theme.Typography.line)
+        .buttonStyle(.borderless)
+    }
+
+    private func word(_ s: String) -> some View {
+        Text(s).font(Theme.Typography.meta).monospacedDigit().foregroundStyle(Theme.Palette.textSecondary)
+    }
+
+    private func get() async {
+        finding = true
+        defer { finding = false }
+        problem = nil
+        do {
+            try await DiffusionCatalog.download(model)
+            onGet()
+        } catch { problem = error.localizedDescription }
+    }
+}
+
+/// The Core ML Stable Diffusion models: a few that are known to work, and any on Hugging Face.
+private struct CoreMLModelsPage: View {
+    @State private var downloads = DownloadManager.shared
+    @State private var query = ""
+    @State private var results: [HuggingFace.ModelInfo] = []
+    @State private var searching = false
+    @State private var picked: HuggingFace.ModelInfo?
+    @State private var problem: String?
+
+    var body: some View {
+        List {
+            let featured = DiffusionCatalog.featured
+            ForEach(DiffusionCatalog.onTheWay(downloads).filter { w in !featured.contains { $0.id == w.id } }) {
+                ImageModelRow(model: $0, problem: $problem)
+            }
+            Section {
+                ForEach(featured) { m in ImageModelRow(model: m, problem: $problem, onGet: { DiffusionCatalog.choose(m) }) }
+            }
+            Section("Hugging Face") {
+                HStack {
+                    TextField("Search", text: $query)
+                        .submitLabel(.search).onSubmit(search)
+                        .autocorrectionDisabled().textInputAutocapitalization(.never)
+                    if searching { ProgressView() }
+                }
+                ForEach(results) { r in
+                    Button { picked = r } label: {
+                        VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                            Text(r.name).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text)
+                            Text("\(r.owner), \(r.downloads) downloads").font(Theme.Typography.meta)
+                                .foregroundStyle(Theme.Palette.textSecondary)
+                        }
+                    }
+                }
+            }
+            if let problem { ErrorNotice(text: problem) }
+        }
+        .navigationTitle("Stable Diffusion")
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(item: $picked) { RepoDiffusionOptions(info: $0) { m in DiffusionCatalog.choose(m); picked = nil } }
+        .onAppear { if results.isEmpty { search() } }
+    }
+
+    private func search() {
+        searching = true; problem = nil
+        Task {
+            do { results = try await DiffusionCatalog.search(query) } catch { problem = error.localizedDescription }
+            searching = false
+        }
+    }
+}
+
+/// What one Hugging Face repo offers: its compiled folders, zips or packages.
+private struct RepoDiffusionOptions: View {
+    let info: HuggingFace.ModelInfo
+    var onStart: (DiffusionModel) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var options: [DiffusionModel]?
+    @State private var error: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if let options {
+                    if options.isEmpty {
+                        Text("Nothing here runs on this phone").foregroundStyle(Theme.Palette.textSecondary)
+                    }
+                    ForEach(options) { m in
+                        VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                            Text(m.name).font(Theme.Typography.rowTitle)
+                            Text("\(m.sizeText), \(m.xl ? "SDXL" : "SD")\(m.path.isEmpty ? "" : ", \(m.path)")")
+                                .font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary)
+                            Button("Download") {
+                                Task {
+                                    do { try await DiffusionCatalog.download(m); onStart(m) }
+                                    catch { self.error = error.localizedDescription }
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                    }
+                } else if error == nil {
+                    ProgressView()
+                }
+                if let error { ErrorNotice(text: error) }
+            }
+            .navigationTitle(info.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
+            .task {
+                do { options = try await DiffusionCatalog.detect(repo: info.id) } catch { self.error = error.localizedDescription }
+            }
+        }
+    }
+}

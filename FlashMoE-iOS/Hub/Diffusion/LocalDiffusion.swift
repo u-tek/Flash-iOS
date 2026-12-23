@@ -1,6 +1,7 @@
 /*
- * LocalDiffusion.swift — makes pictures on the phone with a downloaded Core ML
- * Stable Diffusion model (Apple's pipeline, vendored as DiffusionKit).
+ * LocalDiffusion.swift — makes Create's pictures on the phone: with a downloaded Core ML
+ * Stable Diffusion model (Apple's pipeline, vendored as DiffusionKit), or with Z-Image,
+ * MOSS-Image or FLUX.2 klein, which the ComfyUI engine draws (ComfyHost.picture).
  *
  * One model is loaded at a time, and loading it first frees any on-device language
  * model (they would not both fit). The pipeline runs on its own serial queue; progress
@@ -27,6 +28,8 @@ struct DiffusionRequest {
     /// Image to image: the picture to start from, and how much to change it (0–1).
     var start: UIImage? = nil
     var strength: Float = 0.7
+    /// Pixels a side, for the models that draw at any size (nil: the model's own).
+    var side: Int? = nil
     /// Show the picture forming every few steps (costs a little time per preview).
     var previews: Bool = true
 
@@ -64,17 +67,18 @@ final class LocalDiffusion {
 
     func cancel() { worker.cancelled.set(true) }
 
-    /// Makes `request.count` pictures, one after another (seed, seed+1, …).
     /// Screenshot mode: a picture part of the way there.
     func demo(step: Int, of count: Int, _ image: UIImage) {
         isBusy = true; self.step = step; stepCount = count; preview = image
     }
 
+    /// Makes `request.count` pictures, one after another (seed, seed+1, …).
     func generate(_ model: DiffusionModel, _ request: DiffusionRequest) async throws -> [DiffusionResult] {
         guard !isBusy else { throw DiffusionError("Already making a picture.") }
         isBusy = true
         preview = nil; step = 0; stepCount = request.steps
         defer { isBusy = false; status = nil }
+        if let pack = model.pack { return try await draw(pack, request, side: request.side ?? model.side) }
 
         var model = model
         model = try await DiffusionCatalog.prepare(model) { s in Task { @MainActor in LocalDiffusion.shared.status = s } }
@@ -124,6 +128,35 @@ final class LocalDiffusion {
             if worker.cancelled.get() { break }
         }
         if results.isEmpty { throw CancellationError() }
+        return results
+    }
+
+    /// Z-Image, MOSS-Image and FLUX.2 klein (the engine frees whatever else is loaded).
+    private func draw(_ pack: ComfyPack, _ request: DiffusionRequest, side: Int) async throws -> [DiffusionResult] {
+        worker.cancelled.set(false)
+        let start = request.start?.jpegData(compressionQuality: 0.95)
+        var results: [DiffusionResult] = []
+        let first = request.seed ?? UInt32.random(in: 0..<UInt32.max)
+        for i in 0..<max(1, request.count) {
+            let seed = first &+ UInt32(i)
+            status = request.count > 1 ? "Picture \(i + 1) of \(request.count)" : nil
+            step = 0
+            let began = Date()
+            let ask = ComfyPicture(prompt: request.prompt, negative: request.negative.isEmpty ? nil : request.negative,
+                                   size: "\(side)x\(side)", steps: request.steps, guidance: Double(request.guidance),
+                                   seed: Int(seed), start: start, strength: Double(request.strength))
+            do {
+                let data = try await ComfyHost.shared.picture(pack, ask, stop: { self.worker.cancelled.get() },
+                    onStep: { step, count in self.step = step; self.stepCount = count },
+                    onPreview: { picture in if request.previews { self.preview = UIImage(cgImage: picture) } })
+                guard let image = UIImage(data: data) else { throw DiffusionError("\(pack.name) returned no picture.") }
+                preview = image
+                results.append(DiffusionResult(image: image, seed: seed, seconds: Date().timeIntervalSince(began)))
+            } catch is CancellationError {
+                break
+            }
+        }
+        if results.isEmpty { throw CancellationError() }   // the ones already finished are kept
         return results
     }
 }
