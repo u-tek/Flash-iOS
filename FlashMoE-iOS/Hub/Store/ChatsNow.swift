@@ -1,0 +1,100 @@
+/*
+ * ChatsNow.swift — what each chat is doing, for its row in Chats: waiting for your answer,
+ * at work (the reply being written, messages in line, a coding agent on your PC), or done
+ * with something you haven't seen.
+ */
+
+import Foundation
+import HubKit
+
+/// Taken once each time the list is drawn. The words are only asked for the rows you see.
+@MainActor
+struct ChatsNow {
+    private let runner: ChatRunner
+    private let jobs: [UUID: PCJob]
+
+    init(_ runner: ChatRunner) {
+        self.runner = runner
+        jobs = Dictionary(PCJobStore.shared.jobs.compactMap { j in j.chat.map { ($0, j) } }, uniquingKeysWith: { _, last in last })
+    }
+
+    func standing(_ c: Conversation) -> ChatStanding {
+        if let d = UIDemo.rows[c.id] { return d.standing }
+        if runner.activeConversation == c.id { return runner.approvalRequest == nil ? .working : .asking }
+        if jobs[c.id]?.running == true { return .working }
+        if !c.waiting.isEmpty { return runner.isHeld(c.id) ? .stopped : .working }
+        if c.isNew { return c.messages.last?.error == nil ? .new : .stopped }
+        return .quiet
+    }
+
+    func entry(_ c: Conversation) -> InboxEntry {
+        InboxEntry(id: c.id, updated: c.updatedAt, standing: standing(c), pinned: c.pinned, snoozedUntil: c.snoozedUntil, doneAt: c.doneAt)
+    }
+
+    /// Its second line, when that's something else than the last thing said.
+    func line(_ c: Conversation, at now: Date) -> String? {
+        if let d = UIDemo.rows[c.id] { return d.line }
+        if runner.activeConversation == c.id {
+            if let call = runner.approvalRequest { return Inbox.question(runner.tools.statusText(for: call)) ?? "Allow this action?" }
+            if let s = ResearchCenter.shared.progressLine(of: c.id) { return s }
+            return ModelActivity.shared.words(at: now)
+                ?? Self.doing(runner, writing: c.messages.last.map { $0.role == .assistant && !$0.text.isEmpty } ?? false)
+        }
+        if let j = jobs[c.id], j.running || (c.isNew && (j.finished ?? .distantPast) > (c.messages.last?.createdAt ?? .distantPast)) {
+            return j.lastLine ?? "\(j.agent.name) on \(j.hostName)"
+        }
+        if let next = c.waiting.first { return next.line }
+        return c.messages.last?.error
+    }
+
+    /// What stands where the time does: how many messages wait, or how long it's been at work.
+    func note(_ c: Conversation, at now: Date) -> String? {
+        if let d = UIDemo.rows[c.id] { return d.note }
+        if !c.waiting.isEmpty { return "\(c.waiting.count) waiting" }
+        if runner.activeConversation == c.id {
+            guard runner.approvalRequest == nil else { return nil }
+            return c.messages.last { $0.role == .user }.flatMap { Inbox.elapsed(since: $0.createdAt, now: now) }
+        }
+        if let j = jobs[c.id], j.running { return Inbox.elapsed(since: j.started, now: now) }
+        return nil
+    }
+
+    /// Coding agents on your PC that a chat started: asked how they're doing while the list shows.
+    static func checkJobs() async {
+        while !Task.isCancelled {
+            for j in PCJobStore.shared.jobs where j.running && j.chat != nil { _ = try? await PCJobStore.shared.refresh(j.id) }
+            try? await Task.sleep(for: .seconds(20))
+        }
+    }
+
+    /// The dot on the way to Chats: something came in, or needs you.
+    func waitsForYou(_ all: [Conversation]) -> ChatStanding? {
+        let now = Date()
+        var found: ChatStanding?
+        for c in all where !c.isBlank {
+            let e = Inbox.settled(entry(c), now: now)
+            guard e.standing == .new || e.standing.needsYou, Inbox.box(e, now: now) == .chats else { continue }
+            if e.standing == .new { return .new }
+            found = e.standing
+        }
+        return found
+    }
+
+    /// The words for a reply on its way when the model reports nothing: a tool at work, a
+    /// picture coming in, or a cloud model.
+    static func doing(_ runner: ChatRunner, writing: Bool) -> String {
+        let art = LocalDiffusion.shared
+        if art.isBusy, art.step > 0 { return "Step \(art.step) of \(max(art.step, art.stepCount))" }
+        if let s = ResearchCenter.shared.status { return s }
+        if let s = runner.status { return s.hasSuffix("…") ? String(s.dropLast()) : s }
+        return writing ? "Writing" : "Thinking"
+    }
+}
+
+extension ResearchCenter {
+    /// How far the research in a chat is: "Reading 5 of 12 pages".
+    func progressLine(of chat: UUID) -> String? {
+        guard isRunning, let r = run, r.chat == chat else { return nil }
+        return waiting == nil ? Research.progressLine(r.job, r.budget) : status
+    }
+}

@@ -491,7 +491,8 @@ struct VoiceModeView: View {
             if providers.localModels.isEmpty { await providers.refreshLocalModels() }
             await s.start()
         }
-        .onDisappear { session?.end() }
+        .onAppear { store.opened(conversationId) }
+        .onDisappear { session?.end(); store.closed(conversationId) }
     }
 
     /// The voice on its way to the phone, until it can speak.

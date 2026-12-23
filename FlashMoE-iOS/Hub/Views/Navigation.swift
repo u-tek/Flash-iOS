@@ -235,7 +235,7 @@ struct NavMenuPanel: View {
     let onNewChat: () -> Void
 
     private var recent: [Conversation] {
-        Array(store.conversations.filter { !$0.isBlank }.sorted { $0.updatedAt > $1.updatedAt }.prefix(5))
+        Array(store.conversations.filter { !$0.isBlank && !$0.isAway }.sorted { $0.updatedAt > $1.updatedAt }.prefix(5))
     }
 
     var body: some View {
@@ -436,6 +436,8 @@ struct UnfoldedScale: ViewModifier {
 /// bezel, with the model's status on top and the pages under it.
 struct NavRail: View {
     @Environment(AppRouter.self) private var router
+    @Environment(ConversationStore.self) private var store
+    @Environment(ChatRunner.self) private var runner
     @State private var activity = ModelActivity.shared
     let onNewChat: () -> Void
     /// there's room for the chat list on the left (else its button opens the Chats page)
@@ -462,7 +464,8 @@ struct NavRail: View {
                 .accessibilityLabel(activity.phase == nil ? "Model ready" : activity.title)
 
                 railButton("square.and.pencil", "New chat", selected: router.path.isEmpty, action: onNewChat)
-                railButton(NavItem.chats.symbol, !hasSide ? "Chats" : sideOpen ? "Hide chats" : "Show chats", selected: current == .library) {
+                railButton(NavItem.chats.symbol, !hasSide ? "Chats" : sideOpen ? "Hide chats" : "Show chats", selected: current == .library || router.openChat != nil,
+                           dot: ChatsNow(runner).waitsForYou(store.conversations)?.dot) {
                     if !hasSide { router.open(.library) }
                     // on a page without the list, go back to where it is
                     else if !SideChats.shows(on: router.path) { router.home(); sideOpen = true }
@@ -477,25 +480,28 @@ struct NavRail: View {
         .frame(width: BezelRail<EmptyView>.width)
     }
 
-    private func railButton(_ symbol: String, _ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+    private func railButton(_ symbol: String, _ title: String, selected: Bool, dot: Color? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 20, weight: .regular))
                 .foregroundStyle(.white.opacity(selected ? 1 : 0.55))
                 .frame(width: 48, height: 48)
                 .background(Circle().fill(.white.opacity(selected ? 0.14 : 0)))
+                .overlay(alignment: .topTrailing) { if let dot { GlowDot(color: dot).padding(Theme.Space.s + 2) } }
                 .contentShape(Circle())
         }
         .buttonStyle(.press)
         .accessibilityLabel(title)
+        .accessibilityValue(dot == nil ? "" : "New")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
 /// Your chats down the left of the unfolded Duo, beside Home and the chat that's open.
 struct SideChats: View {
+    let list: InboxState
     @Environment(AppRouter.self) private var router
-    @Environment(ConversationStore.self) private var store
+    @Environment(ProjectStore.self) private var projects
 
     /// The list is for getting between chats: pages that need the width go without.
     static func shows(on path: [AppPage]) -> Bool {
@@ -505,52 +511,52 @@ struct SideChats: View {
         }
     }
 
-    private var chats: [Conversation] {
-        let all = store.conversations.filter { !$0.isBlank }.sorted { $0.updatedAt > $1.updatedAt }
-        return all.filter(\.pinned) + all.filter { !$0.pinned }
+    var body: some View {
+        ChatRows(list: list, leading: Theme.Space.wideEdge, trailing: Theme.Space.page, current: router.openChat) { router.open(.chat($0)) }
+            .safeAreaInset(edge: .top, spacing: 0) { head }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                InboxFoot(list: list, leading: Theme.Space.wideEdge - Theme.Space.xl, trailing: Theme.Space.xl, onNewChat: newChat)
+            }
+            .frame(width: Theme.Size.sideList)
+            .overlay(alignment: .trailing) { Theme.Palette.hairline.frame(width: 1).ignoresSafeArea() }
+            .modifier(InboxDialogs(list: list, snoozeSheet: false))
     }
 
-    var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: Theme.Space.xxs) {
-                Button { router.open(.library) } label: {
-                    Text("Chats").font(Theme.Typography.groupTitle).foregroundStyle(Theme.Palette.text)
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                        .contentShape(Rectangle())
+    private var head: some View {
+        HStack(spacing: Theme.Space.s) {
+            if let p = projects.project(list.project) {
+                Button { list.project = nil } label: {
+                    HStack(spacing: Theme.Space.s) {
+                        Image(systemName: "chevron.backward").font(.system(size: 17, weight: .semibold))
+                        Text(p.name).font(Theme.Typography.title).lineLimit(1)
+                    }
+                    .foregroundStyle(Theme.Palette.text)
+                    .frame(minHeight: Theme.Size.iconButton)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.press)
-                .padding(.horizontal, Theme.Space.m + 2)
-                .accessibilityHint("Opens all chats, with search")
-                ForEach(chats) { c in row(c) }
-                if chats.isEmpty {
-                    Text("No chats yet").font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
-                        .padding(.horizontal, Theme.Space.m + 2)
-                }
+                .accessibilityLabel("\(p.name), back to all chats")
+            } else {
+                InboxTitle(list: list, font: Theme.Typography.title)
             }
-            .padding(.horizontal, Theme.Space.s + 2)
-            .padding(.bottom, Theme.Space.xxl)
+            Spacer(minLength: Theme.Space.s)
+            Button { list.namingProject = true } label: {
+                Image(systemName: "folder.badge.plus").font(.system(size: 19)).foregroundStyle(Theme.Palette.text)
+                    .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton)
+                    .glassEffect(.regular.interactive(), in: Circle())
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.press)
+            .accessibilityLabel("New project")
         }
-        .scrollIndicators(.hidden)
-        .softTop()
-        .frame(width: Theme.Size.sideList)
-        .overlay(alignment: .trailing) { Theme.Palette.hairline.frame(width: 1).ignoresSafeArea() }
+        .padding(.leading, Theme.Space.wideEdge).padding(.trailing, Theme.Space.xl)
+        .padding(.top, Theme.Space.xl).padding(.bottom, Theme.Space.m)
+        .background { Theme.Palette.background.ignoresSafeArea() }
     }
 
-    private func row(_ c: Conversation) -> some View {
-        let open = router.openChat == c.id
-        return Button { if !open { router.open(.chat(c.id)) } } label: {
-            VStack(alignment: .leading, spacing: Theme.Space.xxs) {
-                Text(c.title).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text)
-                Text(ChatListView.preview(c)).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary)
-            }
-            .lineLimit(1)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, Theme.Space.m + 2).padding(.vertical, Theme.Space.m)
-            .background(open ? Theme.Palette.surfaceStrong : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
-        }
-        .buttonStyle(.press)
-        .accessibilityAddTraits(open ? .isSelected : [])
+    /// Home's ask box starts a chat; one in a project opens right away.
+    private func newChat() {
+        if list.project == nil { router.newChat() } else { router.open(.chat(list.newChat())) }
     }
 }
 

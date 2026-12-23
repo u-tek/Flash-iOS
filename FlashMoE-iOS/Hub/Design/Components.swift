@@ -1034,6 +1034,27 @@ extension ButtonStyle where Self == WideButtonStyle {
     static var wideQuiet: WideButtonStyle { .init() }
 }
 
+/// The buttons behind a swiped row: 44 pt pills, ink for the main one.
+struct PillButtonStyle: ButtonStyle {
+    var main = false
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(Theme.Typography.heading)
+            .lineLimit(1).fixedSize()
+            .foregroundStyle(main ? Theme.Palette.onProminent : Theme.Palette.text)
+            .padding(.horizontal, Theme.Space.xl + 1)
+            .frame(height: Theme.Size.iconButton)
+            .background(main ? Theme.Palette.prominent : Theme.Palette.selected, in: Capsule())
+            .opacity(configuration.isPressed ? 0.8 : 1)
+            .contentShape(Capsule())
+    }
+}
+
+extension ButtonStyle where Self == PillButtonStyle {
+    static var pillMain: PillButtonStyle { .init(main: true) }
+    static var pillQuiet: PillButtonStyle { .init() }
+}
+
 /// The one main action on a screen: a white pill with dark text in dark mode, an ink pill
 /// with white text in light mode. (The orchid accent is too light to carry a white label.)
 struct ProminentButtonStyle: ButtonStyle {

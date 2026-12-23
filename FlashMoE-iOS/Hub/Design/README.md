@@ -16,7 +16,8 @@ screen.
     `PageColumns` (two halves, side by side when there's room), `PageRow`, `pageRow()`,
     `Hairline`, `Heading`, `quietLabel()`
   - settings: `SettingsGroup`, `SettingsLabel`, `settingsPage()`
-  - glass and buttons: `glassPane()`, `.wideMain`, `.wideQuiet`, `.press`, `ActionIcon`,
+  - glass and buttons: `glassPane()`, `.wideMain`, `.wideQuiet`, `.pillMain`,
+    `.pillQuiet` (behind a swiped row), `.press`, `ActionIcon`,
     `CopyIcon`, `RoundIcon`, `Chip`
   - status: `StatusLine`, `ProgressLine`, `GlowDot`
   - answers: `SourcesSection` / `SourceChip`, `RelatedSection`, `SuggestionRow`
@@ -58,7 +59,9 @@ its modes, what send and stop do, what the light shows, and its own actions for 
 - **The opening** (`StartView.swift`, shown once by `FirstLaunch`): places and sizes are in
   its `Plan`, the timing in `play()`. The colour picked there (`Appearance.glowColour`) is the
   light at rest and the app's icon; `tools/icons/make_icons.py` draws the icons.
-- **Home** (`HomeView.swift`), **Chats** (`HubRootView.swift`), **Chat**
+- **Home** (`HomeView.swift`), **Chats** (`HubRootView.swift`; beside a chat on the
+  unfolded Duo, `SideChats`; the rows, swipes and search bar of both are in `ChatRows.swift`, what
+  they show and do in `Hub/Store/InboxState.swift` and `ChatsNow.swift`), **Chat**
   (`HubChatView.swift`, `MessageView.swift`, `MarkdownView.swift`), **Answer**
   (`AnswersView.swift`): both kinds of thread scroll with `TurnsScroll`.
 - The line above Home's greeting and its sheet (`WhereItGoesView.swift`; the choices are in

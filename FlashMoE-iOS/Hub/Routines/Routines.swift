@@ -256,6 +256,9 @@ enum RoutineRunner {
         r.lastResult = nothing ? "Nothing new" : o.text.map(summary)
         r.lastError = o.error
         RoutineStore.shared.save(r)
+        if let chat = r.conversationId {
+            if nothing { HubServices.shared.store.seen(chat) } else { HubServices.shared.store.arrived(chat, returns: true) }
+        }
         if notify && !nothing {
             post(title: r.name, body: o.text.map(summary) ?? (o.error ?? ""), conversation: r.conversationId)
         }

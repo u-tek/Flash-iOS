@@ -90,6 +90,10 @@ enum Theme {
         /// where a question goes: stays on the phone, or leaves it
         static let phoneDot = Color(light: 0x1C8F4C, dark: 0x5BE38A)
         static let cloudDot = Color(light: 0x1F6FBF, dark: 0x7CC4FF)
+        /// a chat's dot in the list: it needs you, it's working, it has a reply you haven't seen
+        static let needsYou = Color(light: 0xB06A00, dark: 0xFFC24D)
+        static let working = Color(light: 0x1F6FBF, dark: 0x7CC4FF)
+        static let newReply = Color(light: 0x1C8F4C, dark: 0x5BE38A)
         /// something that was checked and holds
         static let good = Color(light: 0x1C8F4C, dark: 0x5BE38A)
         /// the longest bar in an answer's chart, and the others
@@ -171,6 +175,10 @@ enum Theme {
         static let xxxl: CGFloat = 32
         /// left/right margin of a screen's content
         static let page: CGFloat = 24
+        /// the same for the list down the left of the unfolded Duo
+        static let wideEdge: CGFloat = 44
+        /// from a row's text back to the dot before it
+        static let dot: CGFloat = 15
         /// the ask box's distance from the screen's sides
         static let askBox: CGFloat = 12
         /// gap between messages in a chat (Settings → Appearance → Compact)
@@ -189,6 +197,8 @@ enum Theme {
         static let code = Font.caption.monospaced()
         static let chip = Font.subheadline
         static let title = Font.title3.weight(.semibold)
+        /// a page's name where it stands at the left, large (Chats on the Duo's cover)
+        static let pageTitle = Font.system(size: 26, weight: .semibold)
         /// a question at the top of its answer: quieter than the answer under it
         static let question = Font.body.weight(.medium)
         static let answerTitle = Font.title2.weight(.semibold)
@@ -233,6 +243,12 @@ enum Theme {
         static let iconButton: CGFloat = 44
         /// a row in a glass pane
         static let paneRow: CGFloat = 48
+        /// a row in a short list of choices at the foot of the screen
+        static let choiceRow: CGFloat = 52
+        /// the search field and the round button beside it
+        static let footBar: CGFloat = 54
+        /// the pane of snooze choices beside the list (Duo unfolded)
+        static let sidePane: CGFloat = 380
         static let favicon: CGFloat = 20
         /// the widest a column of text gets (unfolded / iPad)
         static let readableWidth: CGFloat = 720
@@ -244,7 +260,9 @@ enum Theme {
         /// a bar in an answer's chart
         static let bar: CGFloat = 8
         /// the chat list beside the page (iPhone Duo unfolded)
-        static let sideList: CGFloat = 300
+        static let sideList: CGFloat = 404
+        /// a small menu that opens out of a title
+        static let titleMenu: CGFloat = 236
         /// an answer's sources beside it, and one of their pages: about as wide as a phone
         static let sourceList: CGFloat = 220
         static let sourcePage: CGFloat = 390
