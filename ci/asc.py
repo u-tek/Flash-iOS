@@ -21,6 +21,7 @@ import argparse
 import base64
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -102,13 +103,18 @@ class ASC:
         if status not in ok:
             errs = payload.get("errors", [])
             detail = "; ".join(f"{e.get('status')} {e.get('code')}: {e.get('detail') or e.get('title')}" for e in errs) or text[:300]
+            detail = re.sub(r"\S+@\S+", "(e-mail)", detail)   # the logs are public
             raise RuntimeError(f"{method} {path} -> HTTP {status}: {detail}")
         return payload
 
     def get_all(self, path, params=None):
         out, params = [], dict(params or {})
-        params.setdefault("limit", 200)
-        payload = self.call("GET", path, params)
+        try:
+            payload = self.call("GET", path, {"limit": 200, **params})
+        except RuntimeError as e:
+            if "'limit'" not in str(e):
+                raise
+            payload = self.call("GET", path, params)   # some lists don't take a page size
         out += payload.get("data", [])
         nxt = payload.get("links", {}).get("next")
         while nxt:
@@ -155,7 +161,7 @@ def cmd_preflight(args):
 
     app = asc.app(args.bundle_id)
     if app:
-        print(f"App record: found (id {app['id']}, name '{app['attributes'].get('name')}')")
+        print("App record: found")
     else:
         print(f"::warning::No App Store Connect app record for {args.bundle_id}. "
               "Create it at appstoreconnect.apple.com → Apps → + → New App (the public API cannot).")
