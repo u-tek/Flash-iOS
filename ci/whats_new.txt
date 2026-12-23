@@ -1,21 +1,9 @@
-New since build 1022
+New since build 1029
 
-Voice mode: the microphone comes back by itself if iOS stops it, instead of ending with "The microphone isn't available".
+Picture editor: open any picture and tap Edit. Say what to change, paint over something to remove or replace it, drag the frame in or out, cut out what's in front, or sharpen it. Every change is a version you can go back to and compare. Changes that draw something need FLUX.2 klein (5 GB); cropping, cutting out and sharpening don't.
 
-Websites: ask for one on Home or in any chat. It writes the HTML, CSS and scripts as real files, gets photos from the internet, opens the page, fixes what's broken and shows it in its own window. No code in the chat.
+The model knows its tools: it's told what it has and when to use each, and starts the website builder by itself, in any chat and in voice mode.
 
-Home: things to make or do ("make a website", "wake me at 7", "draw a fox") go to the model and its tools instead of a web search.
+Websites: better instructions for the look, for games and for apps. Two faults that broke a page are now caught: a file's name written inside the file, and content hidden inside its own box.
 
-Create: any picture shape, zoom, delete, and LoRAs from Hugging Face or Files.
-
-MOSS-Image: a likely fix for the broken pictures, and the makers' own settings.
-
-Qwen4: reads a prompt many tokens at a time instead of one by one.
-
-Other models on the phone: they keep what they've already read, read while you type, and GGUF models guess ahead from the chat.
-
-Leaving the app during a reply: a reply that gets cut off starts again.
-
-Speed readout: counted by the engine. Logs: fewer memory lines.
-
-Not tried on a real phone yet: the microphone fix, websites, the MOSS-Image fix and the new speeds. If one goes wrong, Settings, Logs has the details.
+Not tried on a real phone yet: the picture editor. If it goes wrong, Settings, Logs has the details.
