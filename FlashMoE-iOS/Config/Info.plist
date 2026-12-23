@@ -64,6 +64,8 @@
 			</array>
 		</dict>
 	</array>
+	<key>NSAlarmKitUsageDescription</key>
+	<string>Set the alarms and timers you ask for.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>Let the AI read your calendar (for briefings and planning) and add events you approve.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

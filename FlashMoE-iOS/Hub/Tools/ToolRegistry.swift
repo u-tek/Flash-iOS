@@ -81,6 +81,7 @@ final class ToolRegistry {
         "Looking": "Looked", "Writing": "Wrote", "Editing": "Edited", "Deleting": "Deleted", "Downloading": "Downloaded",
         "Checking": "Checked", "Pushing": "Pushed", "Sending": "Sent", "Fetching": "Fetched", "Starting": "Started",
         "Adding": "Added", "Saving": "Saved", "Using": "Used",
+        "Setting": "Set", "Cancelling": "Cancelled", "Translating": "Translated",
     ]
 
     func entry(_ name: String) -> Entry? { entries.first { $0.id == name } }
@@ -104,6 +105,9 @@ extension ToolRegistry {
             (["reminders_"], ["remind", "todo", "to-do", "to do", "task", "due", "brief", "errand"]),
             (["list_files", "read_file", "write_file", "edit_file", "delete_file"], ["file", "workspace", "folder", "document", "save", ".md", ".txt", ".py", ".csv", ".json", "write it", "edit"]),
             (["run_javascript"], ["javascript", " js ", "node"]),
+            (["alarm_", "timer_"], ["alarm", "timer", "wake me", "wake up", "countdown", "count down", "snooze"]),
+            (["scan_"], ["scan", "paper", "letter", "receipt", "document", "invoice", " bill", "camera"]),
+            (["translate_"], ["translat", "language", "in english", "into english", "what does this say"]),
             (["search_photos"], ["photo", "screenshot", "picture", "receipt", "ticket", "password", "code", "find"]),
             (["generate_image"], ["image", "picture", "photo", "draw", "logo", "illustrat", "poster", "wallpaper", "icon"]),
             (["run_shortcut"], ["shortcut", "light", "lamp", "music", "play ", "message", "text ", "home", "thermostat", "timer", "alarm", "focus"]),
