@@ -155,7 +155,8 @@ final class PictureLoras {
         guard let pack = LoraFit.pack(try LoraFit.shapes(file)) else {
             throw DiffusionError("\(file.lastPathComponent) isn't a LoRA for \(ComfyPacks.listed.map(\.name).formatted(.list(type: .or))).")
         }
-        let name = LoraListing(id: Self.stem(file)).name, id = "lora-\(Self.plain(Self.stem(file)))-\(UUID().uuidString.prefix(6))"
+        let stem = Self.stem(file.lastPathComponent)
+        let name = LoraListing(id: stem).name, id = "lora-\(Self.plain(stem))-\(UUID().uuidString.prefix(6))"
         let local = String(id.dropFirst(5)) + ".safetensors", dir = DiffusionCatalog.folder(id)
         do {
             try FileManager.default.createDirectory(at: dir.appendingPathComponent("loras"), withIntermediateDirectories: true)
