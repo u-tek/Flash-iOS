@@ -44,12 +44,16 @@ final class VoiceSession {
     @ObservationIgnored private var skip = 0
     @ObservationIgnored private var held = false
     @ObservationIgnored private var ended = false
+    /// Stopped because the microphone was gone.
+    @ObservationIgnored private var silent = false
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
     init(runner: ChatRunner, store: ConversationStore, convId: UUID, takesImages: @escaping @MainActor () -> Bool) {
         self.runner = runner; self.store = store; self.convId = convId; self.takesImages = takesImages
         player.onIdle = { [weak self] in self?.saidAll() }
         player.onError = { [weak self] message in self?.error = message }
+        player.onMicrophone = { [weak self] on in self?.microphone(on) }
+        player.onLost = { [weak self] message in self?.lost(message) }
         ear.onLevel = { [weak self] l in Task { @MainActor in self?.moved(l) } }
     }
 
@@ -63,20 +67,60 @@ final class VoiceSession {
         guard !ended else { return }
         VoicePack.shared.warmUp()
         Speech.shared.stop()
-        do { try openAudio() } catch { fail("Couldn't start audio: \(error.localizedDescription)"); return }
-        observers.append(NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] n in
-            let began = (n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.began.rawValue
-            Task { @MainActor in self?.interrupted(began) }
-        })
-        listen()
+        if observers.isEmpty {
+            observers = [
+                NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] n in
+                    let began = (n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.began.rawValue
+                    Task { @MainActor in self?.interrupted(began) }
+                },
+                NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                    Task { @MainActor in self?.cameBack() }
+                },
+            ]
+        }
+        await openAudio()
     }
 
-    private func openAudio() throws {
-        let s = AVAudioSession.sharedInstance()
-        try s.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothHFP, .allowBluetoothA2DP, .duckOthers])
-        try s.setActive(true)
+    /// Opens the sound and listens.
+    private func openAudio() async {
         let ear = self.ear
-        try player.start(microphone: { ear.hear($0) })
+        do {
+            try await player.start(microphone: { ear.hear($0) })
+            guard !ended else { player.shutDown(); return }
+            guard phase == .starting else { return }
+            silent = false
+            error = nil
+            listen()
+        } catch is CancellationError {} catch { lost(error.localizedDescription) }
+    }
+
+    /// The sound setup changed: a recognition can't go on with sound of another kind.
+    private func microphone(_ on: Bool) {
+        guard !ended else { return }
+        guard on else { ear.hearing = nil; level = 0; return }
+        // words already heard are on their way: the silence timer sends them
+        if (phase == .listening && !held && heard.isEmpty) || phase == .speaking { startHearing() }
+    }
+
+    private func lost(_ message: String) {
+        guard !ended else { return }
+        DiagnosticsCenter.shared.recordError("voice", message)
+        silence?.cancel(); quiet?.cancel(); watcher?.cancel()
+        stopHearing()
+        silent = true
+        fail(message)
+    }
+
+    private func again() {
+        guard !ended else { return }
+        error = nil
+        phase = .starting
+        Task { await start() }
+    }
+
+    /// Back in the app after something else had the microphone.
+    private func cameBack() {
+        if phase == .stopped, silent { again() } else { interrupted(false) }
     }
 
     /// A call or Siri took the sound, or gave it back.
@@ -87,7 +131,7 @@ final class VoiceSession {
             player.shutDown()
             phase = .starting
         } else if phase == .starting {
-            do { try openAudio(); listen() } catch { fail("Couldn't start audio: \(error.localizedDescription)") }
+            Task { await openAudio() }
         }
     }
 
@@ -131,7 +175,7 @@ final class VoiceSession {
             if !heard.trimmingCharacters(in: .whitespaces).isEmpty { sendNow() }
         case .starting:
             if !observers.isEmpty { interrupted(false) }   // the sound never came back by itself
-        case .stopped: break
+        case .stopped: again()
         }
     }
 
@@ -407,7 +451,7 @@ struct VoiceModeView: View {
                 .onTapGesture { session?.tap() }
                 .accessibilityElement()
                 .accessibilityLabel(title)
-                .accessibilityHint(phase == .listening ? "Sends now" : "Stops and listens")
+                .accessibilityHint(phase == .listening ? "Sends now" : phase == .stopped ? "Tries again" : "Stops and listens")
                 .accessibilityAddTraits(.isButton)
             VStack(alignment: .leading, spacing: 0) {
                 VStack(spacing: Theme.Space.s) {
@@ -557,7 +601,8 @@ struct VoiceModeView: View {
         switch phase {
         case .listening: return session?.heard.isEmpty == false ? "Tap to send" : ""
         case .thinking, .speaking: return "Tap to interrupt"
-        case .starting, .stopped: return ""
+        case .stopped: return "Tap to try again"
+        case .starting: return ""
         }
     }
 

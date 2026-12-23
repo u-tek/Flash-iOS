@@ -14,6 +14,10 @@ final class VoicePlayer {
     /// Everything queued has been heard.
     var onIdle: (@MainActor () -> Void)?
     var onError: (@MainActor (String) -> Void)?
+    /// The microphone stopped for a moment (false), or is back (true).
+    var onMicrophone: (@MainActor (Bool) -> Void)?
+    /// It didn't come back.
+    var onLost: (@MainActor (String) -> Void)?
 
     /// What has been said in the last while, for telling it from a person's words.
     private(set) var saying = ""
@@ -47,33 +51,87 @@ final class VoicePlayer {
     private var observer: NSObjectProtocol?
     private var running = false
     private var rebuilds: [Date] = []
+    private let pulse = Pulse()
+    private var watch: Task<Void, Never>?
+    /// The microphone is being opened: what's said waits for it.
+    private var opening = false
+    private var opens = 0
+    /// Off when this phone, or what's connected to it, can't: then voice mode knows its own words.
+    private static var cancelsEcho = true
 
     /// Sound is cut into pieces of at least this long at the start, so it doesn't stutter.
     private static let cushion = Int(NaturalVoice.sampleRate * 0.2)
 
     // MARK: the audio engine
 
-    /// Starts the sound, and the microphone when there's something to give it to. The audio
-    /// session must be active.
-    func start(microphone: (@Sendable (AVAudioPCMBuffer) -> Void)? = nil) throws {
-        self.microphone = microphone
+    var isRunning: Bool { running }
+
+    /// Only for talking. The audio session must be active.
+    func start() throws {
+        shutDown()
         try build()
     }
 
+    /// Talking and listening. Sets up the audio session too.
+    func start(microphone: @escaping @Sendable (AVAudioPCMBuffer) -> Void) async throws {
+        shutDown()
+        rebuilds = []
+        self.microphone = microphone
+        try await open()
+    }
+
     func shutDown() {
+        opens += 1
+        opening = false
+        watch?.cancel()
+        watch = nil
         stop()
         tearDown()
         microphone = nil
     }
 
     private func tearDown() {
-        guard running else { return }
         if let observer { NotificationCenter.default.removeObserver(observer) }
         observer = nil
+        guard running else { return }
+        running = false
         if microphone != nil { engine.inputNode.removeTap(onBus: 0) }
         node.stop()
         engine.stop()
-        running = false
+        // let go of it: a second engine with echo cancelling gets no microphone while the first one exists
+        engine = AVAudioEngine()
+        node = AVAudioPlayerNode()
+    }
+
+    /// The phone can take a moment to hand the microphone over: tries again, in the end
+    /// without echo cancelling.
+    private func open() async throws {
+        opens += 1
+        let mine = opens
+        opening = true
+        defer { if mine == opens { opening = false } }
+        var problem: Error = ProviderError("The microphone isn't available.")
+        for wait in [0, 250, 500, 1000] {
+            if wait > 0 { try await Task.sleep(for: .milliseconds(wait)) }
+            guard mine == opens, microphone != nil else { throw CancellationError() }
+            do {
+                let s = AVAudioSession.sharedInstance()
+                // echo cancelling switches to voiceChat by itself, but in the middle of starting
+                try s.setCategory(.playAndRecord, mode: Self.cancelsEcho ? .voiceChat : .default,
+                                  options: [.defaultToSpeaker, .allowBluetoothHFP, .allowBluetoothA2DP, .duckOthers])
+                try s.setActive(true)
+                try build()
+                note("microphone on")
+                watchMicrophone()
+                return
+            } catch {
+                problem = error
+                note("microphone failed (\(error.localizedDescription))")
+                if wait > 0 { Self.cancelsEcho = false }
+            }
+        }
+        Self.cancelsEcho = true   // it wasn't that
+        throw problem
     }
 
     private func build() throws {
@@ -82,13 +140,14 @@ final class VoicePlayer {
         let node = AVAudioPlayerNode()
         if let microphone {
             let input = engine.inputNode
-            do {
+            if Self.cancelsEcho {
                 try input.setVoiceProcessingEnabled(true)   // takes the voice out of what's heard
                 input.voiceProcessingOtherAudioDuckingConfiguration = .init(enableAdvancedDucking: false, duckingLevel: .min)
-            } catch { DiagnosticsCenter.shared.log("[voice] no echo cancelling: \(error.localizedDescription)") }
+            }
             let f = input.outputFormat(forBus: 0)
             guard f.sampleRate > 0, f.channelCount > 0 else { throw ProviderError("The microphone isn't available.") }
-            input.installTap(onBus: 0, bufferSize: 1024, format: f, block: Self.tap(microphone))
+            pulse.beat()
+            input.installTap(onBus: 0, bufferSize: 1024, format: f, block: Self.tap(microphone, pulse))
         }
         engine.attach(node)
         engine.connect(node, to: engine.mainMixerNode, format: format)
@@ -100,34 +159,96 @@ final class VoicePlayer {
         self.node = node
         running = true
         observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.rebuild() }
+            Task { @MainActor in
+                guard let self, self.running, !self.engine.isRunning else { return }
+                self.rebuild("the sound setup changed")
+            }
         }
     }
 
     /// Built outside the main actor: it's called on the audio thread.
-    private nonisolated static func tap(_ sink: @escaping @Sendable (AVAudioPCMBuffer) -> Void) -> AVAudioNodeTapBlock {
-        { buffer, _ in sink(buffer) }
+    private nonisolated static func tap(_ sink: @escaping @Sendable (AVAudioPCMBuffer) -> Void, _ pulse: Pulse) -> AVAudioNodeTapBlock {
+        { buffer, _ in pulse.beat(); sink(buffer) }
     }
 
-    /// Headphones came or went: the engine has stopped. What wasn't heard is said again.
-    private func rebuild() {
-        guard running, !engine.isRunning else { return }
+    /// When the microphone last gave any sound, silence included.
+    private final class Pulse: @unchecked Sendable {
+        private let lock = NSLock()
+        private var last = 0.0
+        func beat() { lock.withLock { last = ProcessInfo.processInfo.systemUptime } }
+        var age: TimeInterval { lock.withLock { ProcessInfo.processInfo.systemUptime - last } }
+    }
+
+    /// The engine can say it's running while nothing comes in.
+    private func watchMicrophone() {
+        watch?.cancel()
+        watch = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled, let self else { return }
+                if self.running, !self.opening, self.pulse.age > 2.5 {
+                    self.rebuild("nothing came from the microphone", mute: true)
+                    return
+                }
+            }
+        }
+    }
+
+    /// Headphones came or went, or something else took the sound: starts it again. What
+    /// wasn't heard is said again.
+    private func rebuild(_ why: String, mute: Bool = false) {
+        guard running else { return }
+        note(why)
         let unheard = pieces.map(\.text) + waiting
         let same = self.voice, chosen = voiceChosen
+        watch?.cancel()
         stop()
+        tearDown()
         rebuilds = rebuilds.filter { $0.timeIntervalSinceNow > -10 } + [Date()]
-        do {
-            // a change that keeps coming back isn't headphones
-            guard rebuilds.count < 6 else { throw ProviderError("the phone keeps changing its sound setup") }
-            try build()
-        } catch {
-            tearDown()
-            onError?("The sound stopped: \(error.localizedDescription)")
-            onIdle?()
+        let often = rebuilds.count
+        guard microphone != nil else {
+            do {
+                guard often < 6 else { throw ProviderError("the phone keeps changing its sound setup") }
+                try build()
+            } catch {
+                onError?("The sound stopped: \(error.localizedDescription)")
+                onIdle?()
+                return
+            }
+            voice = same; voiceChosen = chosen
+            sayFirst(unheard)
             return
         }
-        voice = same; voiceChosen = chosen
-        for t in unheard { say(t) }
+        // a change that keeps coming back comes from the echo cancelling
+        if often > (mute ? 1 : 2) { Self.cancelsEcho = false }
+        onMicrophone?(false)
+        opening = true
+        opens += 1
+        let mine = opens, said = generation
+        Task {
+            do {
+                try await Task.sleep(for: .milliseconds(150))   // the old engine is gone by then
+                guard mine == opens else { return }
+                guard often < 6 else { throw ProviderError("The phone keeps changing its sound setup.") }
+                try await open()
+            } catch is CancellationError { return } catch {
+                shutDown()
+                onLost?(error.localizedDescription)
+                return
+            }
+            if said == generation {
+                voice = same; voiceChosen = chosen
+                sayFirst(unheard)
+            }
+            onMicrophone?(true)
+        }
+    }
+
+    private func note(_ what: String) {
+        guard microphone != nil else { return }
+        let s = AVAudioSession.sharedInstance(), r = s.currentRoute
+        DiagnosticsCenter.shared.log("[voice] \(what): echo cancelling \(Self.cancelsEcho ? "on" : "off"), \(Int(s.sampleRate)) Hz, "
+            + "in \(r.inputs.map { $0.portType.rawValue }.joined(separator: "+")), out \(r.outputs.map { $0.portType.rawValue }.joined(separator: "+"))")
     }
 
     // MARK: talking
@@ -135,6 +256,13 @@ final class VoicePlayer {
     func say(_ text: String) {
         guard !text.isEmpty else { return }
         waiting.append(text)
+        Self.anySpeaking = true
+        if worker == nil { work() }
+    }
+
+    private func sayFirst(_ texts: [String]) {
+        waiting.insert(contentsOf: texts, at: 0)
+        guard !waiting.isEmpty else { return }
         Self.anySpeaking = true
         if worker == nil { work() }
     }
@@ -161,7 +289,7 @@ final class VoicePlayer {
         worker = Task { [weak self] in
             while let self, mine == self.generation, !self.waiting.isEmpty {
                 // far enough ahead: a reply that's interrupted shouldn't have been made in full
-                if self.ahead > 8 { try? await Task.sleep(for: .milliseconds(200)); continue }
+                if self.ahead > 8 || self.opening { try? await Task.sleep(for: .milliseconds(200)); continue }
                 await self.make(Piece(self.waiting.removeFirst()), mine)
             }
             guard let self, mine == self.generation else { return }
