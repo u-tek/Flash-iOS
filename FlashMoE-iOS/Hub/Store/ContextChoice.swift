@@ -121,6 +121,7 @@ struct ContextWindowView: View {
             }
         }
         .settingsPage()
+        .screenBackground()
         .navigationTitle("Context window")
         .navigationBarTitleDisplayMode(.inline)
         .task { await providers.refreshLocalModels() }

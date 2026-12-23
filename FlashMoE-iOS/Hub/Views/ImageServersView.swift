@@ -24,6 +24,7 @@ struct ImageServersView: View {
             }
             .onDelete { idx in for i in idx { ImageServers.remove(servers[i].id) }; servers = ImageServers.all }
         }
+        .screenBackground()
         .navigationTitle("Image servers")
         .onAppear { servers = ImageServers.all }
     }
@@ -72,6 +73,7 @@ private struct ImageServerEditor: View {
                 if let error { ErrorNotice(text: error) }
             }
         }
+        .screenBackground()
         .navigationTitle(server.name)
         .navigationBarTitleDisplayMode(.inline)
         .task {

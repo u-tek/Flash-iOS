@@ -52,6 +52,7 @@ struct PhotoSearchView: View {
                 }
             }
         }
+        .screenBackground()
         .navigationTitle("Photo search")
         .navigationBarTitleDisplayMode(.inline)
         .task { await indexer.refreshCounts() }

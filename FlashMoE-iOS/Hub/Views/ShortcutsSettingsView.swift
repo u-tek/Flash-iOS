@@ -40,6 +40,7 @@ struct ShortcutsSettingsView: View {
             }
 
         }
+        .screenBackground()
         .navigationTitle("Shortcuts")
         .onAppear { list = UserShortcuts.all }
         .sheet(item: $editing) { s in

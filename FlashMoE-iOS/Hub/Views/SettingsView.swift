@@ -188,6 +188,7 @@ private struct ProviderSetupView: View {
                 .disabled(testing || name.isEmpty || (preset.needsKey && key.isEmpty))
             }
         }
+        .screenBackground()
         .navigationTitle(preset.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
@@ -265,6 +266,7 @@ struct ProviderDetailView: View {
                     Button("Remove provider", role: .destructive) { providers.remove(p.id); dismiss() }
                 }
             }
+            .screenBackground()
             .navigationTitle(p.name)
             .navigationBarTitleDisplayMode(.inline)
         } else {
@@ -403,6 +405,7 @@ private struct MCPAddServerView: View {
             SecureField("Token (optional)", text: $token).textInputAutocapitalization(.never).autocorrectionDisabled()
             TextField("Token header", text: $header).textInputAutocapitalization(.never).autocorrectionDisabled()
         }
+        .screenBackground()
         .navigationTitle("Add MCP server")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -451,6 +454,7 @@ private struct MCPServerDetail: View {
                 }
                 Section { Button("Remove server", role: .destructive) { mcp.remove(s.id); dismiss() } }
             }
+            .screenBackground()
             .navigationTitle(s.name)
         }
     }

@@ -38,6 +38,7 @@ struct SSHHostsView: View {
                 copyButton("Copy key", SSH.devicePublicKey)
             }
         }
+        .screenBackground()
         .navigationTitle("Computers")
         .onAppear { hosts = SSHHosts.all }
     }
@@ -117,6 +118,7 @@ struct SSHHostEditor: View {
                 if let found { Text(found).font(.callout).foregroundStyle(.secondary) }
             } header: { Text("AI models on this computer") }
         }
+        .screenBackground()
         .navigationTitle(isNew ? "Add computer" : host.name)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
@@ -227,6 +229,7 @@ struct SSHConsoleView: View {
             }
             .padding(10)
         }
+        .screenBackground()
         .navigationTitle(host?.name ?? "Console")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

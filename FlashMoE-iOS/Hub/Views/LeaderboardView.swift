@@ -51,6 +51,7 @@ struct LeaderboardView: View {
             }
 
         }
+        .screenBackground()
         .navigationTitle("Your leaderboard")
         .navigationBarTitleDisplayMode(.inline)
     }

@@ -42,6 +42,7 @@ struct OfflineLibraryView: View {
                 if let importError { ErrorNotice(text: importError) }
             }
         }
+        .screenBackground()
         .navigationTitle("Offline library")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { library.refresh() }
@@ -176,6 +177,7 @@ struct KiwixCatalogView: View {
                 }
             }
         }
+        .screenBackground()
         .navigationTitle("Kiwix library")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, prompt: "Search")
