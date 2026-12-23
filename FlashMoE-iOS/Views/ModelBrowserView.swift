@@ -62,21 +62,7 @@ struct ModelBrowserView: View {
 
     var body: some View {
         List {
-            Section {
-                Label(DeviceProfile.summary, systemImage: "iphone")
-                    .font(Theme.Typography.meta)
-                    .foregroundStyle(.secondary)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: Theme.Space.s) {
-                        ForEach(HuggingFace.Filter.allCases) { f in
-                            Button { filter = f } label: { Chip(text: f.rawValue, selected: filter == f) }
-                                .buttonStyle(.plain)
-                        }
-                    }
-                }
-                Toggle("Only models that run on this phone", isOn: $onlyRunnable)
-                    .font(Theme.Typography.secondary)
-            }
+            phoneSection
 
             if let repo = HuggingFace.repoId(query), query.contains("/") {
                 Section {
@@ -94,42 +80,14 @@ struct ModelBrowserView: View {
                 RecommendedModels(onAdded: onAdded)
             }
 
-            Section {
-                if searching && results.isEmpty {
-                    HStack { ProgressView(); Text("Searching…").foregroundStyle(.secondary) }
-                }
-                ForEach(shown) { row in
-                    NavigationLink { ModelRepoView(repo: row.info.id, info: row.info, onAdded: onAdded) } label: {
-                        ModelResultRow(model: row.info, fit: row.fit)
-                    }
-                }
-                if !searching && shown.isEmpty && error == nil {
-                    Text(results.isEmpty ? "No models found." : "None of these run on this phone.")
-                        .foregroundStyle(.secondary)
-                }
-            } header: {
-                Text(sort == .speed ? "Fastest on this phone" : !query.isEmpty ? "Results" : sort == .downloads ? "Most downloaded" : "Popular right now")
-            }
-
-            Section {
-                SecureField("hf_…", text: $token)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .onSubmit { saveToken() }
-                Button("Save token") { saveToken() }.disabled(token == (HuggingFace.token ?? ""))
-            } header: {
-                Text("Hugging Face token (optional)")
-            }
+            resultsSection
+            tokenSection
         }
         .screenBackground()
         .navigationTitle("Hugging Face")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Picker("Sort by", selection: $sort) {
-                        ForEach(Sort.allCases) { s in Label(s.rawValue, systemImage: s.symbol).tag(s) }
-                    }
-                } label: { Image(systemName: "arrow.up.arrow.down") }
-                .accessibilityLabel("Sort by")
+                sortMenu
             }
         }
         .searchable(text: $query, prompt: "Search models, or paste a repo link")
@@ -145,6 +103,69 @@ struct ModelBrowserView: View {
             if results.isEmpty { runSearch() }
         }
         .refreshable { device = DeviceProfile.current; runSearch() }
+    }
+
+    private var phoneSection: some View {
+        Section {
+            Label(DeviceProfile.summary, systemImage: "iphone")
+                .font(Theme.Typography.meta)
+                .foregroundStyle(.secondary)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: Theme.Space.s) {
+                    ForEach(HuggingFace.Filter.allCases) { f in
+                        Button { filter = f } label: { Chip(text: f.rawValue, selected: filter == f) }
+                            .buttonStyle(.plain)
+                    }
+                }
+            }
+            Toggle("Only models that run on this phone", isOn: $onlyRunnable)
+                .font(Theme.Typography.secondary)
+        }
+    }
+
+    private var resultsSection: some View {
+        Section {
+            if searching && results.isEmpty {
+                HStack { ProgressView(); Text("Searching…").foregroundStyle(.secondary) }
+            }
+            ForEach(shown) { row in
+                NavigationLink { ModelRepoView(repo: row.info.id, info: row.info, onAdded: onAdded) } label: {
+                    ModelResultRow(model: row.info, fit: row.fit)
+                }
+            }
+            if !searching && shown.isEmpty && error == nil {
+                Text(results.isEmpty ? "No models found." : "None of these run on this phone.")
+                    .foregroundStyle(.secondary)
+            }
+        } header: {
+            Text(resultsTitle)
+        }
+    }
+
+    private var resultsTitle: String {
+        if sort == .speed { return "Fastest on this phone" }
+        if !query.isEmpty { return "Results" }
+        return sort == .downloads ? "Most downloaded" : "Popular right now"
+    }
+
+    private var tokenSection: some View {
+        Section {
+            SecureField("hf_…", text: $token)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                .onSubmit { saveToken() }
+            Button("Save token") { saveToken() }.disabled(token == (HuggingFace.token ?? ""))
+        } header: {
+            Text("Hugging Face token (optional)")
+        }
+    }
+
+    private var sortMenu: some View {
+        Menu {
+            Picker("Sort by", selection: $sort) {
+                ForEach(Sort.allCases) { s in Label(s.rawValue, systemImage: s.symbol).tag(s) }
+            }
+        } label: { Image(systemName: "arrow.up.arrow.down") }
+        .accessibilityLabel("Sort by")
     }
 
     private func saveToken() {
