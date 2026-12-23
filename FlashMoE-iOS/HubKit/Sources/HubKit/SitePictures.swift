@@ -83,28 +83,37 @@ public enum SitePictures {
 
     /// What to look for: the file's own name first, then what the alt text says, then less of it.
     static func words(_ file: String, _ alt: String) -> [String] {
-        func split(_ s: String) -> [String] {
-            s.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init).filter { $0.count > 1 }
+        let joins: Set<String> = ["on", "in", "at", "with", "and", "for", "from", "by", "over", "under", "near", "next", "showing"]
+        var out: [String] = []
+        func add(_ w: some Collection<String>) { let s = w.joined(separator: " "); if !s.isEmpty, !out.contains(s) { out.append(s) } }
+        /// The whole of it, then what it's of, then less and less of that.
+        func say(_ text: String, _ most: Int) {
+            let all = text.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init).filter { $0.count > 1 }
+            func good(_ w: some Collection<String>) -> [String] { w.filter { !empty.contains($0) } }
+            // "sourdough loaf on a wooden board" is of a sourdough loaf
+            var thing = good(all.split(whereSeparator: joins.contains).first { !good($0).isEmpty } ?? [])
+            add(good(all).prefix(most))
+            add(thing.prefix(3))
+            // "baker kneading dough": the dough says more than "baker", which is also a name
+            if let i = thing.firstIndex(where: { $0.count > 5 && $0.hasSuffix("ing") }), i > 0, i < thing.count - 1 { thing = Array(thing[i...]); add(thing) }
+            if thing.count > 2 { add(thing.suffix(2)) }
+            // one word: "yoga" says more than "class", and "cake" more than "chocolate"
+            let one = thing.filter { !plain.contains($0) && !($0.count > 5 && $0.hasSuffix("ing")) }
+            if let l = one.last { add([l]) }
+            if let f = one.first { add([f]) }
         }
         let base = file.split(separator: "/").last.map { String($0.prefix { $0 != "." }) } ?? ""
-        let all = split(base), a = split(base).filter { !empty.contains($0) }, b = split(alt).filter { !empty.contains($0) }
-        var out: [String] = []
-        func add(_ w: ArraySlice<String>) { let s = w.joined(separator: " "); if !s.isEmpty, !out.contains(s) { out.append(s) } }
-        if a.isEmpty { add(b.prefix(3)); add(b.prefix(2)) } else { add(all.filter { !["image", "img", "photo", "hero", "bg", "background", "banner"].contains($0) }.prefix(4)); add(a.prefix(3)) }
-        if !a.isEmpty, a.count > 2 { add(a.prefix(2)) }
-        add(b.prefix(3)); add(b.prefix(2))
-        if a.isEmpty, b.isEmpty { add(all.prefix(3)) }
-        // one word: "yoga" says more than "class", "bicycle" more than "red"
-        let one = (a.isEmpty ? b : a).filter { !plain.contains($0) }
-        if let f = one.first { add([f]) }
-        if let l = one.last { add([l]) }
-        return out
+        say(base, 4)
+        if out.isEmpty || out.count < 3 { say(alt, 3) }
+        if out.isEmpty { add(base.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init).prefix(3)) }
+        return Array(out.prefix(5))
     }
 
-    /// Words that say how something looks, not what it is.
+    /// Words that say how something looks or that it's somewhere, not what it is.
     private static let plain: Set<String> = ["red", "blue", "green", "yellow", "black", "white", "golden", "brown", "pink", "orange", "purple", "dark", "light", "bright", "colorful", "colourful",
                                              "vintage", "modern", "old", "young", "happy", "cozy", "cosy", "rustic", "wooden", "traditional", "professional", "delicious", "homemade", "handmade",
-                                             "artisan", "local", "smiling", "people", "person", "woman", "man", "big", "elegant", "luxury", "classic"]
+                                             "artisan", "local", "smiling", "people", "person", "woman", "man", "big", "elegant", "luxury", "classic",
+                                             "class", "shop", "store", "room", "lesson", "session", "group", "scene", "day", "time", "place", "set", "display"]
 
     /// Openverse's stock photos (it answers ten questions a day), and Wikimedia Commons (so
     /// many a minute).
@@ -193,13 +202,20 @@ public enum SitePictures {
     /// The ones to try, best first: those whose title says what was asked for, freely usable
     /// ones without conditions before the others, no charts or scans.
     static func ranked(_ list: [Found], _ words: String) -> [Found] {
-        let sought = words.lowercased().split(separator: " ").filter { $0.count > 2 }.map { String($0.prefix(max(4, $0.count - 2))) }
+        let sought = words.lowercased().split(separator: " ").filter { $0.count > 2 }.map(String.init)
+        func split(_ s: String) -> [Substring] { s.lowercased().split(whereSeparator: { !$0.isLetter }) }
+        /// "loaves" is a loaf and "surfers" a surfer, but a card isn't a car.
+        func says(_ t: [Substring], _ w: String) -> Bool {
+            let stem = w.prefix(max(4, w.count - 2))
+            return t.contains { w.count > 4 ? $0.hasPrefix(stem) : $0 == w || $0 == w + "s" }
+        }
         /// Nil: it isn't what was asked for.
         func score(_ f: Found) -> Int? {
-            let t = f.title.lowercased()
-            let hits = sought.filter(t.contains).count, about = f.about.lowercased()
-            let all = sought.filter { t.contains($0) || about.contains($0) }.count
-            guard hits > 0, hits * 2 >= sought.count || all == sought.count else { return nil }
+            let t = f.title.lowercased(), title = split(f.title), about = split(f.about)
+            let hits = sought.filter { says(title, $0) }.count
+            let all = sought.filter { says(title, $0) || says(about, $0) }.count
+            guard hits > 0, all * 3 >= sought.count * 2 else { return nil }
+            if ["posters", "paintings", "drawings", "engravings", "lithographs", "illustrations", "advertisements", "sculptures", "scans", "stamps"].contains(where: { w in about.contains { $0 == w } && !words.contains(w.dropLast()) }) { return nil }
             var s = hits * 3 + all + (f.isGood ? 5 : 0)
             if f.license == "public domain" || f.license.hasPrefix("CC0") { s += 1 }
             for bad in ["map", "logo", "diagram", "chart", "poster", "sign", "stamp", "engraving", "drawing", "painting", "coat of arms", "plate ", "page ", "bulletin", "newspaper",

@@ -111,4 +111,26 @@ final class BuildingTests: XCTestCase {
         XCTAssertEqual(by["images/croissant-plate.jpg"]?.words.first, "croissant plate")
         XCTAssertEqual(by["images/croissant-plate.jpg"]?.from, "https://images.unsplash.com/photo-123?w=800")
     }
+
+    func testWhatToSearchFor() {
+        XCTAssertEqual(SitePictures.words("images/sourdough-loaf-on-a-wooden-board.jpg", ""), ["sourdough loaf wooden board", "sourdough loaf", "loaf", "sourdough"])
+        XCTAssertEqual(SitePictures.words("images/baker-kneading-dough.jpg", ""), ["baker kneading dough", "kneading dough", "dough"])
+        XCTAssertEqual(SitePictures.words("images/yoga-class.jpg", ""), ["yoga class", "yoga"])
+        XCTAssertEqual(SitePictures.words("images/bread-closeup.jpg", ""), ["bread"])
+        XCTAssertEqual(SitePictures.words("images/chocolate-cake.jpg", ""), ["chocolate cake", "cake", "chocolate"])
+        XCTAssertEqual(SitePictures.words("images/hero.jpg", "Golden wheat field at sunset").first, "golden wheat field")
+        XCTAssertFalse(SitePictures.words("images/img1.jpg", "").isEmpty)
+    }
+
+    func testOnlyWhatWasAskedFor() {
+        func found(_ t: String, _ about: String = "", good: Bool = false) -> SitePictures.Found {
+            var f = SitePictures.Found(url: "https://x.org/\(t)", title: t, by: "", license: "CC0", page: "", width: 2000)
+            f.about = about; f.isGood = good
+            return f
+        }
+        func titles(_ l: [SitePictures.Found], _ w: String) -> [String] { SitePictures.ranked(l, w).map(\.title) }
+        XCTAssertEqual(titles([found("Joséphine Baker par Jean Chassaing", "Posters of France"), found("Baker kneading dough")], "baker"), ["Baker kneading dough"])
+        XCTAssertEqual(titles([found("Rocky Mountain chocolates"), found("Slice of cake", "Chocolate cakes")], "chocolate cake"), ["Slice of cake"])
+        XCTAssertEqual(titles([found("Playing cards"), found("Old cars"), found("A car at night", good: true)], "car"), ["A car at night", "Old cars"])
+    }
 }
