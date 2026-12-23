@@ -66,6 +66,9 @@ final class PickTests: XCTestCase {
         print("CHECK \(name) tool call: [\(calls)] | \(t.summary)")
         XCTAssertTrue(t.calls.contains { $0.name == "get_weather" && $0.argumentsJSON.lowercased().contains("tokyo") },
                       "expected get_weather(city: Tokyo), got [\(calls)]: \(t.summary)")
+        for mark in ["<function", "<tool_call", "<param"] {
+            XCTAssertFalse(t.text.contains(mark), "the call's own markup shouldn't show: \(t.summary)")
+        }
 
         if env("LOCAL_PICK_SEES") == "1" {
             let png = try RealModelTests.solidPNG(red: 1, green: 0, blue: 0)

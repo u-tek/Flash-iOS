@@ -9,7 +9,8 @@
  *
  * Tools: the GGUF's own Jinja chat template is rendered with the tools (the same
  * way the MLX engine does it), and calls are read back with MLX's parsers for
- * the dialect that template teaches (Qwen XML, JSON, Gemma...).
+ * the dialect that template teaches (Qwen XML, JSON, Gemma...). Special tokens are left
+ * out of a reply, except the ones a call is written with (MiniCPM5's "<function").
  *
  * Photos: when the download has a vision file (mmproj), llama.cpp's mtmd reads
  * them. A chat with photos is processed chunk by chunk (text, photo, text...);
@@ -30,6 +31,8 @@ public actor LlamaRunner {
     private var path: String?
     private var template: String?
     private var nCtx = 4096
+    /// The special tokens this model writes tool calls with; found on first use.
+    private var callMarks: Set<llama_token>?
     /// Tokens the KV cache holds, in order (chats without photos).
     private var cached: [llama_token] = []
     /// The vision encoder, when the download has an mmproj file.
@@ -102,7 +105,7 @@ public actor LlamaRunner {
         if let mtmd { mtmd_free(mtmd) }
         if let ctx { llama_free(ctx) }
         if let model { llama_model_free(model) }
-        ctx = nil; model = nil; vocab = nil; path = nil; template = nil; cached = []
+        ctx = nil; model = nil; vocab = nil; path = nil; template = nil; cached = []; callMarks = nil
         mtmd = nil; visionPath = nil; cachedChunks = []
     }
 
@@ -174,7 +177,7 @@ public actor LlamaRunner {
         let marker = photos ? String(cString: mtmd_default_marker()) : nil
         var calls: ToolCallProcessor?
         var withTools: String?
-        if let tools, !tools.isEmpty, let rendered = renderWithTools(messages, tools: tools, marker: marker) {
+        if let tools, !tools.isEmpty, let rendered = renderWithTools(messages, tools: tools, marker: marker, thinking: options.thinking) {
             withTools = rendered
             let fmt = template.flatMap { ToolCallFormat.inferred(fromChatTemplate: $0) } ?? .json
             calls = ToolCallProcessor(format: fmt, tools: tools)
@@ -183,6 +186,9 @@ public actor LlamaRunner {
         // an empty think block is how these templates say "don't think"
         if !options.thinking, withTools == nil, template?.contains("enable_thinking") == true { text += "<think>\n\n</think>\n\n" }
         let out = Output(calls: calls, onEvent: onEvent)
+        // the template opened the think block itself: say so, or the thinking reads as the answer
+        let opened = text.hasSuffix("<think>\n") || text.hasSuffix("<think>")
+        if opened { onEvent(.text("<think>\n")) }
         if photos, let mtmd {
             try generateWithPhotos(text, files: messages.flatMap(\.images), mtmd: mtmd, ctx: ctx, vocab: vocab,
                                    options: options, out: out)
@@ -271,8 +277,21 @@ public actor LlamaRunner {
         return buf.prefix(Int(max(0, n))).map { UInt8(bitPattern: $0) }
     }
 
+    private func marks(_ vocab: OpaquePointer) -> Set<llama_token> {
+        if let callMarks { return callMarks }
+        let words = ["tool", "TOOL", "function", "param", "arg", "ARG", "CALL_ID", "escape", "|\"|"]
+        var found: Set<llama_token> = []
+        for t in 0..<llama_vocab_n_tokens(vocab)
+        where llama_vocab_get_attr(vocab, t).rawValue & LLAMA_TOKEN_ATTR_CONTROL.rawValue != 0 {
+            let text = Self.tokenText(vocab, t)
+            if words.contains(where: { text.contains($0) }), !text.contains("response") { found.insert(t) }
+        }
+        callMarks = found
+        return found
+    }
+
     private func emit(_ tok: llama_token, vocab: OpaquePointer, pending: inout [UInt8], out: Output) {
-        pending += Self.piece(tok, vocab: vocab, special: false)
+        pending += Self.piece(tok, vocab: vocab, special: out.calls != nil && marks(vocab).contains(tok))
         let text = Self.takeCompleteUTF8(&pending)
         if !text.isEmpty { out.text(text) }
     }
@@ -302,7 +321,7 @@ public actor LlamaRunner {
 
     /// The chat through the GGUF's own Jinja template, with the tools. Nil when the
     /// template is missing or can't be rendered here (the chat then goes without tools).
-    func renderWithTools(_ messages: [LocalMessage], tools: [[String: any Sendable]], marker: String?) -> String? {
+    func renderWithTools(_ messages: [LocalMessage], tools: [[String: any Sendable]], marker: String?, thinking: Bool) -> String? {
         guard let template, let vocab else { return nil }
         do {
             let t = try Template(template, with: .init(lstripBlocks: true, trimBlocks: true))
@@ -325,6 +344,7 @@ public actor LlamaRunner {
                 "messages": .array(msgs),
                 "tools": .array(try tools.map { try Jinja.Value(any: $0) }),
                 "add_generation_prompt": .boolean(true),
+                "enable_thinking": .boolean(thinking),
                 "bos_token": .string(Self.tokenText(vocab, llama_vocab_bos(vocab))),
                 "eos_token": .string(Self.tokenText(vocab, llama_vocab_eos(vocab))),
             ]
