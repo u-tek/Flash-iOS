@@ -169,8 +169,9 @@ public extension AttentionLayout {
         let from = h.own("loop.start")?.intValue ?? 0
         let again = from..<max(from, h.own("loop.end")?.intValue ?? 0)
         let times = max(1, h.own("loop.count")?.intValue ?? 1)
+        let whole = max(1, h.own("num_loops")?.intValue ?? 1)   // all of them, again
         for (i, n) in kv.enumerated() where n > 0 {
-            let runs = again.contains(i) ? times : 1
+            let runs = (again.contains(i) ? times : 1) * whole
             if pattern.count == layers, pattern[i] { windowed += runs } else { full += runs }
         }
         self.init(fullLayers: full, windowLayers: windowed, window: window, kvHeads: most, headDim: dim)

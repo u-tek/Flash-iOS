@@ -1,6 +1,7 @@
 /*
  * ModelPickerView.swift — choose the model: the ones on your phone (with how fast they run
- * here) and your cloud accounts'. A long account list starts with your starred models.
+ * here), your cloud accounts', and the recommended ones to download, by what they're for.
+ * A long account list starts with your starred models.
  */
 
 import SwiftUI
@@ -13,51 +14,77 @@ struct ModelPickerView: View {
     @State private var search = ""
     /// cloud accounts whose whole list is open
     @State private var open: Set<UUID> = []
+    @State private var device = DeviceProfile.current
+    @State private var problem: String?
+    @State private var height: PresentationDetent = UIDemo.scene == "picks" || UIDemo.scene == "pick" ? .large : .medium
+    @State private var demoPick = UIDemo.scene == "pick"
+    private let downloads = DownloadManager.shared
 
     /// models shown per account before "Show all"
     private static let few = 5
 
     private var onPhone: [ProviderConfig] { providers.providers.filter { $0.enabled && ($0.kind == .onDevice || $0.kind == .appleIntelligence) } }
     private var cloud: [ProviderConfig] { providers.providers.filter { $0.enabled && $0.isCloud } }
+    /// The recommended ones that aren't on the phone yet.
+    private var recommended: [RecommendedGroup] {
+        SuggestedModels.groups(for: device).compactMap { g in
+            let models = g.models.filter { m in
+                m.stage != .here && (search.isEmpty || ([m.name, g.purpose.rawValue] + m.goodFor).contains { $0.localizedCaseInsensitiveContains(search) })
+            }
+            return models.isEmpty ? nil : RecommendedGroup(purpose: g.purpose, models: models)
+        }
+    }
+
     private var manyModels: Bool { cloud.reduce(0) { $0 + providers.models(for: $1).count } > 12 }
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    if manyModels { searchField }
-                    let mine = onPhone.flatMap { p in filtered(providers.models(for: p)).map { ModelRef(providerId: p.id, model: $0) } }
-                    if !mine.isEmpty {
-                        title("On your phone")
-                        ForEach(mine, id: \.self) { ref in
-                            row(ref, detail: phoneLine(ref))
-                            if selection == ref, let m = providers.localModels.first(where: { $0.name == ref.model }), providers.provider(ref.providerId)?.kind == .onDevice {
-                                contextRow(m)
+            ScrollViewReader { page in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        if manyModels { searchField }
+                        let mine = onPhone.flatMap { p in filtered(providers.models(for: p)).map { ModelRef(providerId: p.id, model: $0) } }
+                        if !mine.isEmpty {
+                            title("On your phone")
+                            ForEach(mine, id: \.self) { ref in
+                                row(ref, detail: phoneLine(ref))
+                                if selection == ref, let m = providers.localModels.first(where: { $0.name == ref.model }), providers.provider(ref.providerId)?.kind == .onDevice {
+                                    contextRow(m)
+                                }
                             }
                         }
-                    }
-                    if !cloud.isEmpty { title("Cloud") }
-                    ForEach(cloud) { p in
-                        let all = ordered(p)
-                        let shown = search.isEmpty && !open.contains(p.id) ? Array(all.prefix(max(Self.few, starred(p, all)))) : all
-                        ForEach(shown, id: \.self) { m in row(ModelRef(providerId: p.id, model: m), detail: p.name) }
-                        if shown.count < all.count {
-                            link("Show all \(all.count) from \(p.name)", "chevron.down") { open.insert(p.id) }
-                        } else if all.isEmpty, search.isEmpty {
-                            Text("No models")
-                                .font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
-                                .padding(.horizontal, Theme.Space.m).padding(.vertical, Theme.Space.s)
+                        if !cloud.isEmpty { title("Cloud") }
+                        ForEach(cloud) { p in
+                            let all = ordered(p)
+                            let shown = search.isEmpty && !open.contains(p.id) ? Array(all.prefix(max(Self.few, starred(p, all)))) : all
+                            ForEach(shown, id: \.self) { m in row(ModelRef(providerId: p.id, model: m), detail: p.name) }
+                            if shown.count < all.count {
+                                link("Show all \(all.count) from \(p.name)", "chevron.down") { open.insert(p.id) }
+                            } else if all.isEmpty, search.isEmpty {
+                                Text("No models")
+                                    .font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
+                                    .padding(.horizontal, Theme.Space.m).padding(.vertical, Theme.Space.s)
+                            }
                         }
+                        recommendations
+                        Hairline().padding(.vertical, Theme.Space.m).padding(.horizontal, Theme.Space.m)
+                        NavigationLink { ModelListView() } label: { linkLabel("Get more models", "arrow.down.circle") }.buttonStyle(.press)
+                        NavigationLink { AddProviderView() } label: { linkLabel("Add a cloud account", "plus") }.buttonStyle(.press)
                     }
-                    Hairline().padding(.vertical, Theme.Space.m).padding(.horizontal, Theme.Space.m)
-                    NavigationLink { ModelListView() } label: { linkLabel("Get more models", "arrow.down.circle") }.buttonStyle(.press)
-                    NavigationLink { AddProviderView() } label: { linkLabel("Add a cloud account", "plus") }.buttonStyle(.press)
+                    .padding(.horizontal, Theme.Space.m)
+                    .padding(.bottom, Theme.Space.xxl)
+                    .readableWidth()
                 }
-                .padding(.horizontal, Theme.Space.m)
-                .padding(.bottom, Theme.Space.xxl)
-                .readableWidth()
+                .scrollDismissesKeyboard(.interactively)
+                .task {
+                    guard UIDemo.scene == "picks" else { return }
+                    try? await Task.sleep(for: .seconds(1))
+                    page.scrollTo("recommended", anchor: .top)
+                }
             }
-            .scrollDismissesKeyboard(.interactively)
+            .navigationDestination(isPresented: $demoPick) {
+                if let m = SuggestedModels.all.first(where: { $0.title == "LFM3 1.7B" }) { ModelDetails(model: RecommendedModel(m)) }
+            }
             .navigationTitle("Model")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -66,8 +93,15 @@ struct ModelPickerView: View {
                 }
             }
             .task { await providers.refreshLocalModels() }
+            .task {
+                await DeviceProfile.measureIfNeeded()
+                device = DeviceProfile.current
+            }
+            .onChange(of: downloads.activeDownload?.status) { _, now in
+                if now == .complete { Task { await providers.refreshLocalModels() } }
+            }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.medium, .large], selection: $height)
     }
 
     // MARK: rows
@@ -108,6 +142,46 @@ struct ModelPickerView: View {
                 providers.defaultModel = ref
             }
         }
+    }
+
+    /// The recommended ones, by purpose.
+    @ViewBuilder private var recommendations: some View {
+        let groups = recommended
+        if !groups.isEmpty {
+            Hairline().padding(.top, Theme.Space.l).padding(.horizontal, Theme.Space.m)
+            Text("Recommended").font(Theme.Typography.groupTitle).foregroundStyle(Theme.Palette.text)
+                .padding(.horizontal, Theme.Space.m).padding(.top, Theme.Space.l)
+                .accessibilityAddTraits(.isHeader)
+                .id("recommended")
+            if let problem { ErrorNotice(text: problem).padding(.horizontal, Theme.Space.m).padding(.top, Theme.Space.s) }
+            ForEach(groups) { g in
+                title(g.purpose.rawValue)
+                ForEach(g.models) { pick($0) }
+            }
+        }
+    }
+
+    /// A recommended one: its details, and a button to download it.
+    private func pick(_ m: RecommendedModel) -> some View {
+        let fit = m.fit(on: device)
+        return HStack(spacing: Theme.Space.m) {
+            NavigationLink { ModelDetails(model: m) } label: {
+                HStack(spacing: Theme.Space.m) {
+                    VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+                        Text(m.name).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text)
+                        Text(m.goodFor.joined(separator: ", ")).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
+                        Text("\(m.size), \(speedLine(fit))").font(Theme.Typography.meta).monospacedDigit().foregroundStyle(Theme.Palette.textSecondary)
+                    }
+                    .lineLimit(1)
+                    Spacer(minLength: 0)
+                    if m.vision { ImagesMark() }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.press)
+            GetModelButton(model: m, fit: fit, problem: $problem)
+        }
+        .padding(.leading, Theme.Space.m).padding(.trailing, Theme.Space.xs).padding(.vertical, Theme.Space.s + 2)
     }
 
     /// How long a chat the chosen model holds.
@@ -171,9 +245,11 @@ struct ModelPickerView: View {
             return AppleIntelligence.unavailableReason ?? "Built in, no download"
         }
         guard let m = providers.localModels.first(where: { $0.name == ref.model }) else { return "On this iPhone" }
-        let fit = m.fit
-        var s = fit.title
-        if fit.runs, let t = fit.tokensPerSecond { s = "\(fit.measured ? "" : "About ")\(ModelFit.formatSpeed(t)) tok/s here" }
-        return s
+        return speedLine(m.fit)
+    }
+
+    private func speedLine(_ fit: FitEstimate) -> String {
+        guard fit.runs, let t = fit.tokensPerSecond else { return fit.title }
+        return "\(fit.measured ? "" : "About ")\(ModelFit.formatSpeed(t)) tok/s here"
     }
 }

@@ -1,21 +1,30 @@
 /*
- * SuggestedModels.swift — the short list of recommended on-device models: one for each
- * job, shown on the Models and Hugging Face screens and offered on first launch.
- * Edit the list here; the screens follow. A role can have more than one, the best first: each
- * phone sees the first that fits in the memory iOS gives the app (6.0 GB on an iPhone Duo).
+ * SuggestedModels.swift — the recommended on-device models, by what they're for: shown in the
+ * model picker and on the Models and Hugging Face screens, and offered on first launch.
+ * Edit the list here; the screens follow. Within a group the best comes first, and each phone
+ * sees the ones that fit in the memory iOS gives the app (6.0 GB on an iPhone Duo).
  *
- * Every pick answers, follows up and calls a tool through the app's own engines on a Mac
- * in CI, from the very file named here (tools/ci/test_picks.sh; keep the list in
- * .github/workflows/local-engines-test.yml the same). The big one is the app's own
- * Flash-MoE model, tested by qwen4-engine-test.yml.
+ * Every pick answers, follows up and calls a tool (and names a colour, if it takes photos)
+ * from the very file named here: through the app's own engines on a Mac in CI
+ * (tools/ci/test_picks.sh; keep the list in .github/workflows/local-engines-test.yml the
+ * same). The big one is the app's own Flash-MoE model, tested by qwen4-engine-test.yml.
+ * Their published results are in HubKit's ModelScores.swift.
  */
 
 import Foundation
 import HubKit
 
+/// The groups, in the order they're shown.
+enum ModelPurpose: String, CaseIterable, Identifiable {
+    case quick = "Quick", superQuick = "Super quick", small = "Small", photos = "Photos",
+         tools = "Tools", code = "Code", heavy = "Heavy"
+    var id: String { rawValue }
+}
+
 struct SuggestedModel: Identifiable {
-    /// What it's for: "Super quick"
-    let role: String
+    let purpose: ModelPurpose
+    /// A few words each: "Everyday chats", "Photos"
+    let goodFor: [String]
     let repo: String
     let title: String
     let runtime: ModelRuntime
@@ -27,17 +36,19 @@ struct SuggestedModel: Identifiable {
     let weightBytes: UInt64
     /// Of that, what is only looked up in the file (ModelSpec.lookedUpBytes).
     var lookedUpBytes: UInt64? = nil
-    var bits = 4.5
+    /// nil when the model was trained at this size, so nothing is lost by it.
+    var bits: Double? = nil
+    /// ModelSpec.passes
+    var passes = 1.0
     var vision = false
     /// The repo has a vision file, but with it the model wouldn't fit.
     var textOnly = false
-    var tools = true
     var attention: AttentionLayout? = nil
-    var id: String { repo }
+    var id: String { entryId }
 
     var spec: ModelSpec {
         ModelSpec(runtime: runtime, totalParams: params, activeParams: activeParams, weightBytes: weightBytes,
-                  lookedUpBytes: lookedUpBytes, bitsPerWeight: bits, attention: attention)
+                  lookedUpBytes: lookedUpBytes, bitsPerWeight: bits, attention: attention, passes: passes)
     }
 
     /// Its download's id, before the repo has been looked up.
@@ -52,43 +63,133 @@ struct SuggestedModel: Identifiable {
     }
 }
 
+/// A recommended model as the screens show it: one of the picks, or the app's own big one.
+struct RecommendedModel: Identifiable {
+    /// Its download's id.
+    let id: String
+    let repo: String
+    let name: String
+    let goodFor: [String]
+    let bytes: UInt64
+    let vision: Bool
+    let spec: ModelSpec
+    fileprivate let pick: SuggestedModel?
+    fileprivate let entry: CatalogEntry?
+
+    init(_ m: SuggestedModel) {
+        id = m.entryId; repo = m.repo; name = m.title; goodFor = m.goodFor; bytes = m.weightBytes
+        vision = m.vision; spec = m.spec; pick = m; entry = nil
+    }
+
+    init(_ e: CatalogEntry, name: String, goodFor: [String]) {
+        id = e.id; repo = e.repoId; self.name = name; self.goodFor = goodFor; bytes = e.totalSizeBytes
+        vision = false; spec = SuggestedModels.spec(e); pick = nil; entry = e
+    }
+
+    struct NotOffered: LocalizedError { let errorDescription: String? }
+
+    /// What to download; looks the repo up first when it's on Hugging Face.
+    @MainActor func find() async throws -> CatalogEntry {
+        if let entry { return entry }
+        let found = try await HuggingFace.options(repo)
+        guard let v = pick?.pick(found.variants) else { throw NotOffered(errorDescription: found.problem ?? "Couldn’t find \(name)") }
+        CustomModels.add(v.entry)
+        return v.entry
+    }
+}
+
+struct RecommendedGroup: Identifiable {
+    let purpose: ModelPurpose
+    var models: [RecommendedModel]
+    var id: ModelPurpose { purpose }
+}
+
+/// Layouts that several picks share.
+private extension AttentionLayout {
+    static let qwen2B = AttentionLayout(fullLayers: 6, kvHeads: 2, headDim: 256, stateBytes: 19_000_000)
+    static let qwen9B = AttentionLayout(fullLayers: 8, kvHeads: 4, headDim: 256, stateBytes: 50_000_000)
+    static let qwen27B = AttentionLayout(fullLayers: 16, kvHeads: 4, headDim: 256, stateBytes: 151_000_000)
+    static let lfm3 = AttentionLayout(fullLayers: 6, windowLayers: 5, window: 256, kvHeads: 4, headDim: 128)
+}
+
 enum SuggestedModels {
     static let all: [SuggestedModel] = [
-        SuggestedModel(role: "Quick", repo: "prism-ml/Ternary-Bonsai-2-9B-gguf", title: "Bonsai 2 9B",
-                       runtime: .gguf, quant: "Q2_0", params: 9.0e9, weightBytes: 3_180_000_000, bits: 2.3, vision: true,
-                       attention: AttentionLayout(fullLayers: 8, kvHeads: 4, headDim: 256, stateBytes: 50_000_000)),
-        SuggestedModel(role: "Super quick", repo: "LiquidAI/LFM3-1.7B-GGUF", title: "LFM3 1.7B",
-                       runtime: .gguf, quant: "Q4_0", params: 1.73e9, weightBytes: 1_050_000_000,
-                       attention: AttentionLayout(fullLayers: 6, windowLayers: 5, window: 256, kvHeads: 4, headDim: 128)),
-        SuggestedModel(role: "Small", repo: "unsloth/Qwen3.5-0.8B-GGUF", title: "Qwen3.5 0.8B",
-                       runtime: .gguf, quant: "Q4_K_M", params: 0.85e9, weightBytes: 740_000_000, bits: 5, vision: true,
-                       attention: AttentionLayout(fullLayers: 6, kvHeads: 2, headDim: 256, stateBytes: 19_000_000)),
-        SuggestedModel(role: "Heavy", repo: "bartowski/MiniCPM5-15B-A2.5B-GGUF", title: "MiniCPM5 15B",
+        // quick
+        SuggestedModel(purpose: .quick, goodFor: ["Everyday chats", "Photos"], repo: "prism-ml/Ternary-Bonsai-2-9B-gguf", title: "Bonsai 2 9B",
+                       runtime: .gguf, quant: "Q2_0", params: 9.0e9, weightBytes: 3_180_000_000, vision: true, attention: .qwen9B),
+        SuggestedModel(purpose: .quick, goodFor: ["Instructions", "Code"], repo: "ibm-granite/granite-4.2-3b-GGUF", title: "Granite 4.2 3B",
+                       runtime: .gguf, quant: "Q4_K_M", params: 3.66e9, weightBytes: 2_244_011_552, lookedUpBytes: 144_506_880, bits: 4.85,
+                       attention: AttentionLayout(fullLayers: 40, kvHeads: 8, headDim: 64)),
+        SuggestedModel(purpose: .quick, goodFor: ["Everyday chats", "Photos"], repo: "prism-ml/Ternary-Bonsai-2-4B-gguf", title: "Bonsai 2 4B",
+                       runtime: .gguf, quant: "Q2_0", params: 4.21e9, weightBytes: 1_578_998_144, vision: true, attention: .qwen9B),
+        // super quick
+        SuggestedModel(purpose: .superQuick, goodFor: ["Instructions", "Tools"], repo: "LiquidAI/LFM3-1.7B-GGUF", title: "LFM3 1.7B",
+                       runtime: .gguf, quant: "Q4_0", params: 1.73e9, weightBytes: 1_050_000_000, bits: 4.5, attention: .lfm3),
+        SuggestedModel(purpose: .superQuick, goodFor: ["Maths", "Science"], repo: "openbmb/MiniCPM5-2B-GGUF", title: "MiniCPM5 2B",
+                       runtime: .gguf, quant: "Q4_K_M", params: 2.52e9, weightBytes: 1_561_318_368, lookedUpBytes: 150_405_120, bits: 4.85,
+                       attention: AttentionLayout(fullLayers: 42, kvHeads: 2, headDim: 128)),
+        // small
+        SuggestedModel(purpose: .small, goodFor: ["Short questions", "Photos"], repo: "unsloth/Qwen3.5-0.8B-GGUF", title: "Qwen3.5 0.8B",
+                       runtime: .gguf, quant: "Q4_K_M", params: 0.85e9, weightBytes: 740_000_000, bits: 5, vision: true, attention: .qwen2B),
+        SuggestedModel(purpose: .small, goodFor: ["Short questions", "Photos"], repo: "prism-ml/Ternary-Bonsai-2-2B-gguf", title: "Bonsai 2 2B",
+                       runtime: .gguf, quant: "Q2_0", params: 1.88e9, weightBytes: 911_353_856, vision: true, attention: .qwen2B),
+        // photos
+        SuggestedModel(purpose: .photos, goodFor: ["Photos", "Everyday chats"], repo: "mlx-community/Qwen3.5-4B-4bit", title: "Qwen3.5 4B",
+                       runtime: .mlx, params: 4.5e9, weightBytes: 3_030_000_000, bits: 4.5, vision: true,
+                       attention: AttentionLayout(fullLayers: 8, kvHeads: 2, headDim: 256, stateBytes: 50_000_000)),
+        SuggestedModel(purpose: .photos, goodFor: ["Charts", "Text in photos"], repo: "LiquidAI/LFM3-VL-2B-GGUF", title: "LFM3-VL 2B",
+                       runtime: .gguf, quant: "Q4_0", params: 1.73e9, weightBytes: 1_252_647_520, bits: 4.5, vision: true, attention: .lfm3),
+        SuggestedModel(purpose: .photos, goodFor: ["Photos", "Short questions"], repo: "unsloth/Qwen3.5-2B-GGUF", title: "Qwen3.5 2B",
+                       runtime: .gguf, quant: "Q4_K_M", params: 1.88e9, weightBytes: 1_949_063_104, bits: 4.85, vision: true, attention: .qwen2B),
+        // tools
+        SuggestedModel(purpose: .tools, goodFor: ["Tools", "Photos"], repo: "nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-4GB", title: "Nemotron 3.5 Bolt",
+                       runtime: .gguf, quant: "Q4_K_M", params: 7.52e9, weightBytes: 7_171_998_464, lookedUpBytes: 2_994_733_056, bits: 4.85,
+                       // 18 of its 42 layers share the caches of the others
+                       vision: true, attention: AttentionLayout(fullLayers: 4, windowLayers: 20, window: 512, kvHeads: 2, headDim: 512)),
+        // code
+        SuggestedModel(purpose: .code, goodFor: ["Code"], repo: "JetBrains/Mellum2.1-12B-A2.5B-Instruct-GGUF", title: "Mellum 2.1 12B",
+                       runtime: .gguf, quant: "MXFP4", params: 12.0e9, activeParams: 2.5e9, weightBytes: 7_030_000_000, bits: 4.25,
+                       attention: AttentionLayout(fullLayers: 7, windowLayers: 21, window: 1024, kvHeads: 4, headDim: 128)),
+        SuggestedModel(purpose: .code, goodFor: ["Code", "Maths", "Science"], repo: "Nanbeige/Nanbeige4.3-3B-GGUF", title: "Nanbeige 4.3 3B",
+                       runtime: .gguf, quant: "Q4_K_M", params: 4.17e9, weightBytes: 2_793_675_360, lookedUpBytes: 418_682_880, bits: 4.85,
+                       // its 22 layers run twice, each time with a cache of their own
+                       passes: 2, attention: AttentionLayout(fullLayers: 44, kvHeads: 8, headDim: 128)),
+        SuggestedModel(purpose: .code, goodFor: ["Fixing code", "Tools"], repo: "bartowski/Ornith-1.5-9B-GGUF", title: "Ornith 1.5 9B",
+                       runtime: .gguf, quant: "IQ4_XS", params: 8.95e9, weightBytes: 5_242_643_328, lookedUpBytes: 572_129_280, bits: 4.3,
+                       textOnly: true, attention: .qwen9B),
+        // heavy
+        SuggestedModel(purpose: .heavy, goodFor: ["Maths", "Science", "Code"], repo: "bartowski/MiniCPM5-15B-A2.5B-GGUF", title: "MiniCPM5 15B",
                        runtime: .gguf, quant: "IQ3_XXS", params: 15.0e9, activeParams: 2.5e9, weightBytes: 6_850_000_000, bits: 3.65,
                        attention: AttentionLayout(fullLayers: 28, kvHeads: 2, headDim: 128)),
-        SuggestedModel(role: "Heavier", repo: "ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF", title: "Inkling 2 Mini",
+        SuggestedModel(purpose: .heavy, goodFor: ["Maths", "Science"], repo: "ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF", title: "Inkling 2 Mini",
                        runtime: .gguf, quant: "IQ2_S", params: 26.4e9, activeParams: 3.5e9, weightBytes: 8_980_000_000,
                        lookedUpBytes: 926_000_000, bits: 2.75, textOnly: true,
                        // the middle 12 of its 24 layers run three times, each time with a cache of their own
                        attention: AttentionLayout(fullLayers: 8, windowLayers: 40, window: 1024, kvHeads: 8, headDim: 128)),
-        SuggestedModel(role: "Smartest", repo: "prism-ml/Ternary-Bonsai-2.5-27B-GGUF", title: "Bonsai 2.5 27B",
-                       runtime: .gguf, quant: "Q2_0", params: 26.9e9, weightBytes: 7_673_194_848, bits: 2.3, textOnly: true,
-                       attention: AttentionLayout(fullLayers: 16, kvHeads: 4, headDim: 256, stateBytes: 151_000_000)),
-        SuggestedModel(role: "Code", repo: "JetBrains/Mellum2.1-12B-A2.5B-Instruct-GGUF", title: "Mellum 2.1 12B",
-                       runtime: .gguf, quant: "MXFP4", params: 12.0e9, activeParams: 2.5e9, weightBytes: 7_030_000_000, bits: 4.25,
-                       attention: AttentionLayout(fullLayers: 7, windowLayers: 21, window: 1024, kvHeads: 4, headDim: 128)),
-        SuggestedModel(role: "Photos", repo: "mlx-community/Qwen3.5-4B-4bit", title: "Qwen3.5 4B",
-                       runtime: .mlx, params: 4.5e9, weightBytes: 3_030_000_000, vision: true,
-                       attention: AttentionLayout(fullLayers: 8, kvHeads: 2, headDim: 256, stateBytes: 50_000_000)),
+        SuggestedModel(purpose: .heavy, goodFor: ["Maths", "Knowledge", "Fixing code"], repo: "prism-ml/Ternary-Bonsai-2.5-27B-GGUF",
+                       title: "Bonsai 2.5 27B", runtime: .gguf, quant: "Q2_0", params: 26.9e9, weightBytes: 7_673_194_848,
+                       textOnly: true, attention: .qwen27B),
+        SuggestedModel(purpose: .heavy, goodFor: ["Maths", "Knowledge", "Photos"], repo: "prism-ml/Bonsai-27B-gguf", title: "Bonsai 27B",
+                       runtime: .gguf, quant: "Q1_0", params: 26.9e9, weightBytes: 4_432_699_360, lookedUpBytes: 178_790_400,
+                       vision: true, attention: .qwen27B),
+        SuggestedModel(purpose: .heavy, goodFor: ["Science", "Long documents"], repo: "unsloth/Qwen3.5-9B-GGUF", title: "Qwen3.5 9B",
+                       runtime: .gguf, quant: "IQ4_XS", params: 8.95e9, weightBytes: 5_168_653_536, lookedUpBytes: 572_129_280, bits: 4.3,
+                       textOnly: true, attention: .qwen9B),
+        SuggestedModel(purpose: .heavy, goodFor: ["Instructions", "Knowledge"], repo: "ibm-granite/granite-4.2-8b-GGUF", title: "Granite 4.2 8B",
+                       runtime: .gguf, quant: "Q3_K_L", params: 8.79e9, weightBytes: 4_699_897_984, lookedUpBytes: 176_619_520, bits: 4.3,
+                       attention: AttentionLayout(fullLayers: 40, kvHeads: 8, headDim: 128)),
     ]
 
-    /// The ones for this phone.
-    static func list(for device: DeviceSpec) -> [SuggestedModel] {
-        var out: [SuggestedModel] = []
-        for m in all where !out.contains(where: { $0.role == m.role }) {
-            if ModelFit.estimate(m.spec, on: device, checkDisk: false).verdict != .tooBig { out.append(m) }
+    /// The groups with something that runs on this phone.
+    static func groups(for device: DeviceSpec) -> [RecommendedGroup] {
+        ModelPurpose.allCases.compactMap { p in
+            var repos = Set<String>()   // of one model in two sizes, the first that fits
+            var models = all.filter { m in
+                m.purpose == p && ModelFit.estimate(m.spec, on: device, checkDisk: false).verdict != .tooBig && repos.insert(m.repo).inserted
+            }.map { RecommendedModel($0) }
+            if p == .heavy, let e = biggest { models.append(RecommendedModel(e, name: "Qwen4 35B", goodFor: ["Hard questions"])) }
+            return models.isEmpty ? nil : RecommendedGroup(purpose: p, models: models)
         }
-        return out
     }
 
     /// The pick a file of a repo is, if it is one: what is known about it is exact.

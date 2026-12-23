@@ -7,7 +7,8 @@ set -uo pipefail
 M="$RUNNER_TEMP/pick"; bad=0
 common=(-scheme LocalEngines -destination 'platform=macOS' -skipMacroValidation -skipPackagePluginValidation -derivedDataPath "$RUNNER_TEMP/dd")
 xcodebuild build-for-testing "${common[@]}" > "$RUNNER_TEMP/build.log" 2>&1 || { grep -E "error:" "$RUNNER_TEMP/build.log" | sort -u | head -30; exit 1; }
-get() { curl -sfL --retry 5 --retry-all-errors -o "$M/$2" "https://huggingface.co/$1/resolve/main/$2"; }
+. "$(dirname "$0")/fetch.sh"
+get() { fetch "https://huggingface.co/$1/resolve/main/$2" "$M/$2"; }
 while read -r repo file extra; do
   [ -n "$repo" ] || continue
   rm -rf "$M"; mkdir -p "$M"
