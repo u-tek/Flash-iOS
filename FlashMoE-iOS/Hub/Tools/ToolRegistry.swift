@@ -82,6 +82,7 @@ final class ToolRegistry {
         "Checking": "Checked", "Pushing": "Pushed", "Sending": "Sent", "Fetching": "Fetched", "Starting": "Started",
         "Adding": "Added", "Saving": "Saved", "Using": "Used",
         "Drafting": "Drafted",
+        "Setting": "Set", "Cancelling": "Cancelled", "Translating": "Translated",
     ]
 
     func entry(_ name: String) -> Entry? { entries.first { $0.id == name } }
@@ -105,9 +106,12 @@ extension ToolRegistry {
             (["reminders_"], ["remind", "todo", "to-do", "to do", "task", "due", "brief", "errand"]),
             (["list_files", "read_file", "write_file", "edit_file", "delete_file"], ["file", "workspace", "folder", "document", "save", ".md", ".txt", ".py", ".csv", ".json", "write it", "edit"]),
             (["run_javascript"], ["javascript", " js ", "node"]),
+            (["alarm_", "timer_"], ["alarm", "timer", "wake me", "wake up", "countdown", "count down", "snooze"]),
+            (["scan_"], ["scan", "paper", "letter", "receipt", "document", "invoice", " bill", "camera"]),
+            (["translate_"], ["translat", "language", "in english", "into english", "what does this say"]),
             (["search_photos"], ["photo", "screenshot", "picture", "receipt", "ticket", "password", "code", "find"]),
             (["generate_image"], ["image", "picture", "photo", "draw", "logo", "illustrat", "poster", "wallpaper", "icon"]),
-            (["run_shortcut"], ["shortcut", "light", "lamp", "music", "play ", "message", "text ", "home", "thermostat", "timer", "alarm", "focus"]),
+            (["run_shortcut"], ["shortcut", "light", "lamp", "music", "play ", "message", "text ", "home", "thermostat", "focus"]),
             (["weather"], ["weather", " rain", " snow", "forecast", "temperature", "umbrella", "sunny", " windy", "how hot", "how cold", "how warm", "sunrise", "sunset", "outside", "brief"]),
             (["places_", "directions"], [" near", "directions", " route", " map", "how far", "how long to", "get to", "get there", "get from", "drive", "walk", "transit", " bus ", " train ", "restaurant", "cafe", "café", "coffee", "hotel", "pharmacy", "supermarket", "gas station", "petrol", "parking", "address", "place to", "places"]),
             (["contacts_", "message_", "email_"], ["contact", "phone number", "'s number", "’s number", "email", "e-mail", " mail", "message", " text ", " sms", "write to", "reply to", "send"]),

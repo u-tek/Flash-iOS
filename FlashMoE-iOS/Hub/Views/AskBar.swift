@@ -435,6 +435,9 @@ private struct AskMenu: View {
                 }
             }
             .padding(.vertical, Theme.Space.s + 2)
+            if !ask.photosOnly {
+                PaneRow(title: "Scan", symbol: "doc.viewfinder") { scan() }
+            }
         }
         if !ask.actions().isEmpty {
             PaneRow(title: ask.actionsTitle, symbol: "ellipsis.bubble", more: true) { page = .actions }
@@ -442,6 +445,20 @@ private struct AskMenu: View {
         if !ask.photosOnly {   // Create runs on the phone: nothing to hide
             PaneSwitch(title: "Privacy shield", symbol: "checkmark.shield", isOn: $shieldOn)
                 .accessibilityHint("Hides personal details from cloud models")
+        }
+    }
+
+    /// Paper through the document camera: the PDF is attached, with its text.
+    private func scan() {
+        stage.menuOpen = false
+        let ask = self.ask, stage = self.stage
+        Task {
+            do {
+                let doc = try await DocumentScan.scan(title: nil) { stage.say($0 == 1 ? "Reading the page" : "Reading \($0) pages") }
+                if let doc, let a = Attachment.scan(doc) { ask.attachments.append(a) }
+            } catch {
+                stage.say(error.localizedDescription)
+            }
         }
     }
 

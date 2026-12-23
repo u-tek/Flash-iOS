@@ -93,6 +93,19 @@ enum BuiltinTools {
         registry.register(OfflineLookupTool(), title: "Offline library", detail: "Look things up in Wikipedia on this phone, no internet needed",
                           symbol: "books.vertical", status: { "Looking up \($0["query"]?.stringValue ?? "")…" },
                           available: { ZimShelf.shared.hasBooks })
+        // the phone's own: alarms and timers, the document camera, the translator
+        registry.register(AlarmSetTool(), title: "Alarms: set", detail: "Ring at a time, once or on chosen days", symbol: "alarm",
+                          status: { "Setting an alarm for \($0["time"]?.stringValue ?? "later")…" })
+        registry.register(TimerStartTool(), title: "Timers: start", detail: "Count down and ring", symbol: "timer",
+                          status: { "Starting a timer: \(AlarmTools.label($0["label"], or: AlarmTools.words($0["duration"])))…" })
+        registry.register(AlarmListTool(), title: "Alarms: list", detail: "The alarms and timers this app set", symbol: "list.bullet",
+                          status: { _ in "Checking your alarms…" })
+        registry.register(AlarmCancelTool(), title: "Alarms: cancel", detail: "Cancel one this app set (asks first)", symbol: "alarm.waves.left.and.right",
+                          status: { "Cancelling \(AlarmTools.label($0["which"], or: "an alarm"))…" })
+        registry.register(ScanDocumentTool(), title: "Scan", detail: "Scan paper to text and a PDF in your workspace", symbol: "doc.viewfinder",
+                          status: { _ in "Opening the scanner…" })
+        registry.register(TranslateTool(), title: "Translate", detail: "On this phone, offline once a language is downloaded", symbol: "translate",
+                          status: { "Translating to \($0["to"]?.stringValue ?? "your language")…" })
         registry.register(RememberTool(), title: "Memory", detail: "Remember things you tell it to", symbol: "brain.head.profile",
                           status: { _ in "Saving to memory…" })
     }
