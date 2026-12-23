@@ -50,34 +50,35 @@ public extension SitePictures {
     private actor Desk {
         let session: URLSession
         let note: @Sendable (String) -> Void
-        private var last: [Bool: Task<Data?, Never>] = [:]
+        private var last: [Library: Task<Data?, Never>] = [:]
         /// A library that has answered as often as it will for now.
-        private var closed: Set<Bool> = []
+        private var closed: Set<Library> = []
+        private var waited = 0
 
         init(session: URLSession, note: @escaping @Sendable (String) -> Void) { self.session = session; self.note = note }
 
         func ask(_ library: Library, _ u: URL) async -> Data? {
-            let stock = library == .stock
-            guard !closed.contains(stock) else { return nil }
-            let before = last[stock]
+            guard !closed.contains(library) else { return nil }
+            let before = last[library]
             let t = Task { () -> Data? in
                 _ = await before?.value
-                return await self.answer(u, stock)
+                return await self.answer(u, library)
             }
-            last[stock] = t
+            last[library] = t
             return await withTaskCancellationHandler { await t.value } onCancel: { t.cancel() }
         }
 
-        private func answer(_ u: URL, _ stock: Bool) async -> Data? {
-            for turn in 0..<3 {
-                guard !Task.isCancelled, !closed.contains(stock) else { return nil }
+        private func answer(_ u: URL, _ library: Library) async -> Data? {
+            while !Task.isCancelled, !closed.contains(library) {
                 let (d, status, wait) = await SitePictures.fetch(u, session)
                 if let d { return d }
-                note("\(stock ? "Openverse" : "Commons") answered \(status)\(wait.map { ", wait \($0) s" } ?? "")")
+                note("\(library == .stock ? "Openverse" : "Commons") answered \(status)\(wait.map { ", wait \($0) s" } ?? "")")
                 guard status == 429 || status == 503 else { return nil }
-                // Openverse counts by the day
-                guard !stock, turn < 2, (wait ?? 0) <= 10 else { closed.insert(stock); return nil }
-                try? await Task.sleep(for: .seconds(Double(wait ?? 1 + turn * 2)))
+                // Commons counts by the minute, Openverse by the day
+                let pause = (wait ?? 5) + 1
+                guard waited + pause <= 90 else { closed.insert(library); return nil }
+                waited += pause
+                try? await Task.sleep(for: .seconds(pause))
             }
             return nil
         }
