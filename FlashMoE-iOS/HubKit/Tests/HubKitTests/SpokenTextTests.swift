@@ -124,6 +124,14 @@ final class SpokenTextTests: XCTestCase {
         XCTAssertFalse(Dictated.sameWords("hello there", "Hello, there you."))
     }
 
+    func testNamesKeepTheirCapitals() {
+        let n = ["ComfyUI", "Will", "Apple iPhone"]
+        XCTAssertEqual(Dictated.spelled("Comfyui.", like: n), "ComfyUI.")
+        XCTAssertEqual(Dictated.spelled("\"iphone's", like: n), "\"iPhone's")
+        XCTAssertEqual(Dictated.spelled("will", like: n), "will")
+        XCTAssertEqual(Dictated.spelled("comfyuis", like: n), "comfyuis")
+    }
+
     func testNewerWordsStartAtAWord() {
         let s = "near the station, somewhere"
         XCTAssertEqual(Dictated.wholeWords(s, 22), 18)   // "somew|here"

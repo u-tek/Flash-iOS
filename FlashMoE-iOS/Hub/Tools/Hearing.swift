@@ -33,15 +33,22 @@ enum DictationPack {
                                   wanted: { SpeechModel.knowsLanguage },
                                   busy: { ModelHearing.listening > 0 },
                                   onPhone: { SpeechModel.isOnPhone },
-                                  load: { try await SpeechModel.shared.load($0) },
+                                  load: {
+                                      let began = Date(), before = leftMB
+                                      try await SpeechModel.shared.load($0)
+                                      let note = String(format: "[dictation] speech model ready in %.1f s, memory left %d, then %d MB", Date().timeIntervalSince(began), before, leftMB)
+                                      await MainActor.run { DiagnosticsCenter.shared.log(note) }
+                                  },
                                   unload: { Task { await SpeechModel.shared.unload() } })
 
     static var isUsable: Bool { SpeechModel.knowsLanguage && shared.isOnPhone }
 
+    private nonisolated static var leftMB: Int { Int(os_proc_available_memory() / 1_048_576) }
+
     /// It's in memory, or there's room for it beside the chat's model.
     private static var fits: Bool {
         if shared.state == .ready { return true }
-        let left = Int(os_proc_available_memory() / 1_048_576)
+        let left = leftMB
         #if targetEnvironment(simulator)
         return true
         #else

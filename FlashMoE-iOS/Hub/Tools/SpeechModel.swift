@@ -16,8 +16,9 @@ actor SpeechModel {
     static let shared = SpeechModel()
     static let size = "632 MB"
     static let page = URL(string: "https://huggingface.co/moondream/parakeet-ultra")!
-    /// What it takes while loaded.
-    static let memoryMB = 700
+    /// What it takes while loaded. It runs on the Neural Engine, outside the app's own memory:
+    /// 43 MB on a Mac; the log says how much on this phone.
+    static let memoryMB = 250
     static let rate = 16_000.0
 
     static var isOnPhone: Bool {
@@ -87,6 +88,7 @@ actor SpeechModel {
         }
         lastUse = Date()
         return try await Self.read(m) { try await m.transcribe(samples, decoderState: &$0, language: Self.alphabet) }
+            .map { HeardWord(Dictated.spelled($0.text, like: names), $0.start, $0.end) }
     }
 
     /// A recording of any length. `progress` gets the text so far.

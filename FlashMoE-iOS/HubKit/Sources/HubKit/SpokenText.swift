@@ -189,6 +189,17 @@ public enum Dictated {
 
     // MARK: names
 
+    /// The word with the capitals a name has inside it ("Comfyui" → "ComfyUI").
+    public static func spelled(_ word: String, like names: [String]) -> String {
+        for n in names.lazy.flatMap({ $0.split(separator: " ") }) where n.dropFirst().contains(where: \.isUppercase) {
+            if let r = word.range(of: n, options: .caseInsensitive),
+               !word[..<r.lowerBound].contains(where: \.isLetter), word[r.upperBound...].first?.isLetter != true {
+                return word.replacingCharacters(in: r, with: n)
+            }
+        }
+        return word
+    }
+
     /// Names and terms in `text` that a speech model may not know how to spell, the most used first.
     public static func names(in text: String, limit: Int = 40) -> [String] {
         var t = text
