@@ -46,14 +46,19 @@ struct ModelBrowserView: View {
     }
 
     private var shown: [Row] {
-        let rows = results.map { m in Row(info: m, fit: m.spec.map { estimate($0) }) }
-            .filter { !onlyRunnable || ($0.fit?.runs ?? false) || ($0.fit?.verdict == .unknown) }
+        let all: [Row] = results.map { m in Row(info: m, fit: m.spec.map { estimate($0) }) }
+        let rows: [Row] = all.filter { r in !onlyRunnable || r.fit?.runs == true || r.fit?.verdict == .unknown }
         guard sort == .speed else { return rows }
         // fastest on this phone first; what can't run, or has no known speed, goes last
-        func speed(_ r: Row) -> Double { r.fit.flatMap { $0.runs ? $0.tokensPerSecond : nil } ?? -1 }
-        return rows.map { ($0, speed($0)) }
-            .sorted { $0.1 == $1.1 ? $0.0.info.downloads > $1.0.info.downloads : $0.1 > $1.1 }
-            .map { $0.0 }
+        let ranked: [(row: Row, speed: Double)] = rows.map { r in
+            guard let fit = r.fit, fit.runs, let speed = fit.tokensPerSecond else { return (r, -1) }
+            return (r, speed)
+        }
+        let sorted = ranked.sorted { x, y in
+            if x.speed != y.speed { return x.speed > y.speed }
+            return x.row.info.downloads > y.row.info.downloads
+        }
+        return sorted.map(\.row)
     }
 
     private func estimate(_ spec: ModelSpec) -> FitEstimate {
