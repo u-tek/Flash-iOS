@@ -177,9 +177,13 @@ final class RealModelTests: XCTestCase {
                     ("We need three eggs and 250 grams of flour.", ["three eggs", "250", "flour"])]
         var lost: [String] = []
         for (text, facts) in asks {
-            let styled = try await write(text, 1)
-            let missing = facts.filter { !styled.contains($0) }
-            print("CHECK mlx style: “\(styled)”\(missing.isEmpty ? "" : " LOST \(missing)")")
+            // as the app does (MyStyle.write): one that dropped something is written again, closer to the plain one
+            var styled = "", missing = facts
+            for strength in [1, 0.7, 0.45] where !missing.isEmpty {
+                let s = try await write(text, strength), m = facts.filter { !s.contains($0) }
+                print("CHECK mlx style \(strength): “\(s)”\(m.isEmpty ? "" : " LOST \(m)")")
+                if styled.isEmpty || m.count < missing.count { styled = s; missing = m }
+            }
             lost += missing
             XCTAssertTrue(styled.contains("cheers"), styled)
             XCTAssertEqual(styled, styled.lowercased())

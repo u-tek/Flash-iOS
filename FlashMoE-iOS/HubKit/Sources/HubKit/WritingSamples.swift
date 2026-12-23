@@ -95,7 +95,14 @@ public enum WritingSamples {
     public static func lost(_ plain: String, in yours: String, names: [String] = []) -> [String] {
         let values = ClaimCheck.numbers(in: yours), words = Set(ClaimCheck.tokens(yours))
         var out: [String] = []
-        for n in ClaimCheck.numberWords(in: plain) where !values.contains(n.value) { out.append(n.text) }
+        // a time is one thing: 6:50 isn't kept by a 6 and a 5, nor by a 50 elsewhere
+        let kept = clockTimes(in: yours).found
+        let times = clockTimes(in: plain)
+        for t in times.found where !kept.contains(where: { $0.hour == t.hour && $0.minute == t.minute }) {
+            if t.minute == 0, values.contains(Double(t.hour)) { continue }   // "at 6" for 6:00
+            out.append(t.text)
+        }
+        for n in ClaimCheck.numberWords(in: times.rest) where !values.contains(n.value) { out.append(n.text) }
         let found = ClaimCheck.names(in: plain)
         for name in names.filter({ n in !found.contains { $0.contains(n) } }) + found {
             // "wed" and "thurs" are still Wednesday and Thursday
@@ -105,6 +112,19 @@ public enum WritingSamples {
             if !kept { out.append(name) }
         }
         return out
+    }
+
+    /// The clock times in a text ("6:50", or "6.50pm"), and the text without them.
+    static func clockTimes(in text: String) -> (found: [(text: String, hour: Int, minute: Int)], rest: String) {
+        guard let re = try? NSRegularExpression(pattern: "(?<![\\d:.,])(\\d{1,2})(?::([0-5]\\d)|\\.([0-5]\\d)(?= ?[ap]\\.?m))(?![\\d:])", options: [.caseInsensitive]) else { return ([], text) }
+        var found: [(text: String, hour: Int, minute: Int)] = [], rest = text
+        for m in re.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
+            func part(_ i: Int) -> Int? { Range(m.range(at: i), in: text).flatMap { Int(text[$0]) } }
+            guard let all = Range(m.range, in: text), let h = part(1), let min = part(2) ?? part(3), h < 24 else { continue }
+            found.insert((String(text[all]), h, min), at: 0)
+            if let r = Range(m.range, in: rest) { rest.replaceSubrange(r, with: " ") }   // from the end, so earlier places hold
+        }
+        return (found, rest)
     }
 
     // MARK: How long
