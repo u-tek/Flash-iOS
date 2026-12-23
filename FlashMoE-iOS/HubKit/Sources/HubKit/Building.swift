@@ -143,10 +143,10 @@ public enum Building {
             an undo instead of "Are you sure?". The main button where a thumb reaches it. Text in fields at 16 px or more, or the phone zooms in.
             """
         case .game: return short
-            ? "It starts with one tap and fits the screen without scrolling. Played by touch (swipes or big buttons on the screen) and with arrow keys. Move by the time that passed in requestAnimationFrame. Show the score, and let them start again when it's over."
+            ? "It starts with one tap and fits the screen without scrolling. Played by touch (swipes or big buttons on the screen) and with arrow keys. Snake and falling blocks move one step on a timer, about every 150 ms; what glides moves by the time that passed in requestAnimationFrame. Show the score. Start and Try again first put everything back: positions, direction, score."
             : """
             A game: one tap starts it, and it fits the screen without scrolling (height: 100dvh; touch-action: none on the playing field). Touch first, with swipes, taps or big buttons on the screen; arrow keys too. \
-            Move things by the time that passed in requestAnimationFrame, not by frames, and draw a canvas at devicePixelRatio. A score, the best score kept with hub.storage, a way to lose, a way to start again, a pause when the page is hidden. \
+            What moves in steps (snake, falling blocks) steps on a timer, about every 150 ms; what glides moves by the time that passed in requestAnimationFrame, never by frames. Draw a canvas at devicePixelRatio. A score, the best score kept with hub.storage, a way to lose, a way to start again that puts everything back, a pause when the page is hidden. \
             It gets harder as it goes on, and every hit and miss can be seen.
             """
         case .dashboard: return short

@@ -59,6 +59,9 @@ public struct PageReport: Sendable, Equatable {
             problems.append(Problem("\(w["what"]?.stringValue ?? "Something") sticks out on a phone: it reaches \(w["to"]?.intValue ?? 0) px on a screen \(width) px wide"))
         }
         for h in found["hidden"]?.arrayValue?.compactMap(\.stringValue) ?? [] { problems.append(Problem("Most of it can't be seen: \(h)")) }
+        if let b = found["overAgain"]?.stringValue {
+            problems.append(Problem("The game is over again within half a second of pressing “\(b)”. Starting has to put everything back (positions, direction, score), and what moves in steps needs a timer, about every 150 ms, not every frame"))
+        }
         let dead = found["dead"]?.arrayValue?.compactMap(\.stringValue) ?? []
         if !dead.isEmpty { problems.append(Problem((dead.count == 1 ? "This does nothing when pressed: " : "These do nothing when pressed: ") + dead.map { "“\($0)”" }.joined(separator: ", "))) }
         for l in found["lost"]?.arrayValue?.compactMap(\.stringValue) ?? [] { problems.append(Problem("A link goes to \(l), which isn't on the page")) }
@@ -230,6 +233,23 @@ public enum PageProbe {
     }
     p.doing = '';
     await wait(250);
+
+    // a game that's over: starting again has to last longer than a moment
+    const shown = e => e.checkVisibility ? e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) : seen(e);
+    const over = () => Array.from(body.querySelectorAll('*')).find(e => Array.from(e.childNodes).some(n => n.nodeType === 3 && /\bgame over\b|\byou (lose|lost|died|crashed)\b/i.test(n.data)) && !/^(script|style)$/i.test(e.tagName) && seen(e) && shown(e));
+    const end = over();
+    if (end) {
+      const again = Array.from(body.querySelectorAll('button,[role=button],input[type=button]')).filter(e => seen(e) && shown(e) && !e.disabled)
+        .find(e => /again|restart|retry|start|play|new game/i.test(label(e)));
+      if (again) {
+        const name = label(again);
+        p.doing = '“' + name + '” is pressed';
+        try { again.click(); } catch (x) {}
+        await wait(500);
+        if (over()) out.overAgain = name;
+        p.doing = '';
+      }
+    }
 
     // a box that cuts off most of what's in it, like a game board whose squares lie under each other
     out.hidden = [];
