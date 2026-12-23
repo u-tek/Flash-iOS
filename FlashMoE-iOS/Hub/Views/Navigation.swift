@@ -421,6 +421,13 @@ struct UnfoldedScale: ViewModifier {
         let cap = s >= .accessibility1 ? all.count - 1 : (all.firstIndex(of: .xxxLarge) ?? all.count - 1)
         return all[min(cap, max(i, i + n))]
     }
+
+    /// The phone's own size again, for small print beside a page.
+    static func unstepped(_ s: DynamicTypeSize) -> DynamicTypeSize {
+        let all = DynamicTypeSize.allCases
+        guard let i = all.firstIndex(of: s) else { return s }
+        return all[max(0, i - steps)]
+    }
 }
 
 // MARK: - iPhone Duo rail

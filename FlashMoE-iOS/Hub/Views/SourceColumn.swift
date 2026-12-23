@@ -1,44 +1,85 @@
 /*
- * SourceColumn.swift — on the unfolded Duo, an answer's sources beside it: a list with the
- * words each one was used for, or one of the pages itself, opened at those words with a
- * highlight on them. It's drawn over the ask box's light (HomeView), so the page looks like
- * a sheet of paper lying on it. On smaller screens a source opens in a sheet instead.
+ * SourceColumn.swift — on the unfolded Duo, an answer's sources beside it: a narrow list
+ * that can be put away (the answer then gets the whole page), or one of the pages itself,
+ * opened at the words it was used for with a highlight on them. It's drawn over the ask
+ * box's light (HomeView), so the page looks like a sheet of paper lying on it. On smaller
+ * screens a source opens in a sheet instead.
  */
 
 import SwiftUI
 import WebKit
 import HubKit
 
-/// Puts the column over the right half of the screen when the page on top has sources.
+/// Whether the list is out: one setting for every answer.
+enum SourceList {
+    static let key = "hub.sourceList"
+    static var hiddenInDemo: Bool { UIDemo.scene == "nosources" }
+}
+
+/// Puts the column at the right of the screen when the page on top has sources.
 struct SourceColumnHost: View {
     @Environment(AppRouter.self) private var router
     @Environment(\.roomForSources) private var room
+    @AppStorage(SourceList.key) private var out = true
     @State private var stage = AskStage.shared
 
     var body: some View {
         let ask = stage.model(for: router.path.last)
-        let shown = room && router.path.last != nil && (!ask.sources.isEmpty || ask.stop != nil)
+        let here = room && router.path.last != nil
+        let list = here && out && !ask.sources.isEmpty && !SourceList.hiddenInDemo
         GeometryReader { g in
-            let width = (g.size.width / 2).rounded()
+            let width = here && ask.stop != nil ? min(Theme.Size.sourcePage, (g.size.width * 0.45).rounded())
+                : list ? Theme.Size.sourceList : 0
             ZStack {
-                if shown {
+                if width > 0 {
                     SourceColumn(sources: ask.sources, stop: Binding(get: { ask.stop }, set: { ask.stop = $0 }))
                         .frame(width: width)
-                        .transition(.opacity)
+                        .transition(.opacity.combined(with: .offset(x: 24)))
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
-            .onChange(of: shown ? width : 0, initial: true) { _, w in ask.column = w }
-            .onChange(of: router.path.last) { _, page in stage.model(for: page).column = shown ? width : 0 }
+            .onChange(of: width, initial: true) { _, w in ask.column = w }
+            .onChange(of: router.path.last) { _, page in stage.model(for: page).column = width }
+            .animation(Theme.Motion.page, value: width)
         }
-        .animation(Theme.Motion.page, value: shown)
         .ignoresSafeArea(.keyboard)
+    }
+}
+
+/// Puts the list away and brings it back: in the page's top bar, in the same place either way.
+struct SourceListButton: View {
+    let sources: [AnswerSource]
+    @AppStorage(SourceList.key) private var out = true
+
+    var body: some View {
+        let shown = out && !SourceList.hiddenInDemo
+        Button { withAnimation(Theme.Motion.page) { out.toggle() } } label: {
+            if shown {
+                Image(systemName: "sidebar.right")
+            } else {
+                HStack(spacing: Theme.Space.s) {
+                    HStack(spacing: -6) {
+                        ForEach(sites, id: \.domain) { Favicon(domain: $0.domain, offline: $0.isOffline) }
+                    }
+                    Text("\(sources.count)").font(Theme.Typography.heading).monospacedDigit()
+                }
+                .padding(.horizontal, Theme.Space.xs)
+            }
+        }
+        .accessibilityLabel(shown ? "Hide sources" : "Show \(sources.count) sources")
+    }
+
+    /// The first three different sites.
+    private var sites: [AnswerSource] {
+        var seen = Set<String>()
+        return Array(sources.filter { seen.insert($0.domain).inserted }.prefix(3))
     }
 }
 
 private struct SourceColumn: View {
     let sources: [AnswerSource]
     @Binding var stop: SourceStop?
+    @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
         ZStack {
@@ -56,19 +97,20 @@ private struct SourceColumn: View {
     private var list: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                Text("Sources").font(Theme.Typography.groupTitle).foregroundStyle(Theme.Palette.text)
-                    .padding(.bottom, Theme.Space.l)
                 ForEach(sources) { s in
                     Button { stop = SourceStop(reply: UUID(), cite: -1, source: s, claim: s.quote ?? s.snippet) } label: { SourceRow(source: s) }
                         .buttonStyle(.press)
                 }
             }
-            .padding(.horizontal, Theme.Space.page)
-            .padding(.vertical, Theme.Space.m)
+            .padding(.trailing, Theme.Space.l)
+            .padding(.bottom, Theme.Space.l)
         }
-        .softTop()
         .scrollBounceBehavior(.basedOnSize)
+        .padding(.top, Self.bar)   // under the page's top bar, whose button puts the list away
+        .dynamicTypeSize(UnfoldedScale.unstepped(size))   // smaller than the answer
     }
+
+    private static let bar: CGFloat = 60
 
     private func page(_ s: SourceStop) -> some View {
         VStack(spacing: 0) {
@@ -97,25 +139,20 @@ private struct SourceColumn: View {
     }
 }
 
-/// A source with the words it was used for.
-struct SourceRow: View {
+/// A source in the list: its site's icon, its title, the site.
+private struct SourceRow: View {
     let source: AnswerSource
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Hairline()
-            VStack(alignment: .leading, spacing: Theme.Space.s) {
-                HStack(spacing: Theme.Space.m) {
-                    Favicon(domain: source.domain, offline: source.isOffline)
-                    Text(source.title).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text).lineLimit(1)
-                }
-                if let words = source.quote.map({ "“\($0)”" }) ?? (source.snippet.isEmpty ? nil : source.snippet) {
-                    Text(words).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
-                        .lineLimit(3).multilineTextAlignment(.leading)
-                }
+        HStack(alignment: .top, spacing: Theme.Space.m) {
+            Favicon(domain: source.domain, offline: source.isOffline)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(source.title).font(Theme.Typography.meta.weight(.medium)).foregroundStyle(Theme.Palette.text)
+                    .lineLimit(2).multilineTextAlignment(.leading)
+                Text(source.domain).font(Theme.Typography.tiny).foregroundStyle(Theme.Palette.textTertiary).lineLimit(1)
             }
-            .padding(.vertical, Theme.Space.l)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, Theme.Space.s + 2)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .contentShape(Rectangle())
     }
 }

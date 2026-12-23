@@ -94,9 +94,10 @@ enum UIDemo {
             set()
             // again after the chat's own start-up clears it
             Task { try? await Task.sleep(for: .seconds(2)); set() }
-        case "answer", "facts", "bars", "source":
+        case "answer", "facts", "bars", "source", "sources", "nosources":
             let s = AnswerSession(), all = bridgeTurns()
-            s.turns = scene == "facts" ? [all[0]] : scene == "bars" ? [all[1]] : scene == "source" ? [skyTurn()] : all
+            s.turns = scene == "facts" ? [all[0]] : scene == "bars" ? [all[1]] : scene == "source" ? [skyTurn()]
+                : scene.hasSuffix("sources") ? [dutiesTurn()] : all
             openDoubt = scene == "facts" ? 0 : nil
             if scene == "answer" { s.demoReady(["Why is it called the Coathanger?"]) }
             let id = UUID()
@@ -400,6 +401,28 @@ enum UIDemo {
         **Sunsets turn red** because the light crosses more air, and most of the blue is gone before it gets to you [3].
         """
         t.related = ["Why are sunsets red?", "What colour is the sky on Mars?", "Why are clouds white?"]
+        t.phase = .done
+        t.model = "Qwen4 35B A3B"
+        return t
+    }
+
+    /// Many sources, all cited in a narrow table column.
+    @MainActor static func dutiesTurn() -> AnswerSession.Turn {
+        var t = AnswerSession.Turn(question: "What does a harbour pilot do?", focus: .web)
+        let pages = [("Maritime pilot", "en.wikipedia.org"), ("What Does a Harbour Pilot Do? Duties, Pay and How to Start", "marineinsight.com"),
+                     ("Pilotage", "amsa.gov.au"), ("Becoming a Marine Pilot", "ampi.org.au"), ("Port Procedures Guide", "portauthoritynsw.com.au"),
+                     ("The Pilots Who Guide the Biggest Ships Into Port", "bbc.com"), ("Pilot Ladder Safety", "imo.org"), ("Harbour Pilots at Work", "youtube.com")]
+        t.sources = pages.enumerated().map { AnswerSource(id: $0.offset + 1, title: $0.element.0, url: "https://\($0.element.1)/", snippet: "", read: true) }
+        t.answer = """
+        A harbour pilot guides ships safely in and out of port.
+
+        | Duty | What it involves |
+        |---|---|
+        | Boarding | Climbing a ladder from a small boat, often at sea and at night [1][2][3][4][5][6][7][8] |
+        | Steering advice | Telling the captain the course, speed and tug orders [1][3] |
+        | Berthing | Bringing the ship alongside with tugs, wind and tide in mind [2][5][6] |
+        """
+        t.related = ["How do you become a harbour pilot?", "How much do harbour pilots earn?"]
         t.phase = .done
         t.model = "Qwen4 35B A3B"
         return t

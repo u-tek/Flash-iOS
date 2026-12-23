@@ -97,6 +97,9 @@ struct HubChatView: View {
                 }
                 .sharedBackgroundVisibility(.hidden)   // the pill has its own glass
             }
+            if room, !ask.sources.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) { SourceListButton(sources: ask.sources) }
+            }
             if !isActive, let r = msgs.last(where: { $0.research != nil }) {
                 ToolbarItem(placement: .topBarTrailing) {
                     ShareLink(item: r.text, subject: Text(conversation?.title ?? "Report")) { Image(systemName: "square.and.arrow.up") }

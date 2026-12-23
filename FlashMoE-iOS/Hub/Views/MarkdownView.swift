@@ -109,12 +109,15 @@ enum InlineMarkdown {
         guard s.contains("[[") || s.contains("](doubt:") else { return (Text(whole), false) }
         var parts: [Text] = []
         var plain = AttributedString()
-        var found = false
+        var found = false, afterCite = false
         for run in whole.runs {
             let piece = AttributedString(whole[run.range])
             let words = String(piece.characters)
             if let link = run.link, words.hasPrefix("["), words.hasSuffix("]"), let n = Int(words.dropFirst().dropLast()) {
+                // a line can end between two chips, but not inside one
+                if plain.characters.isEmpty, afterCite { parts.append(Text("\u{200B}")) }
                 if !plain.characters.isEmpty { parts.append(Text(plain)); plain = AttributedString() }
+                afterCite = true
                 // no-break spaces: room for the chip, never split from its number
                 var cite = AttributedString("\u{A0}\u{A0}\(n)\u{A0}\u{A0}")
                 cite.link = link
@@ -129,7 +132,7 @@ enum InlineMarkdown {
                 var word = piece
                 word.swiftUI.foregroundColor = Theme.Palette.text
                 parts.append(Text(word).customAttribute(DoubtAttribute()))
-                found = true
+                found = true; afterCite = false
             } else {
                 plain += piece
             }

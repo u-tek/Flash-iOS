@@ -57,7 +57,7 @@ struct ContentView: View {
     /// and the rail join on the wide one.
     private var pages: some View {
         let showsSide = wide && roomForSide && sideOpen && SideChats.shows(on: router.path)
-            && stage.model(for: router.path.last).column == 0   // sources take its place
+            && stage.model(for: router.path.last).sources.isEmpty   // an answer with sources gets the room, list or not
         return HStack(spacing: 0) {
             if showsSide {
                 SideChats()

@@ -72,6 +72,9 @@ struct AnswerThreadView: View {
                     .padding(.trailing, ask.column)   // over the answer, not over the sources beside it
             }
             .sharedBackgroundVisibility(.hidden)   // the pill has its own glass
+            if room, !ask.sources.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) { SourceListButton(sources: ask.sources) }
+            }
         }
         .sheet(isPresented: $picking) { ModelPickerView(selection: $model) }
         .fullScreenCover(item: $voiceChat, onDismiss: { if let id = savedId { onOpenChat(id) } }) { VoiceModeView(conversationId: $0.id) }
@@ -183,6 +186,10 @@ struct AnswerThreadView: View {
         var msgs: [Message] = []
         for (i, t) in turns.enumerated() where !t.answer.isEmpty {
             msgs.append(.user(t.question))
+            if t.sources.isEmpty {   // answered without a search
+                msgs.append(Message(role: .assistant, parts: [.text(t.answer)], modelLabel: t.model.isEmpty ? nil : t.model))
+                continue
+            }
             let callId = "answer-\(i)-\(t.id.uuidString.prefix(8))"
             let args = (try? JSONSerialization.data(withJSONObject: ["query": t.question]))
                 .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"

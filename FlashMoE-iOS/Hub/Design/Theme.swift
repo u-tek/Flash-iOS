@@ -245,6 +245,9 @@ enum Theme {
         static let bar: CGFloat = 8
         /// the chat list beside the page (iPhone Duo unfolded)
         static let sideList: CGFloat = 300
+        /// an answer's sources beside it, and one of their pages: about as wide as a phone
+        static let sourceList: CGFloat = 220
+        static let sourcePage: CGFloat = 390
         /// the chat list shows from this window width up (not on the unfolded Duo held upright)
         static let sideNeeds: CGFloat = 850
         /// a screen at least this wide gets the roomy layout (iPhone Duo unfolded)

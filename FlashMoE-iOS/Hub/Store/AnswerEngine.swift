@@ -224,6 +224,39 @@ final class AnswerSession {
                            reasoning: phone == nil ? nil : .off)
     }
 
+    /// "Hi", "what can you do?": answered without a search.
+    private func chat(_ tid: UUID, _ q: String, history: [Turn], provider: ChatProvider, label: String, model: ModelRef, phone: PhoneModel?) async throws {
+        edit(tid) { $0.phase = .writing }
+        var messages: [Message] = []
+        for h in history.suffix(1) {
+            messages.append(.user(h.question))
+            messages.append(Message(role: .assistant, parts: [.text(h.answer)]))
+        }
+        messages.append(.user(q))
+        let request = ChatRequest(model: model.model, system: """
+            You are the assistant in an AI app on the user's iPhone. The app searches the web and answers with sources, chats, reads photos and files, \
+            researches a topic in depth, makes pictures, browses websites, and in a chat it can use the calendar, reminders, alarms and maps. \
+            Reply in one to three short sentences, without a heading, list or table.
+            """, messages: messages, maxTokens: phone.map { SourceReading.reply(context: $0.context) }, temperature: 0.4,
+            reasoning: phone == nil ? nil : .off)
+        var raw = "", thinking = ""
+        for try await ev in provider.stream(request) {
+            try Task.checkCancellation()
+            switch ev {
+            case .text, .startOver:
+                raw.collect(ev)
+                let shown = Self.answerPart(raw)
+                edit(tid) { $0.answer = shown }
+            case .reasoning(let s): thinking += s
+            default: break
+            }
+        }
+        try Task.checkCancellation()
+        let answer = Self.answerPart(raw)
+        if answer.isEmpty { throw ProviderError(Agent.silence(Message(role: .assistant, parts: [.reasoning(thinking, signature: nil)]), label)) }
+        edit(tid) { $0.answer = answer; $0.phase = .done }
+    }
+
     private func pageRead(_ id: UUID) { edit(id) { $0.pagesRead += 1 } }
 
     private func edit(_ id: UUID, _ f: (inout Turn) -> Void) {
@@ -237,9 +270,13 @@ final class AnswerSession {
             let resolved = try ProviderFactory.make(model, providers: providers, engine: engine)
             edit(tid) { $0.model = resolved.label }
             let phone = PhoneModel(resolved.provider)
+            if SmallTalk.isSmallTalk(q) {
+                try await chat(tid, q, history: history, provider: resolved.provider, label: resolved.label, model: model, phone: phone)
+                return
+            }
             let fits = Self.room(q, history: history, focus: focus, model: model, phone: phone), room = fits.tokens
             // a follow-up is searched with the previous question for context
-            let searchText = history.last.map { "\($0.question) \(q)" } ?? q
+            let searchText = history.last.map { $0.sources.isEmpty ? q : "\($0.question) \(q)" } ?? q
             var sources: [AnswerSource]
             var texts: [Int: String]
             var picked: [Int: [Int]] = [:]

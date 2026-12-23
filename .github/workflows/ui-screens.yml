@@ -29,6 +29,9 @@ on:
       scenes:
         description: "Only these scenes (space separated; empty = all)"
         default: ""
+      only:
+        description: "Only this device: phone-dark, duo or phone-light (empty = all)"
+        default: ""
 
 concurrency:
   group: ui-screens-${{ github.ref }}
@@ -136,7 +139,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        name: [phone-dark, duo, phone-light]
+        name: ${{ fromJSON(inputs.only && format('["{0}"]', inputs.only) || '["phone-dark", "duo", "phone-light"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -151,7 +154,7 @@ jobs:
         if: matrix.name == 'duo' && !cancelled()
         run: >-
           bash tools/ci/shots.sh pad dark -open-dark app/FlashMoE.app ${{ github.event.inputs.scenes ||
-          'start start-colour start-model start-bring arriving home sending choices resume plus model thread writing answer facts source report tonight bedside morning yours library create widgets widget imagemodels files settings context models diagnostics spending voice voice-text unfold' }}
+          'start start-colour start-model start-bring arriving home sending choices resume plus model thread writing answer facts source sources nosources report tonight bedside morning yours library create widgets widget imagemodels files settings context models diagnostics spending voice voice-text unfold' }}
       - name: iPhone, dark
         if: matrix.name == 'phone-dark'
         run: >-
