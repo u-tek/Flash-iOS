@@ -9,7 +9,6 @@
 
 import ComfyEngine
 import ComfyKit
-import CoreImage
 import HubKit
 import Observation
 import SwiftUI
@@ -117,7 +116,7 @@ final class PictureSession: Identifiable {
                 let (p, clear) = try ImageCodec.decode(Data(contentsOf: AttachmentStore.url(from.picture)), longest: Self.longest)
                 let w = Double(p.width), h = Double(p.height)
                 let x = grows ? f.minX : max(0, f.minX), y = grows ? f.minY : max(0, f.minY)
-                let across: Double = grows ? f.width : min(1 - x, f.width), down: Double = grows ? f.height : min(1 - y, f.height)
+                let across = Double(grows ? f.width : min(1 - x, f.width)), down = Double(grows ? f.height : min(1 - y, f.height))
                 let to = PictureArea(x: Int((Double(x) * w).rounded()), y: Int((Double(y) * h).rounded()),
                                      width: max(16, Int((across * w).rounded())), height: max(16, Int((down * h).rounded())))
                 guard let (cut, new) = PictureEdit.reframe(p, to: to) else { throw DiffusionError("There's nothing in that frame.") }
@@ -292,14 +291,12 @@ final class PictureSession: Identifiable {
         if shown == id, let next = versions.last { shown = next.id }
     }
 
-    #if DEBUG || targetEnvironment(simulator)
     /// For screenshots.
     func demo(_ more: [PictureVersion], shown: UUID, work: Work? = nil) {
         versions += more
         self.shown = shown
         self.work = work
     }
-    #endif
 }
 
 /// Every picture that has been changed, kept with its versions.

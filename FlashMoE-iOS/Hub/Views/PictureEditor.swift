@@ -97,9 +97,7 @@ struct PictureEditorView: View {
         .onAppear {
             session.whenDone = nil
             fillAskBox()
-            #if DEBUG || targetEnvironment(simulator)
             demo()
-            #endif
         }
         .onDisappear {   // what it ended up as goes to Create
             let session = session, store = store
@@ -429,7 +427,7 @@ struct PictureEditorView: View {
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
-    #if DEBUG || targetEnvironment(simulator)
+    /// For screenshots.
     private func demo() {
         switch UIDemo.scene {
         case "edit-paint":
@@ -440,7 +438,6 @@ struct PictureEditorView: View {
         default: break
         }
     }
-    #endif
 }
 
 /// The shapes a frame snaps to.
