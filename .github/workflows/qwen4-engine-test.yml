@@ -9,6 +9,11 @@
 #      Then drive the iOS app's engine API (FlashMoEEngine.m) the way the app does:
 #      chat prompt, follow-up turns, reasoning off, reset, unload/reload, and a model
 #      with a missing n-gram file; replay the session through the numpy reference.
+#      Prompts are read many tokens at a time and one at a time (metal_infer/qwen4_batch.inc);
+#      both have to match.
+#   3. ubuntu: 8,800 tokens of engine logits against the numpy reference.
+#   4. macOS, only when started by hand with real=true: the real 31 GB model from the
+#      release model-qwen4-35b-a3b, prompt speed and the same text both ways.
 #
 # Free on public repositories (GitHub-hosted runners). No secrets used.
 name: Qwen4 engine test
@@ -18,6 +23,16 @@ on:
     branches: ['**', '!claude/iphone-duo']   # a release needs the Macs: test before it goes there
     paths: ['metal_infer/**', 'tools/qwen4/**', 'tools/tests/**', 'FlashMoE-iOS/FlashMoEEngine/**', '.github/workflows/qwen4-engine-test.yml']
   workflow_dispatch:
+    inputs:
+      real:
+        description: Also read prompts with the real 31 GB model
+        type: boolean
+        default: false
+      mac:
+        description: The kind of Mac, for when GitHub has none of the usual ones free
+        type: choice
+        options: [macos-26, macos-15, xcode-27]
+        default: macos-26
 
 concurrency:
   group: qwen4-engine-${{ github.ref }}
@@ -82,7 +97,7 @@ jobs:
 
   engine:
     needs: reference
-    runs-on: macos-26
+    runs-on: ${{ inputs.mac || 'macos-26' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -95,10 +110,11 @@ jobs:
       - name: Build CLI
         working-directory: metal_infer
         run: make infer 2>&1 | tee build.log; test -x infer
-      - name: Run engine
+      - name: Run engine, one token at a time
         working-directory: metal_infer
         env:
           FLASH_MOE_DUMP_LOGITS: ${{ github.workspace }}/engine_logits.f32
+          FLASH_MOE_PROMPT_BATCH: 0
         run: |
           set -o pipefail
           ./infer --model ../tiny_fm --ppl ../tiny_fm/tokens.bin --prompt-tokens ../tiny_fm/tokens.bin 2>&1 | tee ../engine.log
@@ -139,6 +155,38 @@ jobs:
           check "attention on the CPU" infer_kv8 tiny_fm ref_logits
           check "attention on the CPU, no file" infer_kv8 tiny_dense ref_logits_dense
           exit $bad
+      - name: Prompts read many tokens at a time
+        working-directory: metal_infer
+        run: |
+          . ../.venv/bin/activate
+          bad=0
+          check() {  # name, program, model, reference, how many reads there must be, settings
+            name=$1 prog=$2 model=$3 ref=$4 want=$5; shift 5
+            env "$@" FLASH_MOE_DUMP_LOGITS=../v.f32 ./$prog --model ../$model --ppl ../tiny_fm/tokens.bin --prompt-tokens ../tiny_fm/tokens.bin > ../v.log 2>&1 || { tail -5 ../v.log; bad=1; }
+            reads=$(grep -c "tokens at once in" ../v.log || true)
+            echo "== $name: $reads reads"
+            [ "$reads" = "$want" ] || { echo "FAIL: $want reads expected"; grep -E "qwen4|rror" ../v.log | head; bad=1; }
+            python ../tools/qwen4/engine_check.py compare --dump ../v.f32 --ref ../tiny_fm/$ref.npy | grep -v per-position || bad=1
+          }
+          set -o pipefail
+          for m in "tiny_fm ref_logits" "tiny_dense ref_logits_dense"; do
+            set -- $m
+            check "$1, as shipped"               infer $1 $2 1 A=1
+            check "$1, 1 token at a time"        infer $1 $2 160 FLASH_MOE_PROMPT_BATCH=1
+            check "$1, 7 tokens at a time"       infer $1 $2 23 FLASH_MOE_PROMPT_BATCH=7
+            check "$1, 64 in runs of 5"          infer $1 $2 3 FLASH_MOE_PROMPT_BATCH=64 FLASH_MOE_PROMPT_RUN=5
+            check "$1, 7, then one by one"       infer $1 $2 15 FLASH_MOE_PROMPT_BATCH=7 FLASH_MOE_PROMPT_UNTIL=100
+            check "$1, 13 at once, then one by one" infer $1 $2 1 FLASH_MOE_PROMPT_BATCH=64 FLASH_MOE_PROMPT_UNTIL=13
+          done
+          check "attention on the CPU past 64" infer_kv64 tiny_fm ref_logits 1 A=1
+          check "attention on the CPU past 8"  infer_kv8  tiny_fm ref_logits 1 A=1
+          # the command line's own prompt loop: the same tokens written after it both ways
+          for b in 0 7 64; do
+            FLASH_MOE_PROMPT_BATCH=$b FLASH_MOE_TRACE_TOKENS=../t$b.txt ./infer --model ../tiny_fm --prompt-tokens ../tiny_fm/tokens.bin --tokens 24 > ../v.log 2>&1 || { tail -5 ../v.log; bad=1; }
+            grep "\[prefill\]" ../v.log
+          done
+          cmp ../t0.txt ../t7.txt && cmp ../t0.txt ../t64.txt && echo "same $(grep -c . ../t0.txt) tokens each time" || { echo FAIL; bad=1; }
+          exit $bad
       - name: Build the app-engine harness (FlashMoEEngine.m, as compiled into the iOS app)
         run: |
           clang -O2 -fobjc-arc -DACCELERATE_NEW_LAPACK -Wno-everything \
@@ -154,41 +202,57 @@ jobs:
           broken="$RUNNER_TEMP/broken_model"; mkdir -p "$broken/ngram"
           for p in tiny_fm/*; do [ "$(basename "$p")" = ngram ] || ln -s "$PWD/$p" "$broken/"; done
           for p in tiny_fm/ngram/*; do [ "$(basename "$p")" = head_15.bin ] || ln -s "$PWD/$p" "$broken/ngram/"; done
+          # and one with a copy of the expert files, to cut one short while the engine has it open
+          layer=$(cd tiny_fm && ls */layer_05.bin | head -1); dir=$(dirname "$layer")
+          cut="$RUNNER_TEMP/cut_model"; mkdir -p "$cut/$dir"
+          for p in tiny_fm/*; do [ "$(basename "$p")" = "$dir" ] || ln -s "$PWD/$p" "$cut/"; done
+          cp tiny_fm/$dir/* "$cut/$dir/"
           cd metal_infer
-          set +e
-          ./app_harness ../tiny_fm ../app_trace.txt "$broken" > ../app_engine.log 2>&1
-          rc=$?
-          set -e
+          rc=0
+          session() {  # name, model, trace, arguments
+            name=$1 model=$2 trace=$3; shift 3
+            echo "--- $name"
+            ./app_harness "$model" ../$trace "$@" > ../$trace.log 2>&1 || rc=1
+            grep -E "^(ok|FAIL|HARNESS|turn|after)" ../$trace.log || tail -40 ../$trace.log
+            grep -E "\[prefill\] [0-9]+ tokens" ../$trace.log | tail -4 | cut -c1-200
+          }
+          session "as shipped" "$cut" app_trace.txt "$broken" "$cut/$layer"
           echo "--- engine messages"
-          grep -E "ERROR|WARN|[Ee]rror|^\[(metal|qwen4|init|config)\]|bpe_load|Tokens \(" ../app_engine.log | sort | uniq -c | sort -rn | head -40 || true
-          echo "--- checks"
-          grep -E "^(ok|FAIL|HARNESS|turn|after)" ../app_engine.log || tail -40 ../app_engine.log
-          echo "--- a model without the indexer file"
-          ./app_harness ../tiny_dense ../app_trace_dense.txt > ../app_engine_dense.log 2>&1 || rc=1
-          grep -E "^(FAIL|HARNESS)" ../app_engine_dense.log || tail -40 ../app_engine_dense.log
+          grep -E "ERROR|WARN|[Ee]rror|^\[(metal|qwen4|init|config)\]|bpe_load|Tokens \(" ../app_trace.txt.log | sort | uniq -c | sort -rn | head -40 || true
+          export FLASH_MOE_PROMPT_BATCH=7
+          session "7 tokens at a time" "$cut" app_trace_7.txt "$broken" "$cut/$layer"
+          export FLASH_MOE_PROMPT_BATCH=0
+          session "one token at a time" ../tiny_fm app_trace_0.txt "$broken"
+          unset FLASH_MOE_PROMPT_BATCH
+          session "a model without the indexer file" ../tiny_dense app_trace_dense.txt
           exit $rc
-      - name: Replay the app session through the reference
+      - name: Replay the app sessions through the reference
         run: |
           . .venv/bin/activate
-          python tools/qwen4/app_check.py --model tiny_fm --trace app_trace.txt
+          for t in app_trace app_trace_7 app_trace_0; do python tools/qwen4/app_check.py --model tiny_fm --trace $t.txt; done
           python tools/qwen4/app_check.py --model tiny_dense --trace app_trace_dense.txt
-      - name: 8,800 tokens against the reference
+      - name: 8,800 tokens
         working-directory: metal_infer
         run: |
-          . ../.venv/bin/activate
-          export VECLIB_MAXIMUM_THREADS=1
-          run() {  # name, program, model
-            FLASH_MOE_DUMP_LOGITS=../$1.f32 ./$2 --model ../$3 --ppl ../tiny_fm/long.bin --prompt-tokens ../tiny_fm/long.bin > ../$1.log 2>&1 || { tail -5 ../$1.log; return 1; }
-            python ../tools/qwen4/engine_check.py follow --model ../$3 --tokens ../tiny_fm/long.bin --dump ../$1.f32 > ../$1.txt 2>&1
+          mkdir ../long
+          run() {  # name, program, model, tokens at once
+            FLASH_MOE_PROMPT_BATCH=$4 FLASH_MOE_DUMP_LOGITS=../long/$1.f32 ./$2 --model ../$3 --ppl ../tiny_fm/long.bin --prompt-tokens ../tiny_fm/long.bin > ../v.log 2>&1 || { tail -5 ../v.log; exit 1; }
+            echo "== $1: $(grep -E '^Time:' ../v.log), $(grep -c 'tokens at once in' ../v.log || true) reads"
+            grep "tokens at once in" ../v.log | sed -n '1p;$p' || true
           }
-          run gpu          infer_kv262144 tiny_fm    & a=$!
-          run cpu          infer_kv64     tiny_fm    & b=$!
-          bad=0; wait $a || bad=1; wait $b || bad=1
-          run gpu_no_file  infer_kv262144 tiny_dense & a=$!
-          run cpu_no_file  infer_kv64     tiny_dense & b=$!
-          wait $a || bad=1; wait $b || bad=1
-          for n in gpu cpu gpu_no_file cpu_no_file; do echo "== $n"; cat ../$n.txt || bad=1; rm -f ../$n.f32; done
-          exit $bad
+          run one_by_one         infer_kv262144 tiny_fm    0
+          run by_512             infer_kv262144 tiny_fm    512
+          run by_97              infer_kv262144 tiny_fm    97
+          run by_512_no_file     infer_kv262144 tiny_dense 512
+          run one_by_one_no_file infer_kv262144 tiny_dense 0
+          run cpu                infer_kv64     tiny_fm    512
+          run cpu_no_file        infer_kv64     tiny_dense 512
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qwen4-long-logits
+          path: long
+          compression-level: 0
+          retention-days: 1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -196,7 +260,75 @@ jobs:
           path: |
             engine.log
             engine_cpulin.log
-            app_engine.log
-            app_trace.txt
+            app_trace*
             metal_infer/build.log
           retention-days: 7
+
+  long:
+    needs: engine
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [one_by_one, by_512, by_97, by_512_no_file, one_by_one_no_file, cpu, cpu_no_file]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: tiny-qwen4-fm
+          path: tiny_fm
+      - uses: actions/download-artifact@v4
+        with:
+          name: qwen4-long-logits
+          path: long
+      - name: 8,800 tokens against the reference
+        run: |
+          pip install -q numpy
+          case ${{ matrix.run }} in *no_file) mv tiny_fm/qsa_indexer.bin unused.bin;; esac
+          python tools/qwen4/engine_check.py follow --model tiny_fm --tokens tiny_fm/long.bin --dump long/${{ matrix.run }}.f32
+
+  real:
+    if: github.event_name == 'workflow_dispatch' && inputs.real
+    needs: engine
+    runs-on: ${{ inputs.mac || 'macos-26' }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Real model
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "REAL this Mac: $(($(sysctl -n hw.memsize) / 1073741824)) GB memory, $(sysctl -n hw.ncpu) cores"; df -h . | tail -1
+          for n in 1 2 3; do gh release download model-qwen4-35b-a3b --repo "$GITHUB_REPOSITORY" --dir real --skip-existing && break; sleep 10; done
+          cd real
+          for f in *__*; do t=${f//__//}; mkdir -p "$(dirname "$t")"; mv "$f" "$t"; done
+          du -sh .; ls; df -h . | tail -1
+      - name: Build
+        run: |
+          cc -O2 -I metal_infer tools/tests/bpe_encode.c -o bpe_encode
+          make -C metal_infer infer 2>&1 | tail -3; test -x metal_infer/infer
+          python3 -m venv .venv && . .venv/bin/activate && pip install -q numpy
+          python tools/qwen4/engine_check.py text --tokenizer real/tokenizer.bin --bpe-encode ./bpe_encode --out prompt.bin --head 64
+      - name: The first 64 tokens both ways
+        working-directory: metal_infer
+        run: |
+          . ../.venv/bin/activate
+          for b in 0 64; do
+            sudo purge
+            FLASH_MOE_PROMPT_BATCH=$b FLASH_MOE_DUMP_LOGITS=../r$b.f32 ./infer --model ../real --ppl ../prompt.bin.head --prompt-tokens ../prompt.bin.head > ../v.log 2>&1 || { tail -20 ../v.log; exit 1; }
+            echo "REAL $b at once: $(grep -E '^Time:' ../v.log) $(grep -E '^Cross' ../v.log)"; grep "tokens at once" ../v.log || true
+          done
+          python ../tools/qwen4/engine_check.py same --dump ../r64.f32 --with ../r0.f32 --vocab 248320 --tol 5e-3 --agree 0.95
+      - name: A whole prompt
+        working-directory: metal_infer
+        run: |
+          bad=0
+          for b in 512 1024 128; do
+            sudo purge
+            FLASH_MOE_PROMPT_BATCH=$b ./infer --model ../real --prompt-tokens ../prompt.bin --tokens 6 > ../out.log 2> ../v.log || { tail -20 ../v.log; exit 1; }
+            echo "REAL $b at once: $(grep '\[prefill\]' ../out.log)"; grep "at once" ../v.log || true
+            sed -n '/--- Output/,$p' ../out.log | head -12
+            tr -d '\n' < ../out.log | grep -q Ottoline && echo "REAL ok: found the name" || { echo "REAL FAIL: the name is missing"; bad=1; }
+          done
+          exit $bad
