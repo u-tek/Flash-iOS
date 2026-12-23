@@ -128,10 +128,11 @@ public enum SitePictures {
 
     // MARK: Finding them
 
-    public static func openverse(_ words: String) -> URL? {
+    public static func openverse(_ words: String, stock: Bool = false) -> URL? {
         var c = URLComponents(string: "https://api.openverse.org/v1/images/")!
         c.queryItems = [URLQueryItem(name: "q", value: words), URLQueryItem(name: "license", value: "cc0,pdm,by,by-sa"), URLQueryItem(name: "page_size", value: "20"),
                         URLQueryItem(name: "mature", value: "false"), URLQueryItem(name: "extension", value: "jpg"), URLQueryItem(name: "category", value: "photograph")]
+            + (stock ? [URLQueryItem(name: "source", value: "stocksnap,rawpixel")] : [])
         return c.url
     }
 
@@ -172,7 +173,8 @@ public enum SitePictures {
             let t = f.title.lowercased()
             var s = sought.reduce(0) { $0 + (t.contains($1) ? 3 : 0) }
             if f.license == "public domain" || f.license.hasPrefix("CC0") { s += 1 }
-            for bad in ["map", "logo", "diagram", "chart", "poster", "sign", "stamp", "engraving", "drawing", "painting", "coat of arms", "plate ", "page ", "bulletin", "newspaper"]
+            for bad in ["map", "logo", "diagram", "chart", "poster", "sign", "stamp", "engraving", "drawing", "painting", "coat of arms", "plate ", "page ", "bulletin", "newspaper",
+                        "embroider", "tapestry", "woodcut", "etching", "illustration", "vector", "century", "museum", "00s", "png "]
             where t.contains(bad) && !words.contains(bad) { s -= 4 }
             return s
         }
