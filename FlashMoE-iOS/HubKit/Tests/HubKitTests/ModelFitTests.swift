@@ -47,6 +47,17 @@ final class ModelFitTests: XCTestCase {
         XCTAssertEqual(ModelFit.ggufQuant("LFM3-1.7B-QAD-Q4_0.gguf"), "Q4_0")
     }
 
+    /// Inkling 2 Mini at 2.75 bits: its word embedding is looked up in the file, not held.
+    func testLookedUpPartIsNotHeld() {
+        let duo = DeviceSpec(name: "Duo", ramBytes: 12_000_000_000, appMemoryLimitBytes: 9_985_798_963, bandwidthGBps: 77, freeDiskBytes: 200_000_000_000)
+        let layout = AttentionLayout(fullLayers: 8, windowLayers: 40, window: 1024, kvHeads: 8, headDim: 128)
+        var m = ModelSpec(runtime: .gguf, totalParams: 26.4e9, activeParams: 3.5e9, weightBytes: 8_976_000_000, bitsPerWeight: 2.75, attention: layout)
+        XCTAssertEqual(ModelFit.estimate(m, on: duo).verdict, .tooBig)
+        m.lookedUpBytes = 926_000_000
+        XCTAssertEqual(ModelFit.estimate(m, on: duo).verdict, .tight)
+        XCTAssertEqual(ContextWindow.automatic(m, longest: 1_048_576, on: duo), 4096)
+    }
+
     /// LFM3's convolution layers keep no KV cache.
     func testConvolutionLayers() throws {
         let types = Array(repeating: "\"conv\"", count: 13) + Array(repeating: "\"sliding_attention\"", count: 5) + Array(repeating: "\"full_attention\"", count: 6)

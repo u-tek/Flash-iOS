@@ -51,6 +51,11 @@ struct LocalModel: Identifiable {
             let attrs = try? FileManager.default.attributesOfItem(atPath: (path as NSString).appendingPathComponent(f))
             weights = (attrs?[.size] as? NSNumber)?.uint64Value ?? sizeBytes
         }
+        if let pick = SuggestedModels.of(repo: repo, file: mainFile), pick.runtime == engine {
+            var s = pick.spec
+            s.weightBytes = weights
+            return s
+        }
         return ModelSpec(runtime: engine, totalParams: named.total, activeParams: named.active,
                          weightBytes: weights, residentBytes: resident,
                          attention: ModelFacts.of(self).attention)

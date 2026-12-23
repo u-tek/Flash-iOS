@@ -24,6 +24,8 @@ struct SuggestedModel: Identifiable {
     var activeParams: Double? = nil
     /// The whole download.
     let weightBytes: UInt64
+    /// Of that, what is only looked up in the file (ModelSpec.lookedUpBytes).
+    var lookedUpBytes: UInt64? = nil
     var bits = 4.5
     var vision = false
     /// The repo has a vision file, but with it the model wouldn't fit.
@@ -34,7 +36,7 @@ struct SuggestedModel: Identifiable {
 
     var spec: ModelSpec {
         ModelSpec(runtime: runtime, totalParams: params, activeParams: activeParams, weightBytes: weightBytes,
-                  bitsPerWeight: bits, attention: attention)
+                  lookedUpBytes: lookedUpBytes, bitsPerWeight: bits, attention: attention)
     }
 
     /// Its download's id, before the repo has been looked up.
@@ -63,13 +65,27 @@ enum SuggestedModels {
         SuggestedModel(role: "Heavy", repo: "bartowski/MiniCPM5-15B-A2.5B-GGUF", title: "MiniCPM5 15B",
                        runtime: .gguf, quant: "IQ3_XXS", params: 15.0e9, activeParams: 2.5e9, weightBytes: 6_850_000_000, bits: 3.65,
                        attention: AttentionLayout(fullLayers: 28, kvHeads: 2, headDim: 128)),
+        SuggestedModel(role: "Heavier", repo: "ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF", title: "Inkling 2 Mini",
+                       runtime: .gguf, quant: "IQ2_S", params: 26.4e9, activeParams: 3.5e9, weightBytes: 8_980_000_000,
+                       lookedUpBytes: 926_000_000, bits: 2.75, textOnly: true,
+                       // the middle 12 of its 24 layers run three times, each time with a cache of their own
+                       attention: AttentionLayout(fullLayers: 8, windowLayers: 40, window: 1024, kvHeads: 8, headDim: 128)),
         SuggestedModel(role: "Smartest", repo: "prism-ml/Ternary-Bonsai-2.5-27B-GGUF", title: "Bonsai 2.5 27B",
                        runtime: .gguf, quant: "Q2_0", params: 26.9e9, weightBytes: 7_673_194_848, bits: 2.3, textOnly: true,
                        attention: AttentionLayout(fullLayers: 16, kvHeads: 4, headDim: 256, stateBytes: 151_000_000)),
+        SuggestedModel(role: "Code", repo: "JetBrains/Mellum2.1-12B-A2.5B-Instruct-GGUF", title: "Mellum 2.1 12B",
+                       runtime: .gguf, quant: "MXFP4", params: 12.0e9, activeParams: 2.5e9, weightBytes: 7_030_000_000, bits: 4.25,
+                       attention: AttentionLayout(fullLayers: 7, windowLayers: 21, window: 1024, kvHeads: 4, headDim: 128)),
         SuggestedModel(role: "Photos", repo: "mlx-community/Qwen3.5-4B-4bit", title: "Qwen3.5 4B",
                        runtime: .mlx, params: 4.5e9, weightBytes: 3_030_000_000, vision: true,
                        attention: AttentionLayout(fullLayers: 8, kvHeads: 2, headDim: 256, stateBytes: 50_000_000)),
     ]
+
+    /// The pick a file of a repo is, if it is one: what is known about it is exact.
+    static func of(repo: String?, file: String?) -> SuggestedModel? {
+        guard let repo else { return nil }
+        return all.first { $0.repo == repo && ($0.quant == nil || $0.quant == file.flatMap(ModelFit.ggufQuant)) }
+    }
 
     /// What first launch offers.
     static var first: SuggestedModel { all[0] }

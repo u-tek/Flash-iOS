@@ -165,8 +165,13 @@ public extension AttentionLayout {
         let window = h.own("attention.sliding_window")?.intValue ?? 0
         let pattern = window > 0 ? h.own("attention.sliding_window_pattern")?.arrayValue?.compactMap(\.boolValue) ?? [] : []
         var full = 0, windowed = 0
+        // looped models run some layers several times, each time with a cache of its own
+        let from = h.own("loop.start")?.intValue ?? 0
+        let again = from..<max(from, h.own("loop.end")?.intValue ?? 0)
+        let times = max(1, h.own("loop.count")?.intValue ?? 1)
         for (i, n) in kv.enumerated() where n > 0 {
-            if pattern.count == layers, pattern[i] { windowed += 1 } else { full += 1 }
+            let runs = again.contains(i) ? times : 1
+            if pattern.count == layers, pattern[i] { windowed += runs } else { full += runs }
         }
         self.init(fullLayers: full, windowLayers: windowed, window: window, kvHeads: most, headDim: dim)
     }

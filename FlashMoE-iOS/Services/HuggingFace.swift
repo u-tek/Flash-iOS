@@ -303,6 +303,11 @@ enum HuggingFace {
             // the same type twice (once with a draft head built in): the smaller one is the plain model
             var seen = Set<String>()
             variants = variants.filter { seen.insert($0.entry.id).inserted }
+            // a recommended model: what is known about it is exact
+            for (i, v) in variants.enumerated() {
+                guard let pick = SuggestedModels.all.first(where: { $0.entryId == v.entry.id }) else { continue }
+                variants[i].spec = pick.spec
+            }
         }
 
         // MLX: config.json + safetensors, if the engine knows the architecture

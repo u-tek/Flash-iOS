@@ -60,6 +60,12 @@ jobs:
           - name: MiniCPM5 15B
             picks: |
               bartowski/MiniCPM5-15B-A2.5B-GGUF MiniCPM5-15B-A2.5B-IQ3_XXS.gguf
+          - name: Inkling 2 Mini
+            picks: |
+              ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF Inkling-2-Mini-GSQ-RCO-IQ2_S.gguf
+          - name: Mellum 2.1 12B
+            picks: |
+              JetBrains/Mellum2.1-12B-A2.5B-Instruct-GGUF Mellum2.1-12B-A2.5B-Instruct-MXFP4_MOE.gguf
           - name: Bonsai 2.5 27B
             picks: |
               prism-ml/Ternary-Bonsai-2.5-27B-GGUF Ternary-Bonsai-2.5-27B-Q2_0.gguf

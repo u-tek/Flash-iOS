@@ -73,16 +73,19 @@ public struct ModelSpec: Sendable, Equatable {
     public var weightBytes: UInt64?
     /// Flash-MoE: the part kept in memory (everything but the experts).
     public var residentBytes: UInt64?
+    /// GGUF: the part only looked up in the file, which iOS doesn't count as the app's memory
+    /// (a word embedding of its own, kept apart from the output layer).
+    public var lookedUpBytes: UInt64?
     public var bitsPerWeight: Double?
     public var contextTokens: Int
     /// The real attention layout, when the model's config.json was read.
     public var attention: AttentionLayout?
 
     public init(runtime: ModelRuntime, totalParams: Double? = nil, activeParams: Double? = nil,
-                weightBytes: UInt64? = nil, residentBytes: UInt64? = nil, bitsPerWeight: Double? = nil,
+                weightBytes: UInt64? = nil, residentBytes: UInt64? = nil, lookedUpBytes: UInt64? = nil, bitsPerWeight: Double? = nil,
                 contextTokens: Int = 4096, attention: AttentionLayout? = nil) {
         self.runtime = runtime; self.totalParams = totalParams; self.activeParams = activeParams
-        self.weightBytes = weightBytes; self.residentBytes = residentBytes
+        self.weightBytes = weightBytes; self.residentBytes = residentBytes; self.lookedUpBytes = lookedUpBytes
         self.bitsPerWeight = bitsPerWeight; self.contextTokens = contextTokens; self.attention = attention
     }
 }
@@ -226,7 +229,7 @@ public enum ModelFit {
             let resident = m.residentBytes.map { Double($0) } ?? w * 0.1
             return resident + 300_000_000 + kvBytes(m) + overheadBytes
         case .mlx, .gguf:
-            return w + kvBytes(m) + overheadBytes
+            return max(0, w - Double(m.lookedUpBytes ?? 0)) + kvBytes(m) + overheadBytes
         }
     }
 
