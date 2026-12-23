@@ -38,9 +38,19 @@ public final class Qwen35Encoder {
     /// MLX's fused gated-delta kernel; false runs the step-by-step recurrence (for checking).
     public var useFastKernel = true
 
+    /// MLX has two fused kernels for the recurrence and takes the one for the neural
+    /// accelerators where there are any (A19 and later). The Macs the tests run on have none, so
+    /// that one is untested here, and it reads values other threads of its group have just
+    /// written without waiting for them. The other does the same sums on every GPU: always
+    /// use it. MLX reads this once, before its first recurrence.
+    private static let plainKernel: Void = { setenv("MLX_GATED_DELTA_CHUNK", "8", 1) }()
+    /// The fused kernel has been compared with the recurrence on this device.
+    nonisolated(unsafe) private static var checked = false
+
     /// `config` is the model's config.json (top level or `text_config`); sizes it lacks
     /// come from the weights.
     public init(store: WeightStore, config: [String: Any] = [:], finalNorm useFinalNorm: Bool = true) throws {
+        _ = Self.plainKernel
         let found = ["model.language_model.", "language_model.model.", "model."]
             .first { store.has($0 + "layers.0.input_layernorm.weight") }
         guard let prefix = found else { throw EngineError.badModel("Not a Qwen3.5 text encoder (no layers.0.input_layernorm)") }
@@ -156,7 +166,8 @@ public final class Qwen35Encoder {
 
         let o: MLXArray
         if useFastKernel {
-            o = MLXFast.gatedDeltaUpdate(queries: q, keys: kk, values: v, gamma: exp(g), beta: beta).output
+            let fast = MLXFast.gatedDeltaUpdate(queries: q, keys: kk, values: v, gamma: exp(g), beta: beta).output
+            o = isRight(fast, q: q, k: kk, v: v, g: g, beta: beta) ? fast : deltaRecurrence(q: q, k: kk, v: v, g: g, beta: beta)
         } else {
             o = deltaRecurrence(q: q, k: kk, v: v, g: g, beta: beta)
         }
@@ -164,6 +175,21 @@ public final class Qwen35Encoder {
         let zh = z.reshaped([1, t, nValueHeads, valueHeadDim]).asType(.float32)
         let normed = rmsNorm(o, a.norm.asType(.float32), eps: eps) * silu(zh)
         return a.out(normed.reshaped([1, t, vd]).asType(x.dtype))
+    }
+
+    /// Compares the fused kernel's output with the recurrence, on the first tokens it's given in
+    /// a run of the app. If they differ it isn't used again.
+    func isRight(_ fast: MLXArray, q: MLXArray, k: MLXArray, v: MLXArray, g: MLXArray, beta: MLXArray) -> Bool {
+        guard !Self.checked else { return true }
+        Self.checked = true
+        let n = min(40, q.dim(1))
+        func head(_ x: MLXArray) -> MLXArray { x[0..., 0..<n] }
+        let slow = deltaRecurrence(q: head(q), k: head(k), v: head(v), g: head(g), beta: head(beta))
+        let off = (abs(head(fast).asType(.float32) - slow).max() / maximum(abs(slow).max(), MLXArray(Float(1e-12)))).item(Float.self)
+        let right = off < 0.01   // not for NaN
+        EngineHooks.log(String(format: "text encoder check: %.2g off over %d tokens%@", off, n, right ? "" : ", using the slow way"))
+        if !right { useFastKernel = false }
+        return right
     }
 
     /// S ← S·e^g; δ = (v − kᵀS)·β; S ← S + k⊗δ; o = qᵀS, one token at a time (S is [Hv, Dk, Dv]).

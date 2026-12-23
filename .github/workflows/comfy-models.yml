@@ -44,7 +44,7 @@ jobs:
             # --latest=false and --prerelease keep releases/latest pointing at the newest app build.
             gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
               --latest=false --prerelease --title "Image models for the phone's ComfyUI (MLX 4-bit)" \
-              --notes "Diffusion models the app downloads for on-phone ComfyUI: Z-Image Turbo (Apache 2.0), FLUX.2 klein 4B (Apache 2.0) and MOSS-Image, converted from Comfy-Org's bf16 files to MLX 4-bit (group 64), ComfyUI tensor names kept. Not an app build."
+              --notes "Diffusion models the app downloads for on-phone ComfyUI: Z-Image Turbo (Apache 2.0), FLUX.2 klein 4B (Apache 2.0) and MOSS-Image, with akhaliq's 4-step LoRA for it (Apache 2.0), converted from Comfy-Org's bf16 files to MLX 4-bit (group 64), ComfyUI tensor names kept. Not an app build."
           fi
 
   convert:
@@ -67,6 +67,12 @@ jobs:
             url: https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/diffusion_models/moss_image_sft_bf16.safetensors
             keep: '^(video_embedder|time_embedding|shared_block_modulation|video_head_modulation|final_linear_video|text_embedder\.proj)\.'
             drop: '^rope\.bands$'
+          # MOSS-Image in 4 steps: a LoRA by akhaliq (Apache 2.0), float32 to bf16, which is what it runs in
+          - name: moss_image_sft_4step_lora_bf16
+            url: https://huggingface.co/akhaliq/MOSS-Image-SFT-4-steps/resolve/2ded95c37a029360245926fe72e475e30039bbfb/moss_image_sft_4step_v2.0.safetensors
+            bits: 16
+            keep: ''
+            drop: ''
     name: ${{ matrix.name }}
     env:
       GH_TOKEN: ${{ github.token }}
@@ -80,5 +86,5 @@ jobs:
         run: |
           df -h . | tail -1
           python tools/comfy/convert_dit_4bit.py --url "${{ matrix.url }}" --name "${{ matrix.name }}" \
-            --out work --keep '${{ matrix.keep }}' --drop '${{ matrix.drop }}' \
+            --bits ${{ matrix.bits || 4 }} --out work --keep '${{ matrix.keep }}' --drop '${{ matrix.drop }}' \
             --upload-release "$RELEASE_TAG" --gh-repo "$GITHUB_REPOSITORY"

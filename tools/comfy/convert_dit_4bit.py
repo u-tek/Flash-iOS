@@ -64,6 +64,12 @@ def to_f32(raw, dtype):
     raise ValueError(dtype)
 
 
+def f32_to_bf16(raw):
+    """float32 bytes -> bfloat16 bytes, to nearest even as PyTorch rounds."""
+    u = np.frombuffer(raw, dtype=np.uint32)
+    return ((u + 0x7FFF + ((u >> 16) & 1)) >> 16).astype(np.uint16).tobytes()
+
+
 def plan(h, keep, group, bits, drop):
     """Output entries per source tensor: [(name, dtype, shape, nbytes)], and whether it is quantized."""
     out = []
@@ -72,6 +78,11 @@ def plan(h, keep, group, bits, drop):
             continue
         t = h[name]
         shape, dtype = t["shape"], t["dtype"]
+        if bits == 16:  # a LoRA: only cast
+            cast = dtype == "F32" and len(shape) > 0
+            n = int(np.prod(shape)) if shape else 1
+            out.append((name, False, [(name, "BF16" if cast else dtype, shape, n * (2 if cast else DTYPE_BYTES[dtype]))]))
+            continue
         quant = (name.endswith(".weight") and len(shape) == 2 and shape[1] % group == 0
                  and dtype in ("BF16", "F16", "F32") and not (keep and re.search(keep, name)))
         if quant:
@@ -127,7 +138,7 @@ def main():
     ap.add_argument("--keep", default="", help="regex of tensor names left unquantized")
     ap.add_argument("--drop", default="", help="regex of tensor names left out")
     ap.add_argument("--group", type=int, default=64)
-    ap.add_argument("--bits", type=int, default=4)
+    ap.add_argument("--bits", type=int, default=4, help="16: cast float32 to bf16 and nothing else")
     ap.add_argument("--shard-bytes", type=int, default=1_900_000_000)
     ap.add_argument("--threads", type=int, default=8)
     ap.add_argument("--upload-release", default="")
@@ -141,7 +152,7 @@ def main():
     n = len(groups)
     names = [f"{a.name}-{i + 1:05d}-of-{n:05d}.safetensors" for i in range(n)]
     have = release_assets(a.upload_release, a.gh_repo) if a.upload_release else {}
-    meta = {**mlx_quant.metadata(a.group, a.bits), "source": a.url.split("/resolve/")[0].split("huggingface.co/")[-1]}
+    meta = {**({} if a.bits == 16 else mlx_quant.metadata(a.group, a.bits)), "source": a.url.split("/resolve/")[0].split("huggingface.co/")[-1]}
     report = {"source": a.url, "shards": [], "kept": [], "quantized": 0, "worst_rel_err": 0.0}
 
     for fname, group in zip(names, groups):
@@ -180,7 +191,7 @@ def main():
                     pending.append(pool.submit(fetch, group[i + a.threads]))
                 name, quant, parts = e
                 if not quant:
-                    f.write(raw)
+                    f.write(f32_to_bf16(raw) if parts[0][1] == "BF16" and h[name]["dtype"] == "F32" else raw)
                     if len(h[name]["shape"]) == 2:
                         report["kept"].append(name)
                     continue
