@@ -1,0 +1,25 @@
+name: Photo search check
+# The photos a website asks for, looked up in the real libraries with the app's own code.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['wip/photos']
+permissions:
+  contents: write
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          swift --version 2>&1 | head -1
+          k=FlashMoE-iOS/HubKit/Sources/HubKit
+          swiftc -swift-version 5 $k/JSONValue.swift $k/Markdown.swift $k/PageWriting.swift $k/SitePictures.swift $k/SitePictureSearch.swift tools/photos/LinuxShim.swift tools/photos/main.swift -o find
+          ./find photos
+      - if: always()
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          sudo apt-get install -y -qq imagemagick > /dev/null
+          montage photos/* -thumbnail 360x270^ -gravity center -extent 360x270 -geometry +6+6 -tile 4x -label '%f' found-photos.jpg
+          gh release upload ci-images found-photos.jpg --clobber
