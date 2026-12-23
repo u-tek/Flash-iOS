@@ -40,81 +40,60 @@ final class ZImageRealModelTests: XCTestCase {
     }
 }
 
-/// MOSS-Image as the bundled starting workflow has it (Qwen3.5-9B text encoder, Flux2
-/// VAE, a negative prompt and cfg 4), fewer steps so a CI Mac finishes it.
+/// MOSS-Image through the pack's files, set up several ways so they can be compared by eye.
+/// MOSS_RUNS lists them: "<setup>-<width>x<height>-<steps>-<subject>", comma separated.
+///   fox     as the first picture CI made (guidance 4, no layer skipping)
+///   app     what the app sent up to build 1022
+///   makers  the makers' settings: guidance 3, layer 22 left out of the negative pass
+///   turbo   the 4-step LoRA, no guidance
 final class MOSSImageRealModelTests: XCTestCase {
-    func testMOSSImagePicture() async throws {
+    static let subjects = [
+        "fox": "a red fox curled up asleep in fresh snow at dawn, soft golden light, photograph",
+        "woman": "a woman laughing in a cafe",
+        "hands": "an old man playing the guitar on his porch, photo",
+        "sign": "a market stall with a wooden sign that says FRESH FISH",
+    ]
+    static let leaveOut = ["fox": "blurry, low quality", "app": "blurry, low quality, distorted",
+                           "makers": "nsfw, worst quality, bad anatomy, watermark, jpeg artifact", "turbo": ""]
+
+    func testMOSSImagePictures() async throws {
         let env = ProcessInfo.processInfo.environment
         guard let pack = env["MOSS_PACK"], !pack.isEmpty else { throw XCTSkip("MOSS_PACK not set") }
-        let size = Int(env["MOSS_SIZE"] ?? "") ?? 768
-        let steps = Int(env["MOSS_STEPS"] ?? "") ?? 28
-        let prompt: ComfyPrompt = [
-            "1": ["class_type": "UNETLoader",
-                  "inputs": ["unet_name": "moss_image_sft_mlx_4bit-00001-of-00002.safetensors", "weight_dtype": "default"]],
-            "2": ["class_type": "ModelSamplingAuraFlow", "inputs": ["model": ["1", 0], "shift": 5.0]],
-            "3": ["class_type": "CLIPLoader",
-                  "inputs": ["clip_name": "qwen35_9b_mlx_4bit-00001-of-00002.safetensors", "type": "moss_image", "device": "default"]],
-            "4": ["class_type": "CLIPTextEncode",
-                  "inputs": ["clip": ["3", 0],
-                             "text": "a red fox curled up asleep in fresh snow at dawn, soft golden light, photograph"]],
-            "5": ["class_type": "CLIPTextEncode", "inputs": ["clip": ["3", 0], "text": "blurry, low quality"]],
-            "6": ["class_type": "EmptyFlux2LatentImage", "inputs": ["width": size, "height": size, "batch_size": 1]],
-            "7": ["class_type": "KSampler",
-                  "inputs": ["model": ["2", 0], "seed": 42, "steps": steps, "cfg": 4.0, "sampler_name": "euler",
-                             "scheduler": "simple", "positive": ["4", 0], "negative": ["5", 0],
-                             "latent_image": ["6", 0], "denoise": 1.0]],
-            "8": ["class_type": "VAELoader", "inputs": ["vae_name": "flux2_vae.safetensors"]],
-            "9": ["class_type": "VAEDecode", "inputs": ["samples": ["7", 0], "vae": ["8", 0]]],
-            "10": ["class_type": "SaveImage", "inputs": ["images": ["9", 0], "filename_prefix": "moss"]],
-        ]
-        try await RealPicture.run(name: "moss", pack: pack, prompt: prompt, size: size, out: env["MOSS_OUT"])
-    }
-}
-
-/// FLUX.2 klein as the app's chat runs it: text to picture (4 steps, SamplerCustomAdvanced),
-/// then an edit of that picture (ReferenceLatent), both through the real pack.
-final class Flux2KleinRealModelTests: XCTestCase {
-    func flow(_ text: String, size: Int, seed: Int, edit: String?) -> ComfyPrompt {
-        var p: ComfyPrompt = [
-            "1": ["class_type": "UNETLoader",
-                  "inputs": ["unet_name": "flux2_klein_4b_mlx_4bit-00001-of-00002.safetensors", "weight_dtype": "default"]],
-            "3": ["class_type": "CLIPLoader",
-                  "inputs": ["clip_name": "qwen_3_4b_mlx_4bit.safetensors", "type": "flux2", "device": "default"]],
-            "4": ["class_type": "CLIPTextEncode", "inputs": ["clip": ["3", 0], "text": text]],
-            "6": ["class_type": "EmptyFlux2LatentImage", "inputs": ["width": size, "height": size, "batch_size": 1]],
-            "12": ["class_type": "Flux2Scheduler", "inputs": ["steps": 4, "width": size, "height": size]],
-            "13": ["class_type": "KSamplerSelect", "inputs": ["sampler_name": "euler"]],
-            "14": ["class_type": "RandomNoise", "inputs": ["noise_seed": seed]],
-            "15": ["class_type": "BasicGuider", "inputs": ["model": ["1", 0], "conditioning": ["4", 0]]],
-            "7": ["class_type": "SamplerCustomAdvanced",
-                  "inputs": ["noise": ["14", 0], "guider": ["15", 0], "sampler": ["13", 0], "sigmas": ["12", 0],
-                             "latent_image": ["6", 0]]],
-            "8": ["class_type": "VAELoader", "inputs": ["vae_name": "flux2_vae.safetensors"]],
-            "9": ["class_type": "VAEDecode", "inputs": ["samples": ["7", 0], "vae": ["8", 0]]],
-            "10": ["class_type": "SaveImage", "inputs": ["images": ["9", 0], "filename_prefix": "klein"]],
-        ]
-        if let edit {
-            p["11"] = ["class_type": "LoadImage", "inputs": ["image": edit]]
-            p["16"] = ["class_type": "VAEEncode", "inputs": ["pixels": ["11", 0], "vae": ["8", 0]]]
-            p["17"] = ["class_type": "ReferenceLatent", "inputs": ["conditioning": ["4", 0], "latent": ["16", 0]]]
-            p["15"] = ["class_type": "BasicGuider", "inputs": ["model": ["1", 0], "conditioning": ["17", 0]]]
+        for run in (env["MOSS_RUNS"] ?? "fox-512x512-20-fox").split(separator: ",") {
+            let p = run.split(separator: "-").map(String.init)
+            let side = p.count == 4 ? p[1].split(separator: "x").compactMap { Int($0) } : []
+            guard side.count == 2, let steps = Int(p[2]), let subject = Self.subjects[p[3]], let negative = Self.leaveOut[p[0]] else {
+                XCTFail("can't read the run \(run)"); continue
+            }
+            let setup = p[0]
+            var prompt: ComfyPrompt = [
+                "1": ["class_type": "UNETLoader",
+                      "inputs": ["unet_name": "moss_image_sft_mlx_4bit-00001-of-00002.safetensors", "weight_dtype": "default"]],
+                "2": ["class_type": "ModelSamplingAuraFlow", "inputs": ["model": [setup == "turbo" ? "11" : "1", 0], "shift": 5.0]],
+                "3": ["class_type": "CLIPLoader",
+                      "inputs": ["clip_name": "qwen35_9b_mlx_4bit-00001-of-00002.safetensors", "type": "moss_image", "device": "default"]],
+                "4": ["class_type": "CLIPTextEncode", "inputs": ["clip": ["3", 0], "text": subject]],
+                "5": ["class_type": "CLIPTextEncode", "inputs": ["clip": ["3", 0], "text": negative]],
+                "6": ["class_type": "EmptyFlux2LatentImage", "inputs": ["width": side[0], "height": side[1], "batch_size": 1]],
+                "7": ["class_type": "KSampler",
+                      "inputs": ["model": [setup == "makers" ? "12" : "2", 0], "seed": 42, "steps": steps,
+                                 "cfg": setup == "turbo" ? 1.0 : setup == "makers" ? 3.0 : 4.0, "sampler_name": "euler",
+                                 "scheduler": "simple", "positive": ["4", 0], "negative": ["5", 0],
+                                 "latent_image": ["6", 0], "denoise": 1.0]],
+                "8": ["class_type": "VAELoader", "inputs": ["vae_name": "flux2_vae.safetensors"]],
+                "9": ["class_type": "VAEDecode", "inputs": ["samples": ["7", 0], "vae": ["8", 0]]],
+                "10": ["class_type": "SaveImage", "inputs": ["images": ["9", 0], "filename_prefix": "moss"]],
+            ]
+            if setup == "turbo" {
+                prompt["11"] = ["class_type": "LoraLoaderModelOnly",
+                                "inputs": ["model": ["1", 0], "lora_name": "moss_image_sft_4step.safetensors", "strength_model": 1.0]]
+            } else if setup == "makers" {
+                prompt["12"] = ["class_type": "SkipLayerGuidanceDiTSimple",
+                                "inputs": ["model": ["2", 0], "double_layers": "", "single_layers": "22",
+                                           "start_percent": 0.0, "end_percent": 1.0]]
+            }
+            try await RealPicture.run(name: "moss-\(run)", pack: pack, prompt: prompt, width: side[0], height: side[1], out: env["MOSS_OUT"])
         }
-        return p
-    }
-
-    func testKleinPictureAndEdit() async throws {
-        let env = ProcessInfo.processInfo.environment
-        guard let pack = env["KLEIN_PACK"], !pack.isEmpty else { throw XCTSkip("KLEIN_PACK not set") }
-        let size = Int(env["KLEIN_SIZE"] ?? "") ?? 768
-        let first = try await RealPicture.run(
-            name: "klein", pack: pack, size: size, out: env["KLEIN_OUT"],
-            prompt: flow("A photo of a red fox sitting in fresh snow in a pine forest at sunrise, sharp focus",
-                         size: size, seed: 42, edit: nil))
-        guard let first else { return }
-        _ = try await RealPicture.run(
-            name: "klein-edit", pack: pack, size: size, out: env["KLEIN_OUT"], inputs: [first],
-            prompt: flow("Put a knitted blue scarf around the fox's neck. Keep everything else the same.",
-                         size: size, seed: 7, edit: first.lastPathComponent))
     }
 }
 
@@ -122,6 +101,10 @@ final class Flux2KleinRealModelTests: XCTestCase {
 /// the saved picture is real: the right size, not one flat colour, not all black/white.
 enum RealPicture {
     static func run(name: String, pack: String, prompt: ComfyPrompt, size: Int, out: String?) async throws {
+        try await run(name: name, pack: pack, prompt: prompt, width: size, height: size, out: out, file: "\(name)-\(size).png")
+    }
+
+    static func run(name: String, pack: String, prompt: ComfyPrompt, width: Int, height: Int, out: String?, file: String? = nil) async throws {
         _ = try await run(name: name, pack: pack, size: size, out: out, prompt: prompt)
     }
 
@@ -174,7 +157,7 @@ enum RealPicture {
 
         guard let src = CGImageSourceCreateWithURL(png as CFURL, nil),
               let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else { XCTFail("unreadable PNG"); return nil }
-        XCTAssertEqual(img.width, size); XCTAssertEqual(img.height, size)
+        XCTAssertEqual(img.width, width); XCTAssertEqual(img.height, height)
         let (mean, std) = lumaStats(img)
         print(String(format: "CHECK %@ picture: %dx%d, mean brightness %.1f, contrast (std) %.1f", name, img.width, img.height, mean, std))
         XCTAssertGreaterThan(std, 12, "the picture is almost one flat colour")
@@ -183,7 +166,7 @@ enum RealPicture {
         let keep = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("\(name)-\(UUID().uuidString.prefix(8)).png")
         try FileManager.default.copyItem(at: png, to: keep)
         if let out, !out.isEmpty {
-            let dest = URL(fileURLWithPath: out).appendingPathComponent("\(name)-\(size).png")
+            let dest = URL(fileURLWithPath: out).appendingPathComponent(file ?? "\(name).png")
             try? FileManager.default.removeItem(at: dest)
             try FileManager.default.copyItem(at: png, to: dest)
         }

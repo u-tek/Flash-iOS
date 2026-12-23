@@ -111,6 +111,22 @@ final class MOSSImageReferenceTests: XCTestCase {
         }
     }
 
+    func testSkippedLayers() throws {
+        let model = try dit()
+        let pos = model.text(ref("cond_pos")), neg = model.text(ref("cond_neg"))
+        let ms = FlowSampling(shift: 5, multiplier: 1)
+        let skip = UncondSkip(layers: [1], start: 0, end: 0.5, sampling: ms)
+        let ks = KSampler(steps: 4, cfg: 3, sampler: .euler, scheduler: .simple, seed: 42)
+        func run(_ skip: UncondSkip?) throws -> MLXArray {
+            try ks.sample(latent: MLXArray.zeros([1, 128, 8, 12]), format: .flux2, ms: ms, model: { x, t, positive in
+                model.forward(x, timestep: t, text: positive ? pos : neg,
+                              skipLayers: positive ? [] : skip?.layers(at: t) ?? [], afterBlock: { _ in })
+            }, callback: { _ in })
+        }
+        assertClose(try run(skip), ref("skip_samples"), "KSampler with a layer left out of the negative pass", rtol: 3e-4)
+        XCTAssertGreaterThan((try run(nil) - ref("skip_samples")).abs().max().item(Float.self), 0.01, "leaving it out changes nothing")
+    }
+
     func testVAE() throws {
         let vae = try LDMVAE(file: dir.appendingPathComponent("vae.safetensors"), dtype: .float32)
         XCTAssertEqual(vae.latentChannels, 128)

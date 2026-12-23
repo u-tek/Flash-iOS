@@ -154,8 +154,9 @@ public final class MOSSImageDiT {
         forward(x, timestep: timestep, text: text, afterBlock: { _ in })
     }
 
-    /// The same, calling `afterBlock` after each block (progress, cancel).
-    public func forward(_ x: MLXArray, timestep: Float, text: Text,
+    /// The same, leaving out the layers in `skipLayers` and calling `afterBlock` after each
+    /// block (progress, cancel).
+    public func forward(_ x: MLXArray, timestep: Float, text: Text, skipLayers: Set<Int> = [],
                         afterBlock: (Int) throws -> Void) rethrows -> MLXArray {
         let c = x.dim(1), h = x.dim(2), w = x.dim(3), hw = h * w
         let tf = timestepEmbedding([timestep * timeScale], dim: time1.inFeatures).asType(dtype)
@@ -174,7 +175,7 @@ public final class MOSSImageDiT {
         }
         let img = videoEmbedder(tokens)
         var s = concatenated([img, text.feats], axis: 1)
-        for (i, b) in layers.enumerated() {
+        for (i, b) in layers.enumerated() where !skipLayers.contains(i) {
             let y = rmsNorm(s, b.norm1, eps: eps) * (1 + m[1]) + m[0]
             let qkv: [MLXArray] = b.qkv.map { $0(y).split(parts: 3, axis: -1) } ?? [b.q!(y), b.k!(y), b.v!(y)]
             s = s + b.o(attend(qkv[0], qkv[1], qkv[2], qNorm: b.qNorm, kNorm: b.kNorm, rope: rope)) * m[2]

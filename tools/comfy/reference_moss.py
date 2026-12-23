@@ -222,6 +222,14 @@ for i, (sampler, scheduler, cfgv, steps, seed) in enumerate(runs):
     refs[f"run{i}_samples"] = samples.float()
     meta["runs"].append({"sampler": sampler, "scheduler": scheduler, "cfg": cfgv, "steps": steps, "seed": seed})
 
+# the makers' guidance: a layer left out of the negative pass for the first half
+from comfy_extras.nodes_slg import SkipLayerGuidanceDiTSimple  # noqa: E402
+skipping = SkipLayerGuidanceDiTSimple.execute(patcher, 0.0, 0.5, "", "1")[0]
+with torch.no_grad():
+    refs["skip_samples"] = comfy.sample.sample(skipping, comfy.sample.prepare_noise(latent, 42), 4, 3.0, "euler", "simple",
+                                               conds["pos"], conds["neg"], latent, denoise=1.0, seed=42,
+                                               disable_pbar=True).float()
+
 # ------------------------------------------------------------------------ VAE
 ddconfig = {"double_z": True, "z_channels": 32, "resolution": 256, "in_channels": 3, "out_ch": 3,
             "ch": 32, "ch_mult": [1, 2, 2], "num_res_blocks": 1, "attn_resolutions": [], "dropout": 0.0,

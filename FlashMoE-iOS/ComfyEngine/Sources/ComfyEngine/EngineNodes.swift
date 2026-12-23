@@ -68,6 +68,8 @@ public final class ModelHandle: @unchecked Sendable {
     public var fluxSampling: Bool
     /// LoRAs to apply (LoraLoader nodes), in order: file and model strength.
     public var loras: [(file: URL, strength: Float)] = []
+    /// Layers left out of the negative pass (SkipLayerGuidanceDiTSimple).
+    public var uncondSkip: UncondSkip?
 
     init(file: URL, arch: ImageModelArch) {
         self.file = file
@@ -79,7 +81,7 @@ public final class ModelHandle: @unchecked Sendable {
 
     func copy() -> ModelHandle {
         let m = ModelHandle(file: file, arch: arch)
-        m.shift = shift; m.multiplier = multiplier; m.fluxSampling = fluxSampling; m.loras = loras
+        m.shift = shift; m.multiplier = multiplier; m.fluxSampling = fluxSampling; m.loras = loras; m.uncondSkip = uncondSkip
         return m
     }
 
@@ -97,11 +99,34 @@ public final class ModelHandle: @unchecked Sendable {
         return m
     }
 
+    func with(skipping layers: Set<Int>, start: Double, end: Double) -> ModelHandle {
+        let m = copy()
+        if !layers.isEmpty { m.uncondSkip = UncondSkip(layers: layers, start: start, end: end, sampling: modelSampling) }
+        return m
+    }
+
     var modelSampling: FlowSampling {
         // the shift as typed (2.02, not the nearest float), like ComfyUI's Python float
         fluxSampling ? FlowSampling(fluxShift: Double(String(shift)) ?? Double(shift))
                      : FlowSampling(shift: shift, multiplier: multiplier)
     }
+}
+
+/// Leaves whole layers out of the negative pass while the noise is between two levels
+/// (comfy_extras/nodes_slg.py): MOSS-Image's makers skip layer 22, which keeps details whole.
+public struct UncondSkip: Sendable {
+    let skipped: Set<Int>
+    let high, low: Float
+
+    public init(layers: Set<Int>, start: Double, end: Double, sampling: FlowSampling) {
+        func sigma(_ percent: Double) -> Float {   // model_sampling's percent_to_sigma
+            percent <= 0 ? 1 : percent >= 1 ? 0 : FlowSampling.timeSNRShift(sampling.shift, Float(1 - percent))
+        }
+        skipped = layers
+        high = sigma(start); low = sigma(end)
+    }
+
+    public func layers(at sigma: Float) -> Set<Int> { sigma >= low && sigma <= high ? skipped : [] }
 }
 
 /// CLIP: a text encoder file.
@@ -483,6 +508,15 @@ public enum EngineNodes {
             let m = try run.value("model", as: ModelHandle.self)
             return NodeResult([m.with(shift: Float(try run.double("shift")), multiplier: 1.0)])
         }
+        r.register("SkipLayerGuidanceDiTSimple", definition: skipLayerGuidanceDef) { run in
+            let m = try run.value("model", as: ModelHandle.self)
+            func layers(_ s: String) -> [Int] { s.split { !$0.isNumber }.compactMap { Int($0) } }
+            guard layers(try run.string("double_layers")).isEmpty, m.arch == .mossImage else {
+                throw NodeError("Skipping layers works with MOSS-Image's single_layers on the phone.")
+            }
+            return NodeResult([m.with(skipping: Set(layers(try run.string("single_layers"))),
+                                      start: try run.double("start_percent"), end: try run.double("end_percent"))])
+        }
         r.register("KSampler") { run in
             var ks = KSampler(steps: try run.int("steps"), cfg: Float(try run.double("cfg")),
                               sampler: try sampler(run), scheduler: try scheduler(run), seed: try run.uint64("seed"))
@@ -608,7 +642,8 @@ public enum EngineNodes {
         } else if let m = model as? MOSSImageDiT {
             let pos = m.text(positive.hidden), neg = m.text(negative.hidden)
             return try ks.sample(latent: latent.samples, format: format, ms: ms, sigmas: sigmas, model: { x, t, isPos in
-                try perImage(x) { try m.forward($0, timestep: t, text: isPos ? pos : neg, afterBlock: cancel) }
+                let skip: Set<Int> = isPos ? [] : handle.uncondSkip?.layers(at: t / ms.multiplier) ?? []
+                return try perImage(x) { try m.forward($0, timestep: t, text: isPos ? pos : neg, skipLayers: skip, afterBlock: cancel) }
             }, callback: callback)
         } else if let f = model as? Flux2DiT {
             let pos = f.text(positive.hidden), neg = f.text(negative.hidden)
@@ -746,6 +781,14 @@ public enum EngineNodes {
                    ("strength_model", ["FLOAT", ["default": 1.0, "min": -100.0, "max": 100.0, "step": 0.01]]),
                    ("strength_clip", ["FLOAT", ["default": 1.0, "min": -100.0, "max": 100.0, "step": 0.01]])],
         outputs: ["MODEL", "CLIP"])
+
+    static let skipLayerGuidanceDef = def("SkipLayerGuidanceDiTSimple", display: "SkipLayerGuidanceDiTSimple", category: "advanced/guidance",
+        required: [("model", ["MODEL"]),
+                   ("double_layers", ["STRING", ["default": ""]]),
+                   ("single_layers", ["STRING", ["default": "22"]]),
+                   ("start_percent", ["FLOAT", ["default": 0.0, "min": 0.0, "max": 1.0, "step": 0.001]]),
+                   ("end_percent", ["FLOAT", ["default": 1.0, "min": 0.0, "max": 1.0, "step": 0.001]])],
+        outputs: ["MODEL"])
 
     static let modelSamplingAuraFlowDef = def("ModelSamplingAuraFlow", display: "ModelSamplingAuraFlow", category: "advanced/model",
         required: [("model", ["MODEL"]),
