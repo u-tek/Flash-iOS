@@ -155,7 +155,7 @@ enum SuggestedModels {
                        // its 22 layers run twice, each time with a cache of their own
                        passes: 2, attention: AttentionLayout(fullLayers: 44, kvHeads: 8, headDim: 128)),
         SuggestedModel(purpose: .code, goodFor: ["Fixing code", "Tools"], repo: "bartowski/Ornith-1.5-9B-GGUF", title: "Ornith 1.5 9B",
-                       runtime: .gguf, quant: "IQ4_XS", params: 8.95e9, weightBytes: 5_242_643_328, lookedUpBytes: 572_129_280, bits: 4.3,
+                       runtime: .gguf, quant: "IQ4_XS", params: 8.95e9, weightBytes: 5_242_643_328, lookedUpBytes: 540_344_320, bits: 4.3,
                        textOnly: true, attention: .qwen9B),
         // heavy
         SuggestedModel(purpose: .heavy, goodFor: ["Maths", "Science", "Code"], repo: "bartowski/MiniCPM5-15B-A2.5B-GGUF", title: "MiniCPM5 15B",
