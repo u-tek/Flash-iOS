@@ -1,0 +1,21 @@
+# Copies the public Swift interfaces of a few Apple frameworks, to read them on Linux.
+name: SDK look-up
+on:
+  push:
+    branches: [claude/sdk-look]
+jobs:
+  look:
+    runs-on: xcode-27
+    timeout-minutes: 15
+    steps:
+      - run: |
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path); echo "$SDK"; mkdir out
+          for f in AlarmKit Translation _Translation_SwiftUI WidgetKit AppIntents ActivityKit VisionKit MapKit _MapKit_SwiftUI CoreLocation Contacts; do
+            for r in System/Library/Frameworks System/Library/PrivateFrameworks System/Cryptexes/OS/System/Library/Frameworks; do
+              for i in "$SDK/$r/$f.framework/Modules/$f.swiftmodule/"arm64*-apple-ios.swiftinterface; do [ -f "$i" ] && cp "$i" out/$f.swiftinterface; done
+            done
+          done
+          cp "$SDK/System/Library/Frameworks/MapKit.framework/Headers/"{MKLocalSearch,MKDirections,MKMapItem,MKReverseGeocodingRequest,MKGeocodingRequest,MKAddress}*.h out/ 2>/dev/null || true
+          ls -la out
+      - uses: actions/upload-artifact@v4
+        with: { name: sdk, path: out }
