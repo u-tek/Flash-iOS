@@ -206,7 +206,7 @@ jobs:
             xcrun --sdk iphoneos --show-sdk-path || xcodebuild -downloadPlatform iOS
             brew install xcodegen
           fi
-          mkdir -p ~/.appstoreconnect/private_keys
+          mkdir -p ~/.appstoreconnect/private_keys "$RUNNER_TEMP/logs"
           key="$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
           if grep -q "BEGIN PRIVATE KEY" <<<"$ASC_KEY_P8"; then
             printf '%s\n' "$ASC_KEY_P8" > "$key"
@@ -238,20 +238,21 @@ jobs:
 
       - name: Archive (unsigned)
         if: ${{ !inputs.archive_from }}
-        working-directory: FlashMoE-iOS
+        uses: ./.github/actions/archive-app
+        with:
+          archive: ${{ runner.temp }}/FlashMoE.xcarchive
+          settings: >-
+            DEVELOPMENT_TEAM=${{ env.TEAM_ID }} APP_BUNDLE_ID=${{ env.BUNDLE_ID }}
+            CURRENT_PROJECT_VERSION=${{ steps.cfg.outputs.build }} APP_ENTITLEMENTS=${{ steps.cfg.outputs.entfile }}
+
+      # the same app for iloader, whatever Apple says about the TestFlight one
+      - name: Publish the IPA
+        if: ${{ !inputs.archive_from && steps.cfg.outputs.channel == 'testflight' && github.ref_name == github.event.repository.default_branch }}
+        continue-on-error: true
+        env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          mkdir -p "$RUNNER_TEMP/logs"
-          set +e
-          xcodebuild archive -project FlashMoE.xcodeproj -scheme FlashMoE -configuration Release \
-            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/FlashMoE.xcarchive" \
-            CODE_SIGNING_ALLOWED=NO DEVELOPMENT_TEAM="$TEAM_ID" APP_BUNDLE_ID="$BUNDLE_ID" \
-            CURRENT_PROJECT_VERSION="${{ steps.cfg.outputs.build }}" FM_GIT_SHA="${GITHUB_SHA::7}" FM_BUILD_TIME="$(date +%s)" \
-            APP_ENTITLEMENTS="${{ steps.cfg.outputs.entfile }}" > "$RUNNER_TEMP/logs/archive.log" 2>&1
-          rc=$?
-          set -e
-          grep -E "error: " "$RUNNER_TEMP/logs/archive.log" | sort -u | head -60 || true
-          tail -15 "$RUNNER_TEMP/logs/archive.log"
-          exit $rc
+          tools/ci/package_ipa.sh "$RUNNER_TEMP/FlashMoE.xcarchive" "$RUNNER_TEMP/ipa"
+          tools/ci/publish_ipa.sh "$RUNNER_TEMP/ipa" "$((GITHUB_RUN_NUMBER + 1000))"
 
       # Locked with the signing key, because anyone can download a public repo's files
       - name: Keep the built app for a day

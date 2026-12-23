@@ -1,0 +1,60 @@
+# Compiles the app into an unsigned archive, reusing what earlier runs compiled.
+# Both the IPA build and the TestFlight build use it, with the same folders, so they share the cache.
+name: Archive the app
+inputs:
+  archive: { description: Where the .xcarchive goes, required: true }
+  settings: { description: Extra build settings, default: '' }
+runs:
+  using: composite
+  steps:
+    - id: x
+      shell: bash
+      run: echo "v=$(xcodebuild -version | tr -d '\n' | tr -cs 'A-Za-z0-9.' -)" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache/restore@v4
+      id: c
+      continue-on-error: true
+      with:
+        path: |
+          FlashMoE-iOS/build/dd/CompilationCache.noindex
+          FlashMoE-iOS/build/dd/SourcePackages
+        key: compiled-${{ steps.x.outputs.v }}-${{ github.sha }}
+        restore-keys: compiled-${{ steps.x.outputs.v }}-
+    - shell: bash
+      working-directory: FlashMoE-iOS
+      env: { SETTINGS: "${{ inputs.settings }}", ARCHIVE: "${{ inputs.archive }}" }
+      run: |
+        mkdir -p build
+        cc=build/dd/CompilationCache.noindex
+        size() { du -sm "$1" 2>/dev/null | cut -f1; }
+        echo "CHECK compiled earlier: ${{ steps.c.outputs.cache-matched-key || 'nothing' }} ($(size $cc) MB), packages $(size build/dd/SourcePackages) MB"
+        # it only ever grows: start again now and then
+        if [ "$(size $cc || echo 0)" -gt 5000 ] 2>/dev/null; then rm -rf "$cc"; echo "CHECK started the cache again"; fi
+        t=$SECONDS
+        set +e
+        # shellcheck disable=SC2086
+        xcodebuild archive -project FlashMoE.xcodeproj -scheme FlashMoE -configuration Release \
+          -destination 'generic/platform=iOS' -derivedDataPath build/dd -archivePath "$ARCHIVE" \
+          -skipMacroValidation -skipPackagePluginValidation -showBuildTimingSummary \
+          CODE_SIGNING_ALLOWED=NO FM_GIT_SHA="${GITHUB_SHA::7}" FM_BUILD_TIME="$(date +%s)" \
+          COMPILATION_CACHE_ENABLE_CACHING=YES COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES \
+          $SETTINGS > build/xcodebuild.log 2>&1
+        rc=$?
+        set -e
+        echo "CHECK archive took $((SECONDS - t)) s; compile cache: $(grep -ciE 'cache hit' build/xcodebuild.log) found, $(grep -ciE 'cache miss' build/xcodebuild.log) compiled; now $(size $cc) MB"
+        sed -n '/Build Timing Summary/,$p' build/xcodebuild.log | head -30 || true
+        echo "::group::errors and warnings in our sources"
+        grep -E "(error|warning): " build/xcodebuild.log | grep -v "/Applications/Xcode" | grep -v "SourcePackages/" | sort -u | head -150 || true
+        echo "::endgroup::"
+        if [ $rc -ne 0 ]; then
+          tail -25 build/xcodebuild.log
+          grep -E "error: " build/xcodebuild.log | sort -u | head -60 | while IFS= read -r line; do echo "::error::$line"; done
+        fi
+        exit $rc
+    - uses: actions/cache/save@v4
+      if: ${{ github.event_name != 'pull_request' && steps.c.outputs.cache-hit != 'true' }}
+      continue-on-error: true
+      with:
+        path: |
+          FlashMoE-iOS/build/dd/CompilationCache.noindex
+          FlashMoE-iOS/build/dd/SourcePackages
+        key: compiled-${{ steps.x.outputs.v }}-${{ github.sha }}
