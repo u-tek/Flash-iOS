@@ -45,7 +45,7 @@ enum Resume {
             return Line(text: "Tonight: \(name(j))" + (more > 0 ? " and \(more) more" : ""), note: PhoneState.now.charging ? nil : "Plug in", opens: .tonight)
         }
         // the chat they were in, for the rest of the day
-        if let c = store.conversations.filter({ !$0.messages.isEmpty }).max(by: { $0.updatedAt < $1.updatedAt }),
+        if let c = store.conversations.filter({ !$0.messages.isEmpty && !$0.isAway }).max(by: { $0.updatedAt < $1.updatedAt }),
            now.timeIntervalSince(c.updatedAt) < 12 * 3600 {
             return Line(text: c.title, note: NavMenuPanel.when(c.updatedAt), opens: .chat(c.id))
         }

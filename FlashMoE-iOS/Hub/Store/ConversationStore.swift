@@ -43,9 +43,17 @@ struct Conversation: Codable, Identifiable, Hashable {
     var widgetId: UUID?
     /// messages that go once the replies before them are done, oldest first
     var waiting: [WaitingMessage] = []
+    /// a reply came while the chat wasn't open
+    var isNew = false
+    /// put away until then; it's back by itself once that's past
+    var snoozedUntil: Date?
+    /// put away for good, when
+    var doneAt: Date?
 
     /// Nothing was sent in it yet.
     var isBlank: Bool { messages.isEmpty && waiting.isEmpty }
+    /// Snoozed or done: not in Chats right now.
+    var isAway: Bool { doneAt != nil || (snoozedUntil ?? .distantPast) > Date() }
 
     init(id: UUID = UUID(), title: String = "New chat", model: ModelRef? = nil, toolsEnabled: Bool = true, projectId: UUID? = nil) {
         self.id = id; self.title = title; self.createdAt = Date(); self.updatedAt = Date()
@@ -53,7 +61,7 @@ struct Conversation: Codable, Identifiable, Hashable {
         self.projectId = projectId
     }
 
-    enum CodingKeys: String, CodingKey { case id, title, createdAt, updatedAt, messages, model, systemPrompt, toolsEnabled, pinned, projectId, widgetId, waiting }
+    enum CodingKeys: String, CodingKey { case id, title, createdAt, updatedAt, messages, model, systemPrompt, toolsEnabled, pinned, projectId, widgetId, waiting, isNew, snoozedUntil, doneAt }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -69,6 +77,9 @@ struct Conversation: Codable, Identifiable, Hashable {
         projectId = try c.decodeIfPresent(UUID.self, forKey: .projectId)
         widgetId = try c.decodeIfPresent(UUID.self, forKey: .widgetId)
         waiting = try c.decodeIfPresent([WaitingMessage].self, forKey: .waiting) ?? []
+        isNew = try c.decodeIfPresent(Bool.self, forKey: .isNew) ?? false
+        snoozedUntil = try c.decodeIfPresent(Date.self, forKey: .snoozedUntil)
+        doneAt = try c.decodeIfPresent(Date.self, forKey: .doneAt)
     }
 }
 
@@ -78,6 +89,8 @@ final class ConversationStore {
     private(set) var conversations: [Conversation] = []
     private var pendingSaves: Set<UUID> = []
     private var saveTask: Task<Void, Never>?
+    /// chats on the screen (one can be there twice while a page slides over another)
+    @ObservationIgnored private var onScreen: [UUID] = []
 
     private static let encoder: JSONEncoder = {
         let e = JSONEncoder()
@@ -149,6 +162,59 @@ final class ConversationStore {
         change(&conversations[i])
         if touch { conversations[i].updatedAt = Date() }
         scheduleSave(id)
+    }
+
+    // MARK: new, snoozed, done
+
+    /// A chat is on the screen, or leaves it: what came in has been seen.
+    func opened(_ id: UUID) { onScreen.append(id); seen(id) }
+    func closed(_ id: UUID) {
+        if let i = onScreen.firstIndex(of: id) { onScreen.remove(at: i) }
+        seen(id)
+    }
+
+    func seen(_ id: UUID) {
+        guard let c = conversation(id) else { return }
+        let back = c.snoozedUntil.map { $0 <= Date() } ?? false
+        guard c.isNew || back else { return }
+        update(id, touch: false) { $0.isNew = false; if back { $0.snoozedUntil = nil } }
+    }
+
+    /// A reply ended: it's new until you see it. In a chat you're done with it stays there,
+    /// unless it's one that `returns` by itself (a routine's).
+    func arrived(_ id: UUID, returns: Bool = false) {
+        guard let c = conversation(id), !onScreen.contains(id), returns || c.doneAt == nil else { return }
+        if c.isNew, c.doneAt == nil { return }
+        update(id, touch: false) { $0.isNew = true; $0.doneAt = nil }
+    }
+
+    /// You wrote in it: it belongs in Chats again.
+    func wake(_ id: UUID) {
+        guard let c = conversation(id), c.doneAt != nil || c.snoozedUntil != nil else { return }
+        update(id, touch: false) { $0.doneAt = nil; $0.snoozedUntil = nil }
+    }
+
+    func snooze(_ id: UUID, until: Date) {
+        update(id, touch: false) { $0.snoozedUntil = until; $0.doneAt = nil; $0.isNew = false }
+    }
+
+    func finish(_ id: UUID) {
+        update(id, touch: false) { $0.doneAt = Date(); $0.snoozedUntil = nil; $0.isNew = false }
+    }
+
+    /// Back in Chats, on top of today.
+    func putBack(_ id: UUID) {
+        update(id) { $0.doneAt = nil; $0.snoozedUntil = nil }
+    }
+
+    /// Undoes one of these with the chat as it was before (only where it's kept: its messages
+    /// may have grown since). A deleted one is added again.
+    func restore(_ was: Conversation) {
+        guard conversation(was.id) != nil else { add(was); return }
+        update(was.id, touch: false) {
+            $0.isNew = was.isNew; $0.snoozedUntil = was.snoozedUntil; $0.doneAt = was.doneAt
+            $0.updatedAt = max(was.updatedAt, $0.messages.last?.createdAt ?? was.updatedAt)
+        }
     }
 
     func delete(_ id: UUID) {

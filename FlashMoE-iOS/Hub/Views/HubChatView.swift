@@ -58,13 +58,7 @@ struct HubChatView: View {
 
     /// The status line's words when the model reports nothing: a tool at work, a picture
     /// coming in, or a cloud model.
-    private var fallbackStatus: String {
-        let art = LocalDiffusion.shared
-        if art.isBusy, art.step > 0 { return "Step \(art.step) of \(max(art.step, art.stepCount))" }
-        if let s = ResearchCenter.shared.status { return s }
-        if let s = runner.status { return s.hasSuffix("…") ? String(s.dropLast()) : s }
-        return isWriting ? "Writing" : "Thinking"
-    }
+    private var fallbackStatus: String { ChatsNow.doing(runner, writing: isWriting) }
 
     var body: some View {
         let msgs = conversation?.messages ?? []
@@ -133,9 +127,11 @@ struct HubChatView: View {
         .task { await providers.refreshLocalModels() }
         .onAppear {
             fillAskBox()
+            store.opened(conversationId)
             Tonight.shared.seen(chat: conversationId)
             if WidgetShelf.shared.talks == conversationId { WidgetShelf.shared.talks = nil; voiceMode = true }
         }
+        .onDisappear { store.closed(conversationId) }
     }
 
     /// What the ask box does on this page.

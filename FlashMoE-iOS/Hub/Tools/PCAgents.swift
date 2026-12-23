@@ -61,8 +61,14 @@ struct PCJob: Codable, Identifiable, Hashable {
     var finished: Date?
     var output = ""
     var lastChecked: Date?
+    /// the chat that started it
+    var chat: UUID?
 
     var running: Bool { exitCode == nil }
+    /// The last thing it wrote.
+    var lastLine: String? {
+        output.split(whereSeparator: \.isNewline).last { !$0.allSatisfy(\.isWhitespace) }.map { $0.trimmingCharacters(in: .whitespaces) }
+    }
     var summary: String { task.count > 80 ? String(task.prefix(80)) + "…" : task }
 }
 
@@ -93,12 +99,13 @@ final class PCJobStore {
     }
 
     /// Start an agent; returns the new job.
-    func start(host: SSHHost, folder: String, agent: PCAgentKind, task: String, fullAccess: Bool) async throws -> PCJob {
+    func start(host: SSHHost, folder: String, agent: PCAgentKind, task: String, fullAccess: Bool, chat: UUID? = nil) async throws -> PCJob {
         var h = host
         try await SSHTransfer.ensureSystem(&h)
         let id = String(UUID().uuidString.prefix(8)).lowercased()
-        let job = PCJob(id: id, hostId: h.id, hostName: h.name, folder: folder, agent: agent,
+        var job = PCJob(id: id, hostId: h.id, hostName: h.name, folder: folder, agent: agent,
                         task: String(task.prefix(8000)), fullAccess: fullAccess)
+        job.chat = chat
         let windows = SSHTransfer.isWindows(h)
         if windows {
             // the script and task go up as files: a command line over cmd.exe's 8191-character limit would fail
@@ -126,7 +133,10 @@ final class PCJobStore {
         let out = try await SSH.run(host, cmd, timeout: 40, maxBytes: 200_000)
         let (exit, log) = PCAgentScripts.parseStatus(out.text)
         job.output = log ?? job.output
-        if job.exitCode == nil, let exit { job.exitCode = exit; job.finished = Date() }
+        if job.exitCode == nil, let exit {
+            job.exitCode = exit; job.finished = Date()
+            if let chat = job.chat { HubServices.shared.store.arrived(chat) }
+        }
         job.lastChecked = Date()
         if let i = jobs.firstIndex(where: { $0.id == id }) { jobs[i] = job }
         save()
@@ -325,7 +335,8 @@ struct PCAgentStartTool: AgentTool {
         let agent = PCAgentKind(rawValue: arguments["agent"]?.stringValue ?? "claude") ?? .claude
         let folder = arguments["folder"]?.stringValue ?? "~"
         let full = arguments["full_access"]?.boolValue ?? false
-        let job = try await PCJobStore.shared.start(host: host, folder: folder, agent: agent, task: task, fullAccess: full)
+        let job = try await PCJobStore.shared.start(host: host, folder: folder, agent: agent, task: task, fullAccess: full,
+                                                       chat: context.conversationId)
         return ToolOutput("Started \(agent.name) on \(host.name) in \(folder) (job \(job.id)). It keeps working on its own; check it with pc_agent_status. The user can follow it in Settings → Coding agents.")
     }
 }

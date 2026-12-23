@@ -74,7 +74,7 @@ public enum Inbox {
     }
 
     /// The entry with a snooze that has run out counted in: it's new, from the moment it came back.
-    static func settled(_ e: InboxEntry, now: Date) -> InboxEntry {
+    public static func settled(_ e: InboxEntry, now: Date) -> InboxEntry {
         guard let until = e.snoozedUntil, until <= now, e.doneAt == nil else { return e }
         var out = e
         out.updated = max(e.updated, until)

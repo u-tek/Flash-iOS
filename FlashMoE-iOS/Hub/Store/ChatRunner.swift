@@ -47,12 +47,16 @@ final class ChatRunner {
         let m = WaitingMessage(text: text.trimmingCharacters(in: .whitespacesAndNewlines), attachments: attachments, mode: mode)
         guard !m.text.isEmpty || !m.attachments.isEmpty else { return }
         held.remove(chat)
+        store.wake(chat)
         guard isRunning else { go(m, in: chat); return }
         store.update(chat) { c in
             if c.messages.isEmpty, c.waiting.isEmpty, c.widgetId == nil { c.title = TitleMaker.plainTitle(m.line) }
             c.waiting.append(m)
         }
     }
+
+    /// Its waiting messages stay where they are until you say so.
+    func isHeld(_ chat: UUID) -> Bool { held.contains(chat) }
 
     /// Whether a chat's waiting messages can be told to go: nothing is being written, its own
     /// reply is, or they're held.
@@ -94,6 +98,7 @@ final class ChatRunner {
         DiagnosticsCenter.shared.doing("tool", nil)
         DiagnosticsCenter.shared.doing("chat", nil)
         if !well, takeover == nil, let chat = activeConversation, store.conversation(chat)?.waiting.isEmpty == false { held.insert(chat) }
+        if let chat = activeConversation, well || store.conversation(chat)?.messages.last?.error != nil { store.arrived(chat) }
         let next = takeover ?? store.conversations.filter { !held.contains($0.id) }
             .compactMap { c in c.waiting.first.map { (at: $0.at, chat: c.id, message: $0.id) } }
             .min { $0.at < $1.at }.map { (chat: $0.chat, message: $0.message) }
@@ -163,6 +168,7 @@ final class ChatRunner {
         guard !isRunning else { return }
         let thrownAway = store.conversation(convId)?.messages.last(where: { $0.role == .assistant && $0.error == nil })?.modelLabel
         ModelRatings.shared.noteRedo(model: thrownAway)
+        store.wake(convId)
         store.update(convId) { c in
             while let last = c.messages.last, last.role != .user { c.messages.removeLast() }
         }
@@ -172,6 +178,7 @@ final class ChatRunner {
     /// Replace a user message's text and continue from there.
     func edit(_ messageId: UUID, newText: String, in convId: UUID) {
         guard !isRunning else { return }
+        store.wake(convId)
         store.update(convId) { c in
             guard let i = c.messages.firstIndex(where: { $0.id == messageId }) else { return }
             let atts = c.messages[i].attachments
@@ -332,6 +339,7 @@ final class ChatRunner {
     private func appendError(_ text: String, _ convId: UUID) {
         DiagnosticsCenter.shared.recordError("chat", text)
         store.update(convId) { $0.messages.append(Message(role: .assistant, parts: [], error: text)) }
+        store.arrived(convId)
     }
 
     // MARK: Deep research
