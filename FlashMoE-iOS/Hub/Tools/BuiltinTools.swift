@@ -75,6 +75,18 @@ enum BuiltinTools {
                           status: { _ in "Checking your reminders…" })
         registry.register(RemindersAddTool(), title: "Reminders: add", detail: "Add reminders (asks first)", symbol: "plus.circle",
                           status: { "Adding \($0["title"]?.stringValue ?? "a reminder")…" })
+        registry.register(WeatherTool(), title: "Weather", detail: "Now and the days ahead, here or anywhere", symbol: "cloud.sun",
+                          status: WeatherTool.status)
+        registry.register(PlacesSearchTool(), title: "Places", detail: "Find places near you or anywhere", symbol: "mappin.and.ellipse",
+                          status: { "Looking for \($0["query"]?.stringValue ?? "places")…" })
+        registry.register(DirectionsTool(), title: "Directions", detail: "Time and distance, driving, walking or by transit", symbol: "arrow.triangle.turn.up.right.diamond",
+                          status: { "Checking the way to \($0["to"]?.stringValue ?? "a place")…" })
+        registry.register(ContactsSearchTool(), title: "Contacts", detail: "Look up the people you ask about", symbol: "person.crop.circle",
+                          status: { "Looking up \($0["query"]?.stringValue ?? "a contact")…" })
+        registry.register(MessageDraftTool(), title: "Messages: draft", detail: "Write a text for you to send", symbol: "message",
+                          status: { _ in "Drafting a message…" })
+        registry.register(EmailDraftTool(), title: "Email: draft", detail: "Write an email for you to send", symbol: "envelope",
+                          status: { _ in "Drafting an email…" })
         registry.register(SearchPhotosTool(), title: "Photo search", detail: "Find photos and screenshots by the text in them",
                           symbol: "photo.badge.magnifyingglass", status: { "Searching photos for “\($0["query"]?.stringValue ?? "")”…" },
                           available: { UserDefaults.standard.bool(forKey: "hub.photos.indexed") })
