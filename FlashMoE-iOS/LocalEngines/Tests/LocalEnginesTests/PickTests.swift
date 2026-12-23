@@ -9,6 +9,7 @@
 
 import XCTest
 import Foundation
+import Metal
 @testable import LocalEngines
 
 final class PickTests: XCTestCase {
@@ -37,6 +38,18 @@ final class PickTests: XCTestCase {
         return t.lowercased()
     }
 
+    /// What iOS would count against the app, and what the GPU was given (which counts there too
+    /// only as far as it isn't the model file itself, mapped).
+    private func memory() -> String {
+        var info = task_vm_info_data_t()
+        var n = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let ok = withUnsafeMutablePointer(to: &info) { p in
+            p.withMemoryRebound(to: integer_t.self, capacity: Int(n)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &n) }
+        }
+        let gpu = MTLCreateSystemDefaultDevice()?.currentAllocatedSize ?? 0
+        return String(format: "footprint %.2f GB, GPU %.2f GB", ok == KERN_SUCCESS ? Double(info.phys_footprint) / 1e9 : -1, Double(gpu) / 1e9)
+    }
+
     func testPick() async throws {
         guard let path = env("LOCAL_PICK") else { throw XCTSkip("LOCAL_PICK is not set") }
         let name = (path as NSString).lastPathComponent
@@ -46,7 +59,7 @@ final class PickTests: XCTestCase {
         } else {
             try await MLXRunner.shared.load(URL(fileURLWithPath: path))
         }
-        print("CHECK \(name) load: \(String(format: "%.1f", Date().timeIntervalSince(t0))) s")
+        print("CHECK \(name) load: \(String(format: "%.1f", Date().timeIntervalSince(t0))) s, \(memory())")
 
         let first = [LocalMessage(role: "system", content: "You are a helpful assistant."),
                      LocalMessage(role: "user", content: "What is the capital of France? Answer with one word.")]
@@ -76,6 +89,7 @@ final class PickTests: XCTestCase {
             print("CHECK \(name) photo: \(i.summary)")
             XCTAssertTrue(answer(i).contains("red"), "should see red: \(i.summary)")
         }
+        print("CHECK \(name) at the end: \(memory())")
         await LlamaRunner.shared.unload()
         await MLXRunner.shared.unload()
     }
