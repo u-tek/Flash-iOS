@@ -97,6 +97,91 @@ final class MOSSImageRealModelTests: XCTestCase {
     }
 }
 
+/// FLUX.2 klein as the app runs it: a picture from words (4 steps), a change to that picture,
+/// and parts of it redrawn. KLEIN_PICTURE and KLEIN_SCARF are the pictures to work on.
+final class Flux2KleinRealModelTests: XCTestCase {
+    let unet = "flux2_klein_4b_mlx_4bit-00001-of-00002.safetensors"
+
+    func testKleinPictureAndEdit() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let pack = env["KLEIN_PACK"], !pack.isEmpty, env["KLEIN_REDRAW"] != "1" else { throw XCTSkip("KLEIN_PACK not set") }
+        let size = Int(env["KLEIN_SIZE"] ?? "") ?? 768
+        let first = try await RealPicture.run(
+            name: "klein", pack: pack, size: size, out: env["KLEIN_OUT"],
+            prompt: KleinFlow.prompt("A photo of a red fox sitting in fresh snow in a pine forest at sunrise, sharp focus",
+                                     unet: unet, width: size, height: size, seed: 42))
+        guard let first else { return }
+        _ = try await RealPicture.run(
+            name: "klein-edit", pack: pack, size: size, out: env["KLEIN_OUT"], inputs: [first],
+            prompt: KleinFlow.prompt("Put a knitted blue scarf around the fox's neck. Keep everything else the same.",
+                                     unet: unet, width: size, height: size, seed: 7, reference: first.lastPathComponent))
+    }
+
+    /// Taking things out, putting things in and widening the picture, each asked in several ways,
+    /// to be compared by eye: the part to redraw blurred out (soft), a flat grey (grey), or still
+    /// there in the picture the model looks at (seen).
+    func testRedrawingParts() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let pack = env["KLEIN_PACK"], !pack.isEmpty, let a = env["KLEIN_PICTURE"], let b = env["KLEIN_SCARF"], let out = env["KLEIN_OUT"] else { throw XCTSkip("KLEIN_PICTURE not set") }
+        let fox = try ImageCodec.decode(Data(contentsOf: URL(fileURLWithPath: a))).0, scarf = try ImageCodec.decode(Data(contentsOf: URL(fileURLWithPath: b))).0
+        func paint(_ p: ComfyImage, _ inside: (Double, Double) -> Bool) -> ComfyMask {
+            var m = ComfyMask(width: p.width, height: p.height, values: [Float](repeating: 0, count: p.width * p.height))
+            for y in 0..<p.height { for x in 0..<p.width where inside((Double(x) + 0.5) / Double(p.width), (Double(y) + 0.5) / Double(p.height)) { m.values[y * p.width + x] = 1 } }
+            return m
+        }
+        func oval(_ x: Double, _ y: Double, _ cx: Double, _ cy: Double, _ rx: Double, _ ry: Double) -> Bool { pow((x - cx) / rx, 2) + pow((y - cy) / ry, 2) < 1 }
+        let wholeFox = paint(fox) { x, y in oval(x, y, 0.55, 0.57, 0.31, 0.37) || (0.24...0.86).contains(x) && (0.64...0.89).contains(y) }
+        let itsScarf = paint(scarf) { x, y in (0.33...0.68).contains(x) && (0.41...0.8).contains(y) || (0.32...0.44).contains(x) && (0.8...0.93).contains(y) }
+        let corner = paint(fox) { x, y in oval(x, y, 0.14, 0.62, 0.12, 0.17) }
+        let (wide, sides) = PictureEdit.extend(fox, left: fox.width * 3 / 8, top: 0, right: fox.width * 3 / 8, bottom: 0)
+
+        let runs: [(String, ComfyImage, ComfyMask, String, String)] = [
+            ("fox-soft", fox, wholeFox, "soft", "Fill in the blurred area so that the photo looks complete: only the background that belongs there, continuing the surroundings, and nothing else."),
+            ("fox-grey", fox, wholeFox, "grey", "Replace the gray area with the background that belongs there, continuing the surroundings, and nothing else."),
+            ("fox-seen", fox, wholeFox, "seen", "Remove the main subject and show only the background behind it."),
+            ("scarf-soft", scarf, itsScarf, "soft", "Fill in the blurred area so that the photo looks complete, continuing the surroundings, and add nothing else."),
+            ("scarf-grey", scarf, itsScarf, "grey", "Replace the gray area so that the photo looks complete, continuing the surroundings, and add nothing else."),
+            ("add-soft", fox, corner, "soft", "In the blurred area, show a small snowman with a carrot nose. Match the light and style of the photo."),
+            ("add-grey", fox, corner, "grey", "Replace the gray area with a small snowman with a carrot nose. Match the light and style of the photo."),
+            ("add-seen", fox, corner, "seen", "Add a small snowman with a carrot nose on the left. Match the light and style of the photo."),
+            ("wide-soft", wide, sides, "soft", "Fill in the blurred sides so that the photo continues naturally to its edges."),
+            ("wide-grey", wide, sides, "grey", "Replace the gray sides so that the photo continues naturally to its edges."),
+        ]
+        let only = env["KLEIN_ONLY"].map { Set($0.split(separator: ",").map(String.init)) } ?? []
+        let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        for (name, picture, painted, way, text) in runs where only.isEmpty || only.contains(name) {
+            let job = try XCTUnwrap(PictureRedraw(picture, painted: painted))
+            var seen = way == "seen" ? job.start : job.hidden
+            if way == "grey" { for i in 0..<job.mask.values.count where job.mask.values[i] > 0 { for c in 0..<3 { seen.pixels[i * 3 + c] = 0.5 } } }
+            let files = [("\(name)-start.png", ImageCodec.png(job.start)), ("\(name)-seen.png", ImageCodec.png(seen)), ("\(name)-mask.png", PictureEdit.maskFile(job.mask))]
+            for (n, d) in files { try d.write(to: dir.appendingPathComponent(n)) }
+            let drawn = try await RealPicture.run(name: "klein-\(name)", pack: pack,
+                prompt: KleinFlow.prompt(text, unet: unet, width: job.width, height: job.height, seed: 11, reference: files[1].0, start: files[0].0, mask: files[2].0),
+                width: job.width, height: job.height, out: nil, inputs: files.map { dir.appendingPathComponent($0.0) })
+            guard let drawn else { continue }
+            let done = job.result(try ImageCodec.decode(Data(contentsOf: drawn)).0)
+            try ImageCodec.png(done).write(to: URL(fileURLWithPath: out).appendingPathComponent("klein-\(name).png"))
+        }
+    }
+
+    /// The fox at twice its size through the sharpening model.
+    func testSharpening() throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let model = env["UPSCALE_MODEL"], let a = env["KLEIN_PICTURE"], let out = env["KLEIN_OUT"] else { throw XCTSkip("UPSCALE_MODEL not set") }
+        let fox = try ImageCodec.decode(Data(contentsOf: URL(fileURLWithPath: a))).0
+        let t = Date()
+        let big = try PictureUpscaler(file: URL(fileURLWithPath: model)).upscale(fox, by: 2)
+        XCTAssertEqual([big.width, big.height], [fox.width * 2, fox.height * 2])
+        // it's the same picture: averaged back down it hardly differs
+        let back = PictureEdit.scale(big, fox.width, fox.height)
+        let off = zip(back.pixels, fox.pixels).reduce(Float(0)) { $0 + abs($1.0 - $1.1) } / Float(fox.pixels.count)
+        print(String(format: "CHECK sharpen: %.1f s, off by %.4f on average", Date().timeIntervalSince(t), off))
+        XCTAssertLessThan(off, 0.03)
+        try ImageCodec.png(big).write(to: URL(fileURLWithPath: out).appendingPathComponent("klein-sharpened.png"))
+    }
+}
+
 /// Runs an API prompt through the app's ComfyServer with the engine's nodes and checks
 /// the saved picture is real: the right size, not one flat colour, not all black/white.
 enum RealPicture {

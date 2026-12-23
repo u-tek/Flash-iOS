@@ -10,6 +10,14 @@ on:
     branches: ['**', '!claude/iphone-duo']   # a release needs the Macs: test before it goes there
     paths: ['.github/workflows/klein-real-test.yml']
   workflow_dispatch:
+    inputs:
+      only:
+        description: "which of the redrawn parts, by name (fox-soft,add-grey,…); empty: all"
+        default: ""
+      picture:
+        description: "make and change a whole picture instead"
+        type: boolean
+        default: false
 
 concurrency:
   group: klein-real-${{ github.ref }}
@@ -21,7 +29,7 @@ permissions:
 jobs:
   klein:
     runs-on: macos-26
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - name: Xcode
@@ -43,6 +51,9 @@ jobs:
           get $T.safetensors $Q/model.safetensors &
           for f in config.json tokenizer.json tokenizer_config.json; do get $T/$f $Q/$f; done
           get vae/flux2_vae.safetensors https://huggingface.co/Comfy-Org/Flux-2-Klein-4B/resolve/main/split_files/vae/flux2-vae.safetensors
+          curl -sfL --retry 3 -o "$RUNNER_TEMP/sharpen.safetensors" https://huggingface.co/mlx-community/Real-ESRGAN-general-x4v3/resolve/main/model.safetensors
+          mkdir -p "$RUNNER_TEMP/in"
+          for f in klein-768 klein-edit-768; do curl -sfL --retry 3 -o "$RUNNER_TEMP/in/$f.png" https://github.com/u-tek/Flash-iOS/releases/download/ci-images/$f-4a5949b.png; done
           wait
           find "$P" -type f -exec ls -l {} \; | awk '{print $5, $9}'
           df -h "$RUNNER_TEMP" | tail -1
@@ -52,14 +63,22 @@ jobs:
           TEST_RUNNER_KLEIN_PACK: ${{ runner.temp }}/pack
           TEST_RUNNER_KLEIN_OUT: ${{ runner.temp }}
           TEST_RUNNER_KLEIN_SIZE: "768"
+          TEST_RUNNER_KLEIN_PICTURE: ${{ runner.temp }}/in/klein-768.png
+          TEST_RUNNER_KLEIN_SCARF: ${{ runner.temp }}/in/klein-edit-768.png
+          TEST_RUNNER_KLEIN_ONLY: ${{ inputs.only }}
+          TEST_RUNNER_KLEIN_REDRAW: ${{ inputs.picture && '0' || '1' }}
+          TEST_RUNNER_UPSCALE_MODEL: ${{ runner.temp }}/sharpen.safetensors
           TEST_RUNNER_COMFY_MEM_LOG: "1"
           TEST_RUNNER_COMFY_MEMORY_LIMIT: "6000000000"
         run: |
           set -o pipefail
+          t=Flux2KleinRealModelTests
+          only="-only-testing:ComfyEngineTests/$t/testRedrawingParts -only-testing:ComfyEngineTests/$t/testSharpening"
+          if [ "$TEST_RUNNER_KLEIN_REDRAW" = 0 ]; then only="-only-testing:ComfyEngineTests/$t/testKleinPictureAndEdit"; fi
           xcodebuild test -scheme ComfyEngine -destination 'platform=macOS' \
-            -only-testing:ComfyEngineTests/Flux2KleinRealModelTests \
+            $only \
             -skipMacroValidation -skipPackagePluginValidation 2>&1 \
-            | grep -E "CHECK |error:|Test Case|Executed|XCTAssert|failed|passed|skipped|\*\* TEST" | grep -v "^\s*$" | tail -80
+            | grep -E "CHECK |error:|Test Case|Executed|XCTAssert|failed|passed|skipped|\*\* TEST" | grep -v "^\s*$" | tail -120
       - name: Attach the pictures to the ci-images pre-release
         if: always()
         env:

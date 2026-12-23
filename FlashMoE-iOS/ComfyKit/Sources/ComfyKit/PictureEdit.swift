@@ -100,6 +100,11 @@ public enum PictureEdit {
         return (out, mask)
     }
 
+    /// A mask as a file for ComfyUI's Load Image, which reads it from how see-through a picture is.
+    public static func maskFile(_ m: ComfyMask) -> Data {
+        ImageCodec.png(ComfyImage(width: m.width, height: m.height, pixels: [Float](repeating: 0, count: m.width * m.height * 3)), alpha: m.values.map { 1 - $0 })
+    }
+
     // MARK: Parts and sizes
 
     public static func crop(_ img: ComfyImage, _ a: PictureArea) -> ComfyImage {
