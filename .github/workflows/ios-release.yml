@@ -43,6 +43,10 @@ on:
         description: Sign and upload the app that this earlier run built (its run id), instead of building again
         type: string
         default: ''
+      hold:
+        description: Only build the app and keep it, while tests still run; archive_from with this run's id sends it
+        type: boolean
+        default: false
       signing_check:
         description: Only find out what Apple's signing accepts (ci/signing_check.sh, a few minutes, uploads nothing)
         type: boolean
@@ -267,12 +271,12 @@ jobs:
 
       # the same app for iloader, whatever Apple says about the TestFlight one
       - name: Publish the IPA
-        if: ${{ !inputs.archive_from && steps.cfg.outputs.channel == 'testflight' && github.ref_name == github.event.repository.default_branch }}
+        if: ${{ !inputs.hold && steps.cfg.outputs.channel == 'testflight' && github.ref_name == github.event.repository.default_branch }}
         continue-on-error: true
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           tools/ci/package_ipa.sh "$RUNNER_TEMP/FlashMoE.xcarchive" "$RUNNER_TEMP/ipa"
-          tools/ci/publish_ipa.sh "$RUNNER_TEMP/ipa" "$((GITHUB_RUN_NUMBER + 1000))"
+          tools/ci/publish_ipa.sh "$RUNNER_TEMP/ipa" "${BUILD_NO%%.*}"
 
       # Locked with the signing key, because anyone can download a public repo's files
       - name: Keep the built app for a day
@@ -286,6 +290,7 @@ jobs:
         with: { name: archive, path: "${{ runner.temp }}/archive.enc", retention-days: 1, compression-level: 0 }
 
       - name: Embed entitlements (ad hoc signature) so export keeps them
+        if: ${{ !inputs.hold }}
         run: |
           app="$RUNNER_TEMP/FlashMoE.xcarchive/Products/Applications/FlashMoE.app"
           bash ci/keychain_sharing.sh app "$app"
@@ -306,6 +311,7 @@ jobs:
           codesign -d --entitlements :- "$app" 2>/dev/null | plutil -p -
 
       - name: Export and sign (cloud-managed certificate)
+        if: ${{ !inputs.hold }}
         run: |
           if [[ "${{ steps.cfg.outputs.channel }}" == testflight ]]; then method=app-store-connect; else method=release-testing; fi
           cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
@@ -338,6 +344,7 @@ jobs:
           exit $rc
 
       - name: Verify entitlements in the signed IPA
+        if: ${{ !inputs.hold }}
         id: verify
         run: |
           rm -rf "$RUNNER_TEMP/verify" && mkdir -p "$RUNNER_TEMP/verify" && cd "$RUNNER_TEMP/verify"
@@ -373,7 +380,7 @@ jobs:
           fi
 
       - name: Upload to App Store Connect
-        if: steps.cfg.outputs.channel == 'testflight'
+        if: ${{ !inputs.hold && steps.cfg.outputs.channel == 'testflight' }}
         run: |
           ipa="${{ steps.verify.outputs.ipa }}"
           set +e
@@ -397,14 +404,14 @@ jobs:
           fi
 
       - name: TestFlight internal testing
-        if: steps.cfg.outputs.channel == 'testflight'
+        if: ${{ !inputs.hold && steps.cfg.outputs.channel == 'testflight' }}
         run: python ci/asc.py testflight --bundle-id "$BUNDLE_ID" --build "$BUILD_NO" --timeout 2400
 
       # Over-the-air install: the app (Settings → Updates) finds the newest ota-N
       # release and opens itms-services with its manifest.plist. Only the iPhone
       # in the ad hoc profile can install it. Keeps the newest 3.
       - name: Publish over-the-air release
-        if: steps.cfg.outputs.channel == 'adhoc'
+        if: ${{ !inputs.hold && steps.cfg.outputs.channel == 'adhoc' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
