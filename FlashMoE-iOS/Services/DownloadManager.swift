@@ -191,6 +191,12 @@ final class DownloadManager: NSObject, @unchecked Sendable {
                   availableDiskSpace() > file.sizeBytes + 2_000_000_000 else { continue }
             all.append(Addition(model: id, name: marker.displayName, file: file, url: url, wifiOnly: true))
         }
+        // what lets a picture model draw in fewer steps
+        for pack in ComfyPacks.all {
+            guard let file = pack.quick?.asFile, let url = file.url.flatMap(URL.init(string:)),
+                  availableDiskSpace() > file.sizeBytes + 2_000_000_000 else { continue }
+            all.append(Addition(model: pack.id, name: pack.name, file: file, url: url, wifiOnly: true))
+        }
         return all.filter { isModelDownloaded($0.model) && !FileManager.default.fileExists(atPath: destination($0).path) }
     }
 
@@ -222,6 +228,7 @@ final class DownloadManager: NSObject, @unchecked Sendable {
                     }
                     // deleted, or being downloaded again, in the meantime
                     guard isModelDownloaded(a.model), !FileManager.default.fileExists(atPath: dest.path) else { continue }
+                    try FileManager.default.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
                     try FileManager.default.moveItem(at: tmp, to: dest)
                     var values = URLResourceValues()
                     values.isExcludedFromBackup = true

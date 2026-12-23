@@ -1,6 +1,6 @@
 {
- "last_node_id": 10,
- "last_link_id": 10,
+ "last_node_id": 11,
+ "last_link_id": 11,
  "nodes": [
   {
    "id": 1,
@@ -61,7 +61,7 @@
      "name": "MODEL",
      "type": "MODEL",
      "links": [
-      4
+      11
      ],
      "slot_index": 0
     }
@@ -182,7 +182,7 @@
     "Node name for S&R": "CLIPTextEncode"
    },
    "widgets_values": [
-    "blurry, low quality"
+    "nsfw, worst quality, bad anatomy, watermark, jpeg artifact"
    ],
    "title": "Negative prompt"
   },
@@ -273,7 +273,7 @@
     0,
     "randomize",
     28,
-    4.0,
+    3.0,
     "euler",
     "simple",
     1.0
@@ -380,6 +380,47 @@
    "widgets_values": [
     "MOSS-Image"
    ]
+  },
+  {
+   "id": 11,
+   "type": "SkipLayerGuidanceDiTSimple",
+   "pos": [
+    380,
+    -140
+   ],
+   "size": [
+    330,
+    154
+   ],
+   "flags": {},
+   "order": 3,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "model",
+     "type": "MODEL",
+     "link": 11
+    }
+   ],
+   "outputs": [
+    {
+     "name": "MODEL",
+     "type": "MODEL",
+     "links": [
+      4
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "SkipLayerGuidanceDiTSimple"
+   },
+   "widgets_values": [
+    "",
+    "22",
+    0.0,
+    1.0
+   ]
   }
  ],
  "links": [
@@ -409,7 +450,7 @@
   ],
   [
    4,
-   2,
+   11,
    0,
    7,
    0,
@@ -462,6 +503,14 @@
    10,
    0,
    "IMAGE"
+  ],
+  [
+   11,
+   2,
+   0,
+   11,
+   0,
+   "MODEL"
   ]
  ],
  "groups": [],

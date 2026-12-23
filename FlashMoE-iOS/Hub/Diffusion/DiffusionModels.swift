@@ -53,8 +53,11 @@ struct DiffusionModel: Identifiable, Codable {
     /// Z-Image, MOSS-Image or FLUX.2 klein, drawn by the ComfyUI engine; nil for a Core ML model.
     var pack: ComfyPack? { ComfyPacks.pack(id) }
     /// Follows a guidance scale and a list of things to leave out.
-    var takesGuidance: Bool { pack?.guided ?? true }
+    var takesGuidance: Bool { pack?.usual.guided ?? true }
     var takesSampler: Bool { pack == nil }
+    /// What steps and guidance set by hand belong to: 28 steps are right for a model with
+    /// guidance and wrong for the same one drawing in 4.
+    var tuning: String { id + (pack?.isQuick == true ? " quick" : "") }
     /// "How much to change" means something when it starts from a picture.
     var takesStrength: Bool { !(pack?.followsEdits ?? false) }
     /// The sizes it can draw; empty when it has only its own.
@@ -136,15 +139,8 @@ enum DiffusionCatalog {
         UIDemo.isOn ? id == UIDemo.imageModel.id : LocalModelMarker.read(folder(id).path) != nil
     }
 
-    /// Makes a model Create's model, with its own default settings. One that's still
-    /// downloading takes over once it's ready.
-    static func choose(_ m: DiffusionModel) {
-        let d = UserDefaults.standard
-        guard d.string(forKey: "studio.model") != m.id else { return }
-        d.set(m.id, forKey: "studio.model")
-        d.set(0, forKey: "studio.steps")
-        d.set(-1.0, forKey: "studio.guidance")
-    }
+    /// Makes a model Create's model. One that's still downloading takes over once it's ready.
+    static func choose(_ m: DiffusionModel) { UserDefaults.standard.set(m.id, forKey: "studio.model") }
 
     // MARK: - Download
 

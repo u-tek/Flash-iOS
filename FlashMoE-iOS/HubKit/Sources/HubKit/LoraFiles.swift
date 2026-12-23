@@ -19,7 +19,7 @@ public struct LoraListing: Identifiable, Hashable, Sendable {
     /// The .safetensors files, best guess first.
     public var files: [String]
     /// Left out of the list: adult ones (marked or named so), ones that put a real person's face
-    /// or body on someone else, and training tools that aren't a style.
+    /// or body on someone else, speed-ups, and training tools that aren't a style.
     public var adult: Bool
 
     public init(id: String, downloads: Int = 0, likes: Int = 0, picture: String? = nil, words: String? = nil,
@@ -98,6 +98,8 @@ public struct LoraListing: Identifiable, Hashable, Sendable {
         let marks = ["nsfw", "porn", "hentai", "nude", "nudity", "naked", "undress", "uncensored", "erotic", "sex", "xxx",
                      "genital", "vagin", "penis", "boob", "breast", "topless", "cumshot", "closeupcum", "thickcum", "blowjob", "fetish",
                      "faceswap", "headswap", "bodyswap", "characterswap", "tryoff", "tryon", "clothesremov", "removecloth", "trainingadapter"]
+        // speed-ups ("4-steps", "dmd"): the phone's models have theirs, and a second one ruins the picture
+        if id.range(of: #"(^|\D)\d{1,2}[-_ ]?steps?(?![a-z])|(^|[-_/ ])dmd"#, options: [.regularExpression, .caseInsensitive]) != nil { return true }
         // "Face-Swap" and "face_swap" are the same word
         let text = ([id] + tags.filter { !$0.contains(":") }).joined(separator: " ").lowercased().filter { !"-_".contains($0) }
         return marks.contains { text.contains($0) }

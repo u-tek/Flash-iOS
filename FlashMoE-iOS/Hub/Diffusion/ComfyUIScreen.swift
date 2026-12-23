@@ -31,7 +31,22 @@ struct ComfyPack: Identifiable, Sendable {
     let shards: [(String, UInt64)]
     /// Text encoder and VAE files, from Hugging Face.
     let sources: [Source]
+    /// Lets it draw in a few steps without guidance. Part of the download; a phone that has the
+    /// pack from before it fetches it later (DownloadManager.fetchAdditions).
+    var quick: Quick? = nil
     let approxBytes: UInt64
+
+    struct Quick: Sendable {
+        /// A LoRA among the release assets, kept in the pack's loras/.
+        let file: String; let bytes: UInt64; let steps: Int
+        var asFile: RepoFile { RepoFile(filename: "loras/\(file)", sizeBytes: bytes, url: "\(ComfyPacks.releaseBase)/\(file)") }
+    }
+    var isQuick: Bool { quick.map { FileManager.default.fileExists(atPath: folder.appendingPathComponent("loras/\($0.file)").path) } ?? false }
+    /// What it draws with when nothing else is asked for.
+    var usual: (steps: Int, guidance: Double, guided: Bool) {
+        if let quick, isQuick { return (quick.steps, 1, false) }
+        return (steps, guidance, guided)
+    }
 
     var sizeText: String { ByteCountFormatter.string(fromByteCount: Int64(approxBytes), countStyle: .file) }
     var folder: URL { ComfyPacks.docs.appendingPathComponent(id) }
@@ -70,7 +85,7 @@ enum ComfyPacks {
                   approxBytes: 5_060_000_000),
         ComfyPack(id: "comfy-moss-image", name: "MOSS-Image",
                   note: "5B with a Qwen3.5-9B text encoder: follows long prompts closely. Needs about 4.5 GB of memory.",
-                  steps: 28, guidance: 4, guided: true,
+                  steps: 28, guidance: 3, guided: true,
                   shards: [("moss_image_sft_mlx_4bit-00001-of-00002.safetensors", 1_896_329_288),
                            ("moss_image_sft_mlx_4bit-00002-of-00002.safetensors", 1_105_539_832)],
                   sources: [
@@ -81,7 +96,9 @@ enum ComfyPacks {
                     .init(repo: "mlx-community/Qwen3.5-9B-4bit", remote: "tokenizer_config.json", local: "text_encoders/qwen35_9b_mlx_4bit/tokenizer_config.json"),
                     .init(repo: "Comfy-Org/MOSS-Image", remote: "vae/flux2-vae.safetensors", local: "vae/flux2_vae.safetensors"),
                   ],
-                  approxBytes: 9_300_000_000),
+                  // akhaliq/MOSS-Image-SFT-4-steps (Apache 2.0)
+                  quick: .init(file: "moss_image_sft_4step_lora_bf16-00001-of-00001.safetensors", bytes: 594_634_336, steps: 4),
+                  approxBytes: 9_900_000_000),
     ]
 
     static func isInstalled(_ p: ComfyPack) -> Bool { LocalModelMarker.read(p.folder.path) != nil }
@@ -102,9 +119,12 @@ enum ComfyPacks {
         }
         let moss = p.id == "comfy-moss-image"
         let unet = p.shards[0].0
+        let usual = p.usual
+        let cfg = usual.guided ? (guidance ?? usual.guidance) : usual.guidance
+        let loras = (p.isQuick ? [ComfyPicture.Lora(file: p.quick?.file ?? "", strength: 1)] : []) + loras
         let clip = moss ? "qwen35_9b_mlx_4bit-00001-of-00002.safetensors" : "qwen_3_4b_mlx_4bit.safetensors"
-        let negative: [String: Any] = moss
-            ? ["class_type": "CLIPTextEncode", "inputs": ["clip": ["3", 0], "text": leaveOut ?? "blurry, low quality, distorted"]]
+        let negative: [String: Any] = usual.guided
+            ? ["class_type": "CLIPTextEncode", "inputs": ["clip": ["3", 0], "text": leaveOut ?? "nsfw, worst quality, bad anatomy, watermark, jpeg artifact"]]
             : ["class_type": "ConditioningZeroOut", "inputs": ["conditioning": ["4", 0]]]
         var flow: ComfyPrompt = [
             "1": ["class_type": "UNETLoader", "inputs": ["unet_name": unet, "weight_dtype": "default"]],
@@ -115,21 +135,29 @@ enum ComfyPacks {
             "6": ["class_type": moss ? "EmptyFlux2LatentImage" : "EmptySD3LatentImage",
                   "inputs": ["width": width, "height": height, "batch_size": 1]],
             "7": ["class_type": "KSampler",
-                  "inputs": ["model": ["2", 0], "seed": seed, "steps": steps ?? p.steps, "cfg": p.guided ? (guidance ?? p.guidance) : p.guidance,
+                  "inputs": ["model": ["2", 0], "seed": seed, "steps": steps ?? usual.steps, "cfg": cfg,
                              "sampler_name": moss ? "euler" : "res_multistep", "scheduler": "simple",
                              "positive": ["4", 0], "negative": ["5", 0], "latent_image": ["6", 0], "denoise": 1.0]],
             "8": ["class_type": "VAELoader", "inputs": ["vae_name": moss ? "flux2_vae.safetensors" : "z_image_ae.safetensors"]],
             "9": ["class_type": "VAEDecode", "inputs": ["samples": ["7", 0], "vae": ["8", 0]]],
             "10": ["class_type": "SaveImage", "inputs": ["images": ["9", 0], "filename_prefix": "chat/\(p.id)"]],
         ]
+        func sampler(_ key: String, _ value: Any) {
+            guard var k = flow["7"] as? [String: Any], var inputs = k["inputs"] as? [String: Any] else { return }
+            inputs[key] = value
+            k["inputs"] = inputs
+            flow["7"] = k
+        }
+        if moss, usual.guided {
+            // its makers leave layer 22 out of the guidance pass: without that, details fall apart
+            flow["12"] = ["class_type": "SkipLayerGuidanceDiTSimple",
+                          "inputs": ["model": ["2", 0], "double_layers": "", "single_layers": "22", "start_percent": 0.0, "end_percent": 1.0]]
+            sampler("model", ["12", 0] as [Any])
+        }
         if let start {
             flow["11"] = ["class_type": "LoadImage", "inputs": ["image": start]]
             flow["6"] = ["class_type": "VAEEncode", "inputs": ["pixels": ["11", 0], "vae": ["8", 0]]]
-            if var k = flow["7"] as? [String: Any], var inputs = k["inputs"] as? [String: Any] {
-                inputs["denoise"] = strength
-                k["inputs"] = inputs
-                flow["7"] = k
-            }
+            sampler("denoise", strength)
         }
         return adding(loras, to: flow)
     }
@@ -201,6 +229,7 @@ enum ComfyPacks {
             }
             files.append(RepoFile(filename: s.local, sizeBytes: f.sizeBytes, url: "https://huggingface.co/\(s.repo)/resolve/main/\(s.remote)"))
         }
+        if let quick = p.quick { files.append(quick.asFile) }
         return CatalogEntry(id: p.id, displayName: p.name, repoId: "comfy/\(p.id)", description: p.note,
                             totalSizeBytes: files.reduce(0) { $0 + $1.sizeBytes }, quantization: "MLX 4-bit",
                             expertLayers: 0, files: files, runtime: "comfy-pack")
@@ -211,7 +240,7 @@ extension ComfyPack {
     /// The pack as one of Create's models.
     var model: DiffusionModel {
         DiffusionModel(id: id, name: name, repo: "", path: "", layout: .compiled, bytes: approxBytes, xl: false,
-                       steps: steps, guidance: Float(guidance), neuralEngine: false, minRAMGB: minRAMGB,
+                       steps: usual.steps, guidance: Float(usual.guidance), neuralEngine: false, minRAMGB: minRAMGB,
                        side: 768, canEdit: true)
     }
 }

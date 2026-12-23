@@ -48,10 +48,12 @@ final class PictureTests: XCTestCase {
         let json = #"""
         [{"id":"me/Pixel-LoRA","likes":3,"downloads":9,"tags":["lora"],
           "cardData":{"license":"apache-2.0","instance_prompt":"pixel style","widget":[{"text":"-","output":{"url":"images/a b.png"}}]},
-          "siblings":[{"rfilename":"README.md"},{"rfilename":"optimizer.safetensors"},{"rfilename":"style_nsfw.safetensors"},{"rfilename":"a.safetensors"},{"rfilename":"a_comfyui.safetensors"}]},
+          "siblings":[{"rfilename":"README.md"},{"rfilename":"optimizer.safetensors"},{"rfilename":"style_nsfw.safetensors"},{"rfilename":"a.safetensors"},{"rfilename":"a_comfyui.safetensors"},{"rfilename":"a_4step_v2.safetensors"}]},
          {"id":"me/other-nsfw-lora","tags":[],"siblings":[{"rfilename":"a.safetensors"}]},
          {"id":"me/Face-Swap_v2","tags":[],"siblings":[{"rfilename":"a.safetensors"}]},
          {"id":"me/z_image_training_adapter","tags":[],"siblings":[{"rfilename":"a.safetensors"}]},
+         {"id":"me/MOSS-Image-SFT-4-steps","tags":[],"siblings":[{"rfilename":"lora.safetensors"}]},
+         {"id":"me/MOSS-8-steps-dmd","tags":[],"siblings":[{"rfilename":"lora.safetensors"}]},
          {"id":"me/hidden","tags":["not-for-all-audiences"],"siblings":[{"rfilename":"a.safetensors"}]},
          {"id":"me/empty","tags":[],"siblings":[{"rfilename":"README.md"}]},
          {"id":"me/elsewhere","tags":[],"cardData":{"widget":[{"output":{"url":"https://example.com/x.png"}}]},"siblings":[{"rfilename":"b.safetensors"}]}]

@@ -25,6 +25,8 @@ struct ImageStudioView: View {
     @AppStorage("studio.model") private var modelId = ""
     @AppStorage("studio.steps") private var steps = 0
     @AppStorage("studio.guidance") private var guidance = -1.0
+    /// The model those two were set for: another one draws with its own.
+    @AppStorage("studio.tuned") private var tuned = ""
     @AppStorage("studio.scheduler") private var scheduler = DiffusionRequest.Scheduler.dpm.rawValue
     @AppStorage("studio.count") private var count = 1
     @AppStorage("studio.previews") private var previews = true
@@ -52,7 +54,19 @@ struct ImageStudioView: View {
     @State private var making: PictureSize?
     @State private var room = CGSize.zero
 
-    private var model: DiffusionModel? { installed.first { $0.id == modelId } ?? installed.first }
+    private var model: DiffusionModel? { (installed.first { $0.id == modelId } ?? installed.first).map { $0.pack?.model ?? $0 } }
+    private var isTuned: Bool { model.map { $0.tuning == tuned } ?? false }
+    /// 0 and -1: the model's own.
+    private var stepsSet: Binding<Int> {
+        Binding(get: { isTuned ? steps : 0 }, set: { tune(model, steps: $0, guidance: isTuned ? guidance : -1) })
+    }
+    private var guidanceSet: Binding<Double> {
+        Binding(get: { isTuned ? guidance : -1 }, set: { tune(model, steps: isTuned ? steps : 0, guidance: $0) })
+    }
+    private func tune(_ m: DiffusionModel?, steps: Int, guidance: Double) {
+        self.steps = steps; self.guidance = guidance
+        tuned = m?.tuning ?? ""
+    }
     private var wide: Bool { sizeClass == .regular }
     private var startPicture: Attachment? { ask.attachments.first { $0.kind == .image } }
 
@@ -313,7 +327,7 @@ struct ImageStudioView: View {
         StudioOptions(installed: installed, model: model, onModel: { DiffusionCatalog.choose($0) },
                       onMoreModels: { showOptions = false; Task { try? await Task.sleep(for: .milliseconds(450)); showModels = true } },
                       onComfy: { showOptions = false; router.push(.comfy) },
-                      style: $style, steps: $steps, guidance: $guidance, count: $count, scheduler: $scheduler,
+                      style: $style, steps: stepsSet, guidance: guidanceSet, count: $count, scheduler: $scheduler,
                       fixedSeed: $fixedSeed, seedText: $seedText, previews: $previews, negative: $negative,
                       strength: $strength, side: $side, shapePicker: AnyView(shapePicker),
                       size: { size($0) }, startPicture: startPicture,
@@ -363,8 +377,8 @@ struct ImageStudioView: View {
         let full = style.map { text + ", " + $0.suffix } ?? text
         let neg = m.takesGuidance ? [negative, style?.negative ?? ""].filter { !$0.isEmpty }.joined(separator: ", ") : ""
         var req = DiffusionRequest(prompt: full, negative: neg,
-                                   steps: steps > 0 ? steps : m.steps,
-                                   guidance: guidance >= 0 && m.takesGuidance ? Float(guidance) : m.guidance)
+                                   steps: stepsSet.wrappedValue > 0 ? stepsSet.wrappedValue : m.steps,
+                                   guidance: guidanceSet.wrappedValue >= 0 && m.takesGuidance ? Float(guidanceSet.wrappedValue) : m.guidance)
         req.count = count
         req.size = size
         making = size
@@ -447,8 +461,14 @@ struct ImageStudioView: View {
             }
             PictureLoras.shared.use(used, for: pack.id)
         }
+        let used = installed.first { $0.name == pieces.first } ?? model
+        if let used { modelId = used.id }
+        let g = pieces.first { $0.hasPrefix("guidance ") }.flatMap { Double($0.dropFirst(9)) }
+        // the steps belong with the guidance: a model that has learned to do without draws in fewer
+        if let used, used.takesGuidance == (g != nil) {
+            tune(used, steps: pieces.first { $0.hasSuffix(" steps") }.flatMap { Int($0.dropLast(6)) } ?? 0, guidance: g ?? -1)
+        }
         for piece in pieces {
-            if piece.hasSuffix(" steps"), let n = Int(piece.dropLast(6)) { steps = n }
             if piece.hasSuffix(" px") {
                 let was = PictureSize(String(piece.dropLast(3))) ?? Int(piece.dropLast(3)).map { PictureSize($0, $0) }
                 if let was {
@@ -457,10 +477,8 @@ struct ImageStudioView: View {
                     side = [512, 768, 1024].min { abs(Double($0) - px) < abs(Double($1) - px) } ?? 768
                 }
             }
-            if piece.hasPrefix("guidance "), let g = Double(piece.dropFirst(9)) { guidance = g }
             if piece.hasPrefix("seed "), let s = piece.dropFirst(5).components(separatedBy: ", ").first { seedText = s; fixedSeed = true }
             if let s = DiffusionRequest.Scheduler(rawValue: piece) { scheduler = s.rawValue }
-            if let m = installed.first(where: { $0.name == piece }) { modelId = m.id }
         }
     }
 }
