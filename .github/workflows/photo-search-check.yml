@@ -3,7 +3,7 @@ name: Photo search check
 on:
   workflow_dispatch:
   push:
-    branches: ['wip/photos']
+    branches: ['wip/photos*']
 permissions:
   contents: write
 jobs:
