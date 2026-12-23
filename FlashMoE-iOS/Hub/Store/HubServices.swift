@@ -134,4 +134,6 @@ enum AppPage: Hashable {
     case tonight
     /// the model that writes like its owner
     case style
+    /// how long a chat each on-device model holds
+    case context
 }

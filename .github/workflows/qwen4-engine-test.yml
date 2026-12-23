@@ -106,6 +106,19 @@ jobs:
           ./infer --model ../tiny_fm --ppl ../tiny_fm/tokens.bin --prompt-tokens ../tiny_fm/tokens.bin --cpu-linear > ../engine_cpulin.log 2>&1 || true
           . ../.venv/bin/activate
           python ../tools/qwen4/engine_check.py compare --dump ../engine_logits_cpulin.f32 --ref ../tiny_fm/ref_logits.npy || echo "::warning::--cpu-linear path differs (GPU path is what ships)"
+      - name: Past 8K tokens - attention on the GPU (as on the iPhone) and on the CPU agree
+        working-directory: metal_infer
+        run: |
+          . ../.venv/bin/activate
+          python ../tools/qwen4/engine_check.py long --model ../tiny_fm --out ../long.bin
+          for n in 262144 64; do
+            clang -O2 -fobjc-arc -DACCELERATE_NEW_LAPACK -DGPU_KV_SEQ=$n -Wno-everything infer.m -o infer_kv$n \
+              -framework Metal -framework Foundation -framework Accelerate -lcompression -lpthread
+          done
+          (time FLASH_MOE_DUMP_LOGITS=../long_gpu.f32 ./infer_kv262144 --model ../tiny_fm --ppl ../long.bin --prompt-tokens ../long.bin) > ../long_gpu.log 2>&1 || { tail -5 ../long_gpu.log; exit 1; }
+          (time FLASH_MOE_DUMP_LOGITS=../long_cpu.f32 ./infer_kv64 --model ../tiny_fm --ppl ../long.bin --prompt-tokens ../long.bin) > ../long_cpu.log 2>&1 || { tail -5 ../long_cpu.log; exit 1; }
+          grep -hE "GPU_KV_SEQ|Perplexity:|^Time|^real" ../long_gpu.log ../long_cpu.log
+          python ../tools/qwen4/engine_check.py same --model ../tiny_fm --dump ../long_gpu.f32 --other ../long_cpu.f32
       - name: Build the app-engine harness (FlashMoEEngine.m, as compiled into the iOS app)
         run: |
           clang -O2 -fobjc-arc -DACCELERATE_NEW_LAPACK -Wno-everything \

@@ -114,6 +114,7 @@ enum UIDemo {
         case "browser": router.open(.browser)
         case "settings": router.open(.settings)
         case "models": router.open(.models)
+        case "context": router.open(.context)
         case "diagnostics": DiagnosticsCenter.shared.seedDemoBenchmarks(); router.open(.diagnostics)
         case "spending": SpendLedger.shared.seedDemo(); router.open(.spending)
         case "menu": router.menuOpen = true

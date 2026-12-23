@@ -84,6 +84,30 @@ def compare(a):
     sys.exit(0 if ok else 1)
 
 
+def long_tokens(a):
+    """Random tokens that run well past 8K, for the long-context check."""
+    cfg = json.loads((Path(a.model) / "config.json").read_text())
+    ids = np.random.default_rng(7).integers(0, cfg.get("text_config", cfg)["vocab_size"], size=a.count).tolist()
+    Path(a.out).write_bytes(struct.pack(f"<I{len(ids)}I", len(ids), *ids))
+
+
+def same(a):
+    """Two dumps of the same tokens: attention on the GPU and on the CPU have to agree past position a.after."""
+    cfg = json.loads((Path(a.model) / "config.json").read_text())
+    V = cfg.get("text_config", cfg)["vocab_size"]
+    x, y = (np.memmap(p, dtype=np.float32, mode="r").reshape(-1, V) for p in (a.dump, a.other))
+    if x.shape != y.shape or len(x) <= a.after:
+        print(f"FAIL: shapes {x.shape} and {y.shape}, need more than {a.after} positions")
+        sys.exit(1)
+    x, y = np.asarray(x[a.after:]), np.asarray(y[a.after:])
+    d = np.abs(x - y).max(axis=1)
+    agree = float((x.argmax(-1) == y.argmax(-1)).mean())
+    print(f"positions {a.after}..{a.after + len(x)}: max|diff| {d.max():.3e}, median {np.median(d):.3e}, argmax agree {agree:.4f}")
+    ok = np.isfinite(x).all() and np.isfinite(y).all() and agree >= 0.98 and np.median(d) <= a.tol * max(1.0, float(np.abs(y).max()))
+    print("PASS" if ok else "FAIL")
+    sys.exit(0 if ok else 1)
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -97,8 +121,18 @@ def main():
     # Weights sit exactly on the quantization grids, so only float32 GPU
     # arithmetic (fast-math exp, summation order) separates engine and reference.
     c.add_argument("--tol", type=float, default=2e-3)
+    l = sub.add_parser("long")
+    l.add_argument("--model", required=True)
+    l.add_argument("--out", required=True)
+    l.add_argument("--count", type=int, default=8800)
+    s = sub.add_parser("same")
+    s.add_argument("--model", required=True)
+    s.add_argument("--dump", required=True)
+    s.add_argument("--other", required=True)
+    s.add_argument("--after", type=int, default=8192)
+    s.add_argument("--tol", type=float, default=2e-3)
     a = ap.parse_args()
-    {"prep": prep, "compare": compare}[a.cmd](a)
+    {"prep": prep, "compare": compare, "long": long_tokens, "same": same}[a.cmd](a)
 
 
 if __name__ == "__main__":

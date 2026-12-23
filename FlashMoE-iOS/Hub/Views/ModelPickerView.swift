@@ -29,7 +29,12 @@ struct ModelPickerView: View {
                     let mine = onPhone.flatMap { p in filtered(providers.models(for: p)).map { ModelRef(providerId: p.id, model: $0) } }
                     if !mine.isEmpty {
                         title("On your phone")
-                        ForEach(mine, id: \.self) { row($0, detail: phoneLine($0)) }
+                        ForEach(mine, id: \.self) { ref in
+                            row(ref, detail: phoneLine(ref))
+                            if selection == ref, let m = providers.localModels.first(where: { $0.name == ref.model }), providers.provider(ref.providerId)?.kind == .onDevice {
+                                contextRow(m)
+                            }
+                        }
                     }
                     if !cloud.isEmpty { title("Cloud") }
                     ForEach(cloud) { p in
@@ -102,6 +107,17 @@ struct ModelPickerView: View {
                 providers.defaultModel = ref
             }
         }
+    }
+
+    /// How long a chat the chosen model holds.
+    private func contextRow(_ m: LocalModel) -> some View {
+        HStack(spacing: Theme.Space.s) {
+            Text("Context window").font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
+            Spacer(minLength: 0)
+            ContextPicker(model: m) { Text("Context window") }.labelsHidden()
+        }
+        .padding(.leading, Theme.Space.m).frame(minHeight: 44)
+        .id(m.path)
     }
 
     private func link(_ title: String, _ symbol: String, _ action: @escaping () -> Void) -> some View {

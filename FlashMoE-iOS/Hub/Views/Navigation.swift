@@ -60,6 +60,8 @@ struct PageView: View {
             TonightView()
         case .style:
             StyleView()
+        case .context:
+            ContextWindowView()
         }
     }
 

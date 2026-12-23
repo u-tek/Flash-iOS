@@ -283,6 +283,43 @@ final class RealModelTests: XCTestCase {
         checkScores(c, "gguf")
     }
 
+    /// About 7,000 tokens with one fact near the start: past what 4K holds.
+    private static let longChat: [LocalMessage] = {
+        var lines = (1...330).map { "Entry \($0): the harbour log notes calm water, light wind and \($0 % 7 + 2) boats at the pier." }
+        lines[20] = "Entry 21: the harbour master's cat is called Bartholomew."
+        return [LocalMessage(role: "user", content: lines.joined(separator: "\n") + "\n\nWhat is the harbour master's cat called? Answer with its name only.")]
+    }()
+
+    func testMLXLongChat() async throws {
+        _ = try await mlxModel()
+        var o = Self.greedy
+        o.contextTokens = 16_384
+        let c = Collected()
+        try await MLXRunner.shared.generate(Self.longChat, options: o) { c.add($0) }
+        print("CHECK mlx long chat: \(c.summary)")
+        XCTAssertGreaterThan(c.promptTokens, 5000)
+        XCTAssertTrue(answer(c).contains("bartholomew"), "should find the name: \(c.summary)")
+    }
+
+    func testGGUFLongChat() async throws {
+        guard let path = env("LOCAL_GGUF_MODEL") else { throw XCTSkip("LOCAL_GGUF_MODEL is not set") }
+        try await LlamaRunner.shared.load(path, contextTokens: 4096)
+        do {
+            try await LlamaRunner.shared.generate(Self.longChat, options: Self.greedy) { _ in }
+            XCTFail("a chat longer than the context should be refused")
+        } catch { print("CHECK gguf too long: \(error.localizedDescription)") }
+        // a bigger context window loads the model again
+        try await LlamaRunner.shared.load(path, contextTokens: 16_384)
+        var o = Self.greedy
+        o.contextTokens = 16_384
+        let c = Collected()
+        try await LlamaRunner.shared.generate(Self.longChat, options: o) { c.add($0) }
+        print("CHECK gguf long chat: \(c.summary)")
+        XCTAssertGreaterThan(c.promptTokens, 5000)
+        XCTAssertTrue(answer(c).contains("bartholomew"), "should find the name: \(c.summary)")
+        await LlamaRunner.shared.unload()
+    }
+
     func testGGUFTextAndFollowUp() async throws {
         guard let path = env("LOCAL_GGUF_MODEL") else { throw XCTSkip("LOCAL_GGUF_MODEL is not set") }
         let t0 = Date()
