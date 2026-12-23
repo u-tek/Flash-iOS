@@ -53,6 +53,7 @@ struct PhotoSearchView: View {
             }
         }
         .navigationTitle("Photo search")
+        .navigationBarTitleDisplayMode(.inline)
         .task { await indexer.refreshCounts() }
         .task(id: query) {
             try? await Task.sleep(for: .milliseconds(200))

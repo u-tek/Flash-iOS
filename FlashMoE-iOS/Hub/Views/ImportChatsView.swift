@@ -27,6 +27,7 @@ struct ImportChatsView: View {
             }
         }
         .navigationTitle("Import chats")
+        .navigationBarTitleDisplayMode(.inline)
         .fileImporter(isPresented: $picking, allowedContentTypes: [.zip, .json], allowsMultipleSelection: false) { r in
             guard case .success(let urls) = r, let url = urls.first else {
                 if case .failure(let e) = r { error = e.localizedDescription }

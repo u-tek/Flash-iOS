@@ -64,6 +64,7 @@ struct VoiceSettingsView: View {
             }
         }
         .navigationTitle("Voice")
+        .navigationBarTitleDisplayMode(.inline)
         .onDisappear { sample.stop() }
     }
 

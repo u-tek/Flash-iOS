@@ -52,6 +52,7 @@ struct LeaderboardView: View {
 
         }
         .navigationTitle("Your leaderboard")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 

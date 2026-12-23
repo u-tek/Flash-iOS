@@ -43,6 +43,7 @@ struct OfflineLibraryView: View {
             }
         }
         .navigationTitle("Offline library")
+        .navigationBarTitleDisplayMode(.inline)
         .refreshable { library.refresh() }
         .onAppear { library.refresh() }
         .fileImporter(isPresented: $importing, allowedContentTypes: [UTType(filenameExtension: "zim") ?? .data, .data],
@@ -176,6 +177,7 @@ struct KiwixCatalogView: View {
             }
         }
         .navigationTitle("Kiwix library")
+        .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, prompt: "Search")
         .task(id: key) { await load() }
     }

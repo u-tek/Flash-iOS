@@ -168,6 +168,7 @@ struct ModelListView: View {
         }
         .screenBackground()
         .navigationTitle("Models")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .automatic) {
                 DiagnosticsButton()

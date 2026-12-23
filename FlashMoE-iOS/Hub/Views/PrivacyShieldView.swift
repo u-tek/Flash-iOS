@@ -46,5 +46,6 @@ struct PrivacyShieldView: View {
             } footer: { Text("Photos and PDFs aren’t hidden.") }
         }
         .navigationTitle("Privacy shield")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }

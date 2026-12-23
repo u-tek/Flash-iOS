@@ -21,7 +21,7 @@ struct WorkspaceView: View {
             ForEach(items, id: \.self) { url in
                 if isDirectory(url) {
                     NavigationLink {
-                        WorkspaceView(dir: url).navigationTitle(url.lastPathComponent)
+                        WorkspaceView(dir: url).navigationTitle(url.lastPathComponent).navigationBarTitleDisplayMode(.inline)
                     } label: {
                         Label(url.lastPathComponent, systemImage: "folder")
                     }

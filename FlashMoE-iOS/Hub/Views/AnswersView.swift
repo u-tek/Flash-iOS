@@ -69,6 +69,7 @@ struct AnswerThreadView: View {
             ToolbarItem(placement: .principal) {
                 ModelTitle(label: providers.label(model ?? providers.resolvedDefault()),
                            color: light == .rest ? Theme.Glows.ready.a : light.glow(rest: Theme.Glows.ready).a) { picking = true }
+                    .padding(.trailing, ask.column)   // over the answer, not over the sources beside it
             }
             .sharedBackgroundVisibility(.hidden)   // the pill has its own glass
         }
