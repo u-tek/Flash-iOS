@@ -50,6 +50,7 @@ concurrency:
 
 permissions:
   contents: write   # ad hoc builds are published as ota-N releases
+  actions: read     # archive_from: fetch the app an earlier run built
 
 jobs:
   signing:
@@ -262,6 +263,13 @@ jobs:
         run: |
           app="$RUNNER_TEMP/FlashMoE.xcarchive/Products/Applications/FlashMoE.app"
           bash ci/keychain_sharing.sh app "$app"
+          if [[ -n "${{ inputs.archive_from }}" ]]; then
+            # settings the project gained after that app was built
+            cp FlashMoE-iOS/Resources/PrivacyInfo.xcprivacy "$app/"
+            cp FlashMoE-iOS/StatusWidget/PrivacyInfo.xcprivacy "$app/PlugIns/FlashMoEStatus.appex/"
+            plutil -replace 'UISupportedInterfaceOrientations~ipad' -json '["UIInterfaceOrientationPortrait","UIInterfaceOrientationPortraitUpsideDown","UIInterfaceOrientationLandscapeLeft","UIInterfaceOrientationLandscapeRight"]' "$app/Info.plist"
+          fi
+          plutil -p "$app/Info.plist" | grep -A5 -E "UISupportedInterfaceOrientations|UIDeviceFamily"; ls "$app/PrivacyInfo.xcprivacy"
           # nested code first (the Live Activity extension, frameworks), then the app
           find "$app" -depth -mindepth 1 \( -name "*.framework" -o -name "*.dylib" -o -name "*.appex" \) -print0 \
             | xargs -0 -I{} codesign --force --sign - {} || true
@@ -348,6 +356,9 @@ jobs:
           rc=$?
           set -e
           grep -v -i "@" "$RUNNER_TEMP/logs/upload.log" | tail -30
+          if [ $rc -ne 0 ] && grep -qE "Invalid|\(9[0-9]{4}\)" "$RUNNER_TEMP/logs/upload.log"; then
+            exit $rc   # Apple said what's wrong with the app: sending it again won't help
+          fi
           if [ $rc -ne 0 ]; then
             echo "altool failed ($rc); retrying with xcodebuild's uploader"
             /usr/libexec/PlistBuddy -c "Set :destination upload" "$RUNNER_TEMP/ExportOptions.plist"
