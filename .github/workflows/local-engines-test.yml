@@ -110,8 +110,13 @@ jobs:
 
   test:
     if: ${{ !inputs.picks && !inputs.try }}
+    name: test (${{ matrix.part }})
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [mlx, gguf]
     steps:
       - uses: actions/checkout@v4
       - name: Xcode
@@ -134,20 +139,26 @@ jobs:
                   fetch "https://huggingface.co/$repo/resolve/main/$f" "$dest/$f"
                 done
           }
-          fetch_repo mlx-community/Qwen3.5-2B-4bit mlx
-          fetch_repo mlx-community/gemma-4-e2b-it-4bit mlx2
+          if [ "${{ matrix.part }}" = mlx ]; then
+            fetch_repo mlx-community/Qwen3.5-2B-4bit mlx
+            fetch_repo mlx-community/gemma-4-e2b-it-4bit mlx2
+            du -sh "$M"/*; exit
+          fi
           fetch "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_K_M.gguf" "$M/model.gguf"
           fetch "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/mmproj-F16.gguf" "$M/mmproj.gguf"
           du -sh "$M"/*
       - name: Engines on real models
         working-directory: FlashMoE-iOS/LocalEngines
         env:
-          TEST_RUNNER_LOCAL_MLX_MODEL: ${{ runner.temp }}/models/mlx
-          TEST_RUNNER_LOCAL_MLX_MODEL2: ${{ runner.temp }}/models/mlx2
-          TEST_RUNNER_LOCAL_GGUF_MODEL: ${{ runner.temp }}/models/model.gguf
-          TEST_RUNNER_LOCAL_GGUF_MMPROJ: ${{ runner.temp }}/models/mmproj.gguf
+          TEST_RUNNER_LOCAL_MLX_MODEL: ${{ matrix.part == 'mlx' && format('{0}/models/mlx', runner.temp) || '' }}
+          TEST_RUNNER_LOCAL_MLX_MODEL2: ${{ matrix.part == 'mlx' && format('{0}/models/mlx2', runner.temp) || '' }}
+          TEST_RUNNER_LOCAL_GGUF_MODEL: ${{ matrix.part == 'gguf' && format('{0}/models/model.gguf', runner.temp) || '' }}
+          TEST_RUNNER_LOCAL_GGUF_MMPROJ: ${{ matrix.part == 'gguf' && format('{0}/models/mmproj.gguf', runner.temp) || '' }}
         run: |
           set -o pipefail
-          xcodebuild test -scheme LocalEngines -destination 'platform=macOS' \
+          tests() { grep -oE "func testMLX[A-Za-z]*" Tests/LocalEnginesTests/RealModelTests.swift | sed "s|func |-$1-testing:LocalEnginesTests/RealModelTests/|"; }
+          only=$([ "${{ matrix.part }}" = mlx ] && tests only || tests skip)
+          # printed as it comes, so a run that's cut short still says how far it got
+          xcodebuild test -scheme LocalEngines -destination 'platform=macOS' $only \
             -skipMacroValidation -skipPackagePluginValidation 2>&1 \
-            | grep -E "CHECK |error:|Test Case|Executed|XCTAssert|failed|passed|skipped|\*\* TEST" | grep -v "^\s*$" | tail -120
+            | grep --line-buffered -E "CHECK |error:|Test Case|Executed|XCTAssert|failed|passed|skipped|\*\* TEST"
