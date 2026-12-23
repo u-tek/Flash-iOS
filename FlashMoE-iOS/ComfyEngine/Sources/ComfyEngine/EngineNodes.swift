@@ -116,17 +116,19 @@ public final class ModelHandle: @unchecked Sendable {
 /// (comfy_extras/nodes_slg.py): MOSS-Image's makers skip layer 22, which keeps details whole.
 public struct UncondSkip: Sendable {
     let skipped: Set<Int>
-    let high, low: Float
+    let high, low: Double   // as in ComfyUI: a step's own Float can fall just short of them
 
     public init(layers: Set<Int>, start: Double, end: Double, sampling: FlowSampling) {
-        func sigma(_ percent: Double) -> Float {   // model_sampling's percent_to_sigma
-            percent <= 0 ? 1 : percent >= 1 ? 0 : FlowSampling.timeSNRShift(sampling.shift, Float(1 - percent))
+        let shift = Double(sampling.shift)
+        func sigma(_ percent: Double) -> Double {   // model_sampling's percent_to_sigma
+            let t = 1 - percent
+            return percent <= 0 ? 1 : percent >= 1 ? 0 : shift == 1 ? t : shift * t / (1 + (shift - 1) * t)
         }
         skipped = layers
         high = sigma(start); low = sigma(end)
     }
 
-    public func layers(at sigma: Float) -> Set<Int> { sigma >= low && sigma <= high ? skipped : [] }
+    public func layers(at sigma: Float) -> Set<Int> { Double(sigma) >= low && Double(sigma) <= high ? skipped : [] }
 }
 
 /// CLIP: a text encoder file.

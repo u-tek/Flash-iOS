@@ -114,7 +114,7 @@ struct AnswerThreadView: View {
             a.onSend = send
             a.context = { session.turns.suffix(2).map { $0.question + "\n" + $0.answer }.joined(separator: "\n") }
             a.onTyping = { t in
-                guard a.mode == .search, let m = model ?? providers.resolvedDefault(), !isRunning else { return }
+                guard a.mode.fitting(t) == .search, let m = model ?? providers.resolvedDefault(), !isRunning else { return }
                 AnswerSession.typing(t, after: session.turns, focus: stage.focus, model: m, providers: providers, engine: engine)
             }
             a.onStop = { session.stop() }
@@ -128,9 +128,10 @@ struct AnswerThreadView: View {
     private func send() {
         let text = ask.text.trimmingCharacters(in: .whitespacesAndNewlines), atts = ask.attachments
         guard !text.isEmpty || !atts.isEmpty else { return }
-        if ask.mode == .search { follow(text); return }
-        // files, deep research and pictures carry on as a chat, with this answer in it
-        let mode = ask.mode, chat = asChat()
+        let mode = ask.mode.fitting(text)
+        if mode == .search { follow(text); return }
+        // files, deep research, pictures and things to make or do carry on as a chat, with this answer in it
+        let chat = asChat()
         ask.text = ""; ask.attachments = []; ask.mode = .search
         stage.takeCursorOut()
         stage.sent()
