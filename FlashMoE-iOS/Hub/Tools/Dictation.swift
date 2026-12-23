@@ -72,17 +72,24 @@ final class Dictation {
                 AskStage.shared.say("Allow Speech Recognition in Settings")
                 return
             }
-            listen(ask)
+            await listen(ask)
         }
     }
 
-    private func listen(_ ask: AskModel) {
+    private func listen(_ ask: AskModel) async {
         Speech.shared.stop()
         guard let h = DictationPack.hearing(names: Dictated.names(in: ask.context())) else {
             AskStage.shared.say("Dictation isn't available right now")
             return
         }
-        do { try openMicrophone() } catch {
+        do {
+            do { try openMicrophone() } catch {
+                // the phone can take a moment to hand it over
+                DiagnosticsCenter.shared.log("[dictation] microphone failed (\(error.localizedDescription)), once more")
+                try await Task.sleep(for: .milliseconds(350))
+                try openMicrophone()
+            }
+        } catch {
             DiagnosticsCenter.shared.recordError("dictation", error.localizedDescription)
             AskStage.shared.say("The microphone isn't available")
             closeMicrophone()

@@ -38,6 +38,7 @@ final class Speech {
     }
 
     private func rest() {
+        guard player.isRunning else { return }   // the sound may be someone else's: voice mode, dictation
         player.shutDown()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
