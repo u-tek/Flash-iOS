@@ -15,7 +15,7 @@ extension UIDemo {
         for old in store.conversations where old.title == "Ridge walks" { store.delete(old.id) }   // from the scene before
         let making = scene == "site-making"
         var c = Conversation(title: "Ridge walks", model: model)
-        let card = MessagePart.artifact(id: siteId, title: "Ridge Walks")
+        let card = ContentPart.artifact(id: siteId, title: "Ridge Walks")
         c.messages = [.user("Make a website for my walking tours"),
                       Message(role: .assistant, parts: making ? [card] : [card, .text("It has your tours with prices, a booking form that checks the date, and a page that works on phones and computers.")],
                               modelLabel: "Qwen4 35B A3B")]
@@ -40,7 +40,7 @@ extension UIDemo {
             try? await Task.sleep(for: .seconds(1))
             // the real tester, for the card's picture and for CI's log
             let found = await SiteTester.look(s.url, id: s.id)
-            note("site: \(found.map { $0.found.description.prefix(600) } ?? "not tried")")
+            note("site: \(found.map { $0.found.jsonString.prefix(600) } ?? "not tried")")
             s.at = Date()
             SiteShelf.shared.demo(s, stage: making ? .writing(file: "style.css", lines: 84) : nil)
             if scene == "site" || scene == "site-code" { siteToOpen?(s) }
