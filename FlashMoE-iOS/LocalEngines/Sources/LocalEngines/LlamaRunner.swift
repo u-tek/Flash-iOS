@@ -123,7 +123,8 @@ public actor LlamaRunner {
 
     /// The chat in the model's format, ending where the assistant's reply starts.
     /// `marker`: put in front of a message once per photo it carries.
-    func format(_ messages: [LocalMessage], marker: String? = nil) -> String {
+    func format(_ messages: [LocalMessage], marker: String? = nil, thinking: Bool = false) -> String {
+        if InklingChat.speaks(template) { return InklingChat.prompt(messages, thinking: thinking, marker: marker) }
         let flat = messages.map { m -> (String, String) in
             let photos = marker.map { String(repeating: $0, count: m.images.count) + (m.images.isEmpty ? "" : "\n") } ?? ""
             switch m.role {
@@ -187,15 +188,18 @@ public actor LlamaRunner {
         let marker = photos ? String(cString: mtmd_default_marker()) : nil
         var calls: ToolCallProcessor?
         var withTools: String?
-        if let tools, !tools.isEmpty, let rendered = renderWithTools(messages, tools: tools, marker: marker, thinking: options.thinking) {
+        let inkling = InklingChat.speaks(template)
+        if inkling, let tools, !tools.isEmpty {
+            withTools = InklingChat.prompt(messages, tools: tools, thinking: options.thinking, marker: marker)
+        } else if let tools, !tools.isEmpty, let rendered = renderWithTools(messages, tools: tools, marker: marker, thinking: options.thinking) {
             withTools = rendered
             let fmt = template.flatMap { ToolCallFormat.inferred(fromChatTemplate: $0) } ?? .json
             calls = ToolCallProcessor(format: fmt, tools: tools)
         }
-        var text = withTools ?? format(messages, marker: marker)
+        var text = withTools ?? format(messages, marker: marker, thinking: options.thinking)
         // an empty think block is how these templates say "don't think"
         if !options.thinking, withTools == nil, template?.contains("enable_thinking") == true { text += "<think>\n\n</think>\n\n" }
-        let out = Output(calls: calls, onEvent: onEvent)
+        let out = Output(calls: calls, inkling: inkling ? InklingChat.Reader(onEvent: onEvent) : nil, onEvent: onEvent)
         // the template opened the think block itself: say so, or the thinking reads as the answer
         let opened = text.hasSuffix("<think>\n") || text.hasSuffix("<think>")
         if opened { onEvent(.text("<think>\n")) }
@@ -248,7 +252,7 @@ public actor LlamaRunner {
         while generated < options.maxTokens, cached.count < nCtx - 1, !Task.isCancelled {
             let tok = llama_sampler_sample(smpl, ctx, -1)
             if llama_vocab_is_eog(vocab, tok) { break }
-            if options.scores, let s = score(tok, ctx: ctx, vocab: vocab) { scores.append(s) }
+            if options.scores, out.inkling == nil || (out.isAnswering && !isControl(tok, vocab)), let s = score(tok, ctx: ctx, vocab: vocab) { scores.append(s) }
             emit(tok, vocab: vocab, pending: &pending, out: out)
             generated += 1
             LocalEngineHooks.pausePoint()
@@ -298,7 +302,16 @@ public actor LlamaRunner {
         return found
     }
 
+    private func isControl(_ t: llama_token, _ vocab: OpaquePointer) -> Bool {
+        llama_vocab_get_attr(vocab, t).rawValue & LLAMA_TOKEN_ATTR_CONTROL.rawValue != 0
+    }
+
     private func emit(_ tok: llama_token, vocab: OpaquePointer, pending: inout [UInt8], out: Output) {
+        if let reader = out.inkling, isControl(tok, vocab) {
+            if !pending.isEmpty { reader.write(String(decoding: pending, as: UTF8.self)); pending = [] }
+            reader.mark(Self.tokenText(vocab, tok))
+            return
+        }
         pending += Self.piece(tok, vocab: vocab, special: out.calls != nil && marks(vocab).contains(tok))
         let text = Self.takeCompleteUTF8(&pending)
         if !text.isEmpty { out.text(text) }
@@ -307,15 +320,20 @@ public actor LlamaRunner {
     /// The reply's text, with tool calls taken out of it when the chat has tools.
     final class Output {
         let calls: ToolCallProcessor?
+        let inkling: InklingChat.Reader?
         let onEvent: @Sendable (LocalEvent) -> Void
-        init(calls: ToolCallProcessor?, onEvent: @escaping @Sendable (LocalEvent) -> Void) {
-            self.calls = calls; self.onEvent = onEvent
+        init(calls: ToolCallProcessor?, inkling: InklingChat.Reader? = nil, onEvent: @escaping @Sendable (LocalEvent) -> Void) {
+            self.calls = calls; self.inkling = inkling; self.onEvent = onEvent
         }
+        /// False while the model writes something that isn't the answer (Inkling only).
+        var isAnswering: Bool { inkling?.isAnswering ?? true }
         func text(_ s: String) {
+            if let inkling { inkling.write(s); return }
             guard let calls else { onEvent(.text(s)); return }
             if let shown = calls.processChunk(s), !shown.isEmpty { onEvent(.text(shown)) }
         }
         func finish() {
+            inkling?.finish()
             guard let calls else { return }
             if let rest = calls.processEOS(returnBufferedText: true), !rest.isEmpty { onEvent(.text(rest)) }
             for c in calls.toolCalls {
@@ -492,7 +510,7 @@ public actor LlamaRunner {
         while generated < options.maxTokens, Int(nPast) < nCtx - 1, !Task.isCancelled {
             let tok = llama_sampler_sample(smpl, ctx, -1)
             if llama_vocab_is_eog(vocab, tok) { break }
-            if options.scores, let s = score(tok, ctx: ctx, vocab: vocab) { scores.append(s) }
+            if options.scores, out.inkling == nil || (out.isAnswering && !isControl(tok, vocab)), let s = score(tok, ctx: ctx, vocab: vocab) { scores.append(s) }
             emit(tok, vocab: vocab, pending: &pending, out: out)
             generated += 1
             LocalEngineHooks.pausePoint()
