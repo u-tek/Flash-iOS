@@ -125,7 +125,7 @@ final class ArtifactBridge: NSObject, WKScriptMessageHandler {
                                   messages: [.user(prompt)], maxTokens: 4000)
         var out = ""
         for try await ev in resolved.provider.stream(request) {
-            if case .text(let t) = ev { out += t }
+            out.collect(ev)
         }
         return out
     }

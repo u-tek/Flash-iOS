@@ -114,7 +114,7 @@ final class LocalModelProvider: ChatProvider, @unchecked Sendable {
         }
 
         private func pass(_ e: ChatEvent) {
-            if case .text(let t) = e { reply += t }
+            reply.collect(e)
             continuation.yield(e)
         }
 

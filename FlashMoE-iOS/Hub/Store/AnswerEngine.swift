@@ -255,8 +255,8 @@ final class AnswerSession {
             for try await ev in resolved.provider.stream(request) {
                 try Task.checkCancellation()
                 switch ev {
-                case .text(let t):
-                    raw += t
+                case .text, .startOver:
+                    raw.collect(ev)
                     let shown = Self.answerPart(raw)
                     edit(tid) { $0.answer = shown }
                 case .doubts(let d): doubts = d
@@ -338,7 +338,7 @@ final class AnswerSession {
                                   maxTokens: 80, temperature: 0)
         var raw = ""
         for try await ev in provider.stream(request) {
-            if case .text(let t) = ev { raw += t }
+            raw.collect(ev)
             if raw.count > 600 { break }
         }
         let quotes = CharacterSet(charactersIn: "\"'“”[]*").union(.whitespaces)

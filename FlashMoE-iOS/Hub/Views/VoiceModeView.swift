@@ -34,7 +34,7 @@ final class VoiceSession: NSObject, AVSpeechSynthesizerDelegate {
     private var recognition: SFSpeechRecognitionTask?
     private var silence: Task<Void, Never>?
     private var watcher: Task<Void, Never>?
-    private var spoken = 0          // characters of the reply already queued for speech
+    private var spoken = ""         // the part of the reply already queued for speech
     private var queued = 0          // utterances not yet finished
     private var replyDone = false
     private var inCode = false
@@ -201,7 +201,7 @@ final class VoiceSession: NSObject, AVSpeechSynthesizerDelegate {
         guard !text.isEmpty else { listen(); return }
         guard !runner.isRunning else { error = "Another chat is still answering."; listen(); return }
         phase = .thinking
-        spoken = 0; queued = 0; replyDone = false; inCode = false
+        spoken = ""; queued = 0; replyDone = false; inCode = false
         var attachments: [Attachment] = []
         if cameraOn, let jpeg = camera.snapshot(),
            let a = AttachmentStore.save(jpeg, mimeType: "image/jpeg", displayName: "Camera.jpg") {
@@ -230,12 +230,14 @@ final class VoiceSession: NSObject, AVSpeechSynthesizerDelegate {
 
     private func speakNew(_ text: String, final: Bool) {
         guard phase == .thinking || phase == .speaking else { return }
-        if text.count > spoken {
-            let rest = String(text.dropFirst(spoken))
+        // the reply was a draft and started over with something else: read the new one
+        if !text.hasPrefix(spoken), !spoken.hasPrefix(text) { spoken = "" }
+        if text.count > spoken.count {
+            let rest = String(text.dropFirst(spoken.count))
             let cut: String.Index? = final ? rest.endIndex : Self.lastSentenceEnd(in: rest)
             if let cut {
                 let chunk = String(rest[..<cut])
-                spoken += chunk.count
+                spoken += chunk
                 enqueue(chunk)
             }
         }

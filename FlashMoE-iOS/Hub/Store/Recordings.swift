@@ -107,7 +107,7 @@ final class RecordingStore {
                                           maxTokens: 3000)
                 var out = ""
                 for try await ev in resolved.provider.stream(request) {
-                    if case .text(let t) = ev { out += t; writing[id] = out }
+                    out.collect(ev); writing[id] = out
                 }
                 let notes = out.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !notes.isEmpty else { throw ProviderError("The model returned no notes.") }

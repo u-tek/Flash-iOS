@@ -46,6 +46,7 @@ public enum Agent {
     public static func apply(_ ev: ChatEvent, to msg: inout Message, saveImage: (Data, String) -> Attachment?) {
         switch ev {
         case .text(let t): msg.appendText(t)
+        case .startOver: msg.dropDraft()
         case .reasoning(let r): msg.appendReasoning(r)
         case .reasoningSignature(let s): msg.setReasoningSignature(s)
         case .toolCall(let c): msg.parts.append(.toolCall(c))

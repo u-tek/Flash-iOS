@@ -94,4 +94,30 @@ final class AgentTests: XCTestCase {
         let e2 = s2.feed("<think>x</think>y") + s2.finish()
         XCTAssertEqual(e2, [.reasoning("x"), .text("y")])
     }
+
+    /// Told not to think, LFM3 may draft its answer, close a block it never opened, and answer again.
+    func testDraftBeforeTheAnswer() {
+        func reply(_ chunks: [String]) -> Message {
+            var s = ThinkSplitter(), m = Message(role: .assistant, parts: [])
+            for ev in chunks.flatMap({ s.feed($0) }) + s.finish() { Agent.apply(ev, to: &m, saveImage: { _, _ in nil }) }
+            return m
+        }
+        XCTAssertEqual(reply(["Tok", "yo</th", "ink>", "Tokyo"]).text, "Tokyo")
+        XCTAssertEqual(reply(["We halve 96.</think>\n\n", "It's 48."]).text, "It's 48.")
+        // nothing after it: the draft was the answer
+        XCTAssertEqual(reply(["Rome</think>", "\n"]).text, "Rome")
+        // a block closed before anything was said
+        XCTAssertEqual(reply(["</think>", "Paris"]).text, "Paris")
+        // a real block, closed as it should be
+        XCTAssertEqual(reply(["<think>hm</think>", "Oslo"]).text, "Oslo")
+
+        // what came before a tool call stays
+        var m = Message(role: .assistant, parts: [.text("Looking."), .toolCall(ToolCall(id: "1", name: "web_search", argumentsJSON: "{}")), .text("draft")])
+        Agent.apply(.startOver, to: &m, saveImage: { _, _ in nil })
+        XCTAssertEqual(m.text, "Looking.")
+
+        var t = ""
+        for ev in [ChatEvent.text("a"), .reasoning("b"), .startOver, .text("c")] { t.collect(ev) }
+        XCTAssertEqual(t, "c")
+    }
 }

@@ -120,6 +120,11 @@ public struct Message: Codable, Hashable, Sendable, Identifiable {
         if case .text(let t)? = parts.last { parts[parts.count - 1] = .text(t + s) } else { parts.append(.text(s)) }
     }
 
+    /// Take back the text at the end (`ChatEvent.startOver`).
+    public mutating func dropDraft() {
+        while case .text? = parts.last { parts.removeLast() }
+    }
+
     public mutating func appendReasoning(_ s: String) {
         if case .reasoning(let t, let sig)? = parts.last { parts[parts.count - 1] = .reasoning(t + s, signature: sig) }
         else { parts.append(.reasoning(s, signature: nil)) }
@@ -176,6 +181,8 @@ public enum StopReason: String, Codable, Sendable {
 /// What a provider streams back.
 public enum ChatEvent: Sendable, Equatable {
     case text(String)
+    /// The text since the last tool call was a draft: the answer starts now.
+    case startOver
     case reasoning(String)
     case reasoningSignature(String)
     case toolCall(ToolCall)
@@ -186,6 +193,17 @@ public enum ChatEvent: Sendable, Equatable {
     /// At the end: what the model wasn't sure of (on-device models).
     case doubts([Doubt])
     case done(StopReason)
+}
+
+public extension String {
+    /// Collect a reply's visible text from its events.
+    mutating func collect(_ ev: ChatEvent) {
+        switch ev {
+        case .text(let t): self += t
+        case .startOver: self = ""
+        default: break
+        }
+    }
 }
 
 public struct ProviderError: Error, LocalizedError, Sendable, Equatable {

@@ -66,7 +66,7 @@ enum TitleMaker {
             var text = ""
             do {
                 for try await ev in provider.stream(request) {
-                    if case .text(let t) = ev { text += t }
+                    text.collect(ev)
                 }
             } catch { continue }
             if !clean(text).isEmpty { return text }

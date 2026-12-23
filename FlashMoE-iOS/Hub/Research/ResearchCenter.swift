@@ -198,7 +198,7 @@ actor OneShot {
                                   temperature: reasoning == .off ? 0.3 : nil, reasoning: reasoning)
         var text = ""
         for try await ev in provider.stream(request) {
-            if case .text(let t) = ev { text += t }
+            text.collect(ev)
         }
         try Task.checkCancellation()
         if let end = text.range(of: "</think>", options: .backwards) { text = String(text[end.upperBound...]) }

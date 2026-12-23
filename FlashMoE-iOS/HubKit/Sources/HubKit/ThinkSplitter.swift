@@ -6,6 +6,8 @@ import Foundation
 public struct ThinkSplitter: Sendable {
     public private(set) var inThink: Bool
     private var pending = ""
+    /// Something was said outside a think block, then a block was closed that was never opened.
+    private var spoke = false, wasDraft = false
     private static let open = "<think>"
     private static let close = "</think>"
 
@@ -18,10 +20,11 @@ public struct ThinkSplitter: Sendable {
         var out: [ChatEvent] = []
         while !buf.isEmpty {
             let tag = inThink ? Self.close : Self.open
-            // a closing tag with no opening one (the prompt opened it, unknown to us):
-            // drop the tag instead of showing it
+            // a closing tag with no opening one: the prompt opened the block, or the model
+            // was told not to think and drafted its answer first. What follows is the answer.
             if !inThink, let c = buf.range(of: Self.close), buf.range(of: tag).map({ c.lowerBound < $0.lowerBound }) ?? true {
                 emit(String(buf[..<c.lowerBound]), &out)
+                wasDraft = spoke
                 buf = String(buf[c.upperBound...])
                 continue
             }
@@ -53,8 +56,17 @@ public struct ThinkSplitter: Sendable {
         return out
     }
 
-    private func emit(_ s: String, _ out: inout [ChatEvent]) {
+    private mutating func emit(_ s: String, _ out: inout [ChatEvent]) {
         guard !s.isEmpty else { return }
-        out.append(inThink ? .reasoning(s) : .text(s))
+        if inThink { out.append(.reasoning(s)); return }
+        let blank = s.allSatisfy(\.isWhitespace)
+        if wasDraft {
+            // the draft stands until an answer really follows it
+            if blank { return }
+            out.append(.startOver)
+            wasDraft = false
+        }
+        if !blank { spoke = true }
+        out.append(.text(s))
     }
 }

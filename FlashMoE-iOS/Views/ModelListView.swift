@@ -84,11 +84,7 @@ struct ModelListView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-            } else if localModels.isEmpty {
-                Section {
-                    Text("No models yet").foregroundStyle(.secondary)
-                }
-            } else {
+            } else if !localModels.isEmpty {
                 Section("On Device") {
                     ForEach(localModels) { model in
                         ModelRow(model: model, isLoading: engine.state == .loading && selectedModel?.id == model.id)

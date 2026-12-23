@@ -353,6 +353,9 @@ public struct ShieldedChatProvider: ChatProvider {
                         case .text(let t):
                             let out = restorer.feed(t)
                             if !out.isEmpty { continuation.yield(.text(out)) }
+                        case .startOver:
+                            _ = restorer.flush()
+                            continuation.yield(ev)
                         case .toolCall(var c):
                             let rest = restorer.flush()
                             if !rest.isEmpty { continuation.yield(.text(rest)) }
