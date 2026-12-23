@@ -35,7 +35,7 @@ struct SettingsView: View {
                 SettingsGroup(title: "AI providers") {
                     ForEach(providers.cloudProviders) { p in
                         NavigationLink { ProviderDetailView(providerId: p.id) } label: {
-                            SettingsLabel(p.name, "cloud", value: "\(p.models.count) models")
+                            SettingsLabel(p.name, "cloud", value: p.models.count == 1 ? "1 model" : "\(p.models.count) models")
                         }
                     }
                     NavigationLink { AddProviderView() } label: { SettingsLabel("Add provider", "plus") }

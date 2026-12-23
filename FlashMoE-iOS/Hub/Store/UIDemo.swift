@@ -159,6 +159,7 @@ enum UIDemo {
     /// Research with real pages and their own words.
     static let report: ResearchRun = {
         var j = ResearchJob(question: "Can a phone run a 35B model well?")
+        j.id = UUID(uuidString: "5C1E0000-0000-4000-8000-000000000035")!   // the same at every launch: its chat is saved
         let pages: [(String, String)] = [("Qwen3.5-35B-A3B model card", "https://huggingface.co/Qwen/Qwen3.5-35B-A3B"),
                      ("LLM in a flash", "https://huggingface.co/papers/2312.11514"),
                      ("Flash-MoE README", "https://github.com/Anemll/Flash-iOS")]

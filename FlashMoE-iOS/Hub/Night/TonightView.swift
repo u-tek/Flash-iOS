@@ -25,7 +25,7 @@ struct TonightView: View {
         List {
             header.listRowSeparator(.hidden).listRowBackground(Color.clear).listRowInsets(.horizontal, Theme.Space.page)
             ForEach(tonight.jobs) { j in
-                row(j).pageRow().listRowInsets(.horizontal, Theme.Space.page)
+                row(j).pageRow(margin: Theme.Space.page)
                     .swipeActions {
                         if tonight.current != j.id {
                             Button("Remove", role: .destructive) { withAnimation(Theme.Motion.quick) { tonight.remove(j.id) } }
@@ -35,7 +35,7 @@ struct TonightView: View {
             if tonight.jobs.isEmpty {
                 ForEach(adds, id: \.title) { a in
                     Button(action: a.run) { Label(a.title, systemImage: a.symbol).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text).frame(minHeight: Theme.Size.iconButton) }
-                        .pageRow().listRowInsets(.horizontal, Theme.Space.page)
+                        .pageRow(margin: Theme.Space.page)
                 }
             }
         }

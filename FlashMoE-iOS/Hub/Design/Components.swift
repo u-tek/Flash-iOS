@@ -69,10 +69,10 @@ extension View {
     }
 
     /// A row of the Library / a list on the page colour.
-    func pageRow() -> some View {
+    func pageRow(margin: CGFloat = Theme.Space.xl) -> some View {
         self.listRowBackground(Theme.Palette.background)
             .listRowSeparatorTint(Theme.Palette.hairline)
-            .listRowInsets(.horizontal, Theme.Space.xl)
+            .listRowInsets(.horizontal, margin)
             .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
             .alignmentGuide(.listRowSeparatorTrailing) { $0[.trailing] }   // the line ends where the text does
     }
