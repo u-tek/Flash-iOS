@@ -116,8 +116,6 @@ final class SiteTester: NSObject, WKNavigationDelegate {
 
     /// The result, or nil when it takes longer than that.
     private static func within<T>(_ seconds: Double, _ work: @escaping @MainActor () async -> T?) async -> T? {
-        final class Once { var c: CheckedContinuation<T?, Never>?; init(_ c: CheckedContinuation<T?, Never>) { self.c = c }
-            func give(_ v: T?) { c?.resume(returning: v); c = nil } }
         return await withCheckedContinuation { c in
             let once = Once(c)
             Task { @MainActor in once.give(await work()) }
@@ -130,4 +128,12 @@ final class SiteTester: NSObject, WKNavigationDelegate {
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { arrived() }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { arrived() }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { arrived() }
+}
+
+/// Answers once: with the work's result or with nothing, whichever is first.
+@MainActor
+private final class Once<T> {
+    private var c: CheckedContinuation<T?, Never>?
+    init(_ c: CheckedContinuation<T?, Never>) { self.c = c }
+    func give(_ v: T?) { c?.resume(returning: v); c = nil }
 }
