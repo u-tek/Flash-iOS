@@ -40,6 +40,8 @@ struct PageView: View {
             ChatListView(zoom: zoom, onOpen: { router.pushFromRow($0) })
         case .create:
             CreateView()   // pictures or widgets
+        case .edit(let id):
+            if let s = PictureSessions.shared.session(id) { PictureEditorView(session: s).id(id) }
         case .browser:
             BrowserView(onAsk: ask)
                 .navigationTitle("Browser")

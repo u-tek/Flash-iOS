@@ -301,6 +301,7 @@ struct ImageStudioView: View {
     }
 
     @ViewBuilder private func menuItems(_ item: Recent) -> some View {
+        Button("Edit", systemImage: "paintbrush.pointed") { router.edit(item.attachment) }
         Button("Use these settings", systemImage: "arrow.uturn.backward") { reuse(item) }
         if model?.canEdit == true {
             Button("Start from this picture", systemImage: "photo") { startFrom(item) }
@@ -314,7 +315,8 @@ struct ImageStudioView: View {
     private var pictureActions: [ComposerAction] {
         let items = recent()
         guard let item = items.first(where: { $0.attachment.id == shown }) ?? items.first, !diffusion.isBusy else { return [] }
-        var out = [ComposerAction(title: "Save to Photos", symbol: "square.and.arrow.down", kind: .button({ save(item) })),
+        var out = [ComposerAction(title: "Edit", symbol: "paintbrush.pointed", kind: .button({ router.edit(item.attachment) })),
+                   ComposerAction(title: "Save to Photos", symbol: "square.and.arrow.down", kind: .button({ save(item) })),
                    ComposerAction(title: "Use these settings", symbol: "arrow.uturn.backward", kind: .button({ reuse(item) }))]
         if model?.canEdit == true {
             out.append(ComposerAction(title: "Start from this", symbol: "photo", kind: .button({ startFrom(item) })))

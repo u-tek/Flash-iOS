@@ -58,6 +58,28 @@ final class PictureEditTests: XCTestCase {
         XCTAssertTrue(big.pixels.allSatisfy { $0 >= 0 && $0 <= 1 })
     }
 
+    func testReframing() throws {
+        let p = picture(100, 80)
+        let (cut, none) = try XCTUnwrap(PictureEdit.reframe(p, to: PictureArea(x: 10, y: 20, width: 50, height: 40)))
+        XCTAssertNil(none)
+        XCTAssertEqual(cut.pixels, PictureEdit.crop(p, PictureArea(x: 10, y: 20, width: 50, height: 40)).pixels)
+        let (moved, new) = try XCTUnwrap(PictureEdit.reframe(p, to: PictureArea(x: -20, y: 10, width: 100, height: 100)))
+        XCTAssertEqual([moved.width, moved.height], [100, 100])
+        XCTAssertEqual(new?.values.filter { $0 == 0 }.count, 80 * 70)
+        XCTAssertEqual(PictureEdit.crop(moved, PictureArea(x: 20, y: 0, width: 80, height: 70)).pixels, PictureEdit.crop(p, PictureArea(x: 0, y: 10, width: 80, height: 70)).pixels)
+        XCTAssertNil(PictureEdit.reframe(p, to: PictureArea(x: 200, y: 0, width: 10, height: 10)))
+    }
+
+    func testWhatIsInFrontStays() throws {
+        let p = picture(320, 320), front = paint(320, 320, PictureArea(x: 100, y: 60, width: 120, height: 260))
+        let job = try XCTUnwrap(PictureRedraw(p, behind: front, side: 320))
+        XCTAssertEqual(job.mask.values[(200 * 320 + 160)], 0)
+        XCTAssertEqual(job.grey.pixels[0], 0.5)
+        let r = job.result(ComfyImage(width: 320, height: 320, pixels: p.pixels.map { $0 * 0.5 }))
+        XCTAssertEqual(PictureEdit.crop(r, PictureArea(x: 100, y: 60, width: 120, height: 260)).pixels, PictureEdit.crop(p, PictureArea(x: 100, y: 60, width: 120, height: 260)).pixels)
+        XCTAssertNotEqual(r.pixels[320 * 3 * 10 + 30], p.pixels[320 * 3 * 10 + 30])
+    }
+
     func testSizes() {
         XCTAssertTrue(PictureEdit.modelSize(1024, 1024, side: 768) == (768, 768))
         XCTAssertTrue(PictureEdit.modelSize(1344, 768, side: 768) == (1024, 576))

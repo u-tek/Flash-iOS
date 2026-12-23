@@ -135,6 +135,19 @@ enum UIDemo {
         case "library": router.open(.library)
         case "files": router.open(.files)
         case "create", "create-wide", "options", "imagemodels", "loras", "viewer": router.open(.create)
+        case "edit", "edit-paint", "edit-frame", "edit-compare", "edit-making", "edit-cutout":
+            let said = ["Original", "Make it evening", "Removed", "Extended"]
+            let made = [(2, PictureShape.square), (0, .square), (3, .square), (0, .square)].enumerated().compactMap { i, p -> PictureVersion? in
+                guard let d = picture(p.0, p.1).pngData(), let a = AttachmentStore.save(d, mimeType: "image/png", displayName: "Picture") else { return nil }
+                return PictureVersion(picture: a, said: said[i], from: nil, width: 1024, height: 1024)
+            }
+            guard made.count == 4 else { break }
+            let s = PictureSessions.shared.open(made[0].picture)
+            var rest = Array(made.dropFirst())
+            for i in rest.indices { rest[i].from = i == 0 ? s.id : rest[i - 1].id }
+            s.demo(rest, shown: rest[0].id, work: scene == "edit-making" ? .init(said: "Make it winter", step: 2, steps: 4, preview: picture(1)) : nil)
+            if scene == "edit-cutout" { s.cutOut() }
+            router.push(.edit(s.id))
         case "making":
             router.open(.create)
             LocalDiffusion.shared.demo(step: 5, of: 8, picture(1, .classicTall))

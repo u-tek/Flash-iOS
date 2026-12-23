@@ -43,6 +43,25 @@ public struct PictureRedraw: @unchecked Sendable {
         hidden = PictureEdit.hide(start, mask)
     }
 
+    /// Everything but what's in front: `front` is 1 where that is, and keeps its edges to the pixel.
+    public init?(_ picture: ComfyImage, behind front: ComfyMask, side: Int = 768) {
+        guard front.width == picture.width, front.height == picture.height, front.values.contains(where: { $0 < 0.5 }) else { return nil }
+        self.picture = picture
+        area = PictureArea(x: 0, y: 0, width: picture.width, height: picture.height)
+        (width, height) = PictureEdit.modelSize(area.width, area.height, side: side)
+        taken = ComfyMask(width: front.width, height: front.height, values: front.values.map { 1 - $0 })
+        start = PictureEdit.scale(picture, width, height)
+        mask = PictureEdit.harden(PictureEdit.scale(taken, width, height))
+        hidden = PictureEdit.hide(start, mask)
+    }
+
+    /// What the model may change as one flat grey, for asking it to replace that.
+    public var grey: ComfyImage {
+        var p = start
+        for i in 0..<mask.values.count where mask.values[i] > 0 { for c in 0..<3 { p.pixels[i * 3 + c] = 0.5 } }
+        return p
+    }
+
     /// The picture with what the model drew (any size) in its place.
     public func result(_ drawn: ComfyImage) -> ComfyImage {
         let old = PictureEdit.crop(picture, area)
@@ -98,6 +117,16 @@ public enum PictureEdit {
         }
         out = hide(out, mask)
         return (out, mask)
+    }
+
+    /// The picture in another frame, given in its own pixels: cut down where the frame is inside it,
+    /// grown where it's outside. The mask is of the new parts (nil: there are none).
+    public static func reframe(_ img: ComfyImage, to f: PictureArea) -> (ComfyImage, ComfyMask?)? {
+        let x0 = max(0, f.x), y0 = max(0, f.y), x1 = min(img.width, f.x + f.width), y1 = min(img.height, f.y + f.height)
+        guard x1 > x0, y1 > y0 else { return nil }
+        let inside = crop(img, PictureArea(x: x0, y: y0, width: x1 - x0, height: y1 - y0))
+        if inside.width == f.width, inside.height == f.height { return (inside, nil) }
+        return extend(inside, left: x0 - f.x, top: y0 - f.y, right: f.x + f.width - x1, bottom: f.y + f.height - y1)
     }
 
     /// A mask as a file for ComfyUI's Load Image, which reads it from how see-through a picture is.

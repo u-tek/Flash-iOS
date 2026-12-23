@@ -8,6 +8,12 @@ public enum KleinFlow {
     /// The node that saves the picture.
     public static let output = "10"
 
+    // What klein is asked for the part that's hidden from it, which it sees blurred out.
+    public static let remove = "Fill in the blurred area so that the photo looks complete: only the background that belongs there, continuing the surroundings, and nothing else."
+    public static let extend = "Fill in the blurred sides so that the picture continues naturally to its edges."
+    public static func put(_ words: String) -> String { "In the blurred area, show this: \(words). Match the light and style of the picture." }
+    public static func behind(_ words: String) -> String { "Keep the subject exactly as it is. The background behind it is: \(words)." }
+
     /// `reference`: the picture the model looks at. `start` and `mask`: only the masked part of
     /// `start` is drawn, the rest stays. All are names in ComfyUI's input folder; the mask is a
     /// PNG that's see-through where the model may draw (`PictureEdit.maskFile`).
