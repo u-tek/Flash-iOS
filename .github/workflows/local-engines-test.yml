@@ -30,8 +30,9 @@ jobs:
         include:
           - name: small ones
             picks: |
-              LiquidAI/LFM3-1.7B-MLX-4bit
-              mlx-community/Qwen3.5-0.8B-4bit - sees
+              LiquidAI/LFM3-1.7B-GGUF LFM3-1.7B-QAD-Q4_0.gguf
+              unsloth/Qwen3.5-0.8B-GGUF Qwen3.5-0.8B-Q4_K_M.gguf mmproj-F16.gguf
+              mlx-community/Qwen3.5-4B-4bit - sees
               prism-ml/Ternary-Bonsai-2-9B-gguf Ternary-Bonsai-2-9B-Q2_0.gguf Ternary-Bonsai-2-9B-mmproj-Q8_0.gguf
           - name: MiniCPM5 15B
             picks: |

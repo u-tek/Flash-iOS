@@ -44,6 +44,7 @@ final class ModelFitTests: XCTestCase {
         }
         XCTAssertEqual(ModelFit.ggufQuant("Ternary-Bonsai-2-9B-Q2_0.gguf"), "Q2_0")
         XCTAssertEqual(ModelFit.ggufQuant("MiniCPM5-15B-A2.5B-IQ3_XXS.gguf"), "IQ3_XXS")
+        XCTAssertEqual(ModelFit.ggufQuant("LFM3-1.7B-QAD-Q4_0.gguf"), "Q4_0")
     }
 
     /// LFM3's convolution layers keep no KV cache.
