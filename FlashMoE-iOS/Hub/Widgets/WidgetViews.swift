@@ -83,7 +83,8 @@ struct WidgetsPage: View {
                     }
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            // never wider than the page, or the cards would keep it at an old width
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .padding(.horizontal, Theme.Space.page)
             .padding(.bottom, Theme.Space.l)

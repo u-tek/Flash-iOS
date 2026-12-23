@@ -370,10 +370,10 @@ private struct ItemBlock: View {
 
     /// A thin number with its words beside its baseline.
     private func figure(_ number: String, _ words: String?) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: item.big == true ? 18 : 12) {
+        HStack(alignment: .lastTextBaseline, spacing: item.big == true ? 18 : 12) {
             Text(number).font(WidgetLook.number(item.big == true ? 92 : 46)).tracking(item.big == true ? -4.5 : -2)
-                .monospacedDigit().lineLimit(1).minimumScaleFactor(0.5).widgetAccentable()
-            if let words, !words.isEmpty { Text(words).font(WidgetLook.detail).lineLimit(1).minimumScaleFactor(0.8) }
+                .monospacedDigit().lineLimit(1).minimumScaleFactor(0.5).widgetAccentable().layoutPriority(1)
+            if let words, !words.isEmpty { Text(words).font(WidgetLook.detail).lineLimit(2).minimumScaleFactor(0.8) }
         }
         .frame(height: item.big == true ? 76 : 40, alignment: .bottomLeading)
         .accessibilityElement(children: .combine)
