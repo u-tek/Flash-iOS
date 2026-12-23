@@ -64,7 +64,6 @@ struct ImageModelRow: View {
     var onGet: () -> Void = {}
     var onDelete: () -> Void = {}
 
-    @State private var finding = false
     @State private var deletions = 0
     private let downloads = DownloadManager.shared
 
@@ -116,77 +115,102 @@ struct ImageModelRow: View {
                     }
                 }
                 Spacer(minLength: 0)
-                state(here)
+                DownloadBadge(id: model.id, name: model.name, isHere: here, problem: $problem,
+                              tick: onUse == nil ? Theme.Palette.textSecondary : isChosen ? Theme.Palette.text : nil,
+                              tickLabel: onUse == nil ? "Downloaded" : "In use") {
+                    try await DiffusionCatalog.download(model)
+                    onGet()
+                }
             }
-            if let download { progress(download) }
+            DownloadLine(id: model.id, problem: $problem)
         }
     }
+}
 
-    @ViewBuilder private func state(_ here: Bool) -> some View {
+/// Where a download is, at the end of its row: a button to get it, how far it is, or a tick.
+struct DownloadBadge: View {
+    let id: String
+    let name: String
+    let isHere: Bool
+    @Binding var problem: String?
+    /// The tick for something that's here (nil: none).
+    var tick: Color? = Theme.Palette.textSecondary
+    var tickLabel = "Downloaded"
+    let get: () async throws -> Void
+    @State private var finding = false
+    private let downloads = DownloadManager.shared
+
+    var body: some View {
         if finding {
             ProgressView()
-        } else if let download {
-            switch download.status {
+        } else if let d = downloads.activeDownload, d.catalogId == id, d.status != .complete {
+            switch d.status {
             case .downloading, .complete: word("\(min(99, Int(downloads.overallProgress * 100)))%")
             case .paused: word("Paused")
             case .failed: word("Stopped")
             }
-        } else if downloads.isQueued(model.id) {
+        } else if downloads.isQueued(id) {
             HStack(spacing: Theme.Space.m) {
                 word("Waiting")
-                Button("Cancel") { downloads.unqueue(model.id) }.font(Theme.Typography.line)
+                Button("Cancel") { downloads.unqueue(id) }.font(Theme.Typography.line)
             }
             .buttonStyle(.borderless)
-        } else if here {
-            if onUse == nil || isChosen {
-                Image(systemName: "checkmark").font(Theme.Typography.rowTitle)
-                    .foregroundStyle(onUse == nil ? Theme.Palette.textSecondary : Theme.Palette.text)
-                    .accessibilityLabel(onUse == nil ? "Downloaded" : "In use")
+        } else if isHere {
+            if let tick {
+                Image(systemName: "checkmark").font(Theme.Typography.rowTitle).foregroundStyle(tick).accessibilityLabel(tickLabel)
             }
         } else {
-            Button { Task { await get() } } label: {
+            Button {
+                Task {
+                    finding = true
+                    problem = nil
+                    do { try await get() } catch { problem = error.localizedDescription }
+                    finding = false
+                }
+            } label: {
                 Image(systemName: "arrow.down.circle").font(.system(size: 24, weight: .light))
                     .foregroundStyle(Theme.Palette.text)
                     .frame(width: 44, height: 44).contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
-            .accessibilityLabel("Download \(model.name)")
+            .accessibilityLabel("Download \(name)")
         }
-    }
-
-    @ViewBuilder private func progress(_ d: DownloadState) -> some View {
-        ProgressLine(value: downloads.overallProgress)
-        if d.status == .failed, let why = d.errorMessage {
-            Text(why).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.danger)
-        }
-        HStack {
-            if d.status == .downloading {
-                Button("Pause") { downloads.pauseDownload() }
-            } else {
-                Button("Resume") {
-                    downloads.resumeDownload()
-                    problem = downloads.error
-                }
-            }
-            Spacer()
-            Button("Cancel", role: .destructive) { downloads.cancelDownload() }
-        }
-        .font(Theme.Typography.line)
-        .buttonStyle(.borderless)
     }
 
     private func word(_ s: String) -> some View {
         Text(s).font(Theme.Typography.meta).monospacedDigit().foregroundStyle(Theme.Palette.textSecondary)
     }
+}
 
-    private func get() async {
-        finding = true
-        defer { finding = false }
-        problem = nil
-        do {
-            try await DiffusionCatalog.download(model)
-            onGet()
-        } catch { problem = error.localizedDescription }
+/// The line, error and buttons under a row while it's downloading.
+struct DownloadLine: View {
+    let id: String
+    @Binding var problem: String?
+    private let downloads = DownloadManager.shared
+
+    var body: some View {
+        if let d = downloads.activeDownload, d.catalogId == id, d.status != .complete {
+            VStack(alignment: .leading, spacing: Theme.Space.s) {
+                ProgressLine(value: downloads.overallProgress)
+                if d.status == .failed, let why = d.errorMessage {
+                    Text(why).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.danger)
+                }
+                HStack {
+                    if d.status == .downloading {
+                        Button("Pause") { downloads.pauseDownload() }
+                    } else {
+                        Button("Resume") {
+                            downloads.resumeDownload()
+                            problem = downloads.error
+                        }
+                    }
+                    Spacer()
+                    Button("Cancel", role: .destructive) { downloads.cancelDownload() }
+                }
+                .font(Theme.Typography.line)
+                .buttonStyle(.borderless)
+            }
+        }
     }
 }
 

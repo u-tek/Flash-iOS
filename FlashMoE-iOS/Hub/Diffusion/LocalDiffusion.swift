@@ -14,6 +14,7 @@ import CoreML
 import CoreGraphics
 import UIKit
 import StableDiffusion
+import HubKit
 
 /// What to make: the studio's controls.
 struct DiffusionRequest {
@@ -28,8 +29,9 @@ struct DiffusionRequest {
     /// Image to image: the picture to start from, and how much to change it (0–1).
     var start: UIImage? = nil
     var strength: Float = 0.7
-    /// Pixels a side, for the models that draw at any size (nil: the model's own).
-    var side: Int? = nil
+    /// For the models that draw any shape (nil: the model's own square).
+    var size: PictureSize? = nil
+    var loras: [PictureLora] = []
     /// Show the picture forming every few steps (costs a little time per preview).
     var previews: Bool = true
 
@@ -77,7 +79,7 @@ final class LocalDiffusion {
         guard !isBusy else { throw DiffusionError("Already making a picture.") }
         isBusy = true
         preview = nil; step = 0; stepCount = request.steps
-        DiagnosticsCenter.shared.doing("drawing", "\(model.name), \(request.side ?? model.side) px, \(request.steps) steps, \(max(1, request.count)) pictures\(request.start == nil ? "" : ", from a photo")")
+        DiagnosticsCenter.shared.doing("drawing", "\(model.name), \(request.size?.text ?? "\(model.side)") px, \(request.steps) steps, \(max(1, request.count)) pictures\(request.start == nil ? "" : ", from a photo")\(request.loras.isEmpty ? "" : ", \(request.loras.count) LoRAs")")
         defer { isBusy = false; status = nil; DiagnosticsCenter.shared.doing("drawing", nil) }
         do { return try await make(model, request) } catch {
             if !(error is CancellationError) { DiagnosticsCenter.shared.recordError("drawing", error.localizedDescription) }
@@ -86,7 +88,7 @@ final class LocalDiffusion {
     }
 
     private func make(_ model: DiffusionModel, _ request: DiffusionRequest) async throws -> [DiffusionResult] {
-        if let pack = model.pack { return try await draw(pack, request, side: request.side ?? model.side) }
+        if let pack = model.pack { return try await draw(pack, request, size: request.size ?? PictureSize(model.side, model.side)) }
 
         var model = model
         model = try await DiffusionCatalog.prepare(model) { s in Task { @MainActor in LocalDiffusion.shared.status = s } }
@@ -141,7 +143,7 @@ final class LocalDiffusion {
     }
 
     /// Z-Image, MOSS-Image and FLUX.2 klein (the engine frees whatever else is loaded).
-    private func draw(_ pack: ComfyPack, _ request: DiffusionRequest, side: Int) async throws -> [DiffusionResult] {
+    private func draw(_ pack: ComfyPack, _ request: DiffusionRequest, size: PictureSize) async throws -> [DiffusionResult] {
         worker.cancelled.set(false)
         let start = request.start?.jpegData(compressionQuality: 0.95)
         var results: [DiffusionResult] = []
@@ -151,9 +153,10 @@ final class LocalDiffusion {
             status = request.count > 1 ? "Picture \(i + 1) of \(request.count)" : nil
             step = 0
             let began = Date()
-            let ask = ComfyPicture(prompt: request.prompt, negative: request.negative.isEmpty ? nil : request.negative,
-                                   size: "\(side)x\(side)", steps: request.steps, guidance: Double(request.guidance),
-                                   seed: Int(seed), start: start, strength: Double(request.strength))
+            let ask = ComfyPicture(prompt: PictureLoras.prompt(request.prompt, with: request.loras), negative: request.negative.isEmpty ? nil : request.negative,
+                                   size: size.name, steps: request.steps, guidance: Double(request.guidance),
+                                   seed: Int(seed), start: start, strength: Double(request.strength), keepsShape: false,
+                                   loras: request.loras.map { .init(file: $0.file, strength: $0.strength) })
             do {
                 let data = try await ComfyHost.shared.picture(pack, ask, stop: { self.worker.cancelled.get() },
                     onStep: { step, count in self.step = step; self.stepCount = count },

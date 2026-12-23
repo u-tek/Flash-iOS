@@ -15,7 +15,8 @@ struct LibraryView: View {
     @Environment(AppRouter.self) private var router
     @State private var kind = 0
     @State private var preview: ArtifactContent?
-    @State private var picture: Attachment?
+    @State private var show: PictureShow?
+    @State private var deleting: Attachment?
 
     private struct ImageItem: Identifiable { let id: UUID; let attachment: Attachment; let chat: UUID; let date: Date }
     private struct CodeItem: Identifiable { let id = UUID(); let language: String; let code: String; let chat: UUID; let title: String; let date: Date }
@@ -58,7 +59,7 @@ struct LibraryView: View {
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: Theme.Space.s)], spacing: Theme.Space.s) {
                                 ForEach(items) { it in
                                     let shape = RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-                                    Button { picture = it.attachment } label: {
+                                    Button { show = PictureShow(items.map(\.attachment), first: it.id) } label: {
                                         AttachmentThumb(attachment: it.attachment, side: 130)
                                             .aspectRatio(1, contentMode: .fit)
                                             .clipShape(shape).contentShape(shape)
@@ -67,10 +68,9 @@ struct LibraryView: View {
                                     .accessibilityLabel(it.attachment.displayName)
                                     .contextMenu {
                                         ShareLink(item: AttachmentStore.url(it.attachment)) { Label("Share", systemImage: "square.and.arrow.up") }
-                                        Button("Save to Photos", systemImage: "square.and.arrow.down") {
-                                            if let img = UIImage(contentsOfFile: AttachmentStore.url(it.attachment).path) { UIImageWriteToSavedPhotosAlbum(img, nil, nil, nil) }
-                                        }
+                                        Button("Save to Photos", systemImage: "square.and.arrow.down") { PictureFiles.saveToPhotos(it.attachment) }
                                         Button("Open chat", systemImage: "bubble.left") { onOpenChat(it.chat) }
+                                        Button("Delete", systemImage: "trash", role: .destructive) { deleting = it.attachment }
                                     }
                                 }
                             }
@@ -116,9 +116,8 @@ struct LibraryView: View {
             .navigationTitle("Files")
             .navigationBarTitleDisplayMode(.inline)
             .sheet(item: $preview) { ArtifactPreviewView(artifact: $0) }
-            .fullScreenCover(item: $picture) { a in
-                if let img = UIImage(contentsOfFile: AttachmentStore.url(a).path) { PictureViewer(image: img) }
-            }
+            .fullScreenCover(item: $show) { PictureViewer($0) }
+            .deletesPicture($deleting) { store.deletePicture($0) }
             .onChange(of: router.librarySection, initial: true) { _, section in
                 if let section { kind = section; router.librarySection = nil }
             }

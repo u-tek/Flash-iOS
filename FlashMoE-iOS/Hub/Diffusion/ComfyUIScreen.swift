@@ -10,6 +10,7 @@ import os
 import ComfyKit
 import ComfyEngine
 import LocalEngines
+import HubKit
 
 // MARK: - Model packs
 
@@ -95,9 +96,9 @@ enum ComfyPacks {
     /// (image to image: the picture is encoded and `strength` of it is redrawn).
     static func workflow(_ p: ComfyPack, prompt: String, width: Int, height: Int, seed: Int,
                          start: String? = nil, strength: Double = 0.6, negative leaveOut: String? = nil,
-                         steps: Int? = nil, guidance: Double? = nil) -> ComfyPrompt {
+                         steps: Int? = nil, guidance: Double? = nil, loras: [ComfyPicture.Lora] = []) -> ComfyPrompt {
         if p.id == "comfy-flux2-klein" {
-            return kleinWorkflow(p, prompt: prompt, width: width, height: height, seed: seed, start: start, steps: steps)
+            return adding(loras, to: kleinWorkflow(p, prompt: prompt, width: width, height: height, seed: seed, start: start, steps: steps))
         }
         let moss = p.id == "comfy-moss-image"
         let unet = p.shards[0].0
@@ -130,7 +131,25 @@ enum ComfyPacks {
                 flow["7"] = k
             }
         }
-        return flow
+        return adding(loras, to: flow)
+    }
+
+    /// Puts LoRAs between the model (node "1") and whatever uses it, one after another.
+    static func adding(_ loras: [ComfyPicture.Lora], to flow: ComfyPrompt) -> ComfyPrompt {
+        guard !loras.isEmpty else { return flow }
+        var out = flow
+        for (id, node) in flow {
+            guard var n = node as? [String: Any], var inputs = n["inputs"] as? [String: Any],
+                  (inputs["model"] as? [Any])?.first as? String == "1" else { continue }
+            inputs["model"] = ["\(100 + loras.count - 1)", 0] as [Any]
+            n["inputs"] = inputs
+            out[id] = n
+        }
+        for (i, l) in loras.enumerated() {
+            out["\(100 + i)"] = ["class_type": "LoraLoaderModelOnly",
+                                 "inputs": ["model": [i == 0 ? "1" : "\(100 + i - 1)", 0] as [Any], "lora_name": l.file, "strength_model": l.strength]]
+        }
+        return out
     }
 
     /// FLUX.2 klein as in ComfyUI's templates: 4 steps of SamplerCustomAdvanced with the
@@ -162,18 +181,14 @@ enum ComfyPacks {
         return flow
     }
 
-    /// "1024x768" → a size the models take (multiples of 64, 512–1024 a side); 768×768 by default,
-    /// which fits the phone's memory with room to spare.
-    static func size(_ text: String?, longest: Int = 1024) -> (Int, Int) {
-        let parts = (text ?? "").lowercased().split(separator: "x").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
-        guard parts.count == 2, parts[0] > 0, parts[1] > 0 else { return (768, 768) }
-        let scale = min(1.0, Double(longest) / Double(max(parts[0], parts[1])))
-        func fit(_ v: Int) -> Int { min(1024, max(512, Int((Double(v) * scale / 64).rounded()) * 64)) }
-        return (fit(parts[0]), fit(parts[1]))
+    /// "1024x768" → a size the models take, with no more pixels than 1024×1024; 768×768 by
+    /// default, which fits the phone's memory with room to spare.
+    static func size(_ text: String?) -> PictureSize {
+        text.flatMap { PictureSize($0) }.map { PictureSize.allowed($0) } ?? PictureSize(768, 768)
     }
 
     /// Folders ComfyUI lists models from, besides its own models/ folder.
-    static func installedRoots() -> [URL] { all.filter(isInstalled).map(\.folder) }
+    static func installedRoots() -> [URL] { all.filter(isInstalled).map(\.folder) + PictureLoras.folders() }
 
     /// The download: every file of the pack, each from its own URL.
     static func entry(for p: ComfyPack) async throws -> CatalogEntry {
@@ -215,6 +230,11 @@ struct ComfyPicture {
     /// The picture to change (any format), and how much of it to redraw.
     var start: Data? = nil
     var strength = 0.6
+    /// The result has the start picture's shape, at about `size` (else exactly `size`).
+    var keepsShape = true
+    var loras: [Lora] = []
+
+    struct Lora: Equatable { var file: String; var strength: Double }
 }
 
 extension OnDeviceRuntimes {
@@ -283,6 +303,8 @@ final class ComfyHost {
             }
         }
         EngineNodes.register(on: s.registry)
+        // second copies of the app's own pictures, from before they were cleaned up as they're made
+        try? FileManager.default.removeItem(at: Self.dataRoot.appendingPathComponent("output/chat"))
         do { _ = try s.start(host: "127.0.0.1", port: 8188) } catch { _ = try s.start(host: "127.0.0.1", port: 0) }
         server = s
         return s.url
@@ -310,35 +332,30 @@ final class ComfyHost {
 
         _ = try await ensureRunning()
         guard let s = server else { throw DiffusionError("The picture engine didn't start.") }
-        var (w, h) = ComfyPacks.size(ask.size)
+        var size = ComfyPacks.size(ask.size)
         var startName: String?
         if let start = ask.start {
             // the picture to change, at a size the model takes, into ComfyUI's input folder
             guard let img = UIImage(data: start), img.size.width > 0, img.size.height > 0 else {
                 throw DiffusionError("That picture couldn't be read.")
             }
-            let longest = ask.size == nil ? 1024 : max(w, h, 768)
-            (w, h) = ComfyPacks.size("\(Int(img.size.width * img.scale))x\(Int(img.size.height * img.scale))", longest: longest)
-            let format = UIGraphicsImageRendererFormat()
-            format.scale = 1
-            let size = CGSize(width: w, height: h)
-            let k = max(size.width / img.size.width, size.height / img.size.height)   // fills it, in proportion
-            let drawn = CGSize(width: img.size.width * k, height: img.size.height * k)
-            let resized = UIGraphicsImageRenderer(size: size, format: format).image { _ in
-                img.draw(in: CGRect(x: (size.width - drawn.width) / 2, y: (size.height - drawn.height) / 2,
-                                    width: drawn.width, height: drawn.height))
-            }
+            let side = ask.size == nil ? 896 : Int(Double(size.width * size.height).squareRoot())
+            let own = PictureSize.fitting(width: img.size.width, height: img.size.height, side: side)
+            if ask.keepsShape { size = own }
+            // a model that follows edits looks at the whole picture; the others draw over it
+            let png = pack.followsEdits ? img.filling(own) : img.filling(size)
             let name = "chat-\(UUID().uuidString).png"
             try FileManager.default.createDirectory(at: s.files.input, withIntermediateDirectories: true)
-            guard let png = resized.pngData() else { throw DiffusionError("That picture couldn't be read.") }
+            guard let png else { throw DiffusionError("That picture couldn't be read.") }
             try png.write(to: s.files.input.appendingPathComponent(name))
             startName = name
         }
         defer { if let startName { try? FileManager.default.removeItem(at: s.files.input.appendingPathComponent(startName)) } }
         if stop() { throw CancellationError() }
-        let flow = ComfyPacks.workflow(pack, prompt: ask.prompt, width: w, height: h,
+        let flow = ComfyPacks.workflow(pack, prompt: ask.prompt, width: size.width, height: size.height,
                                        seed: ask.seed ?? Int.random(in: 0..<1_000_000_000), start: startName,
-                                       strength: ask.strength, negative: ask.negative, steps: ask.steps, guidance: ask.guidance)
+                                       strength: ask.strength, negative: ask.negative, steps: ask.steps, guidance: ask.guidance,
+                                       loras: ask.loras)
         let id: String
         switch s.enqueue(prompt: flow) {
         case .success(let i): id = i
@@ -361,7 +378,9 @@ final class ComfyHost {
               let name = img["filename"] as? String else { throw DiffusionError("\(pack.name) returned no picture.") }
         var file = Self.dataRoot.appendingPathComponent("output")
         if let sub = img["subfolder"] as? String, !sub.isEmpty { file.appendPathComponent(sub) }
-        return try Data(contentsOf: file.appendingPathComponent(name))
+        file.appendPathComponent(name)
+        defer { try? FileManager.default.removeItem(at: file) }   // the app keeps its own copy
+        return try Data(contentsOf: file)
     }
 
     /// The error ComfyUI recorded for a failed run, in a sentence.
@@ -376,6 +395,20 @@ final class ComfyHost {
         var r = URLRequest(url: base.appendingPathComponent("api/system_stats"))
         r.timeoutInterval = 2
         return ((try? await URLSession.shared.data(for: r))?.1 as? HTTPURLResponse)?.statusCode == 200
+    }
+}
+
+private extension UIImage {
+    /// A PNG of this size, filled in proportion.
+    func filling(_ size: PictureSize) -> Data? {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let box = CGSize(width: size.width, height: size.height)
+        let k = max(box.width / self.size.width, box.height / self.size.height)
+        let drawn = CGSize(width: self.size.width * k, height: self.size.height * k)
+        return UIGraphicsImageRenderer(size: box, format: format).pngData { _ in
+            draw(in: CGRect(x: (box.width - drawn.width) / 2, y: (box.height - drawn.height) / 2, width: drawn.width, height: drawn.height))
+        }
     }
 }
 

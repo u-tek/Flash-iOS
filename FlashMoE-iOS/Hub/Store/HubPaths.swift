@@ -74,6 +74,8 @@ enum AttachmentStore {
                           displayName: displayName ?? "\(kind(for: mimeType) == .image ? "Image" : "File").\(ext)", byteCount: data.count)
     }
 
+    static func remove(_ a: Attachment) { try? FileManager.default.removeItem(at: url(a)) }
+
     static func importFile(at src: URL) -> Attachment? {
         let scoped = src.startAccessingSecurityScopedResource()
         defer { if scoped { src.stopAccessingSecurityScopedResource() } }

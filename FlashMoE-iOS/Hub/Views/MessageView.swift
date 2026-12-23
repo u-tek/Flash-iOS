@@ -342,30 +342,26 @@ struct AttachmentChip: View {
 
 struct GeneratedImageView: View {
     let attachment: Attachment
-    @State private var showFull = false
+    @Environment(ConversationStore.self) private var store
+    @State private var show: PictureShow?
+    @State private var deleting: Attachment?
 
     var body: some View {
-        if let img = UIImage(contentsOfFile: AttachmentStore.url(attachment).path) {
+        if let img = PictureFiles.image(attachment) {
             Image(uiImage: img).resizable().scaledToFit()
                 .frame(maxWidth: Theme.Size.chatPicture, maxHeight: Theme.Size.chatPicture, alignment: .leading)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous))
-                .onTapGesture { showFull = true }
+                .onTapGesture { show = PictureShow(attachment) }
                 .contextMenu {
                     ShareLink(item: Image(uiImage: img), preview: SharePreview("Image", image: Image(uiImage: img)))
                     Button("Save to Photos", systemImage: "square.and.arrow.down") {
                         UIImageWriteToSavedPhotosAlbum(img, nil, nil, nil)
                     }
                     Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.image = img }
+                    Button("Delete", systemImage: "trash", role: .destructive) { deleting = attachment }
                 }
-                .fullScreenCover(isPresented: $showFull) {
-                    ZStack(alignment: .topTrailing) {
-                        Color.black.ignoresSafeArea()
-                        Image(uiImage: img).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity)
-                        Button { showFull = false } label: {
-                            Image(systemName: "xmark.circle.fill").font(.title).foregroundStyle(.white.opacity(0.8)).padding()
-                        }
-                    }
-                }
+                .deletesPicture($deleting) { store.deletePicture($0) }
+                .fullScreenCover(item: $show) { PictureViewer($0) }
         } else {
             AttachmentChip(attachment: attachment)
         }

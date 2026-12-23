@@ -1,0 +1,249 @@
+/*
+ * PictureViewer.swift — pictures on their own, full screen: pinch or double-tap to zoom, drag
+ * to look around, swipe for the next one, tap to hide the bar. Share, save and delete are in
+ * the bar. Create, Files and chats all open this one.
+ */
+
+import SwiftUI
+import UIKit
+import HubKit
+
+/// What to open the viewer on: the pictures it can swipe through, and the first to show.
+struct PictureShow: Identifiable {
+    let id = UUID()
+    var pictures: [Attachment]
+    var first: UUID
+
+    init(_ pictures: [Attachment], first: UUID) { self.pictures = pictures; self.first = first }
+    init(_ picture: Attachment) { self.init([picture], first: picture.id) }
+}
+
+struct PictureViewer: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(ConversationStore.self) private var store
+    @State private var pictures: [Attachment]
+    @State private var current: UUID?
+    @State private var zoomed = false
+    @State private var bare = false
+    @State private var saved: UUID?
+    @State private var deleting: Attachment?
+
+    init(_ show: PictureShow) {
+        _pictures = State(initialValue: show.pictures)
+        _current = State(initialValue: show.first)
+    }
+
+    private var picture: Attachment? { pictures.first { $0.id == current } ?? pictures.first }
+
+    var body: some View {
+        NavigationStack {
+            GeometryReader { g in
+                ScrollView(.horizontal) {
+                    LazyHStack(spacing: 0) {
+                        ForEach(pictures) { a in
+                            ZoomablePicture(file: AttachmentStore.url(a), isCurrent: a.id == picture?.id, zoomed: $zoomed) {
+                                withAnimation(Theme.Motion.quick) { bare.toggle() }
+                            }
+                            .frame(width: g.size.width, height: g.size.height)
+                            .accessibilityLabel(a.displayName)
+                        }
+                    }
+                    .scrollTargetLayout()
+                }
+                .scrollTargetBehavior(.paging)
+                .scrollPosition(id: $current)
+                .scrollIndicators(.hidden)
+                .scrollDisabled(zoomed || pictures.count < 2)
+            }
+            .ignoresSafeArea()
+            .background(Color.black.ignoresSafeArea())
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Close")
+                }
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    if let a = picture {
+                        ShareLink(item: AttachmentStore.url(a))
+                        Button { PictureFiles.saveToPhotos(a); saved = a.id } label: {
+                            Image(systemName: saved == a.id ? "checkmark" : "square.and.arrow.down")
+                        }
+                        .accessibilityLabel(saved == a.id ? "Saved" : "Save to Photos")
+                        Button { deleting = a } label: { Image(systemName: "trash") }.accessibilityLabel("Delete")
+                    }
+                }
+            }
+            .toolbar(bare ? .hidden : .visible, for: .navigationBar)
+            .deletesPicture($deleting, delete: remove)
+        }
+        .statusBarHidden(bare)
+        .preferredColorScheme(.dark)
+    }
+
+    /// Shows the next picture, or closes after the last one.
+    private func remove(_ a: Attachment) {
+        guard let i = pictures.firstIndex(where: { $0.id == a.id }) else { return }
+        let next = pictures.indices.contains(i + 1) ? pictures[i + 1].id : i > 0 ? pictures[i - 1].id : nil
+        store.deletePicture(a)
+        guard let next else { dismiss(); return }
+        zoomed = false
+        withAnimation(Theme.Motion.quick) {
+            pictures.remove(at: i)
+            current = next
+        }
+    }
+}
+
+extension View {
+    /// Asks before a picture is deleted.
+    func deletesPicture(_ asked: Binding<Attachment?>, delete: @escaping (Attachment) -> Void) -> some View {
+        alert("Delete this picture?", isPresented: Binding(get: { asked.wrappedValue != nil }, set: { if !$0 { asked.wrappedValue = nil } }),
+              presenting: asked.wrappedValue) { a in
+            Button("Delete", role: .destructive) { delete(a) }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+}
+
+enum PictureFiles {
+    static func image(_ a: Attachment) -> UIImage? { UIImage(contentsOfFile: AttachmentStore.url(a).path) }
+
+    static func saveToPhotos(_ a: Attachment) {
+        if let img = image(a) { UIImageWriteToSavedPhotosAlbum(img, nil, nil, nil) }
+    }
+}
+
+extension ConversationStore {
+    /// Takes a picture out of the chats that show it, and its file off the phone. In Create's own
+    /// chat the request goes too, once none of its pictures are left.
+    func deletePicture(_ a: Attachment) {
+        func shows(_ p: ContentPart) -> Bool {
+            switch p {
+            case .generatedImage(let x), .attachment(let x): return x.id == a.id
+            default: return false
+            }
+        }
+        for c in conversations where c.messages.contains(where: { $0.parts.contains(where: shows) }) {
+            update(c.id, touch: false) { c in
+                for i in c.messages.indices.reversed() where c.messages[i].parts.contains(where: shows) {
+                    c.messages[i].parts.removeAll(where: shows)
+                    guard c.messages[i].parts.isEmpty else { continue }
+                    if c.isPictureStudio {
+                        c.messages.remove(at: i)
+                        if i > 0, c.messages[i - 1].role == .user { c.messages.remove(at: i - 1) }
+                    } else {
+                        c.messages[i].parts = [.text("Picture deleted")]
+                    }
+                }
+            }
+        }
+        AttachmentStore.remove(a)
+        flush()
+    }
+}
+
+extension Conversation {
+    static let pictureStudio = "Image Studio"
+    /// The chat Create keeps its pictures in.
+    var isPictureStudio: Bool { title == Self.pictureStudio && !toolsEnabled }
+}
+
+// MARK: - Zoom
+
+/// One picture that zooms like in Photos.
+private struct ZoomablePicture: UIViewRepresentable {
+    let file: URL
+    let isCurrent: Bool
+    @Binding var zoomed: Bool
+    let onTap: () -> Void
+
+    func makeUIView(context: Context) -> ZoomView {
+        let v = ZoomView()
+        v.load(file)
+        return v
+    }
+
+    func updateUIView(_ v: ZoomView, context: Context) {
+        v.onTap = onTap
+        v.onZoom = { z in
+            guard isCurrent, zoomed != z else { return }
+            Task { @MainActor in zoomed = z }   // not while the view is being laid out
+        }
+        if !isCurrent { v.reset() }
+    }
+}
+
+final class ZoomView: UIScrollView, UIScrollViewDelegate {
+    private let picture = UIImageView()
+    private var laidOut = CGSize.zero
+    var onZoom: (Bool) -> Void = { _ in }
+    var onTap: () -> Void = {}
+
+    init() {
+        super.init(frame: .zero)
+        delegate = self
+        minimumZoomScale = 1
+        maximumZoomScale = 6
+        showsVerticalScrollIndicator = false
+        showsHorizontalScrollIndicator = false
+        contentInsetAdjustmentBehavior = .never
+        decelerationRate = .fast
+        picture.contentMode = .scaleAspectFit
+        addSubview(picture)
+        let two = UITapGestureRecognizer(target: self, action: #selector(tappedTwice))
+        two.numberOfTapsRequired = 2
+        let one = UITapGestureRecognizer(target: self, action: #selector(tappedOnce))
+        one.require(toFail: two)
+        addGestureRecognizer(two)
+        addGestureRecognizer(one)
+    }
+
+    required init?(coder: NSCoder) { fatalError("not in a storyboard") }
+
+    func load(_ file: URL) {
+        Task { [weak self] in
+            let img = await Task.detached(priority: .userInitiated) { UIImage(contentsOfFile: file.path)?.preparingForDisplay() }.value
+            guard let self else { return }
+            picture.image = img
+            laidOut = .zero
+            setNeedsLayout()
+        }
+    }
+
+    func reset() { if zoomScale != 1 { zoomScale = 1 } }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard let size = picture.image?.size, size.width > 0, size.height > 0, bounds.width > 0, bounds.height > 0 else { return }
+        if laidOut != bounds.size {   // new, turned or unfolded: whole again
+            laidOut = bounds.size
+            zoomScale = 1
+            let k = min(bounds.width / size.width, bounds.height / size.height)
+            picture.frame = CGRect(x: 0, y: 0, width: size.width * k, height: size.height * k)
+            contentSize = picture.frame.size
+            centre()
+        }
+    }
+
+    /// Keeps a picture smaller than the screen in the middle of it.
+    private func centre() {
+        let x = max(0, (bounds.width - contentSize.width) / 2), y = max(0, (bounds.height - contentSize.height) / 2)
+        let inset = UIEdgeInsets(top: y, left: x, bottom: y, right: x)
+        if contentInset != inset { contentInset = inset }
+    }
+
+    func viewForZooming(in scrollView: UIScrollView) -> UIView? { picture }
+
+    func scrollViewDidZoom(_ scrollView: UIScrollView) {
+        centre()
+        onZoom(zoomScale > 1.01)
+    }
+
+    @objc private func tappedOnce() { onTap() }
+
+    @objc private func tappedTwice(_ tap: UITapGestureRecognizer) {
+        if zoomScale > 1.01 { setZoomScale(1, animated: true); return }
+        let at = tap.location(in: picture), k: CGFloat = 2.5
+        let size = CGSize(width: bounds.width / k, height: bounds.height / k)
+        zoom(to: CGRect(x: at.x - size.width / 2, y: at.y - size.height / 2, width: size.width, height: size.height), animated: true)
+    }
+}

@@ -66,6 +66,14 @@ enum UIDemo {
     /// The picture model that's on the phone.
     static let imageModel = ComfyPacks.listed[0].model
 
+    /// LoRAs for it, and what a search finds.
+    static let loras = [PictureLora(id: "lora-1", name: "Pixel art style", file: "a", pack: imageModel.id, picture: "1", strength: 0.8, isOn: true, fits: true),
+                        PictureLora(id: "lora-2", name: "Realism", file: "b", pack: imageModel.id, picture: "3", fits: true)]
+    static let loraListings = [LoraListing(id: "tarn59/pixel_art_style_lora_z_image_turbo", downloads: 28_023, picture: "1", files: ["a"]),
+                               LoraListing(id: "renderartist/Technically-Color-Z-Image-Turbo", downloads: 9_468, picture: "2", files: ["a"]),
+                               LoraListing(id: "suayptalha/Z-Image-Turbo-Realism-LoRA", downloads: 14_744, picture: "3", files: ["a"]),
+                               LoraListing(id: "ostris/z_image_turbo_childrens_drawings", downloads: 7_310, picture: "0", files: ["a", "b"])]
+
     /// Models on the phone, for the picker.
     static let localModels = [
         LocalModel(name: "Qwen4 35B A3B", path: "/demo/Qwen4-35B-A3B", sizeBytes: 21_000_000_000, hasTiered: false, has4bit: true, has2bit: false),
@@ -123,10 +131,10 @@ enum UIDemo {
             }
         case "library": router.open(.library)
         case "files": router.open(.files)
-        case "create", "options", "imagemodels": router.open(.create)
+        case "create", "create-wide", "options", "imagemodels", "loras", "viewer": router.open(.create)
         case "making":
             router.open(.create)
-            LocalDiffusion.shared.demo(step: 5, of: 8, picture(1))
+            LocalDiffusion.shared.demo(step: 5, of: 8, picture(1, .classicTall))
         case "widgets", "widget":
             let docs = widgets(changed: scene == "widget")
             WidgetShelf.shared.demo(docs, widgetValues())
@@ -298,9 +306,10 @@ enum UIDemo {
 
     /// The "Image Studio" chat with four drawn landscapes.
     @MainActor private static func pictures() -> Conversation {
-        var c = Conversation(title: "Image Studio", toolsEnabled: false)
+        var c = Conversation(title: Conversation.pictureStudio, toolsEnabled: false)
+        let shapes: [PictureShape] = [.square, .classicTall, .phone, scene == "create-wide" ? .screen : .tall]
         for (i, prompt) in ["Moonlit forest", "Desert at noon", "Quiet green lake", "Misty mountains at dawn"].enumerated() {
-            guard let data = picture(3 - i).pngData(), let a = AttachmentStore.save(data, mimeType: "image/png", displayName: "Picture") else { continue }
+            guard let data = picture(3 - i, shapes[i]).pngData(), let a = AttachmentStore.save(data, mimeType: "image/png", displayName: "Picture") else { continue }
             c.messages.append(.user(prompt))
             c.messages.append(Message(role: .assistant, parts: [.generatedImage(a)], modelLabel: "Z-Image Turbo · 8 steps · guidance 1.0 · seed 7 · 41 s"))
         }
@@ -309,27 +318,27 @@ enum UIDemo {
     }
 
     /// A simple landscape: sky, sun and three ridges.
-    @MainActor static func picture(_ n: Int) -> UIImage {
+    @MainActor static func picture(_ n: Int, _ shape: PictureShape = .square) -> UIImage {
         let palettes: [[Int]] = [[0x1F3B63, 0xF0A878, 0x5C7FA8, 0x35516F, 0x14202E], [0x4E8C86, 0xCFE3C4, 0x6FA79C, 0x3F7A74, 0x1E4746],
                                  [0x2D77B8, 0xF6D9A5, 0xE4A95C, 0xC6783A, 0x8A4A24], [0x0A1226, 0x3C5A78, 0x24405A, 0x16293C, 0x070D16]]
         let p = palettes[n % palettes.count].map { UIColor(red: CGFloat($0 >> 16 & 255) / 255, green: CGFloat($0 >> 8 & 255) / 255, blue: CGFloat($0 & 255) / 255, alpha: 1) }
-        let side: CGFloat = 512
+        let size = CGSize(width: shape.size(512).width, height: shape.size(512).height), side = size.height
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
-        return UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { ctx in
+        return UIGraphicsImageRenderer(size: size, format: format).image { ctx in
             let g = CGGradient(colorsSpace: nil, colors: [p[0].cgColor, p[1].cgColor] as CFArray, locations: nil)!
             ctx.cgContext.drawLinearGradient(g, start: .zero, end: CGPoint(x: 0, y: side * 0.65), options: .drawsAfterEndLocation)
             UIColor(white: 1, alpha: 0.85).setFill()
-            ctx.cgContext.fillEllipse(in: CGRect(x: side * 0.6, y: side * 0.3, width: 46, height: 46))
+            ctx.cgContext.fillEllipse(in: CGRect(x: size.width * 0.6, y: side * 0.3, width: 46, height: 46))
             for r in 0..<3 {
                 let path = UIBezierPath()
                 path.move(to: CGPoint(x: 0, y: side))
-                for x in stride(from: CGFloat(0), through: side, by: 8) {
+                for x in stride(from: CGFloat(0), through: size.width + 8, by: 8) {
                     let k = Double(x / side)
                     let y = 0.55 + 0.15 * Double(r) + 0.05 * sin(k * 9 + Double(r * 2 + n)) + 0.025 * sin(k * 23 + Double(n * 3 + r))
                     path.addLine(to: CGPoint(x: x, y: side * CGFloat(y)))
                 }
-                path.addLine(to: CGPoint(x: side, y: side))
+                path.addLine(to: CGPoint(x: size.width + 8, y: side))
                 p[2 + r].setFill()
                 path.fill()
             }
