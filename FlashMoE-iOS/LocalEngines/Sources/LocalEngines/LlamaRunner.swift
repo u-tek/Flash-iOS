@@ -447,6 +447,7 @@ public actor LlamaRunner {
         var taken = 4.0   // guesses taken a pass, lately
         var scores: [LocalTokenScore] = []
         let start = Date()
+        var pace = WritingPace()
 
         /// Writes out the token just picked.
         func write(_ tok: llama_token) {
@@ -456,6 +457,7 @@ public actor LlamaRunner {
                let s = score(tok, next: &next, vocab: vocab) { scores.append(s) }
             emit(tok, vocab: vocab, pending: &pending, out: out)
             generated += 1
+            if let p = pace.progress(generated) { onEvent(p) }
         }
 
         var tok: llama_token = 0
@@ -830,6 +832,7 @@ public actor LlamaRunner {
         var generated = 0
         var scores: [LocalTokenScore] = []
         let start = Date()
+        var pace = WritingPace()
         while generated < options.maxTokens, Int(nPast) < nCtx - 1, !Task.isCancelled {
             let tok = pick(&next, row: -1, ctx: ctx, vocab: vocab)
             if llama_vocab_is_eog(vocab, tok) { break }
@@ -837,6 +840,7 @@ public actor LlamaRunner {
             if options.scores, out.inkling == nil || (out.isAnswering && !isControl(tok, vocab)), let s = score(tok, next: &next, vocab: vocab) { scores.append(s) }
             emit(tok, vocab: vocab, pending: &pending, out: out)
             generated += 1
+            if let p = pace.progress(generated) { out.onEvent(p) }
             LocalEngineHooks.pausePoint()
             batch.n_tokens = 1
             batch.token[0] = tok

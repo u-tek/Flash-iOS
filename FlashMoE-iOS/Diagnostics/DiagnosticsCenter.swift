@@ -455,15 +455,19 @@ final class DiagnosticsCenter: @unchecked Sendable {
     private func startSampler() {
         let t = DispatchSource.makeTimerSource(queue: queue)
         t.schedule(deadline: .now(), repeating: .milliseconds(250))
-        var last = MemorySample(), tick = 0
+        var last = MemorySample(), tick = 0, high = 0.0
         t.setEventHandler { [weak self] in
             guard let self else { return }
             let m = Self.snapshot()
             // written here and not on the main thread, which can be busy when it matters
             let busy = self.isBusy
-            let moved = abs(m.footprintMB - last.footprintMB)
-            if moved >= 200 || (m.availableMB < 1200 && moved >= 50) || (busy && m.date.timeIntervalSince(last.date) >= 5) {
+            let moved = abs(m.footprintMB - last.footprintMB), since = m.date.timeIntervalSince(last.date)
+            // a picture's memory goes up and down all the time: only new heights right away
+            if !busy { high = 0 }
+            let higher = moved >= (busy ? 100 : 200) && m.footprintMB >= high + 100
+            if higher || (m.availableMB < 1200 && moved >= 50) || (moved >= 200 && since >= 5) || (busy && since >= 10) {
                 last = m
+                high = max(high, m.footprintMB)
                 self.trace("memory")
             }
             tick += 1

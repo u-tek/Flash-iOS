@@ -92,28 +92,26 @@ final class LocalModelProvider: ChatProvider, @unchecked Sendable {
         var reply = ""
         var scores: [TokenScore] = []
         var startedInThink = false
-        let start = Date()
+        private var thinks = false
+        /// When the first words came: loading and reading aren't writing.
+        private var began: Date?
+        private let counts: Bool
 
-        init(_ c: AsyncThrowingStream<ChatEvent, Error>.Continuation) { continuation = c }
+        init(_ c: AsyncThrowingStream<ChatEvent, Error>.Continuation, counts: Bool) { continuation = c; self.counts = counts }
 
         func handle(_ ev: LocalEvent) {
             switch ev {
             case .text(let s):
+                thinks = false
                 for e in splitter.feed(s) { pass(e) }
-                chunks += 1
-                if Date().timeIntervalSince(lastSpeed) > 0.5 {
-                    let secs = Date().timeIntervalSince(start)
-                    if secs > 0 { continuation.yield(.speed(Double(chunks) / secs)) }
-                    ModelActivity.generating(thinking: splitter.inThink, tokens: chunks, tokensPerSecond: secs > 0 ? Double(chunks) / secs : 0)
-                    lastSpeed = Date()
-                }
+                counted()
             case .reasoning(let s):
+                thinks = true
                 continuation.yield(.reasoning(s))
-                chunks += 1
-                if Date().timeIntervalSince(lastSpeed) > 0.5 {
-                    ModelActivity.generating(thinking: true, tokens: chunks, tokensPerSecond: 0)
-                    lastSpeed = Date()
-                }
+                counted()
+            case .progress(let n, let perSecond):
+                if perSecond > 0 { continuation.yield(.speed(perSecond)) }
+                ModelActivity.generating(thinking: thinks || splitter.inThink, tokens: n, tokensPerSecond: perSecond)
             case .toolCall(let c):
                 calledTools = true
                 continuation.yield(.toolCall(ToolCall(id: c.id ?? "call_\(UUID().uuidString.prefix(8))", name: c.name, argumentsJSON: c.argumentsJSON)))
@@ -122,6 +120,20 @@ final class LocalModelProvider: ChatProvider, @unchecked Sendable {
             case .scores(let list):
                 scores = list.map { s in TokenScore(s.text, s.probability, rivals: s.rivals.map { .init($0.text, $0.probability) }) }
             }
+        }
+
+        /// For the engine that doesn't count its tokens while writing: about one a piece.
+        private func counted() {
+            guard counts else { return }
+            chunks += 1
+            let first = began ?? Date()
+            began = first
+            let secs = Date().timeIntervalSince(first)
+            guard Date().timeIntervalSince(lastSpeed) > 0.5 else { return }
+            lastSpeed = Date()
+            let perSecond = chunks > 1 && secs > 0 ? Double(chunks - 1) / secs : 0
+            if perSecond > 0 { continuation.yield(.speed(perSecond)) }
+            ModelActivity.generating(thinking: thinks || splitter.inThink, tokens: chunks, tokensPerSecond: perSecond)
         }
 
         private func pass(_ e: ChatEvent) {
@@ -158,7 +170,7 @@ final class LocalModelProvider: ChatProvider, @unchecked Sendable {
         let thinking = request.reasoning != .off
         let options = LocalOptions(maxTokens: maxTokens, temperature: request.temperature.map { Float($0) },
                                    contextTokens: contextTokens, scores: HubSettings.showDoubt, thinking: thinking)
-        let collector = Collector(continuation)
+        let collector = Collector(continuation, counts: model.engine != .gguf)
         if model.engine == .mlx {
             collector.startedInThink = Self.templateOpensThink(model.path, thinking: thinking)
             collector.splitter = ThinkSplitter(startInside: collector.startedInThink)

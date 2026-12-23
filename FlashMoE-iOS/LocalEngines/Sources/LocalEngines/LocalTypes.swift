@@ -76,10 +76,26 @@ public enum LocalEvent: Sendable {
     case text(String)
     case reasoning(String)
     case toolCall(LocalToolCall)
+    /// Twice a second while it writes: tokens so far, and how many a second since the first.
+    case progress(tokens: Int, perSecond: Double)
     /// At the end: prompt and reply token counts and decoding speed.
     case stats(promptTokens: Int, generatedTokens: Int, tokensPerSecond: Double)
     /// At the end, when asked for: every token of the reply with its certainty.
     case scores([LocalTokenScore])
+}
+
+/// When it's time for the next `.progress`.
+struct WritingPace {
+    private let start = Date()
+    private var told = Date()
+
+    /// Nil: not yet.
+    mutating func progress(_ tokens: Int) -> LocalEvent? {
+        let now = Date()
+        guard now.timeIntervalSince(told) >= 0.5 else { return nil }
+        told = now
+        return .progress(tokens: tokens, perSecond: Double(tokens) / now.timeIntervalSince(start))
+    }
 }
 
 public struct LocalEngineError: Error, LocalizedError, Sendable {

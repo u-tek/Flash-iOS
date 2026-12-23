@@ -60,7 +60,9 @@ enum UIDemo {
     // MARK: scenes
 
     /// The chat whose reply is "in progress" in the loading, reading, thinking and writing scenes.
-    private(set) static var busyChat: UUID?
+    static var busyChat: UUID?
+    /// Opens a site's window (the chat's, once it's there).
+    @MainActor static var siteToOpen: ((Site) -> Void)?
     static func isStreaming(_ chat: UUID) -> Bool { isOn && chat == busyChat }
 
     /// The picture model that's on the phone.
@@ -83,6 +85,7 @@ enum UIDemo {
     /// Opens the screen CI asked for.
     @MainActor static func open(_ scene: String, _ router: AppRouter, _ store: ConversationStore) {
         if inboxScenes.contains(scene) { store.showOnly(inboxChats()); router.open(.library); return }
+        if siteScenes.contains(scene) { openSite(scene, router, store); return }
         switch scene {
         case "thread":
             if let id = router.demoChat { router.open(.chat(id)) }

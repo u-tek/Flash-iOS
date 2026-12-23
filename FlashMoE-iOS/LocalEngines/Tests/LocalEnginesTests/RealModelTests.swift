@@ -37,6 +37,7 @@ final class Collected: @unchecked Sendable {
     private(set) var promptTokens = 0
     private(set) var generated = 0
     private(set) var scores: [LocalTokenScore] = []
+    private(set) var progress: [(tokens: Int, perSecond: Double)] = []
 
     func add(_ e: LocalEvent) {
         lock.lock(); defer { lock.unlock() }
@@ -46,6 +47,7 @@ final class Collected: @unchecked Sendable {
         case .toolCall(let c): calls.append(c)
         case .stats(let p, let g, let tps): promptTokens = p; generated = g; tokensPerSecond = tps
         case .scores(let s): scores = s
+        case .progress(let n, let perSecond): progress.append((n, perSecond))
         }
     }
 

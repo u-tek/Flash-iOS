@@ -119,7 +119,7 @@ struct HubChatView: View {
         .fullScreenCover(item: $openSite) { s in SiteWindow(id: s.id) { openSite = nil } }
         .onChange(of: shelf.site(of: conversationId)?.at) { _, at in
             // made just now: it opens by itself where it doesn't cover the chat
-            if room, isActive, at != nil, let s = shelf.site(of: conversationId) { ask.site = s.id }
+            if room, isActive, at != nil, UIDemo.scene != "site-chat", let s = shelf.site(of: conversationId) { ask.site = s.id }
         }
         .sheet(isPresented: $showCompare) { CompareView(conversationId: conversationId, initialPrompt: ask.text) }
         .sheet(isPresented: $showSystemPrompt) { SystemPromptSheet(conversationId: conversationId) }
@@ -138,6 +138,7 @@ struct HubChatView: View {
             store.opened(conversationId)
             Tonight.shared.seen(chat: conversationId)
             if WidgetShelf.shared.talks == conversationId { WidgetShelf.shared.talks = nil; voiceMode = true }
+            if UIDemo.isOn { UIDemo.siteToOpen = { s in if room { ask.site = s.id } else { openSite = s } } }
         }
         .onDisappear { store.closed(conversationId) }
     }

@@ -11,7 +11,7 @@ struct SiteWindow: View {
     let id: UUID
     let close: () -> Void
     @State private var shelf = SiteShelf.shared
-    @State private var showsCode = false
+    @State private var showsCode: Bool
     @State private var file: String?
     @State private var activity: ArtifactActivity
     @State private var bridge: ArtifactBridge
@@ -22,6 +22,7 @@ struct SiteWindow: View {
         let a = ArtifactActivity()
         _activity = State(initialValue: a)
         _bridge = State(initialValue: ArtifactBridge(storageKey: "site-\(id.uuidString)", activity: a))
+        _showsCode = State(initialValue: UIDemo.scene == "site-code")
     }
 
     private var site: Site? { shelf.site(id) }

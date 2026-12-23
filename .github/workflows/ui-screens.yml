@@ -151,22 +151,22 @@ jobs:
         if: matrix.name == 'duo'
         run: >-
           bash tools/ci/shots.sh wide dark -wide-dark app/FlashMoE.app ${{ github.event.inputs.scenes ||
-          'start start-colour start-model start-bring arriving home sending choices research resume dictate dictate-chat menu plus plus-chat model picks pick thread writing waiting answer facts source report tonight bedside morning yours library inbox swipe snooze boxes snoozed done undone create widgets widget imagemodels files settings context models diagnostics spending voice voice-text unfold' }}
+          'start start-colour start-model start-bring arriving home sending choices research resume dictate dictate-chat menu plus plus-chat model picks pick thread writing waiting answer facts source report tonight bedside morning yours library inbox swipe snooze boxes snoozed done undone create widgets widget imagemodels files settings context models diagnostics spending voice voice-text site site-chat site-making site-code unfold' }}
       - name: The Duo's inner screen
         if: matrix.name == 'duo' && !cancelled()
         run: >-
           bash tools/ci/shots.sh pad dark -open-dark app/FlashMoE.app ${{ github.event.inputs.scenes ||
-          'start start-colour start-model start-bring arriving home sending choices resume dictate dictate-chat plus model picks pick thread writing waiting answer facts source sources nosources report tonight bedside morning yours library inbox swipe snooze boxes snoozed done undone create widgets widget imagemodels files settings context models diagnostics spending voice voice-text unfold' }}
+          'start start-colour start-model start-bring arriving home sending choices resume dictate dictate-chat plus model picks pick thread writing waiting answer facts source sources nosources report tonight bedside morning yours library inbox swipe snooze boxes snoozed done undone create widgets widget imagemodels files settings context models diagnostics spending voice voice-text site site-chat site-making site-code unfold' }}
       - name: iPhone, dark
         if: matrix.name == 'phone-dark'
         run: >-
           bash tools/ci/shots.sh phone dark -dark app/FlashMoE.app ${{ github.event.inputs.scenes ||
-          'start start-colour start-model start-bring arriving home sending choices research resume typing dictate dictate-chat voice-settings menu plus plus-chat model picks pick thread loading reading writing waiting queue answer facts bars report tonight bedside morning yours library inbox swipe snooze boxes snoozed done undone create widgets widget making options imagemodels files settings context models diagnostics spending voice voice-text' }}
+          'start start-colour start-model start-bring arriving home sending choices research resume typing dictate dictate-chat voice-settings menu plus plus-chat model picks pick thread loading reading writing waiting queue answer facts bars report tonight bedside morning yours library inbox swipe snooze boxes snoozed done undone create widgets widget making options imagemodels files settings context models diagnostics spending voice voice-text site site-chat site-making site-code' }}
       - name: iPhone, light
         if: matrix.name == 'phone-light'
         run: >-
           bash tools/ci/shots.sh phone light -light app/FlashMoE.app ${{ github.event.inputs.scenes ||
-          'arriving home choices resume dictate menu plus model picks pick thread writing waiting answer facts report tonight yours library inbox swipe snooze create widgets widget imagemodels files settings context models diagnostics spending voice voice-text' }}
+          'arriving home choices resume dictate menu plus model picks pick thread writing waiting answer facts report tonight yours library inbox swipe snooze create widgets widget imagemodels files settings context models diagnostics spending voice voice-text site site-chat site-making site-code' }}
       - name: Publish to the ui-shots pre-release
         if: always()
         env:
