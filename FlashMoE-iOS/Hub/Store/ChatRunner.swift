@@ -91,6 +91,8 @@ final class ChatRunner {
     /// longest. After a stop or an error, what waits in that chat stays put.
     private func ended(well: Bool, notify text: String? = nil) {
         store.flush()
+        DiagnosticsCenter.shared.doing("tool", nil)
+        DiagnosticsCenter.shared.doing("chat", nil)
         if !well, takeover == nil, let chat = activeConversation, store.conversation(chat)?.waiting.isEmpty == false { held.insert(chat) }
         let next = takeover ?? store.conversations.filter { !held.contains($0.id) }
             .compactMap { c in c.waiting.first.map { (at: $0.at, chat: c.id, message: $0.id) } }
@@ -135,6 +137,7 @@ final class ChatRunner {
             if c.messages.count == 1 { c.title = TitleMaker.plainTitle(p) }
         }
         activeConversation = convId
+        DiagnosticsCenter.shared.doing("chat", inputs.isEmpty ? "making a picture" : "editing a picture")
         status = inputs.isEmpty ? "Creating an image…" : "Editing the image…"
         task = Task { [weak self] in
             guard let self else { return }
@@ -216,6 +219,8 @@ final class ChatRunner {
         let sent = resolved.supportsAttachments && !providers.takesImages(ref) ? base.map { $0.withoutCameraPhotos() } : base
         let (request, agentTools) = Self.request(conv, sent, ref, resolved, tools)
         activeConversation = convId
+        let letters = request.messages.reduce(0) { $0 + $1.text.count }, files = request.messages.flatMap(\.attachments).count
+        DiagnosticsCenter.shared.doing("chat", "reply from \(resolved.label), \(request.messages.count) messages, \(letters) characters, \(files) files, \(agentTools.count) tools")
         status = LocalKVState.status
         let ctx = ToolContext(conversationId: convId)
 
@@ -246,14 +251,18 @@ final class ChatRunner {
                         self.store.update(convId) { $0.messages = base + produced }
                         if self.status?.hasPrefix("Loading") == true || LocalKVState.status != nil { self.status = LocalKVState.status }
                     case .toolStarted(let call):
+                        DiagnosticsCenter.shared.doing("tool", call.name)
                         self.status = self.tools.statusText(for: call)
                         BackgroundRun.step(self.status)
                     case .toolFinished(_, let result):
+                        DiagnosticsCenter.shared.doing("tool", nil)
+                        DiagnosticsCenter.shared.log("tool gave \(result.content.count) characters\(result.isError ? ", an error" : "")")
                         self.finished.append(result)
                         self.status = nil
                     }
                 }
             } catch {
+                if !Task.isCancelled { DiagnosticsCenter.shared.recordError("chat", error.localizedDescription) }
                 self.store.update(convId) { c in
                     if let i = c.messages.indices.last, c.messages[i].role == .assistant {
                         if c.messages[i].error == nil { c.messages[i].error = error.localizedDescription }
@@ -321,6 +330,7 @@ final class ChatRunner {
     }
 
     private func appendError(_ text: String, _ convId: UUID) {
+        DiagnosticsCenter.shared.recordError("chat", text)
         store.update(convId) { $0.messages.append(Message(role: .assistant, parts: [], error: text)) }
     }
 

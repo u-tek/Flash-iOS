@@ -11,6 +11,7 @@
 import UIKit
 import BackgroundTasks
 import ComfyEngine
+import ComfyKit
 import LocalEngines
 
 final class BackgroundWork: @unchecked Sendable {
@@ -57,8 +58,17 @@ final class BackgroundWork: @unchecked Sendable {
             self?.setGPUAllowed(true)
         }
         EngineHooks.pausePoint = { BackgroundWork.pausePoint() }
-        EngineHooks.log = { DiagnosticsCenter.shared.log("comfy: \($0)") }
+        EngineHooks.log = { DiagnosticsCenter.shared.trace("picture: \($0)") }
+        ComfyHooks.node = { DiagnosticsCenter.shared.doing("picture", $0) }
+        ComfyHooks.failed = { DiagnosticsCenter.shared.recordError("picture", "\($0): \($1.localizedDescription)") }
         LocalEngineHooks.pausePoint = { BackgroundWork.pausePoint() }
+        LocalEngineHooks.log = { DiagnosticsCenter.shared.trace("engine: \($0)") }
+        #if !targetEnvironment(simulator)   // MLX doesn't run there
+        DiagnosticsCenter.shared.gpuMemory = {
+            if LocalEngineHooks.usesMLX { EngineHooks.inUse = true }
+            return EngineHooks.gpuMemory()
+        }
+        #endif
     }
 
     var isPaused: Bool { cond.lock(); defer { cond.unlock() }; return !gpuAllowed }

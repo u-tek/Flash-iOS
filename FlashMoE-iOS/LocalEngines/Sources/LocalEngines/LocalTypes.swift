@@ -115,4 +115,11 @@ public struct LocalEngineError: Error, LocalizedError, Sendable {
 /// doesn't allow it.
 public enum LocalEngineHooks {
     nonisolated(unsafe) public static var pausePoint: () -> Void = {}
+    /// A line for the app's log (never what was written).
+    nonisolated(unsafe) public static var log: (String) -> Void = { _ in }
+    /// An MLX model has been loaded in this run.
+    nonisolated(unsafe) public internal(set) static var usesMLX = false
 }
+
+/// "12.3", for the log.
+func seconds(since d: Date) -> String { String(format: "%.1f", Date().timeIntervalSince(d)) }

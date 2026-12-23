@@ -301,6 +301,7 @@ final class Executor: @unchecked Sendable {
                 break
             }
             hooks.executingNode(id)
+            ComfyHooks.node(cls)
             hooks.send("executing", ["node": id, "display_node": id, "prompt_id": promptId])
 
             // resolve inputs
@@ -339,6 +340,7 @@ final class Executor: @unchecked Sendable {
                 result.success = false
                 break
             } catch {
+                ComfyHooks.failed(cls, error)
                 message("execution_error", errorData(promptId, id, cls, executed, error))
                 result.success = false
                 break
@@ -346,6 +348,7 @@ final class Executor: @unchecked Sendable {
         }
         if result.success { message("execution_success", ["prompt_id": promptId]) }
         hooks.executingNode(nil)
+        ComfyHooks.node(nil)
         hooks.send("executing", ["node": NSNull(), "prompt_id": promptId])
         return result
     }
@@ -366,4 +369,10 @@ final class Executor: @unchecked Sendable {
                 },
                 checkInterrupted: { if hooks.interrupted() { throw InterruptedError() } })
     }
+}
+
+/// Set by the app, for its log: the node being worked on (nil when the run is over), and what failed.
+public enum ComfyHooks {
+    nonisolated(unsafe) public static var node: (String?) -> Void = { _ in }
+    nonisolated(unsafe) public static var failed: (String, any Error) -> Void = { _, _ in }
 }

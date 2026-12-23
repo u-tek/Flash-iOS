@@ -36,7 +36,8 @@ public enum EngineMemory {
 
     /// Prints the stage's peak memory when COMFY_MEM_LOG is set, then starts a new peak.
     static func log(_ stage: String) {
-        guard ProcessInfo.processInfo.environment["COMFY_MEM_LOG"] != nil else { return }
+        EngineHooks.log("\(stage) done, GPU peak \(Memory.peakMemory >> 20) MB")
+        guard ProcessInfo.processInfo.environment["COMFY_MEM_LOG"] != nil else { Memory.peakMemory = 0; return }
         print(String(format: "CHECK memory %@: peak %.2f GB, active %.2f GB", stage,
                      Double(Memory.peakMemory) / 1e9, Double(Memory.activeMemory) / 1e9))
         highest = max(highest, Memory.peakMemory)
@@ -342,6 +343,16 @@ public enum EngineHooks {
     nonisolated(unsafe) public static var pausePoint: () -> Void = {}
     /// A line for the app's log (the app points this at its Logs page).
     nonisolated(unsafe) public static var log: (String) -> Void = { _ in }
+
+    /// MLX has been used in this run (asking it for its memory would start it up).
+    nonisolated(unsafe) public static var inUse = false
+
+    /// What MLX holds for all engines, for the log.
+    public static func gpuMemory() -> String? {
+        guard inUse else { return nil }
+        let a = Memory.activeMemory, c = Memory.cacheMemory
+        return a + c > 1 << 20 ? "GPU \(a >> 20) MB + \(c >> 20) cache" : nil
+    }
 }
 
 public enum EngineNodes {
@@ -578,6 +589,7 @@ public enum EngineNodes {
         let callback: (StepInfo) throws -> Void = { info in
             try run.checkInterrupted()
             lastDenoised = info.denoised
+            EngineHooks.log("step \(info.step + 1) of \(info.total)")
             run.progress(info.step + 1, info.total, preview(info.denoised, format: format))
         }
         let cancel: (Int) throws -> Void = { _ in EngineHooks.pausePoint(); try run.checkInterrupted() }

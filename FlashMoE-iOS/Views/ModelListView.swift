@@ -344,14 +344,14 @@ enum ModelScanner {
     private static func scanDirectory(_ path: String, into models: inout [LocalModel]) async {
         let fm = FileManager.default
 
-        print("[model-scan] Scanning: \(path)")
+        var notes: [String] = []
+        defer { DiagnosticsCenter.shared.logChanges("models in \((path as NSString).lastPathComponent)", notes) }
         guard let entries = try? fm.contentsOfDirectory(atPath: path) else {
-            print("[model-scan] ERROR: cannot list \(path)")
+            notes.append("ERROR: cannot list \(path)")
             return
         }
-        print("[model-scan] Found \(entries.count) entries: \(entries.sorted().joined(separator: ", "))")
 
-        for entry in entries {
+        for entry in entries.sorted() {
             let fullPath = (path as NSString).appendingPathComponent(entry)
             var isDir: ObjCBool = false
             guard fm.fileExists(atPath: fullPath, isDirectory: &isDir), isDir.boolValue else { continue }
@@ -363,6 +363,7 @@ enum ModelScanner {
                                          hasTiered: false, has4bit: false, has2bit: false, engine: rt,
                                          repo: marker.repo, mainFile: marker.mainFile, vision: marker.vision ?? false,
                                          visionFile: marker.visionFile))
+                notes.append("OK '\(entry)': \(marker.runtime), \(directorySize(at: fullPath) >> 20) MB")
                 continue
             }
             let valid = FlashMoEEngine.validateModel(at: fullPath)
@@ -374,7 +375,7 @@ enum ModelScanner {
                 let hasExperts4 = fm.fileExists(atPath: (fullPath as NSString).appendingPathComponent("packed_experts/layer_00.bin"))
                 let hasExpertsT = fm.fileExists(atPath: (fullPath as NSString).appendingPathComponent("packed_experts_tiered/layer_00.bin"))
                 let hasExperts2 = fm.fileExists(atPath: (fullPath as NSString).appendingPathComponent("packed_experts_2bit/layer_00.bin"))
-                print("[model-scan] SKIP '\(entry)': config=\(hasConfig) weights=\(hasWeights) manifest=\(hasManifest) experts(4bit=\(hasExperts4) tiered=\(hasExpertsT) 2bit=\(hasExperts2))")
+                notes.append("SKIP '\(entry)': config=\(hasConfig) weights=\(hasWeights) manifest=\(hasManifest) experts(4bit=\(hasExperts4) tiered=\(hasExpertsT) 2bit=\(hasExperts2))")
                 continue
             }
 
@@ -385,7 +386,7 @@ enum ModelScanner {
             let has4bit = fm.fileExists(atPath: (fullPath as NSString).appendingPathComponent("packed_experts/layer_00.bin"))
             let has2bit = fm.fileExists(atPath: (fullPath as NSString).appendingPathComponent("packed_experts_2bit/layer_00.bin"))
 
-            print("[model-scan] OK '\(entry)': size=\(size / (1024*1024))MB tiered=\(hasTiered) 4bit=\(has4bit) 2bit=\(has2bit)")
+            notes.append("OK '\(entry)': size=\(size / (1024*1024))MB tiered=\(hasTiered) 4bit=\(has4bit) 2bit=\(has2bit)")
             models.append(LocalModel(
                 name: entry,
                 path: fullPath,
@@ -395,7 +396,7 @@ enum ModelScanner {
                 has2bit: has2bit
             ))
         }
-        print("[model-scan] Total valid models: \(models.count)")
+        notes.append("Total valid models: \(models.count)")
     }
 
     private static func directorySize(at path: String) -> UInt64 {

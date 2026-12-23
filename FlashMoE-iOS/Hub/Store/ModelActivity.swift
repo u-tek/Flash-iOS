@@ -26,7 +26,12 @@ final class ModelActivity {
 
     func set(_ phase: Phase?, _ title: String = "", progress: Double? = nil, detail: String? = nil, readout: String? = nil,
              speed: Double? = nil) {
-        if phase != self.phase { since = Date() }
+        if phase != self.phase {
+            since = Date()
+            let last = self.detail
+            if self.phase == .writing || self.phase == .thinking, let last { DiagnosticsCenter.shared.log("model: \(last)") }
+            DiagnosticsCenter.shared.doing("model", phase.map { "\($0)\($0 == .loading ? " " + title.replacingOccurrences(of: "Loading ", with: "") : "")" })
+        }
         self.phase = phase
         self.title = title
         self.progress = progress.map { max(0, min(1, $0)) }

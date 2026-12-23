@@ -77,7 +77,15 @@ final class LocalDiffusion {
         guard !isBusy else { throw DiffusionError("Already making a picture.") }
         isBusy = true
         preview = nil; step = 0; stepCount = request.steps
-        defer { isBusy = false; status = nil }
+        DiagnosticsCenter.shared.doing("drawing", "\(model.name), \(request.side ?? model.side) px, \(request.steps) steps, \(max(1, request.count)) pictures\(request.start == nil ? "" : ", from a photo")")
+        defer { isBusy = false; status = nil; DiagnosticsCenter.shared.doing("drawing", nil) }
+        do { return try await make(model, request) } catch {
+            if !(error is CancellationError) { DiagnosticsCenter.shared.recordError("drawing", error.localizedDescription) }
+            throw error
+        }
+    }
+
+    private func make(_ model: DiffusionModel, _ request: DiffusionRequest) async throws -> [DiffusionResult] {
         if let pack = model.pack { return try await draw(pack, request, side: request.side ?? model.side) }
 
         var model = model
@@ -116,6 +124,7 @@ final class LocalDiffusion {
             let previewEvery = request.previews ? max(1, request.steps / 5) : 0
             let image = try await worker.run(request: request, seed: seed, start: start, xl: model.xl, side: model.side,
                                              previewEvery: previewEvery) { step, count, img in
+                DiagnosticsCenter.shared.trace("drawing: step \(step) of \(count)")
                 Task { @MainActor in
                     let me = LocalDiffusion.shared
                     me.step = step; me.stepCount = count

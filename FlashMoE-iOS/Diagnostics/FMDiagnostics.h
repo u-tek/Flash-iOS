@@ -24,6 +24,10 @@ typedef struct {
     uint64_t limit_remaining;       // task_vm_info.limit_bytes_remaining (0 if n/a)
     uint64_t min_address;           // task address-space bounds (0 if n/a)
     uint64_t max_address;
+    uint64_t sys_free;              // the whole phone: free pages (with speculative ones)
+    uint64_t sys_reclaimable;       // ... file pages it can drop
+    uint64_t sys_compressed;        // ... RAM the compressor holds
+    uint64_t sys_wired;             // ... RAM that can't move (GPU and Neural Engine work too)
 } FMMemorySnapshot;
 
 void fm_memory_snapshot(FMMemorySnapshot *out);

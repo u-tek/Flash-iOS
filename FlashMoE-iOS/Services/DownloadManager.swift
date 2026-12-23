@@ -54,8 +54,8 @@ final class DownloadManager: NSObject, @unchecked Sendable {
     /// The model being downloaded, for the Live Activity.
     var activeName: String? { currentEntry?.displayName }
     private var resumeData: Data?
-    private var speedSampleTime: Date?
-    private var speedSampleBytes: UInt64 = 0
+    @ObservationIgnored private let speed = SpeedMeter()
+    @ObservationIgnored private var lastProgressLog = Date.distantPast
 
     private static let sessionIdentifier = "com.flashmoe.model-download"
 
@@ -430,9 +430,12 @@ final class DownloadManager: NSObject, @unchecked Sendable {
         task.taskDescription = file.filename
         task.resume()
         currentTask = task
+        // what the last model or a broken-off try of this file had reached doesn't count
         currentFileProgress = 0
-        speedSampleTime = Date()
-        speedSampleBytes = bytesDownloaded
+        bytesDownloaded = state.completedBytes
+        overallProgress = totalBytes > 0 ? Double(bytesDownloaded) / Double(totalBytes) : 0
+        downloadSpeed = 0
+        speed.start(bytesDownloaded)
     }
 
     // MARK: - Disk Space
@@ -628,18 +631,14 @@ extension DownloadManager: URLSessionDownloadDelegate {
         let fileProgress = totalBytesExpectedToWrite > 0
             ? Double(totalBytesWritten) / Double(totalBytesExpectedToWrite) : 0
         let completed = activeDownload?.completedBytes ?? 0
-        let currentTotal = completed + UInt64(totalBytesWritten)
+        let currentTotal = completed + UInt64(max(0, totalBytesWritten))
         let total = totalBytes
         let overall = total > 0 ? Double(currentTotal) / Double(total) : 0
 
-        // Speed sampling (non-observable state, safe on background)
-        var newSpeed: Double?
-        if let sampleTime = speedSampleTime, Date().timeIntervalSince(sampleTime) >= 2 {
-            let elapsed = Date().timeIntervalSince(sampleTime)
-            let delta = currentTotal - speedSampleBytes
-            newSpeed = Double(delta) / elapsed
-            speedSampleTime = Date()
-            speedSampleBytes = currentTotal
+        let newSpeed = speed.read(currentTotal)
+        if let newSpeed, Date().timeIntervalSince(lastProgressLog) >= 15 {
+            lastProgressLog = Date()
+            DiagnosticsCenter.shared.log(String(format: "download: %@ %.0f%%, %.1f MB/s", downloadTask.taskDescription ?? "?", fileProgress * 100, newSpeed / 1e6))
         }
 
         // All @Observable mutations on main thread

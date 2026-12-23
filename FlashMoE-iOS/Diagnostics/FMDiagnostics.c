@@ -55,6 +55,19 @@ void fm_memory_snapshot(FMMemorySnapshot *out) {
             out->limit_remaining = vmi.limit_bytes_remaining;
     }
     out->available = (uint64_t)os_proc_available_memory();
+
+    vm_statistics64_data_t vs;
+    memset(&vs, 0, sizeof(vs));
+    mach_msg_type_number_t n = HOST_VM_INFO64_COUNT;
+    static mach_port_t host;
+    if (!host) host = mach_host_self();
+    if (host_statistics64(host, HOST_VM_INFO64, (host_info64_t)&vs, &n) == KERN_SUCCESS) {
+        uint64_t page = vm_kernel_page_size;
+        out->sys_free = (uint64_t)vs.free_count * page;
+        out->sys_reclaimable = (uint64_t)vs.external_page_count * page;
+        out->sys_compressed = (uint64_t)vs.compressor_page_count * page;
+        out->sys_wired = (uint64_t)vs.wire_count * page;
+    }
 }
 
 // ---------------------------------------------------------------------------

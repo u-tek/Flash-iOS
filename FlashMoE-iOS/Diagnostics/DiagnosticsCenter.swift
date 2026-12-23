@@ -66,7 +66,19 @@ struct MemorySample {
     var limitMB: Double = 0          // footprint + available ≈ jetsam limit
     var virtualGB: Double = 0
     var maxAddress: UInt64 = 0
+    /// the whole phone's memory
+    var phoneFreeMB: Double = 0
+    var phoneReclaimableMB: Double = 0
+    var phoneCompressedMB: Double = 0
+    var phoneWiredMB: Double = 0
     var date = Date()
+
+    /// "app 2257 MB, 3886 left · phone 310 free + 1240 files, 2100 compressed, 3050 wired"
+    var line: String {
+        func n(_ v: Double) -> String { String(Int(v)) }
+        return "app \(n(footprintMB)) MB, \(n(availableMB)) left · phone \(n(phoneFreeMB)) free + \(n(phoneReclaimableMB)) files, "
+            + "\(n(phoneCompressedMB)) compressed, \(n(phoneWiredMB)) wired"
+    }
 }
 
 struct SigningInfo {
@@ -124,6 +136,15 @@ final class DiagnosticsCenter: @unchecked Sendable {
     private var metricSubscriber: MetricSubscriber?
     private let launchDate = Date()
 
+    // What's going on, for the log (any thread)
+    private let traceLock = NSLock()
+    @ObservationIgnored private var active: [(id: String, what: String, since: Date)] = []
+    @ObservationIgnored private var enginePhase = "launch"
+    @ObservationIgnored private var pressure: DispatchSourceMemoryPressure?
+    @ObservationIgnored private var lastLists: [String: [String]] = [:]
+    /// What MLX holds on the GPU, asked for with every memory line.
+    @ObservationIgnored var gpuMemory: @Sendable () -> String? = { nil }
+
     private init() {}
 
     // MARK: Paths
@@ -160,6 +181,11 @@ final class DiagnosticsCenter: @unchecked Sendable {
 
         // Rotate logs: the previous run's log is what explains a jetsam kill.
         if fm.fileExists(atPath: currentLogURL.path) {
+            endLog(currentLogURL)
+            for i in stride(from: Self.keptLogs, to: 1, by: -1) {
+                try? fm.removeItem(at: logURL(i))
+                try? fm.moveItem(at: logURL(i - 1), to: logURL(i))
+            }
             try? fm.removeItem(at: previousLogURL)
             try? fm.moveItem(at: currentLogURL, to: previousLogURL)
         }
@@ -170,6 +196,10 @@ final class DiagnosticsCenter: @unchecked Sendable {
             for f in e.callStackSymbols.prefix(40) { fm_log_line(f) }
         }
         log("=== launch \(appVersion) git \(gitSHA) ===")
+        let pi = ProcessInfo.processInfo
+        log("device: \(Self.deviceModelIdentifier()), \(pi.operatingSystemVersionString), RAM \(pi.physicalMemory >> 20) MB, thermal \(Self.thermalString(pi.thermalState))" +
+            "\(pi.isLowPowerModeEnabled ? ", low power mode" : ""), disk free \(Self.diskFree().important / 1_000_000_000) GB, up \(Int(pi.systemUptime / 3600)) h")
+        log("memory: \(Self.snapshot().line)")
 
         // Persisted history (written by persist(), ISO-8601 dates)
         let dec = JSONDecoder()
@@ -215,6 +245,51 @@ final class DiagnosticsCenter: @unchecked Sendable {
         fm_log_line(line)
     }
 
+    /// A step of something heavy: the line, with the memory at that moment. No message text,
+    /// prompts or searches: people paste these logs into chats.
+    func trace(_ line: String) {
+        let gpu = gpuMemory().map { " · \($0)" } ?? ""
+        fm_log_line("\(line) [\(Self.snapshot().line)\(gpu)]")
+    }
+
+    /// Lines worth writing only when they've changed since last time.
+    func logChanges(_ key: String, _ lines: [String]) {
+        traceLock.lock()
+        let same = lastLists[key] == lines
+        lastLists[key] = lines
+        traceLock.unlock()
+        if !same { lines.forEach { log("\(key): \($0)") } }
+    }
+
+    /// Something long started or moved on, or ended (nil). It's what the next launch says was
+    /// going on if the app dies. Any thread.
+    func doing(_ id: String, _ what: String?) {
+        traceLock.lock()
+        let i = active.firstIndex { $0.id == id }
+        let old = i.map { active[$0] }
+        if let what {
+            if let i { active[i].what = what } else { active.append((id, what, Date())) }
+        } else if let i { active.remove(at: i) }
+        let now = phaseNow
+        traceLock.unlock()
+        guard old?.what != what else { return }
+        if let what { trace("> \(id): \(what)") } else if let old { trace("< \(id) done after \(String(format: "%.1f", Date().timeIntervalSince(old.since))) s") }
+        show(now)
+    }
+
+    /// Everything going on, or the engine's own state. Call with `traceLock` held.
+    private var phaseNow: String { active.isEmpty ? enginePhase : active.map { "\($0.id): \($0.what)" }.joined(separator: " + ") }
+    private var isBusy: Bool { traceLock.lock(); defer { traceLock.unlock() }; return !active.isEmpty }
+
+    private func show(_ now: String) {
+        DispatchQueue.main.async {
+            self.phase = now
+            self.session?.phase = now
+            self.session?.phaseSince = Date()
+            self.writeSession(force: true)
+        }
+    }
+
     func recordError(_ source: String, _ message: String) {
         log("ERROR [\(source)] \(message)")
         let err = DiagError(date: Date(), source: source, message: message)
@@ -235,13 +310,12 @@ final class DiagnosticsCenter: @unchecked Sendable {
     /// What the app is doing right now; persisted so that after a jetsam kill the
     /// next launch can say what was in progress.
     func setPhase(_ newPhase: String) {
-        log("phase: \(newPhase)")
-        DispatchQueue.main.async {
-            self.phase = newPhase
-            self.session?.phase = newPhase
-            self.session?.phaseSince = Date()
-            self.writeSession(force: true)
-        }
+        trace("phase: \(newPhase)")
+        traceLock.lock()
+        enginePhase = newPhase
+        let now = phaseNow
+        traceLock.unlock()
+        show(now)
     }
 
     func setModelSummary(_ text: String?) {
@@ -249,6 +323,26 @@ final class DiagnosticsCenter: @unchecked Sendable {
     }
 
     // MARK: Previous session
+
+    /// How many earlier runs' logs are kept.
+    static let keptLogs = 6
+    /// The log of `n` runs ago (1 = the previous run).
+    func logURL(_ n: Int) -> URL { n <= 1 ? previousLogURL : diagDirectory.appendingPathComponent("previous-\(n).log") }
+
+    /// Writes how a run ended at the end of its log, so the log says it wherever it's pasted.
+    private func endLog(_ url: URL) {
+        guard let data = try? Data(contentsOf: sessionURL), let s = try? JSONDecoder().decode(SessionRecord.self, from: data),
+              let h = try? FileHandle(forWritingTo: url) else { return }
+        defer { try? h.close() }
+        let t = DateFormatter()
+        t.dateFormat = "HH:mm:ss"
+        let how = s.endedCleanly ? "closed in the background" : s.foreground ? "DIED IN THE FOREGROUND" : "ended"
+        let text = "=== \(how), last seen \(t.string(from: s.lastUpdate)), \(Int(s.lastUpdate.timeIntervalSince(s.start))) s after launch, " +
+            "while: \(s.phase) (for \(Int(s.lastUpdate.timeIntervalSince(s.phaseSince))) s). App memory \(Int(s.lastFootprintMB)) MB, most \(Int(s.peakFootprintMB)) MB, " +
+            "\(Int(s.lastAvailableMB)) MB left of \(Int(s.limitMB)) MB, \(s.memoryWarnings) memory warnings ===\n"
+        _ = try? h.seekToEnd()
+        try? h.write(contentsOf: Data(text.utf8))
+    }
 
     private func inspectPreviousSession() {
         guard let data = try? Data(contentsOf: sessionURL),
@@ -286,7 +380,7 @@ final class DiagnosticsCenter: @unchecked Sendable {
             guard let self else { return }
             self.memoryWarnings += 1
             self.session?.memoryWarnings = self.memoryWarnings
-            self.log("memory warning #\(self.memoryWarnings) footprint=\(Int(self.memory.footprintMB))MB available=\(Int(self.memory.availableMB))MB")
+            self.trace("memory warning #\(self.memoryWarnings) while \(self.phase)")
             self.writeSession(force: true)
         }
         nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
@@ -304,10 +398,35 @@ final class DiagnosticsCenter: @unchecked Sendable {
             self.writeSession(force: true)
         }
         nc.addObserver(forName: UIApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.log("terminating")
             self?.session?.endedCleanly = true
             self?.writeSession(force: true)
         }
+        nc.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.log("not active") }
+        nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            self.log("active")
+            self.traceLock.lock()
+            if self.enginePhase == "launch" { self.enginePhase = "idle" }
+            let now = self.phaseNow
+            self.traceLock.unlock()
+            if self.phase == "launch" { self.show(now) }
+        }
+        nc.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.log("thermal: \(Self.thermalString(ProcessInfo.processInfo.thermalState))")
+        }
+        nc.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { [weak self] _ in
+            self?.log("low power mode: \(ProcessInfo.processInfo.isLowPowerModeEnabled)")
+        }
         #endif
+        // the phone running out, which can end the app long before its own limit
+        let p = DispatchSource.makeMemoryPressureSource(eventMask: [.normal, .warning, .critical], queue: queue)
+        p.setEventHandler { [weak self, weak p] in
+            guard let e = p?.data else { return }
+            self?.trace("phone memory pressure: \(e.contains(.critical) ? "critical" : e.contains(.warning) ? "warning" : "normal")")
+        }
+        p.resume()
+        pressure = p
     }
 
     // MARK: Memory sampling
@@ -325,16 +444,30 @@ final class DiagnosticsCenter: @unchecked Sendable {
         if UIDemo.isOn { m.footprintMB = 3324; m.availableMB = 6199; m.limitMB = 9523 }   // a simulator has no limit
         m.virtualGB = Double(s.virtual_size) / 1_073_741_824
         m.maxAddress = s.max_address
+        m.phoneFreeMB = mb(s.sys_free)
+        m.phoneReclaimableMB = mb(s.sys_reclaimable)
+        m.phoneCompressedMB = mb(s.sys_compressed)
+        m.phoneWiredMB = mb(s.sys_wired)
         m.date = Date()
         return m
     }
 
     private func startSampler() {
         let t = DispatchSource.makeTimerSource(queue: queue)
-        t.schedule(deadline: .now(), repeating: .milliseconds(500))
+        t.schedule(deadline: .now(), repeating: .milliseconds(250))
+        var last = MemorySample(), tick = 0
         t.setEventHandler { [weak self] in
             guard let self else { return }
             let m = Self.snapshot()
+            // written here and not on the main thread, which can be busy when it matters
+            let busy = self.isBusy
+            let moved = abs(m.footprintMB - last.footprintMB)
+            if moved >= 200 || (m.availableMB < 1200 && moved >= 50) || (busy && m.date.timeIntervalSince(last.date) >= 5) {
+                last = m
+                self.trace("memory")
+            }
+            tick += 1
+            guard tick % 2 == 0 else { return }
             DispatchQueue.main.async {
                 var m2 = m
                 m2.peakFootprintMB = max(m.peakFootprintMB, self.memory.peakFootprintMB, m.footprintMB)
@@ -532,7 +665,7 @@ final class DiagnosticsCenter: @unchecked Sendable {
 
     // MARK: Log tails
 
-    static func tail(of url: URL, maxBytes: Int = 24_000, maxLines: Int = 120) -> [String] {
+    static func tail(of url: URL, maxBytes: Int = 80_000, maxLines: Int = 300) -> [String] {
         guard let h = try? FileHandle(forReadingFrom: url) else { return [] }
         defer { try? h.close() }
         let size = (try? h.seekToEnd()) ?? 0
@@ -544,7 +677,7 @@ final class DiagnosticsCenter: @unchecked Sendable {
     }
 
     var currentLogTail: [String] { Self.tail(of: currentLogURL) }
-    var previousLogTail: [String] { Self.tail(of: previousLogURL, maxLines: 80) }
+    var previousLogTail: [String] { Self.tail(of: previousLogURL) }
 
     /// The previous run's crash, if it crashed: the lines leading up to it (the error
     /// message is usually there) and the call stack the crash handler wrote.
@@ -675,12 +808,12 @@ final class DiagnosticsCenter: @unchecked Sendable {
 
         r.append("")
         r.append("--- log tail (this run) ---")
-        r.append(contentsOf: currentLogTail.suffix(80))
+        r.append(contentsOf: currentLogTail.suffix(200))
         let prev = previousLogTail
         if !prev.isEmpty {
             r.append("")
             r.append("--- log tail (previous run) ---")
-            r.append(contentsOf: prev.suffix(previousSessionWarning == nil ? 25 : 80))
+            r.append(contentsOf: prev.suffix(previousSessionWarning == nil ? 40 : 250))
         }
         r.append("=== end of report ===")
         return r.joined(separator: "\n")

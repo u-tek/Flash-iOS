@@ -295,8 +295,15 @@ final class AnswerSession {
     private func pageRead(_ id: UUID) { edit(id) { $0.pagesRead += 1 } }
 
     private func edit(_ id: UUID, _ f: (inout Turn) -> Void) {
-        if let k = turns.firstIndex(where: { $0.id == id }) { f(&turns[k]) }
-        else if let k = ready.firstIndex(where: { $0.id == id }) { f(&ready[k]) }
+        if let k = turns.firstIndex(where: { $0.id == id }) {
+            let before = turns[k].phase
+            f(&turns[k])
+            if turns[k].phase != before || turns[k].error != nil {
+                let t = turns[k]
+                DiagnosticsCenter.shared.doing("answer", t.phase == .done ? nil : "\(t.phase), \(t.sources.count) sources")
+                if let e = t.error { DiagnosticsCenter.shared.log("answer: \(e)") }
+            }
+        } else if let k = ready.firstIndex(where: { $0.id == id }) { f(&ready[k]) }
     }
 
     private func run(_ tid: UUID, _ q: String, _ focus: AnswerFocus, history: [Turn], model: ModelRef,

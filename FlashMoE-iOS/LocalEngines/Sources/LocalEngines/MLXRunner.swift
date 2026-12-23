@@ -25,6 +25,9 @@ public actor MLXRunner {
     public func load(_ dir: URL, style: LocalStyle? = nil) async throws {
         if loadedDir == dir, loadedStyle == style, container != nil { return }
         unload()
+        LocalEngineHooks.usesMLX = true
+        LocalEngineHooks.log("MLX load \(dir.lastPathComponent)")
+        let began = Date()
         // keep MLX's buffer cache small: memory goes to the weights and KV cache
         Memory.cacheLimit = 64 * 1024 * 1024
         do {
@@ -44,12 +47,15 @@ public actor MLXRunner {
             }
             loadedDir = dir
             loadedStyle = style
+            LocalEngineHooks.log("MLX loaded in \(seconds(since: began)) s")
         } catch {
+            LocalEngineHooks.log("MLX load failed: \(error)")
             throw LocalEngineError("Couldn't load this MLX model: \(error.localizedDescription)")
         }
     }
 
     public func unload() {
+        if container != nil { LocalEngineHooks.log("MLX unload") }
         container = nil
         loadedDir = nil
         loadedStyle = nil
@@ -80,6 +86,7 @@ public actor MLXRunner {
         let lmInput = try await container.prepare(input: input)
         // past this the cache drops the start of the prompt, and the reply is about nothing
         if lmInput.text.tokens.size >= options.contextTokens - 16 { throw LocalEngineError.full(options.contextTokens) }
+        LocalEngineHooks.log("MLX prompt \(lmInput.text.tokens.size) tokens, room for \(options.contextTokens), up to \(options.maxTokens) more\(lmInput.image != nil ? ", with photos" : "")")
         var params = GenerateParameters(maxTokens: options.maxTokens, temperature: options.temperature, topP: options.topP)
         params.maxKVSize = options.contextTokens
         // Generation runs in the library's own task; a logit processor is the one place it
@@ -105,7 +112,9 @@ public actor MLXRunner {
             }
         }
         var generated = 0
+        var began: Date? = Date()
         for await g in stream {
+            if let b = began { LocalEngineHooks.log("MLX first words after \(seconds(since: b)) s"); began = nil }
             if Task.isCancelled { break }
             switch g {
             case .chunk(let s):
@@ -118,12 +127,14 @@ public actor MLXRunner {
             case .info(let info):
                 generated = info.generationTokenCount
                 let tps = info.generateTime > 0 ? Double(info.generationTokenCount) / info.generateTime : 0
+                LocalEngineHooks.log("MLX wrote \(info.generationTokenCount) tokens at \(String(format: "%.1f", tps))/s, ended by \(info.stopReason)")
                 onEvent(.stats(promptTokens: info.promptTokenCount, generatedTokens: info.generationTokenCount, tokensPerSecond: tps))
             default:
                 break
             }
         }
         if Task.isCancelled {
+            LocalEngineHooks.log("MLX stopped")
             // the library is on its last token; two replies at once would share the GPU
             if !needsLoad { await Self.wait(for: ending.stream, atMost: .seconds(5)) }
             return

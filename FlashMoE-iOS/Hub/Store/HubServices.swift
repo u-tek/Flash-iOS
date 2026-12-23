@@ -64,6 +64,10 @@ final class AppRouter {
     /// The pages open over Home, last on top.
     var path: [AppPage] = [] {
         didSet {
+            if path != oldValue {
+                // the page's kind, without what's in it
+                DiagnosticsCenter.shared.log("page: \(path.last.map { String("\($0)".prefix { $0 != "(" }) } ?? "home")")
+            }
             // drop answer threads nobody can go back to
             let open = Set(path.compactMap { if case .answer(let id) = $0 { return id }; return nil })
             if answers.keys.contains(where: { !open.contains($0) }) { answers = answers.filter { open.contains($0.key) } }

@@ -46,10 +46,18 @@ public actor LlamaRunner {
     private var cachedChunks: [(key: String, nPos: Int32)] = []
 
     private static let backend: Void = {
-        llama_log_set({ _, _, _ in }, nil)
-        mtmd_helper_log_set({ _, _, _ in }, nil)
+        let note: @convention(c) (ggml_log_level, UnsafePointer<CChar>?, UnsafeMutableRawPointer?) -> Void = { level, text, _ in
+            guard level == GGML_LOG_LEVEL_ERROR || level == GGML_LOG_LEVEL_WARN, let text, LlamaRunner.complaints < 60 else { return }
+            LlamaRunner.complaints += 1
+            LocalEngineHooks.log("llama.cpp: " + String(cString: text).trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        llama_log_set(note, nil)
+        mtmd_helper_log_set(note, nil)
         llama_backend_init()
     }()
+
+    /// llama.cpp's warnings and errors logged since the last load (some models have thousands).
+    nonisolated(unsafe) private static var complaints = 0
 
     public var loadedPath: String? { path }
     /// Whether the loaded model reads photos.
@@ -60,9 +68,14 @@ public actor LlamaRunner {
         if self.path == path, ctx != nil, visionPath == vision, wantedCtx == contextTokens { return }
         unload()
         _ = Self.backend
+        Self.complaints = 0
+        let began = Date()
+        let size = ((try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? NSNumber)?.int64Value ?? 0
+        LocalEngineHooks.log("GGUF load \((path as NSString).lastPathComponent), \(size >> 20) MB, context \(contextTokens)\(vision == nil ? "" : ", with vision")")
         var mp = llama_model_default_params()
         mp.n_gpu_layers = 999
         guard let m = llama_model_load_from_file(path, mp) else {
+            LocalEngineHooks.log("GGUF load failed")
             throw LocalEngineError("llama.cpp couldn't open this GGUF file (it may be an architecture this llama.cpp build doesn't know, or too big for memory).")
         }
         var cp = llama_context_default_params()
@@ -78,8 +91,10 @@ public actor LlamaRunner {
         let threads = Int32(max(2, min(6, p)))
         cp.n_threads = threads
         cp.n_threads_batch = threads
+        LocalEngineHooks.log("GGUF weights open, making the context")
         var made = llama_init_from_model(m, cp)
         while made == nil, cp.n_ctx > 4096 {   // not enough memory for that much: half of it, then
+            LocalEngineHooks.log("GGUF no memory for a context of \(cp.n_ctx)")
             cp.n_ctx = max(4096, cp.n_ctx / 2)
             made = llama_init_from_model(m, cp)
         }
@@ -109,9 +124,11 @@ public actor LlamaRunner {
             mtmd = v
             visionPath = vision
         }
+        LocalEngineHooks.log("GGUF loaded in \(seconds(since: began)) s, context \(nCtx), \(threads) threads")
     }
 
     public func unload() {
+        if model != nil { LocalEngineHooks.log("GGUF unload") }
         if let mtmd { mtmd_free(mtmd) }
         if let ctx { llama_free(ctx) }
         if let model { llama_model_free(model) }
@@ -223,6 +240,7 @@ public actor LlamaRunner {
             common = 0
         }
         cached = Array(cached.prefix(common))
+        LocalEngineHooks.log("GGUF prompt \(tokens.count) tokens, \(common) read before, room for \(nCtx)")
 
         var prompt = tokens
         var i = common
@@ -239,11 +257,13 @@ public actor LlamaRunner {
             if rc != 0 {
                 llama_memory_clear(mem, true)
                 cached = []
+                LocalEngineHooks.log("GGUF error \(rc) at prompt token \(i)")
                 throw LocalEngineError("llama.cpp couldn't process the prompt (error \(rc)).")
             }
             i += n
         }
         cached = tokens
+        LocalEngineHooks.log("GGUF prompt read")
 
         let smpl = Self.sampler(options)
         defer { llama_sampler_free(smpl) }
@@ -260,13 +280,15 @@ public actor LlamaRunner {
             generated += 1
             LocalEngineHooks.pausePoint()
             var t = tok
-            if llama_decode(ctx, llama_batch_get_one(&t, 1)) != 0 { break }
+            let rc = llama_decode(ctx, llama_batch_get_one(&t, 1))
+            if rc != 0 { LocalEngineHooks.log("GGUF error \(rc) after \(generated) tokens"); break }
             cached.append(tok)
         }
         if !pending.isEmpty { out.text(String(decoding: pending, as: UTF8.self)) }
         out.finish()
         if options.scores { onEvent(.scores(scores)) }
         let secs = Date().timeIntervalSince(start)
+        LocalEngineHooks.log("GGUF wrote \(generated) tokens in \(String(format: "%.1f", secs)) s\(Task.isCancelled ? ", stopped" : "")")
         onEvent(.stats(promptTokens: tokens.count, generatedTokens: generated,
                        tokensPerSecond: secs > 0 ? Double(generated) / secs : 0))
     }
@@ -422,6 +444,7 @@ public actor LlamaRunner {
     private func generateWithPhotos(_ text: String, files: [URL], mtmd: OpaquePointer, ctx: OpaquePointer,
                                     vocab: OpaquePointer, options: LocalOptions, out: Output) throws {
         cached = []
+        LocalEngineHooks.log("GGUF prompt with \(files.count) photos")
 
         // the photos, in prompt order
         var bitmaps: [OpaquePointer?] = []
