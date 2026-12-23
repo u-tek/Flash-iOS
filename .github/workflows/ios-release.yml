@@ -35,6 +35,10 @@ on:
         type: choice
         options: [standard, debug-memory]
         default: standard
+      runner:
+        description: 'With archive_from: the kind of Mac to use, when one kind has a queue (macos-26, macos-15, xcode-27)'
+        type: string
+        default: ''
       archive_from:
         description: Sign and upload the app that this earlier run built (its run id), instead of building again
         type: string
@@ -45,7 +49,7 @@ on:
         default: false
 
 concurrency:
-  group: ios-release${{ inputs.signing_check && '-check' || inputs.archive_from && '-again' || '' }}
+  group: ios-release${{ inputs.signing_check && '-check' || inputs.archive_from && format('-again{0}', inputs.runner) || '' }}
   cancel-in-progress: false
 
 permissions:
@@ -118,7 +122,7 @@ jobs:
     if: needs.ready.outputs.go == 'true'
     # Xcode 27.1+: the only SDK whose apps fill iPhone Duo's inner screen (older builds are letterboxed)
     # signing and uploading a finished app works on any Mac, and those are free sooner
-    runs-on: ${{ inputs.archive_from && 'macos-26' || 'xcode-27' }}
+    runs-on: ${{ inputs.archive_from && (inputs.runner || 'macos-26') || 'xcode-27' }}
     timeout-minutes: 90
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
