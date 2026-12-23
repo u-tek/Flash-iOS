@@ -11,7 +11,7 @@ name: UI screenshots
 
 on:
   push:
-    branches: ['**']
+    branches: ['**', '!claude/iphone-duo']   # a release needs the Macs: test before it goes there
     paths:
       - 'FlashMoE-iOS/Hub/Views/**'
       - 'FlashMoE-iOS/Hub/Design/**'

@@ -5,7 +5,7 @@ name: SSH client test
 
 on:
   push:
-    branches: ['**']
+    branches: ['**', '!claude/iphone-duo']   # a release needs the Macs: test before it goes there
     paths: ['FlashMoE-iOS/Hub/Tools/SSH.swift', 'FlashMoE-iOS/Hub/Tools/WorkspaceTools.swift', 'FlashMoE-iOS/Hub/Tools/PCAgents.swift', 'FlashMoE-iOS/HubKit/Sources/**', 'tools/ssh-test/**', '.github/workflows/ssh-test.yml']
   workflow_dispatch:
 

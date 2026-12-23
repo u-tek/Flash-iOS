@@ -5,7 +5,7 @@ name: ComfyKit test
 
 on:
   push:
-    branches: ['**']
+    branches: ['**', '!claude/iphone-duo']   # a release needs the Macs: test before it goes there
     paths: ['FlashMoE-iOS/ComfyKit/**', 'tools/comfy/**', '.github/workflows/comfykit-test.yml']
   workflow_dispatch:
 

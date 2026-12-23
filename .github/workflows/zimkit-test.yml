@@ -3,7 +3,7 @@ name: ZimKit tests
 # The offline Wikipedia (ZIM) reader, tested against the openZIM sample files.
 on:
   push:
-    branches: ['**']
+    branches: ['**', '!claude/iphone-duo']   # a release needs the Macs: test before it goes there
     paths:
       - "FlashMoE-iOS/ZimKit/**"
       - ".github/workflows/zimkit-test.yml"

@@ -7,7 +7,7 @@ name: FLUX.2 klein real picture
 
 on:
   push:
-    branches: ['**']
+    branches: ['**', '!claude/iphone-duo']   # a release needs the Macs: test before it goes there
     paths: ['.github/workflows/klein-real-test.yml']
   workflow_dispatch:
 

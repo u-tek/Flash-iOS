@@ -7,7 +7,7 @@ name: Z-Image real picture
 
 on:
   push:
-    branches: ['**']
+    branches: ['**', '!claude/iphone-duo']   # a release needs the Macs: test before it goes there
     paths: ['FlashMoE-iOS/ComfyEngine/Tests/ComfyEngineTests/RealModelTests.swift', '.github/workflows/comfy-real-test.yml']
   workflow_dispatch:
 

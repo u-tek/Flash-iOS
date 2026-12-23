@@ -7,7 +7,7 @@ name: Local engines test
 
 on:
   push:
-    branches: ['**']
+    branches: ['**', '!claude/iphone-duo']   # a release needs the Macs: test before it goes there
     paths: ['FlashMoE-iOS/LocalEngines/**', '.github/workflows/local-engines-test.yml']
   workflow_dispatch:
     inputs:

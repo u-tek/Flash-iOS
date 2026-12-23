@@ -3,7 +3,7 @@ name: HubKit tests
 
 on:
   push:
-    branches: ['**']
+    branches: ['**', '!claude/iphone-duo']   # a release needs the Macs: test before it goes there
     paths: ['FlashMoE-iOS/HubKit/**', '.github/workflows/hubkit-test.yml']
   pull_request:
   workflow_dispatch:

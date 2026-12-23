@@ -15,7 +15,7 @@ name: Qwen4 engine test
 
 on:
   push:
-    branches: ['**']
+    branches: ['**', '!claude/iphone-duo']   # a release needs the Macs: test before it goes there
     paths: ['metal_infer/**', 'tools/qwen4/**', 'tools/tests/**', 'FlashMoE-iOS/FlashMoEEngine/**', '.github/workflows/qwen4-engine-test.yml']
   workflow_dispatch:
 
