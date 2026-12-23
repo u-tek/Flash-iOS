@@ -11,6 +11,10 @@ on:
     paths: ['FlashMoE-iOS/**', 'metal_infer/**', 'tools/comfy/fetch_frontend.sh', '.github/workflows/ios-build.yml', '.github/actions/archive-app/**']
   pull_request:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: "macos-26 compiles without waiting for a Mac with Xcode 27 (a check only: its app doesn't fill the Duo)"
+        default: xcode-27
 
 concurrency:
   group: build-${{ github.ref }}
@@ -23,7 +27,7 @@ jobs:
   build:
     # macos-26: MLX needs Swift 6.3 (Xcode 26.4+); macos-15 only has Xcode 26.3
     # Xcode 27.1+: the only SDK whose apps fill iPhone Duo's inner screen (older builds are letterboxed)
-    runs-on: xcode-27
+    runs-on: ${{ inputs.runner || 'xcode-27' }}
     timeout-minutes: 45
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
@@ -60,7 +64,7 @@ jobs:
         run: tools/ci/package_ipa.sh FlashMoE-iOS/build/FlashMoE.xcarchive FlashMoE-iOS/build
 
       - name: Publish IPA as a release
-        if: github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch
+        if: github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch && (inputs.runner || 'xcode-27') == 'xcode-27'
         env: { GH_TOKEN: "${{ github.token }}" }
         run: tools/ci/publish_ipa.sh FlashMoE-iOS/build "$GITHUB_RUN_NUMBER"
 
