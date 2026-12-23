@@ -141,34 +141,44 @@ static void qsa_norm(float *x, const float *w, int dim) {
     for (int i = 0; i < dim; i++) x[i] *= inv * w[i];
 }
 
-// After CMD1, with this token already counted in kv->len: takes its key in and chooses what it
-// attends to. Returns the chosen positions, or NULL for all of them.
-static const uint32_t *qsa_select(KVCache *kv, int layer, int pos) {
-    g_qsa.n_sel = 0;
-    if (!g_qsa.ready || !qsa_cache(kv)) return NULL;
-    int dim = g_qsa.dim, nh = g_qsa.n_heads, group = g_qsa.group, at = (kv->len - 1) % group;
-    float *q = (float *)[g_qsa.qk contents], *k = q + nh * dim;
-
+// Takes in the key of the token at pos, the len-th of the text: the one that completes a group
+// gives the group its key.
+static void qsa_take_key(KVCache *kv, int layer, int pos, int len, const float *k) {
+    int dim = g_qsa.dim, group = g_qsa.group, at = (len - 1) % group;
     for (int i = 0; i < dim; i++) kv->idx_tail[i] = (at ? kv->idx_tail[i] : 0) + k[i];
-    int groups = kv->len / group;
-    if (at == group - 1) {
-        float *key = kv->idx_k + (size_t)(groups - 1) * dim;
-        for (int i = 0; i < dim; i++) key[i] = kv->idx_tail[i] / group;
-        qsa_norm(key, g_qsa.k_norm[layer], dim);
-        apply_rotary_emb(key, NULL, pos - (group - 1), 1, 0, dim, ROTARY_DIM);
-    }
-    if (groups <= g_qsa.budget / group) return NULL;
+    if (at < group - 1) return;
+    float *key = kv->idx_k + (size_t)(len / group - 1) * dim;
+    for (int i = 0; i < dim; i++) key[i] = kv->idx_tail[i] / group;
+    qsa_norm(key, g_qsa.k_norm[layer], dim);
+    apply_rotary_emb(key, NULL, pos - (group - 1), 1, 0, dim, ROTARY_DIM);
+}
 
+typedef struct { float *score, *tmp, *per_head; } QSARoom;  // for one choice at a time
+
+// What that token attends to: how many positions, listed in sel, or 0 for all of them.
+static int qsa_choose(const KVCache *kv, int layer, int pos, int len, float *q, QSARoom r, uint32_t *sel) {
+    int dim = g_qsa.dim, nh = g_qsa.n_heads, group = g_qsa.group, groups = len / group;
+    if (groups <= g_qsa.budget / group) return 0;
     for (int h = 0; h < nh; h++) qsa_norm(q + h * dim, g_qsa.q_norm[layer], dim);
     apply_rotary_emb(q, NULL, pos, nh, 0, dim, ROTARY_DIM);
     cblas_sgemm(CblasRowMajor, CblasNoTrans, CblasTrans, groups, nh, dim, 1.0f,
-                kv->idx_k, dim, q, dim, 0.0f, g_qsa.per_head, nh);
+                kv->idx_k, dim, q, dim, 0.0f, r.per_head, nh);
     for (int g = 0; g < groups; g++) {
         float s = 0;
-        for (int h = 0; h < nh; h++) s += fmaxf(g_qsa.per_head[g * nh + h], 0.0f);
-        g_qsa.score[g] = s;
+        for (int h = 0; h < nh; h++) s += fmaxf(r.per_head[g * nh + h], 0.0f);
+        r.score[g] = s;
     }
+    return qsa_pick(r.score, r.tmp, len, group, g_qsa.budget, sel);
+}
+
+// After CMD1, with this token already counted in kv->len. Returns the chosen positions, or NULL
+// for all of them.
+static const uint32_t *qsa_select(KVCache *kv, int layer, int pos) {
+    g_qsa.n_sel = 0;
+    if (!g_qsa.ready || !qsa_cache(kv)) return NULL;
+    float *q = (float *)[g_qsa.qk contents];
     uint32_t *sel = (uint32_t *)[g_qsa.sel contents];
-    g_qsa.n_sel = qsa_pick(g_qsa.score, g_qsa.tmp, kv->len, group, g_qsa.budget, sel);
-    return sel;
+    qsa_take_key(kv, layer, pos, kv->len, q + g_qsa.n_heads * g_qsa.dim);
+    g_qsa.n_sel = qsa_choose(kv, layer, pos, kv->len, q, (QSARoom){ g_qsa.score, g_qsa.tmp, g_qsa.per_head }, sel);
+    return g_qsa.n_sel ? sel : NULL;
 }

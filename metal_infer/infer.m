@@ -8139,6 +8139,8 @@ static void fused_layer_forward(
     g_use_q3_experts = saved_use_q3_experts;
 }
 
+#include "qwen4_batch.inc"
+
 // ============================================================================
 // Main inference loop
 // ============================================================================
@@ -9783,22 +9785,32 @@ int main(int argc, char **argv) {
             if (dump_path && *dump_path && !dump_f)
                 fprintf(stderr, "ERROR: cannot write %s\n", dump_path);
 
+            int batch = 0, shown = 0;  // Qwen4: tokens read at once, and how many of them were scored
             for (int i = 0; i < gt->count; i++) {
-                // Embed token[i]
-                embed_lookup(wf, gt->ids[i], hidden);
-
-                // Run 60 layers
-                hc_begin_token(gt->ids[i]);  // Qwen4 n-gram hash (no-op for other models)
-                for (int layer = 0; layer < NUM_LAYERS; layer++) {
-                    int is_full = ((layer + 1) % FULL_ATTN_INTERVAL == 0);
-                    fused_layer_forward(wf, layer, hidden,
-                                        is_full ? kv_caches[layer] : NULL,
-                                        is_full ? NULL : layer_states[layer],
-                                        pos,
-                                        layer_mmaps[layer] != MAP_FAILED ? layer_mmaps[layer] : NULL,
-                                        K, layer_fds[layer]);
+                if (shown == batch) {
+                    shown = 0;
+                    batch = q4b_read(wf, gt->ids + i, gt->count - i, pos, kv_caches, layer_fds, K, nil);
+                    if (batch < 0) return 1;
                 }
-                complete_deferred_experts();
+                if (batch > 0) {
+                    q4b_show(shown++);
+                } else {
+                    // Embed token[i]
+                    embed_lookup(wf, gt->ids[i], hidden);
+
+                    // Run 60 layers
+                    hc_begin_token(gt->ids[i]);  // Qwen4 n-gram hash (no-op for other models)
+                    for (int layer = 0; layer < NUM_LAYERS; layer++) {
+                        int is_full = ((layer + 1) % FULL_ATTN_INTERVAL == 0);
+                        fused_layer_forward(wf, layer, hidden,
+                                            is_full ? kv_caches[layer] : NULL,
+                                            is_full ? NULL : layer_states[layer],
+                                            pos,
+                                            layer_mmaps[layer] != MAP_FAILED ? layer_mmaps[layer] : NULL,
+                                            K, layer_fds[layer]);
+                    }
+                    complete_deferred_experts();
+                }
                 pos++;
 
                 // Score: compute cross-entropy for predicting token[i+1]
@@ -9887,6 +9899,16 @@ int main(int argc, char **argv) {
             for (int token_idx = 0; token_idx < pt->count - 1; token_idx++) {
                 double t_tok = now_ms();
 
+                // Qwen4: as many as fit at once
+                int batch = q4b_read(wf, pt->ids + token_idx, pt->count - 1 - token_idx, pos, kv_caches, layer_fds, K, nil);
+                if (batch < 0) return 1;
+                if (batch > 0) {
+                    pos += batch;
+                    if (token_idx == 0) first_tok_ms = (now_ms() - t_tok) / batch;
+                    token_idx += batch - 1;
+                    continue;
+                }
+
                 // Load pre-embedded token from batch buffer
                 cache_telemetry_note_token();
                 memcpy(hidden, embed_batch + (size_t)token_idx * HIDDEN_DIM,
@@ -9917,8 +9939,9 @@ int main(int argc, char **argv) {
             double prefill_batch_ms = now_ms() - t_prefill_batch;
             double avg_ms = (pt->count > 2) ?
                 (prefill_batch_ms - first_tok_ms) / (pt->count - 2) : first_tok_ms;
-            if (!g_stream_mode) printf("  [prefill] %d/%d tokens: %.0f ms (first: %.0f ms, rest avg: %.0f ms)\n",
-                   pt->count - 1, pt->count, prefill_batch_ms, first_tok_ms, avg_ms);
+            if (!g_stream_mode) printf("  [prefill] %d/%d tokens: %.0f ms (first: %.0f ms, rest avg: %.0f ms), %.1f tok/s\n",
+                   pt->count - 1, pt->count, prefill_batch_ms, first_tok_ms, avg_ms, (pt->count - 1) * 1000.0 / prefill_batch_ms);
+            q4b_free();
         }
 
         // ---- Last prefill token (or single-token prompt) ----

@@ -1076,6 +1076,65 @@ void flashmoe_clear_prefix_cache(void) {
 // Generation — the core inference loop adapted for callback-based streaming
 // ============================================================================
 
+// The prompt's tokens [from, until), the first of them at position *pos, through the model without
+// looking at what comes out: many at once where the engine can (Qwen4), else one by one. The state
+// is saved for the prompt cache at `points`. Returns 1 when all are read, 0 when it was cancelled
+// and -1 when it failed (last_error says why); after both the next turn starts from nothing.
+static int flashmoe_read_prompt(FlashMoEContext *ctx, const PromptTokens *pt, int from, int until, int *pos,
+                                const int *points, int npoints, FlashMoETokenCallback callback, void *user_data) {
+    double started = now_ms();
+    int next = 0, result = 1;
+    while (next < npoints && points[next] <= from) next++;
+    void (^report)(int) = ^(int done) {
+        if (!callback) return;
+        double ms = now_ms() - started, tps = ms > 0 ? (done - from) * 1000.0 / ms : 0;
+        ctx->tokens_per_second = tps;
+        ctx->tokens_generated = -done;  // negative = prefill in progress
+        char status[64];
+        snprintf(status, sizeof(status), "[prefill %d/%d]", done, pt->count - 1);
+        callback(status, -1, -done, tps, user_data);
+    };
+    for (int at = from; at < until; ) {
+        if (atomic_load(&ctx->cancelled)) { result = 0; break; }
+        int run = (next < npoints && points[next] < until ? points[next] : until) - at;
+        int took = q4b_read(ctx->wf, pt->ids + at, run, *pos, ctx->kv_caches, ctx->layer_fds, ctx->K, ^int(int layers) {
+            int done = at + (int)((long long)MIN(run, g_q4b.size) * layers / NUM_LAYERS);
+            if (layers < NUM_LAYERS && done > at) report(done);
+            return atomic_load(&ctx->cancelled) && layers < NUM_LAYERS;
+        });
+        if (took < 0) { result = took == -2 ? 0 : -1; break; }
+        if (took == 0) {
+            embed_lookup(ctx->wf, pt->ids[at], ctx->hidden);
+            hc_begin_token(pt->ids[at]);  // Qwen4 n-gram hash (no-op for other models)
+            for (int layer = 0; layer < g_cfg.num_layers; layer++) {
+                int is_full = ((layer + 1) % FULL_ATTN_INTERVAL == 0);
+                fused_layer_forward(ctx->wf, layer, ctx->hidden,
+                                    is_full ? ctx->kv_caches[layer] : NULL,
+                                    is_full ? NULL : ctx->layer_states[layer],
+                                    *pos,
+                                    ctx->layer_mmaps[layer] != MAP_FAILED ? ctx->layer_mmaps[layer] : NULL,
+                                    ctx->K, ctx->layer_fds[layer]);
+            }
+            discard_deferred_experts();
+            took = 1;
+        }
+        at += took;
+        *pos += took;
+        if (next < npoints && at == points[next]) prefix_save(ctx, pt->ids, points[next++]);
+        report(at);
+    }
+    q4b_free();
+    if (result <= 0) {
+        ctx->turn_count = 0;   // state holds a partial prompt: start fresh next time
+        ctx->last_token = -1;
+        ctx->tokens_generated = 0;
+    }
+    if (result < 0) {
+        snprintf(ctx->last_error, sizeof(ctx->last_error), "Reading the prompt failed: %s", g_q4b.error);
+    }
+    return result;
+}
+
 int flashmoe_generate(
     FlashMoEContext *ctx,
     const char *prompt,
@@ -1146,63 +1205,16 @@ int flashmoe_generate(
             callback(status, -1, -start, 0, user_data);
         }
 
-        // ---- Batch prefill: embed all prompt tokens ----
-        float *embed_batch = NULL;
-        if (pt->count > 1) {
-            embed_batch = malloc((size_t)pt->count * HIDDEN_DIM * sizeof(float));
-            for (int i = 0; i < pt->count; i++) {
-                embed_lookup(ctx->wf, pt->ids[i], embed_batch + (size_t)i * HIDDEN_DIM);
-            }
-        }
-
         // ---- Prefill intermediate tokens (discard expert output) ----
-        if (pt->count > 1) {
+        if (pt->count - 1 > start) {
             double prefill_start = now_ms();
-            int next_point = 0;
-            while (next_point < npoints && points[next_point] <= start) next_point++;
-            for (int token_idx = start; token_idx < pt->count - 1; token_idx++) {
-                if (atomic_load(&ctx->cancelled)) {
-                    free(embed_batch);
-                    free(pt->ids); free(pt);
-                    ctx->turn_count = 0;   // state holds a partial prompt: start fresh next time
-                    ctx->last_token = -1;
-                    return ctx->tokens_generated;
-                }
-
-                memcpy(ctx->hidden, embed_batch + (size_t)token_idx * HIDDEN_DIM,
-                       HIDDEN_DIM * sizeof(float));
-
-                hc_begin_token(pt->ids[token_idx]);  // Qwen4 n-gram hash (no-op for other models)
-                for (int layer = 0; layer < g_cfg.num_layers; layer++) {
-                    int is_full = ((layer + 1) % FULL_ATTN_INTERVAL == 0);
-                    fused_layer_forward(ctx->wf, layer, ctx->hidden,
-                                        is_full ? ctx->kv_caches[layer] : NULL,
-                                        is_full ? NULL : ctx->layer_states[layer],
-                                        pos,
-                                        ctx->layer_mmaps[layer] != MAP_FAILED ? ctx->layer_mmaps[layer] : NULL,
-                                        K, ctx->layer_fds[layer]);
-                }
-                discard_deferred_experts();
-                pos++;
-                if (next_point < npoints && token_idx + 1 == points[next_point]) {
-                    prefix_save(ctx, pt->ids, points[next_point]);
-                    next_point++;
-                }
-
-                // Report prefill progress via callback
-                double prefill_elapsed = now_ms() - prefill_start;
-                double prefill_tps = prefill_elapsed > 0 ? (token_idx + 1 - start) * 1000.0 / prefill_elapsed : 0;
-                ctx->tokens_per_second = prefill_tps;
-                ctx->tokens_generated = -(token_idx + 1);  // negative = prefill in progress
-                if (callback) {
-                    char prefill_status[64];
-                    snprintf(prefill_status, sizeof(prefill_status),
-                             "[prefill %d/%d]", token_idx + 1, pt->count - 1);
-                    callback(prefill_status, -1, -(token_idx + 1), prefill_tps, user_data);
-                }
+            int read = flashmoe_read_prompt(ctx, pt, start, pt->count - 1, &pos, points, npoints, callback, user_data);
+            if (read <= 0) {
+                free(pt->ids); free(pt);
+                return read < 0 ? -1 : ctx->tokens_generated;
             }
             double prefill_total = now_ms() - prefill_start;
-            int read = pt->count - 1 - start;
+            read = pt->count - 1 - start;
             NSLog(@"[prefill] %d tokens in %.0f ms (%.1f tok/s), %d restored from the prompt cache",
                   read, prefill_total,
                   prefill_total > 0 ? read * 1000.0 / prefill_total : 0, start);
@@ -1210,13 +1222,7 @@ int flashmoe_generate(
 
         // ---- Last prefill token (need full hidden state) ----
         {
-            if (embed_batch) {
-                memcpy(ctx->hidden, embed_batch + (size_t)(pt->count - 1) * HIDDEN_DIM,
-                       HIDDEN_DIM * sizeof(float));
-            } else {
-                embed_lookup(ctx->wf, pt->ids[0], ctx->hidden);
-            }
-
+            embed_lookup(ctx->wf, pt->ids[pt->count - 1], ctx->hidden);
             hc_begin_token(pt->ids[pt->count - 1]);  // Qwen4 n-gram hash (no-op for other models)
             for (int layer = 0; layer < g_cfg.num_layers; layer++) {
                 int is_full = ((layer + 1) % FULL_ATTN_INTERVAL == 0);
@@ -1230,8 +1236,6 @@ int flashmoe_generate(
             complete_deferred_experts();
             pos++;
         }
-
-        if (embed_batch) { free(embed_batch); embed_batch = NULL; }
 
         // ---- Final norm + LM head + sample first token ----
         if (ctx->final_norm_w) {
@@ -1445,51 +1449,17 @@ static int flashmoe_generate_continuation_impl(
         // NOTE: No reset_delta_net_state() — reuse KV caches and linear attention state
 
         // ---- Prefill continuation tokens ----
-        float *embed_batch = NULL;
         if (pt->count > 1) {
-            embed_batch = malloc((size_t)pt->count * HIDDEN_DIM * sizeof(float));
-            for (int i = 0; i < pt->count; i++) {
-                embed_lookup(ctx->wf, pt->ids[i], embed_batch + (size_t)i * HIDDEN_DIM);
-            }
-        }
-
-        if (pt->count > 1) {
-            for (int token_idx = 0; token_idx < pt->count - 1; token_idx++) {
-                if (atomic_load(&ctx->cancelled)) {
-                    free(embed_batch);
-                    free(pt->ids); free(pt);
-                    ctx->turn_count = 0;   // state holds a partial prompt: start fresh next time
-                    ctx->last_token = -1;
-                    return ctx->tokens_generated;
-                }
-
-                memcpy(ctx->hidden, embed_batch + (size_t)token_idx * HIDDEN_DIM,
-                       HIDDEN_DIM * sizeof(float));
-
-                hc_begin_token(pt->ids[token_idx]);  // Qwen4 n-gram hash (no-op for other models)
-                for (int layer = 0; layer < g_cfg.num_layers; layer++) {
-                    int is_full = ((layer + 1) % FULL_ATTN_INTERVAL == 0);
-                    fused_layer_forward(ctx->wf, layer, ctx->hidden,
-                                        is_full ? ctx->kv_caches[layer] : NULL,
-                                        is_full ? NULL : ctx->layer_states[layer],
-                                        pos,
-                                        ctx->layer_mmaps[layer] != MAP_FAILED ? ctx->layer_mmaps[layer] : NULL,
-                                        K, ctx->layer_fds[layer]);
-                }
-                discard_deferred_experts();
-                pos++;
+            int read = flashmoe_read_prompt(ctx, pt, 0, pt->count - 1, &pos, NULL, 0, callback, user_data);
+            if (read <= 0) {
+                free(pt->ids); free(pt);
+                return read < 0 ? -1 : ctx->tokens_generated;
             }
         }
 
         // Last prefill token
         {
-            if (embed_batch) {
-                memcpy(ctx->hidden, embed_batch + (size_t)(pt->count - 1) * HIDDEN_DIM,
-                       HIDDEN_DIM * sizeof(float));
-            } else {
-                embed_lookup(ctx->wf, pt->ids[0], ctx->hidden);
-            }
-
+            embed_lookup(ctx->wf, pt->ids[pt->count - 1], ctx->hidden);
             hc_begin_token(pt->ids[pt->count - 1]);  // Qwen4 n-gram hash (no-op for other models)
             for (int layer = 0; layer < g_cfg.num_layers; layer++) {
                 int is_full = ((layer + 1) % FULL_ATTN_INTERVAL == 0);
@@ -1503,8 +1473,6 @@ static int flashmoe_generate_continuation_impl(
             complete_deferred_experts();
             pos++;
         }
-
-        if (embed_batch) { free(embed_batch); embed_batch = NULL; }
 
         // ---- Final norm + LM head + sample first token ----
         if (ctx->final_norm_w) {

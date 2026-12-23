@@ -9,7 +9,11 @@
            transformers reference logits.
 
   python engine_check.py prep    --model tiny_fm --tokens-json ref_tokens.json --out tokens.bin
+  same:    check two of the CLI's dumps against each other (a prompt read many tokens at a
+           time against the same one read token by token).
+
   python engine_check.py compare --dump logits.f32 --ref ref_logits.npy
+  python engine_check.py same    --dump a.f32 --with b.f32 --vocab 4096
 """
 
 from __future__ import annotations
@@ -84,11 +88,44 @@ def compare(a):
     sys.exit(0 if ok else 1)
 
 
+def same(a):
+    x, y = (np.memmap(f, dtype=np.float32, mode="r").reshape(-1, a.vocab) for f in (a.dump, a.other))
+    if x.shape != y.shape:
+        print(f"FAIL: {x.shape[0]} positions and {y.shape[0]}")
+        sys.exit(1)
+    d = np.array([float(np.abs(p - q).max()) for p, q in zip(x, y)])
+    top = np.array([p.argmax() == q.argmax() for p, q in zip(x, y)])
+    # how far apart the two likeliest tokens are, where the two runs disagree on which that is
+    gap = [float(np.partition(x[i], -2)[-1] - x[i][y[i].argmax()]) for i in np.flatnonzero(~top)]
+    scale = max(1.0, float(np.abs(y).max()))
+    print(f"{len(d)} positions, largest logit {scale:.2f}: max|diff| median {np.median(d):.1e}  max {np.nanmax(d):.1e}  "
+          f"same likeliest token {int(top.sum())}/{len(top)}" + (f", gaps where not {np.round(gap, 3).tolist()}" if gap else ""))
+    ok = np.isfinite(d).all() and np.median(d) <= a.tol * scale and top.mean() >= a.agree
+    print("PASS" if ok else f"FAIL (median tolerance {a.tol} x {scale:.2f}, likeliest token the same in {a.agree:.0%})")
+    sys.exit(0 if ok else 1)
+
+
 def long_tokens(a):
     """Random tokens that run well past 8K, for the long-context check."""
     cfg = json.loads((Path(a.model) / "config.json").read_text())
     ids = np.random.default_rng(7).integers(0, cfg.get("text_config", cfg)["vocab_size"], size=a.count).tolist()
     Path(a.out).write_bytes(struct.pack(f"<I{len(ids)}I", len(ids), *ids))
+
+
+def text(a):
+    """A prompt of about 1,000 tokens with a question about something in the middle of it, and
+    its first tokens alone."""
+    import subprocess
+    source = (Path(__file__).resolve().parents[2] / "metal_infer" / "qwen4_batch.inc").read_text()
+    lines = [ln.strip("/ ").strip() for ln in source.splitlines()]
+    prose = " ".join(ln for ln in lines if ln)[:3600]
+    prompt = ("<|im_start|>system\nReasoning effort is set to off.<|im_end|>\n<|im_start|>user\n"
+              f"{prose[:1800]}\n\nThe courier who brings the parcels is called Ottoline.\n\n{prose[1800:]}\n\n"
+              "What is the courier called? Answer with the name only.<|im_end|>\n<|im_start|>assistant\n<think></think>")
+    ids = [int(x) for x in subprocess.run([a.bpe_encode, a.tokenizer, prompt], check=True, capture_output=True, text=True).stdout.split()]
+    for path, some in ((a.out, ids), (a.out + ".head", ids[:a.head])):
+        Path(path).write_bytes(struct.pack(f"<I{len(some)}I", len(some), *some))
+    print(f"{len(ids)} tokens")
 
 
 def follow(a):
@@ -154,10 +191,21 @@ def main():
     # Weights sit exactly on the quantization grids, so only float32 GPU
     # arithmetic (fast-math exp, summation order) separates engine and reference.
     c.add_argument("--tol", type=float, default=2e-3)
+    s = sub.add_parser("same")
+    s.add_argument("--dump", required=True)
+    s.add_argument("--with", dest="other", required=True)
+    s.add_argument("--vocab", type=int, required=True)
+    s.add_argument("--tol", type=float, default=2e-3)
+    s.add_argument("--agree", type=float, default=1.0)
     l = sub.add_parser("long")
     l.add_argument("--model", required=True)
     l.add_argument("--out", required=True)
     l.add_argument("--count", type=int, default=8800)
+    t = sub.add_parser("text")
+    t.add_argument("--tokenizer", required=True)
+    t.add_argument("--bpe-encode", required=True)
+    t.add_argument("--out", required=True)
+    t.add_argument("--head", type=int, default=64)
     f = sub.add_parser("follow")
     f.add_argument("--model", required=True)
     f.add_argument("--tokens", required=True, help="as written by long")
@@ -165,7 +213,7 @@ def main():
     f.add_argument("--step", type=int, default=512)
     f.add_argument("--tol", type=float, default=2e-3)
     a = ap.parse_args()
-    {"prep": prep, "compare": compare, "long": long_tokens, "follow": follow}[a.cmd](a)
+    {"prep": prep, "compare": compare, "same": same, "long": long_tokens, "text": text, "follow": follow}[a.cmd](a)
 
 
 if __name__ == "__main__":

@@ -1961,3 +1961,460 @@ kernel void attn_values_selected(
     }
     out[h * head_dim + d] = acc;
 }
+
+// ============================================================================
+// Qwen4: reading a prompt many tokens at once (qwen4_batch.inc)
+// ============================================================================
+// The same steps as the kernels above, for n tokens per dispatch. Every array of token
+// vectors is [token][dim]. In the matrix kernels a SIMD group works on its own: it takes
+// 4 rows of the weights and M tokens, so a weight is fetched and unpacked once for M tokens.
+// Work is counted in SIMD groups of 32 ("units"); a unit past the end does nothing.
+
+struct Q4BMat {
+    uint rows, cols;             // of the weight matrix
+    uint groups;                 // 4-bit weights: scales per row
+    uint in_stride, out_stride;  // floats from one token to the next
+    uint first, tiles;           // tokens first ..< first + tiles * M
+    uint gather;                 // 1: tok[i] is the row of x that token i reads
+};
+
+// 8 weights each of 4 rows, scaled, with the bias apart.
+struct Q4BWords { float4 lo[4], hi[4]; float bias[4]; };
+
+inline void q4b_unpack(thread Q4BWords& w, uint r, uint word, float scale, float bias) {
+    w.lo[r] = scale * float4((uint4(word) >> uint4(0, 4, 8, 12)) & 15u);
+    w.hi[r] = scale * float4((uint4(word) >> uint4(16, 20, 24, 28)) & 15u);
+    w.bias[r] = bias;
+}
+
+template <uint M>
+inline void q4b_mat4_unit(
+    device const uint* W, device const ushort* S, device const ushort* B,
+    device const float* x, device const uint* tok, device float* out,
+    constant Q4BMat& p, uint unit, uint lane
+) {
+    const uint r0 = (unit / p.tiles) * 4, t0 = p.first + (unit % p.tiles) * M;
+    if (r0 >= p.rows) return;
+    const uint words = p.cols / 8, per_group = words / p.groups;
+    device const float4* xs[M];
+    for (uint m = 0; m < M; m++)
+        xs[m] = (device const float4*)(x + (p.gather ? tok[t0 + m] : t0 + m) * p.in_stride);
+    uint row[4];
+    for (uint r = 0; r < 4; r++) row[r] = min(r0 + r, p.rows - 1);
+
+    float acc[M][4];
+    for (uint m = 0; m < M; m++) for (uint r = 0; r < 4; r++) acc[m][r] = 0.0f;
+    for (uint c = lane; c < words; c += 32) {
+        Q4BWords w;
+        for (uint r = 0; r < 4; r++) {
+            const uint g = row[r] * p.groups + c / per_group;
+            q4b_unpack(w, r, W[row[r] * words + c], bf16_to_f32(S[g]), bf16_to_f32(B[g]));
+        }
+        for (uint m = 0; m < M; m++) {
+            const float4 a = xs[m][2 * c], b = xs[m][2 * c + 1];
+            const float sum = dot(a + b, float4(1.0f));
+            for (uint r = 0; r < 4; r++) acc[m][r] += dot(w.lo[r], a) + dot(w.hi[r], b) + w.bias[r] * sum;
+        }
+    }
+    for (uint m = 0; m < M; m++) {
+        for (uint r = 0; r < 4; r++) {
+            const float v = simd_sum(acc[m][r]);
+            if (lane == 0 && r0 + r < p.rows) out[(t0 + m) * p.out_stride + r0 + r] = v;
+        }
+    }
+}
+
+// Two rows of the gate and of the up projection, and SwiGLU of the results.
+template <uint M>
+inline void q4b_gate_up_unit(
+    device const uint* gW, device const ushort* gS, device const ushort* gB,
+    device const uint* uW, device const ushort* uS, device const ushort* uB,
+    device const float* x, device const uint* tok, device float* out,
+    constant Q4BMat& p, uint unit, uint lane
+) {
+    const uint r0 = (unit / p.tiles) * 2, t0 = p.first + (unit % p.tiles) * M;
+    if (r0 >= p.rows) return;
+    const uint words = p.cols / 8, per_group = words / p.groups;
+    device const float4* xs[M];
+    for (uint m = 0; m < M; m++)
+        xs[m] = (device const float4*)(x + (p.gather ? tok[t0 + m] : t0 + m) * p.in_stride);
+    const uint r1 = min(r0 + 1, p.rows - 1);
+
+    float acc[M][4];
+    for (uint m = 0; m < M; m++) for (uint r = 0; r < 4; r++) acc[m][r] = 0.0f;
+    for (uint c = lane; c < words; c += 32) {
+        Q4BWords w;
+        const uint g0 = r0 * p.groups + c / per_group, g1 = r1 * p.groups + c / per_group;
+        q4b_unpack(w, 0, gW[r0 * words + c], bf16_to_f32(gS[g0]), bf16_to_f32(gB[g0]));
+        q4b_unpack(w, 1, gW[r1 * words + c], bf16_to_f32(gS[g1]), bf16_to_f32(gB[g1]));
+        q4b_unpack(w, 2, uW[r0 * words + c], bf16_to_f32(uS[g0]), bf16_to_f32(uB[g0]));
+        q4b_unpack(w, 3, uW[r1 * words + c], bf16_to_f32(uS[g1]), bf16_to_f32(uB[g1]));
+        for (uint m = 0; m < M; m++) {
+            const float4 a = xs[m][2 * c], b = xs[m][2 * c + 1];
+            const float sum = dot(a + b, float4(1.0f));
+            for (uint r = 0; r < 4; r++) acc[m][r] += dot(w.lo[r], a) + dot(w.hi[r], b) + w.bias[r] * sum;
+        }
+    }
+    for (uint m = 0; m < M; m++) {
+        for (uint r = 0; r < 2; r++) {
+            const float g = simd_sum(acc[m][r]), u = simd_sum(acc[m][r + 2]);
+            if (lane == 0 && r0 + r < p.rows) out[(t0 + m) * p.out_stride + r0 + r] = g / (1.0f + exp(-g)) * u;
+        }
+    }
+}
+
+template <uint M>
+inline void q4b_mat8_unit(
+    device const GGUFBlockQ8_0* W, device const float* x, device float* out,
+    constant Q4BMat& p, uint unit, uint lane
+) {
+    const uint r0 = (unit / p.tiles) * 4, t0 = p.first + (unit % p.tiles) * M;
+    if (r0 >= p.rows) return;
+    const uint blocks = p.cols / GGUF_QK8_0, words = p.cols / 8;
+    device const float4* xs[M];
+    for (uint m = 0; m < M; m++) xs[m] = (device const float4*)(x + (t0 + m) * p.in_stride);
+    uint row[4];
+    for (uint r = 0; r < 4; r++) row[r] = min(r0 + r, p.rows - 1);
+
+    float acc[M][4];
+    for (uint m = 0; m < M; m++) for (uint r = 0; r < 4; r++) acc[m][r] = 0.0f;
+    for (uint c = lane; c < words; c += 32) {
+        float4 lo[4], hi[4];
+        for (uint r = 0; r < 4; r++) {
+            device const GGUFBlockQ8_0& blk = W[row[r] * blocks + c / 4];
+            device const packed_char4* q = (device const packed_char4*)(blk.qs + (c % 4) * 8);
+            const float d = f16_to_f32(blk.d);
+            lo[r] = d * float4(char4(q[0]));
+            hi[r] = d * float4(char4(q[1]));
+        }
+        for (uint m = 0; m < M; m++) {
+            const float4 a = xs[m][2 * c], b = xs[m][2 * c + 1];
+            for (uint r = 0; r < 4; r++) acc[m][r] += dot(lo[r], a) + dot(hi[r], b);
+        }
+    }
+    for (uint m = 0; m < M; m++) {
+        for (uint r = 0; r < 4; r++) {
+            const float v = simd_sum(acc[m][r]);
+            if (lane == 0 && r0 + r < p.rows) out[(t0 + m) * p.out_stride + r0 + r] = v;
+        }
+    }
+}
+
+#define Q4B_UNIT \
+    uint tg [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]], \
+    uint sgs [[simdgroups_per_threadgroup]], uint lane [[thread_index_in_simdgroup]]
+
+#define Q4B_MATS(M) \
+kernel void q4b_mat4_##M( \
+    device const uint* W [[buffer(0)]], device const ushort* S [[buffer(1)]], device const ushort* B [[buffer(2)]], \
+    device const float* x [[buffer(3)]], device const uint* tok [[buffer(4)]], device float* out [[buffer(5)]], \
+    constant Q4BMat& p [[buffer(6)]], Q4B_UNIT) { \
+    q4b_mat4_unit<M>(W, S, B, x, tok, out, p, tg * sgs + sg, lane); \
+} \
+kernel void q4b_gate_up_##M( \
+    device const uint* gW [[buffer(0)]], device const ushort* gS [[buffer(1)]], device const ushort* gB [[buffer(2)]], \
+    device const float* x [[buffer(3)]], device const uint* tok [[buffer(4)]], device float* out [[buffer(5)]], \
+    constant Q4BMat& p [[buffer(6)]], \
+    device const uint* uW [[buffer(7)]], device const ushort* uS [[buffer(8)]], device const ushort* uB [[buffer(9)]], \
+    Q4B_UNIT) { \
+    q4b_gate_up_unit<M>(gW, gS, gB, uW, uS, uB, x, tok, out, p, tg * sgs + sg, lane); \
+} \
+kernel void q4b_mat8_##M( \
+    device const GGUFBlockQ8_0* W [[buffer(0)]], \
+    device const float* x [[buffer(3)]], device float* out [[buffer(5)]], \
+    constant Q4BMat& p [[buffer(6)]], Q4B_UNIT) { \
+    q4b_mat8_unit<M>(W, x, out, p, tg * sgs + sg, lane); \
+}
+
+Q4B_MATS(8)
+Q4B_MATS(4)
+Q4B_MATS(2)
+Q4B_MATS(1)
+
+// Sizes the kernels below share; each uses the ones it needs.
+struct Q4BDims {
+    uint n;                      // tokens
+    uint dim, hc;                // hidden size, residual streams
+    uint lr, total;              // mixer: lowrank, lowrank + streams
+    uint conv_dim;               // linear attention: q, k and v side by side
+    uint key_heads, value_heads; // ... heads of 128
+    float eps, inv_scale;
+};
+
+// hc_group_rms_norm; one threadgroup per token and stream.
+kernel void q4b_norm(
+    device const float* x   [[buffer(0)]],  // [n][hc * dim]
+    device const float* w   [[buffer(1)]],  // [hc * dim]
+    device float*       out [[buffer(2)]],
+    constant Q4BDims&   p   [[buffer(3)]],
+    uint g          [[threadgroup_position_in_grid]],
+    uint tid        [[thread_position_in_threadgroup]],
+    uint tg_size    [[threads_per_threadgroup]],
+    uint simd_lane  [[thread_index_in_simdgroup]],
+    uint simd_group [[simdgroup_index_in_threadgroup]]
+) {
+    device const float* xg = x + g * p.dim;
+    float s = 0.0f;
+    for (uint i = tid; i < p.dim; i += tg_size) s += xg[i] * xg[i];
+    s = simd_sum(s);
+    threadgroup float partial[32];
+    if (simd_lane == 0) partial[simd_group] = s;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    float t = 0.0f;
+    for (uint i = 0; i < (tg_size + 31) / 32; i++) t += partial[i];
+    const float inv = rsqrt(t / float(p.dim) + p.eps);
+    device const float* wg = w + (g % p.hc) * p.dim;
+    device float* og = out + g * p.dim;
+    for (uint i = tid; i < p.dim; i += tg_size) og[i] = xg[i] * inv * wg[i];
+}
+
+// hc_act
+kernel void q4b_act(
+    device float*     di [[buffer(0)]],  // [n][total]
+    constant Q4BDims& p  [[buffer(1)]],
+    uint i [[thread_position_in_grid]]
+) {
+    if (i >= p.n * p.total) return;
+    const float v = di[i];
+    di[i] = (i % p.total < p.lr) ? v / (1.0f + exp(-v)) : 2.0f / (1.0f + exp(-v));
+}
+
+// hc_mix
+kernel void q4b_mix(
+    device const float* mix [[buffer(0)]],  // [n][hc * dim]
+    device const float* Hn  [[buffer(1)]],  // [n][hc * dim]
+    device float*       out [[buffer(2)]],  // [n][dim]
+    constant Q4BDims&   p   [[buffer(3)]],
+    uint i [[thread_position_in_grid]]
+) {
+    if (i >= p.n * p.dim) return;
+    const uint at = (i / p.dim) * p.hc * p.dim + i % p.dim;
+    float acc = 0.0f;
+    for (uint s = 0; s < p.hc; s++) acc += Hn[at + s * p.dim] / (1.0f + exp(-mix[at + s * p.dim]));
+    out[i] = acc / float(p.hc);
+}
+
+// hc_inject
+kernel void q4b_inject(
+    device float*       H  [[buffer(0)]],  // [n][hc * dim]
+    device const float* di [[buffer(1)]],  // [n][total]
+    device const float* y  [[buffer(2)]],  // [n][dim]
+    constant Q4BDims&   p  [[buffer(3)]],
+    uint i [[thread_position_in_grid]]
+) {
+    const uint N = p.hc * p.dim, t = i / N;
+    if (t >= p.n) return;
+    const uint j = i - t * N, s = j / p.dim;
+    H[i] += di[t * p.total + p.lr + s] * y[t * p.dim + j - s * p.dim];
+}
+
+// ple_gate; the result may replace the key.
+kernel void q4b_ple_gate(
+    device const float* key   [[buffer(0)]],  // [n][hc * dim]
+    device const float* query [[buffer(1)]],  // [n][hc * dim]
+    device const float* value [[buffer(2)]],  // [n][dim]
+    device float*       gv    [[buffer(3)]],
+    constant Q4BDims&   p     [[buffer(4)]],
+    uint g          [[threadgroup_position_in_grid]],
+    uint tid        [[thread_position_in_threadgroup]],
+    uint tg_size    [[threads_per_threadgroup]],
+    uint simd_lane  [[thread_index_in_simdgroup]],
+    uint simd_group [[simdgroup_index_in_threadgroup]]
+) {
+    float s = 0.0f;
+    for (uint i = tid; i < p.dim; i += tg_size) s += key[g * p.dim + i] * query[g * p.dim + i];
+    s = simd_sum(s);
+    threadgroup float partial[32];
+    if (simd_lane == 0) partial[simd_group] = s;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    float t = 0.0f;
+    for (uint i = 0; i < (tg_size + 31) / 32; i++) t += partial[i];
+    float gate = t / sqrt(float(p.dim));
+    gate = sign(gate) * sqrt(max(fabs(gate), 1e-6f));
+    const float sg = 1.0f / (1.0f + exp(-gate));
+    for (uint i = tid; i < p.dim; i += tg_size) gv[g * p.dim + i] = sg * value[(g / p.hc) * p.dim + i];
+}
+
+// conv1d_step without its last part: the steps before the first token come from the saved state.
+kernel void q4b_conv(
+    device const float*  state [[buffer(0)]],  // [3][conv_dim], newest last
+    device const float*  in    [[buffer(1)]],  // [n][conv_dim]
+    device const ushort* w     [[buffer(2)]],  // [conv_dim][4]
+    device float*        out   [[buffer(3)]],
+    constant Q4BDims&    p     [[buffer(4)]],
+    uint i [[thread_position_in_grid]]
+) {
+    if (i >= p.n * p.conv_dim) return;
+    const uint t = i / p.conv_dim, c = i % p.conv_dim;
+    float acc = 0.0f;
+    for (uint j = 0; j < 4; j++) {
+        const uint at = t + j;  // 0, 1, 2: the saved steps; 3 on: this batch
+        const float v = at < 3 ? state[at * p.conv_dim + c] : in[(at - 3) * p.conv_dim + c];
+        acc += v * bf16_to_f32(w[c * 4 + j]);
+    }
+    out[i] = acc / (1.0f + exp(-acc));
+}
+
+// ... and that last part: the batch's three newest steps are saved.
+kernel void q4b_conv_save(
+    device float*       state [[buffer(0)]],
+    device const float* in    [[buffer(1)]],
+    constant Q4BDims&   p     [[buffer(2)]],
+    uint c [[thread_position_in_grid]]
+) {
+    if (c >= p.conv_dim) return;
+    float v[3];
+    for (uint j = 0; j < 3; j++) {
+        const uint at = p.n + j;
+        v[j] = at < 3 ? state[at * p.conv_dim + c] : in[(at - 3) * p.conv_dim + c];
+    }
+    for (uint j = 0; j < 3; j++) state[j * p.conv_dim + c] = v[j];
+}
+
+// rms_norm_qk; one unit per token and head, the q heads first.
+kernel void q4b_qk_norm(
+    device float*     x [[buffer(0)]],  // [n][conv_dim]
+    constant Q4BDims& p [[buffer(1)]],
+    Q4B_UNIT
+) {
+    const uint unit = tg * sgs + sg, t = unit / (2 * p.key_heads), h = unit % (2 * p.key_heads);
+    if (t >= p.n) return;
+    device float4* v = (device float4*)(x + t * p.conv_dim + h * 128) + lane;
+    const float4 a = *v;
+    const float inv = rsqrt(simd_sum(dot(a, a)) / 128.0f + 1e-6f) * p.inv_scale;
+    *v = a * (h < p.key_heads ? inv * p.inv_scale : inv);
+}
+
+// compute_decay_beta
+kernel void q4b_decay(
+    device const float*  alpha   [[buffer(0)]],  // [n][value_heads]
+    device const float*  beta    [[buffer(1)]],
+    device const float*  A_log   [[buffer(2)]],  // [value_heads]
+    device const ushort* dt_bias [[buffer(3)]],
+    device float*        decay   [[buffer(4)]],
+    device float*        gate    [[buffer(5)]],
+    constant Q4BDims&    p       [[buffer(6)]],
+    uint i [[thread_position_in_grid]]
+) {
+    if (i >= p.n * p.value_heads) return;
+    const uint h = i % p.value_heads;
+    decay[i] = exp(-exp(A_log[h]) * log(1.0f + exp(alpha[i] + bf16_to_f32(dt_bias[h]))));
+    gate[i] = 1.0f / (1.0f + exp(-beta[i]));
+}
+
+// gated_delta_net_step for the tokens in order. A unit owns one row of one head's state, 4 numbers
+// per lane, and keeps them in registers from the first token to the last.
+kernel void q4b_delta_net(
+    device float*       state [[buffer(0)]],  // [value_heads][128][128]
+    device const float* qkv   [[buffer(1)]],  // [n][conv_dim]
+    device const float* decay [[buffer(2)]],  // [n][value_heads]
+    device const float* gate  [[buffer(3)]],
+    device float*       out   [[buffer(4)]],  // [n][value_heads * 128]
+    constant Q4BDims&   p     [[buffer(5)]],
+    Q4B_UNIT
+) {
+    const uint unit = tg * sgs + sg, head = unit / 128, vi = unit % 128;
+    if (head >= p.value_heads) return;
+    const uint kh = head / (p.value_heads / p.key_heads);
+    device float4* row = (device float4*)(state + unit * 128) + lane;
+    device const float4* q = (device const float4*)(qkv + kh * 128) + lane;
+    device const float4* k = (device const float4*)(qkv + (p.key_heads + kh) * 128) + lane;
+    device const float* v = qkv + 2 * p.key_heads * 128 + head * 128 + vi;
+    const uint step = p.conv_dim / 4;
+    float4 s = *row;
+    for (uint t = 0; t < p.n; t++) {
+        const float4 key = k[t * step];
+        s *= decay[t * p.value_heads + head];
+        const float mem = simd_sum(dot(s, key));
+        s += key * ((v[t * p.conv_dim] - mem) * gate[t * p.value_heads + head]);
+        const float o = simd_sum(dot(s, q[t * step]));
+        if (lane == 0) out[(t * p.value_heads + head) * 128 + vi] = o;
+    }
+    *row = s;
+}
+
+// y[t] *= sigmoid(g[t])
+kernel void q4b_scale(
+    device float*       y [[buffer(0)]],  // [n][dim]
+    device const float* g [[buffer(1)]],  // [n]
+    constant Q4BDims&   p [[buffer(2)]],
+    uint i [[thread_position_in_grid]]
+) {
+    if (i >= p.n * p.dim) return;
+    y[i] /= 1.0f + exp(-g[i / p.dim]);
+}
+
+// Attention of one token's head (256 wide) over its own number of cached positions, with the output
+// gate; one threadgroup of up to 256 threads each. The softmax is kept as a running maximum and sum,
+// so the scores need no room and keys and values are read once.
+struct Q4BAttn { uint heads, heads_per_kv, kv_dim, sel_stride; float scale; };
+
+kernel void q4b_attention(
+    device const float4* q    [[buffer(0)]],  // [n][heads][256]
+    device const float4* gate [[buffer(1)]],  // [n][heads][256]
+    device const float*  K    [[buffer(2)]],  // [positions][kv_dim]
+    device const float*  V    [[buffer(3)]],
+    device const uint2*  span [[buffer(4)]],  // [n] how many positions; 1 = those listed in sel
+    device const uint*   sel  [[buffer(5)]],  // [n][sel_stride]
+    device float4*       out  [[buffer(6)]],  // [n][heads][256]
+    constant Q4BAttn&    p    [[buffer(7)]],
+    uint g    [[threadgroup_position_in_grid]],
+    uint sg   [[simdgroup_index_in_threadgroup]],
+    uint sgs  [[simdgroups_per_threadgroup]],
+    uint lane [[thread_index_in_simdgroup]]
+) {
+    const uint t = g / p.heads, h = g % p.heads, count = span[t].x;
+    const bool listed = span[t].y != 0;
+    const float4 q0 = q[g * 64 + lane * 2] * p.scale, q1 = q[g * 64 + lane * 2 + 1] * p.scale;
+    device const float4* k = (device const float4*)(K + (h / p.heads_per_kv) * 256) + lane * 2;
+    device const float4* v = (device const float4*)(V + (h / p.heads_per_kv) * 256) + lane * 2;
+    const uint step = p.kv_dim / 4;
+
+    float top = -1e30f, sum = 0.0f;
+    float4 v0 = 0.0f, v1 = 0.0f;
+    for (uint i = sg; i < count; i += sgs) {
+        const uint at = (listed ? sel[t * p.sel_stride + i] : i) * step;
+        const float score = simd_sum(dot(q0, k[at]) + dot(q1, k[at + 1]));
+        const float now = max(top, score), keep = exp(top - now), w = exp(score - now);
+        top = now;
+        sum = sum * keep + w;
+        v0 = v0 * keep + w * v[at];
+        v1 = v1 * keep + w * v[at + 1];
+    }
+
+    threadgroup float tops[8], sums[8];
+    threadgroup float4 parts[8 * 64];
+    if (lane == 0) { tops[sg] = top; sums[sg] = sum; }
+    parts[sg * 64 + lane * 2] = v0;
+    parts[sg * 64 + lane * 2 + 1] = v1;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    const uint d = sg * 32 + lane;
+    if (d >= 64 && sgs > 1) return;
+    float most = tops[0];
+    for (uint i = 1; i < sgs; i++) most = max(most, tops[i]);
+    float all = 0.0f;
+    for (uint i = 0; i < sgs; i++) all += sums[i] * exp(tops[i] - most);
+    for (uint j = d; j < 64; j += min(sgs, 2u) * 32) {
+        float4 o = 0.0f;
+        for (uint i = 0; i < sgs; i++) o += parts[i * 64 + j] * exp(tops[i] - most);
+        out[g * 64 + j] = o / (all * (1.0f + exp(-gate[g * 64 + j])));
+    }
+}
+
+// Adds what each token's experts of this wave gave, weighted: Y[token] += sum of w * y.
+kernel void q4b_add_experts(
+    device const float* y     [[buffer(0)]],  // [pick][dim]
+    device const float* w     [[buffer(1)]],  // [pick]
+    device const uint*  items [[buffer(2)]],  // picks, token by token
+    device const uint4* spans [[buffer(3)]],  // token, its first item, how many
+    device float*       Y     [[buffer(4)]],  // [token][dim]
+    constant Q4BDims&   p     [[buffer(5)]],  // n: how many spans
+    uint i [[thread_position_in_grid]]
+) {
+    if (i >= p.n * p.dim) return;
+    const uint d = i % p.dim;
+    const uint4 s = spans[i / p.dim];
+    float acc = 0.0f;
+    for (uint j = s.y; j < s.y + s.z; j++) acc += w[items[j]] * y[items[j] * p.dim + d];
+    Y[s.x * p.dim + d] += acc;
+}

@@ -10,7 +10,8 @@
 //   clang -O2 -fobjc-arc -DACCELERATE_NEW_LAPACK -I metal_infer -I FlashMoE-iOS/FlashMoEEngine \
 //     FlashMoE-iOS/FlashMoEEngine/FlashMoEEngine.m tools/qwen4/app_engine_harness.m \
 //     -framework Metal -framework Foundation -framework Accelerate -lcompression -o metal_infer/app_harness
-//   (cd metal_infer && ./app_harness MODEL_DIR TRACE_FILE [BROKEN_MODEL_DIR])
+//   (cd metal_infer && ./app_harness MODEL_DIR TRACE_FILE [BROKEN_MODEL_DIR [LAYER_FILE]])
+//   LAYER_FILE: an expert file of MODEL_DIR that may be cut short and mended again.
 //   The binary must sit next to shaders.metal: runtime shader compiles look for its
 //   #include "gguf_iq_shared.h" in the executable's directory.
 //
@@ -20,6 +21,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+#include <unistd.h>
 #include "FlashMoEEngine.h"
 
 #define MAXG 256
@@ -69,6 +72,20 @@ static int on_token(const char *text, int id, int n, double tps, void *ud) {
     fprintf(g_trace, "S %d\n", id);
     fflush(g_trace);
     return 0;
+}
+
+// Stops the engine at the first sign of progress on the prompt.
+static FlashMoEContext *g_stop_ctx;
+static int g_progress;
+static int on_token_stop(const char *text, int id, int n, double tps, void *ud) {
+    if (id < 0) { g_progress++; flashmoe_cancel(g_stop_ctx); return 0; }
+    return on_token(text, id, n, tps, ud);
+}
+
+static double seconds(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (double)t.tv_sec + (double)t.tv_nsec / 1e9;
 }
 
 static void print_gen(const char *label, const Gen *g) {
@@ -202,6 +219,50 @@ int main(int argc, char **argv) {
         g_score_ctx = NULL;
         flashmoe_set_scores(ctx, 0);
         CHECK(same(&a, &sc) && g_scored == n1 && g_score_bad == 0, "certainty: %d tokens scored, %d wrong", g_scored, g_score_bad);
+
+        // 4e. stopped while it reads the prompt: nothing written, and the next turn starts clean
+        flashmoe_clear_prefix_cache();
+        flashmoe_reset(ctx);
+        Gen none = {0}, f = {0};
+        g_stop_ctx = ctx;
+        r = flashmoe_generate(ctx, prompt, n1, on_token_stop, &none);
+        CHECK(r == 0 && none.n == 0 && g_progress > 0 && flashmoe_turn_count(ctx) == 0,
+              "stopped while reading: rc %d, %d tokens, %d progress reports, %d turns", r, none.n, g_progress, flashmoe_turn_count(ctx));
+        flashmoe_generate(ctx, prompt, n1, on_token, &f);
+        print_gen("after stop", &f);
+        CHECK(same(&a, &f), "after stopping: same tokens as turn 1");
+
+        // 4f. an expert file cut short under the engine: an error, not made-up text
+        const char *batch = getenv("FLASH_MOE_PROMPT_BATCH");
+        if (argc > 4 && !(batch && atoi(batch) == 0)) {
+            NSString *path = @(argv[4]);
+            NSData *whole = [[NSData alloc] initWithContentsOfFile:path];   // a copy, not a mapping
+            CHECK(whole.length > 0 && truncate(argv[4], (off_t)(whole.length / 2)) == 0, "cut %s in half", argv[4]);
+            flashmoe_clear_prefix_cache();
+            flashmoe_reset(ctx);
+            Gen cut = {0};
+            r = flashmoe_generate(ctx, prompt, n1, on_token, &cut);
+            CHECK(r == -1 && cut.n == 0 && strstr(flashmoe_last_error(ctx), "expert"), "half an expert file: rc %d, %d tokens, \"%s\"",
+                  r, cut.n, flashmoe_last_error(ctx));
+            FILE *mend = fopen(argv[4], "r+b");   // in place: the engine has the file open
+            CHECK(mend && fwrite(whole.bytes, 1, whole.length, mend) == whole.length && fclose(mend) == 0, "mended");
+            Gen m = {0};
+            flashmoe_generate(ctx, prompt, n1, on_token, &m);
+            print_gen("after mending", &m);
+            CHECK(same(&a, &m), "after mending: same tokens as turn 1");
+        }
+
+        // 4g. a long prompt, for its speed
+        {
+            NSMutableString *text = [NSMutableString stringWithString:@"<|im_start|>user\n"];
+            for (int i = 0; i < 60; i++) [text appendString:@"The quick brown fox. "];
+            [text appendString:@"<|im_end|>\n<|im_start|>assistant\n<think>"];
+            Gen l = {0};
+            double t0 = seconds();
+            r = flashmoe_generate(ctx, text.UTF8String, 1, on_token, &l);
+            print_gen("long prompt", &l);
+            CHECK(r == 1 && l.n == 1, "long prompt: %.2f s", seconds() - t0);
+        }
 
         // 5. unload + load (frees and rebuilds all Qwen4 GPU state), same prompt again
         flashmoe_unload(ctx);

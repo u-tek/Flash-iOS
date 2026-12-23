@@ -78,10 +78,12 @@ static HCState g_hc = { .ple_layer = -1, .pending_token = -1 };
 
 static int hc_enabled(void) { return g_hc.enabled; }
 static void qsa_release(void);  // qwen4_qsa.inc
+static void q4b_release(void);  // qwen4_batch.inc
 
 // Drop GPU objects and file descriptors, and zero the state.
 static void hc_release(void) {
     qsa_release();
+    q4b_release();
     for (int i = 0; i < HC_MAX_NGRAM_HEADS; i++) {
         if (g_hc.ready && g_hc.fds[i] > 0) close(g_hc.fds[i]);
     }
@@ -400,20 +402,17 @@ static void hc_enc_ple(id<MTLCommandBuffer> cmd) {
 
 static inline float hc_bf16(uint16_t v) { uint32_t b = (uint32_t)v << 16; float f; memcpy(&f, &b, 4); return f; }
 
-// Hash the current token with its predecessors and read the 16 embedding rows
-// (4-bit, row_bytes each) from the n-gram files into ple_emb.
-static void hc_load_ngram_rows(int tok) {
+// Hash a token with its predecessors: which row of each n-gram file it needs.
+static void hc_ngram_hash(const int *prev, int n_prev, int tok, long long *rows) {
     int n = g_hc.ngram_size, eos = g_hc.eos;
     long long ctx[HC_MAX_NGRAM];
     ctx[0] = tok;
     int cut = 0;
     for (int s = 1; s < n; s++) {
-        int t = (g_hc.n_prev >= s) ? g_hc.prev[s - 1] : -1;
+        int t = (n_prev >= s) ? prev[s - 1] : -1;
         if (t < 0 || t == eos) cut = 1;
         ctx[s] = cut ? eos : t;
     }
-    long long rows_arr[HC_MAX_NGRAM_HEADS];
-    long long *rows = rows_arr;  // blocks cannot capture C arrays
     for (int g = 2; g <= n; g++) {
         unsigned long long mixed = 0;
         for (int j = 0; j < g; j++) mixed ^= (unsigned long long)ctx[j] * (unsigned long long)g_hc.mult[j];
@@ -422,9 +421,34 @@ static void hc_load_ngram_rows(int tok) {
             rows[h] = (long long)(mixed % (unsigned long long)g_hc.vocab[h]);
         }
     }
+}
 
-    int dim = g_hc.dim, rb = g_hc.row_bytes, gs = g_hc.group_size;
-    int ngroups = dim / gs;
+// One row (4-bit, row_bytes) to dim floats.
+static void hc_ngram_unpack(const uint8_t *buf, float *out) {
+    int dim = g_hc.dim, gs = g_hc.group_size;
+    const uint32_t *w = (const uint32_t *)buf;
+    const uint16_t *sc = (const uint16_t *)(buf + dim / 2);
+    const uint16_t *bi = sc + dim / gs;
+    for (int i = 0; i < dim; i++) {
+        uint32_t q = (w[i >> 3] >> ((i & 7) * 4)) & 0xF;
+        out[i] = (float)q * hc_bf16(sc[i / gs]) + hc_bf16(bi[i / gs]);
+    }
+}
+
+// Put a token into the history (prev[0] = most recent).
+static void hc_ngram_push(int *prev, int *n_prev, int tok) {
+    for (int i = HC_MAX_NGRAM - 1; i > 0; i--) prev[i] = prev[i - 1];
+    prev[0] = tok;
+    if (*n_prev < HC_MAX_NGRAM) (*n_prev)++;
+}
+
+// Read the current token's 16 embedding rows from the n-gram files into ple_emb.
+static void hc_load_ngram_rows(int tok) {
+    long long rows_arr[HC_MAX_NGRAM_HEADS];
+    long long *rows = rows_arr;  // blocks cannot capture C arrays
+    hc_ngram_hash(g_hc.prev, g_hc.n_prev, tok, rows);
+
+    int dim = g_hc.dim, rb = g_hc.row_bytes;
     float *emb = (float *)[g_hc.ple_emb contents];
     __block int errors = 0;
     dispatch_apply((size_t)g_hc.n_heads, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^(size_t h) {
@@ -436,20 +460,11 @@ static void hc_load_ngram_rows(int tok) {
             __sync_fetch_and_add(&errors, 1);
             return;
         }
-        const uint32_t *w = (const uint32_t *)buf;
-        const uint16_t *sc = (const uint16_t *)(buf + dim / 2);
-        const uint16_t *bi = sc + ngroups;
-        for (int i = 0; i < dim; i++) {
-            uint32_t q = (w[i >> 3] >> ((i & 7) * 4)) & 0xF;
-            out[i] = (float)q * hc_bf16(sc[i / gs]) + hc_bf16(bi[i / gs]);
-        }
+        hc_ngram_unpack(buf, out);
     });
     if (errors) fprintf(stderr, "[qwen4] WARNING: %d n-gram row reads failed\n", errors);
 
-    // push the token into the history (prev[0] = most recent)
-    for (int i = HC_MAX_NGRAM - 1; i > 0; i--) g_hc.prev[i] = g_hc.prev[i - 1];
-    g_hc.prev[0] = tok;
-    if (g_hc.n_prev < HC_MAX_NGRAM) g_hc.n_prev++;
+    hc_ngram_push(g_hc.prev, &g_hc.n_prev, tok);
 }
 
 // Layer 0, before CMD1: tile the embedding into the hc streams and fetch the
