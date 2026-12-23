@@ -48,8 +48,13 @@ on:
         type: boolean
         default: false
 
+      status:
+        description: Only show which builds testers can install (no Mac needed, under a minute)
+        type: boolean
+        default: false
+
 concurrency:
-  group: ios-release${{ inputs.signing_check && '-check' || inputs.archive_from && format('-again{0}', inputs.runner) || '' }}
+  group: ios-release${{ inputs.status && '-status' || inputs.signing_check && '-check' || inputs.archive_from && format('-again{0}', inputs.runner) || '' }}
   cancel-in-progress: false
 
 permissions:
@@ -57,6 +62,21 @@ permissions:
   actions: read     # archive_from: fetch the app an earlier run built
 
 jobs:
+  status:
+    if: inputs.status
+    runs-on: ubuntu-latest
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          pip -q install pyjwt cryptography
+          python3 ci/asc.py identify --base io.github.utek.flashmoe --bundle "${{ vars.APP_BUNDLE_ID }}" --env-file "$GITHUB_ENV"
+      - run: python3 ci/asc.py status --bundle-id "$BUNDLE_ID"
+
   signing:
     if: inputs.signing_check
     runs-on: xcode-27
@@ -96,7 +116,7 @@ jobs:
         run: rm -rf ~/.appstoreconnect
 
   ready:
-    if: ${{ !inputs.signing_check }}
+    if: ${{ !inputs.signing_check && !inputs.status }}
     runs-on: ubuntu-latest
     outputs:
       go: ${{ steps.go.outputs.go }}

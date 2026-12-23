@@ -310,6 +310,25 @@ def cmd_testflight(args):
     print("TestFlight: open the TestFlight app on the iPhone to install.")
 
 
+def cmd_status(args):
+    """What testers can install right now. Prints no names or addresses."""
+    asc = ASC()
+    apps = asc.call("GET", "/v1/apps", {"filter[bundleId]": args.bundle_id})["data"]
+    if not apps:
+        die("no app record for this bundle id")
+    app = apps[0]["id"]
+    r = asc.call("GET", "/v1/builds", {"filter[app]": app, "sort": "-uploadedDate", "limit": 5, "include": "buildBetaDetail"})
+    beta = {x["id"]: x["attributes"] for x in r.get("included", [])}
+    for b in r["data"]:
+        d = ((b.get("relationships", {}).get("buildBetaDetail") or {}).get("data") or {}).get("id")
+        a = b["attributes"]
+        print(f"CHECK build {a['version']}: {a['processingState']}, expired={a['expired']}, internal: {beta.get(d, {}).get('internalBuildState')}")
+    for g in asc.call("GET", "/v1/betaGroups", {"filter[app]": app})["data"]:
+        a = g["attributes"]
+        states = [t["attributes"].get("state") for t in asc.call("GET", f"/v1/betaGroups/{g['id']}/betaTesters")["data"]]
+        print(f"CHECK group {a['name']}: internal={a.get('isInternalGroup')}, all builds={a.get('hasAccessToAllBuilds')}, testers: {states}")
+
+
 def main():
     p = argparse.ArgumentParser()
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -319,6 +338,7 @@ def main():
     a.add_argument("--bundle", default=""); a.add_argument("--env-file", required=True); a.set_defaults(fn=cmd_identify)
     a = sub.add_parser("ensure-bundle"); a.add_argument("--bundle-id", required=True)
     a.add_argument("--name", default="Flash-MoE"); a.set_defaults(fn=cmd_ensure_bundle)
+    a = sub.add_parser("status"); a.add_argument("--bundle-id", required=True); a.set_defaults(fn=cmd_status)
     a = sub.add_parser("register-device"); a.add_argument("--udid-env", default="DEVICE_UDID")
     a.add_argument("--name", default="iPhone Duo"); a.set_defaults(fn=cmd_register_device)
     a = sub.add_parser("testflight"); a.add_argument("--bundle-id", required=True)
