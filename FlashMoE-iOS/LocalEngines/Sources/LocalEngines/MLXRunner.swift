@@ -54,6 +54,18 @@ public actor MLXRunner {
         }
     }
 
+    /// The way the model's maker recommends to pick the next token (generation_config.json).
+    static func recommended(_ dir: URL?, into params: inout GenerateParameters) {
+        guard let dir, let d = try? Data(contentsOf: dir.appendingPathComponent("generation_config.json")),
+              let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return }
+        func value(_ key: String) -> Float? { (j[key] as? NSNumber)?.floatValue }
+        if let t = value("temperature"), t > 0 { params.temperature = t }
+        if let p = value("top_p"), p > 0 { params.topP = p }
+        if let k = value("top_k"), k > 0 { params.topK = Int(k) }
+        if let m = value("min_p"), m > 0 { params.minP = m }
+        if let r = value("repetition_penalty"), r > 0, r != 1 { params.repetitionPenalty = r }
+    }
+
     public func unload() {
         if container != nil { LocalEngineHooks.log("MLX unload") }
         container = nil
@@ -87,7 +99,8 @@ public actor MLXRunner {
         // past this the cache drops the start of the prompt, and the reply is about nothing
         if lmInput.text.tokens.size >= options.contextTokens - 16 { throw LocalEngineError.full(options.contextTokens) }
         LocalEngineHooks.log("MLX prompt \(lmInput.text.tokens.size) tokens, room for \(options.contextTokens), up to \(options.maxTokens) more\(lmInput.image != nil ? ", with photos" : "")")
-        var params = GenerateParameters(maxTokens: options.maxTokens, temperature: options.temperature, topP: options.topP)
+        var params = GenerateParameters(maxTokens: options.maxTokens, temperature: options.temperature ?? 0.7, topP: options.topP ?? 0.95)
+        if options.temperature == nil { Self.recommended(loadedDir, into: &params) }
         params.maxKVSize = options.contextTokens
         // Generation runs in the library's own task; a logit processor is the one place it
         // calls back between tokens, so the pause hook goes there. A model part loaded on

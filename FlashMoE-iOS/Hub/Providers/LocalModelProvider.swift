@@ -156,7 +156,7 @@ final class LocalModelProvider: ChatProvider, @unchecked Sendable {
         let messages = localMessages(request)
         let maxTokens = request.maxTokens ?? ContextWindow.replyTokens(contextTokens)
         let thinking = request.reasoning != .off
-        let options = LocalOptions(maxTokens: maxTokens, temperature: Float(request.temperature ?? 0.7), topP: 0.95,
+        let options = LocalOptions(maxTokens: maxTokens, temperature: request.temperature.map { Float($0) },
                                    contextTokens: contextTokens, scores: HubSettings.showDoubt, thinking: thinking)
         let collector = Collector(continuation)
         if model.engine == .mlx {

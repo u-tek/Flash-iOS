@@ -41,15 +41,16 @@ public struct LocalStyle: Sendable, Equatable {
 
 public struct LocalOptions: Sendable {
     public var maxTokens: Int
-    public var temperature: Float
-    public var topP: Float
+    /// Nil: what the model's maker recommends.
+    public var temperature: Float?
+    public var topP: Float?
     /// KV cache length (prompt + reply).
     public var contextTokens: Int
     /// Report how sure the model was of each token (LocalEvent.scores).
     public var scores: Bool
     /// False: ask for the answer without thinking first, on models that can switch it off.
     public var thinking: Bool
-    public init(maxTokens: Int = 1024, temperature: Float = 0.7, topP: Float = 0.95, contextTokens: Int = 4096, scores: Bool = false,
+    public init(maxTokens: Int = 1024, temperature: Float? = nil, topP: Float? = nil, contextTokens: Int = 4096, scores: Bool = false,
                 thinking: Bool = true) {
         self.maxTokens = maxTokens; self.temperature = temperature; self.topP = topP; self.contextTokens = contextTokens
         self.scores = scores; self.thinking = thinking

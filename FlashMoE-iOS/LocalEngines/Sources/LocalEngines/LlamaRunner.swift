@@ -1,7 +1,9 @@
 /*
  * LlamaRunner.swift — runs a GGUF file with llama.cpp (Metal). One model at a
  * time. The KV cache is kept between replies: a follow-up only processes the
- * tokens that differ from what the cache already holds.
+ * tokens that differ from what the cache already holds. Models with running state
+ * (Qwen3.5, LFM3...) can't drop the end of what they read; they go on from a copy of that
+ * state, made where the last message ended.
  *
  * Chats are formatted with the model's own template through
  * llama_chat_apply_template (llama.cpp's built-in list of formats, picked from
@@ -15,12 +17,18 @@
  * Photos: when the download has a vision file (mmproj), llama.cpp's mtmd reads
  * them. A chat with photos is processed chunk by chunk (text, photo, text...);
  * chunks the KV cache already holds are kept, so a photo is encoded once per chat.
+ *
+ * Speed: with a helper file (GuessAhead.swift), the next tokens are guessed and checked
+ * several at a time.
  */
 
 import Foundation
 import llama
 import Jinja
 import MLXLMCommon
+#if os(iOS)
+import os
+#endif
 
 public actor LlamaRunner {
     public static let shared = LlamaRunner()
@@ -42,6 +50,17 @@ public actor LlamaRunner {
     /// The vision encoder, when the download has an mmproj file.
     private var mtmd: OpaquePointer?
     private var visionPath: String?
+    /// The small model that guesses the next tokens, when the download has one.
+    private var ahead: GuessAhead?
+    private var helperPath: String?
+    /// The helper asked for couldn't be used: not tried again until another model is loaded.
+    private var helperRefused = false
+    /// Copies of the running state: where the last message ended, and the last tool result.
+    private var marks: [Mark] = []
+    private struct Mark {
+        var position: Int
+        var state: [UInt8]
+    }
     /// What the KV cache holds for a chat with photos: one key and width per chunk.
     private var cachedChunks: [(key: String, nPos: Int32)] = []
 
@@ -62,10 +81,14 @@ public actor LlamaRunner {
     public var loadedPath: String? { path }
     /// Whether the loaded model reads photos.
     public var readsImages: Bool { mtmd != nil }
+    /// Whether the next tokens are guessed by a helper model.
+    public var guessesAhead: Bool { ahead != nil }
 
     /// `vision`: the mmproj GGUF next to the model, if the download has one.
-    public func load(_ path: String, contextTokens: Int = 4096, vision: String? = nil) throws {
-        if self.path == path, ctx != nil, visionPath == vision, wantedCtx == contextTokens { return }
+    /// `helper`: a DFlash2 GGUF made for this model; without room for it, the model runs alone.
+    public func load(_ path: String, contextTokens: Int = 4096, vision: String? = nil, helper: String? = nil) throws {
+        if self.path == path, ctx != nil, visionPath == vision, wantedCtx == contextTokens,
+           helperPath == helper || helperRefused { return }
         unload()
         _ = Self.backend
         Self.complaints = 0
@@ -91,6 +114,12 @@ public actor LlamaRunner {
         let threads = Int32(max(2, min(6, p)))
         cp.n_threads = threads
         cp.n_threads_batch = threads
+        var guesser: GuessAhead?
+        if let helper {
+            guesser = Self.hasRoom(for: helper) ? GuessAhead(path: helper) : nil
+            if guesser == nil { LocalEngineHooks.log("GGUF goes without its helper model") }
+        }
+        cp.n_rs_seq = UInt32(guesser?.most ?? 0)   // wrong guesses are taken back
         LocalEngineHooks.log("GGUF weights open, making the context")
         var made = llama_init_from_model(m, cp)
         while made == nil, cp.n_ctx > 4096 {   // not enough memory for that much: half of it, then
@@ -111,6 +140,15 @@ public actor LlamaRunner {
         template = llama_model_chat_template(m, nil).map { String(cString: $0) }
         cached = []
         cachedChunks = []
+        marks = []
+        if let guesser, guesser.start(with: c) {
+            ahead = guesser
+            LocalEngineHooks.log("GGUF helper model on, up to \(guesser.most) guesses")
+        } else if guesser != nil {
+            LocalEngineHooks.log("GGUF helper model doesn't fit this model")
+        }
+        helperPath = helper
+        helperRefused = helper != nil && ahead == nil
         if let vision {
             var vp = mtmd_context_params_default()
             vp.use_gpu = true
@@ -130,10 +168,24 @@ public actor LlamaRunner {
     public func unload() {
         if model != nil { LocalEngineHooks.log("GGUF unload") }
         if let mtmd { mtmd_free(mtmd) }
+        ahead?.stop()   // it reads the context: gone before that is
+        ahead = nil
+        helperPath = nil
+        helperRefused = false
         if let ctx { llama_free(ctx) }
         if let model { llama_model_free(model) }
         ctx = nil; model = nil; vocab = nil; path = nil; template = nil; cached = []; callMarks = nil
-        mtmd = nil; visionPath = nil; cachedChunks = []
+        mtmd = nil; visionPath = nil; cachedChunks = []; marks = []
+    }
+
+    /// Whether the helper fits beside the model just opened, with enough left to write with.
+    private static func hasRoom(for helper: String) -> Bool {
+        #if os(iOS)
+        let bytes = ((try? FileManager.default.attributesOfItem(atPath: helper))?[.size] as? NSNumber)?.intValue ?? 0
+        return bytes > 0 && memoryLeft() > bytes * 3 / 2 + 900 << 20
+        #else
+        return true
+        #endif
     }
 
     // MARK: Prompt
@@ -198,6 +250,43 @@ public actor LlamaRunner {
         return !llama_model_is_recurrent(model) && !llama_model_is_hybrid(model)
     }
 
+    /// Drops everything read from `position` on. Returns where reading has to go on: there,
+    /// or at the last mark before it, or at the start.
+    private func goBack(to position: Int, ctx: OpaquePointer) -> Int {
+        let mem = llama_get_memory(ctx)
+        if llama_memory_seq_rm(mem, 0, llama_pos(position), -1) { return position }
+        while let m = marks.last {
+            if m.position <= position,
+               llama_state_seq_set_data_ext(ctx, m.state, m.state.count, 0, UInt32(LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY)) > 0,
+               llama_memory_seq_rm(mem, 0, llama_pos(m.position), -1) { return m.position }
+            marks.removeLast()
+        }
+        llama_memory_clear(mem, true)
+        return 0
+    }
+
+    /// Copies the running state as it is now, with everything up to `position` read.
+    /// `newTurn`: after a message of the user's; the copies from earlier turns go.
+    private func mark(_ position: Int, newTurn: Bool, ctx: OpaquePointer) {
+        let flags = UInt32(LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY)
+        let size = llama_state_seq_get_size_ext(ctx, 0, flags)
+        marks = newTurn ? [] : Array(marks.prefix(1))
+        guard size > 0, size < 200 << 20, Self.memoryLeft() > size + 400 << 20 else { return }
+        let state = [UInt8](unsafeUninitializedCapacity: size) { buf, n in
+            n = llama_state_seq_get_data_ext(ctx, buf.baseAddress, size, 0, flags)
+        }
+        if state.count == size { marks.append(Mark(position: position, state: state)) }
+    }
+
+    /// Bytes the app may still take.
+    private static func memoryLeft() -> Int {
+        #if os(iOS)
+        return os_proc_available_memory()
+        #else
+        return .max
+        #endif
+    }
+
     public func generate(_ messages: [LocalMessage], tools: [[String: any Sendable]]? = nil, options: LocalOptions,
                          onEvent: @escaping @Sendable (LocalEvent) -> Void) throws {
         guard let ctx, let vocab else { throw LocalEngineError("No GGUF model is loaded.") }
@@ -235,13 +324,15 @@ public actor LlamaRunner {
         while common < cached.count, common < tokens.count, cached[common] == tokens[common] { common += 1 }
         if common == tokens.count { common -= 1 }   // the last prompt token must be decoded for logits
         let mem = llama_get_memory(ctx)
-        if !llama_memory_seq_rm(mem, -1, llama_pos(common), -1) {
-            llama_memory_clear(mem, true)
-            common = 0
-        }
+        if cached.isEmpty { marks = [] }
+        common = goBack(to: common, ctx: ctx)
         cached = Array(cached.prefix(common))
+        ahead?.forget(from: common)
         LocalEngineHooks.log("GGUF prompt \(tokens.count) tokens, \(common) read before, room for \(nCtx)")
 
+        // the end of the last message: the next prompt is the same up to there
+        let settled = canTakeBack ? 0 : (tokens.lastIndex { llama_vocab_is_eog(vocab, $0) } ?? -1) + 1
+        let newTurn = messages.last?.role == "user"
         var prompt = tokens
         var i = common
         while i < prompt.count {
@@ -250,7 +341,7 @@ public actor LlamaRunner {
                 throw CancellationError()
             }
             LocalEngineHooks.pausePoint()
-            let n = min(512, prompt.count - i)
+            let n = min(512, (i < settled ? settled : prompt.count) - i)
             let rc = prompt.withUnsafeMutableBufferPointer { bp in
                 llama_decode(ctx, llama_batch_get_one(bp.baseAddress! + i, Int32(n)))
             }
@@ -260,43 +351,97 @@ public actor LlamaRunner {
                 LocalEngineHooks.log("GGUF error \(rc) at prompt token \(i)")
                 throw LocalEngineError("llama.cpp couldn't process the prompt (error \(rc)).")
             }
+            ahead?.read(n, at: i)
             i += n
+            if i == settled { mark(i, newTurn: newTurn, ctx: ctx) }
         }
         cached = tokens
         LocalEngineHooks.log("GGUF prompt read")
 
-        let smpl = Self.sampler(options)
+        let smpl = sampler(options)
         defer { llama_sampler_free(smpl) }
+        var batch = llama_batch_init(Int32((ahead?.most ?? 0) + 1), 0, 1)
+        defer { llama_batch_free(batch) }
 
         var pending: [UInt8] = []
         var generated = 0
+        var passes = 0, guessed = 0
+        var taken = 4.0   // guesses taken a pass, lately
         var scores: [LocalTokenScore] = []
         let start = Date()
-        while generated < options.maxTokens, cached.count < nCtx - 1, !Task.isCancelled {
-            let tok = llama_sampler_sample(smpl, ctx, -1)
-            if llama_vocab_is_eog(vocab, tok) { break }
-            if options.scores, out.inkling == nil || (out.isAnswering && !isControl(tok, vocab)), let s = score(tok, ctx: ctx, vocab: vocab) { scores.append(s) }
+
+        /// Writes out one token; its odds are still those of row `row`.
+        func write(_ tok: llama_token, row: Int32) {
+            if options.scores, out.inkling == nil || (out.isAnswering && !isControl(tok, vocab)),
+               let s = score(tok, row: row, ctx: ctx, vocab: vocab) { scores.append(s) }
             emit(tok, vocab: vocab, pending: &pending, out: out)
             generated += 1
+        }
+
+        var tok: llama_token = 0
+        if options.maxTokens > 0 { tok = llama_sampler_sample(smpl, ctx, -1) }
+        var row: Int32 = -1
+        while generated < options.maxTokens, cached.count < nCtx - 1, !Task.isCancelled {
+            if llama_vocab_is_eog(vocab, tok) { break }
+            write(tok, row: row)
             LocalEngineHooks.pausePoint()
-            var t = tok
-            let rc = llama_decode(ctx, llama_batch_get_one(&t, 1))
+
+            // the token, and what the helper thinks comes after it, in one pass
+            let at = cached.count
+            let room = min(options.maxTokens - generated, nCtx - 2 - at, Int(taken * 2) + 3)
+            let guesses = ahead?.guess(after: tok, at: at, most: room, temperature: 0) ?? []
+            batch.n_tokens = Int32(1 + guesses.count)
+            for i in 0...guesses.count {
+                batch.token[i] = i == 0 ? tok : guesses[i - 1].token
+                batch.pos[i] = llama_pos(at + i)
+                batch.n_seq_id[i] = 1
+                batch.seq_id[i]![0] = 0
+                batch.logits[i] = 1
+            }
+            let rc = llama_decode(ctx, batch)
             if rc != 0 { LocalEngineHooks.log("GGUF error \(rc) after \(generated) tokens"); break }
+            ahead?.read(1 + guesses.count, at: at)
             cached.append(tok)
+            passes += 1
+            guessed += guesses.count
+
+            // the model's own choice after each token: as long as the guess was the same, go on
+            var right = 0
+            while true {
+                row = Int32(right)
+                tok = llama_sampler_sample(smpl, ctx, row)
+                guard right < guesses.count, tok == guesses[right].token, !llama_vocab_is_eog(vocab, tok),
+                      generated < options.maxTokens else { break }
+                write(tok, row: row)
+                cached.append(tok)
+                right += 1
+            }
+            if right < guesses.count {   // the wrong ones were read too: take them back
+                ahead?.forget(from: cached.count)
+                if !llama_memory_seq_rm(mem, 0, llama_pos(cached.count), -1) {
+                    LocalEngineHooks.log("GGUF couldn't take back a guess after \(generated) tokens")
+                    llama_memory_clear(mem, true)
+                    ahead?.forget(from: 0)
+                    cached = []
+                    break
+                }
+            }
+            if ahead != nil { taken += (Double(right) - taken) / 8 }
         }
         if !pending.isEmpty { out.text(String(decoding: pending, as: UTF8.self)) }
         out.finish()
         if options.scores { onEvent(.scores(scores)) }
         let secs = Date().timeIntervalSince(start)
-        LocalEngineHooks.log("GGUF wrote \(generated) tokens in \(String(format: "%.1f", secs)) s\(Task.isCancelled ? ", stopped" : "")")
+        let perPass = ahead == nil || passes == 0 ? "" : String(format: ", %.1f a pass (%d guessed)", Double(generated) / Double(passes), guessed)
+        LocalEngineHooks.log("GGUF wrote \(generated) tokens in \(String(format: "%.1f", secs)) s\(perPass)\(Task.isCancelled ? ", stopped" : "")")
         onEvent(.stats(promptTokens: tokens.count, generatedTokens: generated,
                        tokensPerSecond: secs > 0 ? Double(generated) / secs : 0))
     }
 
     /// How sure the model was of the token just sampled (the logits are still those it
-    /// was sampled from).
-    private func score(_ tok: llama_token, ctx: OpaquePointer, vocab: OpaquePointer) -> LocalTokenScore? {
-        guard let row = llama_get_logits_ith(ctx, -1),
+    /// was sampled from, in row `row` of the last pass; -1: the last row).
+    private func score(_ tok: llama_token, row: Int32 = -1, ctx: OpaquePointer, vocab: OpaquePointer) -> LocalTokenScore? {
+        guard let row = llama_get_logits_ith(ctx, row),
               let r = LocalTokenScore.read(UnsafeBufferPointer(start: row, count: Int(llama_vocab_n_tokens(vocab))), chosen: Int(tok)) else { return nil }
         // special tokens as text, so the end of the thinking can be found
         func text(_ t: llama_token) -> String { String(decoding: Self.piece(t, vocab: vocab, special: true), as: UTF8.self) }
@@ -429,12 +574,36 @@ public actor LlamaRunner {
         }
     }
 
-    private static func sampler(_ options: LocalOptions) -> UnsafeMutablePointer<llama_sampler> {
+    /// How the next token is picked: as asked, or the way the model's maker recommends
+    /// (kept in the GGUF; 0.7 and 0.95 when it says nothing).
+    private func sampler(_ options: LocalOptions) -> UnsafeMutablePointer<llama_sampler> {
         let smpl = llama_sampler_chain_init(llama_sampler_chain_default_params())!
-        llama_sampler_chain_add(smpl, llama_sampler_init_top_p(options.topP, 1))
-        llama_sampler_chain_add(smpl, llama_sampler_init_temp(options.temperature))
+        var temperature = options.temperature ?? 0.7
+        var topP = options.topP ?? 0.95
+        if options.temperature == nil {
+            if let t = recommended("temp") { temperature = t }
+            if options.topP == nil, let p = recommended("top_p") { topP = p }
+            if let vocab, let r = recommended("penalty_repeat"), r > 0, r != 1 {
+                llama_sampler_chain_add(smpl, llama_sampler_init_penalties(
+                    llama_vocab_n_tokens(vocab), Int32(recommended("penalty_last_n") ?? 64), r, 0, 0))
+            }
+            if let k = recommended("top_k"), k > 0 { llama_sampler_chain_add(smpl, llama_sampler_init_top_k(Int32(k))) }
+        }
+        llama_sampler_chain_add(smpl, llama_sampler_init_top_p(topP, 1))
+        if options.temperature == nil, let m = recommended("min_p"), m > 0 {
+            llama_sampler_chain_add(smpl, llama_sampler_init_min_p(m, 1))
+        }
+        llama_sampler_chain_add(smpl, llama_sampler_init_temp(temperature))
         llama_sampler_chain_add(smpl, llama_sampler_init_dist(UInt32.random(in: 0...UInt32.max)))
         return smpl
+    }
+
+    /// One of the model's own sampling settings.
+    private func recommended(_ name: String) -> Float? {
+        guard let model else { return nil }
+        var buf = [CChar](repeating: 0, count: 64)
+        guard llama_model_meta_val_str(model, "general.sampling.\(name)", &buf, buf.count) >= 0 else { return nil }
+        return Float(String(cString: buf)).flatMap { $0.isFinite ? $0 : nil }
     }
 
     // MARK: Photos
@@ -444,6 +613,7 @@ public actor LlamaRunner {
     private func generateWithPhotos(_ text: String, files: [URL], mtmd: OpaquePointer, ctx: OpaquePointer,
                                     vocab: OpaquePointer, options: LocalOptions, out: Output) throws {
         cached = []
+        ahead?.forget(from: 0)   // it guesses for text alone
         LocalEngineHooks.log("GGUF prompt with \(files.count) photos")
 
         // the photos, in prompt order
@@ -504,7 +674,13 @@ public actor LlamaRunner {
         while common < cachedChunks.count, common < items.count - 1, cachedChunks[common].key == items[common].key { common += 1 }
         var nPast = items.prefix(common).reduce(Int32(0)) { $0 + $1.nPos }
         let mem = llama_get_memory(ctx)
-        if !llama_memory_seq_rm(mem, -1, nPast, -1) {
+        if cachedChunks.isEmpty { marks = [] }
+        let back = goBack(to: Int(nPast), ctx: ctx)
+        while common > 0, Int(nPast) > back {
+            common -= 1
+            nPast -= items[common].nPos
+        }
+        if Int(nPast) != back {   // between two chunks' starts: read it all
             llama_memory_clear(mem, true)
             common = 0
             nPast = 0
@@ -523,9 +699,10 @@ public actor LlamaRunner {
             }
             nPast = newPast
             cachedChunks.append((key: items[i].key, nPos: items[i].nPos))
+            if i == items.count - 2, !canTakeBack { mark(Int(nPast), newTurn: true, ctx: ctx) }
         }
 
-        let smpl = Self.sampler(options)
+        let smpl = sampler(options)
         defer { llama_sampler_free(smpl) }
         var batch = llama_batch_init(1, 0, 1)
         defer { llama_batch_free(batch) }
