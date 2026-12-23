@@ -81,6 +81,7 @@ final class ToolRegistry {
         "Looking": "Looked", "Writing": "Wrote", "Editing": "Edited", "Deleting": "Deleted", "Downloading": "Downloaded",
         "Checking": "Checked", "Pushing": "Pushed", "Sending": "Sent", "Fetching": "Fetched", "Starting": "Started",
         "Adding": "Added", "Saving": "Saved", "Using": "Used",
+        "Drafting": "Drafted",
     ]
 
     func entry(_ name: String) -> Entry? { entries.first { $0.id == name } }
@@ -107,6 +108,9 @@ extension ToolRegistry {
             (["search_photos"], ["photo", "screenshot", "picture", "receipt", "ticket", "password", "code", "find"]),
             (["generate_image"], ["image", "picture", "photo", "draw", "logo", "illustrat", "poster", "wallpaper", "icon"]),
             (["run_shortcut"], ["shortcut", "light", "lamp", "music", "play ", "message", "text ", "home", "thermostat", "timer", "alarm", "focus"]),
+            (["weather"], ["weather", " rain", " snow", "forecast", "temperature", "umbrella", "sunny", " windy", "how hot", "how cold", "how warm", "sunrise", "sunset", "outside", "brief"]),
+            (["places_", "directions"], [" near", "directions", " route", " map", "how far", "how long to", "get to", "get there", "get from", "drive", "walk", "transit", " bus ", " train ", "restaurant", "cafe", "café", "coffee", "hotel", "pharmacy", "supermarket", "gas station", "petrol", "parking", "address", "place to", "places"]),
+            (["contacts_", "message_", "email_"], ["contact", "phone number", "'s number", "’s number", "email", "e-mail", " mail", "message", " text ", " sms", "write to", "reply to", "send"]),
         ]
         return tools.filter { tool in
             let name = tool.spec.name

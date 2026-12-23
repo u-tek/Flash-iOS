@@ -93,7 +93,9 @@ struct MessageView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .environment(\.openURL, OpenURLAction { url in
-            guard let scheme = url.scheme?.lowercased(), ["http", "https", "zim"].contains(scheme) else { return .systemAction }
+            guard let scheme = url.scheme?.lowercased(), ["http", "https", "zim"].contains(scheme),
+                  url.host() != "maps.apple.com"   // opens the Maps app
+            else { return .systemAction }
             openURL = url
             return .handled
         })

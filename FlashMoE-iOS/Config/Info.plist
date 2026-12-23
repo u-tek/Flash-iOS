@@ -64,6 +64,10 @@
 			</array>
 		</dict>
 	</array>
+	<key>NSContactsUsageDescription</key>
+	<string>Look up the people you name, to find their number or write to them.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Get the weather, places and directions where you are.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>Let the AI read your calendar (for briefings and planning) and add events you approve.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
