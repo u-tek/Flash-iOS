@@ -33,6 +33,7 @@ struct MessageView: View {
     @State private var likeMe = false
     @Environment(\.briefReplies) private var brief
     @Environment(\.roomForSources) private var room
+    @Environment(\.isWidgetChat) private var widgetChat
 
     var body: some View {
         switch message.role {
@@ -88,7 +89,7 @@ struct MessageView: View {
             }
             if !isStreaming, report != nil || !ReplyText.isCut(message.text, asked: lead, brief: brief) {
                 if !sources.isEmpty, !room, report == nil { SourcesSection(sources: sources) { openURL = $0 } }
-                if isLatest { footer }
+                if isLatest, !widgetChat { footer }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -150,6 +151,8 @@ struct MessageView: View {
     @ViewBuilder
     private func partView(_ piece: Piece, isLast: Bool) -> some View {
         switch piece {
+        case .text(let t) where message.modelLabel == WidgetChat.label:
+            StatusLine(text: t, color: Theme.Palette.good)
         case .text(let t):
             ReplyText(id: message.id, text: t, asked: lead, sources: sources,
                       doubts: t == message.text ? message.doubts ?? [] : [],   // they're counted over the whole text
@@ -158,7 +161,11 @@ struct MessageView: View {
         case .reasoning(let r):
             ReasoningView(id: message.id, text: r, isStreaming: isStreaming && message.text.isEmpty)
         case .tool(let call):
-            ToolCallView(call: call, result: toolResults[call.id])
+            if call.name == WidgetEditTool.name, let r = toolResults[call.id], r.content.hasPrefix(WidgetEditTool.changed) {
+                WidgetEditView(result: r)
+            } else {
+                ToolCallView(call: call, result: toolResults[call.id])
+            }
         case .image(let a):
             GeneratedImageView(attachment: a)
         case .artifact(let id, let title):

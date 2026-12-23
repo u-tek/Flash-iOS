@@ -87,6 +87,8 @@ enum BuiltinTools {
                           status: { _ in "Drafting a message…" })
         registry.register(EmailDraftTool(), title: "Email: draft", detail: "Write an email for you to send", symbol: "envelope",
                           status: { _ in "Drafting an email…" })
+        registry.register(WidgetEditTool(), title: "Widgets", detail: "Make and change widgets on your Home Screen", symbol: "square.grid.2x2",
+                          status: { _ in "Editing the widget…" })
         registry.register(SearchPhotosTool(), title: "Photo search", detail: "Find photos and screenshots by the text in them",
                           symbol: "photo.badge.magnifyingglass", status: { "Searching photos for “\($0["query"]?.stringValue ?? "")”…" },
                           available: { UserDefaults.standard.bool(forKey: "hub.photos.indexed") })

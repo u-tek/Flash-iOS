@@ -110,6 +110,7 @@ extension ToolRegistry {
             (["scan_"], ["scan", "paper", "letter", "receipt", "document", "invoice", " bill", "camera"]),
             (["translate_"], ["translat", "language", "in english", "into english", "what does this say"]),
             (["search_photos"], ["photo", "screenshot", "picture", "receipt", "ticket", "password", "code", "find"]),
+            (["widget_"], ["widget", "home screen", "lock screen"]),
             (["generate_image"], ["image", "picture", "photo", "draw", "logo", "illustrat", "poster", "wallpaper", "icon"]),
             (["run_shortcut"], ["shortcut", "light", "lamp", "music", "play ", "message", "text ", "home", "thermostat", "focus"]),
             (["weather"], ["weather", " rain", " snow", "forecast", "temperature", "umbrella", "sunny", " windy", "how hot", "how cold", "how warm", "sunrise", "sunset", "outside", "brief"]),

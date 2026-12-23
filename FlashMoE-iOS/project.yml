@@ -145,6 +145,8 @@ targets:
         CFBundleDisplayName: "Flash-MoE Status"
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSCalendarsFullAccessUsageDescription: "Shows your next events in widgets."
+        NSRemindersFullAccessUsageDescription: "Shows your reminders in widgets."
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:
@@ -152,12 +154,13 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID).status
         PRODUCT_NAME: FlashMoEStatus
         SKIP_INSTALL: YES
-        CODE_SIGN_ENTITLEMENTS: ""
+        CODE_SIGN_ENTITLEMENTS: Config/FlashMoEStatus.entitlements
         ASSETCATALOG_COMPILER_GENERATE_ASSET_SYMBOLS: NO
       configs:
         Release:
           SWIFT_OPTIMIZATION_LEVEL: "-O"
     dependencies:
+      - package: HubKit
       - sdk: WidgetKit.framework
       - sdk: SwiftUI.framework
       - sdk: ActivityKit.framework

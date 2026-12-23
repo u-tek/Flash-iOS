@@ -125,6 +125,10 @@ jobs:
       - name: Team and bundle id
         run: python ci/asc.py identify --base "$BASE_ID" --bundle "${{ vars.APP_BUNDLE_ID }}" --env-file "$GITHUB_ENV"
 
+      - name: App Group
+        # the widgets' shared storage: the group iloader registered on this team (ids are unique across all teams)
+        run: sed -i '' "s/group\.io\.github\.utek\.flashmoe</group.$BASE_ID.$TEAM_ID</" FlashMoE-iOS/Config/*.entitlements
+
       - name: App Store Connect preflight
         run: |
           python ci/asc.py ensure-bundle --bundle-id "$BUNDLE_ID" --name "Flash-MoE"
@@ -184,6 +188,9 @@ jobs:
           # nested code first (the Live Activity extension, frameworks), then the app
           find "$app" -depth -mindepth 1 \( -name "*.framework" -o -name "*.dylib" -o -name "*.appex" \) -print0 \
             | xargs -0 -I{} codesign --force --sign - {} || true
+          # the widgets share an App Group with the app
+          codesign --force --sign - --entitlements FlashMoE-iOS/Config/FlashMoEStatus.entitlements \
+            --generate-entitlement-der "$app/PlugIns/FlashMoEStatus.appex"
           codesign --force --sign - --entitlements "FlashMoE-iOS/${{ steps.cfg.outputs.entfile }}" \
             --generate-entitlement-der "$app"
           codesign -d --entitlements :- "$app" 2>/dev/null | plutil -p -

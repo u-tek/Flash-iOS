@@ -77,6 +77,8 @@ jobs:
           # sign nested code first, then the app with our entitlements, so a re-signer can see them
           find "$app" -depth \( -name "*.framework" -o -name "*.dylib" -o -name "*.appex" \) -print0 \
             | xargs -0 -I{} codesign --force --sign - {} || true
+          # the widgets share an App Group with the app
+          codesign --force --sign - --entitlements Config/FlashMoEStatus.entitlements --generate-entitlement-der "$app/PlugIns/FlashMoEStatus.appex"
           codesign --force --sign - --entitlements Config/FlashMoE.entitlements --generate-entitlement-der "$app"
           codesign -d --entitlements :- "$app" 2>/dev/null | plutil -p - || true
           echo "extensions: $(ls "$app/PlugIns" 2>/dev/null | tr '\n' ' ')"

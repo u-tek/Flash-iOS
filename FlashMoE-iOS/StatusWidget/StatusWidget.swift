@@ -10,6 +10,8 @@ struct StatusWidgets: WidgetBundle {
     var body: some Widget {
         HubStatusActivity()
         AlarmActivity()
+        HubWidget()
+        VoiceControl()
     }
 }
 
