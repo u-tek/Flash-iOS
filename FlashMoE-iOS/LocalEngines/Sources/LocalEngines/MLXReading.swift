@@ -47,9 +47,9 @@ final class MLXReading: @unchecked Sendable {
         return max(kept, live, starts?.best(for: tokens)?.tokens.count ?? 0)
     }
 
-    /// Reads `input` (its tokens are `tokens`) up to `until`, stopping at `stops` to keep what's
-    /// read so far. Nil when it's left to the library.
-    func read(_ input: LMInput, tokens: [Int32], photos: [String], stops: [(at: Int, place: ReadPlace)], until: Int,
+    /// Reads `input` (its tokens are `tokens`, its last photo ends at `photosEnd`) up to `until`,
+    /// stopping at `stops` to keep what's read so far.
+    func read(_ input: LMInput, tokens: [Int32], photos: [String], photosEnd: Int, stops: [(at: Int, place: ReadPlace)], until: Int,
               parameters: GenerateParameters, context: ModelContext) throws -> Rest {
         let end = min(until, tokens.count - 1)   // the reply's own pass needs a token to start from
         var cache: [KVCache] = [], state: LMOutput.State?, at = 0
@@ -57,11 +57,12 @@ final class MLXReading: @unchecked Sendable {
         let live = last
         last = nil
         copies.removeAll { !fits($0, tokens, photos) && $0.place != .start }
-        let copy = copies.filter { $0.tokens.count <= end && fits($0, tokens, photos) }.max { $0.tokens.count < $1.tokens.count }
+        // photos are read all at once: what was read has to hold every one of them
+        let copy = copies.filter { $0.tokens.count <= end && $0.tokens.count >= photosEnd && fits($0, tokens, photos) }.max { $0.tokens.count < $1.tokens.count }
         if let live, live.photos == photos {
             let keep = min(same(live.tokens, tokens), end)
             let extra = (live.cache.first?.offset ?? 0) - keep
-            if keep > copy?.tokens.count ?? 0, extra >= 0, dropsItsEnd(live.cache), canTrimPromptCache(live.cache, numTokens: extra) {
+            if keep > copy?.tokens.count ?? 0, keep >= photosEnd, extra >= 0, dropsItsEnd(live.cache), canTrimPromptCache(live.cache, numTokens: extra) {
                 if extra > 0 { trimPromptCache(live.cache, numTokens: extra) }
                 (cache, state, at) = (live.cache, live.state, keep)
             }
@@ -84,7 +85,7 @@ final class MLXReading: @unchecked Sendable {
         if at == 0 { cache = try context.model.newCache(parameters: parameters) }
         LocalEngineHooks.log("MLX prompt \(tokens.count) tokens, \(at) read before, room for \(contextTokens)\(photos.isEmpty ? "" : ", \(photos.count) photos")")
 
-        for stop in stops.filter({ $0.at > at && $0.at < end }) + [(at: end, place: nil as ReadPlace?)] {
+        for stop in stops.filter({ $0.at > at && $0.at >= photosEnd && $0.at < end }) + [(at: end, place: nil as ReadPlace?)] {
             let place = stop.place ?? stops.first { $0.at == end }?.place
             while at < stop.at {
                 if Task.isCancelled {

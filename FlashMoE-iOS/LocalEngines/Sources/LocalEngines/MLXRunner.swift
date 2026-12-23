@@ -121,7 +121,7 @@ public actor MLXRunner {
                 var cache: [KVCache]?, state: LMOutput.State?
                 if let plan, !(context.model is any BlockDiffusionLanguageModel) {
                     do {
-                        let rest = try plan.kept.read(input, tokens: tokens, photos: plan.photos, stops: plan.stops, until: plan.until,
+                        let rest = try plan.kept.read(input, tokens: tokens, photos: plan.photos, photosEnd: plan.photosEnd, stops: plan.stops, until: plan.until,
                                                       parameters: params, context: context)
                         (input, cache, state) = (rest.input, rest.cache, rest.state)
                     } catch let e where !(e is CancellationError) {
@@ -178,22 +178,26 @@ public actor MLXRunner {
     private struct ReadingPlan: Sendable {
         var kept: MLXReading
         var photos: [String]
+        var photosEnd: Int
         var stops: [(at: Int, place: ReadPlace)]
         var until: Int
     }
 
     private func plan(_ messages: [LocalMessage], tools: [[String: any Sendable]]?, options: LocalOptions, tokens: [Int32],
-                      kept: MLXReading, container: ModelContainer) async throws -> ReadingPlan {
+                      kept: MLXReading, container: ModelContainer) async throws -> ReadingPlan? {
         let photos = messages.flatMap(\.images).map { url in
             "\(url.path):\(((try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? NSNumber)?.intValue ?? 0)"
         }
-        // where messages end
-        let enders = await container.perform { context in
-            context.configuration.eosTokenIds.union([context.tokenizer.eosTokenId].compactMap { $0 })
+        // where messages end, and the last photo
+        let (enders, photosEnd) = await container.perform { context in
+            (context.configuration.eosTokenIds.union([context.tokenizer.eosTokenId].compactMap { $0 }),
+             photos.isEmpty ? 0 : Self.photosEnd(tokens, count: photos.count, tokenizer: context.tokenizer))
         }
+        guard let photosEnd else { return nil }
         let ends = tokens.indices.filter { enders.contains(Int(tokens[$0])) }.map { $0 + 1 }
         let settled = ends.last ?? 0
         let until = options.maxTokens > 0 ? (settled > 0 ? settled : tokens.count - 1) : ends.dropLast().last ?? 0
+        if until < photosEnd { return nil }
         var stops: [(at: Int, place: ReadPlace)] = []
         let head = Array(messages.prefix { $0.role == "system" })
         if photos.isEmpty, !head.isEmpty || tools != nil, kept.known(tokens, photos: photos) < SavedStarts.shortest {
@@ -208,7 +212,21 @@ public actor MLXRunner {
             if n >= SavedStarts.shortest { stops.append((n, .start)) }
         }
         if until > (stops.last?.at ?? 0) { stops.append((until, messages.last?.role == "user" ? .message : .tool)) }
-        return ReadingPlan(kept: kept, photos: photos, stops: stops, until: until)
+        return ReadingPlan(kept: kept, photos: photos, photosEnd: photosEnd, stops: stops, until: until)
+    }
+
+    /// Where the last photo ends: photos stand in a prompt as long runs of one special token.
+    /// Nil when they can't be found.
+    private static func photosEnd(_ tokens: [Int32], count: Int, tokenizer: any MLXLMCommon.Tokenizer) -> Int? {
+        var end: Int?, runs = 0, from = 0
+        for i in 1...tokens.count where i == tokens.count || tokens[i] != tokens[from] {
+            if i - from >= 16, let t = tokenizer.convertIdToToken(Int(tokens[from])), t.hasPrefix("<"), t.hasSuffix(">") {
+                end = i
+                runs += 1
+            }
+            from = i
+        }
+        return runs >= count ? end : nil
     }
 
     private static func input(_ messages: [LocalMessage], tools: [[String: any Sendable]]?, thinking: Bool) -> sending UserInput {

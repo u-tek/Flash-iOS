@@ -298,6 +298,24 @@ final class RealModelTests: XCTestCase {
         }
     }
 
+    /// A photo added to a chat that's already been read, and read ahead, is still looked at.
+    func testMLXPhotoLaterInTheChat() async throws {
+        _ = try await mlxModel()
+        var o = Self.greedy
+        o.thinking = false
+        var chat = [LocalMessage(role: "user", content: "Say hello."), LocalMessage(role: "assistant", content: "Hello!")]
+        chat.append(LocalMessage(role: "user", content: "Say goodbye."))
+        try await MLXRunner.shared.generate(chat, tools: nil, options: o) { _ in }
+        chat[2] = LocalMessage(role: "user", content: "What colour is this image? Answer with one word.", images: [try Self.solidPNG(red: 0, green: 0, blue: 1)])
+        o.maxTokens = 0
+        try await MLXRunner.shared.generate(chat, tools: nil, options: o) { _ in }
+        o.maxTokens = 24
+        let c = Collected()
+        try await MLXRunner.shared.generate(chat, tools: nil, options: o) { c.add($0) }
+        print("CHECK mlx photo later in the chat: \(c.summary)")
+        XCTAssertTrue(answer(c).contains("blue"), c.summary)
+    }
+
     /// Guesses from the chat itself only make it faster: at temperature 0 every word stays the same.
     func testGGUFGuessesFromTheChat() async throws {
         guard let path = env("LOCAL_GGUF_MODEL") else { throw XCTSkip("LOCAL_GGUF_MODEL is not set") }
