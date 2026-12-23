@@ -97,7 +97,7 @@ struct HubChatView: View {
                 }
                 .sharedBackgroundVisibility(.hidden)   // the pill has its own glass
             }
-            if room, !ask.sources.isEmpty {
+            if room, !ask.sources.isEmpty, ask.stop == nil {
                 ToolbarItem(placement: .topBarTrailing) { SourceListButton(sources: ask.sources) }
             }
             if !isActive, let r = msgs.last(where: { $0.research != nil }) {

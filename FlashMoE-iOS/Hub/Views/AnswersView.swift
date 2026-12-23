@@ -72,7 +72,7 @@ struct AnswerThreadView: View {
                     .padding(.trailing, ask.column)   // over the answer, not over the sources beside it
             }
             .sharedBackgroundVisibility(.hidden)   // the pill has its own glass
-            if room, !ask.sources.isEmpty {
+            if room, !ask.sources.isEmpty, ask.stop == nil {
                 ToolbarItem(placement: .topBarTrailing) { SourceListButton(sources: ask.sources) }
             }
         }
