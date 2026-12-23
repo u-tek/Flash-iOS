@@ -72,8 +72,8 @@ jobs:
         run: |
           python tools/qwen4/engine_check.py long --model work/tiny_fm --out work/tiny_fm/long.bin
           export OPENBLAS_NUM_THREADS=1
-          python tools/qwen4/qwen4_ref.py --model work/tiny_fm --tokens-bin work/tiny_fm/long.bin --save work/tiny_fm/long_dense.npy --dense & d=$!
-          python tools/qwen4/qwen4_ref.py --model work/tiny_fm --tokens-bin work/tiny_fm/long.bin --save work/tiny_fm/long_sparse.npy
+          python tools/qwen4/qwen4_ref.py --model work/tiny_fm --tokens-bin work/tiny_fm/long.bin --save work/tiny_fm/long_dense.npy --margins work/tiny_fm/long_dense_margins.npy --dense & d=$!
+          python tools/qwen4/qwen4_ref.py --model work/tiny_fm --tokens-bin work/tiny_fm/long.bin --save work/tiny_fm/long_sparse.npy --margins work/tiny_fm/long_sparse_margins.npy
           wait $d
       - name: Engine inputs
         run: |
@@ -128,7 +128,7 @@ jobs:
           done
           head -c 300000 tiny_fm/qsa_indexer.bin > tiny_cut/qsa_indexer.bin
           cd metal_infer
-          for n in 262144 8; do   # GPU attention as on the iPhone; the CPU from the first token on
+          for n in 262144 64 8; do   # attention on the GPU as on the iPhone; on the CPU past 64 or 8 tokens
             clang -O2 -fobjc-arc -DACCELERATE_NEW_LAPACK -DGPU_KV_SEQ=$n -Wno-everything infer.m -o infer_kv$n \
               -framework Metal -framework Foundation -framework Accelerate -lcompression -lpthread
           done
@@ -149,25 +149,17 @@ jobs:
         working-directory: metal_infer
         run: |
           . ../.venv/bin/activate
-          # TEMPORARY: the engine before the cache copy was guarded
-          git fetch -q --depth 1 origin 8b68981994d82404891fef2e1a8eddf87cd2d21d
-          git show FETCH_HEAD:metal_infer/infer.m > old.m; mkdir old; mv old.m old/infer.m; cp *.h shaders.metal old/; git show FETCH_HEAD:metal_infer/qwen4_hc.inc > old/qwen4_hc.inc
-          for n in 64 262144; do clang -O2 -fobjc-arc -DACCELERATE_NEW_LAPACK -DGPU_KV_SEQ=$n -Wno-everything old/infer.m -o infer_old$n \
-            -framework Metal -framework Foundation -framework Accelerate -lcompression -lpthread; done
           bad=0
           check() {  # name, program, model, reference
             (time FLASH_MOE_DUMP_LOGITS=../v.f32 ./$2 --model ../$3 --ppl ../tiny_fm/long.bin --prompt-tokens ../tiny_fm/long.bin) > ../v.log 2>&1 || { tail -5 ../v.log; bad=1; }
             echo "== $1 ($(grep ^real ../v.log | cut -f2))"
-            python ../tools/qwen4/engine_check.py rows --dump ../v.f32 --ref ../tiny_fm/$4.npy || bad=1
+            python ../tools/qwen4/engine_check.py rows --dump ../v.f32 --ref ../tiny_fm/$4.npy --margins ../tiny_fm/$4_margins.npy || bad=1
             rm -f ../v.f32
           }
-          check "OLD, attention on the GPU" infer_old262144 tiny_dense long_dense || true
-          check "OLD, attention on the CPU past 64" infer_old64 tiny_dense long_dense || true
-          bad=0
           check "GPU" infer_kv262144 tiny_fm long_sparse
-          check "CPU" infer_kv8 tiny_fm long_sparse
+          check "CPU past 64" infer_kv64 tiny_fm long_sparse
           check "GPU, no file" infer_kv262144 tiny_dense long_dense
-          check "CPU, no file" infer_kv8 tiny_dense long_dense
+          check "CPU past 64, no file" infer_kv64 tiny_dense long_dense
           exit $bad
       - name: Build the app-engine harness (FlashMoEEngine.m, as compiled into the iOS app)
         run: |

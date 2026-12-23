@@ -92,27 +92,33 @@ def long_tokens(a):
 
 
 def rows(a):
-    """A long dump against the reference logits for the same tokens, a stretch of positions per row."""
+    """A long dump against the reference logits for the same tokens, a stretch of positions per row.
+
+    Experts and token groups are chosen by top-k. Where two candidates are equal to within float32
+    rounding, engine and reference may pick differently, and that one position differs visibly. Such
+    an outlier passes only if the reference's own margin there was that small."""
     ref = np.load(a.ref, mmap_mode="r")
     out = np.memmap(a.dump, dtype=np.float32, mode="r").reshape(-1, ref.shape[1])
-    if out.shape != ref.shape:
-        print(f"FAIL: shapes {out.shape} and {ref.shape}")
+    margin = np.load(a.margins)
+    if out.shape != ref.shape or len(margin) != len(ref):
+        print(f"FAIL: shapes {out.shape}, {ref.shape} and {margin.shape}")
         sys.exit(1)
-    worst, agree_all, finite = [], 0.0, True
+    d, same = np.empty(len(ref)), np.empty(len(ref), bool)
     for lo in range(0, len(ref), a.step):
-        p, q = np.asarray(out[lo:lo + a.step]), np.asarray(ref[lo:lo + a.step])
-        d = np.abs(p - q).max(axis=1)
-        agree = float((p.argmax(-1) == q.argmax(-1)).mean())
-        finite &= bool(np.isfinite(p).all())
-        worst.append(d)
-        agree_all += agree * len(d)
-        print(f"positions {lo:5d}..{lo + len(d):5d}: median {np.median(d):.2e}  p90 {np.quantile(d, 0.9):.2e}  "
-              f"max {d.max():.2e}  over 0.05: {(d > 0.05).mean():.4f}  argmax agree {agree:.4f}")
-    d = np.concatenate(worst)
-    first = np.flatnonzero(d > 0.05)
-    print(f"all {len(d)}: median {np.median(d):.2e}  max {d.max():.2e}  over 0.05: {(d > 0.05).mean():.4f}  "
-          f"argmax agree {agree_all / len(d):.4f}  first over 0.05 at {first[:12].tolist()}")
-    ok = finite and (d > 0.05).mean() <= a.big
+        s = slice(lo, lo + a.step)
+        p, q = np.asarray(out[s]), np.asarray(ref[s])
+        d[s] = np.where(np.isfinite(p).all(axis=1), np.abs(p - q).max(axis=1), np.inf)
+        same[s] = p.argmax(-1) == q.argmax(-1)
+        print(f"positions {lo:5d}..{lo + len(p):5d}: median {np.median(d[s]):.1e}  p90 {np.quantile(d[s], 0.9):.1e}  "
+              f"max {d[s].max():.1e}  over {a.tol}: {(d[s] > a.tol).sum()}  argmax agree {same[s].mean():.4f}")
+    over = d > a.tol
+    ties = over & (margin < a.tie) & np.isfinite(d)
+    for p in np.flatnonzero(ties):
+        print(f"  near-tie at {p}: margin {margin[p]:.1e}, difference {d[p]:.3e}")
+    wrong = np.flatnonzero(over & ~ties)
+    print(f"all {len(d)}: median {np.median(d):.1e}  argmax agree {same.mean():.4f}  outliers: {ties.sum()} on a near-tie "
+          f"({(margin < a.tie).sum()} positions have one), {len(wrong)} unexplained {wrong[:12].tolist()}")
+    ok = len(wrong) == 0 and np.median(d) < 1e-4
     print("PASS" if ok else "FAIL")
     sys.exit(0 if ok else 1)
 
@@ -138,7 +144,9 @@ def main():
     s.add_argument("--dump", required=True)
     s.add_argument("--ref", required=True)
     s.add_argument("--step", type=int, default=512)
-    s.add_argument("--big", type=float, default=0.0, help="share of positions that may differ by more than 0.05")
+    s.add_argument("--margins", required=True, help="from qwen4_ref.py --margins")
+    s.add_argument("--tol", type=float, default=2e-3)
+    s.add_argument("--tie", type=float, default=5e-5, help="relative margin under which a top-k choice may go either way")
     a = ap.parse_args()
     {"prep": prep, "compare": compare, "long": long_tokens, "rows": rows}[a.cmd](a)
 
