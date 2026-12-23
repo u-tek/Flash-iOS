@@ -27,6 +27,9 @@ on:
       source_repo:
         description: Source checkpoint
         default: Qwen/Qwen4-35B-A3B
+      only:
+        description: Only this part (weights, indexer, experts-0 to 3, ngram-0 or 1); empty for everything
+        required: false
       private:
         description: Create the target repo as private (the app then needs a token to download, so keep it public)
         type: boolean
@@ -68,17 +71,12 @@ jobs:
       fail-fast: false
       max-parallel: 6
       matrix:
-        include:
-          - { name: weights,      args: "--parts config,tokenizer,weights" }
-          - { name: indexer,      args: "--parts indexer" }
-          - { name: experts-0,    args: "--parts experts --layers 0-9" }
-          - { name: experts-1,    args: "--parts experts --layers 10-19" }
-          - { name: experts-2,    args: "--parts experts --layers 20-29" }
-          - { name: experts-3,    args: "--parts experts --layers 30-39" }
-          - { name: ngram-0,      args: "--parts ngram --ngram-heads 0-7" }
-          - { name: ngram-1,      args: "--parts ngram --ngram-heads 8-15" }
-    name: ${{ matrix.name }}
+        part: ${{ fromJSON(inputs.only && format('["{0}"]', inputs.only) || '["weights","indexer","experts-0","experts-1","experts-2","experts-3","ngram-0","ngram-1"]') }}
+    name: ${{ matrix.part }}
     env:
+      # (not a matrix include: that would add the other parts back when only one is asked for)
+      ARGS: >-
+        ${{ fromJSON('{"weights": "--parts config,tokenizer,weights", "indexer": "--parts indexer", "experts-0": "--parts experts --layers 0-9", "experts-1": "--parts experts --layers 10-19", "experts-2": "--parts experts --layers 20-29", "experts-3": "--parts experts --layers 30-39", "ngram-0": "--parts ngram --ngram-heads 0-7", "ngram-1": "--parts ngram --ngram-heads 8-15"}')[matrix.part] }}
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
       GH_TOKEN: ${{ github.token }}
       TARGET: ${{ inputs.target_repo }}
@@ -103,7 +101,7 @@ jobs:
             echo "Uploading to https://github.com/$GITHUB_REPOSITORY/releases/tag/$RELEASE_TAG"
           fi
           df -h . | tail -1
-          python tools/qwen4/convert_qwen4.py --src "$SOURCE" --out work ${{ matrix.args }} \
+          python tools/qwen4/convert_qwen4.py --src "$SOURCE" --out work $ARGS \
             --delete-uploaded --threads 16 $extra
       - name: Quantization report
         if: always()
@@ -111,6 +109,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: quant-report-${{ matrix.name }}
+          name: quant-report-${{ matrix.part }}
           path: work/quant_report.json
           if-no-files-found: ignore
