@@ -21,13 +21,28 @@ final class BackgroundWork: @unchecked Sendable {
 
     private let cond = NSCondition()
     private var gpuAllowed = true
+    private var waiting = 0                       // engines at their pause point
 
     /// Called by the engines between steps; blocks while GPU work isn't allowed.
     static func pausePoint() { shared.waitForGPU() }
 
     private func waitForGPU() {
         cond.lock()
-        while !gpuAllowed { cond.wait() }
+        if !gpuAllowed {
+            waiting += 1
+            cond.broadcast()
+            while !gpuAllowed { cond.wait() }
+            waiting -= 1
+        }
+        cond.unlock()
+    }
+
+    /// iOS lets GPU work finish until the app has said it's in the background: holds that back
+    /// until the engine is at its pause point, or for as long as iOS puts up with.
+    private func waitForPause() {
+        let until = Date().addingTimeInterval(2.5)
+        cond.lock()
+        while waiting == 0, cond.wait(until: until) {}
         cond.unlock()
     }
 
@@ -52,7 +67,9 @@ final class BackgroundWork: @unchecked Sendable {
         let nc = NotificationCenter.default
         nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
             guard let self else { return }
-            if !self.gpuInBackground { self.setGPUAllowed(false) }
+            guard !self.gpuInBackground else { return }
+            self.setGPUAllowed(false)
+            if !self.jobs.isEmpty { self.waitForPause() }
         }
         nc.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
             self?.setGPUAllowed(true)

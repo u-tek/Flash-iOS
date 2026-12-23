@@ -163,7 +163,7 @@ final class LocalEngineProvider: ChatProvider, @unchecked Sendable {
             engine.reset()
             await generate(engine.generate(prompt: format.prompt(request.messages), maxTokens: maxTokens))
             if events.isEmpty && count == 0 && !Task.isCancelled {
-                throw ProviderError(ContextChoice.full(context))
+                throw ProviderError(engine.failure ?? ContextChoice.full(context))
             }
         }
         continuation.yield(.speed(engine.tokensPerSecond))

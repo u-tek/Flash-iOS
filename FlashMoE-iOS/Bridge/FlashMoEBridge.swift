@@ -110,6 +110,8 @@ final class FlashMoEEngine: @unchecked Sendable {
     private(set) var tokensPerSecond: Double = 0
     private(set) var tokensGenerated: Int = 0
     private(set) var timeToFirstToken: Double = 0
+    /// Why the last reply couldn't be written, if it wasn't for lack of room.
+    private(set) var failure: String?
 
     /// Smoke test mode: model has fewer than 512 experts (degraded, skip chat template)
     var isSmoke: Bool { (modelInfo?.numExperts ?? 512) < 512 }
@@ -267,12 +269,7 @@ final class FlashMoEEngine: @unchecked Sendable {
                     TokenCallbackContext(continuation: continuation, engine: self, ctx: ctx)
                 ).toOpaque()
 
-                // NFC first: the tokenizer's normalizer does this, and the engine's C tokenizer doesn't
-                let result = flashmoe_generate(
-                    ctx,
-                    prompt.precomposedStringWithCanonicalMapping,
-                    Int32(maxTokens),
-                    { tokenText, tokenId, tokensGenerated, tokensPerSecond, userData -> Int32 in
+                let callback: FlashMoETokenCallback = { tokenText, tokenId, tokensGenerated, tokensPerSecond, userData -> Int32 in
                         BackgroundWork.pausePoint()
                         guard let userData else { return 1 }
                         let context = Unmanaged<TokenCallbackContext>.fromOpaque(userData)
@@ -297,9 +294,18 @@ final class FlashMoEEngine: @unchecked Sendable {
 
                         context.continuation.yield(token)
                         return 0
-                    },
-                    userDataPtr
-                )
+                    }
+                // NFC first: the tokenizer's normalizer does this, and the engine's C tokenizer doesn't
+                let text = prompt.precomposedStringWithCanonicalMapping
+                BackgroundWork.pausePoint()
+                var result = flashmoe_generate(ctx, text, Int32(maxTokens), callback, userDataPtr)
+                if result == -1 {
+                    // most likely iOS took the GPU away as the app was left: once more from the start
+                    DiagnosticsCenter.shared.log("[engine] \(String(cString: flashmoe_last_error(ctx))); trying again")
+                    BackgroundWork.pausePoint()
+                    flashmoe_reset(ctx)
+                    result = flashmoe_generate(ctx, text, Int32(maxTokens), callback, userDataPtr)
+                }
 
                 // Clean up
                 Unmanaged<TokenCallbackContext>.fromOpaque(userDataPtr).release()
@@ -308,7 +314,9 @@ final class FlashMoEEngine: @unchecked Sendable {
                 var stats = FlashMoEStats()
                 flashmoe_get_stats(ctx, &stats)
 
+                let failure = result == -1 ? String(cString: flashmoe_last_error(ctx)) : nil
                 DispatchQueue.main.async {
+                    self?.failure = failure
                     self?.timeToFirstToken = stats.ttft_ms
                     self?.tokensPerSecond = stats.tokens_per_second
                     self?.tokensGenerated = Int(stats.tokens_generated)
@@ -390,6 +398,7 @@ final class FlashMoEEngine: @unchecked Sendable {
                         return 0
                     }
                 let text = userMessage.precomposedStringWithCanonicalMapping
+                BackgroundWork.pausePoint()
                 let result = raw
                     ? flashmoe_generate_continuation_raw(ctx, text, Int32(maxTokens), callback, userDataPtr)
                     : flashmoe_generate_continuation(ctx, text, Int32(maxTokens), callback, userDataPtr)
@@ -410,7 +419,9 @@ final class FlashMoEEngine: @unchecked Sendable {
                 var stats = FlashMoEStats()
                 flashmoe_get_stats(ctx, &stats)
 
+                let failure = result == -1 ? String(cString: flashmoe_last_error(ctx)) : nil
                 DispatchQueue.main.async {
+                    self?.failure = failure
                     self?.timeToFirstToken = stats.ttft_ms
                     self?.tokensPerSecond = stats.tokens_per_second
                     self?.tokensGenerated = Int(stats.tokens_generated)
@@ -442,6 +453,7 @@ final class FlashMoEEngine: @unchecked Sendable {
         return await withTaskCancellationHandler {
             await withCheckedContinuation { done in
                 engineQueue.async {
+                    BackgroundWork.pausePoint()
                     let r = flashmoe_read(c, text.precomposedStringWithCanonicalMapping, fresh ? 1 : 0, { _, _, _, _, _ in
                         BackgroundWork.pausePoint()
                         return 0
