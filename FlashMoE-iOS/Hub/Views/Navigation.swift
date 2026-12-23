@@ -62,6 +62,8 @@ struct PageView: View {
             StyleView()
         case .context:
             ContextWindowView()
+        case .voice:
+            VoiceSettingsView()
         }
     }
 

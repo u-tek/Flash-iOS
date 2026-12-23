@@ -17,9 +17,9 @@
  * them. A chat with photos is processed chunk by chunk (text, photo, text...);
  * chunks the KV cache already holds are kept, so a photo is encoded once per chat.
  *
- * Speed: with a helper file (GuessAhead.swift), the next tokens are guessed and checked
- * several at a time. Every reply starts with a few tokens without it: when guessing turns
- * out no faster on this device, the helper is let go.
+ * Speed: the next tokens are guessed, by a helper file (GuessAhead.swift) or from the chat
+ * itself (RepeatedWords.swift), and checked several at a time. Every reply starts with a few
+ * tokens without guesses: when they turn out no faster on this device, they stop.
  */
 
 import Foundation
@@ -57,6 +57,9 @@ public actor LlamaRunner {
     /// Seconds a token took without the helper (the last few), and with it (lately).
     private var plainPace: [Double] = []
     private var guessPace: (seconds: Double, tokens: Double, passes: Int) = (0, 0, 0)
+    /// The most tokens guessed from the chat itself when there's no helper; 0: this model can't.
+    private var repeats = 0
+    private static let mostRepeats = 8
     /// Copies of the running state, in the order of their places.
     private var marks: [Mark] = []
     private struct Mark {
@@ -76,7 +79,8 @@ public actor LlamaRunner {
             if level == GGML_LOG_LEVEL_INFO, strstr(text, "has tensor") != nil || strstr(text, "GPU name") != nil {   // the GPU's matrix cores
                 LocalEngineHooks.log("llama.cpp: " + String(cString: text).trimmingCharacters(in: .whitespacesAndNewlines))
             }
-            guard level == GGML_LOG_LEVEL_ERROR || level == GGML_LOG_LEVEL_WARN, LlamaRunner.complaints < 60 else { return }
+            guard level == GGML_LOG_LEVEL_ERROR || level == GGML_LOG_LEVEL_WARN, LlamaRunner.complaints < 60,
+                  strstr(text, "BOS token") == nil else { return }   // tokenize() drops the second one
             LlamaRunner.complaints += 1
             LocalEngineHooks.log("llama.cpp: " + String(cString: text).trimmingCharacters(in: .whitespacesAndNewlines))
         }
@@ -129,14 +133,17 @@ public actor LlamaRunner {
             guesser = Self.hasRoom(for: helper) ? GuessAhead(path: helper) : nil
             if guesser == nil { LocalEngineHooks.log("GGUF goes without its helper model") }
         }
-        cp.n_rs_seq = UInt32(guesser?.most ?? 0)   // wrong guesses are taken back
+        cp.n_rs_seq = UInt32(max(guesser?.most ?? 0, Self.mostRepeats))   // wrong guesses are taken back
+        // the most rows of scores one pass gives; for a whole batch of them, 500 MB would be set aside
+        cp.n_outputs_max = cp.n_rs_seq + 1
         LocalEngineHooks.log("GGUF weights open, making the context")
         var made = llama_init_from_model(m, cp)
         while made == nil, guesser != nil || cp.n_ctx > 4096 {
             LocalEngineHooks.log("GGUF no memory for a context of \(cp.n_ctx)")
             if guesser != nil {   // without the helper, then
                 guesser = nil
-                cp.n_rs_seq = 0
+                cp.n_rs_seq = UInt32(Self.mostRepeats)
+                cp.n_outputs_max = cp.n_rs_seq + 1
             } else {   // half of it, then
                 cp.n_ctx = max(4096, cp.n_ctx / 2)
             }
@@ -156,7 +163,9 @@ public actor LlamaRunner {
         cached = []
         cachedChunks = []
         marks = []
-        starts = SavedStarts(file: path, engine: "b13361", ending: "start")
+        // how far back a model can go is part of what's saved
+        starts = SavedStarts(file: path, engine: "b13361-\(llama_n_rs_seq(c))", ending: "start")
+        repeats = canTakeBack ? Self.mostRepeats : min(Self.mostRepeats, Int(llama_n_rs_seq(c)))
         if let guesser, guesser.start(with: c) {
             ahead = guesser
             LocalEngineHooks.log("GGUF helper model on, up to \(guesser.most) guesses")
@@ -427,11 +436,13 @@ public actor LlamaRunner {
         LocalEngineHooks.log("GGUF prompt read")
 
         var next = NextToken(picking(options))
-        var batch = llama_batch_init(Int32((ahead?.most ?? 0) + 1), 0, 1)
+        var batch = llama_batch_init(Int32(max(ahead?.most ?? 0, repeats) + 1), 0, 1)
         defer { llama_batch_free(batch) }
 
         var pending: [UInt8] = []
         var generated = 0
+        var said = repeats > 0 ? RepeatedWords(tokens) : nil
+        if ahead == nil { guessPace = (0, 0, 0) }   // how well it goes depends on the reply
         var passes = 0, guessed = 0
         var taken = 4.0   // guesses taken a pass, lately
         var scores: [LocalTokenScore] = []
@@ -440,6 +451,7 @@ public actor LlamaRunner {
         /// Writes out the token just picked.
         func write(_ tok: llama_token) {
             next.wrote(Int(tok))
+            said?.add(tok)
             if options.scores, out.inkling == nil || (out.isAnswering && !isControl(tok, vocab)),
                let s = score(tok, next: &next, vocab: vocab) { scores.append(s) }
             emit(tok, vocab: vocab, pending: &pending, out: out)
@@ -453,14 +465,15 @@ public actor LlamaRunner {
             write(tok)
             LocalEngineHooks.pausePoint()
 
-            // the token, and what the helper thinks comes after it, in one pass
+            // the token, and what may come after it, in one pass
             let at = cached.count
             let room = min(options.maxTokens - generated, nCtx - 2 - at, Int(taken * 2) + 3)
             let passStart = DispatchTime.now().uptimeNanoseconds
-            let guesses = passes < Self.plainPasses ? [] : ahead?.guess(after: tok, at: at, most: room, temperature: 0) ?? []
+            let guesses: [llama_token] = passes < Self.plainPasses || LocalEngineHooks.guesses == false ? []
+                : ahead?.guess(after: tok, at: at, most: room, temperature: 0).map(\.token) ?? said?.guess(most: min(repeats, room)) ?? []
             batch.n_tokens = Int32(1 + guesses.count)
             for i in 0...guesses.count {
-                batch.token[i] = i == 0 ? tok : guesses[i - 1].token
+                batch.token[i] = i == 0 ? tok : guesses[i - 1]
                 batch.pos[i] = llama_pos(at + i)
                 batch.n_seq_id[i] = 1
                 batch.seq_id[i]![0] = 0
@@ -476,7 +489,7 @@ public actor LlamaRunner {
             var right = 0
             while true {
                 tok = pick(&next, row: Int32(right), ctx: ctx, vocab: vocab)
-                guard right < guesses.count, tok == guesses[right].token, !llama_vocab_is_eog(vocab, tok),
+                guard right < guesses.count, tok == guesses[right], !llama_vocab_is_eog(vocab, tok),
                       generated < options.maxTokens else { break }
                 write(tok)
                 cached.append(tok)
@@ -484,24 +497,32 @@ public actor LlamaRunner {
             }
             let modelDone = DispatchTime.now().uptimeNanoseconds
             if right < guesses.count {   // the wrong ones were read too: take them back
-                if !llama_memory_seq_rm(mem, 0, llama_pos(cached.count), -1) {
+                let from = goBack(to: cached.count, ctx: ctx)
+                if from < cached.count {   // read again what went with them, and guess no more
                     LocalEngineHooks.log("GGUF couldn't take back a guess after \(generated) tokens")
-                    llama_memory_clear(mem, true)
-                    ahead?.forget(from: 0)
-                    cached = []
-                    break
+                    ahead?.stop()
+                    ahead = nil
+                    (said, repeats) = (nil, 0)
+                    guard read(cached, from: from, ctx: ctx) else {
+                        llama_memory_clear(mem, true)
+                        cached = []
+                        break
+                    }
                 }
             }
-            if let ahead {
-                ahead.read(1 + right, at: at)
-                if guesses.isEmpty {
-                    if passes > 1 { plainPace = plainPace.suffix(8) + [Double(modelDone - passStart) / 1e9] }   // the first one warms up
-                } else {
-                    taken += (Double(right) - taken) / 8
-                    if keepsGuessing(Double(DispatchTime.now().uptimeNanoseconds - passStart) / 1e9, tokens: right + 1) == false {
+            ahead?.read(1 + right, at: at)
+            if guesses.isEmpty {
+                if passes > 1 { plainPace = plainPace.suffix(8) + [Double(modelDone - passStart) / 1e9] }   // the first one warms up
+            } else {
+                taken += (Double(right) - taken) / 8
+                if keepsGuessing(Double(DispatchTime.now().uptimeNanoseconds - passStart) / 1e9, tokens: right + 1) == false {
+                    if let ahead {
                         ahead.stop()
                         self.ahead = nil
                         helperRefused = true
+                        guessPace = (0, 0, 0)
+                    } else {
+                        said = nil   // for this reply
                     }
                 }
             }
@@ -510,10 +531,23 @@ public actor LlamaRunner {
         out.finish()
         if options.scores { onEvent(.scores(scores)) }
         let secs = Date().timeIntervalSince(start)
-        let perPass = ahead == nil || passes == 0 ? "" : String(format: ", %.1f a pass (%d guessed)", Double(generated) / Double(passes), guessed)
+        let perPass = guessed == 0 ? "" : String(format: ", %.1f a pass (%d guessed)", Double(generated) / Double(passes), guessed)
         LocalEngineHooks.log("GGUF wrote \(generated) tokens in \(String(format: "%.1f", secs)) s\(perPass)\(Task.isCancelled ? ", stopped" : "")")
         onEvent(.stats(promptTokens: tokens.count, generatedTokens: generated,
                        tokensPerSecond: secs > 0 ? Double(generated) / secs : 0))
+    }
+
+    /// Reads `tokens` from `from` on again. False when it fails.
+    private func read(_ tokens: [llama_token], from: Int, ctx: OpaquePointer) -> Bool {
+        var tokens = tokens
+        for i in stride(from: from, to: tokens.count, by: 512) {
+            LocalEngineHooks.pausePoint()
+            let ok = tokens.withUnsafeMutableBufferPointer {
+                llama_decode(ctx, llama_batch_get_one($0.baseAddress! + i, Int32(min(512, $0.count - i)))) == 0
+            }
+            if !ok { return false }
+        }
+        return true
     }
 
     /// Passes without guesses at the start of every reply, to time the model alone.
@@ -522,15 +556,16 @@ public actor LlamaRunner {
     /// Counts one pass with guesses. False once they've been no faster than the model alone.
     private func keepsGuessing(_ seconds: Double, tokens: Int) -> Bool {
         guessPace = (guessPace.seconds * 0.98 + seconds, guessPace.tokens * 0.98 + Double(tokens), guessPace.passes + 1)
-        guard guessPace.passes % 40 == 0, plainPace.count >= 3 else { return true }
+        guard guessPace.passes % (self.ahead == nil ? 16 : 40) == 0, plainPace.count >= 3 else { return true }
         let alone = plainPace.sorted()[plainPace.count / 2]
         let ahead = guessPace.seconds / guessPace.tokens
         let faster = ahead < alone
-        if guessPace.passes == 40 || !faster {
-            LocalEngineHooks.log(String(format: "GGUF helper: %.1f ms a token with it, %.1f without%@", ahead * 1000, alone * 1000,
-                                        faster ? "" : LocalEngineHooks.keepsHelper ? ", kept for the test" : ", let go"))
+        if guessPace.passes == (self.ahead == nil ? 16 : 40) || !faster {
+            LocalEngineHooks.log(String(format: "GGUF %@: %.1f ms a token with it, %.1f without%@",
+                                        self.ahead == nil ? "guessing from the chat" : "helper", ahead * 1000, alone * 1000,
+                                        faster ? "" : LocalEngineHooks.guesses == true ? ", kept for the test" : ", let go"))
         }
-        return faster || LocalEngineHooks.keepsHelper
+        return faster || LocalEngineHooks.guesses == true
     }
 
     /// The next token, from row `row` of the last pass (-1: its last).

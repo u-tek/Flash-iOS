@@ -140,4 +140,6 @@ enum AppPage: Hashable {
     case style
     /// how long a chat each on-device model holds
     case context
+    /// who speaks, and dictation's model
+    case voice
 }

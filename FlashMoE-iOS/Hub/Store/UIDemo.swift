@@ -175,7 +175,7 @@ enum UIDemo {
         case "yours": MyStyle.shared.demo(); router.open(.style)
         case "arriving": ModelArrival.shared.demo(27)
         case "voice": VoicePack.shared.demo(.ready)
-        case "voice-settings": DictationPack.shared.demo(.downloading(0.42)); router.open(.settings)
+        case "voice-settings": DictationPack.shared.demo(.downloading(0.42)); router.open(.voice)
         case "voice-text": VoicePack.shared.demo(.downloading(0.42))
         case "start-colour": Appearance.shared.glowColour = .coral
         default: break   // home, model, start…: their views

@@ -122,7 +122,7 @@ extension AppPage {
     var hasAskBox: Bool {
         switch self {
         case .chat, .answer, .create: return true
-        case .library, .browser, .files, .settings, .models, .diagnostics, .spending, .comfy, .tonight, .style, .context: return false
+        case .library, .browser, .files, .settings, .models, .diagnostics, .spending, .comfy, .tonight, .style, .context, .voice: return false
         }
     }
 }

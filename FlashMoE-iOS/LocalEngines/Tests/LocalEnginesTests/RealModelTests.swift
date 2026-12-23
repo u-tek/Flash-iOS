@@ -60,6 +60,7 @@ final class LogLines: @unchecked Sendable {
     private var lines: [String] = []
     func add(_ s: String) { lock.withLock { lines.append(s) } }
     func clear() { lock.withLock { lines = [] } }
+    func last(_ part: String) -> String { lock.withLock { lines.last { $0.contains(part) } ?? "" } }
     /// From "… prompt 1133 tokens, 1111 read before, …".
     var readBefore: Int {
         lock.withLock { lines.last { $0.contains("read before") }.flatMap { $0.firstMatch(of: #/(\d+) read before/#) }.flatMap { Int($0.1) } ?? -1 }
@@ -295,6 +296,29 @@ final class RealModelTests: XCTestCase {
         try await checkKeeps("gguf", open: { try await LlamaRunner.shared.load(path, contextTokens: 4096) }, close: { await LlamaRunner.shared.unload() }) {
             try await LlamaRunner.shared.generate($0, options: $1, onEvent: $2)
         }
+    }
+
+    /// Guesses from the chat itself only make it faster: at temperature 0 every word stays the same.
+    func testGGUFGuessesFromTheChat() async throws {
+        guard let path = env("LOCAL_GGUF_MODEL") else { throw XCTSkip("LOCAL_GGUF_MODEL is not set") }
+        let log = LogLines()
+        LocalEngineHooks.log = { log.add($0) }
+        defer { LocalEngineHooks.log = { _ in }; LocalEngineHooks.guesses = nil }
+        try await LlamaRunner.shared.load(path, contextTokens: 4096)
+        var o = Self.greedy
+        (o.thinking, o.maxTokens) = (false, 120)
+        let chat = [LocalMessage(role: "user", content: "Here is a list: 1. apples from Orchard Hill, 2. pears from Green Valley, 3. plums from Orchard Hill, 4. cherries from Green Valley, 5. figs from South Terrace. Repeat the whole list, but with oranges in place of pears.")]
+        var said: [String] = []
+        for guesses in [false, true] {
+            LocalEngineHooks.guesses = guesses
+            let c = Collected()
+            try await LlamaRunner.shared.generate(chat, options: o) { c.add($0) }
+            print("CHECK gguf \(guesses ? "with guesses" : "one at a time"): \(c.summary) | \(log.last("GGUF wrote"))")
+            said.append(c.text)
+        }
+        XCTAssertEqual(said[0].prefix(40), said[1].prefix(40))
+        XCTAssertTrue(said[1].lowercased().contains("oranges"))
+        XCTAssertTrue(log.last("GGUF wrote").contains("a pass"), "it should have guessed")
     }
 
     /// From the second question on, a photo isn't looked at again.

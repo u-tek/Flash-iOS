@@ -63,6 +63,7 @@ final class GuessAhead {
         cp.n_threads = llama_n_threads(target)
         cp.n_threads_batch = llama_n_threads_batch(target)
         cp.ctx_other = target
+        cp.n_outputs_max = UInt32(most + 1)
         guard let c = llama_init_from_model(model, cp), let b = llama_batch_ext_init(c) else { return false }
         ctx = c
         batch = b
