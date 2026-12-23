@@ -21,6 +21,7 @@ import argparse
 import base64
 import json
 import os
+import pathlib
 import re
 import sys
 import time
@@ -265,6 +266,23 @@ def cmd_testflight(args):
             "type": "builds", "id": build["id"], "attributes": {"usesNonExemptEncryption": False}}})
     except RuntimeError as e:
         print(f"(encryption flag: {e})")
+
+    # TestFlight's "What to Test". A build without it still installs, so a failure is only noted.
+    note = pathlib.Path(__file__).with_name("whats_new.txt")
+    if note.exists():
+        text = note.read_text().strip()[:4000]
+        try:
+            there = asc.call("GET", f"/v1/builds/{build['id']}/betaBuildLocalizations")["data"]
+            for loc in there:
+                asc.call("PATCH", f"/v1/betaBuildLocalizations/{loc['id']}", body={"data": {
+                    "type": "betaBuildLocalizations", "id": loc["id"], "attributes": {"whatsNew": text}}})
+            if not there:
+                asc.call("POST", "/v1/betaBuildLocalizations", body={"data": {"type": "betaBuildLocalizations",
+                    "attributes": {"locale": app["attributes"].get("primaryLocale") or "en-US", "whatsNew": text},
+                    "relationships": {"build": {"data": {"type": "builds", "id": build["id"]}}}}})
+            print("What to Test: written")
+        except RuntimeError as e:
+            print(f"::warning::What to Test not written ({e})")
 
     # 3. Internal group with access to all builds, containing the account's users.
     groups = asc.get_all(f"/v1/apps/{app_id}/betaGroups")
