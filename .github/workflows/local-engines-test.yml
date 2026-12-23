@@ -60,6 +60,9 @@ jobs:
           - name: MiniCPM5 15B
             picks: |
               bartowski/MiniCPM5-15B-A2.5B-GGUF MiniCPM5-15B-A2.5B-IQ3_XXS.gguf
+          - name: Bonsai 2.5 27B
+            picks: |
+              prism-ml/Ternary-Bonsai-2.5-27B-GGUF Ternary-Bonsai-2.5-27B-Q2_0.gguf
     name: picks (${{ matrix.name }})
     runs-on: xcode-27
     timeout-minutes: 120
