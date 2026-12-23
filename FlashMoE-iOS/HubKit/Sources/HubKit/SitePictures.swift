@@ -25,6 +25,8 @@ public enum SitePictures {
         public var license: String
         public var page: String
         public var width: Int
+        /// What the library says about it.
+        public var about = ""
     }
 
     // MARK: What the site needs
@@ -102,13 +104,26 @@ public enum SitePictures {
                                              "vintage", "modern", "old", "young", "happy", "cozy", "cosy", "rustic", "wooden", "traditional", "professional", "delicious", "homemade", "handmade",
                                              "artisan", "local", "smiling", "people", "person", "woman", "man", "big", "elegant", "luxury", "classic"]
 
-    public enum Library: Sendable { case stock, commons, openverse }
+    /// Openverse's stock photos (it answers ten questions a day), and Wikimedia Commons:
+    /// what it has from Unsplash, what its people judged to be good photos, all of it.
+    public enum Library: Sendable { case stock, unsplash, quality, commons }
 
-    /// Where to look for what, in order: photographers' stock first (made to look good on a
-    /// page), and few questions, because the libraries only answer so many a minute.
+    /// Where to look for what, in order: photos made to look good on a page first.
     static func plan(_ words: [String]) -> [(library: Library, words: String)] {
-        words.prefix(3).map { (.stock, $0) } + words.prefix(2).map { (.commons, $0) } + words.prefix(1).map { (.openverse, $0) }
-            + words.dropFirst(3).flatMap { [(.stock, $0), (.commons, $0)] }
+        guard let first = words.first else { return [] }
+        return [(.stock, first), (.unsplash, first), (.quality, first)]
+            + words.dropFirst().prefix(2).flatMap { [(.unsplash, $0), (.quality, $0)] }
+            + words.prefix(2).map { (.commons, $0) }
+            + words.dropFirst(3).flatMap { [(.unsplash, $0), (.quality, $0), (.commons, $0)] }
+    }
+
+    public static func address(_ library: Library, _ words: String) -> URL? {
+        switch library {
+        case .stock: return openverse(words)
+        case .unsplash: return commons(words + " insource:unsplash")
+        case .quality: return commons(words + " haswbstatement:P6731=Q63348069|P6731=Q63348049")
+        case .commons: return commons(words)
+        }
     }
 
     /// "Sourdough loaf on a board" → "sourdough-loaf-board.jpg"
@@ -144,11 +159,11 @@ public enum SitePictures {
 
     // MARK: Finding them
 
-    public static func openverse(_ words: String, stock: Bool = false) -> URL? {
+    public static func openverse(_ words: String) -> URL? {
         var c = URLComponents(string: "https://api.openverse.org/v1/images/")!
         c.queryItems = [URLQueryItem(name: "q", value: words), URLQueryItem(name: "license", value: "cc0,pdm,by,by-sa"), URLQueryItem(name: "page_size", value: "20"),
-                        URLQueryItem(name: "mature", value: "false"), URLQueryItem(name: "extension", value: "jpg"), URLQueryItem(name: "category", value: "photograph")]
-            + (stock ? [URLQueryItem(name: "source", value: "stocksnap,rawpixel")] : [])
+                        URLQueryItem(name: "mature", value: "false"), URLQueryItem(name: "extension", value: "jpg"), URLQueryItem(name: "category", value: "photograph"),
+                        URLQueryItem(name: "source", value: "stocksnap,rawpixel")]
         return c.url
     }
 
@@ -177,7 +192,8 @@ public enum SitePictures {
             let m = i["extmetadata"]
             func text(_ k: String) -> String { (m?[k]?["value"]?.stringValue ?? "").replacingOccurrences(of: "<[^>]*>", with: "", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines) }
             let title = (p["title"]?.stringValue ?? "").replacingOccurrences(of: "File:", with: "")
-            return Found(url: u, title: title, by: String(text("Artist").prefix(80)), license: text("LicenseShortName"), page: i["descriptionurl"]?.stringValue ?? "", width: i["width"]?.intValue ?? 0)
+            return Found(url: u, title: title, by: String(text("Artist").prefix(80)), license: text("LicenseShortName"), page: i["descriptionurl"]?.stringValue ?? "", width: i["width"]?.intValue ?? 0,
+                         about: String((text("ImageDescription") + " " + text("Categories")).prefix(600)))
         }
     }
 
@@ -188,9 +204,10 @@ public enum SitePictures {
         /// Nil: it isn't what was asked for.
         func score(_ f: Found) -> Int? {
             let t = f.title.lowercased()
-            let hits = sought.filter(t.contains).count
-            guard hits * 2 >= sought.count, hits > 0 else { return nil }
-            var s = hits * 3
+            let hits = sought.filter(t.contains).count, about = f.about.lowercased()
+            let all = sought.filter { t.contains($0) || about.contains($0) }.count
+            guard hits > 0, hits * 2 >= sought.count || all == sought.count else { return nil }
+            var s = hits * 3 + all
             if f.license == "public domain" || f.license.hasPrefix("CC0") { s += 1 }
             for bad in ["map", "logo", "diagram", "chart", "poster", "sign", "stamp", "engraving", "drawing", "painting", "coat of arms", "plate ", "page ", "bulletin", "newspaper",
                         "embroider", "tapestry", "woodcut", "etching", "illustration", "vector", "century", "museum", "00s", "png "]

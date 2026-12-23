@@ -17,8 +17,13 @@ public extension SitePictures {
                     if let f = w.from, let u = URL(string: f.hasPrefix("//") ? "https:" + f : f), !invented(f), let d = await data(u, session), let s = shrink(d) { return (w.file, s, nil) }
                     for (library, q) in plan(w.words) {
                         guard !Task.isCancelled else { return nil }
-                        guard let u = library == .commons ? commons(q) : openverse(q, stock: library == .stock), let d = await data(u, session), let j = JSONValue.parse(d) else { continue }
-                        for f in ranked(library == .commons ? fromCommons(j) : fromOpenverse(j), q).prefix(4) {
+                        if library == .stock, await used.stockIsDone { continue }
+                        guard let u = address(library, q) else { continue }
+                        guard let d = await data(u, session), let j = JSONValue.parse(d) else {
+                            if library == .stock { await used.noMoreStock() }
+                            continue
+                        }
+                        for f in ranked(library == .stock ? fromOpenverse(j) : fromCommons(j), q).prefix(4) {
                             guard let pic = URL(string: f.url), await used.take(f.url) else { continue }
                             if let d = await data(pic, session), let s = shrink(d) {
                                 return (w.file, s, "\(w.file): \(f.title)\(f.by.isEmpty ? "" : ", by \(f.by)") (\(f.license)) \(f.page)")
@@ -42,6 +47,9 @@ public extension SitePictures {
     private actor Used {
         var seen: Set<String> = []
         func take(_ u: String) -> Bool { seen.insert(u).inserted }
+        /// It has answered as often as it will today.
+        private(set) var stockIsDone = false
+        func noMoreStock() { stockIsDone = true }
     }
 
     private static func data(_ u: URL, _ session: URLSession) async -> Data? {
