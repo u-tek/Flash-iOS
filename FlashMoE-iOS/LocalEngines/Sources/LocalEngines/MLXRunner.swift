@@ -26,7 +26,7 @@ public actor MLXRunner {
         if loadedDir == dir, loadedStyle == style, container != nil { return }
         unload()
         LocalEngineHooks.usesMLX = true
-        LocalEngineHooks.log("MLX load \(dir.lastPathComponent)")
+        LocalEngineHooks.log("MLX load \(dir.lastPathComponent), GPU \(GPU.deviceInfo().architecture)")
         let began = Date()
         // keep MLX's buffer cache small: memory goes to the weights and KV cache
         Memory.cacheLimit = 64 * 1024 * 1024

@@ -68,7 +68,11 @@ public actor LlamaRunner {
 
     private static let backend: Void = {
         let note: @convention(c) (ggml_log_level, UnsafePointer<CChar>?, UnsafeMutableRawPointer?) -> Void = { level, text, _ in
-            guard level == GGML_LOG_LEVEL_ERROR || level == GGML_LOG_LEVEL_WARN, let text, LlamaRunner.complaints < 60 else { return }
+            guard let text else { return }
+            if level == GGML_LOG_LEVEL_INFO, strstr(text, "has tensor") != nil || strstr(text, "GPU name") != nil {   // the GPU's matrix cores
+                LocalEngineHooks.log("llama.cpp: " + String(cString: text).trimmingCharacters(in: .whitespacesAndNewlines))
+            }
+            guard level == GGML_LOG_LEVEL_ERROR || level == GGML_LOG_LEVEL_WARN, LlamaRunner.complaints < 60 else { return }
             LlamaRunner.complaints += 1
             LocalEngineHooks.log("llama.cpp: " + String(cString: text).trimmingCharacters(in: .whitespacesAndNewlines))
         }
