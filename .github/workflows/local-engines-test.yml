@@ -15,12 +15,35 @@ on:
         description: 'Only test the recommended models (Models/SuggestedModels.swift)'
         type: boolean
         default: false
+      try:
+        description: 'Only test this one: <repo> [<file> [<vision file>]]  (tools/ci/test_picks.sh)'
+        type: string
+        default: ''
 
 concurrency:
-  group: local-engines-${{ github.ref }}-${{ inputs.picks }}
+  group: local-engines-${{ github.ref }}-${{ inputs.picks }}-${{ inputs.try }}
   cancel-in-progress: true
 
 jobs:
+  # a model that might join the list
+  try:
+    if: inputs.try
+    runs-on: xcode-27
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode
+        run: |
+          x=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | grep -viE 'beta|release_candidate|_rc' | sort -V | tail -1)
+          if [ -n "$x" ]; then sudo xcode-select -s "$x"; fi
+          xcodebuild -downloadComponent MetalToolchain || true
+          echo "CHECK this Mac: $(($(sysctl -n hw.memsize) / 1073741824)) GB memory"; df -h . | tail -1
+      - name: Try it
+        working-directory: FlashMoE-iOS/LocalEngines
+        env:
+          PICKS: ${{ inputs.try }}
+        run: bash "$GITHUB_WORKSPACE/tools/ci/test_picks.sh"
+
   # the recommended models, the very files the app downloads; by hand, as they are 11 GB
   picks:
     if: inputs.picks
@@ -55,7 +78,7 @@ jobs:
         run: bash "$GITHUB_WORKSPACE/tools/ci/test_picks.sh"
 
   test:
-    if: ${{ !inputs.picks }}
+    if: ${{ !inputs.picks && !inputs.try }}
     runs-on: xcode-27
     timeout-minutes: 60
     steps:
