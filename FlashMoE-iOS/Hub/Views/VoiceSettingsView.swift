@@ -69,6 +69,7 @@ struct VoiceSettingsView: View {
                 } header: { Text("Dictation") }
             }
         }
+        .screenBackground()
         .navigationTitle("Voice")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: source) {
