@@ -2,7 +2,7 @@
  * AskBar.swift — the ask box, its + menu and the light behind it.
  *
  * + | the question | one button (voice while it's empty, send once there's text, stop while
- * it runs). There is one for the whole app, drawn over the pages: what it shows and does
+ * it runs). What's sent while it runs waits in rows over the question. There is one for the whole app, drawn over the pages: what it shows and does
  * comes from the page on top (AskStage). The + menu is a glass pane that opens out of the
  * button: the modes, where Search looks, attachments, the page's own actions and the
  * privacy shield. Colours, sizes and motion come from Theme, the light from AskLight.
@@ -91,6 +91,7 @@ struct AskBar: View {
         .animation(Theme.Motion.pane, value: stage.menuOpen)
         .animation(Theme.Motion.pane, value: stage.toast)
         .animation(Theme.Motion.quick, value: ask.attachments.count)
+        .animation(Theme.Motion.quick, value: ask.waiting().map(\.id))
         .onChange(of: boxHeight + gap, initial: true) { _, h in stage.height = h + Theme.Space.m }
         .onChange(of: router.path) { _, path in
             typing = false
@@ -151,6 +152,8 @@ private struct AskBox: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            let line = ask.waiting()
+            if !line.isEmpty { waiting(line) }
             if !ask.attachments.isEmpty { attachments }
             AskRow {
                 plusButton
@@ -164,6 +167,7 @@ private struct AskBox: View {
                     .frame(maxWidth: .infinity, minHeight: Theme.Size.iconButton, alignment: .leading)
                     .accessibilityLabel(prompt)
                     .layoutValue(key: AskRow.Part.self, value: .words)
+                if queuesNow { stopButton.layoutValue(key: AskRow.Part.self, value: .stop) }
                 goButton
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { stage.goFrame = $0 }
                     .layoutValue(key: AskRow.Part.self, value: .go)
@@ -219,13 +223,86 @@ private struct AskBox: View {
         .accessibilityHint("Turns it off")
     }
 
+    /// There's something to send while a reply is still being written.
+    private var queuesNow: Bool { ask.queues && ask.isRunning() && !ask.isEmpty }
+
+    private func stop() { onStop(); Feel.stop(); ask.onStop() }
+
+    /// Beside Send, once there's something to send while it runs.
+    private var stopButton: some View {
+        Button(action: stop) {
+            Image(systemName: "stop.fill").font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.Palette.text)
+                .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.press)
+        .transition(.opacity)
+        .accessibilityLabel("Stop")
+    }
+
+    /// Messages that go once the reply is done, the next one first. Tap one to change it.
+    private func waiting(_ line: [WaitingMessage]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(line.prefix(4)) { m in
+                HStack(spacing: 0) {
+                    Button { change(m) } label: {
+                        Text(m.line).font(Theme.Typography.line).foregroundStyle(Theme.Palette.text).lineLimit(1)
+                            .frame(maxWidth: .infinity, minHeight: Theme.Size.iconButton, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.press)
+                    .accessibilityLabel("Waiting: \(m.line)")
+                    .accessibilityHint("Puts it back in the box")
+                    if ask.canSendNow() {
+                        Button { Feel.send(); ask.onSendNow(m.id) } label: {
+                            Text("Send now").font(Theme.Typography.line.weight(.semibold)).foregroundStyle(Theme.Palette.text)
+                                .fixedSize()
+                                .padding(.horizontal, Theme.Space.m)
+                                .frame(height: Theme.Size.iconButton)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.press)
+                    }
+                    Button { ask.onDrop(m.id) } label: {
+                        Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.Palette.textSecondary)
+                            .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.press)
+                    .accessibilityLabel("Remove")
+                }
+                .padding(.leading, Theme.Space.l)
+                .transition(.opacity)
+            }
+            if line.count > 4 {
+                Text("\(line.count - 4) more").font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, Theme.Space.l).padding(.bottom, Theme.Space.s)
+            }
+            Rectangle().fill(Theme.Palette.hairline).frame(height: 1).padding(.horizontal, Theme.Space.l).padding(.bottom, Theme.Space.xs)
+        }
+    }
+
+    /// Back into the box, before whatever is there already.
+    private func change(_ m: WaitingMessage) {
+        ask.onDrop(m.id)
+        if ask.isEmpty {
+            if ask.modes.contains(m.mode) { ask.mode = m.mode }
+            ask.text = m.text
+        } else {
+            ask.text = m.text + "\n" + ask.text
+        }
+        ask.attachments = m.attachments + ask.attachments
+        typing.wrappedValue = true
+    }
+
     /// Stop while it runs, voice while the box is empty, send once there's something.
     private var goButton: some View {
-        let running = ask.isRunning()
-        let voice = !running && ask.isEmpty && ask.onVoice != nil && ask.canSend() && (ask.mode == .chat || ask.mode == .search)
+        let running = ask.isRunning() && !queuesNow
+        let voice = !running && ask.isEmpty && ask.onVoice != nil && ask.canTalk() && (ask.mode == .chat || ask.mode == .search)
         let ready = running || voice || (ask.canSend() && !ask.isEmpty)
         return Button {
-            if running { onStop(); Feel.stop(); ask.onStop() }
+            if running { stop() }
             else if voice { ask.onVoice?() }
             else { ask.onSend() }
         } label: {
@@ -268,7 +345,7 @@ private struct AskBox: View {
 /// line beside a chip they move to a row of their own above, the full width of the box.
 private struct AskRow: Layout {
     enum Part: LayoutValueKey {
-        case plus, chip, words, go
+        case plus, chip, words, stop, go
         static let defaultValue = Part.plus
     }
 
@@ -294,6 +371,7 @@ private struct AskRow: Layout {
 
         var p = Places(size: CGSize(width: width, height: height))
         var x: CGFloat = 0
+        let goWidth = zip(views, sizes).first { $0.0[Part.self] == .go }?.1.width ?? 0
         for (v, s) in zip(views, sizes) {
             switch v[Part.self] {
             case .words:
@@ -305,6 +383,8 @@ private struct AskRow: Layout {
                 }
             case .go:
                 p.frames.append(CGRect(x: width - s.width, y: height - s.height, width: s.width, height: s.height))
+            case .stop:
+                p.frames.append(CGRect(x: width - goWidth - gap - s.width, y: height - s.height, width: s.width, height: s.height))
             case .plus, .chip:
                 p.frames.append(CGRect(x: x, y: height - s.height, width: s.width, height: s.height))
                 x += s.width + gap
@@ -568,7 +648,7 @@ struct PaneSwitch: View {
 // MARK: - modes and actions
 
 /// What the ask box does with the question.
-enum AskMode: String, CaseIterable, Identifiable {
+enum AskMode: String, Codable, CaseIterable, Identifiable {
     /// a cited answer from the web (Home, Answers)
     case search
     /// a normal chat with the model (and its tools)

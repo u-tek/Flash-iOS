@@ -31,16 +31,27 @@ final class AskModel {
     /// "This chat", "This answer": the page's own actions in the + menu
     var actionsTitle = "This chat"
 
+    /// a message can be sent while the page's reply is still being written: it waits
+    var queues = false
+
     // Asked again whenever the box is drawn, so they follow the stores they read.
     @ObservationIgnored var actions: () -> [ComposerAction] = { [] }
     @ObservationIgnored var light: () -> LightState = { .rest }
     @ObservationIgnored var isRunning: () -> Bool = { false }
     @ObservationIgnored var canSend: () -> Bool = { true }
+    @ObservationIgnored var canTalk: () -> Bool = { true }
+    /// what waits for the reply to be done, over the box
+    @ObservationIgnored var waiting: () -> [WaitingMessage] = { [] }
+    @ObservationIgnored var canSendNow: () -> Bool = { true }
+    /// stop the reply and send this one
+    @ObservationIgnored var onSendNow: (UUID) -> Void = { _ in }
+    /// take it out of the line
+    @ObservationIgnored var onDrop: (UUID) -> Void = { _ in }
     @ObservationIgnored var onSend: () -> Void = {}
     @ObservationIgnored var onStop: () -> Void = {}
     /// the text changed (a model on the phone can start reading it)
     @ObservationIgnored var onTyping: (String) -> Void = { _ in }
-    /// nil hides voice (the button then waits for text); needs `canSend` too
+    /// nil hides voice (the button then waits for text); needs `canTalk` too
     @ObservationIgnored var onVoice: (() -> Void)?
 
     /// goes up when a page fills the model in, so the box redraws with its closures

@@ -207,7 +207,7 @@ struct ChatListView: View {
     }
 
     private var filtered: [Conversation] {
-        let all = store.sorted.filter { !$0.messages.isEmpty || $0.id == selection }
+        let all = store.sorted.filter { !$0.isBlank || $0.id == selection }
         guard !search.isEmpty else { return all.filter { $0.projectId == currentProject } }
         return all.filter { c in
             c.title.localizedCaseInsensitiveContains(search) || c.messages.contains { $0.text.localizedCaseInsensitiveContains(search) }
@@ -227,14 +227,14 @@ struct ChatListView: View {
 
     /// The last thing said in a chat, in one line.
     static func preview(_ c: Conversation) -> String {
-        guard let m = c.messages.last(where: { !$0.text.isEmpty }) else { return "" }
+        guard let m = c.messages.last(where: { !$0.text.isEmpty }) else { return c.waiting.first?.line ?? "" }
         return plain(m.text)
     }
 
     private func newChat() {
         // Reuse an untouched empty chat instead of piling them up.
         let project = projects.project(currentProject)
-        if let empty = store.conversations.first(where: { $0.messages.isEmpty }) {
+        if let empty = store.conversations.first(where: { $0.isBlank }) {
             store.update(empty.id, touch: false) {
                 if $0.projectId != project?.id { $0.model = project?.model ?? providers.resolvedDefault() }
                 $0.projectId = project?.id

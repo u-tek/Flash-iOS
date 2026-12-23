@@ -77,11 +77,20 @@ enum UIDemo {
         switch scene {
         case "thread":
             if let id = router.demoChat { router.open(.chat(id)) }
-        case "loading", "reading", "thinking", "writing", "unfold":   // unfold: folded for 3 s, then unfolded (WideScreenTraits)
+        case "queue":
+            #if targetEnvironment(simulator)
+            UIDemoQueue.run(router)
+            #endif
+        case "loading", "reading", "thinking", "writing", "waiting", "unfold":   // unfold: folded for 3 s, then unfolded (WideScreenTraits)
             for old in store.conversations where old.title == "Tides" { store.delete(old.id) }   // from the scene before
             let id = store.add(inProgress(scene))
             busyChat = id
             router.open(.chat(id))
+            if scene == "waiting" {
+                store.update(id) { $0.waiting = [WaitingMessage(text: "Which coast has the biggest tides?"),
+                                                 WaitingMessage(text: "Draw the Moon and the two bulges so my daughter gets it", mode: .image)] }
+                AskStage.shared.model(for: .chat(id)).text = "And why are spring tides higher?"
+            }
             let set = {
                 let a = ModelActivity.shared
                 switch scene {
@@ -252,7 +261,7 @@ enum UIDemo {
     private static func inProgress(_ scene: String) -> Conversation {
         var c = Conversation(title: "Tides", model: model)
         c.messages = [.user("Why are there two high tides a day?")]
-        if scene == "writing" || scene == "unfold" {
+        if scene == "writing" || scene == "waiting" || scene == "unfold" {
             c.messages.append(Message(role: .assistant, parts: [.text("""
             The Moon pulls on the near side of the Earth more than on its centre, and on the centre more than on the far side. That stretches the ocean into **two bulges**: one facing the Moon and one facing away.
 

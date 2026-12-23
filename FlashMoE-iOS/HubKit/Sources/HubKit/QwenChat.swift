@@ -81,6 +81,9 @@ public struct QwenChatFormat: Sendable {
         }
     }
 
+    /// Ends a think block that was stopped halfway; goes before the `continuation`.
+    public var thinkEnd: String { style == .qwen4 ? "</think>" : "\n</think>\n\n" }
+
     /// Whether generated text starts inside a think block.
     public var startsInsideThink: Bool { !thinkingOff }
 

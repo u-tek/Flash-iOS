@@ -10,6 +10,7 @@
  */
 
 import Foundation
+import os
 import HubKit
 import LocalEngines
 import ComfyEngine
@@ -51,10 +52,18 @@ final class LocalModelProvider: ChatProvider, @unchecked Sendable {
 
     var supportsTools: Bool { model.engine == .mlx || model.engine == .gguf }
 
+    /// The reply before this one. A stopped one still has a token to finish, and one model
+    /// can't write two at a time.
+    private static let last = OSAllocatedUnfairLock<Task<Void, Never>?>(initialState: nil)
+
     func stream(_ request: ChatRequest) -> AsyncThrowingStream<ChatEvent, Error> {
         AsyncThrowingStream { continuation in
+            let before = Self.last.withLock { $0 }
             let task = Task {
+                await WorkAhead.shared.giveWay()   // what's before it may be work done ahead
+                await before?.value
                 do {
+                    try Task.checkCancellation()
                     try await self.run(request, continuation)
                     continuation.finish()
                 } catch is CancellationError {
@@ -64,6 +73,7 @@ final class LocalModelProvider: ChatProvider, @unchecked Sendable {
                     continuation.finish(throwing: error)
                 }
             }
+            Self.last.withLock { $0 = task }
             continuation.onTermination = { _ in task.cancel() }
         }
     }

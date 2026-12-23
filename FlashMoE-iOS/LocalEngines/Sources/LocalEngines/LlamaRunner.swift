@@ -227,7 +227,10 @@ public actor LlamaRunner {
         var prompt = tokens
         var i = common
         while i < prompt.count {
-            try Task.checkCancellation()
+            if Task.isCancelled {
+                cached = Array(tokens.prefix(i))   // read so far: the next message may start the same
+                throw CancellationError()
+            }
             LocalEngineHooks.pausePoint()
             let n = min(512, prompt.count - i)
             let rc = prompt.withUnsafeMutableBufferPointer { bp in

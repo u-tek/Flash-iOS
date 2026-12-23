@@ -52,7 +52,7 @@ final class WidgetShelf {
         guard !started, !UIDemo.isOn else { return }
         started = true
         // new ones that never got anything in them, once their chat is gone
-        docs.removeAll { d in d.items.isEmpty && !store.conversations.contains { $0.widgetId == d.id && !$0.messages.isEmpty } }
+        docs.removeAll { d in d.items.isEmpty && !store.conversations.contains { $0.widgetId == d.id && !$0.isBlank } }
         save()
         Task { [weak self] in
             for await _ in NotificationCenter.default.notifications(named: .widgetTicked) {

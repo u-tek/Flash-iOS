@@ -106,7 +106,11 @@ struct AnswerThreadView: View {
             a.actions = { answerActions }
             a.light = { light }
             a.isRunning = { isRunning }
-            a.canSend = { ask.mode == .search || !runner.isRunning }
+            a.queues = true
+            a.canTalk = { ask.mode == .search || !runner.isRunning }
+            a.waiting = { session.waiting }
+            a.onSendNow = { session.sendNow($0) }
+            a.onDrop = { session.drop($0) }
             a.onSend = send
             a.onTyping = { t in
                 guard a.mode == .search, let m = model ?? providers.resolvedDefault(), !isRunning else { return }
@@ -129,18 +133,14 @@ struct AnswerThreadView: View {
         ask.text = ""; ask.attachments = []; ask.mode = .search
         stage.takeCursorOut()
         stage.sent()
-        switch mode {
-        case .image: runner.createImage(text, attachments: atts, in: chat)
-        case .research: runner.send(text, attachments: atts, in: chat, research: true)
-        default: runner.send(text, attachments: atts, in: chat)
-        }
+        runner.submit(text, attachments: atts, mode: mode, in: chat)
         onOpenChat(chat)
     }
 
     /// Search again, with this thread as context.
     private func follow(_ q: String) {
         guard let m = model ?? providers.resolvedDefault() else { picking = true; return }
-        session.ask(q, focus: stage.focus, model: m, providers: providers, engine: engine)
+        session.submit(q, focus: stage.focus, model: m, providers: providers, engine: engine)
         ask.text = ""
         stage.takeCursorOut()
         stage.sent()

@@ -69,7 +69,7 @@ struct PageView: View {
     private func ask(_ text: String, _ attachment: Attachment?) {
         let id = store.create(model: providers.resolvedDefault(), toolsEnabled: true)
         router.push(.chat(id))
-        runner.send(text, attachments: attachment.map { [$0] } ?? [], in: id)
+        runner.submit(text, attachments: attachment.map { [$0] } ?? [], mode: .chat, in: id)
     }
 }
 
@@ -235,7 +235,7 @@ struct NavMenuPanel: View {
     let onNewChat: () -> Void
 
     private var recent: [Conversation] {
-        Array(store.conversations.filter { !$0.messages.isEmpty }.sorted { $0.updatedAt > $1.updatedAt }.prefix(5))
+        Array(store.conversations.filter { !$0.isBlank }.sorted { $0.updatedAt > $1.updatedAt }.prefix(5))
     }
 
     var body: some View {
@@ -506,7 +506,7 @@ struct SideChats: View {
     }
 
     private var chats: [Conversation] {
-        let all = store.conversations.filter { !$0.messages.isEmpty }.sorted { $0.updatedAt > $1.updatedAt }
+        let all = store.conversations.filter { !$0.isBlank }.sorted { $0.updatedAt > $1.updatedAt }
         return all.filter(\.pinned) + all.filter { !$0.pinned }
     }
 

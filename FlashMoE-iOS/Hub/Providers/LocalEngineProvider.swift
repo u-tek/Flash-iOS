@@ -12,7 +12,10 @@ import HubKit
 enum LocalKVState {
     /// What the engine's KV cache holds: the prompt header, then one entry per
     /// message (the last one is the reply the engine just wrote).
-    static var fingerprint: [String]?
+    static var fingerprint: [String]? { didSet { cut = nil } }
+    /// That reply was stopped while it was being written, or while the model still thought.
+    enum Cut { case writing, thinking }
+    static var cut: Cut?
     static var status: String?
 
     /// Text read ahead of a message being sent, on top of what `fingerprint` describes.
@@ -68,6 +71,9 @@ final class LocalEngineProvider: ChatProvider, @unchecked Sendable {
     @MainActor
     private func ensureLoaded() async throws {
         let context = contextTokens
+        // a reply that was stopped is on its last word, or the model it asked for still loads
+        let limit = Date().addingTimeInterval(90)
+        while engine.state == .generating || engine.state == .loading, Date() < limit { try await Task.sleep(for: .milliseconds(30)) }
         if engine.loadedPath == model.path, engine.loadedContext == context, engine.state == .ready { return }
         if engine.state == .generating || engine.state == .loading { throw ProviderError("The on-device engine is busy.") }
         if engine.state == .ready || engine.modelInfo != nil { engine.unloadModel() }
@@ -98,13 +104,14 @@ final class LocalEngineProvider: ChatProvider, @unchecked Sendable {
 
         // Reuse the KV cache when the request only adds user or tool messages to what it holds.
         var newMessages = unread(request.messages, format: format)
+        let closing = LocalKVState.cut == .thinking ? format.thinkEnd : ""
 
         // What was read while the message was being typed: go on from there when it's still
         // how the message starts, else back to before it.
         var readAhead = ""
         if let a = LocalKVState.ahead {
             LocalKVState.ahead = nil
-            let full = newMessages.map { format.continuation($0) } ?? format.prompt(request.messages)
+            let full = newMessages.map { closing + format.continuation($0) } ?? format.prompt(request.messages)
             if engine.canContinue, a.continues == (newMessages != nil), full.hasPrefix(a.text) {
                 readAhead = a.text
             } else if a.continues {
@@ -116,6 +123,7 @@ final class LocalEngineProvider: ChatProvider, @unchecked Sendable {
         var events: [ChatEvent] = []
         var count = 0
         var scores: [TokenScore] = []
+        var thinking = false
         engine.setScores(HubSettings.showDoubt)
         func generate(_ stream: AsyncStream<GenerationToken>) async {
             var splitter = ThinkSplitter(startInside: format.startsInsideThink)
@@ -136,13 +144,14 @@ final class LocalEngineProvider: ChatProvider, @unchecked Sendable {
                     ModelActivity.generating(thinking: splitter.inThink, tokens: count, tokensPerSecond: tok.tokensPerSecond)
                 }
             }
+            thinking = splitter.inThink
             for ev in parser.feed(splitter.finish()) + parser.finish() { events.append(ev); continuation.yield(ev) }
             ModelActivity.post(nil)
         }
         ModelActivity.post(.reading, "Reading the conversation")
 
         if newMessages != nil || !readAhead.isEmpty {
-            let full = newMessages.map { format.continuation($0) } ?? format.prompt(request.messages)
+            let full = newMessages.map { closing + format.continuation($0) } ?? format.prompt(request.messages)
             await generate(engine.generateContinuation(rawText: String(full.dropFirst(readAhead.count)), maxTokens: maxTokens))
             if events.isEmpty && count == 0 && !Task.isCancelled {
                 // the context window is full: start over from the whole conversation
@@ -167,8 +176,12 @@ final class LocalEngineProvider: ChatProvider, @unchecked Sendable {
             let answer = DoubtFinder.afterThinking(scores, startsInside: format.startsInsideThink)
             continuation.yield(.doubts(DoubtFinder.find(in: reply.text, tokens: answer)))
         }
-        if !Task.isCancelled { LocalKVState.fingerprint = LocalKVState.fingerprint(request.messages + [reply], format: format) }
         let calledTools = events.contains { if case .toolCall = $0 { return true }; return false }
+        // a stopped reply is kept too, so what comes next doesn't mean reading it all again
+        if !Task.isCancelled || !calledTools {
+            LocalKVState.fingerprint = LocalKVState.fingerprint(request.messages + [reply], format: format)
+            if Task.isCancelled { LocalKVState.cut = thinking ? .thinking : .writing }
+        }
         continuation.yield(.done(Task.isCancelled ? .cancelled
                                  : calledTools ? .toolUse
                                  : (count >= maxTokens ? .maxTokens : .endTurn)))
@@ -194,8 +207,9 @@ final class LocalEngineProvider: ChatProvider, @unchecked Sendable {
     @MainActor
     private func unread(_ messages: [Message], format: QwenChatFormat) -> [Message]? {
         let fp = LocalKVState.fingerprint(messages, format: format)
-        guard engine.canContinue, let held = LocalKVState.fingerprint, fp.count > held.count, Array(fp.prefix(held.count)) == held else { return nil }
-        let added = Array(messages.suffix(fp.count - held.count))
+        guard engine.canContinue, let held = LocalKVState.fingerprint,
+              let read = HeldChat.read(held, cut: LocalKVState.cut != nil, now: fp) else { return nil }
+        let added = Array(messages.suffix(fp.count - read))
         return added.contains(where: { $0.role == .assistant }) ? nil : added
     }
 
@@ -208,7 +222,7 @@ final class LocalEngineProvider: ChatProvider, @unchecked Sendable {
         let format = chatFormat(request, typing: true)
         let new = unread(request.messages, format: format)
         guard let o = format.opening(new ?? request.messages, continuing: new != nil) else { return }
-        let start = o.head
+        let start = (new != nil && LocalKVState.cut == .thinking ? format.thinkEnd : "") + o.head
         let words = ReadAheadText.settled(o.typed)
         var have = ""
         if let a = LocalKVState.ahead {

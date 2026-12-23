@@ -23,6 +23,15 @@ enum BackgroundRun {
     private static var active = false
     private static var steps: Int64 = 0
     private static var onExpire: (() -> Void)?
+    /// another run follows straight away
+    private static var goingOn = false
+
+    /// A run is done and the next one starts right after it, on the same background time.
+    static func goOn(notify text: String?) {
+        guard active else { return }
+        goingOn = true
+        if let text, UIApplication.shared.applicationState != .active { notifyDone(text) }
+    }
 
     /// Call once while the app launches.
     static func register() {
@@ -34,6 +43,14 @@ enum BackgroundRun {
 
     /// A run is starting. `title` is shown if iOS lets it continue in the background.
     static func begin(title: String, long: Bool, onExpire: @escaping () -> Void) {
+        if goingOn {
+            // the next message in line: iOS only hands out this time while the app is open,
+            // so it uses what the last one had
+            goingOn = false
+            self.onExpire = onExpire
+            longTask?.updateTitle(title, subtitle: "Working…")
+            if longTask != nil || !long || UIApplication.shared.applicationState != .active { return }
+        }
         end(success: false)
         active = true
         steps = 0
@@ -63,6 +80,7 @@ enum BackgroundRun {
     static func end(success: Bool, notify text: String? = nil) {
         guard active else { return }
         active = false
+        goingOn = false
         onExpire = nil
         if let t = longTask {
             t.progress.completedUnitCount = 100

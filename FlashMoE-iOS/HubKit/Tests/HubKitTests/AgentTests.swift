@@ -36,6 +36,35 @@ final class AgentTests: XCTestCase {
         return last
     }
 
+    /// A tool that takes no notice of being stopped: once it's back, the model isn't asked
+    /// again and no other tool runs.
+    func testStoppedDuringATool() async throws {
+        final class Runs: @unchecked Sendable { var count = 0 }
+        struct Stubborn: AgentTool {
+            let runs: Runs
+            var spec: ToolSpec { ToolSpec(name: "slow", description: "", parameters: ["type": "object"]) }
+            func run(_ arguments: JSONValue, context: ToolContext) async throws -> ToolOutput {
+                runs.count += 1
+                await Task.detached { try? await Task.sleep(nanoseconds: 300_000_000) }.value
+                return ToolOutput("done")
+            }
+        }
+        let runs = Runs(), tool = Stubborn(runs: runs)
+        let calls = ["a", "b"].map { ChatEvent.toolCall(ToolCall(id: $0, name: "slow", argumentsJSON: "{}")) }
+        let p = ScriptedProvider([calls + [.done(.toolUse)], [.text("Never asked for"), .done(.endTurn)]])
+        let reading = Task {
+            try await collect(Agent.run(provider: p, request: ChatRequest(model: "m", messages: [.user("go")], tools: [tool.spec]),
+                                        tools: [tool], modelLabel: "M", context: ToolContext(conversationId: UUID()),
+                                        saveImage: { _, _ in nil }, approve: { _ in true }))
+        }
+        try await Task.sleep(nanoseconds: 100_000_000)
+        reading.cancel()
+        _ = try await reading.value
+        try await Task.sleep(nanoseconds: 700_000_000)
+        XCTAssertEqual(runs.count, 1)
+        XCTAssertEqual(p.requests.count, 1)
+    }
+
     func testToolLoop() async throws {
         let p = ScriptedProvider([
             [.text("Let me check."), .toolCall(ToolCall(id: "c1", name: "echo", argumentsJSON: "{\"text\":\"hi\"}")),

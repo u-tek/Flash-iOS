@@ -97,7 +97,7 @@ struct HomeView: View {
                     case .research, .image: break
                     }
                 }
-                a.canSend = { [runner] in a.mode == .search || !runner.isRunning }
+                a.canTalk = { [runner] in a.mode == .search || !runner.isRunning }
             }
         }
     }
@@ -215,11 +215,7 @@ struct HomeView: View {
             router.push(.answer(id))
         case .chat, .research, .image:
             let id = store.create(model: m, toolsEnabled: Self.newChatTools)
-            switch mode {
-            case .image: runner.createImage(text, attachments: atts, in: id)
-            case .research: runner.send(text, attachments: atts, in: id, research: true)
-            default: runner.send(text, attachments: atts, in: id)
-            }
+            runner.submit(text, attachments: atts, mode: mode, in: id)
             router.push(.chat(id))
         }
     }

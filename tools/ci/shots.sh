@@ -40,6 +40,11 @@ for scene in "$@"; do
   c=$(xcrun simctl get_app_container "$udid" "$bundle" data 2>/dev/null || true)
   notes="$c/Documents/uidemo-notes.txt"
   for _ in $(seq 1 40); do grep -qs "^open: $scene\$" "$notes" && break; sleep 0.5; done
+  if [ "$scene" = queue ]; then   # it talks to tools/ci/fake_model.py, and says how that went
+    for _ in $(seq 1 180); do grep -qs "^queue: done\$" "$notes" && break; sleep 0.5; done
+    if ! grep -qs "^queue: done\$" "$notes" || grep -q "^queue: FAIL" "$notes"; then echo "::error::the queue check failed"; bad=1; fi
+    grep "^queue:" "$notes" | sed 's/^/CHECK /'
+  fi
   sleep 6
   out="shots/ui-$scene$suffix.png"
   for try in 1 2 3 4; do   # the simulator sometimes refuses a picture and takes the next one

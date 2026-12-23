@@ -12,6 +12,21 @@ struct ModelRef: Codable, Hashable {
     var model: String
 }
 
+/// A message written while a reply was still coming: it goes when that one is done.
+struct WaitingMessage: Codable, Identifiable, Hashable {
+    var id = UUID()
+    var text: String
+    var attachments: [Attachment] = []
+    var mode: AskMode = .chat
+    var at = Date()
+
+    /// Its line over the ask box.
+    var line: String {
+        let t = text.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
+        return t.isEmpty ? attachments.map(\.displayName).joined(separator: ", ") : t
+    }
+}
+
 struct Conversation: Codable, Identifiable, Hashable {
     var id: UUID
     var title: String
@@ -26,6 +41,11 @@ struct Conversation: Codable, Identifiable, Hashable {
     var projectId: UUID?
     /// the widget this chat changes, if it's a widget's own chat
     var widgetId: UUID?
+    /// messages that go once the replies before them are done, oldest first
+    var waiting: [WaitingMessage] = []
+
+    /// Nothing was sent in it yet.
+    var isBlank: Bool { messages.isEmpty && waiting.isEmpty }
 
     init(id: UUID = UUID(), title: String = "New chat", model: ModelRef? = nil, toolsEnabled: Bool = true, projectId: UUID? = nil) {
         self.id = id; self.title = title; self.createdAt = Date(); self.updatedAt = Date()
@@ -33,7 +53,7 @@ struct Conversation: Codable, Identifiable, Hashable {
         self.projectId = projectId
     }
 
-    enum CodingKeys: String, CodingKey { case id, title, createdAt, updatedAt, messages, model, systemPrompt, toolsEnabled, pinned, projectId, widgetId }
+    enum CodingKeys: String, CodingKey { case id, title, createdAt, updatedAt, messages, model, systemPrompt, toolsEnabled, pinned, projectId, widgetId, waiting }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -48,6 +68,7 @@ struct Conversation: Codable, Identifiable, Hashable {
         pinned = try c.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
         projectId = try c.decodeIfPresent(UUID.self, forKey: .projectId)
         widgetId = try c.decodeIfPresent(UUID.self, forKey: .widgetId)
+        waiting = try c.decodeIfPresent([WaitingMessage].self, forKey: .waiting) ?? []
     }
 }
 
@@ -158,7 +179,7 @@ final class ConversationStore {
         for id in ids {
             guard let c = conversations.first(where: { $0.id == id }) else { continue }
             // Empty chats aren't worth a file.
-            if c.messages.isEmpty { continue }
+            if c.isBlank { continue }
             do { try Self.encoder.encode(c).write(to: file(id), options: .atomic) }
             catch { NSLog("[chats] save failed: \(error)") }
         }

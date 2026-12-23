@@ -1,6 +1,7 @@
 /*
  * ChatRunner.swift — sends a chat turn to the chosen model, runs tools, and
- * streams the reply into the conversation store.
+ * streams the reply into the conversation store. One reply is written at a time, for the
+ * whole app; messages sent meanwhile wait in their chats and go in the order they came.
  */
 
 import Foundation
@@ -19,6 +20,13 @@ final class ChatRunner {
     /// Pending approval request for a tool with side effects.
     var approvalRequest: ToolCall?
     private var approvalContinuation: CheckedContinuation<Bool, Never>?
+    /// The message that takes over from the reply being stopped.
+    private var takeover: (chat: UUID, message: UUID)?
+    /// Results of the tools the reply has called so far.
+    private var finished: [ToolResult] = []
+    /// Chats whose waiting messages stay put: the reply before them was stopped or failed, or
+    /// they were left over when the app last closed.
+    private var held: Set<UUID> = []
 
     let store: ConversationStore
     let providers: ProviderStore
@@ -27,9 +35,78 @@ final class ChatRunner {
 
     init(store: ConversationStore, providers: ProviderStore, engine: FlashMoEEngine, tools: ToolRegistry) {
         self.store = store; self.providers = providers; self.engine = engine; self.tools = tools
+        held = Set(store.conversations.filter { !$0.waiting.isEmpty }.map(\.id))
     }
 
     var isRunning: Bool { activeConversation != nil }
+
+    // MARK: Waiting messages
+
+    /// Sends a message, or has it wait its turn when a reply is being written.
+    func submit(_ text: String, attachments: [Attachment], mode: AskMode, in chat: UUID) {
+        let m = WaitingMessage(text: text.trimmingCharacters(in: .whitespacesAndNewlines), attachments: attachments, mode: mode)
+        guard !m.text.isEmpty || !m.attachments.isEmpty else { return }
+        held.remove(chat)
+        guard isRunning else { go(m, in: chat); return }
+        store.update(chat) { c in
+            if c.messages.isEmpty, c.waiting.isEmpty, c.widgetId == nil { c.title = TitleMaker.plainTitle(m.line) }
+            c.waiting.append(m)
+        }
+    }
+
+    /// Whether a chat's waiting messages can be told to go: nothing is being written, its own
+    /// reply is, or they're held.
+    func canSendNow(in chat: UUID) -> Bool { !isRunning || activeConversation == chat || held.contains(chat) }
+
+    /// Sends a waiting message now: the reply being written in its chat stops where it is.
+    /// While another chat's reply is written, a held one gets back in line.
+    func sendNow(_ message: UUID, in chat: UUID) {
+        held.remove(chat)
+        guard isRunning else {
+            if let m = drop(message, in: chat) { go(m, in: chat) }
+            return
+        }
+        guard activeConversation == chat else { return }
+        takeover = (chat, message)
+        stop()
+    }
+
+    /// Takes a waiting message out of the line.
+    @discardableResult
+    func drop(_ message: UUID, in chat: UUID) -> WaitingMessage? {
+        guard let m = store.conversation(chat)?.waiting.first(where: { $0.id == message }) else { return nil }
+        store.update(chat, touch: false) { $0.waiting.removeAll { $0.id == message } }
+        return m
+    }
+
+    private func go(_ m: WaitingMessage, in chat: UUID) {
+        switch m.mode {
+        case .image: createImage(m.text, attachments: m.attachments, in: chat)
+        case .research: send(m.text, attachments: m.attachments, in: chat, research: true)
+        case .chat, .search: send(m.text, attachments: m.attachments, in: chat)
+        }
+    }
+
+    /// A reply ended. The message sent over it goes next, or else the one that has waited
+    /// longest. After a stop or an error, what waits in that chat stays put.
+    private func ended(well: Bool, notify text: String? = nil) {
+        store.flush()
+        if !well, takeover == nil, let chat = activeConversation, store.conversation(chat)?.waiting.isEmpty == false { held.insert(chat) }
+        let next = takeover ?? store.conversations.filter { !held.contains($0.id) }
+            .compactMap { c in c.waiting.first.map { (at: $0.at, chat: c.id, message: $0.id) } }
+            .min { $0.at < $1.at }.map { (chat: $0.chat, message: $0.message) }
+        takeover = nil
+        finished = []
+        activeConversation = nil
+        status = nil
+        task = nil
+        if let next, let m = drop(next.message, in: next.chat) {
+            BackgroundRun.goOn(notify: text)
+            go(m, in: next.chat)
+            if isRunning { return }
+        }
+        BackgroundRun.end(success: well, notify: text)
+    }
 
     func send(_ text: String, attachments: [Attachment], in convId: UUID, research: Bool = false) {
         guard !isRunning else { return }
@@ -61,20 +138,19 @@ final class ChatRunner {
         status = inputs.isEmpty ? "Creating an image…" : "Editing the image…"
         task = Task { [weak self] in
             guard let self else { return }
+            var well = false
             do {
                 let (data, mime) = try await ImageGen.generate(prompt: p, size: nil, providers: self.providers, inputs: inputs)
                 try Task.checkCancellation()
                 let a = AttachmentStore.save(data, mimeType: mime, displayName: "Generated image")
                 self.store.update(convId) { $0.messages.append(Message(role: .assistant, parts: a.map { [.generatedImage($0)] } ?? [], modelLabel: "Image")) }
+                well = true
             } catch is CancellationError {
             } catch {
                 self.appendError(error.localizedDescription, convId)
             }
-            self.store.flush()
-            self.activeConversation = nil
-            self.status = nil
             ModelActivity.post(nil)
-            self.task = nil
+            self.ended(well: well)
         }
     }
 
@@ -136,7 +212,7 @@ final class ChatRunner {
             startResearch(convId, model: ref, with: resolved)
             return
         }
-        let base = conv.messages
+        let base = Message.closingCalls(conv.messages)   // a reply may have been cut off mid-tool
         let sent = resolved.supportsAttachments && !providers.takesImages(ref) ? base.map { $0.withoutCameraPhotos() } : base
         let (request, agentTools) = Self.request(conv, sent, ref, resolved, tools)
         activeConversation = convId
@@ -172,7 +248,8 @@ final class ChatRunner {
                     case .toolStarted(let call):
                         self.status = self.tools.statusText(for: call)
                         BackgroundRun.step(self.status)
-                    case .toolFinished:
+                    case .toolFinished(_, let result):
+                        self.finished.append(result)
                         self.status = nil
                     }
                 }
@@ -185,22 +262,23 @@ final class ChatRunner {
                     }
                 }
             }
+            let cut = Task.isCancelled, over = self.takeover != nil
             self.store.update(convId) { c in
-                // drop an empty trailing assistant message left by a cancel
-                if let last = c.messages.last, last.role == .assistant, last.parts.isEmpty, last.error == nil { c.messages.removeLast() }
+                // what a cancel leaves: a reply with nothing in it (only thinking, when a new
+                // message takes its place), tools that never finished
+                if let last = c.messages.last, last.role == .assistant, last.error == nil, last.parts.isEmpty || (over && last.saysNothing) {
+                    c.messages.removeLast()
+                }
+                if cut { c.messages = Message.closingCalls(c.messages, finished: self.finished) }
             }
             if conv.widgetId != nil {
                 if !Task.isCancelled { await WidgetChat.replied(convId, self.store) }
             } else if !Task.isCancelled {
                 TitleMaker.titleIfNeeded(convId, store: self.store, provider: resolved.provider, model: ref.model)
             }
-            self.store.flush()
-            let finished = self.store.conversation(convId)?.messages.last
-            BackgroundRun.end(success: !Task.isCancelled,
-                              notify: Task.isCancelled ? nil : (finished?.error ?? finished?.text).flatMap { $0.isEmpty ? nil : $0 })
-            self.activeConversation = nil
-            self.status = nil
-            self.task = nil
+            let last = self.store.conversation(convId)?.messages.last
+            self.ended(well: !Task.isCancelled && last?.error == nil,
+                       notify: Task.isCancelled ? nil : (last?.error ?? last?.text).flatMap { $0.isEmpty ? nil : $0 })
         }
     }
 
@@ -327,13 +405,9 @@ final class ChatRunner {
                 self.appendError(error.localizedDescription, chat)
                 note = error.localizedDescription
             }
-            self.store.flush()
             if onPhone { BackgroundWork.shared.end("research", success: ok) }
-            BackgroundRun.end(success: ok, notify: note)
             ModelActivity.post(nil)
-            self.activeConversation = nil
-            self.status = nil
-            self.task = nil
+            self.ended(well: ok, notify: note)
         }
     }
 

@@ -93,6 +93,31 @@ final class AnswerSession {
 
     var isRunning: Bool { task != nil }
 
+    /// Follow-ups sent while an answer was still coming, oldest first.
+    private(set) var waiting: [WaitingMessage] = []
+    @ObservationIgnored private var asks: [UUID: () -> Void] = [:]
+
+    /// Asks a follow-up, or has it wait for the answer that's coming.
+    func submit(_ question: String, focus: AnswerFocus, model: ModelRef, providers: ProviderStore, engine: FlashMoEEngine) {
+        guard isRunning else { ask(question, focus: focus, model: model, providers: providers, engine: engine); return }
+        let m = WaitingMessage(text: question.trimmingCharacters(in: .whitespacesAndNewlines), mode: .search)
+        guard !m.text.isEmpty else { return }
+        waiting.append(m)
+        asks[m.id] = { [weak self] in self?.ask(m.text, focus: focus, model: model, providers: providers, engine: engine) }
+    }
+
+    /// Stops the answer that's coming and asks this instead.
+    func sendNow(_ id: UUID) {
+        let go = asks[id]
+        drop(id)
+        go?()
+    }
+
+    func drop(_ id: UUID) {
+        waiting.removeAll { $0.id == id }
+        asks[id] = nil
+    }
+
     /// This follow-up is answered already.
     func isReady(_ question: String) -> Bool {
         readyAfter == turns.last?.id && ready.contains { $0.question == question && $0.phase == .done && $0.error == nil && !$0.answer.isEmpty }
@@ -115,7 +140,7 @@ final class AnswerSession {
         if let i = turns.indices.last, turns[i].phase != .done { turns[i].phase = .done }
     }
 
-    func clear() { stop(); turns = [] }
+    func clear() { stop(); turns = []; waiting = []; asks = [:] }
 
     func ask(_ question: String, focus: AnswerFocus, model: ModelRef, providers: ProviderStore, engine: FlashMoEEngine) {
         let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -128,7 +153,7 @@ final class AnswerSession {
             turns.append(turn)
             ready = []
             if running {
-                task = aheadTask.map { t in Task { [weak self] in await t.value; self?.task = nil } }
+                task = aheadTask.map { t in Task { [weak self] in await t.value; self?.ended() } }
                 WorkAhead.shared.handOver()
             } else {
                 prepareFollowUps(focus: focus, model: model, providers: providers, engine: engine)
@@ -142,9 +167,19 @@ final class AnswerSession {
         task = Task { [weak self] in
             await WorkAhead.shared.sending(in: nil)
             await self?.run(turn.id, q, focus, history: history, model: model, providers: providers, engine: engine)
-            self?.task = nil
-            self?.prepareFollowUps(focus: focus, model: model, providers: providers, engine: engine)
+            if self?.ended() == false { self?.prepareFollowUps(focus: focus, model: model, providers: providers, engine: engine) }
         }
+    }
+
+    /// An answer is done: the next question in line goes, unless this one failed. True when
+    /// something else runs now, or this one was stopped.
+    @discardableResult
+    private func ended() -> Bool {
+        if Task.isCancelled { return true }
+        task = nil
+        guard turns.last?.error == nil, let next = waiting.first else { return false }
+        sendNow(next.id)
+        return true
     }
 
     private static func history(_ turns: [Turn]) -> [Turn] { Array(turns.suffix(2).filter { !$0.answer.isEmpty }) }

@@ -137,7 +137,7 @@ struct WidgetsPage: View {
             a.actions = { [] }
             a.light = { .rest }
             a.isRunning = { false }
-            a.canSend = { !runner.isRunning }
+            a.canTalk = { !runner.isRunning }
             a.onSend = {
                 let text = ask.text
                 ask.text = ""
@@ -145,7 +145,7 @@ struct WidgetsPage: View {
                 stage.sent()
                 let chat = shelf.chat(for: shelf.create())
                 router.push(.chat(chat))
-                runner.send(text, attachments: [], in: chat)
+                runner.submit(text, attachments: [], mode: .chat, in: chat)
             }
             a.onStop = {}
             a.onTyping = { _ in }

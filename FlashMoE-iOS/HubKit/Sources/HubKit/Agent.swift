@@ -85,6 +85,8 @@ public enum Agent {
                 let byName = Dictionary(tools.map { ($0.spec.name, $0) }, uniquingKeysWith: { a, _ in a })
                 do {
                     for step in 0..<maxSteps {
+                        // a tool that couldn't be stopped may have come back after the run was
+                        try Task.checkCancellation()
                         var req = request
                         req.messages = request.messages + produced
                         if step == maxSteps - 1 { req.tools = [] }  // last step: answer, no more tools
@@ -120,6 +122,7 @@ public enum Agent {
                         guard !calls.isEmpty, stop == .toolUse || stop == .endTurn, !byName.isEmpty else { break }
                         var results = Message(role: .tool, parts: [])
                         for call in calls {
+                            try Task.checkCancellation()
                             continuation.yield(.toolStarted(call))
                             let result: ToolResult
                             var images: [Attachment] = []

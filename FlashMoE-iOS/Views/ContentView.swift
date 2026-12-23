@@ -160,8 +160,8 @@ struct ContentView: View {
         case .newChat(let prompt):
             let id = store.create(model: providers.resolvedDefault(), toolsEnabled: tools)
             router.open(.chat(id))
-            if let p = prompt, !p.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !runner.isRunning {
-                runner.send(p, attachments: [], in: id)
+            if let p = prompt, !p.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                runner.submit(p, attachments: [], mode: .chat, in: id)
             }
         case .voice:
             let id = store.create(model: providers.resolvedDefault(), toolsEnabled: tools)

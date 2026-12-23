@@ -90,6 +90,7 @@ public actor MLXRunner {
         let needsLoad = await container.perform { context in Self.hasUnloadedVision(context.model, hasMedia: hasMedia) }
         let stream: AsyncStream<Generation>
         let sink = options.scores && !needsLoad ? ScoreSink() : nil
+        let ending = AsyncStream<Void>.makeStream()
         if needsLoad {
             stream = try await container.generate(input: lmInput, parameters: params, tools: toolSpecs)
         } else {
@@ -97,7 +98,9 @@ public actor MLXRunner {
             stream = try await container.perform { context in
                 try MLXLMCommon.generate(
                     input: box.input, parameters: params, context: context,
-                    components: GenerationComponents(logitProcessorFactory: { WatchProcessor(sink: sink) }),
+                    components: GenerationComponents(logitProcessorFactory: {
+                        WatchProcessor(sink: sink, alive: Alive { ending.continuation.finish() })
+                    }),
                     tools: toolSpecs)
             }
         }
@@ -120,11 +123,28 @@ public actor MLXRunner {
                 break
             }
         }
+        if Task.isCancelled {
+            // the library is on its last token; two replies at once would share the GPU
+            if !needsLoad { await Self.wait(for: ending.stream, atMost: .seconds(5)) }
+            return
+        }
         if let sink {
             let count = generated
             let scores = await container.perform { context in sink.scores(context.tokenizer, count: count) }
             onEvent(.scores(scores))
         }
+    }
+
+    /// Waits even though the task it's called from is cancelled.
+    private static func wait(for end: AsyncStream<Void>, atMost limit: Duration) async {
+        await Task.detached {
+            await withTaskGroup(of: Void.self) { g in
+                g.addTask { for await _ in end {} }
+                g.addTask { try? await Task.sleep(for: limit) }
+                await g.next()
+                g.cancelAll()
+            }
+        }.value
     }
 
     /// How surprised the loaded model is by a reply (the average over its tokens): read all
@@ -206,6 +226,8 @@ struct TokenizerBridge: MLXLMCommon.Tokenizer {
 /// how sure the model was of each when there's a sink for it.
 struct WatchProcessor: LogitProcessor {
     let sink: ScoreSink?
+    /// goes when the library is done with this reply
+    var alive: Alive?
     mutating func prompt(_ prompt: MLXArray) {}
     func process(logits: MLXArray) -> MLXArray {
         LocalEngineHooks.pausePoint()
@@ -213,6 +235,13 @@ struct WatchProcessor: LogitProcessor {
         return logits
     }
     mutating func didSample(token: MLXArray) { sink?.sampled(token) }
+}
+
+/// Says when the last thing holding it lets go.
+final class Alive: Sendable {
+    private let onEnd: @Sendable () -> Void
+    init(_ onEnd: @escaping @Sendable () -> Void) { self.onEnd = onEnd }
+    deinit { onEnd() }
 }
 
 /// Collects certainty while the library generates. The numbers are worked out on the GPU

@@ -69,7 +69,7 @@ struct HubChatView: View {
     var body: some View {
         let msgs = conversation?.messages ?? []
         Group {
-            if msgs.isEmpty, widget != nil {
+            if msgs.isEmpty, widget != nil || conversation?.waiting.isEmpty == false {
                 Color.clear
             } else if msgs.isEmpty {
                 EmptyChatView(onSuggestion: { ask.text = $0; stage.putCursorIn() })
@@ -149,7 +149,12 @@ struct HubChatView: View {
             a.actions = { widget == nil ? chatActions : widgetActions }
             a.light = { light }
             a.isRunning = { isActive }
-            a.canSend = { !runner.isRunning }
+            a.queues = true
+            a.canTalk = { !runner.isRunning }
+            a.waiting = { conversation?.waiting ?? [] }
+            a.canSendNow = { runner.canSendNow(in: conversationId) }
+            a.onSendNow = { runner.sendNow($0, in: conversationId) }
+            a.onDrop = { runner.drop($0, in: conversationId) }
             a.onSend = send
             a.onTyping = { t in
                 guard a.mode == .chat, editing == nil else { return }
@@ -246,6 +251,7 @@ struct HubChatView: View {
 
     private func send() {
         let text = ask.text, atts = ask.attachments, mode = ask.mode
+        if editing != nil, runner.isRunning { return }   // it changes the chat the reply is for
         ask.text = ""
         ask.attachments = []
         ask.placeholder = widget == nil ? "Ask a follow-up" : "Change anything"
@@ -257,15 +263,8 @@ struct HubChatView: View {
             runner.edit(id, newText: text, in: conversationId)
             return
         }
-        switch mode {
-        case .image:
-            runner.createImage(text, attachments: atts, in: conversationId)
-        case .research:
-            runner.send(text, attachments: atts, in: conversationId, research: true)
-            ask.mode = .chat
-        case .chat, .search:
-            runner.send(text, attachments: atts, in: conversationId)
-        }
+        runner.submit(text, attachments: atts, mode: mode, in: conversationId)
+        if mode == .research { ask.mode = .chat }
     }
 
     /// "This widget" in the + menu.
