@@ -23,6 +23,7 @@ enum OnDeviceRuntimes {
         EngineModels.shared.unloadAll()   // Z-Image / MOSS-Image
         await MLXRunner.shared.unload()
         await LlamaRunner.shared.unload()
+        await LlamaRunner.reader.unload()
     }
 
     /// Frees everything, Flash-MoE included (before loading another model).
@@ -33,6 +34,7 @@ enum OnDeviceRuntimes {
         if keep != .flashMoE, engine.state == .ready || engine.modelInfo != nil { engine.unloadModel() }
         if keep != .mlx { await MLXRunner.shared.unload() }
         if keep != .gguf { await LlamaRunner.shared.unload() }
+        await LlamaRunner.reader.unload()
     }
 }
 
@@ -127,15 +129,16 @@ final class LocalModelProvider: ChatProvider, @unchecked Sendable {
 
     /// Whether the model's chat template starts the reply inside a think block
     /// (Qwen3.5 and later write "<think>\n" into the prompt), so the reply's first
-    /// words are its reasoning even though no opening tag arrives.
-    static func templateOpensThink(_ folder: String) -> Bool {
+    /// words are its reasoning even though no opening tag arrives. With thinking off, only
+    /// templates that can't switch it off still do.
+    static func templateOpensThink(_ folder: String, thinking: Bool) -> Bool {
         let dir = URL(fileURLWithPath: folder)
         var template = (try? String(contentsOf: dir.appendingPathComponent("chat_template.jinja"), encoding: .utf8)) ?? ""
         if template.isEmpty, let d = try? Data(contentsOf: dir.appendingPathComponent("tokenizer_config.json")),
            let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
             template = j["chat_template"] as? String ?? ""
         }
-        return template.contains("'<think>\\n'")
+        return template.contains("'<think>\\n'") && (thinking || !template.contains("enable_thinking"))
     }
 
     private func run(_ request: ChatRequest, _ continuation: AsyncThrowingStream<ChatEvent, Error>.Continuation) async throws {
@@ -146,8 +149,8 @@ final class LocalModelProvider: ChatProvider, @unchecked Sendable {
         let options = LocalOptions(maxTokens: maxTokens, temperature: Float(request.temperature ?? 0.7), topP: 0.95,
                                    contextTokens: contextTokens, scores: HubSettings.showDoubt, thinking: thinking)
         let collector = Collector(continuation)
-        if model.engine == .mlx, thinking {
-            collector.startedInThink = Self.templateOpensThink(model.path)
+        if model.engine == .mlx {
+            collector.startedInThink = Self.templateOpensThink(model.path, thinking: thinking)
             collector.splitter = ThinkSplitter(startInside: collector.startedInThink)
         }
 

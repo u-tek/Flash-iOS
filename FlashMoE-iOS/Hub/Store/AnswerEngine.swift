@@ -6,7 +6,9 @@
  * answer is written), every claim tied to a numbered source you can open, a short
  * direct answer instead of a chat essay, focus modes that narrow where it looks,
  * and follow-up questions that keep the thread. It works with any model the app
- * has (cloud keys or on-device); on-device models get fewer, shorter sources.
+ * has (cloud keys or on-device); on-device models get what fits their context and
+ * their speed, picked out of the pages by a lighter model when there is one
+ * (SourceReader). A search ends in an answer or in an error that says why not.
  *
  * Speed: pages are fetched in parallel as plain HTML (no browser), with the
  * in-app headless browser only for pages that need JavaScript.
@@ -181,12 +183,26 @@ final class AnswerSession {
             guard providers.provider(model.providerId)?.kind == .onDevice,
                   let resolved = try? ProviderFactory.make(model, providers: providers, engine: engine) else { return nil }
             let q = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            return (resolved.provider, request("Question: \(q)", history: history(turns), focus: focus, model: model, onDevice: true))
+            let phone = PhoneModel(resolved.provider)
+            let earlier = room(q, history: history(turns), focus: focus, model: model, phone: phone).history
+            return (resolved.provider, request("Question: \(q)", history: earlier, focus: focus, model: model, phone: phone))
+        }
+    }
+
+    /// Tokens the sources get, and the earlier turns that leave enough room for them.
+    private static func room(_ question: String, history: [Turn], focus: AnswerFocus, model: ModelRef, phone: PhoneModel?) -> (tokens: Int, history: [Turn]) {
+        var history = history
+        while true {
+            let r = request("Question: \(question)", history: history, focus: focus, model: model, phone: phone)
+            let left = SourceReading.room(context: phone?.context ?? 100_000, used: TokenCount.fixed(r) + TokenCount.estimate(r.messages))
+            if left >= 900 || history.isEmpty { return (SourceReading.allowance(room: left, pace: phone?.pace), history) }
+            history.removeFirst()
         }
     }
 
     /// The model's instructions, the last answers, and the new question with its sources.
-    private static func request(_ question: String, history: [Turn], focus: AnswerFocus, model: ModelRef, onDevice: Bool) -> ChatRequest {
+    /// Models on this phone answer without thinking first, which could take the whole reply.
+    private static func request(_ question: String, history: [Turn], focus: AnswerFocus, model: ModelRef, phone: PhoneModel?) -> ChatRequest {
         let today = Date().formatted(date: .long, time: .omitted)
         let system = """
         You answer questions from \(focus == .offline ? "encyclopedia articles stored on this phone" : "web search results"). Today is \(today).
@@ -203,7 +219,9 @@ final class AnswerSession {
             messages.append(Message(role: .assistant, parts: [.text(h.answer)]))
         }
         messages.append(.user(question))
-        return ChatRequest(model: model.model, system: system, messages: messages, maxTokens: onDevice ? 700 : 1_200, temperature: 0.3)
+        return ChatRequest(model: model.model, system: system, messages: messages,
+                           maxTokens: phone.map { SourceReading.reply(context: $0.context) }, temperature: 0.3,
+                           reasoning: phone == nil ? nil : .off)
     }
 
     private func pageRead(_ id: UUID) { edit(id) { $0.pagesRead += 1 } }
@@ -218,13 +236,15 @@ final class AnswerSession {
         do {
             let resolved = try ProviderFactory.make(model, providers: providers, engine: engine)
             edit(tid) { $0.model = resolved.label }
-            let onDevice = providers.provider(model.providerId)?.kind == .onDevice
+            let phone = PhoneModel(resolved.provider)
+            let fits = Self.room(q, history: history, focus: focus, model: model, phone: phone), room = fits.tokens
             // a follow-up is searched with the previous question for context
             let searchText = history.last.map { "\($0.question) \(q)" } ?? q
             var sources: [AnswerSource]
             var texts: [Int: String]
+            var picked: [Int: [Int]] = [:]
             if focus == .offline {
-                let found = try await offlineSources(q, searchText: searchText, onDevice: onDevice,
+                let found = try await offlineSources(q, searchText: searchText, onDevice: phone != nil,
                                                      provider: resolved.provider, model: model.model, turn: tid)
                 sources = found.0
                 texts = found.1
@@ -235,32 +255,58 @@ final class AnswerSession {
                     AnswerSource(id: $0.offset + 1, title: $0.element.title, url: $0.element.url, snippet: $0.element.snippet)
                 }
                 if sources.isEmpty { throw ProviderError("The search found nothing. Try other words, or another focus.") }
-                let readCount = min(onDevice ? 3 : 5, sources.count)
-                let perSource = onDevice ? 1_500 : 4_000
+                let readCount = min(phone != nil && room < 2_500 ? 3 : 5, sources.count)
                 edit(tid) { $0.sources = sources; $0.pages = readCount; $0.phase = .reading }
-                texts = await Self.readPages(Array(sources.prefix(readCount)), limit: perSource) { [weak self] in
+                var reader: LightReader?
+                if let phone { reader = await LightReader.find(for: resolved.provider, phone, tokens: room, models: providers.localModels, engine: engine) }
+                let titles = sources.map(\.title), share = room / readCount
+                texts = await Self.readPages(Array(sources.prefix(readCount)), limit: 40_000) { [weak self, reader] id, text in
+                    if let text { await reader?.read(id, text, title: titles[id - 1], question: q, share: share) }
                     await self?.pageRead(tid)
+                }
+                if let reader {
+                    picked = await reader.picked
+                    await reader.close()   // before the chosen model needs the memory
                 }
             }
             try Task.checkCancellation()
             for k in sources.indices where texts[sources[k].id] != nil { sources[k].read = true }
             edit(tid) { $0.sources = sources; $0.phase = .writing }
 
-            var block = ""
-            for s in sources {
-                block += "[\(s.id)] \(s.title) — \(s.domain)\n\(texts[s.id] ?? s.snippet)\n\n"
-            }
-            let request = Self.request("Question: \(q)\n\nSources:\n\(block)", history: history, focus: focus, model: model, onDevice: onDevice)
-            var raw = "", doubts: [Doubt] = []
-            for try await ev in resolved.provider.stream(request) {
+            let pages = sources.map { SourcePage(id: $0.id, title: $0.title, site: $0.domain, snippet: $0.snippet, text: texts[$0.id]) }
+            var raw = "", thinking = "", doubts: [Doubt] = []
+            for again in [false, true] {
+                // the second time with half as much to read, and no thinking
+                let tokens = again ? room / 2 : room, chosen = picked
+                let block = await Task.detached(priority: .userInitiated) {
+                    SourceReading.block(pages, question: q, tokens: tokens, picked: chosen)
+                }.value
+                var request = Self.request("Question: \(q)\n\nSources:\n\(block)", history: fits.history, focus: focus, model: model, phone: phone)
+                if again { request.reasoning = .off }
+                raw = ""
+                do {
+                    for try await ev in resolved.provider.stream(request) {
+                        try Task.checkCancellation()
+                        switch ev {
+                        case .text, .startOver:
+                            raw.collect(ev)
+                            let shown = Self.answerPart(raw)
+                            edit(tid) { $0.answer = shown }
+                        case .reasoning(let s): thinking += s
+                        case .doubts(let d): doubts = d
+                        default: break
+                        }
+                    }
+                } catch where !again && raw.isEmpty && SourceReading.isTooLong(error) {
+                    DiagnosticsCenter.shared.log("search: \(room) tokens of sources were too long, trying \(room / 2)")
+                } catch let e as ProviderError where again && e.status == 400 {
+                    // its thinking can't be switched off: say why there was no answer
+                }
                 try Task.checkCancellation()
-                switch ev {
-                case .text, .startOver:
-                    raw.collect(ev)
-                    let shown = Self.answerPart(raw)
-                    edit(tid) { $0.answer = shown }
-                case .doubts(let d): doubts = d
-                default: break
+                if !Self.answerPart(raw).isEmpty { break }
+                DiagnosticsCenter.shared.log("search: no answer from \(resolved.label), \(thinking.count) characters of thinking")
+                if again {
+                    throw ProviderError(Agent.silence(Message(role: .assistant, parts: [.reasoning(thinking, signature: nil)]), resolved.label))
                 }
             }
             let answer = Self.answerPart(raw), related = Self.relatedPart(raw)
@@ -318,12 +364,11 @@ final class AnswerSession {
             AnswerSource(id: i + 1, title: h.title, url: h.url, snippet: "", label: h.book.title)
         }
         edit(tid) { $0.sources = sources; $0.pages = sources.count; $0.phase = .reading }
-        let count = onDevice ? 2 : 4, maxChars = onDevice ? 1_500 : 4_000
         let found = hits
         let texts = await Task.detached(priority: .userInitiated) { () -> [Int: String] in
             var t: [Int: String] = [:]
             for (i, h) in found.enumerated() {
-                let p = OfflineSearch.passages(h, question: q, count: count, maxCharacters: maxChars)
+                let p = OfflineSearch.passages(h, question: q, count: 4, maxCharacters: 4_000)
                 if !p.isEmpty { t[i + 1] = p }
             }
             return t
@@ -333,14 +378,9 @@ final class AnswerSession {
 
     /// Up to four article titles the model thinks would answer the question.
     nonisolated static func suggestTitles(_ q: String, provider: ChatProvider, model: String) async throws -> [String] {
-        let request = ChatRequest(model: model, system: "You name encyclopedia articles. Reply with titles only.",
-                                  messages: [.user("Which Wikipedia articles would answer this question? Reply with up to 4 exact article titles, one per line, nothing else.\n\nQuestion: \(q)")],
-                                  maxTokens: 80, temperature: 0)
-        var raw = ""
-        for try await ev in provider.stream(request) {
-            raw.collect(ev)
-            if raw.count > 600 { break }
-        }
+        let raw = try await OneShot(provider: provider, model: model).ask(
+            "Which Wikipedia articles would answer this question? Reply with up to 4 exact article titles, one per line, nothing else.\n\nQuestion: \(q)",
+            system: "You name encyclopedia articles. Reply with titles only.", maxTokens: 80)
         let quotes = CharacterSet(charactersIn: "\"'“”[]*").union(.whitespaces)
         return raw.split(separator: "\n")
             .map { line -> String in
@@ -355,8 +395,9 @@ final class AnswerSession {
     // MARK: Reading pages
 
     /// Page text for each source id, read in parallel (plain fetch first, browser fallback).
+    /// `onRead`: told of each page as it arrives, one at a time.
     nonisolated static func readPages(_ sources: [AnswerSource], limit: Int,
-                                      onRead: @escaping @Sendable () async -> Void = {}) async -> [Int: String] {
+                                      onRead: @escaping @Sendable (Int, String?) async -> Void = { _, _ in }) async -> [Int: String] {
         await withTaskGroup(of: (Int, String?).self) { group in
             for s in sources {
                 group.addTask {
@@ -368,8 +409,9 @@ final class AnswerSession {
             }
             var out: [Int: String] = [:]
             for await (id, text) in group {
-                if let text, !text.isEmpty { out[id] = text }
-                await onRead()
+                let text = text.flatMap { $0.isEmpty ? nil : $0 }
+                out[id] = text
+                await onRead(id, text)
             }
             return out
         }

@@ -115,6 +115,17 @@ public struct Message: Codable, Hashable, Sendable, Identifiable {
         parts.compactMap { if case .attachment(let a) = $0 { return a }; return nil }
     }
 
+    /// Nothing to show for a reply: no words, tool calls, pictures or files (thinking doesn't count).
+    public var saysNothing: Bool {
+        parts.allSatisfy {
+            switch $0 {
+            case .text(let t): return t.allSatisfy(\.isWhitespace)
+            case .reasoning: return true
+            default: return false
+            }
+        }
+    }
+
     /// Append streamed text, merging with a trailing text part.
     public mutating func appendText(_ s: String) {
         if case .text(let t)? = parts.last { parts[parts.count - 1] = .text(t + s) } else { parts.append(.text(s)) }

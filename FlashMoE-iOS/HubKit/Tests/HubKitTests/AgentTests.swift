@@ -80,6 +80,56 @@ final class AgentTests: XCTestCase {
         XCTAssertEqual(msgs.last?.text, "final")
     }
 
+    private func run(_ p: ScriptedProvider, tools: [AgentTool] = [], fit: (@Sendable (ToolCall, String, [Message]) async -> String)? = nil) async -> (messages: [Message], error: String?) {
+        var last: [Message] = []
+        do {
+            for try await e in Agent.run(provider: p, request: ChatRequest(model: "m", messages: [.user("go")], tools: tools.map(\.spec), reasoning: .high),
+                                         tools: tools, modelLabel: "M", context: ToolContext(conversationId: UUID()), fit: fit,
+                                         saveImage: { _, _ in nil }, approve: { _ in true }) {
+                if case .messages(let m) = e { last = m }
+            }
+        } catch { return (last, error.localizedDescription) }
+        return (last, nil)
+    }
+
+    /// The whole reply went on thinking: asked once more without it, in the same message.
+    func testThinkingWithoutAnAnswerIsAskedAgain() async {
+        let p = ScriptedProvider([[.reasoning("Hmm, let me see…"), .done(.maxTokens)], [.text("42"), .done(.endTurn)]])
+        let r = await run(p)
+        XCTAssertNil(r.error)
+        XCTAssertEqual(r.messages.count, 1)
+        XCTAssertEqual(r.messages[0].text, "42")
+        XCTAssertEqual(r.messages[0].reasoning, "Hmm, let me see…")
+        XCTAssertEqual(p.requests.map(\.reasoning), [.high, .off])
+    }
+
+    func testSilenceIsAnError() async {
+        var p = ScriptedProvider([[.reasoning("Hmm"), .done(.maxTokens)], [.reasoning("Still"), .done(.maxTokens)]])
+        var r = await run(p)
+        XCTAssertEqual(r.error, "M spent its whole reply thinking and never got to the answer. Ask again, or pick another model.")
+        XCTAssertEqual(r.messages.last?.error, r.error)
+        XCTAssertEqual(p.requests.count, 2)
+        p = ScriptedProvider([[.text("\n"), .done(.endTurn)], [.done(.endTurn)]])
+        r = await run(p)
+        XCTAssertEqual(r.error, "M sent an empty reply. Ask again, or pick another model.")
+        p = ScriptedProvider([[.done(.cancelled)]])
+        r = await run(p)
+        XCTAssertNil(r.error)
+        XCTAssertEqual(p.requests.count, 1)
+    }
+
+    /// After a search, too: that's where it showed.
+    func testSilenceAfterATool() async {
+        let call = ToolCall(id: "c", name: "echo", argumentsJSON: "{\"text\":\"long\"}")
+        let p = ScriptedProvider([[.toolCall(call), .done(.toolUse)], [.reasoning("So…"), .done(.maxTokens)], [.text("Done"), .done(.endTurn)]])
+        let r = await run(p, tools: [EchoTool()], fit: { c, text, messages in "\(c.name) \(messages.count) \(text.prefix(6))" })
+        XCTAssertNil(r.error)
+        XCTAssertEqual(r.messages.count, 3)
+        XCTAssertEqual(r.messages[1].toolResults[0].content, "echo 3 echo: ")
+        XCTAssertEqual(r.messages[2].text, "Done")
+        XCTAssertEqual(p.requests[2].messages.count, 3)
+    }
+
     func testThinkSplitter() {
         var s = ThinkSplitter(startInside: true)
         var evs: [ChatEvent] = []

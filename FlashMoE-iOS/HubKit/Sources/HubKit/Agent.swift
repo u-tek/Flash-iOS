@@ -62,10 +62,21 @@ public enum Agent {
         }
     }
 
+    /// Why there's no answer, for the user.
+    public static func silence(_ reply: Message, _ model: String?) -> String {
+        let name = model ?? "The model"
+        return reply.reasoning.allSatisfy(\.isWhitespace) ? "\(name) sent an empty reply. Ask again, or pick another model."
+            : "\(name) spent its whole reply thinking and never got to the answer. Ask again, or pick another model."
+    }
+
     /// Run a chat turn, calling tools until the model stops asking for them (or
-    /// `maxSteps` model calls). Streams the new messages as they grow.
+    /// `maxSteps` model calls). Streams the new messages as they grow. A reply that says
+    /// nothing (all of it went on thinking) is asked for once more without the thinking;
+    /// if that says nothing either, the run ends in an error.
+    /// `fit`: shortens a tool's result to what the model has room for, given the messages so far.
     public static func run(provider: ChatProvider, request: ChatRequest, tools: [AgentTool], modelLabel: String?,
                            context: ToolContext, maxSteps: Int = 12,
+                           fit: (@Sendable (ToolCall, String, [Message]) async -> String)? = nil,
                            saveImage: @escaping @Sendable (Data, String) -> Attachment?,
                            approve: @escaping @Sendable (ToolCall) async -> Bool) -> AsyncThrowingStream<AgentEvent, Error> {
         AsyncThrowingStream { continuation in
@@ -81,16 +92,31 @@ public enum Agent {
                         let idx = produced.count - 1
                         var stop: StopReason = .endTurn
                         var lastYield = Date.distantPast
-                        for try await ev in provider.stream(req) {
-                            if case .done(let r) = ev { stop = r; continue }
-                            Agent.apply(ev, to: &produced[idx], saveImage: saveImage)
-                            // ~30 updates a second is plenty for the UI
-                            let now = Date()
-                            if now.timeIntervalSince(lastYield) > 0.033 { continuation.yield(.messages(produced)); lastYield = now }
+                        for again in [false, true] {
+                            if again { req.reasoning = .off }
+                            do {
+                                for try await ev in provider.stream(req) {
+                                    if case .done(let r) = ev { stop = r; continue }
+                                    Agent.apply(ev, to: &produced[idx], saveImage: saveImage)
+                                    // ~30 updates a second is plenty for the UI
+                                    let now = Date()
+                                    if now.timeIntervalSince(lastYield) > 0.033 { continuation.yield(.messages(produced)); lastYield = now }
+                                }
+                            } catch let e as ProviderError where again && e.status == 400 {
+                                // its thinking can't be switched off
+                                throw ProviderError(silence(produced[idx], modelLabel))
+                            }
+                            try Task.checkCancellation()
+                            continuation.yield(.messages(produced))
+                            // a picture or an artifact made just before can stand without words
+                            let shown = idx > 0 && produced[idx - 1].parts.contains {
+                                switch $0 { case .generatedImage, .artifact: return true; default: return false }
+                            }
+                            if stop == .cancelled || shown || !produced[idx].saysNothing { break }
+                            if again { throw ProviderError(silence(produced[idx], modelLabel)) }
                         }
-                        try Task.checkCancellation()
-                        continuation.yield(.messages(produced))
                         let calls = produced[idx].toolCalls
+                        if !calls.isEmpty, stop == .maxTokens { throw ProviderError("The reply reached its length limit before it was finished.") }
                         guard !calls.isEmpty, stop == .toolUse || stop == .endTurn, !byName.isEmpty else { break }
                         var results = Message(role: .tool, parts: [])
                         for call in calls {
@@ -104,7 +130,8 @@ public enum Agent {
                                 } else {
                                     do {
                                         let out = try await tool.run(call.arguments, context: context)
-                                        result = ToolResult(callId: call.id, name: call.name, content: out.text, isError: out.isError)
+                                        let text = await fit?(call, out.text, request.messages + produced + [results]) ?? out.text
+                                        result = ToolResult(callId: call.id, name: call.name, content: text, isError: out.isError)
                                         images = out.images
                                         artifact = out.artifact
                                     } catch is CancellationError {
