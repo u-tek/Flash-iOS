@@ -70,6 +70,7 @@ jobs:
       matrix:
         include:
           - { name: weights,      args: "--parts config,tokenizer,weights" }
+          - { name: indexer,      args: "--parts indexer" }
           - { name: experts-0,    args: "--parts experts --layers 0-9" }
           - { name: experts-1,    args: "--parts experts --layers 10-19" }
           - { name: experts-2,    args: "--parts experts --layers 20-29" }

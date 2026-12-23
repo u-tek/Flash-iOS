@@ -42,7 +42,7 @@ def group_rms(x, group, eps):
 
 
 class Qwen4Ref:
-    def __init__(self, model_dir: str):
+    def __init__(self, model_dir: str, dense: bool = False):
         d = Path(model_dir)
         self.dir = d
         root = json.loads((d / "config.json").read_text())
@@ -58,6 +58,10 @@ class Qwen4Ref:
         man = json.loads((d / "model_weights.json").read_text())["tensors"]
         self.man = man
         self.blob = np.memmap(d / "model_weights.bin", dtype=np.uint8, mode="r")
+        # sparse attention (QSA) if its file is there, else every token is attended to
+        self.qsa = None
+        if not dense and (d / qf.INDEXER_FILE).exists():
+            self.qsa, self.qsa_blob = qf.read_indexer(d / qf.INDEXER_FILE)
         self.cache = {}
         self.cache_dtype = np.float32   # a subclass may keep dequantized weights as float16
         self.nocache = set()            # names never cached (e.g. the 2 GB lm_head)
@@ -70,6 +74,7 @@ class Qwen4Ref:
         prf = rp.get("partial_rotary_factor", tc.get("partial_rotary_factor", 0.25))
         self.hd = tc["head_dim"]
         self.rd = int(self.hd * prf)
+        self.flip = set()  # see top_k
         self.reset()
 
     # ---------------------------------------------------------------- file access
@@ -90,8 +95,10 @@ class Qwen4Ref:
 
     # ---------------------------------------------------------------- weights
     def raw(self, name):
-        m = self.man[name]
-        buf = self.blob[m["offset"]: m["offset"] + m["size"]]
+        m, blob = self.man.get(name), self.blob
+        if m is None and self.qsa:
+            m, blob = self.qsa["tensors"][name], self.qsa_blob
+        buf = blob[m["offset"]: m["offset"] + m["size"]]
         dt = m["dtype"]
         if dt == "Q8_0":
             rows, cols = m["shape"]
@@ -106,7 +113,7 @@ class Qwen4Ref:
         if name + ".weight" in self.man and name + ".scales" in self.man:
             w = qf.dequant_mlx4(self.raw(name + ".weight"), self.raw(name + ".scales"), self.raw(name + ".biases"))
         else:
-            m = self.man[name]
+            m = self.man.get(name) or self.qsa["tensors"][name]
             r = self.raw(name)
             if m["dtype"] == "Q8_0":
                 w = qf.dequant_q8_0(r)
@@ -137,7 +144,12 @@ class Qwen4Ref:
     def reset(self):
         tc = self.tc
         self.pos = 0
-        self.kv = {i: ([], []) for i in range(self.L) if self.layer_types[i] != "linear_attention"}
+        # K and V of every position so far, [T, heads, dim] each, grown by doubling
+        self.kv = {i: [np.zeros((64, tc["num_key_value_heads"], self.hd), np.float32) for _ in range(2)]
+                   for i in range(self.L) if self.layer_types[i] != "linear_attention"}
+        if self.qsa:  # per layer: one key per complete group of tokens, and the sum over the unfinished group
+            dim = self.qsa["head_dim"]
+            self.idx = {i: [np.zeros((16, dim), np.float32), np.zeros(dim, np.float32)] for i in self.kv}
         conv_dim = 2 * tc["linear_num_key_heads"] * tc["linear_key_head_dim"] + tc["linear_num_value_heads"] * tc["linear_value_head_dim"]
         K = tc["linear_conv_kernel_dim"]
         self.conv = {i: np.zeros((K - 1, conv_dim), np.float32) for i in range(self.L) if self.layer_types[i] == "linear_attention"}
@@ -148,7 +160,33 @@ class Qwen4Ref:
             hist = (self.ng["conv_kernel"] - 1) * self.ng["conv_dilation"]
             self.ple_hist = np.zeros((hist, self.hc * self.H), np.float32)
 
+    def snapshot(self):
+        """What a step changes, apart from K, V and group keys: those are kept by position."""
+        return (self.pos, list(self.prev_tokens), {i: a.copy() for i, a in self.conv.items()},
+                {i: a.copy() for i, a in self.S.items()}, self.ple_hist.copy() if self.ng else None,
+                {i: a[1].copy() for i, a in self.idx.items()} if self.qsa else None)
+
+    def restore(self, s):
+        self.pos, self.prev_tokens = s[0], list(s[1])
+        self.conv, self.S = ({i: a.copy() for i, a in d.items()} for d in s[2:4])
+        if self.ng:
+            self.ple_hist = s[4].copy()
+        if self.qsa:
+            for i, a in s[5].items():
+                self.idx[i][1] = a.copy()
+
     # ---------------------------------------------------------------- blocks
+    def top_k(self, kind, layer, v, k):
+        """The k best, the earlier one first where equal. Notes in self.ties if the k-th and the next
+        are equal to within float32 rounding: another implementation may take either. A choice in
+        self.flip is made the other way."""
+        order = np.argsort(-v, kind="stable")
+        if len(order) > k and v[order[k - 1]] > 0 and v[order[k - 1]] - v[order[k]] < 5e-5 * v[order[k - 1]]:
+            self.ties.append((kind, layer))
+            if (kind, layer) in self.flip:
+                order[[k - 1, k]] = order[[k, k - 1]]
+        return order[:k]
+
     def hc_mix(self, prefix, Hs, inject=True):
         H, hc = self.H, self.hc
         Hn = group_rms(Hs, H, self.eps) * self.mat(prefix + ".norm")
@@ -252,6 +290,26 @@ class Qwen4Ref:
         x[..., half:rd] = x2 * cos + x1 * sin
         return x
 
+    def qsa_select(self, i, x):
+        """Positions this token attends to, or None for all of them."""
+        qs = self.qsa
+        p = f"model.layers.{i}.self_attn.indexer."
+        nh, dim, g, budget = qs["n_heads"], qs["head_dim"], qs["group"], qs["budget"]
+        qk = self.mat(p + "qk_proj") @ x
+        st, pos = self.idx[i], self.pos
+        st[1] = qk[nh * dim:] + (st[1] if pos % g else 0)
+        if pos % g == g - 1:  # the group is complete: mean, norm, rope at its first token
+            if pos // g == len(st[0]):
+                st[0] = np.concatenate([st[0], np.zeros_like(st[0])])
+            st[0][pos // g] = self.rope(group_rms(st[1] / g, dim, self.eps) * self.mat(p + "k_norm"), pos - g + 1)
+        n, groups = pos + 1, (pos + 1) // g
+        if groups <= budget // g:
+            return None
+        q = self.rope(group_rms(qk[: nh * dim], dim, self.eps).reshape(nh, dim) * self.mat(p + "q_norm"), pos)
+        score = np.maximum(st[0][:groups] @ q.T, 0).sum(axis=1)
+        top = np.sort(self.top_k("group", i, score, budget // g))
+        return np.concatenate([(top[:, None] * g + np.arange(g)).reshape(-1), np.arange(groups * g, n)])
+
     def full_attn(self, i, x):
         tc = self.tc
         p = f"model.layers.{i}.self_attn."
@@ -263,11 +321,14 @@ class Qwen4Ref:
         q = group_rms(q.reshape(-1), hd, self.eps).reshape(nh, hd) * self.mat(p + "q_norm.weight")
         k = group_rms(k.reshape(-1), hd, self.eps).reshape(nkv, hd) * self.mat(p + "k_norm.weight")
         q, k = self.rope(q, self.pos), self.rope(k, self.pos)
-        ks, vs = self.kv[i]
-        ks.append(k)
-        vs.append(v)
-        K = np.stack(ks)  # [T, nkv, hd]
-        V = np.stack(vs)
+        if self.pos == len(self.kv[i][0]):
+            self.kv[i] = [np.concatenate([a, np.zeros_like(a)]) for a in self.kv[i]]
+        self.kv[i][0][self.pos], self.kv[i][1][self.pos] = k, v
+        K, V = (a[: self.pos + 1] for a in self.kv[i])  # [T, nkv, hd]
+        if self.qsa:
+            sel = self.qsa_select(i, x)
+            if sel is not None:
+                K, V = K[sel], V[sel]
         rep = nh // nkv
         out = np.zeros((nh, hd), np.float32)
         for h in range(nh):
@@ -284,7 +345,7 @@ class Qwen4Ref:
         pr = np.exp(logits - logits.max())
         pr /= pr.sum()
         K = tc["num_experts_per_tok"]
-        top = np.argsort(-pr, kind="stable")[:K]
+        top = self.top_k("expert", i, pr, K)
         wts = pr[top]
         if tc.get("norm_topk_prob", True):
             wts = wts / wts.sum()
@@ -301,6 +362,7 @@ class Qwen4Ref:
     # ---------------------------------------------------------------- step
     def step(self, tok, want_logits=True):
         H, hc = self.H, self.hc
+        self.ties = []
         Hs = np.tile(self.embed(tok), hc).astype(np.float32)
         routes = []
         for i in range(self.L):
@@ -325,12 +387,19 @@ def main():
     ap.add_argument("--model", required=True)
     ap.add_argument("--tokens", default=None, help="comma-separated token ids")
     ap.add_argument("--tokens-json", default=None)
+    ap.add_argument("--tokens-bin", default=None, help="u32 count + u32 ids, as the engine reads them")
     ap.add_argument("--compare", default=None, help="reference logits .npy [T, V]")
     ap.add_argument("--save", default=None)
+    ap.add_argument("--dense", action="store_true", help="attend to every token, as without the indexer file")
     ap.add_argument("--top", type=int, default=0)
     args = ap.parse_args()
-    toks = [int(t) for t in args.tokens.split(",")] if args.tokens else json.loads(Path(args.tokens_json).read_text())["tokens"]
-    m = Qwen4Ref(args.model)
+    if args.tokens_bin:
+        toks = np.fromfile(args.tokens_bin, dtype=np.uint32)[1:].tolist()
+    elif args.tokens:
+        toks = [int(t) for t in args.tokens.split(",")]
+    else:
+        toks = json.loads(Path(args.tokens_json).read_text())["tokens"]
+    m = Qwen4Ref(args.model, dense=args.dense)
     outs = []
     for t in toks:
         lg, _ = m.step(t)

@@ -780,13 +780,13 @@ void flashmoe_destroy(FlashMoEContext *ctx) {
 // saved point and reads only what follows.
 //
 // Saved: KV rows of the full-attention layers (CPU, and copied to the GPU mirror
-// on restore), the GatedDeltaNet recurrent and conv state of the linear layers,
+// on restore) with Qwen4's sparse-attention keys, the GatedDeltaNet recurrent and conv state of the linear layers,
 // and Qwen4's n-gram token history and PLE conv history.
 // FLASH_MOE_NO_PREFIX_CACHE=1 turns it off.
 // ============================================================================
 
 #define PREFIX_MAGIC   0x43504d46u   // "FMPC"
-#define PREFIX_VERSION 1u
+#define PREFIX_VERSION 2u
 #define PREFIX_MAX_FILES 4
 #define PREFIX_MAX_POINTS 4
 
@@ -797,6 +797,7 @@ typedef struct {
     int32_t ssm_floats, conv_floats, gpu_delta, gpu_conv_floats;
     int32_t hc_ready, hc_n_prev, hc_hist_head, hc_hist_floats;
     int32_t hc_prev[HC_MAX_NGRAM];
+    int32_t qsa_dim, qsa_group;   // 0: attention looks at every token
 } PrefixHeader;
 
 static uint64_t prefix_hash(uint64_t h, const void *data, size_t n) {
@@ -886,6 +887,7 @@ static void prefix_header_fill(FlashMoEContext *ctx, PrefixHeader *h, int len) {
         for (int i = 0; i < HC_MAX_NGRAM; i++) h->hc_prev[i] = g_hc.prev[i];
         h->hc_hist_floats = g_hc.ple_hist ? g_hc.hist_len * g_hc.N : 0;
     }
+    if (g_qsa.ready) { h->qsa_dim = g_qsa.dim; h->qsa_group = g_qsa.group; }
 }
 
 // The same walk saves (out = 1) and restores (out = 0) the state.
@@ -898,6 +900,11 @@ static int prefix_io(FlashMoEContext *ctx, FILE *f, const PrefixHeader *h, int o
         if (!kv) continue;
         PIO(kv->k_cache, kv_bytes);
         PIO(kv->v_cache, kv_bytes);
+        if (h->qsa_dim) {
+            if (!qsa_cache(kv)) return -1;
+            PIO(kv->idx_k, qsa_keys_bytes(h->len));
+            PIO(kv->idx_tail, (size_t)h->qsa_dim * sizeof(float));
+        }
     }
     int li = 0;
     for (int i = 0; i < g_cfg.num_layers; i++) {
@@ -979,6 +986,7 @@ static int prefix_restore(FlashMoEContext *ctx, const uint32_t *ids, int len) {
               && got.conv_floats == want.conv_floats && got.gpu_delta == want.gpu_delta
               && got.gpu_conv_floats == want.gpu_conv_floats && got.hc_ready == want.hc_ready
               && (!got.hc_ready || got.hc_hist_floats == want.hc_hist_floats)
+              && got.qsa_dim == want.qsa_dim && got.qsa_group == want.qsa_group
               && len < g_kv_seq_len;
         if (ok) ok = prefix_io(ctx, f, &got, 0) == 0;
         fclose(f);
@@ -1013,7 +1021,8 @@ static int prefix_restore(FlashMoEContext *ctx, const uint32_t *ids, int len) {
 // ---- Going back ----
 // The linear attention layers fold every token into one state, so reading ahead (a message
 // that's still being typed) can't be undone by forgetting tokens. The state is copied
-// first instead. The KV caches are by position and only need their length set back.
+// first instead. The KV caches are by position and only need their length set back (the
+// sparse-attention keys too: the group that was unfinished is worked out again).
 static struct { char *buf; size_t size; PrefixHeader h; int pos, turns, last; } s_mark;
 
 static void mark_free(void) { free(s_mark.buf); memset(&s_mark, 0, sizeof(s_mark)); }

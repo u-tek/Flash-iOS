@@ -1888,3 +1888,76 @@ kernel void gated_rms_norm_sigmoid(
         output[base + tid] = val * inv_rms * gate * bf16_to_f32(weight[tid]);
     }
 }
+
+// Qwen4 sparse attention: attn_scores_batched and attn_values_batched over a list of cache
+// positions (qwen4_qsa.inc) instead of all of them.
+kernel void attn_scores_selected(
+    device const float* Q          [[buffer(0)]],  // [num_heads, head_dim]
+    device const float* K_cache    [[buffer(1)]],  // [max_seq, kv_dim]
+    device float*       scores     [[buffer(2)]],  // [num_heads, seq_stride]
+    constant uint&      head_dim   [[buffer(3)]],  // 256
+    constant uint&      kv_dim     [[buffer(4)]],  // 512
+    constant uint&      seq_len    [[buffer(5)]],  // how many positions
+    constant uint&      seq_stride [[buffer(6)]],  // MAX_SEQ_LEN
+    constant float&     scale      [[buffer(7)]],  // 1/sqrt(head_dim)
+    constant uint&      heads_per_kv [[buffer(8)]], // 16 (GQA ratio)
+    constant uint&      num_seq_tgs  [[buffer(9)]],  // = seq_len
+    device const uint*  sel          [[buffer(10)]], // [seq_len] positions in the cache
+    uint tgid  [[threadgroup_position_in_grid]],    // linearized: pos + h * num_seq_tgs
+    uint lid   [[thread_position_in_threadgroup]],
+    uint tg_size [[threads_per_threadgroup]]
+) {
+    uint pos = tgid % num_seq_tgs;
+    uint h = tgid / num_seq_tgs;
+    if (pos >= seq_len) return;
+
+    uint kv_h = h / heads_per_kv;
+    device const float* qh = Q + h * head_dim;
+    device const float* kp = K_cache + sel[pos] * kv_dim + kv_h * head_dim;
+
+    float acc = 0.0f;
+    for (uint d = lid; d < head_dim; d += tg_size) {
+        acc += qh[d] * kp[d];
+    }
+
+    // SIMD reduction
+    float simd_val = simd_sum(acc);
+    threadgroup float shared[32];
+    uint simd_lane = lid % 32;
+    uint simd_group = lid / 32;
+    uint num_simd_groups = (tg_size + 31) / 32;
+    if (simd_lane == 0) shared[simd_group] = simd_val;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+
+    if (simd_group == 0 && simd_lane < num_simd_groups) {
+        float val = simd_sum(shared[simd_lane]);
+        if (simd_lane == 0) {
+            scores[h * seq_stride + pos] = val * scale;
+        }
+    }
+}
+
+kernel void attn_values_selected(
+    device const float* scores   [[buffer(0)]],  // [num_heads, seq_stride]
+    device const float* V_cache  [[buffer(1)]],  // [max_seq, kv_dim]
+    device float*       out      [[buffer(2)]],  // [num_heads, head_dim]
+    constant uint&      head_dim  [[buffer(3)]],  // 256
+    constant uint&      kv_dim    [[buffer(4)]],  // 512
+    constant uint&      seq_len   [[buffer(5)]],
+    constant uint&      seq_stride [[buffer(6)]],
+    constant uint&      heads_per_kv [[buffer(7)]],
+    device const uint*  sel          [[buffer(8)]],  // [seq_len] positions in the cache
+    uint tid [[thread_position_in_grid]]          // linearized: d + h * head_dim
+) {
+    uint d = tid % head_dim;
+    uint h = tid / head_dim;
+
+    uint kv_h = h / heads_per_kv;
+    device const float* s = scores + h * seq_stride;
+
+    float acc = 0.0f;
+    for (uint p = 0; p < seq_len; p++) {
+        acc += s[p] * V_cache[sel[p] * kv_dim + kv_h * head_dim + d];
+    }
+    out[h * head_dim + d] = acc;
+}

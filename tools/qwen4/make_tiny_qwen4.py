@@ -7,7 +7,11 @@ power-of-two scales), so conversion is lossless and the engine's logits must
 match transformers to float32 rounding. A layout or math bug shows up as a
 large error instead of hiding inside quantization noise.
 
-Output dir: config.json, model.safetensors(+index), ref_tokens.json, ref_logits.npy
+The indexer budget is 32 tokens (2048 in the real model), so most of the reference text runs
+through the sparse attention. ref_logits_dense.npy is the same model attending to every token:
+what the engine computes for a model converted without the indexer file.
+
+Output dir: config.json, model.safetensors(+index), ref_tokens.json, ref_logits.npy, ref_logits_dense.npy
 Needs: torch, transformers with Qwen4 (>= 5.26), safetensors, numpy.
 """
 
@@ -43,7 +47,7 @@ def tiny_config_dict(eos: int = 4000):
         hc_count=4, hc_lowrank=64, ple_layer_ids=[2], ple_embed_dim=2048, ple_conv_kernel_size=4,
         ngram_size=3, heads_per_ngram=8, ngram_vocab_size_base=1000, make_ngram_vocab_size_divisible_by=128,
         split_ngram_parts=4,
-        indexer_n_heads=4, indexer_kv_heads=1, indexer_head_dim=128, indexer_budget=2048, indexer_compress_ratio=4,
+        indexer_n_heads=4, indexer_kv_heads=1, indexer_head_dim=128, indexer_budget=32, indexer_compress_ratio=4,
     )
 
 
@@ -108,10 +112,11 @@ def fill_weights(model, rng):
         elif name.endswith("embed_tokens.weight"):
             w = grid_mlx4(rng, shape, 0.5)
         elif ("hyper_connection" in name and ("input_mix_weight" in name or "block_inject" in name)) or \
-                name.endswith("ple.key_proj.weight") or name.endswith("ple.value_proj.weight"):
+                name.endswith("ple.key_proj.weight") or name.endswith("ple.value_proj.weight") or \
+                name.endswith("indexer.index_qk_proj.weight"):
             w = grid_q8(rng, shape, std * (2.0 if "input_mix_weight_up" in name else 1.0))
         elif name.endswith("hc_norm.weight") or any(name.endswith(f"ple.{n}.weight") for n in ("norm_key", "norm_query", "norm_conv")) \
-                or name.endswith("q_norm.weight") or name.endswith("k_norm.weight"):
+                or name.endswith(("q_norm.weight", "k_norm.weight", "q_layernorm.weight", "k_layernorm.weight")):
             w = grid_plus1(rng, shape)
         elif name.endswith("ple.conv1d.weight") or name.endswith("linear_attn.conv1d.weight"):
             w = bf16_exact(rng.normal(0, 0.5, size=shape))
@@ -121,8 +126,6 @@ def fill_weights(model, rng):
             w = bf16_exact(rng.normal(0.5, 0.5, size=shape))
         elif name.endswith("linear_attn.norm.weight"):
             w = bf16_exact(rng.uniform(0.5, 1.5, size=shape))
-        elif "indexer" in name:
-            w = bf16_exact(rng.normal(0, std, size=shape))
         elif len(shape) == 2:
             w = grid_mlx4(rng, shape, std)
         else:
@@ -137,7 +140,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
     ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--tokens", type=int, default=40)
+    ap.add_argument("--tokens", type=int, default=160)
     args = ap.parse_args()
 
     import torch
@@ -170,13 +173,24 @@ def main():
 
     # ---- reference tokens: random ids, an EOS mid-sequence, a repeated n-gram ----
     eos = cfgd["eos_token_id"]
-    toks = rng.integers(0, cfgd["vocab_size"], size=args.tokens).tolist()
-    toks[0] = eos
-    toks[args.tokens // 3] = eos
-    toks[args.tokens // 2: args.tokens // 2 + 3] = toks[5:8]
+    margin = topk_margin_recorder(Qwen4MoeForCausalLM)
+    for attempt in range(60):
+        toks = rng.integers(0, cfgd["vocab_size"], size=args.tokens).tolist()
+        toks[0] = eos
+        toks[args.tokens // 3] = eos
+        toks[args.tokens // 2: args.tokens // 2 + 3] = toks[5:8]
+        margin.clear()
+        with torch.no_grad():
+            ids = torch.tensor([toks])
+            logits = model(input_ids=ids).logits[0].float().numpy()
+        # A tie for the last place in the attention's selection may go either way (a group that no
+        # query head likes scores exactly 0): use a text where rounding can't change the choice.
+        if min(margin) > 1e-3:
+            break
+    else:
+        raise SystemExit("no text without a near-tie in the sparse attention")
+    print(f"text {attempt}: smallest selection margin {min(margin):.1e} over {len(margin)} choices")
     with torch.no_grad():
-        ids = torch.tensor([toks])
-        logits = model(input_ids=ids).logits[0].float().numpy()
         # incremental decode with cache must agree with the full forward
         from transformers import DynamicCache
         cache = DynamicCache(config=config)
@@ -189,8 +203,35 @@ def main():
     diff = float(np.abs(inc - logits).max())
     print(f"transformers full vs incremental max |diff| = {diff:.3e} (logit std {logits.std():.3f})")
     np.save(out / "ref_logits.npy", logits.astype(np.float32))
+
+    model.config.indexer_budget = 4096
+    for m in model.modules():
+        if hasattr(m, "token_budget"):
+            m.token_budget = 4096
+    with torch.no_grad():
+        dense = model(input_ids=ids).logits[0].float().numpy()
+    far = np.abs(dense - logits).max(axis=1)
+    first = int(np.flatnonzero(far > 1e-3)[0])
+    print(f"sparse and dense attention part at position {first}, differ by up to {far.max():.2f} after it")
+    np.save(out / "ref_logits_dense.npy", dense.astype(np.float32))
     (out / "ref_tokens.json").write_text(json.dumps({"tokens": toks, "incremental_vs_full_max_diff": diff}))
     print(f"wrote {out}: {len(tensors)} tensors, {len(toks)} reference tokens")
+
+
+def topk_margin_recorder(cls):
+    """Gap between the last selected and the first left-out group, for every choice the indexer makes."""
+    module = sys.modules[cls.__module__]
+    inner, margin = module.select_topk_indices, []
+
+    def select(scores, budget, *a, **kw):
+        if scores.shape[-1] > budget:
+            top = scores.sort(dim=-1, descending=True).values
+            gap = (top[..., budget - 1] - top[..., budget])[top[..., budget] != float("-inf")]
+            margin.extend(gap.flatten().tolist())
+        return inner(scores, budget, *a, **kw)
+
+    module.select_topk_indices = select
+    return margin
 
 
 def write_safetensors(path: Path, tensors: dict, bf16_names: set):

@@ -6,6 +6,7 @@ Output directory:
   model_weights.bin/.json non-expert weights (MLX4 / Q8_0 / BF16 / F32), 64-byte aligned
   packed_experts/layer_XX.bin   routed experts, MLX4, Qwen3.5 Flash-MoE layout
   ngram/head_XX.bin       PLE n-gram table, one file per hash head, 72-byte MLX4 rows
+  qsa_indexer.bin         sparse-attention indexer (which earlier tokens to attend to past indexer_budget)
   quant_report.json       per-tensor quantization error
 
 The source is either a local directory with model.safetensors.index.json or a
@@ -14,7 +15,8 @@ the 113 GB checkpoint is ever stored. With --upload-repo every finished file is
 uploaded (and with --delete-uploaded removed locally); a rerun skips files that
 are already in the repo with the right size.
 
-Skipped: vision tower, MTP head, QSA indexer (exact for context <= indexer_budget).
+Skipped: vision tower, MTP head. A model converted before the indexer was supported only
+needs the one small file: --parts indexer. Without it the engine attends to every token.
 """
 
 from __future__ import annotations
@@ -260,8 +262,8 @@ class Uploader:
 # ----------------------------------------------------------------------------
 
 class WeightWriter:
-    def __init__(self, path: Path):
-        self.f = open(path, "wb")
+    def __init__(self, path):
+        self.f = path if hasattr(path, "write") else open(path, "wb")
         self.off = 0
         self.tensors: dict[str, dict] = {}
 
@@ -337,8 +339,8 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--bpe-tokenizer-src", default="Qwen/Qwen3.5-35B-A3B",
                     help="repo with the Qwen3.5 tokenizer.json (same BPE vocabulary; verified against tiktoken.model)")
-    ap.add_argument("--parts", default="config,tokenizer,weights,experts,ngram",
-                    help="comma list of: config,weights,experts,ngram")
+    ap.add_argument("--parts", default="config,tokenizer,weights,experts,ngram,indexer",
+                    help="comma list of: config,tokenizer,weights,experts,ngram,indexer")
     ap.add_argument("--layers", default=None, help="expert layers to convert, e.g. 0-3 (default all)")
     ap.add_argument("--ngram-heads", default=None, help="n-gram heads to convert, e.g. 0-1 (default all)")
     ap.add_argument("--ngram-chunk-rows", type=int, default=1 << 18)
@@ -410,6 +412,8 @@ def main():
             "hc": {"count": hc, "lowrank": tc["hc_lowrank"], "scale_folded": True, "norm_plus1_folded": True,
                    "down_inj_rows": tc["hc_lowrank"] + hc},
             "ngram": ngram,
+            # The indexer has its own file (qsa_indexer.bin, read if it's there). This section stays as
+            # it was: the app knows the hosted config.json by its size.
             "skipped": ["vision", "mtp", "qsa_indexer"],
             "max_dense_context": tc.get("indexer_budget"),
         }
@@ -471,6 +475,21 @@ def main():
         log(f"model_weights.bin {ww.off / 1e9:.2f} GB, {len(ww.tensors)} tensors")
         up.push(out, "model_weights.bin")
         up.push(out, "model_weights.json")
+
+    # ---- sparse-attention indexer ------------------------------------------
+    if "indexer" in parts and tc.get("indexer_budget"):
+        import io
+        ww = WeightWriter(io.BytesIO())
+        full = [i for i in range(nl) if layer_types[i] != "linear_attention"]
+        for i in full:
+            for sfx, oname, fmt, tr in qf.indexer_plan(i):
+                w = src.get(f"{pre}layers.{i}.{sfx}").astype(np.float32)
+                store(ww, oname, apply_transform(w, tr, hc), fmt, report)
+        meta = {"n_heads": tc["indexer_n_heads"], "head_dim": tc["indexer_head_dim"],
+                "budget": tc["indexer_budget"], "group": tc["indexer_compress_ratio"], "hidden_size": hidden}
+        qf.write_indexer(out / qf.INDEXER_FILE, meta, ww.tensors, ww.f.getvalue())
+        log(f"{qf.INDEXER_FILE} {(out / qf.INDEXER_FILE).stat().st_size} bytes, {len(full)} layers")
+        up.push(out, qf.INDEXER_FILE)
 
     # ---- experts -----------------------------------------------------------
     if "experts" in parts:

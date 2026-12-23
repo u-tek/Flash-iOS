@@ -91,33 +91,52 @@ def long_tokens(a):
     Path(a.out).write_bytes(struct.pack(f"<I{len(ids)}I", len(ids), *ids))
 
 
-def same(a):
-    """Two dumps of the same tokens, attention on the GPU and on the CPU. float32 rounding flips a few
-    near-ties (expert choice, attention's top-k), so past position a.after they have to agree as well
-    as they do just before it; a fault that starts there shows as a step between the rows."""
-    cfg = json.loads((Path(a.model) / "config.json").read_text())
-    V = cfg.get("text_config", cfg)["vocab_size"]
-    x, y = (np.memmap(p, dtype=np.float32, mode="r").reshape(-1, V) for p in (a.dump, a.other))
-    if x.shape != y.shape or len(x) <= a.after:
-        print(f"FAIL: shapes {x.shape} and {y.shape}, need more than {a.after} positions")
-        sys.exit(1)
+def follow(a):
+    """A long dump against the numpy reference, run here over the same tokens.
 
-    def row(lo, hi):
-        p, q = np.asarray(x[lo:hi]), np.asarray(y[lo:hi])
-        d = np.abs(p - q).max(axis=1)
-        r = dict(finite=bool(np.isfinite(p).all() and np.isfinite(q).all()), median=float(np.median(d)),
-                 p90=float(np.quantile(d, 0.9)), big=float((d > 0.05).mean()),
-                 agree=float((p.argmax(-1) == q.argmax(-1)).mean()))
-        print(f"positions {lo:5d}..{hi:5d}: median {r['median']:.3e}  p90 {r['p90']:.3e}  max {d.max():.3e}  "
-              f"over 0.05: {r['big']:.4f}  argmax agree {r['agree']:.4f}")
-        return r
+    Experts and token groups are chosen by top-k. Where two candidates are equal to within float32
+    rounding, either is right, but the choice shows in that position's logits and, through the
+    state it leaves behind, in a few later ones. At such a tie the reference takes whichever
+    choice matches the engine and goes on from there, so every position has to match."""
+    from itertools import combinations
+    from qwen4_ref import Qwen4Ref
+    m = Qwen4Ref(a.model)
+    ids = np.fromfile(a.tokens, dtype=np.uint32)[1:].tolist()
+    out = np.memmap(a.dump, dtype=np.float32, mode="r").reshape(len(ids), -1)
 
-    n = len(x) - a.after
-    for lo in range(0, a.after - n, 1024):
-        row(lo, min(lo + 1024, a.after - n))
-    before, after = row(a.after - n, a.after), row(a.after, len(x))
-    ok = (before["finite"] and after["finite"] and after["agree"] >= before["agree"] - 0.02
-          and after["median"] <= 2 * before["median"] + 1e-4 and after["big"] <= before["big"] + 0.02)
+    def diff(t):
+        d = float(np.abs(m.step(ids[t])[0] - out[t]).max())
+        return d if np.isfinite(d) else np.inf
+
+    d, other = np.empty(len(ids)), 0
+    for t in range(len(ids)):
+        before = m.snapshot()
+        d[t] = diff(t)
+        ties = m.ties
+        if not ties or d[t] < 1e-4:
+            continue
+        best = ()
+        for n in range(1, min(len(ties), 3) + 1):
+            for flip in combinations(ties, n):
+                m.restore(before)
+                m.flip = set(flip)
+                e = diff(t)
+                if e < d[t]:
+                    d[t], best = e, flip
+        m.restore(before)
+        m.flip = set(best)
+        m.step(ids[t])
+        m.flip = set()
+        if best:
+            other += 1
+            print(f"  position {t}: a tie the engine decided the other way ({', '.join(f'{k}, layer {i}' for k, i in best)})")
+    for lo in range(0, len(d), a.step):
+        s = d[lo:lo + a.step]
+        print(f"positions {lo:5d}..{lo + len(s):5d}: median {np.median(s):.1e}  max {s.max():.1e}")
+    wrong = np.flatnonzero(d > a.tol)
+    print(f"all {len(d)}: median {np.median(d):.1e}  max {d.max():.1e}  ties decided the other way: {other}  "
+          f"over {a.tol}: {len(wrong)} {wrong[:12].tolist()}")
+    ok = len(wrong) == 0 and other <= len(d) // 200
     print("PASS" if ok else "FAIL")
     sys.exit(0 if ok else 1)
 
@@ -139,13 +158,14 @@ def main():
     l.add_argument("--model", required=True)
     l.add_argument("--out", required=True)
     l.add_argument("--count", type=int, default=8800)
-    s = sub.add_parser("same")
-    s.add_argument("--model", required=True)
-    s.add_argument("--dump", required=True)
-    s.add_argument("--other", required=True)
-    s.add_argument("--after", type=int, default=8192)
+    f = sub.add_parser("follow")
+    f.add_argument("--model", required=True)
+    f.add_argument("--tokens", required=True, help="as written by long")
+    f.add_argument("--dump", required=True)
+    f.add_argument("--step", type=int, default=512)
+    f.add_argument("--tol", type=float, default=2e-3)
     a = ap.parse_args()
-    {"prep": prep, "compare": compare, "long": long_tokens, "same": same}[a.cmd](a)
+    {"prep": prep, "compare": compare, "long": long_tokens, "follow": follow}[a.cmd](a)
 
 
 if __name__ == "__main__":

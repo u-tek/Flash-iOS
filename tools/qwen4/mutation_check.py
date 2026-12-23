@@ -63,3 +63,18 @@ def p_rope_off(m):
     return lambda: setattr(R.Qwen4Ref, 'rope', orig_rope)
 run('RoPE interleaved pairs (GPT-J style)', p_rope_inter)
 run('RoPE disabled', p_rope_off)
+def p_qsa(old, new):
+    """The sparse-attention step with one piece of its source changed."""
+    import inspect, textwrap
+    orig = R.Qwen4Ref.qsa_select; src = textwrap.dedent(inspect.getsource(orig)); assert src.count(old) == 1, old
+    def patch(m):
+        ns = dict(vars(R)); exec(src.replace(old, new), ns); R.Qwen4Ref.qsa_select = ns['qsa_select']
+        return lambda: setattr(R.Qwen4Ref, 'qsa_select', orig)
+    return patch
+for n, old, new in [('sparse: scores not cut off at 0', ', 0).sum(axis=1)', ', -1e9).sum(axis=1)'),
+                    ('sparse: group rotated at its last token', 'pos - g + 1)', 'pos)'),
+                    ('sparse: unfinished group left out', 'np.arange(groups * g, n)', 'np.arange(0)'),
+                    ('sparse: one group too few', 'score, budget // g)', 'score, budget // g - 1)'),
+                    ('sparse: starts a group late', 'if groups <= budget // g:', 'if groups <= budget // g + 1:'),
+                    ('sparse: norm before the mean', 'st[1] = qk[nh * dim:]', 'st[1] = group_rms(qk[nh * dim:], dim, self.eps)')]:
+    run(n, p_qsa(old, new))
