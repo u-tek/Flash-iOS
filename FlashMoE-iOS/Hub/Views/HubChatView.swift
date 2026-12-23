@@ -152,6 +152,7 @@ struct HubChatView: View {
             a.onSendNow = { runner.sendNow($0, in: conversationId) }
             a.onDrop = { runner.drop($0, in: conversationId) }
             a.onSend = send
+            a.context = { (conversation?.messages.suffix(6) ?? []).map(\.text).joined(separator: "\n") }
             a.onTyping = { t in
                 guard a.mode == .chat, editing == nil else { return }
                 runner.typing(t, in: conversationId, attachments: a.attachments)

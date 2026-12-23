@@ -1,8 +1,8 @@
 /*
  * AskBar.swift — the ask box, its + menu and the light behind it.
  *
- * + | the question | one button (voice while it's empty, send once there's text, stop while
- * it runs). What's sent while it runs waits in rows over the question. There is one for the whole app, drawn over the pages: what it shows and does
+ * + | the question | microphone | one button (voice while it's empty, send once there's text,
+ * stop while it runs). While you dictate, + becomes cancel and the microphone done. What's sent while it runs waits in rows over the question. There is one for the whole app, drawn over the pages: what it shows and does
  * comes from the page on top (AskStage). The + menu is a glass pane that opens out of the
  * button: the modes, where Search looks, attachments, the page's own actions and the
  * privacy shield. Colours, sizes and motion come from Theme, the light from AskLight.
@@ -29,6 +29,7 @@ struct AskBar: View {
     @State private var stopped = false
     @State private var lastPage: AppPage?
     @FocusState private var typing: Bool
+    private let dictation = Dictation.shared
 
     private var page: AppPage? { router.path.last }
     private var shown: Bool { page?.hasAskBox ?? true }
@@ -93,7 +94,9 @@ struct AskBar: View {
         .animation(Theme.Motion.quick, value: ask.attachments.count)
         .animation(Theme.Motion.quick, value: ask.waiting().map(\.id))
         .onChange(of: boxHeight + gap, initial: true) { _, h in stage.height = h + Theme.Space.m }
+        .onChange(of: scenePhase) { _, p in if p == .background { Task { await dictation.finish() } } }
         .onChange(of: router.path) { _, path in
+            Task { await dictation.finish() }   // it stays in the box it was said into
             typing = false
             stage.menuOpen = false
             stage.keep(path)
@@ -121,7 +124,7 @@ struct AskBar: View {
                            startPoint: .top, endPoint: .bottom)
                 .frame(height: boxHeight + 26 + Theme.Space.l)
             if look.glows {
-                AskLight(state: light, rest: ask.mode.glow, sends: stage.sends, finishes: finishes, pours: pours)
+                VoiceLight(ask: ask, state: light, rest: ask.mode.glow, sends: stage.sends, finishes: finishes, pours: pours)
                     .padding(.trailing, -lightBleed)
             }
         }
@@ -136,6 +139,20 @@ struct AskBar: View {
     }
 }
 
+/// The light, following your voice while you dictate. Its own view: the level changes ten times a second.
+private struct VoiceLight: View {
+    let ask: AskModel
+    let state: LightState
+    let rest: Theme.Glow
+    let sends: Int, finishes: Int, pours: Int
+    private let dictation = Dictation.shared
+
+    var body: some View {
+        AskLight(state: dictation.isOn(ask) ? .voice(dictation.level, dictation.level * 0.8) : state,
+                 rest: rest, sends: sends, finishes: finishes, pours: pours)
+    }
+}
+
 // MARK: - the box
 
 private struct AskBox: View {
@@ -145,6 +162,9 @@ private struct AskBox: View {
     let onStop: () -> Void
     @State private var stage = AskStage.shared
     @Environment(AppRouter.self) private var router
+    private let dictation = Dictation.shared
+    /// the cursor was in the box when dictation started: it goes back there
+    @State private var wasTyping = false
 
     /// a mode picked from the + menu shows as a chip in the box
     private var chip: AskMode? { ask.mode != ask.baseMode ? ask.mode : nil }
@@ -155,19 +175,14 @@ private struct AskBox: View {
             let line = ask.waiting()
             if !line.isEmpty { waiting(line) }
             if !ask.attachments.isEmpty { attachments }
+            let listening = dictation.isOn(ask)
             AskRow {
-                plusButton
+                if listening { cancelButton } else { plusButton }
                 if let m = chip { modeChip(m).layoutValue(key: AskRow.Part.self, value: .chip) }
-                TextField(prompt, text: $ask.text, prompt: Text(prompt).foregroundStyle(Theme.Palette.placeholder), axis: .vertical)
-                    .lineLimit(1...8)
-                    .font(Theme.Typography.body)
-                    .foregroundStyle(Theme.Palette.text)
-                    .focused(typing)
-                    .padding(.vertical, Theme.Space.s + 2)
-                    .frame(maxWidth: .infinity, minHeight: Theme.Size.iconButton, alignment: .leading)
-                    .accessibilityLabel(prompt)
-                    .layoutValue(key: AskRow.Part.self, value: .words)
-                if queuesNow { stopButton.layoutValue(key: AskRow.Part.self, value: .stop) }
+                if listening { DictatedWords().layoutValue(key: AskRow.Part.self, value: .words) } else { words }
+                if listening { doneButton.layoutValue(key: AskRow.Part.self, value: .side) }
+                else if queuesNow { stopButton.layoutValue(key: AskRow.Part.self, value: .side) }
+                else { micButton.layoutValue(key: AskRow.Part.self, value: .side) }
                 goButton
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { stage.goFrame = $0 }
                     .layoutValue(key: AskRow.Part.self, value: .go)
@@ -176,6 +191,7 @@ private struct AskBox: View {
         .padding(5)
         .askGlass()
         .animation(Theme.Motion.quick, value: ask.mode)
+        .animation(Theme.Motion.quick, value: dictation.isOn(ask))
         .onAppear { if !ask.modes.contains(ask.mode) { ask.mode = ask.baseMode } }
         .onChange(of: ask.text) { _, t in
             router.lastInteraction = Date()
@@ -185,6 +201,18 @@ private struct AskBox: View {
             // Search only takes words: a picture or file turns it into a chat
             if new > old, ask.mode == .search, ask.modes.contains(.chat) { ask.mode = .chat }
         }
+    }
+
+    private var words: some View {
+        TextField(prompt, text: $ask.text, prompt: Text(prompt).foregroundStyle(Theme.Palette.placeholder), axis: .vertical)
+            .lineLimit(1...8)
+            .font(Theme.Typography.body)
+            .foregroundStyle(Theme.Palette.text)
+            .focused(typing)
+            .padding(.vertical, Theme.Space.s + 2)
+            .frame(maxWidth: .infinity, minHeight: Theme.Size.iconButton, alignment: .leading)
+            .accessibilityLabel(prompt)
+            .layoutValue(key: AskRow.Part.self, value: .words)
     }
 
     private var plusButton: some View {
@@ -201,6 +229,55 @@ private struct AskBox: View {
         }
         .buttonStyle(.press)
         .accessibilityLabel(stage.menuOpen ? "Close menu" : "Modes and attachments")
+    }
+
+    /// A plain round button in the box.
+    private func plain(_ symbol: String, _ label: String, size: CGFloat = 18, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            Image(systemName: symbol)
+                .font(.system(size: size, weight: .regular))
+                .foregroundStyle(Theme.Palette.text)
+                .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.press)
+        .transition(.opacity)
+        .accessibilityLabel(label)
+    }
+
+    // MARK: dictation
+
+    private var micButton: some View {
+        plain("microphone", "Dictate") {
+            let at = Cursor.range(in: ask.text)
+            wasTyping = typing.wrappedValue
+            dictation.start(ask, at: at)
+        }
+    }
+
+    private var cancelButton: some View {
+        plain("xmark", "Cancel dictation") {
+            dictation.cancel()
+            typing.wrappedValue = wasTyping
+        }
+    }
+
+    /// Leaves the words in the box, to change or add to.
+    private var doneButton: some View {
+        plain("checkmark", "Done") {
+            Task {
+                await dictation.finish()
+                typing.wrappedValue = wasTyping
+            }
+        }
+        .disabled(dictation.phase == .finishing)
+    }
+
+    private func sendDictated() {
+        Task {
+            await dictation.finish()
+            if !ask.isEmpty, ask.canSend(), !ask.isRunning() || ask.queues { ask.onSend() }
+        }
     }
 
     private func modeChip(_ m: AskMode) -> some View {
@@ -298,11 +375,13 @@ private struct AskBox: View {
 
     /// Stop while it runs, voice while the box is empty, send once there's something.
     private var goButton: some View {
-        let running = ask.isRunning() && !queuesNow
-        let voice = !running && ask.isEmpty && ask.onVoice != nil && ask.canTalk() && (ask.mode == .chat || ask.mode == .search)
-        let ready = running || voice || (ask.canSend() && !ask.isEmpty)
+        let listening = dictation.isOn(ask)
+        let running = !listening && ask.isRunning() && !queuesNow
+        let voice = !listening && !running && ask.isEmpty && ask.onVoice != nil && ask.canTalk() && (ask.mode == .chat || ask.mode == .search)
+        let ready = listening ? dictation.phase == .listening : running || voice || (ask.canSend() && !ask.isEmpty)
         return Button {
-            if running { stop() }
+            if listening { sendDictated() }
+            else if running { stop() }
             else if voice { ask.onVoice?() }
             else { ask.onSend() }
         } label: {
@@ -341,11 +420,58 @@ private struct AskBox: View {
     }
 }
 
-/// The box's row: +, the mode's chip, the words, the button. When the words need a second
+/// What dictation hears, in the ask box's place for words: what may still change is dimmer.
+private struct DictatedWords: View {
+    private let dictation = Dictation.shared
+    private let pack = DictationPack.shared
+
+    var body: some View {
+        let said = dictation.words, before = dictation.before, after = dictation.after
+        let nothing = said.isEmpty && before.isEmpty && after.isEmpty
+        ScrollView {
+            Group {
+                if nothing {
+                    Text(pack.state == .loading ? "Getting dictation ready" : "Listening").foregroundStyle(Theme.Palette.placeholder)
+                } else {
+                    let new = Dictated.fit(said, before: before, after: after)
+                    let steady = min(new.count, max(0, dictation.settled + new.count - said.count))
+                    Text("\(Text(before + new.prefix(steady)))\(Text(String(new.dropFirst(steady))).foregroundStyle(Theme.Palette.textSecondary))\(Text(after))")
+                        .foregroundStyle(Theme.Palette.text)
+                }
+            }
+            .font(Theme.Typography.body)
+            .padding(.vertical, Theme.Space.s + 2)
+            .frame(maxWidth: .infinity, minHeight: Theme.Size.iconButton, alignment: .leading)
+        }
+        .defaultScrollAnchor(.bottom)
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollIndicators(.hidden)
+        .frame(maxHeight: 200)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Where the cursor is, or what's selected, in the text field being typed in.
+@MainActor
+private enum Cursor {
+    static func range(in text: String) -> Range<String.Index>? {
+        let windows = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }
+        guard let field = windows.lazy.compactMap({ editing($0) }).first, field.text == text else { return nil }
+        return Range(field.selectedRange, in: text)
+    }
+
+    private static func editing(_ v: UIView) -> UITextView? {
+        if v.isFirstResponder { return v as? UITextView }
+        return v.subviews.lazy.compactMap { editing($0) }.first
+    }
+}
+
+/// The box's row: +, the mode's chip, the words, the buttons. When the words need a second
 /// line beside a chip they move to a row of their own above, the full width of the box.
 private struct AskRow: Layout {
     enum Part: LayoutValueKey {
-        case plus, chip, words, stop, go
+        /// `side`: the button beside `go`
+        case plus, chip, words, side, go
         static let defaultValue = Part.plus
     }
 
@@ -383,7 +509,7 @@ private struct AskRow: Layout {
                 }
             case .go:
                 p.frames.append(CGRect(x: width - s.width, y: height - s.height, width: s.width, height: s.height))
-            case .stop:
+            case .side:
                 p.frames.append(CGRect(x: width - goWidth - gap - s.width, y: height - s.height, width: s.width, height: s.height))
             case .plus, .chip:
                 p.frames.append(CGRect(x: x, y: height - s.height, width: s.width, height: s.height))

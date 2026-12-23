@@ -1,6 +1,7 @@
 /*
  * VoiceSettingsView.swift — Settings → Voice: who speaks in voice mode and Read aloud.
- * Phonon or Kokoro on the phone, the iPhone's own voices, or OpenAI's with the user's key.
+ * Phonon or Kokoro on the phone, the iPhone's own voices, or OpenAI's with the user's key. And
+ * dictation's model.
  * Styling comes from Theme / Components.
  */
 
@@ -15,6 +16,7 @@ struct VoiceSettingsView: View {
     @AppStorage(NaturalVoice.kokoroVoiceKey) private var kokoroVoice = KokoroVoice.voices[0].id
     @AppStorage(NaturalVoice.phononVoiceKey) private var phononVoice = PhononVoice.voices[0].id
     @State private var pack = VoicePack.shared
+    @State private var dictation = DictationPack.shared
     @State private var sampleError: String?
     @State private var kokoroLoading = false
 
@@ -40,7 +42,7 @@ struct VoiceSettingsView: View {
                     Picker("Voice", selection: $phononVoice) {
                         ForEach(PhononVoice.voices) { Text($0.name).tag($0.id) }
                     }
-                    phononRow
+                    PackRow(pack: pack) { sampleButton }
                 case NaturalVoice.kokoroSource:
                     Picker("Voice", selection: $kokoroVoice) {
                         ForEach(KokoroVoice.voices) { Text($0.name).tag($0.id) }
@@ -57,6 +59,15 @@ struct VoiceSettingsView: View {
                 }
                 if let sampleError { ErrorNotice(text: sampleError) }
             }
+
+            if SpeechModel.knowsLanguage {
+                Section {
+                    PackRow(pack: dictation) {
+                        LabeledContent("Parakeet Ultra", value: dictation.size)
+                    }
+                    Link("NVIDIA and Moondream, CC BY 4.0", destination: SpeechModel.page)
+                } header: { Text("Dictation") }
+            }
         }
         .navigationTitle("Voice")
         .navigationBarTitleDisplayMode(.inline)
@@ -66,22 +77,6 @@ struct VoiceSettingsView: View {
             if source == NaturalVoice.kokoroSource { await prepareKokoro() } else if PhononVoice.isOnPhone { pack.warmUp() }
         }
         .onDisappear { Speech.shared.stop() }
-    }
-
-    @ViewBuilder private var phononRow: some View {
-        switch pack.state {
-        case .downloading(let f):
-            ProgressView(value: f) { Text("Downloading, \(Int(f * 100))% of \(VoicePack.size)").font(Theme.Typography.secondary) }
-        case .loading:
-            ProgressRow(text: "Getting the voice ready")
-        case .missing:
-            Button("Download, \(VoicePack.size)", systemImage: "arrow.down.circle") { pack.get() }
-        case .failed(let why):
-            Button("Download, \(VoicePack.size)", systemImage: "arrow.down.circle") { pack.get() }
-            ErrorNotice(text: why)
-        case .stored, .ready:
-            sampleButton
-        }
     }
 
     private var sampleButton: some View {
@@ -104,5 +99,31 @@ struct VoiceSettingsView: View {
         case .enhanced: return "Enhanced"
         default: return "Standard"
         }
+    }
+}
+
+/// A model's download, or `content` once it's on the phone.
+private struct PackRow<Content: View>: View {
+    let pack: ModelPack
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        switch pack.state {
+        case .downloading(let f):
+            ProgressView(value: f) { Text("Downloading, \(Int(f * 100))% of \(pack.size)").font(Theme.Typography.secondary) }
+        case .loading:
+            ProgressRow(text: "Getting it ready")
+        case .missing:
+            get
+        case .failed(let why):
+            get
+            ErrorNotice(text: why)
+        case .stored, .ready:
+            content
+        }
+    }
+
+    private var get: some View {
+        Button("Download, \(pack.size)", systemImage: "arrow.down.circle") { pack.get() }
     }
 }

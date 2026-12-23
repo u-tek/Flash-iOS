@@ -1,10 +1,14 @@
 name: Voice test
 
 # Voice mode's voice (Phonon through FluidAudio) on a Mac: a reply cut, spoken and trimmed as
-# in the app; how soon it starts, how fast it's made, and the sound to listen to. By hand only.
+# in the app; how soon it starts, how fast it's made, and the sound to listen to. And dictation
+# (the app's SpeechModel.swift) on recorded speech: words wrong, speed, names. By hand only.
 
 on:
   workflow_dispatch:
+    inputs:
+      only:
+        description: "Only these tests, e.g. DictationTests (empty = all)"
 
 concurrency:
   group: voice-${{ github.ref }}
@@ -16,15 +20,21 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - name: Speak
+      - name: Speech to read
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv" && "$RUNNER_TEMP/venv/bin/pip" -q install pyarrow
+          "$RUNNER_TEMP/venv/bin/python" tools/voice-test/clips.py "$RUNNER_TEMP/clips"
+      - name: Speak and listen
         working-directory: tools/voice-test
         env:
           VOICE_WAV: ${{ runner.temp }}/reply.wav
+          DICTATION_DIR: ${{ runner.temp }}/clips
+          ONLY: ${{ github.event.inputs.only }}
         run: |
           set -o pipefail
           x=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | grep -viE 'beta|release_candidate|_rc' | sort -V | tail -1)
           if [ -n "$x" ]; then sudo xcode-select -s "$x"; fi
-          swift test -c release 2>&1 | grep -E "error:|VOICE|Test Case|Executed|XCTAssert"
+          swift test -c release ${ONLY:+--filter "$ONLY"} 2>&1 | grep -E "error:|VOICE|CHECK|Test Case|Executed|XCTAssert"
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: reply, path: '${{ runner.temp }}/reply.wav', if-no-files-found: ignore }

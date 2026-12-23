@@ -1,12 +1,13 @@
 /*
- * Transcriber.swift — speech to text on the phone, any length. Uses iOS 26's
- * SpeechAnalyzer (long-form, fast, downloads its language model once) and
- * falls back to the older recognizer when it isn't available.
+ * Transcriber.swift — speech to text on the phone, any length: with dictation's model once
+ * it's on the phone, else with iOS 26's SpeechAnalyzer (long-form, fast, downloads its
+ * language model once), else with the older recognizer.
  */
 
 import Foundation
 import AVFoundation
 import CoreMedia
+import HubKit
 import Speech
 
 enum Transcriber {
@@ -42,6 +43,7 @@ enum Transcriber {
 
     /// Transcribes an audio or video file. `progress` gets the text so far.
     static func transcribe(_ url: URL, progress: (@MainActor (String) -> Void)? = nil) async throws -> [Segment] {
+        if let read = await DictationPack.transcribe(url, progress: progress) { return read }
         if SpeechTranscriber.isAvailable {
             do { return try await analyze(url, progress: progress) }
             catch { NSLog("[transcribe] SpeechAnalyzer failed, falling back: \(error)") }

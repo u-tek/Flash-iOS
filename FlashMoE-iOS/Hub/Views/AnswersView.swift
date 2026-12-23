@@ -112,6 +112,7 @@ struct AnswerThreadView: View {
             a.onSendNow = { session.sendNow($0) }
             a.onDrop = { session.drop($0) }
             a.onSend = send
+            a.context = { session.turns.suffix(2).map { $0.question + "\n" + $0.answer }.joined(separator: "\n") }
             a.onTyping = { t in
                 guard a.mode == .search, let m = model ?? providers.resolvedDefault(), !isRunning else { return }
                 AnswerSession.typing(t, after: session.turns, focus: stage.focus, model: m, providers: providers, engine: engine)

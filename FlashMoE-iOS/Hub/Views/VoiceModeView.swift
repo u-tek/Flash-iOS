@@ -9,7 +9,6 @@
 
 import SwiftUI
 import AVFoundation
-import Speech
 import HubKit
 
 @MainActor
@@ -32,8 +31,8 @@ final class VoiceSession {
 
     private let player = VoicePlayer()
     private let ear = Ear()
-    @ObservationIgnored private var recognition: SFSpeechRecognitionTask?
-    @ObservationIgnored private var hearing = 0            // which recognition is the current one
+    @ObservationIgnored private var hearing: (any Hearing)?
+    @ObservationIgnored private var listens = 0            // which hearing is the current one
     @ObservationIgnored private var hearingSince = Date()
     @ObservationIgnored private var quickFailures = 0
     @ObservationIgnored private var silence: Task<Void, Never>?
@@ -58,10 +57,8 @@ final class VoiceSession {
     func demo() { phase = .listening; level = 0.7 }
 
     func start() async {
-        let speechOK = await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
-            SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0 == .authorized) }
-        }
-        guard speechOK else { fail("Allow Speech Recognition for this app in Settings to use voice mode."); return }
+        DictationPack.shared.warmUp()
+        guard await DictationPack.allowed() else { fail("Allow Speech Recognition for this app in Settings to use voice mode."); return }
         guard await AVAudioApplication.requestRecordPermission() else { fail("Allow the microphone for this app in Settings to use voice mode."); return }
         guard !ended else { return }
         VoicePack.shared.warmUp()
@@ -131,7 +128,7 @@ final class VoiceSession {
             quietDown()
             listen()
         case .listening:
-            if !heard.trimmingCharacters(in: .whitespaces).isEmpty { submit() }
+            if !heard.trimmingCharacters(in: .whitespaces).isEmpty { sendNow() }
         case .starting:
             if !observers.isEmpty { interrupted(false) }   // the sound never came back by itself
         case .stopped: break
@@ -172,35 +169,48 @@ final class VoiceSession {
     /// Turns what the microphone hears into words, for a message or for someone talking over a reply.
     private func startHearing() {
         stopHearing()
-        guard let recognizer = SFSpeechRecognizer(), recognizer.isAvailable else {
+        guard let h = DictationPack.hearing(names: Dictated.names(in: context())) else {
             if phase == .listening { fail("Speech recognition isn't available right now.") }
             return
         }
-        let req = SFSpeechAudioBufferRecognitionRequest()
-        req.shouldReportPartialResults = true
-        if recognizer.supportsOnDeviceRecognition { req.requiresOnDeviceRecognition = true }
-        let mine = hearing
+        let mine = listens
         hearingSince = Date()
-        ear.request = req
-        recognition = recognizer.recognitionTask(with: req) { [weak self] result, err in
-            let text = result?.bestTranscription.formattedString
-            let final = result?.isFinal ?? false
-            let failed = err != nil
-            Task { @MainActor in self?.recognized(text, over: final || failed, failed: failed, mine) }
-        }
+        hearing = h
+        h.onWords = { [weak self] text, over, failed in self?.recognized(text, over: over, failed: failed, mine) }
+        ear.hearing = h
+        h.start()
     }
 
     private func stopHearing() {
-        hearing += 1
-        let old = ear.request
-        ear.request = nil
-        old?.endAudio()
-        recognition?.cancel()
-        recognition = nil
+        listens += 1
+        ear.hearing = nil
+        hearing?.cancel()
+        hearing = nil
+    }
+
+    /// The chat's last messages, for how its names are spelled.
+    private func context() -> String {
+        (store.conversation(convId)?.messages.suffix(6) ?? []).map(\.text).joined(separator: "\n")
+    }
+
+    /// Tapped while listening: the last word may not have been read yet.
+    private func sendNow() {
+        silence?.cancel()
+        guard let h = hearing else { submit(); return }
+        ear.hearing = nil
+        h.onWords = nil
+        let mine = listens
+        Task {
+            let t = await h.finish()
+            guard mine == listens, phase == .listening else { return }
+            let words = t.split(separator: " ")
+            if words.count > skip { heard = words.dropFirst(skip).joined(separator: " ") }
+            submit()
+        }
     }
 
     private func recognized(_ text: String?, over: Bool, failed: Bool, _ which: Int) {
-        guard which == hearing else { return }
+        guard which == listens else { return }
         if phase == .speaking { listenOver(text ?? "", over: over); return }
         guard phase == .listening else { return }
         if let t = text, !t.isEmpty {
@@ -208,7 +218,10 @@ final class VoiceSession {
             let words = t.split(separator: " ")
             let own = words.count > skip ? words.dropFirst(skip).joined(separator: " ") : t
             if own != heard {
+                // only new words keep the message open, not a comma that moved
+                let more = !Dictated.sameWords(own, heard)
                 heard = own
+                guard more else { return over ? submit() : () }
                 error = nil
                 quickFailures = 0
                 armSilenceTimer()
@@ -222,7 +235,7 @@ final class VoiceSession {
         guard quickFailures < 6 else { fail("Speech recognition isn't available right now."); return }
         Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(500))
-            guard let self, which == self.hearing, self.phase == .listening else { return }
+            guard let self, which == self.listens, self.phase == .listening else { return }
             self.listen()
         }
     }
@@ -239,6 +252,7 @@ final class VoiceSession {
             // the same recognition goes on: what they said so far is the start of the message
             skip = max(0, all.count - own)
             heard = all.dropFirst(skip).joined(separator: " ")
+            if hearing?.forget(skip) == true { skip = 0 }
             phase = .listening
             if over { submit() } else { armSilenceTimer() }
             return
@@ -253,10 +267,10 @@ final class VoiceSession {
             }
         }
         if over {
-            let which = hearing
+            let which = listens
             Task { [weak self] in
                 try? await Task.sleep(for: .milliseconds(300))
-                guard let self, which == self.hearing, self.phase == .speaking else { return }
+                guard let self, which == self.listens, self.phase == .speaking else { return }
                 self.startHearing()
             }
         }
@@ -345,45 +359,6 @@ final class VoiceSession {
 
     private func saidAll() {
         if replyDone, phase == .speaking { listen() }
-    }
-}
-
-/// The microphone's end: gives its sound to the recognition that's running, on the audio thread.
-private final class Ear: @unchecked Sendable {
-    private let lock = NSLock()
-    private var current: SFSpeechAudioBufferRecognitionRequest?
-    var onLevel: (@Sendable (Float) -> Void)?
-
-    var request: SFSpeechAudioBufferRecognitionRequest? {
-        get { lock.withLock { current } }
-        set { lock.withLock { current = newValue } }
-    }
-
-    func hear(_ buffer: AVAudioPCMBuffer) {
-        guard let r = request, let one = Self.mono(buffer) else { return }
-        r.append(one)
-        onLevel?(Self.level(of: one))
-    }
-
-    /// With echo cancelling some phones hand over several channels; the first is the voice.
-    private static func mono(_ b: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
-        guard b.format.channelCount > 1, let from = b.floatChannelData?[0] else { return b }
-        guard let f = AVAudioFormat(standardFormatWithSampleRate: b.format.sampleRate, channels: 1),
-              let out = AVAudioPCMBuffer(pcmFormat: f, frameCapacity: b.frameLength), let to = out.floatChannelData?[0] else { return nil }
-        let step = b.format.isInterleaved ? Int(b.format.channelCount) : 1
-        for i in 0..<Int(b.frameLength) { to[i] = from[i * step] }
-        out.frameLength = b.frameLength
-        return out
-    }
-
-    private static func level(of buffer: AVAudioPCMBuffer) -> Float {
-        guard let ch = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return 0 }
-        var sum: Float = 0
-        for i in 0..<Int(buffer.frameLength) { sum += ch[i] * ch[i] }
-        let rms = sqrt(sum / Float(buffer.frameLength))
-        // map roughly -50 dB…0 dB to 0…1
-        let db = 20 * log10(max(rms, 1e-6))
-        return max(0, min(1, (db + 50) / 50))
     }
 }
 

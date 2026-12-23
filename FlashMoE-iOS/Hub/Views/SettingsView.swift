@@ -12,6 +12,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     /// shown as a sheet (its own stack and a Done button), or opened over Home
     var standalone = true
+    @State private var demoVoice = UIDemo.scene == "voice-settings"
     @AppStorage(HubSettings.systemPromptKey) private var systemPrompt = ""
     @AppStorage(HubSettings.reasoningKey) private var reasoning = "default"
     @AppStorage(QwenPrompt.effortKey) private var qwenEffort = QwenPrompt.defaultEffort
@@ -109,6 +110,7 @@ struct SettingsView: View {
                 }
             }
             .settingsPage()
+            .navigationDestination(isPresented: $demoVoice) { VoiceSettingsView() }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

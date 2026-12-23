@@ -13,9 +13,6 @@ import FluidAudio
 import Foundation
 import HubKit
 import NaturalLanguage
-import Network
-import Observation
-import UIKit
 
 enum NaturalVoice {
     static let sourceKey = "hub.voice.source"     // "phonon", "kokoro", "system" or an OpenAI provider's UUID
@@ -165,12 +162,7 @@ actor PhononVoice {
             if case .downloading = p.phase { progress(p.fractionCompleted) }
         }
         UserDefaults.standard.set(true, forKey: Self.onPhoneKey)
-        if let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
-            var u = root.appendingPathComponent("fluidaudio")   // no need to back it up
-            var v = URLResourceValues()
-            v.isExcludedFromBackup = true
-            try? u.setResourceValues(v)
-        }
+        SpeechModel.noBackup("fluidaudio")
         manager = m
     }
 
@@ -183,104 +175,19 @@ actor PhononVoice {
     func unload() { manager = nil }
 }
 
-/// Where Phonon is: to download, on its way, loading or ready.
+/// Phonon's download. The voices nobody is listening to go when the phone is short of memory.
 @MainActor
-@Observable
-final class VoicePack {
-    static let shared = VoicePack()
+enum VoicePack {
     static let size = "173 MB"
-
-    enum State: Equatable {
-        case missing, downloading(Double), stored, loading, ready
-        case failed(String)
-    }
-
-    private(set) var state: State = PhononVoice.isOnPhone ? .stored : .missing
-    private var work: Task<Void, Never>?
-
-    private init() {
-        NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { _ in
-            Task { @MainActor in VoicePack.shared.makeRoom() }
-        }
-    }
-
-    /// Voice mode or Read aloud is about to be used: loads the voice, and downloads it first
-    /// on Wi-Fi. On mobile data that waits for `get()`.
-    func warmUp() {
-        guard !UIDemo.isOn, NaturalVoice.source == NaturalVoice.phononSource, work == nil, state != .ready else { return }
-        if PhononVoice.isOnPhone { start(); return }
-        work = Task {
-            let free = await Self.onFreeNetwork()
-            work = nil
-            if free { start(watching: true) }
-        }
-    }
-
-    /// The user asked for it, on whatever network.
-    func get() {
-        guard work == nil, state != .ready else { return }
-        start()
-    }
-
-    /// True once it can speak. Waits a moment for one that's on the phone, not for a download.
-    func readySoon() async -> Bool {
-        if state == .ready { return true }
-        warmUp()
-        guard PhononVoice.isOnPhone else { return false }
-        for _ in 0..<30 where state == .stored || state == .loading { try? await Task.sleep(for: .milliseconds(100)) }
-        return state == .ready
-    }
-
-    /// `watching`: the download stops if the phone leaves Wi-Fi.
-    private func start(watching: Bool = false) {
-        state = PhononVoice.isOnPhone ? .loading : .downloading(0)
-        work = Task {
-            var guardian: Task<Void, Never>?
-            if watching {
-                guardian = Task {
-                    for await p in NWPathMonitor() where p.status == .satisfied && (p.isExpensive || p.isConstrained) {
-                        if case .downloading = state { work?.cancel() }
-                    }
-                }
-            }
-            do {
-                try await PhononVoice.shared.load { f in
-                    Task { @MainActor in VoicePack.shared.progress(f) }
-                }
-                state = .ready
-            } catch {
-                // left Wi-Fi: what's there stays, and the rest waits for a tap
-                state = Task.isCancelled ? .missing : .failed(error.localizedDescription)
-                DiagnosticsCenter.shared.log("[voice] Phonon: \(error.localizedDescription)")
-            }
-            guardian?.cancel()
-            work = nil
-        }
-    }
-
-    private func progress(_ f: Double) {
-        guard case .downloading(let old) = state else { return }
-        if f >= 1 { state = .loading } else if f - old >= 0.01 { state = .downloading(f) }
-    }
-
-    /// The phone is short of memory: let go of the voices nobody is listening to.
-    private func makeRoom() {
-        guard !VoicePlayer.anySpeaking else { return }
-        if state == .ready {
-            state = .stored
-            Task { await PhononVoice.shared.unload() }
-        }
-        Task { await KokoroVoice.shared.unload() }
-    }
-
-    /// Wi-Fi or a cable, without Low Data Mode.
-    private static func onFreeNetwork() async -> Bool {
-        for await p in NWPathMonitor() { return p.status == .satisfied && !p.isExpensive && !p.isConstrained }
-        return false
-    }
-
-    /// Screenshot mode.
-    func demo(_ s: State) { state = s }
+    static let shared = ModelPack("Phonon", size: size,
+                                  wanted: { NaturalVoice.source == NaturalVoice.phononSource },
+                                  busy: { VoicePlayer.anySpeaking },
+                                  onPhone: { PhononVoice.isOnPhone },
+                                  load: { try await PhononVoice.shared.load($0) },
+                                  unload: {
+                                      Task { await PhononVoice.shared.unload() }
+                                      Task { await KokoroVoice.shared.unload() }
+                                  })
 }
 
 /// Kokoro-82M on the phone through FluidAudio. It makes each sentence whole before it's heard.

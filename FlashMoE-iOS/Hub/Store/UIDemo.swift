@@ -151,6 +151,15 @@ enum UIDemo {
             let ask = AskStage.shared.model(for: nil)
             ask.mode = .research
             ask.text = "Compare the battery life of the folding phones that came out this year, and say which one lasts longest"
+        case "dictate", "dictate-chat":
+            let page: AppPage? = scene == "dictate" ? nil : router.demoChat.map { .chat($0) }
+            if let page { router.open(page) }
+            let said = scene == "dictate" ? "Find me a quiet place for dinner on Friday near the station, somewhere that takes"
+                : "Okay, that makes sense. Can you turn it into a plan for the weekend, with the train times, and keep Sunday afternoon free because Priya is coming over? Also, what should I book"
+            Task {
+                try? await Task.sleep(for: .seconds(1))   // after the page change, which ends dictation
+                Dictation.shared.demo(AskStage.shared.model(for: page), said, settled: said.count - 14)
+            }
         case "sending", "choices", "research":   // where it goes: typed, the models, research
             SpendLedger.shared.setOverride(ModelPrice(inputPerMillion: 3, outputPerMillion: 15), providerId: cloud.id, model: cloud.models[0])
             let ask = AskStage.shared.model(for: nil)
@@ -166,6 +175,7 @@ enum UIDemo {
         case "yours": MyStyle.shared.demo(); router.open(.style)
         case "arriving": ModelArrival.shared.demo(27)
         case "voice": VoicePack.shared.demo(.ready)
+        case "voice-settings": DictationPack.shared.demo(.downloading(0.42)); router.open(.settings)
         case "voice-text": VoicePack.shared.demo(.downloading(0.42))
         case "start-colour": Appearance.shared.glowColour = .coral
         default: break   // home, model, start…: their views

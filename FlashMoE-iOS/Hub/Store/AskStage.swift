@@ -49,6 +49,8 @@ final class AskModel {
     @ObservationIgnored var onDrop: (UUID) -> Void = { _ in }
     @ObservationIgnored var onSend: () -> Void = {}
     @ObservationIgnored var onStop: () -> Void = {}
+    /// what's on the page, for how dictation spells its names
+    @ObservationIgnored var context: () -> String = { "" }
     /// the text changed (a model on the phone can start reading it)
     @ObservationIgnored var onTyping: (String) -> Void = { _ in }
     /// nil hides voice (the button then waits for text); needs `canTalk` too
