@@ -434,7 +434,7 @@ private struct DictatedWords: View {
                     Text(pack.state == .loading ? "Getting dictation ready" : "Listening").foregroundStyle(Theme.Palette.placeholder)
                 } else {
                     let new = Dictated.fit(said, before: before, after: after)
-                    let steady = min(new.count, max(0, dictation.settled + new.count - said.count))
+                    let steady = Dictated.wholeWords(new, min(new.count, max(0, dictation.settled + new.count - said.count)))
                     Text("\(Text(before + new.prefix(steady)))\(Text(String(new.dropFirst(steady))).foregroundStyle(Theme.Palette.textSecondary))\(Text(after))")
                         .foregroundStyle(Theme.Palette.text)
                 }

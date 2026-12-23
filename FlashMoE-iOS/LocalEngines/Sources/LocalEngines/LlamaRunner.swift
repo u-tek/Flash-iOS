@@ -24,7 +24,6 @@
 
 import Foundation
 import llama
-import Jinja
 import MLXLMCommon
 #if os(iOS)
 import os
@@ -563,8 +562,7 @@ public actor LlamaRunner {
     func render(_ messages: [LocalMessage], tools: [[String: any Sendable]], marker: String?, thinking: Bool) -> String? {
         guard let template, let vocab else { return nil }
         do {
-            let t = try Template(template, with: .init(lstripBlocks: true, trimBlocks: true))
-            let msgs: [Jinja.Value] = try messages.map { m in
+            let msgs = messages.map { m -> [String: any Sendable] in
                 let photos = marker.map { String(repeating: $0, count: m.images.count) + (m.images.isEmpty ? "" : "\n") } ?? ""
                 var d: [String: any Sendable] = ["role": m.role, "content": photos + m.content]
                 if !m.toolCalls.isEmpty {
@@ -577,19 +575,14 @@ public actor LlamaRunner {
                     d["tool_call_id"] = m.toolCallId ?? ""
                     d["name"] = m.toolName ?? ""
                 }
-                return try Jinja.Value(any: d)
+                return d
             }
-            let context: [String: Jinja.Value] = [
-                "messages": .array(msgs),
-                "tools": try tools.isEmpty ? .null : .array(tools.map { try Jinja.Value(any: $0) }),
-                "add_generation_prompt": .boolean(true),
-                "enable_thinking": .boolean(thinking),
-                "bos_token": .string(Self.tokenText(vocab, llama_vocab_bos(vocab))),
-                "eos_token": .string(Self.tokenText(vocab, llama_vocab_eos(vocab))),
-            ]
-            let s = try t.render(context)
+            let s = try ChatTemplate.render(template, messages: msgs, tools: tools, thinking: thinking,
+                                            bos: Self.tokenText(vocab, llama_vocab_bos(vocab)),
+                                            eos: Self.tokenText(vocab, llama_vocab_eos(vocab)))
             return s.isEmpty ? nil : s
         } catch {
+            LocalEngineHooks.log("GGUF chat template not usable here: \(error)")
             return nil
         }
     }

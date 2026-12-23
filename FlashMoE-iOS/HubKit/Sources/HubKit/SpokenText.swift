@@ -88,6 +88,13 @@ public struct SpokenText: Sendable {
 }
 
 public enum Dictated {
+    /// How much of the first `n` characters is whole words: no word is cut in two.
+    public static func wholeWords(_ s: String, _ n: Int) -> Int {
+        let head = s.prefix(n)
+        guard let next = s.dropFirst(head.count).first, let last = head.last, !next.isWhitespace, !last.isWhitespace else { return head.count }
+        return head.lastIndex(where: \.isWhitespace).map { head.distance(from: head.startIndex, to: $0) + 1 } ?? 0
+    }
+
     public static func endsSentence(_ s: String) -> Bool {
         guard let c = s.last(where: { !"\"”’')]".contains($0) }) else { return false }
         return ".!?…".contains(c)

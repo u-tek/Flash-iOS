@@ -17,6 +17,8 @@ let package = Package(
         .package(url: "https://github.com/huggingface/swift-transformers", .upToNextMinor(from: "1.3.0")),
         // the version swift-transformers resolves; renders GGUF chat templates with tools
         .package(url: "https://github.com/huggingface/swift-jinja.git", from: "2.0.0"),
+        // the version swift-jinja resolves; keeps a tool's fields in order
+        .package(url: "https://github.com/apple/swift-collections.git", from: "1.0.0"),
     ],
     targets: [
         // llama.cpp's own Apple build (iOS, macOS slices), pinned to release b13361
@@ -35,6 +37,7 @@ let package = Package(
                 .product(name: "MLXOptimizers", package: "mlx-swift"),
                 .product(name: "Tokenizers", package: "swift-transformers"),
                 .product(name: "Jinja", package: "swift-jinja"),
+                .product(name: "OrderedCollections", package: "swift-collections"),
                 "llama",
             ],
             swiftSettings: [.swiftLanguageMode(.v5)]),

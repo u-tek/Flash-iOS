@@ -123,4 +123,14 @@ final class SpokenTextTests: XCTestCase {
         XCTAssertTrue(Dictated.sameWords("hello there", "Hello, there."))
         XCTAssertFalse(Dictated.sameWords("hello there", "Hello, there you."))
     }
+
+    func testNewerWordsStartAtAWord() {
+        let s = "near the station, somewhere"
+        XCTAssertEqual(Dictated.wholeWords(s, 22), 18)   // "somew|here"
+        XCTAssertEqual(Dictated.wholeWords(s, 17), 17)
+        XCTAssertEqual(Dictated.wholeWords(s, 18), 18)
+        XCTAssertEqual(Dictated.wholeWords(s, 99), s.count)
+        XCTAssertEqual(Dictated.wholeWords(s, 2), 0)
+        XCTAssertEqual(Dictated.wholeWords("", 0), 0)
+    }
 }
