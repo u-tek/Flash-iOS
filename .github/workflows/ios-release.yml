@@ -35,16 +35,59 @@ on:
         type: choice
         options: [standard, debug-memory]
         default: standard
+      signing_check:
+        description: Only find out what Apple's signing accepts (ci/signing_check.sh, a few minutes, uploads nothing)
+        type: boolean
+        default: false
 
 concurrency:
-  group: ios-release
+  group: ios-release${{ inputs.signing_check && '-check' || '' }}
   cancel-in-progress: false
 
 permissions:
   contents: write   # ad hoc builds are published as ota-N releases
 
 jobs:
+  signing:
+    if: inputs.signing_check
+    runs-on: xcode-27
+    timeout-minutes: 30
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      BASE_ID: io.github.utek.flashmoe
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools and key
+        run: |
+          x=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | grep -viE 'beta|release_candidate|_rc' | sort -V | tail -1)
+          if [ -n "$x" ]; then sudo xcode-select -s "$x"; fi
+          xcodebuild -version
+          brew install -q xcodegen >/dev/null 2>&1 &
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" -q install pyjwt cryptography
+          "$RUNNER_TEMP/venv/bin/python" ci/asc.py identify --base "$BASE_ID" --bundle "${{ vars.APP_BUNDLE_ID }}" --env-file "$GITHUB_ENV"
+          mkdir -p ~/.appstoreconnect/private_keys; chmod 700 ~/.appstoreconnect ~/.appstoreconnect/private_keys
+          key="$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          if grep -q "BEGIN PRIVATE KEY" <<<"$ASC_KEY_P8"; then printf '%s\n' "$ASC_KEY_P8" > "$key"
+          else printf '%s' "$ASC_KEY_P8" | base64 --decode > "$key"; fi
+          chmod 600 "$key"; echo "KEY_PATH=$key" >> "$GITHUB_ENV"
+          wait; xcodegen --version
+      - name: What the ids have
+        run: |
+          sed -i '' "s/group\.io\.github\.utek\.flashmoe</group.$BASE_ID.$TEAM_ID</" FlashMoE-iOS/Config/*.entitlements
+          for b in "$BUNDLE_ID" "$BUNDLE_ID.status"; do "$RUNNER_TEMP/venv/bin/python" ci/asc.py preflight --bundle-id "$b"; done
+      - name: Try to sign
+        run: bash ci/signing_check.sh
+      - name: Clean up key
+        if: always()
+        run: rm -rf ~/.appstoreconnect
+
   ready:
+    if: ${{ !inputs.signing_check }}
     runs-on: ubuntu-latest
     outputs:
       go: ${{ steps.go.outputs.go }}
