@@ -24,6 +24,8 @@ struct Conversation: Codable, Identifiable, Hashable {
     var pinned: Bool
     /// the project this chat belongs to, if any
     var projectId: UUID?
+    /// the widget this chat changes, if it's a widget's own chat
+    var widgetId: UUID?
 
     init(id: UUID = UUID(), title: String = "New chat", model: ModelRef? = nil, toolsEnabled: Bool = true, projectId: UUID? = nil) {
         self.id = id; self.title = title; self.createdAt = Date(); self.updatedAt = Date()
@@ -31,7 +33,7 @@ struct Conversation: Codable, Identifiable, Hashable {
         self.projectId = projectId
     }
 
-    enum CodingKeys: String, CodingKey { case id, title, createdAt, updatedAt, messages, model, systemPrompt, toolsEnabled, pinned, projectId }
+    enum CodingKeys: String, CodingKey { case id, title, createdAt, updatedAt, messages, model, systemPrompt, toolsEnabled, pinned, projectId, widgetId }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -45,6 +47,7 @@ struct Conversation: Codable, Identifiable, Hashable {
         toolsEnabled = try c.decodeIfPresent(Bool.self, forKey: .toolsEnabled) ?? true
         pinned = try c.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
         projectId = try c.decodeIfPresent(UUID.self, forKey: .projectId)
+        widgetId = try c.decodeIfPresent(UUID.self, forKey: .widgetId)
     }
 }
 

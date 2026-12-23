@@ -30,6 +30,7 @@ struct FlashMoEApp: App {
         PhotoIndexer.register()
         // shared with Siri/Shortcuts intents, which can run with no window
         let s = HubServices.shared
+        TalkIntent.talk = { HubServices.shared.router.pending = .voice }   // the Lock Screen's voice button
         if UIDemo.isOn { s.router.demoChat = UIDemo.seed(s.store) }   // screenshot mode (CI)
         _engine = State(initialValue: s.engine)
         _store = State(initialValue: s.store)
@@ -55,15 +56,17 @@ struct FlashMoEApp: App {
                 .task { await mcp.connectAll() }
                 .task { LiveStatus.shared.start() }
                 .task { ResearchCenter.shared.restore() }
+                .task { WidgetShelf.shared.start() }
                 .onOpenURL { url in
                     if url.isFileURL { router.incoming = FileImport.receive(url) }
-                    else { ShortcutRunner.handle(url) }
+                    else if !WidgetLinks.handle(url) { ShortcutRunner.handle(url) }
                 }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { store.flush() }
-            if phase == .active { RoutineScheduler.catchUp(); SourceWatcher.checkDue() }
+            if phase == .active { RoutineScheduler.catchUp(); SourceWatcher.checkDue(); WidgetShelf.shared.reload() }
             if phase == .background {
+                WidgetShelf.shared.leave()
                 RoutineScheduler.scheduleRefresh()
                 PhotoIndexer.scheduleOvernight()
             }

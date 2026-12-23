@@ -111,6 +111,16 @@ enum UIDemo {
         case "making":
             router.open(.create)
             LocalDiffusion.shared.demo(step: 5, of: 8, picture(1))
+        case "widgets", "widget":
+            let docs = widgets(changed: scene == "widget")
+            WidgetShelf.shared.demo(docs, widgetValues())
+            guard scene == "widget" else { router.open(.create); break }
+            for old in store.conversations where old.widgetId != nil { store.delete(old.id) }
+            var c = Conversation(title: docs[0].name, model: model)
+            c.widgetId = docs[0].id
+            c.messages = [.user("Make the countdown bigger and add the weather"), Message(role: .assistant, parts: [.text("Changed")], modelLabel: WidgetChat.label),
+                          .user("Add reminders"), Message(role: .assistant, parts: [.text("Changed")], modelLabel: WidgetChat.label)]
+            router.open(.chat(store.add(c)))
         case "browser": router.open(.browser)
         case "settings": router.open(.settings)
         case "models": router.open(.models)
@@ -188,6 +198,46 @@ enum UIDemo {
         j.finished = Date()
         return ResearchRun(job: j, budget: .night, model: model, chat: UUID(), overnight: true, watch: .init())
     }()
+
+    // MARK: widgets
+
+    /// One of each kind of thing a widget shows; `changed`: the first after a few changes.
+    @MainActor private static func widgets(changed: Bool) -> [WidgetDoc] {
+        let trip = Calendar.current.date(byAdding: .day, value: 12, to: Date()) ?? Date()
+        func doc(_ n: Int, _ name: String, _ items: [WidgetItem]) -> WidgetDoc {
+            WidgetDoc(id: UUID(uuidString: String(format: "5C1E0000-0000-4000-8000-%012d", 700 + n))!, name: name, items: items,
+                      changed: Date().addingTimeInterval(Double(-n) * 60))
+        }
+        var first = [WidgetItem(.event), WidgetItem(.countdown, label: "Kyoto", date: trip)]
+        if changed { first = [first[0], WidgetItem(.weather), WidgetItem(.countdown, label: "Kyoto", date: trip, big: true), WidgetItem(.reminders)] }
+        return [
+            doc(0, "Kyoto", first),
+            doc(1, "Flights", [WidgetItem(.web, label: "Flights to Osaka", url: "https://example.com/osaka")]),
+            doc(2, "Spending", [WidgetItem(.spending)]),
+            doc(3, "Report", [WidgetItem(.report)]),
+            doc(4, "Ask", [WidgetItem(.resume), WidgetItem(.ask)]),
+            doc(5, "Download", [WidgetItem(.download)]),
+            doc(6, "Your PC", [WidgetItem(.pc)]),
+            doc(7, "Before the trip", [WidgetItem(.list, rows: [WidgetRow(text: "Renew passport"), WidgetRow(text: "Book the train", done: true), WidgetRow(text: "Call Mum")])]),
+        ]
+    }
+
+    private static func widgetValues() -> [String: WidgetValue] {
+        let cal = Calendar.current, now = Date()
+        var dentist = cal.date(bySettingHour: 14, minute: 30, second: 0, of: now) ?? now
+        if dentist < now { dentist = dentist.addingTimeInterval(86_400) }
+        return [
+            "event": WidgetValue(rows: [WidgetRow(text: "Dentist", date: dentist, end: dentist.addingTimeInterval(3600))]),
+            "weather:": WidgetValue(text: "14°", title: "Sydney", detail: "Dry until 5 pm", symbol: "cloud"),
+            "reminders:": WidgetValue(rows: [WidgetRow(text: "Renew passport"), WidgetRow(text: "Book the train"), WidgetRow(text: "Call Mum", done: true)]),
+            "web:https://example.com/osaka|": WidgetValue(text: "$612", detail: "was $740", values: [728, 735, 712, 716, 690, 694, 662, 612]),
+            "spending": WidgetValue(text: "$4.20", title: "December", detail: "$10 limit"),
+            "report": WidgetValue(text: "Ready at 6:40", title: "Which heat pump suits a 1930s house?", detail: "14 sources", dot: "green"),
+            "resume": WidgetValue(title: "Three days in Kyoto"),
+            "download": WidgetValue(text: "62%", title: "Bonsai 2 9B", detail: "2.0 of 3.2 GB", fraction: 0.62),
+            "pc": WidgetValue(text: "6", suffix: "min", title: "Claude Code", detail: "Your PC", dot: "blue"),
+        ]
+    }
 
     /// A chat whose reply is on its way.
     private static func inProgress(_ scene: String) -> Conversation {

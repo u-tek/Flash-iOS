@@ -7,7 +7,11 @@ import WidgetKit
 
 @main
 struct StatusWidgets: WidgetBundle {
-    var body: some Widget { HubStatusActivity() }
+    var body: some Widget {
+        HubStatusActivity()
+        HubWidget()
+        VoiceControl()
+    }
 }
 
 struct HubStatusActivity: Widget {

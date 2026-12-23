@@ -105,6 +105,7 @@ extension ToolRegistry {
             (["list_files", "read_file", "write_file", "edit_file", "delete_file"], ["file", "workspace", "folder", "document", "save", ".md", ".txt", ".py", ".csv", ".json", "write it", "edit"]),
             (["run_javascript"], ["javascript", " js ", "node"]),
             (["search_photos"], ["photo", "screenshot", "picture", "receipt", "ticket", "password", "code", "find"]),
+            (["widget_"], ["widget", "home screen", "lock screen"]),
             (["generate_image"], ["image", "picture", "photo", "draw", "logo", "illustrat", "poster", "wallpaper", "icon"]),
             (["run_shortcut"], ["shortcut", "light", "lamp", "music", "play ", "message", "text ", "home", "thermostat", "timer", "alarm", "focus"]),
         ]

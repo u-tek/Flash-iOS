@@ -32,6 +32,9 @@ struct HubChatView: View {
     private var conversation: Conversation? { store.conversation(conversationId) }
     private var isActive: Bool { runner.activeConversation == conversationId || UIDemo.isStreaming(conversationId) }
 
+    /// the widget this chat changes (WidgetChatFrame)
+    private var widget: UUID? { WidgetShelf.shared.doc(conversation?.widgetId)?.id }
+
     private var modelLabel: String { providers.label(conversation?.model ?? providers.resolvedDefault()) }
 
     /// Words of the reply have started to arrive.
@@ -66,7 +69,9 @@ struct HubChatView: View {
     var body: some View {
         let msgs = conversation?.messages ?? []
         Group {
-            if msgs.isEmpty {
+            if msgs.isEmpty, widget != nil {
+                Color.clear
+            } else if msgs.isEmpty {
                 EmptyChatView(onSuggestion: { ask.text = $0; stage.putCursorIn() })
             } else {
                 TurnsScroll(turns: ChatTurn.split(msgs), running: isActive, question: { msgs[$0.range.lowerBound].text },
@@ -77,18 +82,21 @@ struct HubChatView: View {
                 .onChange(of: shownSources(msgs), initial: true) { _, s in ask.sources = s }
             }
         }
+        .modifier(WidgetChatFrame(widget: widget, chat: conversationId))
         .screenBackground()
         .navigationTitle(conversation?.title ?? "Chat")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .principal) {
-                // the model, with a dot in the colour of what it's doing; tap to change it
-                ModelTitle(label: modelLabel, color: light == .rest ? Theme.Glows.ready.a : light.glow(rest: Theme.Glows.ready).a) {
-                    showModelPicker = true
+            if widget == nil {   // a widget's chat has the widget's name
+                ToolbarItem(placement: .principal) {
+                    // the model, with a dot in the colour of what it's doing; tap to change it
+                    ModelTitle(label: modelLabel, color: light == .rest ? Theme.Glows.ready.a : light.glow(rest: Theme.Glows.ready).a) {
+                        showModelPicker = true
+                    }
+                    .padding(.trailing, ask.column)   // over the text, not over the sources beside it
                 }
-                .padding(.trailing, ask.column)   // over the text, not over the sources beside it
+                .sharedBackgroundVisibility(.hidden)   // the pill has its own glass
             }
-            .sharedBackgroundVisibility(.hidden)   // the pill has its own glass
             if !isActive, let r = msgs.last(where: { $0.research != nil }) {
                 ToolbarItem(placement: .topBarTrailing) {
                     ShareLink(item: r.text, subject: Text(conversation?.title ?? "Report")) { Image(systemName: "square.and.arrow.up") }
@@ -120,18 +128,22 @@ struct HubChatView: View {
             if let c = runner.approvalRequest { Text("\(c.name)\n\(c.argumentsJSON)") }
         }
         .task { await providers.refreshLocalModels() }
-        .onAppear { fillAskBox(); Tonight.shared.seen(chat: conversationId) }
+        .onAppear {
+            fillAskBox()
+            Tonight.shared.seen(chat: conversationId)
+            if WidgetShelf.shared.talks == conversationId { WidgetShelf.shared.talks = nil; voiceMode = true }
+        }
     }
 
     /// What the ask box does on this page.
     private func fillAskBox() {
         ask.configure { a in
             if a.version == 0 { a.mode = .chat }
-            a.modes = [.chat, .research, .image]
-            a.placeholder = (conversation?.messages.isEmpty ?? true) ? nil : "Ask a follow-up"
+            a.modes = widget == nil ? [.chat, .research, .image] : [.chat]
+            a.placeholder = widget != nil ? "Change anything" : (conversation?.messages.isEmpty ?? true) ? nil : "Ask a follow-up"
             a.attachments += router.takeAttachments(for: conversationId)
-            a.actionsTitle = "This chat"
-            a.actions = { chatActions }
+            a.actionsTitle = widget == nil ? "This chat" : "This widget"
+            a.actions = { widget == nil ? chatActions : widgetActions }
             a.light = { light }
             a.isRunning = { isActive }
             a.canSend = { !runner.isRunning }
@@ -233,7 +245,7 @@ struct HubChatView: View {
         let text = ask.text, atts = ask.attachments, mode = ask.mode
         ask.text = ""
         ask.attachments = []
-        ask.placeholder = "Ask a follow-up"
+        ask.placeholder = widget == nil ? "Ask a follow-up" : "Change anything"
         stage.takeCursorOut()
         stage.sent()
         router.lastInteraction = Date()
@@ -251,6 +263,16 @@ struct HubChatView: View {
         case .chat, .search:
             runner.send(text, attachments: atts, in: conversationId)
         }
+    }
+
+    /// "This widget" in the + menu.
+    private var widgetActions: [ComposerAction] {
+        [ComposerAction(title: ModelTitle.short(modelLabel), symbol: "cpu", kind: .button({ showModelPicker = true })),
+         ComposerAction(title: "Delete widget", symbol: "trash", kind: .button({
+             guard let widget else { return }
+             if !router.path.isEmpty { router.path.removeLast() }
+             WidgetShelf.shared.delete(widget)
+         }))]
     }
 
     /// "This chat" in the + menu.

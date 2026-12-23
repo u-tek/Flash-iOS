@@ -1,0 +1,297 @@
+/*
+ * WidgetViews.swift — widgets in the app: Create's Pictures / Widgets switch, the page of
+ * live previews, and what a widget's chat adds to a chat (the widget on top, changes to tap
+ * above the ask box). The widgets themselves are drawn by Shared/WidgetCanvas.
+ */
+
+import SwiftUI
+import HubKit
+
+// MARK: - Create
+
+/// Create: pictures or widgets.
+struct CreateView: View {
+    @State private var shelf = WidgetShelf.shared
+
+    var body: some View {
+        VStack(spacing: 0) {
+            SideSwitch(names: ["Pictures", "Widgets"], selected: Binding(get: { shelf.showsWidgets ? 1 : 0 }, set: { shelf.showsWidgets = $0 == 1 }))
+                .frame(maxWidth: 420)
+                .padding(.horizontal, Theme.Space.page)
+                .padding(.top, Theme.Space.xs)
+                .padding(.bottom, Theme.Space.l)
+            if shelf.showsWidgets { WidgetsPage() } else { ImageStudioView() }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .screenBackground()
+        .navigationTitle("Create")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Two or three names in a capsule, one of them chosen.
+struct SideSwitch: View {
+    let names: [String]
+    @Binding var selected: Int
+    @Namespace private var space
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(Array(names.enumerated()), id: \.offset) { k, name in
+                Button { withAnimation(Theme.Motion.quick) { selected = k } } label: {
+                    Text(name)
+                        .font(Theme.Typography.line.weight(selected == k ? .semibold : .regular))
+                        .foregroundStyle(selected == k ? Theme.Palette.text : Theme.Palette.textSecondary)
+                        .frame(maxWidth: .infinity, minHeight: 38)
+                        .background {
+                            if selected == k { Capsule().fill(Theme.Palette.selected).matchedGeometryEffect(id: "chosen", in: space) }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected == k ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .background(Theme.Palette.surface, in: Capsule())
+    }
+}
+
+/// Every widget as it looks now; tap one to change it.
+struct WidgetsPage: View {
+    @Environment(AppRouter.self) private var router
+    @Environment(ConversationStore.self) private var store
+    @Environment(ChatRunner.self) private var runner
+    @State private var shelf = WidgetShelf.shared
+    @State private var ask = AskStage.shared.model(for: .create)
+    @State private var stage = AskStage.shared
+    @State private var width: CGFloat = 0
+
+    private let gap: CGFloat = 12
+
+    var body: some View {
+        // a small one is one column wide, the others two
+        let columns = width > 620 ? 4 : 2
+        let unit = (width - gap * CGFloat(columns - 1)) / CGFloat(columns)
+        ScrollView {
+            VStack(alignment: .leading, spacing: gap) {
+                if unit > 40 {
+                    ForEach(rows(columns), id: \.first?.id) { row in
+                        HStack(alignment: .top, spacing: gap) {
+                            ForEach(row) { d in card(d, width: d.shownSize == .small ? unit : unit * 2 + gap) }
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .padding(.horizontal, Theme.Space.page)
+            .padding(.bottom, Theme.Space.l)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .roomForAskBox()
+        .onAppear { shelf.reload(); fillAskBox() }
+    }
+
+    private func card(_ d: WidgetDoc, width: CGFloat) -> some View {
+        Button { open(d.id) } label: {
+            WidgetPreview(doc: d, width: width).contentShape(RoundedRectangle(cornerRadius: WidgetLook.radius, style: .continuous))
+        }
+        .buttonStyle(.press)
+        .accessibilityLabel(d.name)
+        .contextMenu {
+            Button("Change", systemImage: "pencil") { open(d.id) }
+            Button("Delete", systemImage: "trash", role: .destructive) { withAnimation(Theme.Motion.quick) { shelf.delete(d.id) } }
+        }
+    }
+
+    /// Packed into rows: a small one fills a gap further up.
+    private func rows(_ columns: Int) -> [[WidgetDoc]] {
+        var left = shelf.shown, out: [[WidgetDoc]] = []
+        while !left.isEmpty {
+            var row: [WidgetDoc] = [], room = columns
+            while room > 0, let k = left.firstIndex(where: { ($0.shownSize == .small ? 1 : 2) <= room }) {
+                let d = left.remove(at: k)
+                room -= d.shownSize == .small ? 1 : 2
+                row.append(d)
+            }
+            out.append(row)
+        }
+        return out
+    }
+
+    private func open(_ id: UUID) {
+        stage.takeCursorOut()
+        router.push(.chat(shelf.chat(for: id)))
+    }
+
+    private func fillAskBox() {
+        ask.configure { a in
+            a.modes = [.chat]
+            a.mode = .chat
+            a.placeholder = "Describe a widget"
+            a.attachments = []
+            a.allowsAttachments = false
+            a.photosOnly = false
+            a.actions = { [] }
+            a.light = { .rest }
+            a.isRunning = { false }
+            a.canSend = { !runner.isRunning }
+            a.onSend = {
+                let text = ask.text
+                ask.text = ""
+                stage.takeCursorOut()
+                stage.sent()
+                let chat = shelf.chat(for: shelf.create())
+                router.push(.chat(chat))
+                runner.send(text, attachments: [], in: chat)
+            }
+            a.onStop = {}
+            a.onTyping = { _ in }
+            a.onVoice = {
+                stage.takeCursorOut()
+                let chat = shelf.chat(for: shelf.create())
+                shelf.talks = chat
+                router.push(.chat(chat))
+            }
+        }
+    }
+}
+
+// MARK: - a preview
+
+/// A widget as it is on the Home Screen, scaled to the width there is.
+struct WidgetPreview: View {
+    let doc: WidgetDoc
+    let width: CGFloat
+    /// its parts can be tapped
+    var live = false
+    @State private var shelf = WidgetShelf.shared
+    @Environment(\.colorScheme) private var scheme
+
+    /// The sizes on most iPhones.
+    static func natural(_ s: WidgetSize) -> CGSize {
+        switch s {
+        case .small: return CGSize(width: 158, height: 158)
+        case .medium: return CGSize(width: 338, height: 158)
+        case .large: return CGSize(width: 338, height: 354)
+        }
+    }
+
+    var body: some View {
+        let size = doc.shownSize, n = Self.natural(size), k = width / n.width
+        let shape = RoundedRectangle(cornerRadius: WidgetLook.radius, style: .continuous)
+        ZStack {
+            WidgetBackdrop(doc: doc)
+            WidgetCanvas(doc: doc, values: shelf.values, size: size, live: live)
+                .dynamicTypeSize(.large)
+        }
+        .frame(width: n.width, height: n.height)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(scheme == .dark ? Theme.Palette.hairlineStrong : Theme.Palette.hairline))
+        .scaleEffect(k, anchor: .topLeading)
+        .frame(width: n.width * k, height: n.height * k, alignment: .topLeading)
+        .environment(\.openURL, OpenURLAction { WidgetLinks.handle($0) ? .handled : .systemAction })
+    }
+}
+
+// MARK: - in a chat
+
+extension EnvironmentValues {
+    /// this is a widget's own chat: the widget is on top already
+    @Entry var isWidgetChat = false
+}
+
+/// What a widget's chat adds: the widget on top and changes to tap above the ask box.
+struct WidgetChatFrame: ViewModifier {
+    /// nil in every other chat
+    let widget: UUID?
+    let chat: UUID
+    @Environment(ConversationStore.self) private var store
+    @Environment(ChatRunner.self) private var runner
+    @State private var shelf = WidgetShelf.shared
+    @State private var stage = AskStage.shared
+    @State private var room = CGSize.zero
+    @State private var busy = false
+
+    func body(content: Content) -> some View {
+        if let d = shelf.doc(widget) {
+            let chips = runner.activeConversation == chat ? [] : WidgetSuggestion.all(for: d)
+            content
+                .environment(\.isWidgetChat, true)
+                .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: chips.isEmpty ? 0 : 56).allowsHitTesting(false) }
+                .safeAreaInset(edge: .top, spacing: 0) { if !d.items.isEmpty { pinned(d) } }
+                .overlay(alignment: .bottom) { if !chips.isEmpty { row(chips).padding(.bottom, stage.height + Theme.Space.s) } }
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { room = $0 }
+                .onAppear { shelf.reload() }
+        } else {
+            content
+        }
+    }
+
+    /// As wide as there's room for, and never more than half the page.
+    private func pinned(_ d: WidgetDoc) -> some View {
+        let n = WidgetPreview.natural(d.shownSize)
+        let k = min(1.12, max(120, room.width - Theme.Space.page * 2) / n.width, max(150, room.height * 0.5) / n.height)
+        return WidgetPreview(doc: d, width: n.width * k, live: true)
+            .animation(Theme.Motion.pane, value: d)
+            .padding(.horizontal, Theme.Space.page)
+            .padding(.top, Theme.Space.xs)
+            .padding(.bottom, Theme.Space.l)
+            .frame(maxWidth: .infinity, alignment: room.width > 620 ? .center : .leading)
+            .background {
+                LinearGradient(stops: [.init(color: Theme.Palette.background, location: 0), .init(color: Theme.Palette.background, location: 0.93),
+                                       .init(color: Theme.Palette.background.opacity(0), location: 1)], startPoint: .top, endPoint: .bottom)
+                    .ignoresSafeArea(edges: .top)
+                    .allowsHitTesting(false)
+            }
+    }
+
+    private func row(_ chips: [WidgetSuggestion]) -> some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: Theme.Space.s + 2) {
+                ForEach(chips) { c in
+                    Button { apply(c) } label: {
+                        Text(c.title).font(Theme.Typography.line.weight(.medium)).foregroundStyle(Theme.Palette.text).lineLimit(1)
+                            .padding(.horizontal, Theme.Space.xl)
+                            .frame(height: 42)
+                            .glassEffect(.regular.interactive(), in: Capsule())
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, Theme.Space.page)
+        }
+        .scrollIndicators(.hidden)
+        .scrollClipDisabled()
+        .disabled(busy)
+    }
+
+    private func apply(_ s: WidgetSuggestion) {
+        guard !runner.isRunning else { return }
+        busy = true
+        Task { await WidgetChat.apply(s, in: chat, store); busy = false }
+    }
+}
+
+/// `widget_edit` in a reply: a status line, and in any other chat the widget it made.
+struct WidgetEditView: View {
+    let result: ToolResult
+    @Environment(\.isWidgetChat) private var own
+    @Environment(AppRouter.self) private var router
+    @State private var shelf = WidgetShelf.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.m) {
+            StatusLine(text: "Changed", color: Theme.Palette.good)
+            if !own, let d = shelf.shown.first(where: { result.content.hasPrefix("\(WidgetEditTool.changed) Now: “\($0.name)”") }) {
+                Button { router.push(.chat(shelf.chat(for: d.id))) } label: {
+                    WidgetPreview(doc: d, width: d.shownSize == .small ? 158 : 300)
+                }
+                .buttonStyle(.press)
+                .accessibilityLabel(d.name)
+            }
+        }
+    }
+}

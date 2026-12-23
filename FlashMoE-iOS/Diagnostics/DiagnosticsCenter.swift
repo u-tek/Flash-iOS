@@ -602,6 +602,9 @@ final class DiagnosticsCenter: @unchecked Sendable {
             r.append("\(key): \(signing.signedEntitlements[key] ?? "ABSENT")")
         }
         let others = signing.signedEntitlements.keys.filter { !SigningInfo.memoryKeys.contains($0) }.sorted()
+        r.append("widgets: \(WidgetStorage.route); " + (WidgetStorage.load(WidgetSeen.self, .seen).map {
+            "the extension ran \(iso.string(from: $0.date)) through \($0.via), sizes \($0.families.joined(separator: " "))"
+        } ?? "nothing from the extension here yet"))
         r.append("other entitlements: " + others.map { "\($0)=\(signing.signedEntitlements[$0] ?? "")" }.joined(separator: "; "))
         if let name = signing.profileName {
             r.append("embedded profile: \(name)  expires \(signing.profileExpires.map { iso.string(from: $0) } ?? "?")  devices \(signing.profileDeviceCount ?? 0)")

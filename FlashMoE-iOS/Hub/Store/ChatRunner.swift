@@ -37,7 +37,7 @@ final class ChatRunner {
         guard !trimmed.isEmpty || !attachments.isEmpty else { return }
         store.update(convId) { c in
             c.messages.append(.user(trimmed, attachments: attachments))
-            if c.messages.count == 1 {
+            if c.messages.count == 1, c.widgetId == nil {
                 let t = trimmed.isEmpty ? (attachments.first?.displayName ?? "Attachment") : trimmed
                 c.title = TitleMaker.plainTitle(t)
             }
@@ -187,7 +187,9 @@ final class ChatRunner {
                 // drop an empty trailing assistant message left by a cancel
                 if let last = c.messages.last, last.role == .assistant, last.parts.isEmpty, last.error == nil { c.messages.removeLast() }
             }
-            if !Task.isCancelled {
+            if conv.widgetId != nil {
+                if !Task.isCancelled { await WidgetChat.replied(convId, self.store) }
+            } else if !Task.isCancelled {
                 TitleMaker.titleIfNeeded(convId, store: self.store, provider: resolved.provider, model: ref.model)
             }
             self.store.flush()
@@ -217,6 +219,9 @@ final class ChatRunner {
                                   reasoning: HubSettings.reasoning)
         request.nativeWebSearch = conv.toolsEnabled && agentTools.isEmpty && resolved.supportsTools
             && UserDefaults.standard.bool(forKey: "hub.nativeSearch")
+        if conv.widgetId != nil {
+            WidgetChat.shape(conv, &request, &agentTools, canCall: resolved.supportsTools, onPhone: isOnPhone(resolved.provider))
+        }
         return (request, agentTools)
     }
 

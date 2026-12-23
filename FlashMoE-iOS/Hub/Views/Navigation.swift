@@ -39,7 +39,7 @@ struct PageView: View {
         case .library:
             ChatListView(zoom: zoom, onOpen: { router.pushFromRow($0) })
         case .create:
-            ImageStudioView()
+            CreateView()   // pictures or widgets
         case .browser:
             BrowserView(onAsk: ask)
                 .navigationTitle("Browser")

@@ -9,5 +9,10 @@
 	<!-- Development / ad hoc only: not allowed in App Store distribution. -->
 	<key>com.apple.developer.kernel.increased-debugging-memory-limit</key>
 	<true/>
+	<!-- Shared with the widget extension. Sideloading programs make a group of their own: WidgetStorage finds it. -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.io.github.utek.flashmoe</string>
+	</array>
 </dict>
 </plist>

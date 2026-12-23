@@ -153,6 +153,9 @@ jobs:
           # nested code first (the Live Activity extension, frameworks), then the app
           find "$app" -depth -mindepth 1 \( -name "*.framework" -o -name "*.dylib" -o -name "*.appex" \) -print0 \
             | xargs -0 -I{} codesign --force --sign - {} || true
+          # the widgets share an App Group with the app
+          codesign --force --sign - --entitlements FlashMoE-iOS/Config/FlashMoEStatus.entitlements \
+            --generate-entitlement-der "$app/PlugIns/FlashMoEStatus.appex"
           codesign --force --sign - --entitlements "FlashMoE-iOS/${{ steps.cfg.outputs.entfile }}" \
             --generate-entitlement-der "$app"
           codesign -d --entitlements :- "$app" 2>/dev/null | plutil -p -
