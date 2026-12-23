@@ -25,7 +25,7 @@ while read -r repo file extra; do
   fi
   echo "CHECK == $repo ${file#-} ($(du -sh "$M" | cut -f1 | tr -d ' '))"
   TEST_RUNNER_LOCAL_PICK=$path TEST_RUNNER_LOCAL_PICK_MMPROJ=$mmproj TEST_RUNNER_LOCAL_PICK_SEES=$sees TEST_RUNNER_LOCAL_PICK_HELPER=$helper \
-    xcodebuild test-without-building "${common[@]}" -only-testing:LocalEnginesTests/PickTests 2>&1 \
+    xcodebuild test-without-building "${common[@]}" -only-testing:LocalEnginesTests/PickTests -only-testing:LocalEnginesTests/ChatTemplateTests 2>&1 \
     | grep -E "CHECK |error:|Test Case|Executed|\*\* TEST" | grep -v "^\s*$" | tail -30
   [ "${PIPESTATUS[0]}" = 0 ] || { echo "::error::$repo didn't pass"; bad=1; }
 done <<< "$PICKS"
