@@ -5,7 +5,8 @@
 // Group, so the groups are looked up at run time: the ones in the signing profile, "group."
 // and the app's id, AltStore's, then the one in the project. Everything is written to every
 // group that opens, and read from the newest copy. If no group opens, the small files go
-// through the keychain. Each side also keeps a copy of its own.
+// through the keychain: that's how TestFlight builds share (ios-release.yml), because the key
+// CI signs with can't put a group on the widgets' id. Each side also keeps a copy of its own.
 
 import Foundation
 import HubKit
@@ -70,8 +71,12 @@ enum WidgetStorage {
         return dir
     }()
 
-    /// Keychain groups both sides may have: the profile's, a "TEAM.*" one filled in.
+    /// The keychain group CI signed both sides with; TestFlight apps carry no profile to read it from.
+    private static let signedKeychainGroup = Bundle.main.object(forInfoDictionaryKey: "WidgetKeychainGroup") as? String
+
+    /// Keychain groups both sides may have: the one named above, or the profile's, a "TEAM.*" one filled in.
     private static let keychainGroups: [String] = {
+        if let g = signedKeychainGroup { return [g] }
         let all = (profileEntitlements["keychain-access-groups"] as? [String] ?? []).flatMap { g -> [String] in
             guard g.hasSuffix("*") else { return [g] }
             let team = String(g.dropLast())
@@ -82,7 +87,7 @@ enum WidgetStorage {
 
     /// For the report: "group group.x", "keychain", "nothing shared".
     static var route: String {
-        if let g = shared.first { return "group \(g.group)" }
+        if signedKeychainGroup == nil, let g = shared.first { return "group \(g.group)" }
         return keychainGroups.isEmpty ? "nothing shared" : "keychain"
     }
 
@@ -97,7 +102,7 @@ enum WidgetStorage {
             // readable while the phone is locked: widgets draw then too
             try? d.write(to: dir.appendingPathComponent("\(file.rawValue).json"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         }
-        if shared.isEmpty, d.count < 200_000 { keychainWrite(d, file) }
+        if usesKeychain, d.count < 200_000 { keychainWrite(d, file) }
     }
 
     static func load<T: Decodable>(_ type: T.Type, _ file: File) -> T? {
@@ -108,7 +113,7 @@ enum WidgetStorage {
             let when = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
             copies.append((when ?? .distantPast, d))
         }
-        if shared.isEmpty { copies += keychainRead(file) }
+        if usesKeychain { copies += keychainRead(file) }
         for (_, d) in copies.sorted(by: { $0.0 > $1.0 }) {
             if let v = try? decoder.decode(type, from: d) { return v }
         }
@@ -116,6 +121,8 @@ enum WidgetStorage {
     }
 
     // MARK: keychain
+
+    private static let usesKeychain = shared.isEmpty || signedKeychainGroup != nil
 
     private static func query(_ file: File, _ group: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "flashmoe.widgets",

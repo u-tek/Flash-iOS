@@ -74,6 +74,8 @@ try() {
     rm -rf x; mkdir x; unzip -q "$w/$n"/*.ipa -d x
     for p in x/Payload/FlashMoE.app x/Payload/FlashMoE.app/PlugIns/FlashMoEStatus.appex; do
       security cms -D -i "$p/embedded.mobileprovision" > profile.plist 2>/dev/null
+      codesign -d --entitlements - --xml "$p" > signed.plist 2>/dev/null
+      echo "  $(basename "$p") is signed with: $(grep -o '<key>[^<]*' signed.plist | sed 's/<key>//; s/.*\.//' | tr '\n' ' '), keychain groups: $(plutil -extract keychain-access-groups json -o - signed.plist 2>/dev/null | sed "s/$TEAM_ID/TEAM/g")"
       echo "  $(basename "$p") profile allows: $(/usr/libexec/PlistBuddy -x -c 'Print :Entitlements' profile.plist | grep -o '<key>[^<]*' | sed 's/<key>//; s/.*\.//' | tr '\n' ' ')"
     done
   else
@@ -82,7 +84,14 @@ try() {
   fi
   return 0
 }
-try as-it-is "" ""
-try widgets-without-the-group "" "$G"
-try app-without-extended-addressing "$V" ""
-try app-without-extended-addressing-widgets-without-the-group "$V" "$G"
+if [ "${1:-}" = all ]; then
+  # 23 Dec 2026: Apple refuses the first and third (an API key can't put an App Group on the
+  # widgets' id) and signs the other two
+  try as-it-is "" ""
+  try widgets-without-the-group "" "$G"
+  try app-without-extended-addressing "$V" ""
+  try app-without-extended-addressing-widgets-without-the-group "$V" "$G"
+fi
+# what ios-release.yml does
+(cd "$root" && bash ci/keychain_sharing.sh entitlements)
+try shared-through-the-keychain "" ""

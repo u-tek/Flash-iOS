@@ -35,6 +35,10 @@ on:
         type: choice
         options: [standard, debug-memory]
         default: standard
+      archive_from:
+        description: Sign and upload the app that this earlier run built (its run id), instead of building again
+        type: string
+        default: ''
       signing_check:
         description: Only find out what Apple's signing accepts (ci/signing_check.sh, a few minutes, uploads nothing)
         type: boolean
@@ -150,6 +154,7 @@ jobs:
           # above the sideloaded builds' numbers, so it always counts as newer
           build="$((GITHUB_RUN_NUMBER + 1000)).${GITHUB_RUN_ATTEMPT}"
           for v in channel ent entfile build; do echo "$v=${!v}" >> "$GITHUB_OUTPUT"; done
+          echo "BUILD_NO=$build" >> "$GITHUB_ENV"
           echo "channel=$channel entitlements=$ent build=$build"
           missing=""
           for s in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8; do [[ -n "${!s}" ]] || missing="$missing $s"; done
@@ -168,9 +173,10 @@ jobs:
       - name: Team and bundle id
         run: python ci/asc.py identify --base "$BASE_ID" --bundle "${{ vars.APP_BUNDLE_ID }}" --env-file "$GITHUB_ENV"
 
-      - name: App Group
-        # the widgets' shared storage: the group iloader registered on this team (ids are unique across all teams)
-        run: sed -i '' "s/group\.io\.github\.utek\.flashmoe</group.$BASE_ID.$TEAM_ID</" FlashMoE-iOS/Config/*.entitlements
+      - name: How the widgets share with the app
+        # An App Store Connect key can't put an App Group on an id, so Apple refuses the widgets'
+        # profile. A keychain group needs no such thing (Shared/WidgetStorage.swift reads its name).
+        run: bash ci/keychain_sharing.sh entitlements
 
       - name: App Store Connect preflight
         run: |
@@ -188,10 +194,12 @@ jobs:
           x=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | grep -viE 'beta|release_candidate|_rc' | sort -V | tail -1)
           if [ -n "$x" ]; then sudo xcode-select -s "$x"; fi
           # Xcode 27 ships the Metal compiler as a separate download
-          xcodebuild -downloadComponent MetalToolchain || true
           xcodebuild -version
-          xcrun --sdk iphoneos --show-sdk-path || xcodebuild -downloadPlatform iOS
-          brew install xcodegen
+          if [[ -z "${{ inputs.archive_from }}" ]]; then
+            xcodebuild -downloadComponent MetalToolchain || true
+            xcrun --sdk iphoneos --show-sdk-path || xcodebuild -downloadPlatform iOS
+            brew install xcodegen
+          fi
           mkdir -p ~/.appstoreconnect/private_keys
           key="$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
           if grep -q "BEGIN PRIVATE KEY" <<<"$ASC_KEY_P8"; then
@@ -202,14 +210,28 @@ jobs:
           chmod 600 "$key"
           echo "KEY_PATH=$key" >> "$GITHUB_ENV"
 
+      - uses: actions/download-artifact@v4
+        if: ${{ inputs.archive_from }}
+        with: { name: archive, path: "${{ runner.temp }}", run-id: "${{ inputs.archive_from }}", github-token: "${{ github.token }}" }
+      - name: Use the app built earlier
+        if: ${{ inputs.archive_from }}
+        run: |
+          export PW=$(printf %s "$ASC_KEY_P8" | shasum -a 256 | cut -d' ' -f1)
+          openssl enc -d -aes-256-cbc -pbkdf2 -pass env:PW -in "$RUNNER_TEMP/archive.enc" | tar -C "$RUNNER_TEMP" -xzf -
+          mkdir -p "$RUNNER_TEMP/logs"
+          echo "BUILD_NO=$(/usr/libexec/PlistBuddy -c 'Print :ApplicationProperties:CFBundleVersion' "$RUNNER_TEMP/FlashMoE.xcarchive/Info.plist")" >> "$GITHUB_ENV"
+
       - name: ComfyUI web app
+        if: ${{ !inputs.archive_from }}
         run: bash tools/comfy/fetch_frontend.sh FlashMoE-iOS/ComfyUIWeb
 
       - name: Generate project
+        if: ${{ !inputs.archive_from }}
         working-directory: FlashMoE-iOS
         run: xcodegen generate
 
       - name: Archive (unsigned)
+        if: ${{ !inputs.archive_from }}
         working-directory: FlashMoE-iOS
         run: |
           mkdir -p "$RUNNER_TEMP/logs"
@@ -225,13 +247,24 @@ jobs:
           tail -15 "$RUNNER_TEMP/logs/archive.log"
           exit $rc
 
+      # Locked with the signing key, because anyone can download a public repo's files
+      - name: Keep the built app for a day
+        if: ${{ !inputs.archive_from }}
+        run: |
+          export PW=$(printf %s "$ASC_KEY_P8" | shasum -a 256 | cut -d' ' -f1)
+          tar -C "$RUNNER_TEMP" -cf - FlashMoE.xcarchive | gzip -1 | openssl enc -aes-256-cbc -pbkdf2 -pass env:PW -out "$RUNNER_TEMP/archive.enc"
+          ls -lh "$RUNNER_TEMP/archive.enc" | awk '{print $5}'
+      - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.archive_from }}
+        with: { name: archive, path: "${{ runner.temp }}/archive.enc", retention-days: 1, compression-level: 0 }
+
       - name: Embed entitlements (ad hoc signature) so export keeps them
         run: |
           app="$RUNNER_TEMP/FlashMoE.xcarchive/Products/Applications/FlashMoE.app"
+          bash ci/keychain_sharing.sh app "$app"
           # nested code first (the Live Activity extension, frameworks), then the app
           find "$app" -depth -mindepth 1 \( -name "*.framework" -o -name "*.dylib" -o -name "*.appex" \) -print0 \
             | xargs -0 -I{} codesign --force --sign - {} || true
-          # the widgets share an App Group with the app
           codesign --force --sign - --entitlements FlashMoE-iOS/Config/FlashMoEStatus.entitlements \
             --generate-entitlement-der "$app/PlugIns/FlashMoEStatus.appex"
           codesign --force --sign - --entitlements "FlashMoE-iOS/${{ steps.cfg.outputs.entfile }}" \
@@ -257,21 +290,17 @@ jobs:
           </plist>
           PLIST
           set +e
-          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/FlashMoE.xcarchive" \
-            -exportPath "$RUNNER_TEMP/export" -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
-            -allowProvisioningUpdates -authenticationKeyPath "$KEY_PATH" \
-            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
-            > "$RUNNER_TEMP/logs/export.log" 2>&1
-          rc=$?
-          set -e
-          grep -v -i -E "@|udid" "$RUNNER_TEMP/logs/export.log" | tail -40
-          if [ $rc -ne 0 ]; then
-            # Distribution logs explain signing failures; show only error lines.
-            for f in $(grep -o '/[^ ]*\.xcdistributionlogs' "$RUNNER_TEMP/logs/export.log" | sort -u); do
-              grep -h -i -E "error|fail|entitlement|capabilit|profile" "$f"/*.log 2>/dev/null \
-                | grep -v -i -E "@|udid" | sort -u | head -60
-            done
-          fi
+          for attempt in 1 2 3; do
+            xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/FlashMoE.xcarchive" \
+              -exportPath "$RUNNER_TEMP/export" -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+              -allowProvisioningUpdates -authenticationKeyPath "$KEY_PATH" \
+              -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+              > "$RUNNER_TEMP/logs/export.log" 2>&1
+            rc=$?
+            [ $rc -eq 0 ] && { echo "signed (attempt $attempt)"; break; }
+            echo "attempt $attempt failed ($rc)"; python3 ci/export_errors.py "$RUNNER_TEMP/logs/export.log"
+            sleep $((attempt * 15))
+          done
           exit $rc
 
       - name: Verify entitlements in the signed IPA
@@ -288,7 +317,7 @@ jobs:
           keys="increased-memory-limit extended-virtual-addressing"
           if [[ "${{ steps.cfg.outputs.ent }}" == debug-memory ]]; then keys="$keys increased-debugging-memory-limit"; fi
           {
-            echo "### Entitlements check (${{ steps.cfg.outputs.channel }}, build ${{ steps.cfg.outputs.build }})"
+            echo "### Entitlements check (${{ steps.cfg.outputs.channel }}, build $BUILD_NO)"
             echo "Profile: $(/usr/libexec/PlistBuddy -c 'Print :Name' profile.plist), expires $(/usr/libexec/PlistBuddy -c 'Print :ExpirationDate' profile.plist)"
             echo ""
             echo "| entitlement | in code signature | in provisioning profile |"
@@ -332,7 +361,7 @@ jobs:
 
       - name: TestFlight internal testing
         if: steps.cfg.outputs.channel == 'testflight'
-        run: python ci/asc.py testflight --bundle-id "$BUNDLE_ID" --build "${{ steps.cfg.outputs.build }}" --timeout 2400
+        run: python ci/asc.py testflight --bundle-id "$BUNDLE_ID" --build "$BUILD_NO" --timeout 2400
 
       # Over-the-air install: the app (Settings → Updates) finds the newest ota-N
       # release and opens itms-services with its manifest.plist. Only the iPhone
