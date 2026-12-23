@@ -91,33 +91,28 @@ def long_tokens(a):
     Path(a.out).write_bytes(struct.pack(f"<I{len(ids)}I", len(ids), *ids))
 
 
-def same(a):
-    """Two dumps of the same tokens, attention on the GPU and on the CPU. float32 rounding flips a few
-    near-ties (expert choice, attention's top-k), so past position a.after they have to agree as well
-    as they do just before it; a fault that starts there shows as a step between the rows."""
-    cfg = json.loads((Path(a.model) / "config.json").read_text())
-    V = cfg.get("text_config", cfg)["vocab_size"]
-    x, y = (np.memmap(p, dtype=np.float32, mode="r").reshape(-1, V) for p in (a.dump, a.other))
-    if x.shape != y.shape or len(x) <= a.after:
-        print(f"FAIL: shapes {x.shape} and {y.shape}, need more than {a.after} positions")
+def rows(a):
+    """A long dump against the reference logits for the same tokens, a stretch of positions per row."""
+    ref = np.load(a.ref, mmap_mode="r")
+    out = np.memmap(a.dump, dtype=np.float32, mode="r").reshape(-1, ref.shape[1])
+    if out.shape != ref.shape:
+        print(f"FAIL: shapes {out.shape} and {ref.shape}")
         sys.exit(1)
-
-    def row(lo, hi):
-        p, q = np.asarray(x[lo:hi]), np.asarray(y[lo:hi])
+    worst, agree_all, finite = [], 0.0, True
+    for lo in range(0, len(ref), a.step):
+        p, q = np.asarray(out[lo:lo + a.step]), np.asarray(ref[lo:lo + a.step])
         d = np.abs(p - q).max(axis=1)
-        r = dict(finite=bool(np.isfinite(p).all() and np.isfinite(q).all()), median=float(np.median(d)),
-                 p90=float(np.quantile(d, 0.9)), big=float((d > 0.05).mean()),
-                 agree=float((p.argmax(-1) == q.argmax(-1)).mean()))
-        print(f"positions {lo:5d}..{hi:5d}: median {r['median']:.3e}  p90 {r['p90']:.3e}  max {d.max():.3e}  "
-              f"over 0.05: {r['big']:.4f}  argmax agree {r['agree']:.4f}")
-        return r
-
-    n = len(x) - a.after
-    for lo in range(0, a.after - n, 1024):
-        row(lo, min(lo + 1024, a.after - n))
-    before, after = row(a.after - n, a.after), row(a.after, len(x))
-    ok = (before["finite"] and after["finite"] and after["agree"] >= before["agree"] - 0.02
-          and after["median"] <= 2 * before["median"] + 1e-4 and after["big"] <= before["big"] + 0.02)
+        agree = float((p.argmax(-1) == q.argmax(-1)).mean())
+        finite &= bool(np.isfinite(p).all())
+        worst.append(d)
+        agree_all += agree * len(d)
+        print(f"positions {lo:5d}..{lo + len(d):5d}: median {np.median(d):.2e}  p90 {np.quantile(d, 0.9):.2e}  "
+              f"max {d.max():.2e}  over 0.05: {(d > 0.05).mean():.4f}  argmax agree {agree:.4f}")
+    d = np.concatenate(worst)
+    first = np.flatnonzero(d > 0.05)
+    print(f"all {len(d)}: median {np.median(d):.2e}  max {d.max():.2e}  over 0.05: {(d > 0.05).mean():.4f}  "
+          f"argmax agree {agree_all / len(d):.4f}  first over 0.05 at {first[:12].tolist()}")
+    ok = finite and (d > 0.05).mean() <= a.big
     print("PASS" if ok else "FAIL")
     sys.exit(0 if ok else 1)
 
@@ -139,13 +134,13 @@ def main():
     l.add_argument("--model", required=True)
     l.add_argument("--out", required=True)
     l.add_argument("--count", type=int, default=8800)
-    s = sub.add_parser("same")
-    s.add_argument("--model", required=True)
+    s = sub.add_parser("rows")
     s.add_argument("--dump", required=True)
-    s.add_argument("--other", required=True)
-    s.add_argument("--after", type=int, default=8192)
+    s.add_argument("--ref", required=True)
+    s.add_argument("--step", type=int, default=512)
+    s.add_argument("--big", type=float, default=0.0, help="share of positions that may differ by more than 0.05")
     a = ap.parse_args()
-    {"prep": prep, "compare": compare, "long": long_tokens, "same": same}[a.cmd](a)
+    {"prep": prep, "compare": compare, "long": long_tokens, "rows": rows}[a.cmd](a)
 
 
 if __name__ == "__main__":

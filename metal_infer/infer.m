@@ -7027,7 +7027,10 @@ static void fused_layer_forward(
         memcpy(kv->v_cache + cache_pos * kv_dim, v_out, kv_dim * sizeof(float));
 
         int fa_idx = (layer_idx + 1) / FULL_ATTN_INTERVAL - 1;
-        if (g_metal && g_metal->attn_scores_pipe && fa_idx >= 0 && fa_idx < g_cfg.num_full_attn_layers) {
+        // The GPU copy holds gpu_kv_seq positions; past them attention runs on the CPU, and
+        // copying on would write over whatever memory follows the buffer.
+        if (g_metal && g_metal->attn_scores_pipe && fa_idx >= 0 && fa_idx < g_cfg.num_full_attn_layers &&
+            cache_pos < g_metal->gpu_kv_seq) {
             memcpy((float *)[g_metal->buf_kv_k[fa_idx] contents] + cache_pos * kv_dim,
                    k_out, kv_dim * sizeof(float));
             memcpy((float *)[g_metal->buf_kv_v[fa_idx] contents] + cache_pos * kv_dim,
@@ -8834,10 +8837,11 @@ static void serve_loop(
                         if (g_metal) {
                             int fa_idx = (i + 1) / FULL_ATTN_INTERVAL - 1;
                             if (fa_idx >= 0 && fa_idx < g_cfg.num_full_attn_layers) {
+                                size_t gpu_sz = (size_t)MIN(sys_prompt_len, g_metal->gpu_kv_seq) * kv_dim * sizeof(float);
                                 memcpy([g_metal->buf_kv_k[fa_idx] contents],
-                                       kv_snapshots[i].k_snapshot, sz);
+                                       kv_snapshots[i].k_snapshot, gpu_sz);
                                 memcpy([g_metal->buf_kv_v[fa_idx] contents],
-                                       kv_snapshots[i].v_snapshot, sz);
+                                       kv_snapshots[i].v_snapshot, gpu_sz);
                             }
                         }
                     } else if (kv_caches[i]) {

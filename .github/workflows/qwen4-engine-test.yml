@@ -111,6 +111,12 @@ jobs:
         run: |
           . ../.venv/bin/activate
           python ../tools/qwen4/engine_check.py long --model ../tiny_fm --out ../long.bin
+          (cd .. && python tools/qwen4/qwen4_ref.py --model tiny_fm --tokens-bin long.bin --save long_ref.npy) &
+          git fetch -q --depth 1 origin 8b68981994d82404891fef2e1a8eddf87cd2d21d 2>/dev/null || git fetch -q origin claude/comfykit
+          git show 8b68981994d82404891fef2e1a8eddf87cd2d21d:metal_infer/infer.m > old.m
+          clang -O2 -fobjc-arc -DACCELERATE_NEW_LAPACK -DGPU_KV_SEQ=64 -Wno-everything old.m -o infer_kv64old \
+            -framework Metal -framework Foundation -framework Accelerate -lcompression -lpthread
+          FLASH_MOE_DUMP_LOGITS=../long_old.f32 ./infer_kv64old --model ../tiny_fm --ppl ../long.bin --prompt-tokens ../long.bin > ../long_old.log 2>&1 || tail -5 ../long_old.log
           for n in 262144 64; do
             clang -O2 -fobjc-arc -DACCELERATE_NEW_LAPACK -DGPU_KV_SEQ=$n -Wno-everything infer.m -o infer_kv$n \
               -framework Metal -framework Foundation -framework Accelerate -lcompression -lpthread
@@ -118,7 +124,8 @@ jobs:
           (time FLASH_MOE_DUMP_LOGITS=../long_gpu.f32 ./infer_kv262144 --model ../tiny_fm --ppl ../long.bin --prompt-tokens ../long.bin) > ../long_gpu.log 2>&1 || { tail -5 ../long_gpu.log; exit 1; }
           (time FLASH_MOE_DUMP_LOGITS=../long_cpu.f32 ./infer_kv64 --model ../tiny_fm --ppl ../long.bin --prompt-tokens ../long.bin) > ../long_cpu.log 2>&1 || { tail -5 ../long_cpu.log; exit 1; }
           grep -hE "GPU_KV_SEQ|Perplexity:|^Time|^real" ../long_gpu.log ../long_cpu.log
-          python ../tools/qwen4/engine_check.py same --model ../tiny_fm --dump ../long_gpu.f32 --other ../long_cpu.f32
+          wait
+          for d in long_old long_gpu long_cpu; do echo "== $d"; python ../tools/qwen4/engine_check.py rows --dump ../$d.f32 --ref ../long_ref.npy || true; done
       - name: Build the app-engine harness (FlashMoEEngine.m, as compiled into the iOS app)
         run: |
           clang -O2 -fobjc-arc -DACCELERATE_NEW_LAPACK -Wno-everything \

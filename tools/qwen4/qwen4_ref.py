@@ -137,7 +137,9 @@ class Qwen4Ref:
     def reset(self):
         tc = self.tc
         self.pos = 0
-        self.kv = {i: ([], []) for i in range(self.L) if self.layer_types[i] != "linear_attention"}
+        # K and V of every position so far, [T, heads, dim] each, grown by doubling
+        self.kv = {i: [np.zeros((64, tc["num_key_value_heads"], self.hd), np.float32) for _ in range(2)]
+                   for i in range(self.L) if self.layer_types[i] != "linear_attention"}
         conv_dim = 2 * tc["linear_num_key_heads"] * tc["linear_key_head_dim"] + tc["linear_num_value_heads"] * tc["linear_value_head_dim"]
         K = tc["linear_conv_kernel_dim"]
         self.conv = {i: np.zeros((K - 1, conv_dim), np.float32) for i in range(self.L) if self.layer_types[i] == "linear_attention"}
@@ -263,11 +265,10 @@ class Qwen4Ref:
         q = group_rms(q.reshape(-1), hd, self.eps).reshape(nh, hd) * self.mat(p + "q_norm.weight")
         k = group_rms(k.reshape(-1), hd, self.eps).reshape(nkv, hd) * self.mat(p + "k_norm.weight")
         q, k = self.rope(q, self.pos), self.rope(k, self.pos)
-        ks, vs = self.kv[i]
-        ks.append(k)
-        vs.append(v)
-        K = np.stack(ks)  # [T, nkv, hd]
-        V = np.stack(vs)
+        if self.pos == len(self.kv[i][0]):
+            self.kv[i] = [np.concatenate([a, np.zeros_like(a)]) for a in self.kv[i]]
+        self.kv[i][0][self.pos], self.kv[i][1][self.pos] = k, v
+        K, V = (a[: self.pos + 1] for a in self.kv[i])  # [T, nkv, hd]
         rep = nh // nkv
         out = np.zeros((nh, hd), np.float32)
         for h in range(nh):
@@ -325,11 +326,17 @@ def main():
     ap.add_argument("--model", required=True)
     ap.add_argument("--tokens", default=None, help="comma-separated token ids")
     ap.add_argument("--tokens-json", default=None)
+    ap.add_argument("--tokens-bin", default=None, help="u32 count + u32 ids, as the engine reads them")
     ap.add_argument("--compare", default=None, help="reference logits .npy [T, V]")
     ap.add_argument("--save", default=None)
     ap.add_argument("--top", type=int, default=0)
     args = ap.parse_args()
-    toks = [int(t) for t in args.tokens.split(",")] if args.tokens else json.loads(Path(args.tokens_json).read_text())["tokens"]
+    if args.tokens_bin:
+        toks = np.fromfile(args.tokens_bin, dtype=np.uint32)[1:].tolist()
+    elif args.tokens:
+        toks = [int(t) for t in args.tokens.split(",")]
+    else:
+        toks = json.loads(Path(args.tokens_json).read_text())["tokens"]
     m = Qwen4Ref(args.model)
     outs = []
     for t in toks:
