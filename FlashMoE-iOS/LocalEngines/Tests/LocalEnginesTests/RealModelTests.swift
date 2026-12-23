@@ -295,7 +295,7 @@ final class RealModelTests: XCTestCase {
         var o = Self.greedy
         o.contextTokens = 16_384
         let c = Collected()
-        try await MLXRunner.shared.generate(Self.longChat, options: o) { c.add($0) }
+        try await MLXRunner.shared.generate(Self.longChat, tools: nil, options: o) { c.add($0) }
         print("CHECK mlx long chat: \(c.summary)")
         XCTAssertGreaterThan(c.promptTokens, 5000)
         XCTAssertTrue(answer(c).contains("bartholomew"), "should find the name: \(c.summary)")
