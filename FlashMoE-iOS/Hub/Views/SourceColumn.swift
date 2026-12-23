@@ -26,12 +26,21 @@ struct SourceColumnHost: View {
     var body: some View {
         let ask = stage.model(for: router.path.last)
         let here = room && router.path.last != nil
+        let site = here ? ask.site : nil
         let list = here && out && !ask.sources.isEmpty && !SourceList.hiddenInDemo
         GeometryReader { g in
-            let width = here && ask.stop != nil ? min(Theme.Size.sourcePage, (g.size.width * 0.45).rounded())
+            let width = site != nil ? (g.size.width * 0.5).rounded() : here && ask.stop != nil ? min(Theme.Size.sourcePage, (g.size.width * 0.45).rounded())
                 : list ? Theme.Size.sourceList : 0
             ZStack {
-                if width > 0 {
+                if let site {
+                    SiteWindow(id: site) { ask.site = nil }
+                        .id(site)
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.canvas, style: .continuous))
+                        .padding(.leading, Theme.Space.s).padding(.trailing, Theme.Space.l)
+                        .padding(.vertical, Theme.Space.s)
+                        .frame(width: width)
+                        .transition(.opacity.combined(with: .offset(x: 24)))
+                } else if width > 0 {
                     SourceColumn(sources: ask.sources, stop: Binding(get: { ask.stop }, set: { ask.stop = $0 }))
                         .frame(width: width)
                         .transition(.opacity.combined(with: .offset(x: 24)))

@@ -139,9 +139,10 @@ struct ReadFileTool: AgentTool {
 
 struct WriteFileTool: AgentTool {
     var spec: ToolSpec {
-        ToolSpec(name: "write_file", description: "Create or overwrite a text file in the workspace (folders are created as needed).",
+        ToolSpec(name: "write_file", description: "Create or overwrite a text file in the workspace (folders are created as needed), or add to the end of one with append.",
                  parameters: ["type": "object", "required": ["path", "content"], "properties": [
                     "path": ["type": "string"], "content": ["type": "string"],
+                    "append": ["type": "boolean", "description": "Add to the end of the file, to go on with a long one"],
                  ]])
     }
 
@@ -149,7 +150,8 @@ struct WriteFileTool: AgentTool {
         guard let path = arguments["path"]?.stringValue, let content = arguments["content"]?.stringValue else {
             return .error("Missing path or content")
         }
-        let data = Data(content.utf8)
+        var data = Data(content.utf8)
+        if arguments["append"]?.boolValue == true, let old = try? Data(contentsOf: Workspace.resolve(path)) { data = old + data }
         try Workspace.write(data, to: path)
         return ToolOutput("Wrote \(Workspace.byteString(data.count)) to \(Workspace.relative(try Workspace.resolve(path))).")
     }
@@ -170,7 +172,14 @@ struct EditFileTool: AgentTool {
         let url = try Workspace.resolve(path)
         guard let data = try? Data(contentsOf: url), let text = String(data: data, encoding: .utf8) else { return .error("No such text file.") }
         let count = text.components(separatedBy: old).count - 1
-        if count == 0 { return .error("old_text was not found in \(path).") }
+        if count == 0 {
+            // the same lines with other spacing
+            if let changed = PageWriting.replacing(old, with: new, in: text) {
+                try Data(changed.utf8).write(to: url, options: .atomic)
+                return ToolOutput("Replaced 1 occurrence in \(path).")
+            }
+            return .error("old_text was not found in \(path)." + (PageWriting.closest(to: old, in: text).map { " The nearest there is:\n\($0)" } ?? ""))
+        }
         if count > 1 && arguments["replace_all"]?.boolValue != true {
             return .error("old_text appears \(count) times; add surrounding text to make it unique, or set replace_all.")
         }

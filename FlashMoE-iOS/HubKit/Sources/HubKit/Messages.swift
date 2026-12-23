@@ -197,6 +197,8 @@ public enum ChatEvent: Sendable, Equatable {
     case reasoning(String)
     case reasoningSignature(String)
     case toolCall(ToolCall)
+    /// A long tool call on its way: what came through of its arguments.
+    case toolDraft(name: String, json: String)
     case image(data: Data, mimeType: String)
     case usage(Usage)
     /// Tokens per second (on-device models).

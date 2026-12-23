@@ -1,0 +1,422 @@
+/*
+ * PageWriting.swift — the code of a page in what a model writes: whole files in fenced
+ * blocks, SEARCH/REPLACE changes, a file that stops halfway and goes on in the next reply,
+ * and a tool call cut off by the length limit.
+ */
+
+import Foundation
+
+public enum PageWriting {
+    /// What a reply is made of: words, and code for the page.
+    public enum Piece: Equatable, Sendable {
+        case words(String)
+        /// A whole file. `closed`: its block has ended.
+        case file(name: String?, language: String, code: String, closed: Bool)
+        case change(search: String, replace: String, closed: Bool)
+
+        public var isCode: Bool { if case .words = self { return false }; return true }
+    }
+
+    // MARK: Reading a reply
+
+    /// The reply in order. Code that isn't for a page (a shell command, a snippet that
+    /// explains something) stays with the words. `changing`: there's a page already, so even
+    /// a lone CSS or JavaScript file is one of its files when it says so.
+    public static func pieces(_ text: String, changing: Bool = false) -> [Piece] {
+        let lines = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
+        let page = changing || text.range(of: "<!doctype html", options: .caseInsensitive) != nil || text.range(of: "<html", options: .caseInsensitive) != nil
+        var out: [Piece] = []
+        var words: [String] = []
+        func flush() {
+            let t = words.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !t.isEmpty { out.append(.words(t)) }
+            words = []
+        }
+        var i = 0
+        while i < lines.count {
+            if marker(lines[i], "<") {
+                // <<<<<<< SEARCH … ======= … >>>>>>> REPLACE, inside a fence or not
+                var search: [String] = [], replace: [String] = [], half = 0, k = i + 1
+                while k < lines.count {
+                    if half == 0, marker(lines[k], "=") { half = 1 }
+                    else if marker(lines[k], ">") { half = 2; break }
+                    else if half == 0 { search.append(lines[k]) } else { replace.append(lines[k]) }
+                    k += 1
+                }
+                if let last = words.last, isFence(last) || isFileName(last) { words.removeLast() }
+                if let last = words.last, isFence(last) || isFileName(last) { words.removeLast() }
+                flush()
+                out.append(.change(search: search.joined(separator: "\n"), replace: replace.joined(separator: "\n"), closed: half == 2))
+                i = k + 1
+                if i < lines.count, lines[i].trimmingCharacters(in: .whitespaces) == "```" { i += 1 }
+                continue
+            }
+            if let f = Markdown.fence(lines[i]) {
+                var code: [String] = [], k = i + 1, closed = false, change = false
+                while k < lines.count {
+                    if let c = Markdown.fence(lines[k]), c.marker.first == f.marker.first, c.marker.count >= f.marker.count, c.info.isEmpty { closed = true; break }
+                    if marker(lines[k], "<") { change = true; break }
+                    code.append(lines[k])
+                    k += 1
+                }
+                if change { words.append(lines[i]); i += 1; continue }   // the block holds changes
+                let body = code.joined(separator: "\n")
+                let language = String(f.info.prefix { $0.isLetter || $0.isNumber || $0 == "-" }).lowercased()
+                let name = Self.name(in: f.info) ?? words.last.flatMap { isFileName($0) ? Self.name(in: $0) : nil }
+                if isPage(body, language, name: name, page: page) {
+                    if let last = words.last, isFileName(last) { words.removeLast() }
+                    flush()
+                    out.append(.file(name: name, language: language, code: body, closed: closed))
+                } else {
+                    words += lines[i..<min(k + 1, lines.count)]
+                }
+                i = k + 1
+                continue
+            }
+            words.append(lines[i])
+            i += 1
+        }
+        flush()
+        return out
+    }
+
+    /// Whether a block of code is a page, or part of one: not a snippet that explains a tag.
+    /// `page`: there's a page these could belong to.
+    static func isPage(_ code: String, _ language: String, name: String?, page: Bool) -> Bool {
+        let c = code.prefix(4000).lowercased()
+        switch language {
+        case "html", "htm", "xhtml", "":
+            if c.contains("<!doctype html") || c.contains("<html") || (page && name != nil) { return true }
+            return language.isEmpty ? false : code.count > 300 && (c.contains("<body") || code.range(of: "<style", options: .caseInsensitive) != nil || code.range(of: "<script", options: .caseInsensitive) != nil)
+        case "jsx", "tsx", "react":
+            return code.count > 200 && code.contains("export default")
+        case "css", "js", "javascript", "mjs", "svg":
+            return page && (name != nil || code.count > 200)
+        default:
+            return false
+        }
+    }
+
+    private static func marker(_ line: String, _ c: Character) -> Bool {
+        let t = line.trimmingCharacters(in: .whitespaces)
+        let n = t.prefix { $0 == c }.count
+        guard (5...9).contains(n) else { return false }
+        let rest = t.dropFirst(n).trimmingCharacters(in: .whitespaces).uppercased()
+        switch c {
+        case "<": return rest.hasPrefix("SEARCH") || rest.hasPrefix("ORIGINAL") || rest.hasPrefix("HEAD")
+        case ">": return rest.isEmpty || rest.hasPrefix("REPLACE") || rest.hasPrefix("UPDATED")
+        default: return rest.isEmpty
+        }
+    }
+
+    private static func isFence(_ line: String) -> Bool { Markdown.fence(line) != nil }
+
+    /// A line that only names a file: "**style.css**", "### index.html", "`app.js`:".
+    private static func isFileName(_ line: String) -> Bool {
+        let t = line.trimmingCharacters(in: CharacterSet(charactersIn: " \t*#`:"))
+        return !t.contains(" ") && name(in: t) == t
+    }
+
+    /// The file named in a fence's info string ("html index.html", "html:src/index.html", "css title=style.css").
+    private static func name(in s: String) -> String? {
+        for part in s.split(whereSeparator: { " \t:=\"'`*#(){},".contains($0) }) {
+            guard let dot = part.lastIndex(of: "."), dot != part.startIndex else { continue }
+            let ext = part[part.index(after: dot)...].lowercased()
+            if ["html", "htm", "css", "js", "jsx", "tsx", "mjs"].contains(ext), part.allSatisfy({ $0.isLetter || $0.isNumber || "-_./".contains($0) }) { return String(part) }
+        }
+        return nil
+    }
+
+    // MARK: Files
+
+    /// The files whole blocks stand for, by name: the page is index.html (App.jsx when it's a
+    /// React component); a stylesheet or script without a name gets the one the page links,
+    /// and one the page forgot to link is linked.
+    public static func files(_ pieces: [Piece], having old: [String: String] = [:]) -> [(name: String, code: String)] {
+        var out: [(name: String, code: String)] = []
+        func put(_ name: String, _ code: String) {
+            if let i = out.firstIndex(where: { $0.name == name }) { out[i].code = code } else { out.append((name, code)) }
+        }
+        var loose: [(ext: String, code: String)] = []
+        for case .file(let named, let language, let code, _) in pieces {
+            let name = named.map(plain)
+            switch language {
+            case "jsx", "react": put(name ?? "App.jsx", code)
+            case "tsx": put(name ?? "App.tsx", code)
+            case "css": if let name { put(name, code) } else { loose.append(("css", code)) }
+            case "js", "javascript", "mjs": if let name { put(name, code) } else { loose.append(("js", code)) }
+            case "svg": if let name { put(name, code) }
+            default: put(name ?? "index.html", code)
+            }
+        }
+        func linked(_ ext: String) -> [String] {
+            var names = Set(old.keys).union(out.map(\.name))
+            names = names.filter { n in out.contains { $0.name == n } }
+            return out.filter { $0.name.hasSuffix(".html") }.flatMap { missing($0.code, having: names) }.filter { $0.hasSuffix("." + ext) }
+        }
+        for l in loose { put(linked(l.ext).first ?? (l.ext == "css" ? "style.css" : "app.js"), l.code) }
+
+        if let i = out.firstIndex(where: { $0.name == "index.html" }) {
+            for f in out where f.name.hasSuffix(".css") || f.name.hasSuffix(".js") {
+                let short = f.name.split(separator: "/").last.map(String.init) ?? f.name
+                guard !out.contains(where: { $0.name != f.name && $0.code.contains(short) }) else { continue }
+                let css = f.name.hasSuffix(".css")
+                let tag = css ? "<link rel=\"stylesheet\" href=\"\(f.name)\">" : "<script src=\"\(f.name)\"></script>"
+                if let r = out[i].code.range(of: css ? "</head>" : "</body>", options: [.caseInsensitive, .backwards]) {
+                    out[i].code.insert(contentsOf: tag + "\n", at: r.lowerBound)
+                } else { out[i].code += "\n" + tag }
+            }
+        }
+        return out
+    }
+
+    /// "./src/../style.css" → "style.css": a path inside the site's own folder.
+    public static func plain(_ path: String) -> String {
+        var parts: [Substring] = []
+        for p in path.split(separator: "/") where p != "." { if p == ".." { _ = parts.popLast() } else { parts.append(p) } }
+        return parts.joined(separator: "/")
+    }
+
+    /// A site's files with the changes made: what's new, and the changes whose place wasn't found.
+    public static func applying(_ pieces: [Piece], to files: [String: String]) -> (files: [String: String], missed: [String]) {
+        var now = files
+        for f in Self.files(pieces, having: files) { now[f.name] = f.code }
+        var missed: [String] = []
+        for case .change(let search, let replace, true) in pieces {
+            let order = now.keys.sorted { ($0 == "index.html" ? "" : $0) < ($1 == "index.html" ? "" : $1) }
+            // the file that has it letter by letter first, then one that nearly does
+            if let f = order.first(where: { now[$0]!.contains(search) }) ?? order.first(where: { replacing(search, with: replace, in: now[$0]!) != nil }),
+               let s = replacing(search, with: replace, in: now[f]!) { now[f] = s }
+            else { missed.append(search) }
+        }
+        return (now, missed)
+    }
+
+    /// The page's own name: its title, or its first big heading.
+    public static func title(_ html: String) -> String? {
+        for tag in ["title", "h1"] {
+            guard let open = html.range(of: "<\(tag)(\\s[^>]*)?>", options: [.regularExpression, .caseInsensitive]),
+                  let close = html.range(of: "</\(tag)>", options: .caseInsensitive, range: open.upperBound..<html.endIndex) else { continue }
+            var t = html[open.upperBound..<close.lowerBound].replacingOccurrences(of: "<[^>]*>", with: " ", options: .regularExpression)
+            for (a, b) in [("&amp;", "&"), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"), ("&nbsp;", " "), ("&mdash;", "—"), ("&ndash;", "–"), ("&middot;", "·")] {
+                t = t.replacingOccurrences(of: a, with: b)
+            }
+            t = t.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            // "Crumb & Co. | Fresh bread in Leeds": the name comes first
+            for sep in [" | ", " — ", " – ", " - ", " · ", ": "] { if let r = t.range(of: sep), r.lowerBound > t.startIndex { t = String(t[..<r.lowerBound]) } }
+            if !t.isEmpty { return String(t.prefix(60)) }
+        }
+        return nil
+    }
+
+    // MARK: Changes
+
+    /// Replaces `search` with `new`. When it isn't there letter by letter, the lines are
+    /// compared without their spacing, and one or two in ten may differ in a long passage.
+    /// Nil: not found.
+    public static func replacing(_ search: String, with new: String, in text: String) -> String? {
+        let s = trimmingBlankLines(search)
+        guard !s.isEmpty else { return nil }
+        if let r = text.range(of: s) { return text.replacingCharacters(in: r, with: trimmingBlankLines(new)) }
+
+        let have = text.components(separatedBy: "\n"), want = s.components(separatedBy: "\n").map(key)
+        guard want.count <= have.count else { return nil }
+        let keys = have.map(key)
+        var best = (at: -1, hits: 0), ties = 0
+        for at in 0...(have.count - want.count) {
+            var hits = 0
+            for k in want.indices where keys[at + k] == want[k] { hits += 1 }
+            if hits > best.hits { best = (at, hits); ties = 0 } else if hits == best.hits { ties += 1 }
+        }
+        let misses = want.count - best.hits
+        guard best.at >= 0, misses == 0 || (want.count >= 5 && misses * 6 <= want.count && ties == 0) else { return nil }
+
+        // the new lines keep the page's own indentation
+        let old = have[best.at].prefix { $0 == " " || $0 == "\t" }, had = s.prefix { $0 == " " || $0 == "\t" }
+        var lines = trimmingBlankLines(new).components(separatedBy: "\n")
+        if old.count > had.count {
+            let more = String(repeating: old.first == "\t" ? "\t" : " ", count: old.count - had.count)
+            lines = lines.map { $0.isEmpty ? $0 : more + $0 }
+        }
+        if new.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { lines = [] }
+        return (Array(have[..<best.at]) + lines + Array(have[(best.at + want.count)...])).joined(separator: "\n")
+    }
+
+    /// The place in `text` that looks most like `search`, for a model that has to try again.
+    public static func closest(to search: String, in text: String) -> String? {
+        let have = text.components(separatedBy: "\n"), keys = have.map(key)
+        let want = search.components(separatedBy: "\n").map(key).filter { $0.count > 3 }
+        guard !want.isEmpty else { return nil }
+        func words(_ s: String) -> Set<String> { Set(s.lowercased().split(whereSeparator: { !($0.isLetter || $0.isNumber) }).map(String.init)) }
+        let sought = words(want.joined(separator: " "))
+        guard !sought.isEmpty else { return nil }
+        let n = min(max(want.count, 3), 12)
+        var best = (at: 0, score: 0.0)
+        for at in stride(from: 0, to: max(1, have.count - n + 1), by: 1) {
+            let there = words(keys[at..<min(at + n, keys.count)].joined(separator: " "))
+            let score = Double(there.intersection(sought).count) / Double(max(there.count, sought.count))
+            if score > best.score { best = (at, score) }
+        }
+        guard best.score > 0.3 else { return nil }
+        return have[best.at..<min(best.at + n, have.count)].joined(separator: "\n")
+    }
+
+    private static func key(_ line: String) -> String { line.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+
+    private static func trimmingBlankLines(_ s: String) -> String {
+        var l = s.components(separatedBy: "\n")
+        while let f = l.first, f.allSatisfy(\.isWhitespace), l.count > 1 { l.removeFirst() }
+        while let e = l.last, e.allSatisfy(\.isWhitespace), l.count > 1 { l.removeLast() }
+        return l.joined(separator: "\n")
+    }
+
+    // MARK: Going on after a cut
+
+    /// Code that stops halfway: the reply's last block never closed.
+    public static func isCut(_ text: String) -> Bool {
+        switch pieces(text, changing: true).last {
+        case .file(_, _, _, false)?, .change(_, _, false)?: return true
+        default: return false
+        }
+    }
+
+    /// What a model is told when its reply was cut off inside a file.
+    public static func goOn(_ text: String) -> String {
+        let end = text.suffix(160)
+        return "Your reply hit its length limit in the middle of the code. Go on from exactly where it stopped, with nothing before the code: "
+            + "no new ``` line, no explanation, and don't repeat anything. The last thing you wrote was:\n\(end)"
+    }
+
+    /// The reply with its continuation: without the ``` a model starts again with, and
+    /// without what it says a second time.
+    public static func joined(_ first: String, _ more: String) -> String {
+        var next = more
+        // a preface and a new fence before the code goes on
+        let head = next.prefix(400)
+        if let f = head.range(of: "```") {
+            let before = head[..<f.lowerBound]
+            // one with a language: a bare ``` is where the code ends
+            if before.count < 200, !before.contains(where: { "<>{};".contains($0) }), next[f.upperBound...].first?.isLetter == true,
+               let nl = next[f.upperBound...].firstIndex(of: "\n") {
+                next = String(next[next.index(after: nl)...])
+            }
+        }
+        // it started the whole page over
+        let start = next.drop { $0.isWhitespace }.prefix(15).lowercased()
+        if start.hasPrefix("<!doctype html") || start.hasPrefix("<html"), let open = first.range(of: "```", options: .backwards), let nl = first[open.upperBound...].firstIndex(of: "\n") {
+            return String(first[...nl]) + next
+        }
+        let a = Array(first.suffix(800)), b = Array(next.prefix(800))
+        var k = min(a.count, b.count)
+        while k >= 8 {
+            if a.suffix(k).elementsEqual(b.prefix(k)) { return first + String(next.dropFirst(k)) }
+            k -= 1
+        }
+        // it wrote the line it was in again, from the start
+        let line = first.components(separatedBy: "\n").last ?? "", said = line.trimmingCharacters(in: .whitespaces)
+        let again = next.drop { $0 == "\n" }
+        if said.count >= 3, again.drop(while: { $0 == " " || $0 == "\t" }).hasPrefix(said) { return String(first.dropLast(line.count)) + again }
+        return first + next
+    }
+
+    // MARK: What a page mustn't have
+
+    /// Places where the code says what should be there instead of being it.
+    public static func leftOut(_ code: String) -> [String] {
+        let signs = [#"(?i)(//|/\*|<!--|#)[^\n]{0,40}\b(rest of|remaining|existing|other|more|previous|same)\b[^\n]{0,30}\b(code|content|here|styles?|sections?|items?|products?|as before|unchanged)\b[^\n]{0,30}"#,
+                     #"(?i)(//|/\*|<!--)\s*(todo|fixme|add your|your code|insert|implement|placeholder)[^\n]{0,50}"#,
+                     #"(?i)lorem ipsum[^\n<]{0,20}"#]
+        var out: [String] = []
+        for s in signs {
+            var from = code.startIndex
+            while out.count < 4, let r = code.range(of: s, options: .regularExpression, range: from..<code.endIndex) {
+                let found = code[r].trimmingCharacters(in: .whitespaces)
+                if !out.contains(found) { out.append(found) }
+                from = r.upperBound
+            }
+        }
+        return out
+    }
+
+    /// The local files a page links that aren't there.
+    public static func missing(_ html: String, having files: Set<String>) -> [String] {
+        var out: [String] = []
+        var from = html.startIndex
+        let tags = #"<(?:link|script|img|source|audio|video|iframe)\b[^>]*?\b(?:href|src)\s*=\s*["']([^"'#?]+)"#
+        while let r = html.range(of: tags, options: [.regularExpression, .caseInsensitive], range: from..<html.endIndex) {
+            from = r.upperBound
+            guard let q = html[r].lastIndex(where: { $0 == "\"" || $0 == "'" }) else { continue }
+            var name = String(html[html.index(after: q)..<r.upperBound])
+            if name.contains(":") || name.hasPrefix("//") || name.contains("${") || name.contains("{{") { continue }
+            while name.hasPrefix("./") { name.removeFirst(2) }
+            while name.hasPrefix("/") { name.removeFirst() }
+            if !name.isEmpty, !files.contains(name), !out.contains(name) { out.append(name) }
+        }
+        return out
+    }
+}
+
+/// JSON that stops in the middle, as a tool call does when the reply hits its length limit
+/// (or while it's still being written).
+public enum PartialJSON {
+    /// The same JSON with everything open closed; what was only half there (a key without its
+    /// value) is left out. Nil when it isn't an object.
+    public static func closing(_ text: String) -> String? {
+        let b = Array(text.utf8)
+        guard let start = b.firstIndex(where: { $0 != 0x20 && $0 != 0x0A && $0 != 0x0D && $0 != 0x09 }), b[start] == UInt8(ascii: "{") else { return nil }
+        var out: [UInt8] = []
+        out.reserveCapacity(b.count + 8)
+        var stack: [UInt8] = []          // what closes each open bracket
+        var inString = false
+        var safe = 0, safeStack: [UInt8] = []   // where the JSON could end, and what's open there
+        var i = start
+        var afterColon = false
+        while i < b.count {
+            let c = b[i]
+            if inString {
+                if c == UInt8(ascii: "\\") {
+                    let need = i + 1 < b.count && b[i + 1] == UInt8(ascii: "u") ? 6 : 2
+                    if i + need > b.count { break }   // half an escape
+                    out += b[i..<(i + need)]
+                    i += need
+                    continue
+                }
+                out.append(c)
+                if c == UInt8(ascii: "\"") {
+                    inString = false
+                    if afterColon || stack.last == UInt8(ascii: "]") { safe = out.count; safeStack = stack; afterColon = false }
+                }
+                i += 1
+                continue
+            }
+            out.append(c)
+            switch c {
+            case UInt8(ascii: "\""): inString = true
+            case UInt8(ascii: "{"): stack.append(UInt8(ascii: "}")); safe = out.count; safeStack = stack; afterColon = false
+            case UInt8(ascii: "["): stack.append(UInt8(ascii: "]")); safe = out.count; safeStack = stack; afterColon = false
+            case UInt8(ascii: "}"), UInt8(ascii: "]"):
+                guard stack.popLast() == c else { return nil }
+                safe = out.count; safeStack = stack; afterColon = false
+            case UInt8(ascii: ":"): afterColon = true
+            case UInt8(ascii: ","):
+                // what's before a comma was whole (numbers, true, null)
+                safe = out.count - 1; safeStack = stack; afterColon = false
+            default: break
+            }
+            i += 1
+        }
+        if stack.isEmpty, !inString { return String(decoding: out, as: UTF8.self) }
+        if inString, afterColon || stack.last == UInt8(ascii: "]") {
+            // a value that was still being written: keep what there is of it (whole letters)
+            var kept = out
+            while let l = kept.last, l & 0xC0 == 0x80 { kept.removeLast() }
+            if let l = kept.last, l >= 0xC0 { kept.removeLast() } else { kept = out }
+            if String(validatingUTF8: kept.map { CChar(bitPattern: $0) } + [0]) == nil { kept = out }
+            return String(decoding: kept, as: UTF8.self) + "\"" + String(decoding: stack.reversed(), as: UTF8.self)
+        }
+        return String(decoding: out[..<safe], as: UTF8.self) + String(decoding: safeStack.reversed(), as: UTF8.self)
+    }
+
+    /// The arguments so far of a call that's still being written.
+    public static func value(_ text: String) -> JSONValue? { JSONValue.parse(text) ?? closing(text).flatMap(JSONValue.parse) }
+}

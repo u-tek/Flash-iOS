@@ -17,6 +17,9 @@ struct HubChatView: View {
     @State private var showRegenPicker = false
     @State private var regenModel: ModelRef?
     @State private var preview: ArtifactContent?
+    @State private var shelf = SiteShelf.shared
+    /// the site that's open over the chat (beside it when there's room: `ask.site`)
+    @State private var openSite: Site?
     @State private var showSystemPrompt = false
     @State private var editing: UUID?
     @State private var showCompare = false
@@ -91,7 +94,7 @@ struct HubChatView: View {
                 }
                 .sharedBackgroundVisibility(.hidden)   // the pill has its own glass
             }
-            if room, !ask.sources.isEmpty, ask.stop == nil {
+            if room, !ask.sources.isEmpty, ask.stop == nil, ask.site == nil {
                 ToolbarItem(placement: .topBarTrailing) { SourceListButton(sources: ask.sources) }
             }
             if !isActive, let r = msgs.last(where: { $0.research != nil }) {
@@ -113,6 +116,11 @@ struct HubChatView: View {
             runner.regenerate(conversationId, with: ref)
         }
         .sheet(item: $preview) { ArtifactPreviewView(artifact: $0) }
+        .fullScreenCover(item: $openSite) { s in SiteWindow(id: s.id) { openSite = nil } }
+        .onChange(of: shelf.site(of: conversationId)?.at) { _, at in
+            // made just now: it opens by itself where it doesn't cover the chat
+            if room, isActive, at != nil, let s = shelf.site(of: conversationId) { ask.site = s.id }
+        }
         .sheet(isPresented: $showCompare) { CompareView(conversationId: conversationId, initialPrompt: ask.text) }
         .sheet(isPresented: $showSystemPrompt) { SystemPromptSheet(conversationId: conversationId) }
         .fullScreenCover(isPresented: $voiceMode) { VoiceModeView(conversationId: conversationId) }
@@ -185,6 +193,9 @@ struct HubChatView: View {
                             onRegenerateWith: last && !runner.isRunning && m.role == .assistant ? { showRegenPicker = true } : nil,
                             onEdit: runner.isRunning ? nil : { editing = m.id; ask.text = m.text; stage.putCursorIn() },
                             onBranch: runner.isRunning || m.role != .assistant ? nil : { branch(at: i) },
+                            onOpenArtifact: { id in
+                                if room { ask.site = ask.site == id ? nil : id } else { openSite = shelf.site(id) }
+                            },
                             openStop: ask.stop,
                             onCite: { s in if room { ask.stop = ask.stop == s ? nil : s } else { opened = s.link } },
                             onSettled: { settle($0, in: m.id) })

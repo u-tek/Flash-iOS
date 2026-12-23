@@ -126,8 +126,10 @@ public struct OpenAIWire: WireFormat {
                     var p = calls[idx] ?? PendingCall()
                     if let id = tc["id"]?.stringValue, !id.isEmpty { p.id = id }
                     if let n = tc["function"]?["name"]?.stringValue { p.name += n }
+                    let before = p.args.utf8.count / 300
                     if let a = tc["function"]?["arguments"]?.stringValue { p.args += a }
                     calls[idx] = p
+                    if p.args.utf8.count / 300 > before { out.append(.toolDraft(name: p.name, json: p.args)) }
                 }
                 if let f = choice["finish_reason"]?.stringValue { finishReason = f }
             }

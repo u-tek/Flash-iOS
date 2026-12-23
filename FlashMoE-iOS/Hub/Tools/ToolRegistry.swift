@@ -30,11 +30,7 @@ final class ToolRegistry {
     /// Shown to models when tools are on.
     static let guidance = """
     You can use tools. Use them when they help (current facts, pages, calculations, files); \
-    otherwise just answer. When you write a complete web page, SVG drawing, Mermaid diagram or React component, \
-    put it in one fenced code block (```html, ```svg, ```mermaid or ```jsx) so the user can open it as a live preview. \
-    React components should `export default` the component; Tailwind classes and npm imports (recharts, lucide-react…) work. \
-    Pages and components can use the app: `await hub.ask(prompt)` returns an AI reply as a string, \
-    `hub.storage.get(key)` / `set(key, value)` keep data between opens, and `await hub.fetch(url)` loads live data without CORS limits. \
+    otherwise just answer. Put an SVG drawing or a Mermaid diagram in one fenced code block (```svg or ```mermaid) so the user can open it. \
     The user's workspace folder holds files you can list, read, write and edit; Python sees it as its current directory. \
     GitHub repositories can be cloned into it, edited there and pushed back.
     """

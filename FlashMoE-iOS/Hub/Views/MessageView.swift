@@ -139,7 +139,9 @@ struct MessageView: View {
             case .reasoning(let r, _):
                 if r.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { continue }
                 if case .reasoning(let prev)? = out.last { out[out.count - 1] = .reasoning(prev + r) } else { out.append(.reasoning(r)) }
-            case .toolCall(let c): out.append(.tool(c))
+            case .toolCall(let c):
+                if Site.isWork(c) { continue }   // its card says what's being done to it
+                out.append(.tool(c))
             case .generatedImage(let a), .attachment(let a): out.append(.image(a))
             case .artifact(let id, let title): out.append(.artifact(id, title))
             case .toolResult: break
@@ -170,7 +172,7 @@ struct MessageView: View {
             GeneratedImageView(attachment: a)
         case .artifact(let id, let title):
             Button { onOpenArtifact?(id) } label: {
-                ArtifactRow(title: title)
+                ArtifactRow(id: id, title: title)
             }
             .buttonStyle(.press)
         }
@@ -209,7 +211,7 @@ struct MessageView: View {
                 ForEach(images) { GeneratedImageView(attachment: $0) }
                 ForEach(artifacts, id: \.0) { a in
                     Button { onOpenArtifact?(a.0) } label: {
-                        ArtifactRow(title: a.1)
+                        ArtifactRow(id: a.0, title: a.1)
                     }
                     .buttonStyle(.press)
                 }
@@ -369,22 +371,45 @@ struct GeneratedImageView: View {
 }
 
 /// A made page (artifact) in a message: tap to open.
+/// A site made in the chat: how it looks, its name, and what's being done to it.
 struct ArtifactRow: View {
+    let id: UUID
     let title: String
+    @State private var shelf = SiteShelf.shared
+
     var body: some View {
+        let site = shelf.site(id), stage = shelf.stages[id]
         HStack(spacing: Theme.Space.l) {
-            Image(systemName: "macwindow").font(.system(size: 20, weight: .regular))
+            thumbnail(site)
             VStack(alignment: .leading, spacing: Theme.Space.xxs) {
-                Text(title).font(Theme.Typography.rowTitle).lineLimit(1)
-                Text("Page").font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary)
+                Text(site.map { $0.title.isEmpty ? title : $0.title } ?? title).font(Theme.Typography.rowTitle).lineLimit(1)
+                if let stage {
+                    Text(stage.words).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary)
+                        .lineLimit(1).monospacedDigit().contentTransition(.numericText())
+                } else if let n = site?.problems.count, n > 0 {
+                    Text(n == 1 ? "1 thing doesn’t work" : "\(n) things don’t work").font(Theme.Typography.meta).foregroundStyle(Theme.Palette.danger)
+                }
             }
             Spacer(minLength: 0)
-            Image(systemName: "arrow.up.right").font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textTertiary)
+            if stage != nil { ProgressView().controlSize(.small) }
+            else { Image(systemName: "arrow.up.right").font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textTertiary) }
         }
         .foregroundStyle(Theme.Palette.text)
-        .padding(.horizontal, Theme.Space.xl).padding(.vertical, Theme.Space.l)
+        .padding(.leading, Theme.Space.m).padding(.trailing, Theme.Space.xl).padding(.vertical, Theme.Space.m)
         .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous))
         .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous))
+    }
+
+    private func thumbnail(_ site: Site?) -> some View {
+        ZStack {
+            Theme.Palette.surfaceStrong
+            if let site, let img = UIImage(contentsOfFile: site.url.appendingPathComponent(Site.picture).path) {
+                Color.clear.overlay(alignment: .top) { Image(uiImage: img).resizable().scaledToFill() }
+            } else { Image(systemName: "macwindow").font(.system(size: 20, weight: .regular)) }
+        }
+        .frame(width: 52, height: 64)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
+        .id(site?.at)
     }
 }
 

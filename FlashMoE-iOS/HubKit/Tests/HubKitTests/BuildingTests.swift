@@ -1,0 +1,114 @@
+import XCTest
+@testable import HubKit
+
+final class BuildingTests: XCTestCase {
+    func testWhatIsAskedFor() {
+        for yes in ["hey, can you make a website?", "Can you make me a website for my bakery", "build a snake game", "I want a landing page for my band", "make an app that tracks my water",
+                    "create a simple calculator", "code me a to-do list", "Design a portfolio site for a photographer", "could you build me a tic tac toe", "I need a dashboard with my sales",
+                    "make a clone of the Wordle game", "ok cool. now make a quiz about space", "Write an HTML page that shows a clock", "can you do a website for me", "make a react component with a chart",
+                    "I'd like you to make a really beautiful website about whales"] {
+            XCTAssertTrue(Building.isAsked(yes), yes)
+        }
+        for no in ["what's the best website for flights", "make a logo for my website", "how do I make a website?", "write a review of the app", "make a list of apps for running", "find me an app",
+                   "make a game plan for the meeting", "make an app icon", "I want to go to the site tomorrow", "create a poem about the sea", "write a story", "summarise this web page", "do you like games",
+                   "make a reservation on their website", "I need help with my site", "generate a picture of a snake", "write to the site manager"] {
+            XCTAssertFalse(Building.isAsked(no), no)
+        }
+        XCTAssertEqual(Building.slug("Can you make me a website for my bakery?"), "bakery")
+        XCTAssertFalse(Building.slug("make a website").isEmpty)
+        XCTAssertEqual(Building.slug("Build a Snake game"), "snake-game")
+    }
+
+    let page = "<!DOCTYPE html>\n<html>\n<head><title>Crumb &amp; Co. | Bread in Leeds</title></head>\n<body>\n  <h1>Hi</h1>\n  <button onclick=\"go()\">Go</button>\n</body>\n</html>"
+
+    func testReadingAReply() {
+        let r = PageWriting.pieces("Here it is:\n\n```html\n\(page)\n```\nA bakery page.")
+        XCTAssertEqual(r, [.words("Here it is:"), .file(name: nil, language: "html", code: page, closed: true), .words("A bakery page.")])
+        XCTAssertEqual(PageWriting.files(r).map(\.name), ["index.html"])
+        XCTAssertEqual(PageWriting.title(page), "Crumb & Co.")
+        // still being written
+        guard case .file(_, _, let code, false)? = PageWriting.pieces("```html\n<!DOCTYPE html>\n<html>\n<bo").last else { return XCTFail() }
+        XCTAssertEqual(code, "<!DOCTYPE html>\n<html>\n<bo")
+        XCTAssertTrue(PageWriting.isCut("```html\n<!DOCTYPE html>\n<html>\n<bo"))
+        XCTAssertFalse(PageWriting.isCut("```html\n\(page)\n```"))
+        // a snippet and a shell command are words
+        XCTAssertEqual(PageWriting.pieces("Use:\n```html\n<b>x</b>\n```\nthen\n```bash\nls\n```").filter(\.isCode), [])
+        // three files, one named on the line above it
+        let three = PageWriting.pieces("**index.html**\n```html\n\(page)\n```\n**style.css**\n```css\nbody{}\n```\n```js app.js\ngo()\n```", changing: true)
+        XCTAssertEqual(PageWriting.files(three).map(\.name), ["index.html", "style.css", "app.js"])
+        XCTAssertFalse(three.contains { !$0.isCode })
+    }
+
+    func testChanges() {
+        let r = PageWriting.pieces("Sure.\n```html\n<<<<<<< SEARCH\n  <h1>Hi</h1>\n=======\n  <h1>Hello</h1>\n>>>>>>> REPLACE\n```\n\n<<<<<<< SEARCH\n<button onclick=\"go()\">Go</button>\n=======\n<button onclick=\"start()\">Start</button>\n>>>>>>> REPLACE\nDone.", changing: true)
+        XCTAssertEqual(r.count, 4, "\(r)")
+        var now = page
+        for case .change(let s, let n, true) in r { now = PageWriting.replacing(s, with: n, in: now) ?? "not found" }
+        XCTAssertTrue(now.contains("  <h1>Hello</h1>\n  <button onclick=\"start()\">Start</button>"), now)
+        // spacing that doesn't match, and nothing like it at all
+        XCTAssertEqual(PageWriting.replacing("<h1>Hi</h1>\n<button   onclick=\"go()\">Go</button>", with: "<p>1</p>\n<p>2</p>", in: page),
+                       page.replacingOccurrences(of: "  <h1>Hi</h1>\n  <button onclick=\"go()\">Go</button>", with: "  <p>1</p>\n  <p>2</p>"))
+        XCTAssertNil(PageWriting.replacing("<h2>Other</h2>", with: "", in: page))
+        XCTAssertEqual(PageWriting.closest(to: "<button onclick=\"go()\" class=\"x\">Go</button>", in: page)?.contains("onclick=\"go()\""), true)
+        // still being written
+        guard case .change(_, let n, false)? = PageWriting.pieces("<<<<<<< SEARCH\na\n=======\nb", changing: true).last else { return XCTFail() }
+        XCTAssertEqual(n, "b")
+    }
+
+    func testGoingOnAfterACut() {
+        let whole = "```html\n\(page)\n```\nThere."
+        for cut in stride(from: 30, to: whole.count - 6, by: 7) {
+            let a = String(whole.prefix(cut)), b = String(whole.dropFirst(cut))
+            XCTAssertEqual(PageWriting.joined(a, b), whole)                                // straight on
+            XCTAssertEqual(PageWriting.joined(a, String(a.suffix(12)) + b), whole)         // says a bit again
+        }
+        let a = "```html\n<!DOCTYPE html>\n<ul>\n  <li>One</li>\n  <li>Tw", rest = "o</li>\n</ul>\n```"
+        XCTAssertEqual(PageWriting.joined(a, "Continuing:\n```html\n  <li>Two</li>\n</ul>\n```"), "```html\n<!DOCTYPE html>\n<ul>\n  <li>One</li>\n  <li>Two</li>\n</ul>\n```")
+        XCTAssertEqual(PageWriting.joined(a, rest), a + rest)
+        XCTAssertEqual(PageWriting.joined(a, "```html\n\(page)\n```"), "```html\n\(page)\n```")   // it started over
+    }
+
+    func testWhatsMissing() {
+        XCTAssertEqual(PageWriting.leftOut("<p>Hi</p><!-- Rest of the sections here -->\n<script>// TODO: add sound\n</script>").count, 2)
+        XCTAssertEqual(PageWriting.leftOut(page), [])
+        XCTAssertEqual(PageWriting.missing("<link rel=\"stylesheet\" href=\"./style.css\"><script src='app.js'></script><img src=\"https://x.com/a.png\"><img src=\"data:image/png;base64,AA\">", having: ["style.css"]), ["app.js"])
+    }
+
+    func testJSONCutAnywhere() {
+        let whole = #"{"path":"Sites/a/index.html","content":"<p class=\"x\">caf\u00e9 \n ok é</p>","n":[1,2,{"b":true}],"last":12}"#
+        XCTAssertEqual(PartialJSON.closing(whole), whole)
+        for n in 1..<whole.count {
+            let cut = String(whole.prefix(n))
+            guard let c = PartialJSON.closing(cut), let v = JSONValue.parse(c) else { XCTFail("\(cut) -> \(PartialJSON.closing(cut) ?? "nil")"); continue }
+            if n > 60 { XCTAssertEqual(v["path"]?.stringValue, "Sites/a/index.html") }
+            if n > 50, let s = v["content"]?.stringValue { XCTAssertTrue("<p class=\"x\">café \n ok é</p>".hasPrefix(s), s) }
+        }
+        XCTAssertNil(PartialJSON.closing("no"))
+    }
+
+    func testFilesWithoutNamesOrLinks() {
+        let html = "<!DOCTYPE html>\n<html><head><link rel=\"stylesheet\" href=\"css/main.css\"></head><body><p>Hi</p></body></html>"
+        let long = String(repeating: "p { color: #111; }\n", count: 15), js = String(repeating: "go(1);\n", count: 40)
+        let f = PageWriting.files(PageWriting.pieces("```html\n\(html)\n```\n```css\n\(long)\n```\n```javascript\n\(js)\n```"))
+        XCTAssertEqual(f.map(\.name), ["index.html", "css/main.css", "app.js"])
+        XCTAssertTrue(f[0].code.contains("<script src=\"app.js\"></script>\n</body>"), f[0].code)
+        let site = Dictionary(uniqueKeysWithValues: f.map { ($0.name, $0.code) })
+        let r = PageWriting.applying(PageWriting.pieces("style:\n<<<<<<< SEARCH\np { color: #111; }\n=======\np { color: #222; }\n>>>>>>> REPLACE\n<<<<<<< SEARCH\nnope nope\n=======\nx\n>>>>>>> REPLACE", changing: true), to: site)
+        XCTAssertTrue(r.files["css/main.css"]!.hasPrefix("p { color: #222; }"))
+        XCTAssertEqual(r.missed, ["nope nope"])
+        XCTAssertEqual(PageWriting.plain("./a/../b//c.css"), "b/c.css")
+    }
+
+    func testPicturesASiteNeeds() {
+        let html = "<img src=\"images/sourdough-loaf.jpg\" alt=\"A loaf\"><img class='x' src='images/hero.jpg' alt='Golden wheat field at sunset'><img src=\"https://images.unsplash.com/photo-123?w=800\" alt=\"Croissant on a plate\"><img src=\"have.png\"><img src=\"${p.img}\">"
+        let (files, list) = SitePictures.wanted(["index.html": html, "css/style.css": ".h{background:url('../images/bakery-front.jpg')} .b{background:url(https://x.org/a/oven.jpg)}", "app.js": "const p=[{img:'images/rye-bread.jpg'},{img:\"images/sourdough-loaf.jpg\"}]"], having: ["have.png"])
+        XCTAssertEqual(Set(list.map(\.file)), ["images/sourdough-loaf.jpg", "images/hero.jpg", "images/croissant-plate.jpg", "images/bakery-front.jpg", "images/oven.jpg", "images/rye-bread.jpg"], "\(list)")
+        XCTAssertTrue(files["index.html"]!.contains("src=\"images/croissant-plate.jpg\""))
+        XCTAssertTrue(files["css/style.css"]!.contains("url(../images/oven.jpg)"))
+        let by = Dictionary(uniqueKeysWithValues: list.map { ($0.file, $0) })
+        XCTAssertEqual(by["images/sourdough-loaf.jpg"]?.words.first, "sourdough loaf")
+        XCTAssertEqual(by["images/hero.jpg"]?.words.first, "golden wheat field")
+        XCTAssertEqual(by["images/croissant-plate.jpg"]?.words.first, "croissant plate")
+        XCTAssertEqual(by["images/croissant-plate.jpg"]?.from, "https://images.unsplash.com/photo-123?w=800")
+    }
+}

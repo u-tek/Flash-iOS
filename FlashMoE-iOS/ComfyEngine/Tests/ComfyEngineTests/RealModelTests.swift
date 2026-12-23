@@ -104,15 +104,16 @@ enum RealPicture {
         try await run(name: name, pack: pack, prompt: prompt, width: size, height: size, out: out, file: "\(name)-\(size).png")
     }
 
-    static func run(name: String, pack: String, prompt: ComfyPrompt, width: Int, height: Int, out: String?, file: String? = nil) async throws {
-        _ = try await run(name: name, pack: pack, size: size, out: out, prompt: prompt)
+    @discardableResult
+    static func run(name: String, pack: String, size: Int, out: String?, inputs: [URL] = [], prompt: ComfyPrompt) async throws -> URL? {
+        try await run(name: name, pack: pack, prompt: prompt, width: size, height: size, out: out, inputs: inputs, file: "\(name)-\(size).png")
     }
 
     /// The same, with pictures copied into ComfyUI's input folder first (for LoadImage);
     /// returns the saved picture (a copy that outlives the server), nil when the run failed.
     @discardableResult
-    static func run(name: String, pack: String, size: Int, out: String?, inputs: [URL] = [],
-                    prompt: ComfyPrompt) async throws -> URL? {
+    static func run(name: String, pack: String, prompt: ComfyPrompt, width: Int, height: Int, out: String?,
+                    inputs: [URL] = [], file: String? = nil) async throws -> URL? {
         let data = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("comfy-real-\(UUID().uuidString)")
         let inputDir = data.appendingPathComponent("input")
         try FileManager.default.createDirectory(at: inputDir, withIntermediateDirectories: true)

@@ -50,6 +50,7 @@ public enum Agent {
         case .reasoning(let r): msg.appendReasoning(r)
         case .reasoningSignature(let s): msg.setReasoningSignature(s)
         case .toolCall(let c): msg.parts.append(.toolCall(c))
+        case .toolDraft: break
         case .image(let d, let mime): if let a = saveImage(d, mime) { msg.parts.append(.generatedImage(a)) }
         case .usage(let u):
             var cur = msg.usage ?? Usage()
@@ -60,6 +61,23 @@ public enum Agent {
         case .doubts(let d): msg.doubts = d.isEmpty ? nil : d
         case .done: break
         }
+    }
+
+    /// Told to a model whose file stopped halfway.
+    static let cutOff = "Your reply hit its length limit in the middle of this file, so only the part that came through was saved. Go on with write_file and append: true, from exactly where it stops; don't write the start again."
+
+    static let lostCall = "Your reply hit its length limit in the middle of this call, so nothing of it was done. Do it again in smaller parts: write a long file with several write_file calls, the later ones with append: true."
+
+    /// Tool calls of a reply that hit its length limit: when the last one was writing a file,
+    /// what came through of it is worth keeping. Nil: nothing to save.
+    static func mend(_ calls: [ToolCall]) -> [ToolCall]? {
+        guard var l = calls.last, l.name == "write_file" else { return nil }
+        if JSONValue.parse(l.argumentsJSON) == nil {
+            guard let j = PartialJSON.closing(l.argumentsJSON) else { return nil }
+            l.argumentsJSON = j
+        }
+        guard l.arguments["path"]?.stringValue?.isEmpty == false, (l.arguments["content"]?.stringValue?.count ?? 0) > 80 else { return nil }
+        return calls.dropLast() + [l]
     }
 
     /// Why there's no answer, for the user.
@@ -74,26 +92,84 @@ public enum Agent {
     /// nothing (all of it went on thinking) is asked for once more without the thinking;
     /// if that says nothing either, the run ends in an error.
     /// `fit`: shortens a tool's result to what the model has room for, given the messages so far.
+    /// `workshop`: takes the site out of what the model writes and sends it back to what's broken.
     public static func run(provider: ChatProvider, request: ChatRequest, tools: [AgentTool], modelLabel: String?,
                            context: ToolContext, maxSteps: Int = 12,
                            fit: (@Sendable (ToolCall, String, [Message]) async -> String)? = nil,
+                           workshop: Workshop? = nil,
                            saveImage: @escaping @Sendable (Data, String) -> Attachment?,
                            approve: @escaping @Sendable (ToolCall) async -> Bool) -> AsyncThrowingStream<AgentEvent, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
                 var produced: [Message] = []
+                var cuts = 0
+                var also: [(after: Int, message: Message)] = []   // sent along, kept out of the chat
                 let byName = Dictionary(tools.map { ($0.spec.name, $0) }, uniquingKeysWith: { a, _ in a })
                 do {
                     for step in 0..<maxSteps {
                         // a tool that couldn't be stopped may have come back after the run was
                         try Task.checkCancellation()
                         var req = request
-                        req.messages = request.messages + produced
+                        req.messages = request.messages
+                        for (i, m) in produced.enumerated() {
+                            req.messages.append(m)
+                            req.messages += also.filter { $0.after == i }.map(\.message)
+                        }
                         if step == maxSteps - 1 { req.tools = [] }  // last step: answer, no more tools
                         produced.append(Message(role: .assistant, parts: [], modelLabel: modelLabel))
                         let idx = produced.count - 1
                         var stop: StopReason = .endTurn
                         var lastYield = Date.distantPast
+                        if let workshop {
+                            // a reply can take several goes: the model is sent back until the site works
+                            let whole = req
+                            var spent = Usage()
+                            goes: while true {
+                                req = whole
+                                workshop.prepare(&req)
+                                var raw = Message(id: produced[idx].id, role: .assistant, parts: [], createdAt: produced[idx].createdAt, modelLabel: modelLabel)
+                                func show() {
+                                    var m = raw
+                                    m.parts = workshop.live(raw)
+                                    if spent.outputTokens > 0 { m.usage = Usage(inputTokens: spent.inputTokens + (raw.usage?.inputTokens ?? 0), outputTokens: spent.outputTokens + (raw.usage?.outputTokens ?? 0)) }
+                                    produced[idx] = m
+                                }
+                                for again in [false, true] {
+                                    if again { req.reasoning = .off }
+                                    do {
+                                        for try await ev in provider.stream(req) {
+                                            if case .done(let r) = ev { stop = r; continue }
+                                            if case .toolDraft(let name, let json) = ev { workshop.draft(name, json) }
+                                            Agent.apply(ev, to: &raw, saveImage: saveImage)
+                                            let now = Date()
+                                            if now.timeIntervalSince(lastYield) > 0.05 { show(); continuation.yield(.messages(produced)); lastYield = now }
+                                        }
+                                    } catch let e as ProviderError where again && e.status == 400 {
+                                        throw ProviderError(silence(raw, modelLabel))
+                                    }
+                                    try Task.checkCancellation()
+                                    show()
+                                    continuation.yield(.messages(produced))
+                                    let shown = idx > 0 && produced[idx - 1].parts.contains {
+                                        switch $0 { case .generatedImage, .artifact: return true; default: return false }
+                                    }
+                                    if stop == .cancelled || shown || !produced[idx].saysNothing { break }
+                                    if again { throw ProviderError(silence(raw, modelLabel)) }
+                                }
+                                guard raw.toolCalls.isEmpty, stop != .cancelled else { break goes }
+                                let outcome = await workshop.reply(raw, stop)
+                                try Task.checkCancellation()
+                                switch outcome {
+                                case .asItIs: break goes
+                                case .made(let parts), .again(let parts):
+                                    produced[idx].parts = parts
+                                    continuation.yield(.messages(produced))
+                                    guard case .again = outcome else { break goes }
+                                    spent.inputTokens += raw.usage?.inputTokens ?? 0
+                                    spent.outputTokens += raw.usage?.outputTokens ?? 0
+                                }
+                            }
+                        } else {
                         for again in [false, true] {
                             if again { req.reasoning = .off }
                             do {
@@ -117,17 +193,30 @@ public enum Agent {
                             if stop == .cancelled || shown || !produced[idx].saysNothing { break }
                             if again { throw ProviderError(silence(produced[idx], modelLabel)) }
                         }
-                        let calls = produced[idx].toolCalls
-                        if !calls.isEmpty, stop == .maxTokens { throw ProviderError("The reply reached its length limit before it was finished.") }
-                        guard !calls.isEmpty, stop == .toolUse || stop == .endTurn, !byName.isEmpty else { break }
+                        }
+                        var calls = produced[idx].toolCalls
+                        var cut: String?, lost = false   // the call that was cut off, and whether nothing of it can be used
+                        if !calls.isEmpty, stop == .maxTokens {
+                            let mended = mend(calls)
+                            cuts += 1
+                            // asked for once more, in smaller parts; then it's over
+                            guard mended != nil || cuts <= 2, !byName.isEmpty else { throw ProviderError("The reply reached its length limit before it was finished.") }
+                            cut = calls.last?.id
+                            lost = mended == nil
+                            if lost { calls[calls.count - 1].argumentsJSON = "{}" } else { calls = mended! }
+                            produced[idx].parts = produced[idx].parts.filter { if case .toolCall = $0 { return false }; return true } + calls.map { .toolCall($0) }
+                        }
+                        guard !calls.isEmpty, cut != nil || stop == .toolUse || stop == .endTurn, !byName.isEmpty else { break }
                         var results = Message(role: .tool, parts: [])
                         for call in calls {
                             try Task.checkCancellation()
                             continuation.yield(.toolStarted(call))
-                            let result: ToolResult
+                            var result: ToolResult
                             var images: [Attachment] = []
                             var artifact: (id: UUID, title: String)?
-                            if let tool = byName[call.name] {
+                            if lost, call.id == cut {
+                                result = ToolResult(callId: call.id, name: call.name, content: lostCall, isError: true)
+                            } else if let tool = byName[call.name] {
                                 if tool.needsApproval, !(await approve(call)) {
                                     result = ToolResult(callId: call.id, name: call.name, content: "The user declined this action.", isError: true)
                                 } else {
@@ -146,10 +235,22 @@ public enum Agent {
                             } else {
                                 result = ToolResult(callId: call.id, name: call.name, content: "Unknown tool \(call.name).", isError: true)
                             }
+                            if call.id == cut, !lost { result.content += "\n" + cutOff }
                             results.parts.append(.toolResult(result))
                             for im in images { results.parts.append(.generatedImage(im)) }
                             if let a = artifact { results.parts.append(.artifact(id: a.id, title: a.title)) }
                             continuation.yield(.toolFinished(call, result))
+                        }
+                        if let workshop, cut == nil {
+                            let after = await workshop.tools(calls, results.toolResults)
+                            try Task.checkCancellation()
+                            if let tell = after.tell, let i = results.parts.lastIndex(where: { if case .toolResult = $0 { return true }; return false }),
+                               case .toolResult(var r) = results.parts[i] {
+                                r.content += "\n\n" + tell
+                                results.parts[i] = .toolResult(r)
+                            }
+                            results.parts += after.parts
+                            if let m = after.also { also.append((produced.count, m)) }
                         }
                         produced.append(results)
                         continuation.yield(.messages(produced))

@@ -133,8 +133,11 @@ public struct AnthropicWire: WireFormat {
                 case "thinking_delta": return (d["thinking"]?.stringValue).map { [.reasoning($0)] } ?? []
                 case "signature_delta": return (d["signature"]?.stringValue).map { [.reasoningSignature($0)] } ?? []
                 case "input_json_delta":
-                    if var b = toolBlocks[idx] { b.json += d["partial_json"]?.stringValue ?? ""; toolBlocks[idx] = b }
-                    return []
+                    guard var b = toolBlocks[idx] else { return [] }
+                    let before = b.json.utf8.count / 300
+                    b.json += d["partial_json"]?.stringValue ?? ""
+                    toolBlocks[idx] = b
+                    return b.json.utf8.count / 300 > before ? [.toolDraft(name: b.name, json: b.json)] : []
                 default: return []
                 }
             case "content_block_stop":

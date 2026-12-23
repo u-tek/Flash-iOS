@@ -224,7 +224,7 @@ final class ChatRunner {
         }
         let base = Message.closingCalls(conv.messages)   // a reply may have been cut off mid-tool
         let sent = resolved.supportsAttachments && !providers.takesImages(ref) ? base.map { $0.withoutCameraPhotos() } : base
-        let (request, agentTools) = Self.request(conv, sent, ref, resolved, tools)
+        let (request, agentTools, desk) = Self.request(conv, sent, ref, resolved, tools)
         activeConversation = convId
         let letters = request.messages.reduce(0) { $0 + $1.text.count }, files = request.messages.flatMap(\.attachments).count
         DiagnosticsCenter.shared.doing("chat", "reply from \(resolved.label), \(request.messages.count) messages, \(letters) characters, \(files) files, \(agentTools.count) tools")
@@ -247,8 +247,9 @@ final class ChatRunner {
                 self.status = LocalKVState.status
             }
             let stream = Agent.run(provider: resolved.provider, request: request, tools: agentTools, modelLabel: resolved.label,
-                                   context: ctx, maxSteps: 16,
+                                   context: ctx, maxSteps: desk?.isBuilding == true ? 40 : 16,
                                    fit: ToolRoom.fitter(request, provider: resolved.provider, models: self.providers.localModels, engine: self.engine),
+                                   workshop: desk?.workshop,
                                    saveImage: { data, mime in AttachmentStore.save(data, mimeType: mime, displayName: "Generated image") },
                                    approve: { [weak self] call in await self?.requestApproval(call) ?? false })
             do {
@@ -279,6 +280,7 @@ final class ChatRunner {
                 }
             }
             let cut = Task.isCancelled, over = self.takeover != nil
+            if cut || self.store.conversation(convId)?.messages.last?.error != nil { desk?.stopped() } else { desk?.ended() }
             self.store.update(convId) { c in
                 // what a cancel leaves: a reply with nothing in it (only thinking, when a new
                 // message takes its place), tools that never finished
@@ -300,26 +302,41 @@ final class ChatRunner {
 
     /// What a reply to `messages` in this chat would be asked with.
     private static func request(_ conv: Conversation, _ messages: [Message], _ ref: ModelRef, _ resolved: ProviderFactory.Resolved,
-                                _ tools: ToolRegistry) -> (ChatRequest, [AgentTool]) {
+                                _ tools: ToolRegistry) -> (ChatRequest, [AgentTool], SiteDesk?) {
         // On-device models keep the chat in their KV cache: a system prompt that changes
         // every minute would force a full re-read, so they get the date without the time.
         let small = isOnPhone(resolved.provider)
-        let system = systemPrompt(conv, withTime: !isOnPhone(resolved.provider), smallContext: small)
+        var system = systemPrompt(conv, withTime: !isOnPhone(resolved.provider), smallContext: small)
         var agentTools = (conv.toolsEnabled && resolved.supportsTools) ? tools.enabledTools() : []
         if small {
             // small context: core tools, plus groups the chat has asked for (stable per chat, so the KV cache holds)
             agentTools = ToolRegistry.compactSet(agentTools, userTexts: messages.filter { $0.role == .user }.map(\.text))
         }
+        // Asking for a website makes one. Models with file tools write it with them; the
+        // others write it into their reply, where the desk takes it out.
+        let asked = messages.last { $0.role == .user }?.text ?? ""
+        let writes = !small && agentTools.contains { $0.spec.name == "write_file" }
+        let desk = conv.widgetId != nil ? nil : SiteShelf.shared.desk(chat: conv.id, asked: asked, messages: messages, way: writes ? .tools : .reply,
+                                                                      context: PhoneModel(resolved.provider)?.context,
+                                                                      sees: resolved.supportsAttachments && HubServices.shared.providers.takesImages(ref))
+        var maxTokens = UserDefaults.standard.object(forKey: HubSettings.maxTokensKey) as? Int
+        if let desk, desk.isBuilding {
+            if small {   // all its room goes to the site
+                agentTools = []
+                system = systemPrompt(conv, withTime: false, smallContext: true, building: true)
+            }
+            if maxTokens == nil, !small, ref.model.hasPrefix("claude"), !ref.model.hasPrefix("claude-3") { maxTokens = 32_000 }   // Anthropic wants a limit; its default is short for a site
+        }
+        if let g = desk?.guidance() { system += "\n\n" + g }
         var request = ChatRequest(model: ref.model, system: system, messages: messages, tools: agentTools.map(\.spec),
-                                  maxTokens: UserDefaults.standard.object(forKey: HubSettings.maxTokensKey) as? Int,
-                                  reasoning: HubSettings.reasoning)
+                                  maxTokens: maxTokens, reasoning: HubSettings.reasoning)
         request.messages = ToolRoom.fitting(request, provider: resolved.provider)
         request.nativeWebSearch = conv.toolsEnabled && agentTools.isEmpty && resolved.supportsTools
             && UserDefaults.standard.bool(forKey: "hub.nativeSearch")
         if conv.widgetId != nil {
             WidgetChat.shape(conv, &request, &agentTools, canCall: resolved.supportsTools, onPhone: isOnPhone(resolved.provider))
         }
-        return (request, agentTools)
+        return (request, agentTools, desk)
     }
 
     /// A message is being typed in a chat (nil: a new one with this model): lets a model on
@@ -441,10 +458,12 @@ final class ChatRunner {
         return full
     }
 
-    static func systemPrompt(_ conv: Conversation, withTime: Bool = true, smallContext: Bool = false) -> String {
+    /// `building`: only what matters for making a site.
+    static func systemPrompt(_ conv: Conversation, withTime: Bool = true, smallContext: Bool = false, building: Bool = false) -> String {
         var parts: [String] = []
         let custom = (conv.systemPrompt ?? "").isEmpty ? HubSettings.systemPrompt : conv.systemPrompt!
         if !custom.isEmpty { parts.append(custom) }
+        if building { return parts.joined(separator: "\n\n") }
         let df = DateFormatter()
         df.dateStyle = .full
         df.timeStyle = withTime ? .short : .none

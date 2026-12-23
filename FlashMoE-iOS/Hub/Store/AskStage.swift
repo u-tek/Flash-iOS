@@ -27,6 +27,8 @@ final class AskModel {
     /// there's room (SourceColumn), which then takes `column` points of it.
     var sources: [AnswerSource] = []
     var stop: SourceStop?
+    /// The site that's open beside the chat.
+    var site: UUID?
     var column: CGFloat = 0
     /// "This chat", "This answer": the page's own actions in the + menu
     var actionsTitle = "This chat"

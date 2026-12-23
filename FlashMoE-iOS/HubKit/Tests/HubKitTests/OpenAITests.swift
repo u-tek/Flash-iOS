@@ -93,4 +93,16 @@ final class OpenAITests: XCTestCase {
         let sse = "data: {\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"length\"}]}\n\n"
         XCTAssertEqual(try decodeSSE(sse, with: OpenAIWire().makeDecoder()), [.text("a"), .done(.maxTokens)])
     }
+
+    /// A long file on its way shows before it's all there.
+    func testLongToolCallsAreDrafted() throws {
+        let long = String(repeating: "a", count: 700), start = "{\"path\":\"x\",\"content\":\""
+        let d = OpenAIWire().makeDecoder()
+        var got: [ChatEvent] = []
+        for (i, part) in [start, long, "\"}"].enumerated() {
+            let j: JSONValue = ["choices": .array([["delta": ["tool_calls": .array([["index": 0, "function": ["name": .string(i == 0 ? "write_file" : ""), "arguments": .string(part)]]])]]])]
+            got += try d.decode(SSEEvent(event: nil, data: j.jsonString))
+        }
+        XCTAssertEqual(got, [.toolDraft(name: "write_file", json: start + long)])
+    }
 }

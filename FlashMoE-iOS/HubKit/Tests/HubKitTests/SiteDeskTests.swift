@@ -1,0 +1,227 @@
+import XCTest
+@testable import HubKit
+
+/// Answers with what it's given, in small pieces, and keeps what it was asked.
+private final class Script: ChatProvider, @unchecked Sendable {
+    var replies: [(String, [ToolCall], StopReason)]
+    var asked: [ChatRequest] = []
+    let server: String?
+    init(_ r: [(String, [ToolCall], StopReason)] = [], server: String? = nil) { replies = r; self.server = server }
+
+    func stream(_ request: ChatRequest) -> AsyncThrowingStream<ChatEvent, Error> {
+        asked.append(request)
+        let next = server == nil ? replies.removeFirst() : Self.ask(server!, request)
+        return AsyncThrowingStream { c in
+            var rest = Substring(next.0)
+            while !rest.isEmpty { c.yield(.text(String(rest.prefix(60)))); rest = rest.dropFirst(60) }
+            for t in next.1 { c.yield(.toolCall(t)) }
+            c.yield(.done(next.2))
+            c.finish()
+        }
+    }
+
+    /// llama-server, through curl (no URLSession in the Linux build of these tests).
+    static func ask(_ server: String, _ r: ChatRequest) -> (String, [ToolCall], StopReason) {
+        #if os(Linux) || os(macOS)
+        var list: [JSONValue] = []
+        if let s = r.system { list.append(["role": "system", "content": .string(s)]) }
+        for m in r.messages { list.append(["role": .string(m.role.rawValue), "content": .string(m.text)]) }
+        let body: JSONValue = ["messages": .array(list), "max_tokens": .number(Double(r.maxTokens ?? 2048)), "temperature": 0.6, "top_p": 0.95,
+                               "chat_template_kwargs": ["enable_thinking": .bool(false)]]
+        let f = FileManager.default.temporaryDirectory.appendingPathComponent("ask-\(UUID().uuidString).json")
+        try? Data(body.jsonString.utf8).write(to: f)
+        let out = run("/usr/bin/curl", ["-s", "--max-time", "3000", server + "/v1/chat/completions", "-H", "content-type: application/json", "-d", "@" + f.path])
+        let j = JSONValue.parse(out), ch = j?["choices"]?[0]
+        print("ASKED \(r.messages.count) messages, \(j?["usage"]?["prompt_tokens"]?.intValue ?? 0) tokens in, \(j?["usage"]?["completion_tokens"]?.intValue ?? 0) out, room \(r.maxTokens ?? 0), \(ch?["finish_reason"]?.stringValue ?? out)")
+        return (ch?["message"]?["content"]?.stringValue ?? "", [], ch?["finish_reason"]?.stringValue == "length" ? .maxTokens : .endTurn)
+        #else
+        return ("", [], .endTurn)
+        #endif
+    }
+
+    #if os(Linux) || os(macOS)
+    static func run(_ tool: String, _ args: [String]) -> String {
+        let p = Process(), pipe = Pipe()
+        p.executableURL = URL(fileURLWithPath: tool); p.arguments = args; p.standardOutput = pipe
+        try? p.run()
+        let d = pipe.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        return String(decoding: d, as: UTF8.self)
+    }
+    #endif
+}
+
+private final class Log: @unchecked Sendable { var stages: [SiteDesk.Stage] = []; var opened = 0; var made: [String] = [] }
+
+final class SiteDeskTests: XCTestCase {
+    private func folder() -> URL { FileManager.default.temporaryDirectory.appendingPathComponent("site-\(UUID().uuidString)") }
+    private let fine: JSONValue = ["title": "T", "text": "Hi", "pressed": 1, "width": 390, "errors": .array([])]
+
+    /// One answer, as the chat would show it; no code may ever be visible.
+    private func answer(_ p: ChatProvider, _ desk: SiteDesk, _ text: String, before: [Message] = [], tools: [AgentTool] = [], steps: Int = 12) async throws -> [Message] {
+        var out: [Message] = []
+        let r = ChatRequest(model: "m", system: desk.guidance(), messages: before + [.user(text)], tools: tools.map(\.spec))
+        for try await e in Agent.run(provider: p, request: r, tools: tools, modelLabel: "M", context: ToolContext(conversationId: UUID()), maxSteps: steps,
+                                     workshop: desk.workshop, saveImage: { _, _ in nil }, approve: { _ in true }) {
+            if case .messages(let m) = e {
+                out = m
+                for x in m where x.role == .assistant {
+                    XCTAssertFalse(x.text.contains("<html") || x.text.contains("<<<<<<<") || x.text.contains("font-size:"), "code in the chat: \(x.text.prefix(300))")
+                }
+            }
+        }
+        return out
+    }
+
+    private let page = "<!DOCTYPE html>\n<html><head><title>Crumb | Bread</title><link rel=\"stylesheet\" href=\"style.css\"></head>\n<body>\n<h1>Crumb</h1>\n<img src=\"images/sourdough-loaf.jpg\" alt=\"Loaf\">\n<button onclick=\"order()\">Order</button>\n<script src=\"app.js\"></script>\n</body></html>"
+
+    func testAWebsiteFromAReply() async throws {
+        let dir = folder(), log = Log()
+        let broken: JSONValue = ["title": "T", "text": "Hi", "pressed": 1, "width": 390,
+                                 "errors": .array([["kind": "error", "text": "ReferenceError: total is not defined", "file": "app.js", "line": 2, "doing": "“Order” is pressed"]])]
+        let fine = self.fine
+        let desk = SiteDesk(id: UUID(), folder: dir, name: "Sites/bakery", way: .reply, context: 16_384, building: true, doors: .init(
+            open: { _ in log.opened += 1; return (log.opened == 1 ? broken : fine, nil) },
+            pictures: { w in (Dictionary(uniqueKeysWithValues: w.map { ($0.file, Data("jpg".utf8)) }), w.map { "\($0.file): someone" }) },
+            made: { t, _ in log.made.append(t) }, stage: { log.stages.append($0) }))
+        let css = "body { font-size: 17px; }"
+        let whole = "Here's your site:\n\n```html index.html\n\(page)\n```\n\n**style.css**\n```css\n\(css)\n```\n\n```js app.js\nfunction order() {\n  total.x = 1;\n}\n```\nA page for a bakery called Crumb."
+        // cut off in the middle, gone on with, broken, fixed
+        let p = Script([(String(whole.prefix(330)), [], .maxTokens), (String(whole.dropFirst(330)), [], .endTurn),
+                        ("<<<<<<< SEARCH\n  total.x = 1;\n=======\n  alert(1);\n>>>>>>> REPLACE\nFixed the order button.", [], .endTurn)])
+        let m = try await answer(p, desk, "make me a website for my bakery")
+        XCTAssertEqual(m.count, 1)
+        XCTAssertEqual(m[0].parts, [.artifact(id: desk.id, title: "Crumb"), .text("A page for a bakery called Crumb.")])
+        XCTAssertEqual(SiteDesk.names(dir), ["app.js", "images/credits.txt", "images/sourdough-loaf.jpg", "index.html", "style.css"])
+        let files = SiteDesk.read(dir)
+        XCTAssertEqual(files["app.js"], "function order() {\n  alert(1);\n}")
+        XCTAssertEqual(files["style.css"], css)
+        XCTAssertEqual(files["index.html"], page)
+        XCTAssertEqual(p.asked.count, 3)
+        XCTAssertTrue(p.asked[2].messages.last!.text.contains("total is not defined, when “Order” is pressed (app.js, line 2):\n   function order() {\n     total.x = 1;"), p.asked[2].messages.last!.text)
+        XCTAssertEqual(p.asked[2].reasoning, .off)
+        XCTAssertEqual(log.made, ["Crumb"])
+        XCTAssertEqual(log.stages.last, .done(problems: 0))
+        XCTAssertTrue(log.stages.contains(.pictures(1)) && log.stages.contains(.fixing(1)))
+
+        // the next message changes it, and the model sees the site as it is now
+        let again = SiteDesk(id: desk.id, folder: dir, name: "Sites/bakery", way: .reply, context: 16_384, building: false, doors: .init(open: { _ in (fine, nil) }))
+        let q = Script([("<<<<<<< SEARCH\n<h1>Crumb</h1>\n=======\n<h1>Crumbs</h1>\n>>>>>>> REPLACE\nThe name is Crumbs now.", [], .endTurn)])
+        let n = try await answer(q, again, "call it Crumbs", before: [.user("make me a website for my bakery")] + m)
+        XCTAssertEqual(n[0].text, "The name is Crumbs now.")
+        XCTAssertTrue(SiteDesk.read(dir)["index.html"]!.contains("<h1>Crumbs</h1>"))
+        XCTAssertTrue(q.asked[0].messages.last!.text.contains("alert(1);") && q.asked[0].messages.last!.text.hasSuffix("call it Crumbs"))
+        XCTAssertTrue(q.asked[0].messages[1].text.contains("The site “Crumb”"))
+        try? FileManager.default.removeItem(at: dir)
+    }
+
+    func testOtherAnswersStayAsTheyAre() async throws {
+        let dir = folder()
+        let desk = SiteDesk(id: UUID(), folder: dir, name: "Sites/x", way: .reply, building: false, doors: .init(open: { _ in nil }))
+        XCTAssertNil(desk.guidance())
+        let t = "Use a list:\n```html\n<ul><li>One</li></ul>\n```\nand\n```bash\nls\n```"
+        let m = try await answer(Script([(t, [], .endTurn)]), desk, "how do I make a list in html")
+        XCTAssertEqual(m[0].parts, [.text(t)])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.path))
+    }
+
+    private struct Writer: AgentTool {
+        let root: URL
+        var spec: ToolSpec { ToolSpec(name: "write_file", description: "", parameters: [:]) }
+        func run(_ a: JSONValue, context: ToolContext) async throws -> ToolOutput {
+            let u = root.appendingPathComponent(a["path"]!.stringValue!)
+            try FileManager.default.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let old = a["append"]?.boolValue == true ? (try? String(contentsOf: u, encoding: .utf8)) ?? "" : ""
+            try Data((old + a["content"]!.stringValue!).utf8).write(to: u)
+            return ToolOutput("Saved.")
+        }
+    }
+
+    func testAWebsiteWithFileTools() async throws {
+        let root = folder(), dir = root.appendingPathComponent("Sites/bakery"), log = Log(), fine = self.fine
+        let shot = Attachment(kind: .image, mimeType: "image/jpeg", fileName: "a.jpg", displayName: "Page", byteCount: 1)
+        let desk = SiteDesk(id: UUID(), folder: dir, name: "Sites/bakery", way: .tools, seesPictures: true, building: true, doors: .init(
+            open: { _ in log.opened += 1; return (fine, shot) }, made: { t, _ in log.made.append(t) }))
+        func write(_ id: String, _ f: String, _ code: String, append: Bool = false) -> ToolCall {
+            let j: JSONValue = append ? ["path": .string("Sites/bakery/" + f), "content": .string(code), "append": true] : ["path": .string("Sites/bakery/" + f), "content": .string(code)]
+            return ToolCall(id: id, name: "write_file", argumentsJSON: j.jsonString)
+        }
+        var half = write("2", "index.html", page)
+        half.argumentsJSON = "{\"path\":\"Sites/bakery/index.html\",\"content\":" + String(JSONValue.string(page).jsonString.dropLast(60))
+        let had = PartialJSON.value(half.argumentsJSON)!["content"]!.stringValue!
+        let p = Script([("", [write("1", "style.css", "body{}"), half], .maxTokens), ("", [write("3", "index.html", String(page.dropFirst(had.count)), append: true), write("4", "app.js", "function order() {}")], .toolUse), ("It's a bakery page.", [], .endTurn)])
+        let m = try await answer(p, desk, "make me a website for my bakery", tools: [Writer(root: root)])
+        XCTAssertEqual(SiteDesk.read(dir)["index.html"], page)
+        XCTAssertEqual(log.opened, 1)
+        XCTAssertTrue(m[1].toolResults.last!.content.contains("append: true"))
+        XCTAssertTrue(m[3].toolResults.last!.content.contains("it works"))
+        XCTAssertTrue(m[3].parts.contains(.artifact(id: desk.id, title: "Crumb")))
+        XCTAssertEqual(m.last?.text, "It's a bakery page.")
+        XCTAssertEqual(p.asked[2].messages.last?.attachments, [shot])   // sees the page, and it isn't in the chat
+        XCTAssertFalse(m.contains { $0.role == .user })
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    /// The card is there from the first line on, once in the answer, and says which file is being written.
+    func testTheCardIsThereWhileFilesAreWritten() async throws {
+        let dir = folder().appendingPathComponent("Sites/bakery"), log = Log(), id = UUID(), first = UUID()
+        let desk = SiteDesk(id: id, folder: dir, name: "Sites/bakery", way: .tools, building: true, doors: .init(open: { _ in nil }, stage: { log.stages.append($0) }))
+        let w = desk.workshop
+        let m = Message(id: first, role: .assistant, parts: [.text("I'll make it.")])
+        XCTAssertEqual(w.live(m), m.parts)
+        w.draft("write_file", "{\"path\":\"notes.txt\",\"content\":\"a")   // not the site's
+        XCTAssertEqual(w.live(m), m.parts)
+        w.draft("write_file", "{\"path\":\"Sites/bakery/index.html\",\"content\":\"<html><head><title>Crumb</title>\\n<body>\\n<h1>")
+        XCTAssertEqual(log.stages, [.writing(file: "index.html", lines: 3)])
+        XCTAssertEqual(w.live(m), m.parts + [.artifact(id: id, title: "Crumb")])
+        w.draft("write_file", "{\"path\":\"Sites/bakery/style.css\",\"content\":\"body {")
+        XCTAssertEqual(w.live(Message(role: .assistant, parts: [])), [])
+        desk.ended()
+        XCTAssertEqual(log.stages.last, .done(problems: 0))
+    }
+
+    /// Stopped halfway: the part that's written is kept as a site.
+    func testAStoppedSiteIsKept() throws {
+        let dir = folder(), log = Log()
+        let desk = SiteDesk(id: UUID(), folder: dir, name: "Sites/bakery", way: .reply, building: true, doors: .init(open: { _ in nil }, made: { t, _ in log.made.append(t) }))
+        _ = desk.workshop.live(Message(role: .assistant, parts: [.text("```html index.html\n" + page.prefix(200))]))
+        desk.stopped()
+        XCTAssertEqual(log.made, ["Crumb"])
+        XCTAssertTrue(SiteDesk.read(dir)["index.html"]?.contains("<h1>Crumb</h1>") == true)
+        try? FileManager.default.removeItem(at: dir)
+    }
+
+    func testACutCallIsAskedForAgain() async throws {
+        let root = folder(), fine = self.fine
+        let desk = SiteDesk(id: UUID(), folder: root.appendingPathComponent("Sites/a"), name: "Sites/a", way: .tools, building: true, doors: .init(open: { _ in (fine, nil) }))
+        let p = Script([("", [ToolCall(id: "1", name: "write_file", argumentsJSON: "{\"content\":\"<p>")], .maxTokens), ("I'll stop.", [], .endTurn)])
+        let m = try await answer(p, desk, "make a site", tools: [Writer(root: root)])
+        XCTAssertEqual(m[1].toolResults.first?.isError, true)
+        XCTAssertEqual(m[0].toolCalls.first?.argumentsJSON, "{}")
+        XCTAssertEqual(m.last?.text, "I'll stop.")
+    }
+
+    /// The whole thing with a real model: SITE_SERVER=http://127.0.0.1:8099 SITE_ASK="make a website for my bakery" SITE_OUT=dir
+    func testWithARealModel() async throws {
+        #if os(Linux)
+        let env = ProcessInfo.processInfo.environment
+        guard let server = env["SITE_SERVER"], let out = env["SITE_OUT"], let probe = env["SITE_PROBE"] else { throw XCTSkip("SITE_SERVER not set") }
+        let ask = env["SITE_ASK"] ?? "hey, can you make a website for my bakery?", context = Int(env["SITE_CONTEXT"] ?? "") ?? 16_384
+        let dir = URL(fileURLWithPath: out), log = Log()
+        let photo = env["SITE_PHOTO"].flatMap { FileManager.default.contents(atPath: $0) } ?? Data()
+        let desk = SiteDesk(id: UUID(), folder: dir, name: "Sites/" + Building.slug(ask), way: .reply, context: context, building: Building.isAsked(ask), doors: .init(
+            open: { d in
+                log.opened += 1
+                let s = Script.run("/usr/bin/env", ["node", probe, d.path, out + "-\(log.opened).png"])
+                print("PAGE \(log.opened): \(s.prefix(1500))")
+                return JSONValue.parse(s).map { ($0, nil) }
+            },
+            pictures: { w in print("PICTURES \(w.map { "\($0.file) \($0.words)" })"); return (Dictionary(uniqueKeysWithValues: w.map { ($0.file, photo) }), []) }))
+        let t0 = Date()
+        let p = Script(server: server)
+        let m = try await answer(p, desk, ask)
+        for r in p.asked.dropFirst() { print("TOLD: \(r.messages.last?.text.prefix(1200) ?? "")") }
+        print("SHOWN \(m.map(\.parts))\nFILES \(SiteDesk.names(dir))\nTOOK \(Int(-t0.timeIntervalSinceNow)) s, \(p.asked.count) goes")
+        #endif
+    }
+}
