@@ -25,6 +25,20 @@ struct ModelBrowserView: View {
     @State private var token = HuggingFace.token ?? ""
     @State private var searchTask: Task<Void, Never>?
 
+    @AppStorage("models.sort") private var sort = Sort.popular
+
+    enum Sort: String, CaseIterable, Identifiable {
+        case popular = "Popular", downloads = "Downloads", speed = "Tokens per second"
+        var id: String { rawValue }
+        var symbol: String {
+            switch self {
+            case .popular: return "flame"
+            case .downloads: return "arrow.down.circle"
+            case .speed: return "speedometer"
+            }
+        }
+    }
+
     private struct Row: Identifiable {
         var info: HuggingFace.ModelInfo
         var fit: FitEstimate?
@@ -32,8 +46,14 @@ struct ModelBrowserView: View {
     }
 
     private var shown: [Row] {
-        results.map { m in Row(info: m, fit: m.spec.map { estimate($0) }) }
+        let rows = results.map { m in Row(info: m, fit: m.spec.map { estimate($0) }) }
             .filter { !onlyRunnable || ($0.fit?.runs ?? false) || ($0.fit?.verdict == .unknown) }
+        guard sort == .speed else { return rows }
+        // fastest on this phone first; what can't run, or has no known speed, goes last
+        func speed(_ r: Row) -> Double { r.fit.flatMap { $0.runs ? $0.tokensPerSecond : nil } ?? -1 }
+        return rows.map { ($0, speed($0)) }
+            .sorted { $0.1 == $1.1 ? $0.0.info.downloads > $1.0.info.downloads : $0.1 > $1.1 }
+            .map { $0.0 }
     }
 
     private func estimate(_ spec: ModelSpec) -> FitEstimate {
@@ -70,7 +90,7 @@ struct ModelBrowserView: View {
                 Section { ErrorNotice(text: error) }
             }
 
-            if query.isEmpty && filter == .all {
+            if query.isEmpty && filter == .all && sort == .popular {
                 RecommendedModels(onAdded: onAdded)
             }
 
@@ -88,7 +108,7 @@ struct ModelBrowserView: View {
                         .foregroundStyle(.secondary)
                 }
             } header: {
-                Text(query.isEmpty ? "Popular right now" : "Results")
+                Text(sort == .speed ? "Fastest on this phone" : !query.isEmpty ? "Results" : sort == .downloads ? "Most downloaded" : "Popular right now")
             }
 
             Section {
@@ -102,12 +122,23 @@ struct ModelBrowserView: View {
         }
         .screenBackground()
         .navigationTitle("Hugging Face")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Picker("Sort by", selection: $sort) {
+                        ForEach(Sort.allCases) { s in Label(s.rawValue, systemImage: s.symbol).tag(s) }
+                    }
+                } label: { Image(systemName: "arrow.up.arrow.down") }
+                .accessibilityLabel("Sort by")
+            }
+        }
         .searchable(text: $query, prompt: "Search models, or paste a repo link")
         .onSubmit(of: .search) { runSearch() }
         .onChange(of: query) { _, q in
             if q.isEmpty { runSearch() }
         }
         .onChange(of: filter) { _, _ in runSearch() }
+        .onChange(of: sort) { _, _ in runSearch() }
         .task {
             await DeviceProfile.measureIfNeeded()
             device = DeviceProfile.current
@@ -123,21 +154,26 @@ struct ModelBrowserView: View {
     private func runSearch() {
         searchTask?.cancel()
         let q = query, f = filter
+        // the site can't sort by speed: get a longer list and put the fastest first here
+        let by = sort == .popular && q.isEmpty ? "trendingScore" : "downloads"
+        let limit = sort == .speed ? 100 : 40
         searchTask = Task {
             searching = true
             defer { searching = false }
             do {
-                let r: [HuggingFace.ModelInfo]
+                var r: [HuggingFace.ModelInfo]
                 if q.isEmpty && f == .all {
-                    // what's popular in the formats a phone runs
-                    async let mlx = HuggingFace.search("", filter: .mlx, sort: "trendingScore")
-                    async let gguf = HuggingFace.search("", filter: .gguf, sort: "trendingScore")
+                    // the formats a phone runs
+                    async let mlx = HuggingFace.search("", filter: .mlx, sort: by, limit: limit)
+                    async let gguf = HuggingFace.search("", filter: .gguf, sort: by, limit: limit)
                     let (a, b) = try await (mlx, gguf)
                     r = zip(a, b).flatMap { [$0, $1] } + a.dropFirst(b.count) + b.dropFirst(a.count)
+                    var seen = Set<String>()
+                    r = r.filter { seen.insert($0.id).inserted }
                 } else {
-                    r = try await HuggingFace.search(q, filter: f, sort: q.isEmpty ? "trendingScore" : "downloads")
+                    r = try await HuggingFace.search(q, filter: f, sort: by, limit: limit)
                 }
-                if !Task.isCancelled { results = r; error = nil }
+                if !Task.isCancelled { results = r.filter(\.chats); error = nil }
             } catch {
                 if !Task.isCancelled { self.error = error.localizedDescription }
             }

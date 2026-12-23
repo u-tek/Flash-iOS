@@ -28,6 +28,12 @@ enum HuggingFace {
 
         var runtime: ModelRuntime? { ModelFit.runtime(repo: id, tags: tags, library: library) }
         var vision: Bool { pipeline == "image-text-to-text" || tags.contains("image-text-to-text") }
+        /// A model to chat with, not one that only transcribes, speaks, draws or embeds.
+        var chats: Bool {
+            if let pipeline { return ["text-generation", "image-text-to-text", "any-to-any", "text2text-generation", "image-to-text", "conversational"].contains(pipeline) }
+            let n = id.lowercased()
+            return !["embed", "rerank", "tts", "asr", "whisper", "parakeet", "transcribe", "encoder", "audio", "vae", "diffusion", "flux", "wan2"].contains { n.contains($0) }
+        }
         var name: String { id.split(separator: "/").last.map(String.init) ?? id }
         var owner: String { id.split(separator: "/").first.map(String.init) ?? "" }
 
