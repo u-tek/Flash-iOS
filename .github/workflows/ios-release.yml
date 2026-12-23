@@ -45,7 +45,7 @@ on:
         default: false
 
 concurrency:
-  group: ios-release${{ inputs.signing_check && '-check' || '' }}
+  group: ios-release${{ inputs.signing_check && '-check' || inputs.archive_from && '-again' || '' }}
   cancel-in-progress: false
 
 permissions:
@@ -117,7 +117,8 @@ jobs:
     needs: ready
     if: needs.ready.outputs.go == 'true'
     # Xcode 27.1+: the only SDK whose apps fill iPhone Duo's inner screen (older builds are letterboxed)
-    runs-on: xcode-27
+    # signing and uploading a finished app works on any Mac, and those are free sooner
+    runs-on: ${{ inputs.archive_from && 'macos-26' || 'xcode-27' }}
     timeout-minutes: 90
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
