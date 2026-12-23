@@ -350,7 +350,9 @@ public struct KSampler {
     /// Samples from `latent` (raw, as EmptyLatentImage / VAEEncode give it, [B, C, H, W]).
     /// `model(x, timestep, positive?)` returns the model output; positive true = cond, false = uncond.
     /// `sigmas` replaces the scheduler's (SamplerCustomAdvanced's SIGMAS input).
+    /// `mask` ([B or 1, 1, H, W], 1 = redraw): the rest stays as it is in `latent` (KSamplerX0Inpaint).
     public func sample(latent: MLXArray, format: LatentFormat, ms: FlowSampling, sigmas custom: [Float]? = nil,
+                       mask: MLXArray? = nil,
                        model: (_ x: MLXArray, _ timestep: Float, _ positive: Bool) throws -> MLXArray,
                        callback: (StepInfo) throws -> Void) throws -> MLXArray {
         let sig = try custom ?? sigmas(ms)
@@ -362,12 +364,18 @@ public struct KSampler {
 
         let noiseGen = TorchGenerator(seed: seed &+ 1)  // default_noise_sampler on CPU: seed + 1
         let skipUncond = abs(cfg - 1) < 1e-9
-        let denoiser: Denoiser = { x, sigma in
+        let whole: Denoiser = { x, sigma in
             let t = ms.timestep(sigma)
             let cond = ms.denoised(output: try model(x, t, true), input: x, sigma: sigma)
             if skipUncond { return cond }
             let uncond = ms.denoised(output: try model(x, t, false), input: x, sigma: sigma)
             return uncond + (cond - uncond) * cfg
+        }
+        let denoiser: Denoiser = { x, sigma in
+            guard let mask else { return try whole(x, sigma) }
+            let kept = 1 - mask
+            let seen = x * mask + ms.noiseScaling(sigma: sigma, noise: noise, latent: latentIn) * kept
+            return try whole(seen, sigma) * mask + latentIn * kept
         }
         let x0 = ms.noiseScaling(sigma: sig[0], noise: noise, latent: latentIn)
         var x = try Samplers.run(sampler, x: x0, sigmas: sig, ms: ms,

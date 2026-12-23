@@ -178,6 +178,8 @@ public struct Latent: @unchecked Sendable {
     public var samples: MLXArray
     /// Pixels per latent cell of the latent's own format.
     public var downscale: Int
+    /// What to redraw (1) and what to keep (0), in pixels; nil redraws everything.
+    public var mask: ComfyMask?
 }
 
 public enum ImageModelArch: String, Sendable {
@@ -486,6 +488,23 @@ public enum EngineNodes {
         r.register("EmptyFlux2LatentImage", definition: emptyLatentDef("EmptyFlux2LatentImage", "Empty Flux 2 Latent", "latent/flux")) { run in
             NodeResult([try emptyLatent(run, channels: 128, downscale: 16)])
         }
+        r.register("SetLatentNoiseMask") { run in
+            var l = try run.value("samples", as: Latent.self)
+            l.mask = try run.value("mask", as: [ComfyMask].self).first
+            return NodeResult([l])
+        }
+        r.register("UpscaleModelLoader", definition: upscaleModelLoaderDef) { run in
+            let name = try run.string("model_name")
+            guard let url = run.files.modelPath("upscale_models", name) else { throw NodeError("Upscale model not found: \(name)") }
+            return NodeResult([try PictureUpscaler(file: url)])
+        }
+        r.register("ImageUpscaleWithModel", definition: imageUpscaleWithModelDef) { run in
+            let model = try run.value("upscale_model", as: PictureUpscaler.self)
+            let images = try run.images("image")
+            var out: [ComfyImage] = []
+            for i in images { out.append(try model.upscale(i) { done, all in try run.checkInterrupted(); run.progress(done, all, nil) }) }
+            return NodeResult([out])
+        }
         r.register("EmptyLatentImage") { run in
             NodeResult([try emptyLatent(run, channels: 4, downscale: 8)])
         }
@@ -613,9 +632,10 @@ public enum EngineNodes {
             }
             let s = latent.samples.shape
             let h = s[2] * latent.downscale / format.downscale, w = s[3] * latent.downscale / format.downscale
-            latent = Latent(samples: MLXArray.zeros([s[0], format.channels, h, w]), downscale: format.downscale)
+            latent = Latent(samples: MLXArray.zeros([s[0], format.channels, h, w]), downscale: format.downscale, mask: latent.mask)
         }
 
+        let mask = latent.mask.map { latentMask($0, width: latent.samples.dim(3), height: latent.samples.dim(2)) }
         let model = try models.diffusionModel(handle)
         let lora = try models.loras(for: handle)
         let ms = handle.modelSampling
@@ -636,19 +656,19 @@ public enum EngineNodes {
         let out: MLXArray = try LoraSet.$active.withValue(lora) {
         if let z = model as? ZImageDiT {
             let pos = z.caption(positive.hidden), neg = z.caption(negative.hidden)
-            return try ks.sample(latent: latent.samples, format: format, ms: ms, sigmas: sigmas, model: { x, t, isPos in
+            return try ks.sample(latent: latent.samples, format: format, ms: ms, sigmas: sigmas, mask: mask, model: { x, t, isPos in
                 try perImage(x) { try z.forward($0, timestep: t, caption: isPos ? pos : neg, afterBlock: cancel) }
             }, callback: callback)
         } else if let m = model as? MOSSImageDiT {
             let pos = m.text(positive.hidden), neg = m.text(negative.hidden)
-            return try ks.sample(latent: latent.samples, format: format, ms: ms, sigmas: sigmas, model: { x, t, isPos in
+            return try ks.sample(latent: latent.samples, format: format, ms: ms, sigmas: sigmas, mask: mask, model: { x, t, isPos in
                 let skip: Set<Int> = isPos ? [] : handle.uncondSkip?.layers(at: t / ms.multiplier) ?? []
                 return try perImage(x) { try m.forward($0, timestep: t, text: isPos ? pos : neg, skipLayers: skip, afterBlock: cancel) }
             }, callback: callback)
         } else if let f = model as? Flux2DiT {
             let pos = f.text(positive.hidden), neg = f.text(negative.hidden)
             let posRefs = positive.refs.map { format.processIn($0) }, negRefs = negative.refs.map { format.processIn($0) }
-            return try ks.sample(latent: latent.samples, format: format, ms: ms, sigmas: sigmas, model: { x, t, isPos in
+            return try ks.sample(latent: latent.samples, format: format, ms: ms, sigmas: sigmas, mask: mask, model: { x, t, isPos in
                 try perImage(x) {
                     try f.forward($0, timestep: t, text: isPos ? pos : neg, refs: isPos ? posRefs : negRefs, afterBlock: cancel)
                 }
@@ -659,6 +679,22 @@ public enum EngineNodes {
         }
         let denoised = lastDenoised.map { Latent(samples: format.processOut($0.asType(.float32)), downscale: format.downscale) }
         return (Latent(samples: out, downscale: format.downscale), denoised)
+    }
+
+    /// A mask at the latent's size (torch's bilinear interpolate, as comfy.utils.reshape_mask does it).
+    static func latentMask(_ m: ComfyMask, width: Int, height: Int) -> MLXArray {
+        let fx = Float(m.width) / Float(width), fy = Float(m.height) / Float(height)
+        func at(_ x: Int, _ y: Int) -> Float { m.values[min(m.height - 1, max(0, y)) * m.width + min(m.width - 1, max(0, x))] }
+        var v = [Float](repeating: 0, count: width * height)
+        for y in 0..<height {
+            let sy = max(0, (Float(y) + 0.5) * fy - 0.5), y0 = Int(sy), dy = sy - Float(y0)
+            for x in 0..<width {
+                let sx = max(0, (Float(x) + 0.5) * fx - 0.5), x0 = Int(sx), dx = sx - Float(x0)
+                let top = at(x0, y0) * (1 - dx) + at(x0 + 1, y0) * dx, low = at(x0, y0 + 1) * (1 - dx) + at(x0 + 1, y0 + 1) * dx
+                v[y * width + x] = top * (1 - dy) + low * dy
+            }
+        }
+        return MLXArray(v, [1, 1, height, width])
     }
 
     /// Live preview from the denoised latent (ComfyUI's Latent2RGB previewer).
@@ -714,6 +750,12 @@ public enum EngineNodes {
         required: [("unet_name", [["__LIST__diffusion_models"]]),
                    ("weight_dtype", [["default"], ["advanced": true]])],
         outputs: ["MODEL"])
+
+    static let upscaleModelLoaderDef = def("UpscaleModelLoader", display: "Load Upscale Model", category: "loaders",
+        required: [("model_name", [["__LIST__upscale_models"]])], outputs: ["UPSCALE_MODEL"])
+
+    static let imageUpscaleWithModelDef = def("ImageUpscaleWithModel", display: "Upscale Image (using Model)", category: "image/upscaling",
+        required: [("upscale_model", ["UPSCALE_MODEL"]), ("image", ["IMAGE"])], outputs: ["IMAGE"])
 
     static let clipLoaderDef = def("CLIPLoader", display: "Load CLIP", category: "advanced/loaders",
         required: [("clip_name", [["__LIST__text_encoders"]]),
