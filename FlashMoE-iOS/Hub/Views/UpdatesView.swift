@@ -16,7 +16,10 @@ struct UpdatesView: View {
                 LabeledContent("Installed with", value: updater.canInstallOTA ? "Developer or ad hoc signing" : "App Store or TestFlight")
             }
 
-            Section {
+            if !updater.canInstallOTA, let testFlight = URL(string: "itms-beta://") {
+                Section { Link(destination: testFlight) { Label("Open TestFlight", systemImage: "arrow.down.app") } }
+            } else {
+              Section {
                 if let u = updater.update {
                     VStack(alignment: .leading, spacing: Theme.Space.xs) {
                         Text("\(u.tag) is ready").font(.headline)
@@ -34,13 +37,14 @@ struct UpdatesView: View {
                 Button("Check now") { Task { await updater.check(force: true) } }
                     .disabled(updater.checking)
                 if let e = updater.lastError { ErrorNotice(text: e) }
-            } header: { Text("Over the air") }
+              } header: { Text("Over the air") }
 
-            if let s = updater.sideload, let ipa = s.ipa {
+              if let s = updater.sideload, let ipa = s.ipa {
                 Section {
                     LabeledContent("Newest", value: s.tag)
                     ShareLink(item: ipa) { Label("Share download link", systemImage: "square.and.arrow.up") }
                 } header: { Text("For sideloading") }
+              }
             }
         }
         .navigationTitle("Updates")

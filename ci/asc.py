@@ -11,6 +11,7 @@ addresses, device UDIDs or key material — only counts, ids and states.
 
 Subcommands:
   preflight      --bundle-id ID                 check key, bundle id, capabilities, app record
+  identify       --base ID --env-file FILE      find the team and the app's bundle id
   ensure-bundle  --bundle-id ID --name NAME     register the bundle id + memory capabilities
   register-device --udid-env VAR --name NAME    register a device for ad hoc builds
   testflight     --bundle-id ID --build N       wait for processing, give internal testers access
@@ -186,6 +187,27 @@ def cmd_ensure_bundle(args):
     print("  capabilities now: " + (", ".join(capabilities(asc, bid)) or "(none listed)"))
 
 
+def cmd_identify(args):
+    """The team id, and the bundle id the app already has on the phone: iloader installs it as
+    BASE.TEAM, so a build with that id updates it in place and keeps its chats and models."""
+    team = os.environ.get("TEAM_ID", "").strip()
+    if not team:
+        items = ASC().get_all("/v1/bundleIds")
+        seeds = [b["attributes"].get("seedId") for b in items if b["attributes"].get("seedId")]
+        # app ids made long ago can carry another prefix: take the one of this app, else the commonest
+        mine = [b["attributes"]["seedId"] for b in items
+                if b["attributes"].get("seedId") and b["attributes"]["identifier"].startswith(args.base)]
+        pool = mine or seeds
+        if not pool:
+            die("The Apple team id isn't known yet: add it as the APPLE_TEAM_ID secret (developer.apple.com/account, Membership details)")
+        team = max(set(pool), key=pool.count)
+    print(f"::add-mask::{team}")
+    bundle = args.bundle or f"{args.base}.{team}"
+    with open(args.env_file, "a") as f:
+        f.write(f"TEAM_ID={team}\nBUNDLE_ID={bundle}\n")
+    print("Team and bundle id found")
+
+
 def cmd_register_device(args):
     asc = ASC()
     udid = os.environ.get(args.udid_env, "").strip()
@@ -287,6 +309,8 @@ def main():
     sub = p.add_subparsers(dest="cmd", required=True)
     a = sub.add_parser("preflight"); a.add_argument("--bundle-id", required=True)
     a.add_argument("--require-app", action="store_true"); a.set_defaults(fn=cmd_preflight)
+    a = sub.add_parser("identify"); a.add_argument("--base", required=True)
+    a.add_argument("--bundle", default=""); a.add_argument("--env-file", required=True); a.set_defaults(fn=cmd_identify)
     a = sub.add_parser("ensure-bundle"); a.add_argument("--bundle-id", required=True)
     a.add_argument("--name", default="Flash-MoE"); a.set_defaults(fn=cmd_ensure_bundle)
     a = sub.add_parser("register-device"); a.add_argument("--udid-env", default="DEVICE_UDID")

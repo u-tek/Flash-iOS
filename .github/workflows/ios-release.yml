@@ -1,8 +1,10 @@
 # Signed builds without a Mac.
 #
-#   TestFlight:  push to branch claude/release, or a tag tf-<anything>   (or run manually)
+#   TestFlight:  every app change on claude/iphone-duo once the secrets are there; also a
+#                push to claude/release, a tag tf-<anything>, or a manual run
 #   Ad hoc IPA:  push to branch claude/release-adhoc, or a tag adhoc-<anything>
-#                (needs the DEVICE_UDID secret)
+#                (needs the DEVICE_UDID secret; its release is public and the IPA's profile
+#                names the team and the device, so TestFlight is the one to use)
 #   Add "-dm" to the branch or tag (e.g. claude/release-adhoc-dm) to also request
 #   com.apple.developer.kernel.increased-debugging-memory-limit (development/ad hoc only).
 #
@@ -11,13 +13,15 @@
 # distribution certificate using the App Store Connect API key (Admin role).
 # Nothing is stored on the runner between runs and no certificates pile up.
 #
-# Secrets: ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8, APPLE_TEAM_ID  (+ DEVICE_UDID for ad hoc)
+# Secrets: ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8  (+ DEVICE_UDID for ad hoc; APPLE_TEAM_ID only
+# if the key can't tell). The app keeps the bundle id iloader gave it (base id + team), so the
+# first TestFlight build updates the installed app.
 # This repository is public, so logs are public: never print secrets, UDIDs or e-mails.
 name: iOS release
 
 on:
   push:
-    branches: ['claude/release', 'claude/release-*']
+    branches: ['claude/iphone-duo', 'claude/release', 'claude/release-*']
     tags: ['tf-*', 'adhoc-*']
   workflow_dispatch:
     inputs:
@@ -40,13 +44,36 @@ permissions:
   contents: write   # ad hoc builds are published as ota-N releases
 
 jobs:
+  ready:
+    runs-on: ubuntu-latest
+    outputs:
+      go: ${{ steps.go.outputs.go }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - id: go
+        env:
+          BEFORE: ${{ github.event.before }}
+          HAVE: ${{ secrets.ASC_KEY_ID != '' && secrets.ASC_ISSUER_ID != '' && secrets.ASC_KEY_P8 != '' }}
+        run: |
+          go=true
+          if [[ "$GITHUB_REF_NAME" == claude/iphone-duo && "$GITHUB_EVENT_NAME" == push ]]; then
+            # nothing to send to TestFlight yet, or nothing in the app changed
+            [[ "$HAVE" == true ]] || go=false
+            # everything in the push, not only its last commit; an unknown start counts as changed
+            if git cat-file -e "$BEFORE^{commit}" 2>/dev/null && git diff --quiet "$BEFORE" HEAD -- FlashMoE-iOS metal_infer; then go=false; fi
+          fi
+          echo "go=$go" >> "$GITHUB_OUTPUT"; echo "secrets: $HAVE, build: $go"
+
   release:
+    needs: ready
+    if: needs.ready.outputs.go == 'true'
     # Xcode 27.1+: the only SDK whose apps fill iPhone Duo's inner screen (older builds are letterboxed)
     runs-on: xcode-27
     timeout-minutes: 90
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
-      BUNDLE_ID: ${{ vars.APP_BUNDLE_ID || 'io.github.utek.flashmoe' }}
+      BASE_ID: io.github.utek.flashmoe
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
       ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
@@ -77,14 +104,15 @@ jobs:
           if [[ "$channel" == testflight && "$ent" == debug-memory ]]; then
             echo "::warning::debug-memory entitlement is development-only; App Store signing will likely reject it"
           fi
-          build="${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}"
+          # above the sideloaded builds' numbers, so it always counts as newer
+          build="$((GITHUB_RUN_NUMBER + 1000)).${GITHUB_RUN_ATTEMPT}"
           for v in channel ent entfile build; do echo "$v=${!v}" >> "$GITHUB_OUTPUT"; done
-          echo "channel=$channel entitlements=$ent build=$build bundle=$BUNDLE_ID"
+          echo "channel=$channel entitlements=$ent build=$build"
           missing=""
-          for s in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8 TEAM_ID; do [[ -n "${!s}" ]] || missing="$missing $s"; done
+          for s in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8; do [[ -n "${!s}" ]] || missing="$missing $s"; done
           if [[ "$channel" == adhoc && -z "$DEVICE_UDID" ]]; then missing="$missing DEVICE_UDID"; fi
           if [[ -n "$missing" ]]; then
-            echo "::error::Missing repository secrets:$missing (TEAM_ID is the APPLE_TEAM_ID secret)"
+            echo "::error::Missing repository secrets:$missing"
             exit 1
           fi
 
@@ -93,6 +121,9 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" -q install pyjwt cryptography
           echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+
+      - name: Team and bundle id
+        run: python ci/asc.py identify --base "$BASE_ID" --bundle "${{ vars.APP_BUNDLE_ID }}" --env-file "$GITHUB_ENV"
 
       - name: App Store Connect preflight
         run: |
