@@ -785,6 +785,9 @@ enum AskMode: String, Codable, CaseIterable, Identifiable {
     case image
 
     var id: String { rawValue }
+    /// Search leaves what the web can't answer ("make a website", "wake me at 7") to the
+    /// model and its tools.
+    func fitting(_ text: String) -> AskMode { self == .search && Errand.isAsked(text) ? .chat : self }
     /// on its chip in the box
     var name: String {
         switch self {

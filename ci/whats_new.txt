@@ -2,7 +2,9 @@ New since build 1022
 
 Voice mode: the microphone comes back by itself if iOS stops it, instead of ending with "The microphone isn't available".
 
-Websites: ask for one in any chat. It writes the HTML, CSS and scripts as real files, gets photos from the internet, opens the page, fixes what's broken and shows it in its own window. No code in the chat.
+Websites: ask for one on Home or in any chat. It writes the HTML, CSS and scripts as real files, gets photos from the internet, opens the page, fixes what's broken and shows it in its own window. No code in the chat.
+
+Home: things to make or do ("make a website", "wake me at 7", "draw a fox") go to the model and its tools instead of a web search.
 
 Create: any picture shape, zoom, delete, and LoRAs from Hugging Face or Files.
 

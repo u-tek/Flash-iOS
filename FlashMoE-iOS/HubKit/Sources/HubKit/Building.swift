@@ -89,11 +89,74 @@ public enum Building {
         }
     }
 
+    /// What kind of page it is: each is built differently.
+    public enum Kind: String, CaseIterable, Sendable { case website, app, game, dashboard }
+
+    public static func kind(_ text: String) -> Kind {
+        let games: Set<String> = ["game", "games", "minigame", "tetris", "pong", "snake", "minesweeper", "sudoku", "blackjack", "solitaire", "wordle", "chess", "quiz", "platformer", "shooter", "tac", "tamagotchi"]
+        let boards: Set<String> = ["dashboard", "chart", "charts", "graph", "graphs", "statistics", "analytics", "figures"]
+        let apps: Set<String> = ["app", "apps", "webapp", "calculator", "tracker", "timer", "planner", "converter", "tool", "simulator", "simulation", "flashcards", "generator", "picker", "editor", "piano",
+                                 "machine", "to-do", "todo", "test", "counter", "metronome", "component"]
+        let sites: Set<String> = ["website", "websites", "webpage", "site", "homepage", "portfolio", "landing", "shop", "store", "storefront", "blog", "page"]
+        for w in text.lowercased().split(whereSeparator: { !($0.isLetter || $0 == "-") }).map(String.init) {
+            if games.contains(w) { return .game }
+            if boards.contains(w) { return .dashboard }
+            if apps.contains(w) { return .app }
+            if sites.contains(w) { return .website }
+        }
+        return .website
+    }
+
     private static let look = """
     Make it look designed, not like a template: one clear idea that fits the subject, real names, words and prices instead of lorem ipsum, \
     a few colours that belong together, large confident headings, generous even spacing, readable contrast. \
+    No purple gradients, no rows of identical cards, no emoji as icons. \
     It has to work on a phone 390 px wide first and grow well to a wide screen. Every button and link does something.
     """
+
+    /// The same for models with room for more.
+    private static let design = """
+    Design. Before you write, settle three things for yourself: who it's for, the one idea that makes it theirs and nobody else's, and what they should do on it. Then:
+    - Colours as CSS variables: a background, a text colour, one strong colour that comes from the subject, one or two quiet ones. Text stays easy to read on all of them.
+    - One typeface with character for headings (Google Fonts, with a fallback) and a plain one for text. Let one thing on the page be really large; keep text at 16 px or more and lines under 70 characters.
+    - A spacing step you keep to, plenty of empty space, things lined up on the same edges. Text starts at the left. Sections differ from each other in shape.
+    - What gives a machine-made page away: purple-to-blue gradients, everything centred, rows of three identical rounded cards with an icon each, emoji as icons, a shadow on everything, "Welcome to", \
+    made-up statistics and quotes from customers. Do without all of it. Icons are inline SVG.
+    - Words, names, prices and dates that could be real. No lorem ipsum, no "coming soon".
+    - Phone first, at 390 px wide: nothing sticks out sideways, buttons are at least 44 px high. Then let it use the width of a big screen instead of stretching.
+    - Movement only where it tells something, and none for people who switched it off (prefers-reduced-motion).
+    - Real HTML: headings in order, labels on fields, alt text, buttons that are buttons. Every button and link does something.
+    """
+
+    private static func about(_ kind: Kind, short: Bool) -> String {
+        switch kind {
+        case .website: return short
+            ? "On a phone the header is one line: the name and a menu button that opens the links."
+            : """
+            A website: the sections this subject needs and no others (a bakery: what's in the oven today, opening hours, the address; a band: dates and music), not a banner, three cards and a call to action. \
+            On a phone the header is one line: the name and a menu button that opens. Big photos when the subject is something you can see. A form shows that it was sent.
+            """
+        case .app: return short
+            ? "It opens on the app itself and works from the first tap. Keep what the user enters: await hub.storage.set(key, value) and await hub.storage.get(key). Input text at 16px or more."
+            : """
+            An app: it opens on the thing itself, not on a page about it, and works from the first tap. Keep what the user enters with hub.storage. Something useful to see while it's still empty, a way to change and delete, \
+            an undo instead of "Are you sure?". The main button where a thumb reaches it. Text in fields at 16 px or more, or the phone zooms in.
+            """
+        case .game: return short
+            ? "It starts with one tap and fits the screen without scrolling. Played by touch (swipes or big buttons on the screen) and with arrow keys. Move by the time that passed in requestAnimationFrame. Show the score, and let them start again when it's over."
+            : """
+            A game: one tap starts it, and it fits the screen without scrolling (height: 100dvh; touch-action: none on the playing field). Touch first, with swipes, taps or big buttons on the screen; arrow keys too. \
+            Move things by the time that passed in requestAnimationFrame, not by frames, and draw a canvas at devicePixelRatio. A score, the best score kept with hub.storage, a way to lose, a way to start again, a pause when the page is hidden. \
+            It gets harder as it goes on, and every hit and miss can be seen.
+            """
+        case .dashboard: return short
+            ? "The most important number first and biggest, then charts drawn as SVG that fit the width, with labels and units."
+            : """
+            A dashboard: the number that matters most first and biggest, then what explains it. Draw charts yourself as SVG that fits the width, with labels and units, and the exact value on tap. \
+            Use the user's own numbers. When there are none, make believable ones and say on the page that they're examples.
+            """
+        }
+    }
 
     private static let photos = """
     Photos: write <img src="images/sourdough-loaf.jpg" alt="Sourdough loaf on a wooden board">, or the same path in CSS. \
@@ -101,29 +164,30 @@ public enum Building {
     Never link pictures from other sites.
     """
 
-    /// For models that write files with their tools.
-    public static func toolGuidance(_ project: Project?, folder: String) -> String {
+    /// For models that write files with their tools: the website builder's instructions.
+    public static func toolGuidance(_ project: Project?, folder: String, kind: Kind = .website) -> String {
         var s = """
-        Building: when the user asks for a website, app, game, dashboard or anything else that runs in a page, build it straight away. \
-        Don't ask questions, describe a plan or offer options first; decide the name, words, colours and layout yourself.
-        Write it with write_file into \(folder)/: index.html, style.css and app.js, linked by relative path, and more files when it needs them. \
+        Website builder. You're building in \(folder)/, for the user to see live next to the chat. build_website has been called for this: go straight to writing files. \
+        Don't ask questions, describe a plan or offer options; decide the name, words, colours and layout yourself.
+        1. Write it with write_file: style.css, app.js when it needs a script, more files when they help, and index.html last, all in the same reply. They link each other by relative path. \
         Plain HTML, CSS and JavaScript; a library from a CDN only when it saves a lot. Every file complete: nothing left out, no placeholders.
+        2. The app then opens the page at phone size, presses its buttons and tells you what broke, and may show you how it looks. \
+        Fix it with edit_file, not by writing whole files again, until the app says it works. If it works but looks unfinished to you, improve it once.
+        3. Then say in one or two sentences what you made. The user sees the page itself: never put its code, a list of files or instructions for opening it in your reply.
         \(photos)
-        After you write, the app opens the page at phone size, presses its buttons and tells you what broke. \
-        Change it with edit_file, not by writing whole files again, and go on until the app says it works.
-        The user sees the page itself, live, next to the chat: never put its code in your reply. When it works, say in one or two sentences what you made.
-        \(look)
-        In the page, `await hub.ask(prompt)` returns an AI reply, `hub.storage.get(key)` / `set(key, value)` keep data between visits and `await hub.fetch(url)` loads live data without CORS limits.
+        In the page, `await hub.ask(prompt)` returns an AI reply, `await hub.storage.get(key)` and `await hub.storage.set(key, value)` keep data between visits, and `await hub.fetch(url)` loads live data without CORS limits.
+        \(about(kind, short: false))
+        \(design)
         """
         if let p = project, !p.files.isEmpty {
             s += "\nMade in this chat so far, in \(p.folder)/: " + p.files.map { "\($0.name) (\(size($0.bytes)))" }.joined(separator: ", ")
-                + ". Read what you need with read_file before you change it."
+                + ". When the user wants something changed, read what you need with read_file, then change only that and keep the rest as it is. When they only ask something, just answer."
         }
         return s
     }
 
     /// For models that write the files into their reply, where the app takes them out.
-    public static func replyGuidance(changing: Bool) -> String {
+    public static func replyGuidance(changing: Bool, kind: Kind = .website) -> String {
         if changing {
             return """
             You're changing the site the user has open. For each change, write one block like this:
@@ -139,15 +203,19 @@ public enum Building {
             """
         }
         return """
-        When the user asks for a website, app or game, build it straight away: no questions, no plan. Decide the name, words and colours yourself.
+        You build websites, apps and games. Build what the user asks for now: no questions, no plan. Decide the name, words and colours yourself.
         Write its files whole, one after the other, each in its own code block that starts with its name: ```html index.html, then ```css style.css, \
         then ```js app.js when it needs a script. index.html links the other two. The app saves them and opens the site for the user.
         Plain HTML, CSS and JavaScript, no libraries. Finish everything: no placeholders, no comments that say what should go there.
         \(photos)
         \(look)
+        \(about(kind, short: true))
         After the files, say in one short sentence what you made.
         """
     }
+
+    /// Told to a model that answered with a plan or a question instead of the files.
+    static let now = "Go ahead and build it now, with your own choices: write index.html whole in a code block that starts with ```html index.html, then the other files."
 
     /// The site as it is, for a model that writes its changes into the reply.
     public static func shown(_ files: [(name: String, code: String)]) -> String {

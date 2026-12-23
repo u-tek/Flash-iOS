@@ -106,7 +106,11 @@ public enum Agent {
                 var also: [(after: Int, message: Message)] = []   // sent along, kept out of the chat
                 let byName = Dictionary(tools.map { ($0.spec.name, $0) }, uniquingKeysWith: { a, _ in a })
                 do {
-                    for step in 0..<maxSteps {
+                    // building a site takes more of them, and a model can start on one at any step
+                    func limit() -> Int { max(maxSteps, workshop?.steps() ?? 0) }
+                    var step = -1
+                    while step + 1 < limit() {
+                        step += 1
                         // a tool that couldn't be stopped may have come back after the run was
                         try Task.checkCancellation()
                         var req = request
@@ -115,7 +119,7 @@ public enum Agent {
                             req.messages.append(m)
                             req.messages += also.filter { $0.after == i }.map(\.message)
                         }
-                        if step == maxSteps - 1 { req.tools = [] }  // last step: answer, no more tools
+                        if step == limit() - 1 { req.tools = [] }  // last step: answer, no more tools
                         produced.append(Message(role: .assistant, parts: [], modelLabel: modelLabel))
                         let idx = produced.count - 1
                         var stop: StopReason = .endTurn

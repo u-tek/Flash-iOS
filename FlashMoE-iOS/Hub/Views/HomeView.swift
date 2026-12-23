@@ -91,7 +91,7 @@ struct HomeView: View {
                 a.light = { [arrival] in arrival.model?.light ?? .rest }
                 a.onTyping = { [providers, engine] t in
                     guard let m = model ?? providers.resolvedDefault() else { return }
-                    switch a.mode {
+                    switch a.mode.fitting(t) {
                     case .chat: runner.typing(t, in: nil, model: m, attachments: a.attachments)
                     case .search: AnswerSession.typing(t, after: [], focus: stage.focus, model: m, providers: providers, engine: engine)
                     case .research, .image: break
@@ -189,7 +189,7 @@ struct HomeView: View {
         let text = ask.text.trimmingCharacters(in: .whitespacesAndNewlines)
         let atts = ask.attachments
         guard !text.isEmpty || !atts.isEmpty else { return }
-        let mode = ask.mode
+        let mode = ask.mode.fitting(text)
         guard let m = (mode == .research ? researchChoice?.model : nil) ?? model ?? providers.resolvedDefault() else {
             if let a = arrival.model { stage.say(a.words) } else { picking = true }
             return

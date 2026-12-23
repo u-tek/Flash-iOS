@@ -49,6 +49,10 @@ public final class SiteDesk: @unchecked Sendable {
     /// The model's context, when it's small enough to matter.
     public let context: Int?
     public let seesPictures: Bool
+    /// Its instructions when the model starts building in the middle of an answer.
+    private let system: String
+    /// Room for a reply with files in it, for services that want a limit and default to a short one.
+    private let output: Int?
     private let doors: Doors
 
     /// Times the model is sent back to fix what broke, and to go on with a cut-off file.
@@ -65,9 +69,14 @@ public final class SiteDesk: @unchecked Sendable {
     private var title = ""
     private var showedPicture = false, drafting = false
     private var card: UUID?               // the message the site's card is in
+    private var kind: Building.Kind
+    private var called: String?           // what the model asked the builder for
+    private var pushed = false            // told once to stop planning and write
     private var draft = ""                // the reply as it's coming in
 
-    public init(id: UUID, folder: URL, name: String, way: Way, context: Int? = nil, seesPictures: Bool = false, building: Bool, doors: Doors) {
+    public init(id: UUID, folder: URL, name: String, way: Way, context: Int? = nil, seesPictures: Bool = false, building: Bool,
+                kind: Building.Kind = .website, system: String = "", output: Int? = nil, doors: Doors) {
+        self.kind = kind; self.system = system; self.output = output
         self.id = id; self.folder = folder; self.name = name; self.way = way; self.context = context
         self.seesPictures = seesPictures; self.doors = doors
         let there = Self.read(folder)
@@ -128,21 +137,92 @@ public final class SiteDesk: @unchecked Sendable {
     // MARK: What the model gets
 
     public var workshop: Workshop {
-        Workshop(prepare: { [self] in prepare(&$0) }, live: { [self] in live($0) }, draft: { [self] in draft($0, $1) }, reply: { [self] in await reply($0, $1) }, tools: { [self] in await tools($0, $1) })
+        Workshop(prepare: { [self] in prepare(&$0) }, live: { [self] in live($0) }, draft: { [self] in draft($0, $1) }, reply: { [self] in await reply($0, $1) },
+                 tools: { [self] in await tools($0, $1) }, steps: { [self] in isBuilding ? 40 : 0 })
     }
 
-    public func guidance() -> String? {
-        let files = Self.read(folder)
+    /// How to build, once there's something to build. Until then the model only knows the
+    /// builder is there (`tool`), and gets this when it calls it.
+    public func guidance() -> String? { isBuilding ? instructions() : nil }
+
+    private func instructions() -> String {
+        let files = Self.read(folder), kind = locked { self.kind }
         switch way {
         case .tools:
-            return Building.toolGuidance(files.isEmpty ? nil : .init(folder: name, files: Self.ordered(files).map { ($0.name, $0.code.utf8.count) }), folder: name)
+            return Building.toolGuidance(files.isEmpty ? nil : .init(folder: name, files: Self.ordered(files).map { ($0.name, $0.code.utf8.count) }), folder: name, kind: kind)
         case .reply:
-            return isBuilding ? Building.replyGuidance(changing: Self.page(files.keys) != nil) : nil
+            return Building.replyGuidance(changing: Self.page(files.keys) != nil, kind: kind)
+        }
+    }
+
+    // MARK: The builder as a tool
+
+    public static let toolName = "build_website"
+
+    public static let toolSpec = ToolSpec(name: toolName, description: """
+        Start building a website, app, game, quiz, dashboard, calculator or anything else that runs in a page, or go on changing the one in this chat. \
+        The app saves its files, finds real photos for it, tries it at phone size and shows it to the user live. \
+        Call it as soon as the user wants something like that, however they put it. Not for a picture, a logo, a document, a text or a question.
+        """, parameters: ["type": "object", "required": ["brief"], "properties": [
+            "brief": ["type": "string", "description": "What to build or change, in one to three sentences, with everything the user said about it"],
+            "kind": ["type": "string", "enum": .array(Building.Kind.allCases.map { .string($0.rawValue) })],
+        ]])
+
+    private struct Tool: AgentTool {
+        let desk: SiteDesk
+        var spec: ToolSpec { SiteDesk.toolSpec }
+        func run(_ arguments: JSONValue, context: ToolContext) async throws -> ToolOutput { ToolOutput(desk.begin(arguments)) }
+    }
+
+    /// The website builder, for the model to call.
+    public var tool: AgentTool { Tool(desk: self) }
+
+    /// The model called the builder: from here on this answer makes a site.
+    private func begin(_ a: JSONValue) -> String {
+        let brief = a["brief"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "", was = isBuilding
+        locked {
+            if !was { kind = a["kind"]?.stringValue.flatMap(Building.Kind.init) ?? Building.kind(brief) }
+            building = true; drafting = true; called = brief
+        }
+        doors.stage(.writing(file: "index.html", lines: 0))
+        // the chat's instructions hold them already, or this is them
+        return way == .tools && !was ? instructions() : "Go ahead."
+    }
+
+    private static func isBuilder(_ p: ContentPart) -> Bool {
+        switch p {
+        case .toolCall(let c): return c.name == toolName
+        case .toolResult(let r): return r.name == toolName
+        default: return false
         }
     }
 
     private func prepare(_ r: inout ChatRequest) {
-        let (extra, on) = locked { (aside, building) }
+        let (extra, on, brief) = locked { (aside, building, called) }
+        if on, r.maxTokens == nil, let output { r.maxTokens = output }
+        if way == .reply, on, let brief {
+            // it reads the job as the user's, not as a call of its own
+            if !system.isEmpty { r.system = system + "\n\n" + instructions() }
+            if context != nil { r.tools = [] } else { r.tools.removeAll { $0.name == Self.toolName } }
+            if !brief.isEmpty, let i = r.messages.lastIndex(where: { $0.role == .user }) { r.messages[i].parts.append(.text("\n\n(What to build: \(brief))")) }
+        }
+        if way == .reply, on {
+            r.messages = r.messages.compactMap { m in
+                guard m.parts.contains(where: Self.isBuilder) else { return m }
+                var m = m
+                m.parts.removeAll(where: Self.isBuilder)
+                return m.parts.isEmpty || m.saysNothing && m.role == .assistant ? nil : m
+            }
+        } else if way == .tools, r.system?.contains("Website builder. You're building in \(name)/") == true {
+            // the instructions an earlier answer got from the builder are the chat's own by now
+            for i in r.messages.indices where r.messages[i].role == .tool {
+                r.messages[i].parts = r.messages[i].parts.map {
+                    guard case .toolResult(var t) = $0, t.name == Self.toolName, !t.isError else { return $0 }
+                    t.content = "Go ahead."
+                    return .toolResult(t)
+                }
+            }
+        }
         r.messages = r.messages.map { m in
             // the model knows it made the site; the code it wrote then is the site as it is now
             guard m.role == .assistant, m.parts.contains(where: { if case .artifact = $0 { return true }; return false }), m.toolCalls.isEmpty else { return m }
@@ -175,6 +255,11 @@ public final class SiteDesk: @unchecked Sendable {
 
     /// A file tool's call on its way.
     private func draft(_ tool: String, _ json: String) {
+        if tool == Self.toolName, way == .tools, !locked({ drafting }) {
+            locked { drafting = true }
+            doors.stage(.writing(file: "index.html", lines: 0))
+            return
+        }
         guard way == .tools, tool == "write_file", let j = PartialJSON.value(json), let path = j["path"]?.stringValue, isMine(path) else { return }
         let code = j["content"]?.stringValue ?? ""
         if path.hasSuffix(".html"), let t = PageWriting.title(code) { locked { title = t } }
@@ -194,7 +279,7 @@ public final class SiteDesk: @unchecked Sendable {
         locked { draft = text }
         let rest = m.parts.filter { if case .text = $0 { return false }; return true }
         let pieces = PageWriting.pieces(before.isEmpty ? text : PageWriting.joined(before, text), changing: on)
-        guard pieces.contains(where: \.isCode) || !before.isEmpty || !said.isEmpty || locked({ rounds > 0 }) else { return m.parts }
+        guard pieces.contains(where: \.isCode) || !before.isEmpty || !said.isEmpty || locked({ rounds > 0 || called != nil }) else { return m.parts }
         switch pieces.last {
         case .file(let n, let language, let code, false)?:
             if let t = PageWriting.title(code) { locked { title = t } }
@@ -247,6 +332,11 @@ public final class SiteDesk: @unchecked Sendable {
         }
         let pieces = PageWriting.pieces(text, changing: on)
         guard pieces.contains(where: \.isCode) else {
+            // a plan or a question where the first files should be: told once to go ahead
+            if on, Self.page(Self.names(folder)) == nil, !m.saysNothing, locked({ rounds == 0 && !pushed }) {
+                locked { pushed = true; aside = [Message(role: .assistant, parts: [.text(text)]), .user(Building.now)] }
+                return .again(shown([]))
+            }
             // nothing to do with the site, or an answer to being sent back that changes nothing
             return locked({ rounds > 0 }) ? await finish(adding: []) : .asItIs
         }

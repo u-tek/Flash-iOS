@@ -26,13 +26,23 @@ struct Site: Codable, Identifiable, Equatable {
 
     /// A step in making one: its files being written, read or changed.
     static func isWork(_ c: ToolCall) -> Bool {
-        ["write_file", "edit_file", "read_file", "list_files", "delete_file"].contains(c.name)
+        c.name == SiteDesk.toolName || ["write_file", "edit_file", "read_file", "list_files", "delete_file"].contains(c.name)
             && (c.arguments["path"]?.stringValue ?? "").split(separator: "/").first { $0 != "." }.map(String.init) == "Sites"
     }
 
     /// How it looks, for its card.
     nonisolated static let picture = ".picture.jpg"
     @MainActor var url: URL { Workspace.root.appendingPathComponent(folder, isDirectory: true) }
+}
+
+/// The desk works off the main thread; what it tells the app arrives on it, in order.
+private func onMain(_ f: @escaping @MainActor () -> Void) { DispatchQueue.main.async { MainActor.assumeIsolated(f) } }
+
+/// The website builder as it stands in Settings and among a chat's tools; an answer gets the
+/// one that belongs to its own site (`SiteDesk.tool`).
+struct BuildWebsiteTool: AgentTool {
+    var spec: ToolSpec { SiteDesk.toolSpec }
+    func run(_ arguments: JSONValue, context: ToolContext) async throws -> ToolOutput { .error("Websites can't be built here.") }
 }
 
 @MainActor @Observable
@@ -52,7 +62,8 @@ final class SiteShelf {
     func site(of chat: UUID) -> Site? { sites.last { $0.chat == chat } }
 
     /// Where this answer's site is made: the one the chat is about, or a new one.
-    func desk(chat: UUID, asked: String, messages: [Message], way: SiteDesk.Way, context: Int?, sees: Bool) -> SiteDesk {
+    func desk(chat: UUID, asked: String, messages: [Message], way: SiteDesk.Way, context: Int?, sees: Bool,
+              system: String = "", output: Int? = nil) -> SiteDesk {
         let wants = Building.isAsked(asked)
         var had = site(of: chat)
         if let s = had {
@@ -61,9 +72,9 @@ final class SiteShelf {
             if Building.isAnother(asked) || (way == .reply && !near && !wants) || !FileManager.default.fileExists(atPath: s.url.path) { had = nil }
         }
         let id = had?.id ?? UUID(), folder = had?.folder ?? free(Building.slug(asked)), run = UUID()
-        func onMain(_ f: @escaping @MainActor () -> Void) { DispatchQueue.main.async { MainActor.assumeIsolated(f) } }
         return SiteDesk(id: id, folder: Workspace.root.appendingPathComponent(folder, isDirectory: true), name: folder, way: way, context: context,
-                        seesPictures: sees, building: wants, doors: .init(
+                        seesPictures: sees, building: wants, kind: Building.kind(had == nil ? asked : had!.title + " " + folder.replacingOccurrences(of: "-", with: " ")),
+                        system: system, output: output, doors: .init(
             open: { await SiteTester.look($0, id: id) },
             pictures: { await SitePictures.get($0, shrink: { Self.shrink($0) }, note: { DiagnosticsCenter.shared.log("[site] \($0)") }) },
             made: { title, problems in onMain { Self.shared.made(id, chat, folder, title, problems, run) } },
