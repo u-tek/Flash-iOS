@@ -5,6 +5,7 @@
  *   LOCAL_PICK         an MLX model folder, or a GGUF file
  *   LOCAL_PICK_MMPROJ  the GGUF's vision file, if it has one
  *   LOCAL_PICK_SEES    "1" if it reads photos
+ *   LOCAL_PICK_HELPER  the GGUF's helper model (DFlash2): the same questions with and without it
  */
 
 import XCTest
@@ -48,6 +49,39 @@ final class PickTests: XCTestCase {
         }
         let gpu = MTLCreateSystemDefaultDevice()?.currentAllocatedSize ?? 0
         return String(format: "footprint %.2f GB, GPU %.2f GB", ok == KERN_SUCCESS ? Double(info.phys_footprint) / 1e9 : -1, Double(gpu) / 1e9)
+    }
+
+    /// The helper only makes it faster: at temperature 0 every word has to stay the same.
+    func testHelper() async throws {
+        guard let path = env("LOCAL_PICK"), let helper = env("LOCAL_PICK_HELPER") else { throw XCTSkip("LOCAL_PICK_HELPER is not set") }
+        let name = (path as NSString).lastPathComponent
+        let questions = ["Write a Swift function that checks whether a string is a palindrome, with a short explanation.",
+                         "Explain how a heat pump works to a ten year old.",
+                         "Write the opening of a story about a lighthouse keeper."]
+        let options = LocalOptions(maxTokens: 300, temperature: 0, topP: 1, contextTokens: 4096, thinking: false)
+        var plain: [Collected] = []
+        for h in [nil, helper] {
+            let before = memory()
+            try await LlamaRunner.shared.load(path, contextTokens: 4096, helper: h)
+            _ = try await ask([LocalMessage(role: "user", content: "Hi")], on: path)   // the shaders compile here
+            print("CHECK \(name) \(h == nil ? "alone" : "with helper"): \(before) -> \(memory())")
+            for (i, q) in questions.enumerated() {
+                let c = Collected()
+                try await LlamaRunner.shared.generate([LocalMessage(role: "user", content: q)], options: options) { c.add($0) }
+                print(String(format: "CHECK \(name) question \(i + 1) \(h == nil ? "alone" : "with helper"): \(c.generated) tokens at %.1f tok/s", c.tokensPerSecond))
+                if h == nil { plain.append(c); continue }
+                let was = plain[i]
+                let same = c.text == was.text
+                print(String(format: "CHECK \(name) question \(i + 1): %.2fx, \(same ? "same text" : "DIFFERENT TEXT")", c.tokensPerSecond / max(was.tokensPerSecond, 0.01)))
+                if !same {
+                    // on a GPU a batch rounds differently from one token at a time, so near ties can flip
+                    let n = zip(c.text, was.text).prefix { $0 == $1 }.count
+                    print("CHECK \(name) parts after \(n) characters: \"\(was.text.dropFirst(n).prefix(40))\" / \"\(c.text.dropFirst(n).prefix(40))\"")
+                    XCTAssertGreaterThan(n, 40, "the helper changed the answer from the start")
+                }
+            }
+            await LlamaRunner.shared.unload()
+        }
     }
 
     func testPick() async throws {

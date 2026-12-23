@@ -3,6 +3,7 @@
 # $PICKS, one per line:  <repo>                      an MLX folder
 #                        <repo> - sees               an MLX folder that reads photos
 #                        <repo> <file> [<mmproj>]    a GGUF file, and its vision file
+#                        <repo> <file> +<repo>/<file>  a GGUF file, and its helper from another repo
 set -uo pipefail
 M="$RUNNER_TEMP/pick"; bad=0
 common=(-scheme LocalEngines -destination 'platform=macOS' -skipMacroValidation -skipPackagePluginValidation -derivedDataPath "$RUNNER_TEMP/dd")
@@ -11,16 +12,18 @@ get() { curl -sfL --retry 5 --retry-all-errors -o "$M/$2" "https://huggingface.c
 while read -r repo file extra; do
   [ -n "$repo" ] || continue
   rm -rf "$M"; mkdir -p "$M"
-  mmproj=; sees=
+  mmproj=; sees=; helper=
   if [ -z "$file" ] || [ "$file" = - ]; then
     path=$M; [ "$extra" = sees ] && sees=1
     for f in $(curl -sfL "https://huggingface.co/api/models/$repo/tree/main" | python3 -c 'import json,sys; [print(x["path"]) for x in json.load(sys.stdin) if x["type"]=="file" and not x["path"].startswith(".")]'); do get "$repo" "$f" || bad=1; done
   else
     path=$M/$file; get "$repo" "$file" || bad=1
-    if [ -n "$extra" ]; then mmproj=$M/$extra; sees=1; get "$repo" "$extra" || bad=1; fi
+    if [ "${extra#+}" != "$extra" ]; then
+      h=${extra#+}; helper=$M/${h##*/}; get "${h%/*}" "${h##*/}" || bad=1
+    elif [ -n "$extra" ]; then mmproj=$M/$extra; sees=1; get "$repo" "$extra" || bad=1; fi
   fi
   echo "CHECK == $repo ${file#-} ($(du -sh "$M" | cut -f1 | tr -d ' '))"
-  TEST_RUNNER_LOCAL_PICK=$path TEST_RUNNER_LOCAL_PICK_MMPROJ=$mmproj TEST_RUNNER_LOCAL_PICK_SEES=$sees \
+  TEST_RUNNER_LOCAL_PICK=$path TEST_RUNNER_LOCAL_PICK_MMPROJ=$mmproj TEST_RUNNER_LOCAL_PICK_SEES=$sees TEST_RUNNER_LOCAL_PICK_HELPER=$helper \
     xcodebuild test-without-building "${common[@]}" -only-testing:LocalEnginesTests/PickTests 2>&1 \
     | grep -E "CHECK |error:|Test Case|Executed|\*\* TEST" | grep -v "^\s*$" | tail -30
   [ "${PIPESTATUS[0]}" = 0 ] || { echo "::error::$repo didn't pass"; bad=1; }
