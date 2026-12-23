@@ -60,9 +60,16 @@ public enum PageWriting {
                     k += 1
                 }
                 if change { words.append(lines[i]); i += 1; continue }   // the block holds changes
+                // a block can start with its file's name on a line of its own, bare or as a comment
+                var inside: String?
+                if let at = code.firstIndex(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) {
+                    let bare = isFileName(code[at])
+                    if bare || isNameComment(code[at]) { inside = Self.name(in: code[at]) }
+                    if bare { code.removeSubrange(...at) }
+                }
                 let body = code.joined(separator: "\n")
                 let language = String(f.info.prefix { $0.isLetter || $0.isNumber || $0 == "-" }).lowercased()
-                let name = Self.name(in: f.info) ?? words.last.flatMap { isFileName($0) ? Self.name(in: $0) : nil }
+                let name = Self.name(in: f.info) ?? inside ?? words.last.flatMap { isFileName($0) ? Self.name(in: $0) : nil }
                 if isPage(body, language, name: name, page: page) {
                     if let last = words.last, isFileName(last) { words.removeLast() }
                     flush()
@@ -115,6 +122,13 @@ public enum PageWriting {
     private static func isFileName(_ line: String) -> Bool {
         let t = line.trimmingCharacters(in: CharacterSet(charactersIn: " \t*#`:"))
         return !t.contains(" ") && name(in: t) == t
+    }
+
+    /// "<!-- index.html -->", "/* style.css */", "// app.js"
+    private static func isNameComment(_ line: String) -> Bool {
+        let t = line.trimmingCharacters(in: .whitespaces)
+        guard ["<!--", "/*", "//"].contains(where: t.hasPrefix) else { return false }
+        return isFileName(t.trimmingCharacters(in: CharacterSet(charactersIn: " <!->/*")))
     }
 
     /// The file named in a fence's info string ("html index.html", "html:src/index.html", "css title=style.css").

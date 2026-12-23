@@ -86,6 +86,30 @@ final class BuildingTests: XCTestCase {
         XCTAssertNil(PartialJSON.closing("no"))
     }
 
+    func testANameOnTheBlocksFirstLine() {
+        let r = """
+        ```html
+        index.html
+        <!DOCTYPE html>
+        <html><head><link rel="stylesheet" href="look.css"></head><body><script src="game.js"></script></body></html>
+        ```
+        ```css
+        /* look.css */
+        body { margin: 0 }
+        ```
+        ```js game.js
+
+        **game.js**
+        let a = 1
+        ```
+        """
+        let files = PageWriting.files(PageWriting.pieces(r))
+        XCTAssertEqual(files.map(\.name), ["index.html", "look.css", "game.js"])
+        XCTAssertTrue(files[0].code.hasPrefix("<!DOCTYPE html>"))
+        XCTAssertEqual(files[1].code, "/* look.css */\nbody { margin: 0 }")
+        XCTAssertEqual(files[2].code, "let a = 1")
+    }
+
     func testFilesWithoutNamesOrLinks() {
         let html = "<!DOCTYPE html>\n<html><head><link rel=\"stylesheet\" href=\"css/main.css\"></head><body><p>Hi</p></body></html>"
         let long = String(repeating: "p { color: #111; }\n", count: 15), js = String(repeating: "go(1);\n", count: 40)

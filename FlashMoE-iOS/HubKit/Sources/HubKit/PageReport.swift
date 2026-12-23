@@ -58,6 +58,7 @@ public struct PageReport: Sendable, Equatable {
         for w in found["wide"]?.arrayValue ?? [] {
             problems.append(Problem("\(w["what"]?.stringValue ?? "Something") sticks out on a phone: it reaches \(w["to"]?.intValue ?? 0) px on a screen \(width) px wide"))
         }
+        for h in found["hidden"]?.arrayValue?.compactMap(\.stringValue) ?? [] { problems.append(Problem("Most of it can't be seen: \(h)")) }
         let dead = found["dead"]?.arrayValue?.compactMap(\.stringValue) ?? []
         if !dead.isEmpty { problems.append(Problem((dead.count == 1 ? "This does nothing when pressed: " : "These do nothing when pressed: ") + dead.map { "“\($0)”" }.joined(separator: ", "))) }
         for l in found["lost"]?.arrayValue?.compactMap(\.stringValue) ?? [] { problems.append(Problem("A link goes to \(l), which isn't on the page")) }
@@ -229,6 +230,17 @@ public enum PageProbe {
     }
     p.doing = '';
     await wait(250);
+
+    // a box that cuts off most of what's in it, like a game board whose squares lie under each other
+    out.hidden = [];
+    for (const e of Array.from(body.querySelectorAll('*')).slice(0, 4000)) {
+      if (out.hidden.length === 2) break;
+      if (e.clientHeight < 100 || e.scrollHeight < 3 * e.clientHeight || !/hidden|clip/.test(getComputedStyle(e).overflowY) || !seen(e)) continue;
+      const kids = Array.from(e.children), one = kids[0], same = kids.filter(k => k.className === one?.className).length;
+      const stacked = same > 8 && !/grid|flex/.test(getComputedStyle(e).display) && getComputedStyle(one).position === 'static';
+      out.hidden.push(what(e) + ' is ' + e.clientHeight + ' px tall and hides the rest of the ' + e.scrollHeight + ' px in it'
+        + (stacked ? '. Its ' + same + ' ' + what(one) + ' lie under each other: it needs display: grid with grid-template-columns' : ''));
+    }
     out.errors = p.errors;
     return JSON.stringify(out);
     """#
