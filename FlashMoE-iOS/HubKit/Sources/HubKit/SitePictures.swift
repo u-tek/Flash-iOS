@@ -89,10 +89,26 @@ public enum SitePictures {
         if a.isEmpty { add(b.prefix(3)); add(b.prefix(2)) } else { add(all.filter { !["image", "img", "photo", "hero", "bg", "background", "banner"].contains($0) }.prefix(4)); add(a.prefix(3)) }
         if !a.isEmpty, a.count > 2 { add(a.prefix(2)) }
         add(b.prefix(3)); add(b.prefix(2))
-        if let l = a.last, a.count > 1 { add([l]) }
         if a.isEmpty, b.isEmpty { add(all.prefix(3)) }
-        if let f = b.first { add([f]) }
+        // one word: "yoga" says more than "class", "bicycle" more than "red"
+        let one = (a.isEmpty ? b : a).filter { !plain.contains($0) }
+        if let f = one.first { add([f]) }
+        if let l = one.last { add([l]) }
         return out
+    }
+
+    /// Words that say how something looks, not what it is.
+    private static let plain: Set<String> = ["red", "blue", "green", "yellow", "black", "white", "golden", "brown", "pink", "orange", "purple", "dark", "light", "bright", "colorful", "colourful",
+                                             "vintage", "modern", "old", "young", "happy", "cozy", "cosy", "rustic", "wooden", "traditional", "professional", "delicious", "homemade", "handmade",
+                                             "artisan", "local", "smiling", "people", "person", "woman", "man", "big", "elegant", "luxury", "classic"]
+
+    public enum Library: Sendable { case stock, commons, openverse }
+
+    /// Where to look for what, in order: photographers' stock first (made to look good on a
+    /// page), and few questions, because the libraries only answer so many a minute.
+    static func plan(_ words: [String]) -> [(library: Library, words: String)] {
+        words.prefix(3).map { (.stock, $0) } + words.prefix(2).map { (.commons, $0) } + words.prefix(1).map { (.openverse, $0) }
+            + words.dropFirst(3).flatMap { [(.stock, $0), (.commons, $0)] }
     }
 
     /// "Sourdough loaf on a board" → "sourdough-loaf-board.jpg"
@@ -168,17 +184,20 @@ public enum SitePictures {
     /// The ones to try, best first: those whose title says what was asked for, freely usable
     /// ones without conditions before the others, no charts or scans.
     static func ranked(_ list: [Found], _ words: String) -> [Found] {
-        let sought = words.lowercased().split(separator: " ").map { String($0.prefix(5)) }
-        func score(_ f: Found) -> Int {
+        let sought = words.lowercased().split(separator: " ").filter { $0.count > 2 }.map { String($0.prefix(max(4, $0.count - 2))) }
+        /// Nil: it isn't what was asked for.
+        func score(_ f: Found) -> Int? {
             let t = f.title.lowercased()
-            var s = sought.reduce(0) { $0 + (t.contains($1) ? 3 : 0) }
+            let hits = sought.filter(t.contains).count
+            guard hits * 2 >= sought.count, hits > 0 else { return nil }
+            var s = hits * 3
             if f.license == "public domain" || f.license.hasPrefix("CC0") { s += 1 }
             for bad in ["map", "logo", "diagram", "chart", "poster", "sign", "stamp", "engraving", "drawing", "painting", "coat of arms", "plate ", "page ", "bulletin", "newspaper",
                         "embroider", "tapestry", "woodcut", "etching", "illustration", "vector", "century", "museum", "00s", "png "]
-            where t.contains(bad) && !words.contains(bad) { s -= 4 }
+            where t.contains(bad) && !words.contains(bad) { return nil }
             return s
         }
-        return list.enumerated().sorted { a, b in (score(a.element), -a.offset) > (score(b.element), -b.offset) }.map(\.element)
+        return list.enumerated().compactMap { i, f in score(f).map { (f, $0, i) } }.sorted { ($0.1, -$0.2) > ($1.1, -$1.2) }.map(\.0)
     }
 
     /// Addresses models make up: stand-ins, and photo ids nobody can know by heart.

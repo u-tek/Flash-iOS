@@ -15,16 +15,13 @@ public extension SitePictures {
                 guard let w = waiting.next() else { return false }
                 group.addTask {
                     if let f = w.from, let u = URL(string: f.hasPrefix("//") ? "https:" + f : f), !invented(f), let d = await data(u, session), let s = shrink(d) { return (w.file, s, nil) }
-                    for q in w.words {
-                        // photographers' stock first: made to look good on a page
-                        for library in 0..<3 {
-                            guard !Task.isCancelled else { return nil }
-                            guard let u = library == 2 ? commons(q) : openverse(q, stock: library == 0), let d = await data(u, session), let j = JSONValue.parse(d) else { continue }
-                            for f in ranked(library == 2 ? fromCommons(j) : fromOpenverse(j), q).prefix(5) {
-                                guard let pic = URL(string: f.url), await used.take(f.url) else { continue }
-                                if let d = await data(pic, session), let s = shrink(d) {
-                                    return (w.file, s, "\(w.file): \(f.title)\(f.by.isEmpty ? "" : ", by \(f.by)") (\(f.license)) \(f.page)")
-                                }
+                    for (library, q) in plan(w.words) {
+                        guard !Task.isCancelled else { return nil }
+                        guard let u = library == .commons ? commons(q) : openverse(q, stock: library == .stock), let d = await data(u, session), let j = JSONValue.parse(d) else { continue }
+                        for f in ranked(library == .commons ? fromCommons(j) : fromOpenverse(j), q).prefix(4) {
+                            guard let pic = URL(string: f.url), await used.take(f.url) else { continue }
+                            if let d = await data(pic, session), let s = shrink(d) {
+                                return (w.file, s, "\(w.file): \(f.title)\(f.by.isEmpty ? "" : ", by \(f.by)") (\(f.license)) \(f.page)")
                             }
                         }
                     }
