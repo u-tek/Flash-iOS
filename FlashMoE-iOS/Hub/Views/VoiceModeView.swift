@@ -365,7 +365,7 @@ final class VoiceSession {
                let a = AttachmentStore.save(jpeg, mimeType: "image/jpeg", displayName: Attachment.voiceCameraName) {
                 attachments = [a]
             }
-            self.runner.send(text, attachments: attachments, in: self.convId)
+            self.runner.send(text, attachments: attachments, in: self.convId, spoken: true)
             await self.follow()
         }
     }

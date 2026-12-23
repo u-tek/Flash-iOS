@@ -27,14 +27,6 @@ final class ToolRegistry {
         didSet { UserDefaults.standard.set(Array(disabled), forKey: "hub.disabledTools") }
     }
 
-    /// Shown to models when tools are on.
-    static let guidance = """
-    You can use tools. Use them when they help (current facts, pages, calculations, files); \
-    otherwise just answer. Put an SVG drawing or a Mermaid diagram in one fenced code block (```svg or ```mermaid) so the user can open it. \
-    The user's workspace folder holds files you can list, read, write and edit; Python sees it as its current directory. \
-    GitHub repositories can be cloned into it, edited there and pushed back.
-    """
-
     init() {
         disabled = Set(UserDefaults.standard.stringArray(forKey: "hub.disabledTools") ?? [])
     }

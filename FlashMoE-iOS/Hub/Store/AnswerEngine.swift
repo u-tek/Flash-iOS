@@ -270,7 +270,8 @@ final class AnswerSession {
         messages.append(.user(q))
         let request = ChatRequest(model: model.model, system: """
             You are the assistant in an AI app on the user's iPhone. The app searches the web and answers with sources, chats, reads photos and files, \
-            researches a topic in depth, makes pictures, browses websites, and in a chat it can use the calendar, reminders, alarms and maps. \
+            researches a topic in depth, builds websites, apps and games and shows them live, makes and edits pictures, writes and runs code, \
+            and can use the calendar, reminders, alarms, timers, maps, weather, messages, email and files. The user only has to ask for it here. \
             Reply in one to three short sentences, without a heading, list or table.
             """, messages: messages, maxTokens: phone.map { SourceReading.reply(context: $0.context) }, temperature: 0.4,
             reasoning: phone == nil ? nil : .off)

@@ -33,12 +33,16 @@ public struct Workshop: Sendable {
     /// A reply without tool calls has ended.
     public var reply: @Sendable (Message, StopReason) async -> Outcome
     public var tools: @Sendable ([ToolCall], [ToolResult]) async -> AfterTools
+    /// Model calls the job may take, once there's a site to build (0: like any answer).
+    public var steps: @Sendable () -> Int
 
     public init(prepare: @escaping @Sendable (inout ChatRequest) -> Void = { _ in },
                 live: @escaping @Sendable (Message) -> [ContentPart] = { $0.parts },
                 draft: @escaping @Sendable (String, String) -> Void = { _, _ in },
                 reply: @escaping @Sendable (Message, StopReason) async -> Outcome = { _, _ in .asItIs },
-                tools: @escaping @Sendable ([ToolCall], [ToolResult]) async -> AfterTools = { _, _ in AfterTools() }) {
+                tools: @escaping @Sendable ([ToolCall], [ToolResult]) async -> AfterTools = { _, _ in AfterTools() },
+                steps: @escaping @Sendable () -> Int = { 0 }) {
+        self.steps = steps
         self.prepare = prepare; self.live = live; self.draft = draft; self.reply = reply; self.tools = tools
     }
 }

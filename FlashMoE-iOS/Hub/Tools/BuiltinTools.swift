@@ -8,6 +8,8 @@ import HubKit
 @MainActor
 enum BuiltinTools {
     static func registerAll(in registry: ToolRegistry, providers: ProviderStore) {
+        registry.register(BuildWebsiteTool(), title: "Website builder", detail: "Websites, apps and games, shown live", symbol: "macwindow",
+                          status: { _ in "Building…" })
         registry.register(WebSearchTool(), title: "Web search", detail: "Find current information", symbol: "magnifyingglass",
                           status: { "Searching for “\($0["query"]?.stringValue ?? "")”…" })
         registry.register(FetchPageTool(), title: "Read web pages", detail: "Open a link and read it", symbol: "doc.text.magnifyingglass",

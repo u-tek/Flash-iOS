@@ -191,6 +191,59 @@ final class SiteDeskTests: XCTestCase {
         try? FileManager.default.removeItem(at: dir)
     }
 
+    /// Nothing in the message says "website": the model calls the builder itself.
+    func testAModelOnThePhoneStartsTheBuilder() async throws {
+        let dir = folder(), log = Log(), fine = self.fine
+        let desk = SiteDesk(id: UUID(), folder: dir, name: "Sites/order", way: .reply, context: 16_384, building: false, system: "Be kind.", doors: .init(
+            open: { _ in log.opened += 1; return (fine, nil) }, made: { t, _ in log.made.append(t) }, stage: { log.stages.append($0) }))
+        XCTAssertNil(desk.guidance())
+        let call = ToolCall(id: "1", name: SiteDesk.toolName, argumentsJSON: "{\"brief\":\"A page where people order bread\",\"kind\":\"app\"}")
+        let p = Script([("", [call], .toolUse), ("Shall I add a cart?", [], .endTurn), ("```html index.html\n\(page)\n```\n```css style.css\nbody { font-size: 17px; }\n```\n```js app.js\nfunction order() {}\n```\nPeople can order bread now.", [], .endTurn)])
+        let m = try await answer(p, desk, "people should be able to order from me online", tools: [desk.tool])
+        XCTAssertEqual(m.last?.parts, [.artifact(id: desk.id, title: "Crumb"), .text("People can order bread now.")])
+        XCTAssertEqual(log.made, ["Crumb"])
+        XCTAssertEqual(p.asked.count, 3)
+        XCTAssertEqual(p.asked[0].tools.map(\.name), [SiteDesk.toolName])
+        // what it builds with: the builder's instructions, no tools, and the job in the user's message
+        let b = p.asked[1]
+        XCTAssertTrue(b.system!.hasPrefix("Be kind.") && b.system!.contains("```html index.html") && b.system!.contains("hub.storage"))
+        XCTAssertTrue(b.tools.isEmpty)
+        XCTAssertEqual(b.messages.map(\.role), [.user])
+        XCTAssertTrue(b.messages[0].text.contains("order from me online") && b.messages[0].text.contains("A page where people order bread"))
+        XCTAssertTrue(p.asked[2].messages.last!.text.contains("build it now"))   // a question isn't a site
+        XCTAssertEqual(desk.workshop.steps(), 40)
+
+        // the next answer: the old call isn't in the way
+        let next = SiteDesk(id: desk.id, folder: dir, name: "Sites/order", way: .reply, context: 16_384, building: false, doors: .init(open: { _ in (fine, nil) }))
+        let q = Script([("It's open until six.", [], .endTurn)])
+        let n = try await answer(q, next, "until when is it open?", before: [.user("people should be able to order from me online")] + m)
+        XCTAssertEqual(n[0].text, "It's open until six.")
+        XCTAssertFalse(q.asked[0].messages.contains { !$0.toolCalls.isEmpty || !$0.toolResults.isEmpty })
+        try? FileManager.default.removeItem(at: dir)
+    }
+
+    func testAModelWithFileToolsStartsTheBuilder() async throws {
+        let root = folder(), dir = root.appendingPathComponent("Sites/order"), fine = self.fine
+        let desk = SiteDesk(id: UUID(), folder: dir, name: "Sites/order", way: .tools, building: false, output: 32_000, doors: .init(open: { _ in (fine, nil) }))
+        let start = ToolCall(id: "1", name: SiteDesk.toolName, argumentsJSON: "{\"brief\":\"A snake game\"}")
+        let file = ToolCall(id: "2", name: "write_file", argumentsJSON: JSONValue.object(["path": "Sites/order/index.html", "content": .string(page)]).jsonString)
+        let p = Script([("", [start], .toolUse), ("", [file], .toolUse), ("There.", [], .endTurn)])
+        let m = try await answer(p, desk, "I'm bored, let me play something with a snake", tools: [desk.tool, Writer(root: root)])
+        let told = m[1].toolResults[0].content
+        XCTAssertTrue(told.contains("Sites/order/") && told.contains("requestAnimationFrame"), told)
+        XCTAssertNil(p.asked[0].maxTokens)
+        XCTAssertEqual(p.asked[1].maxTokens, 32_000)
+        XCTAssertTrue(m[2].parts.contains { if case .artifact(let i, _) = $0 { return i == desk.id }; return false })
+        XCTAssertEqual(m.filter { $0.parts.contains { if case .artifact = $0 { return true }; return false } }.count, 1)
+
+        // later on the instructions are the chat's, so the old copy goes
+        let next = SiteDesk(id: desk.id, folder: dir, name: "Sites/order", way: .tools, building: false, doors: .init(open: { _ in (fine, nil) }))
+        var r = ChatRequest(model: "m", system: next.guidance(), messages: [.user("a")] + m)
+        next.workshop.prepare(&r)
+        XCTAssertEqual(r.messages[2].toolResults[0].content, "Go ahead.")
+        try? FileManager.default.removeItem(at: root)
+    }
+
     func testACutCallIsAskedForAgain() async throws {
         let root = folder(), fine = self.fine
         let desk = SiteDesk(id: UUID(), folder: root.appendingPathComponent("Sites/a"), name: "Sites/a", way: .tools, building: true, doors: .init(open: { _ in (fine, nil) }))
