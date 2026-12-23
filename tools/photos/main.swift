@@ -21,4 +21,4 @@ for w in wanted {
 got.credits.forEach { print("CREDIT \($0)") }
 print("CHECK \(got.pictures.count) of \(wanted.count) in \(Int(Date().timeIntervalSince(began))) s")
 if got.pictures.count * 4 < wanted.count * 3 { exit(1) }
-// the libraries count questions by address: a run soon after another finds less
+// the libraries count questions by address, and GitHub's machines share theirs: a phone finds more
