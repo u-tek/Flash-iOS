@@ -225,6 +225,16 @@ public actor LlamaRunner {
         return flat.map { "<|im_start|>\($0.0)\n\($0.1)<|im_end|>\n" }.joined() + "<|im_start|>assistant\n"
     }
 
+    /// Whether llama.cpp has this model's template built in. It works through none it doesn't
+    /// know (Gemma 4's, say), and `format` would then speak ChatML to a model that doesn't.
+    private var llamaKnowsTemplate: Bool {
+        guard let template else { return true }
+        return "user".withCString { role in
+            var chat = [llama_chat_message(role: role, content: role)]
+            return llama_chat_apply_template(template, &chat, 1, true, nil, 0) > 0
+        }
+    }
+
     func tokenize(_ text: String) -> [llama_token] {
         guard let vocab else { return [] }
         let len = Int32(text.utf8.count)
@@ -301,10 +311,12 @@ public actor LlamaRunner {
             withTools = rendered
             let fmt = template.flatMap { ToolCallFormat.inferred(fromChatTemplate: $0) } ?? .json
             calls = ToolCallProcessor(format: fmt, tools: tools)
+        } else if !llamaKnowsTemplate {
+            withTools = renderWithTools(messages, tools: [], marker: marker, thinking: options.thinking)
         }
         var text = withTools ?? format(messages, marker: marker, thinking: options.thinking)
         // an empty think block is how these templates say "don't think"
-        if !options.thinking, withTools == nil, template?.contains("enable_thinking") == true { text += "<think>\n\n</think>\n\n" }
+        if !options.thinking, withTools == nil, template?.contains("enable_thinking") == true, template?.contains("<think>") == true { text += "<think>\n\n</think>\n\n" }
         let out = Output(calls: calls, inkling: inkling ? InklingChat.Reader(onEvent: onEvent) : nil, onEvent: onEvent)
         // the template opened the think block itself: say so, or the thinking reads as the answer
         let opened = text.hasSuffix("<think>\n") || text.hasSuffix("<think>")
@@ -538,7 +550,7 @@ public actor LlamaRunner {
             }
             let context: [String: Jinja.Value] = [
                 "messages": .array(msgs),
-                "tools": .array(try tools.map { try Jinja.Value(any: $0) }),
+                "tools": try tools.isEmpty ? .null : .array(tools.map { try Jinja.Value(any: $0) }),
                 "add_generation_prompt": .boolean(true),
                 "enable_thinking": .boolean(thinking),
                 "bos_token": .string(Self.tokenText(vocab, llama_vocab_bos(vocab))),

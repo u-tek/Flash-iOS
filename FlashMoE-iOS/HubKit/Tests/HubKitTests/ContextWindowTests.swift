@@ -95,6 +95,16 @@ final class ContextWindowTests: XCTestCase {
         XCTAssertNil(h.contextLength)
     }
 
+    func testReadsALoopedModel() throws {
+        var f = File()
+        f.text("general.architecture", "nanbeige")
+        for (k, v) in [("block_count", 22), ("attention.head_count", 48), ("attention.head_count_kv", 8),
+                       ("attention.key_length", 128), ("num_loops", 2)] as [(String, UInt32)] {
+            f.int("nanbeige." + k, v)
+        }
+        XCTAssertEqual(AttentionLayout(gguf: try XCTUnwrap(GGUFHeader(f.data))), AttentionLayout(fullLayers: 44, kvHeads: 8, headDim: 128))
+    }
+
     func testNotGGUF() {
         XCTAssertNil(GGUFHeader(Data("not a model".utf8)))
         XCTAssertNil(GGUFHeader(Data()))

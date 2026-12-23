@@ -289,7 +289,7 @@ enum HuggingFace {
                                      weightBytes: size + (mmproj?.sizeBytes ?? 0), bitsPerWeight: bits, attention: layout)
                 variants.append(Variant(title: label + (mmproj != nil ? " · reads images" : ""), entry: entry, spec: spec))
                 // the vision file can be what stops a big model fitting: offer it without
-                if let mm = mmproj, mm.sizeBytes > 1_000_000_000 || size > 6_000_000_000 {
+                if let mm = mmproj, mm.sizeBytes > 1_000_000_000 || size + mm.sizeBytes > 5_000_000_000 {
                     let text = CatalogEntry(id: entryID(repo, label + "-text"), displayName: "\(short) · \(label)", repoId: repo,
                                             description: "GGUF \(label) from \(repo), text only.",
                                             totalSizeBytes: size, quantization: label, expertLayers: 0, files: parts,

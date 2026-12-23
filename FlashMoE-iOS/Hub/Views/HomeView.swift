@@ -23,7 +23,7 @@ struct HomeView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     @State private var model: ModelRef?
-    @State private var picking = UIDemo.scene == "model"
+    @State private var picking = ["model", "picks", "pick"].contains(UIDemo.scene ?? "")
     /// the short list under the line, and the full one it leads to
     @State private var choosing = false
     @State private var showAll = false

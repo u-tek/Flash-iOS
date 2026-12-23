@@ -44,28 +44,50 @@ jobs:
           PICKS: ${{ inputs.try }}
         run: bash "$GITHUB_WORKSPACE/tools/ci/test_picks.sh"
 
-  # the recommended models, the very files the app downloads; by hand, as they are 11 GB
+  # the recommended models, the very files the app downloads; by hand, as they are 78 GB
   picks:
     if: inputs.picks
     strategy:
       fail-fast: false
       matrix:
         include:
-          - name: small ones
+          - name: quick
+            picks: |
+              prism-ml/Ternary-Bonsai-2-9B-gguf Ternary-Bonsai-2-9B-Q2_0.gguf Ternary-Bonsai-2-9B-mmproj-Q8_0.gguf
+              ibm-granite/granite-4.2-3b-GGUF granite-4.2-3b-Q4_K_M.gguf
+              prism-ml/Ternary-Bonsai-2-4B-gguf Ternary-Bonsai-2-4B-Q2_0.gguf Ternary-Bonsai-2-4B-mmproj-Q8_0.gguf
+          - name: super quick and small
             picks: |
               LiquidAI/LFM3-1.7B-GGUF LFM3-1.7B-QAD-Q4_0.gguf
+              openbmb/MiniCPM5-2B-GGUF MiniCPM5-2B-Q4_K_M.gguf
               unsloth/Qwen3.5-0.8B-GGUF Qwen3.5-0.8B-Q4_K_M.gguf mmproj-F16.gguf
+              prism-ml/Ternary-Bonsai-2-2B-gguf Ternary-Bonsai-2-2B-Q2_0.gguf Ternary-Bonsai-2-2B-mmproj-Q8_0.gguf
+          - name: photos
+            picks: |
               mlx-community/Qwen3.5-4B-4bit - sees
-              prism-ml/Ternary-Bonsai-2-9B-gguf Ternary-Bonsai-2-9B-Q2_0.gguf Ternary-Bonsai-2-9B-mmproj-Q8_0.gguf
+              LiquidAI/LFM3-VL-2B-GGUF LFM3-VL-2B-QAD-Q4_0.gguf mmproj-LFM3-VL-2B-Q8_0.gguf
+              unsloth/Qwen3.5-2B-GGUF Qwen3.5-2B-Q4_K_M.gguf mmproj-F16.gguf
+          - name: tools
+            picks: |
+              nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-4GB Nemotron-3.5-Bolt-E4B-Q4_K_M.gguf Nemotron-3.5-Bolt-E4B-mmproj-BF16.gguf
+          - name: code
+            picks: |
+              Nanbeige/Nanbeige4.3-3B-GGUF Nanbeige4.3-3B-Q4_K_M.gguf
+              bartowski/Ornith-1.5-9B-GGUF Ornith-1.5-9B-IQ4_XS.gguf
+          - name: Mellum 2.1 12B
+            picks: |
+              JetBrains/Mellum2.1-12B-A2.5B-Instruct-GGUF Mellum2.1-12B-A2.5B-Instruct-MXFP4_MOE.gguf
+          - name: heavy
+            picks: |
+              prism-ml/Bonsai-27B-gguf Bonsai-27B-Q1_0.gguf Bonsai-27B-mmproj-Q8_0.gguf
+              unsloth/Qwen3.5-9B-GGUF Qwen3.5-9B-IQ4_XS.gguf
+              ibm-granite/granite-4.2-8b-GGUF granite-4.2-8b-Q3_K_L.gguf
           - name: MiniCPM5 15B
             picks: |
               bartowski/MiniCPM5-15B-A2.5B-GGUF MiniCPM5-15B-A2.5B-IQ3_XXS.gguf
           - name: Inkling 2 Mini
             picks: |
               ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF Inkling-2-Mini-GSQ-RCO-IQ2_S.gguf
-          - name: Mellum 2.1 12B
-            picks: |
-              JetBrains/Mellum2.1-12B-A2.5B-Instruct-GGUF Mellum2.1-12B-A2.5B-Instruct-MXFP4_MOE.gguf
           - name: Bonsai 2.5 27B
             picks: |
               prism-ml/Ternary-Bonsai-2.5-27B-GGUF Ternary-Bonsai-2.5-27B-Q2_0.gguf
@@ -103,20 +125,19 @@ jobs:
         run: |
           set -e
           M="$RUNNER_TEMP/models"; mkdir -p "$M"
+          . tools/ci/fetch.sh   # carries on after a cut connection
           fetch_repo() {  # every file of a Hugging Face repo
             repo="$1"; dest="$M/$2"; mkdir -p "$dest"
             curl -sfL "https://huggingface.co/api/models/$repo/tree/main" \
               | python3 -c 'import json,sys; [print(x["path"]) for x in json.load(sys.stdin) if x["type"]=="file"]' \
               | while read -r f; do
-                  curl -sfL --retry 5 --retry-all-errors -o "$dest/$f" "https://huggingface.co/$repo/resolve/main/$f"
+                  fetch "https://huggingface.co/$repo/resolve/main/$f" "$dest/$f"
                 done
           }
           fetch_repo mlx-community/Qwen3.5-2B-4bit mlx
           fetch_repo mlx-community/gemma-4-e2b-it-4bit mlx2
-          curl -sfL --retry 5 --retry-all-errors -o "$M/model.gguf" \
-            "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_K_M.gguf"
-          curl -sfL --retry 5 --retry-all-errors -o "$M/mmproj.gguf" \
-            "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/mmproj-F16.gguf"
+          fetch "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_K_M.gguf" "$M/model.gguf"
+          fetch "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/mmproj-F16.gguf" "$M/mmproj.gguf"
           du -sh "$M"/*
       - name: Engines on real models
         working-directory: FlashMoE-iOS/LocalEngines

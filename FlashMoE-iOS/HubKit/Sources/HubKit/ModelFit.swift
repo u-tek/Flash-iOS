@@ -69,6 +69,8 @@ public struct ModelSpec: Sendable, Equatable {
     public var totalParams: Double?
     /// Parameters used per token (mixture-of-experts models); nil for dense models.
     public var activeParams: Double?
+    /// How often each token runs through the weights: looped models (Nanbeige) do it twice.
+    public var passes: Double
     /// Size of the weights on disk.
     public var weightBytes: UInt64?
     /// Flash-MoE: the part kept in memory (everything but the experts).
@@ -83,10 +85,11 @@ public struct ModelSpec: Sendable, Equatable {
 
     public init(runtime: ModelRuntime, totalParams: Double? = nil, activeParams: Double? = nil,
                 weightBytes: UInt64? = nil, residentBytes: UInt64? = nil, lookedUpBytes: UInt64? = nil, bitsPerWeight: Double? = nil,
-                contextTokens: Int = 4096, attention: AttentionLayout? = nil) {
+                contextTokens: Int = 4096, attention: AttentionLayout? = nil, passes: Double = 1) {
         self.runtime = runtime; self.totalParams = totalParams; self.activeParams = activeParams
         self.weightBytes = weightBytes; self.residentBytes = residentBytes; self.lookedUpBytes = lookedUpBytes
         self.bitsPerWeight = bitsPerWeight; self.contextTokens = contextTokens; self.attention = attention
+        self.passes = passes
     }
 }
 
@@ -250,7 +253,8 @@ public enum ModelFit {
             let seconds = resident * 0.7 / bw + experts * flashMissRate / (max(0.2, d.ssdGBps) * 1e9)
             return seconds > 0 ? 1 / seconds : nil
         case .mlx, .gguf:
-            return bw / (w * activeRatio(m))
+            // a table that is only looked up isn't read through for each token
+            return bw / (max(1, w - Double(m.lookedUpBytes ?? 0)) * activeRatio(m) * m.passes)
         }
     }
 
