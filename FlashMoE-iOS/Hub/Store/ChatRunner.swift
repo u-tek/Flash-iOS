@@ -205,7 +205,7 @@ final class ChatRunner {
                                 _ tools: ToolRegistry) -> (ChatRequest, [AgentTool]) {
         // On-device models keep the chat in their KV cache: a system prompt that changes
         // every minute would force a full re-read, so they get the date without the time.
-        let small = resolved.provider is LocalEngineProvider || resolved.provider is AppleIntelligenceProvider
+        let small = isOnPhone(resolved.provider)
         let system = systemPrompt(conv, withTime: !isOnPhone(resolved.provider), smallContext: small)
         var agentTools = (conv.toolsEnabled && resolved.supportsTools) ? tools.enabledTools() : []
         if small {

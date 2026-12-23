@@ -37,15 +37,14 @@ enum OnDeviceRuntimes {
 }
 
 final class LocalModelProvider: ChatProvider, @unchecked Sendable {
-    static let contextTokens = 4096
-    /// Characters of a long document that leave room for the chat and the reply.
-    static let documentRoom = 5000
-
     let model: LocalModel
     let engine: FlashMoEEngine
+    /// KV cache positions (prompt + reply).
+    let contextTokens: Int
 
     init(model: LocalModel, engine: FlashMoEEngine) {
         self.model = model; self.engine = engine
+        contextTokens = ContextChoice.tokens(model)
     }
 
     var supportsTools: Bool { model.engine == .mlx || model.engine == .gguf }
@@ -142,10 +141,10 @@ final class LocalModelProvider: ChatProvider, @unchecked Sendable {
     private func run(_ request: ChatRequest, _ continuation: AsyncThrowingStream<ChatEvent, Error>.Continuation) async throws {
         await OnDeviceRuntimes.unloadAll(except: model.engine, engine: engine)
         let messages = localMessages(request)
-        let maxTokens = request.maxTokens ?? 2048
+        let maxTokens = request.maxTokens ?? ContextWindow.replyTokens(contextTokens)
         let thinking = request.reasoning != .off
         let options = LocalOptions(maxTokens: maxTokens, temperature: Float(request.temperature ?? 0.7), topP: 0.95,
-                                   contextTokens: Self.contextTokens, scores: HubSettings.showDoubt, thinking: thinking)
+                                   contextTokens: contextTokens, scores: HubSettings.showDoubt, thinking: thinking)
         let collector = Collector(continuation)
         if model.engine == .mlx, thinking {
             collector.startedInThink = Self.templateOpensThink(model.path)
@@ -163,7 +162,7 @@ final class LocalModelProvider: ChatProvider, @unchecked Sendable {
         case .gguf:
             guard let file = model.mainFile else { throw ProviderError("This GGUF download has no model file.") }
             let vision = model.visionFile.map { (model.path as NSString).appendingPathComponent($0) }
-            try await LlamaRunner.shared.load((model.path as NSString).appendingPathComponent(file), contextTokens: Self.contextTokens,
+            try await LlamaRunner.shared.load((model.path as NSString).appendingPathComponent(file), contextTokens: contextTokens,
                                               vision: vision)
             ModelActivity.post(.reading, "Reading the conversation")
             let tools = request.tools.isEmpty ? nil : request.tools.map(Self.toolSpec)
@@ -197,14 +196,14 @@ final class LocalModelProvider: ChatProvider, @unchecked Sendable {
         case .gguf:
             guard let file = model.mainFile else { return }
             let vision = model.visionFile.map { (model.path as NSString).appendingPathComponent($0) }
-            try? await LlamaRunner.shared.load((model.path as NSString).appendingPathComponent(file), contextTokens: Self.contextTokens,
+            try? await LlamaRunner.shared.load((model.path as NSString).appendingPathComponent(file), contextTokens: contextTokens,
                                                vision: vision)
             guard request.tools.isEmpty, await LlamaRunner.shared.canTakeBack, !Task.isCancelled else { return }
             ModelActivity.post(nil)
             var messages = localMessages(request)
             guard var last = messages.popLast(), last.images.isEmpty else { return }
             last.content = String(ReadAheadText.settled(last.content))
-            try? await LlamaRunner.shared.generate(messages + [last], options: LocalOptions(maxTokens: 0, contextTokens: Self.contextTokens)) { _ in }
+            try? await LlamaRunner.shared.generate(messages + [last], options: LocalOptions(maxTokens: 0, contextTokens: contextTokens)) { _ in }
         case .flashMoE:
             break
         }
@@ -212,6 +211,7 @@ final class LocalModelProvider: ChatProvider, @unchecked Sendable {
 
     private func localMessages(_ request: ChatRequest) -> [LocalMessage] {
         var out: [LocalMessage] = []
+        let room = ContextChoice.documentRoom(contextTokens, tools: !request.tools.isEmpty)
         if let s = request.system, !s.isEmpty { out.append(LocalMessage(role: "system", content: s)) }
         let readsImages = (model.engine == .mlx && model.vision) || (model.engine == .gguf && model.visionFile != nil)
         for (i, m) in request.messages.enumerated() {
@@ -219,7 +219,7 @@ final class LocalModelProvider: ChatProvider, @unchecked Sendable {
             case .user:
                 let seen = { (a: Attachment) in readsImages && a.kind == .image }
                 let images = m.attachments.filter(seen).map { AttachmentStore.url($0) }
-                let text = BookShelf.text(m, after: request.messages[..<i], room: Self.documentRoom, skip: seen)
+                let text = BookShelf.text(m, after: request.messages[..<i], room: room, skip: seen)
                 out.append(LocalMessage(role: "user", content: text, images: images))
             case .assistant:
                 out.append(LocalMessage(role: "assistant", content: m.text,

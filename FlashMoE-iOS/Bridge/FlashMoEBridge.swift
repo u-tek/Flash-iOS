@@ -105,6 +105,8 @@ final class FlashMoEEngine: @unchecked Sendable {
     private(set) var modelInfo: ModelInfo?
     /// Folder of the loaded model (nil when none is loaded).
     private(set) var loadedPath: String?
+    /// The context it was loaded with (tokens).
+    private(set) var loadedContext = 0
     private(set) var tokensPerSecond: Double = 0
     private(set) var tokensGenerated: Int = 0
     private(set) var timeToFirstToken: Double = 0
@@ -213,6 +215,7 @@ final class FlashMoEEngine: @unchecked Sendable {
                 DispatchQueue.main.async {
                     self.modelInfo = info
                     self.loadedPath = path
+                    self.loadedContext = maxContext
                     self.state = .ready
                 }
                 continuation.resume()

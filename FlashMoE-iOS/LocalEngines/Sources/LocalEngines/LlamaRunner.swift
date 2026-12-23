@@ -31,6 +31,8 @@ public actor LlamaRunner {
     private var path: String?
     private var template: String?
     private var nCtx = 4096
+    /// The context asked for when it was loaded (nCtx is what there was memory for).
+    private var wantedCtx = 0
     /// The special tokens this model writes tool calls with; found on first use.
     private var callMarks: Set<llama_token>?
     /// Tokens the KV cache holds, in order (chats without photos).
@@ -53,7 +55,7 @@ public actor LlamaRunner {
 
     /// `vision`: the mmproj GGUF next to the model, if the download has one.
     public func load(_ path: String, contextTokens: Int = 4096, vision: String? = nil) throws {
-        if self.path == path, ctx != nil, visionPath == vision { return }
+        if self.path == path, ctx != nil, visionPath == vision, wantedCtx == contextTokens { return }
         unload()
         _ = Self.backend
         var mp = llama_model_default_params()
@@ -74,11 +76,17 @@ public actor LlamaRunner {
         let threads = Int32(max(2, min(6, p)))
         cp.n_threads = threads
         cp.n_threads_batch = threads
-        guard let c = llama_init_from_model(m, cp) else {
+        var made = llama_init_from_model(m, cp)
+        while made == nil, cp.n_ctx > 4096 {   // not enough memory for that much: half of it, then
+            cp.n_ctx = max(4096, cp.n_ctx / 2)
+            made = llama_init_from_model(m, cp)
+        }
+        guard let c = made else {
             llama_model_free(m)
-            throw LocalEngineError("Not enough memory for this model's \(contextTokens)-token context.")
+            throw LocalEngineError("Not enough memory for this model's \(cp.n_ctx)-token context.")
         }
         model = m
+        wantedCtx = contextTokens
         ctx = c
         vocab = llama_model_get_vocab(m)
         self.path = path
@@ -198,7 +206,7 @@ public actor LlamaRunner {
         let tokens = tokenize(text)
         guard !tokens.isEmpty else { throw LocalEngineError("The prompt came out empty.") }
         if tokens.count >= nCtx - 16 {
-            throw LocalEngineError("This chat no longer fits the model's \(nCtx)-token context. Start a new chat.")
+            throw LocalEngineError("This chat is longer than the model’s \(nCtx / 1024)K context window. Pick a bigger one in Settings, or start a new chat.")
         }
 
         // keep the part of the KV cache that matches this prompt
@@ -444,7 +452,7 @@ public actor LlamaRunner {
         guard !items.isEmpty else { throw LocalEngineError("The prompt came out empty.") }
         let totalPos = items.reduce(Int32(0)) { $0 + $1.nPos }
         if Int(totalPos) >= nCtx - 16 {
-            throw LocalEngineError("This chat no longer fits the model's \(nCtx)-token context. Start a new chat.")
+            throw LocalEngineError("This chat is longer than the model’s \(nCtx / 1024)K context window. Pick a bigger one in Settings, or start a new chat.")
         }
 
         // keep the chunks the cache holds; the last chunk is always processed (for logits)

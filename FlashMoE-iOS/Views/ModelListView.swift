@@ -29,7 +29,15 @@ struct LocalModel: Identifiable {
     /// The folder's name: the key for measured speeds.
     var key: String { (path as NSString).lastPathComponent }
 
+    /// With the context it's loaded with.
     var spec: ModelSpec {
+        var s = plainSpec
+        s.contextTokens = ContextChoice.tokens(self)
+        return s
+    }
+
+    /// The model itself, whatever its context.
+    var plainSpec: ModelSpec {
         let named = ModelFit.params(fromName: repo ?? name)
         var weights = sizeBytes
         var resident: UInt64? = nil
@@ -43,7 +51,7 @@ struct LocalModel: Identifiable {
         }
         return ModelSpec(runtime: engine, totalParams: named.total, activeParams: named.active,
                          weightBytes: weights, residentBytes: resident,
-                         contextTokens: engine == .flashMoE ? 8192 : 4096)
+                         attention: ModelFacts.of(self).attention)
     }
 
     /// This model's badge on this phone.
@@ -231,7 +239,7 @@ struct ModelListView: View {
             do {
                 try await engine.loadModel(
                     at: model.path,
-                    maxContext: 4096,
+                    maxContext: ContextChoice.tokens(model),
                     useTiered: model.hasTiered,
                     use2bit: model.has2bit && !model.hasTiered && !model.has4bit,
                     cacheIOSplit: cacheIOSplit,

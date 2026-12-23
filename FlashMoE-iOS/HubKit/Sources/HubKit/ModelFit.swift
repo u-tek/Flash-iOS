@@ -209,7 +209,11 @@ public enum ModelFit {
     /// KV cache for the context, at 16-bit, from the model's size (layers and
     /// heads grow with it). Calibrated on Llama 3 8B (~0.5 GB at 4K) and 1B (~0.14 GB).
     public static func kvBytes(_ m: ModelSpec) -> Double {
-        if let a = m.attention { return a.kvBytes(context: m.contextTokens) }
+        if let a = m.attention {
+            let b = a.kvBytes(context: m.contextTokens)
+            // Flash-MoE keeps it at 32-bit, once for the GPU and once for the CPU
+            return m.runtime == .flashMoE ? a.stateBytes + (b - a.stateBytes) * 4 : b
+        }
         let p = (m.activeParams ?? m.totalParams ?? 1e9) / 1e9
         return Double(m.contextTokens) * (20_000 + 14_000 * p)
     }
@@ -219,7 +223,7 @@ public enum ModelFit {
         switch m.runtime {
         case .flashMoE:
             // experts stream from storage; only the rest stays in memory
-            let resident = m.residentBytes.map(Double.init) ?? w * 0.1
+            let resident = m.residentBytes.map { Double($0) } ?? w * 0.1
             return resident + 300_000_000 + kvBytes(m) + overheadBytes
         case .mlx, .gguf:
             return w + kvBytes(m) + overheadBytes
@@ -238,7 +242,7 @@ public enum ModelFit {
         let bw = d.bandwidthGBps * 1e9 * efficiency
         switch m.runtime {
         case .flashMoE:
-            let resident = m.residentBytes.map(Double.init) ?? w * 0.1
+            let resident = m.residentBytes.map { Double($0) } ?? w * 0.1
             let experts = max(0, w - resident) * activeRatio(m) * 0.4
             let seconds = resident * 0.7 / bw + experts * flashMissRate / (max(0.2, d.ssdGBps) * 1e9)
             return seconds > 0 ? 1 / seconds : nil

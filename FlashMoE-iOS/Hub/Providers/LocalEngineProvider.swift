@@ -35,14 +35,11 @@ enum LocalKVState {
 }
 
 final class LocalEngineProvider: ChatProvider, @unchecked Sendable {
-    /// KV cache positions (prompt + reply). Tool definitions alone take ~2.5K tokens.
-    static let contextTokens = 8192
-    /// Characters of a long document that leave room for the tools, the chat and the reply.
-    static let documentRoom = 9000
-
     let engine: FlashMoEEngine
     let model: LocalModel
     let effort: String
+    /// KV cache positions (prompt + reply). Tool definitions alone take ~2.5K tokens.
+    var contextTokens: Int { ContextChoice.tokens(model) }
 
     init(engine: FlashMoEEngine, model: LocalModel, effort: String) {
         self.engine = engine; self.model = model; self.effort = effort
@@ -70,14 +67,15 @@ final class LocalEngineProvider: ChatProvider, @unchecked Sendable {
 
     @MainActor
     private func ensureLoaded() async throws {
-        if engine.loadedPath == model.path, engine.state == .ready { return }
+        let context = contextTokens
+        if engine.loadedPath == model.path, engine.loadedContext == context, engine.state == .ready { return }
         if engine.state == .generating || engine.state == .loading { throw ProviderError("The on-device engine is busy.") }
         if engine.state == .ready || engine.modelInfo != nil { engine.unloadModel() }
         await OnDeviceRuntimes.unloadAll()
         LocalKVState.status = "Loading \(model.name)…"
         ModelActivity.shared.set(.loading, "Loading \(model.name)")
         defer { LocalKVState.status = nil }
-        try await engine.loadModel(at: model.path, maxContext: Self.contextTokens,
+        try await engine.loadModel(at: model.path, maxContext: context,
                                    useTiered: model.hasTiered,
                                    use2bit: model.has2bit && !model.hasTiered && !model.has4bit,
                                    cacheIOSplit: UserDefaults.standard.object(forKey: "cacheIOSplit") as? Int ?? 1,
@@ -95,7 +93,8 @@ final class LocalEngineProvider: ChatProvider, @unchecked Sendable {
         try await ensureLoaded()
         guard let last = request.messages.last, last.role == .user || last.role == .tool else { throw ProviderError("Nothing to answer.") }
         let format = chatFormat(request)
-        let maxTokens = request.maxTokens ?? (format.thinkingOff ? 1024 : 2048)
+        let context = engine.loadedContext
+        let maxTokens = request.maxTokens ?? (format.thinkingOff ? ContextWindow.replyTokens(context) / 2 : ContextWindow.replyTokens(context))
 
         // Reuse the KV cache when the request only adds user or tool messages to what it holds.
         var newMessages = unread(request.messages, format: format)
@@ -155,7 +154,7 @@ final class LocalEngineProvider: ChatProvider, @unchecked Sendable {
             engine.reset()
             await generate(engine.generate(prompt: format.prompt(request.messages), maxTokens: maxTokens))
             if events.isEmpty && count == 0 && !Task.isCancelled {
-                throw ProviderError("This chat no longer fits the on-device model's \(Self.contextTokens)-token context. Start a new chat\(request.tools.isEmpty ? "" : ", or turn tools off for it to save room").")
+                throw ProviderError(ContextChoice.full(context))
             }
         }
         continuation.yield(.speed(engine.tokensPerSecond))
@@ -181,12 +180,13 @@ final class LocalEngineProvider: ChatProvider, @unchecked Sendable {
         let isQwen4 = engine.modelInfo?.isQwen4 ?? false
         let e = request.reasoning == .off ? "off" : QwenPrompt.normalizedEffort(effort)
         if isQwen4 { flashmoe_set_reasoning_off(e == "off" ? 1 : 0) }
+        let room = ContextChoice.documentRoom(engine.loadedContext, tools: !request.tools.isEmpty)
         return QwenChatFormat(style: isQwen4 ? .qwen4 : .qwen35, effort: e, system: request.system,
                               tools: request.tools, userText: { m in
                                   // passages are looked up once the question is whole; they follow it
                                   if typing, m.id == request.messages.last?.id { return m.text }
                                   let i = request.messages.firstIndex { $0.id == m.id } ?? request.messages.endIndex
-                                  return BookShelf.text(m, after: request.messages[..<i], room: Self.documentRoom)
+                                  return BookShelf.text(m, after: request.messages[..<i], room: room)
                               })
     }
 

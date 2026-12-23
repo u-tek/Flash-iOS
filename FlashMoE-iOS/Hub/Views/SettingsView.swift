@@ -51,6 +51,7 @@ struct SettingsView: View {
                     NavigationLink { OfflineLibraryView() } label: {
                         SettingsLabel("Offline library", "books.vertical", value: OfflineLibrary.shared.books.isEmpty ? nil : "\(OfflineLibrary.shared.books.count)")
                     }
+                    NavigationLink { ContextWindowView() } label: { SettingsLabel("Context window", "text.line.first.and.arrowtriangle.forward") }
                     Picker(selection: $qwenEffort) {
                         ForEach(QwenPrompt.efforts, id: \.self) { Text($0.capitalized).tag($0) }
                     } label: { SettingsLabel("Reasoning", "lightbulb") }

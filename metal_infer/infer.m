@@ -301,7 +301,13 @@ static void config_update_derived(void) {
 
 // KV cache maximum context length
 #define MAX_SEQ_LEN 1048576  // 1M context — only 15 full-attn layers need KV cache, ~15GB at max
-#define GPU_KV_SEQ  8192     // GPU KV buffer pre-allocation (grows if exceeded, falls back to CPU attn)
+#ifndef GPU_KV_SEQ
+#if TARGET_OS_IOS
+#define GPU_KV_SEQ  262144   // iPhone: as much as the chosen context (g_kv_seq_len), all of it on the GPU
+#else
+#define GPU_KV_SEQ  8192     // GPU KV buffer pre-allocation (falls back to CPU attn past it)
+#endif
+#endif
 
 // Runtime KV sequence limit — set before model load.
 // On iOS: capped to max_tokens (prompt + generation). On macOS: MAX_SEQ_LEN.
