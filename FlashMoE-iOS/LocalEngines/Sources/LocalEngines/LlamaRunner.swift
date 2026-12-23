@@ -70,8 +70,8 @@ public actor LlamaRunner {
         _ = Self.backend
         Self.complaints = 0
         let began = Date()
-        let size = ((try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? NSNumber)?.int64Value ?? 0
-        LocalEngineHooks.log("GGUF load \((path as NSString).lastPathComponent), \(size >> 20) MB, context \(contextTokens)\(vision == nil ? "" : ", with vision")")
+        let bytes = ((try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? NSNumber)?.int64Value ?? 0
+        LocalEngineHooks.log("GGUF load \((path as NSString).lastPathComponent), \(bytes >> 20) MB, context \(contextTokens)\(vision == nil ? "" : ", with vision")")
         var mp = llama_model_default_params()
         mp.n_gpu_layers = 999
         guard let m = llama_model_load_from_file(path, mp) else {
