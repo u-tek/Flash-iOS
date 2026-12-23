@@ -1,0 +1,79 @@
+/*
+ * PickTests.swift — one of the app's recommended models (Models/SuggestedModels.swift),
+ * the very file the app downloads, through the same calls the app makes. Skipped unless named:
+ *
+ *   LOCAL_PICK         an MLX model folder, or a GGUF file
+ *   LOCAL_PICK_MMPROJ  the GGUF's vision file, if it has one
+ *   LOCAL_PICK_SEES    "1" if it reads photos
+ */
+
+import XCTest
+import Foundation
+@testable import LocalEngines
+
+final class PickTests: XCTestCase {
+    /// As the app asks when thinking is off (its default).
+    private static let quick = LocalOptions(maxTokens: 120, temperature: 0, topP: 1, contextTokens: 2048, thinking: false)
+
+    private func env(_ key: String) -> String? {
+        guard let v = ProcessInfo.processInfo.environment[key], !v.isEmpty else { return nil }
+        return v
+    }
+
+    private func ask(_ messages: [LocalMessage], tools: [[String: any Sendable]]? = nil, on path: String) async throws -> Collected {
+        let c = Collected()
+        if path.hasSuffix(".gguf") {
+            try await LlamaRunner.shared.generate(messages, tools: tools, options: Self.quick) { c.add($0) }
+        } else {
+            try await MLXRunner.shared.generate(messages, tools: tools, options: Self.quick) { c.add($0) }
+        }
+        return c
+    }
+
+    /// The reply without the empty think block a template can leave in it.
+    private func answer(_ c: Collected) -> String {
+        var t = c.text
+        if let r = t.range(of: "</think>") { t = String(t[r.upperBound...]) }
+        return t.lowercased()
+    }
+
+    func testPick() async throws {
+        guard let path = env("LOCAL_PICK") else { throw XCTSkip("LOCAL_PICK is not set") }
+        let name = (path as NSString).lastPathComponent
+        let t0 = Date()
+        if path.hasSuffix(".gguf") {
+            try await LlamaRunner.shared.load(path, contextTokens: 2048, vision: env("LOCAL_PICK_MMPROJ"))
+        } else {
+            try await MLXRunner.shared.load(URL(fileURLWithPath: path))
+        }
+        print("CHECK \(name) load: \(String(format: "%.1f", Date().timeIntervalSince(t0))) s")
+
+        let first = [LocalMessage(role: "system", content: "You are a helpful assistant."),
+                     LocalMessage(role: "user", content: "What is the capital of France? Answer with one word.")]
+        let a = try await ask(first, on: path)
+        print("CHECK \(name) text: \(a.summary)")
+        XCTAssertTrue(answer(a).contains("paris"), "should name Paris: \(a.summary)")
+        XCTAssertLessThan(a.generated, 60, "asked not to think, it should answer at once: \(a.summary)")
+
+        let b = try await ask(first + [LocalMessage(role: "assistant", content: a.text),
+                                       LocalMessage(role: "user", content: "And of Japan? Answer with one word.")], on: path)
+        print("CHECK \(name) follow-up: \(b.summary)")
+        XCTAssertTrue(answer(b).contains("tokyo"), "should name Tokyo: \(b.summary)")
+
+        let t = try await ask([LocalMessage(role: "user", content: "What's the weather in Tokyo right now? Use the get_weather tool.")],
+                              tools: [RealModelTests.weatherTool], on: path)
+        let calls = t.calls.map { "\($0.name)(\($0.argumentsJSON))" }.joined(separator: ", ")
+        print("CHECK \(name) tool call: [\(calls)] | \(t.summary)")
+        XCTAssertTrue(t.calls.contains { $0.name == "get_weather" && $0.argumentsJSON.lowercased().contains("tokyo") },
+                      "expected get_weather(city: Tokyo), got [\(calls)]: \(t.summary)")
+
+        if env("LOCAL_PICK_SEES") == "1" {
+            let png = try RealModelTests.solidPNG(red: 1, green: 0, blue: 0)
+            let i = try await ask([LocalMessage(role: "user", content: "What colour is this image? Answer with one word.", images: [png])], on: path)
+            print("CHECK \(name) photo: \(i.summary)")
+            XCTAssertTrue(answer(i).contains("red"), "should see red: \(i.summary)")
+        }
+        await LlamaRunner.shared.unload()
+        await MLXRunner.shared.unload()
+    }
+}

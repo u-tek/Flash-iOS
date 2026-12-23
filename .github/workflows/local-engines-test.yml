@@ -10,13 +10,51 @@ on:
     branches: ['**']
     paths: ['FlashMoE-iOS/LocalEngines/**', '.github/workflows/local-engines-test.yml']
   workflow_dispatch:
+    inputs:
+      picks:
+        description: 'Only test the recommended models (Models/SuggestedModels.swift)'
+        type: boolean
+        default: false
 
 concurrency:
-  group: local-engines-${{ github.ref }}
+  group: local-engines-${{ github.ref }}-${{ inputs.picks }}
   cancel-in-progress: true
 
 jobs:
+  # the recommended models, the very files the app downloads; by hand, as they are 11 GB
+  picks:
+    if: inputs.picks
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: small ones
+            picks: |
+              LiquidAI/LFM3-1.7B-MLX-4bit
+              mlx-community/Qwen3.5-0.8B-4bit - sees
+              prism-ml/Ternary-Bonsai-2-9B-gguf Ternary-Bonsai-2-9B-Q2_0.gguf Ternary-Bonsai-2-9B-mmproj-Q8_0.gguf
+          - name: MiniCPM5 15B
+            picks: |
+              bartowski/MiniCPM5-15B-A2.5B-GGUF MiniCPM5-15B-A2.5B-IQ3_XXS.gguf
+    name: picks (${{ matrix.name }})
+    runs-on: xcode-27
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode
+        run: |
+          x=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | grep -viE 'beta|release_candidate|_rc' | sort -V | tail -1)
+          if [ -n "$x" ]; then sudo xcode-select -s "$x"; fi
+          xcodebuild -downloadComponent MetalToolchain || true
+          echo "CHECK this Mac: $(($(sysctl -n hw.memsize) / 1073741824)) GB memory"; df -h . | tail -1
+      - name: Recommended models
+        working-directory: FlashMoE-iOS/LocalEngines
+        env:
+          PICKS: ${{ matrix.picks }}
+        run: bash "$GITHUB_WORKSPACE/tools/ci/test_picks.sh"
+
   test:
+    if: ${{ !inputs.picks }}
     runs-on: xcode-27
     timeout-minutes: 60
     steps:
