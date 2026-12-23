@@ -1,9 +1,10 @@
 /*
  * ImageStudioView.swift — Create: describe a picture in the ask box and the phone makes it
- * with Stable Diffusion, sharpening out of a blur. The knobs ComfyUI and the WebUIs expose
- * (negative prompt, steps, guidance, sampler, seed, batch, image to image) are behind one
- * button (StudioOptions). Every picture is kept in an "Image Studio" chat, so it also shows
- * under Files → Images, and its settings can be used again.
+ * with Z-Image, MOSS-Image, FLUX.2 klein or Stable Diffusion, sharpening out of a blur. The
+ * knobs ComfyUI and the WebUIs expose (negative prompt, steps, guidance, sampler, seed, batch,
+ * image to image) are behind one button (StudioOptions); only the ones the model uses are
+ * shown. Getting models is DiffusionModelsView. Every picture is kept in an "Image Studio"
+ * chat, so it also shows under Files → Images, and its settings can be used again.
  *
  * Layout and colours come from Theme / Components like the rest of the app.
  */
@@ -28,13 +29,14 @@ struct ImageStudioView: View {
     @AppStorage("studio.count") private var count = 1
     @AppStorage("studio.previews") private var previews = true
     @AppStorage("studio.negative") private var negative = ""
+    @AppStorage("studio.side") private var side = 768
 
     @State private var style: StylePreset?
     @State private var fixedSeed = false
     @State private var seedText = ""
     @State private var strength = 0.6
     @State private var installed: [DiffusionModel] = []
-    @State private var showModels = false
+    @State private var showModels = UIDemo.scene == "imagemodels"
     @State private var showOptions = UIDemo.scene == "options"
     @State private var error: String?
     /// the picture on the canvas; nil = the newest
@@ -103,7 +105,10 @@ struct ImageStudioView: View {
             reload()
             fillAskBox()
         }
-        .onChange(of: model?.id) { fillAskBox() }
+        .onChange(of: model?.id) {
+            if let model, !model.canEdit { ask.attachments = [] }
+            fillAskBox()
+        }
     }
 
     /// What the ask box does on this page.
@@ -187,8 +192,10 @@ struct ImageStudioView: View {
     private var gettingStarted: some View {
         VStack(alignment: .leading, spacing: Theme.Space.l) {
             Spacer(minLength: 0)
-            if let d = downloads.activeDownload, d.catalogId.hasPrefix("sd-") {
-                StatusLine(text: d.status == .failed ? (d.errorMessage ?? "The download failed") : "Downloading, \(Int(downloads.overallProgress * 100))%",
+            if let d = downloads.activeDownload, d.status != .complete,
+               d.catalogId.hasPrefix("sd-") || ComfyPacks.pack(d.catalogId) != nil {
+                StatusLine(text: d.status == .failed ? (d.errorMessage ?? "The download failed")
+                               : "\(d.status == .paused ? "Paused" : "Downloading"), \(Int(downloads.overallProgress * 100))%",
                            color: d.status == .failed ? Theme.Palette.danger : Theme.Glows.loading.a)
                 ProgressLine(value: downloads.overallProgress)
             }
@@ -248,21 +255,20 @@ struct ImageStudioView: View {
     }
 
     private var options: some View {
-        StudioOptions(installed: installed, model: model, onModel: select,
+        StudioOptions(installed: installed, model: model, onModel: { DiffusionCatalog.choose($0) },
                       onMoreModels: { showOptions = false; Task { try? await Task.sleep(for: .milliseconds(450)); showModels = true } },
                       onComfy: { showOptions = false; router.push(.comfy) },
                       style: $style, steps: $steps, guidance: $guidance, count: $count, scheduler: $scheduler,
                       fixedSeed: $fixedSeed, seedText: $seedText, previews: $previews, negative: $negative,
-                      strength: $strength, startPicture: startPicture,
+                      strength: $strength, side: $side, startPicture: startPicture,
                       onStartPicture: { a in ask.attachments = a.map { [$0] } ?? [] })
     }
 
     // MARK: - Actions
 
     private func reload() {
-        installed = DiffusionCatalog.installed()
-        if UIDemo.isOn { installed = [UIDemo.imageModel] }
-        if !installed.contains(where: { $0.id == modelId }), let first = installed.first { modelId = first.id }
+        // modelId can be one that's still downloading: it takes over once it's here
+        installed = DiffusionCatalog.onThisPhone()
     }
 
     private func showOnCanvas(_ a: Attachment?) async {
@@ -279,12 +285,6 @@ struct ImageStudioView: View {
 
     private func startFrom(_ item: Recent) { ask.attachments = [item.attachment] }
 
-    private func select(_ m: DiffusionModel) {
-        modelId = m.id
-        steps = 0; guidance = -1   // the new model's own defaults
-        if !m.canEdit { ask.attachments = [] }
-    }
-
     private func generate() {
         guard let m = model else { showModels = true; return }
         let text = ask.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -296,11 +296,12 @@ struct ImageStudioView: View {
         stage.sent()
         error = nil
         let full = style.map { text + ", " + $0.suffix } ?? text
-        let neg = [negative, style?.negative ?? ""].filter { !$0.isEmpty }.joined(separator: ", ")
+        let neg = m.takesGuidance ? [negative, style?.negative ?? ""].filter { !$0.isEmpty }.joined(separator: ", ") : ""
         var req = DiffusionRequest(prompt: full, negative: neg,
                                    steps: steps > 0 ? steps : m.steps,
-                                   guidance: guidance >= 0 ? Float(guidance) : m.guidance)
+                                   guidance: guidance >= 0 && m.takesGuidance ? Float(guidance) : m.guidance)
         req.count = count
+        if m.sides.contains(side) { req.side = side }
         req.scheduler = DiffusionRequest.Scheduler(rawValue: scheduler) ?? .dpm
         req.previews = previews
         if fixedSeed, let s = UInt32(seedText) { req.seed = s }
@@ -331,7 +332,12 @@ struct ImageStudioView: View {
         }
         let seeds = results.map { String($0.seed) }.joined(separator: ", ")
         let secs = results.map(\.seconds).reduce(0, +) / Double(max(results.count, 1))
-        let label = "\(model.name) · \(request.steps) steps · guidance \(String(format: "%.1f", request.guidance)) · \(request.scheduler.rawValue) · seed \(seeds) · \(String(format: "%.0f", secs)) s"
+        var said = [model.name, "\(request.steps) steps"]
+        if model.takesGuidance { said.append("guidance \(String(format: "%.1f", request.guidance))") }
+        if model.takesSampler { said.append(request.scheduler.rawValue) }
+        if let side = request.side { said.append("\(side) px") }
+        said += ["seed \(seeds)", "\(String(format: "%.0f", secs)) s"]
+        let label = said.joined(separator: " · ")
         store.update(id) { c in
             var user = Message.user(prompt)
             if !request.negative.isEmpty { user.parts.append(.text("\nLeave out: " + request.negative)) }
@@ -367,6 +373,7 @@ struct ImageStudioView: View {
         // "Model · 20 steps · guidance 7.0 · DPM++ 2M · seed 123 · 9 s"
         for piece in item.label.components(separatedBy: " · ") {
             if piece.hasSuffix(" steps"), let n = Int(piece.dropLast(6)) { steps = n }
+            if piece.hasSuffix(" px"), let n = Int(piece.dropLast(3)) { side = n }
             if piece.hasPrefix("guidance "), let g = Double(piece.dropFirst(9)) { guidance = g }
             if piece.hasPrefix("seed "), let s = piece.dropFirst(5).components(separatedBy: ", ").first { seedText = s; fixedSeed = true }
             if let s = DiffusionRequest.Scheduler(rawValue: piece) { scheduler = s.rawValue }
@@ -446,6 +453,7 @@ private struct StudioOptions: View {
     @Binding var previews: Bool
     @Binding var negative: String
     @Binding var strength: Double
+    @Binding var side: Int
     let startPicture: Attachment?
     let onStartPicture: (Attachment?) -> Void
     @State private var photo: PhotosPickerItem?
@@ -462,7 +470,15 @@ private struct StudioOptions: View {
                         Picker("Model", selection: Binding(get: { model?.id ?? "" }, set: { id in installed.first { $0.id == id }.map(onModel) })) {
                             ForEach(installed) { Text($0.name).tag($0.id) }
                         }
-                        if let m = model { LabeledContent("Size", value: "\(m.side) × \(m.side)") }
+                        if let m = model {
+                            if m.sides.isEmpty {
+                                LabeledContent("Size", value: "\(m.side) × \(m.side)")
+                            } else {
+                                Picker("Size", selection: Binding(get: { m.sides.contains(side) ? side : m.side }, set: { side = $0 })) {
+                                    ForEach(m.sides, id: \.self) { Text(verbatim: "\($0) × \($0)").tag($0) }
+                                }
+                            }
+                        }
                     }
                     Button("Get more models", action: onMoreModels)
                 }
@@ -488,19 +504,27 @@ private struct StudioOptions: View {
                             }
                         }
                         if startPicture != nil {
-                            slider("How much to change", value: "\(Int(strength * 100))%", $strength, 0.1...1, 0.05)
+                            if model?.takesStrength == true {
+                                slider("How much to change", value: "\(Int(strength * 100))%", $strength, 0.1...1, 0.05)
+                            }
                             Button("Remove the photo", role: .destructive) { onStartPicture(nil) }
                         }
                     }
                 }
                 Section {
                     DisclosureGroup("More") {
-                        slider("Guidance", value: String(format: "%.1f", guidanceNow),
-                               Binding(get: { guidanceNow }, set: { guidance = $0 }), 0...15, 0.5)
-                        Picker("Sampler", selection: $scheduler) {
-                            ForEach(DiffusionRequest.Scheduler.allCases) { Text($0.rawValue).tag($0.rawValue) }
+                        if model?.takesGuidance != false {
+                            slider("Guidance", value: String(format: "%.1f", guidanceNow),
+                                   Binding(get: { guidanceNow }, set: { guidance = $0 }), 0...15, 0.5)
                         }
-                        TextField("Leave out (blurry, text, watermark)", text: $negative, axis: .vertical).lineLimit(1...4)
+                        if model?.takesSampler != false {
+                            Picker("Sampler", selection: $scheduler) {
+                                ForEach(DiffusionRequest.Scheduler.allCases) { Text($0.rawValue).tag($0.rawValue) }
+                            }
+                        }
+                        if model?.takesGuidance != false {
+                            TextField("Leave out (blurry, text, watermark)", text: $negative, axis: .vertical).lineLimit(1...4)
+                        }
                         Toggle("Fixed seed", isOn: $fixedSeed)
                         if fixedSeed { TextField("Seed", text: $seedText).keyboardType(.numberPad) }
                         Toggle("Show the picture forming", isOn: $previews)
@@ -514,7 +538,6 @@ private struct StudioOptions: View {
                         HStack {
                             Text("ComfyUI").foregroundStyle(Theme.Palette.text)
                             Spacer()
-                            Text("Nodes, Z-Image, FLUX").foregroundStyle(Theme.Palette.textSecondary)
                             Image(systemName: "chevron.forward").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.Palette.textTertiary)
                         }
                     }
@@ -562,173 +585,4 @@ struct StylePreset: Identifiable, Equatable {
         StylePreset(name: "Pixel art", suffix: "pixel art, 16-bit, crisp pixels"),
         StylePreset(name: "Line drawing", suffix: "black and white line drawing, ink, minimal", negative: "color"),
     ]
-}
-
-// MARK: - Getting models
-
-struct DiffusionModelsView: View {
-    @Environment(\.dismiss) private var dismiss
-    @State private var downloads = DownloadManager.shared
-    @State private var installed: [DiffusionModel] = []
-    @State private var query = ""
-    @State private var results: [HuggingFace.ModelInfo] = []
-    @State private var searching = false
-    @State private var picked: HuggingFace.ModelInfo?
-    @State private var error: String?
-
-    private let ramGB = Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824
-
-    var body: some View {
-        NavigationStack {
-            List {
-                if let d = downloads.activeDownload, d.status != .complete {
-                    Section("Downloading") {
-                        VStack(alignment: .leading, spacing: Theme.Space.xs) {
-                            Text(installedName(d.catalogId)).font(Theme.Typography.body.weight(.medium))
-                            ProgressView(value: downloads.overallProgress)
-                            HStack {
-                                Text(d.status == .failed ? (d.errorMessage ?? "Failed") : "\(Int(downloads.overallProgress * 100))%")
-                                Spacer()
-                                if d.status == .downloading { Button("Pause") { downloads.pauseDownload() } }
-                                else if d.status == .paused || d.status == .failed { Button("Resume") { downloads.resumeDownload() } }
-                                Button("Cancel", role: .destructive) { downloads.cancelDownload() }
-                            }
-                            .font(Theme.Typography.meta).buttonStyle(.borderless)
-                        }
-                    }
-                }
-                if !installed.isEmpty {
-                    Section("On this phone") {
-                        ForEach(installed) { m in
-                            VStack(alignment: .leading, spacing: Theme.Space.xxs) {
-                                Text(m.name).font(Theme.Typography.body.weight(.medium))
-                                Text("\(m.sizeText) · \(m.side)×\(m.side)\(m.canEdit ? " · can edit photos" : "")")
-                                    .font(Theme.Typography.meta).foregroundStyle(.secondary)
-                            }
-                        }
-                        .onDelete { idx in
-                            for i in idx {
-                                if LocalDiffusion.shared.loadedId == installed[i].id { LocalDiffusion.shared.unload() }
-                                DiffusionCatalog.delete(installed[i].id)
-                            }
-                            reload()
-                        }
-                    }
-                }
-                Section {
-                    ForEach(DiffusionCatalog.featured.filter { f in !installed.contains { $0.id == f.id } }) { m in
-                        modelRow(m)
-                    }
-                } header: { Text("Recommended") }
-                Section {
-                    HStack {
-                        TextField("Search Hugging Face (e.g. dreamshaper)", text: $query)
-                            .submitLabel(.search).onSubmit(search)
-                            .autocorrectionDisabled().textInputAutocapitalization(.never)
-                        if searching { ProgressView() }
-                    }
-                    ForEach(results) { r in
-                        Button { picked = r } label: {
-                            VStack(alignment: .leading, spacing: Theme.Space.xxs) {
-                                Text(r.name).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text)
-                                Text("\(r.owner) · \(r.downloads) downloads").font(Theme.Typography.meta).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                    if let error { ErrorNotice(text: error) }
-                } header: { Text("More on Hugging Face") }
-            }
-            .navigationTitle("Image models")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-            .sheet(item: $picked) { RepoDiffusionOptions(info: $0) { picked = nil; reload() } }
-            .onAppear { reload(); if results.isEmpty { search() } }
-            .onChange(of: downloads.activeDownload?.status) { reload() }
-        }
-    }
-
-    private func modelRow(_ m: DiffusionModel) -> some View {
-        let tooBig = ramGB + 0.5 < m.minRAMGB
-        let downloading = downloads.activeDownload?.catalogId == m.id
-        return VStack(alignment: .leading, spacing: Theme.Space.xs) {
-            HStack {
-                Text(m.name).font(Theme.Typography.body.weight(.medium))
-                Spacer()
-                Text(m.sizeText).font(Theme.Typography.meta).foregroundStyle(.secondary)
-            }
-            if tooBig {
-                Label("Needs \(Int(m.minRAMGB)) GB of memory", systemImage: "exclamationmark.triangle")
-                    .font(Theme.Typography.meta).foregroundStyle(Theme.Palette.fitWarn)
-            }
-            Button(downloading ? "Downloading…" : "Download") { start(m) }
-                .buttonStyle(.bordered).disabled(downloading)
-        }
-        .padding(.vertical, Theme.Space.xs)
-    }
-
-    private func start(_ m: DiffusionModel) {
-        error = nil
-        Task {
-            do { try await DiffusionCatalog.download(m) } catch { self.error = error.localizedDescription }
-        }
-    }
-
-    private func installedName(_ id: String) -> String {
-        DiffusionCatalog.info(id)?.name ?? DiffusionCatalog.featured.first { $0.id == id }?.name ?? id
-    }
-
-    private func reload() { installed = DiffusionCatalog.installed() }
-
-    private func search() {
-        searching = true; error = nil
-        Task {
-            do { results = try await DiffusionCatalog.search(query) } catch { self.error = error.localizedDescription }
-            searching = false
-        }
-    }
-}
-
-/// What one Hugging Face repo offers: its compiled folders, zips or packages.
-private struct RepoDiffusionOptions: View {
-    let info: HuggingFace.ModelInfo
-    var onStart: () -> Void
-    @Environment(\.dismiss) private var dismiss
-    @State private var options: [DiffusionModel]?
-    @State private var error: String?
-
-    var body: some View {
-        NavigationStack {
-            List {
-                if let options {
-                    if options.isEmpty {
-                        Text("Nothing here runs on this phone")
-                            .foregroundStyle(.secondary)
-                    }
-                    ForEach(options) { m in
-                        VStack(alignment: .leading, spacing: Theme.Space.xs) {
-                            Text(m.name).font(Theme.Typography.body.weight(.medium))
-                            Text("\(m.sizeText) · \(m.xl ? "SDXL" : "SD") · \(m.path.isEmpty ? "repo root" : m.path)")
-                                .font(Theme.Typography.meta).foregroundStyle(.secondary)
-                            Button("Download") {
-                                Task {
-                                    do { try await DiffusionCatalog.download(m); onStart(); dismiss() }
-                                    catch { self.error = error.localizedDescription }
-                                }
-                            }
-                            .buttonStyle(.bordered)
-                        }
-                    }
-                } else if error == nil {
-                    ProgressView()
-                }
-                if let error { ErrorNotice(text: error) }
-            }
-            .navigationTitle(info.name)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
-            .task {
-                do { options = try await DiffusionCatalog.detect(repo: info.id) } catch { self.error = error.localizedDescription }
-            }
-        }
-    }
 }

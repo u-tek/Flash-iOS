@@ -58,8 +58,8 @@ enum UIDemo {
     private(set) static var busyChat: UUID?
     static func isStreaming(_ chat: UUID) -> Bool { isOn && chat == busyChat }
 
-    static let imageModel = DiffusionModel(id: "sd-demo", name: "Z-Image Turbo", repo: "", path: "", layout: .compiled, bytes: 0,
-                                           xl: false, steps: 8, guidance: 1, neuralEngine: false, minRAMGB: 8, side: 1024, canEdit: true)
+    /// The picture model that's on the phone.
+    static let imageModel = ComfyPacks.listed[0].model
 
     /// Models on the phone, for the picker.
     static let localModels = [
@@ -107,7 +107,7 @@ enum UIDemo {
             }
         case "library": router.open(.library)
         case "files": router.open(.files)
-        case "create", "options": router.open(.create)
+        case "create", "options", "imagemodels": router.open(.create)
         case "making":
             router.open(.create)
             LocalDiffusion.shared.demo(step: 5, of: 8, picture(1))
