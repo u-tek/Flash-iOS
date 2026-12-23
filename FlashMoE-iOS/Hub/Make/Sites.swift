@@ -35,6 +35,9 @@ struct Site: Codable, Identifiable, Equatable {
     @MainActor var url: URL { Workspace.root.appendingPathComponent(folder, isDirectory: true) }
 }
 
+/// The desk works off the main thread; what it tells the app arrives on it, in order.
+private func onMain(_ f: @escaping @MainActor () -> Void) { DispatchQueue.main.async { MainActor.assumeIsolated(f) } }
+
 @MainActor @Observable
 final class SiteShelf {
     static let shared = SiteShelf()
@@ -61,7 +64,6 @@ final class SiteShelf {
             if Building.isAnother(asked) || (way == .reply && !near && !wants) || !FileManager.default.fileExists(atPath: s.url.path) { had = nil }
         }
         let id = had?.id ?? UUID(), folder = had?.folder ?? free(Building.slug(asked)), run = UUID()
-        func onMain(_ f: @escaping @MainActor () -> Void) { DispatchQueue.main.async { MainActor.assumeIsolated(f) } }
         return SiteDesk(id: id, folder: Workspace.root.appendingPathComponent(folder, isDirectory: true), name: folder, way: way, context: context,
                         seesPictures: sees, building: wants, doors: .init(
             open: { await SiteTester.look($0, id: id) },
