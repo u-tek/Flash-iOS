@@ -92,18 +92,32 @@ def long_tokens(a):
 
 
 def same(a):
-    """Two dumps of the same tokens: attention on the GPU and on the CPU have to agree past position a.after."""
+    """Two dumps of the same tokens, attention on the GPU and on the CPU. float32 rounding flips a few
+    near-ties (expert choice, attention's top-k), so past position a.after they have to agree as well
+    as they do just before it; a fault that starts there shows as a step between the rows."""
     cfg = json.loads((Path(a.model) / "config.json").read_text())
     V = cfg.get("text_config", cfg)["vocab_size"]
     x, y = (np.memmap(p, dtype=np.float32, mode="r").reshape(-1, V) for p in (a.dump, a.other))
     if x.shape != y.shape or len(x) <= a.after:
         print(f"FAIL: shapes {x.shape} and {y.shape}, need more than {a.after} positions")
         sys.exit(1)
-    x, y = np.asarray(x[a.after:]), np.asarray(y[a.after:])
-    d = np.abs(x - y).max(axis=1)
-    agree = float((x.argmax(-1) == y.argmax(-1)).mean())
-    print(f"positions {a.after}..{a.after + len(x)}: max|diff| {d.max():.3e}, median {np.median(d):.3e}, argmax agree {agree:.4f}")
-    ok = np.isfinite(x).all() and np.isfinite(y).all() and agree >= 0.98 and np.median(d) <= a.tol * max(1.0, float(np.abs(y).max()))
+
+    def row(lo, hi):
+        p, q = np.asarray(x[lo:hi]), np.asarray(y[lo:hi])
+        d = np.abs(p - q).max(axis=1)
+        r = dict(finite=bool(np.isfinite(p).all() and np.isfinite(q).all()), median=float(np.median(d)),
+                 p90=float(np.quantile(d, 0.9)), big=float((d > 0.05).mean()),
+                 agree=float((p.argmax(-1) == q.argmax(-1)).mean()))
+        print(f"positions {lo:5d}..{hi:5d}: median {r['median']:.3e}  p90 {r['p90']:.3e}  max {d.max():.3e}  "
+              f"over 0.05: {r['big']:.4f}  argmax agree {r['agree']:.4f}")
+        return r
+
+    n = len(x) - a.after
+    for lo in range(0, a.after - n, 1024):
+        row(lo, min(lo + 1024, a.after - n))
+    before, after = row(a.after - n, a.after), row(a.after, len(x))
+    ok = (before["finite"] and after["finite"] and after["agree"] >= before["agree"] - 0.02
+          and after["median"] <= 2 * before["median"] + 1e-4 and after["big"] <= before["big"] + 0.02)
     print("PASS" if ok else "FAIL")
     sys.exit(0 if ok else 1)
 
@@ -130,7 +144,6 @@ def main():
     s.add_argument("--dump", required=True)
     s.add_argument("--other", required=True)
     s.add_argument("--after", type=int, default=8192)
-    s.add_argument("--tol", type=float, default=2e-3)
     a = ap.parse_args()
     {"prep": prep, "compare": compare, "long": long_tokens, "same": same}[a.cmd](a)
 
