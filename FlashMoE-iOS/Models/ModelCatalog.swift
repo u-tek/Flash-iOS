@@ -148,6 +148,10 @@ enum ModelCatalog {
     static let qwen4RepoId = "u-tek/Flash-iOS"
     static let qwen4ReleaseURL = "https://github.com/u-tek/Flash-iOS/releases/download/model-qwen4-35b-a3b"
 
+    /// Small files a model gained after it was first offered, by entry id: phones that already
+    /// have the rest fetch just these (DownloadManager.fetchAdditions).
+    static let additions = ["qwen4-35b-a3b-q4": ["qsa_indexer.bin"]]
+
     // Rows per n-gram head (config.json flashmoe.ngram.head_vocab_sizes); 72 bytes per row
     // (128 dims, MLX 4-bit, group 64: 64 B packed + 2x2 B scales + 2x2 B biases).
     private static let qwen4NgramRows: [UInt64] = [
@@ -197,6 +201,7 @@ enum ModelCatalog {
                 ("vocab.bin", 2_339_646),
                 ("tokenizer.json", 9_833_560),
                 ("tokenizer.bin", 8_201_040),
+                ("qsa_indexer.bin", 13_940_224),   // which earlier words count in long chats
             ],
             expertLayers: 40,
             expertLayerSize: 452_984_832

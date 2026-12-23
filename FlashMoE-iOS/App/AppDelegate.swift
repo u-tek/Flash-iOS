@@ -15,6 +15,7 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
         UNUserNotificationCenter.current().delegate = self
         BackgroundWork.shared.start()
         DownloadManager.shared.pumpQueue()
+        DownloadManager.shared.fetchAdditions()
         return true
     }
 

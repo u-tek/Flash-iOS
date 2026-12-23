@@ -161,6 +161,50 @@ final class DownloadManager: NSObject, @unchecked Sendable {
         }
     }
 
+    // MARK: Additions
+
+    @ObservationIgnored private var adding = false
+
+    /// Fetches the small files a downloaded model has gained since (ModelCatalog.additions).
+    /// The model works without them, so a failure only waits for the next launch.
+    func fetchAdditions() {
+        guard !adding else { return }
+        adding = true
+        Task { @MainActor in
+            defer { adding = false }
+            for entry in ModelCatalog.models {
+                let names = ModelCatalog.additions[entry.id] ?? []
+                if let d = activeDownload, d.catalogId == entry.id, d.status != .complete { continue }
+                guard !names.isEmpty, isModelDownloaded(entry.id) else { continue }
+                let dir = modelDirectory(for: entry.id)
+                for file in entry.files where names.contains(file.filename) {
+                    var dest = dir.appendingPathComponent(file.filename)
+                    guard !FileManager.default.fileExists(atPath: dest.path) else { continue }
+                    var request = URLRequest(url: entry.downloadURL(for: file))
+                    request.allowsCellularAccess = Self.allowCellular
+                    do {
+                        let (tmp, _) = try await URLSession.shared.download(for: request)
+                        let size = try FileManager.default.attributesOfItem(atPath: tmp.path)[.size] as? UInt64
+                        guard size == file.sizeBytes else {
+                            try? FileManager.default.removeItem(at: tmp)
+                            DiagnosticsCenter.shared.log("download: \(file.filename) came as \(size ?? 0) bytes, not \(file.sizeBytes)")
+                            continue
+                        }
+                        // deleted, or being downloaded again, in the meantime
+                        guard isModelDownloaded(entry.id), !FileManager.default.fileExists(atPath: dest.path) else { continue }
+                        try FileManager.default.moveItem(at: tmp, to: dest)
+                        var values = URLResourceValues()
+                        values.isExcludedFromBackup = true
+                        try? dest.setResourceValues(values)
+                        DiagnosticsCenter.shared.log("download: added \(file.filename) to \(entry.displayName)")
+                    } catch {
+                        DiagnosticsCenter.shared.log("download: \(file.filename) not added yet: \(error.localizedDescription)")
+                    }
+                }
+            }
+        }
+    }
+
     func startDownload(entry: CatalogEntry) {
         // Allow starting if no active download, or previous one finished/failed
         if let status = activeDownload?.status, status == .downloading || status == .paused {
