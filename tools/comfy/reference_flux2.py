@@ -208,6 +208,18 @@ for i, r in enumerate(runs):
                                           pos, neg, latent, denoise=1.0, seed=r["seed"], disable_pbar=True)
     refs[f"run{i}_samples"] = samples.float()
 
+# redrawing part of a picture: SetLatentNoiseMask's mask (pixels, 1 = redraw) over a real latent
+mask = torch.zeros(1, 1, 128, 192)
+mask[:, :, 40:100, 60:150] = 1.0
+mask[:, :, 100:110, 60:150] = 0.5
+refs["mask"] = mask[0]
+latent = refs["dit_x"] * 0.8
+noise = comfy.sample.prepare_noise(latent, 21)
+with torch.no_grad():
+    refs["masked_samples"] = comfy.sample.sample_custom(
+        patcher, noise, 1.0, comfy.samplers.sampler_object("euler"), get_schedule(4, round(192 * 128 / 256)),
+        conds["pos"], conds["neg"], latent, noise_mask=mask, seed=21, disable_pbar=True).float()
+
 # ------------------------------------------------------------------------ LoRA
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lora_reference  # noqa: E402
