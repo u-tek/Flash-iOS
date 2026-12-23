@@ -165,41 +165,70 @@ final class DownloadManager: NSObject, @unchecked Sendable {
 
     @ObservationIgnored private var adding = false
 
-    /// Fetches the small files a downloaded model has gained since (ModelCatalog.additions).
-    /// The model works without them, so a failure only waits for the next launch.
+    /// A file a downloaded model lacks, that it works without.
+    private struct Addition {
+        let model: String   // its folder
+        let name: String
+        let file: RepoFile
+        let url: URL
+        var wifiOnly = false
+    }
+
+    private func additions() -> [Addition] {
+        var all: [Addition] = []
+        // small files a model has gained since (ModelCatalog.additions)
+        for entry in ModelCatalog.models {
+            let names = ModelCatalog.additions[entry.id] ?? []
+            for file in entry.files where names.contains(file.filename) {
+                all.append(Addition(model: entry.id, name: entry.displayName, file: file, url: entry.downloadURL(for: file)))
+            }
+        }
+        // helper models that make it faster (SpeedHelpers.swift), if there's plenty of space
+        let docs = modelDirectory(for: "").path
+        for id in (try? FileManager.default.contentsOfDirectory(atPath: docs)) ?? [] {
+            guard let marker = LocalModelMarker.read(modelPath(for: id)), marker.runtime == ModelRuntime.gguf.rawValue,
+                  let file = SpeedHelpers.of(marker.repo)?.asFile, let url = file.url.flatMap(URL.init(string:)),
+                  availableDiskSpace() > file.sizeBytes + 2_000_000_000 else { continue }
+            all.append(Addition(model: id, name: marker.displayName, file: file, url: url, wifiOnly: true))
+        }
+        return all.filter { isModelDownloaded($0.model) && !FileManager.default.fileExists(atPath: destination($0).path) }
+    }
+
+    private func destination(_ a: Addition) -> URL { modelDirectory(for: a.model).appendingPathComponent(a.file.filename) }
+
+    /// Fetches what downloaded models lack: at launch, and after each download. The models work
+    /// without it, so a failure only waits for the next time.
     func fetchAdditions() {
         guard !adding else { return }
         adding = true
         Task { @MainActor in
             defer { adding = false }
-            for entry in ModelCatalog.models {
-                let names = ModelCatalog.additions[entry.id] ?? []
-                if let d = activeDownload, d.catalogId == entry.id, d.status != .complete { continue }
-                guard !names.isEmpty, isModelDownloaded(entry.id) else { continue }
-                let dir = modelDirectory(for: entry.id)
-                for file in entry.files where names.contains(file.filename) {
-                    var dest = dir.appendingPathComponent(file.filename)
-                    guard !FileManager.default.fileExists(atPath: dest.path) else { continue }
-                    var request = URLRequest(url: entry.downloadURL(for: file))
-                    request.allowsCellularAccess = Self.allowCellular
-                    do {
-                        let (tmp, _) = try await URLSession.shared.download(for: request)
-                        let size = try FileManager.default.attributesOfItem(atPath: tmp.path)[.size] as? UInt64
-                        guard size == file.sizeBytes else {
-                            try? FileManager.default.removeItem(at: tmp)
-                            DiagnosticsCenter.shared.log("download: \(file.filename) came as \(size ?? 0) bytes, not \(file.sizeBytes)")
-                            continue
-                        }
-                        // deleted, or being downloaded again, in the meantime
-                        guard isModelDownloaded(entry.id), !FileManager.default.fileExists(atPath: dest.path) else { continue }
-                        try FileManager.default.moveItem(at: tmp, to: dest)
-                        var values = URLResourceValues()
-                        values.isExcludedFromBackup = true
-                        try? dest.setResourceValues(values)
-                        DiagnosticsCenter.shared.log("download: added \(file.filename) to \(entry.displayName)")
-                    } catch {
-                        DiagnosticsCenter.shared.log("download: \(file.filename) not added yet: \(error.localizedDescription)")
+            var tried = Set<URL>()
+            while let a = additions().first(where: { !tried.contains(destination($0)) }) {   // a model may arrive meanwhile
+                tried.insert(destination(a))
+                if let d = activeDownload, d.catalogId == a.model, d.status != .complete { continue }
+                let file = a.file
+                var dest = destination(a)
+                var request = URLRequest(url: a.url)
+                request.allowsCellularAccess = Self.allowCellular && !a.wifiOnly
+                request.allowsExpensiveNetworkAccess = request.allowsCellularAccess   // a hotspot
+                do {
+                    let (tmp, _) = try await URLSession.shared.download(for: request)
+                    let size = try FileManager.default.attributesOfItem(atPath: tmp.path)[.size] as? UInt64
+                    guard size == file.sizeBytes else {
+                        try? FileManager.default.removeItem(at: tmp)
+                        DiagnosticsCenter.shared.log("download: \(file.filename) came as \(size ?? 0) bytes, not \(file.sizeBytes)")
+                        continue
                     }
+                    // deleted, or being downloaded again, in the meantime
+                    guard isModelDownloaded(a.model), !FileManager.default.fileExists(atPath: dest.path) else { continue }
+                    try FileManager.default.moveItem(at: tmp, to: dest)
+                    var values = URLResourceValues()
+                    values.isExcludedFromBackup = true
+                    try? dest.setResourceValues(values)
+                    DiagnosticsCenter.shared.log("download: added \(file.filename) to \(a.name)")
+                } catch {
+                    DiagnosticsCenter.shared.log("download: \(file.filename) not added yet: \(error.localizedDescription)")
                 }
             }
         }
@@ -399,6 +428,7 @@ final class DownloadManager: NSObject, @unchecked Sendable {
                 if filesPresent {
                     LocalModelMarker(repo: entry.repoId, runtime: entry.runtime ?? entry.engine.rawValue, displayName: entry.displayName,
                                      mainFile: entry.mainFile, vision: entry.vision, visionFile: entry.visionFile).write(dir)
+                    fetchAdditions()
                 } else {
                     error = "Download complete but some files are missing"
                     state.status = .failed

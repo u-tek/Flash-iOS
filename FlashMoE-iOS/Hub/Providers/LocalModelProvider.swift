@@ -176,7 +176,7 @@ final class LocalModelProvider: ChatProvider, @unchecked Sendable {
             guard let file = model.mainFile else { throw ProviderError("This GGUF download has no model file.") }
             let vision = model.visionFile.map { (model.path as NSString).appendingPathComponent($0) }
             try await LlamaRunner.shared.load((model.path as NSString).appendingPathComponent(file), contextTokens: contextTokens,
-                                              vision: vision)
+                                              vision: vision, helper: SpeedHelpers.path(for: model))
             ModelActivity.post(.reading, "Reading the conversation")
             let tools = request.tools.isEmpty ? nil : request.tools.map(Self.toolSpec)
             try await LlamaRunner.shared.generate(messages, tools: tools, options: options) { collector.handle($0) }
@@ -210,7 +210,7 @@ final class LocalModelProvider: ChatProvider, @unchecked Sendable {
             guard let file = model.mainFile else { return }
             let vision = model.visionFile.map { (model.path as NSString).appendingPathComponent($0) }
             try? await LlamaRunner.shared.load((model.path as NSString).appendingPathComponent(file), contextTokens: contextTokens,
-                                               vision: vision)
+                                               vision: vision, helper: SpeedHelpers.path(for: model))
             guard request.tools.isEmpty, await LlamaRunner.shared.canTakeBack, !Task.isCancelled else { return }
             ModelActivity.post(nil)
             var messages = localMessages(request)

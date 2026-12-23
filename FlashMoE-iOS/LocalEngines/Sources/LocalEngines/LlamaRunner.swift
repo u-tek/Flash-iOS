@@ -122,9 +122,14 @@ public actor LlamaRunner {
         cp.n_rs_seq = UInt32(guesser?.most ?? 0)   // wrong guesses are taken back
         LocalEngineHooks.log("GGUF weights open, making the context")
         var made = llama_init_from_model(m, cp)
-        while made == nil, cp.n_ctx > 4096 {   // not enough memory for that much: half of it, then
+        while made == nil, guesser != nil || cp.n_ctx > 4096 {
             LocalEngineHooks.log("GGUF no memory for a context of \(cp.n_ctx)")
-            cp.n_ctx = max(4096, cp.n_ctx / 2)
+            if guesser != nil {   // without the helper, then
+                guesser = nil
+                cp.n_rs_seq = 0
+            } else {   // half of it, then
+                cp.n_ctx = max(4096, cp.n_ctx / 2)
+            }
             made = llama_init_from_model(m, cp)
         }
         guard let c = made else {

@@ -43,9 +43,9 @@ extension RecommendedModel {
         ModelFit.estimate(spec, on: device, calibration: ModelSpeeds.calibration(spec.runtime))
     }
 
-    /// "3.2 GB"
+    /// "3.2 GB", with the helper that follows it
     var size: String {
-        let gb = Double(bytes) / 1e9
+        let gb = Double(bytes + (SpeedHelpers.of(repo)?.bytes ?? 0)) / 1e9
         return String(format: gb >= 10 ? "%.0f GB" : "%.1f GB", gb)
     }
 
