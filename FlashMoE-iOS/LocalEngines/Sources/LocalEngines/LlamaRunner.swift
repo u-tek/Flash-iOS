@@ -5,12 +5,11 @@
  * (Qwen3.5, LFM3...) can't drop the end of what they read; they go on from a copy of that
  * state, made where the last message ended.
  *
- * Chats are formatted with the model's own template through
- * llama_chat_apply_template (llama.cpp's built-in list of formats, picked from
- * the template in the GGUF), falling back to ChatML.
+ * Chats are formatted with the GGUF's own Jinja chat template, the same way the MLX
+ * engine does it. Where that can't be rendered: llama_chat_apply_template (llama.cpp's
+ * built-in list of formats, picked from the template), then ChatML.
  *
- * Tools: the GGUF's own Jinja chat template is rendered with the tools (the same
- * way the MLX engine does it), and calls are read back with MLX's parsers for
+ * Tools: the template is rendered with the tools, and calls are read back with MLX's parsers for
  * the dialect that template teaches (Qwen XML, JSON, Gemma...). Special tokens are left
  * out of a reply, except the ones a call is written with (MiniCPM5's "<function").
  *
@@ -19,7 +18,8 @@
  * chunks the KV cache already holds are kept, so a photo is encoded once per chat.
  *
  * Speed: with a helper file (GuessAhead.swift), the next tokens are guessed and checked
- * several at a time.
+ * several at a time. Every reply starts with a few tokens without it: when guessing turns
+ * out no faster on this device, the helper is let go.
  */
 
 import Foundation
@@ -55,6 +55,9 @@ public actor LlamaRunner {
     private var helperPath: String?
     /// The helper asked for couldn't be used: not tried again until another model is loaded.
     private var helperRefused = false
+    /// Seconds a token took without the helper (the last few), and with it (lately).
+    private var plainPace: [Double] = []
+    private var guessPace: (seconds: Double, tokens: Double, passes: Int) = (0, 0, 0)
     /// Copies of the running state: where the last message ended, and the last tool result.
     private var marks: [Mark] = []
     private struct Mark {
@@ -154,6 +157,8 @@ public actor LlamaRunner {
         }
         helperPath = helper
         helperRefused = helper != nil && ahead == nil
+        plainPace = []
+        guessPace = (0, 0, 0)
         if let vision {
             var vp = mtmd_context_params_default()
             vp.use_gpu = true
@@ -230,16 +235,6 @@ public actor LlamaRunner {
         return flat.map { "<|im_start|>\($0.0)\n\($0.1)<|im_end|>\n" }.joined() + "<|im_start|>assistant\n"
     }
 
-    /// Whether llama.cpp has this model's template built in. It works through none it doesn't
-    /// know (Gemma 4's, say), and `format` would then speak ChatML to a model that doesn't.
-    private var llamaKnowsTemplate: Bool {
-        guard let template else { return true }
-        return "user".withCString { role in
-            var chat = [llama_chat_message(role: role, content: role)]
-            return llama_chat_apply_template(template, &chat, 1, true, nil, 0) > 0
-        }
-    }
-
     func tokenize(_ text: String) -> [llama_token] {
         guard let vocab else { return [] }
         let len = Int32(text.utf8.count)
@@ -308,20 +303,22 @@ public actor LlamaRunner {
         let photos = mtmd != nil && messages.contains(where: { !$0.images.isEmpty })
         let marker = photos ? String(cString: mtmd_default_marker()) : nil
         var calls: ToolCallProcessor?
-        var withTools: String?
+        var rendered: String?
         let inkling = InklingChat.speaks(template)
         if inkling, let tools, !tools.isEmpty {
-            withTools = InklingChat.prompt(messages, tools: tools, thinking: options.thinking, marker: marker)
-        } else if let tools, !tools.isEmpty, let rendered = renderWithTools(messages, tools: tools, marker: marker, thinking: options.thinking) {
-            withTools = rendered
+            rendered = InklingChat.prompt(messages, tools: tools, thinking: options.thinking, marker: marker)
+        } else if inkling {
+            // `format` writes it
+        } else if let tools, !tools.isEmpty, let r = render(messages, tools: tools, marker: marker, thinking: options.thinking) {
+            rendered = r
             let fmt = template.flatMap { ToolCallFormat.inferred(fromChatTemplate: $0) } ?? .json
             calls = ToolCallProcessor(format: fmt, tools: tools)
-        } else if !llamaKnowsTemplate {
-            withTools = renderWithTools(messages, tools: [], marker: marker, thinking: options.thinking)
+        } else {
+            rendered = render(messages, tools: [], marker: marker, thinking: options.thinking)
         }
-        var text = withTools ?? format(messages, marker: marker, thinking: options.thinking)
+        var text = rendered ?? format(messages, marker: marker, thinking: options.thinking)
         // an empty think block is how these templates say "don't think"
-        if !options.thinking, withTools == nil, template?.contains("enable_thinking") == true, template?.contains("<think>") == true { text += "<think>\n\n</think>\n\n" }
+        if !options.thinking, rendered == nil, template?.contains("enable_thinking") == true, template?.contains("<think>") == true { text += "<think>\n\n</think>\n\n" }
         let out = Output(calls: calls, inkling: inkling ? InklingChat.Reader(onEvent: onEvent) : nil, onEvent: onEvent)
         // the template opened the think block itself: say so, or the thinking reads as the answer
         let opened = text.hasSuffix("<think>\n") || text.hasSuffix("<think>")
@@ -406,7 +403,8 @@ public actor LlamaRunner {
             // the token, and what the helper thinks comes after it, in one pass
             let at = cached.count
             let room = min(options.maxTokens - generated, nCtx - 2 - at, Int(taken * 2) + 3)
-            let guesses = ahead?.guess(after: tok, at: at, most: room, temperature: 0) ?? []
+            let passStart = DispatchTime.now().uptimeNanoseconds
+            let guesses = passes < Self.plainPasses ? [] : ahead?.guess(after: tok, at: at, most: room, temperature: 0) ?? []
             batch.n_tokens = Int32(1 + guesses.count)
             for i in 0...guesses.count {
                 batch.token[i] = i == 0 ? tok : guesses[i - 1].token
@@ -417,7 +415,6 @@ public actor LlamaRunner {
             }
             let rc = llama_decode(ctx, batch)
             if rc != 0 { LocalEngineHooks.log("GGUF error \(rc) after \(generated) tokens"); break }
-            ahead?.read(1 + guesses.count, at: at)
             cached.append(tok)
             passes += 1
             guessed += guesses.count
@@ -433,8 +430,8 @@ public actor LlamaRunner {
                 cached.append(tok)
                 right += 1
             }
+            let modelDone = DispatchTime.now().uptimeNanoseconds
             if right < guesses.count {   // the wrong ones were read too: take them back
-                ahead?.forget(from: cached.count)
                 if !llama_memory_seq_rm(mem, 0, llama_pos(cached.count), -1) {
                     LocalEngineHooks.log("GGUF couldn't take back a guess after \(generated) tokens")
                     llama_memory_clear(mem, true)
@@ -443,7 +440,19 @@ public actor LlamaRunner {
                     break
                 }
             }
-            if ahead != nil { taken += (Double(right) - taken) / 8 }
+            if let ahead {
+                ahead.read(1 + right, at: at)
+                if guesses.isEmpty {
+                    if passes > 1 { plainPace = plainPace.suffix(8) + [Double(modelDone - passStart) / 1e9] }   // the first one warms up
+                } else {
+                    taken += (Double(right) - taken) / 8
+                    if keepsGuessing(Double(DispatchTime.now().uptimeNanoseconds - passStart) / 1e9, tokens: right + 1) == false {
+                        ahead.stop()
+                        self.ahead = nil
+                        helperRefused = true
+                    }
+                }
+            }
         }
         if !pending.isEmpty { out.text(String(decoding: pending, as: UTF8.self)) }
         out.finish()
@@ -453,6 +462,23 @@ public actor LlamaRunner {
         LocalEngineHooks.log("GGUF wrote \(generated) tokens in \(String(format: "%.1f", secs)) s\(perPass)\(Task.isCancelled ? ", stopped" : "")")
         onEvent(.stats(promptTokens: tokens.count, generatedTokens: generated,
                        tokensPerSecond: secs > 0 ? Double(generated) / secs : 0))
+    }
+
+    /// Passes without guesses at the start of every reply, to time the model alone.
+    private static let plainPasses = 4
+
+    /// Counts one pass with guesses. False once they've been no faster than the model alone.
+    private func keepsGuessing(_ seconds: Double, tokens: Int) -> Bool {
+        guessPace = (guessPace.seconds * 0.98 + seconds, guessPace.tokens * 0.98 + Double(tokens), guessPace.passes + 1)
+        guard guessPace.passes % 40 == 0, plainPace.count >= 3 else { return true }
+        let alone = plainPace.sorted()[plainPace.count / 2]
+        let ahead = guessPace.seconds / guessPace.tokens
+        let faster = ahead < alone
+        if guessPace.passes == 40 || !faster {
+            LocalEngineHooks.log(String(format: "GGUF helper: %.1f ms a token with it, %.1f without%@", ahead * 1000, alone * 1000,
+                                        faster ? "" : LocalEngineHooks.keepsHelper ? ", kept for the test" : ", let go"))
+        }
+        return faster || LocalEngineHooks.keepsHelper
     }
 
     /// How sure the model was of the token just sampled (the logits are still those it
@@ -532,9 +558,9 @@ public actor LlamaRunner {
 
     // MARK: Tools
 
-    /// The chat through the GGUF's own Jinja template, with the tools. Nil when the
-    /// template is missing or can't be rendered here (the chat then goes without tools).
-    func renderWithTools(_ messages: [LocalMessage], tools: [[String: any Sendable]], marker: String?, thinking: Bool) -> String? {
+    /// The chat through the GGUF's own Jinja template, with the tools if there are any. Nil
+    /// when the template is missing or can't be rendered here (the chat then goes without tools).
+    func render(_ messages: [LocalMessage], tools: [[String: any Sendable]], marker: String?, thinking: Bool) -> String? {
         guard let template, let vocab else { return nil }
         do {
             let t = try Template(template, with: .init(lstripBlocks: true, trimBlocks: true))

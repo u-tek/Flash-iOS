@@ -118,6 +118,8 @@ public enum LocalEngineHooks {
     nonisolated(unsafe) public static var pausePoint: () -> Void = {}
     /// A line for the app's log (never what was written).
     nonisolated(unsafe) public static var log: (String) -> Void = { _ in }
+    /// For tests: a helper model stays on even where it's slower.
+    nonisolated(unsafe) public static var keepsHelper = false
     /// An MLX model has been loaded in this run.
     nonisolated(unsafe) public internal(set) static var usesMLX = false
 }

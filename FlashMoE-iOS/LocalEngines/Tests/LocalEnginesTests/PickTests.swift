@@ -60,6 +60,9 @@ final class PickTests: XCTestCase {
                          "Write the opening of a story about a lighthouse keeper."]
         let options = LocalOptions(maxTokens: 300, temperature: 0, topP: 1, contextTokens: 4096, thinking: false)
         var plain: [Collected] = []
+        LocalEngineHooks.keepsHelper = true
+        LocalEngineHooks.log = { if $0.contains("GGUF helper") || $0.contains("a pass") { print("CHECK \(name) log: \($0)") } }
+        defer { LocalEngineHooks.keepsHelper = false; LocalEngineHooks.log = { _ in } }
         for h in [nil, helper] {
             let before = memory()
             try await LlamaRunner.shared.load(path, contextTokens: 4096, helper: h)
