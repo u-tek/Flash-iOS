@@ -19,6 +19,8 @@ public actor MLXRunner {
     private var loadedDir: URL?
     /// The trained add-on in use, and how strongly.
     private var loadedStyle: LocalStyle?
+    /// What it has read, for the next prompt that starts the same.
+    private var reading: (context: Int, kept: MLXReading)?
 
     public var loadedPath: String? { loadedDir?.path }
 
@@ -69,60 +71,73 @@ public actor MLXRunner {
     public func unload() {
         if container != nil { LocalEngineHooks.log("MLX unload") }
         container = nil
+        reading = nil
         loadedDir = nil
         loadedStyle = nil
         Memory.clearCache()
     }
 
-    /// Generates a reply to the conversation; events arrive through `onEvent`.
+    /// Generates a reply to the conversation; events arrive through `onEvent`. With `maxTokens`
+    /// 0 it only reads, up to the last message: that one may still be typed.
     public func generate(_ messages: [LocalMessage], tools: [[String: any Sendable]]?, options: LocalOptions,
                          onEvent: @Sendable (LocalEvent) -> Void) async throws {
         guard let container else { throw LocalEngineError("No MLX model is loaded.") }
-        let chat: [Chat.Message] = messages.map { m in
-            switch m.role {
-            case "system":
-                return .system(m.content)
-            case "assistant":
-                let calls = m.toolCalls.map { c in
-                    ToolCall(function: .init(name: c.name, arguments: Self.arguments(c.argumentsJSON)), id: c.id)
-                }
-                return .assistant(m.content, toolCalls: calls.isEmpty ? nil : calls)
-            case "tool":
-                return .tool(m.content, id: m.toolCallId, name: m.toolName)
-            default:
-                return .user(m.content, images: m.images.map { .url($0) })
-            }
-        }
         let toolSpecs = (tools?.isEmpty ?? true) ? nil : tools
-        let input = UserInput(chat: chat, tools: toolSpecs, additionalContext: options.thinking ? nil : ["enable_thinking": false])
-        let lmInput = try await container.prepare(input: input)
+        let lmInput = try await container.prepare(input: Self.input(messages, tools: toolSpecs, thinking: options.thinking))
         // past this the cache drops the start of the prompt, and the reply is about nothing
         if lmInput.text.tokens.size >= options.contextTokens - 16 { throw LocalEngineError.full(options.contextTokens) }
-        LocalEngineHooks.log("MLX prompt \(lmInput.text.tokens.size) tokens, room for \(options.contextTokens), up to \(options.maxTokens) more\(lmInput.image != nil ? ", with photos" : "")")
         var params = GenerateParameters(maxTokens: options.maxTokens, temperature: options.temperature ?? 0.7, topP: options.topP ?? 0.95)
         if options.temperature == nil { Self.recommended(loadedDir, into: &params) }
         params.maxKVSize = options.contextTokens
+        params.prefill.progress = { _, _ in LocalEngineHooks.pausePoint() }
         // Generation runs in the library's own task; a logit processor is the one place it
         // calls back between tokens, so the pause hook goes there. A model part loaded on
         // first use (a vision tower before its first photo) only loads through
         // ModelContainer.generate, so that one request goes that way, without pausing.
         let hasMedia = lmInput.image != nil || lmInput.video != nil
         let needsLoad = await container.perform { context in Self.hasUnloadedVision(context.model, hasMedia: hasMedia) }
+        let tokens = lmInput.text.tokens.flattened().asArray(Int32.self)
+        let onlyReads = options.maxTokens == 0
+        var plan: ReadingPlan?
+        if !needsLoad, lmInput.video == nil, lmInput.audio == nil, lmInput.multimodalTokenTypes == nil {
+            if reading?.context != options.contextTokens, let loadedDir {
+                reading = (options.contextTokens, MLXReading(loadedDir, contextTokens: options.contextTokens))
+            }
+            if let kept = reading?.kept {
+                plan = try await self.plan(messages, tools: toolSpecs, options: options, tokens: tokens, kept: kept, container: container)
+            }
+        }
+        if onlyReads, plan == nil || plan?.until == 0 { return }
         let stream: AsyncStream<Generation>
         let sink = options.scores && !needsLoad ? ScoreSink() : nil
         let ending = AsyncStream<Void>.makeStream()
+        let box = InputBox(lmInput)
         if needsLoad {
+            LocalEngineHooks.log("MLX prompt \(tokens.count) tokens with the first photos")
             stream = try await container.generate(input: lmInput, parameters: params, tools: toolSpecs)
         } else {
-            let box = InputBox(lmInput)
-            stream = try await container.perform { context in
-                try MLXLMCommon.generate(
-                    input: box.input, parameters: params, context: context,
+            let made = try await container.perform { context -> AsyncStream<Generation>? in
+                var input = box.input
+                var cache: [KVCache]?, state: LMOutput.State?
+                if let plan, !(context.model is any BlockDiffusionLanguageModel) {
+                    do {
+                        let rest = try plan.kept.read(input, tokens: tokens, photos: plan.photos, stops: plan.stops, until: plan.until,
+                                                      parameters: params, context: context)
+                        (input, cache, state) = (rest.input, rest.cache, rest.state)
+                    } catch let e where !(e is CancellationError) {
+                        LocalEngineHooks.log("MLX couldn't go on from what it had read: \(e)")   // from scratch, then
+                    }
+                }
+                if onlyReads { return nil }
+                return try MLXLMCommon.generate(
+                    input: input, cache: cache, state: state, parameters: params, context: context,
                     components: GenerationComponents(logitProcessorFactory: {
                         WatchProcessor(sink: sink, alive: Alive { ending.continuation.finish() })
                     }),
                     tools: toolSpecs)
             }
+            guard let made else { return }
+            stream = made
         }
         var generated = 0
         var began: Date? = Date()
@@ -141,15 +156,15 @@ public actor MLXRunner {
                 generated = info.generationTokenCount
                 let tps = info.generateTime > 0 ? Double(info.generationTokenCount) / info.generateTime : 0
                 LocalEngineHooks.log("MLX wrote \(info.generationTokenCount) tokens at \(String(format: "%.1f", tps))/s, ended by \(info.stopReason)")
-                onEvent(.stats(promptTokens: info.promptTokenCount, generatedTokens: info.generationTokenCount, tokensPerSecond: tps))
+                onEvent(.stats(promptTokens: tokens.count, generatedTokens: info.generationTokenCount, tokensPerSecond: tps))
             default:
                 break
             }
         }
+        // the library may be on its last token: the next reply shares the GPU, and this one's cache
+        if !needsLoad { await Self.wait(for: ending.stream, atMost: .seconds(5)) }
         if Task.isCancelled {
             LocalEngineHooks.log("MLX stopped")
-            // the library is on its last token; two replies at once would share the GPU
-            if !needsLoad { await Self.wait(for: ending.stream, atMost: .seconds(5)) }
             return
         }
         if let sink {
@@ -157,6 +172,62 @@ public actor MLXRunner {
             let scores = await container.perform { context in sink.scores(context.tokenizer, count: count) }
             onEvent(.scores(scores))
         }
+    }
+
+    /// How to read a prompt so that what can be kept is kept.
+    private struct ReadingPlan: Sendable {
+        var kept: MLXReading
+        var photos: [String]
+        var stops: [(at: Int, place: ReadPlace)]
+        var until: Int
+    }
+
+    private func plan(_ messages: [LocalMessage], tools: [[String: any Sendable]]?, options: LocalOptions, tokens: [Int32],
+                      kept: MLXReading, container: ModelContainer) async throws -> ReadingPlan {
+        let photos = messages.flatMap(\.images).map { url in
+            "\(url.path):\(((try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? NSNumber)?.intValue ?? 0)"
+        }
+        // where messages end
+        let enders = await container.perform { context in
+            context.configuration.eosTokenIds.union([context.tokenizer.eosTokenId].compactMap { $0 })
+        }
+        let ends = tokens.indices.filter { enders.contains(Int(tokens[$0])) }.map { $0 + 1 }
+        let settled = ends.last ?? 0
+        let until = options.maxTokens > 0 ? (settled > 0 ? settled : tokens.count - 1) : ends.dropLast().last ?? 0
+        var stops: [(at: Int, place: ReadPlace)] = []
+        let head = Array(messages.prefix { $0.role == "system" })
+        if photos.isEmpty, !head.isEmpty || tools != nil, kept.known(tokens, photos: photos) < SavedStarts.shortest {
+            // what every chat with these instructions and tools starts with
+            var two: [[Int32]] = []
+            for t in ["a", "1"] {
+                let i = try await container.prepare(input: Self.input(head + [LocalMessage(role: "user", content: t)], tools: tools, thinking: options.thinking))
+                two.append(i.text.tokens.flattened().asArray(Int32.self))
+            }
+            func same(_ a: [Int32], _ b: [Int32]) -> Int { zip(a, b).prefix { $0 == $1 }.count }
+            let n = min(same(two[0], two[1]), same(two[0], tokens))
+            if n >= SavedStarts.shortest { stops.append((n, .start)) }
+        }
+        if until > (stops.last?.at ?? 0) { stops.append((until, messages.last?.role == "user" ? .message : .tool)) }
+        return ReadingPlan(kept: kept, photos: photos, stops: stops, until: until)
+    }
+
+    private static func input(_ messages: [LocalMessage], tools: [[String: any Sendable]]?, thinking: Bool) -> sending UserInput {
+        let chat: [Chat.Message] = messages.map { m in
+            switch m.role {
+            case "system":
+                return .system(m.content)
+            case "assistant":
+                let calls = m.toolCalls.map { c in
+                    ToolCall(function: .init(name: c.name, arguments: arguments(c.argumentsJSON)), id: c.id)
+                }
+                return .assistant(m.content, toolCalls: calls.isEmpty ? nil : calls)
+            case "tool":
+                return .tool(m.content, id: m.toolCallId, name: m.toolName)
+            default:
+                return .user(m.content, images: m.images.map { .url($0) })
+            }
+        }
+        return UserInput(chat: chat, tools: tools, additionalContext: thinking ? nil : ["enable_thinking": false])
     }
 
     /// Waits even though the task it's called from is cancelled.

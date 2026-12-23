@@ -57,14 +57,18 @@ public actor LlamaRunner {
     /// Seconds a token took without the helper (the last few), and with it (lately).
     private var plainPace: [Double] = []
     private var guessPace: (seconds: Double, tokens: Double, passes: Int) = (0, 0, 0)
-    /// Copies of the running state: where the last message ended, and the last tool result.
+    /// Copies of the running state, in the order of their places.
     private var marks: [Mark] = []
     private struct Mark {
+        var place: ReadPlace
         var position: Int
         var state: [UInt8]
     }
     /// What the KV cache holds for a chat with photos: one key and width per chunk.
     private var cachedChunks: [(key: String, nPos: Int32)] = []
+
+    /// What this model read at the start of earlier chats, on disk.
+    private var starts: SavedStarts?
 
     private static let backend: Void = {
         let note: @convention(c) (ggml_log_level, UnsafePointer<CChar>?, UnsafeMutableRawPointer?) -> Void = { level, text, _ in
@@ -152,6 +156,7 @@ public actor LlamaRunner {
         cached = []
         cachedChunks = []
         marks = []
+        starts = SavedStarts(file: path, engine: "b13361", ending: "start")
         if let guesser, guesser.start(with: c) {
             ahead = guesser
             LocalEngineHooks.log("GGUF helper model on, up to \(guesser.most) guesses")
@@ -188,7 +193,7 @@ public actor LlamaRunner {
         if let ctx { llama_free(ctx) }
         if let model { llama_model_free(model) }
         ctx = nil; model = nil; vocab = nil; path = nil; template = nil; cached = []; callMarks = nil
-        mtmd = nil; visionPath = nil; cachedChunks = []; marks = []
+        mtmd = nil; visionPath = nil; cachedChunks = []; marks = []; starts = nil
     }
 
     /// Whether the helper fits beside the model just opened, with enough left to write with.
@@ -263,6 +268,9 @@ public actor LlamaRunner {
         return !llama_model_is_recurrent(model) && !llama_model_is_hybrid(model)
     }
 
+    /// Past this many tokens read, there's no new start to look for.
+    private static let longestStart = 12_000
+
     /// Drops everything read from `position` on. Returns where reading has to go on: there,
     /// or at the last mark before it, or at the start.
     private func goBack(to position: Int, ctx: OpaquePointer) -> Int {
@@ -279,54 +287,63 @@ public actor LlamaRunner {
     }
 
     /// Copies the running state as it is now, with everything up to `position` read.
-    /// `newTurn`: after a message of the user's; the copies from earlier turns go.
-    private func mark(_ position: Int, newTurn: Bool, ctx: OpaquePointer) {
+    /// The copies of places that come after this one go: they are from earlier turns.
+    private func mark(_ position: Int, _ place: ReadPlace, ctx: OpaquePointer) {
         let flags = UInt32(LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY)
         let size = llama_state_seq_get_size_ext(ctx, 0, flags)
-        marks = newTurn ? [] : Array(marks.prefix(1))
-        guard size > 0, size < 200 << 20, Self.memoryLeft() > size + 400 << 20 else { return }
+        marks.removeAll { !$0.place.stays(after: place) }
+        if marks.last?.position == position { return }
+        guard size > 0, size < 200 << 20, memoryLeft() > size + 400 << 20 else { return }
         let state = [UInt8](unsafeUninitializedCapacity: size) { buf, n in
             n = llama_state_seq_get_data_ext(ctx, buf.baseAddress, size, 0, flags)
         }
-        if state.count == size { marks.append(Mark(position: position, state: state)) }
+        if state.count == size { marks.append(Mark(place: place, position: position, state: state)) }
     }
 
-    /// Bytes the app may still take.
-    private static func memoryLeft() -> Int {
-        #if os(iOS)
-        return os_proc_available_memory()
-        #else
-        return .max
-        #endif
+    /// The chat as the model reads it. `tools`: whether it's told about them (some templates can't).
+    private func prompt(_ messages: [LocalMessage], tools: [[String: any Sendable]]?, marker: String?,
+                        thinking: Bool) -> (text: String, tools: Bool) {
+        if InklingChat.speaks(template) {
+            if let tools, !tools.isEmpty {
+                return (InklingChat.prompt(messages, tools: tools, thinking: thinking, marker: marker), true)
+            }
+            return (format(messages, marker: marker, thinking: thinking), false)
+        }
+        if let tools, !tools.isEmpty, let r = render(messages, tools: tools, marker: marker, thinking: thinking) { return (r, true) }
+        if let r = render(messages, tools: [], marker: marker, thinking: thinking) { return (r, false) }
+        // an empty think block is how these templates say "don't think"
+        let closed = !thinking && template?.contains("enable_thinking") == true && template?.contains("<think>") == true
+        return (format(messages, marker: marker, thinking: thinking) + (closed ? "<think>\n\n</think>\n\n" : ""), false)
     }
 
+    /// How much of `tokens` every chat with these instructions and tools starts with.
+    private func commonStart(_ messages: [LocalMessage], tools: [[String: any Sendable]]?, thinking: Bool, of tokens: [llama_token]) -> Int {
+        let head = Array(messages.prefix { $0.role == "system" })
+        guard !head.isEmpty || tools?.isEmpty == false else { return 0 }
+        func same(_ a: [llama_token], _ b: [llama_token]) -> Int { zip(a, b).prefix { $0 == $1 }.count }
+        let two = ["a", "1"].map { tokenize(prompt(head + [LocalMessage(role: "user", content: $0)], tools: tools, marker: nil, thinking: thinking).text) }
+        return min(same(two[0], two[1]), same(two[0], tokens))
+    }
+
+    /// With `maxTokens` 0 it only reads: what it can keep for when the last message is finished.
     public func generate(_ messages: [LocalMessage], tools: [[String: any Sendable]]? = nil, options: LocalOptions,
                          onEvent: @escaping @Sendable (LocalEvent) -> Void) throws {
         guard let ctx, let vocab else { throw LocalEngineError("No GGUF model is loaded.") }
         let photos = mtmd != nil && messages.contains(where: { !$0.images.isEmpty })
         let marker = photos ? String(cString: mtmd_default_marker()) : nil
         var calls: ToolCallProcessor?
-        var rendered: String?
         let inkling = InklingChat.speaks(template)
-        if inkling, let tools, !tools.isEmpty {
-            rendered = InklingChat.prompt(messages, tools: tools, thinking: options.thinking, marker: marker)
-        } else if inkling {
-            // `format` writes it
-        } else if let tools, !tools.isEmpty, let r = render(messages, tools: tools, marker: marker, thinking: options.thinking) {
-            rendered = r
+        let (text, told) = prompt(messages, tools: tools, marker: marker, thinking: options.thinking)
+        if told, !inkling {
             let fmt = template.flatMap { ToolCallFormat.inferred(fromChatTemplate: $0) } ?? .json
             calls = ToolCallProcessor(format: fmt, tools: tools)
-        } else {
-            rendered = render(messages, tools: [], marker: marker, thinking: options.thinking)
         }
-        var text = rendered ?? format(messages, marker: marker, thinking: options.thinking)
-        // an empty think block is how these templates say "don't think"
-        if !options.thinking, rendered == nil, template?.contains("enable_thinking") == true, template?.contains("<think>") == true { text += "<think>\n\n</think>\n\n" }
         let out = Output(calls: calls, inkling: inkling ? InklingChat.Reader(onEvent: onEvent) : nil, onEvent: onEvent)
         // the template opened the think block itself: say so, or the thinking reads as the answer
         let opened = text.hasSuffix("<think>\n") || text.hasSuffix("<think>")
         if opened { onEvent(.text("<think>\n")) }
         if photos, let mtmd {
+            if options.maxTokens == 0 { return }
             try generateWithPhotos(text, files: messages.flatMap(\.images), mtmd: mtmd, ctx: ctx, vocab: vocab,
                                    options: options, out: out)
             return
@@ -336,29 +353,53 @@ public actor LlamaRunner {
         guard !tokens.isEmpty else { throw LocalEngineError("The prompt came out empty.") }
         if tokens.count >= nCtx - 16 { throw LocalEngineError.full(nCtx) }
 
+        // Models with recurrent layers go on from marks only: the end of the start every chat
+        // shares, and the ends of messages. A prompt for a message still being typed stops
+        // where that message begins.
+        let marked = !canTakeBack
+        let ends = marked ? tokens.indices.filter { llama_vocab_is_eog(vocab, tokens[$0]) }.map { $0 + 1 } : []
+        let settled = ends.last ?? 0
+        let onlyReads = options.maxTokens == 0
+        let until = onlyReads && marked ? ends.dropLast().last ?? 0 : tokens.count
+        if until == 0 { return }
+
         // keep the part of the KV cache that matches this prompt
         var common = 0
-        while common < cached.count, common < tokens.count, cached[common] == tokens[common] { common += 1 }
+        while common < cached.count, common < until, cached[common] == tokens[common] { common += 1 }
+        if common == until, onlyReads { return }
         if common == tokens.count { common -= 1 }   // the last prompt token must be decoded for logits
         let mem = llama_get_memory(ctx)
         if cached.isEmpty { marks = [] }
         common = goBack(to: common, ctx: ctx)
-        cached = Array(cached.prefix(common))
         ahead?.forget(from: common)
-        LocalEngineHooks.log("GGUF prompt \(tokens.count) tokens, \(common) read before, room for \(nCtx)")
+        if let starts, let s = starts.best(for: tokens), s.tokens.count > common, s.tokens.count <= until {
+            llama_memory_clear(mem, true)
+            ahead?.forget(from: 0)
+            marks = []
+            let began = Date()
+            var got = [llama_token](repeating: 0, count: s.tokens.count), n = 0
+            let well = llama_state_seq_load_file(ctx, s.file.path, 0, &got, got.count, &n) > 0 && got == s.tokens
+            self.starts?.opened(s, well: well)
+            common = well ? s.tokens.count : 0
+            if common == 0 { llama_memory_clear(mem, true) } else if marked { mark(common, .start, ctx: ctx) }
+            LocalEngineHooks.log("GGUF start of the chat \(common == 0 ? "couldn't be opened" : "opened in \(seconds(since: began)) s")")
+        }
+        cached = Array(tokens.prefix(common))
+        LocalEngineHooks.log("GGUF prompt \(until) tokens, \(common) read before, room for \(nCtx)")
 
-        // the end of the last message: the next prompt is the same up to there
-        let settled = canTakeBack ? 0 : (tokens.lastIndex { llama_vocab_is_eog(vocab, $0) } ?? -1) + 1
-        let newTurn = messages.last?.role == "user"
+        // a new start: read up to its end first, to keep it
+        let shared = common < Self.longestStart ? commonStart(messages, tools: tools, thinking: options.thinking, of: tokens) : 0
+        let stops = [(shared, ReadPlace.start), (onlyReads ? until : settled, messages.last?.role == "user" ? .message : .tool)]
+            .filter { $0.0 > common && $0.0 <= until && ($0.1 != .start || $0.0 >= SavedStarts.shortest) && (marked || $0.1 == .start) }
         var prompt = tokens
         var i = common
-        while i < prompt.count {
+        while i < until {
             if Task.isCancelled {
                 cached = Array(tokens.prefix(i))   // read so far: the next message may start the same
                 throw CancellationError()
             }
             LocalEngineHooks.pausePoint()
-            let n = min(512, (i < settled ? settled : prompt.count) - i)
+            let n = min(512, (stops.first { $0.0 > i }?.0 ?? until) - i)
             let rc = prompt.withUnsafeMutableBufferPointer { bp in
                 llama_decode(ctx, llama_batch_get_one(bp.baseAddress! + i, Int32(n)))
             }
@@ -370,13 +411,22 @@ public actor LlamaRunner {
             }
             ahead?.read(n, at: i)
             i += n
-            if i == settled { mark(i, newTurn: newTurn, ctx: ctx) }
+            for s in stops where s.0 == i {
+                if marked { mark(i, s.1, ctx: ctx) }
+                if s.1 == .start {
+                    let read = Array(tokens.prefix(i))
+                    starts?.keep(read, bytes: llama_state_seq_get_size(ctx, 0)) { llama_state_seq_save_file(ctx, $0.path, 0, read, read.count) > 0 }
+                }
+            }
+        }
+        if onlyReads {
+            cached = Array(tokens.prefix(until))
+            return
         }
         cached = tokens
         LocalEngineHooks.log("GGUF prompt read")
 
-        let smpl = sampler(options)
-        defer { llama_sampler_free(smpl) }
+        var next = NextToken(picking(options))
         var batch = llama_batch_init(Int32((ahead?.most ?? 0) + 1), 0, 1)
         defer { llama_batch_free(batch) }
 
@@ -387,20 +437,20 @@ public actor LlamaRunner {
         var scores: [LocalTokenScore] = []
         let start = Date()
 
-        /// Writes out one token; its odds are still those of row `row`.
-        func write(_ tok: llama_token, row: Int32) {
+        /// Writes out the token just picked.
+        func write(_ tok: llama_token) {
+            next.wrote(Int(tok))
             if options.scores, out.inkling == nil || (out.isAnswering && !isControl(tok, vocab)),
-               let s = score(tok, row: row, ctx: ctx, vocab: vocab) { scores.append(s) }
+               let s = score(tok, next: &next, vocab: vocab) { scores.append(s) }
             emit(tok, vocab: vocab, pending: &pending, out: out)
             generated += 1
         }
 
         var tok: llama_token = 0
-        if options.maxTokens > 0 { tok = llama_sampler_sample(smpl, ctx, -1) }
-        var row: Int32 = -1
+        tok = pick(&next, row: -1, ctx: ctx, vocab: vocab)
         while generated < options.maxTokens, cached.count < nCtx - 1, !Task.isCancelled {
             if llama_vocab_is_eog(vocab, tok) { break }
-            write(tok, row: row)
+            write(tok)
             LocalEngineHooks.pausePoint()
 
             // the token, and what the helper thinks comes after it, in one pass
@@ -425,11 +475,10 @@ public actor LlamaRunner {
             // the model's own choice after each token: as long as the guess was the same, go on
             var right = 0
             while true {
-                row = Int32(right)
-                tok = llama_sampler_sample(smpl, ctx, row)
+                tok = pick(&next, row: Int32(right), ctx: ctx, vocab: vocab)
                 guard right < guesses.count, tok == guesses[right].token, !llama_vocab_is_eog(vocab, tok),
                       generated < options.maxTokens else { break }
-                write(tok, row: row)
+                write(tok)
                 cached.append(tok)
                 right += 1
             }
@@ -484,11 +533,15 @@ public actor LlamaRunner {
         return faster || LocalEngineHooks.keepsHelper
     }
 
-    /// How sure the model was of the token just sampled (the logits are still those it
-    /// was sampled from, in row `row` of the last pass; -1: the last row).
-    private func score(_ tok: llama_token, row: Int32 = -1, ctx: OpaquePointer, vocab: OpaquePointer) -> LocalTokenScore? {
-        guard let row = llama_get_logits_ith(ctx, row),
-              let r = LocalTokenScore.read(UnsafeBufferPointer(start: row, count: Int(llama_vocab_n_tokens(vocab))), chosen: Int(tok)) else { return nil }
+    /// The next token, from row `row` of the last pass (-1: its last).
+    private func pick(_ next: inout NextToken, row: Int32, ctx: OpaquePointer, vocab: OpaquePointer) -> llama_token {
+        guard let scores = llama_get_logits_ith(ctx, row) else { return llama_vocab_eos(vocab) }
+        return llama_token(next.pick(UnsafeBufferPointer(start: scores, count: Int(llama_vocab_n_tokens(vocab)))))
+    }
+
+    /// How sure the model was of the token just picked.
+    private func score(_ tok: llama_token, next: inout NextToken, vocab: OpaquePointer) -> LocalTokenScore? {
+        guard let r = next.odds(Int(tok), rivals: LocalTokenScore.rivalCount) else { return nil }
         // special tokens as text, so the end of the thinking can be found
         func text(_ t: llama_token) -> String { String(decoding: Self.piece(t, vocab: vocab, special: true), as: UTF8.self) }
         return LocalTokenScore(text: text(tok), probability: r.probability,
@@ -616,26 +669,19 @@ public actor LlamaRunner {
 
     /// How the next token is picked: as asked, or the way the model's maker recommends
     /// (kept in the GGUF; 0.7 and 0.95 when it says nothing).
-    private func sampler(_ options: LocalOptions) -> UnsafeMutablePointer<llama_sampler> {
-        let smpl = llama_sampler_chain_init(llama_sampler_chain_default_params())!
-        var temperature = options.temperature ?? 0.7
-        var topP = options.topP ?? 0.95
-        if options.temperature == nil {
-            if let t = recommended("temp") { temperature = t }
-            if options.topP == nil, let p = recommended("top_p") { topP = p }
-            if let vocab, let r = recommended("penalty_repeat"), r > 0, r != 1 {
-                llama_sampler_chain_add(smpl, llama_sampler_init_penalties(
-                    llama_vocab_n_tokens(vocab), Int32(recommended("penalty_last_n") ?? 64), r, 0, 0))
-            }
-            if let k = recommended("top_k"), k > 0 { llama_sampler_chain_add(smpl, llama_sampler_init_top_k(Int32(k))) }
+    private func picking(_ options: LocalOptions) -> NextToken.Settings {
+        var p = NextToken.Settings(temperature: options.temperature ?? 0.7, topP: options.topP ?? 0.95)
+        guard options.temperature == nil else { return p }
+        if let t = recommended("temp") { p.temperature = t }
+        if options.topP == nil, let v = recommended("top_p") { p.topP = v }
+        if let r = recommended("penalty_repeat"), r > 0, r != 1 {
+            p.penalty = r
+            let last = Int(recommended("penalty_last_n") ?? 64)
+            p.penaltyLast = last < 0 ? .max : last
         }
-        llama_sampler_chain_add(smpl, llama_sampler_init_top_p(topP, 1))
-        if options.temperature == nil, let m = recommended("min_p"), m > 0 {
-            llama_sampler_chain_add(smpl, llama_sampler_init_min_p(m, 1))
-        }
-        llama_sampler_chain_add(smpl, llama_sampler_init_temp(temperature))
-        llama_sampler_chain_add(smpl, llama_sampler_init_dist(UInt32.random(in: 0...UInt32.max)))
-        return smpl
+        if let k = recommended("top_k"), k > 0 { p.topK = Int(k) }
+        if let m = recommended("min_p"), m > 0 { p.minP = m }
+        return p
     }
 
     /// One of the model's own sampling settings.
@@ -739,11 +785,10 @@ public actor LlamaRunner {
             }
             nPast = newPast
             cachedChunks.append((key: items[i].key, nPos: items[i].nPos))
-            if i == items.count - 2, !canTakeBack { mark(Int(nPast), newTurn: true, ctx: ctx) }
+            if i == items.count - 2, !canTakeBack { mark(Int(nPast), .message, ctx: ctx) }
         }
 
-        let smpl = sampler(options)
-        defer { llama_sampler_free(smpl) }
+        var next = NextToken(picking(options))
         var batch = llama_batch_init(1, 0, 1)
         defer { llama_batch_free(batch) }
         var pending: [UInt8] = []
@@ -751,9 +796,10 @@ public actor LlamaRunner {
         var scores: [LocalTokenScore] = []
         let start = Date()
         while generated < options.maxTokens, Int(nPast) < nCtx - 1, !Task.isCancelled {
-            let tok = llama_sampler_sample(smpl, ctx, -1)
+            let tok = pick(&next, row: -1, ctx: ctx, vocab: vocab)
             if llama_vocab_is_eog(vocab, tok) { break }
-            if options.scores, out.inkling == nil || (out.isAnswering && !isControl(tok, vocab)), let s = score(tok, ctx: ctx, vocab: vocab) { scores.append(s) }
+            next.wrote(Int(tok))
+            if options.scores, out.inkling == nil || (out.isAnswering && !isControl(tok, vocab)), let s = score(tok, next: &next, vocab: vocab) { scores.append(s) }
             emit(tok, vocab: vocab, pending: &pending, out: out)
             generated += 1
             LocalEngineHooks.pausePoint()

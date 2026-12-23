@@ -55,6 +55,17 @@ final class Collected: @unchecked Sendable {
     }
 }
 
+final class LogLines: @unchecked Sendable {
+    private let lock = NSLock()
+    private var lines: [String] = []
+    func add(_ s: String) { lock.withLock { lines.append(s) } }
+    func clear() { lock.withLock { lines = [] } }
+    /// From "… prompt 1133 tokens, 1111 read before, …".
+    var readBefore: Int {
+        lock.withLock { lines.last { $0.contains("read before") }.flatMap { $0.firstMatch(of: #/(\d+) read before/#) }.flatMap { Int($0.1) } ?? -1 }
+    }
+}
+
 final class RealModelTests: XCTestCase {
     static let greedy = LocalOptions(maxTokens: 700, temperature: 0, topP: 1, contextTokens: 4096)
 
@@ -218,6 +229,95 @@ final class RealModelTests: XCTestCase {
             tools: nil, options: Self.greedy) { c.add($0) }
         print("CHECK mlx image: \(c.summary)")
         XCTAssertTrue(answer(c).contains("red"), "MLX vision answer should say red: \(c.summary)")
+    }
+
+    // MARK: Keeping what was read
+
+    /// New chats, the next message and a model opened again don't read the instructions
+    /// again, and the answers are those of a model that read everything.
+    private func checkKeeps(_ name: String, open: () async throws -> Void, close: () async -> Void,
+                            say: ([LocalMessage], LocalOptions, @escaping @Sendable (LocalEvent) -> Void) async throws -> Void) async throws {
+        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("starts")
+        try? FileManager.default.removeItem(at: caches)
+        let log = LogLines()
+        LocalEngineHooks.log = { log.add($0) }
+        defer { LocalEngineHooks.log = { _ in } }
+        let rules = (1...60).map { "Rule \($0): when the harbour log for day \($0) is asked for, say that \($0 % 7 + 2) boats were at the pier." }
+        let system = LocalMessage(role: "system", content: "You are a helpful assistant.\n" + rules.joined(separator: "\n"))
+        var o = Self.greedy
+        o.thinking = false
+        o.maxTokens = 24
+        func ask(_ chat: [LocalMessage], reads: Bool = false) async throws -> (text: String, before: Int, seconds: Double) {
+            var o = o
+            if reads { o.maxTokens = 0 }
+            let c = Collected(), t = Date()
+            log.clear()
+            try await say(chat, o) { c.add($0) }
+            return (c.text.trimmingCharacters(in: .whitespacesAndNewlines), log.readBefore, Date().timeIntervalSince(t))
+        }
+        func user(_ s: String) -> LocalMessage { LocalMessage(role: "user", content: s) }
+        let france = [system, user("What is the capital of France? Answer with one word.")]
+        let italy = [system, user("What is the capital of Italy? Answer with one word.")]
+
+        await close()
+        try await open()
+        let first = try await ask(france)
+        let other = try await ask(italy)
+        let again = france + [LocalMessage(role: "assistant", content: first.text)]
+        _ = try await ask(again + [user("And of Jap")], reads: true)
+        let next = try await ask(again + [user("And of Japan? Answer with one word.")])
+        await close()
+        try await open()
+        let opened = try await ask(france)
+        print("CHECK \(name) keeps: first \(first) | new chat \(other) | next message \(next) | opened again \(opened)")
+        XCTAssertEqual(first.before, 0)
+        XCTAssertTrue(first.text.lowercased().contains("paris"))
+        XCTAssertGreaterThan(other.before, 1000, "a new chat should go on from the instructions")
+        XCTAssertTrue(other.text.lowercased().contains("rome"))
+        XCTAssertGreaterThan(next.before, other.before, "the chat was read while the message was typed")
+        XCTAssertTrue(next.text.lowercased().contains("tokyo"))
+        XCTAssertGreaterThan(opened.before, 1000, "an opened model should have the instructions from the disk")
+        XCTAssertEqual(opened.text, first.text)
+        await close()
+    }
+
+    func testMLXKeeps() async throws {
+        for (name, key) in [("mlx", "LOCAL_MLX_MODEL"), ("mlx second family", "LOCAL_MLX_MODEL2")] {
+            guard let dir = env(key) else { continue }
+            try await checkKeeps(name, open: { try await MLXRunner.shared.load(URL(fileURLWithPath: dir)) }, close: { await MLXRunner.shared.unload() }) {
+                try await MLXRunner.shared.generate($0, tools: nil, options: $1, onEvent: $2)
+            }
+        }
+    }
+
+    func testGGUFKeeps() async throws {
+        guard let path = env("LOCAL_GGUF_MODEL") else { throw XCTSkip("LOCAL_GGUF_MODEL is not set") }
+        try await checkKeeps("gguf", open: { try await LlamaRunner.shared.load(path, contextTokens: 4096) }, close: { await LlamaRunner.shared.unload() }) {
+            try await LlamaRunner.shared.generate($0, options: $1, onEvent: $2)
+        }
+    }
+
+    /// From the second question on, a photo isn't looked at again.
+    func testMLXKeepsPhotos() async throws {
+        _ = try await mlxModel()
+        let log = LogLines()
+        LocalEngineHooks.log = { log.add($0) }
+        defer { LocalEngineHooks.log = { _ in } }
+        var o = Self.greedy
+        o.thinking = false
+        o.maxTokens = 24
+        var chat = [LocalMessage(role: "user", content: "What colour is this image? Answer with one word.", images: [try Self.solidPNG(red: 1, green: 0, blue: 0)])]
+        for q in ["Is it a warm colour or a cool colour? Answer with one word.", "And which colour was it? Answer with one word.", ""] {
+            let c = Collected(), t = Date()
+            log.clear()
+            try await MLXRunner.shared.generate(chat, tools: nil, options: o) { c.add($0) }
+            print("CHECK mlx photo chat: \(c.summary) | \(log.readBefore) read before | \(String(format: "%.1f", Date().timeIntervalSince(t))) s")
+            if q.isEmpty {
+                XCTAssertGreaterThan(log.readBefore, 60, "the photo should have been kept")
+                XCTAssertTrue(answer(c).contains("red"), c.summary)
+            }
+            chat += [LocalMessage(role: "assistant", content: c.text.trimmingCharacters(in: .whitespacesAndNewlines)), LocalMessage(role: "user", content: q)]
+        }
     }
 
     static let weatherTool: [String: any Sendable] = [

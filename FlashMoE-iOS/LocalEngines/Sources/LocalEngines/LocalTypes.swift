@@ -70,25 +70,6 @@ public struct LocalTokenScore: Sendable, Equatable {
     }
 
     static let rivalCount = 5
-
-    /// The chosen token's probability and the likeliest others, from one row of logits.
-    static func read(_ logits: UnsafeBufferPointer<Float>, chosen: Int) -> (probability: Double, rivals: [(id: Int, probability: Double)])? {
-        guard logits.indices.contains(chosen) else { return nil }
-        var top: [(id: Int, value: Float)] = []
-        for i in logits.indices {
-            let v = logits[i]
-            if top.count > rivalCount, v <= top[top.count - 1].value { continue }
-            let at = top.firstIndex { $0.value < v } ?? top.count
-            top.insert((i, v), at: at)
-            if top.count > rivalCount + 1 { top.removeLast() }
-        }
-        guard let best = top.first?.value else { return nil }
-        var total = 0.0
-        for v in logits where v - best > -20 { total += Double(exp(v - best)) }
-        guard total > 0 else { return nil }
-        return (Double(exp(logits[chosen] - best)) / total,
-                top.filter { $0.id != chosen }.prefix(rivalCount).map { ($0.id, Double(exp($0.value - best)) / total) })
-    }
 }
 
 public enum LocalEvent: Sendable {

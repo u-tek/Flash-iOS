@@ -198,25 +198,32 @@ final class LocalModelProvider: ChatProvider, @unchecked Sendable {
     }
 
     /// Gets ready for a message that's still being typed (the request's last one): loads the
-    /// model, and has it read what's there when it can keep that for the finished message.
+    /// model, and has it read what won't change when the message is finished.
     func readAhead(_ request: ChatRequest) async {
         await OnDeviceRuntimes.unloadAll(except: model.engine, engine: engine)
         await ModelActivity.shared.set(.loading, "Loading \(model.name)")
         defer { ModelActivity.post(nil) }
+        let tools = request.tools.isEmpty ? nil : request.tools.map(Self.toolSpec)
+        let options = LocalOptions(maxTokens: 0, contextTokens: contextTokens, thinking: request.reasoning != .off)   // 0: only reads
         switch model.engine {
         case .mlx:
-            try? await MLXRunner.shared.load(URL(fileURLWithPath: model.path))   // starts each reply from scratch
+            try? await MLXRunner.shared.load(URL(fileURLWithPath: model.path))
+            ModelActivity.post(nil)
+            guard !Task.isCancelled else { return }
+            try? await MLXRunner.shared.generate(localMessages(request), tools: tools, options: options) { _ in }
         case .gguf:
             guard let file = model.mainFile else { return }
             let vision = model.visionFile.map { (model.path as NSString).appendingPathComponent($0) }
             try? await LlamaRunner.shared.load((model.path as NSString).appendingPathComponent(file), contextTokens: contextTokens,
                                                vision: vision, helper: SpeedHelpers.path(for: model))
-            guard request.tools.isEmpty, await LlamaRunner.shared.canTakeBack, !Task.isCancelled else { return }
             ModelActivity.post(nil)
+            guard !Task.isCancelled else { return }
             var messages = localMessages(request)
-            guard var last = messages.popLast(), last.images.isEmpty else { return }
-            last.content = String(ReadAheadText.settled(last.content))
-            try? await LlamaRunner.shared.generate(messages + [last], options: LocalOptions(maxTokens: 0, contextTokens: contextTokens)) { _ in }
+            // models that can drop the end of what they've read take in the words so far too
+            if await LlamaRunner.shared.canTakeBack, let last = messages.last, last.images.isEmpty {
+                messages[messages.count - 1].content = String(ReadAheadText.settled(last.content))
+            }
+            try? await LlamaRunner.shared.generate(messages, tools: tools, options: options) { _ in }
         case .flashMoE:
             break
         }
