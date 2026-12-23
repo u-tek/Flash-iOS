@@ -65,7 +65,7 @@ final class SiteShelf {
         return SiteDesk(id: id, folder: Workspace.root.appendingPathComponent(folder, isDirectory: true), name: folder, way: way, context: context,
                         seesPictures: sees, building: wants, doors: .init(
             open: { await SiteTester.look($0, id: id) },
-            pictures: { await SitePictures.get($0, shrink: { Self.shrink($0) }) },
+            pictures: { await SitePictures.get($0, shrink: { Self.shrink($0) }, note: { DiagnosticsCenter.shared.log("[site] \($0)") }) },
             made: { title, problems in onMain { Self.shared.made(id, chat, folder, title, problems, run) } },
             stage: { s in onMain { Self.shared.now(id, chat, folder, s) } }))
     }

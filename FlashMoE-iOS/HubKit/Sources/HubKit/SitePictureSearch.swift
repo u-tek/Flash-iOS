@@ -6,9 +6,11 @@ import FoundationNetworking
 public extension SitePictures {
     /// Gets every picture it can: file name → bytes, and who made them.
     /// `shrink`: checks it really is a picture and makes it small enough for a page.
+    /// `note`: what a library answered when it wasn't pictures.
     static func get(_ wanted: [Wanted], session: URLSession = .shared,
-                           shrink: @escaping @Sendable (Data) -> Data? = { looksLikePicture($0) ? $0 : nil }) async -> (pictures: [String: Data], credits: [String]) {
-        let used = Used()
+                           shrink: @escaping @Sendable (Data) -> Data? = { looksLikePicture($0) ? $0 : nil },
+                           note: @escaping @Sendable (String) -> Void = { _ in }) async -> (pictures: [String: Data], credits: [String]) {
+        let used = Used(), desk = Desk(session: session, note: note)
         return await withTaskGroup(of: (String, Data, String?)?.self) { group in
             var waiting = wanted.prefix(24).makeIterator()
             func next() -> Bool {
@@ -17,12 +19,7 @@ public extension SitePictures {
                     if let f = w.from, let u = URL(string: f.hasPrefix("//") ? "https:" + f : f), !invented(f), let d = await data(u, session), let s = shrink(d) { return (w.file, s, nil) }
                     for (library, q) in plan(w.words) {
                         guard !Task.isCancelled else { return nil }
-                        if library == .stock, await used.stockIsDone { continue }
-                        guard let u = address(library, q) else { continue }
-                        guard let d = await data(u, session), let j = JSONValue.parse(d) else {
-                            if library == .stock { await used.noMoreStock() }
-                            continue
-                        }
+                        guard let u = address(library, q), let d = await desk.ask(library, u), let j = JSONValue.parse(d) else { continue }
                         for f in ranked(library == .stock ? fromOpenverse(j) : fromCommons(j), q).prefix(4) {
                             guard let pic = URL(string: f.url), await used.take(f.url) else { continue }
                             if let d = await data(pic, session), let s = shrink(d) {
@@ -47,15 +44,53 @@ public extension SitePictures {
     private actor Used {
         var seen: Set<String> = []
         func take(_ u: String) -> Bool { seen.insert(u).inserted }
-        /// It has answered as often as it will today.
-        private(set) var stockIsDone = false
-        func noMoreStock() { stockIsDone = true }
     }
 
-    private static func data(_ u: URL, _ session: URLSession) async -> Data? {
+    /// Asks the libraries one question at a time each: they turn away whoever asks many at once.
+    private actor Desk {
+        let session: URLSession
+        let note: @Sendable (String) -> Void
+        private var last: [Bool: Task<Data?, Never>] = [:]
+        /// A library that has answered as often as it will for now.
+        private var closed: Set<Bool> = []
+
+        init(session: URLSession, note: @escaping @Sendable (String) -> Void) { self.session = session; self.note = note }
+
+        func ask(_ library: Library, _ u: URL) async -> Data? {
+            let stock = library == .stock
+            guard !closed.contains(stock) else { return nil }
+            let before = last[stock]
+            let t = Task { () -> Data? in
+                _ = await before?.value
+                return await self.answer(u, stock)
+            }
+            last[stock] = t
+            return await withTaskCancellationHandler { await t.value } onCancel: { t.cancel() }
+        }
+
+        private func answer(_ u: URL, _ stock: Bool) async -> Data? {
+            for turn in 0..<3 {
+                guard !Task.isCancelled, !closed.contains(stock) else { return nil }
+                let (d, status, wait) = await SitePictures.fetch(u, session)
+                if let d { return d }
+                note("\(stock ? "Openverse" : "Commons") answered \(status)\(wait.map { ", wait \($0) s" } ?? "")")
+                guard status == 429 || status == 503 else { return nil }
+                // Openverse counts by the day
+                guard !stock, turn < 2, (wait ?? 0) <= 10 else { closed.insert(stock); return nil }
+                try? await Task.sleep(for: .seconds(Double(wait ?? 1 + turn * 2)))
+            }
+            return nil
+        }
+    }
+
+    private static func data(_ u: URL, _ session: URLSession) async -> Data? { await fetch(u, session).data }
+
+    /// The answer, or why there is none and after how many seconds to ask again.
+    private static func fetch(_ u: URL, _ session: URLSession) async -> (data: Data?, status: Int, wait: Int?) {
         var r = URLRequest(url: u, timeoutInterval: 15)
-        r.setValue("FlashMoE/1.0 (photo search for a page)", forHTTPHeaderField: "User-Agent")
-        guard let (d, resp) = try? await session.data(for: r), (resp as? HTTPURLResponse)?.statusCode == 200, d.count < 25_000_000 else { return nil }
-        return d
+        r.setValue("PhotoSearch/1.0 (photos for a page being written)", forHTTPHeaderField: "User-Agent")
+        guard let (d, resp) = try? await session.data(for: r), let h = resp as? HTTPURLResponse else { return (nil, 0, nil) }
+        guard h.statusCode == 200, d.count < 25_000_000 else { return (nil, h.statusCode, h.value(forHTTPHeaderField: "Retry-After").flatMap(Int.init)) }
+        return (d, 200, nil)
     }
 }
