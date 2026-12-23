@@ -48,6 +48,10 @@ jobs:
         run: |
           cc -Wall -Wextra -Werror -I FlashMoE-iOS/FlashMoEEngine tools/tests/utf8_stream_test.c -o utf8_stream_test
           ./utf8_stream_test
+      - name: Unit test - choosing the tokens sparse attention looks at
+        run: |
+          cc -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I metal_infer tools/tests/qsa_select_test.c -o qsa_select_test
+          ./qsa_select_test
       - name: Engine tokenizer vs Hugging Face tokenizers (real Qwen4 vocabulary)
         run: |
           python tools/tests/gen_unicode_classes.py > /tmp/uc.h
@@ -59,18 +63,28 @@ jobs:
       - name: Tiny model + reference logits
         run: python tools/qwen4/make_tiny_qwen4.py --out work/tiny
       - name: Convert to Flash-MoE files
-        run: python tools/qwen4/convert_qwen4.py --src work/tiny --out work/tiny_fm --parts config,weights,experts,ngram
-      - name: Numpy reference over the converted files
-        run: python tools/qwen4/qwen4_ref.py --model work/tiny_fm --tokens-json work/tiny/ref_tokens.json --compare work/tiny/ref_logits.npy
+        run: python tools/qwen4/convert_qwen4.py --src work/tiny --out work/tiny_fm --parts config,weights,experts,ngram,indexer
+      - name: Numpy reference over the converted files, sparse attention and without its file
+        run: |
+          python tools/qwen4/qwen4_ref.py --model work/tiny_fm --tokens-json work/tiny/ref_tokens.json --compare work/tiny/ref_logits.npy
+          python tools/qwen4/qwen4_ref.py --model work/tiny_fm --tokens-json work/tiny/ref_tokens.json --compare work/tiny/ref_logits_dense.npy --dense
+      - name: The same for a text of 8,800 tokens
+        run: |
+          python tools/qwen4/engine_check.py long --model work/tiny_fm --out work/tiny_fm/long.bin
+          export OPENBLAS_NUM_THREADS=1
+          python tools/qwen4/qwen4_ref.py --model work/tiny_fm --tokens-bin work/tiny_fm/long.bin --save work/tiny_fm/long_dense.npy --dense & d=$!
+          python tools/qwen4/qwen4_ref.py --model work/tiny_fm --tokens-bin work/tiny_fm/long.bin --save work/tiny_fm/long_sparse.npy
+          wait $d
       - name: Engine inputs
         run: |
           python tools/qwen4/engine_check.py prep --model work/tiny_fm --tokens-json work/tiny/ref_tokens.json --out work/tiny_fm/tokens.bin
-          cp work/tiny/ref_logits.npy work/tiny/ref_tokens.json work/tiny_fm/
+          cp work/tiny/ref_logits.npy work/tiny/ref_logits_dense.npy work/tiny/ref_tokens.json work/tiny_fm/
       - uses: actions/upload-artifact@v4
         with:
           name: tiny-qwen4-fm
           path: work/tiny_fm
-          retention-days: 7
+          compression-level: 1
+          retention-days: 3
 
   engine:
     needs: reference
@@ -106,26 +120,55 @@ jobs:
           ./infer --model ../tiny_fm --ppl ../tiny_fm/tokens.bin --prompt-tokens ../tiny_fm/tokens.bin --cpu-linear > ../engine_cpulin.log 2>&1 || true
           . ../.venv/bin/activate
           python ../tools/qwen4/engine_check.py compare --dump ../engine_logits_cpulin.f32 --ref ../tiny_fm/ref_logits.npy || echo "::warning::--cpu-linear path differs (GPU path is what ships)"
-      - name: Past 8K tokens - attention on the GPU (as on the iPhone) and on the CPU agree
-        working-directory: metal_infer
+      - name: Without the indexer file, with a damaged one, and with attention on the CPU
         run: |
-          . ../.venv/bin/activate
-          python ../tools/qwen4/engine_check.py long --model ../tiny_fm --out ../long.bin
-          (cd .. && python tools/qwen4/qwen4_ref.py --model tiny_fm --tokens-bin long.bin --save long_ref.npy) &
-          git fetch -q --depth 1 origin 8b68981994d82404891fef2e1a8eddf87cd2d21d 2>/dev/null || git fetch -q origin claude/comfykit
-          git show 8b68981994d82404891fef2e1a8eddf87cd2d21d:metal_infer/infer.m > old.m
-          clang -O2 -fobjc-arc -DACCELERATE_NEW_LAPACK -DGPU_KV_SEQ=64 -Wno-everything old.m -o infer_kv64old \
-            -framework Metal -framework Foundation -framework Accelerate -lcompression -lpthread
-          FLASH_MOE_DUMP_LOGITS=../long_old.f32 ./infer_kv64old --model ../tiny_fm --ppl ../long.bin --prompt-tokens ../long.bin > ../long_old.log 2>&1 || tail -5 ../long_old.log
-          for n in 262144 64; do
+          . .venv/bin/activate
+          for m in tiny_dense tiny_cut; do
+            mkdir $m; for p in tiny_fm/*; do [ "$(basename "$p")" = qsa_indexer.bin ] || ln -s "$PWD/$p" $m/; done
+          done
+          head -c 300000 tiny_fm/qsa_indexer.bin > tiny_cut/qsa_indexer.bin
+          cd metal_infer
+          for n in 262144 8; do   # GPU attention as on the iPhone; the CPU from the first token on
             clang -O2 -fobjc-arc -DACCELERATE_NEW_LAPACK -DGPU_KV_SEQ=$n -Wno-everything infer.m -o infer_kv$n \
               -framework Metal -framework Foundation -framework Accelerate -lcompression -lpthread
           done
-          (time FLASH_MOE_DUMP_LOGITS=../long_gpu.f32 ./infer_kv262144 --model ../tiny_fm --ppl ../long.bin --prompt-tokens ../long.bin) > ../long_gpu.log 2>&1 || { tail -5 ../long_gpu.log; exit 1; }
-          (time FLASH_MOE_DUMP_LOGITS=../long_cpu.f32 ./infer_kv64 --model ../tiny_fm --ppl ../long.bin --prompt-tokens ../long.bin) > ../long_cpu.log 2>&1 || { tail -5 ../long_cpu.log; exit 1; }
-          grep -hE "GPU_KV_SEQ|Perplexity:|^Time|^real" ../long_gpu.log ../long_cpu.log
-          wait
-          for d in long_old long_gpu long_cpu; do echo "== $d"; python ../tools/qwen4/engine_check.py rows --dump ../$d.f32 --ref ../long_ref.npy || true; done
+          bad=0
+          check() {  # name, program, model, reference
+            FLASH_MOE_DUMP_LOGITS=../v.f32 ./$2 --model ../$3 --ppl ../tiny_fm/tokens.bin --prompt-tokens ../tiny_fm/tokens.bin > ../v.log 2>&1 || { tail -5 ../v.log; bad=1; }
+            echo "== $1"; grep -E "sparse attention|qsa_indexer" ../v.log || true
+            python ../tools/qwen4/engine_check.py compare --dump ../v.f32 --ref ../tiny_fm/$4.npy | grep -v per-position || bad=1
+            rm -f ../v.f32
+          }
+          set -o pipefail
+          check "no file" infer tiny_dense ref_logits_dense
+          check "damaged file" infer tiny_cut ref_logits_dense
+          check "attention on the CPU" infer_kv8 tiny_fm ref_logits
+          check "attention on the CPU, no file" infer_kv8 tiny_dense ref_logits_dense
+          exit $bad
+      - name: 8,800 tokens against the reference
+        working-directory: metal_infer
+        run: |
+          . ../.venv/bin/activate
+          # TEMPORARY: the engine before the cache copy was guarded
+          git fetch -q --depth 1 origin 8b68981994d82404891fef2e1a8eddf87cd2d21d
+          git show FETCH_HEAD:metal_infer/infer.m > old.m; mkdir old; mv old.m old/infer.m; cp *.h shaders.metal old/; git show FETCH_HEAD:metal_infer/qwen4_hc.inc > old/qwen4_hc.inc
+          for n in 64 262144; do clang -O2 -fobjc-arc -DACCELERATE_NEW_LAPACK -DGPU_KV_SEQ=$n -Wno-everything old/infer.m -o infer_old$n \
+            -framework Metal -framework Foundation -framework Accelerate -lcompression -lpthread; done
+          bad=0
+          check() {  # name, program, model, reference
+            (time FLASH_MOE_DUMP_LOGITS=../v.f32 ./$2 --model ../$3 --ppl ../tiny_fm/long.bin --prompt-tokens ../tiny_fm/long.bin) > ../v.log 2>&1 || { tail -5 ../v.log; bad=1; }
+            echo "== $1 ($(grep ^real ../v.log | cut -f2))"
+            python ../tools/qwen4/engine_check.py rows --dump ../v.f32 --ref ../tiny_fm/$4.npy || bad=1
+            rm -f ../v.f32
+          }
+          check "OLD, attention on the GPU" infer_old262144 tiny_dense long_dense || true
+          check "OLD, attention on the CPU past 64" infer_old64 tiny_dense long_dense || true
+          bad=0
+          check "GPU" infer_kv262144 tiny_fm long_sparse
+          check "CPU" infer_kv8 tiny_fm long_sparse
+          check "GPU, no file" infer_kv262144 tiny_dense long_dense
+          check "CPU, no file" infer_kv8 tiny_dense long_dense
+          exit $bad
       - name: Build the app-engine harness (FlashMoEEngine.m, as compiled into the iOS app)
         run: |
           clang -O2 -fobjc-arc -DACCELERATE_NEW_LAPACK -Wno-everything \
@@ -150,11 +193,15 @@ jobs:
           grep -E "ERROR|WARN|[Ee]rror|^\[(metal|qwen4|init|config)\]|bpe_load|Tokens \(" ../app_engine.log | sort | uniq -c | sort -rn | head -40 || true
           echo "--- checks"
           grep -E "^(ok|FAIL|HARNESS|turn|after)" ../app_engine.log || tail -40 ../app_engine.log
+          echo "--- a model without the indexer file"
+          ./app_harness ../tiny_dense ../app_trace_dense.txt > ../app_engine_dense.log 2>&1 || rc=1
+          grep -E "^(FAIL|HARNESS)" ../app_engine_dense.log || tail -40 ../app_engine_dense.log
           exit $rc
       - name: Replay the app session through the reference
         run: |
           . .venv/bin/activate
           python tools/qwen4/app_check.py --model tiny_fm --trace app_trace.txt
+          python tools/qwen4/app_check.py --model tiny_dense --trace app_trace_dense.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:

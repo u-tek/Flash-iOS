@@ -4215,6 +4215,8 @@ typedef struct {
     float *k_cache;  // [max_seq, num_kv_heads * head_dim]
     float *v_cache;  // [max_seq, num_kv_heads * head_dim]
     int len;         // current number of cached entries
+    float *idx_k;    // Qwen4 sparse attention (qwen4_qsa.inc): a key per complete group of tokens,
+    float *idx_tail; // and the sum over the group still being filled
 } KVCache;
 
 static KVCache *kv_cache_new(void) {
@@ -4234,6 +4236,8 @@ static void kv_cache_free(KVCache *c) {
     if (c) {
         free(c->k_cache);
         free(c->v_cache);
+        free(c->idx_k);
+        free(c->idx_tail);
         free(c);
     }
 }
@@ -5193,6 +5197,7 @@ static void embed_lookup(WeightFile *wf, int token_id, float *out) {
 }
 
 #include "qwen4_hc.inc"
+#include "qwen4_qsa.inc"
 
 // ============================================================================
 // LM head (logits projection)
@@ -6255,6 +6260,7 @@ static void build_layer_cache(WeightFile *wf) {
     if (hc_enabled() && hc_init(wf) != 0) {
         fprintf(stderr, "[qwen4] ERROR: Qwen4 initialization failed; output will be wrong\n");
     }
+    if (g_hc.ready) qsa_init();
 }
 
 // ============================================================================
@@ -6576,6 +6582,7 @@ static void fused_layer_forward(
         cmd1 = [g_metal->queue commandBuffer];
         if (hc_mode) hc_enc_layer_begin(cmd1, layer_idx);  // [PLE] + attn boundary -> buf_input
         gpu_encode_batch_matvec(g_metal, cmd1, attn_specs, num_attn_specs);
+        if (is_full && g_qsa.ready) qsa_enc_project(cmd1, layer_idx);
 
         // GPU linear attention: encode conv1d + normalize + decay/beta + delta-net + gated_norm into CMD1
         if (can_gpu_linear && num_attn_specs == 4) {
@@ -7037,6 +7044,8 @@ static void fused_layer_forward(
                    v_out, kv_dim * sizeof(float));
         }
         kv->len++;
+        const uint32_t *sel = qsa_select(kv, layer_idx, pos);  // Qwen4, long texts: only these positions
+        int n_att = sel ? g_qsa.n_sel : kv->len;
 
         // Scaled dot-product attention (GQA) — GPU or CPU
         int heads_per_kv = NUM_ATTN_HEADS / NUM_KV_HEADS;
@@ -7061,17 +7070,17 @@ static void fused_layer_forward(
             for (int h = 0; h < NUM_ATTN_HEADS; h++) {
                 int kv_h = h / heads_per_kv;
                 float *qh = q + h * HEAD_DIM;
-                float *scores = malloc(kv->len * sizeof(float));
-                for (int p = 0; p < kv->len; p++) {
-                    float *kp = kv->k_cache + p * kv_dim + kv_h * HEAD_DIM;
+                float *scores = malloc(n_att * sizeof(float));
+                for (int p = 0; p < n_att; p++) {
+                    float *kp = kv->k_cache + (size_t)(sel ? sel[p] : p) * kv_dim + kv_h * HEAD_DIM;
                     float dot = 0.0f;
                     for (int d = 0; d < HEAD_DIM; d++) dot += qh[d] * kp[d];
                     scores[p] = dot * scale;
                 }
-                cpu_softmax(scores, kv->len);
+                cpu_softmax(scores, n_att);
                 float *oh = attn_out + h * HEAD_DIM;
-                for (int p = 0; p < kv->len; p++) {
-                    float *vp = kv->v_cache + p * kv_dim + kv_h * HEAD_DIM;
+                for (int p = 0; p < n_att; p++) {
+                    float *vp = kv->v_cache + (size_t)(sel ? sel[p] : p) * kv_dim + kv_h * HEAD_DIM;
                     for (int d = 0; d < HEAD_DIM; d++) oh[d] += scores[p] * vp[d];
                 }
                 free(scores);
@@ -7344,14 +7353,15 @@ static void fused_layer_forward(
             float scale = 1.0f / sqrtf((float)HEAD_DIM);
             uint32_t hd = HEAD_DIM;
             uint32_t kvd = (uint32_t)kv_dim;
-            uint32_t sl = (uint32_t)kv->len;
+            int picked = g_qsa.ready && g_qsa.n_sel > 0;  // sparse: only the positions in g_qsa.sel
+            uint32_t sl = (uint32_t)(picked ? g_qsa.n_sel : kv->len);
             uint32_t seq_stride = (uint32_t)g_metal->gpu_kv_seq;
             uint32_t hpkv = (uint32_t)heads_per_kv;
 
             // Enc A1: attn_scores_batched
             {
                 id<MTLComputeCommandEncoder> enc = [cmd_fused computeCommandEncoder];
-                [enc setComputePipelineState:g_metal->attn_scores_pipe];
+                [enc setComputePipelineState:picked ? g_qsa.p_scores : g_metal->attn_scores_pipe];
                 [enc setBuffer:g_metal->buf_attn_q          offset:0 atIndex:0];
                 [enc setBuffer:g_metal->buf_kv_k[fa_idx]    offset:0 atIndex:1];
                 [enc setBuffer:g_metal->buf_attn_scores     offset:0 atIndex:2];
@@ -7362,6 +7372,7 @@ static void fused_layer_forward(
                 [enc setBytes:&scale     length:4 atIndex:7];
                 [enc setBytes:&hpkv      length:4 atIndex:8];
                 [enc setBytes:&sl        length:4 atIndex:9];
+                if (picked) [enc setBuffer:g_qsa.sel offset:0 atIndex:10];
                 uint32_t total_tgs = sl * NUM_ATTN_HEADS;
                 [enc dispatchThreadgroups:MTLSizeMake(total_tgs, 1, 1)
                     threadsPerThreadgroup:MTLSizeMake(256, 1, 1)];
@@ -7381,7 +7392,7 @@ static void fused_layer_forward(
             // Enc A3: attn_values_batched
             {
                 id<MTLComputeCommandEncoder> enc = [cmd_fused computeCommandEncoder];
-                [enc setComputePipelineState:g_metal->attn_values_pipe];
+                [enc setComputePipelineState:picked ? g_qsa.p_values : g_metal->attn_values_pipe];
                 [enc setBuffer:g_metal->buf_attn_scores   offset:0 atIndex:0];
                 [enc setBuffer:g_metal->buf_kv_v[fa_idx]  offset:0 atIndex:1];
                 [enc setBuffer:g_metal->buf_attn_out      offset:0 atIndex:2];
@@ -7390,6 +7401,7 @@ static void fused_layer_forward(
                 [enc setBytes:&sl        length:4 atIndex:5];
                 [enc setBytes:&seq_stride length:4 atIndex:6];
                 [enc setBytes:&hpkv      length:4 atIndex:7];
+                if (picked) [enc setBuffer:g_qsa.sel offset:0 atIndex:8];
                 uint32_t total_threads = HEAD_DIM * NUM_ATTN_HEADS;
                 uint32_t tgs = (total_threads + 255) / 256;
                 [enc dispatchThreadgroups:MTLSizeMake(tgs, 1, 1)
@@ -8647,6 +8659,7 @@ static void serve_loop(
     typedef struct {
         float *k_snapshot;
         float *v_snapshot;
+        float *idx_snapshot, *tail_snapshot;  // Qwen4 sparse attention
         int len;
     } KVSnapshot;
     KVSnapshot kv_snapshots[NUM_LAYERS];
@@ -8670,6 +8683,13 @@ static void serve_loop(
             memcpy(kv_snapshots[i].k_snapshot, kv_caches[i]->k_cache, sz);
             memcpy(kv_snapshots[i].v_snapshot, kv_caches[i]->v_cache, sz);
             kv_snapshots[i].len = kv_caches[i]->len;
+            if (g_qsa.ready && qsa_cache(kv_caches[i])) {
+                size_t keys = qsa_keys_bytes(sys_pos), tail = (size_t)g_qsa.dim * sizeof(float);
+                kv_snapshots[i].idx_snapshot = malloc(keys + 1);
+                kv_snapshots[i].tail_snapshot = malloc(tail);
+                memcpy(kv_snapshots[i].idx_snapshot, kv_caches[i]->idx_k, keys);
+                memcpy(kv_snapshots[i].tail_snapshot, kv_caches[i]->idx_tail, tail);
+            }
         }
         if (layer_states[i]) {
             LinearAttnState *s = (LinearAttnState *)layer_states[i];
@@ -8833,6 +8853,10 @@ static void serve_loop(
                         memcpy(kv_caches[i]->k_cache, kv_snapshots[i].k_snapshot, sz);
                         memcpy(kv_caches[i]->v_cache, kv_snapshots[i].v_snapshot, sz);
                         kv_caches[i]->len = kv_snapshots[i].len;
+                        if (kv_snapshots[i].idx_snapshot) {
+                            memcpy(kv_caches[i]->idx_k, kv_snapshots[i].idx_snapshot, qsa_keys_bytes(sys_prompt_len));
+                            memcpy(kv_caches[i]->idx_tail, kv_snapshots[i].tail_snapshot, (size_t)g_qsa.dim * sizeof(float));
+                        }
                         // Also restore GPU KV mirror
                         if (g_metal) {
                             int fa_idx = (i + 1) / FULL_ATTN_INTERVAL - 1;

@@ -13,7 +13,8 @@
 CI:
 
 * `.github/workflows/qwen4-engine-test.yml` — tiny model + transformers logits on Linux, then the Metal engine on a
-  macOS runner, compared position by position.
+  macOS runner, compared position by position: with and without the indexer file, attention on the GPU and on the
+  CPU, and 8,800 tokens against the numpy reference.
 * `.github/workflows/qwen4-convert.yml` — manual: converts `Qwen/Qwen4-35B-A3B` in 7 parallel jobs and uploads to a
   Hugging Face repo (needs the `HF_TOKEN` secret). Re-running skips files already uploaded.
 
@@ -36,7 +37,14 @@ Output format (`config.json` → `flashmoe` section):
 
 * `tokenizer.json`, `tokenizer.bin`, `vocab.bin` — `--parts tokenizer`.
 
-Engine side: `metal_infer/qwen4_hc.inc` (hyper-connection boundaries, n-gram PLE, final mixer) hooked into
-`fused_layer_forward`'s three command buffers; kernels at the end of `metal_infer/shaders.metal`.
+* `qsa_indexer.bin` — `--parts indexer`, 13.9 MB for the real model: the sparse-attention indexer. Past
+  `indexer_budget` (2048) tokens each token attends to the 512 best groups of 4 earlier tokens, plus the unfinished
+  group. One file: u64 header length, JSON header (sizes and tensor offsets from the data start), data at the next
+  multiple of 64. A model without it attends to every token: the same up to 2051 tokens, not what the model was
+  trained for after that.
 
-Skipped: vision tower, MTP head, QSA indexer (exact while the context is ≤ `indexer_budget` = 2048 tokens).
+Engine side: `metal_infer/qwen4_hc.inc` (hyper-connection boundaries, n-gram PLE, final mixer) hooked into
+`fused_layer_forward`'s three command buffers, and `metal_infer/qwen4_qsa.inc` (sparse attention); kernels at the
+end of `metal_infer/shaders.metal`.
+
+Skipped: vision tower, MTP head.

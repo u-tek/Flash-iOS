@@ -77,9 +77,11 @@ typedef struct {
 static HCState g_hc = { .ple_layer = -1, .pending_token = -1 };
 
 static int hc_enabled(void) { return g_hc.enabled; }
+static void qsa_release(void);  // qwen4_qsa.inc
 
 // Drop GPU objects and file descriptors, and zero the state.
 static void hc_release(void) {
+    qsa_release();
     for (int i = 0; i < HC_MAX_NGRAM_HEADS; i++) {
         if (g_hc.ready && g_hc.fds[i] > 0) close(g_hc.fds[i]);
     }

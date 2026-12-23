@@ -23,6 +23,8 @@ N-gram:   ngram/head_XX.bin, one file per hash head, row r at r * 72 bytes:
 
 from __future__ import annotations
 
+import json
+
 import numpy as np
 
 GROUP = 64          # MLX group size
@@ -222,6 +224,38 @@ def layer_plan(i: int, layer_type: str, has_ple: bool):
             plan.append((f"ple.{n}.weight", p + f"ple.{n}", "F32", "plus1"))
         plan.append(("ple.conv1d.weight", p + "ple.conv1d", "F32", "conv2d"))
     return plan
+
+
+# The QSA token indexer (which earlier tokens a full-attention layer looks at once a text is
+# longer than its budget) sits in a file of its own, so a model converted without it only
+# needs this one file added.
+INDEXER_FILE = "qsa_indexer.bin"
+
+
+def indexer_plan(i: int):
+    p, s = f"model.layers.{i}.self_attn.indexer.", "self_attn.indexer."
+    return [
+        (s + "index_qk_proj.weight", p + "qk_proj", "Q8_0", None),
+        (s + "q_layernorm.weight", p + "q_norm", "F32", "plus1"),
+        (s + "k_layernorm.weight", p + "k_norm", "F32", "plus1"),
+    ]
+
+
+def write_indexer(path, meta: dict, tensors: dict, data: bytes):
+    """u64 header length, JSON header (sizes + tensor offsets from the data start), spaces up to a
+    multiple of 64, data."""
+    h = json.dumps({"format": "qwen4-qsa-v1", **meta, "tensors": tensors}).encode()
+    h += b" " * (-(8 + len(h)) % 64)
+    with open(path, "wb") as f:
+        f.write(len(h).to_bytes(8, "little") + h + data)
+
+
+def read_indexer(path):
+    """(header, data as uint8 memmap)"""
+    with open(path, "rb") as f:
+        n = int.from_bytes(f.read(8), "little")
+        h = json.loads(f.read(n))
+    return h, np.memmap(path, dtype=np.uint8, mode="r", offset=8 + n)
 
 
 def global_plan():

@@ -27,7 +27,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from qwen4_ref import Qwen4Ref  # noqa: E402
 
-STATE = ("pos", "kv", "conv", "S", "prev_tokens", "ple_hist")  # what reset() sets
+STATE = ("pos", "kv", "conv", "S", "prev_tokens", "ple_hist", "idx")  # what reset() sets
 
 
 def main():
