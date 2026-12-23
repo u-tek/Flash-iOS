@@ -516,6 +516,14 @@ struct TagPill: View {
     }
 }
 
+/// On a model that takes images.
+struct ImagesMark: View {
+    var body: some View {
+        Image(systemName: "photo").font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.Palette.textSecondary)
+            .accessibilityLabel("Takes images")
+    }
+}
+
 /// An error under a message.
 struct ErrorNotice: View {
     let text: String

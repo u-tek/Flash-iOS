@@ -1,0 +1,30 @@
+name: Voice test
+
+# Voice mode's voice (Phonon through FluidAudio) on a Mac: a reply cut, spoken and trimmed as
+# in the app; how soon it starts, how fast it's made, and the sound to listen to. By hand only.
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: voice-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Speak
+        working-directory: tools/voice-test
+        env:
+          VOICE_WAV: ${{ runner.temp }}/reply.wav
+        run: |
+          set -o pipefail
+          x=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | grep -viE 'beta|release_candidate|_rc' | sort -V | tail -1)
+          if [ -n "$x" ]; then sudo xcode-select -s "$x"; fi
+          swift test -c release 2>&1 | grep -E "error:|VOICE|Test Case|Executed|XCTAssert"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: reply, path: '${{ runner.temp }}/reply.wav', if-no-files-found: ignore }

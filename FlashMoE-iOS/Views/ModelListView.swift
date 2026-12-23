@@ -25,6 +25,8 @@ struct LocalModel: Identifiable {
     var vision: Bool = false
     /// GGUF: the vision file (mmproj), if it reads images.
     var visionFile: String? = nil
+    /// Its engine can show it a picture: MLX vision models, and GGUF ones with their vision file.
+    var takesImages: Bool { (engine == .mlx && vision) || (engine == .gguf && visionFile != nil) }
 
     /// The folder's name: the key for measured speeds.
     var key: String { (path as NSString).lastPathComponent }

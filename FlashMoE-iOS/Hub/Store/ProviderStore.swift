@@ -97,9 +97,18 @@ final class ProviderStore {
     /// Fetch the provider's model list and store it.
     func refreshModels(_ id: UUID) async throws {
         guard var p = provider(id), p.isCloud else { return }
-        let models = try await ModelLister.list(p, apiKey: apiKey(id))
-        p.models = models
+        try await ModelLister.refresh(&p, apiKey: apiKey(id))
         update(p)
+    }
+
+    /// Whether a model takes images: the one place that knows, for every kind.
+    func takesImages(_ ref: ModelRef?) -> Bool {
+        guard let ref, let p = provider(ref.providerId) else { return false }
+        switch p.kind {
+        case .onDevice: return localModels.first { $0.name == ref.model }?.takesImages ?? false
+        case .appleIntelligence: return false   // it's given the words of a chat only
+        case .openAICompatible, .anthropic, .gemini: return p.takesImages(ref.model)
+        }
     }
 
     func refreshLocalModels() async {

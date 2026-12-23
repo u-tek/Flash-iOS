@@ -91,6 +91,7 @@ struct ModelPickerView: View {
                 }
                 .lineLimit(1)
                 Spacer(minLength: 0)
+                if providers.takesImages(ref) { ImagesMark() }
                 if providers.provider(ref.providerId)?.favoriteModels.contains(ref.model) == true {
                     Image(systemName: "star.fill").font(.system(size: 12)).foregroundStyle(Theme.Palette.textTertiary).accessibilityLabel("Starred")
                 }
@@ -164,7 +165,7 @@ struct ModelPickerView: View {
 
     private func starred(_ p: ProviderConfig, _ all: [String]) -> Int { all.filter { isTop(p, $0) }.count }
 
-    /// "About 11 tok/s here, reads images": how a model on the phone runs.
+    /// "About 11 tok/s here": how a model on the phone runs.
     private func phoneLine(_ ref: ModelRef) -> String {
         if providers.provider(ref.providerId)?.kind == .appleIntelligence {
             return AppleIntelligence.unavailableReason ?? "Built in, no download"
@@ -173,6 +174,6 @@ struct ModelPickerView: View {
         let fit = m.fit
         var s = fit.title
         if fit.runs, let t = fit.tokensPerSecond { s = "\(fit.measured ? "" : "About ")\(ModelFit.formatSpeed(t)) tok/s here" }
-        return m.vision ? s + ", reads images" : s
+        return s
     }
 }

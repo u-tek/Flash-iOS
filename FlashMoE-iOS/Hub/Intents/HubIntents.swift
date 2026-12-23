@@ -54,8 +54,7 @@ struct AskAIIntent: AppIntent {
 
     /// Siri reads the dialog: keep it short and without Markdown.
     static func speakable(_ s: String) -> String {
-        var t = s
-        for m in ["**", "__", "`", "#"] { t = t.replacingOccurrences(of: m, with: "") }
+        let t = Speakable.text(s)
         return t.count > 1200 ? String(t.prefix(1200)) + "…" : t
     }
 }

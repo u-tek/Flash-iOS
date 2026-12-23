@@ -203,7 +203,7 @@ private struct ProviderSetupView: View {
         cfg.baseURL = baseURL.trimmingCharacters(in: .whitespaces)
         cfg.needsKey = preset.needsKey
         do {
-            cfg.models = try await ModelLister.list(cfg, apiKey: key.isEmpty ? nil : key)
+            try await ModelLister.refresh(&cfg, apiKey: key.isEmpty ? nil : key)
         } catch {
             self.error = "Couldn't load models: \(error.localizedDescription)"
             return

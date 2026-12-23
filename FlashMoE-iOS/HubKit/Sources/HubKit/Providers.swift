@@ -22,6 +22,8 @@ public struct ProviderConfig: Codable, Hashable, Sendable, Identifiable {
     public var imageModel: String?
     /// Whether the account needs an API key (local servers usually don't).
     public var needsKey: Bool
+    /// Which models take images, where the account's model list says.
+    public var imageInput: [String: Bool]?
 
     public init(id: UUID = UUID(), kind: Kind, name: String, baseURL: String = "", models: [String] = [],
                 favoriteModels: [String] = [], enabled: Bool = true, extraHeaders: [String: String] = [:],
@@ -30,6 +32,9 @@ public struct ProviderConfig: Codable, Hashable, Sendable, Identifiable {
         self.favoriteModels = favoriteModels; self.enabled = enabled; self.extraHeaders = extraHeaders
         self.openAIOptions = openAIOptions; self.imageModel = imageModel; self.needsKey = needsKey
     }
+
+    /// Whether a cloud model takes images.
+    public func takesImages(_ model: String) -> Bool { imageInput?[model] ?? ImageInput.known(model) }
 
     public var isCloud: Bool { kind == .openAICompatible || kind == .anthropic || kind == .gemini }
 
@@ -141,11 +146,14 @@ public enum ModelLister {
         return Array(Set(ids)).sorted()
     }
 
-    public static func list(_ config: ProviderConfig, apiKey: String?, session: URLSession = .shared) async throws -> [String] {
+    /// Puts the account's current models in `config`, and which of them take images.
+    public static func refresh(_ config: inout ProviderConfig, apiKey: String?, session: URLSession = .shared) async throws {
         guard let r = listRequest(config, apiKey: apiKey) else { throw ProviderError("Invalid base URL") }
         let (data, resp) = try await session.data(for: r)
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else { throw ProviderError(status: status, Wire.errorMessage(from: data)) }
-        return parse(data, kind: config.kind)
+        config.models = parse(data, kind: config.kind)
+        let says = ImageInput.parse(data)
+        config.imageInput = says.isEmpty ? nil : says
     }
 }

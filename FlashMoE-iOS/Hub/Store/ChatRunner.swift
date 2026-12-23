@@ -137,7 +137,8 @@ final class ChatRunner {
             return
         }
         let base = conv.messages
-        let (request, agentTools) = Self.request(conv, base, ref, resolved, tools)
+        let sent = resolved.supportsAttachments && !providers.takesImages(ref) ? base.map { $0.withoutCameraPhotos() } : base
+        let (request, agentTools) = Self.request(conv, sent, ref, resolved, tools)
         activeConversation = convId
         status = LocalKVState.status
         let ctx = ToolContext(conversationId: convId)

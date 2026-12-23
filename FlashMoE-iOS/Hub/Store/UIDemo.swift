@@ -52,6 +52,11 @@ enum UIDemo {
     static let device = DeviceSpec(name: "iPhone Duo", chip: "A20 Pro", ramBytes: 12_884_901_888, appMemoryLimitBytes: 9_985_798_963,
                                    bandwidthGBps: 77, freeDiskBytes: 210_000_000_000)
 
+    /// Voice mode's model: one that takes images, or in `voice-text` one that doesn't.
+    static var voiceModel: ModelRef {
+        scene == "voice-text" ? ModelRef(providerId: ProviderStore.onDeviceId, model: localModels[1].name) : ModelRef(providerId: cloud.id, model: cloud.models[0])
+    }
+
     // MARK: scenes
 
     /// The chat whose reply is "in progress" in the loading, reading, thinking and writing scenes.
@@ -149,8 +154,10 @@ enum UIDemo {
         case "report": router.open(.chat(seedReport(store)))
         case "yours": MyStyle.shared.demo(); router.open(.style)
         case "arriving": ModelArrival.shared.demo(27)
+        case "voice": VoicePack.shared.demo(.ready)
+        case "voice-text": VoicePack.shared.demo(.downloading(0.42))
         case "start-colour": Appearance.shared.glowColour = .coral
-        default: break   // home, model, voice, start…: their views
+        default: break   // home, model, start…: their views
         }
     }
 
