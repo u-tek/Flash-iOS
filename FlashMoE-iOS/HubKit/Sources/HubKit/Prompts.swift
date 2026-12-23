@@ -38,7 +38,8 @@ public enum Prompts {
         let lines = uses.compactMap { u in u.needs.allSatisfy(has) ? (short ? u.short : u.long) : nil }
         let start = short ? """
         You can do things with your tools, not only talk. When one fits, use it straight away, without announcing it or asking first: \
-        the app asks the user when that's needed. Otherwise just answer. Never make up a result.
+        the app asks the user when that's needed. Never make up what a tool would tell you. \
+        Talk, writing (poems, letters, ideas) and explanations need no tool: just answer.
         """ : """
         You can do things with your tools, not only talk. When a tool gives a better answer than your memory, or does what the user wants, use it straight away, \
         without announcing it or asking whether you should: the app itself asks the user before anything is sent, deleted or changed outside the chat. \
@@ -56,8 +57,8 @@ public enum Prompts {
     /// A name that ends in "_" stands for every tool that starts with it.
     private static let uses: [Use] = [
         Use(needs: [SiteDesk.toolName],
-            long: "A website, app, game, quiz, dashboard, calculator or anything else that runs in a page: call build_website first, at once, with no questions and no plan. It tells you how to build here, and the user sees the page live. A page's code never goes in your reply.",
-            short: "To make a website, app or game, call build_website at once, with no questions. Never write a page's code in your reply."),
+            long: "A website, app, game, quiz, dashboard, calculator or anything else that runs in a page: call build_website first, at once, with no questions and no plan. It tells you how to build here, and the user sees the page live. The code of what you build never goes in your reply.",
+            short: "To make a website, app or game, call build_website at once, with no questions. Its code never goes in your reply."),
         Use(needs: ["web_search", "fetch_page"],
             long: "News, prices, opening hours, versions, people, anything that may have changed or that you aren't sure of: web_search, then fetch_page on the best one to three results before you answer, because snippets are often wrong. Say where it's from, with the link.",
             short: "News, prices and facts you aren't sure of: web_search, then fetch_page on the best result."),
@@ -86,8 +87,8 @@ public enum Prompts {
             long: "A text or an email: message_draft or email_draft, written the way the user would write it. They look up names themselves, and the user presses Send.",
             short: "A text or an email: message_draft or email_draft. The user presses Send."),
         Use(needs: ["weather"],
-            long: "weather, places_search and directions know where the user is: don't ask for their town.",
-            short: "weather knows where the user is."),
+            long: "Anything that depends on the weather: look with weather first. weather, places_search and directions know where the user is: don't ask for their town.",
+            short: "Weather, rain, whether to take an umbrella or a coat: weather, which knows where the user is."),
         Use(needs: ["browser_"],
             long: "browser_open and the other browser tools work the in-app browser, for pages that need pressing, typing or the user's own sign-in; to only read a page, fetch_page is quicker. Read what each step returns before the next one.",
             short: "browser_open is for pages that need pressing or typing. Read what each step returns before the next one."),
