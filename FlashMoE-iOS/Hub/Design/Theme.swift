@@ -175,6 +175,10 @@ enum Theme {
         static let xxxl: CGFloat = 32
         /// left/right margin of a screen's content
         static let page: CGFloat = 24
+        /// the same for the list down the left of the unfolded Duo
+        static let wideEdge: CGFloat = 44
+        /// from a row's text back to the dot before it
+        static let dot: CGFloat = 15
         /// the ask box's distance from the screen's sides
         static let askBox: CGFloat = 12
         /// gap between messages in a chat (Settings → Appearance → Compact)
@@ -193,6 +197,8 @@ enum Theme {
         static let code = Font.caption.monospaced()
         static let chip = Font.subheadline
         static let title = Font.title3.weight(.semibold)
+        /// a page's name where it stands at the left, large (Chats on the Duo's cover)
+        static let pageTitle = Font.system(size: 26, weight: .semibold)
         /// a question at the top of its answer: quieter than the answer under it
         static let question = Font.body.weight(.medium)
         static let answerTitle = Font.title2.weight(.semibold)
@@ -237,6 +243,12 @@ enum Theme {
         static let iconButton: CGFloat = 44
         /// a row in a glass pane
         static let paneRow: CGFloat = 48
+        /// a row in a short list of choices at the foot of the screen
+        static let choiceRow: CGFloat = 52
+        /// the search field and the round button beside it
+        static let footBar: CGFloat = 54
+        /// the pane of snooze choices beside the list (Duo unfolded)
+        static let sidePane: CGFloat = 380
         static let favicon: CGFloat = 20
         /// the widest a column of text gets (unfolded / iPad)
         static let readableWidth: CGFloat = 720

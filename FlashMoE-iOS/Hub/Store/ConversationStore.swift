@@ -91,6 +91,8 @@ final class ConversationStore {
     private var saveTask: Task<Void, Never>?
     /// chats on the screen (one can be there twice while a page slides over another)
     @ObservationIgnored private var onScreen: [UUID] = []
+    /// false in screenshot mode's list scenes: their chats stay out of the files
+    @ObservationIgnored private var saves = true
 
     private static let encoder: JSONEncoder = {
         let e = JSONEncoder()
@@ -222,6 +224,13 @@ final class ConversationStore {
         try? FileManager.default.removeItem(at: file(id))
     }
 
+    /// Screenshot mode: these chats and nothing else, until the app is started again.
+    func showOnly(_ chats: [Conversation]) {
+        flush()
+        saves = false
+        conversations = chats
+    }
+
     func deleteAll() {
         for c in conversations { try? FileManager.default.removeItem(at: file(c.id)) }
         conversations = []
@@ -242,6 +251,7 @@ final class ConversationStore {
         saveTask = nil
         let ids = pendingSaves
         pendingSaves = []
+        guard saves else { return }
         for id in ids {
             guard let c = conversations.first(where: { $0.id == id }) else { continue }
             // Empty chats aren't worth a file.

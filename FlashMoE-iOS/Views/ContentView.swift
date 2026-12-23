@@ -15,6 +15,7 @@ struct ContentView: View {
     @State private var islandOpen = false
     /// the chat list beside the page (Duo unfolded)
     @AppStorage("hub.sideChats") private var sideOpen = true
+    @State private var inbox = InboxState()
     @State private var width = UIScreen.main.bounds.width
     /// the Duo folded: its cover keeps the clock and the buttons in a column on the right
     @State private var cover = false
@@ -60,7 +61,7 @@ struct ContentView: View {
             && stage.model(for: router.path.last).sources.isEmpty   // an answer with sources gets the room, list or not
         return HStack(spacing: 0) {
             if showsSide {
-                SideChats()
+                SideChats(list: inbox)
                     .overlay { dim }
                     .offset(x: start.phase == .showing ? -Theme.Size.sideList : 0)   // slides in after the opening
                     .transition(.move(edge: .leading).combined(with: .opacity))
@@ -76,12 +77,24 @@ struct ContentView: View {
         .animation(Theme.Motion.page, value: showsSide)
         .animation(Theme.Motion.page, value: start.phase == .showing)
         .background { if wide { Theme.Palette.background.ignoresSafeArea() } }
+        .overlay { if showsSide { SnoozeOver(list: inbox) } }
         .modifier(UnfoldedScale(on: wide))   // big screen, bigger type
+        .task(id: wide && roomForSide && router.path.last == .library) { await listBesideHome() }
         .overlay { IslandStatus(onOpen: { islandOpen = $0 }, enabled: !wide) }
         .overlay { CoverStatus(enabled: !wide) }
         .statusBarHidden(islandOpen)
         .tint(Theme.Palette.accent)
         .background(WideScreenTraits())
+    }
+
+    /// Unfolded with the Chats page open: it's the list down the left there, with Home beside
+    /// it. After the screen's own change, which mustn't meet a new page.
+    private func listBesideHome() async {
+        guard wide, roomForSide, router.path.last == .library else { return }
+        try? await Task.sleep(for: .milliseconds(600))
+        guard !Task.isCancelled, wide, roomForSide, router.path.last == .library else { return }
+        sideOpen = true
+        if let id = UIDemo.besideList { router.open(.chat(id)) } else { router.home() }
     }
 
     /// iPhone Duo unfolded: the rail on the screen's right edge, part of the bezel.

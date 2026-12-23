@@ -51,9 +51,20 @@ struct ChatsNow {
     func note(_ c: Conversation, at now: Date) -> String? {
         if let d = UIDemo.rows[c.id] { return d.note }
         if !c.waiting.isEmpty { return "\(c.waiting.count) waiting" }
-        if runner.activeConversation == c.id { return c.messages.last { $0.role == .user }.flatMap { Inbox.elapsed(since: $0.createdAt, now: now) } }
+        if runner.activeConversation == c.id {
+            guard runner.approvalRequest == nil else { return nil }
+            return c.messages.last { $0.role == .user }.flatMap { Inbox.elapsed(since: $0.createdAt, now: now) }
+        }
         if let j = jobs[c.id], j.running { return Inbox.elapsed(since: j.started, now: now) }
         return nil
+    }
+
+    /// Coding agents on your PC that a chat started: asked how they're doing while the list shows.
+    static func checkJobs() async {
+        while !Task.isCancelled {
+            for j in PCJobStore.shared.jobs where j.running && j.chat != nil { _ = try? await PCJobStore.shared.refresh(j.id) }
+            try? await Task.sleep(for: .seconds(20))
+        }
     }
 
     /// The dot on the way to Chats: something came in, or needs you.

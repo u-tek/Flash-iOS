@@ -74,6 +74,7 @@ enum UIDemo {
 
     /// Opens the screen CI asked for.
     @MainActor static func open(_ scene: String, _ router: AppRouter, _ store: ConversationStore) {
+        if inboxScenes.contains(scene) { store.showOnly(inboxChats()); router.open(.library); return }
         switch scene {
         case "thread":
             if let id = router.demoChat { router.open(.chat(id)) }
