@@ -288,8 +288,8 @@ enum HuggingFace {
                 let spec = ModelSpec(runtime: .gguf, totalParams: total, activeParams: named.active,
                                      weightBytes: size + (mmproj?.sizeBytes ?? 0), bitsPerWeight: bits, attention: layout)
                 variants.append(Variant(title: label + (mmproj != nil ? " · reads images" : ""), entry: entry, spec: spec))
-                // a big vision file can be what stops a model fitting: offer it without
-                if let mm = mmproj, mm.sizeBytes > 1_000_000_000 {
+                // the vision file can be what stops a big model fitting: offer it without
+                if let mm = mmproj, mm.sizeBytes > 1_000_000_000 || size > 6_000_000_000 {
                     let text = CatalogEntry(id: entryID(repo, label + "-text"), displayName: "\(short) · \(label)", repoId: repo,
                                             description: "GGUF \(label) from \(repo), text only.",
                                             totalSizeBytes: size, quantization: label, expertLayers: 0, files: parts,
@@ -300,6 +300,9 @@ enum HuggingFace {
                 }
             }
             variants.sort { $0.entry.totalSizeBytes < $1.entry.totalSizeBytes }
+            // the same type twice (once with a draft head built in): the smaller one is the plain model
+            var seen = Set<String>()
+            variants = variants.filter { seen.insert($0.entry.id).inserted }
         }
 
         // MLX: config.json + safetensors, if the engine knows the architecture

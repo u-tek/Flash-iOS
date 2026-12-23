@@ -26,6 +26,8 @@ struct SuggestedModel: Identifiable {
     let weightBytes: UInt64
     var bits = 4.5
     var vision = false
+    /// The repo has a vision file, but with it the model wouldn't fit.
+    var textOnly = false
     var tools = true
     var attention: AttentionLayout? = nil
     var id: String { repo }
@@ -36,13 +38,14 @@ struct SuggestedModel: Identifiable {
     }
 
     /// Its download's id, before the repo has been looked up.
-    var entryId: String { HuggingFace.entryID(repo, quant) }
+    var entryId: String { HuggingFace.entryID(repo, textOnly ? quant.map { $0 + "-text" } : quant) }
 
     /// The one to download, of what the repo offers.
     func pick(_ all: [HuggingFace.Variant]) -> HuggingFace.Variant? {
         let mine = all.filter { $0.entry.engine == runtime }
         guard let quant else { return mine.first }
-        return mine.first { $0.entry.quantization == quant }
+        let same = mine.filter { $0.entry.quantization == quant }
+        return same.first { ($0.entry.vision == true) == vision } ?? same.first
     }
 }
 
