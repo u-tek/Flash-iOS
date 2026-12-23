@@ -42,7 +42,7 @@ struct TonightView: View {
         .listStyle(.plain)
         .softTop()
         .readableWidth()
-        .safeAreaInset(edge: .bottom) { footer }
+        .pageFoot { footer }
         .screenBackground()
         .navigationTitle("Tonight")
         .navigationBarTitleDisplayMode(.inline)

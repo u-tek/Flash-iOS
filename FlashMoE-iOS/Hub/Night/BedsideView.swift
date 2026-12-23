@@ -181,13 +181,14 @@ struct BedsideView: View {
 
     private func button(_ title: String, main: Bool, _ run: @escaping () -> Void) -> some View {
         Button(action: run) {
-            Text(title).font(.system(size: 18, weight: .semibold)).lineLimit(1)
+            Text(title).font(.system(size: 18, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7)
                 .foregroundStyle(main ? .black : .white)
-                .padding(.horizontal, Theme.Space.xxl).frame(height: 52)
+                .padding(.horizontal, Theme.Space.xl + 4).frame(height: 52)
                 .background(.white.opacity(main ? 0.96 : 0.12), in: Capsule())
                 .contentShape(Capsule())
         }
         .buttonStyle(.press)
+        .layoutPriority(main ? 1 : 0)
     }
 
     // MARK: the light

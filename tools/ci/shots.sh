@@ -42,12 +42,16 @@ for scene in "$@"; do
   for _ in $(seq 1 40); do grep -qs "^open: $scene\$" "$notes" && break; sleep 0.5; done
   sleep 6
   out="shots/ui-$scene$suffix.png"
-  if [ "$role" = wide ]; then
-    # the Duo's screen that's on: its cover (it can't be unfolded from the command line)
-    lim 30 xcrun simctl io "$udid" screenshot --display=1 "$out" > /dev/null 2>&1 || lim 30 xcrun simctl io "$udid" screenshot "$out" > /dev/null 2>&1
-  else
-    lim 30 xcrun simctl io "$udid" screenshot "$out" > /dev/null 2>&1
-  fi
+  for try in 1 2 3 4; do   # the simulator sometimes refuses a picture and takes the next one
+    if [ "$role" = wide ]; then
+      # the Duo's screen that's on: its cover (it can't be unfolded from the command line)
+      lim 30 xcrun simctl io "$udid" screenshot --display=1 "$out" > /dev/null 2>&1 || lim 30 xcrun simctl io "$udid" screenshot "$out" > /dev/null 2>&1
+    else
+      lim 30 xcrun simctl io "$udid" screenshot "$out" > /dev/null 2>&1
+    fi
+    [ -s "$out" ] && break
+    echo "::warning::no picture of $scene (try $try)"; sleep 5
+  done
   # how busy the app is while nothing is happening (its process is one of the Mac's own)
   cpu=$(lim 20 top -l 2 -s 2 -pid "$pid" -stats cpu 2>/dev/null | tail -1 | tr -d ' ')
   if [ -s "$out" ]; then echo "captured $scene, cpu ${cpu:-?}%"; else echo "::error::no picture of $scene, cpu ${cpu:-?}%"; bad=1; fi

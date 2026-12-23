@@ -86,6 +86,7 @@ struct HubChatView: View {
                 ModelTitle(label: modelLabel, color: light == .rest ? Theme.Glows.ready.a : light.glow(rest: Theme.Glows.ready).a) {
                     showModelPicker = true
                 }
+                .padding(.trailing, ask.column)   // over the text, not over the sources beside it
             }
             .sharedBackgroundVisibility(.hidden)   // the pill has its own glass
             if !isActive, let r = msgs.last(where: { $0.research != nil }) {

@@ -131,6 +131,7 @@ private struct SourceWeb: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
+        config.defaultWebpagePreferences.preferredContentMode = .mobile   // the column is as narrow as a phone
         config.setURLSchemeHandler(ZimSchemeHandler(), forURLScheme: "zim")
         let web = WKWebView(frame: .zero, configuration: config)
         web.navigationDelegate = context.coordinator

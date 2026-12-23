@@ -50,7 +50,7 @@ struct StyleView: View {
             .readableWidth()
         }
         .softTop()
-        .safeAreaInset(edge: .bottom) { footer }
+        .pageFoot { footer }
         .screenBackground()
         .navigationTitle("Your model")
         .navigationBarTitleDisplayMode(.inline)

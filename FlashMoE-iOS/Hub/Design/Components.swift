@@ -77,9 +77,22 @@ extension View {
             .alignmentGuide(.listRowSeparatorTrailing) { $0[.trailing] }   // the line ends where the text does
     }
 
+    /// The main button of a page at its foot, as far from the edge as the ask box is.
+    func pageFoot<Foot: View>(@ViewBuilder _ foot: () -> Foot) -> some View { modifier(PageFoot(foot: foot())) }
+
     /// Keeps text a comfortable width on wide screens (unfolded, iPad).
     func readableWidth(_ width: CGFloat = Theme.Size.readableWidth) -> some View {
         self.frame(maxWidth: width).frame(maxWidth: .infinity)
+    }
+}
+
+private struct PageFoot<Foot: View>: ViewModifier {
+    let foot: Foot
+    @State private var edge: CGFloat = 34
+    func body(content: Content) -> some View {
+        content
+            .safeAreaInset(edge: .bottom) { foot.padding(.bottom, AskBar.gap(under: edge)) }
+            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { edge = $0 }
     }
 }
 
