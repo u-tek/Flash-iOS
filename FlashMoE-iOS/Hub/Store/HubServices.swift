@@ -126,6 +126,7 @@ enum AppPage: Hashable {
     case browser
     case files
     case settings
+    case models
     case diagnostics
     case spending
     case comfy

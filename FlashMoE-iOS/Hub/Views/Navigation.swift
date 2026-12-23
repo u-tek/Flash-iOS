@@ -48,6 +48,8 @@ struct PageView: View {
             LibraryView(onOpenChat: { router.push(.chat($0)) }, standalone: false)
         case .settings:
             SettingsView(standalone: false)
+        case .models:
+            ModelListView()
         case .diagnostics:
             DiagnosticsView()
         case .spending:
@@ -200,6 +202,7 @@ struct ModelTitle: View {
         if let known = known[name] { return known }
         var s = name.components(separatedBy: " · ").first ?? name
         if let slash = s.lastIndex(of: "/") { s = String(s[s.index(after: slash)...]) }
+        if let known = known[s] { return known }
         for suffix in ["-GGUF", "-gguf", "_GGUF", ".gguf", "-MLX", "-mlx", "-4bit", "-8bit"] where s.hasSuffix(suffix) {
             s.removeLast(suffix.count)
         }
@@ -209,7 +212,7 @@ struct ModelTitle: View {
     /// The models the app offers, by the name of their folder or repository.
     private static let known: [String: String] = {
         var names = Dictionary(ModelCatalog.models.map { ($0.id, $0.displayName.replacingOccurrences(of: "-A3B", with: "")) }, uniquingKeysWith: { a, _ in a })
-        for m in SuggestedModels.all where m.runtime == .mlx { names[m.repo.components(separatedBy: "/").last ?? m.repo] = m.title }
+        for m in SuggestedModels.all { names[m.repo.components(separatedBy: "/").last ?? m.repo] = m.title }
         return names
     }()
 }

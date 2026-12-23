@@ -113,6 +113,7 @@ enum UIDemo {
             LocalDiffusion.shared.demo(step: 5, of: 8, picture(1))
         case "browser": router.open(.browser)
         case "settings": router.open(.settings)
+        case "models": router.open(.models)
         case "diagnostics": DiagnosticsCenter.shared.seedDemoBenchmarks(); router.open(.diagnostics)
         case "spending": SpendLedger.shared.seedDemo(); router.open(.spending)
         case "menu": router.menuOpen = true

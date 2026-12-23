@@ -195,7 +195,8 @@ enum HuggingFace {
         var problem: String?
     }
 
-    private static func entryID(_ repo: String, _ suffix: String? = nil) -> String {
+    /// A download's id in the catalogue: the repo, and which GGUF of it.
+    static func entryID(_ repo: String, _ suffix: String? = nil) -> String {
         "hf-" + repo.replacingOccurrences(of: "/", with: "--") + (suffix.map { "--" + $0.replacingOccurrences(of: "/", with: "-") } ?? "")
     }
 
@@ -252,7 +253,9 @@ enum HuggingFace {
 
         // GGUF: one variant per quant; split files ("-00001-of-00003") download together
         let ggufs = all.filter { $0.filename.lowercased().hasSuffix(".gguf") }
-        let models = ggufs.filter { !$0.filename.lowercased().contains("mmproj") && !$0.filename.lowercased().contains("imatrix") }
+        let models = ggufs.filter {
+            !$0.filename.lowercased().contains("mmproj") && !$0.filename.lowercased().contains("imatrix") && ModelFit.runsAlone(gguf: $0.filename)
+        }
         // the vision file (mmproj) that lets the model read photos: the smallest one
         let mmproj = ggufs.filter { $0.filename.lowercased().contains("mmproj") }.min { $0.sizeBytes < $1.sizeBytes }
         if !models.isEmpty {

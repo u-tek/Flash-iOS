@@ -1,47 +1,79 @@
 /*
- * SuggestedModels.swift — a short list of on-device models to start with, shown
- * at the top of the Hugging Face screen. Each family here (Qwen3.5 dense, Gemma 4,
- * Qwen3.5 GGUF) runs through the same engines in CI on a real model
- * (.github/workflows/local-engines-test.yml), so these are known to load and
- * answer, not just guessed from tags. Edit the list here; the screen follows.
+ * SuggestedModels.swift — the short list of recommended on-device models: one for each
+ * job, shown on the Models and Hugging Face screens and offered on first launch.
+ * Edit the list here; the screens follow.
+ *
+ * Every pick answers, follows up and calls a tool through the app's own engines on a Mac
+ * in CI, from the very file named here (tools/ci/test_picks.sh; keep the list in
+ * .github/workflows/local-engines-test.yml the same). The big one is the app's own
+ * Flash-MoE model, tested by qwen4-engine-test.yml.
  */
 
 import Foundation
 import HubKit
 
 struct SuggestedModel: Identifiable {
+    /// What it's for: "Super quick"
+    let role: String
     let repo: String
     let title: String
-    let note: String
     let runtime: ModelRuntime
+    /// GGUF: which of the repo's files, by its quant ("Q2_0").
+    var quant: String? = nil
     let params: Double
+    var activeParams: Double? = nil
+    /// The whole download.
     let weightBytes: UInt64
+    var bits = 4.5
     var vision = false
-    var tools = false
+    var tools = true
     var attention: AttentionLayout? = nil
     var id: String { repo }
 
     var spec: ModelSpec {
-        ModelSpec(runtime: runtime, totalParams: params, weightBytes: weightBytes, bitsPerWeight: 4.5, attention: attention)
+        ModelSpec(runtime: runtime, totalParams: params, activeParams: activeParams, weightBytes: weightBytes,
+                  bitsPerWeight: bits, attention: attention)
+    }
+
+    /// Its download's id, before the repo has been looked up.
+    var entryId: String { HuggingFace.entryID(repo, quant) }
+
+    /// The one to download, of what the repo offers.
+    func pick(_ all: [HuggingFace.Variant]) -> HuggingFace.Variant? {
+        let mine = all.filter { $0.entry.engine == runtime }
+        guard let quant else { return mine.first }
+        return mine.first { $0.entry.quantization == quant }
     }
 }
 
 enum SuggestedModels {
     static let all: [SuggestedModel] = [
-        SuggestedModel(repo: "mlx-community/Qwen3.5-4B-4bit", title: "Qwen3.5 4B",
-                       note: "The everyday pick: quick, reads photos, uses tools.",
-                       runtime: .mlx, params: 4.0e9, weightBytes: 3_030_000_000, vision: true, tools: true),
-        SuggestedModel(repo: "mlx-community/Qwen3.5-9B-4bit", title: "Qwen3.5 9B",
-                       note: "Noticeably smarter, slower. Reads photos, uses tools.",
-                       runtime: .mlx, params: 9.0e9, weightBytes: 5_950_000_000, vision: true, tools: true),
-        SuggestedModel(repo: "mlx-community/gemma-4-e4b-it-4bit", title: "Gemma 4 E4B",
-                       note: "Google's phone-sized model. Good writing, reads photos.",
-                       runtime: .mlx, params: 8.0e9, weightBytes: 5_150_000_000, vision: true),
-        SuggestedModel(repo: "mlx-community/Qwen3.5-2B-4bit", title: "Qwen3.5 2B",
-                       note: "Fastest useful model: short answers, photos, tools.",
-                       runtime: .mlx, params: 2.0e9, weightBytes: 1_720_000_000, vision: true, tools: true),
-        SuggestedModel(repo: "unsloth/Qwen3.5-4B-GGUF", title: "Qwen3.5 4B (GGUF)",
-                       note: "The llama.cpp build of the 4B, for comparison. Reads photos.",
-                       runtime: .gguf, params: 4.0e9, weightBytes: 3_410_000_000, vision: true),
+        SuggestedModel(role: "Quick", repo: "prism-ml/Ternary-Bonsai-2-9B-gguf", title: "Bonsai 2 9B",
+                       runtime: .gguf, quant: "Q2_0", params: 9.0e9, weightBytes: 3_180_000_000, bits: 2.3, vision: true,
+                       attention: AttentionLayout(fullLayers: 8, kvHeads: 4, headDim: 256, stateBytes: 50_000_000)),
+        SuggestedModel(role: "Super quick", repo: "LiquidAI/LFM3-1.7B-MLX-4bit", title: "LFM3 1.7B",
+                       runtime: .mlx, params: 1.73e9, weightBytes: 970_000_000,
+                       attention: AttentionLayout(fullLayers: 6, windowLayers: 5, window: 256, kvHeads: 4, headDim: 128)),
+        SuggestedModel(role: "Small", repo: "mlx-community/Qwen3.5-0.8B-4bit", title: "Qwen3.5 0.8B",
+                       runtime: .mlx, params: 0.85e9, weightBytes: 630_000_000, vision: true,
+                       attention: AttentionLayout(fullLayers: 6, kvHeads: 2, headDim: 256, stateBytes: 19_000_000)),
+        SuggestedModel(role: "Heavy", repo: "bartowski/MiniCPM5-15B-A2.5B-GGUF", title: "MiniCPM5 15B",
+                       runtime: .gguf, quant: "IQ3_XXS", params: 15.0e9, activeParams: 2.5e9, weightBytes: 6_850_000_000, bits: 3.65,
+                       attention: AttentionLayout(fullLayers: 28, kvHeads: 2, headDim: 128)),
+        SuggestedModel(role: "Photos", repo: "mlx-community/Qwen3.5-4B-4bit", title: "Qwen3.5 4B",
+                       runtime: .mlx, params: 4.5e9, weightBytes: 3_030_000_000, vision: true,
+                       attention: AttentionLayout(fullLayers: 8, kvHeads: 2, headDim: 256, stateBytes: 50_000_000)),
     ]
+
+    /// What first launch offers.
+    static var first: SuggestedModel { all[0] }
+
+    /// The app's own big model: its experts stay in storage.
+    static var biggest: CatalogEntry? { ModelCatalog.models.first { $0.repoId == ModelCatalog.qwen4RepoId } }
+
+    static func spec(_ e: CatalogEntry) -> ModelSpec {
+        let named = ModelFit.params(fromName: e.displayName)
+        return ModelSpec(runtime: .flashMoE, totalParams: named.total, activeParams: named.active, weightBytes: e.totalSizeBytes,
+                         residentBytes: e.files.first { $0.filename == "model_weights.bin" }?.sizeBytes, contextTokens: 8192)
+    }
 }

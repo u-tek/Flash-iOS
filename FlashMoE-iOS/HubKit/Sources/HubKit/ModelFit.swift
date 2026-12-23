@@ -125,7 +125,7 @@ public struct AttentionLayout: Sendable, Equatable {
         var full = layers, windowed = 0, linear = 0
         if let types = c["layer_types"]?.arrayValue?.compactMap(\.stringValue), types.count == layers {
             windowed = window > 0 ? types.filter { $0.contains("sliding") || $0.contains("local") }.count : 0
-            linear = types.filter { $0.contains("linear") }.count
+            linear = types.filter { $0.contains("linear") || $0.contains("conv") }.count   // no KV cache of their own
             full = layers - windowed - linear
         }
         let linearHeads = c["linear_num_value_heads"]?.intValue ?? 32
@@ -318,6 +318,14 @@ public enum ModelFit {
         "IQ2_M": 2.7, "IQ2_S": 2.5, "IQ2_XS": 2.3, "IQ2_XXS": 2.1, "IQ1_M": 1.8, "IQ1_S": 1.6,
         "TQ1_0": 1.7, "TQ2_0": 2.1, "MXFP4": 4.25,
     ]
+
+    /// Whether llama.cpp can run this GGUF as a model of its own: not a draft model that only
+    /// speeds up another one, nor PrismML's packed types, which need their own build.
+    public static func runsAlone(gguf fileName: String) -> Bool {
+        let n = ((fileName as NSString).lastPathComponent as NSString).deletingPathExtension.lowercased()
+        if n.hasPrefix("mtp-") || n.hasPrefix("draft") { return false }
+        return n.range(of: "(^|[-_.])(dflash|dspark|eagle)\\d*([-_.]|$)|(^|[-_.])ptq\\d_\\d|(^|[-_.])pq\\d_\\d", options: .regularExpression) == nil
+    }
 
     /// The quant type in a GGUF file name: "Qwen3-8B-Q4_K_M.gguf" → "Q4_K_M".
     public static func ggufQuant(_ fileName: String) -> String? {

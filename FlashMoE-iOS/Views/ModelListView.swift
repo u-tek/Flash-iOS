@@ -100,9 +100,11 @@ struct ModelListView: View {
                 }
             }
 
+            RecommendedModels(onAdded: { catalog = ModelCatalog.all })
+
             // Download section
             Section {
-                ForEach(catalog) { entry in
+                ForEach(catalog.filter(listed)) { entry in
                     let hasActiveDownload = downloadManager.activeDownload?.catalogId == entry.id
                         && downloadManager.activeDownload?.status != .complete
                     ModelDownloadRow(
@@ -183,6 +185,13 @@ struct ModelListView: View {
                 scanForModels()
             }
         }
+    }
+
+    /// The recommended ones are above; here only while they're coming down, to pause or stop them.
+    private func listed(_ e: CatalogEntry) -> Bool {
+        guard e.id == SuggestedModels.biggest?.id || SuggestedModels.all.contains(where: { $0.entryId == e.id }) else { return true }
+        if downloadManager.isQueued(e.id) { return true }
+        return downloadManager.activeDownload.map { $0.catalogId == e.id && $0.status != .complete } ?? false
     }
 
     /// Ask once per catalog model whether it can be downloaded, so a model that isn't

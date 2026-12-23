@@ -339,7 +339,8 @@ struct StartView: View {
     private var options: [Option] {
         let here = UIDemo.isOn ? [] : providers.localModels
         var out: [Option] = []
-        if let s = SuggestedModels.all.first {
+        do {
+            let s = SuggestedModels.first
             if let m = here.first(where: { $0.repo == s.repo }) {
                 out.append(Option(id: s.id, name: s.title, source: .ready(ModelRef(providerId: ProviderStore.onDeviceId, model: m.name))))
             } else {
@@ -411,7 +412,7 @@ struct StartView: View {
             defer { busy = false }
             do {
                 let found = try await HuggingFace.options(s.repo)
-                guard let v = found.variants.first(where: { $0.entry.engine == s.runtime }) ?? found.variants.first else {
+                guard let v = s.pick(found.variants) else {
                     problem = found.problem ?? "Couldn’t find \(s.title)"
                     return
                 }

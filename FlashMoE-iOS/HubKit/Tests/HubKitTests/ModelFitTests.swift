@@ -30,6 +30,31 @@ final class ModelFitTests: XCTestCase {
         XCTAssertNil(ModelFit.bits(name: "Qwen/Qwen3-8B"))
     }
 
+    /// Files llama.cpp can't run as a model aren't offered: draft models and PrismML's own types.
+    func testRunsAlone() {
+        for f in ["Ternary-Bonsai-2-9B-Q2_0.gguf", "MiniCPM5-15B-A2.5B-IQ3_XXS.gguf", "Qwen3-8B-UD-Q4_K_XL.gguf",
+                  "gemma-4-E4B-it-Q4_0.gguf", "Q8_0/Qwen3-30B-A3B-Q8_0-00001-of-00002.gguf", "bitnet-b1.58-2B-TQ1_0.gguf",
+                  "Ternary-Bonsai-2.5-27B-Q2_0-mtp.gguf"] {
+            XCTAssertTrue(ModelFit.runsAlone(gguf: f), f)
+        }
+        for f in ["Ternary-Bonsai-2-9B-PQ2_0.gguf", "Ternary-Bonsai-2-9B-PTQ1_0.gguf", "Ternary-Bonsai-2-9B-PQ2_0-MTP-Q8_0.gguf",
+                  "Ternary-Bonsai-2-9B-DFlash2-Q8_0.gguf", "dflash-NVIDIA-Nemotron-3.5-Bolt-E4B-Q8_0.gguf",
+                  "mtp-gemma-4-E4B-it-BF16.gguf", "LFM3-1.7B-DSpark-Q8_0.gguf"] {
+            XCTAssertFalse(ModelFit.runsAlone(gguf: f), f)
+        }
+        XCTAssertEqual(ModelFit.ggufQuant("Ternary-Bonsai-2-9B-Q2_0.gguf"), "Q2_0")
+        XCTAssertEqual(ModelFit.ggufQuant("MiniCPM5-15B-A2.5B-IQ3_XXS.gguf"), "IQ3_XXS")
+    }
+
+    /// LFM3's convolution layers keep no KV cache.
+    func testConvolutionLayers() throws {
+        let types = Array(repeating: "\"conv\"", count: 13) + Array(repeating: "\"sliding_attention\"", count: 5) + Array(repeating: "\"full_attention\"", count: 6)
+        let json = "{\"num_hidden_layers\":24,\"num_attention_heads\":16,\"num_key_value_heads\":4,\"head_dim\":128,\"sliding_window\":256,\"layer_types\":[\(types.joined(separator: ","))]}"
+        let a = try XCTUnwrap(AttentionLayout(config: try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))))
+        XCTAssertEqual(a.fullLayers, 6)
+        XCTAssertEqual(a.windowLayers, 5)
+    }
+
     func testGGUFQuant() {
         XCTAssertEqual(ModelFit.ggufQuant("Qwen3-8B-Q4_K_M.gguf"), "Q4_K_M")
         XCTAssertEqual(ModelFit.ggufQuant("gemma-3-4b-it-IQ4_XS.gguf"), "IQ4_XS")
