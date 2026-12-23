@@ -1,47 +1,44 @@
 /*
- * Speech.swift — read replies aloud: the natural voice when one is set up
- * (Settings → Voice), otherwise the best installed iPhone voice.
+ * Speech.swift — read replies aloud, with the voice from Settings → Voice.
  */
 
 import AVFoundation
+import HubKit
 
 @MainActor
-final class Speech: NSObject {
+final class Speech {
     static let shared = Speech()
-    private let synth = AVSpeechSynthesizer()
-    private let cloud = CloudSpeaker()
+    private let player = VoicePlayer()
 
+    private init() {
+        player.onIdle = { [weak self] in self?.rest() }
+    }
+
+    /// Reads a reply; again while it's reading stops it.
     func speak(_ text: String) {
-        if synth.isSpeaking || cloud.isSpeaking { stop(); return }
-        // Strip the most common markdown so it isn't read out.
-        var t = text
-        for s in ["**", "__", "`", "#"] { t = t.replacingOccurrences(of: s, with: "") }
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
-        try? AVAudioSession.sharedInstance().setActive(true)
-        if let c = NaturalVoice.current() {
-            for chunk in Self.chunks(t) { cloud.enqueue(chunk, c) }
+        if player.isSpeaking { stop(); return }
+        var cutter = SpeechCutter()
+        let pieces = cutter.take(text, final: true)
+        guard !pieces.isEmpty else { return }
+        VoicePack.shared.warmUp()
+        do {
+            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
+            try AVAudioSession.sharedInstance().setActive(true)
+            try player.start()
+        } catch {
+            DiagnosticsCenter.shared.recordError("voice", error.localizedDescription)
             return
         }
-        let u = AVSpeechUtterance(string: t)
-        u.voice = VoiceSession.voice
-        synth.speak(u)
+        for p in pieces { player.say(p) }
     }
 
     func stop() {
-        synth.stopSpeaking(at: .immediate)
-        cloud.stop()
+        player.stop()
+        rest()
     }
 
-    /// Pieces of about `size` characters, cut after sentences, so speech starts quickly.
-    static func chunks(_ text: String, size: Int = 500) -> [String] {
-        var out: [String] = []
-        var current = ""
-        text.enumerateSubstrings(in: text.startIndex..., options: .bySentences) { s, _, _, _ in
-            guard let s else { return }
-            if current.count + s.count > size, !current.isEmpty { out.append(current); current = "" }
-            current += s
-        }
-        if !current.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { out.append(current) }
-        return out
+    private func rest() {
+        player.shutDown()
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 }

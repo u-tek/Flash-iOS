@@ -213,7 +213,7 @@ final class LocalModelProvider: ChatProvider, @unchecked Sendable {
         var out: [LocalMessage] = []
         let room = ContextChoice.documentRoom(contextTokens, tools: !request.tools.isEmpty)
         if let s = request.system, !s.isEmpty { out.append(LocalMessage(role: "system", content: s)) }
-        let readsImages = (model.engine == .mlx && model.vision) || (model.engine == .gguf && model.visionFile != nil)
+        let readsImages = model.takesImages
         for (i, m) in request.messages.enumerated() {
             switch m.role {
             case .user:

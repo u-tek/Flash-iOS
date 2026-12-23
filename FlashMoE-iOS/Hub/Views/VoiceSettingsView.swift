@@ -1,7 +1,7 @@
 /*
- * VoiceSettingsView.swift — Settings → Voice: the iPhone's own voices, Kokoro on
- * the phone, or a natural voice through the user's OpenAI key. Styling comes from
- * Theme / Components.
+ * VoiceSettingsView.swift — Settings → Voice: who speaks in voice mode and Read aloud.
+ * Phonon or Kokoro on the phone, the iPhone's own voices, or OpenAI's with the user's key.
+ * Styling comes from Theme / Components.
  */
 
 import SwiftUI
@@ -10,22 +10,22 @@ import HubKit
 
 struct VoiceSettingsView: View {
     @Environment(ProviderStore.self) private var providers
-    @AppStorage(NaturalVoice.sourceKey) private var source = "system"
+    @AppStorage(NaturalVoice.sourceKey) private var source = NaturalVoice.defaultSource
     @AppStorage(NaturalVoice.voiceKey) private var voice = NaturalVoice.voices[0]
     @AppStorage(NaturalVoice.kokoroVoiceKey) private var kokoroVoice = KokoroVoice.voices[0].id
-    @State private var sample = CloudSpeaker()
+    @AppStorage(NaturalVoice.phononVoiceKey) private var phononVoice = PhononVoice.voices[0].id
+    @State private var pack = VoicePack.shared
     @State private var sampleError: String?
-    @State private var kokoroState: KokoroState = .unknown
-
-    enum KokoroState { case unknown, loading, ready }
+    @State private var kokoroLoading = false
 
     var body: some View {
         let accounts = NaturalVoice.candidates(providers)
         Form {
             Section {
                 Picker("Speak with", selection: $source) {
-                    Text("iPhone").tag("system")
+                    Text("Phonon").tag(NaturalVoice.phononSource)
                     Text("Kokoro").tag(NaturalVoice.kokoroSource)
+                    Text("iPhone").tag(NaturalVoice.systemSource)
                     ForEach(accounts) { p in
                         Text("\(p.name), about 1.5¢ a minute").tag(p.id.uuidString)
                     }
@@ -34,61 +34,68 @@ struct VoiceSettingsView: View {
                 .labelsHidden()
             } header: { Text("Voice mode and Read aloud") }
 
-            if source == NaturalVoice.kokoroSource {
-                Section {
+            Section {
+                switch source {
+                case NaturalVoice.phononSource:
+                    Picker("Voice", selection: $phononVoice) {
+                        ForEach(PhononVoice.voices) { Text($0.name).tag($0.id) }
+                    }
+                    phononRow
+                case NaturalVoice.kokoroSource:
                     Picker("Voice", selection: $kokoroVoice) {
                         ForEach(KokoroVoice.voices) { Text($0.name).tag($0.id) }
                     }
-                    Button("Play a sample", systemImage: "play.circle") { playSample() }
-                        .disabled(kokoroState == .loading)
-                    switch kokoroState {
-                    case .loading: ProgressRow(text: "Getting the voice ready")
-                    case .ready, .unknown: EmptyView()
-                    }
-                    if let sampleError { ErrorNotice(text: sampleError) }
-                }
-                .task(id: source) { await prepareKokoro() }
-            } else if source != "system" {
-                Section {
+                    if kokoroLoading { ProgressRow(text: "Getting the voice ready") } else { sampleButton }
+                case NaturalVoice.systemSource:
+                    LabeledContent("Using", value: SystemVoice.voice().map { "\($0.name) (\(quality($0)))" } ?? "Default")
+                    sampleButton
+                default:
                     Picker("Voice", selection: $voice) {
                         ForEach(NaturalVoice.voices, id: \.self) { Text($0.capitalized).tag($0) }
                     }
-                    Button("Play a sample", systemImage: "play.circle") { playSample() }
-                    if let sampleError { ErrorNotice(text: sampleError) }
+                    sampleButton
                 }
-            } else {
-                Section {
-                    LabeledContent("Using", value: VoiceSession.voice.map { "\($0.name) (\(quality($0)))" } ?? "Default")
-                    Button("Play a sample", systemImage: "play.circle") { Speech.shared.speak("Hi! This is how I'll sound when I read to you.") }
-                }
+                if let sampleError { ErrorNotice(text: sampleError) }
             }
         }
         .navigationTitle("Voice")
         .navigationBarTitleDisplayMode(.inline)
-        .onDisappear { sample.stop() }
+        .task(id: source) {
+            Speech.shared.stop()
+            sampleError = nil
+            if source == NaturalVoice.kokoroSource { await prepareKokoro() } else if PhononVoice.isOnPhone { pack.warmUp() }
+        }
+        .onDisappear { Speech.shared.stop() }
     }
 
-    private func prepareKokoro() async {
-        if await KokoroVoice.shared.isReady { kokoroState = .ready; return }
-        kokoroState = .loading
-        sampleError = nil
-        do {
-            _ = try await KokoroVoice.shared.prepare()
-            kokoroState = .ready
-        } catch {
-            kokoroState = .unknown
-            sampleError = error.localizedDescription
+    @ViewBuilder private var phononRow: some View {
+        switch pack.state {
+        case .downloading(let f):
+            ProgressView(value: f) { Text("Downloading, \(Int(f * 100))% of \(VoicePack.size)").font(Theme.Typography.secondary) }
+        case .loading:
+            ProgressRow(text: "Getting the voice ready")
+        case .missing:
+            Button("Download, \(VoicePack.size)", systemImage: "arrow.down.circle") { pack.get() }
+        case .failed(let why):
+            Button("Download, \(VoicePack.size)", systemImage: "arrow.down.circle") { pack.get() }
+            ErrorNotice(text: why)
+        case .stored, .ready:
+            sampleButton
         }
     }
 
-    private func playSample() {
-        sampleError = nil
-        sample.stop()
-        guard let c = NaturalVoice.current() else { sampleError = "Choose an account first."; return }
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
-        try? AVAudioSession.sharedInstance().setActive(true)
-        sample.onError = { sampleError = $0 }
-        sample.enqueue("Hi! This is how I'll sound when we talk.", c)
+    private var sampleButton: some View {
+        Button("Play a sample", systemImage: "play.circle") {
+            Speech.shared.stop()
+            Speech.shared.speak("Hi! This is how I'll sound when we talk.")
+        }
+    }
+
+    private func prepareKokoro() async {
+        if await KokoroVoice.shared.isReady { return }
+        kokoroLoading = true
+        do { try await KokoroVoice.shared.prepare() } catch { sampleError = error.localizedDescription }
+        kokoroLoading = false
     }
 
     private func quality(_ v: AVSpeechSynthesisVoice) -> String {

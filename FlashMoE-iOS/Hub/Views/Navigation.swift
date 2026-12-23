@@ -175,6 +175,8 @@ extension ModelActivity {
 struct ModelTitle: View {
     let label: String
     let color: Color
+    /// marks a model that takes images (voice mode, where the camera depends on it)
+    var images = false
     let action: () -> Void
 
     var body: some View {
@@ -184,6 +186,7 @@ struct ModelTitle: View {
                 Text(ModelTitle.short(label)).font(Theme.Typography.line.weight(.medium)).foregroundStyle(Theme.Palette.text)
                     .lineLimit(1).truncationMode(.middle)
                     .frame(maxWidth: 200)
+                if images { ImagesMark() }
                 Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
                     .foregroundStyle(Theme.Palette.textSecondary)
             }
@@ -194,7 +197,7 @@ struct ModelTitle: View {
         }
         .buttonStyle(.plain)
         .fixedSize()
-        .accessibilityLabel("Model: \(label)")
+        .accessibilityLabel(images ? "Model: \(label), takes images" : "Model: \(label)")
         .accessibilityHint("Changes the model")
     }
 

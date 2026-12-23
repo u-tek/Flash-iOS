@@ -1,9 +1,10 @@
 /*
  * VoiceModeView.swift — hands-free conversation: listen, send when you stop
- * talking, read the reply aloud sentence by sentence as it streams in, then
- * listen again. Works with any model, including the on-device ones. Tap the
- * screen to send early, or to cut a reply short and talk. The light behind the bar
- * is the ask box's (AskLight), moving with your voice.
+ * talking, read the reply aloud while it is still being written, then listen
+ * again. Works with any model, including the on-device ones. Talk over a reply to
+ * cut it short, or tap the screen; a tap while listening sends early. The camera is
+ * there for models that take images. The light behind the bar is the ask box's
+ * (AskLight), moving with your voice.
  */
 
 import SwiftUI
@@ -13,7 +14,7 @@ import HubKit
 
 @MainActor
 @Observable
-final class VoiceSession: NSObject, AVSpeechSynthesizerDelegate {
+final class VoiceSession {
     enum Phase { case starting, listening, thinking, speaking, stopped }
     private(set) var phase: Phase = .starting
     private(set) var heard = ""
@@ -26,29 +27,31 @@ final class VoiceSession: NSObject, AVSpeechSynthesizerDelegate {
     private let runner: ChatRunner
     private let store: ConversationStore
     private let convId: UUID
-    private let synth = AVSpeechSynthesizer()
-    private let cloud = CloudSpeaker()
-    private var cloudFailed = false
-    private var audio: AVAudioEngine?
-    private var request: SFSpeechAudioBufferRecognitionRequest?
-    private var recognition: SFSpeechRecognitionTask?
-    private var silence: Task<Void, Never>?
-    private var watcher: Task<Void, Never>?
-    private var spoken = ""         // the part of the reply already queued for speech
-    private var queued = 0          // utterances not yet finished
-    private var replyDone = false
-    private var inCode = false
-    private var listenGeneration = 0
+    /// The chat's model takes images: asked before every photo.
+    private let takesImages: @MainActor () -> Bool
 
-    init(runner: ChatRunner, store: ConversationStore, convId: UUID) {
-        self.runner = runner; self.store = store; self.convId = convId
-        super.init()
-        synth.delegate = self
-        cloud.onFinished = { [weak self] in self?.utteranceEnded() }
-        cloud.onError = { [weak self] message in
-            self?.cloudFailed = true      // the rest of this session uses the iPhone voice
-            self?.error = message
-        }
+    private let player = VoicePlayer()
+    private let ear = Ear()
+    @ObservationIgnored private var recognition: SFSpeechRecognitionTask?
+    @ObservationIgnored private var hearing = 0            // which recognition is the current one
+    @ObservationIgnored private var hearingSince = Date()
+    @ObservationIgnored private var quickFailures = 0
+    @ObservationIgnored private var silence: Task<Void, Never>?
+    @ObservationIgnored private var quiet: Task<Void, Never>?
+    @ObservationIgnored private var watcher: Task<Void, Never>?
+    @ObservationIgnored private var cutter = SpeechCutter()
+    @ObservationIgnored private var replyDone = false
+    /// Words at the start of what's heard that were the voice's own.
+    @ObservationIgnored private var skip = 0
+    @ObservationIgnored private var held = false
+    @ObservationIgnored private var ended = false
+    @ObservationIgnored private var observers: [NSObjectProtocol] = []
+
+    init(runner: ChatRunner, store: ConversationStore, convId: UUID, takesImages: @escaping @MainActor () -> Bool) {
+        self.runner = runner; self.store = store; self.convId = convId; self.takesImages = takesImages
+        player.onIdle = { [weak self] in self?.saidAll() }
+        player.onError = { [weak self] message in self?.error = message }
+        ear.onLevel = { [weak self] l in Task { @MainActor in self?.moved(l) } }
     }
 
     /// Screenshot mode: listening, without a microphone.
@@ -60,54 +63,94 @@ final class VoiceSession: NSObject, AVSpeechSynthesizerDelegate {
         }
         guard speechOK else { fail("Allow Speech Recognition for this app in Settings to use voice mode."); return }
         guard await AVAudioApplication.requestRecordPermission() else { fail("Allow the microphone for this app in Settings to use voice mode."); return }
-        let s = AVAudioSession.sharedInstance()
-        do {
-            try s.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .duckOthers])
-            try s.setActive(true)
-        } catch { fail("Couldn't start audio: \(error.localizedDescription)"); return }
+        guard !ended else { return }
+        VoicePack.shared.warmUp()
+        Speech.shared.stop()
+        do { try openAudio() } catch { fail("Couldn't start audio: \(error.localizedDescription)"); return }
+        observers.append(NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] n in
+            let began = (n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.began.rawValue
+            Task { @MainActor in self?.interrupted(began) }
+        })
         listen()
     }
 
-    func toggleCamera() async {
-        if cameraOn {
-            camera.stop()
-            cameraOn = false
-            return
+    private func openAudio() throws {
+        let s = AVAudioSession.sharedInstance()
+        try s.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothHFP, .allowBluetoothA2DP, .duckOthers])
+        try s.setActive(true)
+        let ear = self.ear
+        try player.start(microphone: { ear.hear($0) })
+    }
+
+    /// A call or Siri took the sound, or gave it back.
+    private func interrupted(_ began: Bool) {
+        guard !ended else { return }
+        if began {
+            quietDown()
+            player.shutDown()
+            phase = .starting
+        } else if phase == .starting {
+            do { try openAudio(); listen() } catch { fail("Couldn't start audio: \(error.localizedDescription)") }
         }
+    }
+
+    func toggleCamera() async {
+        if cameraOn { cameraOff(); return }
+        guard takesImages() else { return }
         guard await CameraFeed.authorize() else {
             error = "Allow the camera for this app in the Settings app to use it in voice mode."
             return
         }
+        guard takesImages(), !ended else { return }
         error = nil
         camera.start()
         cameraOn = true
     }
 
-    func end() {
-        phase = .stopped
+    func cameraOff() {
+        guard cameraOn else { return }
         camera.stop()
-        cloud.stop()
-        silence?.cancel(); watcher?.cancel()
-        stopListening()
-        synth.stopSpeaking(at: .immediate)
-        if runner.activeConversation == convId { runner.stop() }
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        cameraOn = false
     }
 
-    /// Orb tapped: stop talking (or thinking) and listen; while listening, send now.
+    func end() {
+        ended = true
+        phase = .stopped
+        cameraOff()
+        quietDown()
+        player.shutDown()
+        observers.forEach { NotificationCenter.default.removeObserver($0) }
+        observers = []
+        if !UIDemo.isOn { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
+    }
+
+    /// Screen tapped: stop talking (or thinking) and listen; while listening, send now.
     func tap() {
         switch phase {
         case .speaking, .thinking:
-            watcher?.cancel()
-            if runner.activeConversation == convId { runner.stop() }
-            queued = 0
-            synth.stopSpeaking(at: .immediate)
-            cloud.stop()
+            quietDown()
             listen()
         case .listening:
             if !heard.trimmingCharacters(in: .whitespaces).isEmpty { submit() }
-        default: break
+        case .starting:
+            if !observers.isEmpty { interrupted(false) }   // the sound never came back by itself
+        case .stopped: break
         }
+    }
+
+    /// Stops listening while something else is on screen (the models), and starts again after.
+    func hold(_ on: Bool) {
+        held = on
+        guard phase == .listening, !UIDemo.isOn else { return }
+        if on { silence?.cancel(); stopHearing(); level = 0 } else { listen() }
+    }
+
+    /// No more of this reply: not written, not said, nothing heard.
+    private func quietDown() {
+        silence?.cancel(); quiet?.cancel(); watcher?.cancel()
+        stopHearing()
+        player.stop()
+        if runner.activeConversation == convId { runner.stop() }
     }
 
     private func fail(_ message: String) {
@@ -118,47 +161,104 @@ final class VoiceSession: NSObject, AVSpeechSynthesizerDelegate {
     // MARK: listening
 
     private func listen() {
-        guard phase != .stopped else { return }
-        stopListening()
+        guard !ended, phase != .stopped else { return }
         heard = ""
         level = 0
-        listenGeneration += 1
-        let generation = listenGeneration
+        skip = 0
+        phase = .listening
+        if !held { startHearing() }
+    }
+
+    /// Turns what the microphone hears into words, for a message or for someone talking over a reply.
+    private func startHearing() {
+        stopHearing()
         guard let recognizer = SFSpeechRecognizer(), recognizer.isAvailable else {
-            fail("Speech recognition isn't available right now."); return
+            if phase == .listening { fail("Speech recognition isn't available right now.") }
+            return
         }
-        let engine = AVAudioEngine()
         let req = SFSpeechAudioBufferRecognitionRequest()
         req.shouldReportPartialResults = true
         if recognizer.supportsOnDeviceRecognition { req.requiresOnDeviceRecognition = true }
-        let input = engine.inputNode
-        input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { [weak self] buffer, _ in
-            req.append(buffer)
-            let lvl = VoiceSession.level(of: buffer)
-            Task { @MainActor in self?.level = lvl }
-        }
-        engine.prepare()
-        do { try engine.start() } catch { fail("Couldn't use the microphone: \(error.localizedDescription)"); return }
-        audio = engine
-        request = req
-        phase = .listening
+        let mine = hearing
+        hearingSince = Date()
+        ear.request = req
         recognition = recognizer.recognitionTask(with: req) { [weak self] result, err in
             let text = result?.bestTranscription.formattedString
             let final = result?.isFinal ?? false
             let failed = err != nil
-            Task { @MainActor in self?.recognized(text, final: final, failed: failed, generation: generation) }
+            Task { @MainActor in self?.recognized(text, over: final || failed, failed: failed, mine) }
         }
     }
 
-    private func recognized(_ text: String?, final: Bool, failed: Bool, generation: Int) {
-        guard phase == .listening, generation == listenGeneration else { return }
-        if let t = text, !t.isEmpty, t != heard {
-            heard = t
-            armSilenceTimer()
+    private func stopHearing() {
+        hearing += 1
+        let old = ear.request
+        ear.request = nil
+        old?.endAudio()
+        recognition?.cancel()
+        recognition = nil
+    }
+
+    private func recognized(_ text: String?, over: Bool, failed: Bool, _ which: Int) {
+        guard which == hearing else { return }
+        if phase == .speaking { listenOver(text ?? "", over: over); return }
+        guard phase == .listening else { return }
+        if let t = text, !t.isEmpty {
+            // drop the voice's own words, unless the phone has started a new sentence without them
+            let words = t.split(separator: " ")
+            let own = words.count > skip ? words.dropFirst(skip).joined(separator: " ") : t
+            if own != heard {
+                heard = own
+                error = nil
+                quickFailures = 0
+                armSilenceTimer()
+            }
         }
-        if final || failed {
-            if !heard.trimmingCharacters(in: .whitespaces).isEmpty { submit() }
-            else { listen() }   // nothing said (recognizer timed out): keep listening
+        guard over else { return }
+        if !heard.trimmingCharacters(in: .whitespaces).isEmpty { submit(); return }
+        // nothing said (it stopped by itself): keep listening, but not in a tight circle
+        guard failed, Date().timeIntervalSince(hearingSince) < 1 else { quickFailures = 0; listen(); return }
+        quickFailures += 1
+        guard quickFailures < 6 else { fail("Speech recognition isn't available right now."); return }
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(500))
+            guard let self, which == self.hearing, self.phase == .listening else { return }
+            self.listen()
+        }
+    }
+
+    /// Something was heard during a reply: a person cutting in, or the voice itself.
+    private func listenOver(_ text: String, over: Bool) {
+        let saying = player.saying
+        if Interruption.cutsIn(text, saying: saying) {
+            let all = text.split(separator: " ")
+            let own = Interruption.own(text, saying: saying).count
+            silence?.cancel(); quiet?.cancel(); watcher?.cancel()
+            player.stop()
+            if runner.activeConversation == convId { runner.stop() }
+            // the same recognition goes on: what they said so far is the start of the message
+            skip = max(0, all.count - own)
+            heard = all.dropFirst(skip).joined(separator: " ")
+            phase = .listening
+            if over { submit() } else { armSilenceTimer() }
+            return
+        }
+        // the first word might be the start of it: speak softer while that's decided
+        if !Interruption.own(text, saying: saying).isEmpty, player.volume == 1 {
+            player.volume = 0.3
+            quiet = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(900))
+                guard !Task.isCancelled else { return }
+                self?.player.volume = 1
+            }
+        }
+        if over {
+            let which = hearing
+            Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(300))
+                guard let self, which == self.hearing, self.phase == .speaking else { return }
+                self.startHearing()
+            }
         }
     }
 
@@ -172,50 +272,65 @@ final class VoiceSession: NSObject, AVSpeechSynthesizerDelegate {
         }
     }
 
-    private func stopListening() {
-        silence?.cancel()
-        recognition?.cancel()
-        request?.endAudio()
-        if let a = audio {
-            a.stop()
-            a.inputNode.removeTap(onBus: 0)
-        }
-        audio = nil; request = nil; recognition = nil
-    }
-
-    nonisolated static func level(of buffer: AVAudioPCMBuffer) -> Float {
-        guard let ch = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return 0 }
-        var sum: Float = 0
-        for i in 0..<Int(buffer.frameLength) { sum += ch[i] * ch[i] }
-        let rms = sqrt(sum / Float(buffer.frameLength))
-        // map roughly -50 dB…0 dB to 0…1
-        let db = 20 * log10(max(rms, 1e-6))
-        return max(0, min(1, (db + 50) / 50))
+    private func moved(_ l: Float) {
+        guard phase == .listening, !held else { return }
+        level = l
     }
 
     // MARK: thinking and speaking
 
     private func submit() {
         let text = heard.trimmingCharacters(in: .whitespacesAndNewlines)
-        stopListening()
+        silence?.cancel()
         guard !text.isEmpty else { listen(); return }
-        guard !runner.isRunning else { error = "Another chat is still answering."; listen(); return }
+        stopHearing()
+        watcher?.cancel()
         phase = .thinking
-        spoken = ""; queued = 0; replyDone = false; inCode = false
-        var attachments: [Attachment] = []
-        if cameraOn, let jpeg = camera.snapshot(),
-           let a = AttachmentStore.save(jpeg, mimeType: "image/jpeg", displayName: "Camera.jpg") {
-            attachments = [a]
-        }
-        runner.send(text, attachments: attachments, in: convId)
+        cutter = SpeechCutter()
+        replyDone = false
+        error = nil
         watcher = Task { [weak self] in
-            // the runner marks the chat active right away; wait for it to finish
-            while let self, !Task.isCancelled {
-                let running = self.runner.activeConversation == self.convId
-                self.speakNew(self.replyText(), final: !running)
-                if !running { break }
-                try? await Task.sleep(for: .milliseconds(150))
+            // a reply that was just cut short takes a moment to stop
+            for _ in 0..<50 {
+                guard let self, !Task.isCancelled, self.runner.isRunning else { break }
+                if self.runner.activeConversation != self.convId { break }
+                try? await Task.sleep(for: .milliseconds(100))
             }
+            guard let self, !Task.isCancelled else { return }
+            guard !self.runner.isRunning else {
+                self.error = "Another chat is still answering."
+                self.listen()
+                return
+            }
+            var attachments: [Attachment] = []
+            if self.cameraOn, self.takesImages(), let jpeg = self.camera.snapshot(),
+               let a = AttachmentStore.save(jpeg, mimeType: "image/jpeg", displayName: Attachment.voiceCameraName) {
+                attachments = [a]
+            }
+            self.runner.send(text, attachments: attachments, in: self.convId)
+            await self.follow()
+        }
+    }
+
+    /// Says the reply as it's written.
+    private func follow() async {
+        // the runner marks the chat active right away; wait for it to finish
+        while !Task.isCancelled {
+            let running = runner.activeConversation == convId
+            guard phase == .thinking || phase == .speaking else { return }
+            for piece in cutter.take(replyText(), final: !running) {
+                if phase == .thinking {
+                    phase = .speaking
+                    startHearing()   // for someone talking over it
+                }
+                player.say(piece)
+            }
+            if !running {
+                replyDone = true
+                if !player.isSpeaking { listen() }
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(100))
         }
     }
 
@@ -228,95 +343,47 @@ final class VoiceSession: NSObject, AVSpeechSynthesizerDelegate {
         return t
     }
 
-    private func speakNew(_ text: String, final: Bool) {
-        guard phase == .thinking || phase == .speaking else { return }
-        // the reply was a draft and started over with something else: read the new one
-        if !text.hasPrefix(spoken), !spoken.hasPrefix(text) { spoken = "" }
-        if text.count > spoken.count {
-            let rest = String(text.dropFirst(spoken.count))
-            let cut: String.Index? = final ? rest.endIndex : Self.lastSentenceEnd(in: rest)
-            if let cut {
-                let chunk = String(rest[..<cut])
-                spoken += chunk
-                enqueue(chunk)
-            }
-        }
-        if final {
-            replyDone = true
-            if queued == 0 { listen() }
-        }
+    private func saidAll() {
+        if replyDone, phase == .speaking { listen() }
+    }
+}
+
+/// The microphone's end: gives its sound to the recognition that's running, on the audio thread.
+private final class Ear: @unchecked Sendable {
+    private let lock = NSLock()
+    private var current: SFSpeechAudioBufferRecognitionRequest?
+    var onLevel: (@Sendable (Float) -> Void)?
+
+    var request: SFSpeechAudioBufferRecognitionRequest? {
+        get { lock.withLock { current } }
+        set { lock.withLock { current = newValue } }
     }
 
-    /// End of the last complete sentence (or line) in `s`.
-    static func lastSentenceEnd(in s: String) -> String.Index? {
-        var best: String.Index?
-        var i = s.startIndex
-        while i < s.endIndex {
-            let c = s[i]
-            let next = s.index(after: i)
-            if c == "\n" { best = next }
-            else if ".!?:;".contains(c), next < s.endIndex, s[next].isWhitespace { best = next }
-            i = next
-        }
-        return best
+    func hear(_ buffer: AVAudioPCMBuffer) {
+        guard let r = request, let one = Self.mono(buffer) else { return }
+        r.append(one)
+        onLevel?(Self.level(of: one))
     }
 
-    private func enqueue(_ chunk: String) {
-        let text = clean(chunk)
-        guard !text.isEmpty else { return }
-        queued += 1
-        phase = .speaking
-        if !cloudFailed, let c = NaturalVoice.current() {
-            cloud.enqueue(text, c)
-            return
-        }
-        let u = AVSpeechUtterance(string: text)
-        u.voice = Self.voice
-        synth.speak(u)
+    /// With echo cancelling some phones hand over several channels; the first is the voice.
+    private static func mono(_ b: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+        guard b.format.channelCount > 1, let from = b.floatChannelData?[0] else { return b }
+        guard let f = AVAudioFormat(standardFormatWithSampleRate: b.format.sampleRate, channels: 1),
+              let out = AVAudioPCMBuffer(pcmFormat: f, frameCapacity: b.frameLength), let to = out.floatChannelData?[0] else { return nil }
+        let step = b.format.isInterleaved ? Int(b.format.channelCount) : 1
+        for i in 0..<Int(b.frameLength) { to[i] = from[i * step] }
+        out.frameLength = b.frameLength
+        return out
     }
 
-    /// Markdown to speakable text: code blocks are announced, not read.
-    private func clean(_ chunk: String) -> String {
-        var lines: [String] = []
-        for line in chunk.components(separatedBy: "\n") {
-            if line.trimmingCharacters(in: .whitespaces).hasPrefix("```") {
-                if !inCode { lines.append("Here's the code; it's on screen.") }
-                inCode.toggle()
-                continue
-            }
-            if inCode { continue }
-            var l = line
-            l = l.replacingOccurrences(of: #"\[([^\]]+)\]\([^)]+\)"#, with: "$1", options: .regularExpression)
-            l = l.replacingOccurrences(of: #"https?://\S+"#, with: "link", options: .regularExpression)
-            l = l.replacingOccurrences(of: #"^\s*([#>]+|[-*+]\s|\d+\.\s|\|)"#, with: "", options: .regularExpression)
-            for s in ["**", "__", "`", "|", "~~"] { l = l.replacingOccurrences(of: s, with: s == "|" ? ", " : "") }
-            lines.append(l)
-        }
-        return lines.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    /// The best installed voice for the user's language (Premium, then Enhanced).
-    static let voice: AVSpeechSynthesisVoice? = {
-        let lang = Locale.current.language.languageCode?.identifier ?? "en"
-        let voices = AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix(lang) }
-        let region = Locale.current.identifier.replacingOccurrences(of: "_", with: "-")
-        return voices.max { a, b in
-            if a.quality != b.quality { return a.quality.rawValue < b.quality.rawValue }
-            return (a.language == region ? 1 : 0) < (b.language == region ? 1 : 0)
-        } ?? AVSpeechSynthesisVoice(language: lang)
-    }()
-
-    private func utteranceEnded() {
-        queued = max(0, queued - 1)
-        if queued == 0, replyDone, phase == .speaking { listen() }
-    }
-
-    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-        Task { @MainActor in self.utteranceEnded() }
-    }
-
-    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
-        Task { @MainActor in self.utteranceEnded() }
+    private static func level(of buffer: AVAudioPCMBuffer) -> Float {
+        guard let ch = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return 0 }
+        var sum: Float = 0
+        for i in 0..<Int(buffer.frameLength) { sum += ch[i] * ch[i] }
+        let rms = sqrt(sum / Float(buffer.frameLength))
+        // map roughly -50 dB…0 dB to 0…1
+        let db = 20 * log10(max(rms, 1e-6))
+        return max(0, min(1, (db + 50) / 50))
     }
 }
 
@@ -324,8 +391,11 @@ struct VoiceModeView: View {
     let conversationId: UUID
     @Environment(ChatRunner.self) private var runner
     @Environment(ConversationStore.self) private var store
+    @Environment(ProviderStore.self) private var providers
     @Environment(\.dismiss) private var dismiss
     @State private var session: VoiceSession?
+    @State private var picking = false
+    @State private var pack = VoicePack.shared
 
     /// the light's right side follows a beat behind the left
     @State private var trailing: Double = 0
@@ -333,6 +403,11 @@ struct VoiceModeView: View {
 
     private var phase: VoiceSession.Phase { session?.phase ?? .starting }
     private var cameraOn: Bool { session?.cameraOn == true }
+    private var model: ModelRef? {
+        if UIDemo.isOn { return UIDemo.voiceModel }
+        return store.conversation(conversationId)?.model ?? providers.resolvedDefault()
+    }
+    private var takesImages: Bool { providers.takesImages(model) }
     private var level: Double { Double(min(1, max(0, session?.level ?? 0))) }
 
     private var light: LightState {
@@ -360,6 +435,13 @@ struct VoiceModeView: View {
                 .accessibilityHint(phase == .listening ? "Sends now" : "Stops and listens")
                 .accessibilityAddTraits(.isButton)
             VStack(alignment: .leading, spacing: 0) {
+                VStack(spacing: Theme.Space.s) {
+                    ModelTitle(label: providers.label(model), color: light == .rest ? Theme.Glows.ready.a : light.glow(rest: Theme.Glows.ready).a,
+                               images: takesImages) { picking = true }
+                    voiceStatus
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.top, Theme.Space.s)
                 if let s = session, s.cameraOn {
                     CameraPreview(session: s.camera.session)
                         .aspectRatio(3 / 4, contentMode: .fit)
@@ -385,6 +467,13 @@ struct VoiceModeView: View {
         .animation(Theme.Motion.pane, value: phase)
         .animation(Theme.Motion.pane, value: cameraOn)
         .onChange(of: level) { old, _ in trailing = old * 0.85 }
+        .sheet(isPresented: $picking) {
+            ModelPickerView(selection: Binding(
+                get: { model },
+                set: { ref in store.update(conversationId, touch: false) { $0.model = ref } }))
+        }
+        .onChange(of: picking) { _, on in session?.hold(on) }
+        .onChange(of: takesImages) { _, can in if !can { session?.cameraOff() } }
         .alert("Allow this action?", isPresented: Binding(get: { runner.approvalRequest != nil && runner.activeConversation == conversationId },
                                                           set: { if !$0 { runner.answerApproval(false) } })) {
             Button("Allow") { runner.answerApproval(true) }
@@ -393,11 +482,37 @@ struct VoiceModeView: View {
             if let c = runner.approvalRequest { Text("\(c.name)\n\(c.argumentsJSON)") }
         }
         .task {
-            let s = VoiceSession(runner: runner, store: store, convId: conversationId)
+            let chat = conversationId, chats = store, accounts = providers
+            let s = VoiceSession(runner: runner, store: store, convId: chat, takesImages: {
+                accounts.takesImages(chats.conversation(chat)?.model ?? accounts.resolvedDefault())
+            })
             session = s
-            if UIDemo.isOn { s.demo() } else { await s.start() }
+            if UIDemo.isOn { s.demo(); return }
+            if providers.localModels.isEmpty { await providers.refreshLocalModels() }
+            await s.start()
         }
         .onDisappear { session?.end() }
+    }
+
+    /// The voice on its way to the phone, until it can speak.
+    @ViewBuilder private var voiceStatus: some View {
+        if NaturalVoice.source == NaturalVoice.phononSource {
+            switch pack.state {
+            case .missing, .failed:
+                Button { pack.get() } label: {
+                    Label("Get the voice, \(VoicePack.size)", systemImage: "arrow.down.circle")
+                        .font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.press)
+            case .downloading(let f):
+                StatusLine(text: "Getting the voice, \(Int(f * 100))%", color: Theme.Glows.loading.a)
+            case .loading:
+                StatusLine(text: "Preparing the voice", color: Theme.Glows.loading.a)
+            case .stored, .ready:
+                EmptyView()
+            }
+        }
     }
 
     /// What's happening in large light type, and under it what was heard or is being said.
@@ -421,7 +536,9 @@ struct VoiceModeView: View {
                     .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton).contentShape(Circle())
             }
             .buttonStyle(.press)
-            .accessibilityLabel(cameraOn ? "Turn camera off" : "Show the camera what you're talking about")
+            .disabled(!takesImages)
+            .accessibilityLabel(cameraOn ? "Turn camera off" : "Camera")
+            .accessibilityHint(takesImages ? "" : "This model doesn't take images")
             if cameraOn {
                 Button { session?.camera.flip() } label: {
                     Image(systemName: "arrow.triangle.2.circlepath.camera").font(.system(size: 18))

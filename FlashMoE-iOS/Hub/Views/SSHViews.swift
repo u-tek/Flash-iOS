@@ -146,7 +146,7 @@ struct SSHHostEditor: View {
             if providers.cloudProviders.contains(where: { $0.baseURL == base }) { lines.append("\(label): already added"); continue }
             var cfg = ProviderConfig(kind: .openAICompatible, name: "\(host.name) · \(label)", baseURL: base, needsKey: false)
             do {
-                cfg.models = try await ModelLister.list(cfg, apiKey: nil, session: session)
+                try await ModelLister.refresh(&cfg, apiKey: nil, session: session)
                 providers.add(cfg, apiKey: nil)
                 lines.append("\(label): added, \(cfg.models.count) model\(cfg.models.count == 1 ? "" : "s")")
             } catch {
