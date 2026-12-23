@@ -28,6 +28,11 @@ on:
         description: Also read prompts with the real 31 GB model
         type: boolean
         default: false
+      mac:
+        description: The kind of Mac, for when GitHub has none of the usual ones free
+        type: choice
+        options: [macos-26, macos-15, xcode-27]
+        default: macos-26
 
 concurrency:
   group: qwen4-engine-${{ github.ref }}
@@ -92,7 +97,7 @@ jobs:
 
   engine:
     needs: reference
-    runs-on: macos-26
+    runs-on: ${{ inputs.mac || 'macos-26' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -286,7 +291,7 @@ jobs:
   real:
     if: github.event_name == 'workflow_dispatch' && inputs.real
     needs: engine
-    runs-on: macos-26
+    runs-on: ${{ inputs.mac || 'macos-26' }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
