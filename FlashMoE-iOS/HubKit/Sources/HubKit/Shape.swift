@@ -96,11 +96,37 @@ public enum AnswerShape {
 
     /// What's enough to show of the rest until more is asked for: its first paragraph. Nil
     /// when leaving the others out wouldn't save much.
-    public static func brief(_ rest: String, saving least: Int = 280) -> String? {
+    /// `alone`: no short answer stands above it, so what's shown is never empty: a title
+    /// brings the paragraph under it, and a reply that opens with a list or code is whole.
+    public static func brief(_ rest: String, saving least: Int = 280, alone: Bool = false) -> String? {
         let first = rest.range(of: "\n\n").map { String(rest[..<$0.lowerBound]) } ?? rest
-        let isText = first.first.map { !"#-*+>|`$".contains($0) || first.hasPrefix("**") } ?? false
-        let shown = isText && first.count <= 420 && !first.contains("\n") ? first : ""
+        var shown = isProse(first) && (alone || first.count <= 420) ? first : ""
+        if alone, shown.isEmpty {
+            guard let titled = titledParagraph(rest) else { return nil }
+            shown = titled
+        }
         return plain(rest).count - plain(shown).count >= least ? shown : nil
+    }
+
+    /// One paragraph of plain sentences: no title, list, table, code or verse.
+    private static func isProse(_ block: String) -> Bool {
+        guard let c = block.first, !block.contains("\n") else { return false }
+        if block.range(of: #"^\d{1,2}[.)]\s"#, options: .regularExpression) != nil { return false }
+        return !"#-*+>|`$".contains(c) || (block.hasPrefix("**") && !isBoldLine(block))
+    }
+
+    /// The titles a reply opens with and the paragraph under them; nil when it's something else.
+    private static func titledParagraph(_ reply: String) -> String? {
+        var titles: [String] = []
+        for (i, line) in reply.components(separatedBy: "\n").enumerated() {
+            let l = line.trimmingCharacters(in: .whitespaces)
+            if l.isEmpty { continue }
+            if l.hasPrefix("#") || isBoldLine(l) { titles.append(l); continue }
+            let lines = reply.components(separatedBy: "\n")
+            let next = i + 1 < lines.count ? lines[i + 1].trimmingCharacters(in: .whitespaces) : ""
+            return !titles.isEmpty && next.isEmpty && isProse(l) ? (titles + [l]).joined(separator: "\n\n") : nil
+        }
+        return nil
     }
 
     /// Ends of sentences, with the citations that follow them ("… in 1956.[1][2]").

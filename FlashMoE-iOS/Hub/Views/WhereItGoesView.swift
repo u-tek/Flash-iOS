@@ -84,6 +84,7 @@ struct WhereItGoesSheet: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         }
         .scrollBounceBehavior(.basedOnSize)
+        .ignoresSafeArea(.container, edges: .horizontal)   // the cover's clock column is above the sheet
         .presentationDetents([.height(height)])
         .presentationSizing(.fitted)
     }

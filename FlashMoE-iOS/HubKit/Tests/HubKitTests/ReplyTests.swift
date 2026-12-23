@@ -38,6 +38,16 @@ final class ReplyTests: XCTestCase {
         let long = first + "\n\n" + String(repeating: "More words that say more. ", count: 14)
         XCTAssertEqual(AnswerShape.brief(long), first)
         XCTAssertNil(AnswerShape.brief(first + "\n\nOne more line."))
+        // nothing above it: never only "More"
+        let more = "\n\n" + String(repeating: "Words again and again. ", count: 20)
+        XCTAssertEqual(AnswerShape.brief("# Bridges\n\n## The first\nIt opened in 1932." + more, alone: true), "# Bridges\n\n## The first\n\nIt opened in 1932.")
+        XCTAssertEqual(AnswerShape.brief("**Bridges**\n\nIt opened in 1932." + more, alone: true), "**Bridges**\n\nIt opened in 1932.")
+        let slow = String(repeating: "A long first paragraph goes on and on. ", count: 14).trimmingCharacters(in: .whitespaces)
+        XCTAssertEqual(AnswerShape.brief(slow + more, alone: true), slow)
+        for s in ["- one\n- two", "1. one\n2. two", "```\ncode\n```", "# Steps\n- one\n- two", "| a | b |\n|---|---|", "# Only a title"] {
+            XCTAssertNil(AnswerShape.brief(s + more, alone: true), s)
+        }
+        XCTAssertNil(AnswerShape.brief("# Title\n\nShort.", alone: true))
         XCTAssertEqual(AnswerShape.brief("| a | b |\n|---|---|\n\n" + String(repeating: "Words again and again. ", count: 20)), "")
     }
 

@@ -87,7 +87,7 @@ struct ReplyText: View {
     var body: some View {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let parts = asked == nil ? (lead: "", rest: words) : AnswerShape.headline(words, asked: asked, writing: streaming)
-        let short = brief && !expanded ? AnswerShape.brief(parts.rest, saving: streaming ? 1 : 280) : nil
+        let short = brief && !expanded ? AnswerShape.brief(parts.rest, saving: streaming ? 1 : 280, alone: parts.lead.isEmpty) : nil
         let known = Set(sources.map(\.id))
         let marks = ReplyMarkup.share(showsDoubt ? doubts.map { $0.settled == true ? nil : $0 } : [], lead: parts.lead, rest: parts.rest)
         let lead = ReplyMarkup.link(parts.lead, known: known, doubts: marks.lead)
@@ -137,6 +137,7 @@ struct ReplyText: View {
     static func isCut(_ text: String, asked: String?, brief: Bool) -> Bool {
         guard brief else { return false }
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return AnswerShape.brief(asked == nil ? words : AnswerShape.headline(words, asked: asked).rest) != nil
+        let parts = asked == nil ? (lead: "", rest: words) : AnswerShape.headline(words, asked: asked)
+        return AnswerShape.brief(parts.rest, alone: parts.lead.isEmpty) != nil
     }
 }
