@@ -323,7 +323,7 @@ public enum ModelFit {
         "IQ4_XS": 4.3, "IQ4_NL": 4.5, "Q3_K_L": 4.3, "Q3_K_M": 3.9, "Q3_K_S": 3.5, "Q3_K_XL": 4.1,
         "IQ3_M": 3.7, "IQ3_S": 3.5, "IQ3_XS": 3.3, "IQ3_XXS": 3.1, "Q2_K": 3.0, "Q2_K_L": 3.2, "Q2_K_XL": 3.2,
         "IQ2_M": 2.7, "IQ2_S": 2.5, "IQ2_XS": 2.3, "IQ2_XXS": 2.1, "IQ1_M": 1.8, "IQ1_S": 1.6,
-        "TQ1_0": 1.7, "TQ2_0": 2.1, "MXFP4": 4.25,
+        "TQ1_0": 1.7, "Q1_0": 1.13, "TQ2_0": 2.1, "MXFP4": 4.25,
     ]
 
     /// Whether llama.cpp can run this GGUF as a model of its own: not a draft model that only

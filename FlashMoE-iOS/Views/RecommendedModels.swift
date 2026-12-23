@@ -16,7 +16,7 @@ struct RecommendedModels: View {
 
     var body: some View {
         Section {
-            ForEach(SuggestedModels.all) { m in
+            ForEach(SuggestedModels.list(for: device)) { m in
                 RecommendedRow(role: m.role, name: m.title, bytes: m.weightBytes, fit: estimate(m.spec),
                                entryId: m.entryId, sees: m.vision, problem: $problem) {
                     let found = try await HuggingFace.options(m.repo)

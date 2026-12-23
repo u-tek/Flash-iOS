@@ -64,9 +64,9 @@ enum DeviceProfile {
         return px == [1878, 2670] || px == [1398, 2034]
     }()
 
-    /// Chips newer than the table. A20 Pro: LPDDR5X on a 64-bit bus, ~77 GB/s
-    /// (estimate; the read test raises it if the phone measures more).
-    static let newerChips: [String: Double] = ["A20 Pro": 77, "A20": 77]
+    /// Chips newer than the table. A20 Pro: 96 GB/s by the read test on an iPhone Duo. A20: an
+    /// estimate, which the read test raises if the phone measures more.
+    static let newerChips: [String: Double] = ["A20 Pro": 96, "A20": 77]
 
     /// Performance cores (A20 Pro: 2), for engines that run threads on the CPU.
     static let performanceCores: Int = {

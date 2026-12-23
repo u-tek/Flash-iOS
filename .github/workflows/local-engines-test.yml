@@ -108,14 +108,14 @@ jobs:
             curl -sfL "https://huggingface.co/api/models/$repo/tree/main" \
               | python3 -c 'import json,sys; [print(x["path"]) for x in json.load(sys.stdin) if x["type"]=="file"]' \
               | while read -r f; do
-                  curl -sfL --retry 3 -o "$dest/$f" "https://huggingface.co/$repo/resolve/main/$f"
+                  curl -sfL --retry 5 --retry-all-errors -o "$dest/$f" "https://huggingface.co/$repo/resolve/main/$f"
                 done
           }
           fetch_repo mlx-community/Qwen3.5-2B-4bit mlx
           fetch_repo mlx-community/gemma-4-e2b-it-4bit mlx2
-          curl -sfL --retry 3 -o "$M/model.gguf" \
+          curl -sfL --retry 5 --retry-all-errors -o "$M/model.gguf" \
             "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_K_M.gguf"
-          curl -sfL --retry 3 -o "$M/mmproj.gguf" \
+          curl -sfL --retry 5 --retry-all-errors -o "$M/mmproj.gguf" \
             "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/mmproj-F16.gguf"
           du -sh "$M"/*
       - name: Engines on real models

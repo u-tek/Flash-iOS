@@ -48,9 +48,9 @@ enum UIDemo {
     static let cloud = ProviderConfig(id: UUID(uuidString: "00000000-0000-0000-0000-00000000d3e1")!, kind: .anthropic, name: "Anthropic",
                                       baseURL: "https://api.anthropic.com", models: ["claude-sonnet-5-6"], favoriteModels: ["claude-sonnet-5-6"])
 
-    /// The phone the pictures show (a simulator has no memory limit to report).
-    static let device = DeviceSpec(name: "iPhone Duo", chip: "A20 Pro", ramBytes: 12_884_901_888, appMemoryLimitBytes: 9_985_798_963,
-                                   bandwidthGBps: 77, freeDiskBytes: 210_000_000_000)
+    /// The phone the pictures show (a simulator has no memory limit to report), as one reported it.
+    static let device = DeviceSpec(name: "iPhone Duo", chip: "A20 Pro", ramBytes: 12_133_122_867, appMemoryLimitBytes: 6_442_450_944,
+                                   bandwidthGBps: 96, freeDiskBytes: 210_000_000_000)
 
     /// Voice mode's model: one that takes images, or in `voice-text` one that doesn't.
     static var voiceModel: ModelRef {

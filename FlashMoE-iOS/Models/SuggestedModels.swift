@@ -1,7 +1,8 @@
 /*
  * SuggestedModels.swift — the short list of recommended on-device models: one for each
  * job, shown on the Models and Hugging Face screens and offered on first launch.
- * Edit the list here; the screens follow.
+ * Edit the list here; the screens follow. A role can have more than one, the best first: each
+ * phone sees the first that fits in the memory iOS gives the app (6.0 GB on an iPhone Duo).
  *
  * Every pick answers, follows up and calls a tool through the app's own engines on a Mac
  * in CI, from the very file named here (tools/ci/test_picks.sh; keep the list in
@@ -80,6 +81,15 @@ enum SuggestedModels {
                        runtime: .mlx, params: 4.5e9, weightBytes: 3_030_000_000, vision: true,
                        attention: AttentionLayout(fullLayers: 8, kvHeads: 2, headDim: 256, stateBytes: 50_000_000)),
     ]
+
+    /// The ones for this phone.
+    static func list(for device: DeviceSpec) -> [SuggestedModel] {
+        var out: [SuggestedModel] = []
+        for m in all where !out.contains(where: { $0.role == m.role }) {
+            if ModelFit.estimate(m.spec, on: device, checkDisk: false).verdict != .tooBig { out.append(m) }
+        }
+        return out
+    }
 
     /// The pick a file of a repo is, if it is one: what is known about it is exact.
     static func of(repo: String?, file: String?) -> SuggestedModel? {
