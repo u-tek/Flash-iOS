@@ -104,6 +104,10 @@ public struct LocalEngineError: Error, LocalizedError, Sendable {
     public var message: String
     public init(_ message: String) { self.message = message }
     public var errorDescription: String? { message }
+
+    static func full(_ context: Int) -> LocalEngineError {
+        LocalEngineError("This chat is longer than the model’s \(context / 1024)K context window. Pick a bigger one in Settings, or start a new chat.")
+    }
 }
 
 /// Set by the app: called between tokens (and between prompt chunks for GGUF). It may

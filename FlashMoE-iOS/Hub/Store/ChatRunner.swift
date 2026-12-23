@@ -160,6 +160,7 @@ final class ChatRunner {
             }
             let stream = Agent.run(provider: resolved.provider, request: request, tools: agentTools, modelLabel: resolved.label,
                                    context: ctx, maxSteps: 16,
+                                   fit: ToolRoom.fitter(request, provider: resolved.provider, models: self.providers.localModels, engine: self.engine),
                                    saveImage: { data, mime in AttachmentStore.save(data, mimeType: mime, displayName: "Generated image") },
                                    approve: { [weak self] call in await self?.requestApproval(call) ?? false })
             do {
@@ -218,6 +219,7 @@ final class ChatRunner {
         var request = ChatRequest(model: ref.model, system: system, messages: messages, tools: agentTools.map(\.spec),
                                   maxTokens: UserDefaults.standard.object(forKey: HubSettings.maxTokensKey) as? Int,
                                   reasoning: HubSettings.reasoning)
+        request.messages = ToolRoom.fitting(request, provider: resolved.provider)
         request.nativeWebSearch = conv.toolsEnabled && agentTools.isEmpty && resolved.supportsTools
             && UserDefaults.standard.bool(forKey: "hub.nativeSearch")
         if conv.widgetId != nil {

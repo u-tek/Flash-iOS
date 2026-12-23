@@ -12,6 +12,11 @@ import FoundationModels
 #endif
 
 enum AppleIntelligence {
+    /// Prompt and reply together.
+    static let contextTokens = 4096
+    /// A guess at how fast it is, on the slow side.
+    static let pace = ModelPace(reads: 700, writes: 25)
+
     /// nil when available, otherwise why not.
     static var unavailableReason: String? {
 #if canImport(FoundationModels)
@@ -67,6 +72,8 @@ struct AppleIntelligenceProvider: ChatProvider {
                 } catch is CancellationError {
                     continuation.yield(.done(.cancelled))
                     continuation.finish()
+                } catch LanguageModelSession.GenerationError.exceededContextWindowSize {
+                    continuation.finish(throwing: ProviderError("This is longer than Apple Intelligence’s \(AppleIntelligence.contextTokens / 1024)K context window. Pick another model, or start a new chat."))
                 } catch {
                     continuation.finish(throwing: error)
                 }

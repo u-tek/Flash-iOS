@@ -24,6 +24,8 @@ import MLXLMCommon
 
 public actor LlamaRunner {
     public static let shared = LlamaRunner()
+    /// A second, small model that reads web pages for the chosen one; let go after each question.
+    public static let reader = LlamaRunner()
 
     private var model: OpaquePointer?
     private var ctx: OpaquePointer?
@@ -205,9 +207,7 @@ public actor LlamaRunner {
         cachedChunks = []
         let tokens = tokenize(text)
         guard !tokens.isEmpty else { throw LocalEngineError("The prompt came out empty.") }
-        if tokens.count >= nCtx - 16 {
-            throw LocalEngineError("This chat is longer than the model’s \(nCtx / 1024)K context window. Pick a bigger one in Settings, or start a new chat.")
-        }
+        if tokens.count >= nCtx - 16 { throw LocalEngineError.full(nCtx) }
 
         // keep the part of the KV cache that matches this prompt
         var common = 0
