@@ -20,9 +20,9 @@ import os
 /// How much memory the engine may still use, and a per-stage log for tests.
 public enum EngineMemory {
     /// Bytes the app can still allocate before iOS stops it (no limit on a Mac).
-    /// COMFY_AVAILABLE_MEMORY overrides it (tests use it to act like a phone).
+    /// COMFY_MEMORY_LIMIT (bytes) makes a Mac act like a phone with that limit.
     public static func available() -> Int {
-        if let v = ProcessInfo.processInfo.environment["COMFY_AVAILABLE_MEMORY"].flatMap(Int.init) { return v }
+        if let limit { return max(0, limit - Memory.activeMemory - Memory.cacheMemory) }
         #if os(iOS)
         return Int(os_proc_available_memory())
         #else
@@ -30,11 +30,16 @@ public enum EngineMemory {
         #endif
     }
 
+    static let limit = ProcessInfo.processInfo.environment["COMFY_MEMORY_LIMIT"].flatMap(Int.init)
+    /// The highest peak of the stages logged so far.
+    nonisolated(unsafe) static var highest = 0
+
     /// Prints the stage's peak memory when COMFY_MEM_LOG is set, then starts a new peak.
     static func log(_ stage: String) {
         guard ProcessInfo.processInfo.environment["COMFY_MEM_LOG"] != nil else { return }
         print(String(format: "CHECK memory %@: peak %.2f GB, active %.2f GB", stage,
                      Double(Memory.peakMemory) / 1e9, Double(Memory.activeMemory) / 1e9))
+        highest = max(highest, Memory.peakMemory)
         Memory.peakMemory = 0
     }
 
@@ -44,10 +49,10 @@ public enum EngineMemory {
         if ProcessInfo.processInfo.environment["COMFY_MEM_LOG"] != nil { print("CHECK \(line)") }
     }
 
-    /// What decoding a picture of this many pixels needs beyond the VAE's weights
-    /// (the decoder's largest activations, full resolution, a few at a time):
-    /// measured 3.2 GB for 768x768 with the Flux VAE.
-    static func vaeDecodeBytes(pixels: Int) -> Int { pixels * 6_000 }
+    /// What decoding or encoding a picture of this many pixels needs at most beyond the VAE's
+    /// weights: the largest layers' values at full size, and a strip being worked out
+    /// (VAEStripTests.testMemory checks it).
+    static func vaeBytes(pixels: Int) -> Int { 700_000_000 + pixels * 1_500 }
 }
 
 // MARK: - Values passed between nodes
@@ -171,6 +176,8 @@ public final class EngineModels: @unchecked Sendable {
     public static let shared = EngineModels()
     public var dtype: DType = .bfloat16
     let lock = NSLock()
+    /// Freed memory MLX may hold on to for reuse. iOS counts it as the app's.
+    static let cacheLimit = 256 << 20
 
     private var dit: (URL, AnyObject)?
     private var ditLinears: [String: LinearShape] = [:]
@@ -192,6 +199,7 @@ public final class EngineModels: @unchecked Sendable {
         lora = nil
         textEncoder = nil
         Memory.clearCache()
+        Memory.cacheLimit = Self.cacheLimit
         let store = try WeightStore(files: Self.shards(of: h.file), dtype: dtype)
         let model: AnyObject
         switch h.arch {
@@ -222,16 +230,29 @@ public final class EngineModels: @unchecked Sendable {
         return set
     }
 
-    /// Drops the diffusion model and text encoder (they load again for the next picture).
-    func releaseBigModels() {
-        locked { dit = nil; textEncoder = nil; lora = nil }
+    /// Before a picture of this many pixels goes through the VAE: unless there's plenty of room,
+    /// the diffusion model and text encoder go (they load again for the next picture).
+    func makeRoomForVAE(pixels: Int) throws {
+        Memory.cacheLimit = Self.cacheLimit
         Memory.clearCache()
+        let free = EngineMemory.available(), need = EngineMemory.vaeBytes(pixels: pixels)
+        let release = free < need + 1_500_000_000
+        if release {
+            locked { dit = nil; textEncoder = nil; lora = nil }
+            Memory.clearCache()
+        }
+        EngineMemory.note("VAE, \(pixels) pixels: needs up to \(need >> 20) MB, \(free == .max ? "no limit" : "\(free >> 20) MB free")" +
+                          (release ? ", models released, \(EngineMemory.available() >> 20) MB free now" : ""))
+        guard EngineMemory.available() > need else {
+            throw NodeError("A picture this big needs more memory than iOS gives the app. Make it smaller.")
+        }
     }
 
     func textEncoder(_ h: TextEncoderHandle) async throws -> AnyObject {
         if let t = locked({ textEncoder }), t.0 == h.file { return t.1 }
         locked { dit = nil; textEncoder = nil; lora = nil }
         Memory.clearCache()
+        Memory.cacheLimit = Self.cacheLimit
         let support = try Self.supportFolder(for: h.file)
         let model: AnyObject
         let files = Self.shards(of: h.file)
@@ -470,13 +491,8 @@ public enum EngineNodes {
         }
         r.register("VAEDecode") { run in
             let latent = try run.value("samples", as: Latent.self)
-            // decoding at full size needs a lot of memory: on a phone that's short of it,
-            // the diffusion model makes room (it loads again for the next picture)
-            let pixels = latent.samples.dim(2) * latent.samples.dim(3) * latent.downscale * latent.downscale
-            if EngineMemory.available() < EngineMemory.vaeDecodeBytes(pixels: pixels) + 400_000_000 {
-                eval(latent.samples)
-                models.releaseBigModels()
-            }
+            eval(latent.samples)
+            try models.makeRoomForVAE(pixels: latent.samples.dim(2) * latent.samples.dim(3) * latent.downscale * latent.downscale)
             let vae = try models.vaeModel(try run.value("vae", as: VAEHandle.self))
             var images: [ComfyImage] = []
             for b in 0..<latent.samples.dim(0) {
@@ -488,6 +504,7 @@ public enum EngineNodes {
         }
         r.register("VAEEncode") { run in
             let pixels = try run.images("pixels")
+            try models.makeRoomForVAE(pixels: pixels.map { $0.width * $0.height }.max() ?? 0)
             let vae = try models.vaeModel(try run.value("vae", as: VAEHandle.self))
             var parts: [MLXArray] = []
             for p in pixels {
@@ -495,7 +512,9 @@ public enum EngineNodes {
                 let w = p.width / vae.downscale * vae.downscale, h = p.height / vae.downscale * vae.downscale
                 guard w > 0, h > 0 else { throw NodeError("VAE Encode: the picture is too small.") }
                 parts.append(try vae.encode(pixelArray(p, width: w, height: h)))
+                eval(parts)
             }
+            EngineMemory.log("VAE encode")
             return NodeResult([Latent(samples: concatenated(parts, axis: 0), downscale: vae.downscale)])
         }
 

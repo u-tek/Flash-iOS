@@ -53,7 +53,7 @@ jobs:
           TEST_RUNNER_KLEIN_OUT: ${{ runner.temp }}
           TEST_RUNNER_KLEIN_SIZE: "768"
           TEST_RUNNER_COMFY_MEM_LOG: "1"
-          TEST_RUNNER_COMFY_AVAILABLE_MEMORY: "1"
+          TEST_RUNNER_COMFY_MEMORY_LIMIT: "6000000000"
         run: |
           set -o pipefail
           xcodebuild test -scheme ComfyEngine -destination 'platform=macOS' \

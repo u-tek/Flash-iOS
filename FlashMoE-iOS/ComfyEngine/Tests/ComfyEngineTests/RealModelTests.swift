@@ -141,6 +141,7 @@ enum RealPicture {
         defer { server.stop() }
 
         Memory.peakMemory = 0
+        EngineMemory.highest = 0
         let t0 = Date()
         let id: String
         switch server.enqueue(prompt: prompt) {
@@ -159,6 +160,11 @@ enum RealPicture {
         if (status?["status_str"] as? String) != "success" {
             XCTFail("run failed: \(String(describing: status?["messages"]))")
             return nil
+        }
+
+        if let limit = EngineMemory.limit {   // acting like a phone: iOS would have stopped the app
+            print(String(format: "CHECK %@ memory: %.2f GB at most, limit %.2f GB", name, Double(EngineMemory.highest) / 1e9, Double(limit) / 1e9))
+            XCTAssertLessThan(EngineMemory.highest + EngineModels.cacheLimit, limit)
         }
 
         let outDir = data.appendingPathComponent("output")

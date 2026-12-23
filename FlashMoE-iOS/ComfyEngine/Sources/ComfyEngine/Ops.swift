@@ -160,21 +160,20 @@ func attention(_ q: MLXArray, _ k: MLXArray, _ v: MLXArray,
     return o.transposed(0, 2, 1, 3).reshaped([b, l, h * d])
 }
 
-/// Single-head attention over all pixels for the VAE's middle block, chunked over queries
-/// (head size 512 has no fused kernel, so the scores are materialised chunk by chunk).
-func chunkedAttention(_ q: MLXArray, _ k: MLXArray, _ v: MLXArray, chunk: Int = 4096) -> MLXArray {
+/// Single-head attention over all pixels for the VAE's middle block. Head size 512 has no
+/// fused kernel, so the scores are made in full, for some of the pixels at a time.
+func pixelAttention(_ q: MLXArray, _ k: MLXArray, _ v: MLXArray) -> MLXArray {
     // q, k, v: [B, N, C]
     let n = q.dim(1), c = q.dim(2)
+    let chunk = max(256, min(4096, (32 << 20) / n))
     let scale = 1 / Float(c).squareRoot()
-    let kT = k.transposed(0, 2, 1)
+    let kT = k.transposed(0, 2, 1).asType(.float32)
     var outs: [MLXArray] = []
-    var start = 0
-    while start < n {
-        let end = min(n, start + chunk)
-        let scores = matmul(q[0..., start..<end, 0...].asType(.float32) * scale, kT.asType(.float32))
-        let p = softmax(scores, axis: -1).asType(v.dtype)
-        outs.append(matmul(p, v))
-        start = end
+    for start in stride(from: 0, to: n, by: chunk) {
+        let scores = matmul(q[0..., start..<min(n, start + chunk), 0...].asType(.float32) * scale, kT)
+        let o = matmul(softmax(scores, axis: -1).asType(v.dtype), v)
+        if n > chunk { eval(o) }
+        outs.append(o)
     }
     return outs.count == 1 ? outs[0] : concatenated(outs, axis: 1)
 }

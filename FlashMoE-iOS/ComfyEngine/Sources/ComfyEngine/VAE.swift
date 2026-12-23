@@ -2,6 +2,11 @@
 // (comfy/ldm/modules/diffusionmodules/model.py), for Flux's ae.safetensors
 // (Z-Image) and Flux 2's VAE with its batch-normed, 2×2-packed latent (MOSS-Image).
 // Channels, levels and blocks come from the weights.
+//
+// The full-size layers are worked out a strip of rows at a time. At 1024x1024 the plain way
+// needs over 6 GB for a moment, more than iOS gives an app; in strips it stays under 2 GB, and
+// the picture is the same: the group norms still use the whole picture's statistics, and each
+// strip reads the rows its convolution needs from its neighbours.
 import Foundation
 import MLX
 
@@ -154,19 +159,58 @@ public final class LDMVAE {
         return out
     }
 
+    /// Values (rows x width x channels) worked on at once.
+    nonisolated(unsafe) static var stripValues = 16 << 20
+
+    /// How many rows of `x` make a strip, or nil when all of it is small enough.
+    private func stripRows(_ x: MLXArray, stride: Int = 1) -> Int? {
+        let row = x.dim(0) * x.dim(2) * x.dim(3)
+        guard row * x.dim(1) > Self.stripValues else { return nil }
+        return max(8, Self.stripValues / row / stride)
+    }
+
+    /// conv(silu(groupNorm(x))), plus `add` of the same rows.
+    func normConv(_ x: MLXArray, _ w: MLXArray, _ b: MLXArray, _ conv: Conv2D,
+                  add: ((Range<Int>) -> MLXArray)? = nil) -> MLXArray {
+        EngineHooks.pausePoint()
+        guard let rows = stripRows(x) else {
+            let y = conv(silu(groupNorm(x, groups: 32, weight: w, bias: b, eps: 1e-6)))
+            return add.map { $0(0..<y.dim(1)) + y } ?? y
+        }
+        let norm = GroupStats(x, groups: 32, eps: 1e-6, rows: rows)
+        return conv.inStrips(height: x.dim(1), rows: rows, add: add) { silu(norm.apply(x[0..., $0], weight: w, bias: b)) }
+    }
+
     func run(_ r: Res, _ x: MLXArray) -> MLXArray {
-        var h = silu(groupNorm(x, groups: 32, weight: r.norm1w, bias: r.norm1b, eps: 1e-6))
-        h = r.conv1(h)
-        h = silu(groupNorm(h, groups: 32, weight: r.norm2w, bias: r.norm2b, eps: 1e-6))
-        h = r.conv2(h)
-        return (r.shortcut?(x) ?? x) + h
+        let h = normConv(x, r.norm1w, r.norm1b, r.conv1)
+        return normConv(h, r.norm2w, r.norm2b, r.conv2) { rows in
+            let part = x[0..., rows]
+            return r.shortcut?(part) ?? part
+        }
+    }
+
+    /// Twice the size (nearest), then the convolution.
+    func upsample(_ x: MLXArray, _ conv: Conv2D) -> MLXArray {
+        guard let rows = stripRows(x) else { return conv(upsampleNearest2x(x)) }
+        return conv.inStrips(height: x.dim(1) * 2, rows: rows) { r in
+            let from = r.lowerBound / 2, to = (r.upperBound + 1) / 2
+            return upsampleNearest2x(x[0..., from..<to])[0..., (r.lowerBound - 2 * from)..<(r.upperBound - 2 * from)]
+        }
+    }
+
+    /// Half the size: ComfyUI pads one row and column at the end only.
+    func downsample(_ x: MLXArray, _ conv: Conv2D) -> MLXArray {
+        guard let rows = stripRows(x, stride: conv.stride) else {
+            return conv(padded(x, widths: [.init((0, 0)), .init((0, 1)), .init((0, 1)), .init((0, 0))]))
+        }
+        return conv.inStrips(height: x.dim(1), rows: rows, before: 0, after: 1) { x[0..., $0] }
     }
 
     func run(_ a: Attn, _ x: MLXArray) -> MLXArray {
         let b = x.dim(0), hh = x.dim(1), ww = x.dim(2), c = x.dim(3)
         let h = groupNorm(x, groups: 32, weight: a.normW, bias: a.normB, eps: 1e-6)
         let q = a.q(h).reshaped([b, hh * ww, c]), k = a.k(h).reshaped([b, hh * ww, c]), v = a.v(h).reshaped([b, hh * ww, c])
-        let o = chunkedAttention(q, k, v).reshaped([b, hh, ww, c])
+        let o = pixelAttention(q, k, v).reshaped([b, hh, ww, c])
         return x + a.proj(o)
     }
 
@@ -189,13 +233,12 @@ public final class LDMVAE {
         x = run(d.mid, x)
         eval(x)
         for level in stride(from: d.levels.count - 1, through: 0, by: -1) {
-            for block in d.levels[level] { x = run(block, x) }
-            if let up = d.upsample[level] { x = up(upsampleNearest2x(x)) }
+            for block in d.levels[level] { x = run(block, x); eval(x) }
+            if let up = d.upsample[level] { x = upsample(x, up) }
             eval(x)
             try afterLevel(level)
         }
-        x = silu(groupNorm(x, groups: 32, weight: d.normOutW, bias: d.normOutB, eps: 1e-6))
-        x = d.convOut(x).asType(.float32)
+        x = normConv(x, d.normOutW, d.normOutB, d.convOut).asType(.float32)
         return clip((x + 1) / 2, min: 0, max: 1)
     }
 
@@ -205,15 +248,12 @@ public final class LDMVAE {
         var x = (image.asType(.float32) * 2 - 1).asType(dtype)
         x = e.convIn(x)
         for level in 0..<e.levels.count {
-            for block in e.levels[level] { x = run(block, x) }
-            if let down = e.downsample[level] {
-                x = down(padded(x, widths: [.init((0, 0)), .init((0, 1)), .init((0, 1)), .init((0, 0))]))
-            }
+            for block in e.levels[level] { x = run(block, x); eval(x) }
+            if let down = e.downsample[level] { x = downsample(x, down) }
             eval(x)
         }
         x = run(e.mid, x)
-        x = silu(groupNorm(x, groups: 32, weight: e.normOutW, bias: e.normOutB, eps: 1e-6))
-        x = e.convOut(x)
+        x = normConv(x, e.normOutW, e.normOutB, e.convOut)
         if let quantConv { x = quantConv(x) }
         // DiagonalGaussian mode(): the mean half
         let c = x.dim(3) / 2
@@ -224,5 +264,60 @@ public final class LDMVAE {
             z = (z - bnMean.reshaped([1, -1, 1, 1])) / sqrt(bnVar + bnEps).reshaped([1, -1, 1, 1])
         }
         return z
+    }
+}
+
+/// A group norm's statistics over the whole of an NHWC tensor (float32), gathered a strip at a time.
+struct GroupStats {
+    let groups: Int
+    let mean, scale: MLXArray   // [B, 1, groups, 1]
+
+    init(_ x: MLXArray, groups: Int, eps: Float, rows: Int) {
+        let b = x.dim(0), h = x.dim(1), w = x.dim(2), c = x.dim(3)
+        func average(_ f: (MLXArray) -> MLXArray) -> MLXArray {
+            var sum = MLXArray.zeros([b, 1, groups, 1], dtype: .float32)
+            for a in Swift.stride(from: 0, to: h, by: rows) {
+                let n = min(h, a + rows) - a
+                let part = x[0..., a..<(a + n)].asType(.float32).reshaped([b, n * w, groups, c / groups])
+                sum = sum + f(part).mean(axes: [1, 3], keepDims: true) * (Float(n) / Float(h))
+                eval(sum)
+            }
+            return sum
+        }
+        let m = average { $0 }
+        let variance = average { let d = $0 - m; return d * d }
+        self.groups = groups
+        mean = m
+        scale = rsqrt(variance + eps)
+    }
+
+    func apply(_ part: MLXArray, weight: MLXArray, bias: MLXArray) -> MLXArray {
+        let s = part.shape
+        let y = (part.asType(.float32).reshaped([s[0], s[1] * s[2], groups, s[3] / groups]) - mean) * scale
+        return y.reshaped(s).asType(part.dtype) * weight + bias
+    }
+}
+
+extension Conv2D {
+    /// The convolution of an input `height` rows high, `rows` rows of the result at a time.
+    /// `input` makes the rows it's asked for; `add` gives what's added to those of the result.
+    /// Zeros go around the input: `before` and `after` it, `padding` unless given.
+    func inStrips(height: Int, rows: Int, before: Int? = nil, after: Int? = nil,
+                  add: ((Range<Int>) -> MLXArray)? = nil, _ input: (Range<Int>) -> MLXArray) -> MLXArray {
+        let k = weight.dim(1), before = before ?? padding, after = after ?? padding
+        let count = (height + before + after - k) / stride + 1
+        var strips: [MLXArray] = []
+        for a in Swift.stride(from: 0, to: count, by: rows) {
+            let b = min(count, a + rows)
+            let from = a * stride - before, to = (b - 1) * stride - before + k
+            var x = input(max(0, from)..<min(height, to))
+            x = padded(x, widths: [.init((0, 0)), .init((max(0, -from), max(0, to - height))), .init((before, after)), .init((0, 0))])
+            var y = conv2d(x, weight, stride: .init(stride), padding: .init(0))
+            if let bias { y = y + bias }
+            if let add { y = add(a..<b) + y }
+            eval(y)
+            strips.append(y)
+        }
+        return strips.count == 1 ? strips[0] : concatenated(strips, axis: 1)
     }
 }

@@ -94,6 +94,7 @@ jobs:
           TEST_RUNNER_COMFYENGINE_REF: ${{ runner.temp }}/zimage-ref
           TEST_RUNNER_COMFYENGINE_MOSS_REF: ${{ runner.temp }}/moss-ref
           TEST_RUNNER_COMFYENGINE_FLUX2_REF: ${{ runner.temp }}/flux2-ref
+          TEST_RUNNER_VAE_MEMORY: "1"
         run: |
           set -o pipefail
           xcodebuild test -scheme ComfyEngine -destination 'platform=macOS' \

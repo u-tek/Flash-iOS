@@ -51,10 +51,11 @@ jobs:
         env:
           TEST_RUNNER_ZIMAGE_PACK: ${{ runner.temp }}/pack
           TEST_RUNNER_ZIMAGE_OUT: ${{ runner.temp }}
-          # per-stage memory in the log, and act like a phone short of memory (the
-          # diffusion model is dropped before the picture is decoded)
+          TEST_RUNNER_ZIMAGE_SIZE: "1024"
+          # per-stage memory in the log, and the iPhone Duo's limit (6 GB, less the app
+          # itself): the test fails when any stage needs more
           TEST_RUNNER_COMFY_MEM_LOG: "1"
-          TEST_RUNNER_COMFY_AVAILABLE_MEMORY: "1"
+          TEST_RUNNER_COMFY_MEMORY_LIMIT: "6000000000"
         run: |
           set -o pipefail
           xcodebuild test -scheme ComfyEngine -destination 'platform=macOS' \

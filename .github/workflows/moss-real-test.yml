@@ -55,7 +55,7 @@ jobs:
           TEST_RUNNER_MOSS_SIZE: "512"
           TEST_RUNNER_MOSS_STEPS: "20"
           TEST_RUNNER_COMFY_MEM_LOG: "1"
-          TEST_RUNNER_COMFY_AVAILABLE_MEMORY: "1"
+          TEST_RUNNER_COMFY_MEMORY_LIMIT: "6000000000"
         run: |
           set -o pipefail
           xcodebuild test -scheme ComfyEngine -destination 'platform=macOS' \
