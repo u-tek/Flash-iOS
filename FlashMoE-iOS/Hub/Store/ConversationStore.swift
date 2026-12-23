@@ -215,7 +215,7 @@ final class ConversationStore {
         guard conversation(was.id) != nil else { add(was); return }
         update(was.id, touch: false) {
             $0.isNew = was.isNew; $0.snoozedUntil = was.snoozedUntil; $0.doneAt = was.doneAt
-            $0.updatedAt = max(was.updatedAt, $0.messages.last?.createdAt ?? was.updatedAt)
+            if $0.messages.count == was.messages.count { $0.updatedAt = was.updatedAt }
         }
     }
 

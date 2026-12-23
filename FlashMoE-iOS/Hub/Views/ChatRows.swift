@@ -344,8 +344,8 @@ private struct PlainLine: View, Equatable {
 /// the swipe back to the page before keeps the screen's left edge.
 private struct RowPan: UIGestureRecognizerRepresentable {
     let movesRight: Bool
-    let moved: (CGFloat) -> Void
-    let ended: (_ speed: CGFloat) -> Void
+    let moved: @MainActor (CGFloat) -> Void
+    let ended: @MainActor (_ speed: CGFloat) -> Void
 
     func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
 
@@ -501,8 +501,8 @@ struct InboxFoot: View {
                 .overlay(alignment: .top) {
                     LinearGradient(colors: [Theme.Palette.background.opacity(0), Theme.Palette.background], startPoint: .top, endPoint: .bottom)
                         .frame(height: fade).offset(y: -fade)
+                        .allowsHitTesting(false)
                 }
-                .allowsHitTesting(false)
         }
     }
 
