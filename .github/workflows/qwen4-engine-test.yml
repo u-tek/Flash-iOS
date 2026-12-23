@@ -68,15 +68,9 @@ jobs:
         run: |
           python tools/qwen4/qwen4_ref.py --model work/tiny_fm --tokens-json work/tiny/ref_tokens.json --compare work/tiny/ref_logits.npy
           python tools/qwen4/qwen4_ref.py --model work/tiny_fm --tokens-json work/tiny/ref_tokens.json --compare work/tiny/ref_logits_dense.npy --dense
-      - name: The same for a text of 8,800 tokens
-        run: |
-          python tools/qwen4/engine_check.py long --model work/tiny_fm --out work/tiny_fm/long.bin
-          export OPENBLAS_NUM_THREADS=1
-          python tools/qwen4/qwen4_ref.py --model work/tiny_fm --tokens-bin work/tiny_fm/long.bin --save work/tiny_fm/long_dense.npy --margins work/tiny_fm/long_dense_margins.npy --dense & d=$!
-          python tools/qwen4/qwen4_ref.py --model work/tiny_fm --tokens-bin work/tiny_fm/long.bin --save work/tiny_fm/long_sparse.npy --margins work/tiny_fm/long_sparse_margins.npy
-          wait $d
       - name: Engine inputs
         run: |
+          python tools/qwen4/engine_check.py long --model work/tiny_fm --out work/tiny_fm/long.bin
           python tools/qwen4/engine_check.py prep --model work/tiny_fm --tokens-json work/tiny/ref_tokens.json --out work/tiny_fm/tokens.bin
           cp work/tiny/ref_logits.npy work/tiny/ref_logits_dense.npy work/tiny/ref_tokens.json work/tiny_fm/
       - uses: actions/upload-artifact@v4
@@ -145,22 +139,6 @@ jobs:
           check "attention on the CPU" infer_kv8 tiny_fm ref_logits
           check "attention on the CPU, no file" infer_kv8 tiny_dense ref_logits_dense
           exit $bad
-      - name: 8,800 tokens against the reference
-        working-directory: metal_infer
-        run: |
-          . ../.venv/bin/activate
-          bad=0
-          check() {  # name, program, model, reference
-            (time FLASH_MOE_DUMP_LOGITS=../v.f32 ./$2 --model ../$3 --ppl ../tiny_fm/long.bin --prompt-tokens ../tiny_fm/long.bin) > ../v.log 2>&1 || { tail -5 ../v.log; bad=1; }
-            echo "== $1 ($(grep ^real ../v.log | cut -f2))"
-            python ../tools/qwen4/engine_check.py rows --dump ../v.f32 --ref ../tiny_fm/$4.npy --margins ../tiny_fm/$4_margins.npy || bad=1
-            rm -f ../v.f32
-          }
-          check "GPU" infer_kv262144 tiny_fm long_sparse
-          check "CPU past 64" infer_kv64 tiny_fm long_sparse
-          check "GPU, no file" infer_kv262144 tiny_dense long_dense
-          check "CPU past 64, no file" infer_kv64 tiny_dense long_dense
-          exit $bad
       - name: Build the app-engine harness (FlashMoEEngine.m, as compiled into the iOS app)
         run: |
           clang -O2 -fobjc-arc -DACCELERATE_NEW_LAPACK -Wno-everything \
@@ -194,6 +172,23 @@ jobs:
           . .venv/bin/activate
           python tools/qwen4/app_check.py --model tiny_fm --trace app_trace.txt
           python tools/qwen4/app_check.py --model tiny_dense --trace app_trace_dense.txt
+      - name: 8,800 tokens against the reference
+        working-directory: metal_infer
+        run: |
+          . ../.venv/bin/activate
+          export VECLIB_MAXIMUM_THREADS=1
+          run() {  # name, program, model
+            FLASH_MOE_DUMP_LOGITS=../$1.f32 ./$2 --model ../$3 --ppl ../tiny_fm/long.bin --prompt-tokens ../tiny_fm/long.bin > ../$1.log 2>&1 || { tail -5 ../$1.log; return 1; }
+            python ../tools/qwen4/engine_check.py follow --model ../$3 --tokens ../tiny_fm/long.bin --dump ../$1.f32 > ../$1.txt 2>&1
+          }
+          run gpu          infer_kv262144 tiny_fm    & a=$!
+          run cpu          infer_kv64     tiny_fm    & b=$!
+          bad=0; wait $a || bad=1; wait $b || bad=1
+          run gpu_no_file  infer_kv262144 tiny_dense & a=$!
+          run cpu_no_file  infer_kv64     tiny_dense & b=$!
+          wait $a || bad=1; wait $b || bad=1
+          for n in gpu cpu gpu_no_file cpu_no_file; do echo "== $n"; cat ../$n.txt || bad=1; rm -f ../$n.f32; done
+          exit $bad
       - uses: actions/upload-artifact@v4
         if: always()
         with:

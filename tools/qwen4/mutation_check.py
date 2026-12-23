@@ -74,7 +74,7 @@ def p_qsa(old, new):
 for n, old, new in [('sparse: scores not cut off at 0', ', 0).sum(axis=1)', ', -1e9).sum(axis=1)'),
                     ('sparse: group rotated at its last token', 'pos - g + 1)', 'pos)'),
                     ('sparse: unfinished group left out', 'np.arange(groups * g, n)', 'np.arange(0)'),
-                    ('sparse: one group too few', '[: budget // g])', '[: budget // g - 1])'),
+                    ('sparse: one group too few', 'score, budget // g)', 'score, budget // g - 1)'),
                     ('sparse: starts a group late', 'if groups <= budget // g:', 'if groups <= budget // g + 1:'),
                     ('sparse: norm before the mean', 'st[1] = qk[nh * dim:]', 'st[1] = group_rms(qk[nh * dim:], dim, self.eps)')]:
     run(n, p_qsa(old, new))

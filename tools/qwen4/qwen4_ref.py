@@ -36,14 +36,6 @@ def softplus(x):
     return np.where(x > 20, x, np.log1p(np.exp(np.minimum(x, 20))))
 
 
-def tie_margin(v, order, k):
-    """How far the k-th best value is ahead of the next one, relative to it. The two swap places in
-    another float32 implementation when this is around 1e-5."""
-    if len(order) <= k or v[order[k - 1]] <= 0:
-        return 1.0
-    return float((v[order[k - 1]] - v[order[k]]) / v[order[k - 1]])
-
-
 def group_rms(x, group, eps):
     g = x.reshape(-1, group)
     return (g / np.sqrt((g * g).mean(axis=-1, keepdims=True) + eps)).reshape(x.shape)
@@ -82,6 +74,7 @@ class Qwen4Ref:
         prf = rp.get("partial_rotary_factor", tc.get("partial_rotary_factor", 0.25))
         self.hd = tc["head_dim"]
         self.rd = int(self.hd * prf)
+        self.flip = set()  # see top_k
         self.reset()
 
     # ---------------------------------------------------------------- file access
@@ -167,7 +160,33 @@ class Qwen4Ref:
             hist = (self.ng["conv_kernel"] - 1) * self.ng["conv_dilation"]
             self.ple_hist = np.zeros((hist, self.hc * self.H), np.float32)
 
+    def snapshot(self):
+        """What a step changes, apart from K, V and group keys: those are kept by position."""
+        return (self.pos, list(self.prev_tokens), {i: a.copy() for i, a in self.conv.items()},
+                {i: a.copy() for i, a in self.S.items()}, self.ple_hist.copy() if self.ng else None,
+                {i: a[1].copy() for i, a in self.idx.items()} if self.qsa else None)
+
+    def restore(self, s):
+        self.pos, self.prev_tokens = s[0], list(s[1])
+        self.conv, self.S = ({i: a.copy() for i, a in d.items()} for d in s[2:4])
+        if self.ng:
+            self.ple_hist = s[4].copy()
+        if self.qsa:
+            for i, a in s[5].items():
+                self.idx[i][1] = a.copy()
+
     # ---------------------------------------------------------------- blocks
+    def top_k(self, kind, layer, v, k):
+        """The k best, the earlier one first where equal. Notes in self.ties if the k-th and the next
+        are equal to within float32 rounding: another implementation may take either. A choice in
+        self.flip is made the other way."""
+        order = np.argsort(-v, kind="stable")
+        if len(order) > k and v[order[k - 1]] > 0 and v[order[k - 1]] - v[order[k]] < 5e-5 * v[order[k - 1]]:
+            self.ties.append((kind, layer))
+            if (kind, layer) in self.flip:
+                order[[k - 1, k]] = order[[k, k - 1]]
+        return order[:k]
+
     def hc_mix(self, prefix, Hs, inject=True):
         H, hc = self.H, self.hc
         Hn = group_rms(Hs, H, self.eps) * self.mat(prefix + ".norm")
@@ -288,9 +307,7 @@ class Qwen4Ref:
             return None
         q = self.rope(group_rms(qk[: nh * dim], dim, self.eps).reshape(nh, dim) * self.mat(p + "q_norm"), pos)
         score = np.maximum(st[0][:groups] @ q.T, 0).sum(axis=1)
-        order = np.argsort(-score, kind="stable")
-        self.margin = min(self.margin, tie_margin(score, order, budget // g))
-        top = np.sort(order[: budget // g])
+        top = np.sort(self.top_k("group", i, score, budget // g))
         return np.concatenate([(top[:, None] * g + np.arange(g)).reshape(-1), np.arange(groups * g, n)])
 
     def full_attn(self, i, x):
@@ -328,9 +345,7 @@ class Qwen4Ref:
         pr = np.exp(logits - logits.max())
         pr /= pr.sum()
         K = tc["num_experts_per_tok"]
-        order = np.argsort(-pr, kind="stable")
-        self.margin = min(self.margin, tie_margin(pr, order, K))
-        top = order[:K]
+        top = self.top_k("expert", i, pr, K)
         wts = pr[top]
         if tc.get("norm_topk_prob", True):
             wts = wts / wts.sum()
@@ -347,7 +362,7 @@ class Qwen4Ref:
     # ---------------------------------------------------------------- step
     def step(self, tok, want_logits=True):
         H, hc = self.H, self.hc
-        self.margin = 1.0  # the closest choice of experts or token groups in this step
+        self.ties = []
         Hs = np.tile(self.embed(tok), hc).astype(np.float32)
         routes = []
         for i in range(self.L):
@@ -375,7 +390,6 @@ def main():
     ap.add_argument("--tokens-bin", default=None, help="u32 count + u32 ids, as the engine reads them")
     ap.add_argument("--compare", default=None, help="reference logits .npy [T, V]")
     ap.add_argument("--save", default=None)
-    ap.add_argument("--margins", default=None, help="save how close each token's closest top-k choice was (.npy)")
     ap.add_argument("--dense", action="store_true", help="attend to every token, as without the indexer file")
     ap.add_argument("--top", type=int, default=0)
     args = ap.parse_args()
@@ -386,19 +400,16 @@ def main():
     else:
         toks = json.loads(Path(args.tokens_json).read_text())["tokens"]
     m = Qwen4Ref(args.model, dense=args.dense)
-    outs, margins = [], []
+    outs = []
     for t in toks:
         lg, _ = m.step(t)
         outs.append(lg)
-        margins.append(m.margin)
         if args.top:
             top = np.argsort(-lg)[: args.top]
             print(t, "->", [(int(j), round(float(lg[j]), 3)) for j in top])
     outs = np.stack(outs)
     if args.save:
         np.save(args.save, outs)
-    if args.margins:
-        np.save(args.margins, np.array(margins))
     if args.compare:
         ref = np.load(args.compare)
         d = np.abs(outs - ref)

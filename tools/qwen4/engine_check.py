@@ -91,34 +91,52 @@ def long_tokens(a):
     Path(a.out).write_bytes(struct.pack(f"<I{len(ids)}I", len(ids), *ids))
 
 
-def rows(a):
-    """A long dump against the reference logits for the same tokens, a stretch of positions per row.
+def follow(a):
+    """A long dump against the numpy reference, run here over the same tokens.
 
     Experts and token groups are chosen by top-k. Where two candidates are equal to within float32
-    rounding, engine and reference may pick differently, and that one position differs visibly. Such
-    an outlier passes only if the reference's own margin there was that small."""
-    ref = np.load(a.ref, mmap_mode="r")
-    out = np.memmap(a.dump, dtype=np.float32, mode="r").reshape(-1, ref.shape[1])
-    margin = np.load(a.margins)
-    if out.shape != ref.shape or len(margin) != len(ref):
-        print(f"FAIL: shapes {out.shape}, {ref.shape} and {margin.shape}")
-        sys.exit(1)
-    d, same = np.empty(len(ref)), np.empty(len(ref), bool)
-    for lo in range(0, len(ref), a.step):
-        s = slice(lo, lo + a.step)
-        p, q = np.asarray(out[s]), np.asarray(ref[s])
-        d[s] = np.where(np.isfinite(p).all(axis=1), np.abs(p - q).max(axis=1), np.inf)
-        same[s] = p.argmax(-1) == q.argmax(-1)
-        print(f"positions {lo:5d}..{lo + len(p):5d}: median {np.median(d[s]):.1e}  p90 {np.quantile(d[s], 0.9):.1e}  "
-              f"max {d[s].max():.1e}  over {a.tol}: {(d[s] > a.tol).sum()}  argmax agree {same[s].mean():.4f}")
-    over = d > a.tol
-    ties = over & (margin < a.tie) & np.isfinite(d)
-    for p in np.flatnonzero(ties):
-        print(f"  near-tie at {p}: margin {margin[p]:.1e}, difference {d[p]:.3e}")
-    wrong = np.flatnonzero(over & ~ties)
-    print(f"all {len(d)}: median {np.median(d):.1e}  argmax agree {same.mean():.4f}  outliers: {ties.sum()} on a near-tie "
-          f"({(margin < a.tie).sum()} positions have one), {len(wrong)} unexplained {wrong[:12].tolist()}")
-    ok = len(wrong) == 0 and np.median(d) < 1e-4
+    rounding, either is right, but the choice shows in that position's logits and, through the
+    state it leaves behind, in a few later ones. At such a tie the reference takes whichever
+    choice matches the engine and goes on from there, so every position has to match."""
+    from itertools import combinations
+    from qwen4_ref import Qwen4Ref
+    m = Qwen4Ref(a.model)
+    ids = np.fromfile(a.tokens, dtype=np.uint32)[1:].tolist()
+    out = np.memmap(a.dump, dtype=np.float32, mode="r").reshape(len(ids), -1)
+
+    def diff(t):
+        d = float(np.abs(m.step(ids[t])[0] - out[t]).max())
+        return d if np.isfinite(d) else np.inf
+
+    d, other = np.empty(len(ids)), 0
+    for t in range(len(ids)):
+        before = m.snapshot()
+        d[t] = diff(t)
+        ties = m.ties
+        if not ties or d[t] < 1e-4:
+            continue
+        best = ()
+        for n in range(1, min(len(ties), 3) + 1):
+            for flip in combinations(ties, n):
+                m.restore(before)
+                m.flip = set(flip)
+                e = diff(t)
+                if e < d[t]:
+                    d[t], best = e, flip
+        m.restore(before)
+        m.flip = set(best)
+        m.step(ids[t])
+        m.flip = set()
+        if best:
+            other += 1
+            print(f"  position {t}: a tie the engine decided the other way ({', '.join(f'{k}, layer {i}' for k, i in best)})")
+    for lo in range(0, len(d), a.step):
+        s = d[lo:lo + a.step]
+        print(f"positions {lo:5d}..{lo + len(s):5d}: median {np.median(s):.1e}  max {s.max():.1e}")
+    wrong = np.flatnonzero(d > a.tol)
+    print(f"all {len(d)}: median {np.median(d):.1e}  max {d.max():.1e}  ties decided the other way: {other}  "
+          f"over {a.tol}: {len(wrong)} {wrong[:12].tolist()}")
+    ok = len(wrong) == 0 and other <= len(d) // 200
     print("PASS" if ok else "FAIL")
     sys.exit(0 if ok else 1)
 
@@ -140,15 +158,14 @@ def main():
     l.add_argument("--model", required=True)
     l.add_argument("--out", required=True)
     l.add_argument("--count", type=int, default=8800)
-    s = sub.add_parser("rows")
-    s.add_argument("--dump", required=True)
-    s.add_argument("--ref", required=True)
-    s.add_argument("--step", type=int, default=512)
-    s.add_argument("--margins", required=True, help="from qwen4_ref.py --margins")
-    s.add_argument("--tol", type=float, default=2e-3)
-    s.add_argument("--tie", type=float, default=5e-5, help="relative margin under which a top-k choice may go either way")
+    f = sub.add_parser("follow")
+    f.add_argument("--model", required=True)
+    f.add_argument("--tokens", required=True, help="as written by long")
+    f.add_argument("--dump", required=True)
+    f.add_argument("--step", type=int, default=512)
+    f.add_argument("--tol", type=float, default=2e-3)
     a = ap.parse_args()
-    {"prep": prep, "compare": compare, "long": long_tokens, "rows": rows}[a.cmd](a)
+    {"prep": prep, "compare": compare, "long": long_tokens, "follow": follow}[a.cmd](a)
 
 
 if __name__ == "__main__":
