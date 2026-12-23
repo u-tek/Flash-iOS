@@ -9,12 +9,8 @@ let asks = ["sourdough-loaf-on-a-wooden-board", "croissants-in-a-basket", "baker
             "bread-closeup", "chocolate-cake", "florist-shop", "mechanic-repairing-a-car"]
 let html = "<html><body>" + asks.map { "<img src=\"images/\($0).jpg\" alt=\"\($0.replacingOccurrences(of: "-", with: " "))\">" }.joined() + "</body></html>"
 let wanted = SitePictures.wanted(["index.html": html], having: ["index.html"]).pictures
-// how many questions the library takes
-if let u = SitePictures.openverse("bread"), let (_, r) = try? await URLSession.shared.data(from: u), let h = r as? HTTPURLResponse {
-    print("CHECK openverse \(h.statusCode) \(h.allHeaderFields.filter { "\($0.key)".lowercased().contains("limit") })")
-}
 let began = Date()
-let got = await SitePictures.get(wanted, shrink: { SitePictures.looksLikePicture($0) ? $0 : nil })
+let got = await SitePictures.get(wanted, shrink: { SitePictures.looksLikePicture($0) ? $0 : nil }, note: { print("CHECK", $0) })
 let out = URL(fileURLWithPath: CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "photos")
 try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
 for w in wanted {
