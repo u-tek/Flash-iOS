@@ -107,7 +107,7 @@ struct JournalFigure: View {
     }
 }
 
-/// A square for each day of the last 18 weeks, brighter the more was written. Slide over it to
+/// A square for each day of the last 18 weeks (more where there's room), brighter the more was written. Slide over it to
 /// read a day. `topic`: only the days about that stay bright.
 struct JournalCalendar: View {
     var topic: String? = nil
@@ -119,13 +119,15 @@ struct JournalCalendar: View {
         let column: Int, name: String
         var id: Int { column }
     }
-    private static let weeks = 18, gap: CGFloat = 3
-    private var side: CGFloat { min(24, max(8, (width - Self.gap * CGFloat(Self.weeks - 1)) / CGFloat(Self.weeks))) }
+    private static let gap: CGFloat = 3
+    private var weeks: Int { max(18, Int((width + Self.gap) / (24 + Self.gap))) }
+    /// Together they are exactly as wide as the page.
+    private var side: CGFloat { max(8, (width - Self.gap * CGFloat(weeks - 1)) / CGFloat(weeks)) }
 
     var body: some View {
         let c = Calendar.current, today = JournalCounts.day(Date())
         let week = c.dateInterval(of: .weekOfYear, for: today)?.start ?? today
-        let first = c.date(byAdding: .day, value: -7 * (Self.weeks - 1), to: week) ?? today
+        let first = c.date(byAdding: .day, value: -7 * (weeks - 1), to: week) ?? today
         let about = topic.map { t in Set(store.entries.filter { $0.topics.contains(t) }.map { JournalCounts.day($0.at) }) }
         let step = side + Self.gap
         VStack(alignment: .leading, spacing: Theme.Space.s) {
@@ -136,7 +138,7 @@ struct JournalCalendar: View {
             }
             .frame(maxWidth: .infinity, minHeight: 18, alignment: .topLeading)
             Canvas { ctx, _ in
-                for col in 0..<Self.weeks {
+                for col in 0..<weeks {
                     for row in 0..<7 {
                         guard let day = c.date(byAdding: .day, value: col * 7 + row, to: first), day <= today else { continue }
                         let box = CGRect(x: CGFloat(col) * step, y: CGFloat(row) * step, width: side, height: side)
@@ -152,7 +154,8 @@ struct JournalCalendar: View {
                     }
                 }
             }
-            .frame(width: step * CGFloat(Self.weeks) - Self.gap, height: step * 7 - Self.gap)
+            // never a width of its own: the page's width is what `width` is measured from
+            .frame(maxWidth: .infinity).frame(height: step * 7 - Self.gap)
             .contentShape(Rectangle())
             .gesture(SpatialTapGesture().onEnded { pick($0.location, first, today, c, toggles: true) })
             .simultaneousGesture(DragGesture(minimumDistance: 10).onChanged { g in
@@ -161,7 +164,7 @@ struct JournalCalendar: View {
             .sensoryFeedback(.selection, trigger: picked)
             .accessibilityElement()
             .accessibilityLabel("Days written")
-            .accessibilityValue("\(store.days.keys.filter { $0 >= first }.count) in the last \(Self.weeks) weeks")
+            .accessibilityValue("\(store.days.keys.filter { $0 >= first }.count) in the last \(weeks) weeks")
             HStack {
                 let words = picked.map { store.days[$0] ?? 0 }
                 Text(picked?.journalDay ?? (store.counts.longest == 1 ? "1 day" : "\(store.counts.longest) days")).font(Theme.Typography.body.weight(.semibold)).foregroundStyle(Theme.Palette.text)
@@ -175,7 +178,7 @@ struct JournalCalendar: View {
     }
 
     private func pick(_ at: CGPoint, _ first: Date, _ today: Date, _ c: Calendar, toggles: Bool) {
-        let step = side + Self.gap, col = min(Self.weeks - 1, max(0, Int(at.x / step))), row = min(6, max(0, Int(at.y / step)))
+        let step = side + Self.gap, col = min(weeks - 1, max(0, Int(at.x / step))), row = min(6, max(0, Int(at.y / step)))
         guard let day = c.date(byAdding: .day, value: col * 7 + row, to: first), day <= today else { return }
         picked = toggles && picked == day ? nil : day
     }
@@ -183,12 +186,12 @@ struct JournalCalendar: View {
     /// The first column of each month, unless the next one is right behind it.
     private func months(from first: Date, _ c: Calendar) -> [Month] {
         var out: [Month] = [], last = -1
-        for col in 0..<Self.weeks {
+        for col in 0..<weeks {
             guard let d = c.date(byAdding: .day, value: col * 7, to: first) else { continue }
             let m = c.component(.month, from: d)
             if m != last {
                 if let l = out.last, col - l.column < 3 { out.removeLast() }
-                if col <= Self.weeks - 2 { out.append(Month(column: col, name: d.formatted(.dateTime.month(.abbreviated)))) }
+                if col <= weeks - 2 { out.append(Month(column: col, name: d.formatted(.dateTime.month(.abbreviated)))) }
                 last = m
             }
         }

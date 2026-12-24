@@ -41,7 +41,7 @@ struct JournalView: View {
         .scrollDismissesKeyboard(.interactively)
         .roomForAskBox()
         .screenBackground()
-        .navigationTitle("Journal")
+        .navigationTitle(beside ? "" : "Journal")   // the list beside it says so
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if !beside {

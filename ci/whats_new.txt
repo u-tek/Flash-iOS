@@ -1,4 +1,6 @@
 Fixed
+• iPhone Duo: the journal fits the screen on both sides of the phone.
+• iPhone Duo unfolded: every page gets the empty strip beside the rail back, and the rail starts under the clock.
 • Closing the app no longer loses what it was writing. Chats and searches go on when you open it again, and with your PC the reply arrives while the app is closed.
 • "Spent its whole reply thinking": searches answered by your PC now skip the thinking and answer.
 • Companions write first much more: a few minutes after a chat goes quiet, later the same day, and 2 times a day on Daily or 4 on Often. Their page shows when the next one comes.

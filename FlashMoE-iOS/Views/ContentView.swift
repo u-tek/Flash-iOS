@@ -19,6 +19,8 @@ struct ContentView: View {
     @State private var width = UIScreen.main.bounds.width
     /// the Duo folded: its cover keeps the clock and the buttons in a column on the right
     @State private var cover = false
+    /// the Duo unfolded: how far the clock's column reaches in from the right, and the top inset
+    @State private var corner = CGSize.zero
     @State private var stage = AskStage.shared
     @State private var updater = AppUpdater.shared
     @State private var start = FirstLaunch.shared
@@ -30,6 +32,8 @@ struct ContentView: View {
 
     var body: some View {
         pages
+            // the simulator has no clock column when unfolded, the phone does
+            .safeAreaPadding(.trailing, UIDemo.isOn && wide ? Theme.Size.clockWidth : 0)
             .accessibilityHidden(start.phase == .showing)
             .overlay { if start.isUp { StartView().transition(.opacity) } }
             .background(ArrivalWatcher())
@@ -90,6 +94,9 @@ struct ContentView: View {
         .task(id: wide && roomForSide && router.path.last == .library) { await listBesideHome() }
         .overlay { IslandStatus(onOpen: { islandOpen = $0 }, enabled: !wide) }
         .overlay { CoverStatus(enabled: !wide) }
+        // the rail goes in the clock's column, under the clock, so the page gets that room
+        .ignoresSafeArea(.container, edges: wide ? .trailing : [])
+        .onGeometryChange(for: CGSize.self) { CGSize(width: $0.safeAreaInsets.trailing, height: $0.safeAreaInsets.top) } action: { corner = $0 }
         .statusBarHidden(islandOpen)
         .tint(Theme.Palette.accent)
         .background(WideScreenTraits())
@@ -107,7 +114,8 @@ struct ContentView: View {
 
     /// iPhone Duo unfolded: the rail on the screen's right edge, part of the bezel.
     private var rail: some View {
-        NavRail(onNewChat: { router.newChat() }, hasSide: roomForSide, sideOpen: $sideOpen)
+        NavRail(onNewChat: { router.newChat() }, hasSide: roomForSide, sideOpen: $sideOpen,
+                clock: corner.width > 40 ? max(0, Theme.Size.clockColumn - corner.height) : nil)
             .overlay { dim }
             .offset(x: start.phase == .showing ? BezelRail<EmptyView>.width * 2 : 0)
             .layoutPriority(1)

@@ -268,6 +268,9 @@ enum Theme {
         static let sourcePage: CGFloat = 390
         /// the chat list shows from this window width up (not on the unfolded Duo held upright)
         static let sideNeeds: CGFloat = 850
+        /// how far down the clock and the battery reach on the unfolded Duo's right edge, and how wide they are
+        static let clockColumn: CGFloat = 118
+        static let clockWidth: CGFloat = 84
         /// a screen at least this wide gets the roomy layout (iPhone Duo unfolded)
         static let wide: CGFloat = 600
     }

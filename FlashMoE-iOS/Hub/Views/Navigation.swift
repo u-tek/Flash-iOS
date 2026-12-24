@@ -494,13 +494,16 @@ struct NavRail: View {
     var hasSide = true
     /// the chat list on the left is showing
     @Binding var sideOpen: Bool
+    /// how far down the system's clock and battery reach, when they're in the same corner
+    var clock: CGFloat?
 
     private var current: AppPage? { router.path.first }
 
     var body: some View {
-        VStack {
+        VStack(spacing: 0) {
+            if let clock { Color.clear.frame(height: clock) }
             Spacer(minLength: 0)
-            BezelRail(attached: true, spacing: Theme.Space.s) {
+            BezelRail(attached: true, spacing: clock == nil ? Theme.Space.s : 3) {
                 VStack(spacing: 3) {
                     GlowDot(color: activity.color, size: 7)
                     Text(activity.shortReadout ?? "Ready")
@@ -541,7 +544,7 @@ struct NavRail: View {
             Image(systemName: symbol)
                 .font(.system(size: 20, weight: .regular))
                 .foregroundStyle(.white.opacity(selected ? 1 : 0.55))
-                .frame(width: 48, height: 48)
+                .frame(width: clock == nil ? 48 : 46, height: clock == nil ? 48 : 46)
                 .background(Circle().fill(.white.opacity(selected ? 0.14 : 0)))
                 .overlay(alignment: .topTrailing) { if let dot { GlowDot(color: dot).padding(Theme.Space.s + 2) } }
                 .contentShape(Circle())
