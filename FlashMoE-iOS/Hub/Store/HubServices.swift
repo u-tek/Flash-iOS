@@ -150,6 +150,12 @@ enum AppPage: Hashable {
     case companionAbout(UUID)
     case companionSetup(UUID, step: Int?)
     case companionPortrait(UUID)
+    /// the journal, one page being written, the questions after it, an entry, and asking about all of it
+    case journal
+    case journalWrite(UUID)
+    case journalBrief(UUID, JournalStep)
+    case journalEntry(UUID)
+    case journalAsk
 
     var companion: UUID? {
         switch self {

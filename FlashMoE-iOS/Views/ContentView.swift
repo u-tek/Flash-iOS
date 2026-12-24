@@ -69,6 +69,9 @@ struct ContentView: View {
             if wide, roomForSide, sideOpen, let c = router.path.last?.companion {
                 CompanionsSide(current: c).transition(.move(edge: .leading).combined(with: .opacity))
             }
+            if wide, roomForSide, sideOpen, router.path.last?.isJournal == true {
+                JournalSide().transition(.move(edge: .leading).combined(with: .opacity))
+            }
             HomeView(lightBleed: wide ? BezelRail<EmptyView>.width : 0)
                 .frame(minWidth: 0, maxWidth: .infinity)
             if wide { rail }
@@ -79,6 +82,7 @@ struct ContentView: View {
         .environment(\.roomForSources, wide && roomForSide)
         .animation(Theme.Motion.page, value: showsSide)
         .animation(Theme.Motion.page, value: sideOpen && router.path.last?.companion != nil)
+        .animation(Theme.Motion.page, value: sideOpen && router.path.last?.isJournal == true)
         .animation(Theme.Motion.page, value: start.phase == .showing)
         .background { if wide { Theme.Palette.background.ignoresSafeArea() } }
         .overlay { if showsSide { SnoozeOver(list: inbox) } }

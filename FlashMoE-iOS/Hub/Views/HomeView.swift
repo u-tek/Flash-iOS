@@ -63,7 +63,7 @@ struct HomeView: View {
             }
             .modifier(SideListReturn(has: true))
             .navigationDestination(for: AppPage.self) { page in
-                PageView(page: page, model: $model, zoom: zoom).modifier(SideListReturn(has: page.companion != nil || SideChats.shows(on: [page])))
+                PageView(page: page, model: $model, zoom: zoom).modifier(SideListReturn(has: page.companion != nil || page.isJournal || SideChats.shows(on: [page])))
             }
         }
         .overlay { AskBar(lightBleed: lightBleed) }

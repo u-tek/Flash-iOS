@@ -126,10 +126,11 @@ final class AskStage {
 
 extension AppPage {
     /// The page uses the ask box.
-    var hasAskBox: Bool {
+    @MainActor var hasAskBox: Bool {
         switch self {
-        case .chat, .answer, .create, .edit, .companion, .companionPortrait: return true
-        case .library, .browser, .files, .settings, .models, .diagnostics, .spending, .comfy, .tonight, .style, .context, .voice, .companions, .companionAbout, .companionSetup: return false
+        case .chat, .answer, .create, .edit, .companion, .companionPortrait, .journal, .journalAsk: return !(isJournal && JournalLock.shared.isShut)
+        case .journalBrief(_, let step): return step.asks
+        case .library, .browser, .files, .settings, .models, .diagnostics, .spending, .comfy, .tonight, .style, .context, .voice, .companions, .companionAbout, .companionSetup, .journalWrite, .journalEntry: return false
         }
     }
 }

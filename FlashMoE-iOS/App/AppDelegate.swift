@@ -21,6 +21,10 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
 
     /// Tapping a notification (a routine's result, a finished reply) opens its chat.
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        if response.notification.request.content.userInfo["journal"] != nil {
+            await MainActor.run { HubServices.shared.router.open(.journal) }
+            return
+        }
         guard let s = response.notification.request.content.userInfo["conversation"] as? String,
               let id = UUID(uuidString: s) else { return }
         await MainActor.run { HubServices.shared.router.pending = .chat(id) }

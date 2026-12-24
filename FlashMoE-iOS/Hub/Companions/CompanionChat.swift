@@ -39,6 +39,7 @@ enum CompanionChat {
         request.nativeWebSearch = false
         request.lively = true
         let knows = Remembering.fitting(c.memories, to: said.last ?? "", today: Date(), most: onPhone ? 10 : 20)
+            + (onPhone ? JournalMind.shared.forCompanions(said.last ?? "") : [])
         let last = said.last ?? "", now = Date()
         let turn = PhotoAsk.wanted(last)
             ? !sends ? "They asked for a photo. You can't take one right now: say so in a few words, in your own way."

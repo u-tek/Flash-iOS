@@ -202,6 +202,14 @@ enum UIDemo {
         case "voice-settings": DictationPack.shared.demo(.downloading(0.42)); router.open(.voice)
         case "voice-text": VoicePack.shared.demo(.downloading(0.42))
         case "start-colour": Appearance.shared.glowColour = .coral
+        case "journal", "journal-written": journal(written: scene == "journal-written"); router.open(.journal)
+        case "journal-write": router.path = [.journal, .journalWrite(journal())]
+        case "journal-mood": router.path = [.journal, .journalBrief(journal(written: true), .mood)]
+        case "journal-about": router.path = [.journal, .journalBrief(journal(written: true), .about)]
+        case "journal-kept": router.path = [.journal, .journalBrief(journal(written: true), .kept)]
+        case "journal-care": router.path = [.journal, .journalBrief(journal(written: true), .care)]
+        case "journal-entry": router.path = [.journal, .journalEntry(journal(written: true))]
+        case "journal-ask": journal(); router.path = [.journal, .journalAsk]
         case "companions": companions(); router.open(.companions)
         case "companion-talk", "companion-photo": router.path = [.companions, .companion(companions())]
         case "companion-about", "companion-age": router.path = [.companions, .companionAbout(companions())]
@@ -349,6 +357,48 @@ enum UIDemo {
             }
         }
         return first
+    }
+
+    /// A made-up journal of four months, in memory only. Returns today's entry, or the page it's being written on.
+    @discardableResult @MainActor private static func journal(written: Bool = false) -> UUID {
+        let c = Calendar.current, noon = c.date(bySettingHour: 12, minute: 0, second: 0, of: Date()) ?? Date()
+        let texts = ["Five hours of sleep and it showed. Snapped at Priya in the stand-up, said sorry at lunch. Ran 6 km after work and it helped more than I expected.",
+                     "Ana called about Christmas. She’s bringing the dog. I said I’d cook, so now I have to learn how.",
+                     "The agent wrote back. Viewing on Thursday at eleven. Second floor, balcony, a bakery downstairs.",
+                     "Long day, the release slipped again. Nobody is angry, which is somehow worse.",
+                     "Mum’s knee is better. Walked with her to the market and back.",
+                     "Quiet. Read half the book, made soup."]
+        let topics = [["Work", "Running", "Sleep"], ["Ana"], ["The flat"], ["Work"], ["Mum"], []]
+        var all: [JournalEntry] = [], r: UInt64 = 7
+        func next(_ n: Int) -> Int { r = r &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407; return Int((r >> 33) % UInt64(n)) }
+        for back in 1..<122 where back < 10 || next(back > 90 ? 4 : 10) > (back > 90 ? 2 : 3) {
+            guard let day = c.date(byAdding: .day, value: -back, to: noon) else { continue }
+            let i = back <= 6 ? back - 1 : next(6)
+            var e = JournalEntry(at: day.addingTimeInterval(Double([10, 10, 10, 9, 11, 10, -4, 10][next(8)]) * 3600), text: String(repeating: texts[i] + (next(3) == 0 ? "\n\n" : " "), count: 1 + next(4)).trimmingCharacters(in: .whitespacesAndNewlines),
+                                 mood: [3, 4, 5, 2, 4, 3][i])
+            let coffee = next(4), sleep = 7.6 - Double(coffee) * 0.45 + Double(next(9)) / 4 - 1
+            e.numbers = [.init("Sleep", (sleep * 2).rounded() / 2, "h"), .init("Coffee", Double(coffee))]
+            if i == 0 || next(5) == 0 { e.did = ["Run"] }
+            e.topics = topics[i]
+            all.append(e)
+        }
+        let now = Date()
+        let known = [Remembered(text: "The flat: second floor, balcony", learned: now), Remembered(text: "Ana comes for Christmas, with the dog", day: "2026-12-25", learned: now.addingTimeInterval(-86_400)),
+                     Remembered(text: "Priya runs the stand-up", learned: now.addingTimeInterval(-172_800)), Remembered(text: "Mum’s birthday", day: "01-09", learned: now.addingTimeInterval(-259_200), weight: 3)]
+        var today = JournalEntry(at: now, text: "The flat is good. Second floor, a balcony, morning light in the kitchen. 1,450 a month, more than I wanted. They answer by Tuesday. Ana wants to see it before I sign anything. Slept 7.5 hours, one coffee.")
+        if written {
+            today.mood = 5; today.numbers = [.init("Sleep", 7.5, "h"), .init("Coffee", 1)]; today.topics = ["The flat", "Ana"]
+            today.debrief = [.init(question: "What does Ana need to see before you’d sign?", answer: "The kitchen, and how loud the bakery is at five.")]
+            all.append(today)
+        }
+        let store = JournalStore.shared, mind = JournalMind.shared
+        store.demo(all, known: known, draft: written ? nil : today)
+        var asked = JournalMind.Asked(question: "Do I sleep worse after coffee?", text: "Yes. On days with two or more coffees you sleep about an hour less.")
+        asked.groups = JournalAsk.compare("Sleep", by: "Coffee", in: all) ?? []
+        asked.name = "Sleep"; asked.unit = "h"; asked.entries = store.entries.prefix(2).map(\.id); asked.isDone = true
+        mind.demo(today.id, question: "What does Ana need to see before you’d sign?",
+                  kept: [Remembered(text: "The flat: second floor, balcony", learned: now), Remembered(text: "They answer by Tuesday", day: "2026-12-29", learned: now)], asked: [asked])
+        return today.id
     }
 
     @MainActor private static func pictures() -> Conversation {

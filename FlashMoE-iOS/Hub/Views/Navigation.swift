@@ -71,6 +71,11 @@ struct PageView: View {
         case .companionAbout(let id): CompanionAboutView(id: id).id(id)
         case .companionSetup(let id, let step): CompanionSetupView(id: id, step: step).id(id)
         case .companionPortrait(let id): CompanionPortraitView(id: id).id(id)
+        case .journal: JournalView().modifier(JournalDoor())
+        case .journalWrite(let id): JournalWriteView(id: id).id(id).modifier(JournalDoor())
+        case .journalBrief(let id, let step): JournalBriefView(id: id, step: step).id(page).modifier(JournalDoor())
+        case .journalEntry(let id): JournalEntryView(id: id).id(id).modifier(JournalDoor())
+        case .journalAsk: JournalAskView().modifier(JournalDoor())
         }
     }
 
@@ -114,11 +119,12 @@ struct PageStack<Content: View>: View {
 
 /// The pages the menu and the rail lead to, in order.
 enum NavItem: CaseIterable, Identifiable {
-    case chats, companions, create, browser, files, tonight, settings
+    case chats, journal, companions, create, browser, files, tonight, settings
     var id: Self { self }
     var title: String {
         switch self {
         case .chats: return "Chats"
+        case .journal: return "Journal"
         case .companions: return "Companions"
         case .create: return "Create"
         case .browser: return "Browser"
@@ -130,6 +136,7 @@ enum NavItem: CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .chats: return "clock.arrow.circlepath"
+        case .journal: return "book.closed"
         case .companions: return "heart"
         case .create: return "paintbrush.pointed"
         case .browser: return "safari"
@@ -141,6 +148,7 @@ enum NavItem: CaseIterable, Identifiable {
     var page: AppPage {
         switch self {
         case .chats: return .library
+        case .journal: return .journal
         case .companions: return .companions
         case .create: return .create
         case .browser: return .browser
@@ -245,9 +253,10 @@ struct NavMenuPanel: View {
     let modelLabel: String
     let hasModel: Bool
     let onNewChat: () -> Void
+    @Environment(\.isCover) private var cover
 
     private var recent: [Conversation] {
-        Array(store.conversations.filter { !$0.isBlank && !$0.isAway }.sorted { $0.updatedAt > $1.updatedAt }.prefix(5))
+        Array(store.conversations.filter { !$0.isBlank && !$0.isAway }.sorted { $0.updatedAt > $1.updatedAt }.prefix(cover ? 3 : 4))
     }
 
     var body: some View {
@@ -326,6 +335,20 @@ struct NavMenuPanel: View {
                 }
             }
             .padding(.top, Theme.Space.s)
+
+            Button { router.open(.journal) } label: {
+                HStack(spacing: Theme.Space.m + 2) {
+                    Image(systemName: NavItem.journal.symbol).font(.system(size: 19, weight: .regular)).frame(width: 24)
+                    Text(NavItem.journal.title).font(Theme.Typography.body)
+                    Spacer(minLength: Theme.Space.s)
+                }
+                .foregroundStyle(Theme.Palette.text)
+                .padding(.horizontal, Theme.Space.m + 2)
+                .frame(minHeight: 48)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.press)
+            .padding(.top, Theme.Space.s + 2)
 
             Button { router.open(.companions) } label: {
                 HStack(spacing: Theme.Space.m + 2) {
@@ -498,6 +521,7 @@ struct NavRail: View {
                     else if !SideChats.shows(on: router.path) { router.home(); sideOpen = true }
                     else { sideOpen.toggle() }
                 }
+                railButton(NavItem.journal.symbol, NavItem.journal.title, selected: current == .journal) { router.open(.journal) }
                 railButton(NavItem.companions.symbol, NavItem.companions.title, selected: current == .companions || current?.companion != nil,
                            dot: CompanionStore.shared.hasNew ? Theme.Palette.newReply : nil) {
                     // the list is beside the page: open whoever wrote last

@@ -453,7 +453,7 @@ private struct DictatedWords: View {
 
 /// Where the cursor is, or what's selected, in the text field being typed in.
 @MainActor
-private enum Cursor {
+enum Cursor {
     static func range(in text: String) -> Range<String.Index>? {
         let windows = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }
         guard let field = windows.lazy.compactMap({ editing($0) }).first, field.text == text else { return nil }

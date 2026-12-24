@@ -1,0 +1,245 @@
+/*
+ * JournalMind.swift — the model that reads the journal: what an entry says about sleep, mood and
+ * the rest, what to remember of it, what to ask, and answers about all of it. Only ever a model
+ * on this phone or on the user's own computer. The log gets counts, never words.
+ */
+
+import Foundation
+import HubKit
+import Observation
+
+@MainActor
+@Observable
+final class JournalMind {
+    static let shared = JournalMind()
+
+    /// How far the reading of an entry is.
+    enum Reading: Equatable { case waiting, done, failed }
+    private(set) var reading: [UUID: Reading] = [:]
+    /// The question about an entry, and what it wants to remember of it.
+    private(set) var questions: [UUID: String] = [:]
+    private(set) var kept: [UUID: [Remembered]] = [:]
+    private(set) var worries: Set<UUID> = []
+
+    struct Asked: Identifiable {
+        let id = UUID()
+        var question: String
+        var text = ""
+        var groups: [JournalAsk.Group] = []
+        var series: JournalSeries?
+        /// What the bars or the line are: "Sleep".
+        var name = ""
+        var unit = ""
+        var entries: [UUID] = []
+        var isDone = false
+    }
+    private(set) var asked: [Asked] = []
+    @ObservationIgnored private var asking: Task<Void, Never>?
+    var isAsking: Bool { asked.last.map { !$0.isDone } ?? false }
+
+    private var hub: HubServices { .shared }
+    private var store: JournalStore { .shared }
+
+    // MARK: which model
+
+    /// Models that may read it: on this phone, or on the user's computer.
+    var choices: [ModelRef] {
+        let p = hub.providers
+        return (PCLink.shared.ref.map { [$0] } ?? [])
+            + p.localModels.filter(\.fit.runs).map { ModelRef(providerId: ProviderStore.onDeviceId, model: $0.name) }
+            + (AppleIntelligence.unavailableReason == nil ? [p.appleModel].compactMap { $0 } : [])
+    }
+
+    static func isPrivate(_ ref: ModelRef) -> Bool {
+        PCLink.shared.runs(ref) || ref.providerId == ProviderStore.onDeviceId || ref.providerId == ProviderStore.appleId
+    }
+
+    var model: ModelRef? {
+        if let m = store.settings.model, Self.isPrivate(m), choices.contains(m) { return m }
+        return PCLink.shared.phone.flatMap { Self.isPrivate($0) ? $0 : nil }
+    }
+
+    /// Asks it one thing, once the chat and the picture model are done with the phone.
+    private func ask(_ prompt: String, _ system: String, _ most: Int, patient: Bool) async -> String? {
+        if hub.providers.localModels.isEmpty { await hub.providers.refreshLocalModels() }
+        guard let ref = model, let r = try? ProviderFactory.make(ref, providers: hub.providers, engine: hub.engine) else { return nil }
+        if patient { while hub.runner.isRunning || LocalDiffusion.shared.isBusy { try? await Task.sleep(for: .seconds(1)); if Task.isCancelled { return nil } } }
+        do { return try await OneShot(provider: r.provider, model: ref.model).ask(prompt, system: system, maxTokens: most) }
+        catch {
+            if !Task.isCancelled { DiagnosticsCenter.shared.log("journal: the model didn't answer (\((error as NSError).code))") }
+            return nil
+        }
+    }
+
+    private func today() -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "EEEE yyyy-MM-dd"
+        return f.string(from: Date())
+    }
+
+    // MARK: reading an entry
+
+    /// Reads an entry that was just finished, while the user answers how the day was.
+    func read(_ id: UUID) {
+        guard let e = store.entry(id), !UIDemo.isOn else { return }
+        if JournalReading.isWorrying(e.text) { worries.insert(id) }
+        guard !e.text.isEmpty else { reading[id] = .done; return }
+        reading[id] = .waiting
+        whenFree { [weak self] in await self?.notes(id) }
+    }
+
+    /// Goes through what was never read (the app was closed, or there was no model), and finds
+    /// today's question. Quietly, and only when the phone is fit for it.
+    func catchUp() {
+        guard store.isOpen, !UIDemo.isOn else { return }
+        let left = store.unread.filter { reading[$0] != .waiting }.suffix(5)
+        let due = store.hasQuestion || store.counts.wroteToday ? nil : JournalQuestions.prompt(store.known, last: store.entries.first)
+        guard !left.isEmpty || due != nil else { return }
+        let s = PhoneState.now
+        guard s.heat < .hot, !s.lowPower, !hub.runner.isRunning, !WorkAhead.shared.isBusy, !LocalDiffusion.shared.isBusy, !Tonight.shared.isRunning else { return }
+        WorkAhead.shared.start { [weak self] in
+            guard let self else { return }
+            if let due, let q = await self.ask(due, "Reply with the question only.", 40, patient: false).flatMap(JournalQuestions.read), !Task.isCancelled { self.store.ask(q) }
+            for id in left where !Task.isCancelled { await self.notes(id) }
+        }
+    }
+
+    /// As work ahead, so a chat goes first; if something else is on, right after it.
+    private func whenFree(_ work: @escaping @MainActor () async -> Void) {
+        Task {
+            for _ in 0..<240 where WorkAhead.shared.isBusy { try? await Task.sleep(for: .milliseconds(500)) }
+            WorkAhead.shared.start(work)
+        }
+    }
+
+    private func notes(_ id: UUID) async {
+        guard let e = store.entry(id), !e.text.isEmpty else { store.skip(id); reading[id] = .done; return }
+        let start = Date()
+        let prompt = JournalReading.prompt(e, today: today(), names: store.names, topics: store.topics, known: store.known)
+        guard let said = await ask(prompt, "You read journal entries and note things down. Reply with the lines only.", 260, patient: true), !Task.isCancelled,
+              store.entry(id)?.text == e.text else { reading[id] = .failed; return }
+        let n = JournalReading.read(said, of: e, names: store.names, topics: store.topics)
+        store.note(n, on: id)
+        questions[id] = n.questions.first
+        kept[id] = n.keep
+        if n.needsCare { worries.insert(id) }
+        reading[id] = .done
+        DiagnosticsCenter.shared.log("journal: read an entry of \(e.words) words in \(Int(Date().timeIntervalSince(start))) s: \(n.numbers.count + n.did.count) counted, \(n.topics.count) subjects, \(n.keep.count) kept")
+    }
+
+    /// Something from the last question, to ask about tomorrow.
+    func keep(_ m: [Remembered], from id: UUID) {
+        store.remember(m)
+        kept[id, default: []] += m
+    }
+
+    /// When no model has a question ready: one that goes with how the day was.
+    static func plain(mood: Int?) -> String {
+        switch mood ?? 3 {
+        case 4...: "What made it good?"
+        case ...2: "What made it hard?"
+        default: "What would have made it better?"
+        }
+    }
+
+    // MARK: asking it
+
+    func ask(_ question: String) {
+        asking?.cancel()
+        if let i = asked.indices.last, !asked[i].isDone { asked.remove(at: i) }
+        asked.append(Asked(question: question))
+        let id = asked[asked.count - 1].id
+        asking = Task { [weak self] in await self?.answer(question, id) }
+    }
+
+    func stop() {
+        asking?.cancel()
+        if let i = asked.indices.last, !asked[i].isDone { asked.remove(at: i) }
+    }
+
+    func clear() { asking?.cancel(); asked = [] }
+
+    private func change(_ id: UUID, _ f: (inout Asked) -> Void) {
+        guard let i = asked.firstIndex(where: { $0.id == id }) else { return }
+        f(&asked[i])
+    }
+
+    private func answer(_ question: String, _ id: UUID) async {
+        let all = store.entries, names = store.series.map(\.name), topics = store.topics
+        guard !all.isEmpty else { change(id) { $0.text = "There are no entries yet."; $0.isDone = true }; return }
+        let plan = JournalAsk.plan(await ask(JournalAsk.prompt(question, names: names, topics: topics), "Reply with one line.", 40, patient: true) ?? "",
+                                   question: question, names: names, topics: topics)
+        guard !Task.isCancelled else { return }
+        var figures = "", spoken = "", from: [JournalEntry] = []
+        switch plan {
+        case .compare(let what, let by):
+            guard let s = store.series.first(where: { $0.name == what }) else { break }
+            if let g = JournalAsk.compare(what, by: by, in: all) {
+                let lines = g.map { "\($0.label): \(value($0.average, s)) on average over \($0.days) days" }
+                figures = "\(what), by \(by). " + lines.joined(separator: ". ")
+                spoken = "\(what): \(value(g[0].average, s)) (\(g[0].label.lowercased())), \(value(g[1].average, s)) (\(g[1].label.lowercased()))."
+                change(id) { $0.groups = g; $0.name = what; $0.unit = s.unit }
+            } else {
+                spoken = "There aren't enough days yet to compare \(what.lowercased()) and \(by.lowercased())."
+                change(id) { $0.text = spoken; $0.isDone = true }
+                return
+            }
+            from = all.filter { e in e.topics.contains(by) || e.did.contains(by) || e.numbers.contains { $0.name == by } }
+        case .over(let name, let days):
+            guard var s = store.series.first(where: { $0.name == name }) else { break }
+            let since = Calendar.current.date(byAdding: .day, value: -days, to: Date()) ?? .distantPast
+            s.days = s.days.filter { $0.day >= since }
+            let done = s.days.filter { $0.value > 0 }.count
+            let sum = JournalAsk.short(s.days.reduce(0) { $0 + $1.value })
+            figures = s.chart == .dots ? "\(name): on \(done) days in the last \(days)"
+                : "\(name) in the last \(days) days: \(value(s.average, s)) on average over \(s.days.count) days" + (name == JournalSeries.mood ? "" : ", \(sum)\(s.unit.isEmpty ? "" : " \(s.unit)") in all")
+            spoken = figures + "."
+            change(id) { $0.series = s; $0.name = name; $0.unit = s.unit }
+            from = all.filter { e in e.at >= since && (name == JournalSeries.mood ? e.mood != nil : e.did.contains(name) || e.numbers.contains { $0.name == name }) }
+        case .find(let words):
+            from = JournalAsk.fitting(all, to: words == question ? question : question + " " + words)
+        }
+        let read = from.isEmpty ? JournalAsk.fitting(all, to: question) : Array(from.prefix(6))
+        change(id) { $0.entries = read.map(\.id) }
+        let prompt = JournalAsk.answering(question, figures: figures, entries: read, known: Remembering.fitting(store.known, to: question, today: Date(), most: 8)) {
+            $0.formatted(.dateTime.weekday(.wide).day().month(.wide).year())
+        }
+        let said = await ask(prompt, "You answer from the journal.", 120, patient: true)
+        guard !Task.isCancelled else { return }
+        change(id) { a in
+            a.text = said ?? (spoken.isEmpty ? model == nil ? "Download a model to ask your journal." : "That didn't work. Ask again." : spoken)
+            a.isDone = true
+        }
+    }
+
+    private func value(_ v: Double, _ s: JournalSeries) -> String {
+        s.name == JournalSeries.mood ? "\(JournalAsk.short((v * 10).rounded() / 10)) of 5" : s.shown(v)
+    }
+
+    // MARK: companions
+
+    /// What a companion may know from it, when that's switched on.
+    func forCompanions(_ about: String) -> [Remembered] {
+        guard store.isOpen, store.settings.companions else { return [] }
+        var out = Remembering.fitting(store.known, to: about, today: Date(), most: 5)
+        if let e = store.entries.first, Date().timeIntervalSince(e.at) < 3 * 86_400, !JournalReading.isWorrying(e.text) {
+            out.append(Remembered(text: "From their journal, \(e.at.formatted(.dateTime.weekday(.wide))): \(e.text.prefix(240))", day: nil))
+        }
+        return out
+    }
+
+    // MARK: screenshots
+
+    func demo(_ id: UUID, question: String, kept k: [Remembered], asked a: [Asked] = []) {
+        reading[id] = .done; questions[id] = question; kept[id] = k; asked = a
+    }
+}
+
+extension JournalSeries {
+    /// "7.1 h", "Good", "3".
+    func shown(_ v: Double) -> String {
+        if name == Self.mood { return JournalEntry.moods[min(4, max(0, Int(v.rounded()) - 1))] }
+        return JournalAsk.short((v * 10).rounded() / 10) + (unit.isEmpty ? "" : " \(unit)")
+    }
+}

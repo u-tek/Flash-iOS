@@ -1,24 +1,17 @@
-PC and phone, side by side
-• How fast each one writes, in tokens a second, with bars and how many times faster the PC is. In the model picker and in Settings → Computers.
-• The PC measures its model when it starts, and again with every reply. The phone's number comes from your own replies too; "About" means it's still an estimate.
-• Replies from the PC show their speed while they're written and afterwards, like the phone's.
-• Needs the newest PC app.
+Journal (new, in the menu and on the Duo's rail)
+• Opens with a question. Write or talk, and add photos.
+• Afterwards it asks how the day was, something about what you wrote, and what to carry into tomorrow. Skip any of them. Tomorrow's page asks about it.
+• Counts your entries, days in a row, longest run and times a week, with a square for every day.
+• Makes its own charts of whatever keeps coming up: mood, sleep, coffee, runs, and the time of day you write. Slide over a chart to read a day.
+• What you write about, with a bar for each. Tap one to see only those entries.
+• Remembers things. Untick what it shouldn't keep, or remove it later.
+• Ask it: "Do I sleep worse after coffee?" It answers from your entries, with a chart when there's enough to compare.
+• Only read by the model on this phone or on your PC, never a cloud model.
+• In its settings: a daily reminder, Face ID, whether companions can read it (off), the model, and Export.
+• The number to call shows up if an entry sounds like you need someone.
+
+PC and phone, side by side (since 1040)
+• How fast each one writes, in tokens a second, in the model picker and in Settings → Computers. Needs the newest PC app.
 
 Your PC when it's on, your phone when it isn't (since 1039)
-• One switch: "Use my PC when it's on". It's at the top of the model picker, and in Settings → Computers.
-• PC on: it answers. PC off, asleep or out of reach: a model on your phone answers in the same chat. When the PC is back, it takes over again by itself.
-• If the PC goes away in the middle of a reply, the phone starts that reply again.
-• Photos do the same: the PC makes them when it's there, MOSS-Image on the phone when it isn't.
-• Settings → Computers: pick which phone model stands in, and whether new chats use the PC.
-• Explicit talk stays on your PC or your phone. The phone never hands a chat to a cloud model for this.
-
-Companion photos (new since 1036)
-• Type your own for taken as, wearing, where, mood and light, and keep what you like. Hold one to remove it.
-• Random button.
-• Edit the whole prompt before it's sent. Prompts are written in full sentences and vary.
-• Pick the image model.
-• The sidebar can be closed in every chat, companions too.
-
-PC app
-• Answers the phone right away, also when ComfyUI is off.
-• "Allow in Windows Firewall" button, for when the phone can't reach it.
+• One switch: "Use my PC when it's on".
