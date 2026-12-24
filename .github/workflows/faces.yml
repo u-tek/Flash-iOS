@@ -1,46 +1,71 @@
-# Does FLUX.2 klein keep one (made up) person's face from picture to picture?
+# Does MOSS-Image keep one (made up) person's face from picture to picture?
+# MOSS draws the portrait itself, then each job puts that person somewhere else, with the
+# Apache-licensed photo editing LoRA (akhaliq/MOSS-Image-Edit-HQ) and the 4-step LoRA the app uses.
 name: Same face
 on:
   push:
     branches: [wip/faces]
 permissions:
   contents: write
+env:
+  GH_TOKEN: ${{ github.token }}
+  GET: |
+    set -e
+    mkdir -p sd m/loras && cd sd
+    a=$(gh release view --repo leejet/stable-diffusion.cpp --json assets --jq '.assets[].name' | grep -i linux | grep -i x86_64 | grep -viE 'vulkan|rocm|cuda' | head -1); echo "tool $a"
+    gh release download --repo leejet/stable-diffusion.cpp -p "$a" && unzip -q "$a" && cd ..
+    H=https://huggingface.co; Q=$H/unsloth/Qwen3.5-9B-GGUF/resolve/main
+    get() { curl -sfL --retry 4 --retry-delay 5 -o "m/$1" "$2" || { echo "FAILED $1"; exit 1; }; }
+    get moss.gguf $H/leejet/MOSS-Image-SFT-GGUF/resolve/main/MOSS-Image-SFT-Q4_0.gguf & p1=$!
+    get llm.gguf $Q/Qwen3.5-9B-IQ4_XS.gguf & p2=$!
+    get loras/quick.safetensors $H/akhaliq/MOSS-Image-SFT-4-steps/resolve/main/moss_image_sft_4step_v2.0.safetensors & p3=$!
+    get loras/edit.safetensors $H/akhaliq/MOSS-Image-Edit-HQ/resolve/main/armV5-moss-edit-lora.safetensors & p4=$!
+    get vision.gguf $Q/mmproj-BF16.gguf & p5=$!
+    get vae.safetensors $H/Comfy-Org/MOSS-Image/resolve/main/vae/flux2-vae.safetensors & p6=$!
+    get tokenizer.json $H/mlx-community/Qwen3.5-9B-4bit/resolve/main/tokenizer.json & p7=$!
+    for p in $p1 $p2 $p3 $p4 $p5 $p6 $p7; do wait $p; done
+    ls -la m m/loras; df -h . | tail -1
+  DRAW: |
+    # draw <name> <seed> <steps> <cfg> <words> [more arguments]
+    draw() { n=$1; s=$2; st=$3; c=$4; w=$5; shift 5
+      b=$(find sd -type f \( -name sd-cli -o -name sd \) | head -1); chmod +x "$b"; export LD_LIBRARY_PATH=$(dirname "$b")
+      t=$(date +%s)
+      "$b" --diffusion-model m/moss.gguf --llm m/llm.gguf --vae m/vae.safetensors --tokenizer m/tokenizer.json --lora-model-dir m/loras \
+        --cfg-scale $c --steps $st --sampling-method euler --scheduler simple --flow-shift 5 --diffusion-fa -W 512 -H 640 --seed $s -t 4 -p "$w" "$@" -o "$n.png" > log 2>&1 || { tail -40 log; exit 1; }
+      grep -iE "warn|lora|sampling completed|ref" log | tail -12
+      echo "CHECK $n $(( $(date +%s) - t )) s"; gh release upload ci-images "$n.png" --clobber --repo ${{ github.repository }}; }
 jobs:
-  person:
+  portrait:
     runs-on: ubuntu-latest
-    timeout-minutes: 80
+    timeout-minutes: 150
+    steps:
+      - run: eval "$GET"
+      - run: |
+          eval "$DRAW"
+          draw same-mara 7 4 1 "Candid phone photo, natural skin, upper body portrait of a 29 year old woman with short curly dark brown hair, light freckles, brown eyes and small gold hoop earrings, wearing a grey linen shirt in her pottery studio, soft window light, shelves of clay pots behind her, looking at the camera<lora:quick:1>"
+          draw same-theo 11 4 1 "Candid phone photo, natural skin, upper body portrait of a 34 year old man with short black hair, a short beard and dark brown eyes, wearing a navy knit jumper on a small balcony with plants, soft evening light, looking at the camera<lora:quick:1>"
+  person:
+    needs: portrait
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {name: mara-long, seed: 7, ref: "yes", words: "The same person as in the reference picture, same face, same pose, same place and light, but her hair is now long and straight, dark brown, past her shoulders. Candid phone photo, natural skin"}
-          - {name: mara-red, seed: 7, ref: "yes", words: "The same person as in the reference picture, same face, same pose, same place and light, but her curly hair is now copper red. Candid phone photo, natural skin"}
-          - {name: mara-glasses, seed: 7, ref: "yes", words: "The same person as in the reference picture, same face, same pose, same place and light, but she now wears round thin metal glasses. Candid phone photo, natural skin"}
-          - {name: mara-city, seed: 7, ref: "yes", words: "The same person as in the reference picture, same face and hair, now wearing a black leather jacket on a city street at night, soft neon lights behind her, upper body portrait, looking at the camera. Candid phone photo, natural skin"}
-          - {name: mara-new1, seed: 21, ref: "", words: "Candid phone photo, natural skin, upper body portrait of a 29 year old woman with short curly dark brown hair, light freckles, brown eyes and small gold hoop earrings, wearing a grey linen shirt in her pottery studio, soft window light, shelves of clay pots behind her, looking at the camera"}
-          - {name: mara-new2, seed: 58, ref: "", words: "Candid phone photo, natural skin, upper body portrait of a 29 year old woman with short curly dark brown hair, light freckles, brown eyes and small gold hoop earrings, wearing a grey linen shirt in her pottery studio, soft window light, shelves of clay pots behind her, looking at the camera"}
-          - {name: mara-new3, seed: 133, ref: "", words: "Candid phone photo, natural skin, upper body portrait of a 29 year old woman with short curly dark brown hair, light freckles, brown eyes and small gold hoop earrings, wearing a grey linen shirt in her pottery studio, soft window light, shelves of clay pots behind her, looking at the camera"}
+          - {name: mara-cafe, of: mara, eye: "yes", steps: 4, cfg: 1, words: "The same woman, same face and hair, now sitting outside a cafe at dusk in a dark green wool coat with a cup of coffee, looking at the camera. Candid phone photo, natural skin"}
+          - {name: mara-cafe-blind, of: mara, eye: "", steps: 4, cfg: 1, words: "The same woman, same face and hair, now sitting outside a cafe at dusk in a dark green wool coat with a cup of coffee, looking at the camera. Candid phone photo, natural skin"}
+          - {name: mara-cafe-slow, of: mara, eye: "yes", steps: 16, cfg: 3, words: "The same woman, same face and hair, now sitting outside a cafe at dusk in a dark green wool coat with a cup of coffee, looking at the camera. Candid phone photo, natural skin"}
+          - {name: mara-side, of: mara, eye: "yes", steps: 4, cfg: 1, words: "The same woman, same face and hair, now seen from the side, walking through a street market in a yellow raincoat, laughing. Candid phone photo, natural skin"}
+          - {name: mara-far, of: mara, eye: "yes", steps: 4, cfg: 1, words: "The same woman, same face and hair, now standing on a beach a few metres away in jeans and a white jumper, full body, waves behind her. Candid phone photo, natural skin"}
+          - {name: mara-long, of: mara, eye: "yes", steps: 4, cfg: 1, words: "Change her hair to long straight dark brown hair past her shoulders. Keep her face, her clothes, the place and the light the same"}
+          - {name: mara-glasses, of: mara, eye: "yes", steps: 4, cfg: 1, words: "Add round thin metal glasses. Keep her face, her hair, her clothes, the place and the light the same"}
+          - {name: theo-kitchen, of: theo, eye: "yes", steps: 4, cfg: 1, words: "The same man, same face, hair and beard, now cooking pasta in a small kitchen in a white t-shirt, looking at the camera. Candid phone photo, natural skin"}
     steps:
-      - name: Get the tool and the model
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir -p sd m && cd sd
-          a=$(gh release view --repo leejet/stable-diffusion.cpp --json assets --jq '.assets[].name' | grep -i linux | grep -i x86_64 | grep -viE 'vulkan|rocm|cuda' | head -1); echo "tool $a"
-          gh release download --repo leejet/stable-diffusion.cpp -p "$a" && unzip -q "$a" && cd ..
-          H=https://huggingface.co
-          curl -sfL -o m/klein.gguf $H/leejet/FLUX.2-klein-4B-GGUF/resolve/main/flux-2-klein-4b-Q4_0.gguf &
-          curl -sfL -o m/llm.gguf $H/unsloth/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf &
-          curl -sfL -o m/vae.safetensors $H/Comfy-Org/Flux-2-Klein-4B/resolve/main/split_files/vae/flux2-vae.safetensors &
-          wait; ls -la m; find sd -type f | head
-      - name: Make the picture
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - run: eval "$GET"
+      - env:
           WORDS: ${{ matrix.words }}
-          REF: ${{ matrix.ref }}
         run: |
-          b=$(find sd -type f \( -name sd-cli -o -name sd \) | head -1); chmod +x "$b"; export LD_LIBRARY_PATH=$(dirname "$b")
-          [ -n "$REF" ] && gh release download ci-images --repo ${{ github.repository }} -p face-mara-1.png
-          o=face-${{ matrix.name }}.png; t=$(date +%s)
-          "$b" --diffusion-model m/klein.gguf --llm m/llm.gguf --vae m/vae.safetensors --cfg-scale 1 --steps 4 --sampling-method euler --diffusion-fa -W 512 -H 640 --seed ${{ matrix.seed }} -t 4 -p "$WORDS" ${REF:+-r face-mara-1.png} -o "$o" > log 2>&1 || { tail -30 log; exit 1; }
-          echo "CHECK $o $(( $(date +%s) - t )) s"; gh release upload ci-images "$o" --clobber --repo ${{ github.repository }}
+          eval "$DRAW"
+          gh release download ci-images --repo ${{ github.repository }} -p same-${{ matrix.of }}.png
+          q=""; [ "${{ matrix.steps }}" = 4 ] && q="<lora:quick:1>"
+          draw same-${{ matrix.name }} 7 ${{ matrix.steps }} ${{ matrix.cfg }} "$WORDS<lora:edit:1>$q" -r same-${{ matrix.of }}.png ${{ matrix.eye && '--llm_vision m/vision.gguf' || '' }}
