@@ -342,7 +342,7 @@ public enum JournalAsk {
                 var cut = s[s.count / 2]
                 if cut == lo { cut = s.first { $0 > lo } ?? hi }
                 let most = s.last { $0 < cut } ?? lo, u = b.unit.isEmpty ? "" : " \(b.unit)"
-                labels = ("Up to \(short(most))\(u)", "\(short(cut))\(u) or more")
+                labels = (most == 0 ? "None" : "Up to \(short(most))\(u)", "\(short(cut))\(u) or more")
                 for d in a.days { if let x = v[d.day] { if x >= cut { with.append(d.value) } else { without.append(d.value) } } }
             }
             if b.chart == .dots { for d in a.days { if let x = v[d.day] { if x > 0 { with.append(d.value) } else { without.append(d.value) } } } }

@@ -393,7 +393,7 @@ enum UIDemo {
         }
         let store = JournalStore.shared, mind = JournalMind.shared
         store.demo(all, known: known, draft: written ? nil : today)
-        var asked = JournalMind.Asked(question: "Do I sleep worse after coffee?", text: "Yes. On days with two or more coffees you sleep about an hour less.")
+        var asked = JournalMind.Asked(question: "Do I sleep worse after coffee?", text: "Yes. On days with coffee you sleep about an hour less.")
         asked.groups = JournalAsk.compare("Sleep", by: "Coffee", in: all) ?? []
         asked.name = "Sleep"; asked.unit = "h"; asked.entries = store.entries.prefix(2).map(\.id); asked.isDone = true
         mind.demo(today.id, question: "What does Ana need to see before you’d sign?",
