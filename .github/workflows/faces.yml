@@ -55,7 +55,7 @@ jobs:
         run: |
           set -e
           who=${SCENE%-*}; at=${SCENE#*-}
-          sudo apt-get install -y -q imagemagick > /dev/null 2>&1 || true; pip install -q --break-system-packages opencv-python-headless
+          sudo apt-get install -y -q imagemagick > /dev/null 2>&1 || true; pip install -q --break-system-packages 'opencv-python-headless<5'
           # the face to keep; "other": a picture that starts from somebody else's face
           gh release download ci-images --repo ${{ github.repository }} -p same-mara.png -p same3-mara-$at-small.png -p same-mara-cafe-blind.png
           from=same3-mara-$at-small.png; if [ $who = other ]; then from=same-mara-cafe-blind.png; fi
