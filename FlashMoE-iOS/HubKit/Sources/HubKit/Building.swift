@@ -207,6 +207,7 @@ public enum Building {
         Write its files whole, one after the other, each in its own code block that starts with its name: ```html index.html, then ```css style.css, \
         then ```js app.js when it needs a script. index.html links the other two. The app saves them and opens the site for the user.
         Plain HTML, CSS and JavaScript, no libraries. Finish everything: no placeholders, no comments that say what should go there.
+        Every class the script switches needs its rule in style.css, such as .hidden { display: none }. One screen shows at a time.
         \(photos)
         \(look)
         \(about(kind, short: true))

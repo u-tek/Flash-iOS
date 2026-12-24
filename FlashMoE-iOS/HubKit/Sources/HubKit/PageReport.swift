@@ -53,6 +53,10 @@ public struct PageReport: Sendable, Equatable {
             if let f = file, !names.contains(f) { file = f.isEmpty ? nil : f; if files[f] == nil { line = nil } }
             problems.append(Problem(what + (when.isEmpty ? "" : ", when \(when)"), file: file, line: line))
         }
+        for s in PageWriting.slips(files) { problems.append(Problem(s.text, file: s.file, line: Self.line(of: s.at, in: files[s.file] ?? ""))) }
+        if let words = found["overEarly"]?.stringValue {
+            problems.append(Problem("“\(words)” already shows before anything is pressed. One screen at a time: what isn't in use gets display: none"))
+        }
         if found["blank"]?.boolValue == true { problems.append(Problem("The page is empty: nothing can be seen on it")) }
         let width = found["width"]?.intValue ?? 390
         for w in found["wide"]?.arrayValue ?? [] {
@@ -194,6 +198,12 @@ public enum PageProbe {
       if (ratio < 1.6) out.faint.push('“' + label(e) + '” (' + what(e) + ') is ' + s.color + ' on rgb(' + back.slice(0, 3).join(', ') + ')');
     }
 
+    // what a game says at its end, when it can be seen
+    const shown = e => e.checkVisibility ? e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) : seen(e);
+    const over = () => Array.from(body.querySelectorAll('*')).find(e => Array.from(e.childNodes).some(n => n.nodeType === 3 && /\bgame over\b|\byou (lose|lost|died|crashed)\b/i.test(n.data)) && !/^(script|style)$/i.test(e.tagName) && seen(e) && shown(e));
+    const early = over();
+    if (early) out.overEarly = label(early);
+
     // press everything once, with the fields filled in; nothing may leave the page
     const everywhere = p.everywhere;   // before this script listens itself
     addEventListener('click', e => { const a = e.target.closest && e.target.closest('a[href]'); if (a && !(a.getAttribute('href') || '').startsWith('#') && !/^javascript:/i.test(a.getAttribute('href'))) e.preventDefault(); });
@@ -235,9 +245,7 @@ public enum PageProbe {
     await wait(250);
 
     // a game that's over: starting again has to last longer than a moment
-    const shown = e => e.checkVisibility ? e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) : seen(e);
-    const over = () => Array.from(body.querySelectorAll('*')).find(e => Array.from(e.childNodes).some(n => n.nodeType === 3 && /\bgame over\b|\byou (lose|lost|died|crashed)\b/i.test(n.data)) && !/^(script|style)$/i.test(e.tagName) && seen(e) && shown(e));
-    const end = over();
+    const end = !early && over();
     if (end) {
       const again = Array.from(body.querySelectorAll('button,[role=button],input[type=button]')).filter(e => seen(e) && shown(e) && !e.disabled)
         .find(e => /again|restart|retry|start|play|new game/i.test(label(e)));

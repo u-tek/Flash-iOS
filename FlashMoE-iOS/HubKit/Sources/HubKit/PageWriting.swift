@@ -352,6 +352,49 @@ public enum PageWriting {
         return out
     }
 
+    /// Mistakes that can be read off the code and that a page hides: it runs, but not as meant.
+    /// `at` is the piece of code each one is about.
+    public static func slips(_ files: [String: String]) -> [(text: String, file: String, at: String)] {
+        var out: [(text: String, file: String, at: String)] = []
+        let pages = files.filter { $0.key.hasSuffix(".html") || $0.key.hasSuffix(".htm") }
+        let code = files.filter { $0.key.hasSuffix(".js") || pages[$0.key] != nil }.sorted { $0.key < $1.key }
+        for (file, js) in code {
+            if let r = js.range(of: #"Math\.random\s*[*/+<>-]"#, options: .regularExpression) {
+                out.append(("Math.random is missing its brackets, Math.random(), so this isn't a number", file, String(js[r])))
+            }
+            var seen: Set<String> = [], twice: Set<String> = []
+            for m in js.matches(of: #/(?m)^(?:async )?function ([A-Za-z_$][\w$]*)/#) {
+                let name = String(m.1)
+                if !seen.insert(name).inserted, twice.insert(name).inserted {
+                    out.append(("function \(name) is written twice, and only the last one runs: keep one", file, String(m.0)))
+                }
+            }
+        }
+        // classes a script switches that no style knows (a style sheet from elsewhere might)
+        let away = pages.values.contains { $0.contains(#/(?i)<(?:link|script)\b[^>]*\bhttps?:\/\/(?!fonts\.)/#) }
+        if !away, !pages.isEmpty {
+            var styles = files.filter { $0.key.hasSuffix(".css") }.values.joined(separator: "\n")
+            for p in pages.values { for m in p.matches(of: #/(?is)<style\b[^>]*>(.*?)<\/style>/#) { styles += "\n" + m.1 } }
+            let scripts = code.map(\.value).joined(separator: "\n")
+            let looks: Set<String> = ["active", "hidden", "hide", "show", "visible", "open", "closed", "collapsed", "expanded", "selected", "current", "disabled"]
+            for (file, js) in code {
+                var names: [String] = [], first = ""
+                for m in js.matches(of: #/classList\.(?:add|remove|toggle)\(\s*["']([A-Za-z_][\w-]*)["']/#) {
+                    let n = String(m.1), e = NSRegularExpression.escapedPattern(for: n)
+                    func has(_ s: String, _ pattern: String) -> Bool { s.range(of: pattern, options: .regularExpression) != nil }
+                    if names.contains(n) || has(styles, "\\.\(e)(?![\\w-])") || has(scripts, "[\"'`][^\"'`\\n]*\\.\(e)(?![\\w-])") { continue }
+                    if !looks.contains(n), has(scripts, "contains\\(\\s*[\"']\(e)[\"']") { continue }   // only a note to itself
+                    if names.isEmpty { first = String(m.0) }
+                    names.append(n)
+                }
+                guard !names.isEmpty else { continue }
+                let some = names.prefix(4).map { "." + $0 }.joined(separator: ", ")
+                out.append(("The script switches \(some), but the styles have no rule for \(names.count == 1 ? "it" : "them"), so nothing on the page changes. Add one (a screen that isn't in use: display: none)", file, first))
+            }
+        }
+        return out
+    }
+
     /// The local files a page links that aren't there.
     public static func missing(_ html: String, having files: Set<String>) -> [String] {
         var out: [String] = []
