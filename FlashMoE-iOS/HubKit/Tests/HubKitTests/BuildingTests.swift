@@ -157,4 +157,21 @@ final class BuildingTests: XCTestCase {
         XCTAssertEqual(titles([found("Rocky Mountain chocolates"), found("Slice of cake", "Chocolate cakes")], "chocolate cake"), ["Slice of cake"])
         XCTAssertEqual(titles([found("Playing cards"), found("Old cars"), found("A car at night", good: true)], "car"), ["A car at night", "Old cars"])
     }
+
+    func testSlipsThatCanBeReadOffTheCode() {
+        let html = "<link rel=\"stylesheet\" href=\"style.css\"><div class=\"screen active\"></div><script src=\"app.js\"></script>"
+        let js = "function start() {\n  a.classList.remove('active');\n  b.classList.add(\"hidden\");\n  if (a.classList.contains('active')) return;\n}\nconst x = Math.floor(Math.random * 20);\nfunction start() {}\n"
+        let bad = PageWriting.slips(["index.html": html, "app.js": js, "style.css": ".screen { color: red }"])
+        XCTAssertEqual(bad.map(\.at), ["Math.random *", "function start", "classList.remove('active'"])
+        XCTAssertTrue(bad[2].text.contains(".active, .hidden"))
+        let r = PageReport(.object(["title": .string("T")]), files: ["index.html": html, "app.js": js, "style.css": ".screen { color: red }"])
+        XCTAssertEqual(r.problems.first?.line, 6)
+
+        // the same page put right, and things that only look like slips
+        let good = js.replacingOccurrences(of: "random *", with: "random() *").replacingOccurrences(of: "\nfunction start() {}", with: "\nlet r = Math.random; c.classList.add('seen'); if (c.classList.contains('seen')) {}; document.querySelector('.go'); d.classList.add('go');")
+        XCTAssertTrue(PageWriting.slips(["index.html": html, "app.js": good, "style.css": ".screen{}.screen.active{display:flex}.hidden { display: none }"]).isEmpty)
+        XCTAssertTrue(PageWriting.slips(["index.html": "<style>.active, .hidden{}</style>" + html, "app.js": good]).isEmpty)
+        XCTAssertTrue(PageWriting.slips(["index.html": "<script src=\"https://cdn.example.com/ui.js\"></script>" + html, "app.js": good]).isEmpty)
+        XCTAssertEqual(PageWriting.slips(["index.html": html, "app.js": good, "style.css": ".hidden-x{} .inactive{}"]).count, 1)
+    }
 }
