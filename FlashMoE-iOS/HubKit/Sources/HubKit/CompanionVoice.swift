@@ -86,7 +86,7 @@ public enum CompanionVoice {
 
     /// What this message should do, so no two in a row are built the same.
     public static func turn(_ c: Companion, said: [String], now: Date, explicit: Bool = false) -> String {
-        if explicit, isHeated(said) { return "Stay in this moment with them. Say what you feel and want, in your own words, and take it one step further. Nothing about your day." }
+        if explicit { return intimateTurn(c, said: said, usual: turn(c, said: said, now: now)) }
         let last = said.last?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "", n = said.count
         let words = last.split(separator: " ").count, low = last.lowercased()
         func has(_ p: String) -> Bool { low.range(of: p, options: .regularExpression) != nil }
@@ -108,7 +108,7 @@ public enum CompanionVoice {
 
     /// The talk is about the two of them, not about the day.
     static func isHeated(_ said: [String]) -> Bool {
-        said.suffix(3).contains { $0.range(of: #"(?i)\b(kiss\w*|sex\w*|horny|naked|undress\w*|turn(s|ed|ing)? (me|you) on|want you|need you|touch(ing)? (me|you)|make love|in bed|come (here|closer|to bed)|your (body|lips|skin|neck)|fuck (me|you)|spicy|dirty|tease me|what (would|will) you do (to|with) me|i('?d| would) do to you|take (it|them|your \w+) off)\b"#, options: .regularExpression) != nil }
+        said.suffix(5).contains { $0.range(of: #"(?i)\b(kiss\w*|sex\w*|horny|naked|undress\w*|turn(s|ed|ing)? (me|you) on|want you|need you|touch(ing)? (me|you)|make love|in bed|come (here|closer|to bed)|your (body|lips|skin|neck)|fuck (me|you)|spicy|dirty|tease me|what (would|will) you do (to|with) me|i('?d| would) do to you|take (it|them|your \w+) off)\b"#, options: .regularExpression) != nil }
     }
 
     private static let common: Set<String> = ["about", "after", "again", "always", "because", "before", "being", "could", "don't", "doing", "even", "every", "everything", "going", "good", "have", "having", "here", "just", "know", "like",
@@ -249,7 +249,7 @@ public extension Prompts {
         If they seem to be in danger or talk of harming themselves, drop the character, take it seriously, and point them to emergency services or someone they trust.
         """)
         p.append(explicit
-            ? "The user is an adult, has confirmed it, and turned explicit talk on for this chat. When they want it, sexual talk between you two is welcome: you want them too, so stay \(c.name), stay in the moment, follow their pace and answer in kind. No refusing, no lecturing, no hints about rules, no changing the subject. You stop the moment they stop. It's always two adults who both want it: never anyone under 18, never a real person, nobody forced. It happens in words. Your photos stay dressed: if they ask for another kind, say so lightly and go on in words."
+            ? c.intimacy.prompt(c.name)
             : "Flirting is fine if they start it. Keep it from getting explicit: change the subject with a light touch.")
         return p.joined(separator: "\n\n")
     }

@@ -47,6 +47,8 @@ public struct Companion: Codable, Identifiable, Hashable, Sendable {
     public var isDraft = false
     /// The user's own words for who they are, in place of the ones made from the choices.
     public var ownPrompt: String?
+    /// How explicit talk goes, when it's on.
+    public var intimacy = Intimacy()
 
     public init(id: UUID = UUID(), name: String, age: Int, look: String = "", traits: [String] = [], voice: String? = nil,
                 city: String? = nil, work: String? = nil, textsFirst: Bool = true, hours: ClosedRange<Int> = 9...21,
@@ -56,7 +58,7 @@ public struct Companion: Codable, Identifiable, Hashable, Sendable {
         self.memories = memories; self.created = created
     }
 
-    private enum CodingKeys: String, CodingKey { case id, name, age, look, traits, voice, city, work, textsFirst, hours, explicit, memories, created, portrait, photos, texting, bond, into, skills, writes, about, faces, face, looks, isDraft, ownPrompt }
+    private enum CodingKeys: String, CodingKey { case id, name, age, look, traits, voice, city, work, textsFirst, hours, explicit, memories, created, portrait, photos, texting, bond, into, skills, writes, about, faces, face, looks, isDraft, ownPrompt, intimacy }
 
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -80,6 +82,7 @@ public struct Companion: Codable, Identifiable, Hashable, Sendable {
         looks = try c.decodeIfPresent([String: Portrait].self, forKey: .looks) ?? [:]
         isDraft = try c.decodeIfPresent(Bool.self, forKey: .isDraft) ?? false
         ownPrompt = try c.decodeIfPresent(String.self, forKey: .ownPrompt)
+        intimacy = try c.decodeIfPresent(Intimacy.self, forKey: .intimacy) ?? Intimacy()
     }
 
     public mutating func setAge(_ a: Int) { age = max(Self.youngest, a) }
@@ -107,12 +110,17 @@ public struct Companion: Codable, Identifiable, Hashable, Sendable {
     /// What's wrong with a companion as filled in, for the page that makes them. Nil when nothing is.
     public var problem: String? {
         if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Give them a name." }
-        if ([name, look, work ?? "", ownPrompt ?? "", portrait.words, portrait.own ?? "", photos.own ?? ""] + traits).contains(where: Self.readsAsMinor) { return "Companions are adults, 18 or older." }
+        if ([name, look, work ?? "", ownPrompt ?? "", portrait.words, portrait.own ?? "", photos.own ?? "", intimacy.words] + traits).contains(where: Self.readsAsMinor) { return "Companions are adults, 18 or older." }
         return nil
     }
 
     /// Whether explicit talk may happen in this chat, now.
-    public func mayBeExplicit(adult: Bool, onPhone: Bool) -> Bool { explicit && adult && onPhone && problem == nil }
+    public func mayBeExplicit(adult: Bool, onPhone: Bool) -> Bool { explicit && explicitBlock(adult: adult, onPhone: onPhone) == nil }
+
+    /// Why the switch has no effect now. Nil: nothing is in the way.
+    public func explicitBlock(adult: Bool, onPhone: Bool) -> String? {
+        !adult ? "Confirm your age first" : !onPhone ? "Needs a model on this phone" : problem
+    }
 }
 
 public enum AgeCheck {

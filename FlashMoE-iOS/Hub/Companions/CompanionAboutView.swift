@@ -125,9 +125,10 @@ struct CompanionAboutView: View {
                 if on, !companions.isAdult { askingAge = true } else { companions.update(id) { $0.explicit = on } }
             }))
             .toggleStyle(InkSwitch()).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text).frame(minHeight: 54)
-            if c.explicit, companions.isAdult, !onPhone {
-                Text("Needs a model on this phone").font(Theme.Typography.caption).foregroundStyle(Theme.Palette.needsYou).frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, Theme.Space.l)
+            if c.explicit, companions.isAdult, let block = c.explicitBlock(adult: true, onPhone: onPhone) {
+                Text(block).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.needsYou).frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, Theme.Space.l)
             }
+            if c.explicit, companions.isAdult { row("Intimacy", c.intimacy.scene ?? c.intimacy.pace, .intimate) }
             Hairline()
             Button { deleting = true } label: {
                 Text("Delete \(c.name)").font(Theme.Typography.body).foregroundStyle(Theme.Palette.danger)

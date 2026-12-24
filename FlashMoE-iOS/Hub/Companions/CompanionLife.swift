@@ -182,7 +182,7 @@ final class CompanionLife {
         let from = kept.learned[id.uuidString]
         let new = chat.messages.filter { $0.role == .user && $0.createdAt > (from ?? .distantPast) }
         guard new.reduce(0, { $0 + $1.text.count }) > 60 else { return }
-        let talk = CompanionTalk.transcript(chat.messages, name: c.name, after: from)
+        let talk = CompanionTalk.transcript(c.explicit ? CompanionVoice.calm(chat.messages) : chat.messages, name: c.name, after: from)
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "EEEE yyyy-MM-dd"
@@ -204,7 +204,7 @@ final class CompanionLife {
         time.dateFormat = "EEEE HH:mm"
         // what they write first shows on the Lock Screen, so it's never explicit
         let system = Prompts.companion(c, now: day.string(from: Date()))
-        let talk = CompanionTalk.transcript(chat.messages, name: c.name, most: 10, letters: 2500)
+        let talk = CompanionTalk.transcript(c.explicit ? CompanionVoice.calm(chat.messages) : chat.messages, name: c.name, most: 10, letters: 2500)
         var said = chat.messages.filter { $0.role == .assistant && $0.modelLabel == CompanionTalk.first }.suffix(3).map(\.text)
         for (slot, t) in slots {
             let knows = Remembering.fitting(c.memories, to: talk, today: t.at, most: 6).map(\.text).joined(separator: "; ")

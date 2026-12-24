@@ -1,5 +1,7 @@
 Companions, fixed
 • They no longer go round in circles: fuller personalities, something new to say each time, and phone models are kept from reusing words and lines
 • Ask for a photo in your own words ("show me what you're wearing") and it's understood; they can also send one by themselves, with any model
-• Explicit switch: it now holds through the whole chat, and old refusals no longer drag it back. Words only, with a model on the phone; the page says so when the chat uses a cloud model
+• Explicit switch: the model is now clearly told it's on, with every message, and old refusals no longer drag it back. An 18+ mark shows by the name
+• New page under it, Intimacy: pace, who leads, tone, how much they write, scenes or your own, what you like, what never happens
+• Words only, with a model on the phone; the page says why when the switch has no effect. Intimate talk isn't kept in memories or shown on the Lock Screen
 • They write first: iOS is now asked for permission (say Allow), messages are ready seconds after you stop talking, also later the same day, and for every companion

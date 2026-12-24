@@ -101,7 +101,14 @@ struct CompanionTalkView: View {
                 if let companion {
                     CompanionFace(companion: companion, side: 40).frame(width: 40, height: 40).clipShape(Circle())
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(companion.name).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.Palette.text)
+                        HStack(spacing: Theme.Space.s) {
+                            Text(companion.name).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.Palette.text)
+                            if companion.explicit, CompanionStore.shared.isAdult {
+                                Text("18+").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.Palette.textSecondary)
+                                    .padding(.horizontal, 5).padding(.vertical, 1).overlay { Capsule().strokeBorder(Theme.Palette.hairlineStrong) }
+                                    .accessibilityLabel("Explicit is on")
+                            }
+                        }
                         TimelineView(.everyMinute) { t in
                             Text(isActive ? "Typing" : companion.doing(at: t.date)).font(.system(size: 14)).foregroundStyle(Theme.Palette.textSecondary)
                         }

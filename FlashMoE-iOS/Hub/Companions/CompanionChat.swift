@@ -28,7 +28,9 @@ enum CompanionChat {
         let day = DateFormatter(), time = DateFormatter()
         day.dateStyle = .full
         time.dateFormat = "EEEE HH:mm"
-        let explicit = c.mayBeExplicit(adult: CompanionStore.shared.isAdult, onPhone: onPhone)
+        let adult = CompanionStore.shared.isAdult, minor = said.suffix(3).contains(where: Companion.readsAsMinor)
+        let explicit = !minor && c.mayBeExplicit(adult: adult, onPhone: onPhone)
+        if c.explicit { DiagnosticsCenter.shared.log("companion: explicit \(explicit ? "on" : "off, " + (minor ? "the talk is about someone young" : c.explicitBlock(adult: adult, onPhone: onPhone)?.lowercased() ?? ""))") }
         request.system = Prompts.companion(c, now: day.string(from: Date()), said: topics, explicit: explicit, spoken: spoken)
         request.tools = tools.map(\.spec)
         request.nativeWebSearch = false

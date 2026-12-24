@@ -89,7 +89,7 @@ final class CompanionTests: XCTestCase {
         let p = Prompts.companion(c, now: "Thursday 18:42", knows: [Remembered(text: "Second interview", day: "2026-12-29")])
         XCTAssertTrue(p.contains("You are Mara, 29")); XCTAssertTrue(p.contains("Second interview (2026-12-29)")); XCTAssertTrue(p.contains("say you're an AI"))
         XCTAssertFalse(p.contains("sexual"))
-        XCTAssertTrue(Prompts.companion(c, now: "now", explicit: true).contains("never anyone under 18"))
+        XCTAssertTrue(Prompts.companion(c, now: "now", explicit: true).contains("Never anyone under 18"))
     }
 
     func testPortraitIsMadeOfTheChoices() {
@@ -144,9 +144,13 @@ final class CompanionTests: XCTestCase {
         for t in ["I can't wait to see you", "I'm sorry you had a bad day", "I won't tell anyone", "Yes, I'm an AI. Still like you."] { XCTAssertFalse(CompanionVoice.isRefusal(t), t) }
         let c = Companion(name: "Mara", age: 29)
         let on = Prompts.companion(c, now: "Thursday", explicit: true), off = Prompts.companion(c, now: "Thursday")
-        XCTAssertTrue(on.contains("never anyone under 18")); XCTAssertTrue(on.contains("Your photos stay dressed")); XCTAssertTrue(off.contains("Keep it from getting explicit"))
-        XCTAssertTrue(CompanionVoice.turn(c, said: ["hey", "kiss me"], now: Date(), explicit: true).contains("this moment"))
-        XCTAssertFalse(CompanionVoice.turn(c, said: ["hey", "kiss me"], now: Date()).contains("this moment"))
+        XCTAssertTrue(on.contains("Never anyone under 18")); XCTAssertTrue(on.contains("Photos stay dressed")); XCTAssertTrue(on.contains("EXPLICIT MODE IS ON")); XCTAssertFalse(off.contains("EXPLICIT")); XCTAssertTrue(off.contains("Keep it from getting explicit"))
+        XCTAssertTrue(CompanionVoice.turn(c, said: ["hey", "kiss me"], now: Date(), explicit: true).contains("in the moment")); XCTAssertTrue(CompanionVoice.turn(c, said: ["hey", "nice day"], now: Date(), explicit: true).contains("Explicit mode is on"))
+        var y = c; y.explicit = true; y.intimacy.scene = "she plays a schoolgirl"; XCTAssertFalse(y.mayBeExplicit(adult: true, onPhone: true))
+        XCTAssertEqual(c.explicitBlock(adult: true, onPhone: false), "Needs a model on this phone")
+        let chat = [Message.user("how was work"), Message(role: .assistant, parts: [.text("Fine")]), .user("kiss me"), Message(role: .assistant, parts: [.text("Come here")])]
+        XCTAssertEqual(CompanionVoice.calm(chat).map(\.text), ["how was work", "Fine"])
+        XCTAssertFalse(CompanionVoice.turn(c, said: ["hey", "kiss me"], now: Date()).contains("in the moment"))
     }
 
     func testWritesTheSameDayAndHasSomethingReady() {

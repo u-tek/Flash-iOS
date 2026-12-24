@@ -9,6 +9,10 @@ import HubKit
 
 enum CompanionStep: Int, CaseIterable {
     case who, look, like, life, photos, skills, first, prompts
+    /// Only from their page, once explicit talk is on.
+    case intimate
+
+    static let making = allCases.filter { $0 != .intimate }
 
     func title(_ name: String) -> String {
         let n = name.isEmpty ? "they" : name, whose = name.isEmpty ? "Their" : "\(name)’s"
@@ -21,6 +25,7 @@ enum CompanionStep: Int, CaseIterable {
         case .skills: return "What can \(n) do?"
         case .first: return name.isEmpty ? "When do they write first?" : "When does \(n) write first?"
         case .prompts: return "\(whose) prompts"
+        case .intimate: return "When it’s just you two"
         }
     }
 }
@@ -47,12 +52,12 @@ struct CompanionSetupView: View {
             VStack(alignment: .leading, spacing: Theme.Space.xxl) {
                 if step == nil {
                     HStack(spacing: 5) {
-                        ForEach(CompanionStep.allCases, id: \.self) { s in
+                        ForEach(CompanionStep.making, id: \.self) { s in
                             Capsule().fill(s.rawValue <= at.rawValue ? Theme.Palette.text : Theme.Palette.surfaceStrong).frame(height: 3)
                         }
                     }
                     .accessibilityElement()
-                    .accessibilityLabel("Step \(at.rawValue + 1) of \(CompanionStep.allCases.count)")
+                    .accessibilityLabel("Step \(at.rawValue + 1) of \(CompanionStep.making.count)")
                 }
                 Text(shownStep.title(name)).font(.system(size: 28, weight: .semibold)).foregroundStyle(Theme.Palette.text)
                     .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
@@ -193,6 +198,15 @@ private struct StepFields: View {
             PromptField(title: "System prompt", usual: Prompts.persona(c.wrappedValue), own: c.ownPrompt)
             PromptField(title: "Portrait", usual: { var p = c.wrappedValue.portrait; p.own = nil; return p.prompt(age: c.wrappedValue.age) }(), own: c.portrait.own)
             PromptField(title: "Photos", usual: CompanionPhoto.template, own: c.photos.own)
+        case .intimate:
+            Pills("Pace", Intimacy.paces, one: c.intimacy.pace)
+            Pills("Who leads", Intimacy.leads, one: c.intimacy.lead)
+            Pills("Tone", Intimacy.tones, many: c.intimacy.tone)
+            Pills("Writes", Intimacy.lengths, one: c.intimacy.length)
+            Pills(title: "Scene", all: Intimacy.scenes, isOn: { c.wrappedValue.intimacy.scene == $0 }, tap: { s in c.wrappedValue.intimacy.scene = c.wrappedValue.intimacy.scene == s ? nil : s })
+            TextField("Your own scene", text: Binding(get: { c.wrappedValue.intimacy.scene.flatMap { Intimacy.scenes.contains($0) ? nil : $0 } ?? "" }, set: { c.wrappedValue.intimacy.scene = $0.isEmpty ? nil : $0 }), axis: .vertical).lineLimit(1...5).fieldStyle()
+            TextField("What you like", text: words(c.intimacy.likes), axis: .vertical).lineLimit(1...5).fieldStyle()
+            TextField("Never", text: words(c.intimacy.never), axis: .vertical).lineLimit(1...5).fieldStyle()
         }
     }
 
