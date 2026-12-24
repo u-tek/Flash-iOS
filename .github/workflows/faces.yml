@@ -22,50 +22,55 @@ env:
     get loras/edit.safetensors $H/akhaliq/MOSS-Image-Edit-HQ/resolve/main/armV5-moss-edit-lora.safetensors & p4=$!
     get vision.gguf $Q/mmproj-BF16.gguf & p5=$!
     get vae.safetensors $H/Comfy-Org/MOSS-Image/resolve/main/vae/flux2-vae.safetensors & p6=$!
+    get loras/edit2.safetensors $H/Comfy-Org/MOSS-Image/resolve/main/loras/moss_image_edit_lora_rank_64_bf16.safetensors & p8=$!
     get tokenizer.json $H/mlx-community/Qwen3.5-9B-4bit/resolve/main/tokenizer.json & p7=$!
-    for p in $p1 $p2 $p3 $p4 $p5 $p6 $p7; do wait $p; done
+    for p in $p1 $p2 $p3 $p4 $p5 $p6 $p7 $p8; do wait $p; done
     ls -la m m/loras; df -h . | tail -1
-  DRAW: |
-    # draw <name> <seed> <steps> <cfg> <words> [more arguments]
-    draw() { n=$1; s=$2; st=$3; c=$4; w=$5; shift 5
-      b=$(find sd -type f \( -name sd-cli -o -name sd \) | head -1); chmod +x "$b"; export LD_LIBRARY_PATH=$(dirname "$b")
-      t=$(date +%s)
-      "$b" --diffusion-model m/moss.gguf --llm m/llm.gguf --vae m/vae.safetensors --tokenizer m/tokenizer.json --lora-model-dir m/loras \
-        --cfg-scale $c --steps $st --sampling-method euler --scheduler simple --flow-shift 5 --diffusion-fa -W 512 -H 640 --seed $s -t 4 -p "$w" "$@" -o "$n.png" > log 2>&1 || { tail -40 log; exit 1; }
-      grep -iE "warn|lora|sampling completed|ref" log | tail -12
-      echo "CHECK $n $(( $(date +%s) - t )) s"; gh release upload ci-images "$n.png" --clobber --repo ${{ github.repository }}; }
 jobs:
-  portrait:
+  check:
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 10
     steps:
-      - run: eval "$GET"
+      - uses: actions/checkout@v4
       - run: |
-          eval "$DRAW"
-          draw same-mara 7 4 1 "Candid phone photo, natural skin, upper body portrait of a 29 year old woman with short curly dark brown hair, light freckles, brown eyes and small gold hoop earrings, wearing a grey linen shirt in her pottery studio, soft window light, shelves of clay pots behind her, looking at the camera<lora:quick:1>"
-          draw same-theo 11 4 1 "Candid phone photo, natural skin, upper body portrait of a 34 year old man with short black hair, a short beard and dark brown eyes, wearing a navy knit jumper on a small balcony with plants, soft evening light, looking at the camera<lora:quick:1>"
+          a=$(gh release view --repo leejet/stable-diffusion.cpp --json assets --jq '.assets[].name' | grep -i linux | grep -i x86_64 | grep -viE 'vulkan|rocm|cuda' | head -1)
+          mkdir sd && cd sd && gh release download --repo leejet/stable-diffusion.cpp -p "$a" && unzip -q "$a" && cd ..
+          b=$(find sd -type f -name sd-cli | head -1); chmod +x "$b"; export LD_LIBRARY_PATH=$(dirname "$b")
+          "$b" -M dgl --script same.dgl --check
   person:
-    needs: portrait
+    needs: check
     runs-on: ubuntu-latest
-    timeout-minutes: 340
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {name: mara-cafe, of: mara, eye: "yes", steps: 4, cfg: 1, words: "The same woman, same face and hair, now sitting outside a cafe at dusk in a dark green wool coat with a cup of coffee, looking at the camera. Candid phone photo, natural skin"}
-          - {name: mara-cafe-blind, of: mara, eye: "", steps: 4, cfg: 1, words: "The same woman, same face and hair, now sitting outside a cafe at dusk in a dark green wool coat with a cup of coffee, looking at the camera. Candid phone photo, natural skin"}
-          - {name: mara-cafe-slow, of: mara, eye: "yes", steps: 16, cfg: 3, words: "The same woman, same face and hair, now sitting outside a cafe at dusk in a dark green wool coat with a cup of coffee, looking at the camera. Candid phone photo, natural skin"}
-          - {name: mara-side, of: mara, eye: "yes", steps: 4, cfg: 1, words: "The same woman, same face and hair, now seen from the side, walking through a street market in a yellow raincoat, laughing. Candid phone photo, natural skin"}
-          - {name: mara-far, of: mara, eye: "yes", steps: 4, cfg: 1, words: "The same woman, same face and hair, now standing on a beach a few metres away in jeans and a white jumper, full body, waves behind her. Candid phone photo, natural skin"}
-          - {name: mara-long, of: mara, eye: "yes", steps: 4, cfg: 1, words: "Change her hair to long straight dark brown hair past her shoulders. Keep her face, her clothes, the place and the light the same"}
-          - {name: mara-glasses, of: mara, eye: "yes", steps: 4, cfg: 1, words: "Add round thin metal glasses. Keep her face, her hair, her clothes, the place and the light the same"}
-          - {name: theo-kitchen, of: theo, eye: "yes", steps: 4, cfg: 1, words: "The same man, same face, hair and beard, now cooking pasta in a small kitchen in a white t-shirt, looking at the camera. Candid phone photo, natural skin"}
+        how: [face, late, blind, whole, other]
+        scene: [cafe, side, far]
     steps:
+      - uses: actions/checkout@v4
       - run: eval "$GET"
       - env:
-          WORDS: ${{ matrix.words }}
+          HOW: ${{ matrix.how }}
+          SCENE: ${{ matrix.scene }}
         run: |
-          eval "$DRAW"
-          gh release download ci-images --repo ${{ github.repository }} -p same-${{ matrix.of }}.png
-          q=""; [ "${{ matrix.steps }}" = 4 ] && q="<lora:quick:1>"
-          draw same-${{ matrix.name }} 7 ${{ matrix.steps }} ${{ matrix.cfg }} "$WORDS<lora:edit:1>$q" -r same-${{ matrix.of }}.png ${{ matrix.eye && '--llm_vision m/vision.gguf' || '' }}
+          set -e
+          gh release download ci-images --repo ${{ github.repository }} -p same-mara.png
+          sudo apt-get install -y -q imagemagick > /dev/null 2>&1 || true
+          convert same-mara.png -crop 360x360+76+10 +repage -resize 256x256 face.png
+          her="a 29 year old woman with short curly dark brown hair, light freckles, brown eyes and small gold hoop earrings"
+          case $SCENE in
+            cafe) w="Candid phone photo, natural skin, $her, sitting outside a cafe at dusk in a dark green wool coat with a cup of coffee, looking at the camera, street lights behind her";;
+            side) w="Candid phone photo, natural skin, side profile view of $her, walking through a street market in a yellow raincoat, laughing, looking away from the camera";;
+            far) w="Candid phone photo, natural skin, full body view of $her, standing barefoot on a beach a few metres away in jeans and a white jumper, waves behind her";;
+          esac
+          x=()
+          case $HOW in
+            late) x=(--dgl-arg from=1);;
+            blind) x=(--dgl-arg see=false);;
+            whole) convert same-mara.png -resize 224x280\! -gravity center -extent 224x288 face.png;;
+            other) x=(--dgl-arg see=false --dgl-arg anchor=text_start --dgl-arg 'lora_paths=["m/loras/edit2.safetensors","m/loras/quick.safetensors"]');;
+          esac
+          b=$(find sd -type f -name sd-cli | head -1); chmod +x "$b"; export LD_LIBRARY_PATH=$(dirname "$b"); t=$(date +%s); n=same2-$SCENE-$HOW
+          "$b" -M dgl --script same.dgl --dgl-arg "prompt=$w" --dgl-arg "output_path=$n.png" "${x[@]}" > log 2>&1 || { tail -40 log; exit 1; }
+          grep -iE "warn|lora" log | tail -8; echo "CHECK $n $(( $(date +%s) - t )) s"
+          gh release upload ci-images "$n.png" --clobber --repo ${{ github.repository }}

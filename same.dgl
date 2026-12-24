@@ -1,0 +1,48 @@
+# version: 0.0.0
+# One person in a new place with MOSS-Image: a small picture of the face is the reference
+var {
+    model_path = "m/moss.gguf"
+    text_path = "m/llm.gguf"
+    vision_path = "m/vision.gguf"
+    tokenizer_path = "m/tokenizer.json"
+    vae_path = "m/vae.safetensors"
+    lora_paths = ["m/loras/edit.safetensors", "m/loras/quick.safetensors"]
+    lora_strengths = [1.0, 1.0]
+    reference_path = "face.png"
+    output_path = "out.png"
+    prompt = "a woman"
+    anchor = "image_start"
+    see = true
+    # steps drawn from the words alone before the reference joins
+    from = 0
+    seed = 7
+    width = 512
+    height = 640
+    steps = 4
+    cfg_scale = 1.0
+}
+
+fn main() {
+    model = apply_loras(load_dit(model_path, family = "moss_image"), load_loras(lora_paths), weights = lora_strengths, mode = "auto")
+    text = load_text_encoder(text_path, family = "moss_image", tokenizer = tokenizer_path, vision_path = vision_path)
+    vae = load_vae(vae_path, family = "moss_image")
+    face = image::to_f32(image::load(reference_path), channels = 3)
+    references = [vae_to_dit_latents(vae, vae_encode(vae, face, rng = make_rng("cuda", seed = seed)))]
+    base = tensor::zeros(latent_shape(vae, width = width, height = height))
+    media = if see { [face] } else { [face][:0] }
+    words = encode_prompt(text, prompt, width = width, height = height)
+    positive = encode_prompt(text, prompt, width = width, height = height, media = media)
+    negative = encode_prompt(text, "", width = width, height = height, media = media)
+    plain = predictor(model, words)
+    pos = predictor(model, positive, ref_latents = references,
+        ref_index_mode = "increase", ref_rope_anchor = anchor, force_ref_timestep_zero = true)
+    neg = predictor(model, negative, ref_latents = references,
+        ref_index_mode = "increase", ref_rope_anchor = anchor, force_ref_timestep_zero = true, skip_layers = [22])
+    seen = if cfg_scale > 1 { cfg(pos, neg, scale = cfg_scale) } else { pos }
+    guided = if from > 0 { switch_predictor(plain, seen, after_steps = from) } else { seen }
+    sigmas = make_sigmas(guided, latent = base, steps = steps, scheduler = "simple", flow_shift = 5)
+    rng = make_rng("cuda", seed = seed)
+    start = add_noise(guided, base, tensor::randn_like(base, rng = rng), sigma = sigmas[0])
+    latent = sample(start, sigmas, predict = guided, method = "euler", rng = rng)
+    return {output_path = image::save(output_path, vae_decode(vae, dit_to_vae_latents(vae, latent)))}
+}
