@@ -3,10 +3,13 @@
 name: Tailscale test
 on:
   workflow_dispatch:
+    inputs:
+      only: { description: "windows or iphone; empty: both", required: false }
 permissions:
   contents: read
 jobs:
   iphone:
+    if: inputs.only != 'windows'
     runs-on: macos-26
     timeout-minutes: 20
     steps:
@@ -41,6 +44,7 @@ jobs:
           for ip in 100.64.0.1 100.101.102.103 100.127.255.254; do grep -q "ATS $ip:8799 open: 200" out.txt && grep -q "ATS $ip:8799 closed: 200" out.txt; done
           grep -q "ATS 101.1.1.1:8799 open: error -1022" out.txt
   windows:
+    if: inputs.only != 'iphone'
     runs-on: windows-latest
     timeout-minutes: 30
     steps:

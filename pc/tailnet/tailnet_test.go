@@ -181,9 +181,14 @@ func TestThePhoneReachesThePC(t *testing.T) {
 	}
 	t.Logf("a reply in %.1fs, %d bytes", time.Since(began).Seconds(), len(d))
 	// waiting in the outbox, as when the app is closed: asked for first, and held
+	var box struct{ Items []struct{ Seq int64 } }
+	_, d, err = ask(web, "GET", pc+"/pc/outbox?after=0&count=1&wait=5", set.Key, nil, 20*time.Second)
+	if err != nil || json.Unmarshal(d, &box) != nil || len(box.Items) != 1 {
+		t.Fatal(string(d), err)
+	}
 	got := make(chan string, 1)
 	go func() {
-		_, d, err := ask(web, "GET", pc+"/pc/outbox?after=1&count=1&wait=240", set.Key, nil, 4*time.Minute)
+		_, d, err := ask(web, "GET", fmt.Sprintf("%s/pc/outbox?after=%d&count=1&wait=240", pc, box.Items[0].Seq), set.Key, nil, 4*time.Minute)
 		got <- fmt.Sprint(string(d), err)
 	}()
 	time.Sleep(50 * time.Second)
