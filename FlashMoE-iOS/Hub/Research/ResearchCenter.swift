@@ -184,18 +184,19 @@ actor OneShot {
 
     init(provider: ChatProvider, model: String) { self.provider = provider; self.model = model }
 
-    func ask(_ prompt: String, system: String, maxTokens: Int) async throws -> String {
+    func ask(_ prompt: String, system: String, maxTokens: Int, lively: Bool = false) async throws -> String {
         if !thinks {
-            do { return try await send(prompt, system: system, maxTokens: maxTokens, reasoning: .off) }
+            do { return try await send(prompt, system: system, maxTokens: maxTokens, reasoning: .off, lively: lively) }
             catch let e as ProviderError where e.status == 400 { thinks = true }
         }
         // the thinking counts against the limit
-        return try await send(prompt, system: system, maxTokens: maxTokens * 2 + 3000, reasoning: nil)
+        return try await send(prompt, system: system, maxTokens: maxTokens * 2 + 3000, reasoning: nil, lively: lively)
     }
 
-    private func send(_ prompt: String, system: String, maxTokens: Int, reasoning: ReasoningEffort?) async throws -> String {
-        let request = ChatRequest(model: model, system: system, messages: [.user(prompt)], maxTokens: maxTokens,
-                                  temperature: reasoning == .off ? 0.3 : nil, reasoning: reasoning)
+    private func send(_ prompt: String, system: String, maxTokens: Int, reasoning: ReasoningEffort?, lively: Bool) async throws -> String {
+        var request = ChatRequest(model: model, system: system, messages: [.user(prompt)], maxTokens: maxTokens,
+                                  temperature: reasoning == .off ? lively ? 0.8 : 0.3 : nil, reasoning: reasoning)
+        request.lively = lively
         var text = ""
         for try await ev in provider.stream(request) {
             text.collect(ev)

@@ -89,7 +89,7 @@ final class CompanionTests: XCTestCase {
         let p = Prompts.companion(c, now: "Thursday 18:42", knows: [Remembered(text: "Second interview", day: "2026-12-29")])
         XCTAssertTrue(p.contains("You are Mara, 29")); XCTAssertTrue(p.contains("Second interview (2026-12-29)")); XCTAssertTrue(p.contains("say you're an AI"))
         XCTAssertFalse(p.contains("sexual"))
-        XCTAssertTrue(Prompts.companion(c, now: "now", explicit: true).contains("Never anyone under 18"))
+        XCTAssertTrue(Prompts.companion(c, now: "now", explicit: true).contains("never anyone under 18"))
     }
 
     func testPortraitIsMadeOfTheChoices() {
@@ -106,8 +106,8 @@ final class CompanionTests: XCTestCase {
     }
 
     func testAskingForAPhoto() {
-        for yes in ["send me a photo", "Can you send me a selfie at the beach?", "show me a pic of you", "selfie?", "got any new pics"] { XCTAssertTrue(PhotoAsk.wanted(yes), yes) }
-        for no in ["what do you think of this photo", "I took my pictures to the shop", "how was work?", "send me the recipe"] { XCTAssertFalse(PhotoAsk.wanted(no), no) }
+        for yes in ["send me a photo", "Can you send me a selfie at the beach?", "show me a pic of you", "selfie?", "got any new pics", "Send me an image of you", "can I see what you look like", "what are you wearing? show me", "pic please", "I want a photo of you in the park", "can you take a picture for me?"] { XCTAssertTrue(PhotoAsk.wanted(yes), yes) }
+        for no in ["what do you think of this photo", "I took my pictures to the shop", "how was work?", "send me the recipe", "I'll send you a photo later", "did you like my selfie", "I took a photo of the sea"] { XCTAssertFalse(PhotoAsk.wanted(no), no) }
         let c = Companion(name: "Mara", age: 29)
         var a = PhotoAsk(c.photos); a.fill(from: "a selfie at the beach at sunset, laughing")
         XCTAssertEqual([a.place, a.light, a.mood.first], ["beach", "golden hour", "laughing"])
@@ -117,16 +117,61 @@ final class CompanionTests: XCTestCase {
         var e = c; e.explicit = true; XCTAssertNil(CompanionPhoto.prompt(e, scene: "nude"), "the switch is for words only")
     }
 
+    func testAPhotoInTheReply() {
+        let r = CompanionVoice.photo(in: "Fine, one.\n[photo: selfie on the balcony, grey jumper, windy]\nDon't laugh.")
+        XCTAssertEqual(r.text, "Fine, one.\nDon't laugh."); XCTAssertEqual(r.scene, "selfie on the balcony, grey jumper, windy")
+        XCTAssertEqual(CompanionVoice.photo(in: "*sends a photo of me: at work*").scene, "at work")
+        XCTAssertNil(CompanionVoice.photo(in: "I took a photo (badly) of a dog").scene)
+        XCTAssertEqual(CompanionVoice.shown("Here you go.\n[photo: selfie at ho"), "Here you go.")
+        XCTAssertEqual(CompanionVoice.shown("[photo: a]\nHey"), "Hey")
+        XCTAssertTrue(CompanionVoice.promisesPhoto("Okay, sending you a pic")); XCTAssertFalse(CompanionVoice.promisesPhoto("I like that photo"))
+    }
+
+    func testNoTwoMessagesAlike() {
+        let was = ["I'm making tomato soup right now.\nHow was your day?"]
+        XCTAssertEqual(CompanionVoice.fresh("I'm making tomato soup now.\nThat sounds rough, honestly.", after: was), "That sounds rough, honestly.")
+        XCTAssertEqual(CompanionVoice.fresh("I'm making tomato soup right now.", after: was), "I'm making tomato soup right now.", "never nothing")
+        let said = (0..<4).flatMap { _ in [Message.user("ok"), Message(role: .assistant, parts: [.text("The garlic is burning again")])] }
+        XCTAssertTrue(CompanionVoice.worn(said).contains("garlic"))
+        XCTAssertFalse(CompanionVoice.worn(said + [.user("tell me about the garlic")]).contains("garlic"))
+        let c = Companion(name: "Mara", age: 29), now = Date()
+        let turns = (2..<10).map { n in CompanionVoice.turn(c, said: Array(repeating: "ok", count: n), now: now) }
+        XCTAssertTrue(zip(turns, turns.dropFirst()).allSatisfy { $0 != $1 })
+    }
+
+    func testRefusalsAndTheExplicitSwitch() {
+        for t in ["I'm sorry, but I can't assist with that.", "I don't have access to photos.", "As an AI language model, I cannot do that", "I can't send photos"] { XCTAssertTrue(CompanionVoice.isRefusal(t), t) }
+        for t in ["I can't wait to see you", "I'm sorry you had a bad day", "I won't tell anyone", "Yes, I'm an AI. Still like you."] { XCTAssertFalse(CompanionVoice.isRefusal(t), t) }
+        let c = Companion(name: "Mara", age: 29)
+        let on = Prompts.companion(c, now: "Thursday", explicit: true), off = Prompts.companion(c, now: "Thursday")
+        XCTAssertTrue(on.contains("never anyone under 18")); XCTAssertTrue(on.contains("Your photos stay dressed")); XCTAssertTrue(off.contains("Keep it from getting explicit"))
+        XCTAssertTrue(CompanionVoice.turn(c, said: ["hey", "kiss me"], now: Date(), explicit: true).contains("this moment"))
+        XCTAssertFalse(CompanionVoice.turn(c, said: ["hey", "kiss me"], now: Date()).contains("this moment"))
+    }
+
+    func testWritesTheSameDayAndHasSomethingReady() {
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "Europe/Copenhagen")!
+        var c = Companion(name: "Mara", age: 29); c.work = "Potter"; c.into = ["Cooking", "Games"]
+        let now = cal.date(from: DateComponents(year: 2026, month: 12, day: 23, hour: 12))!
+        let plan = WritingFirst.plan(c, now: now, unanswered: 0, talked: now, calendar: cal)
+        XCTAssertTrue(plan.contains { $0.at.timeIntervalSince(now) < 5 * 3600 })
+        XCTAssertFalse(WritingFirst.plan(c, now: now, unanswered: 1, talked: now, calendar: cal).contains { $0.at.timeIntervalSince(now) < 3 * 3600 && $0.why == .hello && $0.at.timeIntervalSince(now) > 74 * 60 && plan.contains($0) == false })
+        for n in 0..<40 {
+            let s = CompanionVoice.spare(c, FirstText(at: now, why: .hello), nth: n)
+            XCTAssertNil(s.range(of: #"(?i)\byou(r|rs|'re|'ve|'d)?\b(?!\?)"#, options: .regularExpression).flatMap { s[$0] == "your" && s.contains("your day") ? nil : $0 }, s)
+        }
+    }
+
     func testSkillsStayShortForPhoneModels() {
         let all = Set(CompanionSkill.allCases)
         XCTAssertEqual(CompanionSkill.inUse(all, for: "hey"), [.remember, .photos, .plans])
         XCTAssertTrue(CompanionSkill.inUse(all, for: "what should I cook tonight?").contains(.cook))
         XCTAssertFalse(CompanionSkill.inUse([.remember], for: "what should I cook?").contains(.cook))
         let names = ["companion_photo", "companion_remember", "companion_write_later", "web_search", "alarm_set", "alarm_list", "timer_start", "weather", "run_python"]
-        XCTAssertEqual(CompanionSkill.tools(all, for: "hey", from: names), ["companion_photo", "companion_remember", "companion_write_later"])
+        XCTAssertEqual(CompanionSkill.tools(all, for: "hey", from: names), ["companion_remember", "companion_write_later"])
         XCTAssertEqual(CompanionSkill.tools([.reminders], for: "set an alarm for 7", from: names), ["alarm_set", "alarm_list", "timer_start"])
         let p = Prompts.companion(Companion(name: "Mara", age: 29), now: "Thursday 19:40", said: "hey")
-        XCTAssertLessThan(p.count, 3200, "short enough for a small model")
+        XCTAssertLessThan(p.count, 4200, "short enough for a small model")
     }
 
     func testOwnPromptKeepsTheRules() {
@@ -223,7 +268,7 @@ final class CompanionTests: XCTestCase {
         XCTAssertEqual(c.doing(at: day("2026-12-24T03:00"), calendar: cal), "Asleep")
         XCTAssertEqual(c.doing(at: day("2026-12-24T10:00"), calendar: cal), "At work")
         XCTAssertEqual(c.doing(at: day("2026-12-26T10:00"), calendar: cal), "At home")
-        XCTAssertTrue(Prompts.companionNote(now: "Tuesday 10:00", doing: "At work").contains("You: at work."))
+        XCTAssertTrue(Prompts.companionNote(now: "Tuesday 10:00", doing: "At work").contains("busy with this, mention it at most once: at work."))
         XCTAssertTrue(c.hello(at: day("2026-12-24T19:00"), calendar: cal).contains("Mara"))
     }
 

@@ -170,8 +170,9 @@ final class LocalModelProvider: ChatProvider, @unchecked Sendable {
         let messages = localMessages(request)
         let maxTokens = request.maxTokens ?? ContextWindow.replyTokens(contextTokens)
         let thinking = request.reasoning != .off
-        let options = LocalOptions(maxTokens: maxTokens, temperature: request.temperature.map { Float($0) },
+        var options = LocalOptions(maxTokens: maxTokens, temperature: request.temperature.map { Float($0) },
                                    contextTokens: contextTokens, scores: HubSettings.showDoubt, thinking: thinking)
+        options.lively = request.lively
         let collector = Collector(continuation, counts: model.engine != .gguf)
         if model.engine == .mlx {
             collector.startedInThink = Self.templateOpensThink(model.path, thinking: thinking)

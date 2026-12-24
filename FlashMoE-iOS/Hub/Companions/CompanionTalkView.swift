@@ -89,6 +89,7 @@ struct CompanionTalkView: View {
             chat = CompanionStore.shared.chat(with: id)
             if let chat { store.opened(chat) }
             fillAskBox()
+            if let companion, companion.textsFirst, companion.writes != .never, UIDemo.scene == nil { BackgroundRun.requestNotifications() }
             if UIDemo.scene == "companion-photo" { asking = Asking(said: "") }
         }
         .onDisappear { if let chat { store.closed(chat) } }
@@ -222,7 +223,7 @@ struct TalkLine: Identifiable {
             for a in m.attachments { new.append(a.kind == .image ? .photo(a) : a.mimeType.hasPrefix("audio/") ? .voice(a) : .file(a)) }
             let mine = m.role == .user
             if mine { if !m.text.isEmpty { new.append(.text(m.text)) } }
-            else { new += m.text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.map { What.text($0) } }
+            else { new += CompanionVoice.shown(m.text).split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.map { What.text($0) } }
             if let e = m.error { new.append(.error(e)) }
             guard !new.isEmpty else { continue }
             if last.map({ m.createdAt.timeIntervalSince($0) > 45 * 60 }) ?? true {

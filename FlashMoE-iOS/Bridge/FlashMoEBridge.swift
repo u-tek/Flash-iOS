@@ -445,6 +445,12 @@ final class FlashMoEEngine: @unchecked Sendable {
         engineQueue.async { flashmoe_set_scores(ctx, on ? 1 : 0) }
     }
 
+    /// Freer word choice for talk, and words just used are held back.
+    func setLively(_ on: Bool) {
+        guard context != nil else { return }
+        engineQueue.async { flashmoe_set_lively(on ? 1 : 0) }
+    }
+
     /// Reads text without replying, so the reply to it can start sooner (flashmoe_read).
     /// Returns false when it didn't fit, failed or was cancelled.
     func read(_ text: String, fresh: Bool) async -> Bool {

@@ -2,8 +2,8 @@
  * CompanionLife.swift — what happens around a companion's chat: after a pause in it they note
  * what's worth remembering and write their next messages ahead, which iOS shows at their time.
  *
- * It runs on the chat's own model while the app is open, and stops as soon as anything else is
- * asked for. (iOS doesn't wake an app at a set time, and doesn't let it use the GPU while it's
+ * Something plain is ready at once, in case the app is closed right away. The chat's own model
+ * then writes better ones while the app is open, and stops as soon as anything else is asked for. (iOS doesn't wake an app at a set time, and doesn't let it use the GPU while it's
  * in the background.)
  */
 
@@ -24,6 +24,8 @@ final class CompanionLife {
         /// The memory it asks about, which is then done with.
         var settles: UUID?
         var photo: Attachment?
+        /// Written by a model, not the plain one that stands in for it.
+        var written: Bool?
     }
     private struct Promise: Codable { var companion: UUID; var at: Date; var about: String }
     private struct Kept: Codable {
@@ -33,6 +35,8 @@ final class CompanionLife {
     }
 
     private var kept = Kept()
+    /// What each message ahead is about, by its id.
+    private var plans: [UUID: FirstText] = [:]
     private var afterReply: [UUID: [() -> Void]] = [:]
     private var pause: Task<Void, Never>?
     private var watch: Task<Void, Never>?
@@ -55,7 +59,9 @@ final class CompanionLife {
 
     func replied(_ id: UUID, well: Bool) {
         afterReply.removeValue(forKey: id)?.forEach { $0() }
-        if well { soon(id) }
+        guard well else { return }
+        plan(id)
+        soon([id])
     }
 
     /// Does it now, or once the reply being written in their chat is done.
@@ -88,10 +94,9 @@ final class CompanionLife {
     func woke() {
         guard !CompanionStore.shared.shown.isEmpty else { return }
         deliver()
-        for c in CompanionStore.shared.shown where !kept.ahead.contains(where: { $0.companion == c.id }) && c.textsFirst {
-            soon(c.id)
-            break   // one at a time; the next one gets its turn after the next pause
-        }
+        let bare = CompanionStore.shared.shown.filter { c in c.textsFirst && c.writes != .never && !kept.ahead.contains { $0.companion == c.id && $0.written == true } }.map(\.id)
+        bare.forEach(plan)
+        if !bare.isEmpty { soon(bare) }
     }
 
     /// Puts messages whose time has come into their chats.
@@ -131,14 +136,33 @@ final class CompanionLife {
 
     // MARK: remembering and writing ahead
 
-    private func soon(_ id: UUID) {
+    /// When they write next, with something to say already in place.
+    private func plan(_ id: UUID) {
+        guard let c = CompanionStore.shared.companion(id), let chat = HubServices.shared.store.chat(with: id) else { return }
+        takeBack { $0.companion == id }
+        let mine = kept.promises.filter { $0.companion == id && $0.at > Date() }.map { FirstText(at: $0.at, why: .promised($0.about)) }
+        let talked = chat.messages.last { $0.role == .user }?.createdAt
+        let first = WritingFirst.plan(c, now: Date(), unanswered: CompanionTalk.unanswered(chat.messages), talked: talked).prefix(4)
+        let day = Calendar.current.ordinality(of: .day, in: .era, for: Date()) ?? 0
+        for (i, t) in (first + mine).sorted(by: { $0.at < $1.at }).prefix(6).enumerated() {
+            var a = Ahead(companion: id, at: t.at, text: CompanionVoice.spare(c, t, nth: day + i))
+            if case .after(let m) = t.why { a.settles = m.id }
+            kept.ahead.append(a)
+            plans[a.id] = t
+            Task { await notify(a, from: c, chat: chat.id) }
+        }
+        save()
+        deliver()
+    }
+
+    private func soon(_ ids: [UUID]) {
         pause?.cancel()
         pause = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(8))
+            try? await Task.sleep(for: .seconds(4))
             let s = PhoneState.now
             guard !Task.isCancelled, s.heat < .hot, !s.lowPower, !HubServices.shared.runner.isRunning, !WorkAhead.shared.isBusy,
                   !LocalDiffusion.shared.isBusy, !Tonight.shared.isRunning else { return }
-            WorkAhead.shared.start { await self?.think(id) }
+            WorkAhead.shared.start { for id in ids where !Task.isCancelled { await self?.think(id) } }
         }
     }
 
@@ -172,9 +196,8 @@ final class CompanionLife {
 
     private func writeAhead(_ id: UUID, _ chat: Conversation, _ model: OneShot) async {
         guard var c = CompanionStore.shared.companion(id) else { return }
-        let mine = kept.promises.filter { $0.companion == id && $0.at > Date() }.map { FirstText(at: $0.at, why: .promised($0.about)) }
-        let texts = Array((WritingFirst.plan(c, now: Date(), unanswered: CompanionTalk.unanswered(chat.messages)).prefix(3) + mine).sorted { $0.at < $1.at }.prefix(6))
-        guard !texts.isEmpty else { return }
+        let slots = kept.ahead.filter { $0.companion == id && $0.written != true && $0.at > Date() }.compactMap { a in plans[a.id].map { (a.id, $0) } }.sorted { $0.1.at < $1.1.at }
+        guard !slots.isEmpty else { return }
         c.skills = []
         let day = DateFormatter(), time = DateFormatter()
         day.dateStyle = .full
@@ -182,20 +205,19 @@ final class CompanionLife {
         // what they write first shows on the Lock Screen, so it's never explicit
         let system = Prompts.companion(c, now: day.string(from: Date()))
         let talk = CompanionTalk.transcript(chat.messages, name: c.name, most: 10, letters: 2500)
-        takeBack { $0.companion == id }
-        var said: [String] = []
-        for t in texts {
+        var said = chat.messages.filter { $0.role == .assistant && $0.modelLabel == CompanionTalk.first }.suffix(3).map(\.text)
+        for (slot, t) in slots {
             let knows = Remembering.fitting(c.memories, to: talk, today: t.at, most: 6).map(\.text).joined(separator: "; ")
             var ask = talk.isEmpty ? "" : "Your latest talk:\n\(talk)\n\n"
             if !knows.isEmpty { ask += "What you know about the user: \(knows).\n" }
             if !said.isEmpty { ask += "You already wrote: \(said.joined(separator: " / ")). Write something else.\n" }
             ask += Prompts.firstText(t.why, at: time.string(from: t.at))
-            guard let raw = try? await model.ask(ask, system: system, maxTokens: 120), !Task.isCancelled else { return }
-            guard let text = CompanionTalk.clean(raw, name: c.name) else { continue }
+            guard let raw = try? await model.ask(ask, system: system, maxTokens: 120, lively: true), !Task.isCancelled else { return }
+            guard let text = CompanionTalk.clean(raw, name: c.name), let i = kept.ahead.firstIndex(where: { $0.id == slot }), kept.ahead[i].at > Date() else { continue }
             said.append(text)
-            var a = Ahead(companion: id, at: t.at, text: text)
-            if case .after(let m) = t.why { a.settles = m.id }
-            kept.ahead.append(a)
+            kept.ahead[i].text = text
+            kept.ahead[i].written = true
+            let a = kept.ahead[i]
             save()
             await notify(a, from: c, chat: chat.id)
             if t.photo, PhoneState.now.heat < .warm { photo(for: a.id, chat: chat.id) }
@@ -220,6 +242,7 @@ final class CompanionLife {
     }
 
     private func notify(_ a: Ahead, from c: Companion, chat: UUID) async {
+        guard kept.ahead.contains(where: { $0.id == a.id }) else { return }   // taken back meanwhile
         let content = UNMutableNotificationContent()
         content.title = c.name
         content.body = a.text

@@ -707,6 +707,10 @@ public actor LlamaRunner {
     /// How the next token is picked: as asked, or the way the model's maker recommends
     /// (kept in the GGUF; 0.7 and 0.95 when it says nothing).
     private func picking(_ options: LocalOptions) -> NextToken.Settings {
+        if options.lively {
+            typealias L = LocalOptions.Lively
+            return NextToken.Settings(temperature: L.temperature, topP: L.topP, topK: L.topK, minP: L.minP, penalty: L.penalty, penaltyLast: L.last)
+        }
         var p = NextToken.Settings(temperature: options.temperature ?? 0.7, topP: options.topP ?? 0.95)
         guard options.temperature == nil else { return p }
         if let t = recommended("temp") { p.temperature = t }

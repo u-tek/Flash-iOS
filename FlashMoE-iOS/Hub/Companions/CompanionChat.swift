@@ -13,7 +13,8 @@ enum CompanionChat {
                       canCall: Bool, onPhone: Bool, spoken: Bool) {
         guard var c = CompanionStore.shared.companion(conv.companionId) else { return }
         let said = request.messages.filter { $0.role == .user }.map(\.text)
-        if !CompanionPictures.canDraw { c.skills.remove(.photos) }
+        let sends = c.skills.contains(.photos) && c.face != nil && CompanionPictures.canDraw
+        if spoken || !sends { c.skills.remove(.photos) }
         if spoken || !KokoroVoice.isEnglish(said.last ?? "") { c.skills.remove(.voiceNotes) }
         if !canCall { c.skills = c.skills.filter { $0.tools.isEmpty } }
 
@@ -31,12 +32,51 @@ enum CompanionChat {
         request.system = Prompts.companion(c, now: day.string(from: Date()), said: topics, explicit: explicit, spoken: spoken)
         request.tools = tools.map(\.spec)
         request.nativeWebSearch = false
+        request.lively = true
         let knows = Remembering.fitting(c.memories, to: said.last ?? "", today: Date(), most: onPhone ? 10 : 20)
-        request.messages = CompanionTalk.noted(CompanionTalk.readable(request.messages), Prompts.companionNote(now: time.string(from: Date()), doing: c.doing(at: Date()), knows: knows))
+        let last = said.last ?? "", now = Date()
+        let turn = PhotoAsk.wanted(last)
+            ? !sends ? "They asked for a photo. You can't take one right now: say so in a few words, in your own way."
+                : spoken ? "They asked for a photo. It's on its way: say so in a few words." : "They asked for a photo of you. Send one now with a [photo: …] line, and one short line of text."
+            : CompanionVoice.turn(c, said: said, now: now, explicit: explicit)
+        // what they're doing is news once in a while, not in every message
+        let quiet = request.messages.dropLast().last.map { now.timeIntervalSince($0.createdAt) > 45 * 60 } ?? true
+        let doing = quiet || last.range(of: #"(?i)\b(doing|up to|wyd|busy|where are you)\b"#, options: .regularExpression) != nil ? c.doing(at: now) : nil
+        // a reply where the model stepped out of the chat would be what it goes on from
+        let kept = request.messages.filter { !($0.role == .assistant && $0.toolCalls.isEmpty && CompanionVoice.isRefusal($0.text)) }
+        request.messages = CompanionTalk.noted(CompanionTalk.readable(kept), Prompts.companionNote(now: time.string(from: now), doing: doing, knows: knows, turn: turn, worn: CompanionVoice.worn(request.messages)))
     }
 
     static func own(_ id: UUID) -> [AgentTool] {
-        [RememberAboutUser(companion: id), ForgetAboutUser(companion: id), WriteLater(companion: id), SendPhoto(companion: id), SendVoiceNote(companion: id)]
+        [RememberAboutUser(companion: id), ForgetAboutUser(companion: id), WriteLater(companion: id), SendVoiceNote(companion: id)]
+    }
+
+    /// Their reply is there: lines they've said before go, and a photo they send, or the user asked for, is made.
+    static func finish(_ chat: UUID, _ id: UUID) {
+        let store = HubServices.shared.store
+        guard let c = CompanionStore.shared.companion(id), let conv = store.conversation(chat), let asked = conv.messages.lastIndex(where: { $0.role == .user }) else { return }
+        let earlier = conv.messages[..<asked].filter { $0.role == .assistant }.suffix(12).map(\.text)
+        var said: [String] = []
+        store.update(chat) { conv in
+            for i in conv.messages.indices where i > asked && conv.messages[i].role == .assistant && conv.messages[i].modelLabel != CompanionTalk.first {
+                let was = conv.messages[i].text
+                guard !was.isEmpty else { continue }
+                let now = CompanionVoice.fresh(was, after: earlier)
+                if now != was.trimmingCharacters(in: .whitespacesAndNewlines), conv.messages[i].toolCalls.isEmpty, conv.messages[i].parts.allSatisfy({ if case .text = $0 { true } else { false } }) {
+                    conv.messages[i].parts = [.text(now)]
+                }
+                said.append(now)
+            }
+        }
+        guard c.skills.contains(.photos), c.face != nil, CompanionPictures.canDraw, CompanionPictures.shared.photo(of: id) == nil else { return }
+        let words = said.joined(separator: "\n"), request = conv.messages[asked].text
+        var ask = PhotoAsk(c.photos)
+        ask.fill(from: request)
+        let sent = CompanionVoice.photo(in: words).scene
+        guard sent != nil || PhotoAsk.wanted(request) || CompanionVoice.promisesPhoto(words) else { return }
+        var scene = sent ?? ""
+        if CompanionPhoto.prompt(c, scene: scene) == nil { scene = ask.scene(last: c.photos.last) }
+        CompanionPictures.shared.photo(id, scene: scene)
     }
 
     /// Adds something they sent by themselves.
@@ -109,18 +149,6 @@ struct WriteLater: AgentTool {
         guard when > Date().addingTimeInterval(120), when < Date().addingTimeInterval(60 * 86_400) else { return .error("Pick a time from a few minutes to 60 days from now.") }
         return await CompanionLife.shared.promise(companion, at: when, about: String(about.prefix(120)))
             ? ToolOutput("You'll write to them then.") : .error("There's enough planned already.")
-    }
-}
-
-struct SendPhoto: AgentTool {
-    let companion: UUID
-    var spec: ToolSpec {
-        ToolSpec(name: "companion_photo", description: "Send the user a photo of you. It arrives a little after your message.",
-                 parameters: object(["scene": ["type": "string", "description": "Where you are, what you wear, what you're doing, the light. Always dressed."]], required: ["scene"]))
-    }
-    func run(_ arguments: JSONValue, context: ToolContext) async throws -> ToolOutput {
-        guard let scene = text(arguments, "scene") else { return .error("Missing scene") }
-        return await CompanionPictures.shared.ask(companion, scene: scene)
     }
 }
 

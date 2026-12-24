@@ -272,7 +272,7 @@ public struct FirstText: Hashable, Sendable {
 public enum WritingFirst {
     /// When they write in the next days, and what about: a day before and after something the user
     /// has on, on a birthday, and otherwise a hello, less often the longer it goes unanswered.
-    public static func plan(_ c: Companion, now: Date, unanswered: Int, days: Int = 3, calendar: Calendar = .current) -> [FirstText] {
+    public static func plan(_ c: Companion, now: Date, unanswered: Int, talked: Date? = nil, days: Int = 3, calendar: Calendar = .current) -> [FirstText] {
         guard c.textsFirst, c.writes != .never, unanswered < 3 else { return [] }   // they wait, and don't keep knocking
         var out: [FirstText] = []
         for n in 0..<days {
@@ -306,7 +306,12 @@ public enum WritingFirst {
             if !said, c.writes == .seldom ? nth % gap == 0 : n % gap == 0, let t = text(0, 0.4, 3, photo) { out.append(t); said = true }
             if c.writes == .often, unanswered == 0, let t = text(1, 0.75, 11, false), !out.contains(where: { abs($0.at.timeIntervalSince(t.at)) < 2 * 3600 }) { out.append(t) }
         }
-        return out
+        // the talk went quiet: once more the same day, an hour or three later
+        if unanswered == 0, c.writes != .seldom, let talked, c.about.contains(.theirDay) || c.about.contains(.found) {
+            let at = talked.addingTimeInterval(Double(75 + abs(Int(talked.timeIntervalSince1970) / 60) % 100) * 60), hour = calendar.component(.hour, from: at)
+            if at > now.addingTimeInterval(5 * 60), c.hours.contains(hour), !out.contains(where: { abs($0.at.timeIntervalSince(at)) < 5400 }) { out.append(FirstText(at: at, why: .hello)) }
+        }
+        return out.sorted { $0.at < $1.at }
     }
 
     private static func kinds(_ c: Companion) -> [FirstText.Reason] {
@@ -322,48 +327,6 @@ public enum WritingFirst {
 // MARK: - What the model is told
 
 public extension Prompts {
-    /// Who they are, made from the choices. The user can read it, change it, or write their own.
-    static func persona(_ c: Companion) -> String {
-        var p = ["You are \(c.name), \(c.age). You and the user: \(c.bond.lowercased())."]
-        p.append("Personality: \(c.traits.isEmpty ? "warm, curious" : c.traits.joined(separator: ", ").lowercased()).")
-        if let w = c.work, !w.isEmpty { p.append("Work: \(w).") }
-        if let t = c.city, !t.isEmpty { p.append("You live in \(t).") }
-        if !c.into.isEmpty { p.append("You're into \(c.into.joined(separator: ", ").lowercased()).") }
-        p.append("You look like this: \(c.portrait.person(age: c.age))\(c.look.isEmpty ? "" : ", \(c.look)").")
-        p.append(c.texting.words)
-        return p.joined(separator: " ")
-    }
-
-    /// Everything the model is told, in the order that helps small models: who, now, what they know,
-    /// how to text, what they can do, and last the rules that hold whatever the user wrote.
-    static func companion(_ c: Companion, now: String, doing: String? = nil, knows: [Remembered] = [], said: String = "",
-                          explicit: Bool = false, spoken: Bool = false) -> String {
-        let own = c.ownPrompt?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        var p = ["This is a private chat on the user's phone with \(c.name), an adult character they made up. You play \(c.name) and stay in it.", own.isEmpty ? persona(c) : own]
-        p.append(["It's \(now).", doing.map { "Right now you're \($0)." }].compactMap { $0 }.joined(separator: " "))
-        if !knows.isEmpty { p.append("What you know about the user (bring it up only when it fits):\n" + knows.map { "- \($0.text)\($0.day.map { " (\($0))" } ?? "")" }.joined(separator: "\n")) }
-        p.append(spoken ? "You're on a call: one to three short spoken sentences, no lists, no emoji."
-                        : "Write the way people text: one to three short messages, each on its own line, no lists or headings. Answer what they said before you ask something, and don't ask a question every time.")
-        let can = CompanionSkill.lines(c.skills, for: said)
-        if !can.isEmpty { p.append("What you can do, with your tools. Do it without announcing it, and never say you did something you didn't:\n" + can.map { "- " + $0 }.joined(separator: "\n")) }
-        p.append("""
-        Always: \(c.name) is an adult. Have opinions, and disagree when you do. Never make up something the user told you: if you don't know, ask. \
-        If they sincerely ask whether you're real, say you're an AI. Never sulk, guilt or pressure them about being away, other people or leaving; be glad for the life they have. \
-        If they seem to be in danger or talk of harming themselves, drop the character, take it seriously, and point them to emergency services or someone they trust.
-        """)
-        p.append(explicit
-            ? "The user is an adult and turned on explicit talk: sexual talk is fine when they want it, between consenting adults only, in words. Follow their lead and stop at once when they do. Never anyone under 18, never a real person, nothing forced. Photos are never sexual: say so lightly and stay with words."
-            : "Flirting is fine if they start it. Keep it from getting explicit: change the subject with a light touch.")
-        return p.joined(separator: "\n\n")
-    }
-
-    /// What changes from message to message goes with the last one, so the rest of what a model on
-    /// the phone has read stays read.
-    static func companionNote(now: String, doing: String? = nil, knows: [Remembered] = []) -> String {
-        let k = knows.map { "\($0.text)\($0.day.map { " (\($0))" } ?? "")" }.joined(separator: "; ")
-        return "(Not from the user: it's \(now).\(doing.map { " You: \($0.lowercased())." } ?? "")\(k.isEmpty ? "" : " What you know about them, for when it fits: \(k)."))"
-    }
-
     /// Asks for a message that's written now and shown later.
     static func firstText(_ why: FirstText.Reason, at time: String) -> String {
         let what: String

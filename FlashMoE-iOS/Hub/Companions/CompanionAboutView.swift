@@ -125,6 +125,9 @@ struct CompanionAboutView: View {
                 if on, !companions.isAdult { askingAge = true } else { companions.update(id) { $0.explicit = on } }
             }))
             .toggleStyle(InkSwitch()).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text).frame(minHeight: 54)
+            if c.explicit, companions.isAdult, !onPhone {
+                Text("Needs a model on this phone").font(Theme.Typography.caption).foregroundStyle(Theme.Palette.needsYou).frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, Theme.Space.l)
+            }
             Hairline()
             Button { deleting = true } label: {
                 Text("Delete \(c.name)").font(Theme.Typography.body).foregroundStyle(Theme.Palette.danger)
@@ -132,6 +135,13 @@ struct CompanionAboutView: View {
             }
             .buttonStyle(.press)
         }
+    }
+
+    /// Whether what they answer with runs here.
+    private var onPhone: Bool {
+        let hub = HubServices.shared
+        guard let ref = hub.store.chat(with: id)?.model ?? hub.providers.resolvedDefault() else { return true }
+        return hub.providers.provider(ref.providerId)?.kind == .onDevice
     }
 
     private func row(_ title: String, _ value: String?, _ step: CompanionStep) -> some View {

@@ -164,6 +164,10 @@ int flashmoe_rewind(FlashMoEContext *ctx);
 // Turns on a certainty score for each token (off by default; under a millisecond each).
 void flashmoe_set_scores(FlashMoEContext *ctx, int on);
 
+// For talk instead of answers: freer word choice (temperature 0.8, top-k 40, top-p 0.92,
+// min-p 0.05), and tokens among the last 256 written are held back a little.
+void flashmoe_set_lively(int on);
+
 // Inside a token callback: how likely the token just written was (0-1), returning how
 // many rivals flashmoe_rival can give, or -1 when there is no score.
 int flashmoe_token_score(FlashMoEContext *ctx, float *probability);

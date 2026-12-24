@@ -4,6 +4,7 @@
  */
 
 import SwiftUI
+import UserNotifications
 import HubKit
 
 /// Their portrait, filling whatever it's given; a letter until there is one.
@@ -232,5 +233,20 @@ extension View {
             .padding(.horizontal, Theme.Space.xl).frame(height: Theme.Size.iconButton)
             .glassEffect(.regular.tint(.black.opacity(0.35)).interactive(), in: Capsule())
             .contentShape(Capsule())
+    }
+}
+
+/// Shown only when iOS won't let them write.
+struct NotificationsOff: View {
+    @Environment(\.scenePhase) private var phase
+    @State private var off = false
+    var body: some View {
+        Group {
+            if off {
+                Button { if let u = URL(string: UIApplication.openNotificationSettingsURLString) { UIApplication.shared.open(u) } } label: { PageRow(title: "Notifications are off", value: "Settings", more: true) }
+                    .buttonStyle(.press)
+            }
+        }
+        .task(id: phase) { off = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .denied }
     }
 }

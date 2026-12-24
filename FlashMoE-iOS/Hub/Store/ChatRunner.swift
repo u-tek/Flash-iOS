@@ -294,6 +294,7 @@ final class ChatRunner {
             if conv.widgetId != nil {
                 if !Task.isCancelled { await WidgetChat.replied(convId, self.store) }
             } else if let c = conv.companionId {
+                if !Task.isCancelled { CompanionChat.finish(convId, c) }
                 CompanionLife.shared.replied(c, well: !Task.isCancelled)
             } else if !Task.isCancelled {
                 TitleMaker.titleIfNeeded(convId, store: self.store, provider: resolved.provider, model: ref.model)

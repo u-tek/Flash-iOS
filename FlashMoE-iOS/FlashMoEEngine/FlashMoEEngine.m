@@ -178,6 +178,24 @@ static float flashmoe_env_float(const char *name, float fallback) {
     return (e && *e) ? (float)atof(e) : fallback;
 }
 
+#define FLASHMOE_RECENT 256
+static int g_lively = 0;
+static int g_recent[FLASHMOE_RECENT], g_recent_count = 0;
+static uint16_t *g_held = NULL; static int g_held_n = 0;   // how often each token is among them
+
+void flashmoe_set_lively(int on) {
+    if (on && !g_lively) { g_recent_count = 0; if (g_held) memset(g_held, 0, (size_t)g_held_n * sizeof(uint16_t)); }
+    g_lively = on;
+}
+
+static int flashmoe_wrote(int token) {
+    if (!g_lively || !g_held || token < 0 || token >= g_held_n) return token;
+    int *slot = &g_recent[g_recent_count % FLASHMOE_RECENT];
+    if (g_recent_count >= FLASHMOE_RECENT && g_held[*slot] > 0) g_held[*slot]--;
+    *slot = token; g_held[token]++; g_recent_count++;
+    return token;
+}
+
 static int flashmoe_sample(const float *logits, int n) {
     static float temp = -1, top_p = 0; static int top_k = 0;
     if (temp < 0) {
@@ -189,27 +207,36 @@ static int flashmoe_sample(const float *logits, int n) {
     }
     if (temp <= 0) return cpu_argmax(logits, n);
 
+    float use_temp = temp, use_p = top_p; int use_k = top_k;
+    if (g_lively) {
+        use_temp = 0.8f; use_p = 0.92f; use_k = 40;
+        if (g_held_n != n) { free(g_held); g_held = calloc((size_t)n, sizeof(uint16_t)); g_held_n = g_held ? n : 0; g_recent_count = 0; }
+    }
+    const uint16_t *held = g_lively ? g_held : NULL;
+
     // The top_k largest logits, kept sorted (descending) by insertion.
     int idx[256]; float val[256]; int m = 0;
     for (int i = 0; i < n; i++) {
         float v = logits[i];
-        if (m == top_k && v <= val[m - 1]) continue;
-        int j = (m < top_k) ? m++ : m - 1;
+        if (m == use_k && v <= val[m - 1]) continue;
+        if (held && held[i]) { v = v > 0 ? v / 1.05f : v * 1.05f; if (m == use_k && v <= val[m - 1]) continue; }
+        int j = (m < use_k) ? m++ : m - 1;
         while (j > 0 && val[j - 1] < v) { val[j] = val[j - 1]; idx[j] = idx[j - 1]; j--; }
         val[j] = v; idx[j] = i;
     }
     // Softmax over them at the temperature, then keep the smallest set whose
     // probability reaches top_p.
+    if (g_lively) for (int j = 1; j < m; j++) if (val[j] - val[0] < -2.9957f) { m = j; break; }   // min-p 0.05
     float prob[256], total = 0;
-    for (int j = 0; j < m; j++) { prob[j] = expf((val[j] - val[0]) / temp); total += prob[j]; }
+    for (int j = 0; j < m; j++) { prob[j] = expf((val[j] - val[0]) / use_temp); total += prob[j]; }
     float cum = 0; int keep = m;
     for (int j = 0; j < m; j++) {
         prob[j] /= total; cum += prob[j];
-        if (cum >= top_p) { keep = j + 1; break; }
+        if (cum >= use_p) { keep = j + 1; break; }
     }
     float r = (float)arc4random_uniform(1u << 24) / (float)(1u << 24) * cum;
-    for (int j = 0; j < keep; j++) { r -= prob[j]; if (r <= 0) return idx[j]; }
-    return idx[keep - 1];
+    for (int j = 0; j < keep; j++) { r -= prob[j]; if (r <= 0) return flashmoe_wrote(idx[j]); }
+    return flashmoe_wrote(idx[keep - 1]);
 }
 
 // How likely the token written was, and the likeliest others at that place. Plain

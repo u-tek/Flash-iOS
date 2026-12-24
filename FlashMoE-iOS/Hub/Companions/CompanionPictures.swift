@@ -54,15 +54,6 @@ final class CompanionPictures {
 
     // MARK: asking
 
-    /// Asked for by the model while its reply is being written.
-    func ask(_ id: UUID, scene: String) async -> ToolOutput {
-        guard Self.canDraw, let c = CompanionStore.shared.companion(id), c.face != nil else { return .error("You can't send photos right now.") }
-        guard CompanionPhoto.prompt(c, scene: scene) != nil else { return .error("Not a photo you'd send: photos are of you, dressed. Say so lightly.") }
-        guard photo(of: id) == nil else { return .error("One is on its way already.") }
-        photo(id, scene: scene)
-        return ToolOutput("It's on its way.")
-    }
-
     /// A photo of them, sent in their chat unless `deliver` does something else with it.
     func photo(_ id: UUID, scene: String, deliver: (@MainActor (Attachment) -> Void)? = nil) {
         guard Self.canDraw, let c = CompanionStore.shared.companion(id), c.face != nil, let prompt = CompanionPhoto.prompt(c, scene: scene) else { return }

@@ -187,6 +187,7 @@ private struct StepFields: View {
                         hour(c.wrappedValue.hours.upperBound, (c.wrappedValue.hours.lowerBound + 1)...23) { n in c.wrappedValue.hours = c.wrappedValue.hours.lowerBound...n }
                     }
                 }
+                NotificationsOff()
             }
         case .prompts:
             PromptField(title: "System prompt", usual: Prompts.persona(c.wrappedValue), own: c.ownPrompt)

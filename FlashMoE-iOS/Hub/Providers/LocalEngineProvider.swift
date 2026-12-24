@@ -126,6 +126,7 @@ final class LocalEngineProvider: ChatProvider, @unchecked Sendable {
         var scores: [TokenScore] = []
         var thinking = false
         engine.setScores(HubSettings.showDoubt)
+        engine.setLively(request.lively)
         func generate(_ stream: AsyncStream<GenerationToken>) async {
             var splitter = ThinkSplitter(startInside: format.startsInsideThink)
             var parser = QwenToolCallParser(tools: request.tools)

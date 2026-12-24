@@ -86,9 +86,14 @@ public struct PhotoAsk: Hashable, Sendable {
 
     /// Whether a message asks for a photo of them.
     public static func wanted(_ text: String) -> Bool {
-        let t = text.lowercased()
-        return t.range(of: #"\b(send|show|take|get|got|share|want|see|have)\b[^.!?]{0,40}\b(photos?|pics?|pictures?|selfies?|snaps?)\b|\b(photo|pic|selfie|picture) of (you|yourself)\b|^\s*(selfie|pic|photo)\b"#, options: .regularExpression) != nil
-            && t.range(of: #"\b(my|this|that|our|of the|of a)\s+(photos?|pics?|pictures?)\b"#, options: .regularExpression) == nil
+        let t = text.lowercased().replacingOccurrences(of: "’", with: "'")
+        func has(_ p: String) -> Bool { t.range(of: p, options: .regularExpression) != nil }
+        let photo = #"(photo(graph)?s?|pics?|pictures?|selfies?|snaps?|images?|fotos?|nudes?)"#
+        // about a picture of theirs, or one that's there already
+        if has(#"\b(my|this|that|these|those|our|the last|your last)\s+"# + photo + #"\b"#) || has(#"\bi('ll| will|'m| am| can| could| want to| wanna|'m going to)?\s*(send|sent|show|took|take|taking|sending|posted)\b[^.!?]{0,20}\b"# + photo + #"\b"#) { return false }
+        return has(#"\b(send|show|take|get|give|got|share|want|need|see|have|post|snap|drop|love|another|more)\b[^.!?]{0,40}\b"# + photo + #"\b"#)
+            || has(#"\b"# + photo + #"\s+of\s+(you|yourself|ur|u)\b"#) || has(#"^\W*(a |another |new |one more )?"# + photo + #"\b[^.!]{0,25}[?!.]*$"#) || has(#"\b"# + photo + #"\s*(please|pls|plz)\b"#)
+            || has(#"\b(show me|let me see|can i see|wanna see|want to see|i('d| would) (like|love) to see)\s+(you|yourself|your (face|outfit|hair|smile|dress|look)|what (you('re| are)|you look))"#) || has(#"\bshow me\W*$"#)
     }
 
     /// Ticks what the message already said: "a selfie at the beach, golden hour".
@@ -168,7 +173,7 @@ public enum CompanionSkill: String, Codable, CaseIterable, Sendable {
     /// The tools it needs. A name that ends in "_" stands for every tool that starts with it.
     public var tools: [String] {
         switch self {
-        case .remember: ["companion_remember", "companion_forget"]; case .photos: ["companion_photo"]; case .voiceNotes: ["companion_voice"]
+        case .remember: ["companion_remember", "companion_forget"]; case .photos: []; case .voiceNotes: ["companion_voice"]
         case .plans: ["companion_write_later", "calendar_events"]; case .reminders: ["reminders_add", "alarm_", "timer_start"]
         case .lookUp: ["web_search", "fetch_page"]; case .places: ["weather", "places_search"]; case .cook, .train: ["timer_start"]
         case .journal: ["write_file", "read_file"]; default: []
@@ -179,7 +184,7 @@ public enum CompanionSkill: String, Codable, CaseIterable, Sendable {
     var line: String {
         switch self {
         case .remember: "When the user tells you something that will still matter in weeks (health, people, plans, firm likes), companion_remember with one short line, its day if it has one, and how much it matters. Leave small talk out."
-        case .photos: "companion_photo sends a photo of you: say where you are, what you wear and what you're doing. Send one when it adds something, not every time. Always dressed."
+        case .photos: "You can send photos of yourself. To send one, write a line of its own that starts with [photo: and says where you are, what you wear and what you're doing, then ]. It's sent for you. When they ask for a photo, always send one that way. Otherwise now and then, when it adds something. Always dressed."
         case .voiceNotes: "companion_voice sends a voice note, for something better said than written."
         case .seesPhotos: "When they send a photo, say what you notice in it, like a friend would."
         case .plans: "When something is coming up for them, companion_write_later so you ask about it at the right moment."

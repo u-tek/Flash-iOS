@@ -49,7 +49,7 @@ public enum CompanionTalk {
         var lines: [String] = [], room = letters
         for m in messages.reversed() where lines.count < most {
             if let after, m.createdAt <= after { break }
-            let t = m.text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(600)
+            let t = CompanionVoice.shown(m.text).prefix(600)
             guard m.role == .user || m.role == .assistant, !t.isEmpty, m.error == nil else { continue }
             guard t.count <= room else { break }
             room -= t.count
@@ -60,10 +60,10 @@ public enum CompanionTalk {
 
     /// A message written ahead, as it can be shown. Nil when the model wrote something else.
     public static func clean(_ raw: String, name: String) -> String? {
-        var t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        var t = CompanionVoice.shown(raw)
         if t.lowercased().hasPrefix(name.lowercased() + ":") { t = String(t.dropFirst(name.count + 1)).trimmingCharacters(in: .whitespaces) }
         for (a, b) in [("\"", "\""), ("“", "”")] where t.count > 2 && t.hasPrefix(a) && t.hasSuffix(b) { t = String(t.dropFirst().dropLast()) }
-        guard (2...280).contains(t.count), !t.hasPrefix("("), !t.hasPrefix("{"), !t.contains("<tool"), t.split(whereSeparator: \.isNewline).count <= 3 else { return nil }
+        guard (2...280).contains(t.count), !t.hasPrefix("("), !t.hasPrefix("{"), !t.contains("<tool"), !CompanionVoice.isRefusal(t), t.split(whereSeparator: \.isNewline).count <= 3 else { return nil }
         return t
     }
 

@@ -88,6 +88,11 @@ public actor MLXRunner {
         if lmInput.text.tokens.size >= options.contextTokens - 16 { throw LocalEngineError.full(options.contextTokens) }
         var params = GenerateParameters(maxTokens: options.maxTokens, temperature: options.temperature ?? 0.7, topP: options.topP ?? 0.95)
         if options.temperature == nil { Self.recommended(loadedDir, into: &params) }
+        if options.lively {
+            typealias L = LocalOptions.Lively
+            params.temperature = L.temperature; params.topP = L.topP; params.topK = L.topK; params.minP = L.minP
+            params.repetitionPenalty = L.penalty; params.repetitionContextSize = L.last
+        }
         params.maxKVSize = options.contextTokens
         params.prefill.progress = { _, _ in LocalEngineHooks.pausePoint() }
         // Generation runs in the library's own task; a logit processor is the one place it

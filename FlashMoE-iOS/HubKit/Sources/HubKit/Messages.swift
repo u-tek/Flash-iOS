@@ -176,6 +176,8 @@ public struct ChatRequest: Sendable {
     public var reasoning: ReasoningEffort?
     /// Ask the provider to use its own web search (Gemini grounding, etc.) when it has one.
     public var nativeWebSearch: Bool
+    /// Talk, not answers: models on the phone pick words more freely and don't reuse them.
+    public var lively = false
 
     public init(model: String, system: String? = nil, messages: [Message], tools: [ToolSpec] = [],
                 maxTokens: Int? = nil, temperature: Double? = nil, reasoning: ReasoningEffort? = nil, nativeWebSearch: Bool = false) {
