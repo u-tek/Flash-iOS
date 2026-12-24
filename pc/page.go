@@ -59,7 +59,7 @@ func (a *App) state(w http.ResponseWriter, r *http.Request) {
 	reply(w, map[string]any{
 		"version": version, "link": link, "qr": code, "paired": s.Paired, "seen": ago,
 		"model": s.Model, "ready": a.brain.ready(r.Context()), "problem": problem, "models": list, "downloads": append(a.brain.get.list(), a.comfy.get.list()...),
-		"comfy": a.comfy.state(r.Context()), "comfyAt": s.Comfy, "awake": s.Awake, "startup": startsWithComputer(),
+		"comfy": a.comfy.state(r.Context()), "comfyAt": s.Comfy, "awake": s.Awake, "startup": startsWithComputer(), "firewall": firewallOpen(),
 	})
 }
 
@@ -99,6 +99,8 @@ func (a *App) do(w http.ResponseWriter, r *http.Request) {
 	case "awake":
 		a.change(func(s *Settings) { s.Awake = q.On })
 		stayAwake(q.On)
+	case "firewall":
+		err = openFirewall(a.settings().Port)
 	case "startup":
 		err = startWithComputer(q.On)
 	case "unpair":

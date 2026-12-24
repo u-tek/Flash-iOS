@@ -1,0 +1,67 @@
+# The PC app over Tailscale: the iPhone's network rules in the simulator, and a real Tailscale
+# client on Windows with a second device as the phone. Free on public repos.
+name: Tailscale test
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  iphone:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: "pc\ntools/ats\nFlashMoE-iOS/Config" }
+      - uses: actions/setup-go@v5
+        with: { go-version-file: pc/go.mod, cache: false }
+      - name: Ask Tailscale addresses the way the app does
+        run: |
+          for ip in 100.64.0.1 100.101.102.103 100.127.255.254 101.1.1.1; do sudo ifconfig lo0 alias $ip; done
+          (cd pc && go build -o "$RUNNER_TEMP/pcapp" .)
+          export FLASHMOE_PC_DIR="$RUNNER_TEMP/pc"
+          "$RUNNER_TEMP/pcapp" --quiet > /dev/null 2>&1 &
+          for i in $(seq 20); do curl -sf http://127.0.0.1:8799/state > /dev/null && break; sleep 1; done
+          sleep 6
+          key=$(jq -r .key "$FLASHMOE_PC_DIR/settings.json"); echo "::add-mask::$key"
+          python3 -m http.server 8799 --bind 101.1.1.1 > /dev/null 2>&1 &
+          for ip in 100.64.0.1 100.101.102.103 100.127.255.254; do echo "this Mac asks $ip: $(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $key" http://$ip:8799/pc/hello)"; done
+          A=$RUNNER_TEMP/ATS.app; mkdir -p "$A"
+          swiftc -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" -target arm64-apple-ios26.0-simulator tools/ats/main.swift -o "$A/ATS"
+          python3 - "$A/Info.plist" <<'PY'
+          import plistlib,sys,subprocess
+          f=subprocess.check_output(['git','ls-files','FlashMoE-iOS/Config'],text=True).split('\n')
+          p=[x for x in f if x.endswith('Info.plist')][0]
+          ats=plistlib.load(open(p,'rb'))['NSAppTransportSecurity']; print(p,ats)
+          plistlib.dump({'CFBundleExecutable':'ATS','CFBundleIdentifier':'io.github.utek.ats','CFBundleName':'ATS','CFBundlePackageType':'APPL','CFBundleVersion':'1','CFBundleShortVersionString':'1','LSRequiresIPhoneOS':True,'MinimumOSVersion':'26.0','UIDeviceFamily':[1],'NSAppTransportSecurity':ats},open(sys.argv[1],'wb'))
+          PY
+          id=$(xcrun simctl list devices available -j | jq -r '[.devices|to_entries[]|select(.key|contains("iOS"))|.value[]|select(.name|startswith("iPhone"))][-1].udid')
+          xcrun simctl bootstatus "$id" -b > /dev/null
+          xcrun simctl install "$id" "$A"
+          SIMCTL_CHILD_KEY=$key SIMCTL_CHILD_AT=100.64.0.1:8799,100.101.102.103:8799,100.127.255.254:8799,101.1.1.1:8799 xcrun simctl launch --console-pty "$id" io.github.utek.ats | tee out.txt
+          for ip in 100.64.0.1 100.101.102.103 100.127.255.254; do grep -q "ATS $ip:8799 open: 200" out.txt && grep -q "ATS $ip:8799 closed: 200" out.txt; done
+          grep -q "ATS 101.1.1.1:8799 open: error -1022" out.txt
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: pc }
+      - uses: actions/setup-go@v5
+        with: { go-version: stable, cache: false }
+      - name: Tailscale
+        shell: pwsh
+        run: |
+          curl.exe -sSfL -o ts.msi https://pkgs.tailscale.com/stable/tailscale-setup-latest-amd64.msi
+          Start-Process msiexec -ArgumentList '/i','ts.msi','/quiet','/norestart','TS_NOLAUNCH=1' -Wait
+          & 'C:\Program Files\Tailscale\tailscale.exe' version
+          Get-NetFirewallProfile | Format-Table Name,Enabled,DefaultInboundAction
+          Set-NetFirewallProfile -All -Enabled True -DefaultInboundAction Block
+      - name: The phone reaches the PC app
+        shell: bash
+        env: { FIREWALL: "1", CGO_ENABLED: "0" }
+        run: |
+          (cd pc && go build -ldflags "-H windowsgui -X main.version=test" -o ../FlashMoE-PC.exe .)
+          export PC_APP="$(cygpath -w "$PWD/FlashMoE-PC.exe")"
+          cd pc/tailnet && go mod tidy 2>&1 | tail -3
+          go test -v -timeout 20m . 2>&1 | grep -v "^go: "
+          exit ${PIPESTATUS[0]}
