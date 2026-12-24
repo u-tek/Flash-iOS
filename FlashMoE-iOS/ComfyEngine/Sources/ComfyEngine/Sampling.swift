@@ -125,7 +125,7 @@ public enum Scheduler: String, CaseIterable, Sendable {
             let quadraticCoef = thresholdStepDiff / (Double(linearSteps) * Double(quadraticSteps * quadraticSteps))
             let linearCoef = thresholdNoise / Double(linearSteps) - 2 * thresholdStepDiff / Double(quadraticSteps * quadraticSteps)
             let constant = quadraticCoef * Double(linearSteps * linearSteps)
-            schedule += (linearSteps..<steps).map { i in quadraticCoef * Double(i * i) + linearCoef * Double(i) + constant }
+            schedule += (linearSteps..<steps).map { (i: Int) -> Double in quadraticCoef * Double(i * i) + linearCoef * Double(i) + constant }
             schedule.append(1)
             return schedule.map { Float(1 - $0) * ms.sigmaMax }
         case .kl_optimal:
