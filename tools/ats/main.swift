@@ -30,7 +30,11 @@ final class App: UIResponder, UIApplicationDelegate, URLSessionDownloadDelegate 
                     note("\(at) open: \((r as? HTTPURLResponse)?.statusCode ?? 0)")
                 } catch { note("\(at) open: error \((error as NSError).code)") }
             }
-            closed.downloadTask(with: URLRequest(url: URL(string: "http://\(e["LATER"] ?? "")/later")!)).resume()
+            for (name, url) in [("web", "https://www.apple.com/library/test/success.html"), ("mac", "http://127.0.0.1:8799/now"), ("near", "http://\(e["LATER"] ?? "")/now"), ("later", "http://\(e["LATER"] ?? "")/later")] {
+                let t = closed.downloadTask(with: URLRequest(url: URL(string: url)!))
+                t.taskDescription = name
+                t.resume()
+            }
             note("waiting")
         }
         return true
@@ -38,8 +42,8 @@ final class App: UIResponder, UIApplicationDelegate, URLSessionDownloadDelegate 
     func applicationDidEnterBackground(_ a: UIApplication) { note("left") }
     func application(_ a: UIApplication, handleEventsForBackgroundURLSession id: String, completionHandler: @escaping () -> Void) { note("woken"); woken = completionHandler }
     func urlSession(_ s: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo l: URL) {
-        note("closed: \((downloadTask.response as? HTTPURLResponse)?.statusCode ?? 0) \((try? String(contentsOf: l, encoding: .utf8)) ?? "") state \(UIApplication.shared.applicationState.rawValue)")
+        note("closed \(downloadTask.taskDescription ?? ""): \((downloadTask.response as? HTTPURLResponse)?.statusCode ?? 0) \((try? String(contentsOf: l, encoding: .utf8))?.prefix(5) ?? "") state \(UIApplication.shared.applicationState.rawValue)")
     }
-    func urlSession(_ s: URLSession, task: URLSessionTask, didCompleteWithError e: Error?) { if let e { note("closed: error \((e as NSError).code)") } }
+    func urlSession(_ s: URLSession, task: URLSessionTask, didCompleteWithError e: Error?) { if let e { note("closed \(task.taskDescription ?? ""): error \((e as NSError).code) \((e as NSError).userInfo)".replacingOccurrences(of: "\n", with: " ")) } }
     func urlSessionDidFinishEvents(forBackgroundURLSession s: URLSession) { woken?(); woken = nil }
 }

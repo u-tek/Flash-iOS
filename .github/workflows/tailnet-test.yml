@@ -28,7 +28,9 @@ jobs:
           PY
           python3 hold.py > /dev/null 2>&1 &
           A=$RUNNER_TEMP/ATS.app; mkdir -p "$A"
-          swiftc -parse-as-library -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" -target arm64-apple-ios26.0-simulator tools/ats/main.swift -o "$A/ATS"
+          # as Xcode does for the simulator: who the app is goes into the program itself
+          printf '<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>application-identifier</key><string>FAKETEAMID.io.github.utek.ats</string><key>keychain-access-groups</key><array><string>FAKETEAMID.io.github.utek.ats</string></array></dict></plist>' > ats.xcent
+          swiftc -parse-as-library -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __entitlements -Xlinker ats.xcent -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" -target arm64-apple-ios26.0-simulator tools/ats/main.swift -o "$A/ATS"
           python3 - "$A/Info.plist" <<'PY'
           import plistlib,sys
           ats=plistlib.load(open('FlashMoE-iOS/Config/Info.plist','rb'))['NSAppTransportSecurity']; print(ats)
@@ -42,12 +44,13 @@ jobs:
           out="$(xcrun simctl get_app_container "$id" io.github.utek.ats data)/Documents/out.txt"
           for i in $(seq 40); do grep -q waiting "$out" 2>/dev/null && break; sleep 1; done
           sleep 3; xcrun simctl launch "$id" com.apple.mobilesafari
-          for i in $(seq 90); do grep -q "closed:" "$out" && break; sleep 1; done
+          for i in $(seq 90); do grep -q "closed later:" "$out" && break; sleep 1; done
           cat "$out"
+          xcrun simctl spawn "$id" log show --last 3m --style compact --predicate 'process == "nsurlsessiond" OR (process == "ATS" AND subsystem == "com.apple.CFNetwork")' 2>/dev/null | grep -iE "error|denied|ats|block|entitle|bundle" | cut -c1-260 | tail -40
           for ip in 100.64.0.1 100.101.102.103 100.127.255.254; do grep -q "ATS $ip:8799 open: 200" "$out"; done
           grep -q "ATS 101.1.1.1:8799 open: error -1022" "$out"
           grep -q "ATS left" "$out"
-          grep -q "closed: 200 hello" "$out"
+          grep -q "closed later: 200 hello" "$out"
   windows:
     if: inputs.only != 'iphone'
     runs-on: windows-latest
