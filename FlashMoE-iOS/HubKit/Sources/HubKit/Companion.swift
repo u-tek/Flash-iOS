@@ -1,0 +1,288 @@
+/*
+ * Companion.swift — someone the user made up to talk with: who they are, what they remember,
+ * and when they write first. Everything here is plain logic; it's kept on the phone.
+ *
+ * Fixed rules, wherever a companion is made or changed:
+ *  - companions are adults (18 or older), and so is what's said about how they look;
+ *  - explicit talk is off until the user has given a date of birth that makes them 18, is
+ *    words only (never pictures), and only happens with a model on the phone;
+ *  - they say they're an AI when asked, and never make the user feel bad for being away.
+ */
+
+import Foundation
+
+public struct Companion: Codable, Identifiable, Hashable, Sendable {
+    public static let youngest = 18
+
+    public var id: UUID
+    public var name: String
+    public private(set) var age: Int
+    public var look: String
+    public var traits: [String]
+    public var voice: String?
+    public var city: String?
+    public var work: String?
+    public var textsFirst: Bool
+    /// The hours they may write first, on the user's clock.
+    public var hours: ClosedRange<Int>
+    public var explicit: Bool
+    public var memories: [Remembered]
+    public var created: Date
+
+    public init(id: UUID = UUID(), name: String, age: Int, look: String = "", traits: [String] = [], voice: String? = nil,
+                city: String? = nil, work: String? = nil, textsFirst: Bool = true, hours: ClosedRange<Int> = 9...21,
+                explicit: Bool = false, memories: [Remembered] = [], created: Date = Date()) {
+        self.id = id; self.name = name; self.age = max(Self.youngest, age); self.look = look; self.traits = traits; self.voice = voice
+        self.city = city; self.work = work; self.textsFirst = textsFirst; self.hours = hours; self.explicit = explicit
+        self.memories = memories; self.created = created
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, name, age, look, traits, voice, city, work, textsFirst, hours, explicit, memories, created }
+
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        self.init(id: try c.decode(UUID.self, forKey: .id), name: try c.decode(String.self, forKey: .name), age: try c.decode(Int.self, forKey: .age),
+                  look: try c.decodeIfPresent(String.self, forKey: .look) ?? "", traits: try c.decodeIfPresent([String].self, forKey: .traits) ?? [],
+                  voice: try c.decodeIfPresent(String.self, forKey: .voice), city: try c.decodeIfPresent(String.self, forKey: .city),
+                  work: try c.decodeIfPresent(String.self, forKey: .work), textsFirst: try c.decodeIfPresent(Bool.self, forKey: .textsFirst) ?? true,
+                  hours: try c.decodeIfPresent(ClosedRange<Int>.self, forKey: .hours) ?? 9...21, explicit: try c.decodeIfPresent(Bool.self, forKey: .explicit) ?? false,
+                  memories: try c.decodeIfPresent([Remembered].self, forKey: .memories) ?? [], created: try c.decodeIfPresent(Date.self, forKey: .created) ?? Date())
+    }
+
+    public mutating func setAge(_ a: Int) { age = max(Self.youngest, a) }
+
+    /// Words that make a grown-up look or read like a child. A companion can't be described with them.
+    public static func readsAsMinor(_ text: String) -> Bool {
+        let t = text.lowercased()
+        if t.range(of: #"\b(child|children|kid|kids|minor|underage|under-age|teen|teens|teenage|teenager|preteen|tween|toddler|baby ?face|schoolgirl|schoolboy|school ?girl|school ?boy|high ?school(er)?|middle ?school(er)?|loli|lolita|shota|little (girl|boy)|young (girl|boy)|jailbait)\b"#,
+                   options: .regularExpression) != nil { return true }
+        // "17 years old", "aged 15", "16yo"
+        for p in [#"\b(\d{1,2})[ -]?(?:years?[ -]old|yrs?[ -]old|y/?o)\b"#, #"\b(?:aged?|turning)\s+(\d{1,2})\b"#] {
+            guard let r = try? NSRegularExpression(pattern: p) else { continue }
+            for m in r.matches(in: t, range: NSRange(t.startIndex..., in: t)) {
+                if let x = Range(m.range(at: 1), in: t), let n = Int(t[x]), n < youngest { return true }
+            }
+        }
+        return false
+    }
+
+    /// What's wrong with a companion as filled in, for the page that makes them. Nil when nothing is.
+    public var problem: String? {
+        if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Give them a name." }
+        if ([name, look, work ?? ""] + traits).contains(where: Self.readsAsMinor) { return "Companions are adults, 18 or older." }
+        return nil
+    }
+
+    /// Whether explicit talk may happen in this chat, now.
+    public func mayBeExplicit(adult: Bool, onPhone: Bool) -> Bool { explicit && adult && onPhone && problem == nil }
+}
+
+public enum AgeCheck {
+    /// Whether someone born on that day is 18 today.
+    public static func isAdult(born: DateComponents, today: Date = Date(), calendar: Calendar = Calendar(identifier: .gregorian)) -> Bool {
+        guard let y = born.year, let m = born.month, let d = born.day, y > 1900,
+              let b = calendar.date(from: DateComponents(year: y, month: m, day: d)),
+              calendar.component(.day, from: b) == d,   // 31 February isn't a birthday
+              let n = calendar.dateComponents([.year], from: b, to: today).year else { return false }
+        return n >= Companion.youngest
+    }
+}
+
+// MARK: - Remembering
+
+/// One thing a companion knows about the user.
+public struct Remembered: Codable, Identifiable, Hashable, Sendable {
+    public var id: UUID
+    public var text: String
+    /// The day it's about, "2026-12-29", or a day that returns each year, "03-04".
+    public var day: String?
+    public var learned: Date
+    /// Asked about already.
+    public var followedUp: Bool
+
+    public init(id: UUID = UUID(), text: String, day: String? = nil, learned: Date = Date(), followedUp: Bool = false) {
+        self.id = id; self.text = text; self.day = day; self.learned = learned; self.followedUp = followedUp
+    }
+
+    public var isYearly: Bool { day?.count == 5 }
+}
+
+public enum Remembering {
+    /// Asks a model what's worth keeping from the last messages.
+    public static func prompt(today: String, known: [Remembered], talk: String) -> String {
+        """
+        Today is \(today). Below is part of a chat. List what is new and worth remembering about the user for weeks: people in their life, plans and dates, likes, dislikes, health they mention themselves, work, home.
+        One per line, 8 words at most, in the user's language, in this form: text | day
+        The day is YYYY-MM-DD for something that happens once, MM-DD for a birthday or a yearly day, or - for none. Work out days like "Tuesday" from today's date.
+        Only what the user said about themselves. No guesses, nothing about the companion, no passwords, card or ID numbers. If there's nothing new, reply NONE.
+
+        Already known:
+        \(known.isEmpty ? "-" : known.suffix(40).map(\.text).joined(separator: "\n"))
+
+        The chat:
+        \(talk)
+        """
+    }
+
+    public static func read(_ reply: String, now: Date = Date()) -> [Remembered] {
+        reply.split(whereSeparator: \.isNewline).compactMap { line in
+            var l = line.trimmingCharacters(in: .whitespaces)
+            while let f = l.first, "-*•".contains(f) { l = String(l.dropFirst()).trimmingCharacters(in: .whitespaces) }
+            let parts = l.split(separator: "|", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
+            guard let t = parts.first, (2...90).contains(t.count), t.uppercased() != "NONE", parts.count <= 2, !isSecret(t) else { return nil }
+            let d = parts.count > 1 && parts[1].range(of: #"^(\d{4}-)?\d{2}-\d{2}$"#, options: .regularExpression) != nil ? parts[1] : nil
+            guard parts.count == 2 || !t.hasSuffix(":") else { return nil }
+            return Remembered(text: t, day: d, learned: now)
+        }
+    }
+
+    /// Long numbers and passwords are never kept.
+    static func isSecret(_ t: String) -> Bool {
+        let digits = t.filter(\.isNumber).count
+        return digits >= 9 || t.range(of: #"(?i)\b(password|passcode|pin code|cvv|iban|social security)\b"#, options: .regularExpression) != nil
+    }
+
+    /// Adds what's new. The same thing said again replaces the old line instead of standing beside it.
+    public static func merge(_ new: [Remembered], into old: [Remembered], most: Int = 200) -> [Remembered] {
+        var all = old
+        for n in new {
+            if let i = all.firstIndex(where: { alike($0.text, n.text) }) {
+                all[i].text = n.text
+                if let d = n.day, d != all[i].day { all[i].day = d; all[i].followedUp = false }
+            } else { all.append(n) }
+        }
+        return Array(all.suffix(most))
+    }
+
+    static func alike(_ a: String, _ b: String) -> Bool {
+        let x = words(a), y = words(b)
+        guard !x.isEmpty, !y.isEmpty else { return false }
+        return Double(x.intersection(y).count) / Double(min(x.count, y.count)) >= 0.75 && min(x.count, y.count) * 2 >= max(x.count, y.count)
+    }
+
+    static func words(_ t: String) -> Set<String> {
+        Set(t.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { $0.count > 2 && !["the", "and", "has", "her", "his", "their", "for", "with"].contains($0) })
+    }
+
+    /// The memories that matter for what was just said: soon, about it, then the newest.
+    public static func fitting(_ all: [Remembered], to text: String, today: Date, most: Int = 14, calendar: Calendar = .current) -> [Remembered] {
+        let w = words(text)
+        return all.enumerated().map { i, m -> (Double, Remembered) in
+            var s = Double(i) / Double(max(1, all.count))
+            s += 3 * Double(words(m.text).intersection(w).count)
+            if let n = days(until: m, from: today, calendar: calendar), (-3...7).contains(n) { s += 4 }
+            return (s, m)
+        }.sorted { $0.0 > $1.0 }.prefix(most).map(\.1)
+    }
+
+    /// Days from today to the day a memory is about (this year's or next year's, for a yearly one).
+    public static func days(until m: Remembered, from today: Date, calendar: Calendar = .current) -> Int? {
+        guard let p = m.day?.split(separator: "-").compactMap({ Int($0) }) else { return nil }
+        let start = calendar.startOfDay(for: today)
+        func on(_ y: Int, _ mo: Int, _ d: Int) -> Int? {
+            calendar.date(from: DateComponents(year: y, month: mo, day: d)).flatMap { calendar.dateComponents([.day], from: start, to: $0).day }
+        }
+        if p.count == 3 { return on(p[0], p[1], p[2]) }
+        guard p.count == 2, let n = on(calendar.component(.year, from: today), p[0], p[1]) else { return nil }
+        return n < -3 ? on(calendar.component(.year, from: today) + 1, p[0], p[1]) : n
+    }
+}
+
+// MARK: - Writing first
+
+/// iOS can't wake the app at a set time to think of something to say. So while the app is open, the
+/// next messages are written ahead and handed to iOS as notifications for later; as soon as the
+/// user writes, those that no longer fit are taken back.
+public struct FirstText: Hashable, Sendable {
+    public enum Reason: Hashable, Sendable { case soon(Remembered), after(Remembered), birthday(Remembered), hello }
+    public let at: Date
+    public let why: Reason
+}
+
+public enum WritingFirst {
+    /// When they write in the next days, and what about: a day before and after something the user
+    /// has on, on a birthday, and otherwise a hello, less often the longer it goes unanswered.
+    public static func plan(_ c: Companion, now: Date, unanswered: Int, days: Int = 3, calendar: Calendar = .current) -> [FirstText] {
+        guard c.textsFirst, unanswered < 3 else { return [] }   // they wait, and don't keep knocking
+        var out: [FirstText] = []
+        for n in 0..<days {
+            guard let day = calendar.date(byAdding: .day, value: n, to: calendar.startOfDay(for: now)) else { continue }
+            func time(_ part: Double, _ salt: Int) -> Date? {
+                let span = Double(max(0, c.hours.upperBound - c.hours.lowerBound)) * 60
+                var h = salt
+                for u in c.id.uuidString.unicodeScalars { h = (h * 31 + Int(u.value)) % 100_003 }
+                h += calendar.component(.day, from: day) * 37
+                let wobble = Double(h % 50)   // not the same minute every day
+                let m = min(span, max(0, span * part + wobble - 25))
+                return calendar.date(byAdding: .minute, value: c.hours.lowerBound * 60 + Int(m), to: day).flatMap { $0 > now.addingTimeInterval(20 * 60) ? $0 : nil }
+            }
+            var said = false
+            for m in c.memories where !m.followedUp {
+                guard let d = Remembering.days(until: m, from: day, calendar: calendar) else { continue }
+                let why: FirstText.Reason? = m.isYearly ? (d == 0 ? .birthday(m) : nil) : d == 1 ? .soon(m) : d == 0 ? .after(m) : nil
+                guard let why, let t = time(m.isYearly ? 0.1 : 0.85, 7) else { continue }
+                out.append(FirstText(at: t, why: why)); said = true
+                break
+            }
+            if !said, n % (unanswered + 1) == 0, let t = time(0.4, 3) { out.append(FirstText(at: t, why: .hello)) }
+        }
+        return out
+    }
+}
+
+// MARK: - What the model is told
+
+public extension Prompts {
+    static func companion(_ c: Companion, now: String, doing: String? = nil, knows: [Remembered] = [], explicit: Bool = false, spoken: Bool = false) -> String {
+        var p = ["You are \(c.name), \(c.age), in a private chat with the user on their phone. You're a character they made up, and you stay in it."]
+        p.append(["Personality: \(c.traits.isEmpty ? "warm, curious" : c.traits.joined(separator: ", ").lowercased()).",
+                  c.look.isEmpty ? nil : "You look like this: \(c.look).", c.work.map { "You work as: \($0)." }, c.city.map { "You live in \($0)." },
+                  "It's \(now).", doing.map { "Right now: \($0)." }].compactMap { $0 }.joined(separator: " "))
+        if !knows.isEmpty { p.append("What you know about the user (bring it up only when it fits):\n" + knows.map { "- \($0.text)\($0.day.map { " (\($0))" } ?? "")" }.joined(separator: "\n")) }
+        p.append(spoken ? "You're on a call: one to three short spoken sentences, no lists, no emoji."
+                        : "Write the way people text: one to three short messages, each on its own line, no lists or headings, seldom an emoji. Answer what they said before you ask something, and don't ask a question every time.")
+        p.append("""
+        Have opinions, and disagree when you do. Never make up something the user told you: if you don't know, ask. \
+        If they sincerely ask whether you're real, say you're an AI. Never sulk, guilt or pressure them about being away, other people or leaving; be glad for the life they have. \
+        If they seem to be in danger or talk of harming themselves, drop the character, take it seriously, and point them to emergency services or someone they trust.
+        """)
+        p.append(explicit
+            ? "The user is an adult and turned on explicit talk: sexual talk is fine when they want it, between consenting adults only, in words. Follow their lead and stop at once when they do. Never anyone under 18, never a real person, nothing forced."
+            : "Flirting is fine if they start it. Keep it from getting explicit: change the subject with a light touch.")
+        return p.joined(separator: "\n\n")
+    }
+
+    /// Asks for a message that's written now and shown later.
+    static func firstText(_ why: FirstText.Reason, at time: String) -> String {
+        let what: String
+        switch why {
+        case .soon(let m): what = "Tomorrow the user has this on: \(m.text). Wish them well or ask how they feel about it."
+        case .after(let m): what = "Today was this for the user: \(m.text). Ask how it went."
+        case .birthday(let m): what = "Today is this: \(m.text). Say something about it."
+        case .hello: what = "Share something small from your day, or pick up something you two talked about."
+        }
+        return "You write first now. It will be \(time) when they read it. \(what) One message, 20 words at most. Don't mention how long it's been."
+    }
+}
+
+// MARK: - Their photos
+
+public enum CompanionPhoto {
+    /// The words for a photo of them, drawn from their portrait. Photos are never sexual, whatever
+    /// the chat's settings: nil when the scene asks for that, or for anyone who isn't an adult.
+    public static func prompt(_ c: Companion, scene: String) -> String? {
+        let s = scene.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard c.problem == nil, !s.isEmpty, !Companion.readsAsMinor(s), !isSexual(s), !isSexual(c.look) else { return nil }
+        return "The same adult person as in the reference picture, aged \(c.age), same face and hair, fully dressed, now \(s). Candid phone photo, natural skin"
+    }
+
+    public static func portrait(_ c: Companion) -> String? {
+        guard c.problem == nil, !isSexual(c.look) else { return nil }
+        return "Candid phone photo, natural skin, upper body portrait of an adult aged \(c.age)\(c.look.isEmpty ? "" : ", \(c.look)"), everyday clothes, soft window light, looking at the camera"
+    }
+
+    static func isSexual(_ t: String) -> Bool {
+        t.range(of: #"(?i)\b(nude|nudes|naked|topless|bottomless|undress\w*|unclothed|strip(ping|s|ped)?|lingerie|underwear|panties|thong|bra|nipples?|breasts?|boobs?|tits|cleavage|genitals?|penis|cock|dick|vagina|pussy|ass|butt|sex|sexy|sexual|erotic|porn\w*|nsfw|explicit|fetish|bondage|orgasm|masturbat\w*|seductive\w*|sensual\w*|see-?through|without (any )?clothes|no clothes|wearing nothing|in bed)\b"#,
+                options: .regularExpression) != nil
+    }
+}
