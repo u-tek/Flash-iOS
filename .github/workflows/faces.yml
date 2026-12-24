@@ -8,26 +8,18 @@ permissions:
 jobs:
   person:
     runs-on: ubuntu-latest
-    timeout-minutes: 110
+    timeout-minutes: 80
     strategy:
       fail-fast: false
       matrix:
         include:
-          - name: mara
-            look: "a 29 year old woman with short curly dark brown hair, light freckles, brown eyes and small gold hoop earrings"
-            first: "wearing a grey linen shirt in her pottery studio, soft window light, shelves of clay pots behind her"
-            second: "sitting outside a cafe at dusk in a dark green wool coat, a cup of coffee in front of her, warm street lights"
-            third: "walking on a windy beach in a yellow raincoat, laughing, grey sea behind her"
-          - name: theo
-            look: "a 34 year old man with short black hair, a trimmed beard, brown skin and round glasses"
-            first: "wearing a navy sweater at a wooden desk with paper models of buildings, morning light"
-            second: "cooking in a small kitchen at night in a white t-shirt and an apron, steam from a pan"
-            third: "on a bicycle by a canal in a black jacket, overcast day"
-          - name: june
-            look: "a 41 year old East Asian woman with straight shoulder length black hair with a grey streak and a calm smile"
-            first: "wearing a cream turtleneck in a small second-hand bookshop, shelves of books behind her, afternoon light"
-            second: "at a ramen counter at night in a dark denim jacket, steam and red lanterns"
-            third: "in a sunny park reading on a bench in a white blouse, green trees"
+          - {name: mara-long, seed: 7, ref: "yes", words: "The same person as in the reference picture, same face, same pose, same place and light, but her hair is now long and straight, dark brown, past her shoulders. Candid phone photo, natural skin"}
+          - {name: mara-red, seed: 7, ref: "yes", words: "The same person as in the reference picture, same face, same pose, same place and light, but her curly hair is now copper red. Candid phone photo, natural skin"}
+          - {name: mara-glasses, seed: 7, ref: "yes", words: "The same person as in the reference picture, same face, same pose, same place and light, but she now wears round thin metal glasses. Candid phone photo, natural skin"}
+          - {name: mara-city, seed: 7, ref: "yes", words: "The same person as in the reference picture, same face and hair, now wearing a black leather jacket on a city street at night, soft neon lights behind her, upper body portrait, looking at the camera. Candid phone photo, natural skin"}
+          - {name: mara-new1, seed: 21, ref: "", words: "Candid phone photo, natural skin, upper body portrait of a 29 year old woman with short curly dark brown hair, light freckles, brown eyes and small gold hoop earrings, wearing a grey linen shirt in her pottery studio, soft window light, shelves of clay pots behind her, looking at the camera"}
+          - {name: mara-new2, seed: 58, ref: "", words: "Candid phone photo, natural skin, upper body portrait of a 29 year old woman with short curly dark brown hair, light freckles, brown eyes and small gold hoop earrings, wearing a grey linen shirt in her pottery studio, soft window light, shelves of clay pots behind her, looking at the camera"}
+          - {name: mara-new3, seed: 133, ref: "", words: "Candid phone photo, natural skin, upper body portrait of a 29 year old woman with short curly dark brown hair, light freckles, brown eyes and small gold hoop earrings, wearing a grey linen shirt in her pottery studio, soft window light, shelves of clay pots behind her, looking at the camera"}
     steps:
       - name: Get the tool and the model
         env:
@@ -41,17 +33,14 @@ jobs:
           curl -sfL -o m/llm.gguf $H/unsloth/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf &
           curl -sfL -o m/vae.safetensors $H/Comfy-Org/Flux-2-Klein-4B/resolve/main/split_files/vae/flux2-vae.safetensors &
           wait; ls -la m; find sd -type f | head
-      - name: Make the pictures
+      - name: Make the picture
         env:
           GH_TOKEN: ${{ github.token }}
-          LOOK: ${{ matrix.look }}
+          WORDS: ${{ matrix.words }}
+          REF: ${{ matrix.ref }}
         run: |
           b=$(find sd -type f \( -name sd-cli -o -name sd \) | head -1); chmod +x "$b"; export LD_LIBRARY_PATH=$(dirname "$b")
-          make() { # name, words, reference
-            t=$(date +%s); "$b" --diffusion-model m/klein.gguf --llm m/llm.gguf --vae m/vae.safetensors --cfg-scale 1 --steps 4 --sampling-method euler \
-              --diffusion-fa -W 512 -H 640 --seed 7 -t 4 -p "$2" ${3:+-r $3} -o "$1.png" > "$1.log" 2>&1 || { tail -30 "$1.log"; return 1; }
-            echo "CHECK face $1 $(( $(date +%s) - t )) s"; gh release upload ci-images "$1.png" --clobber --repo ${{ github.repository }}; }
-          n=face-${{ matrix.name }}
-          make $n-1 "Candid phone photo, natural skin, upper body portrait of $LOOK, ${{ matrix.first }}, looking at the camera"
-          make $n-2 "The same person as in the reference picture, same face and hair, now ${{ matrix.second }}. Candid phone photo, natural skin" $n-1.png
-          make $n-3 "The same person as in the reference picture, same face and hair, now ${{ matrix.third }}. Candid phone photo, natural skin" $n-1.png
+          [ -n "$REF" ] && gh release download ci-images --repo ${{ github.repository }} -p face-mara-1.png
+          o=face-${{ matrix.name }}.png; t=$(date +%s)
+          "$b" --diffusion-model m/klein.gguf --llm m/llm.gguf --vae m/vae.safetensors --cfg-scale 1 --steps 4 --sampling-method euler --diffusion-fa -W 512 -H 640 --seed ${{ matrix.seed }} -t 4 -p "$WORDS" ${REF:+-r face-mara-1.png} -o "$o" > log 2>&1 || { tail -30 log; exit 1; }
+          echo "CHECK $o $(( $(date +%s) - t )) s"; gh release upload ci-images "$o" --clobber --repo ${{ github.repository }}
