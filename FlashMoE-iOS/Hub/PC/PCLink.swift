@@ -166,6 +166,7 @@ final class PCLink {
         let open = ask.parts(for: c, written: "x")
         var p = PCMail.Photo(prompt: prompt, fallback: ask.scene(for: c), wanted: wanted, width: ask.isTall ? 832 : 768, height: ask.isTall ? 1216 : 960)
         p.frame = open.frame; p.outfit = open.outfit; p.light = [open.face, open.light].joined(separator: " ")
+        p.about(c)
         p.takenAs = ask.takenAs; p.wears = ask.outfit(for: c); p.said = ask.short()
         return p
     }

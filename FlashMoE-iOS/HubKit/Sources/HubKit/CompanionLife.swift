@@ -62,6 +62,8 @@ public struct PhotoStyle: Codable, Hashable, Sendable {
     public var by: String?
     /// How the last ones were taken.
     public var recent: [String]?
+    /// What the user added to the lists, by group.
+    public var mine: [String: [String]]?
     /// Everyone used to start with "selfie, everyday, home" and nothing else.
     private var varied = true
     public init() {}
@@ -77,10 +79,47 @@ public struct PhotoStyle: Codable, Hashable, Sendable {
         own = try c.decodeIfPresent(String.self, forKey: .own)
         by = try c.decodeIfPresent(String.self, forKey: .by)
         recent = try c.decodeIfPresent([String].self, forKey: .recent)
+        mine = try c.decodeIfPresent([String: [String]].self, forKey: .mine)
         guard try c.decodeIfPresent(Bool.self, forKey: .varied) != true else { return }
         if takenAs == ["selfie"] { takenAs = usual.takenAs }
         if wears == ["everyday"] { wears = usual.wears }
         if places == ["home"] { places = usual.places }
+    }
+
+    public enum Group: String, Sendable { case takenAs, wearing, place, mood, light
+        var all: [String] {
+            switch self {
+            case .takenAs: CompanionChoices.askKinds; case .wearing: CompanionChoices.askClothes; case .place: CompanionChoices.askPlaces
+            case .mood: CompanionChoices.askMoods; case .light: CompanionChoices.lights
+            }
+        }
+    }
+
+    public func added(_ g: Group) -> [String] { mine?[g.rawValue] ?? [] }
+
+    /// Something typed is there to pick from then on.
+    public mutating func add(_ words: String, to g: Group) {
+        let w = words.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !w.isEmpty, w.count <= 200, CompanionPhoto.allows(w), !(g.all + added(g)).contains(where: { $0.lowercased() == w.lowercased() }) else { return }
+        mine = mine ?? [:]
+        mine![g.rawValue] = Array((added(g) + [w]).suffix(12))
+    }
+
+    public mutating func remove(_ words: String, from g: Group) {
+        mine?[g.rawValue]?.removeAll { $0 == words }
+        switch g {
+        case .takenAs: takenAs.removeAll { $0 == words }
+        case .wearing: wears.removeAll { $0 == words }
+        case .place: places.removeAll { $0 == words }
+        case .light: if light == words { light = "daylight" }
+        case .mood: break
+        }
+    }
+
+    /// What was typed in the sheet, once the photo is asked for.
+    public mutating func keep(_ a: PhotoAsk) {
+        add(a.takenAs, to: .takenAs); add(a.wearing, to: .wearing); add(a.place, to: .place); add(a.light, to: .light)
+        for m in a.mood { add(m, to: .mood) }
     }
 
     /// One was made: the next is taken another way.
@@ -148,9 +187,12 @@ public enum CompanionPhoto {
         return checked(p, age: c.age, user: p)
     }
 
+    /// Words that may be in a photo.
+    public static func allows(_ words: String) -> Bool { !Companion.readsAsMinor(words) && !isSexual(words) }
+
     /// Adds what always holds, and refuses what's never drawn.
     static func checked(_ p: String, age: Int, user: String) -> String? {
-        guard !Companion.readsAsMinor(user), !isSexual(user) else { return nil }
+        guard allows(user) else { return nil }
         return p + (p.last.map { ".!?".contains($0) } == true ? " " : ". ") + always(age: age) + "."
     }
 

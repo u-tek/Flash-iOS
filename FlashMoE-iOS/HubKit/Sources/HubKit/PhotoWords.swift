@@ -35,6 +35,18 @@ struct Pronoun {
     }
     var They: String { they.prefix(1).uppercased() + they.dropFirst() }
     func does(_ verb: String) -> String { plural ? verb : verb + "s" }
+    /// A companion writes "I'm in my kitchen"; the picture model is told about her.
+    func third(_ t: String) -> String {
+        var s = t.replacingOccurrences(of: "’", with: "'")
+        func r(_ a: String, _ b: String) { s = s.replacingOccurrences(of: a, with: b, options: .regularExpression) }
+        r(#"\b[Ii]('m| am)\b"#, "\(they) \(are)"); r(#"\b[Ii]('ve got|'ve| have)\b"#, "\(they) \(plural ? "have" : "has")")
+        r(#"\bI (wear|hold|sit|stand|lean|look|smile|walk|drink|read|cook|eat|wait|work|take|make|sip|laugh|rest|point|wave)\b"#, "\(they) $1\(plural ? "" : "s")")
+        r(#"\b[Mm]yself\b"#, plural ? "themselves" : them == "him" ? "himself" : "herself"); r(#"\b[Mm]y\b"#, their); r(#"\b[Mm]e\b"#, them); r(#"\bI\b"#, they)
+        // every sentence starts with a capital again
+        var out = "", start = true
+        for c in s { if start, c.isLetter { out += c.uppercased(); start = false } else { out.append(c); if ".!?".contains(c) { start = true } else if !c.isWhitespace { start = false } } }
+        return out
+    }
     /// "{their} hands" → "her hands"
     func fill(_ t: String) -> String {
         t.replacingOccurrences(of: "{they}", with: they).replacingOccurrences(of: "{They}", with: They).replacingOccurrences(of: "{them}", with: them)
@@ -161,7 +173,20 @@ public struct PhotoAsk: Hashable, Sendable {
         return ([takenAs, place, wearing] + mood).filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
-    public var isTall: Bool { takenAs == "full length" }
+    public var isTall: Bool { ["full length", "full-length", "full body", "head to toe", "head to shoes"].contains { takenAs.lowercased().contains($0) } }
+
+    /// Everything at random, from the lists and from what the user added to them.
+    public mutating func shuffle(_ s: PhotoStyle) {
+        func one(_ of: PhotoStyle.Group, _ all: [String], but now: String = "") -> String {
+            let every = all.map { $0.lowercased() }.filter { $0 != "same as last time" } + s.added(of)
+            return every.filter { $0 != now }.randomElement() ?? now
+        }
+        takenAs = one(.takenAs, CompanionChoices.askKinds, but: takenAs); wearing = one(.wearing, CompanionChoices.askClothes, but: wearing)
+        place = one(.place, CompanionChoices.askPlaces, but: place); light = one(.light, CompanionChoices.lights)
+        mood = [one(.mood, CompanionChoices.askMoods, but: mood.first ?? "")]
+        extras = Int.random(in: 0..<3) == 0 ? [CompanionChoices.askExtras.randomElement()!.lowercased()] : []
+        seed = .random(in: 1...UInt64.max)
+    }
 
     /// What they wear, in full.
     public func outfit(for c: Companion) -> String {
@@ -192,7 +217,7 @@ public struct PhotoAsk: Hashable, Sendable {
         "a dress": ["a long-sleeved floral dress", "a plain dark blue knee-length dress with a cardigan"], "a suit": ["a well-cut dark grey suit", "a navy suit over a fine-knit top"], "a coat": ["a long wool coat with a scarf"],
     ]
 
-    private struct Place { let at: String, behind: String, doing: [String], indoors: Bool }
+    private struct Place { let at: String, behind: String, doing: [String], indoors: Bool? }
 
     private static func at(_ place: String, _ c: Companion) -> Place {
         let work = c.work?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
@@ -208,7 +233,12 @@ public struct PhotoAsk: Hashable, Sendable {
         case "kitchen": return Place(at: "in the kitchen", behind: "open shelves, hanging pans and a window over the sink", doing: ["stirring a steaming pot", "rolling out dough with flour on {their} hands", "tasting something from a wooden spoon"], indoors: true)
         case "park": return Place(at: "in a park", behind: "a lawn, old trees and people on benches", doing: ["sitting on a bench with a paper bag of pastries", "lying back on {their} elbows on a picnic blanket", "walking under the trees"], indoors: false)
         case "travelling": return Place(at: "on a trip", behind: "an old station with a departures board and suitcases", doing: ["leaning on a railing above an old harbour", "sitting on a suitcase on a platform, checking a paper map", "looking out of a train window at the hills"], indoors: false)
-        default: return Place(at: place, behind: place, doing: ["taking a moment, looking around"], indoors: false)
+        default:   // the user's own words: "on a rooftop at night", "Paris", "greenhouse"
+            let first = place.split(separator: " ").first.map(String.init) ?? "", low = first.lowercased()
+            let at = ["in", "on", "at", "by", "near", "under", "inside", "outside", "next", "behind", "aboard", "beside", "between", "above", "along"].contains(low) ? place
+                : ["a", "an", "the", "his", "her", "their", "my", "our"].contains(low) ? "at " + place
+                : first.first?.isUppercase == true ? "in " + place : ("aeiou".contains(low.prefix(1)) ? "at an " : "at a ") + place
+            return Place(at: at, behind: "", doing: ["taking a moment", "looking around", "laughing at something", "talking to someone"], indoors: nil)
         }
     }
 
@@ -222,22 +252,24 @@ public struct PhotoAsk: Hashable, Sendable {
     /// The same in pieces, for the user's computer, where the model's words come later.
     public func parts(for c: Companion, written: String? = nil) -> (frame: String, shows: String, outfit: String, face: String, light: String, rest: String) {
         var d = Dice(state: seed)
-        let p = Pronoun(c.shownLook.kind), here = Self.at(place, c), said = Self.cleaned(written ?? "")
+        let p = Pronoun(c.shownLook.kind), here = Self.at(place, c), said = p.third(Self.cleaned(written ?? ""))
         let low = said.lowercased()
+        // the light may be in the user's own words for the place already
+        let lit = said.isEmpty && here.indoors == nil ? place.lowercased() + " " + note.lowercased() : low + " " + note.lowercased()
         func says(_ words: String) -> Bool { low.range(of: #"\b(\#(words))"#, options: .regularExpression) != nil }
         let doing = d.one(here.doing), hand = d.one(["is waving at the camera", "pushes a strand of hair back", "holds a takeaway cup", "rests on the strap of a bag", "is tucked in a pocket", "holds up a book to show the cover"])
-        let behind = !said.isEmpty ? "" : " Behind {them}\(takenAs == "selfie" ? ", \(here.at)" : ""): \(here.behind)."
+        let behind = !said.isEmpty ? "" : here.behind.isEmpty ? takenAs == "selfie" ? " {They} {are} \(here.at), and the place shows clearly behind {them}." : " The place shows clearly behind {them}." : " Behind {them}\(takenAs == "selfie" ? ", \(here.at)" : ""): \(here.behind)."
         var frame: String, shows = said.isEmpty ? "" : said.prefix(1).uppercased() + said.dropFirst() + (said.hasSuffix(".") ? "" : ".")
         switch takenAs {
         case "selfie":
-            frame = "It is a selfie from the front camera, held in one hand at arm's length and a little above the eyes, so {their} head and shoulders fill the frame at a slight angle. Only the start of that one arm is in the picture, and the phone isn't."
+            frame = "It is a selfie from the front camera, held in one hand at arm's length and a little above the eyes, so {their} head and shoulders fill the frame at a slight angle. Only the shoulder and upper arm on that side are in the picture."
                 + (said.isEmpty ? " {Their} other hand \(hand)." : "") + behind
         case "mirror":
             frame = "It is a mirror photo: {they} \(p.does("hold")) the phone in one hand at chest height so {their} whole face can be seen, with the other hand \(d.one(["in a pocket", "on {their} hip", "holding a coat", "hanging loose"])), and {they} \(p.does("look")) at {their} own reflection. The mirror's frame is in the picture." + (said.isEmpty ? " The mirror is \(here.at)." : "")
         case "by a friend":
-            frame = "A friend took it from a few steps away" + (said.isEmpty ? " \(here.at), while {they} {are} \(doing)." : ".") + " {They} \(p.does("look")) up at the camera, and both arms are free." + behind
+            frame = "A friend took it from a few steps away" + (said.isEmpty ? " \(here.at), while {they} {are} \(doing)." : ".") + " {They} \(p.does("look")) up at the camera." + behind
         case "self-timer":
-            frame = "The phone stood on a shelf with the timer on, so the picture is level and a little wide" + (said.isEmpty ? ": {they} {are} \(here.at), \(doing)." : ".") + " Nobody holds the phone." + behind
+            frame = "The phone stood on a shelf with the timer on, so the picture is level and a little wide" + (said.isEmpty ? ": {they} {are} \(here.at), \(doing)." : ".") + behind
         case "full length":
             frame = "It shows {them} from head to shoes, taken by someone a few metres away" + (said.isEmpty ? " \(here.at), while {they} {are} \(doing)." : ".") + behind
         case "across the table":
@@ -246,18 +278,19 @@ public struct PhotoAsk: Hashable, Sendable {
             frame = "It is a candid shot, and {they} didn't notice the camera" + (said.isEmpty ? ": {they} {are} \(here.at), \(doing), with {their} eyes on that." : ".") + behind
         case "close-up":
             frame = "It is a close portrait by someone sitting next to {them}, from the shoulders up, with {their} face turned slightly to the side and {their} eyes on the camera." + (said.isEmpty ? " {They} {are} \(here.at)." : "") + behind
-        default:
-            frame = "It is a \(takenAs) photo." + (said.isEmpty ? " {They} {are} \(here.at), \(doing)." : "") + behind
+        default:   // the user's own words
+            frame = "How the photo is taken: \(Self.sentence(takenAs))" + (said.isEmpty ? " {They} {are} \(here.at)." : "") + behind
         }
         let faces = ["relaxed": "a relaxed face and a quiet half smile", "laughing": "a real laugh, eyes nearly closed", "cheeky": "a cheeky grin with one eyebrow up", "serious": "a calm, serious look", "sleepy": "sleepy eyes and a soft smile", "smiling": "a warm smile"]
-        let mine = mood.isEmpty ? [d.one(["a small, real smile", "a wide grin", "a thoughtful look", "a face caught mid-sentence", "a calm, open face"])] : mood.map { faces[$0] ?? $0 }
-        let face = says("smil|laugh|grin|serious|sleepy|frown|expression|cheeky|tired") ? "" : "{They} \(p.does("have").replacingOccurrences(of: "haves", with: "has")) \(listed(mine))."
+        let mine = mood.isEmpty ? [d.one(["a small, real smile", "a wide grin", "a thoughtful look", "a face caught mid-sentence", "a calm, open face"])] : mood.compactMap { faces[$0] }
+        let looks = mood.filter { faces[$0] == nil }
+        let face = says("smil|laugh|grin|serious|sleepy|frown|expression|cheeky|tired") ? "" : [mine.isEmpty ? "" : "{They} \(p.does("have").replacingOccurrences(of: "haves", with: "has")) \(listed(mine)).", looks.isEmpty ? "" : "{They} \(p.does("look")) \(listed(looks))."].filter { !$0.isEmpty }.joined(separator: " ")
         let wears = says("wear|jumper|sweater|shirt|t-shirt|tee|dress|jacket|coat|hoodie|cardigan|jeans|suit|blazer|apron|blouse|scarf|trousers|skirt|knit") ? "" : "{They} {are} wearing \(outfit(for: c))."
-        let lights = ["daylight": here.indoors ? "Soft daylight comes in from a window on one side and leaves the other side of the room darker." : "It is an overcast day with soft, even light and hardly any shadows.",
+        let lights = ["daylight": here.indoors == nil ? "The daylight is soft and comes from one side." : here.indoors! ? "Soft daylight comes in from a window on one side and leaves the other side of the room darker." : "It is an overcast day with soft, even light and hardly any shadows.",
                       "golden hour": "The sun is low and golden and comes from the side, with long shadows and a warm edge of light on {their} hair.",
-                      "evening": here.indoors ? "It is evening, and one warm lamp lights the room while the corners stay dark." : "It is after dark, lit by street lamps and shop windows, with a little noise in the shadows.",
+                      "evening": here.indoors == nil ? "It is evening, with a few warm lights and dark corners." : here.indoors! ? "It is evening, and one warm lamp lights the room while the corners stay dark." : "It is after dark, lit by street lamps and shop windows, with a little noise in the shadows.",
                       "flash": "The phone's flash is on: bright on {them}, with a hard shadow and a darker background."]
-        let shine = says("light|sun|evening|night|dusk|dawn|morning|lamp|golden|flash|dark|candle|overcast|rain|snow") ? "" : lights[light] ?? "The light is \(light)."
+        let shine = lit.range(of: #"\b(light|sun|evening|night|dusk|dawn|morning|lamp|golden|flash|dark|candle|overcast|rain|snow)"#, options: .regularExpression) != nil ? "" : lights[light] ?? "The light is \(light)."
         let more = extras.map { ["coffee": "There is a cup of coffee in the picture.", "glasses": "{They} {are} wearing glasses.", "pet": "A small grey cat is right beside {them}.", "messy hair": "{Their} hair is messy.", "black and white": "The photo is black and white."][$0] ?? "With \($0)." }
         let own = note.trimmingCharacters(in: .whitespacesAndNewlines)
         let rest = (more + (own.isEmpty ? [] : [own.prefix(1).uppercased() + own.dropFirst() + (".!?".contains(own.last!) ? "" : ".")])).joined(separator: " ")
@@ -265,6 +298,8 @@ public struct PhotoAsk: Hashable, Sendable {
         if !shows.isEmpty { shows = f(shows) }
         return (f(frame), shows, f(wears), f(face), f(shine), f(rest))
     }
+
+    static func sentence(_ t: String) -> String { t.hasSuffix(".") ? t : t + "." }
 
     /// What a model wrote, without how it was taken: that's said in full elsewhere.
     static func cleaned(_ t: String) -> String {

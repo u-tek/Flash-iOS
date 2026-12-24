@@ -70,6 +70,9 @@ struct Pills: View {
     var ticks = false
     let isOn: (String) -> Bool
     let tap: (String) -> Void
+    /// The ones the user added, which can be taken out again.
+    var own: [String] = []
+    var remove: (String) -> Void = { _ in }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.m) {
@@ -94,11 +97,105 @@ struct Pills: View {
                     }
                     .buttonStyle(.press)
                     .accessibilityAddTraits(on ? .isSelected : [])
+                    .contextMenu { if own.contains(p) { Button("Remove", systemImage: "trash", role: .destructive) { remove(p) } } }
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
+}
+
+/// A box for something that isn't among the pills. It counts while it's typed; Return makes it a pill.
+struct CustomPick: View {
+    @Binding var picks: [String]
+    var many = false
+    /// Nil: there's no list to add it to, and it stays in the box.
+    var keep: ((String) -> Void)? = nil
+    var all: [String] = []
+    @State private var text = ""
+    /// What the box put among the picks.
+    @State private var mine: String?
+    @State private var before: [String] = []
+
+    private var words: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var isFine: Bool { CompanionPhoto.allows(words) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.s) {
+            TextField("Custom", text: $text)
+                .font(Theme.Typography.line)
+                .textInputAutocapitalization(.never)
+                .submitLabel(.done)
+                .onSubmit(commit)
+                .frame(minHeight: 26)
+                .fieldStyle()
+            if !isFine { ErrorNotice(text: "Photos are of adults, and dressed.") }
+        }
+        .onChange(of: text) { typed() }
+        .onChange(of: picks) { if let m = mine, !picks.contains(m) { mine = nil; text = "" } }
+        .onAppear {
+            if keep == nil, !many, text.isEmpty, let v = picks.first, !v.isEmpty, !all.contains(where: { $0.lowercased() == v.lowercased() }) {
+                before = all.first.map { [$0.lowercased()] } ?? []; mine = v; text = v
+            }
+        }
+        .onDisappear { if mine != nil, isFine { keep?(words) } }
+    }
+
+    private func typed() {
+        let w = words
+        guard w != mine else { return }
+        if w.isEmpty || !isFine {
+            guard let m = mine else { return }
+            mine = nil
+            picks = many ? picks.filter { $0 != m } : before
+        } else if many {
+            let others = picks.filter { $0 != mine }
+            mine = others.contains(w) ? nil : w
+            picks = others.contains(w) ? others : others + [w]
+        } else {
+            if mine == nil { before = picks }
+            mine = w
+            picks = [w]
+        }
+    }
+
+    private func commit() {
+        guard let keep, mine != nil, isFine else { return }
+        keep(words)
+        mine = nil
+        text = ""
+    }
+}
+
+/// One group of a photo: the pills, the user's own among them, and the box for another.
+struct PhotoPicks: View {
+    let id: UUID
+    let title: String
+    let group: PhotoStyle.Group
+    let all: [String]
+    @Binding var picks: [String]
+    var many = false
+    var ticks = false
+
+    var body: some View {
+        let own = CompanionStore.shared.companion(id)?.photos.added(group) ?? []
+        VStack(alignment: .leading, spacing: Theme.Space.m) {
+            Pills(title: title, all: all + own, ticks: ticks, isOn: isOn, tap: { p in
+                let v = own.contains(p) ? p : p.lowercased()
+                if !many { picks = [v] }
+                else if isOn(p) { picks.removeAll { $0.lowercased() == p.lowercased() } }
+                else { picks.append(v) }
+            }, own: own, remove: { p in CompanionStore.shared.update(id) { $0.photos.remove(p, from: group) } })
+            CustomPick(picks: $picks, many: many, keep: { w in CompanionStore.shared.update(id) { $0.photos.add(w, to: group) } })
+        }
+    }
+
+    private func isOn(_ p: String) -> Bool { picks.contains { $0.lowercased() == p.lowercased() } }
+}
+
+extension Binding where Value == String {
+    /// As a list of one, for `PhotoPicks` and `CustomPick`.
+    var alone: Binding<[String]> { Binding<[String]>(get: { [wrappedValue] }, set: { wrappedValue = $0.first ?? wrappedValue }) }
 }
 
 extension Pills {

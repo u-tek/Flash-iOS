@@ -157,6 +157,11 @@ type Photo struct {
 	Frame  string `json:"frame"`
 	Outfit string `json:"outfit"`
 	Light  string `json:"light"`
+	// She, her, her, is: the model writes about itself, the picture is about them.
+	They  string `json:"they"`
+	Them  string `json:"them"`
+	Their string `json:"their"`
+	Are   string `json:"are"`
 }
 
 // Slot is a message they write first: when is the phone's business, what is written here.
@@ -481,6 +486,7 @@ func (p Photo) words(scene string) string {
 	if scene = strings.Trim(selfie.ReplaceAllString(scene, ""), " ,;:-–\n"); scene == "" || !mayDraw(scene) {
 		scene = p.Fallback
 	} else if p.Frame != "" {
+		scene = p.third(scene)
 		low := strings.ToLower(scene)
 		r, n := utf8.DecodeRuneInString(scene)
 		all := []string{p.Frame, strings.TrimSuffix(string(unicode.ToUpper(r))+scene[n:], ".") + "."}
@@ -494,6 +500,38 @@ func (p Photo) words(scene string) string {
 	}
 	return strings.ReplaceAll(p.Prompt, "{scene}", scene)
 }
+
+// "I'm in my kitchen" is "she is in her kitchen" to the picture model (HubKit: Pronoun.third).
+func (p Photo) third(t string) string {
+	if p.They == "" {
+		return t
+	}
+	plural := p.Are == "are"
+	pick := func(one, many string) string {
+		if plural {
+			return many
+		}
+		return one
+	}
+	self := "herself"
+	if plural {
+		self = "themselves"
+	} else if p.Them == "him" {
+		self = "himself"
+	}
+	t = strings.ReplaceAll(t, "’", "'")
+	for _, r := range []struct{ of, to string }{
+		{`\b[Ii]('m| am)\b`, p.They + " " + p.Are},
+		{`\b[Ii]('ve got|'ve| have)\b`, p.They + " " + pick("has", "have")},
+		{`\bI (wear|hold|sit|stand|lean|look|smile|walk|drink|read|cook|eat|wait|work|take|make|sip|laugh|rest|point|wave)\b`, p.They + " ${1}" + pick("s", "")},
+		{`\b[Mm]yself\b`, self}, {`\b[Mm]y\b`, p.Their}, {`\b[Mm]e\b`, p.Them}, {`\bI\b`, p.They},
+	} {
+		t = regexp.MustCompile(r.of).ReplaceAllString(t, r.to)
+	}
+	return sentenceStart.ReplaceAllStringFunc(t, strings.ToUpper)
+}
+
+var sentenceStart = regexp.MustCompile(`(^|[.!?])\s*\p{Ll}`)
 
 // The same as on the phone (HubKit: PhotoAsk.parts): how it was taken is in Frame already.
 var (

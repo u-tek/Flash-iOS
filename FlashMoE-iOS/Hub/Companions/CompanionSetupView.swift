@@ -164,10 +164,10 @@ private struct StepFields: View {
             Pills("Into", CompanionChoices.into, many: c.into)
         case .photos:
             PainterPick(id: id, photos: true)
-            Pills("Taken as", CompanionChoices.photoKinds, many: c.photos.takenAs.small)
-            Pills("Wears", CompanionChoices.photoClothes, many: c.photos.wears.small)
-            Pills("Where", CompanionChoices.photoPlaces, many: c.photos.places.small)
-            Pills("Light", CompanionChoices.lights, one: c.photos.light.small)
+            PhotoPicks(id: id, title: "Taken as", group: .takenAs, all: CompanionChoices.photoKinds, picks: c.photos.takenAs, many: true)
+            PhotoPicks(id: id, title: "Wears", group: .wearing, all: CompanionChoices.photoClothes, picks: c.photos.wears, many: true)
+            PhotoPicks(id: id, title: "Where", group: .place, all: CompanionChoices.photoPlaces, picks: c.photos.places, many: true)
+            PhotoPicks(id: id, title: "Light", group: .light, all: CompanionChoices.lights, picks: c.photos.light.alone)
             Pills("Sends them", ["When asked", "Sometimes", "Often"], one: pick(c.photos.sends, [("When asked", .never), ("Sometimes", .seldom), ("Often", .often)]))
         case .skills:
             VStack(spacing: 0) {

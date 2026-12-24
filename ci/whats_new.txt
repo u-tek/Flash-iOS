@@ -1,8 +1,11 @@
 Companion photos, and a sidebar you can put away
 • Photos are described in full sentences: who took it, what they're doing, the outfit, the place, the light
 • Every photo is taken another way: by a friend, candid, across the table, full length, mirror, self-timer, selfie
-• Tap Prompt to change the whole prompt. Reset brings the picks back, shuffle gives another idea
+• A box for your own words under Taken as, Wearing, Where, Mood and Light. What you type stays as an option; hold it to remove it
+• Random fills in the whole photo
+• Tap Prompt to change the whole prompt. Reset brings the picks back
 • Pick the image model: MOSS-Image, Z-Image Turbo, or your PC
+• Your own words for a portrait's clothes, place and style too
 • The person is described from the portrait that's shown, also when you wrote its prompt yourself
 • Unfolded: a sidebar button puts the list away in every chat, companions too, and brings it back
 • From 1036: the Windows app for your PC. Settings > Computers > Send the PC app to your PC

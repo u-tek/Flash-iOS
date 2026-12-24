@@ -55,9 +55,12 @@ public enum PCMail {
         public var prompt: String, fallback: String, wanted: Bool, face: Data?, width: Int, height: Int, seed: Int
         /// What goes around a scene the model writes: how it was taken, and the clothes, face and light it left out.
         public var frame = "", outfit = "", light = ""
+        /// She, her, her, is: a model writes about itself, the picture is about them.
+        public var they = "", them = "", their = "", are = ""
+        public mutating func about(_ c: Companion) { let p = Pronoun(c.shownLook.kind); they = p.they; them = p.them; their = p.their; are = p.are }
         /// For the phone alone: what it remembers of the photo.
         public var takenAs = "", wears = "", said = ""
-        private enum CodingKeys: String, CodingKey { case prompt, fallback, wanted, face, width, height, seed, frame, outfit, light }
+        private enum CodingKeys: String, CodingKey { case prompt, fallback, wanted, face, width, height, seed, frame, outfit, light, they, them, their, are }
         public init(prompt: String, fallback: String, wanted: Bool = false, face: Data? = nil, width: Int = 768, height: Int = 960, seed: Int = .random(in: 1...999_999_999)) {
             self.prompt = prompt; self.fallback = fallback; self.wanted = wanted; self.face = face; self.width = width; self.height = height; self.seed = seed
         }

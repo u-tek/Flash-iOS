@@ -341,4 +341,25 @@ final class CompanionTests: XCTestCase {
         for bad in ["topless on a beach", "in lingerie", "a 16 year old", ""] { XCTAssertNil(CompanionPhoto.own(c, bad), bad) }
         if let f = ProcessInfo.processInfo.environment["SHOW_PROMPTS"], f == "1" { var x = PhotoAsk(c.photos); for k in CompanionChoices.photoKinds { x.takenAs = k.lowercased(); x.seed &+= 1; print("PROMPT", CompanionPhoto.prompt(c, scene: x.scene(for: c))!, "\n") }; print("PORTRAIT", CompanionPhoto.portrait(c)!) }
     }
+
+    func testTheUsersOwnOptions() {
+        var c = Companion(name: "Mara", age: 29)
+        var a = PhotoAsk(c.photos); a.takenAs = "from above, lying on a picnic blanket"; a.wearing = "a yellow raincoat"; a.place = "on a rooftop at night"; a.mood = ["surprised by the rain", "cheeky"]; a.light = "daylight"
+        let s = CompanionPhoto.prompt(c, scene: a.scene(for: c))!
+        for w in ["How the photo is taken: from above, lying on a picnic blanket.", "She is on a rooftop at night.", "She is wearing a yellow raincoat.", "She looks surprised by the rain.", "cheeky grin"] { XCTAssertTrue(s.contains(w), w + " / " + s) }
+        XCTAssertFalse(s.contains("daylight"), s); XCTAssertFalse(s.contains("  ") || s.contains(".."), s)
+        for (typed, said) in [("Paris", "in Paris"), ("greenhouse", "at a greenhouse"), ("the old harbour", "at the old harbour"), ("on a boat", "on a boat")] { a.place = typed; XCTAssertTrue(a.scene(for: c).contains("She is \(said)."), a.scene(for: c)) }
+        c.photos.keep(a); c.photos.keep(a)
+        XCTAssertEqual(c.photos.added(.wearing), ["a yellow raincoat"]); XCTAssertEqual(c.photos.added(.mood), ["surprised by the rain"]); XCTAssertEqual(c.photos.added(.light), [])
+        c.photos.add("Selfie", to: .takenAs); c.photos.add("lingerie", to: .wearing); XCTAssertEqual(c.photos.added(.takenAs).count, 1); XCTAssertEqual(c.photos.added(.wearing).count, 1)
+        a.wearing = "nothing but lingerie"; XCTAssertNil(CompanionPhoto.prompt(c, scene: a.scene(for: c)))
+        c.portrait.clothes = "lingerie"; XCTAssertNil(CompanionPhoto.portrait(c)); c.portrait.clothes = "a linen apron"; XCTAssertTrue(CompanionPhoto.portrait(c)!.contains("wears a linen apron"))
+        let back = try! JSONDecoder().decode(PhotoStyle.self, from: JSONEncoder().encode(c.photos)); XCTAssertEqual(back.added(.place).count, 1)
+        c.photos.remove("a yellow raincoat", from: .wearing); XCTAssertEqual(c.photos.added(.wearing), [])
+        // at random: nothing refused, and never the same as before
+        for _ in 0..<300 { let was = a; a.shuffle(c.photos); XCTAssertNotEqual(a.takenAs, was.takenAs); XCTAssertNotEqual(a.place, was.place); XCTAssertNotNil(CompanionPhoto.prompt(c, scene: a.scene(for: c))) }
+        // a companion writes about itself
+        XCTAssertEqual(Pronoun("woman").third("I'm in my kitchen, I hold a mug. the lamp is behind me."), "She is in her kitchen, she holds a mug. The lamp is behind her.")
+        XCTAssertEqual(Pronoun("androgynous").third("I sit on my bike"), "They sit on their bike")
+    }
 }

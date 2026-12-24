@@ -42,9 +42,15 @@ struct PortraitPicks: View {
             case .eyes: Swatches(all: CompanionChoices.eyes, pick: $portrait.eyes)
             case .skin: Swatches(all: CompanionChoices.skins, pick: $portrait.skin)
             case .extras: Pills(CompanionChoices.extras, many: $portrait.extras.small)
-            case .clothes: Pills(CompanionChoices.clothes, one: $portrait.clothes.small)
-            case .place: Pills(CompanionChoices.places, one: $portrait.place.small)
-            case .style: Pills(CompanionChoices.styles, one: $portrait.style.small)
+            case .clothes:
+                Pills(CompanionChoices.clothes, one: $portrait.clothes.small)
+                CustomPick(picks: $portrait.clothes.alone, all: CompanionChoices.clothes).id(tab)
+            case .place:
+                Pills(CompanionChoices.places, one: $portrait.place.small)
+                CustomPick(picks: $portrait.place.alone, all: CompanionChoices.places).id(tab)
+            case .style:
+                Pills(CompanionChoices.styles, one: $portrait.style.small)
+                CustomPick(picks: $portrait.style.alone, all: CompanionChoices.styles).id(tab)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

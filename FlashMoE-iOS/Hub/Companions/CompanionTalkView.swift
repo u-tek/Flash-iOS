@@ -209,6 +209,7 @@ struct CompanionTalkView: View {
         let words = said.isEmpty ? "Send me a photo? \(p.takenAs.prefix(1).uppercased() + p.takenAs.dropFirst()), \(p.place)" : said
         stage.sent()
         store.update(chat) { $0.messages.append(.user(words)) }
+        if own == nil { CompanionStore.shared.update(id) { $0.photos.keep(p) } }
         pictures.photo(id, p, words: own)
     }
 }
@@ -367,11 +368,11 @@ struct PhotoAskSheet: View {
                     PainterPick(id: id, photos: true)
                     if showsPrompt { promptEditor }
                     Group {
-                    Pills("Taken as", CompanionChoices.askKinds, one: $ask.takenAs.small, ticks: true)
-                    Pills("Wearing", CompanionChoices.askClothes.filter { $0 != "Same as last time" || companion.photos.last != nil }, one: $ask.wearing.small, ticks: true)
-                    Pills("Where", CompanionChoices.askPlaces, one: $ask.place.small, ticks: true)
-                    Pills("Mood", CompanionChoices.askMoods, many: $ask.mood.small, ticks: true)
-                    Pills("Light", CompanionChoices.lights, one: $ask.light.small, ticks: true)
+                    PhotoPicks(id: id, title: "Taken as", group: .takenAs, all: CompanionChoices.askKinds, picks: $ask.takenAs.alone, ticks: true)
+                    PhotoPicks(id: id, title: "Wearing", group: .wearing, all: CompanionChoices.askClothes.filter { $0 != "Same as last time" || companion.photos.last != nil }, picks: $ask.wearing.alone, ticks: true)
+                    PhotoPicks(id: id, title: "Where", group: .place, all: CompanionChoices.askPlaces, picks: $ask.place.alone, ticks: true)
+                    PhotoPicks(id: id, title: "Mood", group: .mood, all: CompanionChoices.askMoods, picks: $ask.mood, many: true, ticks: true)
+                    PhotoPicks(id: id, title: "Light", group: .light, all: CompanionChoices.lights, picks: $ask.light.alone, ticks: true)
                     Pills("Extras", CompanionChoices.askExtras, many: $ask.extras.small, ticks: true)
                     TextField("Anything else", text: $ask.note, axis: .vertical).lineLimit(1...4).fieldStyle()
                     }
@@ -398,6 +399,11 @@ struct PhotoAskSheet: View {
             .background(Theme.Palette.elevated.ignoresSafeArea())
             .navigationTitle("A photo from \(companion.name)")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Random") { withAnimation(Theme.Motion.quick) { own = nil; ask.shuffle(CompanionStore.shared.companion(id)?.photos ?? companion.photos) } }
+                }
+            }
         }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
@@ -410,8 +416,6 @@ struct PhotoAskSheet: View {
                 Text("Prompt").font(Theme.Typography.heading).foregroundStyle(Theme.Palette.textSecondary).accessibilityAddTraits(.isHeader)
                 Spacer()
                 if own != nil { Button("Reset") { own = nil }.font(Theme.Typography.line).foregroundStyle(Theme.Palette.text).buttonStyle(.press) }
-                Button { own = nil; ask.seed = .random(in: 1...UInt64.max) } label: { Image(systemName: "shuffle").frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton).contentShape(Rectangle()) }
-                    .foregroundStyle(Theme.Palette.text).buttonStyle(.press).accessibilityLabel("Another idea")
             }
             VStack(alignment: .leading, spacing: Theme.Space.m) {
                 TextField("Prompt", text: Binding(get: { own ?? usual }, set: { own = $0 == usual ? nil : $0 }), axis: .vertical)
