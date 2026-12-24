@@ -192,4 +192,55 @@ final class BuildingTests: XCTestCase {
         XCTAssertEqual(slips(screen, "title.textContent = `Score ${n}`; other.classList.remove('hidden')"), [screen])
         XCTAssertEqual(slips("<input id=\"t\" class=\"hidden\" type=\"checkbox\"><label for=\"t\">", ""), [])
     }
+
+    func testSlipsThatNeedNoAsking() {
+        let html = #"<link rel="stylesheet" href="style.css"><canvas id="c" width="400"></canvas><div id="over" class="panel hidden">Game Over</div><script src="app.js"></script>"#
+        let js = #"over.classList.remove("hidden")"#
+        func css(_ s: String, _ html: String = html, _ js: String = js) -> String { PageWriting.mended(["index.html": html, "style.css": s, "app.js": js])["style.css"]! }
+        let all = css("""
+        @import url(//fonts.example/a.css);
+        /* a note
+        // in a note */
+        #over { display: flex; } // over the game
+          // Phones
+        @media (max-width: 480px) { .panel { width: 100%; background: url(//x.example/a.png); } }
+        """)
+        XCTAssertTrue(all.hasPrefix("@import url(//fonts.example/a.css);\ncanvas { max-width: 100%; height: auto; }\n"), all)
+        XCTAssertTrue(all.contains("/* a note\n// in a note */"), all)
+        XCTAssertTrue(all.contains("#over { display: flex; } /* over the game */\n  /* Phones */\n@media"), all)
+        XCTAssertTrue(all.contains("url(//x.example/a.png)"), all)
+        XCTAssertTrue(all.hasSuffix("\n.hidden { display: none !important; }\n"), all)
+        // done once, it's done
+        XCTAssertEqual(css(all), all)
+        let ok = "canvas { max-width: 100%; }\n"
+        // a rule for one thing only, or one that another rule beats
+        XCTAssertTrue(css(ok + ".menu.hidden { display: none; }").hasSuffix(".hidden { display: none !important; }\n"))
+        XCTAssertTrue(css(ok + ".hidden { display: none; }").hasSuffix("\n.hidden { display: none !important; }\n"))
+        // left alone: one that fades, one shown by its style, one shown as it's scrolled to
+        XCTAssertEqual(css(ok + ".hidden { opacity: 0; }"), ok + ".hidden { opacity: 0; }")
+        XCTAssertEqual(css(ok + ".hidden { display: none; }", html, js + "\nover.style.display = 'flex'"), ok + ".hidden { display: none; }")
+        XCTAssertTrue(css(ok, html, js + "\nover.style.display = 'flex'").hasSuffix(".hidden { display: none; }\n"))
+        XCTAssertEqual(css(ok, html, js + "\nnew IntersectionObserver(f)"), ok)
+        // someone else's styles
+        XCTAssertEqual(css(ok, html + #"<script src="https://cdn.tailwindcss.com"></script>"#), ok)
+        // styles in the page itself
+        let one = PageWriting.mended(["index.html": "<style>\n// top\n#a { display: grid }\n</style><div id=\"a\" hidden>x</div>"])["index.html"]!
+        XCTAssertEqual(one, "<style>\n/* top */\n#a { display: grid }\n\n[hidden] { display: none !important; }\n</style><div id=\"a\" hidden>x</div>")
+    }
+
+    func testArrowKeysTakeSwipes() {
+        let js = "addEventListener('keydown', e => { if (e.key === 'ArrowUp') up(); if (e.key === 'ArrowLeft') left(); });"
+        func mend(_ html: String, _ js: String) -> [String: String] { PageWriting.mended(["index.html": html, "app.js": js]) }
+        let one = mend("<p>Use the arrow keys to move</p>", js)
+        XCTAssertEqual(one["index.html"], "<p>Swipe or use the arrow keys to move</p>")
+        XCTAssertTrue(one["app.js"]!.hasPrefix(js + "\n\n// Swipes work like the arrow keys\n(() => {"))
+        XCTAssertEqual(PageWriting.mended(one), one)
+        // it has buttons, or takes touches, or the keys go through a list
+        XCTAssertEqual(mend(#"<button id="btn-left" aria-label="Left">←</button>"#, js)["app.js"], js)
+        XCTAssertEqual(mend("", js + "\naddEventListener('touchstart', f)")["app.js"], js + "\naddEventListener('touchstart', f)")
+        let list = "addEventListener('keydown', e => { if (e.key === 'ArrowUp') i--; if (e.key === 'ArrowDown') i++; });"
+        XCTAssertEqual(mend("", list)["app.js"], list)
+        // a page with its script inside
+        XCTAssertTrue(PageWriting.mended(["index.html": "<body><script>\(js)</script></body>"])["index.html"]!.contains("</script><script>\n// Swipes"))
+    }
 }

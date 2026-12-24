@@ -394,6 +394,11 @@ public final class SiteDesk: @unchecked Sendable {
     private func open() async -> PageReport? {
         var files = Self.read(folder)
         guard Self.page(files.keys) != nil else { return nil }
+        if way == .reply {
+            let mended = PageWriting.mended(files)
+            write(mended, over: files)
+            files = mended
+        }
         let have = Set(Self.names(folder))
         let w = SitePictures.wanted(files, having: have)
         write(w.files, over: files)

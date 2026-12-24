@@ -95,7 +95,7 @@ final class SiteDeskTests: XCTestCase {
         XCTAssertEqual(SiteDesk.names(dir), ["app.js", "images/credits.txt", "images/sourdough-loaf.jpg", "index.html", "style.css"])
         let files = SiteDesk.read(dir)
         XCTAssertEqual(files["app.js"], "function order() {\n  alert(1);\n}")
-        XCTAssertEqual(files["style.css"], css)
+        XCTAssertEqual(files["style.css"], "img { max-width: 100%; height: auto; }\n" + css)
         XCTAssertEqual(files["index.html"], page)
         XCTAssertEqual(p.asked.count, 3)
         XCTAssertTrue(p.asked[2].messages.last!.text.contains("total is not defined, when “Order” is pressed (app.js, line 2):\n   function order() {\n     total.x = 1;"), p.asked[2].messages.last!.text)

@@ -333,6 +333,112 @@ public enum PageWriting {
         return first + next
     }
 
+    // MARK: What needs no asking
+
+    /// A site's files with the slips put right that small models keep making and that have one
+    /// answer: "//" comments in a stylesheet, which take the next rule down with them; a screen
+    /// with the class hidden that another rule shows again; a canvas or photo wider than a phone;
+    /// a game with arrow keys only.
+    public static func mended(_ files: [String: String]) -> [String: String] {
+        var files = swiped(files)
+        for (f, code) in files where f.hasSuffix(".css") { files[f] = styleComments(code) }
+        for (f, code) in files where f.hasSuffix(".html") {
+            for m in code.matches(of: #/(?is)<style\b[^>]*>(.*?)<\/style>/#).reversed() { files[f]!.replaceSubrange(m.1.startIndex..<m.1.endIndex, with: styleComments(String(m.1))) }
+        }
+        let html = files.filter { $0.key.hasSuffix(".html") }.sorted { $0.key < $1.key }.map(\.value).joined(separator: "\n")
+        let js = files.filter { $0.key.hasSuffix(".js") }.sorted { $0.key < $1.key }.map(\.value).joined(separator: "\n") + "\n" + html
+        // its styles: a file, or the first block in the page; someone else's are left alone
+        guard !html.contains(#/(?i)<(?:link|script)\b[^>]*\bhttps?:\/\/(?!fonts\.)/#) else { return files }
+        let sheet = files.keys.filter { $0.hasSuffix(".css") }.sorted().first ?? "index.html"
+        guard let whole = files[sheet] else { return files }
+        var before = "", css = whole, after = ""
+        if sheet.hasSuffix(".html") {
+            guard let m = whole.firstMatch(of: #/(?is)<style\b[^>]*>(.*?)<\/style>/#) else { return files }
+            (before, css, after) = (String(whole[..<m.1.startIndex]), String(m.1), String(whole[m.1.endIndex...]))
+        }
+        let all = files.filter { $0.key.hasSuffix(".css") }.values.joined(separator: "\n") + "\n" + (sheet.hasSuffix(".html") ? css : "")
+        var top = "", end = ""
+
+        if js.contains(#/<canvas\b|createElement\(\s*["']canvas/#), !all.contains(#/\bcanvas\b[^{}]*\{[^}]*max-width/#) { top += "canvas { max-width: 100%; height: auto; }\n" }
+        if html.contains(#/(?i)<img\b/#), !all.contains("max-width: 100%"), !all.contains("max-width:100%") { top += "img { max-width: 100%; height: auto; }\n" }
+
+        // shown by its style, it must still be able to win over the class
+        let strong = js.contains("style.display") ? "" : " !important"
+        if !js.contains("IntersectionObserver") {
+            for name in ["hidden", "hide"] where js.contains(try! Regex(#"\bclass\s*=\s*["'](?:[^"']*\s)?\#(name)(?:\s[^"']*)?["']|classList\.\w+\([^)]*["']\#(name)["']"#)) {
+                let rules = all.matches(of: try! Regex(#"([^{}]*)\.\#(name)(?![\w-])([^{}]*)\{([^}]*)\}"#)).map { ($0.output[1].substring ?? "", $0.output[2].substring ?? "", $0.output[3].substring ?? "") }
+                // one that fades or slides knows what it's doing
+                guard rules.allSatisfy({ $0.2.contains(#/display\s*:\s*none/#) }) else { continue }
+                let plain = rules.contains { r in r.2.contains("!important") && (r.0.split(separator: ",", omittingEmptySubsequences: false).last ?? "").allSatisfy(\.isWhitespace) }
+                if !plain, !(strong.isEmpty && !rules.isEmpty) { end += ".\(name) { display: none\(strong); }\n" }
+            }
+        }
+        if html.contains(#/<[a-zA-Z][^<>]*\shidden(?:\s|>|=)/#), !all.contains("[hidden]"), !strong.isEmpty { end += "[hidden] { display: none !important; }\n" }
+        guard !(top + end).isEmpty else { return files }
+        var at = css.startIndex   // imports have to stay first
+        for m in css.matches(of: #/@(?:import|charset)\b[^;]*;/#) { at = m.range.upperBound }
+        css.insert(contentsOf: (at == css.startIndex ? "" : "\n") + top, at: at)
+        if !end.isEmpty { css += (css.hasSuffix("\n") ? "" : "\n") + "\n" + end }
+        files[sheet] = before + css + after
+        return files
+    }
+
+    /// A game that only listens to the arrow keys takes swipes for them.
+    private static func swiped(_ files: [String: String]) -> [String: String] {
+        let code = files.filter { $0.key.hasSuffix(".js") || $0.key.hasSuffix(".html") }, all = code.values.joined(separator: "\n")
+        guard all.contains("keydown"), all.contains("ArrowLeft"), all.contains("ArrowUp"),
+              !all.contains(#/(?i)touchstart|touchend|touchmove|pointerdown|pointermove|swipe|<button[^>]*(?:id|class|aria-label|data-\w+)\s*=\s*["'][^"']*\b(?:up|left)\b/#),
+              let to = code.keys.filter({ $0.hasSuffix(".js") && code[$0]!.contains("ArrowLeft") }).sorted().first ?? code.keys.filter({ $0.hasSuffix(".html") && code[$0]!.contains("ArrowLeft") }).sorted().first
+        else { return files }
+        var files = files
+        for f in code.keys {   // what it tells the player
+            files[f] = files[f]!.replacing(#/\b([Uu])se (the )?([Aa]rrow [Kk]eys)\b/#) { m in "\(m.1 == "U" ? "S" : "s")wipe or use \(m.2 ?? "")\(m.3)" }
+        }
+        let script = """
+        // Swipes work like the arrow keys
+        (() => {
+          const codes = { ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40 };
+          const send = (type, key) => document.body.dispatchEvent(new KeyboardEvent(type, { key, code: key, keyCode: codes[key], bubbles: true, cancelable: true }));
+          const field = document.querySelector('canvas, [id*="board" i], [id*="grid" i], [class*="board" i], [class*="grid" i]');
+          if (field) field.style.touchAction = 'none';
+          let from = null, held = null;
+          addEventListener('touchstart', e => { from = e.touches[0]; }, { passive: true });
+          addEventListener('touchmove', e => {
+            const to = e.touches[0], x = to.clientX - from.clientX, y = to.clientY - from.clientY;
+            if (Math.hypot(x, y) < 24) return;
+            const key = Math.abs(x) > Math.abs(y) ? (x > 0 ? 'ArrowRight' : 'ArrowLeft') : (y > 0 ? 'ArrowDown' : 'ArrowUp');
+            from = to;
+            if (key === held) return;
+            if (held) send('keyup', held);
+            send('keydown', held = key);
+          }, { passive: true });
+          addEventListener('touchend', () => { if (held) send('keyup', held); held = null; });
+        })();
+
+        """
+        if to.hasSuffix(".js") { files[to]! += (files[to]!.hasSuffix("\n") ? "" : "\n") + "\n" + script }
+        else if let r = files[to]!.range(of: "</body>", options: [.caseInsensitive, .backwards]) { files[to]!.insert(contentsOf: "<script>\n" + script + "</script>\n", at: r.lowerBound) }
+        else { files[to]! += "\n<script>\n" + script + "</script>\n" }
+        return files
+    }
+
+    /// "// like this" → "/* like this */", where a stylesheet has it on a line of its own or after a rule.
+    private static func styleComments(_ css: String) -> String {
+        guard css.contains("//") else { return css }
+        var inside = false
+        return css.components(separatedBy: "\n").map { line in
+            var line = line
+            if !inside, let r = line.range(of: #"(?:^|(?<=[;{}]))\s*//"#, options: .regularExpression), !line[..<r.lowerBound].contains("/*") {
+                let said = line[r.upperBound...].replacingOccurrences(of: "*/", with: "").replacingOccurrences(of: "/*", with: "").trimmingCharacters(in: .whitespaces)
+                line = line[..<r.upperBound].dropLast(2) + "/* " + said + " */"
+            }
+            // whether a comment is still open where the line ends
+            var rest = line[...]
+            while let r = rest.range(of: inside ? "*/" : "/*") { inside.toggle(); rest = rest[r.upperBound...] }
+            return line
+        }.joined(separator: "\n")
+    }
+
     // MARK: What a page mustn't have
 
     /// Places where the code says what should be there instead of being it.
