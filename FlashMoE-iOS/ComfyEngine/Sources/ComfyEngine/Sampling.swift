@@ -125,7 +125,7 @@ public enum Scheduler: String, CaseIterable, Sendable {
             let quadraticCoef = thresholdStepDiff / (Double(linearSteps) * Double(quadraticSteps * quadraticSteps))
             let linearCoef = thresholdNoise / Double(linearSteps) - 2 * thresholdStepDiff / Double(quadraticSteps * quadraticSteps)
             let constant = quadraticCoef * Double(linearSteps * linearSteps)
-            schedule += (linearSteps..<steps).map { i in quadraticCoef * Double(i * i) + linearCoef * Double(i) + constant }
+            schedule += (linearSteps..<steps).map { (i: Int) -> Double in quadraticCoef * Double(i * i) + linearCoef * Double(i) + constant }
             schedule.append(1)
             return schedule.map { Float(1 - $0) * ms.sigmaMax }
         case .kl_optimal:
@@ -350,7 +350,9 @@ public struct KSampler {
     /// Samples from `latent` (raw, as EmptyLatentImage / VAEEncode give it, [B, C, H, W]).
     /// `model(x, timestep, positive?)` returns the model output; positive true = cond, false = uncond.
     /// `sigmas` replaces the scheduler's (SamplerCustomAdvanced's SIGMAS input).
+    /// `mask` ([B or 1, 1, H, W], 1 = redraw): the rest stays as it is in `latent` (KSamplerX0Inpaint).
     public func sample(latent: MLXArray, format: LatentFormat, ms: FlowSampling, sigmas custom: [Float]? = nil,
+                       mask: MLXArray? = nil,
                        model: (_ x: MLXArray, _ timestep: Float, _ positive: Bool) throws -> MLXArray,
                        callback: (StepInfo) throws -> Void) throws -> MLXArray {
         let sig = try custom ?? sigmas(ms)
@@ -362,7 +364,7 @@ public struct KSampler {
 
         let noiseGen = TorchGenerator(seed: seed &+ 1)  // default_noise_sampler on CPU: seed + 1
         let skipUncond = abs(cfg - 1) < 1e-9
-        let denoiser: Denoiser = { x, sigma in
+        func whole(_ x: MLXArray, _ sigma: Float) throws -> MLXArray {
             let t = ms.timestep(sigma)
             let cond = ms.denoised(output: try model(x, t, true), input: x, sigma: sigma)
             if skipUncond { return cond }
@@ -371,7 +373,12 @@ public struct KSampler {
         }
         let x0 = ms.noiseScaling(sigma: sig[0], noise: noise, latent: latentIn)
         var x = try Samplers.run(sampler, x: x0, sigmas: sig, ms: ms,
-                                 noise: { noiseGen.randn(shape) }, denoise: denoiser, callback: callback)
+                                 noise: { noiseGen.randn(shape) }, denoise: { x, sigma in
+            guard let mask else { return try whole(x, sigma) }
+            let kept = 1 - mask
+            let seen = x * mask + ms.noiseScaling(sigma: sigma, noise: noise, latent: latentIn) * kept
+            return try whole(seen, sigma) * mask + latentIn * kept
+        }, callback: callback)
         x = ms.inverseNoiseScaling(sigma: sig[sig.count - 1], latent: x)
         return format.processOut(x.asType(.float32))
     }

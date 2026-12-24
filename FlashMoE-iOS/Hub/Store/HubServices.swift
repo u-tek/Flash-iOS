@@ -127,6 +127,8 @@ enum AppPage: Hashable {
     case answer(UUID)
     case library
     case create
+    /// changing a picture (a PictureSession)
+    case edit(UUID)
     case browser
     case files
     case settings

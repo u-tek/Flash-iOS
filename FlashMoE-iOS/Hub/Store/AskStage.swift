@@ -123,7 +123,7 @@ extension AppPage {
     /// The page uses the ask box.
     var hasAskBox: Bool {
         switch self {
-        case .chat, .answer, .create: return true
+        case .chat, .answer, .create, .edit: return true
         case .library, .browser, .files, .settings, .models, .diagnostics, .spending, .comfy, .tonight, .style, .context, .voice: return false
         }
     }

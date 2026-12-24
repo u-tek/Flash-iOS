@@ -6,6 +6,7 @@
 import Foundation
 import MLX
 import XCTest
+import ComfyKit
 @testable import ComfyEngine
 
 final class Flux2ReferenceTests: XCTestCase {
@@ -120,5 +121,16 @@ final class Flux2ReferenceTests: XCTestCase {
             assertClose(out, ref("run\(i)_samples"), "\(run["kind"]!) \(run["sampler"]!) cfg \(run["cfg"]!)\(edit ? " edit" : "")",
                         rtol: 3e-4)
         }
+    }
+
+    /// Only the masked part is redrawn, the way ComfyUI does it.
+    func testMaskedSampling() throws {
+        let model = try dit(), pos = model.text(ref("cond_pos")), m = ref("mask")
+        let mask = EngineNodes.latentMask(ComfyMask(width: m.dim(2), height: m.dim(1), values: m.asArray(Float.self)), width: 12, height: 8)
+        let out = try KSampler(steps: 4, cfg: 1, sampler: .euler, scheduler: .simple, seed: 21)
+            .sample(latent: ref("dit_x") * 0.8, format: .flux2, ms: FlowSampling(fluxShift: 2.02),
+                    sigmas: Flux2Schedule.sigmas(steps: 4, width: 192, height: 128), mask: mask,
+                    model: { x, t, _ in model(x, timestep: t, text: pos, refs: []) }, callback: { _ in })
+        assertClose(out, ref("masked_samples"), "masked", rtol: 3e-4)
     }
 }

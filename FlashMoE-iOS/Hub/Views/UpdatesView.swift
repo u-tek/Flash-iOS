@@ -47,6 +47,7 @@ struct UpdatesView: View {
               }
             }
         }
+        .screenBackground()
         .navigationTitle("Updates")
         .navigationBarTitleDisplayMode(.inline)
         .task { await updater.check() }

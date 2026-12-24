@@ -40,6 +40,7 @@ struct RoutinesView: View {
                 Text("Add")
             }
         }
+        .screenBackground()
         .navigationTitle("Routines")
         .sheet(item: $editing) { r in RoutineEditor(routine: r, isNew: store.routine(r.id) == nil) }
     }

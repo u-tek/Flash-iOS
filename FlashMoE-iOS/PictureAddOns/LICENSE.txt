@@ -1,0 +1,2 @@
+klein-extend.safetensors is fal/flux-2-klein-4B-outpaint-lora (https://huggingface.co/fal/flux-2-klein-4B-outpaint-lora),
+stored as BF16. Licensed under the Apache License, Version 2.0: https://www.apache.org/licenses/LICENSE-2.0

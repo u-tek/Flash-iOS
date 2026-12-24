@@ -67,14 +67,21 @@ public enum ImageCodec {
     }
 
     /// Decodes a picture file: RGB and, when it has transparency, a mask (1 - alpha, as ComfyUI).
-    public static func decode(_ data: Data) throws -> (ComfyImage, ComfyMask?) {
+    /// `longest`: made smaller while it's read when a side is longer than this.
+    public static func decode(_ data: Data, longest: Int? = nil) throws -> (ComfyImage, ComfyMask?) {
         #if canImport(ImageIO)
-        guard let src = CGImageSourceCreateWithData(data as CFData, nil),
-              let cg = CGImageSourceCreateImageAtIndex(src, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { throw NodeError("Couldn't read that picture.") }
+        let info = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any]
+        let big = max((info?[kCGImagePropertyPixelWidth] as? Int) ?? 0, (info?[kCGImagePropertyPixelHeight] as? Int) ?? 0)
+        let small = longest.map { big > $0 } == true
+        guard let cg = small
+                ? CGImageSourceCreateThumbnailAtIndex(src, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+                                                               kCGImageSourceThumbnailMaxPixelSize: longest ?? big] as CFDictionary)
+                : CGImageSourceCreateImageAtIndex(src, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
         else { throw NodeError("Couldn't read that picture.") }
         // apply EXIF orientation the way ComfyUI's ImageOps.exif_transpose does
         var image = cg
-        if let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
+        if !small, let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
            let o = props[kCGImagePropertyOrientation] as? UInt32, o != 1, let r = oriented(cg, o) { image = r }
         let w = image.width, h = image.height
         var rgba = [UInt8](repeating: 0, count: w * h * 4)

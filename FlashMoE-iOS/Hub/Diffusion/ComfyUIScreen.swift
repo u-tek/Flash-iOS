@@ -103,6 +103,8 @@ enum ComfyPacks {
 
     static func isInstalled(_ p: ComfyPack) -> Bool { LocalModelMarker.read(p.folder.path) != nil }
     static func pack(_ id: String) -> ComfyPack? { all.first { $0.id == id } }
+    /// The one that changes pictures when it's asked to.
+    static var klein: ComfyPack? { all.first(where: \.followsEdits) }
     /// The order lists show them in.
     static let listed: [ComfyPack] = ["comfy-zimage-turbo", "comfy-moss-image", "comfy-flux2-klein"]
         .compactMap { id in all.first { $0.id == id } }
@@ -185,28 +187,8 @@ enum ComfyPacks {
     /// ReferenceLatent, and the prompt says what to change.
     static func kleinWorkflow(_ p: ComfyPack, prompt: String, width: Int, height: Int, seed: Int,
                               start: String?, steps: Int? = nil) -> ComfyPrompt {
-        var flow: ComfyPrompt = [
-            "1": ["class_type": "UNETLoader", "inputs": ["unet_name": p.shards[0].0, "weight_dtype": "default"]],
-            "3": ["class_type": "CLIPLoader", "inputs": ["clip_name": "qwen_3_4b_mlx_4bit.safetensors", "type": "flux2", "device": "default"]],
-            "4": ["class_type": "CLIPTextEncode", "inputs": ["clip": ["3", 0], "text": prompt]],
-            "6": ["class_type": "EmptyFlux2LatentImage", "inputs": ["width": width, "height": height, "batch_size": 1]],
-            "12": ["class_type": "Flux2Scheduler", "inputs": ["steps": steps ?? p.steps, "width": width, "height": height]],
-            "13": ["class_type": "KSamplerSelect", "inputs": ["sampler_name": "euler"]],
-            "14": ["class_type": "RandomNoise", "inputs": ["noise_seed": seed]],
-            "15": ["class_type": "BasicGuider", "inputs": ["model": ["1", 0], "conditioning": ["4", 0]]],
-            "7": ["class_type": "SamplerCustomAdvanced",
-                  "inputs": ["noise": ["14", 0], "guider": ["15", 0], "sampler": ["13", 0], "sigmas": ["12", 0], "latent_image": ["6", 0]]],
-            "8": ["class_type": "VAELoader", "inputs": ["vae_name": "flux2_vae.safetensors"]],
-            "9": ["class_type": "VAEDecode", "inputs": ["samples": ["7", 0], "vae": ["8", 0]]],
-            "10": ["class_type": "SaveImage", "inputs": ["images": ["9", 0], "filename_prefix": "chat/\(p.id)"]],
-        ]
-        if let start {
-            flow["11"] = ["class_type": "LoadImage", "inputs": ["image": start]]
-            flow["16"] = ["class_type": "VAEEncode", "inputs": ["pixels": ["11", 0], "vae": ["8", 0]]]
-            flow["17"] = ["class_type": "ReferenceLatent", "inputs": ["conditioning": ["4", 0], "latent": ["16", 0]]]
-            flow["15"] = ["class_type": "BasicGuider", "inputs": ["model": ["1", 0], "conditioning": ["17", 0]]]
-        }
-        return flow
+        KleinFlow.prompt(prompt, unet: p.shards[0].0, width: width, height: height, seed: seed, steps: steps ?? p.steps,
+                         reference: start, saveAs: "chat/\(p.id)")
     }
 
     /// "1024x768" → a size the models take, with no more pixels than 1024×1024; 768×768 by
@@ -216,7 +198,9 @@ enum ComfyPacks {
     }
 
     /// Folders ComfyUI lists models from, besides its own models/ folder.
-    static func installedRoots() -> [URL] { all.filter(isInstalled).map(\.folder) + PictureLoras.folders() }
+    static func installedRoots() -> [URL] {
+        all.filter(isInstalled).map(\.folder) + PictureLoras.folders() + [Bundle.main.bundleURL.appendingPathComponent("PictureAddOns", isDirectory: true)]
+    }
 
     /// The download: every file of the pack, each from its own URL.
     static func entry(for p: ComfyPack) async throws -> CatalogEntry {
@@ -353,16 +337,8 @@ final class ComfyHost {
     func picture(_ pack: ComfyPack, _ ask: ComfyPicture, stop: @MainActor () -> Bool = { false },
                  onStep: @escaping @MainActor (Int, Int) -> Void = { _, _ in },
                  onPreview: @escaping @MainActor (CGImage) -> Void = { _ in }) async throws -> Data {
-        guard ComfyPacks.isInstalled(pack) else {
-            throw DiffusionError("\(pack.name) isn't on this phone any more. Download it again in Create.")
-        }
-        // a language model on the phone and an image model won't both fit
-        await OnDeviceRuntimes.makeRoomForPictures()
-
-        _ = try await ensureRunning()
-        guard let s = server else { throw DiffusionError("The picture engine didn't start.") }
         var size = ComfyPacks.size(ask.size)
-        var startName: String?
+        var startName: String?, files: [String: Data] = [:]
         if let start = ask.start {
             // the picture to change, at a size the model takes, into ComfyUI's input folder
             guard let img = UIImage(data: start), img.size.width > 0, img.size.height > 0 else {
@@ -374,17 +350,47 @@ final class ComfyHost {
             // a model that follows edits looks at the whole picture; the others draw over it
             let png = pack.followsEdits ? img.filling(own) : img.filling(size)
             let name = "chat-\(UUID().uuidString).png"
-            try FileManager.default.createDirectory(at: s.files.input, withIntermediateDirectories: true)
             guard let png else { throw DiffusionError("That picture couldn't be read.") }
-            try png.write(to: s.files.input.appendingPathComponent(name))
+            files[name] = png
             startName = name
         }
-        defer { if let startName { try? FileManager.default.removeItem(at: s.files.input.appendingPathComponent(startName)) } }
-        if stop() { throw CancellationError() }
         let flow = ComfyPacks.workflow(pack, prompt: ask.prompt, width: size.width, height: size.height,
                                        seed: ask.seed ?? Int.random(in: 0..<1_000_000_000), start: startName,
                                        strength: ask.strength, negative: ask.negative, steps: ask.steps, guidance: ask.guidance,
                                        loras: ask.loras)
+        return try await run(flow, with: pack, files: files, stop: stop, onStep: onStep, onPreview: onPreview)
+    }
+
+    /// Part of a picture, redrawn by FLUX.2 klein from what `seen` shows: what the model drew.
+    func redraw(_ part: PictureRedraw, seen: ComfyImage, prompt: String, lora: (file: String, strength: Double)? = nil, seed: Int? = nil,
+                onStep: @escaping @MainActor (Int, Int) -> Void = { _, _ in },
+                onPreview: @escaping @MainActor (CGImage) -> Void = { _ in }) async throws -> Data {
+        guard let klein = ComfyPacks.klein else { throw DiffusionError("The picture engine didn't start.") }
+        let tag = UUID().uuidString
+        let files = await Task.detached(priority: .userInitiated) {
+            ["seen-\(tag).png": ImageCodec.png(seen), "start-\(tag).png": ImageCodec.png(part.start), "mask-\(tag).png": PictureEdit.maskFile(part.mask)]
+        }.value
+        let flow = KleinFlow.prompt(prompt, unet: klein.shards[0].0, width: part.width, height: part.height, seed: seed ?? Int.random(in: 0..<1_000_000_000),
+                                    steps: klein.steps, reference: "seen-\(tag).png", start: "start-\(tag).png", mask: "mask-\(tag).png", lora: lora, saveAs: "chat/\(klein.id)")
+        return try await run(flow, with: klein, files: files, onStep: onStep, onPreview: onPreview)
+    }
+
+    /// Runs a workflow of the app's own on the in-app server and returns the picture it saves.
+    /// `files` are in ComfyUI's input folder while it runs.
+    private func run(_ flow: ComfyPrompt, with pack: ComfyPack, files: [String: Data], stop: @MainActor () -> Bool = { false },
+                     onStep: @escaping @MainActor (Int, Int) -> Void, onPreview: @escaping @MainActor (CGImage) -> Void) async throws -> Data {
+        guard ComfyPacks.isInstalled(pack) else {
+            throw DiffusionError("\(pack.name) isn't on this phone any more. Download it again in Create.")
+        }
+        // a language model on the phone and an image model won't both fit
+        await OnDeviceRuntimes.makeRoomForPictures()
+
+        _ = try await ensureRunning()
+        guard let s = server else { throw DiffusionError("The picture engine didn't start.") }
+        try FileManager.default.createDirectory(at: s.files.input, withIntermediateDirectories: true)
+        defer { for name in files.keys { try? FileManager.default.removeItem(at: s.files.input.appendingPathComponent(name)) } }
+        for (name, data) in files { try data.write(to: s.files.input.appendingPathComponent(name)) }
+        if Task.isCancelled || stop() { throw CancellationError() }
         let id: String
         switch s.enqueue(prompt: flow) {
         case .success(let i): id = i

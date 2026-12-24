@@ -168,7 +168,7 @@ private struct AskBox: View {
 
     /// a mode picked from the + menu shows as a chip in the box
     private var chip: AskMode? { ask.mode != ask.baseMode ? ask.mode : nil }
-    private var prompt: String { ask.mode.prompt ?? ask.placeholder ?? "Ask anything" }
+    private var prompt: String { (chip == nil ? ask.placeholder : nil) ?? ask.mode.prompt ?? ask.placeholder ?? "Ask anything" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {

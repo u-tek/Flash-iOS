@@ -42,6 +42,7 @@ struct PCAgentsView: View {
                 }
             } header: { Text("Installing an agent") }
         }
+        .screenBackground()
         .navigationTitle("Coding agents")
         .sheet(isPresented: $showNew) { NewPCJobView() }
     }
@@ -107,6 +108,7 @@ struct PCJobView: View {
             }
             .onChange(of: job?.output) { _, _ in withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
         }
+        .screenBackground()
         .navigationTitle("Task")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

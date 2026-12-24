@@ -26,6 +26,7 @@ struct ImportChatsView: View {
                 Link("Claude", destination: URL(string: "https://claude.ai/settings/data-privacy-controls")!)
             }
         }
+        .screenBackground()
         .navigationTitle("Import chats")
         .navigationBarTitleDisplayMode(.inline)
         .fileImporter(isPresented: $picking, allowedContentTypes: [.zip, .json], allowsMultipleSelection: false) { r in

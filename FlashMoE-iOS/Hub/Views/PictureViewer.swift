@@ -21,6 +21,7 @@ struct PictureShow: Identifiable {
 struct PictureViewer: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(ConversationStore.self) private var store
+    @Environment(AppRouter.self) private var router
     @State private var pictures: [Attachment]
     @State private var current: UUID?
     @State private var zoomed = false
@@ -63,6 +64,7 @@ struct PictureViewer: View {
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     if let a = picture {
+                        Button("Edit") { dismiss(); router.edit(a) }
                         ShareLink(item: AttachmentStore.url(a))
                         Button { PictureFiles.saveToPhotos(a); saved = a.id } label: {
                             Image(systemName: saved == a.id ? "checkmark" : "square.and.arrow.down")
@@ -137,6 +139,7 @@ extension ConversationStore {
             }
         }
         AttachmentStore.remove(a)
+        PictureSessions.shared.deleted(a.id)
         flush()
     }
 }

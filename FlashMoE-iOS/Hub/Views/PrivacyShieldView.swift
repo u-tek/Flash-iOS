@@ -45,6 +45,7 @@ struct PrivacyShieldView: View {
                 Text("Hidden in the last message")
             } footer: { Text("Photos and PDFs aren’t hidden.") }
         }
+        .screenBackground()
         .navigationTitle("Privacy shield")
         .navigationBarTitleDisplayMode(.inline)
     }
