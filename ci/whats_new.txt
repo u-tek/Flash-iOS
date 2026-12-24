@@ -1,4 +1,10 @@
-Your PC when it's on, your phone when it isn't
+PC and phone, side by side
+• How fast each one writes, in tokens a second, with bars and how many times faster the PC is. In the model picker and in Settings → Computers.
+• The PC measures its model when it starts, and again with every reply. The phone's number comes from your own replies too; "About" means it's still an estimate.
+• Replies from the PC show their speed while they're written and afterwards, like the phone's.
+• Needs the newest PC app.
+
+Your PC when it's on, your phone when it isn't (since 1039)
 • One switch: "Use my PC when it's on". It's at the top of the model picker, and in Settings → Computers.
 • PC on: it answers. PC off, asleep or out of reach: a model on your phone answers in the same chat. When the PC is back, it takes over again by itself.
 • If the PC goes away in the middle of a reply, the phone starts that reply again.

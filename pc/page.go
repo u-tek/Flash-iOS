@@ -58,7 +58,7 @@ func (a *App) state(w http.ResponseWriter, r *http.Request) {
 	}
 	reply(w, map[string]any{
 		"version": version, "link": link, "qr": code, "paired": s.Paired, "seen": ago,
-		"model": s.Model, "ready": a.brain.ready(r.Context()), "problem": problem, "models": list, "downloads": append(a.brain.get.list(), a.comfy.get.list()...),
+		"model": s.Model, "speed": s.Speeds[s.Model], "ready": a.brain.ready(r.Context()), "problem": problem, "models": list, "downloads": append(a.brain.get.list(), a.comfy.get.list()...),
 		"comfy": a.comfy.state(r.Context()), "comfyAt": s.Comfy, "awake": s.Awake, "startup": startsWithComputer(), "firewall": firewallOpen(),
 	})
 }

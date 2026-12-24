@@ -70,6 +70,8 @@ struct PCProvider: ChatProvider {
 
     private func follow(_ id: String, _ out: AsyncThrowingStream<ChatEvent, Error>.Continuation) async throws {
         var had = 0, tries = 0, gone = 0, called = false
+        var last = 0.0, said = Date.distantPast
+        defer { if last > 0 { ModelActivity.post(nil) } }
         while true {
             do {
                 let (bytes, response) = try await plain.session.bytes(for: call("GET", "pc/jobs/\(id)", query: "from=\(had)"))
@@ -77,6 +79,11 @@ struct PCProvider: ChatProvider {
                 for try await line in bytes.lines {
                     guard let e = PCMail.event(line) else { continue }
                     had += 1; tries = 0; gone = 0
+                    if let s = PCMail.speed(line), e == .end || Date().timeIntervalSince(said) > 0.4 {
+                        last = s; said = Date()
+                        out.yield(.speed(s))
+                        ModelActivity.generating(thinking: false, tokens: had, tokensPerSecond: s)
+                    }
                     switch e {
                     case .text(let t): out.yield(.text(t))
                     case .call(let c): called = true; out.yield(.toolCall(c))

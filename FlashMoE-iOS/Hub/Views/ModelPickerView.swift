@@ -50,6 +50,7 @@ struct ModelPickerView: View {
                             title("Your PC")
                             PCSwitch().toggleStyle(InkSwitch()).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text)
                                 .padding(.horizontal, Theme.Space.m).padding(.vertical, Theme.Space.s)
+                            PCSpeeds().padding(.horizontal, Theme.Space.m).padding(.vertical, Theme.Space.s)
                             if pc.use { row(ref, name: ref.model, detail: pcLine) }
                         }
                         let mine = onPhone.flatMap { p in filtered(providers.models(for: p)).map { ModelRef(providerId: p.id, model: $0) } }
@@ -102,6 +103,7 @@ struct ModelPickerView: View {
                 }
             }
             .task { await providers.refreshLocalModels() }
+            .task { await pc.refresh() }
             .task {
                 await DeviceProfile.measureIfNeeded()
                 device = DeviceProfile.current

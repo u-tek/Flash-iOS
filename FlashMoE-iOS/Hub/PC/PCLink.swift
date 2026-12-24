@@ -23,6 +23,8 @@ final class PCLink {
         var base: URL
         var model: String
         var pictures: Bool
+        /// Tokens a second, measured there.
+        var speed: Double?
     }
     /// A reply being written there.
     private struct Waiting: Codable { var chat: UUID; var companion: UUID?; var asked: UUID; var label: String }
@@ -69,7 +71,7 @@ final class PCLink {
 
     private init() {
         if UIDemo.scene == "pc" {
-            box.pc = PC(provider: UUID(), name: "DESKTOP", base: URL(string: "http://100.64.0.1:8799")!, model: "Qwen3.5-9B-Q4_K_M", pictures: true)
+            box.pc = PC(provider: UUID(), name: "DESKTOP", base: URL(string: "http://100.64.0.1:8799")!, model: "Qwen3.5-9B-Q4_K_M", pictures: true, speed: 52)
             answers = true
             return
         }
@@ -107,6 +109,12 @@ final class PCLink {
             picked = newValue.map { $0.providerId == ProviderStore.appleId ? $0.providerId.uuidString : $0.model }
             UserDefaults.standard.set(picked, forKey: "pc.standIn")
         }
+    }
+
+    /// How fast the phone's stand-in runs, and whether that was measured.
+    var phoneSpeed: (perSecond: Double, measured: Bool)? {
+        guard let m = phone, let fit = HubServices.shared.providers.localModels.first(where: { $0.name == m.model })?.fit, let t = fit.tokensPerSecond else { return nil }
+        return (t, fit.measured)
     }
 
     /// What a chat with this model is answered with now.
@@ -160,7 +168,7 @@ final class PCLink {
             var config = ProviderConfig(kind: .openAICompatible, name: h.name.isEmpty ? a.name : h.name, baseURL: a.base.appendingPathComponent("v1").absoluteString, models: [model])
             config.imageInput = [model: false]
             hub.providers.add(config, apiKey: a.key)
-            box = Box(pc: PC(provider: config.id, name: config.name, base: a.base, model: model, pictures: h.pictures))
+            box = Box(pc: PC(provider: config.id, name: config.name, base: a.base, model: model, pictures: h.pictures, speed: h.speed))
             answers = true; thinks = h.ready; heard = Date()
             save()
             use = true
@@ -195,7 +203,7 @@ final class PCLink {
         for c in CompanionStore.shared.shown { if let chat = store.chat(with: c.id) { store.update(chat.id, touch: false) { $0.model = ref } } }
     }
 
-    private struct Hello: Decodable { var name: String, model: String, ready: Bool, pictures: Bool }
+    private struct Hello: Decodable { var name: String, model: String, ready: Bool, pictures: Bool, speed: Double? }
 
     private func hello(_ base: URL, _ key: String, within: TimeInterval = 4) async throws -> Hello {
         var r = URLRequest(url: base.appendingPathComponent("pc/hello"), timeoutInterval: within)
@@ -227,6 +235,7 @@ final class PCLink {
         if answers != true || thinks != h.ready { DiagnosticsCenter.shared.log("pc: answers, model \(h.ready ? "running" : "not running")") }
         answers = true; thinks = h.ready; heard = Date(); problem = nil
         box.pc?.pictures = h.pictures
+        box.pc?.speed = h.speed
         if !h.model.isEmpty, h.model != was.model {
             box.pc?.model = h.model
             let providers = HubServices.shared.providers
@@ -328,6 +337,7 @@ final class PCLink {
         box.waiting[id] = nil
         if stopped { box.photos[id] = nil }
         save()
+        if !stopped { Task { await refresh() } }   // its speed was measured again
     }
 
     // MARK: photos on their way

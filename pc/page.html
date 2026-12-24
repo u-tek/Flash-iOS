@@ -36,7 +36,7 @@ $('v').textContent=s.version;const on=s.seen>=0&&s.seen<600;
 dot('pd',!s.link?'bad':on?'good':'wait');$('ps').textContent=!s.link?'Tailscale is off':on?'Connected':s.paired?'Paired':'Not paired';
 put('pair',[s.link,s.paired,s.firewall],()=>!s.link?[el('a',{href:'https://tailscale.com/download',target:'_blank',rel:'noreferrer',textContent:'Get Tailscale'})]:s.paired?[btn('Unpair',()=>act('unpair'))]:[el('img',{src:s.qr,alt:'Pairing code'}),btn('Copy link',()=>navigator.clipboard.writeText(s.link),1),...(s.firewall===false?[btn('Allow in Windows Firewall',()=>act('firewall'))]:[])]);
 const pick=s.models.find(m=>m.id===s.model),loading=s.downloads.filter(d=>!d.problem).map(d=>d.name);
-dot('md',s.problem?'bad':s.ready?'good':'wait');$('ms').textContent=s.problem||(s.ready?'Ready':pick&&pick.here?'Starting':'None');
+dot('md',s.problem?'bad':s.ready?'good':'wait');$('ms').textContent=s.problem||(s.ready?(s.speed?(s.speed<10?s.speed.toFixed(1):Math.round(s.speed))+' tok/s':'Ready'):pick&&pick.here?'Starting':'None');
 put('models',[s.model,s.models,loading],()=>s.models.map(m=>{const t=el('span',{className:'grow'},m.name,el('div',{className:'soft',textContent:[m.note,m.gb&&gb(m.gb)].filter(Boolean).join(' · ')}));
 if(!m.here)return el('div',{className:'row'},t,loading.includes(m.name)?el('span',{className:'soft',textContent:'Downloading'}):btn('Download',()=>act('add',{value:m.file})));
 const r=el('input',{type:'radio',name:'m',checked:m.id===s.model,onchange:()=>act('use',{value:m.id})}),l=el('label',{className:'row grow'},r,t);return el('div',{className:'row'},l,...(m.file?[btn('Delete',()=>confirm('Delete '+m.name+'?')&&act('remove',{value:m.file}))]:[]))}));

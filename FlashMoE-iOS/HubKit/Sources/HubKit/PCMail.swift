@@ -105,7 +105,12 @@ public enum PCMail {
         if let e = v.error { return .failed(e) }
         return v.end == true ? .end : .text(v.text ?? "")
     }
-    private struct Raw: Decodable { var text: String?, error: String?, end: Bool?, call: [String: String]? }
+    /// How fast it's writing, in tokens a second, when a line says so.
+    public static func speed(_ line: String) -> Double? {
+        guard line.hasPrefix("data:"), line.contains(#""speed""#), let v = try? JSONDecoder().decode(Raw.self, from: Data(line.dropFirst(5).utf8)), let s = v.speed, s > 0 else { return nil }
+        return s
+    }
+    private struct Raw: Decodable { var text: String?, error: String?, end: Bool?, call: [String: String]?, speed: Double? }
 
     /// The chat with a reply that came while the app was closed, or nil when the user has gone on
     /// since. What had come through of it before gives way.

@@ -269,9 +269,10 @@ func (s *Jobs) run(ctx context.Context, q Request, j *Job) {
 	defer j.cancel()
 	defer j.finish()
 	var text strings.Builder
-	calls, err := s.app.brain.stream(ctx, Ask{Messages: q.Messages, Tools: q.Tools, MaxTokens: q.MaxTokens, Lively: q.Lively}, func(t string) {
+	speed := 0.0
+	calls, err := s.app.brain.stream(ctx, Ask{Messages: q.Messages, Tools: q.Tools, MaxTokens: q.MaxTokens, Lively: q.Lively, Speed: &speed}, func(t string) {
 		text.WriteString(t)
-		j.add(map[string]any{"text": t})
+		j.add(map[string]any{"text": t, "speed": speed})
 	})
 	if ctx.Err() == context.Canceled {
 		return
@@ -285,7 +286,7 @@ func (s *Jobs) run(ctx context.Context, q Request, j *Job) {
 	for _, c := range calls {
 		j.add(map[string]any{"call": c})
 	}
-	j.add(map[string]any{"end": true})
+	j.add(map[string]any{"end": true, "speed": speed})
 	if len(calls) > 0 {
 		return // the tools are on the phone, which goes on from here
 	}

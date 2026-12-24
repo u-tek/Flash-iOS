@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
+	"math"
 	"net"
 	"net/http"
 	"os"
@@ -299,6 +301,7 @@ func (b *Brain) launch(ctx context.Context, file string) error {
 			b.mu.Lock()
 			b.base = "http://" + at + "/v1"
 			b.mu.Unlock()
+			go b.measure(ctx, "own:"+file, "http://"+at)
 			return nil
 		}
 	}
@@ -434,6 +437,56 @@ func (b *Brain) add(what string) error {
 	return nil
 }
 
+// MARK: how fast it is
+
+// timed keeps a model's speed. The newest reply counts for two fifths, as on the phone.
+func (b *Brain) timed(id string, speed float64) {
+	if speed < 0.2 || speed > 10000 {
+		return
+	}
+	b.app.change(func(s *Settings) {
+		all := maps.Clone(s.Speeds) // others may be reading the old one
+		if all == nil {
+			all = map[string]float64{}
+		}
+		if was := all[id]; was > 0 {
+			speed = was*0.6 + speed*0.4
+		}
+		all[id] = math.Round(speed*10) / 10
+		s.Speeds = all
+	})
+}
+
+// measure has a model that's new here write a few words, so its speed is known before the first reply.
+func (b *Brain) measure(ctx context.Context, id, at string) {
+	if b.app.settings().Speeds[id] > 0 {
+		return
+	}
+	b.busy.RLock()
+	defer b.busy.RUnlock()
+	c, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	r, err := http.NewRequestWithContext(c, http.MethodPost, at+"/completion", strings.NewReader(`{"prompt":"The lighthouse keeper looked out over the sea and","n_predict":48,"ignore_eos":true,"cache_prompt":false}`))
+	if err != nil {
+		return
+	}
+	r.Header.Set("Content-Type", "application/json")
+	resp, err := b.http.Do(r)
+	if err != nil {
+		return
+	}
+	defer resp.Body.Close()
+	var got struct{ Timings timings }
+	if json.NewDecoder(resp.Body).Decode(&got) == nil {
+		b.timed(id, got.Timings.PerSecond)
+	}
+}
+
+type timings struct {
+	PerSecond float64 `json:"predicted_per_second"`
+	Tokens    int     `json:"predicted_n"`
+}
+
 // MARK: asking
 
 type Ask struct {
@@ -441,6 +494,7 @@ type Ask struct {
 	Tools     json.RawMessage
 	MaxTokens int
 	Lively    bool
+	Speed     *float64 // how fast it's going, kept up to date while the reply is written
 }
 
 // stream gives the reply piece by piece, without the model's thinking, and returns its tool calls.
@@ -487,6 +541,7 @@ func (b *Brain) stream(ctx context.Context, q Ask, emit func(string)) ([]map[str
 	calls := map[int]*call{}
 	var order []int
 	quiet := &thinking{emit: emit}
+	id, pieces, first, speed := b.app.settings().Model, 0, time.Time{}, 0.0
 	lines := bufio.NewScanner(resp.Body)
 	lines.Buffer(nil, 8<<20)
 	for lines.Scan() {
@@ -498,10 +553,13 @@ func (b *Brain) stream(ctx context.Context, q Ask, emit func(string)) ([]map[str
 			Choices []struct {
 				Delta struct {
 					Content string `json:"content"`
+					Thought string `json:"reasoning_content"` // llama.cpp and LM Studio
+					Think   string `json:"reasoning"`         // Ollama
 					Calls   []call `json:"tool_calls"`
 				} `json:"delta"`
 			} `json:"choices"`
-			Error json.RawMessage `json:"error"`
+			Error   json.RawMessage `json:"error"`
+			Timings timings         `json:"timings"`
 		}
 		if json.Unmarshal([]byte(strings.TrimSpace(data)), &ev) != nil {
 			continue
@@ -510,7 +568,20 @@ func (b *Brain) stream(ctx context.Context, q Ask, emit func(string)) ([]map[str
 			log.Print("model: ", string(ev.Error))
 			return nil, errors.New("The model on your computer couldn't answer.")
 		}
+		if ev.Timings.Tokens >= 8 { // llama.cpp says it itself, with the last piece
+			speed, pieces = ev.Timings.PerSecond, max(pieces, ev.Timings.Tokens)
+		}
 		for _, c := range ev.Choices {
+			if c.Delta.Content+c.Delta.Thought+c.Delta.Think != "" || len(c.Delta.Calls) > 0 { // one token each
+				if pieces++; pieces == 1 {
+					first = time.Now()
+				} else if pieces >= 8 && ev.Timings.Tokens == 0 {
+					speed = float64(pieces-1) / max(0.001, time.Since(first).Seconds())
+				}
+			}
+			if q.Speed != nil {
+				*q.Speed = math.Round(speed*10) / 10
+			}
 			quiet.add(c.Delta.Content)
 			for _, t := range c.Delta.Calls {
 				have := calls[t.Index]
@@ -526,6 +597,12 @@ func (b *Brain) stream(ctx context.Context, q Ask, emit func(string)) ([]map[str
 		}
 	}
 	quiet.end()
+	if q.Speed != nil {
+		*q.Speed = math.Round(speed*10) / 10
+	}
+	if pieces >= 16 && ctx.Err() == nil {
+		b.timed(id, speed)
+	}
 	if err := lines.Err(); err != nil {
 		return nil, errors.New("The model on your computer stopped answering.")
 	}

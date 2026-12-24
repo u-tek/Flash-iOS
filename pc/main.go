@@ -40,6 +40,8 @@ type Settings struct {
 	Comfy  string `json:"comfy"` // where ComfyUI answers, when it isn't found by itself
 	Awake  bool   `json:"awake"`
 	Paired bool   `json:"paired"`
+	// how fast each model writes here, in tokens a second
+	Speeds map[string]float64 `json:"speeds,omitempty"`
 }
 
 type App struct {
@@ -178,7 +180,7 @@ func (a *App) handler() http.Handler {
 
 func (a *App) hello(w http.ResponseWriter, r *http.Request) {
 	name, _ := os.Hostname()
-	reply(w, map[string]any{"name": name, "version": version, "model": a.brain.name(), "ready": a.brain.ready(r.Context()), "pictures": a.comfy.canDraw(r.Context())})
+	reply(w, map[string]any{"name": name, "version": version, "model": a.brain.name(), "ready": a.brain.ready(r.Context()), "speed": a.settings().Speeds[a.settings().Model], "pictures": a.comfy.canDraw(r.Context())})
 }
 
 func reply(w http.ResponseWriter, v any) {

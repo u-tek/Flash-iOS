@@ -33,6 +33,10 @@ final class PCMailTests: XCTestCase {
         XCTAssertEqual(PCMail.event(#"data: {"error":"no"}"#), .failed("no"))
         XCTAssertEqual(PCMail.event(#"data: {"call":{"id":"a","name":"f","arguments":"{}"}}"#), .call(ToolCall(id: "a", name: "f", argumentsJSON: "{}")))
         XCTAssertNil(PCMail.event(": here"))
+        XCTAssertEqual(PCMail.event(#"data: {"speed":51.3,"text":"hey"}"#), .text("hey"))
+        XCTAssertEqual(PCMail.speed(#"data: {"speed":51.3,"text":"hey"}"#), 51.3)
+        XCTAssertNil(PCMail.speed(#"data: {"speed":0,"text":"hey"}"#))
+        XCTAssertNil(PCMail.speed(#"data: {"text":"the \"speed\" of it"}"#))
         let d = try JSONDecoder().decode(PCMail.Delivery.self, from: Data(#"  {"items":[{"seq":1798087597196,"kind":"photo","job":"j","picture":"aGk=","at":3}]}"#.utf8))
         XCTAssertEqual(d.items[0].picture, Data("hi".utf8))
     }
