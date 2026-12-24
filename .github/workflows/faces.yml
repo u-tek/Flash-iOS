@@ -44,8 +44,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        how: [face, late, blind, whole, other]
-        scene: [cafe, side, far]
+        how: [small, big]
+        scene: [mara-kitchen, mara-mirror, mara-forest, theo-cafe, theo-beach, theo-desk]
     steps:
       - uses: actions/checkout@v4
       - run: eval "$GET"
@@ -54,23 +54,25 @@ jobs:
           SCENE: ${{ matrix.scene }}
         run: |
           set -e
-          gh release download ci-images --repo ${{ github.repository }} -p same-mara.png
+          who=${SCENE%-*}; at=${SCENE#*-}
+          gh release download ci-images --repo ${{ github.repository }} -p same-$who.png
           sudo apt-get install -y -q imagemagick > /dev/null 2>&1 || true
-          convert same-mara.png -crop 360x360+76+10 +repage -resize 256x256 face.png
-          her="a 29 year old woman with short curly dark brown hair, light freckles, brown eyes and small gold hoop earrings"
-          case $SCENE in
-            cafe) w="Candid phone photo, natural skin, $her, sitting outside a cafe at dusk in a dark green wool coat with a cup of coffee, looking at the camera, street lights behind her";;
-            side) w="Candid phone photo, natural skin, side profile view of $her, walking through a street market in a yellow raincoat, laughing, looking away from the camera";;
-            far) w="Candid phone photo, natural skin, full body view of $her, standing barefoot on a beach a few metres away in jeans and a white jumper, waves behind her";;
+          side=256; if [ "$HOW" = big ]; then side=384; fi
+          convert same-$who.png -crop 400x400+56+0 +repage -resize ${side}x${side} face.png
+          case $who in
+            mara) them="a 29 year old woman with short curly dark brown hair, light freckles, brown eyes and small gold hoop earrings";;
+            theo) them="a 34 year old man with short black hair, a short beard, dark eyes and round glasses";;
           esac
-          x=()
-          case $HOW in
-            late) x=(--dgl-arg late=true);;
-            blind) x=(--dgl-arg see=false);;
-            whole) convert same-mara.png -resize 224x280\! -gravity center -extent 224x288 face.png;;
-            other) x=(--dgl-arg see=false --dgl-arg anchor=text_start --dgl-arg 'lora_paths=["m/loras/edit2.safetensors","m/loras/quick.safetensors"]');;
+          case $at in
+            kitchen) w="Candid phone photo, natural skin, $them, cooking pasta in a small kitchen in a red t-shirt and an apron, laughing";;
+            mirror) w="Mirror selfie, phone in hand, natural skin, $them, in a hallway in a long beige coat and a scarf";;
+            forest) w="Candid phone photo, natural skin, $them, on a forest path in a blue rain jacket with a backpack, morning light";;
+            cafe) w="Candid phone photo taken from across the table, natural skin, $them, in a cafe in a dark green jumper with a cup of coffee, smiling";;
+            beach) w="Full length photo, natural skin, $them, walking on a windy beach in a white shirt and rolled up trousers";;
+            desk) w="Candid phone photo, natural skin, $them, at a desk with architecture models in a navy jumper, evening light, tired";;
           esac
-          b=$(find sd -type f -name sd-cli | head -1); chmod +x "$b"; export LD_LIBRARY_PATH=$(dirname "$b"); t=$(date +%s); n=same2-$SCENE-$HOW
+          x=(--dgl-arg see=false --dgl-arg anchor=text_start --dgl-arg width=768 --dgl-arg height=960 --dgl-arg 'lora_paths=["m/loras/edit2.safetensors","m/loras/quick.safetensors"]')
+          b=$(find sd -type f -name sd-cli | head -1); chmod +x "$b"; export LD_LIBRARY_PATH=$(dirname "$b"); t=$(date +%s); n=same3-$SCENE-$HOW
           "$b" -M dgl --script same.dgl --dgl-arg "prompt=$w" --dgl-arg "output_path=$n.png" "${x[@]}" > log 2>&1 || { tail -40 log; exit 1; }
           grep -iE "warn|lora" log | tail -8; echo "CHECK $n $(( $(date +%s) - t )) s"
           gh release upload ci-images "$n.png" --clobber --repo ${{ github.repository }}
