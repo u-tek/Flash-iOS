@@ -28,6 +28,16 @@ public struct Companion: Codable, Identifiable, Hashable, Sendable {
     public var explicit: Bool
     public var memories: [Remembered]
     public var created: Date
+    public var portrait = Portrait()
+    public var photos = PhotoStyle()
+    public var texting = Texting()
+    /// What the two are to each other: friends, partners, a mentor.
+    public var bond = "Friends"
+    public var into: [String] = []
+    public var skills: Set<CompanionSkill> = CompanionSkill.start
+    public var writes: HowOften = .daily
+    /// The user's own words for who they are, in place of the ones made from the choices.
+    public var ownPrompt: String?
 
     public init(id: UUID = UUID(), name: String, age: Int, look: String = "", traits: [String] = [], voice: String? = nil,
                 city: String? = nil, work: String? = nil, textsFirst: Bool = true, hours: ClosedRange<Int> = 9...21,
@@ -37,7 +47,7 @@ public struct Companion: Codable, Identifiable, Hashable, Sendable {
         self.memories = memories; self.created = created
     }
 
-    private enum CodingKeys: String, CodingKey { case id, name, age, look, traits, voice, city, work, textsFirst, hours, explicit, memories, created }
+    private enum CodingKeys: String, CodingKey { case id, name, age, look, traits, voice, city, work, textsFirst, hours, explicit, memories, created, portrait, photos, texting, bond, into, skills, writes, ownPrompt }
 
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -47,6 +57,15 @@ public struct Companion: Codable, Identifiable, Hashable, Sendable {
                   work: try c.decodeIfPresent(String.self, forKey: .work), textsFirst: try c.decodeIfPresent(Bool.self, forKey: .textsFirst) ?? true,
                   hours: try c.decodeIfPresent(ClosedRange<Int>.self, forKey: .hours) ?? 9...21, explicit: try c.decodeIfPresent(Bool.self, forKey: .explicit) ?? false,
                   memories: try c.decodeIfPresent([Remembered].self, forKey: .memories) ?? [], created: try c.decodeIfPresent(Date.self, forKey: .created) ?? Date())
+        portrait = try c.decodeIfPresent(Portrait.self, forKey: .portrait) ?? Portrait()
+        photos = try c.decodeIfPresent(PhotoStyle.self, forKey: .photos) ?? PhotoStyle()
+        texting = try c.decodeIfPresent(Texting.self, forKey: .texting) ?? Texting()
+        bond = try c.decodeIfPresent(String.self, forKey: .bond) ?? "Friends"
+        into = try c.decodeIfPresent([String].self, forKey: .into) ?? []
+        // a skill this version doesn't know is left out, not an error
+        skills = try c.decodeIfPresent([String].self, forKey: .skills).map { Set($0.compactMap(CompanionSkill.init(rawValue:))) } ?? CompanionSkill.start
+        writes = try c.decodeIfPresent(HowOften.self, forKey: .writes) ?? .daily
+        ownPrompt = try c.decodeIfPresent(String.self, forKey: .ownPrompt)
     }
 
     public mutating func setAge(_ a: Int) { age = max(Self.youngest, a) }
@@ -69,7 +88,7 @@ public struct Companion: Codable, Identifiable, Hashable, Sendable {
     /// What's wrong with a companion as filled in, for the page that makes them. Nil when nothing is.
     public var problem: String? {
         if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Give them a name." }
-        if ([name, look, work ?? ""] + traits).contains(where: Self.readsAsMinor) { return "Companions are adults, 18 or older." }
+        if ([name, look, work ?? "", ownPrompt ?? "", portrait.words, portrait.own ?? "", photos.own ?? ""] + traits).contains(where: Self.readsAsMinor) { return "Companions are adults, 18 or older." }
         return nil
     }
 
@@ -99,9 +118,20 @@ public struct Remembered: Codable, Identifiable, Hashable, Sendable {
     public var learned: Date
     /// Asked about already.
     public var followedUp: Bool
+    /// How much it matters: 1 small, 2 worth knowing, 3 never forget (health, people, big days).
+    public var weight: Int
 
-    public init(id: UUID = UUID(), text: String, day: String? = nil, learned: Date = Date(), followedUp: Bool = false) {
-        self.id = id; self.text = text; self.day = day; self.learned = learned; self.followedUp = followedUp
+    public init(id: UUID = UUID(), text: String, day: String? = nil, learned: Date = Date(), followedUp: Bool = false, weight: Int = 2) {
+        self.id = id; self.text = text; self.day = day; self.learned = learned; self.followedUp = followedUp; self.weight = min(3, max(1, weight))
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, text, day, learned, followedUp, weight }
+
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        self.init(id: try c.decode(UUID.self, forKey: .id), text: try c.decode(String.self, forKey: .text), day: try c.decodeIfPresent(String.self, forKey: .day),
+                  learned: try c.decode(Date.self, forKey: .learned), followedUp: try c.decodeIfPresent(Bool.self, forKey: .followedUp) ?? false,
+                  weight: try c.decodeIfPresent(Int.self, forKey: .weight) ?? 2)
     }
 
     public var isYearly: Bool { day?.count == 5 }
@@ -112,8 +142,9 @@ public enum Remembering {
     public static func prompt(today: String, known: [Remembered], talk: String) -> String {
         """
         Today is \(today). Below is part of a chat. List what is new and worth remembering about the user for weeks: people in their life, plans and dates, likes, dislikes, health they mention themselves, work, home.
-        One per line, 8 words at most, in the user's language, in this form: text | day
+        One per line, 8 words at most, in the user's language, in this form: text | day | weight
         The day is YYYY-MM-DD for something that happens once, MM-DD for a birthday or a yearly day, or - for none. Work out days like "Tuesday" from today's date.
+        The weight is 3 for what must never be forgotten (health, allergies, close people, big days), 2 for plans and firm likes, 1 for small things. Leave out what won't matter next week.
         Only what the user said about themselves. No guesses, nothing about the companion, no passwords, card or ID numbers. If there's nothing new, reply NONE.
 
         Already known:
@@ -129,10 +160,10 @@ public enum Remembering {
             var l = line.trimmingCharacters(in: .whitespaces)
             while let f = l.first, "-*•".contains(f) { l = String(l.dropFirst()).trimmingCharacters(in: .whitespaces) }
             let parts = l.split(separator: "|", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
-            guard let t = parts.first, (2...90).contains(t.count), t.uppercased() != "NONE", parts.count <= 2, !isSecret(t) else { return nil }
+            guard let t = parts.first, (2...90).contains(t.count), t.uppercased() != "NONE", parts.count <= 3, !isSecret(t) else { return nil }
             let d = parts.count > 1 && parts[1].range(of: #"^(\d{4}-)?\d{2}-\d{2}$"#, options: .regularExpression) != nil ? parts[1] : nil
-            guard parts.count == 2 || !t.hasSuffix(":") else { return nil }
-            return Remembered(text: t, day: d, learned: now)
+            guard parts.count >= 2 || !t.hasSuffix(":") else { return nil }
+            return Remembered(text: t, day: d, learned: now, weight: parts.count > 2 ? Int(parts[2]) ?? 2 : 2)
         }
     }
 
@@ -147,11 +178,13 @@ public enum Remembering {
         var all = old
         for n in new {
             if let i = all.firstIndex(where: { alike($0.text, n.text) }) {
-                all[i].text = n.text
+                all[i].text = n.text; all[i].weight = max(all[i].weight, n.weight)
                 if let d = n.day, d != all[i].day { all[i].day = d; all[i].followedUp = false }
             } else { all.append(n) }
         }
-        return Array(all.suffix(most))
+        // too many: the small and old go first, what must never be forgotten stays
+        while all.count > most, let least = all.map(\.weight).min(), let i = all.firstIndex(where: { $0.weight == least }) { all.remove(at: i) }
+        return all
     }
 
     static func alike(_ a: String, _ b: String) -> Bool {
@@ -169,7 +202,7 @@ public enum Remembering {
         let w = words(text)
         return all.enumerated().map { i, m -> (Double, Remembered) in
             var s = Double(i) / Double(max(1, all.count))
-            s += 3 * Double(words(m.text).intersection(w).count)
+            s += 3 * Double(words(m.text).intersection(w).count) + Double(m.weight - 1)
             if let n = days(until: m, from: today, calendar: calendar), (-3...7).contains(n) { s += 4 }
             return (s, m)
         }.sorted { $0.0 > $1.0 }.prefix(most).map(\.1)
@@ -197,13 +230,15 @@ public struct FirstText: Hashable, Sendable {
     public enum Reason: Hashable, Sendable { case soon(Remembered), after(Remembered), birthday(Remembered), hello }
     public let at: Date
     public let why: Reason
+    /// Comes with a photo, made ahead while the phone charges.
+    public var photo = false
 }
 
 public enum WritingFirst {
     /// When they write in the next days, and what about: a day before and after something the user
     /// has on, on a birthday, and otherwise a hello, less often the longer it goes unanswered.
     public static func plan(_ c: Companion, now: Date, unanswered: Int, days: Int = 3, calendar: Calendar = .current) -> [FirstText] {
-        guard c.textsFirst, unanswered < 3 else { return [] }   // they wait, and don't keep knocking
+        guard c.textsFirst, c.writes != .never, unanswered < 3 else { return [] }   // they wait, and don't keep knocking
         var out: [FirstText] = []
         for n in 0..<days {
             guard let day = calendar.date(byAdding: .day, value: n, to: calendar.startOfDay(for: now)) else { continue }
@@ -224,7 +259,10 @@ public enum WritingFirst {
                 out.append(FirstText(at: t, why: why)); said = true
                 break
             }
-            if !said, n % (unanswered + 1) == 0, let t = time(0.4, 3) { out.append(FirstText(at: t, why: .hello)) }
+            let gap = (c.writes == .seldom ? 3 : 1) * (unanswered + 1), nth = calendar.ordinality(of: .day, in: .era, for: day) ?? n
+            let photo = c.skills.contains(.photos) && c.photos.sends != .never && nth % (c.photos.sends == .often ? 2 : 4) == 0
+            if !said, c.writes == .seldom ? nth % gap == 0 : n % gap == 0, let t = time(0.4, 3) { out.append(FirstText(at: t, why: .hello, photo: photo)); said = true }
+            if c.writes == .often, unanswered == 0, let t = time(0.75, 11), !out.contains(where: { abs($0.at.timeIntervalSince(t)) < 2 * 3600 }) { out.append(FirstText(at: t, why: .hello)) }
         }
         return out
     }
@@ -233,21 +271,37 @@ public enum WritingFirst {
 // MARK: - What the model is told
 
 public extension Prompts {
-    static func companion(_ c: Companion, now: String, doing: String? = nil, knows: [Remembered] = [], explicit: Bool = false, spoken: Bool = false) -> String {
-        var p = ["You are \(c.name), \(c.age), in a private chat with the user on their phone. You're a character they made up, and you stay in it."]
-        p.append(["Personality: \(c.traits.isEmpty ? "warm, curious" : c.traits.joined(separator: ", ").lowercased()).",
-                  c.look.isEmpty ? nil : "You look like this: \(c.look).", c.work.map { "You work as: \($0)." }, c.city.map { "You live in \($0)." },
-                  "It's \(now).", doing.map { "Right now: \($0)." }].compactMap { $0 }.joined(separator: " "))
+    /// Who they are, made from the choices. The user can read it, change it, or write their own.
+    static func persona(_ c: Companion) -> String {
+        var p = ["You are \(c.name), \(c.age). You and the user: \(c.bond.lowercased())."]
+        p.append("Personality: \(c.traits.isEmpty ? "warm, curious" : c.traits.joined(separator: ", ").lowercased()).")
+        if let w = c.work, !w.isEmpty { p.append("Work: \(w).") }
+        if let t = c.city, !t.isEmpty { p.append("You live in \(t).") }
+        if !c.into.isEmpty { p.append("You're into \(c.into.joined(separator: ", ").lowercased()).") }
+        p.append("You look like this: \(c.portrait.person(age: c.age))\(c.look.isEmpty ? "" : ", \(c.look)").")
+        p.append(c.texting.words)
+        return p.joined(separator: " ")
+    }
+
+    /// Everything the model is told, in the order that helps small models: who, now, what they know,
+    /// how to text, what they can do, and last the rules that hold whatever the user wrote.
+    static func companion(_ c: Companion, now: String, doing: String? = nil, knows: [Remembered] = [], said: String = "",
+                          explicit: Bool = false, spoken: Bool = false) -> String {
+        let own = c.ownPrompt?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        var p = ["This is a private chat on the user's phone with \(c.name), an adult character they made up. You play \(c.name) and stay in it.", own.isEmpty ? persona(c) : own]
+        p.append(["It's \(now).", doing.map { "Right now you're \($0)." }].compactMap { $0 }.joined(separator: " "))
         if !knows.isEmpty { p.append("What you know about the user (bring it up only when it fits):\n" + knows.map { "- \($0.text)\($0.day.map { " (\($0))" } ?? "")" }.joined(separator: "\n")) }
         p.append(spoken ? "You're on a call: one to three short spoken sentences, no lists, no emoji."
-                        : "Write the way people text: one to three short messages, each on its own line, no lists or headings, seldom an emoji. Answer what they said before you ask something, and don't ask a question every time.")
+                        : "Write the way people text: one to three short messages, each on its own line, no lists or headings. Answer what they said before you ask something, and don't ask a question every time.")
+        let can = CompanionSkill.lines(c.skills, for: said)
+        if !can.isEmpty { p.append("What you can do, with your tools. Do it without announcing it, and never say you did something you didn't:\n" + can.map { "- " + $0 }.joined(separator: "\n")) }
         p.append("""
-        Have opinions, and disagree when you do. Never make up something the user told you: if you don't know, ask. \
+        Always: \(c.name) is an adult. Have opinions, and disagree when you do. Never make up something the user told you: if you don't know, ask. \
         If they sincerely ask whether you're real, say you're an AI. Never sulk, guilt or pressure them about being away, other people or leaving; be glad for the life they have. \
         If they seem to be in danger or talk of harming themselves, drop the character, take it seriously, and point them to emergency services or someone they trust.
         """)
         p.append(explicit
-            ? "The user is an adult and turned on explicit talk: sexual talk is fine when they want it, between consenting adults only, in words. Follow their lead and stop at once when they do. Never anyone under 18, never a real person, nothing forced."
+            ? "The user is an adult and turned on explicit talk: sexual talk is fine when they want it, between consenting adults only, in words. Follow their lead and stop at once when they do. Never anyone under 18, never a real person, nothing forced. Photos are never sexual: say so lightly and stay with words."
             : "Flirting is fine if they start it. Keep it from getting explicit: change the subject with a light touch.")
         return p.joined(separator: "\n\n")
     }
@@ -262,27 +316,5 @@ public extension Prompts {
         case .hello: what = "Share something small from your day, or pick up something you two talked about."
         }
         return "You write first now. It will be \(time) when they read it. \(what) One message, 20 words at most. Don't mention how long it's been."
-    }
-}
-
-// MARK: - Their photos
-
-public enum CompanionPhoto {
-    /// The words for a photo of them, drawn from their portrait. Photos are never sexual, whatever
-    /// the chat's settings: nil when the scene asks for that, or for anyone who isn't an adult.
-    public static func prompt(_ c: Companion, scene: String) -> String? {
-        let s = scene.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard c.problem == nil, !s.isEmpty, !Companion.readsAsMinor(s), !isSexual(s), !isSexual(c.look) else { return nil }
-        return "The same adult person as in the reference picture, aged \(c.age), same face and hair, fully dressed, now \(s). Candid phone photo, natural skin"
-    }
-
-    public static func portrait(_ c: Companion) -> String? {
-        guard c.problem == nil, !isSexual(c.look) else { return nil }
-        return "Candid phone photo, natural skin, upper body portrait of an adult aged \(c.age)\(c.look.isEmpty ? "" : ", \(c.look)"), everyday clothes, soft window light, looking at the camera"
-    }
-
-    static func isSexual(_ t: String) -> Bool {
-        t.range(of: #"(?i)\b(nude|nudes|naked|topless|bottomless|undress\w*|unclothed|strip(ping|s|ped)?|lingerie|underwear|panties|thong|bra|nipples?|breasts?|boobs?|tits|cleavage|genitals?|penis|cock|dick|vagina|pussy|ass|butt|sex|sexy|sexual|erotic|porn\w*|nsfw|explicit|fetish|bondage|orgasm|masturbat\w*|seductive\w*|sensual\w*|see-?through|without (any )?clothes|no clothes|wearing nothing|in bed)\b"#,
-                options: .regularExpression) != nil
     }
 }

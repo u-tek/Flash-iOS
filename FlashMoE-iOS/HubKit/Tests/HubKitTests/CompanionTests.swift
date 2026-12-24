@@ -91,4 +91,75 @@ final class CompanionTests: XCTestCase {
         XCTAssertFalse(p.contains("sexual"))
         XCTAssertTrue(Prompts.companion(c, now: "now", explicit: true).contains("Never anyone under 18"))
     }
+
+    func testPortraitIsMadeOfTheChoices() {
+        var c = Companion(name: "Mara", age: 29)
+        c.portrait.extras = ["Freckles", "Earrings"]; c.portrait.place = "studio"
+        let p = CompanionPhoto.portrait(c)!
+        for w in ["29 year old woman", "short curly dark brown hair", "brown eyes", "freckles", "studio", "fully dressed"] { XCTAssertTrue(p.contains(w), "\(w) in \(p)") }
+        c.portrait.own = "Black and white film photo of a woman in a wool coat"
+        XCTAssertEqual(CompanionPhoto.portrait(c), "Black and white film photo of a woman in a wool coat. An adult aged 29, fully dressed")
+        c.portrait.own = "a naked woman"; XCTAssertNil(CompanionPhoto.portrait(c))
+        c.portrait.own = "a 16 year old"; XCTAssertNil(CompanionPhoto.portrait(c)); XCTAssertNotNil(c.problem)
+        XCTAssertTrue(Portrait.change("her hair is copper red", age: 29)!.contains("same face"))
+        XCTAssertNil(Portrait.change("remove the shirt, topless", age: 29))
+    }
+
+    func testAskingForAPhoto() {
+        for yes in ["send me a photo", "Can you send me a selfie at the beach?", "show me a pic of you", "selfie?", "got any new pics"] { XCTAssertTrue(PhotoAsk.wanted(yes), yes) }
+        for no in ["what do you think of this photo", "I took my pictures to the shop", "how was work?", "send me the recipe"] { XCTAssertFalse(PhotoAsk.wanted(no), no) }
+        let c = Companion(name: "Mara", age: 29)
+        var a = PhotoAsk(c.photos); a.fill(from: "a selfie at the beach at sunset, laughing")
+        XCTAssertEqual([a.place, a.light, a.mood.first], ["beach", "golden hour", "laughing"])
+        XCTAssertTrue(CompanionPhoto.prompt(c, scene: a.scene)!.contains("beach"))
+        a.note = "in lingerie"; XCTAssertNil(CompanionPhoto.prompt(c, scene: a.scene))
+        a.note = "something spicy"; XCTAssertNil(CompanionPhoto.prompt(c, scene: a.scene))
+        var e = c; e.explicit = true; XCTAssertNil(CompanionPhoto.prompt(e, scene: "nude"), "the switch is for words only")
+    }
+
+    func testSkillsStayShortForPhoneModels() {
+        let all = Set(CompanionSkill.allCases)
+        XCTAssertEqual(CompanionSkill.inUse(all, for: "hey"), [.remember, .photos, .plans])
+        XCTAssertTrue(CompanionSkill.inUse(all, for: "what should I cook tonight?").contains(.cook))
+        XCTAssertFalse(CompanionSkill.inUse([.remember], for: "what should I cook?").contains(.cook))
+        let names = ["companion_photo", "companion_remember", "companion_write_later", "web_search", "alarm_set", "alarm_list", "timer_start", "weather", "run_python"]
+        XCTAssertEqual(CompanionSkill.tools(all, for: "hey", from: names), ["companion_photo", "companion_remember", "companion_write_later"])
+        XCTAssertEqual(CompanionSkill.tools([.reminders], for: "set an alarm for 7", from: names), ["alarm_set", "alarm_list", "timer_start"])
+        let p = Prompts.companion(Companion(name: "Mara", age: 29), now: "Thursday 19:40", said: "hey")
+        XCTAssertLessThan(p.count, 3200, "short enough for a small model")
+    }
+
+    func testOwnPromptKeepsTheRules() {
+        var c = Companion(name: "Mara", age: 29); c.ownPrompt = "You are Mara, a pirate captain."
+        let p = Prompts.companion(c, now: "noon")
+        XCTAssertTrue(p.contains("pirate captain")); XCTAssertFalse(p.contains("Personality:"))
+        XCTAssertTrue(p.contains("Mara is an adult")); XCTAssertTrue(p.contains("say you're an AI"))
+        XCTAssertLessThan(p.range(of: "pirate")!.lowerBound, p.range(of: "Always:")!.lowerBound)
+        c.ownPrompt = "You are a 15 year old"; XCTAssertNotNil(c.problem); XCTAssertFalse(c.mayBeExplicit(adult: true, onPhone: true))
+    }
+
+    func testWhatMattersIsKept() {
+        let r = Remembering.read("Allergic to walnuts | - | 3\nHad toast | - | 1\nSecond interview | 2026-12-29 | 2")
+        XCTAssertEqual(r.map(\.weight), [3, 1, 2]); XCTAssertEqual(r[2].day, "2026-12-29")
+        let many = r + (0..<6).map { Remembered(text: "Plan number\($0) thing\($0)", weight: 2) }
+        let kept = Remembering.merge([], into: many, most: 5)
+        XCTAssertEqual(kept.count, 5); XCTAssertTrue(kept.contains { $0.weight == 3 }); XCTAssertFalse(kept.contains { $0.weight == 1 })
+    }
+
+    func testHowOftenTheyWrite() {
+        let now = day("2026-12-24T06:00")
+        func n(_ w: HowOften, _ days: Int = 6) -> [FirstText] {
+            var c = Companion(id: UUID(uuidString: "6F1D2C3B-0000-4000-8000-000000000001")!, name: "Mara", age: 29); c.writes = w; c.photos.sends = .often
+            return WritingFirst.plan(c, now: now, unanswered: 0, days: days, calendar: cal)
+        }
+        XCTAssertEqual(n(.never).count, 0); XCTAssertEqual(n(.seldom).count, 2); XCTAssertEqual(n(.daily).count, 6); XCTAssertGreaterThan(n(.often).count, 9)
+        XCTAssertEqual(n(.daily).filter(\.photo).count, 3)
+    }
+
+    func testAnOlderFileStillOpens() throws {
+        var c = Companion(name: "Theo", age: 34); c.skills = [.cook]; c.ownPrompt = "x"; c.portrait.kind = "man"
+        let back = try JSONDecoder().decode(Companion.self, from: JSONEncoder().encode(c)); XCTAssertEqual(back, c)
+        let old = #"{"id":"6F1D2C3B-0000-4000-8000-000000000001","name":"Mara","age":29,"skills":["cook","flying"]}"#
+        XCTAssertEqual(try JSONDecoder().decode(Companion.self, from: Data(old.utf8)).skills, [.cook])
+    }
 }
