@@ -364,22 +364,21 @@ public struct KSampler {
 
         let noiseGen = TorchGenerator(seed: seed &+ 1)  // default_noise_sampler on CPU: seed + 1
         let skipUncond = abs(cfg - 1) < 1e-9
-        let whole: Denoiser = { x, sigma in
+        func whole(_ x: MLXArray, _ sigma: Float) throws -> MLXArray {
             let t = ms.timestep(sigma)
             let cond = ms.denoised(output: try model(x, t, true), input: x, sigma: sigma)
             if skipUncond { return cond }
             let uncond = ms.denoised(output: try model(x, t, false), input: x, sigma: sigma)
             return uncond + (cond - uncond) * cfg
         }
-        let denoiser: Denoiser = { x, sigma in
+        let x0 = ms.noiseScaling(sigma: sig[0], noise: noise, latent: latentIn)
+        var x = try Samplers.run(sampler, x: x0, sigmas: sig, ms: ms,
+                                 noise: { noiseGen.randn(shape) }, denoise: { x, sigma in
             guard let mask else { return try whole(x, sigma) }
             let kept = 1 - mask
             let seen = x * mask + ms.noiseScaling(sigma: sigma, noise: noise, latent: latentIn) * kept
             return try whole(seen, sigma) * mask + latentIn * kept
-        }
-        let x0 = ms.noiseScaling(sigma: sig[0], noise: noise, latent: latentIn)
-        var x = try Samplers.run(sampler, x: x0, sigmas: sig, ms: ms,
-                                 noise: { noiseGen.randn(shape) }, denoise: denoiser, callback: callback)
+        }, callback: callback)
         x = ms.inverseNoiseScaling(sigma: sig[sig.count - 1], latent: x)
         return format.processOut(x.asType(.float32))
     }
