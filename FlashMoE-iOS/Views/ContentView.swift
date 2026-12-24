@@ -76,7 +76,7 @@ struct ContentView: View {
             if wide, roomForSide, sideOpen, router.path.last?.isJournal == true {
                 JournalSide().transition(.move(edge: .leading).combined(with: .opacity))
             }
-            HomeView(lightBleed: wide ? BezelRail<EmptyView>.width : 0)
+            HomeView(lightBleed: wide ? railReach : 0)
                 .frame(minWidth: 0, maxWidth: .infinity)
             if wide { rail }
         }
@@ -94,8 +94,6 @@ struct ContentView: View {
         .task(id: wide && roomForSide && router.path.last == .library) { await listBesideHome() }
         .overlay { IslandStatus(onOpen: { islandOpen = $0 }, enabled: !wide) }
         .overlay { CoverStatus(enabled: !wide) }
-        // the rail goes in the clock's column, under the clock, so the page gets that room
-        .ignoresSafeArea(.container, edges: wide ? .trailing : [])
         .onGeometryChange(for: CGSize.self) { CGSize(width: $0.safeAreaInsets.trailing, height: $0.safeAreaInsets.top) } action: { corner = $0 }
         .statusBarHidden(islandOpen)
         .tint(Theme.Palette.accent)
@@ -112,14 +110,23 @@ struct ContentView: View {
         if let id = UIDemo.besideList { router.open(.chat(id)) } else { router.home() }
     }
 
+    /// The unfolded phone keeps a column on the right for its clock: the rail goes in there, under it.
+    private var clockAbove: Bool { corner.width >= BezelRail<EmptyView>.width }
+    /// Kept between the page and that column. A page that touches it would spread under the rail.
+    private static let railGap: CGFloat = 4
+    /// From the page's edge to the screen's.
+    private var railReach: CGFloat { clockAbove ? corner.width + Self.railGap : BezelRail<EmptyView>.width }
+
     /// iPhone Duo unfolded: the rail on the screen's right edge, part of the bezel.
     private var rail: some View {
         NavRail(onNewChat: { router.newChat() }, hasSide: roomForSide, sideOpen: $sideOpen,
-                clock: corner.width > 40 ? max(0, Theme.Size.clockColumn - corner.height) : nil)
+                clock: clockAbove ? max(0, Theme.Size.clockColumn - corner.height) : nil)
+            .frame(width: railReach, alignment: .trailing)
             .overlay { dim }
             .offset(x: start.phase == .showing ? BezelRail<EmptyView>.width * 2 : 0)
+            .frame(width: clockAbove ? Self.railGap : railReach, alignment: .leading)   // the rest is outside the safe area
             .layoutPriority(1)
-            .ignoresSafeArea(edges: .trailing)
+            .ignoresSafeArea(edges: clockAbove ? [] : .trailing)
             .transition(.move(edge: .trailing))
     }
 
