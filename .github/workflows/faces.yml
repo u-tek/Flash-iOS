@@ -44,8 +44,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        how: [small, big]
-        scene: [mara-kitchen, mara-mirror, mara-forest, theo-cafe, theo-beach, theo-desk]
+        how: ['0.4', '0.55', '0.7']
+        scene: [mara-kitchen, mara-mirror, mara-forest, other-kitchen]
     steps:
       - uses: actions/checkout@v4
       - run: eval "$GET"
@@ -55,24 +55,17 @@ jobs:
         run: |
           set -e
           who=${SCENE%-*}; at=${SCENE#*-}
-          gh release download ci-images --repo ${{ github.repository }} -p same-$who.png
-          sudo apt-get install -y -q imagemagick > /dev/null 2>&1 || true
-          side=256; if [ "$HOW" = big ]; then side=384; fi
-          convert same-$who.png -crop 400x400+56+0 +repage -resize ${side}x${side} face.png
-          case $who in
-            mara) them="a 29 year old woman with short curly dark brown hair, light freckles, brown eyes and small gold hoop earrings";;
-            theo) them="a 34 year old man with short black hair, a short beard, dark eyes and round glasses";;
-          esac
-          case $at in
-            kitchen) w="Candid phone photo, natural skin, $them, cooking pasta in a small kitchen in a red t-shirt and an apron, laughing";;
-            mirror) w="Mirror selfie, phone in hand, natural skin, $them, in a hallway in a long beige coat and a scarf";;
-            forest) w="Candid phone photo, natural skin, $them, on a forest path in a blue rain jacket with a backpack, morning light";;
-            cafe) w="Candid phone photo taken from across the table, natural skin, $them, in a cafe in a dark green jumper with a cup of coffee, smiling";;
-            beach) w="Full length photo, natural skin, $them, walking on a windy beach in a white shirt and rolled up trousers";;
-            desk) w="Candid phone photo, natural skin, $them, at a desk with architecture models in a navy jumper, evening light, tired";;
-          esac
-          x=(--dgl-arg see=false --dgl-arg anchor=text_start --dgl-arg width=768 --dgl-arg height=960 --dgl-arg 'lora_paths=["m/loras/edit2.safetensors","m/loras/quick.safetensors"]')
-          b=$(find sd -type f -name sd-cli | head -1); chmod +x "$b"; export LD_LIBRARY_PATH=$(dirname "$b"); t=$(date +%s); n=same3-$SCENE-$HOW
-          "$b" -M dgl --script same.dgl --dgl-arg "prompt=$w" --dgl-arg "output_path=$n.png" "${x[@]}" > log 2>&1 || { tail -40 log; exit 1; }
+          sudo apt-get install -y -q imagemagick > /dev/null 2>&1 || true; pip install -q --break-system-packages opencv-python-headless
+          # the face to keep; "other": a picture that starts from somebody else's face
+          gh release download ci-images --repo ${{ github.repository }} -p same-mara.png -p same3-mara-$at-small.png -p same-mara-cafe-blind.png
+          from=same3-mara-$at-small.png; if [ $who = other ]; then from=same-mara-cafe-blind.png; fi
+          convert same-mara.png -crop 400x400+56+0 +repage -resize 256x256 face.png
+          python3 tools/face_cut.py cut $from cut.png box.txt
+          them="a 29-year-old woman with short, curly, dark brown hair, brown eyes, light skin and light freckles, wearing small gold hoop earrings"
+          w="A close photo of the face of $them. Natural skin texture, sharp focus on the eyes, ordinary phone photo"
+          b=$(find sd -type f -name sd-cli | head -1); chmod +x "$b"; export LD_LIBRARY_PATH=$(dirname "$b"); t=$(date +%s); n=again-$SCENE-$HOW
+          "$b" -M dgl --script same.dgl --dgl-arg "prompt=$w" --dgl-arg output_path=new.png --dgl-arg start_path=cut.png --dgl-arg again=$HOW \
+            --dgl-arg see=false --dgl-arg anchor=text_start --dgl-arg width=512 --dgl-arg height=512 --dgl-arg 'lora_paths=["m/loras/edit2.safetensors","m/loras/quick.safetensors"]' > log 2>&1 || { tail -40 log; exit 1; }
+          python3 tools/face_cut.py paste $from new.png box.txt $n.png
           grep -iE "warn|lora" log | tail -8; echo "CHECK $n $(( $(date +%s) - t )) s"
           gh release upload ci-images "$n.png" --clobber --repo ${{ github.repository }}

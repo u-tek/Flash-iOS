@@ -21,6 +21,9 @@ var {
     height = 640
     steps = 4
     guide = false
+    # a second pass: a cut-out of a finished picture, redrawn from `again` of the noise on
+    start_path = ""
+    again = 1.0
     cfg_scale = 3.0
 }
 
@@ -30,7 +33,8 @@ fn main() {
     vae = load_vae(vae_path, family = "moss_image")
     face = image::to_f32(image::load(reference_path), channels = 3)
     references = [vae_to_dit_latents(vae, vae_encode(vae, face, rng = make_rng("cuda", seed = seed)))]
-    base = tensor::zeros(latent_shape(vae, width = width, height = height))
+    base = if start_path == "" { tensor::zeros(latent_shape(vae, width = width, height = height)) } else {
+        vae_to_dit_latents(vae, vae_encode(vae, image::to_f32(image::load(start_path), channels = 3), rng = make_rng("cuda", seed = seed), posterior = "mode")) }
     media = if see { [face] } else { [face][:0] }
     words = encode_prompt(text, prompt, width = width, height = height)
     positive = encode_prompt(text, prompt, width = width, height = height, media = media)
@@ -42,7 +46,8 @@ fn main() {
         ref_index_mode = "increase", ref_rope_anchor = anchor, force_ref_timestep_zero = true, skip_layers = [22])
     seen = if guide { cfg(pos, neg, scale = cfg_scale) } else { pos }
     guided = if late { switch_predictor(plain, seen, after_steps = from) } else { seen }
-    sigmas = make_sigmas(guided, latent = base, steps = steps, scheduler = "simple", flow_shift = 5)
+    every = make_sigmas(guided, latent = base, steps = math::floor(steps / again), scheduler = "simple", flow_shift = 5)
+    sigmas = every[math::floor(steps / again) - steps:]
     rng = make_rng("cuda", seed = seed)
     start = add_noise(guided, base, tensor::randn_like(base, rng = rng), sigma = sigmas[0])
     latent = sample(start, sigmas, predict = guided, method = "euler", rng = rng)
