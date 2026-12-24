@@ -1,24 +1,45 @@
-// Asks addresses over plain http with the app's own network rules (its Info.plist), in the simulator.
-import Foundation
+// A small app with FlashMoE's own network rules (its Info.plist), for the simulator. It asks
+// Tailscale addresses over plain http while it's open, then waits for an answer the way
+// PCLink does when the app is left: a background download that wakes it.
+import UIKit
 
-final class Waiter: NSObject, URLSessionDownloadDelegate {
-    let done = DispatchSemaphore(value: 0)
-    var says = "nothing"
-    func urlSession(_ s: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo l: URL) { says = "\((downloadTask.response as? HTTPURLResponse)?.statusCode ?? 0)" }
-    func urlSession(_ s: URLSession, task: URLSessionTask, didCompleteWithError e: Error?) { if let e { says = "error \((e as NSError).code)" }; done.signal() }
+func note(_ s: String) {
+    let f = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("out.txt")
+    let old = (try? String(contentsOf: f, encoding: .utf8)) ?? ""
+    try? (old + "ATS " + s + "\n").write(to: f, atomically: true, encoding: .utf8)
 }
-let key = ProcessInfo.processInfo.environment["KEY"] ?? ""
-for at in (ProcessInfo.processInfo.environment["AT"] ?? "").split(separator: ",") {
-    var r = URLRequest(url: URL(string: "http://\(at)/pc/hello")!, timeoutInterval: 8)
-    r.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
-    let c = URLSessionConfiguration.background(withIdentifier: "ats.\(UUID().uuidString)")
-    c.isDiscretionary = false
-    c.timeoutIntervalForResource = 10
-    for (name, config) in [("open", URLSessionConfiguration.ephemeral), ("closed", c)] {
-        let w = Waiter(), s = URLSession(configuration: config, delegate: w, delegateQueue: nil)
-        s.downloadTask(with: r).resume()
-        print("ATS \(at) \(name): \(w.done.wait(timeout: .now() + 14) == .success ? w.says : "no answer")")
+
+@main
+final class App: UIResponder, UIApplicationDelegate, URLSessionDownloadDelegate {
+    var woken: (() -> Void)?
+    lazy var closed: URLSession = {
+        let c = URLSessionConfiguration.background(withIdentifier: "ats.closed")
+        c.sessionSendsLaunchEvents = true
+        c.isDiscretionary = false
+        return URLSession(configuration: c, delegate: self, delegateQueue: .main)
+    }()
+
+    func application(_ a: UIApplication, didFinishLaunchingWithOptions o: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        _ = closed
+        guard a.applicationState != .background else { note("started by iOS"); return true }
+        let e = ProcessInfo.processInfo.environment
+        Task {
+            for at in (e["AT"] ?? "").split(separator: ",") {
+                do {
+                    let (_, r) = try await URLSession(configuration: .ephemeral).data(for: URLRequest(url: URL(string: "http://\(at)/now")!, timeoutInterval: 8))
+                    note("\(at) open: \((r as? HTTPURLResponse)?.statusCode ?? 0)")
+                } catch { note("\(at) open: error \((error as NSError).code)") }
+            }
+            closed.downloadTask(with: URLRequest(url: URL(string: "http://\(e["LATER"] ?? "")/later")!)).resume()
+            note("waiting")
+        }
+        return true
     }
+    func applicationDidEnterBackground(_ a: UIApplication) { note("left") }
+    func application(_ a: UIApplication, handleEventsForBackgroundURLSession id: String, completionHandler: @escaping () -> Void) { note("woken"); woken = completionHandler }
+    func urlSession(_ s: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo l: URL) {
+        note("closed: \((downloadTask.response as? HTTPURLResponse)?.statusCode ?? 0) \((try? String(contentsOf: l, encoding: .utf8)) ?? "") state \(UIApplication.shared.applicationState.rawValue)")
+    }
+    func urlSession(_ s: URLSession, task: URLSessionTask, didCompleteWithError e: Error?) { if let e { note("closed: error \((e as NSError).code)") } }
+    func urlSessionDidFinishEvents(forBackgroundURLSession s: URLSession) { woken?(); woken = nil }
 }
-print("ATS done")
-exit(0)
