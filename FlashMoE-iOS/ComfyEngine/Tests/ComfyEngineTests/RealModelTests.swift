@@ -135,6 +135,8 @@ final class Flux2KleinRealModelTests: XCTestCase {
         let corner = paint(fox) { x, y in oval(x, y, 0.14, 0.62, 0.12, 0.17) }
         let (wide, sides) = PictureEdit.extend(fox, left: fox.width * 3 / 8, top: 0, right: fox.width * 3 / 8, bottom: 0)
 
+        let (tall, ends) = PictureEdit.extend(fox, left: 0, top: fox.height / 4, right: 0, bottom: fox.height / 4)
+
         let runs: [(String, ComfyImage, ComfyMask, String, String)] = [
             ("fox-soft", fox, wholeFox, "soft", "Fill in the blurred area so that the photo looks complete: only the background that belongs there, continuing the surroundings, and nothing else."),
             ("fox-grey", fox, wholeFox, "grey", "Replace the gray area with the background that belongs there, continuing the surroundings, and nothing else."),
@@ -146,6 +148,14 @@ final class Flux2KleinRealModelTests: XCTestCase {
             ("add-seen", fox, corner, "seen", "Add a small snowman with a carrot nose on the left. Match the light and style of the photo."),
             ("wide-soft", wide, sides, "soft", "Fill in the blurred sides so that the photo continues naturally to its edges."),
             ("wide-grey", wide, sides, "grey", "Replace the gray sides so that the photo continues naturally to its edges."),
+            // with fal's small add-ons, and the same without them
+            ("wide-green+outpaint", wide, sides, "green", "Fill the green spaces according to the image"),
+            ("wide-green", wide, sides, "green", "Fill the green spaces according to the image"),
+            ("tall-green+outpaint", tall, ends, "green", "Fill the green spaces according to the image"),
+            ("scarf-box+remove", scarf, itsScarf, "box", "Remove the highlighted object from the scene"),
+            ("scarf-box", scarf, itsScarf, "box", "Remove the scarf-like object inside the red box, and the red box. Show what is behind it."),
+            ("scarf-red", scarf, itsScarf, "red", "Remove everything highlighted in red and show what is behind it. Keep the rest of the photo the same."),
+            ("fox-box+remove", fox, wholeFox, "box", "Remove the highlighted object from the scene"),
         ]
         let only = env["KLEIN_ONLY"].map { Set($0.split(separator: ",").map(String.init)) } ?? []
         let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(UUID().uuidString)
@@ -154,14 +164,28 @@ final class Flux2KleinRealModelTests: XCTestCase {
             let job = try XCTUnwrap(PictureRedraw(picture, painted: painted))
             var seen = way == "seen" ? job.start : job.hidden
             if way == "grey" { for i in 0..<job.mask.values.count where job.mask.values[i] > 0 { for c in 0..<3 { seen.pixels[i * 3 + c] = 0.5 } } }
+            if way == "green" { for i in 0..<job.mask.values.count where job.mask.values[i] > 0 { seen.pixels.replaceSubrange(i * 3..<i * 3 + 3, with: [0, 1, 0]) } }
+            if way == "red" { seen = job.start; for i in 0..<job.mask.values.count where job.mask.values[i] > 0 { seen.pixels[i * 3] = seen.pixels[i * 3] / 2 + 0.5; seen.pixels[i * 3 + 1] /= 2; seen.pixels[i * 3 + 2] /= 2 } }
+            if way == "box", let b = PictureEdit.painted(job.mask) {
+                seen = job.start
+                for y in b.y..<b.y + b.height { for x in b.x..<b.x + b.width where min(x - b.x, y - b.y, b.x + b.width - 1 - x, b.y + b.height - 1 - y) < 4 {
+                    seen.pixels.replaceSubrange((y * seen.width + x) * 3..<(y * seen.width + x) * 3 + 3, with: [1, 0, 0])
+                } }
+            }
             let files = [("\(name)-start.png", ImageCodec.png(job.start)), ("\(name)-seen.png", ImageCodec.png(seen)), ("\(name)-mask.png", PictureEdit.maskFile(job.mask))]
             for (n, d) in files { try d.write(to: dir.appendingPathComponent(n)) }
+            var flow = KleinFlow.prompt(text, unet: unet, width: job.width, height: job.height, seed: 11, reference: files[1].0, start: files[0].0, mask: files[2].0)
+            if let plus = name.split(separator: "+").dropFirst().first {
+                flow["30"] = ["class_type": "LoraLoaderModelOnly", "inputs": ["model": ["1", 0], "lora_name": "klein-\(plus).safetensors", "strength_model": 1.1]]
+                flow["15"] = ["class_type": "BasicGuider", "inputs": ["model": ["30", 0], "conditioning": ["17", 0]]]
+            }
             let drawn = try await RealPicture.run(name: "klein-\(name)", pack: pack,
-                prompt: KleinFlow.prompt(text, unet: unet, width: job.width, height: job.height, seed: 11, reference: files[1].0, start: files[0].0, mask: files[2].0),
+                prompt: flow,
                 width: job.width, height: job.height, out: nil, inputs: files.map { dir.appendingPathComponent($0.0) })
             guard let drawn else { continue }
             let done = job.result(try ImageCodec.decode(Data(contentsOf: drawn)).0)
-            try ImageCodec.png(done).write(to: URL(fileURLWithPath: out).appendingPathComponent("klein-\(name).png"))
+            try ImageCodec.png(done).write(to: URL(fileURLWithPath: out).appendingPathComponent("klein-\(name.replacingOccurrences(of: "+", with: "-lora-")).png"))
+            if name.hasPrefix("scarf") || name.hasSuffix("outpaint") { try files[1].1.write(to: URL(fileURLWithPath: out).appendingPathComponent("klein-\(name.replacingOccurrences(of: "+", with: "-lora-"))-seen.png")) }
         }
     }
 

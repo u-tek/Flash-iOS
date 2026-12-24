@@ -52,6 +52,10 @@ jobs:
           for f in config.json tokenizer.json tokenizer_config.json; do get $T/$f $Q/$f; done
           get vae/flux2_vae.safetensors https://huggingface.co/Comfy-Org/Flux-2-Klein-4B/resolve/main/split_files/vae/flux2-vae.safetensors
           curl -sfL --retry 3 -o "$RUNNER_TEMP/sharpen.safetensors" https://huggingface.co/mlx-community/Real-ESRGAN-general-x4v3/resolve/main/model.safetensors
+          mkdir -p "$P/loras"
+          F=https://huggingface.co/fal/flux-2-klein-4B
+          get loras/klein-outpaint.safetensors $F-outpaint-lora/resolve/main/LyNiaZ53Tudg0J6sT8Xbx_pytorch_lora_weights_comfy_converted.safetensors
+          get loras/klein-remove.safetensors $F-object-remove-lora/resolve/main/kDEkt5q7tDLKOpQJIVMPx_pytorch_lora_weights_comfy_converted.safetensors
           mkdir -p "$RUNNER_TEMP/in"
           for f in klein-768 klein-edit-768; do curl -sfL --retry 3 -o "$RUNNER_TEMP/in/$f.png" https://github.com/u-tek/Flash-iOS/releases/download/ci-images/$f-4a5949b.png; done
           wait
