@@ -14,12 +14,14 @@ var {
     anchor = "image_start"
     see = true
     # steps drawn from the words alone before the reference joins
-    from = 0
+    late = false
+    from = 1
     seed = 7
     width = 512
     height = 640
     steps = 4
-    cfg_scale = 1.0
+    guide = false
+    cfg_scale = 3.0
 }
 
 fn main() {
@@ -38,8 +40,8 @@ fn main() {
         ref_index_mode = "increase", ref_rope_anchor = anchor, force_ref_timestep_zero = true)
     neg = predictor(model, negative, ref_latents = references,
         ref_index_mode = "increase", ref_rope_anchor = anchor, force_ref_timestep_zero = true, skip_layers = [22])
-    seen = if cfg_scale > 1 { cfg(pos, neg, scale = cfg_scale) } else { pos }
-    guided = if from > 0 { switch_predictor(plain, seen, after_steps = from) } else { seen }
+    seen = if guide { cfg(pos, neg, scale = cfg_scale) } else { pos }
+    guided = if late { switch_predictor(plain, seen, after_steps = from) } else { seen }
     sigmas = make_sigmas(guided, latent = base, steps = steps, scheduler = "simple", flow_shift = 5)
     rng = make_rng("cuda", seed = seed)
     start = add_noise(guided, base, tensor::randn_like(base, rng = rng), sigma = sigmas[0])

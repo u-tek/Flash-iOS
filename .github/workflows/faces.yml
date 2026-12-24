@@ -65,7 +65,7 @@ jobs:
           esac
           x=()
           case $HOW in
-            late) x=(--dgl-arg from=1);;
+            late) x=(--dgl-arg late=true);;
             blind) x=(--dgl-arg see=false);;
             whole) convert same-mara.png -resize 224x280\! -gravity center -extent 224x288 face.png;;
             other) x=(--dgl-arg see=false --dgl-arg anchor=text_start --dgl-arg 'lora_paths=["m/loras/edit2.safetensors","m/loras/quick.safetensors"]');;
