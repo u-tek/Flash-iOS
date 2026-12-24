@@ -212,6 +212,8 @@ final class PCLink {
     func started(_ id: String, _ job: PCProvider.Job) {
         live.insert(id)
         box.waiting[id] = Waiting(chat: job.chat, companion: job.companion, asked: job.asked, label: job.label)
+        // a reply can take several jobs (their tools run here): only the last one's photo counts
+        box.photos = box.photos.filter { $0.value.sure || $0.value.companion != job.companion }
         if job.photo != nil, let c = job.companion { box.photos[id] = Coming(companion: c, sure: false, since: Date()) }
         save()
     }

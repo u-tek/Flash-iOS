@@ -147,7 +147,7 @@ final class CompanionTests: XCTestCase {
         XCTAssertTrue(on.contains("Never anyone under 18")); XCTAssertTrue(on.contains("Photos stay dressed")); XCTAssertTrue(on.contains("EXPLICIT MODE IS ON")); XCTAssertFalse(off.contains("EXPLICIT")); XCTAssertTrue(off.contains("Keep it from getting explicit"))
         XCTAssertTrue(CompanionVoice.turn(c, said: ["hey", "kiss me"], now: Date(), explicit: true).contains("in the moment")); XCTAssertTrue(CompanionVoice.turn(c, said: ["hey", "nice day"], now: Date(), explicit: true).contains("Explicit mode is on"))
         var y = c; y.explicit = true; y.intimacy.scene = "she plays a schoolgirl"; XCTAssertFalse(y.mayBeExplicit(adult: true, onPhone: true))
-        XCTAssertEqual(c.explicitBlock(adult: true, onPhone: false), "Needs a model on this phone")
+        XCTAssertEqual(c.explicitBlock(adult: true, onPhone: false), "Needs a model on this phone or your PC")
         let chat = [Message.user("how was work"), Message(role: .assistant, parts: [.text("Fine")]), .user("kiss me"), Message(role: .assistant, parts: [.text("Come here")])]
         XCTAssertEqual(CompanionVoice.calm(chat).map(\.text), ["how was work", "Fine"])
         XCTAssertFalse(CompanionVoice.turn(c, said: ["hey", "kiss me"], now: Date()).contains("in the moment"))
