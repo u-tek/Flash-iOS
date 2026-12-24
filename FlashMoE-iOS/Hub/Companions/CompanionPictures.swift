@@ -23,6 +23,8 @@ final class CompanionPictures {
         let seed: UInt32
         /// Drawn from the portrait's face.
         let sameFace: Bool
+        /// The image model that was picked for it.
+        var pack: String?
         /// A portrait, with what was picked for it. Nil: a photo.
         var look: Portrait?
         /// How often it stopped for a reply.
@@ -40,10 +42,36 @@ final class CompanionPictures {
 
     /// MOSS-Image and its add-on are here: photos of someone who already has a face.
     static var canDraw: Bool { ComfyPacks.moss.map { ComfyPacks.isInstalled($0) && $0.drawsPeople } ?? false }
-    /// Photos of someone who has a face, made here or on the user's computer.
-    static var canSend: Bool { PCLink.shared.draws || canDraw }
+    /// Something can make photos of them: here or on the user's computer.
+    static func canSend(_ c: Companion) -> Bool { painter(for: c, photos: true) != nil }
     /// What draws someone new.
-    static var painter: ComfyPack? { ["comfy-zimage-turbo", "comfy-moss-image"].compactMap(ComfyPacks.pack).first(where: ComfyPacks.isInstalled) }
+    static var painter: ComfyPack? { packs.first }
+    private static var packs: [ComfyPack] { ["comfy-zimage-turbo", "comfy-moss-image"].compactMap(ComfyPacks.pack).filter(ComfyPacks.isInstalled) }
+
+    // MARK: which image model
+
+    static let pc = "pc"
+
+    struct Painter: Identifiable, Hashable { let id: String; let name: String; let isHere: Bool }
+
+    /// What their pictures can be made with. The user's computer only makes photos.
+    static func painters(photos: Bool) -> [Painter] {
+        var all: [Painter] = []
+        if photos, PCLink.shared.draws, let pc = PCLink.shared.pc { all.append(Painter(id: Self.pc, name: "MOSS-Image on \(pc.name)", isHere: true)) }
+        for id in ["comfy-moss-image", "comfy-zimage-turbo"] {
+            guard let p = ComfyPacks.pack(id) else { continue }
+            all.append(Painter(id: id, name: p.name, isHere: ComfyPacks.isInstalled(p)))
+        }
+        return all
+    }
+
+    /// The one that was picked, when it's there; else the one that keeps the face best.
+    static func painter(for c: Companion, photos: Bool) -> String? {
+        let here = painters(photos: photos).filter(\.isHere).map(\.id)
+        if let by = c.photos.by, here.contains(by) { return by }
+        // only MOSS-Image is shown their face, so nothing else is used unless it was picked
+        return photos ? here.first { $0 == Self.pc || $0 == "comfy-moss-image" && canDraw } : painter?.id
+    }
 
     func portrait(of id: UUID) -> Job? { jobs.first { $0.companion == id && $0.look != nil } }
     func photo(of id: UUID) -> Job? { jobs.first { $0.companion == id && $0.look == nil && $0.awaited } }
@@ -57,16 +85,31 @@ final class CompanionPictures {
     // MARK: asking
 
     /// A photo of them, sent in their chat unless `deliver` does something else with it.
-    func photo(_ id: UUID, scene: String, deliver: (@MainActor (Attachment) -> Void)? = nil) {
-        guard Self.canSend, let c = CompanionStore.shared.companion(id), c.face != nil, let prompt = CompanionPhoto.prompt(c, scene: scene) else { return }
+    /// `written`: what the companion said it shows. `words`: the whole prompt, by the user.
+    func photo(_ id: UUID, _ ask: PhotoAsk, written: String? = nil, words: String? = nil, deliver: (@MainActor (Attachment) -> Void)? = nil) {
+        guard let c = CompanionStore.shared.companion(id), c.face != nil, var by = Self.painter(for: c, photos: true) else { return }
+        // what a model wrote may not be something that's drawn: then the usual one
+        let full = written.flatMap { CompanionPhoto.prompt(c, scene: ask.scene(for: c, written: $0)) }
+        guard let prompt = words.map({ CompanionPhoto.own(c, $0) }) ?? full ?? CompanionPhoto.prompt(c, scene: ask.scene(for: c)) else { return }
         problems[id] = nil
-        if deliver == nil, PCLink.shared.draws { PCLink.shared.makePhoto(id, scene: scene); return }
-        guard Self.canDraw else { return }
-        let tall = scene.lowercased().contains("full length")
-        var job = Job(companion: id, prompt: prompt, size: tall ? PictureSize(832, 1216) : PictureSize(768, 960), seed: .random(in: 1...999_999_999), sameFace: true) { png in
-            guard let a = AttachmentStore.save(png, mimeType: "image/png", displayName: String(scene.prefix(80))) else { return }
+        if by == ComfyPacks.moss?.id, !Self.canDraw {
+            DownloadManager.shared.fetchAdditions()
+            problems[id] = "MOSS-Image is still getting what it needs for this. Try again in a few minutes."
+            return
+        }
+        let said = ask.short(full == nil ? nil : written), outfit = ask.outfit(for: c)
+        if by == Self.pc {
+            if deliver == nil { PCLink.shared.makePhoto(id, prompt: prompt, ask: ask, said: said); return }
+            guard let p = Self.canDraw ? ComfyPacks.moss?.id : Self.painter?.id else { return }
+            by = p
+        }
+        var job = Job(companion: id, prompt: prompt, size: ask.isTall ? PictureSize(832, 1216) : PictureSize(768, 960), seed: .random(in: 1...999_999_999),
+                      sameFace: ComfyPacks.pack(by)?.drawsPeople == true) { png in
+            guard let a = AttachmentStore.save(png, mimeType: "image/png", displayName: said) else { return }
+            CompanionStore.shared.update(id) { $0.photos.made(ask, outfit: outfit) }
             if let deliver { deliver(a) } else { CompanionChat.later(.attachment(a), from: id) }
         }
+        job.pack = by
         job.awaited = deliver == nil
         add(job)
     }
@@ -81,9 +124,11 @@ final class CompanionPictures {
             return
         }
         let same = !newFace && Self.canDraw && before.face.flatMap { before.looks[$0] }.map(c.portrait.isSamePerson(as:)) == true
-        add(Job(companion: id, prompt: prompt, size: PictureSize(768, 960), seed: UInt32(c.portrait.seed), sameFace: same, look: c.portrait) { png in
+        var job = Job(companion: id, prompt: prompt, size: PictureSize(768, 960), seed: UInt32(c.portrait.seed), sameFace: same, look: c.portrait) { png in
             CompanionStore.shared.add(face: png, look: c.portrait, to: id)
-        })
+        }
+        job.pack = same ? ComfyPacks.moss?.id : Self.painter(for: c, photos: false)
+        add(job)
     }
 
     func cancel(_ job: Job) {
@@ -124,7 +169,7 @@ final class CompanionPictures {
     }
 
     private func draw(_ job: Job) async {
-        guard let pack = job.sameFace ? ComfyPacks.moss : Self.painter else {
+        guard let pack = job.pack.flatMap(ComfyPacks.pack) ?? (job.sameFace ? ComfyPacks.moss : Self.painter) else {
             jobs.removeAll { $0.id == job.id }
             return
         }

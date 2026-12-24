@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // MARK: what waits for the phone
@@ -151,6 +153,10 @@ type Photo struct {
 	Width    int    `json:"width"`
 	Height   int    `json:"height"`
 	Seed     int64  `json:"seed"`
+	// What goes around a scene the model writes: how the photo was taken, and what it left out.
+	Frame  string `json:"frame"`
+	Outfit string `json:"outfit"`
+	Light  string `json:"light"`
 }
 
 // Slot is a message they write first: when is the phone's business, what is written here.
@@ -472,11 +478,29 @@ func (s *Jobs) photo(w http.ResponseWriter, r *http.Request) {
 
 // words is the whole prompt. A scene that asks for what isn't drawn is left for the usual one.
 func (p Photo) words(scene string) string {
-	if scene == "" || !mayDraw(scene) {
+	if scene = strings.Trim(selfie.ReplaceAllString(scene, ""), " ,;:-–\n"); scene == "" || !mayDraw(scene) {
 		scene = p.Fallback
+	} else if p.Frame != "" {
+		low := strings.ToLower(scene)
+		r, n := utf8.DecodeRuneInString(scene)
+		all := []string{p.Frame, strings.TrimSuffix(string(unicode.ToUpper(r))+scene[n:], ".") + "."}
+		if !clothes.MatchString(low) {
+			all = append(all, p.Outfit)
+		}
+		if !lights.MatchString(low) {
+			all = append(all, p.Light)
+		}
+		scene = strings.Join(all, " ")
 	}
 	return strings.ReplaceAll(p.Prompt, "{scene}", scene)
 }
+
+// The same as on the phone (HubKit: PhotoAsk.parts): how it was taken is in Frame already.
+var (
+	selfie  = regexp.MustCompile(`(?i)\b(a |an |another |quick |cute )*(mirror |bathroom )?selfies?\b( of (me|myself))?\s*[,:–-]?\s*`)
+	clothes = regexp.MustCompile(`\b(wear|jumper|sweater|shirt|t-shirt|tee|dress|jacket|coat|hoodie|cardigan|jeans|suit|blazer|apron|blouse|scarf|trousers|skirt|knit)`)
+	lights  = regexp.MustCompile(`\b(light|sun|evening|night|dusk|dawn|morning|lamp|golden|flash|dark|candle|overcast|rain|snow)`)
+)
 
 func (s *Jobs) draw(id, companion string, p Photo, scene string) {
 	words := p.words(scene)

@@ -14,7 +14,7 @@ struct ContentView: View {
     @State private var voiceChat: VoiceChatID?
     @State private var islandOpen = false
     /// the chat list beside the page (Duo unfolded)
-    @AppStorage("hub.sideChats") private var sideOpen = true
+    @AppStorage(SideListButton.key) private var sideOpen = true
     @State private var inbox = InboxState()
     @State private var width = UIScreen.main.bounds.width
     /// the Duo folded: its cover keeps the clock and the buttons in a column on the right
@@ -66,7 +66,7 @@ struct ContentView: View {
                     .offset(x: start.phase == .showing ? -Theme.Size.sideList : 0)   // slides in after the opening
                     .transition(.move(edge: .leading).combined(with: .opacity))
             }
-            if wide, roomForSide, let c = router.path.last?.companion {
+            if wide, roomForSide, sideOpen, let c = router.path.last?.companion {
                 CompanionsSide(current: c).transition(.move(edge: .leading).combined(with: .opacity))
             }
             HomeView(lightBleed: wide ? BezelRail<EmptyView>.width : 0)
@@ -78,7 +78,7 @@ struct ContentView: View {
         .environment(\.isCover, cover && !wide)
         .environment(\.roomForSources, wide && roomForSide)
         .animation(Theme.Motion.page, value: showsSide)
-        .animation(Theme.Motion.page, value: router.path.last?.companion != nil)
+        .animation(Theme.Motion.page, value: sideOpen && router.path.last?.companion != nil)
         .animation(Theme.Motion.page, value: start.phase == .showing)
         .background { if wide { Theme.Palette.background.ignoresSafeArea() } }
         .overlay { if showsSide { SnoozeOver(list: inbox) } }

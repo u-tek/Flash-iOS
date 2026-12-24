@@ -24,7 +24,7 @@ final class PCLink {
     /// A reply being written there.
     private struct Waiting: Codable { var chat: UUID; var companion: UUID?; var asked: UUID; var label: String }
     /// A photo being made there. It's only certain to come once the reply says so.
-    private struct Coming: Codable { var companion: UUID; var sure: Bool; var since: Date }
+    private struct Coming: Codable { var companion: UUID; var sure: Bool; var since: Date; var said: String?; var takenAs: String?; var outfit: String? }
     private struct Box: Codable {
         var pc: PC?
         var last: Int64 = 0
@@ -152,29 +152,30 @@ final class PCLink {
         }
         var job = PCProvider.Job(chat: conv.id, companion: c.id, asked: asked, label: label)
         let said = conv.messages.last { $0.role == .user }?.text ?? ""
-        if draws, c.skills.contains(.photos), c.face != nil { job.photo = photo(c, said: said, wanted: PhotoAsk.wanted(said)) }
+        if draws, CompanionPictures.painter(for: c, photos: true) == CompanionPictures.pc, c.skills.contains(.photos), c.face != nil { job.photo = photo(c, said: said, wanted: PhotoAsk.wanted(said)) }
         job.then = CompanionLife.shared.ahead(c.id)
         p.job = job
         return p
     }
 
-    /// How a photo of them is drawn. What's in it is filled in there.
+    /// How a photo of them is drawn. What a reply says it shows is filled in there.
     func photo(_ c: Companion, said: String = "", wanted: Bool = false) -> PCMail.Photo? {
         guard let prompt = CompanionPhoto.prompt(c, scene: "{scene}") else { return nil }
-        var ask = PhotoAsk(c.photos)
+        var ask = PhotoAsk(c.photos, hour: Calendar.current.component(.hour, from: Date()))
         ask.fill(from: said)
-        var scene = ask.scene(last: c.photos.last)
-        if CompanionPhoto.prompt(c, scene: scene) == nil { scene = PhotoAsk(c.photos).scene(last: c.photos.last) }
-        return PCMail.Photo(prompt: prompt, fallback: scene, wanted: wanted)
+        let open = ask.parts(for: c, written: "x")
+        var p = PCMail.Photo(prompt: prompt, fallback: ask.scene(for: c), wanted: wanted, width: ask.isTall ? 832 : 768, height: ask.isTall ? 1216 : 960)
+        p.frame = open.frame; p.outfit = open.outfit; p.light = [open.face, open.light].joined(separator: " ")
+        p.takenAs = ask.takenAs; p.wears = ask.outfit(for: c); p.said = ask.short()
+        return p
     }
 
     /// One now: the user picked what's in it, or a reply promised it.
-    func makePhoto(_ id: UUID, scene: String) {
-        guard let c = CompanionStore.shared.companion(id), CompanionPhoto.prompt(c, scene: scene) != nil, var p = photo(c) else { return }
+    func makePhoto(_ id: UUID, prompt: String, ask: PhotoAsk, said: String) {
+        guard let c = CompanionStore.shared.companion(id) else { return }
         let job = UUID().uuidString
-        p.fallback = scene
-        if scene.lowercased().contains("full length") { p.width = 832; p.height = 1216 }
-        box.photos[job] = Coming(companion: id, sure: true, since: Date())
+        var p = PCMail.Photo(prompt: prompt, fallback: said, width: ask.isTall ? 832 : 768, height: ask.isTall ? 1216 : 960)
+        box.photos[job] = Coming(companion: id, sure: true, since: Date(), said: said, takenAs: ask.takenAs, outfit: ask.outfit(for: c))
         save()
         Task {
             p.face = await CompanionPictures.head(of: id)
@@ -214,7 +215,7 @@ final class PCLink {
         box.waiting[id] = Waiting(chat: job.chat, companion: job.companion, asked: job.asked, label: job.label)
         // a reply can take several jobs (their tools run here): only the last one's photo counts
         box.photos = box.photos.filter { $0.value.sure || $0.value.companion != job.companion }
-        if job.photo != nil, let c = job.companion { box.photos[id] = Coming(companion: c, sure: false, since: Date()) }
+        if let p = job.photo, let c = job.companion { box.photos[id] = Coming(companion: c, sure: false, since: Date(), said: p.said, takenAs: p.takenAs, outfit: p.wears) }
         save()
     }
 
@@ -323,10 +324,17 @@ final class PCLink {
     }
 
     private func photo(_ i: PCMail.Item) {
-        guard let d = i.picture, let a = AttachmentStore.save(d, mimeType: "image/jpeg", displayName: String((i.text ?? "Photo").prefix(80))) else { return }
+        // what a reply said it shows, or a few words for what was picked
+        let text = i.text ?? "", mine = box.photos[i.job]?.said
+        guard let d = i.picture, let a = AttachmentStore.save(d, mimeType: "image/jpeg", displayName: text.isEmpty || text.count > 160 ? mine ?? "Photo" : String(text.prefix(120))) else { return }
         if let slot = UUID(uuidString: i.job), CompanionLife.shared.photographed(slot, a) { return }
         guard let p = box.photos.removeValue(forKey: i.job), let c = CompanionStore.shared.companion(p.companion) else { AttachmentStore.remove(a); return }
         save()
+        if let k = p.takenAs, let o = p.outfit {
+            var ask = PhotoAsk(c.photos)
+            ask.takenAs = k
+            CompanionStore.shared.update(c.id) { $0.photos.made(ask, outfit: o) }
+        }
         CompanionChat.later(.attachment(a), from: c.id)
         guard UIApplication.shared.applicationState != .active, let chat = CompanionStore.shared.chat(with: c.id) else { return }
         notify(c.name, "Photo", chat: chat, picture: a)

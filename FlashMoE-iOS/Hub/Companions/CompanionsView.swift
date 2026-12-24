@@ -50,11 +50,14 @@ struct CompanionsSide: View {
         }
         .scrollIndicators(.hidden)
         .safeAreaInset(edge: .top, spacing: 0) {
-            Text("Companions").font(Theme.Typography.title).foregroundStyle(Theme.Palette.text)
-                .frame(maxWidth: .infinity, minHeight: Theme.Size.iconButton, alignment: .leading)
-                .padding(.leading, Theme.Space.wideEdge).padding(.top, Theme.Space.xl).padding(.bottom, Theme.Space.s)
-                .background { Theme.Palette.background.ignoresSafeArea() }
-                .accessibilityAddTraits(.isHeader)
+            HStack(spacing: Theme.Space.s) {
+                Text("Companions").font(Theme.Typography.title).foregroundStyle(Theme.Palette.text).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: Theme.Space.s)
+                SideListButton(glass: true).buttonStyle(.press)
+            }
+            .frame(minHeight: Theme.Size.iconButton)
+            .padding(.leading, Theme.Space.wideEdge).padding(.trailing, Theme.Space.xl).padding(.top, Theme.Space.xl).padding(.bottom, Theme.Space.s)
+            .background { Theme.Palette.background.ignoresSafeArea() }
         }
         .frame(width: Theme.Size.sideList)
         .overlay(alignment: .trailing) { Theme.Palette.hairline.frame(width: 1).ignoresSafeArea() }

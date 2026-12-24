@@ -529,6 +529,38 @@ struct NavRail: View {
     }
 }
 
+/// Puts the list down the left away, and brings it back: chats and companions alike.
+struct SideListButton: View {
+    static let key = "hub.sideChats"
+    @AppStorage(SideListButton.key) private var out = true
+    /// On the list itself, which has no top bar of its own.
+    var glass = false
+
+    var body: some View {
+        Button { withAnimation(Theme.Motion.page) { out.toggle() } } label: {
+            if glass {
+                Image(systemName: "sidebar.left").font(.system(size: 19)).foregroundStyle(Theme.Palette.text)
+                    .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton)
+                    .glassEffect(.regular.interactive(), in: Circle())
+                    .contentShape(Circle())
+            } else { Image(systemName: "sidebar.left") }
+        }
+        .accessibilityLabel(out ? "Hide sidebar" : "Show sidebar")
+    }
+}
+
+/// The way back to the list, in the top bar of the page beside it.
+struct SideListReturn: ViewModifier {
+    /// The page has a list beside it at all.
+    let has: Bool
+    @Environment(\.roomForSources) private var room
+    @AppStorage(SideListButton.key) private var out = true
+
+    func body(content: Content) -> some View {
+        content.toolbar { if has, room, !out { ToolbarItem(placement: .topBarLeading) { SideListButton() } } }
+    }
+}
+
 /// Your chats down the left of the unfolded Duo, beside Home and the chat that's open.
 struct SideChats: View {
     let list: InboxState
@@ -580,6 +612,7 @@ struct SideChats: View {
             }
             .buttonStyle(.press)
             .accessibilityLabel("New project")
+            SideListButton(glass: true).buttonStyle(.press)
         }
         .padding(.leading, Theme.Space.wideEdge).padding(.trailing, Theme.Space.xl)
         .padding(.top, Theme.Space.xl).padding(.bottom, Theme.Space.m)

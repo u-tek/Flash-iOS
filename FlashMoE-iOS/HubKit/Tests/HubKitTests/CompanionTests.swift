@@ -96,9 +96,9 @@ final class CompanionTests: XCTestCase {
         var c = Companion(name: "Mara", age: 29)
         c.portrait.extras = ["Freckles", "Earrings"]; c.portrait.place = "studio"
         let p = CompanionPhoto.portrait(c)!
-        for w in ["29 year old woman", "short curly dark brown hair", "brown eyes", "freckles", "studio", "fully dressed"] { XCTAssertTrue(p.contains(w), "\(w) in \(p)") }
+        for w in ["29-year-old woman", "short, curly, dark brown hair", "brown eyes", "freckles", "studio", "fully dressed"] { XCTAssertTrue(p.contains(w), "\(w) in \(p)") }
         c.portrait.own = "Black and white film photo of a woman in a wool coat"
-        XCTAssertEqual(CompanionPhoto.portrait(c), "Black and white film photo of a woman in a wool coat. An adult aged 29, fully dressed")
+        XCTAssertEqual(CompanionPhoto.portrait(c), "Black and white film photo of a woman in a wool coat. An adult aged 29, fully dressed.")
         c.portrait.own = "a naked woman"; XCTAssertNil(CompanionPhoto.portrait(c))
         c.portrait.own = "a 16 year old"; XCTAssertNil(CompanionPhoto.portrait(c)); XCTAssertNotNil(c.problem)
         XCTAssertTrue(Portrait.change("her hair is copper red", age: 29)!.contains("same face"))
@@ -111,9 +111,9 @@ final class CompanionTests: XCTestCase {
         let c = Companion(name: "Mara", age: 29)
         var a = PhotoAsk(c.photos); a.fill(from: "a selfie at the beach at sunset, laughing")
         XCTAssertEqual([a.place, a.light, a.mood.first], ["beach", "golden hour", "laughing"])
-        XCTAssertTrue(CompanionPhoto.prompt(c, scene: a.scene())!.contains("beach"))
-        a.note = "in lingerie"; XCTAssertNil(CompanionPhoto.prompt(c, scene: a.scene()))
-        a.note = "something spicy"; XCTAssertNil(CompanionPhoto.prompt(c, scene: a.scene()))
+        XCTAssertTrue(CompanionPhoto.prompt(c, scene: a.scene(for: c))!.contains("beach"))
+        a.note = "in lingerie"; XCTAssertNil(CompanionPhoto.prompt(c, scene: a.scene(for: c)))
+        a.note = "something spicy"; XCTAssertNil(CompanionPhoto.prompt(c, scene: a.scene(for: c)))
         var e = c; e.explicit = true; XCTAssertNil(CompanionPhoto.prompt(e, scene: "nude"), "the switch is for words only")
     }
 
@@ -287,13 +287,58 @@ final class CompanionTests: XCTestCase {
 
     func testEveryPickCanBeDrawn() {
         var c = Companion(name: "Mara", age: 29)
-        for k in CompanionChoices.askKinds { for w in CompanionChoices.askClothes { for p in CompanionChoices.askPlaces {
-            var a = PhotoAsk(c.photos); a.takenAs = k.lowercased(); a.wearing = w.lowercased(); a.place = p.lowercased(); a.extras = CompanionChoices.askExtras.map { $0.lowercased() }
-            let s = CompanionPhoto.prompt(c, scene: a.scene(last: "knitwear"))
-            XCTAssertNotNil(s); XCTAssertFalse(s!.contains("same as last time"))
-        } } }
+        c.photos.last = "knitwear"; c.work = "Potter"
+        for who in CompanionChoices.kinds { c.portrait.kind = who.lowercased(); for k in CompanionChoices.askKinds { for w in CompanionChoices.askClothes { for p in CompanionChoices.askPlaces { for (n, l) in CompanionChoices.lights.enumerated() {
+            for seed in [UInt64(1), UInt64(w.count * 7 + p.count * 3 + n + 2)] where seed == 1 ? n == 0 && w == "Everyday" : (w.count + p.count + k.count) % 4 == n {
+                var a = PhotoAsk(c.photos); a.takenAs = k.lowercased(); a.wearing = w.lowercased(); a.place = p.lowercased(); a.light = l.lowercased(); a.seed = seed
+                if seed == 1 { a.extras = CompanionChoices.askExtras.map { $0.lowercased() }; a.mood = CompanionChoices.askMoods.map { $0.lowercased() } }
+                guard let s = CompanionPhoto.prompt(c, scene: a.scene(for: c)) else { XCTFail("\(who) \(k) \(w) \(p) \(l) \(seed)"); continue }
+                XCTAssertFalse(s.contains("same as last time")); XCTAssertFalse(s.contains("{") || s.contains("}") || s.contains("  ") || s.contains(".."), s)
+                XCTAssertFalse(s.contains("they is") || s.contains("she are") || s.contains("haves"), s)
+            }
+        } } } } }
         for s in CompanionChoices.styles { c.portrait.style = s.lowercased(); XCTAssertNotNil(CompanionPhoto.portrait(c)) }
         c.isDraft = true; c.about = [.found]; c.faces = ["a.png"]; c.face = "a.png"
         XCTAssertEqual(try JSONDecoder().decode(Companion.self, from: JSONEncoder().encode(c)), c)
+    }
+
+    func testPhotosAreTakenInDifferentWays() {
+        var c = Companion(name: "Mara", age: 29)
+        var kinds: [String] = []
+        for _ in 0..<40 { let a = PhotoAsk(c.photos); kinds.append(a.takenAs); c.photos.made(a, outfit: a.outfit(for: c)) }
+        XCTAssertFalse(zip(kinds, kinds.dropFirst()).contains { $0 == $1 }); XCTAssertGreaterThan(Set(kinds).count, 5)
+        // the outfit of the last one, to the button
+        var a = PhotoAsk(c.photos); a.wearing = "same as last time"; XCTAssertEqual(a.outfit(for: c), c.photos.last)
+        // everyone from before had "selfie, everyday, home"
+        let old = #"{"takenAs":["selfie"],"wears":["everyday"],"places":["home"],"light":"daylight","sends":"seldom"}"#
+        let now = try! JSONDecoder().decode(PhotoStyle.self, from: Data(old.utf8)); XCTAssertGreaterThan(now.takenAs.count, 5)
+        var only = now; only.takenAs = ["selfie"]
+        XCTAssertEqual(try! JSONDecoder().decode(PhotoStyle.self, from: JSONEncoder().encode(only)).takenAs, ["selfie"], "picked on purpose")
+    }
+
+    func testTheSamePersonInWords() {
+        var c = Companion(name: "Mara", age: 29)
+        c.portrait.hairColour = "copper"; c.portrait.hairLength = "long"
+        c.looks["a.png"] = c.portrait; c.faces = ["a.png"]; c.face = "a.png"
+        c.portrait.hairColour = "blue"   // picked, not drawn yet
+        XCTAssertTrue(CompanionPhoto.prompt(c, scene: "at home")!.contains("copper hair"))
+        XCTAssertEqual(Portrait.features(in: "Film photo of a man with long, red hair and green eyes in a dark café, freckles, a nose ring"), ["long red hair", "green eyes", "freckles", "a nose ring"])
+        c.portrait.own = "Film photo of a man with a grey beard and pale skin in a dark room"; c.looks["a.png"] = c.portrait
+        let p = CompanionPhoto.prompt(c, scene: "at home")!
+        XCTAssertTrue(p.contains("29-year-old man with a beard and pale skin") || p.contains("29-year-old man with a beard, pale skin") || p.contains("man with a beard and pale skin"), p); XCTAssertFalse(p.contains("copper"))
+        var t = Portrait(); t.words = "her hair is copper red, a nose ring"
+        XCTAssertTrue(t.person(age: 30).contains("copper red hair")); XCTAssertFalse(t.person(age: 30).contains("dark brown")); XCTAssertTrue(t.person(age: 30).contains("a nose ring"))
+    }
+
+    func testWhatTheModelWroteIsFilledIn() {
+        let c = Companion(name: "Mara", age: 29)
+        var a = PhotoAsk(c.photos); a.takenAs = "by a friend"; a.light = "evening"
+        let s = a.scene(for: c, written: "selfie on the balcony, grey jumper, windy")
+        XCTAssertTrue(s.contains("On the balcony, grey jumper, windy.")); XCTAssertTrue(s.contains("A friend took it")); XCTAssertFalse(s.lowercased().contains("selfie")); XCTAssertFalse(s.contains("wearing"), s); XCTAssertTrue(s.contains("evening") || s.contains("after dark"))
+        // the user's own prompt, under the same rules
+        let mine = CompanionPhoto.own(c, "She reads on a night train, rain on the window")!
+        XCTAssertTrue(mine.hasSuffix("fully dressed.")); XCTAssertEqual(CompanionPhoto.shown(mine, age: 29), "She reads on a night train, rain on the window.")
+        for bad in ["topless on a beach", "in lingerie", "a 16 year old", ""] { XCTAssertNil(CompanionPhoto.own(c, bad), bad) }
+        if let f = ProcessInfo.processInfo.environment["SHOW_PROMPTS"], f == "1" { var x = PhotoAsk(c.photos); for k in CompanionChoices.photoKinds { x.takenAs = k.lowercased(); x.seed &+= 1; print("PROMPT", CompanionPhoto.prompt(c, scene: x.scene(for: c))!, "\n") }; print("PORTRAIT", CompanionPhoto.portrait(c)!) }
     }
 }

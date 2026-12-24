@@ -81,7 +81,7 @@ struct CompanionSetupView: View {
                 }
             }
         }
-        .pageFoot {
+        .pageFoot(fades: true) {
             HStack(spacing: Theme.Space.m) {
                 if step == nil, at == .who { Button("Surprise me", action: surprise).buttonStyle(.wideQuiet) }
                 Button(step != nil ? "Done" : at == .prompts ? "Meet \(name)" : "Next", action: next)
@@ -163,6 +163,7 @@ private struct StepFields: View {
             Pills("You two", CompanionChoices.bonds, one: c.bond)
             Pills("Into", CompanionChoices.into, many: c.into)
         case .photos:
+            PainterPick(id: id, photos: true)
             Pills("Taken as", CompanionChoices.photoKinds, many: c.photos.takenAs.small)
             Pills("Wears", CompanionChoices.photoClothes, many: c.photos.wears.small)
             Pills("Where", CompanionChoices.photoPlaces, many: c.photos.places.small)

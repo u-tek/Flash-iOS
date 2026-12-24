@@ -78,7 +78,7 @@ extension View {
     }
 
     /// The main button of a page at its foot, as far from the edge as the ask box is.
-    func pageFoot<Foot: View>(@ViewBuilder _ foot: () -> Foot) -> some View { modifier(PageFoot(foot: foot())) }
+    func pageFoot<Foot: View>(fades: Bool = false, @ViewBuilder _ foot: () -> Foot) -> some View { modifier(PageFoot(foot: foot(), fades: fades)) }
 
     /// Keeps text a comfortable width on wide screens (unfolded, iPad).
     func readableWidth(_ width: CGFloat = Theme.Size.readableWidth) -> some View {
@@ -88,10 +88,20 @@ extension View {
 
 private struct PageFoot<Foot: View>: ViewModifier {
     let foot: Foot
+    /// The page goes out under it, for pages whose own buttons would show around it.
+    let fades: Bool
     @State private var edge: CGFloat = 34
     func body(content: Content) -> some View {
         content
-            .safeAreaInset(edge: .bottom) { foot.padding(.bottom, AskBar.gap(under: edge)) }
+            .safeAreaInset(edge: .bottom) {
+                foot.padding(.top, fades ? Theme.Space.xl : 0).padding(.bottom, AskBar.gap(under: edge))
+                    .background {
+                        if fades {
+                            LinearGradient(stops: [.init(color: Theme.Palette.background.opacity(0), location: 0), .init(color: Theme.Palette.background, location: 0.3)], startPoint: .top, endPoint: .bottom)
+                                .ignoresSafeArea(edges: .bottom).allowsHitTesting(false)
+                        }
+                    }
+            }
             .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { edge = $0 }
     }
 }

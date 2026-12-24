@@ -206,6 +206,17 @@ func TestPhotosAreDressedAdults(t *testing.T) {
 		}
 	}
 	p := Photo{Prompt: "Mara: {scene}", Fallback: "at a cafe"}
+	full := Photo{Prompt: "Mara. {scene} End.", Fallback: "at a cafe", Frame: "A friend took it.", Outfit: "She is wearing a coat.", Light: "It is evening."}
+	for said, want := range map[string]string{
+		"selfie on the balcony, grey jumper": "Mara. A friend took it. On the balcony, grey jumper. It is evening. End.",
+		"élan in the morning sun.":           "Mara. A friend took it. Élan in the morning sun. She is wearing a coat. End.",
+		"a selfie":                           "Mara. at a cafe End.",
+		"naked":                              "Mara. at a cafe End.",
+	} {
+		if got := full.words(said); got != want {
+			t.Errorf("%q: %q", said, got)
+		}
+	}
 	if p.words("naked in bed") != "Mara: at a cafe" {
 		t.Error(p.words("naked in bed"))
 	}

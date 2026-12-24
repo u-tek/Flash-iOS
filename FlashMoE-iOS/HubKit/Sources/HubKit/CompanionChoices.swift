@@ -29,29 +29,19 @@ public enum CompanionChoices {
     public static let styles = ["Phone photo", "Film", "Studio light", "Black and white", "Painted", "Drawn"]
 
     // their photos
-    public static let photoKinds = ["Selfie", "Mirror", "By a friend", "Self-timer"]
-    public static let photoClothes = ["Everyday", "Dressed up", "Workwear", "Sportswear", "Knitwear", "Streetwear"]
-    public static let photoPlaces = ["Home", "Work", "Café", "City", "Outdoors", "Travelling"]
+    public static let photoKinds = ["Selfie", "Mirror", "By a friend", "Candid", "Across the table", "Full length", "Close-up", "Self-timer"]
+    public static let photoClothes = ["Everyday", "Dressed up", "Knitwear", "Streetwear", "Leather jacket", "Coat", "Workwear", "Sportswear"]
+    public static let photoPlaces = ["Home", "Work", "Café", "City", "Outdoors", "Beach", "Forest", "Travelling"]
     public static let lights = ["Daylight", "Golden hour", "Evening", "Flash"]
 
     // the checklist when a photo is asked for
-    public static let askKinds = ["Selfie", "Mirror", "Full length", "Across the table"]
-    public static let askClothes = ["Everyday", "Dressed up", "Leather jacket", "Sportswear", "Knitwear", "Same as last time"]
-    public static let askPlaces = ["Home", "Work", "Café", "City", "Beach", "Forest"]
+    public static let askKinds = photoKinds
+    public static let askClothes = photoClothes + ["Same as last time"]
+    public static let askPlaces = photoPlaces
     public static let askMoods = ["Relaxed", "Laughing", "Cheeky", "Serious", "Sleepy"]
     public static let askExtras = ["Coffee", "Glasses", "Pet", "Messy hair", "Black and white"]
 
     private static func colours(_ a: [(String, UInt32)]) -> [Colour] { a.map { Colour(name: $0.0, hex: $0.1) } }
-
-    /// A pick in words a picture model follows better than its name.
-    static func said(_ pick: String) -> String {
-        let p = pick.lowercased()
-        return ["phone photo": "Candid phone photo", "film": "35mm film photo", "studio light": "Studio photo, soft key light", "black and white": "Black and white photo",
-                "painted": "Oil painting", "drawn": "Pencil drawing", "plain": "plain grey background", "mirror": "mirror selfie, phone in hand",
-                "by a friend": "photo taken by a friend", "self-timer": "self-timer photo from a table", "full length": "full length photo",
-                "across the table": "photo taken from across the table", "everyday": "everyday clothes", "city": "city street",
-                "outdoors": "outdoors in nature", "travelling": "somewhere on a trip"][p] ?? p
-    }
 
     static let firstNames = ["Mara", "Theo", "June", "Noor", "Ines", "Sam", "Vera", "Kit", "Ada", "Felix", "Rosa", "Milo", "Thea", "Omar", "Lena", "Jonas", "Priya", "Hugo"]
     static let works = ["Potter", "Architect", "Bookseller", "Nurse", "Chef", "Carpenter", "Teacher", "Photographer", "Florist", "Marine biologist", "Bike mechanic", "Translator"]
@@ -80,8 +70,8 @@ public enum CompanionChoices {
         p.clothes = one(clothes.filter { p.kind != "man" || $0 != "Dress" }).lowercased(); p.place = one(places).lowercased()
         p.seed = Int.random(in: 1...999_999, using: &g)
         c.portrait = p
-        c.photos.takenAs = some(photoKinds, 1...2).map { $0.lowercased() }; c.photos.wears = some(photoClothes, 1...2).map { $0.lowercased() }
-        c.photos.places = some(photoPlaces, 1...3).map { $0.lowercased() }; c.photos.light = one(lights).lowercased()
+        c.photos.takenAs = some(photoKinds, 3...5).map { $0.lowercased() }; c.photos.wears = some(photoClothes, 2...3).map { $0.lowercased() }
+        c.photos.places = some(photoPlaces, 2...4).map { $0.lowercased() }; c.photos.light = one(lights).lowercased()
         return c
     }
 }

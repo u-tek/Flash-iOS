@@ -1,6 +1,8 @@
-Your PC, for companions and every chat
-• New Windows app: runs a small or large language model and uses ComfyUI on your PC. Get it from Settings > Computers > Send the PC app to your PC
-• Pair with the code on its page, over Tailscale. Companions switch to it by themselves
-• Replies go on when you close the app and arrive as notifications
-• Companions' messages for later are written on the PC, and their photos are made there with MOSS-Image
-• Explicit talk works with the PC's model too. Words only, and never on the Lock Screen
+Companion photos, and a sidebar you can put away
+• Photos are described in full sentences: who took it, what they're doing, the outfit, the place, the light
+• Every photo is taken another way: by a friend, candid, across the table, full length, mirror, self-timer, selfie
+• Tap Prompt to change the whole prompt. Reset brings the picks back, shuffle gives another idea
+• Pick the image model: MOSS-Image, Z-Image Turbo, or your PC
+• The person is described from the portrait that's shown, also when you wrote its prompt yourself
+• Unfolded: a sidebar button puts the list away in every chat, companions too, and brings it back
+• From 1036: the Windows app for your PC. Settings > Computers > Send the PC app to your PC

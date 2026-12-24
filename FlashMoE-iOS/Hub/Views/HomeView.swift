@@ -61,7 +61,10 @@ struct HomeView: View {
                     }
                 }
             }
-            .navigationDestination(for: AppPage.self) { PageView(page: $0, model: $model, zoom: zoom) }
+            .modifier(SideListReturn(has: true))
+            .navigationDestination(for: AppPage.self) { page in
+                PageView(page: page, model: $model, zoom: zoom).modifier(SideListReturn(has: page.companion != nil || SideChats.shows(on: [page])))
+            }
         }
         .overlay { AskBar(lightBleed: lightBleed) }
         .overlay { SourceColumnHost() }

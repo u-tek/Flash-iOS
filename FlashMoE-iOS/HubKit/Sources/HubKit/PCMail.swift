@@ -53,6 +53,11 @@ public enum PCMail {
     /// How a photo is drawn there; `{scene}` in the prompt is what the reply says is in it.
     public struct Photo: Encodable, Sendable {
         public var prompt: String, fallback: String, wanted: Bool, face: Data?, width: Int, height: Int, seed: Int
+        /// What goes around a scene the model writes: how it was taken, and the clothes, face and light it left out.
+        public var frame = "", outfit = "", light = ""
+        /// For the phone alone: what it remembers of the photo.
+        public var takenAs = "", wears = "", said = ""
+        private enum CodingKeys: String, CodingKey { case prompt, fallback, wanted, face, width, height, seed, frame, outfit, light }
         public init(prompt: String, fallback: String, wanted: Bool = false, face: Data? = nil, width: Int = 768, height: Int = 960, seed: Int = .random(in: 1...999_999_999)) {
             self.prompt = prompt; self.fallback = fallback; self.wanted = wanted; self.face = face; self.width = width; self.height = height; self.seed = seed
         }

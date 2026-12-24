@@ -281,11 +281,7 @@ final class CompanionLife {
     /// A photo made now for a message that's shown later.
     private func photo(for ahead: UUID, chat: UUID) {
         guard let a = kept.ahead.first(where: { $0.id == ahead }), let c = CompanionStore.shared.companion(a.companion) else { return }
-        var ask = PhotoAsk(c.photos)
-        ask.takenAs = c.photos.takenAs.randomElement() ?? ask.takenAs
-        ask.wearing = c.photos.wears.randomElement() ?? ask.wearing
-        ask.place = c.photos.places.randomElement() ?? ask.place
-        CompanionPictures.shared.photo(c.id, scene: ask.scene()) { [weak self] made in
+        CompanionPictures.shared.photo(c.id, PhotoAsk(c.photos, hour: Calendar.current.component(.hour, from: a.at))) { [weak self] made in
             guard let self, let i = self.kept.ahead.firstIndex(where: { $0.id == ahead }) else { AttachmentStore.remove(made); return }
             self.kept.ahead[i].photo = made
             self.save()

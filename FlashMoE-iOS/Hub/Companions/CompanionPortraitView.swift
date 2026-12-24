@@ -133,6 +133,7 @@ struct CompanionPortraitView: View {
             VStack(alignment: .leading, spacing: Theme.Space.xl) {
                 PortraitPicture(id: id, height: cover ? 262 : sizeClass == .regular ? 254 : 392)
                 if CompanionPictures.painter == nil, !UIDemo.isOn { GetPainter() }
+                if CompanionPictures.painter != nil { PainterPick(id: id, photos: false) }
                 PortraitPicks(portrait: CompanionStore.shared.binding(id).portrait)
             }
             .padding(.horizontal, sizeClass == .regular ? Theme.Space.xxxl : Theme.Space.page).padding(.vertical, Theme.Space.m)

@@ -77,7 +77,7 @@ struct CompanionTalkView: View {
                                                set: { ref in if let chat { store.update(chat, touch: false) { $0.model = ref } } }))
         }
         .sheet(item: $asking) { a in
-            if let companion { PhotoAskSheet(companion: companion, said: a.said, back: { ask.text = $0 }, send: sendAsk) }
+            if let companion { PhotoAskSheet(id: id, companion: companion, said: a.said, back: { ask.text = $0 }, send: sendAsk) }
         }
         .alert("Allow this action?", isPresented: Binding(get: { runner.approvalRequest != nil && isActive }, set: { if !$0 { runner.answerApproval(false) } })) {
             Button("Allow") { runner.answerApproval(true) }
@@ -204,14 +204,12 @@ struct CompanionTalkView: View {
     }
 
     /// The checklist was sent: what was asked for stands in the chat, and the photo follows.
-    private func sendAsk(_ p: PhotoAsk, _ said: String) {
-        guard let chat, let c = companion else { return }
-        let scene = p.scene(last: c.photos.last)
+    private func sendAsk(_ p: PhotoAsk, _ own: String?, _ said: String) {
+        guard let chat else { return }
         let words = said.isEmpty ? "Send me a photo? \(p.takenAs.prefix(1).uppercased() + p.takenAs.dropFirst()), \(p.place)" : said
         stage.sent()
         store.update(chat) { $0.messages.append(.user(words)) }
-        if p.wearing != "same as last time" { CompanionStore.shared.update(id) { $0.photos.last = p.wearing } }
-        pictures.photo(id, scene: scene)
+        pictures.photo(id, p, words: own)
     }
 }
 
@@ -338,34 +336,37 @@ private struct VoiceNote: View {
 // MARK: - A photo
 
 struct PhotoAskSheet: View {
+    let id: UUID
     let companion: Companion
     let said: String
     /// Puts what was typed back in the box.
     let back: (String) -> Void
-    let send: (PhotoAsk, String) -> Void
+    let send: (PhotoAsk, String?, String) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var ask: PhotoAsk
     @State private var showsPrompt = false
+    /// The prompt, once it's been changed. The picks don't count then.
+    @State private var own: String?
     @State private var sent = false
 
-    init(companion: Companion, said: String, back: @escaping (String) -> Void, send: @escaping (PhotoAsk, String) -> Void) {
-        self.companion = companion; self.said = said; self.back = back; self.send = send
-        var a = PhotoAsk(companion.photos)
+    init(id: UUID, companion: Companion, said: String, back: @escaping (String) -> Void, send: @escaping (PhotoAsk, String?, String) -> Void) {
+        self.id = id; self.companion = companion; self.said = said; self.back = back; self.send = send
+        var a = PhotoAsk(companion.photos, hour: Calendar.current.component(.hour, from: Date()))
         a.fill(from: said)
         _ask = State(initialValue: a)
     }
 
-    private var prompt: String? { CompanionPhoto.prompt(companion, scene: ask.scene(last: companion.photos.last)) }
+    private var prompt: String? { own.map { CompanionPhoto.own(companion, $0) } ?? CompanionPhoto.prompt(companion, scene: ask.scene(for: companion)) }
+    /// Without the line that's always added.
+    private var usual: String { CompanionPhoto.shown(CompanionPhoto.prompt(companion, scene: ask.scene(for: companion)) ?? "", age: companion.age) }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Space.xxl) {
-                    if showsPrompt, let prompt {
-                        Text(prompt).font(Theme.Typography.line).foregroundStyle(Theme.Palette.text).textSelection(.enabled)
-                            .padding(Theme.Space.l).frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
-                    }
+                    PainterPick(id: id, photos: true)
+                    if showsPrompt { promptEditor }
+                    Group {
                     Pills("Taken as", CompanionChoices.askKinds, one: $ask.takenAs.small, ticks: true)
                     Pills("Wearing", CompanionChoices.askClothes.filter { $0 != "Same as last time" || companion.photos.last != nil }, one: $ask.wearing.small, ticks: true)
                     Pills("Where", CompanionChoices.askPlaces, one: $ask.place.small, ticks: true)
@@ -373,6 +374,8 @@ struct PhotoAskSheet: View {
                     Pills("Light", CompanionChoices.lights, one: $ask.light.small, ticks: true)
                     Pills("Extras", CompanionChoices.askExtras, many: $ask.extras.small, ticks: true)
                     TextField("Anything else", text: $ask.note, axis: .vertical).lineLimit(1...4).fieldStyle()
+                    }
+                    .disabled(own != nil).opacity(own == nil ? 1 : 0.4)
                     if prompt == nil { ErrorNotice(text: "Photos are of adults, and dressed.") }
                 }
                 .padding(.horizontal, Theme.Space.page).padding(.vertical, Theme.Space.m)
@@ -381,11 +384,11 @@ struct PhotoAskSheet: View {
             .safeAreaInset(edge: .bottom) {
                 Group {
                     if companion.face == nil { Text("\(companion.name) needs a portrait first").font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary) }
-                    else if !CompanionPictures.canSend, !UIDemo.isOn { GetPainter() }
+                    else if !CompanionPictures.canSend(CompanionStore.shared.companion(id) ?? companion), !UIDemo.isOn { GetPainter() }
                     else {
                         HStack(spacing: Theme.Space.m) {
                             Button(showsPrompt ? "Hide prompt" : "Prompt") { withAnimation(Theme.Motion.quick) { showsPrompt.toggle() } }.buttonStyle(.wideQuiet).frame(width: 136)
-                            Button("Send me one") { sent = true; send(ask, said); dismiss() }.buttonStyle(.wideMain).disabled(prompt == nil)
+                            Button("Send me one") { sent = true; send(ask, own, said); dismiss() }.buttonStyle(.wideMain).disabled(prompt == nil)
                         }
                     }
                 }
@@ -399,5 +402,24 @@ struct PhotoAskSheet: View {
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .onDisappear { if !sent, !said.isEmpty { back(said) } }
+    }
+
+    private var promptEditor: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.s) {
+            HStack(spacing: Theme.Space.l) {
+                Text("Prompt").font(Theme.Typography.heading).foregroundStyle(Theme.Palette.textSecondary).accessibilityAddTraits(.isHeader)
+                Spacer()
+                if own != nil { Button("Reset") { own = nil }.font(Theme.Typography.line).foregroundStyle(Theme.Palette.text).buttonStyle(.press) }
+                Button { own = nil; ask.seed = .random(in: 1...UInt64.max) } label: { Image(systemName: "shuffle").frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton).contentShape(Rectangle()) }
+                    .foregroundStyle(Theme.Palette.text).buttonStyle(.press).accessibilityLabel("Another idea")
+            }
+            VStack(alignment: .leading, spacing: Theme.Space.m) {
+                TextField("Prompt", text: Binding(get: { own ?? usual }, set: { own = $0 == usual ? nil : $0 }), axis: .vertical)
+                    .lineLimit(4...24).font(Theme.Typography.line).foregroundStyle(Theme.Palette.text)
+                Text(CompanionPhoto.always(age: companion.age)).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary)
+            }
+            .padding(Theme.Space.l).frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+        }
     }
 }

@@ -215,6 +215,39 @@ struct GetPainter: View {
     }
 }
 
+/// The image model their pictures are made with. One that isn't here yet can be downloaded.
+struct PainterPick: View {
+    let id: UUID
+    let photos: Bool
+    @State private var getting: String?
+    @State private var problem: String?
+
+    var body: some View {
+        if let c = CompanionStore.shared.companion(id) {
+            let all = CompanionPictures.painters(photos: photos), now = CompanionPictures.painter(for: c, photos: photos)
+            VStack(alignment: .leading, spacing: Theme.Space.m) {
+                Pills(title: "Image model", all: all.map(\.name), ticks: photos, isOn: { n in all.first { $0.name == n }?.id == now }, tap: { n in
+                    guard let p = all.first(where: { $0.name == n }) else { return }
+                    CompanionStore.shared.update(id) { $0.photos.by = p.id }
+                    getting = p.isHere ? nil : p.id
+                })
+                if let p = getting.flatMap(ComfyPacks.pack), !ComfyPacks.isInstalled(p) {
+                    HStack(spacing: Theme.Space.m) {
+                        Text(p.name).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text)
+                        Spacer(minLength: 0)
+                        Text(p.sizeText).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
+                        DownloadBadge(id: p.id, name: p.name, isHere: false, problem: $problem) { try await DiffusionCatalog.download(p.model) }
+                    }
+                    .padding(.leading, Theme.Space.l).padding(.trailing, Theme.Space.s).padding(.vertical, Theme.Space.xs)
+                    .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+                    DownloadLine(id: p.id, problem: $problem)
+                }
+                if let problem { ErrorNotice(text: problem) }
+            }
+        }
+    }
+}
+
 extension View {
     /// Words over a picture: a dark fade under them.
     func pictureFade(_ part: CGFloat = 0.5) -> some View {

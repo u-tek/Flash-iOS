@@ -16,7 +16,7 @@ enum CompanionChat {
                       canCall: Bool, onPhone: Bool, spoken: Bool) {
         guard var c = CompanionStore.shared.companion(conv.companionId) else { return }
         let said = request.messages.filter { $0.role == .user }.map(\.text)
-        let sends = c.skills.contains(.photos) && c.face != nil && CompanionPictures.canSend
+        let sends = c.skills.contains(.photos) && c.face != nil && CompanionPictures.canSend(c)
         if spoken || !sends { c.skills.remove(.photos) }
         if spoken || !KokoroVoice.isEnglish(said.last ?? "") { c.skills.remove(.voiceNotes) }
         if !canCall { c.skills = c.skills.filter { $0.tools.isEmpty } }
@@ -78,14 +78,12 @@ enum CompanionChat {
         let link = PCLink.shared, there = CompanionVoice.photo(in: words).scene != nil || PhotoAsk.wanted(request)
         link.replied(id, sends: there)
         if there, link.awaitsPhoto(of: id) { return }
-        guard c.skills.contains(.photos), c.face != nil, CompanionPictures.canSend, CompanionPictures.shared.photo(of: id) == nil else { return }
-        var ask = PhotoAsk(c.photos)
+        guard c.skills.contains(.photos), c.face != nil, CompanionPictures.canSend(c), CompanionPictures.shared.photo(of: id) == nil else { return }
+        var ask = PhotoAsk(c.photos, hour: Calendar.current.component(.hour, from: Date()))
         ask.fill(from: request)
         let sent = CompanionVoice.photo(in: words).scene
         guard sent != nil || PhotoAsk.wanted(request) || CompanionVoice.promisesPhoto(words) else { return }
-        var scene = sent ?? ""
-        if CompanionPhoto.prompt(c, scene: scene) == nil { scene = ask.scene(last: c.photos.last) }
-        CompanionPictures.shared.photo(id, scene: scene)
+        CompanionPictures.shared.photo(id, ask, written: sent)
     }
 
     /// Adds something they sent by themselves.
