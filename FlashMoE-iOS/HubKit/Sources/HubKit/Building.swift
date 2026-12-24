@@ -143,7 +143,7 @@ public enum Building {
             an undo instead of "Are you sure?". The main button where a thumb reaches it. Text in fields at 16 px or more, or the phone zooms in.
             """
         case .game: return short
-            ? "It starts with one tap and fits the screen without scrolling. Played by touch (swipes or big buttons on the screen) and with arrow keys. Snake and falling blocks move one step on a timer, about every 150 ms; what glides moves by the time that passed in requestAnimationFrame. Show the score. Start and Try again first put everything back: positions, direction, score."
+            ? "It starts with one tap and fits the screen without scrolling. Played by touch (swipes or big buttons on the screen) and with arrow keys. Snake and falling blocks: setInterval(step, 150), not requestAnimationFrame. What glides moves by the time that passed. Show the score. Start and Try again first put everything back: positions, direction, score."
             : """
             A game: one tap starts it, and it fits the screen without scrolling (height: 100dvh; touch-action: none on the playing field). Touch first, with swipes, taps or big buttons on the screen; arrow keys too. \
             What moves in steps (snake, falling blocks) steps on a timer, about every 150 ms; what glides moves by the time that passed in requestAnimationFrame, never by frames. Draw a canvas at devicePixelRatio. A score, the best score kept with hub.storage, a way to lose, a way to start again that puts everything back, a pause when the page is hidden. \
@@ -207,7 +207,7 @@ public enum Building {
         Write its files whole, one after the other, each in its own code block that starts with its name: ```html index.html, then ```css style.css, \
         then ```js app.js when it needs a script. index.html links the other two. The app saves them and opens the site for the user.
         Plain HTML, CSS and JavaScript, no libraries. Finish everything: no placeholders, no comments that say what should go there.
-        Every class the script switches needs its rule in style.css, such as .hidden { display: none }. One screen shows at a time.
+        Every class the script switches needs its rule in style.css, such as .hidden { display: none }. The first screen shows as soon as the page opens; only what comes later starts hidden.
         \(photos)
         \(look)
         \(about(kind, short: true))

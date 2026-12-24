@@ -174,4 +174,22 @@ final class BuildingTests: XCTestCase {
         XCTAssertTrue(PageWriting.slips(["index.html": "<script src=\"https://cdn.example.com/ui.js\"></script>" + html, "app.js": good]).isEmpty)
         XCTAssertEqual(PageWriting.slips(["index.html": html, "app.js": good, "style.css": ".hidden-x{} .inactive{}"]).count, 1)
     }
+
+    func testWhatNothingEverShows() {
+        func slips(_ html: String, _ js: String) -> [String] { PageWriting.slips(["index.html": html + "<script src=\"app.js\"></script>", "app.js": js, "style.css": ".hidden{display:none}"]).map(\.at) }
+        let main = "<main id=\"game\" class=\"hidden\">"
+        XCTAssertEqual(slips(main, "const box = document.getElementById('game');\nbox.getBoundingClientRect();"), [main])
+        XCTAssertEqual(slips(main, ""), [main])
+        XCTAssertEqual(slips("<div class=\"card hidden wide\" id=\"a-b\">", "let x = 1"), ["<div class=\"card hidden wide\" id=\"a-b\">"])
+        for js in ["const box = document.getElementById('game');\nbox.classList.remove('hidden');", "document.getElementById('game').classList.toggle('hidden')", "document.querySelector(\"#game\").style.display = 'block'",
+                   "const box = document.querySelector('#game');\nshow(box);", "const s = ['menu', 'game'];\ns.forEach(n => document.getElementById(n).classList.remove('hidden'))", "const ui = { box: document.getElementById('game') };\nui.box.hidden = false;"] {
+            XCTAssertEqual(slips(main, js), [], js)
+        }
+        XCTAssertEqual(slips("<main id=\"game\" class=\"overflow-hidden\">", ""), [])
+        let screen = "<section id=\"end\" class=\"screen hidden\">"
+        XCTAssertEqual(slips(screen, "document.querySelectorAll('.screen').forEach(s => s.classList.remove('hidden'))"), [])
+        XCTAssertEqual(slips(screen, "function go(name) { document.getElementById(`${name}`).classList.remove('hidden') }"), [])
+        XCTAssertEqual(slips(screen, "title.textContent = `Score ${n}`; other.classList.remove('hidden')"), [screen])
+        XCTAssertEqual(slips("<input id=\"t\" class=\"hidden\" type=\"checkbox\"><label for=\"t\">", ""), [])
+    }
 }
