@@ -64,6 +64,9 @@ targets:
       - path: Hub
       - path: Resources
       - path: Shared
+      # LoRAs the picture editor uses, in a folder like ComfyUI's models/
+      - path: PictureAddOns
+        type: folder
       # The ComfyUI web app (tools/comfy/fetch_frontend.sh puts it here in CI)
       - path: ComfyUIWeb
         type: folder

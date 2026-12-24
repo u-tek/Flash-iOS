@@ -55,10 +55,13 @@ public struct PictureRedraw: @unchecked Sendable {
         hidden = PictureEdit.hide(start, mask)
     }
 
-    /// What the model may change as one flat grey, for asking it to replace that.
-    public var grey: ComfyImage {
+    /// What the model may change as one flat colour, for asking it to replace that.
+    public var grey: ComfyImage { flat(0.5, 0.5, 0.5) }
+    public var green: ComfyImage { flat(0, 1, 0) }
+
+    private func flat(_ r: Float, _ g: Float, _ b: Float) -> ComfyImage {
         var p = start
-        for i in 0..<mask.values.count where mask.values[i] > 0 { for c in 0..<3 { p.pixels[i * 3 + c] = 0.5 } }
+        for i in 0..<mask.values.count where mask.values[i] > 0 { p.pixels[i * 3] = r; p.pixels[i * 3 + 1] = g; p.pixels[i * 3 + 2] = b }
         return p
     }
 

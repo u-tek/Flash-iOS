@@ -4,6 +4,6 @@ Picture editor: open any picture and tap Edit. Say what to change, paint over so
 
 The model knows its tools: it's told what it has and when to use each, and starts the website builder by itself, in any chat and in voice mode.
 
-Websites: better instructions for the look, for games and for apps. Two faults that broke a page are now caught: a file's name written inside the file, and content hidden inside its own box.
+Websites and games: better instructions for the look, for games and for apps, and more checks before you see them. The app now fixes common mistakes itself: screens that show at the wrong time, boards wider than the phone, broken styles, and games that only had arrow keys (swipes work now).
 
-Not tried on a real phone yet: the picture editor. If it goes wrong, Settings, Logs has the details.
+Not tried on a real phone yet: the picture editor. Making a picture wider is new and the least tested part. If something goes wrong, Settings, Logs has the details.

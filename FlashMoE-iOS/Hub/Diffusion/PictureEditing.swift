@@ -35,6 +35,16 @@ struct BrushStroke: Equatable {
     var points: [CGPoint]
     /// how thick, in parts of the picture's width
     var width: CGFloat
+
+    /// The line in a picture of w×h, rounded between its points: a quick finger leaves few of them.
+    func path(_ w: CGFloat, _ h: CGFloat) -> CGPath {
+        let line = CGMutablePath(), at = points.map { CGPoint(x: $0.x * w, y: $0.y * h) }
+        guard let first = at.first, let last = at.last else { return line }
+        line.move(to: first)
+        for (a, b) in zip(at.dropFirst(), at.dropFirst(2)) { line.addQuadCurve(to: CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2), control: a) }
+        line.addLine(to: at.count == 1 ? CGPoint(x: first.x + 0.1, y: first.y) : last)
+        return line
+    }
 }
 
 @MainActor @Observable
@@ -124,7 +134,7 @@ final class PictureSession: Identifiable {
             }
             guard let new else { return (try await Self.work { ImageCodec.png(p, alpha: holes?.values.map { 1 - $0 }) }, from.cutOut) }
             guard let part = PictureRedraw(p, painted: new) else { throw DiffusionError("There's nothing in that frame.") }
-            return (try await draw(part, KleinFlow.extend), false)
+            return (try await draw(part, KleinFlow.extend, extending: true), false)
         }
     }
 
@@ -212,11 +222,11 @@ final class PictureSession: Identifiable {
     private func preview(_ p: CGImage) { work?.preview = UIImage(cgImage: p) }
 
     /// klein on part of a picture, shown where it goes.
-    private func draw(_ part: PictureRedraw, _ prompt: String) async throws -> Data {
+    private func draw(_ part: PictureRedraw, _ prompt: String, extending: Bool = false) async throws -> Data {
         let w = CGFloat(part.picture.width), h = CGFloat(part.picture.height)
         work?.area = CGRect(x: CGFloat(part.area.x) / w, y: CGFloat(part.area.y) / h, width: CGFloat(part.area.width) / w, height: CGFloat(part.area.height) / h)
         work?.edge = Self.soft(part.mask)
-        let drawn = try await ComfyHost.shared.redraw(part, seen: part.hidden, prompt: prompt, onStep: step, onPreview: preview)
+        let drawn = try await ComfyHost.shared.redraw(part, seen: extending ? part.green : part.hidden, prompt: prompt, lora: extending ? KleinFlow.extender : nil, onStep: step, onPreview: preview)
         return try await Self.work { ImageCodec.png(part.result(try ImageCodec.decode(drawn).0)) }
     }
 
@@ -235,11 +245,8 @@ final class PictureSession: Identifiable {
             c.translateBy(x: 0, y: CGFloat(h)); c.scaleBy(x: 1, y: -1)
             c.setStrokeColor(gray: 1, alpha: 1); c.setLineCap(.round); c.setLineJoin(.round)
             for s in strokes {
-                guard let first = s.points.first else { continue }
                 c.setLineWidth(s.width * CGFloat(w))
-                c.move(to: CGPoint(x: first.x * CGFloat(w), y: first.y * CGFloat(h)))
-                for p in s.points.dropFirst() { c.addLine(to: CGPoint(x: p.x * CGFloat(w), y: p.y * CGFloat(h))) }
-                if s.points.count == 1 { c.addLine(to: CGPoint(x: first.x * CGFloat(w) + 0.1, y: first.y * CGFloat(h))) }
+                c.addPath(s.path(CGFloat(w), CGFloat(h)))
                 c.strokePath()
             }
         }
@@ -254,7 +261,10 @@ final class PictureSession: Identifiable {
             if UIDemo.isOn { return standIn(p.width, p.height) }   // the simulator can't
             throw error
         }
-        guard let found = ask.results?.first, !found.allInstances.isEmpty else { throw DiffusionError("Nothing stands out in this picture.") }
+        guard let found = ask.results?.first, !found.allInstances.isEmpty else {
+            if UIDemo.isOn { return standIn(p.width, p.height) }
+            throw DiffusionError("Nothing stands out in this picture.")
+        }
         let buffer = try found.generateScaledMaskForImage(forInstances: found.allInstances, from: handler)
         CVPixelBufferLockBaseAddress(buffer, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }

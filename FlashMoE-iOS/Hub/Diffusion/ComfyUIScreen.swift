@@ -198,7 +198,9 @@ enum ComfyPacks {
     }
 
     /// Folders ComfyUI lists models from, besides its own models/ folder.
-    static func installedRoots() -> [URL] { all.filter(isInstalled).map(\.folder) + PictureLoras.folders() }
+    static func installedRoots() -> [URL] {
+        all.filter(isInstalled).map(\.folder) + PictureLoras.folders() + [Bundle.main.bundleURL.appendingPathComponent("PictureAddOns", isDirectory: true)]
+    }
 
     /// The download: every file of the pack, each from its own URL.
     static func entry(for p: ComfyPack) async throws -> CatalogEntry {
@@ -360,7 +362,7 @@ final class ComfyHost {
     }
 
     /// Part of a picture, redrawn by FLUX.2 klein from what `seen` shows: what the model drew.
-    func redraw(_ part: PictureRedraw, seen: ComfyImage, prompt: String, seed: Int? = nil,
+    func redraw(_ part: PictureRedraw, seen: ComfyImage, prompt: String, lora: (file: String, strength: Double)? = nil, seed: Int? = nil,
                 onStep: @escaping @MainActor (Int, Int) -> Void = { _, _ in },
                 onPreview: @escaping @MainActor (CGImage) -> Void = { _ in }) async throws -> Data {
         guard let klein = ComfyPacks.klein else { throw DiffusionError("The picture engine didn't start.") }
@@ -369,7 +371,7 @@ final class ComfyHost {
             ["seen-\(tag).png": ImageCodec.png(seen), "start-\(tag).png": ImageCodec.png(part.start), "mask-\(tag).png": PictureEdit.maskFile(part.mask)]
         }.value
         let flow = KleinFlow.prompt(prompt, unet: klein.shards[0].0, width: part.width, height: part.height, seed: seed ?? Int.random(in: 0..<1_000_000_000),
-                                    steps: klein.steps, reference: "seen-\(tag).png", start: "start-\(tag).png", mask: "mask-\(tag).png", saveAs: "chat/\(klein.id)")
+                                    steps: klein.steps, reference: "seen-\(tag).png", start: "start-\(tag).png", mask: "mask-\(tag).png", lora: lora, saveAs: "chat/\(klein.id)")
         return try await run(flow, with: klein, files: files, onStep: onStep, onPreview: onPreview)
     }
 

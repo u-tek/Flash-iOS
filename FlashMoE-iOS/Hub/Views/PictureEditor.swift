@@ -706,11 +706,8 @@ final class ShadeView: UIView {
         c.setBlendMode(.clear)
         c.setLineCap(.round); c.setLineJoin(.round)
         for s in strokes + (current.map { [$0] } ?? []) {
-            guard let first = s.points.first else { continue }
             c.setLineWidth(s.width * w)
-            c.move(to: CGPoint(x: first.x * w, y: first.y * h))
-            if s.points.count == 1 { c.addLine(to: CGPoint(x: first.x * w + 0.1, y: first.y * h)) }
-            for p in s.points.dropFirst() { c.addLine(to: CGPoint(x: p.x * w, y: p.y * h)) }
+            c.addPath(s.path(w, h))
             c.strokePath()
         }
     }

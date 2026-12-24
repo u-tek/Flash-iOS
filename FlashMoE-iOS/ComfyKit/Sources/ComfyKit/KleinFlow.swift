@@ -10,7 +10,9 @@ public enum KleinFlow {
 
     // What klein is asked for the part that's hidden from it, which it sees blurred out.
     public static let remove = "Fill in the blurred area so that the photo looks complete: only the background that belongs there, continuing the surroundings, and nothing else."
-    public static let extend = "Fill in the blurred sides so that the picture continues naturally to its edges."
+    /// With its LoRA, and the new parts pure green: what it was trained on.
+    public static let extend = "Fill the green spaces according to the image"
+    public static let extender = (file: "klein-extend.safetensors", strength: 1.1)
     public static func put(_ words: String) -> String { "In the blurred area, show this: \(words). Match the light and style of the picture." }
     public static func behind(_ words: String) -> String { "Keep the subject exactly as it is. The background behind it is: \(words)." }
 
@@ -18,7 +20,7 @@ public enum KleinFlow {
     /// `start` is drawn, the rest stays. All are names in ComfyUI's input folder; the mask is a
     /// PNG that's see-through where the model may draw (`PictureEdit.maskFile`).
     public static func prompt(_ text: String, unet: String, width: Int, height: Int, seed: Int, steps: Int = 4,
-                              reference: String? = nil, start: String? = nil, mask: String? = nil, saveAs prefix: String = "klein") -> ComfyPrompt {
+                              reference: String? = nil, start: String? = nil, mask: String? = nil, lora: (file: String, strength: Double)? = nil, saveAs prefix: String = "klein") -> ComfyPrompt {
         var flow: ComfyPrompt = [
             "1": ["class_type": "UNETLoader", "inputs": ["unet_name": unet, "weight_dtype": "default"]],
             "3": ["class_type": "CLIPLoader", "inputs": ["clip_name": "qwen_3_4b_mlx_4bit.safetensors", "type": "flux2", "device": "default"]],
@@ -39,6 +41,11 @@ public enum KleinFlow {
             flow["16"] = ["class_type": "VAEEncode", "inputs": ["pixels": ["11", 0], "vae": ["8", 0]]]
             flow["17"] = ["class_type": "ReferenceLatent", "inputs": ["conditioning": ["4", 0], "latent": ["16", 0]]]
             flow["15"] = ["class_type": "BasicGuider", "inputs": ["model": ["1", 0], "conditioning": ["17", 0]]]
+        }
+        if let lora, var guider = (flow["15"] as? [String: Any])?["inputs"] as? [String: Any] {
+            flow["2"] = ["class_type": "LoraLoaderModelOnly", "inputs": ["model": ["1", 0], "lora_name": lora.file, "strength_model": lora.strength]]
+            guider["model"] = ["2", 0]
+            flow["15"] = ["class_type": "BasicGuider", "inputs": guider]
         }
         if let start, let mask {
             var kept = "16"

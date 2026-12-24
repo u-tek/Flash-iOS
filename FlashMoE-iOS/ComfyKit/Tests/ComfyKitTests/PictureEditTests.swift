@@ -75,6 +75,7 @@ final class PictureEditTests: XCTestCase {
         let job = try XCTUnwrap(PictureRedraw(p, behind: front, side: 320))
         XCTAssertEqual(job.mask.values[(200 * 320 + 160)], 0)
         XCTAssertEqual(job.grey.pixels[0], 0.5)
+        XCTAssertEqual(Array(job.green.pixels[0..<3]), [0, 1, 0])
         let r = job.result(ComfyImage(width: 320, height: 320, pixels: p.pixels.map { $0 * 0.5 }))
         XCTAssertEqual(PictureEdit.crop(r, PictureArea(x: 100, y: 60, width: 120, height: 260)).pixels, PictureEdit.crop(p, PictureArea(x: 100, y: 60, width: 120, height: 260)).pixels)
         XCTAssertNotEqual(r.pixels[320 * 3 * 10 + 30], p.pixels[320 * 3 * 10 + 30])
