@@ -187,6 +187,17 @@ public enum Remembering {
         return all
     }
 
+    /// Takes out what the words are about: every memory that has them all, or the closest one.
+    public static func without(_ what: String, _ all: [Remembered]) -> ([Remembered], gone: [String]) {
+        let w = words(what)
+        guard !w.isEmpty else { return (all, []) }
+        var out = all.filter { !w.isSubset(of: words($0.text)) }
+        if out.count == all.count, let best = all.max(by: { words($0.text).intersection(w).count < words($1.text).intersection(w).count }),
+           words(best.text).intersection(w).count * 2 >= w.count { out.removeAll { $0.id == best.id } }
+        let left = Set(out.map(\.id))
+        return (out, all.filter { !left.contains($0.id) }.map(\.text))
+    }
+
     static func alike(_ a: String, _ b: String) -> Bool {
         let x = words(a), y = words(b)
         guard !x.isEmpty, !y.isEmpty else { return false }
@@ -227,11 +238,16 @@ public enum Remembering {
 /// next messages are written ahead and handed to iOS as notifications for later; as soon as the
 /// user writes, those that no longer fit are taken back.
 public struct FirstText: Hashable, Sendable {
-    public enum Reason: Hashable, Sendable { case soon(Remembered), after(Remembered), birthday(Remembered), hello }
+    public enum Reason: Hashable, Sendable { case soon(Remembered), after(Remembered), birthday(Remembered), hello
+        /// They said they'd write about this.
+        case promised(String)
+    }
     public let at: Date
     public let why: Reason
     /// Comes with a photo, made ahead while the phone charges.
     public var photo = false
+
+    public init(at: Date, why: Reason, photo: Bool = false) { self.at = at; self.why = why; self.photo = photo }
 }
 
 public enum WritingFirst {
@@ -306,6 +322,13 @@ public extension Prompts {
         return p.joined(separator: "\n\n")
     }
 
+    /// What changes from message to message goes with the last one, so the rest of what a model on
+    /// the phone has read stays read.
+    static func companionNote(now: String, knows: [Remembered] = []) -> String {
+        let k = knows.map { "\($0.text)\($0.day.map { " (\($0))" } ?? "")" }.joined(separator: "; ")
+        return "(Not from the user: it's \(now).\(k.isEmpty ? "" : " What you know about them, for when it fits: \(k)."))"
+    }
+
     /// Asks for a message that's written now and shown later.
     static func firstText(_ why: FirstText.Reason, at time: String) -> String {
         let what: String
@@ -313,6 +336,7 @@ public extension Prompts {
         case .soon(let m): what = "Tomorrow the user has this on: \(m.text). Wish them well or ask how they feel about it."
         case .after(let m): what = "Today was this for the user: \(m.text). Ask how it went."
         case .birthday(let m): what = "Today is this: \(m.text). Say something about it."
+        case .promised(let about): what = "You said you'd write to them about this now: \(about)."
         case .hello: what = "Share something small from your day, or pick up something you two talked about."
         }
         return "You write first now. It will be \(time) when they read it. \(what) One message, 20 words at most. Don't mention how long it's been."

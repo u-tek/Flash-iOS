@@ -162,4 +162,44 @@ final class CompanionTests: XCTestCase {
         let old = #"{"id":"6F1D2C3B-0000-4000-8000-000000000001","name":"Mara","age":29,"skills":["cook","flying"]}"#
         XCTAssertEqual(try JSONDecoder().decode(Companion.self, from: Data(old.utf8)).skills, [.cook])
     }
+
+    func testAModelCanReadAChatTheyStarted() {
+        var hello = Message(role: .assistant, parts: [.text("Morning!")]); hello.modelLabel = CompanionTalk.first
+        var more = Message(role: .assistant, parts: [.attachment(Attachment(kind: .image, mimeType: "image/png", fileName: "a.png", displayName: "at the café", byteCount: 1))])
+        more.modelLabel = CompanionTalk.first
+        let m = CompanionTalk.readable([hello, more, .user("Nice"), Message(role: .assistant, parts: [], error: "out of memory"), .user("Hi?")])
+        XCTAssertEqual(m.map(\.role), [.user, .assistant, .user, .user])
+        XCTAssertEqual(m[1].text, "Morning!\n(You sent a photo of you: at the café)")
+        XCTAssertEqual(CompanionTalk.unanswered([.user("Hi"), hello, more]), 2)
+        XCTAssertEqual(CompanionTalk.unanswered([hello, .user("Hi"), Message(role: .assistant, parts: [.text("Hey")])]), 0)
+        let noted = CompanionTalk.noted(m, Prompts.companionNote(now: "Tuesday 18:20", knows: [Remembered(text: "Sister is Ida", day: "03-04")]))
+        XCTAssertEqual(noted.last?.text, "Hi?\n\n(Not from the user: it's Tuesday 18:20. What you know about them, for when it fits: Sister is Ida (03-04).)")
+        XCTAssertEqual(noted.dropLast().map(\.text), m.dropLast().map(\.text))
+    }
+
+    func testWhatsWrittenAheadIsCleaned() {
+        XCTAssertEqual(CompanionTalk.clean("Mara: “Good luck tomorrow!”", name: "Mara"), "Good luck tomorrow!")
+        for bad in ["", "(You send a photo)", "{\"name\": 1}", String(repeating: "a", count: 400), "a\nb\nc\nd"] { XCTAssertNil(CompanionTalk.clean(bad, name: "Mara"), bad) }
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "Europe/Copenhagen")!
+        XCTAssertEqual(CompanionTalk.moment("2026-12-29T18:30", calendar: cal).map { cal.dateComponents([.day, .hour, .minute], from: $0) }, DateComponents(day: 29, hour: 18, minute: 30))
+        XCTAssertNil(CompanionTalk.moment("tomorrow at 6", calendar: cal))
+        XCTAssertNil(CompanionTalk.moment("2026-13-29 18:30", calendar: cal))
+    }
+
+    func testLearnsOnlyFromNewTalk() {
+        let t = Date(timeIntervalSince1970: 1_800_000_000)
+        let old = Message(role: .user, parts: [.text("old")], createdAt: t), new = Message(role: .user, parts: [.text("new")], createdAt: t + 60)
+        let reply = Message(role: .assistant, parts: [.text("ok")], createdAt: t + 70)
+        XCTAssertEqual(CompanionTalk.transcript([old, new, reply], name: "Mara", after: t), "User: new\nMara: ok")
+        XCTAssertEqual(CompanionTalk.transcript([old, new, reply], name: "Mara", letters: 6), "User: new\nMara: ok".split(separator: "\n").suffix(2).joined(separator: "\n"))
+    }
+
+    func testForgetsWhatItsToldTo() {
+        let all = [Remembered(text: "Sister Ida is a nurse"), Remembered(text: "Allergic to peanuts"), Remembered(text: "Ida moves in March")]
+        XCTAssertEqual(Remembering.without("Ida", all).gone, ["Sister Ida is a nurse", "Ida moves in March"])
+        XCTAssertEqual(Remembering.without("my peanut allergy, peanuts", all).gone, [])
+        XCTAssertEqual(Remembering.without("allergic peanuts", all).gone, ["Allergic to peanuts"])
+        XCTAssertEqual(Remembering.without("sister job nurse", all).gone, ["Sister Ida is a nurse"])
+        XCTAssertEqual(Remembering.without("the", all).0.count, 3)
+    }
 }

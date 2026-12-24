@@ -1,0 +1,165 @@
+/*
+ * CompanionChat.swift — what a model is sent in a companion's chat, and the tools that are theirs.
+ */
+
+import AVFoundation
+import Foundation
+import HubKit
+
+@MainActor
+enum CompanionChat {
+    /// `onPhone`: the model runs here and answers for itself. Explicit talk needs that.
+    static func shape(_ conv: Conversation, _ request: inout ChatRequest, _ tools: inout [AgentTool], registry: ToolRegistry,
+                      canCall: Bool, onPhone: Bool, spoken: Bool) {
+        guard var c = CompanionStore.shared.companion(conv.companionId) else { return }
+        let said = request.messages.filter { $0.role == .user }.map(\.text)
+        if !CompanionPictures.canDraw { c.skills.remove(.photos) }
+        if spoken || !KokoroVoice.isEnglish(said.last ?? "") { c.skills.remove(.voiceNotes) }
+        if !canCall { c.skills = c.skills.filter { $0.tools.isEmpty } }
+
+        // what has come up in this chat decides which tools go along: it only grows, so what a
+        // model on the phone has read of the prompt stays true
+        let topics = said.suffix(30).joined(separator: "\n")
+        let there = own(c.id) + registry.enabledTools()
+        let names = Set(CompanionSkill.tools(c.skills, for: topics, from: there.map(\.spec.name)))
+        tools = canCall ? there.filter { names.contains($0.spec.name) } : []
+
+        let day = DateFormatter(), time = DateFormatter()
+        day.dateStyle = .full
+        time.dateFormat = "EEEE HH:mm"
+        let explicit = c.mayBeExplicit(adult: CompanionStore.shared.isAdult, onPhone: onPhone)
+        request.system = Prompts.companion(c, now: day.string(from: Date()), said: topics, explicit: explicit, spoken: spoken)
+        request.tools = tools.map(\.spec)
+        request.nativeWebSearch = false
+        let knows = Remembering.fitting(c.memories, to: said.last ?? "", today: Date(), most: onPhone ? 10 : 20)
+        request.messages = CompanionTalk.noted(CompanionTalk.readable(request.messages), Prompts.companionNote(now: time.string(from: Date()), knows: knows))
+    }
+
+    static func own(_ id: UUID) -> [AgentTool] {
+        [RememberAboutUser(companion: id), ForgetAboutUser(companion: id), WriteLater(companion: id), SendPhoto(companion: id), SendVoiceNote(companion: id)]
+    }
+
+    /// Adds something they sent by themselves.
+    static func send(_ parts: [ContentPart], from id: UUID, at: Date = Date()) {
+        guard let chat = CompanionStore.shared.chat(with: id) else { return }
+        let store = HubServices.shared.store
+        store.update(chat) { c in
+            c.messages.append(Message(role: .assistant, parts: parts, createdAt: at, modelLabel: CompanionTalk.first))
+        }
+        store.arrived(chat)
+        store.flush()
+    }
+}
+
+// MARK: - Their tools
+
+private func text(_ a: JSONValue, _ key: String) -> String? {
+    a[key]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
+}
+
+private extension String { var nonEmpty: String? { isEmpty ? nil : self } }
+
+private func object(_ properties: JSONValue, required: [JSONValue]) -> JSONValue {
+    .object(["type": "object", "properties": properties, "required": .array(required)])
+}
+
+struct RememberAboutUser: AgentTool {
+    let companion: UUID
+    var spec: ToolSpec {
+        ToolSpec(name: "companion_remember", description: "Keep one thing about the user that will still matter in weeks.",
+                 parameters: object(["what": ["type": "string", "description": "8 words at most, e.g. Sister Ida is a nurse"],
+                                     "day": ["type": "string", "description": "YYYY-MM-DD if it's about one day, MM-DD if it returns every year"],
+                                     "weight": ["type": "integer", "description": "1 small, 2 worth knowing, 3 never forget"]], required: ["what"]))
+    }
+    func run(_ arguments: JSONValue, context: ToolContext) async throws -> ToolOutput {
+        guard let what = text(arguments, "what") else { return .error("Missing what") }
+        let new = Remembering.read("\(what.replacingOccurrences(of: "|", with: ",")) | \(text(arguments, "day") ?? "-") | \(arguments["weight"]?.intValue ?? 2)")
+        guard !new.isEmpty else { return .error("Not kept: one short line, no passwords or numbers of cards or IDs.") }
+        await MainActor.run { CompanionStore.shared.update(companion) { $0.memories = Remembering.merge(new, into: $0.memories) } }
+        return ToolOutput("Kept.")
+    }
+}
+
+struct ForgetAboutUser: AgentTool {
+    let companion: UUID
+    var spec: ToolSpec {
+        ToolSpec(name: "companion_forget", description: "Forget something you know about the user, when they ask you to.",
+                 parameters: object(["what": ["type": "string", "description": "What to forget, in a few words"]], required: ["what"]))
+    }
+    func run(_ arguments: JSONValue, context: ToolContext) async throws -> ToolOutput {
+        guard let what = text(arguments, "what") else { return .error("Missing what") }
+        let gone = await MainActor.run { () -> [String] in
+            var gone: [String] = []
+            CompanionStore.shared.update(companion) { c in (c.memories, gone) = Remembering.without(what, c.memories) }
+            return gone
+        }
+        return gone.isEmpty ? ToolOutput("You didn't know anything about that.") : ToolOutput("Forgotten: \(gone.joined(separator: "; ")).")
+    }
+}
+
+struct WriteLater: AgentTool {
+    let companion: UUID
+    var spec: ToolSpec {
+        ToolSpec(name: "companion_write_later", description: "Write to the user by yourself at a later time, e.g. to ask how something went.",
+                 parameters: object(["when": ["type": "string", "description": "Local date and time, YYYY-MM-DD HH:MM"],
+                                     "about": ["type": "string", "description": "What to write about, in a few words"]], required: ["when", "about"]))
+    }
+    func run(_ arguments: JSONValue, context: ToolContext) async throws -> ToolOutput {
+        guard let about = text(arguments, "about"), let when = text(arguments, "when").flatMap({ CompanionTalk.moment($0) }) else { return .error("Give when as YYYY-MM-DD HH:MM, and about.") }
+        guard when > Date().addingTimeInterval(120), when < Date().addingTimeInterval(60 * 86_400) else { return .error("Pick a time from a few minutes to 60 days from now.") }
+        return await CompanionLife.shared.promise(companion, at: when, about: String(about.prefix(120)))
+            ? ToolOutput("You'll write to them then.") : .error("There's enough planned already.")
+    }
+}
+
+struct SendPhoto: AgentTool {
+    let companion: UUID
+    var spec: ToolSpec {
+        ToolSpec(name: "companion_photo", description: "Send the user a photo of you. It arrives a little after your message.",
+                 parameters: object(["scene": ["type": "string", "description": "Where you are, what you wear, what you're doing, the light. Always dressed."]], required: ["scene"]))
+    }
+    func run(_ arguments: JSONValue, context: ToolContext) async throws -> ToolOutput {
+        guard let scene = text(arguments, "scene") else { return .error("Missing scene") }
+        return await CompanionPictures.shared.ask(companion, scene: scene)
+    }
+}
+
+struct SendVoiceNote: AgentTool {
+    let companion: UUID
+    var spec: ToolSpec {
+        ToolSpec(name: "companion_voice", description: "Send the user a voice note in your own voice.",
+                 parameters: object(["words": ["type": "string", "description": "What you say, 60 words at most, as it's spoken"]], required: ["words"]))
+    }
+    func run(_ arguments: JSONValue, context: ToolContext) async throws -> ToolOutput {
+        guard let words = text(arguments, "words"), words.count < 600 else { return .error("Give words, 60 at most.") }
+        let voice = await MainActor.run { CompanionStore.shared.companion(companion)?.voice } ?? KokoroVoice.voices[0].id
+        guard let wav = Self.wav(try await KokoroVoice.shared.samples(words, voice: voice)),
+              let a = AttachmentStore.save(wav, mimeType: "audio/wav", displayName: "Voice note.wav") else { return .error("The voice note didn't work.") }
+        try? words.write(to: HubPaths.attachments.appendingPathComponent(a.fileName + ".txt"), atomically: true, encoding: .utf8)
+        await CompanionChat.later(.attachment(a), from: companion)
+        return ToolOutput("Sent as a voice note. Don't write the same words again.")
+    }
+
+    /// 24 kHz mono samples as a WAV file.
+    static func wav(_ samples: [Float]) -> Data? {
+        guard !samples.isEmpty else { return nil }
+        var d = Data()
+        func put<T: FixedWidthInteger>(_ v: T) { withUnsafeBytes(of: v.littleEndian) { d.append(contentsOf: $0) } }
+        let rate = UInt32(NaturalVoice.sampleRate), bytes = UInt32(samples.count * 2)
+        d.append(contentsOf: "RIFF".utf8); put(36 + bytes); d.append(contentsOf: "WAVEfmt ".utf8)
+        put(UInt32(16)); put(UInt16(1)); put(UInt16(1)); put(rate); put(rate * 2); put(UInt16(2)); put(UInt16(16))
+        d.append(contentsOf: "data".utf8); put(bytes)
+        for s in samples { put(Int16(max(-1, min(1, s)) * 32_767)) }
+        return d
+    }
+}
+
+extension KokoroVoice {
+    /// Kokoro's voices here speak English.
+    @MainActor static func isEnglish(_ text: String) -> Bool { NaturalVoice.otherLanguage(text) == nil }
+}
+
+extension CompanionChat {
+    /// Sent once the reply being written is done, so the two don't write over each other.
+    static func later(_ part: ContentPart, from id: UUID) { CompanionLife.shared.after(id) { send([part], from: id) } }
+}

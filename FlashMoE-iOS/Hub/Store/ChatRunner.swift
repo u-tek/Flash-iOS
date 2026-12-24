@@ -35,7 +35,7 @@ final class ChatRunner {
 
     init(store: ConversationStore, providers: ProviderStore, engine: FlashMoEEngine, tools: ToolRegistry) {
         self.store = store; self.providers = providers; self.engine = engine; self.tools = tools
-        held = Set(store.conversations.filter { !$0.waiting.isEmpty }.map(\.id))
+        held = Set(store.queued.map(\.id))
     }
 
     var isRunning: Bool { activeConversation != nil }
@@ -50,7 +50,7 @@ final class ChatRunner {
         store.wake(chat)
         guard isRunning else { go(m, in: chat); return }
         store.update(chat) { c in
-            if c.messages.isEmpty, c.waiting.isEmpty, c.widgetId == nil { c.title = TitleMaker.plainTitle(m.line) }
+            if c.messages.isEmpty, c.waiting.isEmpty, c.widgetId == nil, c.companionId == nil { c.title = TitleMaker.plainTitle(m.line) }
             c.waiting.append(m)
         }
     }
@@ -99,7 +99,7 @@ final class ChatRunner {
         DiagnosticsCenter.shared.doing("chat", nil)
         if !well, takeover == nil, let chat = activeConversation, store.conversation(chat)?.waiting.isEmpty == false { held.insert(chat) }
         if let chat = activeConversation, well || store.conversation(chat)?.messages.last?.error != nil { store.arrived(chat) }
-        let next = takeover ?? store.conversations.filter { !held.contains($0.id) }
+        let next = takeover ?? store.queued.filter { !held.contains($0.id) }
             .compactMap { c in c.waiting.first.map { (at: $0.at, chat: c.id, message: $0.id) } }
             .min { $0.at < $1.at }.map { (chat: $0.chat, message: $0.message) }
         takeover = nil
@@ -122,11 +122,12 @@ final class ChatRunner {
         guard !trimmed.isEmpty || !attachments.isEmpty else { return }
         store.update(convId) { c in
             c.messages.append(.user(trimmed, attachments: attachments))
-            if c.messages.count == 1, c.widgetId == nil {
+            if c.messages.count == 1, c.widgetId == nil, c.companionId == nil {
                 let t = trimmed.isEmpty ? (attachments.first?.displayName ?? "Attachment") : trimmed
                 c.title = TitleMaker.plainTitle(t)
             }
         }
+        if let c = store.conversation(convId)?.companionId { CompanionLife.shared.userWrote(to: c) }
         start(convId, research: research, spoken: spoken)
     }
 
@@ -292,6 +293,8 @@ final class ChatRunner {
             }
             if conv.widgetId != nil {
                 if !Task.isCancelled { await WidgetChat.replied(convId, self.store) }
+            } else if let c = conv.companionId {
+                CompanionLife.shared.replied(c, well: !Task.isCancelled)
             } else if !Task.isCancelled {
                 TitleMaker.titleIfNeeded(convId, store: self.store, provider: resolved.provider, model: ref.model)
             }
@@ -315,7 +318,7 @@ final class ChatRunner {
         // Asking for a website makes one, and so does the model by calling the builder. Models
         // with file tools write it with them; the others write it into their reply, where the
         // desk takes it out.
-        let builds = conv.widgetId == nil && tools.isEnabled(SiteDesk.toolName)
+        let builds = conv.widgetId == nil && conv.companionId == nil && tools.isEnabled(SiteDesk.toolName)
         if !builds { agentTools.removeAll { $0.spec.name == SiteDesk.toolName } }
         var system = systemPrompt(conv, withTime: !small, smallContext: small, spoken: spoken, tools: agentTools.map(\.spec.name))
         let asked = messages.last { $0.role == .user }?.text ?? ""
@@ -340,6 +343,11 @@ final class ChatRunner {
             && UserDefaults.standard.bool(forKey: "hub.nativeSearch")
         if conv.widgetId != nil {
             WidgetChat.shape(conv, &request, &agentTools, canCall: resolved.supportsTools, onPhone: isOnPhone(resolved.provider))
+        } else if conv.companionId != nil {
+            request.messages = messages
+            CompanionChat.shape(conv, &request, &agentTools, registry: tools, canCall: resolved.supportsTools,
+                                onPhone: isOnPhone(resolved.provider) && !(resolved.provider is AppleIntelligenceProvider), spoken: spoken)
+            request.messages = ToolRoom.fitting(request, provider: resolved.provider)
         }
         return (request, agentTools, desk)
     }
