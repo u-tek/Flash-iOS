@@ -378,14 +378,14 @@ private struct AskBox: View {
         let listening = dictation.isOn(ask)
         let running = !listening && ask.isRunning() && !queuesNow
         let voice = !listening && !running && ask.isEmpty && ask.onVoice != nil && ask.canTalk() && (ask.mode == .chat || ask.mode == .search)
-        let ready = listening ? dictation.phase == .listening : running || voice || (ask.canSend() && !ask.isEmpty)
+        let ready = listening ? dictation.phase == .listening : running || voice || (ask.canSend() && (!ask.isEmpty || ask.sendsEmpty))
         return Button {
             if listening { sendDictated() }
             else if running { stop() }
             else if voice { ask.onVoice?() }
             else { ask.onSend() }
         } label: {
-            Image(systemName: running ? "stop.fill" : voice ? "waveform" : "arrow.up")
+            Image(systemName: running ? "stop.fill" : voice ? ask.voiceSymbol : ask.sendSymbol)
                 .font(.system(size: running ? 16 : 19, weight: .semibold))
                 .contentTransition(.symbolEffect(.replace))
                 .foregroundStyle(Theme.Palette.onProminent)
@@ -395,7 +395,7 @@ private struct AskBox: View {
         }
         .buttonStyle(.press)
         .disabled(!ready)
-        .accessibilityLabel(running ? "Stop" : voice ? "Voice mode" : "Send")
+        .accessibilityLabel(running ? "Stop" : voice ? (ask.voiceSymbol == "waveform" ? "Voice mode" : "Call") : "Send")
     }
 
     private var attachments: some View {
@@ -645,7 +645,7 @@ private struct AskMenu: View {
                 PaneRow(title: "Scan", symbol: "doc.viewfinder") { scan() }
             }
         }
-        if !ask.actions().isEmpty {
+        if ask.photosOnly { buttons } else if !ask.actions().isEmpty {
             PaneRow(title: ask.actionsTitle, symbol: "ellipsis.bubble", more: true) { page = .actions }
         }
         if !ask.photosOnly {   // Create runs on the phone: nothing to hide
@@ -696,6 +696,10 @@ private struct AskMenu: View {
 
     @ViewBuilder private var actionRows: some View {
         PaneRow(title: ask.actionsTitle, symbol: "chevron.backward", strong: true) { page = .main }
+        buttons
+    }
+
+    private var buttons: some View {
         ForEach(ask.actions()) { a in
             switch a.kind {
             case .button(let run):

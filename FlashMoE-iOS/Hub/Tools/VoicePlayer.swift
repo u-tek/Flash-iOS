@@ -24,6 +24,9 @@ final class VoicePlayer {
     var isSpeaking: Bool { !pieces.isEmpty || !waiting.isEmpty }
     private(set) static var anySpeaking = false
 
+    /// Whose voice it is: the one from Settings, or a companion's.
+    var choose: @MainActor () async -> NaturalVoice.Config? = { await NaturalVoice.current() }
+
     var volume: Float = 1 { didSet { node.volume = volume } }
 
     private final class Piece {
@@ -302,7 +305,7 @@ final class VoicePlayer {
         pieces.append(piece)
         saying = String((saying + " " + piece.text).suffix(600))
         if !voiceChosen {
-            let v = await NaturalVoice.current()
+            let v = await choose()
             guard mine == generation else { return }
             voice = v
             voiceChosen = true

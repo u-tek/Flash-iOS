@@ -50,6 +50,7 @@ final class VoiceSession {
 
     init(runner: ChatRunner, store: ConversationStore, convId: UUID, takesImages: @escaping @MainActor () -> Bool) {
         self.runner = runner; self.store = store; self.convId = convId; self.takesImages = takesImages
+        if let c = CompanionStore.shared.companion(store.conversation(convId)?.companionId) { player.choose = { await NaturalVoice.voice(of: c) } }
         player.onIdle = { [weak self] in self?.saidAll() }
         player.onError = { [weak self] message in self?.error = message }
         player.onMicrophone = { [weak self] on in self?.microphone(on) }

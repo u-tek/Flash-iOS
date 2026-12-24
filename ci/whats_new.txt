@@ -1,9 +1,8 @@
-New since build 1029
-
-Picture editor: open any picture and tap Edit. Say what to change, paint over something to remove or replace it, drag the frame in or out, cut out what's in front, or sharpen it. Every change is a version you can go back to and compare. Changes that draw something need FLUX.2 klein (5 GB); cropping, cutting out and sharpening don't.
-
-The model knows its tools: it's told what it has and when to use each, and starts the website builder by itself, in any chat and in voice mode.
-
-Websites and games: better instructions for the look, for games and for apps, and more checks before you see them. The app now fixes common mistakes itself: screens that show at the wrong time, boards wider than the phone, broken styles, and games that only had arrow keys (swipes work now).
-
-Not tried on a real phone yet: the picture editor. Making a picture wider is new and the least tested part. If something goes wrong, Settings, Logs has the details.
+New: Companions
+• In the menu (the heart on the unfolded Duo): make people to talk to, with their own portrait, voice, personality, job, city and prompts
+• "Surprise me" fills someone in for you
+• They remember what matters, write first, and can send photos and voice notes; tap the phone icon to call them
+• Ask for a photo and a checklist opens: how it's taken, clothes, place, mood, light
+• The portrait can be changed piece by piece: hair, face, eyes, skin, clothes, place, style
+• Portraits and photos are drawn on the phone by MOSS-Image (10 GB). Same face each time
+• Explicit switch on each companion's page: words only, 18 and over, with a model on the phone

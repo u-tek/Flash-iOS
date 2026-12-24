@@ -34,7 +34,19 @@ struct ComfyPack: Identifiable, Sendable {
     /// Lets it draw in a few steps without guidance. Part of the download; a phone that has the
     /// pack from before it fetches it later (DownloadManager.fetchAdditions).
     var quick: Quick? = nil
+    /// Lets it draw someone from a picture of their face, in a new place. Fetched like `quick`.
+    var people: AddOn? = nil
     let approxBytes: UInt64
+
+    struct AddOn: Sendable {
+        /// A LoRA on Hugging Face, kept in the pack's loras/.
+        let repo: String; let remote: String; let bytes: UInt64
+        var file: String { (remote as NSString).lastPathComponent }
+        var asFile: RepoFile { RepoFile(filename: "loras/\(file)", sizeBytes: bytes, url: "https://huggingface.co/\(repo)/resolve/main/\(remote)") }
+    }
+    /// Its LoRAs that come after the pack itself.
+    var addOns: [RepoFile] { [quick?.asFile, people?.asFile].compactMap { $0 } }
+    var drawsPeople: Bool { people.map { FileManager.default.fileExists(atPath: folder.appendingPathComponent("loras/\($0.file)").path) } ?? false }
 
     struct Quick: Sendable {
         /// A LoRA among the release assets, kept in the pack's loras/.
@@ -98,13 +110,16 @@ enum ComfyPacks {
                   ],
                   // akhaliq/MOSS-Image-SFT-4-steps (Apache 2.0)
                   quick: .init(file: "moss_image_sft_4step_lora_bf16-00001-of-00001.safetensors", bytes: 594_634_336, steps: 4),
-                  approxBytes: 9_900_000_000),
+                  // Moss-Image-Edit, rank 64
+                  people: .init(repo: "Comfy-Org/MOSS-Image", remote: "loras/moss_image_edit_lora_rank_64_bf16.safetensors", bytes: 297_382_216),
+                  approxBytes: 10_200_000_000),
     ]
 
     static func isInstalled(_ p: ComfyPack) -> Bool { LocalModelMarker.read(p.folder.path) != nil }
     static func pack(_ id: String) -> ComfyPack? { all.first { $0.id == id } }
     /// The one that changes pictures when it's asked to.
     static var klein: ComfyPack? { all.first(where: \.followsEdits) }
+    static var moss: ComfyPack? { pack("comfy-moss-image") }
     /// The order lists show them in.
     static let listed: [ComfyPack] = ["comfy-zimage-turbo", "comfy-moss-image", "comfy-flux2-klein"]
         .compactMap { id in all.first { $0.id == id } }
@@ -115,7 +130,8 @@ enum ComfyPacks {
     /// (image to image: the picture is encoded and `strength` of it is redrawn).
     static func workflow(_ p: ComfyPack, prompt: String, width: Int, height: Int, seed: Int,
                          start: String? = nil, strength: Double = 0.6, negative leaveOut: String? = nil,
-                         steps: Int? = nil, guidance: Double? = nil, loras: [ComfyPicture.Lora] = []) -> ComfyPrompt {
+                         steps: Int? = nil, guidance: Double? = nil, loras: [ComfyPicture.Lora] = [],
+                         face: String? = nil) -> ComfyPrompt {
         if p.id == "comfy-flux2-klein" {
             return adding(loras, to: kleinWorkflow(p, prompt: prompt, width: width, height: height, seed: seed, start: start, steps: steps))
         }
@@ -123,7 +139,8 @@ enum ComfyPacks {
         let unet = p.shards[0].0
         let usual = p.usual
         let cfg = usual.guided ? (guidance ?? usual.guidance) : usual.guidance
-        let loras = (p.isQuick ? [ComfyPicture.Lora(file: p.quick?.file ?? "", strength: 1)] : []) + loras
+        let loras = (p.isQuick ? [ComfyPicture.Lora(file: p.quick?.file ?? "", strength: 1)] : [])
+            + (face == nil ? [] : [ComfyPicture.Lora(file: p.people?.file ?? "", strength: 1)]) + loras
         let clip = moss ? "qwen35_9b_mlx_4bit-00001-of-00002.safetensors" : "qwen_3_4b_mlx_4bit.safetensors"
         let negative: [String: Any] = usual.guided
             ? ["class_type": "CLIPTextEncode", "inputs": ["clip": ["3", 0], "text": leaveOut ?? "nsfw, worst quality, bad anatomy, watermark, jpeg artifact"]]
@@ -160,6 +177,17 @@ enum ComfyPacks {
             flow["11"] = ["class_type": "LoadImage", "inputs": ["image": start]]
             flow["6"] = ["class_type": "VAEEncode", "inputs": ["pixels": ["11", 0], "vae": ["8", 0]]]
             sampler("denoise", strength)
+        }
+        if let face {
+            // someone's face, seen by both passes; the picture itself is drawn from nothing
+            flow["13"] = ["class_type": "LoadImage", "inputs": ["image": face]]
+            flow["14"] = ["class_type": "VAEEncode", "inputs": ["pixels": ["13", 0], "vae": ["8", 0]]]
+            for (from, latent, method, input) in [("4", "15", "16", "positive"), ("5", "17", "18", "negative")] {
+                flow[latent] = ["class_type": "ReferenceLatent", "inputs": ["conditioning": [from, 0], "latent": ["14", 0]]]
+                flow[method] = ["class_type": "FluxKontextMultiReferenceLatentMethod",
+                                "inputs": ["conditioning": [latent, 0], "reference_latents_method": "index_timestep_zero_text_start"]]
+                sampler(input, [method, 0] as [Any])
+            }
         }
         return adding(loras, to: flow)
     }
@@ -213,7 +241,7 @@ enum ComfyPacks {
             }
             files.append(RepoFile(filename: s.local, sizeBytes: f.sizeBytes, url: "https://huggingface.co/\(s.repo)/resolve/main/\(s.remote)"))
         }
-        if let quick = p.quick { files.append(quick.asFile) }
+        files += p.addOns
         return CatalogEntry(id: p.id, displayName: p.name, repoId: "comfy/\(p.id)", description: p.note,
                             totalSizeBytes: files.reduce(0) { $0 + $1.sizeBytes }, quantization: "MLX 4-bit",
                             expertLayers: 0, files: files, runtime: "comfy-pack")
@@ -246,6 +274,8 @@ struct ComfyPicture {
     /// The result has the start picture's shape, at about `size` (else exactly `size`).
     var keepsShape = true
     var loras: [Lora] = []
+    /// A small square PNG of someone's face: the picture is of them. Only for packs that draw people.
+    var face: Data? = nil
 
     struct Lora: Equatable { var file: String; var strength: Double }
 }
@@ -354,10 +384,17 @@ final class ComfyHost {
             files[name] = png
             startName = name
         }
+        var faceName: String?
+        if let face = ask.face {
+            guard pack.drawsPeople else { throw DiffusionError("\(pack.name) is still getting what it needs for this. Try again in a few minutes.") }
+            let name = "face-\(UUID().uuidString).png"
+            files[name] = face
+            faceName = name
+        }
         let flow = ComfyPacks.workflow(pack, prompt: ask.prompt, width: size.width, height: size.height,
                                        seed: ask.seed ?? Int.random(in: 0..<1_000_000_000), start: startName,
                                        strength: ask.strength, negative: ask.negative, steps: ask.steps, guidance: ask.guidance,
-                                       loras: ask.loras)
+                                       loras: ask.loras, face: faceName)
         return try await run(flow, with: pack, files: files, stop: stop, onStep: onStep, onPreview: onPreview)
     }
 

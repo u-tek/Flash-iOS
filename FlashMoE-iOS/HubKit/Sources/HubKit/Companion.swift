@@ -36,6 +36,15 @@ public struct Companion: Codable, Identifiable, Hashable, Sendable {
     public var into: [String] = []
     public var skills: Set<CompanionSkill> = CompanionSkill.start
     public var writes: HowOften = .daily
+    /// What they write first about.
+    public var about: Set<About> = About.start
+    /// Their pictures in the app's folder, oldest first, and the one that's their portrait.
+    public var faces: [String] = []
+    public var face: String?
+    /// What was picked when each of those pictures was drawn.
+    public var looks: [String: Portrait] = [:]
+    /// Still being made: not in the list yet.
+    public var isDraft = false
     /// The user's own words for who they are, in place of the ones made from the choices.
     public var ownPrompt: String?
 
@@ -47,7 +56,7 @@ public struct Companion: Codable, Identifiable, Hashable, Sendable {
         self.memories = memories; self.created = created
     }
 
-    private enum CodingKeys: String, CodingKey { case id, name, age, look, traits, voice, city, work, textsFirst, hours, explicit, memories, created, portrait, photos, texting, bond, into, skills, writes, ownPrompt }
+    private enum CodingKeys: String, CodingKey { case id, name, age, look, traits, voice, city, work, textsFirst, hours, explicit, memories, created, portrait, photos, texting, bond, into, skills, writes, about, faces, face, looks, isDraft, ownPrompt }
 
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -65,10 +74,20 @@ public struct Companion: Codable, Identifiable, Hashable, Sendable {
         // a skill this version doesn't know is left out, not an error
         skills = try c.decodeIfPresent([String].self, forKey: .skills).map { Set($0.compactMap(CompanionSkill.init(rawValue:))) } ?? CompanionSkill.start
         writes = try c.decodeIfPresent(HowOften.self, forKey: .writes) ?? .daily
+        about = try c.decodeIfPresent([String].self, forKey: .about).map { Set($0.compactMap(About.init(rawValue:))) } ?? About.start
+        faces = try c.decodeIfPresent([String].self, forKey: .faces) ?? []
+        face = try c.decodeIfPresent(String.self, forKey: .face)
+        looks = try c.decodeIfPresent([String: Portrait].self, forKey: .looks) ?? [:]
+        isDraft = try c.decodeIfPresent(Bool.self, forKey: .isDraft) ?? false
         ownPrompt = try c.decodeIfPresent(String.self, forKey: .ownPrompt)
     }
 
     public mutating func setAge(_ a: Int) { age = max(Self.youngest, a) }
+
+    public enum About: String, Codable, CaseIterable, Sendable {
+        case plans, theirDay, goodMorning, goodNight, photo, found
+        public static let start: Set<About> = [.plans, .theirDay, .photo]
+    }
 
     /// Words that make a grown-up look or read like a child. A companion can't be described with them.
     public static func readsAsMinor(_ text: String) -> Bool {
@@ -238,7 +257,7 @@ public enum Remembering {
 /// next messages are written ahead and handed to iOS as notifications for later; as soon as the
 /// user writes, those that no longer fit are taken back.
 public struct FirstText: Hashable, Sendable {
-    public enum Reason: Hashable, Sendable { case soon(Remembered), after(Remembered), birthday(Remembered), hello
+    public enum Reason: Hashable, Sendable { case soon(Remembered), after(Remembered), birthday(Remembered), hello, morning, night, found
         /// They said they'd write about this.
         case promised(String)
     }
@@ -268,7 +287,7 @@ public enum WritingFirst {
                 return calendar.date(byAdding: .minute, value: c.hours.lowerBound * 60 + Int(m), to: day).flatMap { $0 > now.addingTimeInterval(20 * 60) ? $0 : nil }
             }
             var said = false
-            for m in c.memories where !m.followedUp {
+            for m in c.about.contains(.plans) ? c.memories : [] where !m.followedUp {
                 guard let d = Remembering.days(until: m, from: day, calendar: calendar) else { continue }
                 let why: FirstText.Reason? = m.isYearly ? (d == 0 ? .birthday(m) : nil) : d == 1 ? .soon(m) : d == 0 ? .after(m) : nil
                 guard let why, let t = time(m.isYearly ? 0.1 : 0.85, 7) else { continue }
@@ -276,11 +295,27 @@ public enum WritingFirst {
                 break
             }
             let gap = (c.writes == .seldom ? 3 : 1) * (unanswered + 1), nth = calendar.ordinality(of: .day, in: .era, for: day) ?? n
-            let photo = c.skills.contains(.photos) && c.photos.sends != .never && nth % (c.photos.sends == .often ? 2 : 4) == 0
-            if !said, c.writes == .seldom ? nth % gap == 0 : n % gap == 0, let t = time(0.4, 3) { out.append(FirstText(at: t, why: .hello, photo: photo)); said = true }
-            if c.writes == .often, unanswered == 0, let t = time(0.75, 11), !out.contains(where: { abs($0.at.timeIntervalSince(t)) < 2 * 3600 }) { out.append(FirstText(at: t, why: .hello)) }
+            let photo = c.about.contains(.photo) && c.skills.contains(.photos) && c.photos.sends != .never && nth % (c.photos.sends == .often ? 2 : 4) == 0
+            // what's picked takes turns; with only plans picked, there's nothing else to write about
+            let turns = kinds(c)
+            guard !turns.isEmpty else { continue }
+            func text(_ i: Int, _ part: Double, _ salt: Int, _ photo: Bool) -> FirstText? {
+                let k = turns[(nth + i) % turns.count]
+                return time(k == .morning ? 0 : k == .night ? 1 : part, salt).map { FirstText(at: $0, why: k, photo: photo) }
+            }
+            if !said, c.writes == .seldom ? nth % gap == 0 : n % gap == 0, let t = text(0, 0.4, 3, photo) { out.append(t); said = true }
+            if c.writes == .often, unanswered == 0, let t = text(1, 0.75, 11, false), !out.contains(where: { abs($0.at.timeIntervalSince(t.at)) < 2 * 3600 }) { out.append(t) }
         }
         return out
+    }
+
+    private static func kinds(_ c: Companion) -> [FirstText.Reason] {
+        var k: [FirstText.Reason] = []
+        if c.about.contains(.theirDay) || c.about == [.photo] { k.append(.hello) }
+        if c.about.contains(.goodMorning) { k.append(.morning) }
+        if c.about.contains(.found) { k.append(.found) }
+        if c.about.contains(.goodNight) { k.append(.night) }
+        return k
     }
 }
 
@@ -324,9 +359,9 @@ public extension Prompts {
 
     /// What changes from message to message goes with the last one, so the rest of what a model on
     /// the phone has read stays read.
-    static func companionNote(now: String, knows: [Remembered] = []) -> String {
+    static func companionNote(now: String, doing: String? = nil, knows: [Remembered] = []) -> String {
         let k = knows.map { "\($0.text)\($0.day.map { " (\($0))" } ?? "")" }.joined(separator: "; ")
-        return "(Not from the user: it's \(now).\(k.isEmpty ? "" : " What you know about them, for when it fits: \(k)."))"
+        return "(Not from the user: it's \(now).\(doing.map { " You: \($0.lowercased())." } ?? "")\(k.isEmpty ? "" : " What you know about them, for when it fits: \(k)."))"
     }
 
     /// Asks for a message that's written now and shown later.
@@ -337,6 +372,9 @@ public extension Prompts {
         case .after(let m): what = "Today was this for the user: \(m.text). Ask how it went."
         case .birthday(let m): what = "Today is this: \(m.text). Say something about it."
         case .promised(let about): what = "You said you'd write to them about this now: \(about)."
+        case .morning: what = "Say good morning in your own way."
+        case .night: what = "Say good night in your own way."
+        case .found: what = "Tell them about something you came across that fits what you're into. Don't make up news or links."
         case .hello: what = "Share something small from your day, or pick up something you two talked about."
         }
         return "You write first now. It will be \(time) when they read it. \(what) One message, 20 words at most. Don't mention how long it's been."

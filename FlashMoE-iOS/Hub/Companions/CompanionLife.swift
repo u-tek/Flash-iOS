@@ -23,6 +23,7 @@ final class CompanionLife {
         var text: String
         /// The memory it asks about, which is then done with.
         var settles: UUID?
+        var photo: Attachment?
     }
     private struct Promise: Codable { var companion: UUID; var at: Date; var about: String }
     private struct Kept: Codable {
@@ -85,9 +86,9 @@ final class CompanionLife {
 
     /// The app came to the front.
     func woke() {
-        guard !CompanionStore.shared.all.isEmpty else { return }
+        guard !CompanionStore.shared.shown.isEmpty else { return }
         deliver()
-        for c in CompanionStore.shared.all where !kept.ahead.contains(where: { $0.companion == c.id }) && c.textsFirst {
+        for c in CompanionStore.shared.shown where !kept.ahead.contains(where: { $0.companion == c.id }) && c.textsFirst {
             soon(c.id)
             break   // one at a time; the next one gets its turn after the next pause
         }
@@ -100,7 +101,7 @@ final class CompanionLife {
             a.at <= Date() && !(runner.isRunning && runner.activeConversation == store.chat(with: a.companion)?.id)
         }.sorted { $0.at < $1.at }
         for a in due {
-            CompanionChat.send([.text(a.text)], from: a.companion, at: a.at)
+            CompanionChat.send((a.photo.map { [.attachment($0)] } ?? []) + [.text(a.text)], from: a.companion, at: a.at)
             if let m = a.settles {
                 CompanionStore.shared.update(a.companion) { c in
                     if let i = c.memories.firstIndex(where: { $0.id == m }) { c.memories[i].followedUp = true }
@@ -197,8 +198,25 @@ final class CompanionLife {
             kept.ahead.append(a)
             save()
             await notify(a, from: c, chat: chat.id)
+            if t.photo, PhoneState.now.heat < .warm { photo(for: a.id, chat: chat.id) }
         }
         deliver()
+    }
+
+    /// A photo made now for a message that's shown later.
+    private func photo(for ahead: UUID, chat: UUID) {
+        guard let a = kept.ahead.first(where: { $0.id == ahead }), let c = CompanionStore.shared.companion(a.companion) else { return }
+        var ask = PhotoAsk(c.photos)
+        ask.takenAs = c.photos.takenAs.randomElement() ?? ask.takenAs
+        ask.wearing = c.photos.wears.randomElement() ?? ask.wearing
+        ask.place = c.photos.places.randomElement() ?? ask.place
+        CompanionPictures.shared.photo(c.id, scene: ask.scene()) { [weak self] made in
+            guard let self, let i = self.kept.ahead.firstIndex(where: { $0.id == ahead }) else { AttachmentStore.remove(made); return }
+            self.kept.ahead[i].photo = made
+            self.save()
+            let a = self.kept.ahead[i]
+            Task { await self.notify(a, from: c, chat: chat) }
+        }
     }
 
     private func notify(_ a: Ahead, from c: Companion, chat: UUID) async {
@@ -208,6 +226,12 @@ final class CompanionLife {
         content.sound = .default
         content.threadIdentifier = "companion-\(c.id)"
         content.userInfo = ["conversation": chat.uuidString]
+        if let p = a.photo {
+            // iOS moves the file it's given
+            let copy = FileManager.default.temporaryDirectory.appendingPathComponent("companion-\(a.id).png")
+            try? FileManager.default.removeItem(at: copy)
+            if (try? FileManager.default.copyItem(at: AttachmentStore.url(p), to: copy)) != nil, let x = try? UNNotificationAttachment(identifier: "photo", url: copy) { content.attachments = [x] }
+        }
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, a.at.timeIntervalSinceNow), repeats: false)
         try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "companion-\(a.id)", content: content, trigger: trigger))
     }

@@ -32,7 +32,7 @@ enum CompanionChat {
         request.tools = tools.map(\.spec)
         request.nativeWebSearch = false
         let knows = Remembering.fitting(c.memories, to: said.last ?? "", today: Date(), most: onPhone ? 10 : 20)
-        request.messages = CompanionTalk.noted(CompanionTalk.readable(request.messages), Prompts.companionNote(now: time.string(from: Date()), knows: knows))
+        request.messages = CompanionTalk.noted(CompanionTalk.readable(request.messages), Prompts.companionNote(now: time.string(from: Date()), doing: c.doing(at: Date()), knows: knows))
     }
 
     static func own(_ id: UUID) -> [AgentTool] {
@@ -132,8 +132,11 @@ struct SendVoiceNote: AgentTool {
     }
     func run(_ arguments: JSONValue, context: ToolContext) async throws -> ToolOutput {
         guard let words = text(arguments, "words"), words.count < 600 else { return .error("Give words, 60 at most.") }
-        let voice = await MainActor.run { CompanionStore.shared.companion(companion)?.voice } ?? KokoroVoice.voices[0].id
-        guard let wav = Self.wav(try await KokoroVoice.shared.samples(words, voice: voice)),
+        var voice = NaturalVoice.Config.kokoro(KokoroVoice.voices[0].id)
+        if let c = await MainActor.run(body: { CompanionStore.shared.companion(companion) }), let own = await NaturalVoice.voice(of: c), own.onDevice { voice = own }
+        var samples: [Float] = []
+        for try await s in NaturalVoice.samples(words, voice) { samples += s }
+        guard let wav = Self.wav(samples),
               let a = AttachmentStore.save(wav, mimeType: "audio/wav", displayName: "Voice note.wav") else { return .error("The voice note didn't work.") }
         try? words.write(to: HubPaths.attachments.appendingPathComponent(a.fileName + ".txt"), atomically: true, encoding: .utf8)
         await CompanionChat.later(.attachment(a), from: companion)

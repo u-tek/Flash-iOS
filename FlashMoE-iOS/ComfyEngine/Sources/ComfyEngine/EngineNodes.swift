@@ -440,6 +440,12 @@ public enum EngineNodes {
             }
             return NodeResult([c])
         }
+        r.register("FluxKontextMultiReferenceLatentMethod", definition: referenceMethodDef) { run in
+            // comfy_extras/nodes_flux.py: where an editing LoRA was trained to find the pictures (MOSS-Image)
+            var c = try run.value("conditioning", as: Conditioning.self)
+            c.refPlace = try run.string("reference_latents_method") == "index_timestep_zero_text_start" ? .textStart : .picture
+            return NodeResult([c])
+        }
         r.register("Flux2Scheduler", definition: flux2SchedulerDef) { run in
             let steps = try run.int("steps"), w = try run.int("width"), h = try run.int("height")
             return NodeResult([Sigmas(values: Flux2Schedule.sigmas(steps: steps, width: w, height: h))])
@@ -783,6 +789,11 @@ public enum EngineNodes {
 
     static let referenceLatentDef = def("ReferenceLatent", display: "ReferenceLatent", category: "advanced/conditioning/edit_models",
         required: [("conditioning", ["CONDITIONING"])], optional: [("latent", ["LATENT"])],
+        outputs: ["CONDITIONING"])
+
+    static let referenceMethodDef = def("FluxKontextMultiReferenceLatentMethod", display: "Edit Model Reference Method", category: "advanced/conditioning/flux",
+        required: [("conditioning", ["CONDITIONING"]),
+                   ("reference_latents_method", [["index_timestep_zero_isolated", "index_timestep_zero_text_start"]])],
         outputs: ["CONDITIONING"])
 
     static let flux2SchedulerDef = def("Flux2Scheduler", display: "Flux2Scheduler", category: "sampling/custom_sampling/schedulers",

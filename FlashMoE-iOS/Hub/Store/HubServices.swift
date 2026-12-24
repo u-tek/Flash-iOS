@@ -144,4 +144,17 @@ enum AppPage: Hashable {
     case context
     /// who speaks, and dictation's model
     case voice
+    /// the people you made up: all of them, one's chat, who they are, making or changing one, their portrait
+    case companions
+    case companion(UUID)
+    case companionAbout(UUID)
+    case companionSetup(UUID, step: Int?)
+    case companionPortrait(UUID)
+
+    var companion: UUID? {
+        switch self {
+        case .companion(let id), .companionAbout(let id), .companionSetup(let id, _), .companionPortrait(let id): return id
+        default: return nil
+        }
+    }
 }

@@ -202,6 +202,11 @@ enum UIDemo {
         case "voice-settings": DictationPack.shared.demo(.downloading(0.42)); router.open(.voice)
         case "voice-text": VoicePack.shared.demo(.downloading(0.42))
         case "start-colour": Appearance.shared.glowColour = .coral
+        case "companions": companions(); router.open(.companions)
+        case "companion-talk", "companion-photo": router.path = [.companions, .companion(companions())]
+        case "companion-about", "companion-age": router.path = [.companions, .companionAbout(companions())]
+        case "companion-portrait": router.path = [.companions, .companionPortrait(companions())]
+        case "companion-new", "companion-look", "companion-meet": router.path = [.companions, .companionSetup(companions(), step: nil)]
         default: break   // home, model, start…: their views
         }
     }
@@ -321,6 +326,31 @@ enum UIDemo {
     // MARK: pictures
 
     /// The "Image Studio" chat with four drawn landscapes.
+    /// Three people, one of them mid-chat. Returns that one.
+    @discardableResult @MainActor private static func companions() -> UUID {
+        let store = CompanionStore.shared
+        store.all.map(\.id).forEach(store.remove)
+        var first = UUID()
+        for (i, p) in [("Mara", 29, "Potter", "Lisbon"), ("Theo", 34, "Architect", "Copenhagen"), ("June", 31, "Nurse", "Glasgow")].enumerated() {
+            var c = Companion(name: p.0, age: p.1, traits: ["Warm", "Dry"], voice: "en_gb_Maeve", city: p.3, work: p.2)
+            c.into = ["Cooking", "Films"]
+            if i == 0 {
+                first = c.id
+                c.memories = [Remembered(text: "Job interview at the design studio", day: "2027-01-08"), Remembered(text: "Allergic to peanuts")]
+            }
+            store.save(c)
+            for n in 0..<(i == 0 ? 3 : 1) { if let d = picture(i + n, .classicTall).pngData() { store.add(face: d, look: c.portrait, to: c.id) } }
+        }
+        if let chat = store.chat(with: first), let d = picture(2, .classicTall).pngData(), let a = AttachmentStore.save(d, mimeType: "image/png", displayName: "Selfie at work") {
+            HubServices.shared.store.update(chat) { c in
+                c.messages = [Message(role: .assistant, parts: [.text("Morning. The kiln's finally cooling down.\nHow did you sleep?")]), .user("Badly. Interview is on Friday"),
+                              Message(role: .assistant, parts: [.text("The design studio one? You've been ready for weeks.")]), .user("Send me a photo?"),
+                              Message(role: .assistant, parts: [.attachment(a), .text("Clay everywhere, as usual.")])]
+            }
+        }
+        return first
+    }
+
     @MainActor private static func pictures() -> Conversation {
         var c = Conversation(title: Conversation.pictureStudio, toolsEnabled: false)
         let shapes: [PictureShape] = [.square, .classicTall, .phone, scene == "create-wide" ? .screen : .tall]

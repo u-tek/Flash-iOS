@@ -32,6 +32,8 @@ struct DiffusionRequest {
     /// For the models that draw any shape (nil: the model's own square).
     var size: PictureSize? = nil
     var loras: [PictureLora] = []
+    /// A small picture of the face of who's in it (MOSS-Image).
+    var face: Data? = nil
     /// Show the picture forming every few steps (costs a little time per preview).
     var previews: Bool = true
 
@@ -156,7 +158,7 @@ final class LocalDiffusion {
             let ask = ComfyPicture(prompt: PictureLoras.prompt(request.prompt, with: request.loras), negative: request.negative.isEmpty ? nil : request.negative,
                                    size: size.name, steps: request.steps, guidance: Double(request.guidance),
                                    seed: Int(seed), start: start, strength: Double(request.strength), keepsShape: false,
-                                   loras: request.loras.map { .init(file: $0.file, strength: $0.strength) })
+                                   loras: request.loras.map { .init(file: $0.file, strength: $0.strength) }, face: request.face)
             do {
                 let data = try await ComfyHost.shared.picture(pack, ask, stop: { self.worker.cancelled.get() },
                     onStep: { step, count in self.step = step; self.stepCount = count },

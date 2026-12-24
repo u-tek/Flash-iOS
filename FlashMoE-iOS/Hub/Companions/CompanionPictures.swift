@@ -1,21 +1,176 @@
 /*
- * CompanionPictures.swift — portraits and photos of a companion, drawn on the phone.
+ * CompanionPictures.swift — portraits and photos of a companion, drawn on the phone, one at a time.
+ *
+ * The first portrait is drawn from words. After that MOSS-Image is shown a small cut-out of the
+ * portrait's face with every prompt, so it's the same person each time. A phone holds one big model
+ * at a time: pictures wait until no reply is being written, and stop when one is asked for.
  */
 
 import Foundation
 import HubKit
+import UIKit
+import Vision
 
-@MainActor
+@MainActor @Observable
 final class CompanionPictures {
     static let shared = CompanionPictures()
 
-    /// The models for it are on this phone.
-    static var canDraw: Bool { false }
+    struct Job: Identifiable {
+        let id = UUID()
+        let companion: UUID
+        let prompt: String
+        let size: PictureSize
+        let seed: UInt32
+        /// Drawn from the portrait's face.
+        let sameFace: Bool
+        /// A portrait, with what was picked for it. Nil: a photo.
+        var look: Portrait?
+        /// How often it stopped for a reply.
+        var stops = 0
+        /// It's for the chat the user is looking at.
+        var awaited = true
+        let deliver: @MainActor (Data) -> Void
+    }
 
-    /// Asked for while a reply is being written. It's drawn when that's done, since a phone holds one big model at a time.
+    private(set) var jobs: [Job] = []
+    private(set) var now: UUID?
+    private(set) var problems: [UUID: String] = [:]
+    @ObservationIgnored private var loop: Task<Void, Never>?
+    @ObservationIgnored private var unwanted: Set<UUID> = []
+
+    /// MOSS-Image and its add-on are here: photos of someone who already has a face.
+    static var canDraw: Bool { ComfyPacks.moss.map { ComfyPacks.isInstalled($0) && $0.drawsPeople } ?? false }
+    /// What draws someone new.
+    static var painter: ComfyPack? { ["comfy-zimage-turbo", "comfy-moss-image"].compactMap(ComfyPacks.pack).first(where: ComfyPacks.isInstalled) }
+
+    func portrait(of id: UUID) -> Job? { jobs.first { $0.companion == id && $0.look != nil } }
+    func photo(of id: UUID) -> Job? { jobs.first { $0.companion == id && $0.look == nil && $0.awaited } }
+    /// How far a picture is, 0...1; nil while it waits.
+    func progress(_ job: Job?) -> Double? {
+        guard let job, job.id == now else { return nil }
+        let art = LocalDiffusion.shared
+        return Double(art.step) / Double(max(1, art.stepCount))
+    }
+
+    // MARK: asking
+
+    /// Asked for by the model while its reply is being written.
     func ask(_ id: UUID, scene: String) async -> ToolOutput {
-        guard Self.canDraw, let c = CompanionStore.shared.companion(id) else { return .error("You can't send photos right now.") }
+        guard Self.canDraw, let c = CompanionStore.shared.companion(id), c.face != nil else { return .error("You can't send photos right now.") }
         guard CompanionPhoto.prompt(c, scene: scene) != nil else { return .error("Not a photo you'd send: photos are of you, dressed. Say so lightly.") }
+        guard photo(of: id) == nil else { return .error("One is on its way already.") }
+        photo(id, scene: scene)
         return ToolOutput("It's on its way.")
     }
+
+    /// A photo of them, sent in their chat unless `deliver` does something else with it.
+    func photo(_ id: UUID, scene: String, deliver: (@MainActor (Attachment) -> Void)? = nil) {
+        guard Self.canDraw, let c = CompanionStore.shared.companion(id), c.face != nil, let prompt = CompanionPhoto.prompt(c, scene: scene) else { return }
+        let tall = scene.lowercased().contains("full length")
+        var job = Job(companion: id, prompt: prompt, size: tall ? PictureSize(832, 1216) : PictureSize(768, 960), seed: .random(in: 1...999_999_999), sameFace: true) { png in
+            guard let a = AttachmentStore.save(png, mimeType: "image/png", displayName: String(scene.prefix(80))) else { return }
+            if let deliver { deliver(a) } else { CompanionChat.later(.attachment(a), from: id) }
+        }
+        job.awaited = deliver == nil
+        add(job)
+    }
+
+    /// Their portrait from what's picked. The face stays when it can, unless a new one is asked for.
+    func portrait(_ id: UUID, newFace: Bool) {
+        guard portrait(of: id) == nil, let before = CompanionStore.shared.companion(id) else { return }
+        if newFace { CompanionStore.shared.update(id) { $0.portrait.seed = Int.random(in: 1...999_999) } }
+        guard let c = CompanionStore.shared.companion(id) else { return }
+        guard let prompt = CompanionPhoto.portrait(c) else {
+            problems[id] = c.problem == "Give them a name." ? "Give them a name first." : "Companions are adults, and dressed."
+            return
+        }
+        let same = !newFace && Self.canDraw && before.face.flatMap { before.looks[$0] }.map(c.portrait.isSamePerson(as:)) == true
+        add(Job(companion: id, prompt: prompt, size: PictureSize(768, 960), seed: UInt32(c.portrait.seed), sameFace: same, look: c.portrait) { png in
+            CompanionStore.shared.add(face: png, look: c.portrait, to: id)
+        })
+    }
+
+    func cancel(_ job: Job) {
+        jobs.removeAll { $0.id == job.id }
+        if now == job.id { unwanted.insert(job.id); LocalDiffusion.shared.cancel() }
+    }
+
+    func drop(_ id: UUID) { jobs.filter { $0.companion == id }.forEach(cancel) }
+
+    // MARK: drawing
+
+    private func add(_ job: Job) {
+        problems[job.companion] = nil
+        jobs.append(job)
+        guard loop == nil else { return }
+        loop = Task {
+            while let next = jobs.first {
+                if quiet { await draw(next) } else { try? await Task.sleep(for: .milliseconds(700)) }
+            }
+            loop = nil
+        }
+    }
+
+    private var quiet: Bool {
+        UIApplication.shared.applicationState == .active && !HubServices.shared.runner.isRunning && !LocalDiffusion.shared.isBusy && !Tonight.shared.isRunning
+    }
+
+    private func draw(_ job: Job) async {
+        guard let pack = job.sameFace ? ComfyPacks.moss : Self.painter else {
+            jobs.removeAll { $0.id == job.id }
+            return
+        }
+        now = job.id
+        defer { now = nil; unwanted.remove(job.id) }
+        var face: Data?
+        if job.sameFace, let file = CompanionStore.shared.portrait(job.companion) { face = await headOf(file) }
+        guard quiet, !unwanted.contains(job.id) else { return }
+        var r = DiffusionRequest(prompt: job.prompt, steps: pack.usual.steps, guidance: Float(pack.usual.guidance))
+        r.seed = job.seed; r.size = job.size; r.face = face
+        do {
+            let made = try await LocalDiffusion.shared.generate(pack.model, r).first?.image.pngData()
+            jobs.removeAll { $0.id == job.id }
+            if let made, !unwanted.contains(job.id) { job.deliver(made) }
+        } catch is CancellationError {
+            // a reply was asked for: again when that's done
+            if let i = jobs.firstIndex(where: { $0.id == job.id }) { jobs[i].stops += 1 }
+        } catch {
+            jobs.removeAll { $0.id == job.id }
+            problems[job.companion] = error.localizedDescription
+        }
+    }
+
+    /// A model on the phone is about to load. A picture that's nearly there, or has made way
+    /// twice, is finished first.
+    func giveWay() async {
+        guard let now, let job = jobs.first(where: { $0.id == now }) else { return }
+        let art = LocalDiffusion.shared
+        if job.stops < 2, art.step * 2 <= art.stepCount { art.cancel() }
+        while art.isBusy { try? await Task.sleep(for: .milliseconds(60)) }
+    }
+
+    // MARK: screenshots
+
+    func demo(_ id: UUID) { jobs = [Job(companion: id, prompt: "", size: PictureSize(768, 960), seed: 1, sameFace: true) { _ in }]; now = jobs[0].id }
+}
+
+/// The head in a portrait, 256 pixels square: what MOSS-Image keeps a person from.
+private func headOf(_ file: URL) async -> Data? {
+    await Task.detached(priority: .userInitiated) { () -> Data? in
+        guard let picture = UIImage(contentsOfFile: file.path)?.cgImage else { return nil }
+        let w = CGFloat(picture.width), h = CGFloat(picture.height)
+        let look = VNDetectFaceRectanglesRequest()
+        try? VNImageRequestHandler(cgImage: picture).perform([look])
+        var side = min(w, h), x = (w - side) / 2, y: CGFloat = 0
+        if let f = (look.results ?? []).max(by: { $0.boundingBox.width < $1.boundingBox.width })?.boundingBox {
+            side = min(w, h, max(f.width * w, f.height * h) * 2)
+            x = min(max(0, f.midX * w - side / 2), w - side)
+            y = min(max(0, (1 - f.midY) * h - side * 0.55), h - side)
+        }
+        guard let cut = picture.cropping(to: CGRect(x: x, y: y, width: side, height: side).integral) else { return nil }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1; format.opaque = true
+        let small = CGSize(width: 256, height: 256)
+        return UIGraphicsImageRenderer(size: small, format: format).pngData { _ in UIImage(cgImage: cut).draw(in: CGRect(origin: .zero, size: small)) }
+    }.value
 }

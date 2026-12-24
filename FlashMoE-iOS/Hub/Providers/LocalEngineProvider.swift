@@ -96,6 +96,7 @@ final class LocalEngineProvider: ChatProvider, @unchecked Sendable {
     @MainActor
     private func run(_ request: ChatRequest, _ continuation: AsyncThrowingStream<ChatEvent, Error>.Continuation) async throws {
         await WorkAhead.shared.giveWay()
+        await CompanionPictures.shared.giveWay()
         try await ensureLoaded()
         guard let last = request.messages.last, last.role == .user || last.role == .tool else { throw ProviderError("Nothing to answer.") }
         let format = chatFormat(request)

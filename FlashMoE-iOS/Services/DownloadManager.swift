@@ -191,9 +191,9 @@ final class DownloadManager: NSObject, @unchecked Sendable {
                   availableDiskSpace() > file.sizeBytes + 2_000_000_000 else { continue }
             all.append(Addition(model: id, name: marker.displayName, file: file, url: url, wifiOnly: true))
         }
-        // what lets a picture model draw in fewer steps
-        for pack in ComfyPacks.all {
-            guard let file = pack.quick?.asFile, let url = file.url.flatMap(URL.init(string:)),
+        // what lets a picture model draw in fewer steps, or draw someone again
+        for (pack, file) in ComfyPacks.all.flatMap({ p in p.addOns.map { (p, $0) } }) {
+            guard let url = file.url.flatMap(URL.init(string:)),
                   availableDiskSpace() > file.sizeBytes + 2_000_000_000 else { continue }
             all.append(Addition(model: pack.id, name: pack.name, file: file, url: url, wifiOnly: true))
         }

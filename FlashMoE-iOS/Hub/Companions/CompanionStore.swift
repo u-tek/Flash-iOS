@@ -6,6 +6,7 @@
 import Foundation
 import Observation
 import HubKit
+import SwiftUI
 
 @MainActor
 @Observable
@@ -18,7 +19,22 @@ final class CompanionStore {
 
     private static let folder = HubPaths.dir("companions")
     private static func file(_ id: UUID) -> URL { folder.appendingPathComponent("\(id.uuidString).json") }
-    private static func picture(_ id: UUID) -> URL { folder.appendingPathComponent("\(id.uuidString).png") }
+    static func file(face: String) -> URL { folder.appendingPathComponent(face) }
+
+    /// The ones that are finished, oldest first.
+    var shown: [Companion] { all.filter { !$0.isDraft } }
+    /// The one being made: the last one left halfway, or a new one.
+    func draft() -> UUID {
+        if let d = all.first(where: \.isDraft) { return d.id }
+        var c = Companion(name: "", age: 28, traits: ["Warm"], voice: "en_gb_Maeve")
+        c.isDraft = true
+        c.portrait.seed = Int.random(in: 1...999_999)
+        save(c)
+        return c.id
+    }
+    func binding(_ id: UUID) -> Binding<Companion> {
+        Binding(get: { self.companion(id) ?? Companion(name: "", age: 28) }, set: { if self.companion(id) != nil { self.save($0) } })
+    }
 
     private init() {
         let d = JSONDecoder()
@@ -59,20 +75,24 @@ final class CompanionStore {
             chat.messages.flatMap(\.attachments).forEach(AttachmentStore.remove)
             store.delete(chat.id)
         }
+        CompanionPictures.shared.drop(id)
+        for f in companion(id)?.faces ?? [] { try? FileManager.default.removeItem(at: Self.file(face: f)) }
         all.removeAll { $0.id == id }
         try? FileManager.default.removeItem(at: Self.file(id))
-        try? FileManager.default.removeItem(at: Self.picture(id))
     }
 
     // MARK: portrait
 
-    func portrait(_ id: UUID) -> URL? {
-        let u = Self.picture(id)
-        return FileManager.default.fileExists(atPath: u.path) ? u : nil
-    }
+    func portrait(_ id: UUID) -> URL? { companion(id)?.face.map(Self.file(face:)) }
 
-    func setPortrait(_ png: Data, for id: UUID) {
-        try? png.write(to: Self.picture(id), options: .atomic)
+    /// A new picture of them becomes their portrait. The last eight stay to go back to.
+    func add(face png: Data, look: Portrait, to id: UUID) {
+        let name = "\(id.uuidString)-\(UUID().uuidString.prefix(8)).png"
+        guard companion(id) != nil, (try? png.write(to: Self.file(face: name), options: .atomic)) != nil else { return }
+        update(id) { c in
+            c.faces.append(name); c.face = name; c.looks[name] = look
+            while c.faces.count > 8 { let old = c.faces.removeFirst(); c.looks[old] = nil; try? FileManager.default.removeItem(at: Self.file(face: old)) }
+        }
         portraits += 1
     }
 

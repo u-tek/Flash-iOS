@@ -32,7 +32,7 @@ public struct Portrait: Codable, Hashable, Sendable {
     public var hairColour = "dark brown", hairLength = "short", hairCurl = "curly"
     public var eyes = "brown", skin = "light", build = ""
     public var extras: [String] = []
-    public var clothes = "shirt", place = "home", light = "soft window light", style = "Candid phone photo"
+    public var clothes = "shirt", place = "home", light = "soft window light", style = "phone photo"
     /// Anything else, in the user's words.
     public var words = ""
     /// The whole prompt, when the user wrote it themselves.
@@ -49,8 +49,12 @@ public struct Portrait: Codable, Hashable, Sendable {
     /// The prompt as the user sees it.
     public func prompt(age: Int) -> String {
         if let o = own?.trimmingCharacters(in: .whitespacesAndNewlines), !o.isEmpty { return o }
-        return "\(style), natural skin, upper body portrait of a \(person(age: age)), wearing: \(clothes.lowercased()). Place: \(place.lowercased()). \(light.prefix(1).uppercased() + light.dropFirst()), looking at the camera\(words.isEmpty ? "" : ". \(words)")"
+        let drawn = ["painted", "drawn"].contains(style.lowercased())
+        return "\(CompanionChoices.said(style))\(drawn ? "" : ", natural skin"), upper body portrait of a \(person(age: age)), wearing: \(clothes.lowercased()). Place: \(CompanionChoices.said(place)). \(light.prefix(1).uppercased() + light.dropFirst()), looking at the camera\(words.isEmpty ? "" : ". \(words)")"
     }
+
+    /// Whether that's still the same person, so the face can be drawn from the picture that's there.
+    public func isSamePerson(as p: Portrait) -> Bool { kind == p.kind && skin == p.skin && own == p.own }
 
     /// Changes that keep the face are drawn from the portrait that's there; others start again.
     public static func change(_ what: String, age: Int) -> String? {
@@ -61,7 +65,9 @@ public struct Portrait: Codable, Hashable, Sendable {
 // MARK: - Photos
 
 public struct PhotoStyle: Codable, Hashable, Sendable {
-    public var takenAs = ["selfie"], wears = ["everyday clothes"], places = ["home"], light = "daylight"
+    public var takenAs = ["selfie"], wears = ["everyday"], places = ["home"], light = "daylight"
+    /// What they wore in the last one.
+    public var last: String?
     public var sends: HowOften = .seldom
     /// The user's own prompt; `{scene}` is where what they're doing goes.
     public var own: String?
@@ -75,7 +81,7 @@ public struct PhotoAsk: Hashable, Sendable {
     public var note = ""
 
     public init(_ s: PhotoStyle) {
-        takenAs = s.takenAs.first ?? "selfie"; wearing = s.wears.first ?? "everyday clothes"; place = s.places.first ?? "home"; light = s.light
+        takenAs = s.takenAs.first ?? "selfie"; wearing = s.wears.first ?? "everyday"; place = s.places.first ?? "home"; light = s.light
     }
 
     /// Whether a message asks for a photo of them.
@@ -89,29 +95,38 @@ public struct PhotoAsk: Hashable, Sendable {
     public mutating func fill(from text: String) {
         let t = text.lowercased()
         func first(_ of: [(String, String)]) -> String? { of.first { t.contains($0.0) }?.1 }
-        if let x = first([("mirror", "mirror selfie"), ("full length", "full length"), ("selfie", "selfie")]) { takenAs = x }
+        if let x = first([("mirror", "mirror"), ("full length", "full length"), ("selfie", "selfie")]) { takenAs = x }
         if let x = first([("dressed up", "dressed up"), ("dress", "a dress"), ("suit", "a suit"), ("leather", "leather jacket"), ("gym", "sportswear"), ("jumper", "knitwear"), ("sweater", "knitwear"), ("coat", "a coat")]) { wearing = x }
-        if let x = first([("beach", "beach"), ("café", "café"), ("cafe", "café"), ("forest", "forest"), ("city", "city street"), ("work", "work"), ("home", "home"), ("kitchen", "kitchen"), ("park", "park")]) { place = x }
+        if let x = first([("beach", "beach"), ("café", "café"), ("cafe", "café"), ("forest", "forest"), ("city", "city"), ("work", "work"), ("home", "home"), ("kitchen", "kitchen"), ("park", "park")]) { place = x }
         if let x = first([("golden hour", "golden hour"), ("sunset", "golden hour"), ("night", "evening"), ("evening", "evening"), ("flash", "flash")]) { light = x }
         for (w, m) in [("laugh", "laughing"), ("smil", "smiling"), ("cheeky", "cheeky"), ("serious", "serious"), ("sleepy", "sleepy")] where t.contains(w) && !mood.contains(m) { mood.append(m) }
     }
 
     /// The scene, for `CompanionPhoto.prompt`.
-    public var scene: String {
-        ["Taken as: \(takenAs)", "wearing: \(wearing)", "where: \(place)", mood.isEmpty ? nil : "mood: \(mood.joined(separator: ", "))", "light: \(light)",
-         extras.isEmpty ? nil : "with: \(extras.joined(separator: ", "))", note.isEmpty ? nil : note].compactMap { $0 }.joined(separator: ". ")
+    public func scene(last: String? = nil) -> String {
+        let w = wearing == "same as last time" ? last ?? "everyday" : wearing
+        let at = ["home": "at home", "work": "at work", "café": "in a café", "city": "on a city street", "beach": "on a beach", "forest": "on a forest path", "kitchen": "in a kitchen",
+                  "park": "in a park", "outdoors": "outdoors in nature", "travelling": "somewhere on a trip"][place.lowercased()] ?? place
+        let kind = CompanionChoices.said(takenAs)
+        let main = [kind.prefix(1).uppercased() + kind.dropFirst(), "wearing \(CompanionChoices.said(w))", at, mood.isEmpty ? nil : mood.joined(separator: " and "), light,
+                    extras.isEmpty ? nil : "with \(extras.joined(separator: ", "))"].compactMap { $0 }.joined(separator: ", ")
+        return [main, note.isEmpty ? nil : note].compactMap { $0 }.joined(separator: ". ")
     }
 }
 
 public enum CompanionPhoto {
+    /// The words around the scene, as the user sees them.
+    public static let template = "Candid phone photo, natural skin, a {person}. {scene}"
+
     /// The words for a photo of them, drawn from their portrait so the face stays. Photos are never
     /// sexual, whatever the chat's settings: nil when the words ask for that, or for anyone who isn't an adult.
     public static func prompt(_ c: Companion, scene: String) -> String? {
         let s = scene.trimmingCharacters(in: .whitespacesAndNewlines)
         guard c.problem == nil, !s.isEmpty else { return nil }
         let own = c.photos.own?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let p = own.isEmpty ? "The same person as in the reference picture, same face and hair. {scene}. Candid phone photo, natural skin" : own.contains("{scene}") ? own : own + ". {scene}"
-        return checked(p.replacingOccurrences(of: "{scene}", with: s), age: c.age, user: own + " " + s + " " + c.look)
+        let p = own.isEmpty ? template : own.contains("{scene}") ? own : own + ". {scene}"
+        let person = c.portrait.person(age: c.age) + (c.look.isEmpty ? "" : ", \(c.look)")
+        return checked(p.replacingOccurrences(of: "{person}", with: person).replacingOccurrences(of: "{scene}", with: s), age: c.age, user: own + " " + s + " " + c.look)
     }
 
     public static func portrait(_ c: Companion) -> String? {

@@ -66,6 +66,9 @@ struct ContentView: View {
                     .offset(x: start.phase == .showing ? -Theme.Size.sideList : 0)   // slides in after the opening
                     .transition(.move(edge: .leading).combined(with: .opacity))
             }
+            if wide, roomForSide, let c = router.path.last?.companion {
+                CompanionsSide(current: c).transition(.move(edge: .leading).combined(with: .opacity))
+            }
             HomeView(lightBleed: wide ? BezelRail<EmptyView>.width : 0)
                 .frame(minWidth: 0, maxWidth: .infinity)
             if wide { rail }
@@ -75,6 +78,7 @@ struct ContentView: View {
         .environment(\.isCover, cover && !wide)
         .environment(\.roomForSources, wide && roomForSide)
         .animation(Theme.Motion.page, value: showsSide)
+        .animation(Theme.Motion.page, value: router.path.last?.companion != nil)
         .animation(Theme.Motion.page, value: start.phase == .showing)
         .background { if wide { Theme.Palette.background.ignoresSafeArea() } }
         .overlay { if showsSide { SnoozeOver(list: inbox) } }
@@ -169,7 +173,7 @@ struct ContentView: View {
         let tools = UserDefaults.standard.object(forKey: HubSettings.toolsDefaultKey) as? Bool ?? true
         switch route {
         case .chat(let id):
-            router.open(.chat(id))
+            if let c = store.conversation(id)?.companionId { router.open(.companion(c)) } else { router.open(.chat(id)) }
         case .newChat(let prompt):
             let id = store.create(model: providers.resolvedDefault(), toolsEnabled: tools)
             router.open(.chat(id))

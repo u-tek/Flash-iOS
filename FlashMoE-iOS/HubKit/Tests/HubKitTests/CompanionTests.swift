@@ -111,9 +111,9 @@ final class CompanionTests: XCTestCase {
         let c = Companion(name: "Mara", age: 29)
         var a = PhotoAsk(c.photos); a.fill(from: "a selfie at the beach at sunset, laughing")
         XCTAssertEqual([a.place, a.light, a.mood.first], ["beach", "golden hour", "laughing"])
-        XCTAssertTrue(CompanionPhoto.prompt(c, scene: a.scene)!.contains("beach"))
-        a.note = "in lingerie"; XCTAssertNil(CompanionPhoto.prompt(c, scene: a.scene))
-        a.note = "something spicy"; XCTAssertNil(CompanionPhoto.prompt(c, scene: a.scene))
+        XCTAssertTrue(CompanionPhoto.prompt(c, scene: a.scene())!.contains("beach"))
+        a.note = "in lingerie"; XCTAssertNil(CompanionPhoto.prompt(c, scene: a.scene()))
+        a.note = "something spicy"; XCTAssertNil(CompanionPhoto.prompt(c, scene: a.scene()))
         var e = c; e.explicit = true; XCTAssertNil(CompanionPhoto.prompt(e, scene: "nude"), "the switch is for words only")
     }
 
@@ -201,5 +201,50 @@ final class CompanionTests: XCTestCase {
         XCTAssertEqual(Remembering.without("allergic peanuts", all).gone, ["Allergic to peanuts"])
         XCTAssertEqual(Remembering.without("sister job nurse", all).gone, ["Sister Ida is a nurse"])
         XCTAssertEqual(Remembering.without("the", all).0.count, 3)
+    }
+
+    func testWhatTheyWriteAboutIsWhatsPicked() {
+        let now = day("2026-12-24T06:00")
+        var c = Companion(id: UUID(uuidString: "6F1D2C3B-0000-4000-8000-000000000001")!, name: "Mara", age: 29, memories: [Remembered(text: "Second interview", day: "2026-12-25")])
+        func why() -> [String] { WritingFirst.plan(c, now: now, unanswered: 0, days: 6, calendar: cal).map { String("\($0.why)".prefix { $0 != "(" }) } }
+        c.about = [.goodMorning, .goodNight]
+        XCTAssertEqual(Set(why()), ["morning", "night"])
+        for t in WritingFirst.plan(c, now: now, unanswered: 0, days: 6, calendar: cal) {
+            let h = cal.component(.hour, from: t.at)
+            XCTAssertTrue(c.hours.contains(h), "\(h)")
+            if case .morning = t.why { XCTAssertLessThan(h, 12) } else { XCTAssertGreaterThan(h, 17) }
+        }
+        c.about = [.plans]; XCTAssertEqual(Set(why()), ["soon", "after"])
+        c.about = []; XCTAssertEqual(why(), [])
+    }
+
+    func testWhatTheyreDoingFollowsTheHour() {
+        let c = Companion(id: UUID(uuidString: "6F1D2C3B-0000-4000-8000-000000000001")!, name: "Mara", age: 29, work: "Potter")
+        XCTAssertEqual(c.doing(at: day("2026-12-24T03:00"), calendar: cal), "Asleep")
+        XCTAssertEqual(c.doing(at: day("2026-12-24T10:00"), calendar: cal), "At work")
+        XCTAssertEqual(c.doing(at: day("2026-12-26T10:00"), calendar: cal), "At home")
+        XCTAssertTrue(Prompts.companionNote(now: "Tuesday 10:00", doing: "At work").contains("You: at work."))
+        XCTAssertTrue(c.hello(at: day("2026-12-24T19:00"), calendar: cal).contains("Mara"))
+    }
+
+    func testSurpriseMeAlwaysMakesSomeoneWhoWorks() {
+        var g = SystemRandomNumberGenerator()
+        for _ in 0..<200 {
+            var c = CompanionChoices.surprise(Companion(name: "", age: 18), using: &g)
+            XCTAssertNil(c.problem, "\(c)"); XCTAssertGreaterThanOrEqual(c.age, 24); XCTAssertNotNil(CompanionPhoto.portrait(c)); XCTAssertFalse(Companion.readsAsMinor(c.portrait.person(age: c.age)))
+            c.name = "Ana"; XCTAssertEqual(CompanionChoices.surprise(c, using: &g).name, "Ana")
+        }
+    }
+
+    func testEveryPickCanBeDrawn() {
+        var c = Companion(name: "Mara", age: 29)
+        for k in CompanionChoices.askKinds { for w in CompanionChoices.askClothes { for p in CompanionChoices.askPlaces {
+            var a = PhotoAsk(c.photos); a.takenAs = k.lowercased(); a.wearing = w.lowercased(); a.place = p.lowercased(); a.extras = CompanionChoices.askExtras.map { $0.lowercased() }
+            let s = CompanionPhoto.prompt(c, scene: a.scene(last: "knitwear"))
+            XCTAssertNotNil(s); XCTAssertFalse(s!.contains("same as last time"))
+        } } }
+        for s in CompanionChoices.styles { c.portrait.style = s.lowercased(); XCTAssertNotNil(CompanionPhoto.portrait(c)) }
+        c.isDraft = true; c.about = [.found]; c.faces = ["a.png"]; c.face = "a.png"
+        XCTAssertEqual(try JSONDecoder().decode(Companion.self, from: JSONEncoder().encode(c)), c)
     }
 }

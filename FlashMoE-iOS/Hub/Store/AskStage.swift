@@ -58,6 +58,11 @@ final class AskModel {
     /// nil hides voice (the button then waits for text); needs `canTalk` too
     @ObservationIgnored var onVoice: (() -> Void)?
 
+    /// the round button's pictures, and whether it works with nothing typed
+    var voiceSymbol = "waveform"
+    var sendSymbol = "arrow.up"
+    var sendsEmpty = false
+
     /// goes up when a page fills the model in, so the box redraws with its closures
     private(set) var version = 0
     func configure(_ fill: (AskModel) -> Void) { fill(self); version += 1 }
@@ -123,8 +128,8 @@ extension AppPage {
     /// The page uses the ask box.
     var hasAskBox: Bool {
         switch self {
-        case .chat, .answer, .create, .edit: return true
-        case .library, .browser, .files, .settings, .models, .diagnostics, .spending, .comfy, .tonight, .style, .context, .voice: return false
+        case .chat, .answer, .create, .edit, .companion, .companionPortrait: return true
+        case .library, .browser, .files, .settings, .models, .diagnostics, .spending, .comfy, .tonight, .style, .context, .voice, .companions, .companionAbout, .companionSetup: return false
         }
     }
 }

@@ -66,6 +66,11 @@ struct PageView: View {
             ContextWindowView()
         case .voice:
             VoiceSettingsView()
+        case .companions: CompanionsView()
+        case .companion(let id): CompanionTalkView(id: id).id(id)
+        case .companionAbout(let id): CompanionAboutView(id: id).id(id)
+        case .companionSetup(let id, let step): CompanionSetupView(id: id, step: step).id(id)
+        case .companionPortrait(let id): CompanionPortraitView(id: id).id(id)
         }
     }
 
@@ -109,11 +114,12 @@ struct PageStack<Content: View>: View {
 
 /// The pages the menu and the rail lead to, in order.
 enum NavItem: CaseIterable, Identifiable {
-    case chats, create, browser, files, tonight, settings
+    case chats, companions, create, browser, files, tonight, settings
     var id: Self { self }
     var title: String {
         switch self {
         case .chats: return "Chats"
+        case .companions: return "Companions"
         case .create: return "Create"
         case .browser: return "Browser"
         case .files: return "Files"
@@ -124,6 +130,7 @@ enum NavItem: CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .chats: return "clock.arrow.circlepath"
+        case .companions: return "heart"
         case .create: return "paintbrush.pointed"
         case .browser: return "safari"
         case .files: return "folder"
@@ -134,6 +141,7 @@ enum NavItem: CaseIterable, Identifiable {
     var page: AppPage {
         switch self {
         case .chats: return .library
+        case .companions: return .companions
         case .create: return .create
         case .browser: return .browser
         case .files: return .files
@@ -319,6 +327,21 @@ struct NavMenuPanel: View {
             }
             .padding(.top, Theme.Space.s)
 
+            Button { router.open(.companions) } label: {
+                HStack(spacing: Theme.Space.m + 2) {
+                    Image(systemName: NavItem.companions.symbol).font(.system(size: 19, weight: .regular)).frame(width: 24)
+                    Text(NavItem.companions.title).font(Theme.Typography.body)
+                    Spacer(minLength: Theme.Space.s)
+                    if CompanionStore.shared.hasNew { GlowDot(color: Theme.Palette.newReply) }
+                }
+                .foregroundStyle(Theme.Palette.text)
+                .padding(.horizontal, Theme.Space.m + 2)
+                .frame(minHeight: 48)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.press)
+            .padding(.top, Theme.Space.s + 2)
+
             Button { router.open(.tonight) } label: {
                 HStack(spacing: Theme.Space.m + 2) {
                     Image(systemName: NavItem.tonight.symbol).font(.system(size: 19, weight: .regular)).frame(width: 24)
@@ -474,6 +497,11 @@ struct NavRail: View {
                     // on a page without the list, go back to where it is
                     else if !SideChats.shows(on: router.path) { router.home(); sideOpen = true }
                     else { sideOpen.toggle() }
+                }
+                railButton(NavItem.companions.symbol, NavItem.companions.title, selected: current == .companions || current?.companion != nil,
+                           dot: CompanionStore.shared.hasNew ? Theme.Palette.newReply : nil) {
+                    // the list is beside the page: open whoever wrote last
+                    if hasSide, let c = CompanionStore.shared.latest { router.open(.companion(c)) } else { router.open(.companions) }
                 }
                 ForEach([NavItem.create, .browser, .files, .tonight, .settings]) { item in
                     railButton(item.symbol, item.title, selected: current == item.page) { router.open(item.page) }

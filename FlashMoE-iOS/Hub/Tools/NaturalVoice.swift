@@ -71,6 +71,14 @@ enum NaturalVoice {
         }
     }
 
+    /// A companion's own voice, in calls and voice notes.
+    @MainActor
+    static func voice(of c: Companion) async -> Config? {
+        guard let v = c.voice else { return await current() }
+        guard v.hasPrefix("en_") else { return .kokoro(v) }
+        return await VoicePack.shared.readySoon() ? .phonon(v) : await current()
+    }
+
     /// The language of `text` when it's clearly not English, which is all the voices on the phone speak.
     static func otherLanguage(_ text: String) -> String? {
         guard text.count >= 16 else { return nil }
@@ -180,7 +188,7 @@ actor PhononVoice {
 enum VoicePack {
     static let size = "173 MB"
     static let shared = ModelPack("Phonon", size: size,
-                                  wanted: { NaturalVoice.source == NaturalVoice.phononSource },
+                                  wanted: { NaturalVoice.source == NaturalVoice.phononSource || !CompanionStore.shared.shown.isEmpty },
                                   busy: { VoicePlayer.anySpeaking },
                                   onPhone: { PhononVoice.isOnPhone },
                                   load: { try await PhononVoice.shared.load($0) },
