@@ -64,7 +64,7 @@ public struct PageReport: Sendable, Equatable {
         }
         for h in found["hidden"]?.arrayValue?.compactMap(\.stringValue) ?? [] { problems.append(Problem("Most of it can't be seen: \(h)")) }
         if let b = found["overAgain"]?.stringValue {
-            problems.append(Problem("The game is over again within half a second of pressing “\(b)”. Starting has to put everything back (positions, direction, score), and what moves in steps needs a timer, about every 150 ms, not every frame"))
+            problems.append(Problem("The game is over within half a second of pressing “\(b)”. Starting has to put everything back (positions, direction, score), and what moves in steps needs setInterval(step, 150), not requestAnimationFrame"))
         }
         let dead = found["dead"]?.arrayValue?.compactMap(\.stringValue) ?? []
         if !dead.isEmpty { problems.append(Problem((dead.count == 1 ? "This does nothing when pressed: " : "These do nothing when pressed: ") + dead.map { "“\($0)”" }.joined(separator: ", "))) }
@@ -255,6 +255,21 @@ public enum PageProbe {
         try { again.click(); } catch (x) {}
         await wait(500);
         if (over()) out.overAgain = name;
+        p.doing = '';
+      }
+    }
+
+    // or its start button, which goes away and is back at once
+    if (!early && !out.overAgain) {
+      const go = Array.from(body.querySelectorAll('button,[role=button]')).find(e => seen(e) && shown(e) && !e.disabled && /^\W*(start|play|again|restart|retry|new game|play again|try again)\b/i.test(label(e)));
+      if (go) {
+        const name = label(go);
+        p.doing = '“' + name + '” is pressed';
+        try { go.click(); } catch (x) {}
+        await wait(60);
+        const left = !go.isConnected || !seen(go) || !shown(go);
+        await wait(440);
+        if (left && go.isConnected && seen(go) && shown(go)) out.overAgain = name;
         p.doing = '';
       }
     }

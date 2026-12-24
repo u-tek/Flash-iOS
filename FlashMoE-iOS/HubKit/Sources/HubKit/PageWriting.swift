@@ -370,6 +370,15 @@ public enum PageWriting {
                 }
             }
         }
+        // what starts hidden and no script ever shows
+        let all = code.map { $0.value.replacing(#/\b(?:id|class)\s*=\s*(?:"[^"]*"|'[^']*')/#, with: "") }.joined(separator: "\n")
+        for (file, html) in pages.sorted(by: { $0.key < $1.key }) {
+            for m in html.matches(of: #/<[a-zA-Z][^<>]*\bid\s*=\s*["']([\w-]+)["'][^<>]*>/#) {
+                let tag = String(m.0), id = String(m.1)
+                guard tag.contains(#/\bclass\s*=\s*["'](?:[^"']*\s)?(?:hidden|hide)(?:\s[^"']*)?["']|\bstyle\s*=\s*["'][^"']*display:\s*none|\shidden(?:\s|>|=)/#), !Self.shows(id, tag, in: all, html) else { continue }
+                out.append(("#\(id) starts hidden and nothing ever shows it, with all that's in it. If it's the first screen, don't hide it", file, tag))
+            }
+        }
         // classes a script switches that no style knows (a style sheet from elsewhere might)
         let away = pages.values.contains { $0.contains(#/(?i)<(?:link|script)\b[^>]*\bhttps?:\/\/(?!fonts\.)/#) }
         if !away, !pages.isEmpty {
@@ -393,6 +402,26 @@ public enum PageWriting {
             }
         }
         return out
+    }
+
+    /// Whether a script (or a label, a popover button) may show what has this id. When it's not clear, it may.
+    private static func shows(_ id: String, _ tag: String, in js: String, _ html: String) -> Bool {
+        let e = NSRegularExpression.escapedPattern(for: id)
+        func has(_ s: String, _ pattern: String) -> Bool { s.range(of: pattern, options: .regularExpression) != nil }
+        if has(html, "(?:popovertarget|commandfor|for|href)\\s*=\\s*[\"']#?\(e)[\"']") || has(js, "(?:getElementById|querySelector|querySelectorAll)\\([^)\\n]*(?:\\$\\{|\\+)") { return true }
+        // by another of its classes, or by what it is
+        let others = (tag.firstMatch(of: #/\bclass\s*=\s*["']([^"']*)["']/#)?.1.split(separator: " ").map(String.init) ?? []).filter { $0 != "hidden" && $0 != "hide" }.map { "\\." + NSRegularExpression.escapedPattern(for: $0) }
+        let kind = tag.dropFirst().prefix { $0.isLetter }
+        if has(js, "[\"'`][^\"'`\\n]*(?:\((others + ["\\.hidden", "\\.hide", "(?<![\\w.#-])\(kind)"]).joined(separator: "|")))(?![\\w-])[^\"'`\\n]*[\"'`]\\s*\\)") { return true }
+        var named = 0, vars: [String] = []
+        for m in js.matches(of: #/([\w$]+)\s*[=:]\s*(?:document\.)?(?:getElementById|querySelector|\$)\(\s*["'`]#?([\w-]+)["'`]\s*\)\s*[;,\n}]/#) where m.2 == id { named += 1; vars.append(String(m.1)) }
+        let uses = js.components(separatedBy: "\"\(id)\"").count + js.components(separatedBy: "'\(id)'").count + js.components(separatedBy: "'#\(id)'").count + js.components(separatedBy: "\"#\(id)\"").count - 4
+        if uses > named { return true }   // looked up in another way
+        return vars.contains { v in
+            let n = NSRegularExpression.escapedPattern(for: v)
+            return has(js, "(?<![\\w$])\(n)\\s*(?:\\?\\.|\\.)\\s*(?:classList|className|style|hidden|show|toggle|removeAttribute|setAttribute|toggleAttribute|animate)")
+                || has(js, "[(,\\[]\\s*\(n)\\s*[,)\\]]")   // handed to something that may
+        }
     }
 
     /// The local files a page links that aren't there.
