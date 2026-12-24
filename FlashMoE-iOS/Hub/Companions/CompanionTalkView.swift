@@ -44,6 +44,7 @@ struct CompanionTalkView: View {
                 ForEach(lines) { l in row(l) }
                 if isActive, conversation?.messages.last?.role != .assistant || conversation?.messages.last?.text.isEmpty == true { TypingDots().padding(.top, Theme.Space.s) }
                 if let job = pictures.photo(of: id) { ComingPhoto(value: pictures.progress(job)).padding(.top, Theme.Space.s) }
+                else if PCLink.shared.awaitsPhoto(of: id) { ComingPhoto(value: nil).padding(.top, Theme.Space.s) }
                 if let p = pictures.problems[id] { ErrorNotice(text: p).padding(.top, Theme.Space.m) }
             }
             .padding(.horizontal, sizeClass == .regular ? Theme.Space.xxxl : Theme.Space.page)
@@ -380,7 +381,7 @@ struct PhotoAskSheet: View {
             .safeAreaInset(edge: .bottom) {
                 Group {
                     if companion.face == nil { Text("\(companion.name) needs a portrait first").font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary) }
-                    else if !CompanionPictures.canDraw, !UIDemo.isOn { GetPainter() }
+                    else if !CompanionPictures.canSend, !UIDemo.isOn { GetPainter() }
                     else {
                         HStack(spacing: Theme.Space.m) {
                             Button(showsPrompt ? "Hide prompt" : "Prompt") { withAnimation(Theme.Motion.quick) { showsPrompt.toggle() } }.buttonStyle(.wideQuiet).frame(width: 136)

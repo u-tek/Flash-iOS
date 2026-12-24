@@ -40,6 +40,8 @@ final class CompanionPictures {
 
     /// MOSS-Image and its add-on are here: photos of someone who already has a face.
     static var canDraw: Bool { ComfyPacks.moss.map { ComfyPacks.isInstalled($0) && $0.drawsPeople } ?? false }
+    /// Photos of someone who has a face, made here or on the user's computer.
+    static var canSend: Bool { PCLink.shared.draws || canDraw }
     /// What draws someone new.
     static var painter: ComfyPack? { ["comfy-zimage-turbo", "comfy-moss-image"].compactMap(ComfyPacks.pack).first(where: ComfyPacks.isInstalled) }
 
@@ -56,7 +58,10 @@ final class CompanionPictures {
 
     /// A photo of them, sent in their chat unless `deliver` does something else with it.
     func photo(_ id: UUID, scene: String, deliver: (@MainActor (Attachment) -> Void)? = nil) {
-        guard Self.canDraw, let c = CompanionStore.shared.companion(id), c.face != nil, let prompt = CompanionPhoto.prompt(c, scene: scene) else { return }
+        guard Self.canSend, let c = CompanionStore.shared.companion(id), c.face != nil, let prompt = CompanionPhoto.prompt(c, scene: scene) else { return }
+        problems[id] = nil
+        if deliver == nil, PCLink.shared.draws { PCLink.shared.makePhoto(id, scene: scene); return }
+        guard Self.canDraw else { return }
         let tall = scene.lowercased().contains("full length")
         var job = Job(companion: id, prompt: prompt, size: tall ? PictureSize(832, 1216) : PictureSize(768, 960), seed: .random(in: 1...999_999_999), sameFace: true) { png in
             guard let a = AttachmentStore.save(png, mimeType: "image/png", displayName: String(scene.prefix(80))) else { return }
@@ -85,6 +90,18 @@ final class CompanionPictures {
         jobs.removeAll { $0.id == job.id }
         if now == job.id { unwanted.insert(job.id); LocalDiffusion.shared.cancel() }
     }
+
+    func failed(_ id: UUID, _ why: String) { problems[id] = why }
+
+    /// Their face, for the computer that draws them.
+    static func head(of id: UUID) async -> Data? {
+        guard let file = CompanionStore.shared.portrait(id) else { return nil }
+        if let h = heads, h.file == file { return h.png }
+        let png = await headOf(file)
+        heads = png.map { (file, $0) }
+        return png
+    }
+    private static var heads: (file: URL, png: Data)?
 
     func drop(_ id: UUID) { jobs.filter { $0.companion == id }.forEach(cancel) }
 

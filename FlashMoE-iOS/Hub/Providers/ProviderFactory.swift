@@ -22,6 +22,10 @@ enum ProviderFactory {
             let key = providers.apiKey(p.id)
             if p.needsKey && (key ?? "").isEmpty { throw ProviderError("Add an API key for \(p.name) in Settings.") }
             guard let wire = p.wire, let ep = p.endpoint(apiKey: key) else { throw ProviderError("\(p.name) has an invalid base URL.") }
+            if PCLink.shared.isPC(p.id), let pc = PCLink.shared.pc {   // the user's own computer: nothing to hide or to pay
+                return Resolved(provider: PCProvider(plain: HTTPChatProvider(wire: wire, endpoint: ep, loader: AttachmentStore.loader), base: pc.base),
+                                label: ref.model, supportsTools: true, supportsAttachments: false)
+            }
             var provider: ChatProvider = HTTPChatProvider(wire: wire, endpoint: ep, loader: AttachmentStore.loader)
             if PrivacyShieldSettings.applies(to: p) {
                 provider = ShieldedChatProvider(

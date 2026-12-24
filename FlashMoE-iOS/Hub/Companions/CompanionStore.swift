@@ -103,7 +103,8 @@ final class CompanionStore {
         guard let c = companion(id) else { return nil }
         let store = HubServices.shared.store
         if let there = store.chat(with: id) { return there.id }
-        var chat = Conversation(title: c.name, model: HubServices.shared.providers.resolvedDefault())
+        let pc = PCLink.shared.pc.map { ModelRef(providerId: $0.provider, model: $0.model) }
+        var chat = Conversation(title: c.name, model: pc ?? HubServices.shared.providers.resolvedDefault())
         chat.companionId = id
         return store.add(chat)
     }

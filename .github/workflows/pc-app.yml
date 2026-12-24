@@ -1,0 +1,56 @@
+name: PC app
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: pc/go.mod, cache-dependency-path: pc/go.sum }
+      - run: go vet ./... && go test ./...
+        working-directory: pc
+      - run: CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w -H windowsgui -X main.version=1.${{ github.run_number }}" -o FlashMoE-PC.exe .
+        working-directory: pc
+      - uses: actions/upload-artifact@v4
+        with: { name: FlashMoE-PC, path: pc/FlashMoE-PC.exe }
+  windows:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: FlashMoE-PC }
+      - name: It starts, fetches a small model and answers
+        shell: bash
+        run: |
+          export FLASHMOE_PC_DIR="$RUNNER_TEMP\\pc"
+          ./FlashMoE-PC.exe --quiet &
+          at=http://127.0.0.1:8799
+          for i in $(seq 40); do curl -sf $at/state >/dev/null && break; sleep 0.5; done
+          curl -sf -X POST -H "X-Page: 1" -d '{"value":"https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/main/Qwen3.5-0.8B-Q4_K_M.gguf"}' $at/do/add
+          for i in $(seq 300); do s=$(curl -s $at/state | jq -c '{ready,problem,downloads}'); [ $((i%20)) = 0 ] && echo "$s"; [ "$(echo "$s" | jq .ready)" = true ] && break; sleep 2; done
+          echo "$s"
+          key=$(jq -r .key "$RUNNER_TEMP/pc/settings.json"); echo "::add-mask::$key"
+          curl -sf -H "Authorization: Bearer $key" -d '{"id":"windows-1","max_tokens":40,"lively":true,"messages":[{"role":"user","content":"Say hello in one short line."}]}' $at/pc/jobs
+          curl -sf -H "Authorization: Bearer $key" "$at/pc/outbox?after=0&count=1&wait=120" | tee got.json
+          jq -e '.items[0].kind == "reply" and (.items[0].text | length) > 0' got.json
+          curl -sf -X POST -H "X-Page: 1" -d '{"on":true}' $at/do/startup && curl -s $at/state | jq -e .startup
+          curl -sf -X POST -H "X-Page: 1" -d '{"on":false}' $at/do/startup && curl -s $at/state | jq -e '.startup == false'
+          curl -sf -X POST -H "X-Page: 1" -d '{}' $at/do/quit; sleep 3
+          if tasklist | grep -i llama-server; then echo "the model's server is still running"; exit 1; fi
+      - if: failure()
+        shell: bash
+        run: tail -30 "$RUNNER_TEMP/pc/log.txt" "$RUNNER_TEMP/pc/engine.txt"
+  release:
+    needs: [build, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: FlashMoE-PC }
+      - env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
+        run: |
+          gh release view pc-app >/dev/null 2>&1 || gh release create pc-app --latest=false --title "PC app" --notes "FlashMoE-PC.exe for Windows"
+          gh release upload pc-app FlashMoE-PC.exe --clobber

@@ -39,6 +39,8 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
             DownloadManager.shared.backgroundCompletionHandler = completionHandler
         } else if identifier == KiwixDownloader.sessionIdentifier {
             KiwixDownloader.shared.backgroundCompletionHandler = completionHandler
+        } else if identifier.hasPrefix(PCPost.prefix) {
+            PCPost.shared.wake(identifier, completionHandler)
         }
     }
 }

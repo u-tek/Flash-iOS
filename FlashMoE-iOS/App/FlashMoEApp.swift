@@ -44,7 +44,7 @@ struct FlashMoEApp: App {
 
     var body: some Scene {
         WindowGroup {
-            Themed { ContentView().modifier(DemoScreenSize()) }
+            Themed { ContentView().modifier(DemoScreenSize()).modifier(PairingQuestion()) }
                 .environment(engine)
                 .environment(store)
                 .environment(providers)
@@ -59,12 +59,14 @@ struct FlashMoEApp: App {
                 .task { WidgetShelf.shared.start() }
                 .onOpenURL { url in
                     if url.isFileURL { router.incoming = FileImport.receive(url) }
+                    else if PCLink.shared.open(url.absoluteString) {}
                     else if !WidgetLinks.handle(url) { ShortcutRunner.handle(url) }
                 }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { store.flush() }
-            if phase == .active { RoutineScheduler.catchUp(); SourceWatcher.checkDue(); WidgetShelf.shared.reload(); CompanionLife.shared.woke() }
+            if phase == .active { RoutineScheduler.catchUp(); SourceWatcher.checkDue(); WidgetShelf.shared.reload(); CompanionLife.shared.woke(); PCLink.shared.listen() }
+            if phase == .inactive { PCLink.shared.leave() }
             if phase == .background {
                 WidgetShelf.shared.leave()
                 RoutineScheduler.scheduleRefresh()

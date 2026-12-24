@@ -227,6 +227,11 @@ final class ChatRunner {
         let base = Message.closingCalls(conv.messages)   // a reply may have been cut off mid-tool
         let sent = resolved.supportsAttachments && !providers.takesImages(ref) ? base.map { $0.withoutCameraPhotos() } : base
         let (request, agentTools, desk) = Self.request(conv, sent, ref, resolved, tools, spoken: spoken)
+        let provider: ChatProvider
+        if let p = resolved.provider as? PCProvider, let asked = base.last(where: { $0.role == .user })?.id {
+            provider = PCLink.shared.provider(p, for: conv, asked: asked, label: resolved.label)
+        } else { provider = resolved.provider }
+        let onPC = provider is PCProvider
         activeConversation = convId
         let letters = request.messages.reduce(0) { $0 + $1.text.count }, files = request.messages.flatMap(\.attachments).count
         DiagnosticsCenter.shared.doing("chat", "reply from \(resolved.label), \(request.messages.count) messages, \(letters) characters, \(files) files, \(agentTools.count) tools")
@@ -234,7 +239,7 @@ final class ChatRunner {
         let ctx = ToolContext(conversationId: convId)
 
         BackgroundRun.begin(title: "Working on a reply", long: !agentTools.isEmpty) { [weak self] in
-            self?.stop()
+            if !onPC { self?.stop() }   // the PC goes on, and the reply arrives by itself
         }
         task = Task { [weak self] in
             guard let self else { return }
@@ -248,7 +253,7 @@ final class ChatRunner {
                 for a in toExtract { await AttachmentText.prepare(a) }
                 self.status = LocalKVState.status
             }
-            let stream = Agent.run(provider: resolved.provider, request: request, tools: agentTools, modelLabel: resolved.label,
+            let stream = Agent.run(provider: provider, request: request, tools: agentTools, modelLabel: resolved.label,
                                    context: ctx, maxSteps: desk?.isBuilding == true ? 40 : 16,
                                    fit: ToolRoom.fitter(request, provider: resolved.provider, models: self.providers.localModels, engine: self.engine),
                                    workshop: desk?.workshop,
@@ -300,8 +305,9 @@ final class ChatRunner {
                 TitleMaker.titleIfNeeded(convId, store: self.store, provider: resolved.provider, model: ref.model)
             }
             let last = self.store.conversation(convId)?.messages.last
+            let says = CompanionStore.shared.companion(conv.companionId).map { c in last.map { CompanionChat.banner(c, $0.text) } } ?? last?.text
             self.ended(well: !Task.isCancelled && last?.error == nil,
-                       notify: Task.isCancelled ? nil : (last?.error ?? last?.text).flatMap { $0.isEmpty ? nil : $0 })
+                       notify: Task.isCancelled ? nil : (last?.error ?? says).flatMap { $0.isEmpty ? nil : $0 })
         }
     }
 
@@ -310,7 +316,8 @@ final class ChatRunner {
                                 _ tools: ToolRegistry, spoken: Bool = false) -> (ChatRequest, [AgentTool], SiteDesk?) {
         // On-device models keep the chat in their KV cache: a system prompt that changes
         // every minute would force a full re-read, so they get the date without the time.
-        let small = isOnPhone(resolved.provider)
+        let pc = resolved.provider is PCProvider   // its context isn't endless either
+        let small = isOnPhone(resolved.provider) || pc
         var agentTools = (conv.toolsEnabled && resolved.supportsTools) ? tools.enabledTools() : []
         if small {
             // small context: core tools, plus groups the chat has asked for (stable per chat, so the KV cache holds)
@@ -343,11 +350,11 @@ final class ChatRunner {
         request.nativeWebSearch = conv.toolsEnabled && agentTools.isEmpty && resolved.supportsTools
             && UserDefaults.standard.bool(forKey: "hub.nativeSearch")
         if conv.widgetId != nil {
-            WidgetChat.shape(conv, &request, &agentTools, canCall: resolved.supportsTools, onPhone: isOnPhone(resolved.provider))
+            WidgetChat.shape(conv, &request, &agentTools, canCall: resolved.supportsTools, onPhone: small)
         } else if conv.companionId != nil {
             request.messages = messages
             CompanionChat.shape(conv, &request, &agentTools, registry: tools, canCall: resolved.supportsTools,
-                                onPhone: isOnPhone(resolved.provider) && !(resolved.provider is AppleIntelligenceProvider), spoken: spoken)
+                                onPhone: small && !(resolved.provider is AppleIntelligenceProvider), spoken: spoken)
             request.messages = ToolRoom.fitting(request, provider: resolved.provider)
         }
         return (request, agentTools, desk)

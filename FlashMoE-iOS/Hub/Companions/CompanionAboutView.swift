@@ -138,11 +138,11 @@ struct CompanionAboutView: View {
         }
     }
 
-    /// Whether what they answer with runs here.
+    /// Whether what they answer with runs here or on the user's own computer.
     private var onPhone: Bool {
         let hub = HubServices.shared
         guard let ref = hub.store.chat(with: id)?.model ?? hub.providers.resolvedDefault() else { return true }
-        return hub.providers.provider(ref.providerId)?.kind == .onDevice
+        return hub.providers.provider(ref.providerId)?.kind == .onDevice || PCLink.shared.runs(ref)
     }
 
     private func row(_ title: String, _ value: String?, _ step: CompanionStep) -> some View {

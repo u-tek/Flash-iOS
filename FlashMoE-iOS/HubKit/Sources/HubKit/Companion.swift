@@ -119,7 +119,7 @@ public struct Companion: Codable, Identifiable, Hashable, Sendable {
 
     /// Why the switch has no effect now. Nil: nothing is in the way.
     public func explicitBlock(adult: Bool, onPhone: Bool) -> String? {
-        !adult ? "Confirm your age first" : !onPhone ? "Needs a model on this phone" : problem
+        !adult ? "Confirm your age first" : !onPhone ? "Needs a model on this phone or your PC" : problem
     }
 }
 

@@ -13,6 +13,7 @@ struct SSHHostsView: View {
 
     var body: some View {
         Form {
+            PCSection()
             Section {
                 ForEach(hosts) { h in
                     NavigationLink { SSHConsoleView(hostId: h.id) } label: {

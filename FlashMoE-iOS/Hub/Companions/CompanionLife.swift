@@ -60,7 +60,7 @@ final class CompanionLife {
     func replied(_ id: UUID, well: Bool) {
         afterReply.removeValue(forKey: id)?.forEach { $0() }
         guard well else { return }
-        plan(id)
+        if byPC(id) { deliver() } else { plan(id) }   // the PC had its plan with the question
         soon([id])
     }
 
@@ -95,8 +95,11 @@ final class CompanionLife {
         guard !CompanionStore.shared.shown.isEmpty else { return }
         deliver()
         let bare = CompanionStore.shared.shown.filter { c in c.textsFirst && c.writes != .never && !kept.ahead.contains { $0.companion == c.id && $0.written == true } }.map(\.id)
-        bare.forEach(plan)
-        if !bare.isEmpty { soon(bare) }
+        let runner = HubServices.shared.runner
+        for id in bare where byPC(id) && !(runner.isRunning && runner.activeConversation == HubServices.shared.store.chat(with: id)?.id) { if let a = ahead(id) { PCLink.shared.write(a) } }
+        let here = bare.filter { !byPC($0) }
+        here.forEach(plan)
+        if !here.isEmpty { soon(here) }
     }
 
     /// Puts messages whose time has come into their chats.
@@ -173,7 +176,7 @@ final class CompanionLife {
         let model = OneShot(provider: r.provider, model: ref.model)
         await learn(id, chat, model)
         guard !Task.isCancelled else { return }
-        await writeAhead(id, chat, model)
+        if !byPC(id) { await writeAhead(id, chat, model) }
         DiagnosticsCenter.shared.log("companion: \(CompanionStore.shared.companion(id)?.memories.count ?? 0) kept, \(kept.ahead.filter { $0.companion == id }.count) written ahead")
     }
 
@@ -193,6 +196,56 @@ final class CompanionLife {
         kept.learned[id.uuidString] = last
         save()
     }
+
+    // MARK: written on the user's computer
+
+    private func byPC(_ id: UUID) -> Bool { PCLink.shared.runs(HubServices.shared.store.chat(with: id)?.model) }
+
+    /// Plans their next messages, for the PC to write. Plain ones are in place until it has.
+    func ahead(_ id: UUID) -> PCMail.Ahead? {
+        plan(id)
+        guard var c = CompanionStore.shared.companion(id), let chat = HubServices.shared.store.chat(with: id) else { return nil }
+        let slots = kept.ahead.filter { $0.companion == id && $0.at > Date() }.compactMap { a in plans[a.id].map { (a.id, $0) } }.sorted { $0.1.at < $1.1.at }
+        guard !slots.isEmpty else { return nil }
+        let sends = c.skills.contains(.photos) && c.face != nil && PCLink.shared.draws
+        let photo = { () -> PCMail.Photo? in sends ? PCLink.shared.photo(c) : nil }
+        let photos = slots.map { $0.1.photo ? photo() : nil }
+        c.skills = []
+        let day = DateFormatter(), time = DateFormatter()
+        day.dateStyle = .full
+        time.dateFormat = "EEEE HH:mm"
+        let talk = CompanionTalk.transcript(c.explicit ? CompanionVoice.calm(chat.messages) : chat.messages, name: c.name, most: 10, letters: 2500)
+        let said = chat.messages.filter { $0.role == .assistant && $0.modelLabel == CompanionTalk.first }.suffix(3).map { CompanionVoice.shown($0.text) }.filter { !$0.isEmpty }
+        return PCMail.Ahead(companion: id.uuidString, name: c.name, system: Prompts.companion(c, now: day.string(from: Date())), talk: talk,
+                            said: said.joined(separator: " / "), quiet: c.explicit, slots: zip(slots, photos).map { slot, photo in
+            let knows = Remembering.fitting(c.memories, to: talk, today: slot.1.at, most: 6).map(\.text).joined(separator: "; ")
+            return PCMail.Ahead.Slot(id: slot.0.uuidString, ask: (knows.isEmpty ? "" : "What you know about the user: \(knows).\n") + Prompts.firstText(slot.1.why, at: time.string(from: slot.1.at)), photo: photo)
+        })
+    }
+
+    /// The PC wrote one. It counts if it's still wanted.
+    func written(_ slot: UUID, _ raw: String) {
+        guard let i = kept.ahead.firstIndex(where: { $0.id == slot }), kept.ahead[i].at > Date(), let c = CompanionStore.shared.companion(kept.ahead[i].companion),
+              let chat = HubServices.shared.store.chat(with: c.id), let text = CompanionTalk.clean(raw, name: c.name) else { return }
+        kept.ahead[i].text = text
+        kept.ahead[i].written = true
+        let a = kept.ahead[i]
+        save()
+        Task { await notify(a, from: c, chat: chat.id) }
+    }
+
+    /// The PC made the photo for one. False when it isn't for any of these.
+    func photographed(_ slot: UUID, _ a: Attachment) -> Bool {
+        guard let i = kept.ahead.firstIndex(where: { $0.id == slot }), kept.ahead[i].at > Date(), let c = CompanionStore.shared.companion(kept.ahead[i].companion),
+              let chat = HubServices.shared.store.chat(with: c.id) else { return false }
+        kept.ahead[i].photo = a
+        let m = kept.ahead[i]
+        save()
+        Task { await notify(m, from: c, chat: chat.id) }
+        return true
+    }
+
+    // MARK: written on the phone
 
     private func writeAhead(_ id: UUID, _ chat: Conversation, _ model: OneShot) async {
         guard var c = CompanionStore.shared.companion(id) else { return }

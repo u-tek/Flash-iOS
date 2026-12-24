@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Flash-MoE</title>
+<style>
+:root{color-scheme:light dark;--bg:#f6f6f7;--card:#fff;--ink:#111214;--soft:#6b6d72;--line:#0000001a;--fill:#111214;--on:#fff;--good:#2f9e5b;--wait:#c98a12;--bad:#c93a32}
+@media(prefers-color-scheme:dark){:root{--bg:#0d0e10;--card:#17181b;--ink:#f3f3f4;--soft:#96989e;--line:#ffffff1f;--fill:#f3f3f4;--on:#111214;--good:#4cc27c;--wait:#e0a93a;--bad:#ef6a61}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Segoe UI",system-ui,sans-serif}
+main{max-width:640px;margin:0 auto;padding:40px 20px 60px}h1{font-size:24px;font-weight:600;margin:0 0 24px}h2{font-size:17px;font-weight:600;margin:0}
+section{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px 20px;margin-bottom:14px}
+.row{display:flex;align-items:center;gap:12px;min-height:44px}.row+.row{border-top:1px solid var(--line)}.grow{flex:1;min-width:0;overflow-wrap:anywhere}.soft{color:var(--soft);font-size:13px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--soft);flex:none}.good{background:var(--good)}.wait{background:var(--wait)}.bad{background:var(--bad)}
+button{font:inherit;color:inherit;background:none;border:1px solid var(--line);border-radius:999px;padding:6px 14px;cursor:pointer}button.main{background:var(--fill);color:var(--on);border-color:transparent}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+input[type=text]{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 12px;flex:1;min-width:0}
+input[type=checkbox],input[type=radio]{width:18px;height:18px;accent-color:var(--ink);margin:0;flex:none}label.row{cursor:pointer}
+#pair{display:flex;gap:20px;align-items:center;flex-wrap:wrap}#pair img{width:190px;height:190px;border-radius:12px;background:#fff;padding:8px;image-rendering:pixelated}
+progress{width:100%;height:6px;accent-color:var(--ink)}#says{color:var(--bad);min-height:1.4em;margin:0 0 8px}a{color:inherit}
+</style></head><body><main>
+<h1>Flash-MoE</h1><p id="says" role="alert"></p>
+<section><div class="row"><span class="dot" id="pd"></span><h2 class="grow">iPhone</h2><span class="soft" id="ps"></span></div><div id="pair"></div></section>
+<section><div class="row"><span class="dot" id="md"></span><h2 class="grow">Model</h2><span class="soft" id="ms"></span></div><div id="models"></div>
+<form class="row" id="paste"><input type="text" id="url" aria-label="Link to a .gguf file on Hugging Face" placeholder="Hugging Face link to a .gguf file"><button>Add</button></form></section>
+<section><div class="row"><span class="dot" id="cd"></span><h2 class="grow">ComfyUI</h2><span class="soft" id="cs"></span></div><div id="comfy"></div></section>
+<section id="gets" hidden></section>
+<section><label class="row"><span class="grow">Keep this computer awake</span><input type="checkbox" id="awake"></label>
+<label class="row"><span class="grow">Start with Windows</span><input type="checkbox" id="startup"></label>
+<div class="row"><span class="grow">Quit</span><button id="quit">Quit</button></div></section>
+<p class="soft" id="v"></p></main><script>
+const $=i=>document.getElementById(i),el=(t,p={},...k)=>{const e=Object.assign(document.createElement(t),p);e.append(...k);return e};
+const act=async(w,b={})=>{$('says').textContent='';const r=await fetch('/do/'+w,{method:'POST',headers:{'X-Page':'1','Content-Type':'application/json'},body:JSON.stringify(b)}).catch(()=>null);if(!r||!r.ok)$('says').textContent=r?(await r.text()).trim():'Flash-MoE has stopped.';if(w!='quit')look()};
+const btn=(t,f,m)=>el('button',{type:'button',textContent:t,onclick:f,className:m?'main':''});
+const dot=(i,k)=>$(i).className='dot '+k;let was={};
+const put=(id,key,make)=>{const k=JSON.stringify(key);if(was[id]===k)return;was[id]=k;$(id).replaceChildren(...make())};
+const gb=n=>n>=1?n.toFixed(1)+' GB':Math.round(n*1000)+' MB';
+async function look(){const s=await fetch('/state').then(r=>r.json()).catch(()=>null);if(!s){dot('pd','bad');dot('md','bad');dot('cd','bad');return}
+$('v').textContent=s.version;const on=s.seen>=0&&s.seen<600;
+dot('pd',!s.link?'bad':on?'good':'wait');$('ps').textContent=!s.link?'Tailscale is off':on?'Connected':s.paired?'Paired':'Not paired';
+put('pair',[s.link,s.paired],()=>!s.link?[el('a',{href:'https://tailscale.com/download',target:'_blank',rel:'noreferrer',textContent:'Get Tailscale'})]:s.paired?[btn('Unpair',()=>act('unpair'))]:[el('img',{src:s.qr,alt:'Pairing code'}),btn('Copy link',()=>navigator.clipboard.writeText(s.link),1)]);
+const pick=s.models.find(m=>m.id===s.model),loading=s.downloads.filter(d=>!d.problem).map(d=>d.name);
+dot('md',s.problem?'bad':s.ready?'good':'wait');$('ms').textContent=s.problem||(s.ready?'Ready':pick&&pick.here?'Starting':'None');
+put('models',[s.model,s.models,loading],()=>s.models.map(m=>{const t=el('span',{className:'grow'},m.name,el('div',{className:'soft',textContent:[m.note,m.gb&&gb(m.gb)].filter(Boolean).join(' · ')}));
+if(!m.here)return el('div',{className:'row'},t,loading.includes(m.name)?el('span',{className:'soft',textContent:'Downloading'}):btn('Download',()=>act('add',{value:m.file})));
+const r=el('input',{type:'radio',name:'m',checked:m.id===s.model,onchange:()=>act('use',{value:m.id})}),l=el('label',{className:'row grow'},r,t);return el('div',{className:'row'},l,...(m.file?[btn('Delete',()=>confirm('Delete '+m.name+'?')&&act('remove',{value:m.file}))]:[]))}));
+const c=s.comfy,ok=c.at&&!c.old&&!c.missing.length;dot('cd',ok?'good':c.at?'wait':'');$('cs').textContent=!c.at?'Not running':c.old?'Needs an update':ok?'Ready':'Files missing';
+put('comfy',[c,s.comfyAt,loading],()=>{if(ok)return[];if(c.at&&!c.old)return[el('div',{className:'row'},el('span',{className:'grow',textContent:'MOSS-Image'}),loading.some(n=>c.missing.includes(n))?el('span',{className:'soft',textContent:'Downloading'}):btn('Download '+gb(c.gb),()=>act('pictures'),1))];if(c.at)return[];
+const i=el('input',{type:'text',value:s.comfyAt,placeholder:'http://127.0.0.1:8188',ariaLabel:'ComfyUI address'});return[el('form',{className:'row',onsubmit:e=>{e.preventDefault();act('comfy',{value:i.value})}},i,el('button',{textContent:'Find'}))]});
+$('gets').hidden=!s.downloads.length;$('gets').replaceChildren(...s.downloads.map(d=>el('div',{className:'row'},el('span',{className:'grow'},d.name,d.problem?el('div',{className:'soft',textContent:d.problem}):el('progress',{max:d.size||1,value:d.done})),el('span',{className:'soft',textContent:d.size?gb(d.done/1e9)+' of '+gb(d.size/1e9):''}))));
+$('awake').checked=s.awake;$('startup').checked=s.startup}
+$('awake').onchange=e=>act('awake',{on:e.target.checked});$('startup').onchange=e=>act('startup',{on:e.target.checked});$('quit').onclick=()=>act('quit');
+$('paste').onsubmit=e=>{e.preventDefault();act('add',{value:$('url').value});$('url').value=''};look();setInterval(look,2000)
+</script></body></html>

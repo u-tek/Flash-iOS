@@ -33,6 +33,9 @@ struct PhoneModel: Sendable {
         } else if provider is AppleIntelligenceProvider {
             context = AppleIntelligence.contextTokens
             pace = AppleIntelligence.pace
+        } else if provider is PCProvider {
+            context = PCProvider.contextTokens
+            pace = ModelPace(writes: 30, streamed: false)
         } else {
             return nil
         }

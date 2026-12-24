@@ -8,12 +8,15 @@ import HubKit
 
 @MainActor
 enum CompanionChat {
-    /// `onPhone`: the model runs here and answers for itself. Explicit talk needs that.
+    /// What a notification says. Explicit talk isn't for the Lock Screen.
+    static func banner(_ c: Companion, _ text: String) -> String { c.explicit ? "New message" : CompanionVoice.shown(text) }
+
+    /// `onPhone`: the model runs here, or on the user's own computer, and answers for itself. Explicit talk needs that.
     static func shape(_ conv: Conversation, _ request: inout ChatRequest, _ tools: inout [AgentTool], registry: ToolRegistry,
                       canCall: Bool, onPhone: Bool, spoken: Bool) {
         guard var c = CompanionStore.shared.companion(conv.companionId) else { return }
         let said = request.messages.filter { $0.role == .user }.map(\.text)
-        let sends = c.skills.contains(.photos) && c.face != nil && CompanionPictures.canDraw
+        let sends = c.skills.contains(.photos) && c.face != nil && CompanionPictures.canSend
         if spoken || !sends { c.skills.remove(.photos) }
         if spoken || !KokoroVoice.isEnglish(said.last ?? "") { c.skills.remove(.voiceNotes) }
         if !canCall { c.skills = c.skills.filter { $0.tools.isEmpty } }
@@ -70,8 +73,12 @@ enum CompanionChat {
                 said.append(now)
             }
         }
-        guard c.skills.contains(.photos), c.face != nil, CompanionPictures.canDraw, CompanionPictures.shared.photo(of: id) == nil else { return }
         let words = said.joined(separator: "\n"), request = conv.messages[asked].text
+        // the PC makes the photo that goes with its own reply
+        let link = PCLink.shared, there = CompanionVoice.photo(in: words).scene != nil || PhotoAsk.wanted(request)
+        link.replied(id, sends: there)
+        if there, link.awaitsPhoto(of: id) { return }
+        guard c.skills.contains(.photos), c.face != nil, CompanionPictures.canSend, CompanionPictures.shared.photo(of: id) == nil else { return }
         var ask = PhotoAsk(c.photos)
         ask.fill(from: request)
         let sent = CompanionVoice.photo(in: words).scene

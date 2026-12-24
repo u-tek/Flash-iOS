@@ -39,3 +39,7 @@ metal_infer/routing_data.bin
 # ComfyKit build output and the fetched ComfyUI frontend
 FlashMoE-iOS/ComfyKit/.build/
 FlashMoE-iOS/ComfyUIWeb/
+
+# PC app
+pc/FlashMoE-PC.exe
+pc/pc

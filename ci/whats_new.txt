@@ -1,7 +1,6 @@
-Companions, fixed
-• They no longer go round in circles: fuller personalities, something new to say each time, and phone models are kept from reusing words and lines
-• Ask for a photo in your own words ("show me what you're wearing") and it's understood; they can also send one by themselves, with any model
-• Explicit switch: the model is now clearly told it's on, with every message, and old refusals no longer drag it back. An 18+ mark shows by the name
-• New page under it, Intimacy: pace, who leads, tone, how much they write, scenes or your own, what you like, what never happens
-• Words only, with a model on the phone; the page says why when the switch has no effect. Intimate talk isn't kept in memories or shown on the Lock Screen
-• They write first: iOS is now asked for permission (say Allow), messages are ready seconds after you stop talking, also later the same day, and for every companion
+Your PC, for companions and every chat
+• New Windows app: runs a small or large language model and uses ComfyUI on your PC. Get it from Settings > Computers > Send the PC app to your PC
+• Pair with the code on its page, over Tailscale. Companions switch to it by themselves
+• Replies go on when you close the app and arrive as notifications
+• Companions' messages for later are written on the PC, and their photos are made there with MOSS-Image
+• Explicit talk works with the PC's model too. Words only, and never on the Lock Screen
