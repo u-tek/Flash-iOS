@@ -101,27 +101,70 @@ public final class MOSSImageDiT {
     }
 
     /// q/k RMSNorm + split-half RoPE in float32 (ComfyUI's fused rms_rope_split_half), then attention.
+    /// `seen`: keys and values of the reference pictures, looked at besides its own; `keep` is handed its own.
     func attend(_ q: MLXArray, _ k: MLXArray, _ v: MLXArray, qNorm: MLXArray, kNorm: MLXArray,
-                rope: RopeTable) -> MLXArray {
+                rope: RopeTable, seen: References.Block? = nil, keep: ((References.Block) -> Void)? = nil) -> MLXArray {
         let n = q.dim(1), dt = q.dtype
         let shape = [q.dim(0), n, nHeads, headDim]
         let qh = applyRopeSplitHalf(rmsNorm(q.reshaped(shape).asType(.float32), qNorm.asType(.float32), eps: eps), rope)
         let kh = applyRopeSplitHalf(rmsNorm(k.reshaped(shape).asType(.float32), kNorm.asType(.float32), eps: eps), rope)
-        return ComfyEngine.attention(qh.asType(dt), kh.asType(dt), v.reshaped(shape))
+        var keys = kh.asType(dt), values = v.reshaped(shape)
+        keep?(References.Block(keys: keys, values: values))
+        if let seen {
+            keys = concatenated([keys, seen.keys], axis: 1)
+            values = concatenated([values, seen.values], axis: 1)
+        }
+        return ComfyEngine.attention(qh.asType(dt), keys, values)
+    }
+
+    /// Where an editing LoRA was trained to find the reference pictures (ComfyUI's
+    /// `reference_latents_method`): on the new picture's own position, or at the start of the text.
+    public enum ReferencePlace: Sendable { case picture, textStart }
+
+    /// The reference pictures as every block sees them. They look only at each other, at t = 0,
+    /// so one pass is enough for all the steps.
+    public struct References {
+        struct Block { let keys, values: MLXArray }   // [1, N, heads, headDim], positions applied
+        let blocks: [Block]
+        public let place: ReferencePlace
+        public var bytes: Int { blocks.reduce(0) { $0 + $1.keys.nbytes + $1.values.nbytes } }
+    }
+
+    /// `latents`: [1, C, h, w] each, in the model's own scale.
+    public func references(_ latents: [MLXArray], place: ReferencePlace, afterBlock: (Int) throws -> Void) rethrows -> References? {
+        guard !latents.isEmpty else { return nil }
+        var pos: [[Double]] = []
+        for (n, l) in latents.enumerated() {
+            let h = l.dim(2), w = l.dim(3), ch = Double(Float(h - 1) / 2), cw = Double(Float(w - 1) / 2)
+            for i in 0..<h { for j in 0..<w { pos.append([Double(n + 1), 0, Double(i) - ch, Double(j) - cw]) } }
+        }
+        let rope = RopeTable(positions: pos, axesDims: axesDims, theta: ropeTheta)
+        let m = blockModulation(timeVector(0))
+        var s = concatenated(latents.map(embedded), axis: 1)
+        var kept: [References.Block] = []
+        for (i, b) in layers.enumerated() {
+            s = run(b, s, m, rope: rope, keep: { kept.append($0) })
+            eval([s, kept[i].keys, kept[i].values])
+            try afterBlock(i)
+        }
+        return References(blocks: kept, place: place)
     }
 
     /// Prepared text: the text embedder's output and the text RoPE. Reused across steps.
     public struct Text {
         let feats: MLXArray
         let rope: RopeTable
+        /// The first token's position. The picture sits right after the last.
+        let start: Int
         public var length: Int { feats.dim(1) }
     }
 
-    /// The text encoder's hidden states [1, L, textDim] → embedded text tokens.
-    public func text(_ context: MLXArray) -> Text {
-        let n = context.dim(1)
+    /// The text encoder's hidden states [1, L, textDim] → embedded text tokens. With reference
+    /// pictures `on` the new picture's position (0, where they were read), the text ends there.
+    public func text(_ context: MLXArray, references place: ReferencePlace? = nil) -> Text {
+        let n = context.dim(1), start = place == .picture ? -n : 0
         // text ids: (0, i, 0, 0)
-        let rope = RopeTable(positions: (0..<n).map { [0, Double($0), 0, 0] }, axesDims: axesDims, theta: ropeTheta)
+        let rope = RopeTable(positions: (0..<n).map { [0, Double(start + $0), 0, 0] }, axesDims: axesDims, theta: ropeTheta)
         var x = textProj(context.asType(dtype))
         for b in textBlocks {
             let parts = b.qkv(rmsNorm(x, b.norm1, eps: eps)).split(parts: 3, axis: -1)
@@ -130,18 +173,18 @@ public final class MOSSImageDiT {
             x = x + b.ffnDown(situ(b.ffnUp(y), b.ffnGate(y)))
         }
         eval(x)
-        return Text(feats: x, rope: rope)
+        return Text(feats: x, rope: rope, start: start)
     }
 
     var ropeCache: [String: RopeTable] = [:]
 
     /// Image ids (0, textLen, i − (h−1)/2, j − (w−1)/2) followed by the text's.
     func imageRope(h: Int, w: Int, text: Text) -> RopeTable {
-        let key = "\(h)x\(w)@\(text.length)"
+        let key = "\(h)x\(w)@\(text.length)+\(text.start)"
         if let r = ropeCache[key] { return r }
         var pos: [[Double]] = []
         pos.reserveCapacity(h * w)
-        let f = Double(text.length)
+        let f = Double(text.start + text.length)
         let ch = Double(Float(h - 1) / 2), cw = Double(Float(w - 1) / 2)
         for i in 0..<h { for j in 0..<w { pos.append([0, f, Double(i) - ch, Double(j) - cw]) } }
         let r = RopeTable(positions: pos, axesDims: axesDims, theta: ropeTheta) + text.rope
@@ -150,38 +193,55 @@ public final class MOSSImageDiT {
     }
 
     /// Model output for latent x [1, C, H, W] at timestep σ (what ComfyUI passes as `timesteps`).
-    public func callAsFunction(_ x: MLXArray, timestep: Float, text: Text) -> MLXArray {
-        forward(x, timestep: timestep, text: text, afterBlock: { _ in })
+    public func callAsFunction(_ x: MLXArray, timestep: Float, text: Text, references: References? = nil) -> MLXArray {
+        forward(x, timestep: timestep, text: text, references: references, afterBlock: { _ in })
     }
 
-    /// The same, leaving out the layers in `skipLayers` and calling `afterBlock` after each
-    /// block (progress, cancel).
-    public func forward(_ x: MLXArray, timestep: Float, text: Text, skipLayers: Set<Int> = [],
-                        afterBlock: (Int) throws -> Void) rethrows -> MLXArray {
-        let c = x.dim(1), h = x.dim(2), w = x.dim(3), hw = h * w
+    func timeVector(_ timestep: Float) -> MLXArray {
         let tf = timestepEmbedding([timestep * timeScale], dim: time1.inFeatures).asType(dtype)
-        let vec = time2(silu(time1(tf)))  // [1, dim]
-        // shared modulation: (shift, scale, gate) for attention, then for the MLP
-        let mod = modulation(vec).reshaped([1, 6, 1, dim])
-        let m = (0..<6).map { mod[0..., $0] }  // each [1, 1, dim]
-        let head = headModulation(vec).reshaped([1, 2, 1, dim])
-        let headShift = head[0..., 0], headScale = head[0..., 1]
+        return time2(silu(time1(tf)))  // [1, dim]
+    }
 
-        let rope = imageRope(h: h, w: w, text: text)
+    /// Shared modulation: (shift, scale, gate) for attention, then for the MLP, each [1, 1, dim].
+    func blockModulation(_ vec: MLXArray) -> [MLXArray] {
+        let mod = modulation(vec).reshaped([1, 6, 1, dim])
+        return (0..<6).map { mod[0..., $0] }
+    }
+
+    /// A latent [1, C, h, w] as the model's tokens.
+    func embedded(_ x: MLXArray) -> MLXArray {
+        let c = x.dim(1), hw = x.dim(2) * x.dim(3)
         var tokens = x.asType(dtype).reshaped([1, c, hw]).transposed(0, 2, 1)
         if videoEmbedder.inFeatures > c {
             // control-widened embedder with no control image: ComfyUI concatenates zeros
             tokens = concatenated([tokens, MLXArray.zeros([1, hw, videoEmbedder.inFeatures - c], dtype: dtype)], axis: -1)
         }
-        let img = videoEmbedder(tokens)
-        var s = concatenated([img, text.feats], axis: 1)
+        return videoEmbedder(tokens)
+    }
+
+    func run(_ b: Block, _ x: MLXArray, _ m: [MLXArray], rope: RopeTable,
+             seen: References.Block? = nil, keep: ((References.Block) -> Void)? = nil) -> MLXArray {
+        let y = rmsNorm(x, b.norm1, eps: eps) * (1 + m[1]) + m[0]
+        let qkv: [MLXArray] = b.qkv.map { $0(y).split(parts: 3, axis: -1) } ?? [b.q!(y), b.k!(y), b.v!(y)]
+        let s = x + b.o(attend(qkv[0], qkv[1], qkv[2], qNorm: b.qNorm, kNorm: b.kNorm, rope: rope, seen: seen, keep: keep)) * m[2]
+        let y2 = rmsNorm(s, b.norm2, eps: eps) * (1 + m[4]) + m[3]
+        let hg = b.ffnUpGate(y2).split(parts: 2, axis: -1)
+        return s + b.ffnDown(situ(hg[0], hg[1])) * m[5]
+    }
+
+    /// The same, leaving out the layers in `skipLayers` and calling `afterBlock` after each
+    /// block (progress, cancel).
+    public func forward(_ x: MLXArray, timestep: Float, text: Text, references: References? = nil, skipLayers: Set<Int> = [],
+                        afterBlock: (Int) throws -> Void) rethrows -> MLXArray {
+        let h = x.dim(2), w = x.dim(3), hw = h * w
+        let vec = timeVector(timestep), m = blockModulation(vec)
+        let head = headModulation(vec).reshaped([1, 2, 1, dim])
+        let headShift = head[0..., 0], headScale = head[0..., 1]
+
+        let rope = imageRope(h: h, w: w, text: text)
+        var s = concatenated([embedded(x), text.feats], axis: 1)
         for (i, b) in layers.enumerated() where !skipLayers.contains(i) {
-            let y = rmsNorm(s, b.norm1, eps: eps) * (1 + m[1]) + m[0]
-            let qkv: [MLXArray] = b.qkv.map { $0(y).split(parts: 3, axis: -1) } ?? [b.q!(y), b.k!(y), b.v!(y)]
-            s = s + b.o(attend(qkv[0], qkv[1], qkv[2], qNorm: b.qNorm, kNorm: b.kNorm, rope: rope)) * m[2]
-            let y2 = rmsNorm(s, b.norm2, eps: eps) * (1 + m[4]) + m[3]
-            let hg = b.ffnUpGate(y2).split(parts: 2, axis: -1)
-            s = s + b.ffnDown(situ(hg[0], hg[1])) * m[5]
+            s = run(b, s, m, rope: rope, seen: references?.blocks[i])
             eval(s)
             try afterBlock(i)
         }

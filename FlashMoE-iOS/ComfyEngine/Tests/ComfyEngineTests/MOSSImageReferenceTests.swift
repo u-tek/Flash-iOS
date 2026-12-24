@@ -94,6 +94,16 @@ final class MOSSImageReferenceTests: XCTestCase {
         assertClose(out, ref("dit_out_q4"), "MOSS-Image forward, 4-bit")
     }
 
+    func testReferencePictures() throws {
+        let model = try dit(), t = Float(meta["dit_timestep"] as! Double)
+        for (place, key) in [(MOSSImageDiT.ReferencePlace.picture, "picture"), (.textStart, "text")] {
+            let seen = model.references([ref("dit_ref0"), ref("dit_ref1")], place: place, afterBlock: { _ in })
+            let out = model(ref("dit_x"), timestep: t, text: model.text(ref("cond_pos"), references: place), references: seen)
+            assertClose(out, ref("dit_out_refs_\(key)"), "MOSS-Image with reference pictures, \(key)")
+            XCTAssertGreaterThan((out - ref("dit_out")).abs().max().item(Float.self), 0.01, "the pictures change nothing")
+        }
+    }
+
     func testKSampler() throws {
         let model = try dit()
         let pos = model.text(ref("cond_pos")), neg = model.text(ref("cond_neg"))

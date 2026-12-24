@@ -206,6 +206,14 @@ model_q = make_model({k: torch.from_numpy(np.ascontiguousarray(v)) for k, v in d
 with torch.no_grad():
     refs["dit_out_q4"] = model_q.diffusion_model(x, torch.tensor([0.7]), cond).float()
 
+# reference pictures: their keys and values computed once at t = 0, in both layouts editing LoRAs use
+ref_latents = [torch.randn(1, 128, 6, 4, generator=g), torch.randn(1, 128, 4, 6, generator=g)]
+refs["dit_ref0"], refs["dit_ref1"] = ref_latents
+with torch.no_grad():
+    for key, method in (("picture", "index_timestep_zero_isolated"), ("text", "index_timestep_zero_text_start")):
+        refs[f"dit_out_refs_{key}"] = model.diffusion_model(x, torch.tensor([0.7]), cond, ref_latents=ref_latents,
+                                                            ref_latents_method=method).float()
+
 ms = model.model_sampling
 meta["sigmas_simple"] = [float(v) for v in comfy.samplers.calculate_sigmas(ms, "simple", 6)]
 

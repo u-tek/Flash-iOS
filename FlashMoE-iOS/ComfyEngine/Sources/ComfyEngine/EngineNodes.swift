@@ -149,6 +149,8 @@ public struct Conditioning: @unchecked Sendable {
     public var hidden: MLXArray   // [1, L, D] float32
     /// ReferenceLatent: latents [1, C, h, w] the model also sees (the pictures an edit starts from).
     public var refs: [MLXArray] = []
+    /// Where MOSS-Image's editing LoRA expects them.
+    public var refPlace: MOSSImageDiT.ReferencePlace = .picture
 }
 
 /// NOISE (RandomNoise / DisableNoise).
@@ -429,7 +431,7 @@ public enum EngineNodes {
         r.register("ConditioningZeroOut") { run in
             let c = try run.value("conditioning", as: Conditioning.self)
             // ComfyUI zeroes the tensor and keeps the options (reference latents included)
-            return NodeResult([Conditioning(hidden: MLXArray.zeros(like: c.hidden), refs: c.refs)])
+            return NodeResult([Conditioning(hidden: MLXArray.zeros(like: c.hidden), refs: c.refs, refPlace: c.refPlace)])
         }
         r.register("ReferenceLatent", definition: referenceLatentDef) { run in
             var c = try run.value("conditioning", as: Conditioning.self)
@@ -662,10 +664,16 @@ public enum EngineNodes {
                 try perImage(x) { try z.forward($0, timestep: t, caption: isPos ? pos : neg, afterBlock: cancel) }
             }, callback: callback)
         } else if let m = model as? MOSSImageDiT {
-            let pos = m.text(positive.hidden), neg = m.text(negative.hidden)
+            // read once, seen in every step; the negative pass sees the same pictures
+            let seen = try m.references(positive.refs.map { format.processIn($0) }, place: positive.refPlace, afterBlock: cancel)
+            if let seen { EngineHooks.log("reference pictures read, \(seen.bytes >> 20) MB") }
+            let negSeen = negative.refs.isEmpty ? nil : seen
+            let pos = m.text(positive.hidden, references: seen?.place), neg = m.text(negative.hidden, references: negSeen?.place)
             return try ks.sample(latent: latent.samples, format: format, ms: ms, sigmas: sigmas, mask: mask, model: { x, t, isPos in
                 let skip: Set<Int> = isPos ? [] : handle.uncondSkip?.layers(at: t / ms.multiplier) ?? []
-                return try perImage(x) { try m.forward($0, timestep: t, text: isPos ? pos : neg, skipLayers: skip, afterBlock: cancel) }
+                return try perImage(x) {
+                    try m.forward($0, timestep: t, text: isPos ? pos : neg, references: isPos ? seen : negSeen, skipLayers: skip, afterBlock: cancel)
+                }
             }, callback: callback)
         } else if let f = model as? Flux2DiT {
             let pos = f.text(positive.hidden), neg = f.text(negative.hidden)
