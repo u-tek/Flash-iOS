@@ -22,7 +22,8 @@ var {
     steps = 4
     guide = false
     # a second pass: a cut-out of a finished picture, redrawn from `again` of the noise on
-    start_path = ""
+    redraw = false
+    start_path = "cut.png"
     again = 1.0
     cfg_scale = 3.0
 }
@@ -33,8 +34,7 @@ fn main() {
     vae = load_vae(vae_path, family = "moss_image")
     face = image::to_f32(image::load(reference_path), channels = 3)
     references = [vae_to_dit_latents(vae, vae_encode(vae, face, rng = make_rng("cuda", seed = seed)))]
-    base = if start_path == "" { tensor::zeros(latent_shape(vae, width = width, height = height)) } else {
-        vae_to_dit_latents(vae, vae_encode(vae, image::to_f32(image::load(start_path), channels = 3), rng = make_rng("cuda", seed = seed), posterior = "mode")) }
+    base = if redraw { vae_to_dit_latents(vae, vae_encode(vae, image::to_f32(image::load(start_path), channels = 3), rng = make_rng("cuda", seed = seed), posterior = "mode")) } else { tensor::zeros(latent_shape(vae, width = width, height = height)) }
     media = if see { [face] } else { [face][:0] }
     words = encode_prompt(text, prompt, width = width, height = height)
     positive = encode_prompt(text, prompt, width = width, height = height, media = media)

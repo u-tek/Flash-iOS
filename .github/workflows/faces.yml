@@ -64,7 +64,7 @@ jobs:
           them="a 29-year-old woman with short, curly, dark brown hair, brown eyes, light skin and light freckles, wearing small gold hoop earrings"
           w="A close photo of the face of $them. Natural skin texture, sharp focus on the eyes, ordinary phone photo"
           b=$(find sd -type f -name sd-cli | head -1); chmod +x "$b"; export LD_LIBRARY_PATH=$(dirname "$b"); t=$(date +%s); n=again-$SCENE-$HOW
-          "$b" -M dgl --script same.dgl --dgl-arg "prompt=$w" --dgl-arg output_path=new.png --dgl-arg start_path=cut.png --dgl-arg again=$HOW \
+          "$b" -M dgl --script same.dgl --dgl-arg "prompt=$w" --dgl-arg output_path=new.png --dgl-arg redraw=true --dgl-arg start_path=cut.png --dgl-arg again=$HOW \
             --dgl-arg see=false --dgl-arg anchor=text_start --dgl-arg width=512 --dgl-arg height=512 --dgl-arg 'lora_paths=["m/loras/edit2.safetensors","m/loras/quick.safetensors"]' > log 2>&1 || { tail -40 log; exit 1; }
           python3 tools/face_cut.py paste $from new.png box.txt $n.png
           grep -iE "warn|lora" log | tail -8; echo "CHECK $n $(( $(date +%s) - t )) s"
