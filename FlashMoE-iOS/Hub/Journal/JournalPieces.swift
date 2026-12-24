@@ -262,6 +262,8 @@ struct SeriesChart: View {
     let series: JournalSeries
     let days: Int
     @State private var at: Date?
+    /// The words down the right grow with the type.
+    @ScaledMetric(relativeTo: .footnote) private var words: CGFloat = 44
 
     var body: some View {
         let c = Calendar.current, today = JournalCounts.day(Date())
@@ -278,7 +280,7 @@ struct SeriesChart: View {
                 ReadOut(value: shown.isEmpty ? "Nothing yet" : series.shown(pick?.value ?? mean), note: pick?.day.journalDay ?? "Average, \(days) days")
                 chart(shown, first, today, pick, c)
                 Ends(words: [first, c.date(byAdding: .day, value: days / 2, to: first) ?? first, today].map { $0.formatted(.dateTime.day().month(.abbreviated)) })
-                    .padding(.trailing, 48)
+                    .padding(.trailing, words + 6)
             }
         }
     }
@@ -304,7 +306,7 @@ struct SeriesChart: View {
                 AxisGridLine(stroke: StrokeStyle(lineWidth: 1)).foregroundStyle(Theme.Palette.hairline)
                 AxisValueLabel(horizontalSpacing: Theme.Space.s) {
                     Text(v.as(Double.self).map(series.shown) ?? "").font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary)
-                        .lineLimit(1).frame(width: 42, alignment: .trailing)
+                        .lineLimit(1).minimumScaleFactor(0.8).frame(width: words, alignment: .trailing)
                 }
             }
         }
