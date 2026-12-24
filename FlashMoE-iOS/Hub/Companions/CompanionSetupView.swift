@@ -202,7 +202,7 @@ private struct StepFields: View {
     private func words(_ v: Binding<String?>) -> Binding<String> { Binding(get: { v.wrappedValue ?? "" }, set: { v.wrappedValue = $0.isEmpty ? nil : $0 }) }
 
     private func has(_ s: CompanionSkill, _ v: Binding<Set<CompanionSkill>>) -> Binding<Bool> {
-        Binding(get: { v.wrappedValue.contains(s) }, set: { if $0 { v.wrappedValue.insert(s) } else { v.wrappedValue.remove(s) } })
+        Binding(get: { v.wrappedValue.contains(s) }, set: { on in if on { _ = v.wrappedValue.insert(s) } else { _ = v.wrappedValue.remove(s) } })
     }
 
     private func hour(_ now: Int, _ range: ClosedRange<Int>, set: @escaping (Int) -> Void) -> some View {
