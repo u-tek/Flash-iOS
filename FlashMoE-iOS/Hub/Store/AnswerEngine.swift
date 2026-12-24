@@ -215,7 +215,7 @@ final class AnswerSession {
     /// for until it's sent.
     static func typing(_ text: String, after turns: [Turn], focus: AnswerFocus, model: ModelRef, providers: ProviderStore, engine: FlashMoEEngine) {
         WorkAhead.shared.typed(text, in: nil) {
-            guard providers.provider(model.providerId)?.kind == .onDevice,
+            guard let model = PCLink.shared.now(model), providers.provider(model.providerId)?.kind == .onDevice,
                   let resolved = try? ProviderFactory.make(model, providers: providers, engine: engine) else { return nil }
             let q = text.trimmingCharacters(in: .whitespacesAndNewlines)
             let phone = PhoneModel(resolved.provider)

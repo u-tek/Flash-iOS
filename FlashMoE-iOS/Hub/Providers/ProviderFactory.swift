@@ -16,6 +16,7 @@ enum ProviderFactory {
     }
 
     static func make(_ ref: ModelRef, providers: ProviderStore, engine: FlashMoEEngine) throws -> Resolved {
+        let ref = PCLink.shared.now(ref) ?? ref   // this phone stands in for a PC that's off
         guard let p = providers.provider(ref.providerId) else { throw ProviderError("That model's provider was removed.") }
         switch p.kind {
         case .openAICompatible, .anthropic, .gemini:

@@ -174,8 +174,8 @@ func TestThePhoneReachesThePC(t *testing.T) {
 	}
 	// followed word by word, as when the app is open
 	began := time.Now()
-	chat("open-1")
-	_, d, err := ask(web, "GET", pc+"/pc/jobs/open-1?from=0", set.Key, nil, 2*time.Minute)
+	chat("while-open-1")
+	_, d, err := ask(web, "GET", pc+"/pc/jobs/while-open-1?from=0", set.Key, nil, 2*time.Minute)
 	if err != nil || !bytes.Contains(d, []byte("data")) && len(d) < 20 {
 		t.Fatal(string(d), err)
 	}
@@ -187,10 +187,10 @@ func TestThePhoneReachesThePC(t *testing.T) {
 		got <- fmt.Sprint(string(d), err)
 	}()
 	time.Sleep(50 * time.Second)
-	chat("closed-1")
+	chat("while-closed-1")
 	select {
 	case s := <-got:
-		if !strings.Contains(s, "closed-1") {
+		if !strings.Contains(s, "while-closed-1") {
 			t.Fatal(s)
 		}
 		t.Log("outbox: ", s)

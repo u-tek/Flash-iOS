@@ -99,7 +99,7 @@ final class CompanionPictures {
         }
         let said = ask.short(full == nil ? nil : written), outfit = ask.outfit(for: c)
         if by == Self.pc {
-            if deliver == nil { PCLink.shared.makePhoto(id, prompt: prompt, ask: ask, said: said); return }
+            if deliver == nil { PCLink.shared.makePhoto(id, prompt: prompt, ask: ask, said: said) { Self.shared.photo(id, ask, written: written, words: words) }; return }
             guard let p = Self.canDraw ? ComfyPacks.moss?.id : Self.painter?.id else { return }
             by = p
         }

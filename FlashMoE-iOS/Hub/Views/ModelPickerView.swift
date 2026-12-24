@@ -24,7 +24,10 @@ struct ModelPickerView: View {
     private static let few = 5
 
     private var onPhone: [ProviderConfig] { providers.providers.filter { $0.enabled && ($0.kind == .onDevice || $0.kind == .appleIntelligence) } }
-    private var cloud: [ProviderConfig] { providers.providers.filter { $0.enabled && $0.isCloud } }
+    private var cloud: [ProviderConfig] { providers.providers.filter { $0.enabled && $0.isCloud && !pc.isPC($0.id) } }
+    private let pc = PCLink.shared
+    /// With the PC switched off, the chat's model is the phone's that stands in for it.
+    private var ticked: ModelRef? { pc.use ? selection : pc.now(selection) }
     /// The recommended ones that aren't on the phone yet.
     private var recommended: [RecommendedGroup] {
         SuggestedModels.groups(for: device).compactMap { g in
@@ -43,6 +46,12 @@ struct ModelPickerView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         if manyModels { searchField }
+                        if let ref = pc.ref, search.isEmpty {
+                            title("Your PC")
+                            PCSwitch().toggleStyle(InkSwitch()).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text)
+                                .padding(.horizontal, Theme.Space.m).padding(.vertical, Theme.Space.s)
+                            if pc.use { row(ref, name: ref.model, detail: pcLine) }
+                        }
                         let mine = onPhone.flatMap { p in filtered(providers.models(for: p)).map { ModelRef(providerId: p.id, model: $0) } }
                         if !mine.isEmpty {
                             title("On your phone")
@@ -112,20 +121,26 @@ struct ModelPickerView: View {
             .accessibilityAddTraits(.isHeader)
     }
 
-    private func row(_ ref: ModelRef, detail: String) -> some View {
-        let on = selection == ref
+    /// Which one answers a chat with the PC's model now.
+    private var pcLine: String {
+        guard !pc.isOn else { return pc.pc?.name ?? "" }
+        return pc.phone.map { "\(ModelTitle.short($0.model)) answers now" } ?? "Nothing on this phone to answer instead"
+    }
+
+    private func row(_ ref: ModelRef, name: String? = nil, detail: String) -> some View {
+        let on = ticked.map { $0 == ref || pc.runs($0) && pc.runs(ref) } == true
         return Button {
             selection = ref
             dismiss()
         } label: {
             HStack(spacing: Theme.Space.m) {
                 VStack(alignment: .leading, spacing: Theme.Space.xxs) {
-                    Text(providers.label(ref)).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text)
+                    Text(name ?? providers.label(ref)).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text)
                     Text(detail).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
                 }
                 .lineLimit(1)
                 Spacer(minLength: 0)
-                if providers.takesImages(ref) { ImagesMark() }
+                if !pc.runs(ref), providers.takesImages(ref) { ImagesMark() }
                 if providers.provider(ref.providerId)?.favoriteModels.contains(ref.model) == true {
                     Image(systemName: "star.fill").font(.system(size: 12)).foregroundStyle(Theme.Palette.textTertiary).accessibilityLabel("Starred")
                 }

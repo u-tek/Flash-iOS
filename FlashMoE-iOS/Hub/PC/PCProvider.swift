@@ -69,14 +69,14 @@ struct PCProvider: ChatProvider {
     }
 
     private func follow(_ id: String, _ out: AsyncThrowingStream<ChatEvent, Error>.Continuation) async throws {
-        var had = 0, tries = 0, called = false
+        var had = 0, tries = 0, gone = 0, called = false
         while true {
             do {
                 let (bytes, response) = try await plain.session.bytes(for: call("GET", "pc/jobs/\(id)", query: "from=\(had)"))
                 guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw ProviderError("Your PC doesn't have this reply any more. Send it again.") }
                 for try await line in bytes.lines {
                     guard let e = PCMail.event(line) else { continue }
-                    had += 1; tries = 0
+                    had += 1; tries = 0; gone = 0
                     switch e {
                     case .text(let t): out.yield(.text(t))
                     case .call(let c): called = true; out.yield(.toolCall(c))
@@ -87,7 +87,9 @@ struct PCProvider: ChatProvider {
                 throw URLError(.networkConnectionLost)
             } catch let e as URLError where e.code != .cancelled {
                 tries += 1
-                guard tries < 15 else { throw ProviderError(PCLink.away) }
+                if await PCLink.shared.isGone() { gone += 1 }
+                // with nothing said yet the phone takes over sooner
+                guard tries < 15, gone < (had == 0 ? 2 : 4) else { throw ProviderError(PCLink.away) }
                 try await Task.sleep(for: .seconds(min(tries, 5)))
             }
         }
@@ -98,7 +100,7 @@ struct PCProvider: ChatProvider {
     private func call(_ method: String, _ path: String, query: String? = nil) -> URLRequest {
         var u = URLComponents(url: base.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
         u.query = query
-        var r = URLRequest(url: u.url!, timeoutInterval: 45)
+        var r = URLRequest(url: u.url!, timeoutInterval: 25)   // it sends something every 15 s
         r.httpMethod = method
         r.setValue("Bearer \(plain.endpoint.apiKey ?? "")", forHTTPHeaderField: "Authorization")
         return r

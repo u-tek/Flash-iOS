@@ -95,11 +95,15 @@ final class CompanionLife {
         guard !CompanionStore.shared.shown.isEmpty else { return }
         deliver()
         let bare = CompanionStore.shared.shown.filter { c in c.textsFirst && c.writes != .never && !kept.ahead.contains { $0.companion == c.id && $0.written == true } }.map(\.id)
-        let runner = HubServices.shared.runner
-        for id in bare where byPC(id) && !(runner.isRunning && runner.activeConversation == HubServices.shared.store.chat(with: id)?.id) { if let a = ahead(id) { PCLink.shared.write(a) } }
-        let here = bare.filter { !byPC($0) }
-        here.forEach(plan)
-        if !here.isEmpty { soon(here) }
+        guard !bare.isEmpty else { return }
+        Task {
+            _ = await PCLink.shared.ready()
+            let runner = HubServices.shared.runner
+            for id in bare where byPC(id) && !(runner.isRunning && runner.activeConversation == HubServices.shared.store.chat(with: id)?.id) { if let a = ahead(id) { PCLink.shared.write(a) } }
+            let here = bare.filter { !byPC($0) }
+            here.forEach(plan)
+            if !here.isEmpty { soon(here) }
+        }
     }
 
     /// Puts messages whose time has come into their chats.
@@ -199,7 +203,7 @@ final class CompanionLife {
 
     // MARK: written on the user's computer
 
-    private func byPC(_ id: UUID) -> Bool { PCLink.shared.runs(HubServices.shared.store.chat(with: id)?.model) }
+    private func byPC(_ id: UUID) -> Bool { PCLink.shared.isOn && PCLink.shared.runs(HubServices.shared.store.chat(with: id)?.model) }
 
     /// Plans their next messages, for the PC to write. Plain ones are in place until it has.
     func ahead(_ id: UUID) -> PCMail.Ahead? {

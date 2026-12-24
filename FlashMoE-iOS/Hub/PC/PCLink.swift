@@ -1,6 +1,9 @@
 /*
  * PCLink.swift — the user's own computer (pc/): pairing, and what arrives from it.
  *
+ * It's used whenever it answers. When it doesn't, or the user's switch is off, a model on this
+ * phone stands in, and the chats go back to the computer by themselves.
+ *
  * While the app is open it waits on the computer's outbox itself. When it's left, iOS waits
  * instead: a few background downloads that each finish with the next message, and wake the app.
  */
@@ -30,12 +33,27 @@ final class PCLink {
         var last: Int64 = 0
         var waiting: [String: Waiting] = [:]
         var photos: [String: Coming] = [:]
+        /// The model for new chats before the PC took that over.
+        var before: ModelRef?
     }
 
     private var box = Box()
     var pc: PC? { box.pc }
     /// Nil until it's been asked.
     private(set) var answers: Bool?
+    /// It has a model running.
+    private(set) var thinks = true
+    @ObservationIgnored private var heard = Date.distantPast
+    /// The user's switch. Off, everything stays on this phone.
+    var use = UserDefaults.standard.object(forKey: "pc.use") as? Bool ?? true {
+        didSet {
+            guard use != oldValue else { return }
+            UserDefaults.standard.set(use, forKey: "pc.use")
+            if use { companions(use: ref); listen() } else { hush() }
+        }
+    }
+    /// The model on this phone that was picked to stand in.
+    private var picked = UserDefaults.standard.string(forKey: "pc.standIn")
     /// A pairing link was opened: the user is asked first.
     var asking: PCAddress?
     private(set) var problem: String?
@@ -50,6 +68,11 @@ final class PCLink {
     private static let file = HubPaths.dir("pc").appendingPathComponent("box.plist")
 
     private init() {
+        if UIDemo.scene == "pc" {
+            box.pc = PC(provider: UUID(), name: "DESKTOP", base: URL(string: "http://100.64.0.1:8799")!, model: "Qwen3.5-9B-Q4_K_M", pictures: true)
+            answers = true
+            return
+        }
         if let d = try? Data(contentsOf: Self.file), let b = try? PropertyListDecoder().decode(Box.self, from: d) { box = b }
     }
 
@@ -59,7 +82,63 @@ final class PCLink {
     func runs(_ ref: ModelRef?) -> Bool { ref != nil && ref?.providerId == box.pc?.provider }
     func isPC(_ provider: UUID) -> Bool { provider == box.pc?.provider }
     /// It makes companions' photos.
-    var draws: Bool { box.pc?.pictures == true && answers != false }
+    var draws: Bool { use && box.pc?.pictures == true && answers != false }
+
+    // MARK: this PC or this phone
+
+    var ref: ModelRef? { box.pc.map { ModelRef(providerId: $0.provider, model: $0.model) } }
+    /// It would answer now, as far as is known.
+    var isOn: Bool { use && answers != false && thinks }
+
+    /// The model on this phone that answers when the PC can't. Never one in the cloud.
+    var phone: ModelRef? {
+        get {
+            let p = HubServices.shared.providers, here = ProviderStore.onDeviceId
+            let apple = AppleIntelligence.unavailableReason == nil ? p.appleModel : nil
+            if picked == ProviderStore.appleId.uuidString, let apple { return apple }
+            let mine = p.localModels.filter { $0.fit.runs }.map(\.name)
+            // the one that was picked, the one for new chats, the one that was used last
+            if let picked, mine.contains(picked) { return ModelRef(providerId: here, model: picked) }
+            if let d = p.defaultModel, d.providerId == here, mine.contains(d.model) { return d }
+            let last = HubServices.shared.store.conversations.filter { c in c.model.map { $0.providerId == here && mine.contains($0.model) } == true }.max { $0.updatedAt < $1.updatedAt }
+            return last?.model ?? mine.first.map { ModelRef(providerId: here, model: $0) } ?? apple
+        }
+        set {
+            picked = newValue.map { $0.providerId == ProviderStore.appleId ? $0.providerId.uuidString : $0.model }
+            UserDefaults.standard.set(picked, forKey: "pc.standIn")
+        }
+    }
+
+    /// What a chat with this model is answered with now.
+    func now(_ ref: ModelRef?) -> ModelRef? { !runs(ref) ? ref : isOn ? self.ref : phone ?? ref }
+
+    /// Asks it, when that isn't known already. While it's away the app keeps asking by itself, so
+    /// only the first message after it went waits for this.
+    func ready() async -> Bool {
+        guard use, box.pc != nil else { return false }
+        if answers == false, listening != nil { return false }
+        if answers == true, thinks, heard > Date().addingTimeInterval(-15) { return true }
+        await refresh()
+        return answers == true && thinks
+    }
+
+    /// A connection to it broke. True when it's the PC that is gone: while the app isn't in front,
+    /// iOS may be holding the connection back.
+    func isGone() async -> Bool {
+        await refresh()
+        return answers == false && UIApplication.shared.applicationState == .active
+    }
+
+    /// New chats start with it.
+    var forNewChats: Bool {
+        get { runs(HubServices.shared.providers.defaultModel) }
+        set {
+            let p = HubServices.shared.providers
+            if newValue, !forNewChats { box.before = p.defaultModel; p.defaultModel = ref }
+            if !newValue, forNewChats { p.defaultModel = box.before ?? phone; box.before = nil }
+            save()
+        }
+    }
 
     // MARK: pairing
 
@@ -74,7 +153,7 @@ final class PCLink {
     func pair(_ a: PCAddress) async {
         problem = nil
         do {
-            let h = try await hello(a.base, a.key)
+            let h = try await hello(a.base, a.key, within: 10)
             let hub = HubServices.shared
             if let old = box.pc { hub.providers.remove(old.provider) }
             let model = h.model.isEmpty ? "PC" : h.model
@@ -82,9 +161,10 @@ final class PCLink {
             config.imageInput = [model: false]
             hub.providers.add(config, apiKey: a.key)
             box = Box(pc: PC(provider: config.id, name: config.name, base: a.base, model: model, pictures: h.pictures))
-            answers = true
+            answers = true; thinks = h.ready; heard = Date()
             save()
-            companions(use: ModelRef(providerId: config.id, model: model))
+            use = true
+            companions(use: ref)
             listen()
             DiagnosticsCenter.shared.log("pc: paired, pictures \(h.pictures ? "on" : "off")")
         } catch {
@@ -94,24 +174,31 @@ final class PCLink {
 
     func unpair() {
         guard let old = box.pc else { return }
-        listening?.cancel(); listening = nil
-        PCPost.shared.disarm()
+        hush()
+        forNewChats = false
         box = Box()
-        answers = nil
+        problem = nil
         save()
         HubServices.shared.providers.remove(old.provider)
         companions(use: HubServices.shared.providers.resolvedDefault())
     }
 
+    private func hush() {
+        listening?.cancel(); listening = nil
+        PCPost.shared.disarm()
+        answers = nil; thinks = true
+    }
+
     private func companions(use ref: ModelRef?) {
+        guard let ref else { return }
         let store = HubServices.shared.store
         for c in CompanionStore.shared.shown { if let chat = store.chat(with: c.id) { store.update(chat.id, touch: false) { $0.model = ref } } }
     }
 
     private struct Hello: Decodable { var name: String, model: String, ready: Bool, pictures: Bool }
 
-    private func hello(_ base: URL, _ key: String) async throws -> Hello {
-        var r = URLRequest(url: base.appendingPathComponent("pc/hello"), timeoutInterval: 10)
+    private func hello(_ base: URL, _ key: String, within: TimeInterval = 4) async throws -> Hello {
+        var r = URLRequest(url: base.appendingPathComponent("pc/hello"), timeoutInterval: within)
         r.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         do {
             let (d, resp) = try await web.data(for: r)
@@ -127,16 +214,25 @@ final class PCLink {
 
     /// What it has right now: another model may have been picked there.
     func refresh() async {
-        guard let was = box.pc, let key else { return }
-        guard let h = try? await hello(was.base, key) else { answers = false; return }
-        answers = true
-        guard box.pc?.provider == was.provider else { return }
+        guard use, let was = box.pc, let key else { return }
+        let h: Hello
+        do { h = try await hello(was.base, key) } catch {
+            guard use, box.pc?.provider == was.provider, !Task.isCancelled else { return }
+            if answers != false { DiagnosticsCenter.shared.log("pc: not answering") }
+            answers = false; heard = Date()
+            problem = error.localizedDescription == Self.away ? nil : error.localizedDescription
+            return
+        }
+        guard use, box.pc?.provider == was.provider else { return }
+        if answers != true || thinks != h.ready { DiagnosticsCenter.shared.log("pc: answers, model \(h.ready ? "running" : "not running")") }
+        answers = true; thinks = h.ready; heard = Date(); problem = nil
         box.pc?.pictures = h.pictures
         if !h.model.isEmpty, h.model != was.model {
             box.pc?.model = h.model
             let providers = HubServices.shared.providers
             if var p = providers.provider(was.provider) { p.models = [h.model]; p.imageInput = [h.model: false]; providers.update(p) }
-            companions(use: ModelRef(providerId: was.provider, model: h.model))
+            for c in CompanionStore.shared.shown { if let chat = HubServices.shared.store.chat(with: c.id), runs(chat.model) { HubServices.shared.store.update(chat.id, touch: false) { $0.model = ref } } }
+            if runs(providers.defaultModel) { providers.defaultModel = ref }
         }
         save()
     }
@@ -172,7 +268,8 @@ final class PCLink {
     }
 
     /// One now: the user picked what's in it, or a reply promised it.
-    func makePhoto(_ id: UUID, prompt: String, ask: PhotoAsk, said: String) {
+    /// `here`: makes it on this phone, when the PC turns out to be away.
+    func makePhoto(_ id: UUID, prompt: String, ask: PhotoAsk, said: String, here: @escaping @MainActor () -> Void) {
         guard let c = CompanionStore.shared.companion(id) else { return }
         let job = UUID().uuidString
         var p = PCMail.Photo(prompt: prompt, fallback: said, width: ask.isTall ? 832 : 768, height: ask.isTall ? 1216 : 960)
@@ -182,7 +279,12 @@ final class PCLink {
             p.face = await CompanionPictures.head(of: id)
             struct Ask: Encodable { var id: String, companion: String, photo: PCMail.Photo }
             do { try await post("pc/photo", JSONEncoder().encode(Ask(id: job, companion: id.uuidString, photo: p))) }
-            catch { lost(job, error.localizedDescription) }
+            catch {
+                guard answers == false, let c = CompanionStore.shared.companion(id), CompanionPictures.canSend(c) else { lost(job, error.localizedDescription); return }
+                box.photos[job] = nil
+                save()
+                here()
+            }
         }
     }
 
@@ -201,11 +303,11 @@ final class PCLink {
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let resp: URLResponse
         do { (_, resp) = try await web.data(for: r) } catch is CancellationError { throw CancellationError() } catch let e as URLError where e.code == .cancelled { throw CancellationError() } catch {
-            answers = false
+            answers = false; heard = Date()
             throw ProviderError(Self.away)
         }
-        answers = true
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        answers = code != 401; heard = Date()
         guard code == 200 else { throw ProviderError(code == 401 ? "Your PC has a new pairing code. Pair again." : "Your PC answered with an error.") }
     }
 
@@ -248,23 +350,28 @@ final class PCLink {
 
     /// The app is in front: it waits by itself.
     func listen() {
-        guard box.pc != nil, listening == nil, !UIDemo.isOn else { return }
+        guard use, box.pc != nil, listening == nil, !UIDemo.isOn else { return }
         PCPost.shared.disarm()
         listening = Task { [weak self] in
-            await self?.refresh()
             var pause = 3.0
-            while !Task.isCancelled, let self, let r = self.outbox(count: 1, wait: 50) {
+            if self?.answers == false { self?.answers = nil }   // it may be on again since the app was last open
+            while !Task.isCancelled, let self {
+                if self.answers != true || !self.thinks || pause > 3 { await self.refresh() }
+                guard self.answers == true, let r = self.outbox(count: 1, wait: self.thinks ? 50 : 5) else {
+                    try? await Task.sleep(for: .seconds(pause))
+                    pause = min(20, pause * 1.5)
+                    continue
+                }
                 do {
                     let (d, resp) = try await self.web.data(for: r)
                     guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
-                    self.answers = true
+                    self.heard = Date()
                     pause = 3
                     await self.receive(d)
                 } catch {
                     if Task.isCancelled { return }
-                    self.answers = false
-                    try? await Task.sleep(for: .seconds(pause))
-                    pause = min(60, pause * 2)
+                    try? await Task.sleep(for: .seconds(pause > 3 ? pause : 1))
+                    pause = min(20, max(3.1, pause * 1.5))   // above 3 it's asked first whether it's there
                 }
             }
         }
@@ -274,7 +381,7 @@ final class PCLink {
     /// front, because downloads started later may be put off for hours.
     func leave() {
         listening?.cancel(); listening = nil
-        guard box.pc != nil else { return }
+        guard use, box.pc != nil else { return }
         let life = CompanionStore.shared.shown.contains { c in c.textsFirst && c.writes != .never }
         guard !box.waiting.isEmpty || !box.photos.isEmpty || life else { return }
         PCPost.shared.arm((1...6).compactMap { outbox(count: $0, wait: 40 * 3600) })

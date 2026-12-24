@@ -49,9 +49,10 @@ type Comfy struct {
 	get *Getter
 	web *http.Client
 
-	mu     sync.Mutex
-	last   ComfyState
-	lastAt time.Time
+	mu      sync.Mutex
+	last    ComfyState
+	lastAt  time.Time
+	looking bool
 }
 
 type ComfyState struct {
@@ -68,14 +69,27 @@ var comfyPlaces = []string{"http://127.0.0.1:8188", "http://127.0.0.1:8000"}
 
 func (c *Comfy) state(ctx context.Context) ComfyState {
 	c.mu.Lock()
-	if time.Since(c.lastAt) < 5*time.Second {
-		defer c.mu.Unlock()
-		return c.last
+	known, old := !c.lastAt.IsZero(), time.Since(c.lastAt) > 5*time.Second && !c.looking
+	if old {
+		c.looking = true
 	}
+	last := c.last
 	c.mu.Unlock()
+	switch {
+	case !old && known:
+		return last
+	case old && known:
+		go c.see(context.WithoutCancel(ctx))
+		return last
+	default:
+		return c.see(ctx)
+	}
+}
+
+func (c *Comfy) see(ctx context.Context) ComfyState {
 	s := c.look(ctx)
 	c.mu.Lock()
-	c.last, c.lastAt = s, time.Now()
+	c.last, c.lastAt, c.looking = s, time.Now(), false
 	c.mu.Unlock()
 	return s
 }

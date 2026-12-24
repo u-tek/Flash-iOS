@@ -6,6 +6,7 @@
 
 import Foundation
 import Observation
+import UIKit
 import HubKit
 
 @MainActor
@@ -215,11 +216,35 @@ final class ChatRunner {
             appendError("Pick a model first: add an API key in Settings, or download an on-device model.", convId)
             return
         }
+        let link = PCLink.shared
+        guard link.runs(ref) else { begin(convId, research: research, model: ref, spoken: spoken); return }
+        // the user's PC answers when it's there, and this phone when it isn't
+        activeConversation = convId
+        task = Task { [weak self] in
+            guard let self else { return }
+            let there = await link.ready()
+            if !there, self.providers.localModels.isEmpty { await self.providers.refreshLocalModels() }
+            if !Task.isCancelled {
+                if there || link.phone != nil { self.begin(convId, research: research, model: ref, spoken: spoken); return }
+                self.appendError(link.use ? "Your PC isn't answering, and there's no model on this phone to answer instead." : "Your PC is switched off in Settings, and there's no model on this phone.", convId)
+            }
+            if let c = conv.companionId { CompanionLife.shared.replied(c, well: false) }
+            self.ended(well: false)
+        }
+    }
+
+    private func begin(_ convId: UUID, research: Bool = false, model picked: ModelRef, spoken: Bool = false) {
+        guard let conv = store.conversation(convId) else { ended(well: false); return }
+        let ref = PCLink.shared.now(picked) ?? picked
         let resolved: ProviderFactory.Resolved
         do { resolved = try ProviderFactory.make(ref, providers: providers, engine: engine) }
-        catch { appendError(error.localizedDescription, convId); return }
+        catch {
+            appendError(error.localizedDescription, convId)
+            if isRunning { ended(well: false) }
+            return
+        }
 
-        if conv.model == nil { store.update(convId, touch: false) { $0.model = ref } }
+        if conv.model == nil { store.update(convId, touch: false) { $0.model = picked } }
         if research {
             startResearch(convId, model: ref, with: resolved)
             return
@@ -277,6 +302,14 @@ final class ChatRunner {
                     }
                 }
             } catch {
+                if onPC, !Task.isCancelled, !PCLink.shared.isOn, PCLink.shared.phone != nil, UIApplication.shared.applicationState == .active {
+                    // the PC went away in the middle of it: this phone starts that step again
+                    DiagnosticsCenter.shared.log("pc: gone, this phone answers")
+                    desk?.stopped()
+                    self.store.update(convId) { c in if c.messages.last?.role == .assistant { c.messages.removeLast() } }
+                    self.begin(convId, model: picked, spoken: spoken)
+                    return
+                }
                 if !Task.isCancelled { DiagnosticsCenter.shared.recordError("chat", error.localizedDescription) }
                 self.store.update(convId) { c in
                     if let i = c.messages.indices.last, c.messages[i].role == .assistant {
@@ -366,7 +399,7 @@ final class ChatRunner {
         WorkAhead.shared.typed(text, in: chat) { [weak self] in
             guard let self, attachments.isEmpty else { return nil }
             let conv = self.store.conversation(chat) ?? Conversation(model: model, toolsEnabled: HubServices.shared.newChatTools)
-            guard let ref = conv.model ?? model ?? self.providers.resolvedDefault(),
+            guard let ref = PCLink.shared.now(conv.model ?? model ?? self.providers.resolvedDefault()),
                   self.providers.provider(ref.providerId)?.kind == .onDevice,
                   let resolved = try? ProviderFactory.make(ref, providers: self.providers, engine: self.engine) else { return nil }
             let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -421,6 +454,7 @@ final class ChatRunner {
     private func startResearch(_ convId: UUID, model ref: ModelRef, with resolved: ProviderFactory.Resolved) {
         guard let conv = store.conversation(convId), let asked = conv.messages.last(where: { $0.role == .user })?.text, !asked.isEmpty else {
             appendError("Type what to research.", convId)
+            if isRunning { ended(well: false) }
             return
         }
         // on the phone, a run while you wait has to be a small one

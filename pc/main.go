@@ -302,6 +302,13 @@ func main() {
 	h := a.handler()
 	go a.listen(ctx, h)
 	go a.brain.keep(ctx)
+	go func() { // what else runs here is known before the phone asks
+		for ctx.Err() == nil {
+			a.brain.others(ctx)
+			a.comfy.state(ctx)
+			time.Sleep(15 * time.Second)
+		}
+	}()
 	go func() {
 		if err := server(h).Serve(l); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Print(err)

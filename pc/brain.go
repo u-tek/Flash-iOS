@@ -62,6 +62,7 @@ type Brain struct {
 
 	found   []Choice
 	foundAt time.Time
+	looking bool
 }
 
 // Choice is a model that can answer.
@@ -80,11 +81,24 @@ func (b *Brain) folder() string { return filepath.Join(b.app.dir, "models") }
 // others are the models of Ollama and LM Studio, when they run here.
 func (b *Brain) others(ctx context.Context) []Choice {
 	b.mu.Lock()
-	if time.Since(b.foundAt) < 5*time.Second {
-		defer b.mu.Unlock()
-		return b.found
+	known, old := !b.foundAt.IsZero(), time.Since(b.foundAt) > 5*time.Second && !b.looking
+	if old {
+		b.looking = true
 	}
+	found := b.found
 	b.mu.Unlock()
+	switch {
+	case !old && known:
+		return found
+	case old && known:
+		go b.look(context.WithoutCancel(ctx))
+		return found
+	default:
+		return b.look(ctx)
+	}
+}
+
+func (b *Brain) look(ctx context.Context) []Choice {
 	out := []Choice{}
 	for _, s := range []struct{ id, name, base string }{{"ollama", "Ollama", ollama}, {"lmstudio", "LM Studio", lmStudio}} {
 		c, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
@@ -107,7 +121,7 @@ func (b *Brain) others(ctx context.Context) []Choice {
 		}
 	}
 	b.mu.Lock()
-	b.found, b.foundAt = out, time.Now()
+	b.found, b.foundAt, b.looking = out, time.Now(), false
 	b.mu.Unlock()
 	return out
 }
@@ -180,7 +194,7 @@ func (b *Brain) ready(ctx context.Context) bool {
 	if kind == "own" {
 		b.mu.Lock()
 		defer b.mu.Unlock()
-		return b.running == name && b.base != ""
+		return b.running == name && b.base != "" || b.away // a photo is being made: it's back right after
 	}
 	return slices.ContainsFunc(b.others(ctx), func(c Choice) bool { return c.ID == kind+":"+name })
 }

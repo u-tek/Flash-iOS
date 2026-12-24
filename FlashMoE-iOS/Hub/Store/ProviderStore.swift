@@ -103,7 +103,7 @@ final class ProviderStore {
 
     /// Whether a model takes images: the one place that knows, for every kind.
     func takesImages(_ ref: ModelRef?) -> Bool {
-        guard let ref, let p = provider(ref.providerId) else { return false }
+        guard let ref = PCLink.shared.now(ref), let p = provider(ref.providerId) else { return false }
         switch p.kind {
         case .onDevice: return localModels.first { $0.name == ref.model }?.takesImages ?? false
         case .appleIntelligence: return false   // it's given the words of a chat only
@@ -126,7 +126,7 @@ final class ProviderStore {
     }
 
     func label(_ ref: ModelRef?) -> String {
-        guard let ref else { return "Pick a model" }
+        guard let ref = PCLink.shared.now(ref) else { return "Pick a model" }
         guard let p = provider(ref.providerId) else { return ref.model }
         switch p.kind {
         case .appleIntelligence: return "Apple Intelligence"
