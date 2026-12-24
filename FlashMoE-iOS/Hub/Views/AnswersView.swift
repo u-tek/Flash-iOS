@@ -27,7 +27,6 @@ struct AnswerThreadView: View {
     /// the turn being read
     @State private var reading: UUID?
     @Environment(\.roomForSources) private var room
-    @State private var savedId: UUID?
     @State private var voiceChat: IdentifiedUUID?
     @State private var stage = AskStage.shared
     @State private var activity = ModelActivity.shared
@@ -38,7 +37,7 @@ struct AnswerThreadView: View {
     /// "This answer" in the + menu.
     private var answerActions: [ComposerAction] {
         var out: [ComposerAction] = []
-        if let id = savedId { out.append(ComposerAction(title: "Open as a chat", symbol: "bubble.left.and.bubble.right", kind: .button({ onOpenChat(id) }))) }
+        if !isRunning, let id = session.chat { out.append(ComposerAction(title: "Open as a chat", symbol: "bubble.left.and.bubble.right", kind: .button({ onOpenChat(id) }))) }
         if let text = shareText, !isRunning { out.append(ComposerAction(title: "Share", symbol: "square.and.arrow.up", kind: .share(text))) }
         return out
     }
@@ -59,7 +58,7 @@ struct AnswerThreadView: View {
         TurnsScroll(turns: session.turns, running: isRunning, question: \.question, onCurrent: { reading = $0 }) { t in
             TurnView(turn: t, openStop: ask.stop, isReady: { t.id == session.turns.last?.id && session.isReady($0) },
                      onOpen: { opened = $0 }, onCite: { cite($0) }, onAsk: { follow($0) },
-                     onSettled: { session.settle(t.id, $0); save() })
+                     onSettled: { session.settle(t.id, $0); session.keep() })
         }
         .padding(.trailing, ask.column)
         .screenBackground()
@@ -77,9 +76,8 @@ struct AnswerThreadView: View {
             }
         }
         .sheet(isPresented: $picking) { ModelPickerView(selection: $model) }
-        .fullScreenCover(item: $voiceChat, onDismiss: { if let id = savedId { onOpenChat(id) } }) { VoiceModeView(conversationId: $0.id) }
+        .fullScreenCover(item: $voiceChat, onDismiss: { if let id = session.chat { onOpenChat(id) } }) { VoiceModeView(conversationId: $0.id) }
         .linkSheet($opened)
-        .onChange(of: session.turns.last?.phase) { _, phase in if phase == .done { save() } }
         .onAppear(perform: fillAskBox)
         .onChange(of: shownSources, initial: true) { _, s in ask.sources = s }
     }
@@ -149,14 +147,10 @@ struct AnswerThreadView: View {
         router.lastInteraction = Date()
     }
 
-    /// The chat this thread is saved as (a new one if nothing was answered yet).
+    /// The chat this thread is kept as (a new one if there's none yet).
     private func asChat() -> UUID {
-        if let id = savedId, store.conversation(id) != nil { return id }
-        save()
-        if let id = savedId, store.conversation(id) != nil { return id }
-        let id = store.create(model: model ?? providers.resolvedDefault(), toolsEnabled: true)
-        savedId = id
-        return id
+        if let id = session.chat, store.conversation(id) != nil { return id }
+        return store.create(model: model ?? providers.resolvedDefault(), toolsEnabled: true)
     }
 
     private var shareText: String? {
@@ -168,26 +162,15 @@ struct AnswerThreadView: View {
         }.joined(separator: "\n\n———\n\n")
     }
 
-    /// The thread as a chat in the Library: question, the search and what it found, the answer.
-    private func save() {
-        guard let first = session.turns.first else { return }
-        let msgs = AnswerThreadView.messages(for: session.turns)
-        guard !msgs.isEmpty else { return }
-        if let id = savedId, store.conversation(id) != nil {
-            store.update(id) { $0.messages = msgs }
-        } else {
-            var c = Conversation(title: TitleMaker.plainTitle(first.question), model: model ?? providers.resolvedDefault(),
-                                 toolsEnabled: true, projectId: nil)
-            c.messages = msgs
-            savedId = store.add(c)
-        }
-    }
-
     /// Written the way web_search writes its results, so the chat shows them as sources.
     static func messages(for turns: [AnswerSession.Turn]) -> [Message] {
         var msgs: [Message] = []
-        for (i, t) in turns.enumerated() where !t.answer.isEmpty {
+        for (i, t) in turns.enumerated() where !t.answer.isEmpty || i == turns.count - 1 {
             msgs.append(.user(t.question))
+            if t.answer.isEmpty {   // still being answered, or it didn't work
+                if let e = t.error { msgs.append(Message(role: .assistant, parts: [], modelLabel: t.model.isEmpty ? nil : t.model, error: e)) }
+                continue
+            }
             if t.sources.isEmpty {   // answered without a search
                 msgs.append(Message(role: .assistant, parts: [.text(t.answer)], modelLabel: t.model.isEmpty ? nil : t.model))
                 continue

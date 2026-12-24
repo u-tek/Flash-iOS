@@ -28,6 +28,8 @@ final class ChatRunner {
     /// Chats whose waiting messages stay put: the reply before them was stopped or failed, or
     /// they were left over when the app last closed.
     private var held: Set<UUID> = []
+    /// A reply that was cut off is gone on with. `job`: the PC has it.
+    struct Going { var job: String? }
 
     let store: ConversationStore
     let providers: ProviderStore
@@ -95,6 +97,7 @@ final class ChatRunner {
     /// A reply ended. The message sent over it goes next, or else the one that has waited
     /// longest. After a stop or an error, what waits in that chat stays put.
     private func ended(well: Bool, notify text: String? = nil) {
+        if let chat = activeConversation { LeftOff.shared.ended(chat) }
         store.flush()
         DiagnosticsCenter.shared.doing("tool", nil)
         DiagnosticsCenter.shared.doing("chat", nil)
@@ -145,6 +148,7 @@ final class ChatRunner {
             if c.messages.count == 1 { c.title = TitleMaker.plainTitle(p) }
         }
         activeConversation = convId
+        LeftOff.shared.began(convId, model: nil, picture: true)
         DiagnosticsCenter.shared.doing("chat", inputs.isEmpty ? "making a picture" : "editing a picture")
         status = inputs.isEmpty ? "Creating an image…" : "Editing the image…"
         task = Task { [weak self] in
@@ -210,22 +214,37 @@ final class ChatRunner {
         }
     }
 
-    private func start(_ convId: UUID, research: Bool = false, model: ModelRef? = nil, spoken: Bool = false) {
-        guard let conv = store.conversation(convId) else { return }
+    /// Goes on with a reply the app was closed in the middle of (LeftOff).
+    func goOn(_ convId: UUID, model: ModelRef?, job: String?) {
+        guard !isRunning else { return }
+        activeConversation = convId
+        task = Task { [weak self] in
+            guard let self else { return }
+            if self.providers.localModels.isEmpty { await self.providers.refreshLocalModels() }
+            if job != nil || PCLink.shared.runs(model) { _ = await PCLink.shared.comesBack() }
+            if Task.isCancelled { self.ended(well: false); return }
+            self.start(convId, model: model, going: Going(job: job))
+        }
+    }
+
+    private func start(_ convId: UUID, research: Bool = false, model: ModelRef? = nil, spoken: Bool = false, going: Going? = nil) {
+        guard let conv = store.conversation(convId) else { if isRunning { ended(well: false) }; return }
         guard let ref = model ?? conv.model ?? providers.resolvedDefault() else {
             appendError("Pick a model first: add an API key in Settings, or download an on-device model.", convId)
+            if isRunning { ended(well: false) }
             return
         }
         let link = PCLink.shared
-        guard link.runs(ref) else { begin(convId, research: research, model: ref, spoken: spoken); return }
+        guard link.runs(ref) else { begin(convId, research: research, model: ref, spoken: spoken, going: going); return }
         // the user's PC answers when it's there, and this phone when it isn't
         activeConversation = convId
+        if !research { LeftOff.shared.began(convId, model: ref) }
         task = Task { [weak self] in
             guard let self else { return }
             let there = await link.ready()
             if !there, self.providers.localModels.isEmpty { await self.providers.refreshLocalModels() }
             if !Task.isCancelled {
-                if there || link.phone != nil { self.begin(convId, research: research, model: ref, spoken: spoken); return }
+                if there || link.phone != nil { self.begin(convId, research: research, model: ref, spoken: spoken, going: going); return }
                 self.appendError(link.use ? "Your PC isn't answering, and there's no model on this phone to answer instead." : "Your PC is switched off in Settings, and there's no model on this phone.", convId)
             }
             if let c = conv.companionId { CompanionLife.shared.replied(c, well: false) }
@@ -233,8 +252,11 @@ final class ChatRunner {
         }
     }
 
-    private func begin(_ convId: UUID, research: Bool = false, model picked: ModelRef, spoken: Bool = false) {
-        guard let conv = store.conversation(convId) else { ended(well: false); return }
+    private func begin(_ convId: UUID, research: Bool = false, model picked: ModelRef, spoken: Bool = false, going: Going? = nil) {
+        guard let kept = store.conversation(convId) else { ended(well: false); return }
+        // what there was of a reply that was cut off stays on screen until there's more of the new one
+        let before = going == nil ? nil : kept.messages.last.flatMap { $0.role == .assistant && $0.toolCalls.isEmpty ? $0 : nil }
+        let conv = { var c = kept; if before != nil { c.messages.removeLast() }; return c }()
         let ref = PCLink.shared.now(picked) ?? picked
         let resolved: ProviderFactory.Resolved
         do { resolved = try ProviderFactory.make(ref, providers: providers, engine: engine) }
@@ -254,18 +276,21 @@ final class ChatRunner {
         let (request, agentTools, desk) = Self.request(conv, sent, ref, resolved, tools, spoken: spoken)
         let provider: ChatProvider
         if let p = resolved.provider as? PCProvider, let asked = base.last(where: { $0.role == .user })?.id {
-            provider = PCLink.shared.provider(p, for: conv, asked: asked, label: resolved.label)
-        } else { provider = resolved.provider }
-        let onPC = provider is PCProvider
+            provider = PCLink.shared.provider(p, for: conv, asked: asked, label: resolved.label, again: going?.job)
+        } else {
+            provider = resolved.provider
+            if let j = going?.job { PCLink.shared.ended(j, stopped: true) }   // the PC is off: this phone writes it
+        }
+        let onPC = provider is PCProvider, began = Date()
         activeConversation = convId
+        LeftOff.shared.began(convId, model: picked)
         let letters = request.messages.reduce(0) { $0 + $1.text.count }, files = request.messages.flatMap(\.attachments).count
         DiagnosticsCenter.shared.doing("chat", "reply from \(resolved.label), \(request.messages.count) messages, \(letters) characters, \(files) files, \(agentTools.count) tools")
         status = LocalKVState.status
         let ctx = ToolContext(conversationId: convId)
 
-        BackgroundRun.begin(title: "Working on a reply", long: !agentTools.isEmpty) { [weak self] in
-            if !onPC { self?.stop() }   // the PC goes on, and the reply arrives by itself
-        }
+        // when the time runs out it isn't stopped: iOS holds the app still, and it goes on from there
+        BackgroundRun.begin(title: "Working on a reply", long: !agentTools.isEmpty) {}
         task = Task { [weak self] in
             guard let self else { return }
             // models that read only text get PDFs, photos and recordings as text
@@ -288,7 +313,8 @@ final class ChatRunner {
                 for try await ev in stream {
                     switch ev {
                     case .messages(let produced):
-                        self.store.update(convId) { $0.messages = base + produced }
+                        let shown = before.flatMap { produced.allSatisfy(\.saysNothing) ? [$0] : nil } ?? produced
+                        self.store.update(convId) { $0.messages = base + shown }
                         if self.status?.hasPrefix("Loading") == true || LocalKVState.status != nil { self.status = LocalKVState.status }
                     case .toolStarted(let call):
                         DiagnosticsCenter.shared.doing("tool", call.name)
@@ -309,6 +335,13 @@ final class ChatRunner {
                     self.store.update(convId) { c in if c.messages.last?.role == .assistant { c.messages.removeLast() } }
                     self.begin(convId, model: picked, spoken: spoken)
                     return
+                }
+                if !onPC, !Task.isCancelled, error is URLError, LeftOff.shared.wasLeft(since: began) {
+                    // the app was left, and the connection broke: that step again, once it's back
+                    DiagnosticsCenter.shared.log("chat: connection broke while the app was away, asking again")
+                    desk?.stopped()
+                    await LeftOff.shared.front()
+                    if !Task.isCancelled { self.begin(convId, model: picked, spoken: spoken, going: Going()); return }
                 }
                 if !Task.isCancelled { DiagnosticsCenter.shared.recordError("chat", error.localizedDescription) }
                 self.store.update(convId) { c in

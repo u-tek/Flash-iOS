@@ -39,9 +39,9 @@ public enum CompanionTalk {
         return out
     }
 
-    /// Messages they sent by themselves since the user last wrote.
-    public static func unanswered(_ messages: [Message]) -> Int {
-        messages.reversed().prefix { $0.role != .user }.filter { $0.modelLabel == first }.count
+    /// Messages they sent by themselves since the user last wrote, and since that day.
+    public static func unanswered(_ messages: [Message], since: Date = .distantPast) -> Int {
+        messages.reversed().prefix { $0.role != .user }.filter { $0.modelLabel == first && $0.createdAt > since }.count
     }
 
     /// The latest talk as plain lines, for learning from it and for writing first.

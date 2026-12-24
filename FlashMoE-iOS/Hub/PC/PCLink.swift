@@ -78,6 +78,18 @@ final class PCLink {
         if let d = try? Data(contentsOf: Self.file), let b = try? PropertyListDecoder().decode(Box.self, from: d) { box = b }
     }
 
+    /// Right after the app opens, the connection may still be coming up.
+    func comesBack() async -> Bool {
+        let until = Date().addingTimeInterval(8)
+        while Date() < until {
+            if await ready() { return true }
+            guard use, box.pc != nil, !Task.isCancelled else { return false }
+            try? await Task.sleep(for: .seconds(1))
+            await refresh()
+        }
+        return isOn
+    }
+
     private func save() { try? PropertyListEncoder().encode(box).write(to: Self.file, options: .atomic) }
     private var key: String? { box.pc.flatMap { HubServices.shared.providers.apiKey($0.provider) } }
 
@@ -249,8 +261,13 @@ final class PCLink {
     // MARK: asking it for things
 
     /// A chat's reply, as a job there.
-    func provider(_ p: PCProvider, for conv: Conversation, asked: UUID, label: String) -> PCProvider {
+    /// `again`: one that was being written there when the app was closed.
+    func provider(_ p: PCProvider, for conv: Conversation, asked: UUID, label: String, again: String? = nil) -> PCProvider {
         var p = p
+        if let again {   // its photo and the messages after it were asked for with it
+            p.job = .init(chat: conv.id, companion: conv.companionId, asked: asked, label: label, again: .init(again))
+            return p
+        }
         guard let c = CompanionStore.shared.companion(conv.companionId) else {
             p.job = .init(chat: conv.id, companion: nil, asked: asked, label: label)
             return p
@@ -330,6 +347,11 @@ final class PCLink {
         if let p = job.photo, let c = job.companion { box.photos[id] = Coming(companion: c, sure: false, since: Date(), said: p.said, takenAs: p.takenAs, outfit: p.wears) }
         save()
     }
+
+    /// The job of a reply to this message that was being written when the app was closed.
+    func unfinished(in chat: UUID, after asked: UUID) -> String? { box.waiting.first { $0.value.chat == chat && $0.value.asked == asked && !live.contains($0.key) }?.key }
+    /// This app follows it from here on.
+    func follows(_ id: String) { live.insert(id) }
 
     /// It has all of it, or the user stopped it.
     func ended(_ id: String, stopped: Bool = false) {
@@ -415,6 +437,8 @@ final class PCLink {
             case "reply": await reply(i)
             case "photo": photo(i)
             case "ahead": if let slot = UUID(uuidString: i.job) { CompanionLife.shared.written(slot, i.text ?? "") }
+            // its tools are here: the app was woken to run them
+            case "calls": if box.waiting[i.job] != nil, !live.contains(i.job) { LeftOff.shared.pickUp() }
             case "failed": if box.waiting[i.job] != nil { await reply(i) } else { lost(i.job, i.text ?? "The photo didn't work.") }
             default: break
             }
@@ -432,6 +456,7 @@ final class PCLink {
         let hub = HubServices.shared, bad = i.kind == "failed"
         guard let conv = hub.store.conversation(w.chat),
               let now = PCMail.placing(bad ? [] : [.text(i.text ?? "")], error: bad ? i.text : nil, after: w.asked, in: conv.messages, label: w.label) else { return }
+        LeftOff.shared.ended(w.chat)
         hub.store.update(w.chat) { $0.messages = now }
         if let c = w.companion, !bad { CompanionChat.finish(w.chat, c) }
         hub.store.arrived(w.chat)

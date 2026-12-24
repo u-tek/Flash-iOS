@@ -110,14 +110,22 @@ struct CompanionAboutView: View {
         }
     }
 
+    /// "14:10", "tomorrow 9:20", "Sat 11:00"
+    private static func when(_ d: Date) -> String {
+        let time = d.formatted(date: .omitted, time: .shortened), cal = Calendar.current
+        return cal.isDateInToday(d) ? time : cal.isDateInTomorrow(d) ? "tomorrow \(time)" : "\(d.formatted(.dateTime.weekday(.abbreviated))) \(time)"
+    }
+
     private func rows(_ c: Companion) -> some View {
+        let next = CompanionLife.shared.next(id)
         let writes = [HowOften.never: "Never", .seldom: "Now and then", .daily: "Daily", .often: "Often"][c.writes] ?? ""
         return VStack(spacing: 0) {
             row("Personality", c.traits.prefix(2).joined(separator: ", "), .like)
             row("Life", c.work ?? c.city, .life)
             row("Photos", nil, .photos)
             row("Skills", "\(c.skills.count)", .skills)
-            row("Writes first", writes, .first)
+            row("Writes first", [writes, next.map { Self.when($0) }].compactMap { $0 }.joined(separator: " · "), .first)
+            if c.textsFirst, c.writes != .never { NotificationsOff() }
             row("Prompts", nil, .prompts)
             row("Voice", VoiceMenu.name(c.voice), .who)
             Hairline()

@@ -17,6 +17,9 @@ public struct OpenAIWire: WireFormat {
     }
 
     public var options: Options
+    /// For a server that writes the model's prompt from its template (llama.cpp and those built on it):
+    /// the template's own switch, for a question that wants no thinking.
+    public var switchesThinking = false
     public init(options: Options = Options()) { self.options = options }
 
     public func makeRequest(_ req: ChatRequest, endpoint: Endpoint, loader: AttachmentLoader) throws -> URLRequest {
@@ -36,6 +39,7 @@ public struct OpenAIWire: WireFormat {
         if options.supportsReasoningEffort, let r = req.reasoning {
             body["reasoning_effort"] = .string(r == .off ? "minimal" : r.rawValue)
         }
+        if switchesThinking, req.reasoning == .off { body["chat_template_kwargs"] = ["enable_thinking": false] }
         var headers = endpoint.extraHeaders
         if let k = endpoint.apiKey, !k.isEmpty { headers["Authorization"] = "Bearer \(k)" }
         return try Wire.jsonRequest(url: endpoint.baseURL.appendingPathComponent("chat/completions"),

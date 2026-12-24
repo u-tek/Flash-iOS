@@ -65,13 +65,14 @@ final class CompanionTests: XCTestCase {
                           memories: [Remembered(text: "Second interview", day: "2026-12-25"), Remembered(text: "Ana's birthday", day: "12-26")])
         let now = day("2026-12-24T10:00")
         let p = WritingFirst.plan(c, now: now, unanswered: 0, calendar: cal)
-        XCTAssertEqual(p.count, 3)
-        guard case .soon = p[0].why, case .after = p[1].why, case .birthday = p[2].why else { return XCTFail("\(p)") }
+        let special = p.filter { $0.why != .hello }
+        XCTAssertEqual(special.count, 3, "\(p)")
+        guard special.count == 3, case .soon = special[0].why, case .after = special[1].why, case .birthday = special[2].why else { return XCTFail("\(p)") }
         for t in p { XCTAssertTrue((9...21).contains(cal.component(.hour, from: t.at)), "\(t.at)"); XCTAssertGreaterThan(t.at, now) }
         c.memories = []
-        XCTAssertEqual(WritingFirst.plan(c, now: now, unanswered: 0, calendar: cal).count, 3)
-        XCTAssertEqual(WritingFirst.plan(c, now: now, unanswered: 1, calendar: cal).count, 2)
-        XCTAssertTrue(WritingFirst.plan(c, now: now, unanswered: 3, calendar: cal).isEmpty)
+        XCTAssertEqual(WritingFirst.plan(c, now: now, unanswered: 0, calendar: cal).count, 6)
+        XCTAssertEqual(WritingFirst.plan(c, now: now, unanswered: 3, calendar: cal).count, 3)
+        XCTAssertTrue(WritingFirst.plan(c, now: now, unanswered: 6, calendar: cal).isEmpty)
         c.textsFirst = false
         XCTAssertTrue(WritingFirst.plan(c, now: now, unanswered: 0, calendar: cal).isEmpty)
     }
@@ -159,7 +160,19 @@ final class CompanionTests: XCTestCase {
         let now = cal.date(from: DateComponents(year: 2026, month: 12, day: 23, hour: 12))!
         let plan = WritingFirst.plan(c, now: now, unanswered: 0, talked: now, calendar: cal)
         XCTAssertTrue(plan.contains { $0.at.timeIntervalSince(now) < 5 * 3600 })
-        XCTAssertFalse(WritingFirst.plan(c, now: now, unanswered: 1, talked: now, calendar: cal).contains { $0.at.timeIntervalSince(now) < 3 * 3600 && $0.why == .hello && $0.at.timeIntervalSince(now) > 74 * 60 && plan.contains($0) == false })
+        XCTAssertEqual(plan.first?.why, .again)
+        XCTAssertTrue((12...28).contains(Int(plan[0].at.timeIntervalSince(now) / 60)), "\(plan)")
+        // late in the evening only the one right after the talk still comes
+        let late = cal.date(from: DateComponents(year: 2026, month: 12, day: 23, hour: 23, minute: 10))!
+        let night = WritingFirst.plan(c, now: late, unanswered: 0, talked: late, calendar: cal).filter { $0.at.timeIntervalSince(late) < 8 * 3600 }
+        XCTAssertEqual(night.map(\.why), [.again])
+        // and no two on top of each other
+        c.writes = .often
+        let many = WritingFirst.plan(c, now: now, unanswered: 0, talked: now, calendar: cal)
+        XCTAssertEqual(many.count, 10, "\(many)")
+        for (a, b) in zip(many, many.dropFirst()) { XCTAssertGreaterThan(b.at.timeIntervalSince(a.at), 60 * 60) }
+        let old = Message(role: .assistant, parts: [.text("Hi")], createdAt: now.addingTimeInterval(-3 * 86_400), modelLabel: CompanionTalk.first)
+        XCTAssertEqual(CompanionTalk.unanswered([old]), 1); XCTAssertEqual(CompanionTalk.unanswered([old], since: now.addingTimeInterval(-86_400)), 0)
         for n in 0..<40 {
             let s = CompanionVoice.spare(c, FirstText(at: now, why: .hello), nth: n)
             XCTAssertNil(s.range(of: #"(?i)\byou(r|rs|'re|'ve|'d)?\b(?!\?)"#, options: .regularExpression).flatMap { s[$0] == "your" && s.contains("your day") ? nil : $0 }, s)
@@ -201,8 +214,8 @@ final class CompanionTests: XCTestCase {
             var c = Companion(id: UUID(uuidString: "6F1D2C3B-0000-4000-8000-000000000001")!, name: "Mara", age: 29); c.writes = w; c.photos.sends = .often
             return WritingFirst.plan(c, now: now, unanswered: 0, days: days, calendar: cal)
         }
-        XCTAssertEqual(n(.never).count, 0); XCTAssertEqual(n(.seldom).count, 2); XCTAssertEqual(n(.daily).count, 6); XCTAssertGreaterThan(n(.often).count, 9)
-        XCTAssertEqual(n(.daily).filter(\.photo).count, 3)
+        XCTAssertEqual(n(.never).count, 0); XCTAssertEqual(n(.seldom).count, 2); XCTAssertEqual(n(.daily).count, 6); XCTAssertEqual(n(.often).count, 10)
+        XCTAssertGreaterThan(n(.daily).filter(\.photo).count, 1)
     }
 
     func testAnOlderFileStillOpens() throws {

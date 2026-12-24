@@ -696,7 +696,22 @@ func (b *Brain) chat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body["model"] = model
+	// A question on the side: thinking could take all the room there is for the answer.
+	if _, set := body["reasoning_effort"]; !set {
+		if body["chat_template_kwargs"] == nil {
+			body["chat_template_kwargs"] = map[string]any{"enable_thinking": false}
+		}
+		if k, ok := body["chat_template_kwargs"].(map[string]any); ok && k["enable_thinking"] == false {
+			body["reasoning_effort"] = "none"
+		}
+	}
 	resp, err := b.post(r.Context(), base, body)
+	if resp != nil && resp.StatusCode == http.StatusBadRequest { // a server that doesn't know the extras
+		resp.Body.Close()
+		delete(body, "reasoning_effort")
+		delete(body, "chat_template_kwargs")
+		resp, err = b.post(r.Context(), base, body)
+	}
 	if err != nil {
 		http.Error(w, "The model on your computer isn't answering.", http.StatusBadGateway)
 		return

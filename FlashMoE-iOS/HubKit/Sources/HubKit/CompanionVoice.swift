@@ -202,6 +202,7 @@ public enum CompanionVoice {
         case .promised(let about): return "I said I’d ask: \(about)?"
         case .morning: return ["Morning. Coffee first, then you.", "Up yet?", "Good morning. What does today look like?"][nth % 3]
         case .night: return ["Going to bed. Sleep well.", "Night. Tell me about your day tomorrow.", "Lights out here. Good night."][nth % 3]
+        case .again: return "Oh, and " + own(news).prefix(1).lowercased() + own(news).dropFirst()
         case .hello, .found: return own(news) + ["", ". How’s your day going?", ". You?"][nth % 3]
         }
     }

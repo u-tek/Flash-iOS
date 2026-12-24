@@ -1,3 +1,9 @@
+Fixed
+• Closing the app no longer loses what it was writing. Chats and searches go on when you open it again, and with your PC the reply arrives while the app is closed.
+• "Spent its whole reply thinking": searches answered by your PC now skip the thinking and answer.
+• Companions write first much more: a few minutes after a chat goes quiet, later the same day, and 2 times a day on Daily or 4 on Often. Their page shows when the next one comes.
+• Replies from your PC appear word by word.
+
 Journal (new, in the menu and on the Duo's rail)
 • Opens with a question. Write or talk, and add photos.
 • Afterwards it asks how the day was, something about what you wrote, and what to carry into tomorrow. Skip any of them. Tomorrow's page asks about it.

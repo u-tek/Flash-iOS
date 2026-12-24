@@ -17,6 +17,7 @@
 import Foundation
 import HubKit
 import Observation
+import UIKit
 import ZimKit
 
 enum AnswerFocus: String, CaseIterable, Identifiable {
@@ -91,7 +92,61 @@ final class AnswerSession {
     private var readyAfter: UUID?
     private var task: Task<Void, Never>?
 
+    /// The chat this is kept as, from the first question on: closing the app loses nothing.
+    private(set) var chat: UUID?
+    /// How many messages that had when they were last written. With more, it went on as a chat.
+    private var kept = 0
+
+    init() {}
+
+    /// Goes on with a search the app was closed in the middle of.
+    init?(goingOn conv: Conversation, focus: AnswerFocus, model: ModelRef) {
+        guard let last = conv.messages.lastIndex(where: { $0.role == .user }) else { return nil }
+        var i = 0
+        while i < last {
+            defer { i += 1 }
+            guard conv.messages[i].role == .user else { continue }
+            let end = conv.messages[(i + 1)...].firstIndex { $0.role == .user } ?? last
+            guard let r = conv.messages[i..<end].lastIndex(where: { $0.role == .assistant && !$0.text.isEmpty }) else { continue }
+            var t = Turn(question: conv.messages[i].text, focus: focus)
+            t.answer = conv.messages[r].text
+            t.sources = ChatSources.sources(before: r, in: conv.messages)
+            t.model = conv.messages[r].modelLabel ?? ""
+            t.phase = .done
+            turns.append(t)
+        }
+        chat = conv.id
+        kept = conv.messages.count
+        let hub = HubServices.shared
+        ask(conv.messages[last].text, focus: focus, model: model, providers: hub.providers, engine: hub.engine)
+    }
+
     var isRunning: Bool { task != nil }
+
+    /// Writes the thread as it is now into its chat: question, the search and what it found, the answer.
+    func keep(_ model: ModelRef? = nil) {
+        guard !UIDemo.isOn, let first = turns.first else { return }
+        let store = HubServices.shared.store, now = AnswerThreadView.messages(for: turns)
+        guard !now.isEmpty else { return }
+        if let chat, let c = store.conversation(chat), c.messages.count == kept {
+            store.update(chat) { $0.messages = now }
+        } else {
+            var c = Conversation(title: TitleMaker.plainTitle(first.question), model: model ?? HubServices.shared.providers.resolvedDefault(),
+                                 toolsEnabled: true, projectId: nil)
+            c.messages = now
+            chat = store.add(c)
+        }
+        kept = now.count
+    }
+
+    /// The question is answered, or it was stopped.
+    private func settled() {
+        keep()
+        if let chat { LeftOff.shared.ended(chat) }
+        HubServices.shared.store.flush()
+        guard let t = turns.last, !Task.isCancelled, UIApplication.shared.applicationState != .active else { return }
+        BackgroundRun.notifyDone(t.error ?? t.answer, chat: chat)
+    }
 
     /// Follow-ups sent while an answer was still coming, oldest first.
     private(set) var waiting: [WaitingMessage] = []
@@ -137,10 +192,14 @@ final class AnswerSession {
     func stop() {
         task?.cancel()
         task = nil
-        if let i = turns.indices.last, turns[i].phase != .done { turns[i].phase = .done }
+        if let i = turns.indices.last, turns[i].phase != .done {
+            turns[i].phase = .done
+            keep()
+            if let chat { LeftOff.shared.ended(chat) }
+        }
     }
 
-    func clear() { stop(); turns = []; waiting = []; asks = [:] }
+    func clear() { stop(); turns = []; waiting = []; asks = [:]; chat = nil; kept = 0 }
 
     func ask(_ question: String, focus: AnswerFocus, model: ModelRef, providers: ProviderStore, engine: FlashMoEEngine) {
         let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -152,8 +211,9 @@ final class AnswerSession {
             let running = turn.phase != .done
             turns.append(turn)
             ready = []
+            keep(model)
             if running {
-                task = aheadTask.map { t in Task { [weak self] in await t.value; self?.ended() } }
+                task = aheadTask.map { t in Task { [weak self] in await t.value; if !Task.isCancelled { self?.settled() }; self?.ended() } }
                 WorkAhead.shared.handOver()
             } else {
                 prepareFollowUps(focus: focus, model: model, providers: providers, engine: engine)
@@ -164,9 +224,23 @@ final class AnswerSession {
         let turn = Turn(question: q, focus: focus)
         let history = Self.history(turns)
         turns.append(turn)
+        keep(model)
+        if let chat { LeftOff.shared.began(chat, model: model, focus: focus.rawValue) }
+        HubServices.shared.store.flush()
+        let time = BackgroundRun.moreTime("search")
         task = Task { [weak self] in
+            defer { time() }
             await WorkAhead.shared.sending(in: nil)
-            await self?.run(turn.id, q, focus, history: history, model: model, providers: providers, engine: engine)
+            for k in 0..<3 {
+                let began = Date()
+                await self?.run(turn.id, q, focus, history: history, model: model, providers: providers, engine: engine)
+                // the app was left, and its connections broke: once more, now that it's back
+                guard k < 2, !Task.isCancelled, let self, LeftOff.shared.wasLeft(since: began), self.turns.first(where: { $0.id == turn.id })?.error != nil else { break }
+                await LeftOff.shared.front()
+                guard !Task.isCancelled else { break }
+                self.edit(turn.id) { $0.error = nil; $0.answer = ""; $0.sources = []; $0.pages = 0; $0.pagesRead = 0; $0.phase = .searching }
+            }
+            if !Task.isCancelled { self?.settled() }
             if self?.ended() == false { self?.prepareFollowUps(focus: focus, model: model, providers: providers, engine: engine) }
         }
     }
@@ -310,6 +384,11 @@ final class AnswerSession {
     private func run(_ tid: UUID, _ q: String, _ focus: AnswerFocus, history: [Turn], model: ModelRef,
                      providers: ProviderStore, engine: FlashMoEEngine) async {
         do {
+            // right after the app was opened, neither may be there yet
+            if !LeftOff.shared.isSettled {
+                if PCLink.shared.runs(model) { _ = await PCLink.shared.comesBack() }
+                if providers.localModels.isEmpty { await providers.refreshLocalModels() }
+            }
             let resolved = try ProviderFactory.make(model, providers: providers, engine: engine)
             edit(tid) { $0.model = resolved.label }
             let phone = PhoneModel(resolved.provider)

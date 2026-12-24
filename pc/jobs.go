@@ -21,7 +21,7 @@ import (
 // Item is something made here that the phone hasn't got yet.
 type Item struct {
 	Seq       int64  `json:"seq"`
-	Kind      string `json:"kind"` // "reply", "photo", "ahead" or "failed"
+	Kind      string `json:"kind"` // "reply", "calls", "photo", "ahead" or "failed"
 	Job       string `json:"job"`
 	Chat      string `json:"chat,omitempty"`
 	Companion string `json:"companion,omitempty"`
@@ -287,8 +287,9 @@ func (s *Jobs) run(ctx context.Context, q Request, j *Job) {
 		j.add(map[string]any{"call": c})
 	}
 	j.add(map[string]any{"end": true, "speed": speed})
-	if len(calls) > 0 {
-		return // the tools are on the phone, which goes on from here
+	if len(calls) > 0 { // the tools are on the phone, which goes on from here: this wakes it
+		s.app.outbox.add(Item{Kind: "calls", Job: q.ID, Chat: q.Chat, Companion: q.Companion})
+		return
 	}
 	said := strings.TrimSpace(text.String())
 	s.app.outbox.add(Item{Kind: "reply", Job: q.ID, Chat: q.Chat, Companion: q.Companion, Text: said})

@@ -24,6 +24,8 @@ enum ProviderFactory {
             if p.needsKey && (key ?? "").isEmpty { throw ProviderError("Add an API key for \(p.name) in Settings.") }
             guard let wire = p.wire, let ep = p.endpoint(apiKey: key) else { throw ProviderError("\(p.name) has an invalid base URL.") }
             if PCLink.shared.isPC(p.id), let pc = PCLink.shared.pc {   // the user's own computer: nothing to hide or to pay
+                var wire = OpenAIWire(options: p.openAIOptions)
+                wire.switchesThinking = true
                 return Resolved(provider: PCProvider(plain: HTTPChatProvider(wire: wire, endpoint: ep, loader: AttachmentStore.loader), base: pc.base),
                                 label: ref.model, supportsTools: true, supportsAttachments: false)
             }

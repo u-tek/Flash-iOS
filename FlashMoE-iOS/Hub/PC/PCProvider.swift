@@ -1,6 +1,7 @@
 /*
  * PCProvider.swift — the model on the user's computer. A chat's reply is a job there: when the
  * phone sleeps or loses its connection, the reply goes on, and this picks it up where it was.
+ * When iOS closed the app meanwhile, the next start picks it up from the beginning.
  */
 
 import Foundation
@@ -14,7 +15,20 @@ struct PCProvider: ChatProvider {
         var label: String
         var photo: PCMail.Photo?
         var then: PCMail.Ahead?
+        /// Written there already, or being written: followed instead of asked for again.
+        var again: Again?
     }
+
+    /// A job to pick up. Only the first question of a run is that one.
+    final class Again: @unchecked Sendable {
+        private let lock = NSLock()
+        private var id: String?
+        init(_ id: String) { self.id = id }
+        func take() -> String? { lock.lock(); defer { id = nil; lock.unlock() }; return id }
+    }
+
+    /// The PC app was started again since, and has forgotten it.
+    private struct Forgotten: Error {}
 
     /// What the PC app gives a model it runs itself.
     static let contextTokens = 16_384
@@ -24,23 +38,35 @@ struct PCProvider: ChatProvider {
     /// Without one it's a question asked on the side, answered as usual.
     var job: Job?
 
-    func stream(_ asked: ChatRequest) -> AsyncThrowingStream<ChatEvent, Error> {
+    func stream(_ asked: ChatRequest) -> AsyncThrowingStream<ChatEvent, Error> { TextPacing.smooth(written(asked)) }
+
+    private func written(_ asked: ChatRequest) -> AsyncThrowingStream<ChatEvent, Error> {
         var read = asked   // it reads text: files go in as theirs
         for i in read.messages.indices {
             read.messages[i].parts = read.messages[i].parts.map { if case .attachment(let a) = $0 { .text("\n\n" + AttachmentText.inline(a)) } else { $0 } }
         }
+        read.reasoning = .off   // as its jobs do: thinking could take all the room there is for the answer
         let request = read
         guard let job else { return plain.stream(request) }
         return AsyncThrowingStream { out in
             let task = Task {
-                let id = UUID().uuidString
+                var id = UUID().uuidString
                 do {
+                    if let old = job.again?.take() {
+                        do {
+                            try await follow(old, out)
+                            await PCLink.shared.ended(old)
+                            out.finish()
+                            return
+                        } catch is Forgotten { await PCLink.shared.ended(old, stopped: true) } catch { id = old; throw error }
+                    }
                     try await send(request, job, id)
                     try await follow(id, out)
                     await PCLink.shared.ended(id)
                     out.finish()
                 } catch {
                     let stopped = Task.isCancelled || error is CancellationError
+                    let error: Error = error is Forgotten ? ProviderError("Your PC doesn't have this reply any more. Send it again.") : error
                     await PCLink.shared.ended(id, stopped: true)
                     if stopped {
                         Task.detached { await stop(id) }
@@ -71,14 +97,23 @@ struct PCProvider: ChatProvider {
     private func follow(_ id: String, _ out: AsyncThrowingStream<ChatEvent, Error>.Continuation) async throws {
         var had = 0, tries = 0, gone = 0, called = false
         var last = 0.0, said = Date.distantPast
-        defer { if last > 0 { ModelActivity.post(nil) } }
+        let asked = Date()
+        var first: Date?
+        defer {
+            if last > 0 { ModelActivity.post(nil) }
+            let f = first.map { String(format: "first after %.1f s", $0.timeIntervalSince(asked)) } ?? "none"
+            DiagnosticsCenter.shared.log("pc: reply in \(had) pieces, \(f), \(String(format: "%.1f", Date().timeIntervalSince(asked))) s in all")
+        }
         while true {
             do {
                 let (bytes, response) = try await plain.session.bytes(for: call("GET", "pc/jobs/\(id)", query: "from=\(had)"))
-                guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw ProviderError("Your PC doesn't have this reply any more. Send it again.") }
+                let code = (response as? HTTPURLResponse)?.statusCode
+                if code == 404, had == 0 { throw Forgotten() }
+                guard code == 200 else { throw ProviderError("Your PC doesn't have this reply any more. Send it again.") }
                 for try await line in bytes.lines {
                     guard let e = PCMail.event(line) else { continue }
                     had += 1; tries = 0; gone = 0
+                    if first == nil { first = Date() }
                     if let s = PCMail.speed(line), e == .end || Date().timeIntervalSince(said) > 0.4 {
                         last = s; said = Date()
                         out.yield(.speed(s))
@@ -94,7 +129,8 @@ struct PCProvider: ChatProvider {
                 throw URLError(.networkConnectionLost)
             } catch let e as URLError where e.code != .cancelled {
                 tries += 1
-                if await PCLink.shared.isGone() { gone += 1 }
+                // back from the background, Tailscale needs a moment
+                if await PCLink.shared.isGone(), await LeftOff.shared.isSettled { gone += 1 }
                 // with nothing said yet the phone takes over sooner
                 guard tries < 15, gone < (had == 0 ? 2 : 4) else { throw ProviderError(PCLink.away) }
                 try await Task.sleep(for: .seconds(min(tries, 5)))

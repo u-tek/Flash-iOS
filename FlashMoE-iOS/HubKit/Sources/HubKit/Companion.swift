@@ -266,6 +266,8 @@ public enum Remembering {
 /// user writes, those that no longer fit are taken back.
 public struct FirstText: Hashable, Sendable {
     public enum Reason: Hashable, Sendable { case soon(Remembered), after(Remembered), birthday(Remembered), hello, morning, night, found
+        /// One more thing, a little after the last message.
+        case again
         /// They said they'd write about this.
         case promised(String)
     }
@@ -278,11 +280,31 @@ public struct FirstText: Hashable, Sendable {
 }
 
 public enum WritingFirst {
-    /// When they write in the next days, and what about: a day before and after something the user
-    /// has on, on a birthday, and otherwise a hello, less often the longer it goes unanswered.
-    public static func plan(_ c: Companion, now: Date, unanswered: Int, talked: Date? = nil, days: Int = 3, calendar: Calendar = .current) -> [FirstText] {
-        guard c.textsFirst, c.writes != .never, unanswered < 3 else { return [] }   // they wait, and don't keep knocking
+    /// How many they write in a row without an answer. Then they wait.
+    public static func most(_ w: HowOften) -> Int { switch w { case .never: 0; case .seldom: 3; case .daily: 6; case .often: 10 } }
+
+    /// When they write in the next days, and what about: again a little after a talk went quiet,
+    /// around something the user has on, on a birthday, and otherwise as often as was picked. The
+    /// longer it goes unanswered, the less.
+    /// `talked`: when the user last wrote.
+    public static func plan(_ c: Companion, now: Date, unanswered: Int, talked: Date? = nil, days: Int = 4, calendar: Calendar = .current) -> [FirstText] {
+        let room = most(c.writes) - unanswered
+        guard c.textsFirst, room > 0 else { return [] }
+        let turns = kinds(c), soonest = now.addingTimeInterval(4 * 60)
         var out: [FirstText] = []
+        func free(_ at: Date, _ gap: Double) -> Bool { !out.contains { abs($0.at.timeIntervalSince(at)) < gap * 60 } }
+
+        // the talk went quiet: one more thing soon after, and another later the same day
+        if unanswered < 2, let talked, c.about.contains(.theirDay) || c.about.contains(.found) {
+            let n = abs(Int(talked.timeIntervalSince1970) / 60)
+            let after = c.writes == .seldom ? [200 + n % 90] : [12 + n % 16, 95 + n % 80]
+            for (i, minutes) in after.enumerated() {
+                let at = talked.addingTimeInterval(Double(minutes) * 60)
+                // right after the user wrote they're up, whatever the hours say
+                guard at > now.addingTimeInterval(60), minutes < 30 || c.hours.contains(calendar.component(.hour, from: at)) else { continue }
+                out.append(FirstText(at: at, why: i == 0 && minutes < 30 ? .again : .hello))
+            }
+        }
         for n in 0..<days {
             guard let day = calendar.date(byAdding: .day, value: n, to: calendar.startOfDay(for: now)) else { continue }
             func time(_ part: Double, _ salt: Int) -> Date? {
@@ -292,34 +314,36 @@ public enum WritingFirst {
                 h += calendar.component(.day, from: day) * 37
                 let wobble = Double(h % 50)   // not the same minute every day
                 let m = min(span, max(0, span * part + wobble - 25))
-                return calendar.date(byAdding: .minute, value: c.hours.lowerBound * 60 + Int(m), to: day).flatMap { $0 > now.addingTimeInterval(20 * 60) ? $0 : nil }
+                return calendar.date(byAdding: .minute, value: c.hours.lowerBound * 60 + Int(m), to: day).flatMap { $0 > soonest ? $0 : nil }
             }
-            var said = false
+            var special = false
             for m in c.about.contains(.plans) ? c.memories : [] where !m.followedUp {
                 guard let d = Remembering.days(until: m, from: day, calendar: calendar) else { continue }
                 let why: FirstText.Reason? = m.isYearly ? (d == 0 ? .birthday(m) : nil) : d == 1 ? .soon(m) : d == 0 ? .after(m) : nil
                 guard let why, let t = time(m.isYearly ? 0.1 : 0.85, 7) else { continue }
-                out.append(FirstText(at: t, why: why)); said = true
+                out.append(FirstText(at: t, why: why)); special = true
                 break
             }
-            let gap = (c.writes == .seldom ? 3 : 1) * (unanswered + 1), nth = calendar.ordinality(of: .day, in: .era, for: day) ?? n
-            let photo = c.about.contains(.photo) && c.skills.contains(.photos) && c.photos.sends != .never && nth % (c.photos.sends == .often ? 2 : 4) == 0
             // what's picked takes turns; with only plans picked, there's nothing else to write about
-            let turns = kinds(c)
             guard !turns.isEmpty else { continue }
-            func text(_ i: Int, _ part: Double, _ salt: Int, _ photo: Bool) -> FirstText? {
-                let k = turns[(nth + i) % turns.count]
-                return time(k == .morning ? 0 : k == .night ? 1 : part, salt).map { FirstText(at: $0, why: k, photo: photo) }
+            let nth = calendar.ordinality(of: .day, in: .era, for: day) ?? n
+            var parts: [Double]
+            switch c.writes {
+            case .never: parts = []
+            case .seldom: parts = nth % 3 == 0 && !special ? [0.4] : []
+            case .daily: parts = n < 2 && unanswered < 2 ? [0.3, 0.72] : [0.4]
+            case .often: parts = n < 2 && unanswered < 3 ? [0.08, 0.36, 0.62, 0.9] : n < 3 && unanswered < 5 ? [0.3, 0.72] : [0.4]
             }
-            if !said, c.writes == .seldom ? nth % gap == 0 : n % gap == 0, let t = text(0, 0.4, 3, photo) { out.append(t); said = true }
-            if c.writes == .often, unanswered == 0, let t = text(1, 0.75, 11, false), !out.contains(where: { abs($0.at.timeIntervalSince(t.at)) < 2 * 3600 }) { out.append(t) }
+            if special, parts.count > 1 { parts.removeLast() }
+            let photo = c.about.contains(.photo) && c.skills.contains(.photos) && c.photos.sends != .never && nth % (c.photos.sends == .often ? 2 : 4) == 0
+            var sent = false
+            for (i, part) in parts.enumerated() {
+                let k = turns[(nth + i) % turns.count]
+                guard let at = time(k == .morning ? 0 : k == .night ? 1 : part, 3 + i * 8), free(at, 75) else { continue }
+                out.append(FirstText(at: at, why: k, photo: photo && !sent)); sent = true
+            }
         }
-        // the talk went quiet: once more the same day, an hour or three later
-        if unanswered == 0, c.writes != .seldom, let talked, c.about.contains(.theirDay) || c.about.contains(.found) {
-            let at = talked.addingTimeInterval(Double(75 + abs(Int(talked.timeIntervalSince1970) / 60) % 100) * 60), hour = calendar.component(.hour, from: at)
-            if at > now.addingTimeInterval(5 * 60), c.hours.contains(hour), !out.contains(where: { abs($0.at.timeIntervalSince(at)) < 5400 }) { out.append(FirstText(at: at, why: .hello)) }
-        }
-        return out.sorted { $0.at < $1.at }
+        return Array(out.sorted { $0.at < $1.at }.prefix(room))
     }
 
     private static func kinds(_ c: Companion) -> [FirstText.Reason] {
@@ -346,6 +370,7 @@ public extension Prompts {
         case .morning: what = "Say good morning in your own way."
         case .night: what = "Say good night in your own way."
         case .found: what = "Tell them about something you came across that fits what you're into. Don't make up news or links."
+        case .again: what = "Your chat went quiet a few minutes ago. Add one more thing to what you two were just talking about: an afterthought, a question, something funny. Never ask where they went."
         case .hello: what = "Share something small from your day, or pick up something you two talked about."
         }
         return "You write first now. It will be \(time) when they read it. \(what) One message, 20 words at most. Don't mention how long it's been."

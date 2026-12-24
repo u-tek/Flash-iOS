@@ -42,7 +42,12 @@ func start(t *testing.T, says func(map[string]any) string) *fakes {
 		f.mu.Lock()
 		f.asked = append(f.asked, q)
 		f.mu.Unlock()
-		for _, p := range strings.SplitAfter(says(q), " ") {
+		text := says(q)
+		if name, ok := strings.CutPrefix(text, "CALL "); ok {
+			fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":%q,\"arguments\":\"{}\"}}]}}]}\n\ndata: [DONE]\n\n", name)
+			return
+		}
+		for _, p := range strings.SplitAfter(text, " ") {
 			b, _ := json.Marshal(p)
 			fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"content\":%s}}]}\n\n", b)
 			w.(http.Flusher).Flush()
@@ -191,6 +196,36 @@ func TestWritesAheadAndTakesItBack(t *testing.T) {
 	f.ask(t, "POST", "/pc/jobs", Request{ID: "job-0002", Companion: "mara", Messages: messages("s", "u")})
 	if got := f.box(t, 0, 1); len(got) != 1 || got[0].Kind != "reply" {
 		t.Error("old messages were kept", got)
+	}
+}
+
+func TestToolsWakeThePhone(t *testing.T) {
+	f := start(t, func(map[string]any) string { return "CALL web_search" })
+	f.ask(t, "POST", "/pc/jobs", Request{ID: "job-0003", Chat: "c", Messages: messages("s", "u")})
+	if got := f.box(t, 0, 1); len(got) != 1 || got[0].Kind != "calls" || got[0].Job != "job-0003" {
+		t.Fatal(got)
+	}
+	// opened again, it gets the call from the beginning
+	if _, b := f.ask(t, "GET", "/pc/jobs/job-0003?from=0", nil); !strings.Contains(string(b), "web_search") {
+		t.Error(string(b))
+	}
+}
+
+func TestSideQuestionsAreAnsweredWithoutThinking(t *testing.T) {
+	f := start(t, func(map[string]any) string { return "Hi" })
+	for _, q := range []map[string]any{{}, {"chat_template_kwargs": map[string]any{"enable_thinking": false}}} {
+		q["messages"], q["stream"] = messages("s", "u"), true
+		if c, b := f.ask(t, "POST", "/v1/chat/completions", q); c != 200 || !strings.Contains(string(b), "Hi") {
+			t.Fatal(c, string(b))
+		}
+		got := f.asked[len(f.asked)-1]
+		if k, _ := got["chat_template_kwargs"].(map[string]any); k["enable_thinking"] != false || got["reasoning_effort"] != "none" {
+			t.Error(got)
+		}
+	}
+	f.ask(t, "POST", "/v1/chat/completions", map[string]any{"messages": messages("s", "u"), "stream": true, "reasoning_effort": "high"})
+	if got := f.asked[len(f.asked)-1]; got["chat_template_kwargs"] != nil {
+		t.Error("thinking was wanted", got)
 	}
 }
 

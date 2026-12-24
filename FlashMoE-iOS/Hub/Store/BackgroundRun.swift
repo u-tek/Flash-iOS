@@ -98,11 +98,24 @@ enum BackgroundRun {
         task.progress.completedUnitCount = min(95, steps * 3)
         task.expirationHandler = {
             Task { @MainActor in
-                // the user stopped it from the Live Activity, or iOS needed the resources
+                // iOS needed the resources, or the user closed the card. It doesn't say which.
                 longTask = nil
                 onExpire?()
             }
         }
+    }
+
+    /// Half a minute more once the app is left, for something small. Call what it gives when that's done.
+    static func moreTime(_ name: String) -> @MainActor () -> Void {
+        final class Held { var id = UIBackgroundTaskIdentifier.invalid }
+        let held = Held()
+        let end: @MainActor () -> Void = {
+            guard held.id != .invalid else { return }
+            UIApplication.shared.endBackgroundTask(held.id)
+            held.id = .invalid
+        }
+        held.id = UIApplication.shared.beginBackgroundTask(withName: name) { MainActor.assumeIsolated { end() } }
+        return end
     }
 
     private static func endShort() {
@@ -117,11 +130,12 @@ enum BackgroundRun {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
     }
 
-    private static func notifyDone(_ text: String) {
+    static func notifyDone(_ text: String, chat: UUID? = nil) {
         let content = UNMutableNotificationContent()
         content.title = "Reply ready"
         content.body = String(text.prefix(180))
         content.sound = .default
+        if let chat { content.userInfo = ["conversation": chat.uuidString] }
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
     }
 }

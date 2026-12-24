@@ -54,7 +54,7 @@ final class CompanionLife {
     func userWrote(to id: UUID) {
         pause?.cancel()
         deliver()
-        takeBack { $0.companion == id }
+        plan(id)   // in place already, should the app be closed before there's a reply
     }
 
     func replied(_ id: UUID, well: Bool) {
@@ -94,7 +94,7 @@ final class CompanionLife {
     func woke() {
         guard !CompanionStore.shared.shown.isEmpty else { return }
         deliver()
-        let bare = CompanionStore.shared.shown.filter { c in c.textsFirst && c.writes != .never && !kept.ahead.contains { $0.companion == c.id && $0.written == true } }.map(\.id)
+        let bare = CompanionStore.shared.shown.filter { c in c.textsFirst && c.writes != .never && kept.ahead.filter { $0.companion == c.id }.min { $0.at < $1.at }?.written != true }.map(\.id)
         guard !bare.isEmpty else { return }
         Task {
             _ = await PCLink.shared.ready()
@@ -149,9 +149,10 @@ final class CompanionLife {
         takeBack { $0.companion == id }
         let mine = kept.promises.filter { $0.companion == id && $0.at > Date() }.map { FirstText(at: $0.at, why: .promised($0.about)) }
         let talked = chat.messages.last { $0.role == .user }?.createdAt
-        let first = WritingFirst.plan(c, now: Date(), unanswered: CompanionTalk.unanswered(chat.messages), talked: talked).prefix(4)
+        let now = Date()
+        let first = WritingFirst.plan(c, now: now, unanswered: CompanionTalk.unanswered(chat.messages, since: now.addingTimeInterval(-36 * 3600)), talked: talked)
         let day = Calendar.current.ordinality(of: .day, in: .era, for: Date()) ?? 0
-        for (i, t) in (first + mine).sorted(by: { $0.at < $1.at }).prefix(6).enumerated() {
+        for (i, t) in (first + mine).sorted(by: { $0.at < $1.at }).prefix(12).enumerated() {
             var a = Ahead(companion: id, at: t.at, text: CompanionVoice.spare(c, t, nth: day + i))
             if case .after(let m) = t.why { a.settles = m.id }
             kept.ahead.append(a)
@@ -160,7 +161,12 @@ final class CompanionLife {
         }
         save()
         deliver()
+        let next = kept.ahead.filter { $0.companion == id }.map(\.at).min().map { Int($0.timeIntervalSince(now) / 60) }
+        DiagnosticsCenter.shared.log("companion: \(first.count) messages planned, the next in \(next.map { "\($0) min" } ?? "never")")
     }
+
+    /// When they write next.
+    func next(_ id: UUID) -> Date? { kept.ahead.filter { $0.companion == id && $0.at > Date() }.map(\.at).min() }
 
     private func soon(_ ids: [UUID]) {
         pause?.cancel()
@@ -209,7 +215,7 @@ final class CompanionLife {
     func ahead(_ id: UUID) -> PCMail.Ahead? {
         plan(id)
         guard var c = CompanionStore.shared.companion(id), let chat = HubServices.shared.store.chat(with: id) else { return nil }
-        let slots = kept.ahead.filter { $0.companion == id && $0.at > Date() }.compactMap { a in plans[a.id].map { (a.id, $0) } }.sorted { $0.1.at < $1.1.at }
+        let slots = kept.ahead.filter { $0.companion == id && $0.at > Date() }.compactMap { a in plans[a.id].map { (a.id, $0) } }.sorted { $0.1.at < $1.1.at }.prefix(8)
         guard !slots.isEmpty else { return nil }
         let sends = c.skills.contains(.photos) && c.face != nil && PCLink.shared.draws
         let photo = { () -> PCMail.Photo? in sends ? PCLink.shared.photo(c) : nil }
@@ -253,7 +259,7 @@ final class CompanionLife {
 
     private func writeAhead(_ id: UUID, _ chat: Conversation, _ model: OneShot) async {
         guard var c = CompanionStore.shared.companion(id) else { return }
-        let slots = kept.ahead.filter { $0.companion == id && $0.written != true && $0.at > Date() }.compactMap { a in plans[a.id].map { (a.id, $0) } }.sorted { $0.1.at < $1.1.at }
+        let slots = kept.ahead.filter { $0.companion == id && $0.written != true && $0.at > Date() }.compactMap { a in plans[a.id].map { (a.id, $0) } }.sorted { $0.1.at < $1.1.at }.prefix(5)
         guard !slots.isEmpty else { return }
         c.skills = []
         let day = DateFormatter(), time = DateFormatter()
