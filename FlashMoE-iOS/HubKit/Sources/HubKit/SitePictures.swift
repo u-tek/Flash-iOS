@@ -226,6 +226,11 @@ public enum SitePictures {
         return list.enumerated().compactMap { i, f in score(f).map { (f, $0, i) } }.sorted { ($0.1, -$0.2) > ($1.1, -$1.2) }.map(\.0)
     }
 
+    /// Addresses models make up: stand-ins, and photo ids nobody can know by heart.
+    static func invented(_ url: String) -> Bool {
+        ["placeholder", "placehold.", "example.com", "picsum.photos", "source.unsplash.com", "loremflickr", "dummyimage", "via.placeholder", "yourdomain", "path/to"].contains { url.contains($0) }
+    }
+
     public static func looksLikePicture(_ d: Data) -> Bool {
         let b = [UInt8](d.prefix(12))
         guard b.count == 12, d.count > 2000 else { return false }

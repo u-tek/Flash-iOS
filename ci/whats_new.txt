@@ -2,6 +2,7 @@ Speed
 • Long replies no longer slow the app down: only the paragraph being written is redrawn
 • Chats open and save away from the screen's work, and all load at once when the app starts
 • Models on the phone load as soon as you tap the ask box, before you type
+• Searching Chats no longer holds up typing
 • Pictures in chats, companions and Create scroll smoothly
 • Drawing pictures takes fewer trips through memory
 • Journal charts: bigger labels when unfolded

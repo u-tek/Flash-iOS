@@ -165,7 +165,7 @@ struct FilePicture: View {
     private var key: String? { file.map { PictureFiles.key($0, side, version) } }
 
     var body: some View {
-        let key = key
+        let key = self.key
         let image = key.flatMap { k in loaded?.key == k ? loaded?.image : PictureFiles.kept(k) }
         Color.clear
             .overlay(alignment: alignment) { if let image { Image(uiImage: image).resizable().scaledToFill() } }
