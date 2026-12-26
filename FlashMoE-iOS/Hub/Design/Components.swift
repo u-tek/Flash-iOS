@@ -281,6 +281,7 @@ struct GlowSwatches: View {
             let c = all[min(all.count - 1, max(0, Int(g.location.x / width * CGFloat(all.count))))]
             if c != look.glowColour { look.glowColour = c }
         })
+        .slidesItself()
         .animation(Theme.Motion.quick, value: look.glowColour)
         .sensoryFeedback(.selection, trigger: look.glowColour)
     }

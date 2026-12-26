@@ -30,6 +30,7 @@ struct HubChatView: View {
     @State private var reading: UUID?
     @State private var opened: URL?
     @Environment(\.roomForSources) private var room
+    @Environment(\.hasPanel) private var hasPanel
 
     private var ask: AskModel { stage.model(for: .chat(conversationId)) }
     private var conversation: Conversation? { store.conversation(conversationId) }
@@ -96,6 +97,11 @@ struct HubChatView: View {
             }
             if room, !ask.sources.isEmpty, ask.stop == nil, ask.site == nil {
                 ToolbarItem(placement: .topBarTrailing) { SourceListButton(sources: ask.sources) }
+            }
+            if hasPanel, router.path.count == 1, widget == nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { router.newChat() } label: { Image(systemName: "square.and.pencil") }.accessibilityLabel("New chat")
+                }
             }
             if !isActive, let r = msgs.last(where: { $0.research != nil }) {
                 ToolbarItem(placement: .topBarTrailing) {

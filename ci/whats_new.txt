@@ -1,11 +1,15 @@
-Speed
-• Long replies no longer slow the app down: only the paragraph being written is redrawn
-• Chats open and save away from the screen's work, and all load at once when the app starts
-• Models on the phone load as soon as you tap the ask box, before you type
-• Searching Chats no longer holds up typing
-• Pictures in chats, companions and Create scroll smoothly
-• Drawing pictures takes fewer trips through memory
-• Journal charts: bigger labels when unfolded
+Getting around
+• Drag any page to the right: your chats and every place are underneath
+• Chats show what they're about, a ring while they work, and are sorted by what needs you first
+• Answer a chat's question right on its row; swipe for Archive, Delete and Pin, all with Undo
+• One search for chats, places and settings
 
-PC app 1.7 (download it again on your PC)
-• Rewriting text or code that's already in the chat is much faster
+Settings
+• Search every setting, and flip switches right in the results
+• Seven pages instead of a maze of menus; most things change on the row itself
+• Tools are tiles: tap to turn a kind on or off, hold for single tools
+• On the unfolded Duo, the list stays beside the page
+• Offline library is in Files, Routines are in Tonight
+
+Look
+• Springy movement throughout, no purple, no serif font

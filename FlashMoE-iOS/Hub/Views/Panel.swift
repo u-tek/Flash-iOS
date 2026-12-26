@@ -48,7 +48,10 @@ final class PanelState {
         guard !shows else { move(to: width, speed); return }
         shows = true
         // once it's there, or it would begin where it should end up
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { [self] in if isOpen, from == nil { move(to: width, speed) } }
+        Task {
+            try? await Task.sleep(for: .milliseconds(20))
+            if isOpen, from == nil { move(to: width, speed) }
+        }
     }
 
     func close(speed: CGFloat = 0) {

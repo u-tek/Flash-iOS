@@ -130,10 +130,6 @@ struct PCRows: View {
             }
             if let p = link.problem { ErrorNotice(text: p).padding(.horizontal, RowSpace.side).padding(.vertical, Theme.Space.m) }
         }
-        .task {
-            if providers.localModels.isEmpty { await providers.refreshLocalModels() }
-            await link.refresh()
-        }
     }
 
     private var standIns: [ModelRef] {

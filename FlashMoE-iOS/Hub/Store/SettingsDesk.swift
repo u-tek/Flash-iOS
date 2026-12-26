@@ -201,7 +201,15 @@ enum Thinking: String, CaseIterable, Identifiable {
         set {
             let saved = UserDefaults.standard
             saved.set(newValue == .auto ? "default" : newValue.rawValue, forKey: HubSettings.reasoningKey)
-            saved.set([.auto: QwenPrompt.defaultEffort, .off: "off", .low: "low", .medium: "high", .high: "xhigh"][newValue], forKey: QwenPrompt.effortKey)
+            let onPhone: String
+            switch newValue {
+            case .auto: onPhone = QwenPrompt.defaultEffort
+            case .off: onPhone = "off"
+            case .low: onPhone = "low"
+            case .medium: onPhone = "high"
+            case .high: onPhone = "xhigh"
+            }
+            saved.set(onPhone, forKey: QwenPrompt.effortKey)
         }
     }
 }

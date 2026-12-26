@@ -10,8 +10,14 @@ import HubKit
 /// A page of Settings by its name.
 struct SettingPageView: View {
     let page: SettingEntry.Page
+    @Environment(\.roomForSources) private var beside
 
     var body: some View {
+        // with the list beside it, the list is the way back
+        content.navigationBarBackButtonHidden(beside && SettingsSide.shows(on: [.settings, .setting(page)]))
+    }
+
+    @ViewBuilder private var content: some View {
         switch page {
         case .models: ModelsPage()
         case .spending: SpendingView()
@@ -68,7 +74,7 @@ struct ModelsPage: View {
             .id("account.edit")
         }
         .animation(Theme.Motion.pane, value: providers.localModels.map(\.key))
-        .task { await providers.refreshLocalModels() }
+        .task { await providers.refreshLocalModels(); await PCLink.shared.refresh() }
         .onChange(of: downloads.activeDownload?.status) { _, now in if now == .complete { Task { await providers.refreshLocalModels() } } }
         .sheet(item: $sheet, onDismiss: { Task { await providers.refreshLocalModels() } }) { s in
             SettingsSheet {
@@ -215,8 +221,7 @@ private struct KindTile: View {
         let shape = RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous)
         Menu {
             ForEach(mine) { t in
-                Toggle(t.title.components(separatedBy: ": ").last.map { $0.prefix(1).uppercased() + $0.dropFirst() } ?? t.title,
-                       isOn: Binding(get: { tools.isEnabled(t.id) }, set: { desk.set("tool.\(t.id)", $0) }))
+                Toggle(Self.short(t.title), isOn: Binding(get: { tools.isEnabled(t.id) }, set: { desk.set("tool.\(t.id)", $0) }))
             }
             .menuActionDismissBehavior(.disabled)
         } label: {
@@ -243,10 +248,17 @@ private struct KindTile: View {
             Feel.tick()
             withAnimation(Theme.Motion.pop) { for t in mine { desk.set("tool.\(t.id)", on == 0) } }
         }
-        .buttonStyle(.press)
+        .menuStyle(.button).buttonStyle(.press)
         .modifier(HoldsTools(ids: kind.tools))
         .accessibilityLabel(kind.name)
         .accessibilityValue(on == 0 ? "Off" : on == mine.count ? "On" : "\(on) of \(mine.count) on")
+    }
+
+    /// "Browser: open a page" under Browser is "Open a page".
+    private static func short(_ title: String) -> String {
+        guard let r = title.range(of: ": ") else { return title }
+        let rest = title[r.upperBound...]
+        return rest.prefix(1).uppercased() + String(rest.dropFirst())
     }
 }
 

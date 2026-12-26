@@ -44,6 +44,8 @@ final class ToolRegistry {
 
     var builtinEntries: [Entry] { entries.filter { $0.group == nil } }
 
+    func entry(_ name: String) -> Entry? { entries.first { $0.id == name } }
+
     func isEnabled(_ name: String) -> Bool { !disabled.contains(name) }
 
     func setEnabled(_ name: String, _ on: Bool) {

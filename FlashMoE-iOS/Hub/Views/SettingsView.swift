@@ -71,7 +71,7 @@ struct SettingsList: View {
         VStack(alignment: .leading, spacing: Theme.Space.xxl) {
             SearchField(text: $desk.query, prompt: "Search settings", focus: $searching)
             if looksFor {
-                Found().transition(.opacity)
+                FoundSettings().transition(.opacity)
             } else {
                 Group { models; answers; abilities; app; developer }.transition(.opacity)
             }
@@ -147,7 +147,7 @@ struct SettingsList: View {
             SegRow(id: "look.scheme", beside: 210, all: [(.system, "Auto"), (.light, "Light"), (.dark, "Dark")], picked: look.scheme) { look.scheme = $0 }
             VStack(alignment: .leading, spacing: Theme.Space.m) {
                 Text(SettingsDesk.name("look.colour")).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text)
-                GlowSwatches().slidesItself().padding(.horizontal, -Theme.Space.s)
+                GlowSwatches().padding(.horizontal, -Theme.Space.s)
             }
             .padding(.horizontal, RowSpace.side).padding(.vertical, Theme.Space.l)
             .setting("look.colour")
@@ -187,7 +187,7 @@ struct SettingsList: View {
 }
 
 /// What the search found. A switch is flipped right here; a name leads to where it is.
-private struct Found: View {
+private struct FoundSettings: View {
     private let desk = SettingsDesk.shared
 
     var body: some View {
