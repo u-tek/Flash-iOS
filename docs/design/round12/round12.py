@@ -7,7 +7,7 @@ rd=lambda f:open(T+f).read()
 FONT=''.join("@font-face{font-family:'Inter 12';font-weight:%d;src:url(data:font/woff;base64,%s) format('woff')}"%(w,base64.b64encode(open(T+'inter-%d.woff'%w,'rb').read()).decode()) for w in (400,500,600))
 def mini(n):
     b=io.BytesIO(); Image.open(P+n+'.jpg').convert('RGB').resize((14,14)).save(b,'JPEG',quality=50); return 'data:image/jpeg;base64,'+base64.b64encode(b.getvalue()).decode()
-PICS='dawn lake dunes night edit-dawn edit-night edit-plain face-mara-1 face-mara-city face-theo-1 face-june-1'.split()
+PICS='dawn lake dunes night edit-dawn edit-night edit-plain face-mara-1 face-mara-city face-theo-1 face-june-1 face-mara-2 face-mara-new1 face-mara-new2 face-mara-new3 face-mara-red face-theo-2 face-theo-3 face-june-2'.split()
 IDX=[dict(id=a['id'],n=a['name'],p=a['page'],c=[a['control'].split(':')[0]],w=a['words'],on=a['control'].endswith(':on')) for a in ALL]
 FILL=re.search(r'filler: Set<String> = \[(.*?)\]',open(R+'/../wt/design/FlashMoE-iOS/HubKit/Sources/HubKit/SettingsIndex.swift').read(),re.S).group(1)
 FILL=re.findall(r'"(\w+)"',FILL)
@@ -16,14 +16,14 @@ bat='<span style="width:25px;height:12px;border-radius:4px;box-shadow:inset 0 0 
 col='<div style="position:absolute;%s;width:84px;display:flex;flex-direction:column;align-items:center;gap:10px"><b style="font-weight:600;font-size:16px">9:41</b><span style="width:38px;height:38px;border-radius:50%%;display:flex;align-items:center;justify-content:center;box-shadow:inset 0 0 0 3px #34C46B">'+wifi%(19,19)+'</span></div>'
 KIND={'slab':('App12',390,844,'Phone',334,'<span style="position:absolute;left:50px;top:18px;font-size:16px">9:41</span><span style="position:absolute;left:133px;top:11px;width:124px;height:36px;border-radius:18px;background:#000"></span><span style="position:absolute;right:34px;top:20px;display:flex;gap:7px;align-items:center">'+wifi%(17,17)+bat+'</span>'),
  'cover':('App12p',466,678,'Duo cover',374,col%'right:-1px;top:78px'),'open':('App12o',951,669,'Duo unfolded',0,col%'right:0;top:22px')}
-ENG=rd('app12a.js')+rd('app12b.js')+rd('app12c.js')+rd('app12d.js')
-CSS=rd('app12.css')
+ENG=''.join(rd('app12%s.js'%c) for c in 'abefghcd')
+CSS=rd('app12.css')+rd('app12x.css')
 def board(k,th='dark',start=None,name=None):
     n,w,h,t,pw,st=KIND[k]
     data=json.dumps(dict(W=w,H=h,th=th,pw=pw,status=st,index=IDX,pages=dict(PAGES),filler=FILL,mini={p:mini(p) for p in PICS},lens={'create':True,'talk':False},**({'start':start} if start else {})),ensure_ascii=False,separators=(',',':'))
     js=ENG+'\nconst GIVEN12 = '+data+';\n'+'''
 class Component extends DCLogic {
-  constructor(p) { super(p); this.host = (el) => { if (el === this.el) return; if (this.api) { this.api.off(); this.api = null; } this.el = el; if (el) { el.textContent = ''; const r = document.createElement('div'); r.className = 'app k-%s'; r.style.cssText = 'width:%dpx;height:%dpx;border-radius:0;--pw:%dpx'; el.append(r); this.api = app12(r, '%s', { ...DATA12, ...JSON.parse(JSON.stringify(GIVEN12)) }); if (typeof window !== 'undefined') window.app12api = this.api; } }; }
+  constructor(p) { super(p); this.host = (el) => { if (el === this.el) return; if (this.api) { this.api.off(); this.api = null; } this.el = el; if (el) { el.textContent = ''; const r = document.createElement('div'); r.className = 'app k-%s'; r.style.cssText = 'width:%dpx;height:%dpx;border-radius:0;--pw:%dpx'; el.append(r); this.api = app12(r, '%s', JSON.parse(JSON.stringify({ ...DATA12, ...GIVEN12 }))); if (typeof window !== 'undefined') window.app12api = this.api; } }; }
   componentWillUnmount() { if (this.api) this.api.off(); this.api = null; }
   renderVals() { return { host: this.host }; }
 }'''%(k,w,h,pw,k)

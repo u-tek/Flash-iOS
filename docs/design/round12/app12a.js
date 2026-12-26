@@ -55,7 +55,8 @@ function app12(root, K, D) {
 
   // ---- what's in it
   const S = { place: 'home', stack: [], mode: 0, foc: false, tray: false, att: null, look: 0, q: '', find: '', folds: {}, side: true, setpage: 'models', who: 'mara', filt: 0, liv: null, tick: 0 };
-  const PIC = (n) => `<img alt="" src="./${n}.jpg" style="background:url(${D.mini[n] || ''}) center/cover" draggable="false">`;
+  const UP = { 'edit-cut': { s: 'edit-cut', png: 1 } }, baseOf = (n) => (UP[n] ? UP[n].s : n), srcOf = (n) => `./${baseOf(n)}.${baseOf(n) === 'edit-cut' ? 'png' : 'jpg'}`;
+  const PIC = (n) => { const u = UP[n]; return `<img alt="" src="${srcOf(n)}" style="background:url(${D.mini[baseOf(n)] || ''}) center/cover${u && u.z ? `;scale:${u.z};transform-origin:${u.o}` : ''}" draggable="false">`; };
   const MODES = [['Search', 'search'], ['Chat', 'chat'], ['Research', 'doc'], ['Picture', 'brush']];
   const MODELS = [['Qwen4 35B', 'phone', '11 tok/s', 'ok'], ['Studio PC', 'term', '64 tok/s', 'ok'], ['Claude Sonnet 5.6', 'cloud', '1.4¢', 'wk'], ['Apple Intelligence', 'phone', '30 tok/s', 'ok']];
   const C = D.chats, by = (id) => C.find((c) => c.id === id);
@@ -93,12 +94,12 @@ function app12(root, K, D) {
   const newbtn = `<button class="rnd glass pr" data-a="new" aria-label="New chat">${ico('edit', 20)}</button>`;
   function fill(id) {
     const n = node(id), v = V(id), o = $('.sc', n), y = o ? o.scrollTop : 0; n.classList.toggle('det', !!v.det);
-    n.innerHTML = (v.hd == null ? '' : v.hd) + `<div class="sc" ${v.pull ? 'data-pull' : ''}>${v.body}</div>` + (v.top || '');
-    const s = $('.sc', n); s.scrollTop = v.end ? 1e6 : y; const b = $('.hd .m b.wait', n); const hh = $('.h1', s); if (b) s.addEventListener('scroll', () => { const y1 = s.scrollTop; b.classList.toggle('wait', y1 < 34); n.classList.toggle('stuck', y1 > 34); if (hh) hh.style.opacity = clamp(1 - y1 / 40, 0, 1); }, { passive: true });
+    n.innerHTML = (v.hd == null ? '' : v.hd) + `${v.raw != null ? v.raw : `<div class="sc" ${v.pull ? 'data-pull' : ''}>${v.body}</div>`}` + (v.top || '');
+    const s = $('.sc', n); if (!s) { if (v.on) v.on(n); return n; } s.scrollTop = v.end ? 1e6 : y; n._end = !!v.end && n.hidden; const b = $('.hd .m b.wait', n); const hh = $('.h1', s); if (b) s.addEventListener('scroll', () => { const y1 = s.scrollTop; b.classList.toggle('wait', y1 < 34); n.classList.toggle('stuck', y1 > 34); if (hh) hh.style.opacity = clamp(1 - y1 / 40, 0, 1); }, { passive: true });
     if (v.on) v.on(n); return n;
   }
-  const pw = () => (open ? W - SW.t : W);
-  const show = (n, z) => { n.hidden = false; n.style.zIndex = z || 1; n.style.transform = ''; n.style.opacity = ''; n.style.clipPath = ''; n.getAnimations().forEach((a) => a.cancel()); };
+  const pw = () => (open ? W - SW.t - DK.t : W);
+  const show = (n, z) => { n.hidden = false; if (n._end) { n._end = false; const s = $('.sc', n); if (s) s.scrollTop = 1e6; } n.style.zIndex = z || 1; n.style.transform = ''; n.style.opacity = ''; n.style.clipPath = ''; n.getAnimations().forEach((a) => a.cancel()); };
   const hide = (n) => { n.hidden = true; n.style.transform = ''; n.style.clipPath = ''; };
     function go(id, o) {
     o = o || {}; closeOver(); blur(); const was = cur(), a = node(was); if (was === id && !o.force) { if (!open) PX.to(0, SP.page); return; }
@@ -109,11 +110,11 @@ function app12(root, K, D) {
     else { anim(b, [{ opacity: 0, transform: 'translateY(22px) scale(.985)' }, { opacity: 1, transform: 'none' }], SP.page, { fill: 'none' }); after(340, () => { if (a !== b && node(cur()) !== a) hide(a); }); }
     changed();
   }
-  function changed() { askFor(); if (open) { sideFor(); railAt(); } else list(); restLight(); if (S.run) runLight(); }
+  function changed() { askFor(); if (open) { EXT.changed.forEach((f) => f()); sideFor(); railAt(); } else list(); restLight(); if (S.run) runLight(); }
   // a page slides in from the right, or grows out of what was tapped
   function push(id, src) {
     closeOver(); blur(); const under = node(cur()); if (node(id)._l) node(id)._l.end(); const n = fill(id), l = { id, src, zoom: !!src }; n._l = l; l.end = () => { live.delete(l.sv); hide(n); n._l = null; under.style.transform = ''; under.style.opacity = ''; if (l.src) l.src.style.visibility = ''; }; S.stack.push(l); show(n, 12 + S.stack.length);
-    if (src) { l.r = rel(src); l.gh = mk('ghost', '', n); l.gh.style.cssText = 'position:absolute;left:0;top:0;width:100%;pointer-events:none;overflow:hidden;z-index:40;border-radius:0'; const im = $('img', src); if (im) { const c = im.cloneNode(); c.style.cssText = `width:${pw()}px;height:${pw() * l.r.h / l.r.w}px`; l.gh.append(c); } else l.gh.style.background = 'var(--sf)'; src.style.visibility = 'hidden'; }
+    if (src) { l.r = rel(src); l.gh = mk('ghost', '', n); l.gh.style.cssText = 'position:absolute;left:0;top:0;width:100%;pointer-events:none;overflow:hidden;z-index:40;border-radius:0'; const im = $('img', src); if (src.matches('.win,.mp')) l.gh.style.background = 'none'; else if (im) { const c = im.cloneNode(); c.style.cssText = `width:${pw()}px;height:${pw() * l.r.h / l.r.w}px`; l.gh.append(c); } else l.gh.style.background = 'var(--sf)'; src.style.visibility = 'hidden'; }
     l.x = 0; l.y = 0; l.sv = new Sv(0, (p) => layer(l, n, under, p), .001); l.sv.fn(0); l.sv.to(1, src ? spr(.44, .84) : SP.page, null, () => { if (l.gh) l.gh.style.opacity = 0; });
     askFor(); restLight();
   }
@@ -141,14 +142,14 @@ function app12(root, K, D) {
   let sideWas = '';
   function sideFor(force) {
     const id = sideId(); if (id && (id !== sideWas || force)) { const y = sideWas === id ? $('.plist', side).scrollTop : 0; side.innerHTML = SIDE[id](); $('.plist', side).scrollTop = y; if (id !== sideWas) anim($('.plist', side), [{ opacity: 0, transform: 'translateX(-18px)' }, { opacity: 1, transform: 'none' }], SP.page, { fill: 'none' }); sideWas = id; }
-    else if (id === 'chats') list(); SW.to(id && S.side ? 340 : 0, SP.page); setSide(SW.v);
+    else if (id === 'chats') list(); SW.to(id && S.side && !S.docked && !S.wide ? 340 : 0, SP.page); setSide(SW.v);
   }
   const box = () => (open ? (sideWas === 'chats' ? $('.clist', side) : null) : $('.clist', panel));
   function list(move) { const b = box(); if (!b) return; const f = () => { b.innerHTML = rows(); }; if (move) flip(b, f); else f(); if (!open) { const g = $('.gr6', panel); if (g) g.outerHTML = tiles6(); } $$('.hd .l[data-a="panel:1"] .dot').forEach((d) => { d.hidden = !waiting(); }); }
 
   // ---- a chat's row
   const ring = (c) => { const p = c.st === 'work' && c.p != null; if (!p && c.st !== 'busy') return ''; const len = 158; return `<svg class="rg" viewBox="0 0 50 50"><rect class="z" x="2" y="2" width="46" height="46" rx="15"/><rect class="a" x="2" y="2" width="46" height="46" rx="15" pathLength="158" stroke-dasharray="${p ? len : '40 118'}" stroke-dashoffset="${p ? len * (1 - c.p) : 0}"/></svg>`; };
-  const tile = (c) => `<span class="tile${c.st === 'busy' ? ' busy' : ''}">${c.pic ? PIC(c.pic) : ico(c.ic, 21)}${ring(c)}${c.st === 'new' || c.st === 'ask' ? `<i class="bd" style="--c:var(--${c.st === 'new' ? 'ok' : 'am'})"></i>` : ''}</span>`;
+  const tile = (c) => `<span class="tile${c.st === 'busy' ? ' busy' : ''}">${c.pic ? PIC(c.pic) : c.site ? `<span class="sth0" style="background:${TH[siteP(c.site).th][0]}">${wpic(siteP(c.site).pic || 'loaf')}</span>` : ico(c.ic, 21)}${ring(c)}${c.st === 'new' || c.st === 'ask' ? `<i class="bd" style="--c:var(--${c.st === 'new' ? 'ok' : 'am'})"></i>` : ''}</span>`;
   const crow = (c, o) => `<div class="row" data-k="c-${c.id}" data-row="${c.id}"><div class="acts l"><button class="pill" data-a="pin:${c.id}">${c.pin ? 'Unpin' : 'Pin'}</button></div><div class="acts r"><button class="pill q" data-a="del:${c.id}">Delete</button><button class="pill" data-a="arch:${c.id}">${c.g === 'arch' || c.g === 'later' ? 'Put back' : 'Archive'}</button></div><div class="rb"><button class="rl pr ${c.st || ''}${S.place === 'chat:' + c.id ? ' cur' : ''}" data-a="chat:${c.id}" data-hold="${c.id}">${tile(c)}<span class="tx"><b class="ell">${esc(c.t)}</b><i class="ell num">${o && o.mark ? o.mark : esc(c.line)}</i></span><span class="mt num">${c.at}</span></button>${c.st === 'ask' ? `<div class="inl"><button class="pill pr" data-a="approve:${c.id}">Send</button><button class="pill q pr" data-a="deny:${c.id}">Not now</button></div>` : ''}</div></div>`;
   const grp = (c) => (c.g === 'later' || c.g === 'arch' ? c.g : c.st ? 'now' : c.pin ? 'pin' : c.proj ? 'proj' : c.g);
   const foldg = (g, n, l, tl) => `<div data-k="g-${g}" data-fold="${g}" class="${S.folds[g] ? 'open' : ''}" ${tl ? '' : 'style="margin-top:14px"'}>${tl ? `<button class="rl pr" data-a="fold" style="margin:0 -10px;width:calc(100% + 20px)"><span class="tile">${ico('folder', 21)}</span><span class="tx"><b class="ell">${n}</b><i class="num">${l.length}</i></span><span class="chv">${ico('right', 15, 2.2)}</span></button>` : `<button class="sr" data-a="fold"><span class="ell b6">${n}</span><span class="v num">${l.length}</span><span class="chv">${ico('right', 15, 2.2)}</span></button>`}<div class="fold"><div>${l.map((c) => crow(c)).join('')}</div></div></div>`;
