@@ -1,5 +1,5 @@
 /*
- * Resume.swift — the one line under Home's greeting that picks up where you left off: last
+ * Resume.swift — the one row under Home's greeting that picks up where you left off: last
  * night's report, work that's under way or planned, or the chat you were just in.
  */
 
@@ -17,6 +17,9 @@ enum Resume {
         var opens: Target
         /// the night job it points at, to mark as seen
         var job: UUID?
+        /// how far it is, 0...1, for work that's going on
+        var progress: Double?
+        var symbol = "moon"
     }
 
     static func line(_ store: ConversationStore, now: Date = Date()) -> Line? {
@@ -34,11 +37,11 @@ enum Resume {
             }
         }
         if t.isRunning {
-            return Line(text: "Working: \(name(t.jobs.first { $0.id == t.current }))", note: "\(Int(t.progress * 100))%", opens: .tonight)
+            return Line(text: "Working: \(name(t.jobs.first { $0.id == t.current }))", note: "\(Int(t.progress * 100))%", opens: .tonight, progress: t.progress)
         }
         if let r = center.run {
-            if center.isRunning { return Line(text: "Researching: \(r.job.question)", note: "\(Int(r.progress * 100))%", opens: .chat(r.chat)) }
-            return Line(text: "Carry on: \(r.job.question)", note: "\(Int(r.progress * 100))%", opens: .research)
+            if center.isRunning { return Line(text: r.job.question, note: "Researching, \(Int(r.progress * 100))%", opens: .chat(r.chat), progress: r.progress, symbol: "books.vertical") }
+            return Line(text: r.job.question, note: "Research, \(Int(r.progress * 100))% done", opens: .research, symbol: "books.vertical")
         }
         if let j = t.planned.first {
             let more = t.planned.count - 1
@@ -47,7 +50,7 @@ enum Resume {
         // the chat they were in, for the rest of the day
         if let c = store.conversations.filter({ !$0.messages.isEmpty && !$0.isAway }).max(by: { $0.updatedAt < $1.updatedAt }),
            now.timeIntervalSince(c.updatedAt) < 12 * 3600 {
-            return Line(text: c.title, note: Inbox.when(c.updatedAt), opens: .chat(c.id))
+            return Line(text: c.title, note: Inbox.when(c.updatedAt), opens: .chat(c.id), symbol: Inbox.symbol(for: c.title))
         }
         return nil
     }

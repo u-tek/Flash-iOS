@@ -79,12 +79,6 @@ struct CompanionTalkView: View {
         .sheet(item: $asking) { a in
             if let companion { PhotoAskSheet(id: id, companion: companion, said: a.said, back: { ask.text = $0 }, send: sendAsk) }
         }
-        .alert("Allow this action?", isPresented: Binding(get: { runner.approvalRequest != nil && isActive }, set: { if !$0 { runner.answerApproval(false) } })) {
-            Button("Allow") { runner.answerApproval(true) }
-            Button("Deny", role: .cancel) { runner.answerApproval(false) }
-        } message: {
-            if let c = runner.approvalRequest { Text("\(c.name)\n\(c.argumentsJSON)") }
-        }
         .task { await providers.refreshLocalModels() }
         .onAppear {
             chat = CompanionStore.shared.chat(with: id)
@@ -170,6 +164,7 @@ struct CompanionTalkView: View {
             a.modes = [.chat]; a.mode = .chat
             a.placeholder = "Message \(companion?.name ?? "")"
             a.photosOnly = true
+            a.chat = chat
             a.queues = true
             a.voiceSymbol = "phone.fill"
             a.actions = {

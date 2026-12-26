@@ -101,6 +101,13 @@ final class AppRouter {
         DispatchQueue.main.async { panel.close() }   // once the new page is there
     }
 
+    /// Other pages in this one's place, at once: whoever asks brings them in (ChatWalk).
+    func swap(to pages: [AppPage]) {
+        var t = Transaction()
+        t.disablesAnimations = true
+        withTransaction(t) { path = pages }
+    }
+
     /// Your chats: the panel on a phone, down the left of the unfolded Duo.
     func chats(search: Bool = false) {
         if PanelState.shared.isHere { PanelState.shared.open(search: search); return }

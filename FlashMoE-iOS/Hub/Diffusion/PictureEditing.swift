@@ -337,6 +337,16 @@ final class PictureSessions {
 
     func session(_ id: UUID) -> PictureSession? { all.first { $0.id == id } }
 
+    /// The one that was changed last, as long as what it shows hasn't been kept.
+    var unfinished: (session: PictureSession, changed: Date)? {
+        all.filter { $0.versions.count > 1 && !$0.kept.contains($0.shown) && !$0.isBusy }
+            .compactMap { s in Self.changed(s).map { (s, $0) } }
+            .max { $0.1 < $1.1 }
+    }
+    private static func changed(_ s: PictureSession) -> Date? {
+        (try? file(s.id).resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+    }
+
     /// The one this picture belongs to, showing it; or a new one.
     func open(_ a: Attachment) -> PictureSession {
         if let s = all.first(where: { $0.versions.contains { $0.id == a.id } }) {

@@ -70,7 +70,7 @@ struct HubChatView: View {
             if msgs.isEmpty, widget != nil || conversation?.waiting.isEmpty == false {
                 Color.clear
             } else if msgs.isEmpty {
-                EmptyChatView(onSuggestion: { ask.text = $0; stage.putCursorIn() })
+                EmptyChatView()
             } else {
                 TurnsScroll(turns: ChatTurn.split(msgs), running: isActive, question: { msgs[$0.range.lowerBound].text },
                             onCurrent: { reading = $0 }) { turn in
@@ -131,13 +131,6 @@ struct HubChatView: View {
         .sheet(isPresented: $showSystemPrompt) { SystemPromptSheet(conversationId: conversationId) }
         .fullScreenCover(isPresented: $voiceMode) { VoiceModeView(conversationId: conversationId) }
         .linkSheet($opened)
-        .alert("Allow this action?", isPresented: Binding(get: { runner.approvalRequest != nil && isActive },
-                                                          set: { if !$0 { runner.answerApproval(false) } })) {
-            Button("Allow") { runner.answerApproval(true) }
-            Button("Deny", role: .cancel) { runner.answerApproval(false) }
-        } message: {
-            if let c = runner.approvalRequest { Text("\(c.name)\n\(c.argumentsJSON)") }
-        }
         .task { await providers.refreshLocalModels() }
         .onAppear {
             fillAskBox()
@@ -156,7 +149,7 @@ struct HubChatView: View {
             a.modes = widget == nil ? [.chat, .research, .image] : [.chat]
             a.placeholder = widget != nil ? "Change anything" : (conversation?.messages.isEmpty ?? true) ? nil : "Ask a follow-up"
             a.attachments += router.takeAttachments(for: conversationId)
-            a.actionsTitle = widget == nil ? "This chat" : "This widget"
+            a.chat = conversationId
             a.actions = { widget == nil ? chatActions : widgetActions }
             a.light = { light }
             a.isRunning = { isActive }
@@ -305,7 +298,7 @@ struct HubChatView: View {
         if mode == .research { ask.mode = .chat }
     }
 
-    /// "This widget" in the + menu.
+    /// What can be done with the widget, in the tray.
     private var widgetActions: [ComposerAction] {
         [ComposerAction(title: ModelTitle.short(modelLabel), symbol: "cpu", kind: .button({ showModelPicker = true })),
          ComposerAction(title: "Delete widget", symbol: "trash", kind: .button({
@@ -315,7 +308,7 @@ struct HubChatView: View {
          }))]
     }
 
-    /// "This chat" in the + menu.
+    /// What can be done with the chat, in the tray.
     private var chatActions: [ComposerAction] {
         var out: [ComposerAction] = [
             ComposerAction(title: "Tools", symbol: "wrench.and.screwdriver",
@@ -366,32 +359,16 @@ private struct ChatTurn: Identifiable {
     }
 }
 
-/// A chat with nothing in it yet: the greeting and a few fresh suggestions, gathered above
-/// the ask box like on Home.
+/// A chat with nothing in it yet: the greeting, just above the ask box like on Home.
 private struct EmptyChatView: View {
-    let onSuggestion: (String) -> Void
-    @State private var suggestions = HomeSuggestions.shared
-
     var body: some View {
-        ViewThatFits(in: .vertical) {
-            ForEach([3, 1, 0], id: \.self) { n in
-                VStack(alignment: .leading, spacing: Theme.Space.l) {
-                    Spacer(minLength: 0)
-                    Text("What’s on your mind?").font(Theme.Typography.display()).tracking(-1)
-                        .foregroundStyle(Theme.Palette.text)
-                        .lineLimit(1).minimumScaleFactor(0.6)
-                    VStack(spacing: 0) {
-                        ForEach(suggestions.items.prefix(n), id: \.text) { item in
-                            SuggestionRow(text: item.text) { onSuggestion(item.text) }
-                        }
-                    }
-                }
-                .padding(.horizontal, Theme.Space.page)
-                .frame(maxWidth: 680, alignment: .leading)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-        .roomForAskBox()
+        Text(NextThings.greeting()).font(Theme.Typography.statement(33)).tracking(-0.9)
+            .foregroundStyle(Theme.Palette.text)
+            .lineLimit(1).minimumScaleFactor(0.6)
+            .padding(.horizontal, Theme.Space.page).padding(.bottom, Theme.Space.l)
+            .frame(maxWidth: 680, alignment: .leading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+            .roomForAskBox()
     }
 }
 

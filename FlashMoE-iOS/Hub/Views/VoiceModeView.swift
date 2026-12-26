@@ -428,6 +428,8 @@ struct VoiceModeView: View {
         return store.conversation(conversationId)?.model ?? providers.resolvedDefault()
     }
     private var takesImages: Bool { providers.takesImages(model) }
+    /// Something this chat wants to do, and has to ask first.
+    private var asking: ToolCall? { runner.activeConversation == conversationId ? runner.approvalRequest : nil }
     private var level: Double { Double(min(1, max(0, session?.level ?? 0))) }
 
     private var light: LightState {
@@ -476,6 +478,12 @@ struct VoiceModeView: View {
                     .padding(.horizontal, Theme.Space.page)
                     .padding(.bottom, Theme.Space.xl)
                     .allowsHitTesting(false)
+                if let call = asking {
+                    ApprovalCard(call: call, runner: runner)
+                        .padding(.horizontal, Theme.Space.askBox)
+                        .padding(.bottom, Theme.Space.m)
+                        .transition(.scale(scale: 0.92, anchor: .bottom).combined(with: .opacity))
+                }
                 bar
                     .padding(.horizontal, Theme.Space.askBox)
                     .padding(.bottom, gap < 20 ? Theme.Space.m : Theme.Space.xs)
@@ -486,6 +494,7 @@ struct VoiceModeView: View {
         }
         .animation(Theme.Motion.pane, value: phase)
         .animation(Theme.Motion.pane, value: cameraOn)
+        .animation(Theme.Motion.pop, value: asking?.id)
         .onChange(of: level) { old, _ in trailing = old * 0.85 }
         .sheet(isPresented: $picking) {
             ModelPickerView(selection: Binding(
@@ -494,13 +503,6 @@ struct VoiceModeView: View {
         }
         .onChange(of: picking) { _, on in session?.hold(on) }
         .onChange(of: takesImages) { _, can in if !can { session?.cameraOff() } }
-        .alert("Allow this action?", isPresented: Binding(get: { runner.approvalRequest != nil && runner.activeConversation == conversationId },
-                                                          set: { if !$0 { runner.answerApproval(false) } })) {
-            Button("Allow") { runner.answerApproval(true) }
-            Button("Deny", role: .cancel) { runner.answerApproval(false) }
-        } message: {
-            if let c = runner.approvalRequest { Text("\(c.name)\n\(c.argumentsJSON)") }
-        }
         .task {
             let chat = conversationId, chats = store, accounts = providers
             let s = VoiceSession(runner: runner, store: store, convId: chat, takesImages: {

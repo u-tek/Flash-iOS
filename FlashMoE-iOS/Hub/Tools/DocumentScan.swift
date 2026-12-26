@@ -1,7 +1,7 @@
 /*
  * DocumentScan.swift — paper to text: the system's document camera, text recognition on
  * the phone, and a PDF of the pages in the workspace. Opened by the scan_document tool
- * and by Scan in the + menu.
+ * and by Scan in the ask box's tray.
  *
  * Pages are worked through one at a time (a page is a 12-megapixel picture, and a model
  * may be filling the memory). The PDF has the recognized words behind the pictures, so
@@ -225,7 +225,7 @@ struct ScanDocumentTool: AgentTool {
 }
 
 extension Attachment {
-    /// A scan from the + menu: the PDF, with its text ready for models that can't open one.
+    /// A scan from the tray: the PDF, with its text ready for models that can't open one.
     static func scan(_ doc: ScannedDocument) -> Attachment? {
         guard let a = AttachmentStore.save(doc.data, mimeType: "application/pdf", displayName: doc.file.lastPathComponent) else { return nil }
         let text = ScanText.joined(doc.pages, limit: 300_000)

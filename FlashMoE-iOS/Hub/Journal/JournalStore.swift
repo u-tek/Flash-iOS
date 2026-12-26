@@ -75,6 +75,9 @@ final class JournalStore {
     private static let draftFile = folder.appendingPathComponent("draft.json")
     @ObservationIgnored private var saving: Task<Void, Never>?
 
+    /// Something's written, without reading it.
+    static var isKept: Bool { FileManager.default.fileExists(atPath: aboutFile.path) || FileManager.default.fileExists(atPath: draftFile.path) }
+
     private init() { open() }
 
     // MARK: reading and writing the files

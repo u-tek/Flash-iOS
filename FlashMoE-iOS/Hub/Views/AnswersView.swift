@@ -34,7 +34,7 @@ struct AnswerThreadView: View {
     private var ask: AskModel { stage.model(for: .answer(id)) }
     private var isRunning: Bool { session.turns.last.map { $0.phase != .done } ?? false }
 
-    /// "This answer" in the + menu.
+    /// What can be done with the answer, in the tray.
     private var answerActions: [ComposerAction] {
         var out: [ComposerAction] = []
         if !isRunning, let id = session.chat { out.append(ComposerAction(title: "Open as a chat", symbol: "bubble.left.and.bubble.right", kind: .button({ onOpenChat(id) }))) }
@@ -100,7 +100,6 @@ struct AnswerThreadView: View {
         ask.configure { a in
             a.modes = [.search, .chat, .research, .image]
             a.placeholder = "Ask a follow-up"
-            a.actionsTitle = "This answer"
             a.actions = { answerActions }
             a.light = { light }
             a.isRunning = { isRunning }

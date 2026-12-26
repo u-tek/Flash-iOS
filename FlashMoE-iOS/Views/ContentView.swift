@@ -141,10 +141,11 @@ struct ContentView: View {
         }
     }
 
-    /// The + menu dims the whole screen, not only the page it's on.
+    /// A tap beside the page closes the box's tray too.
     @ViewBuilder private var dim: some View {
         if stage.menuOpen {
-            Color.black.opacity(0.35).ignoresSafeArea()
+            Color.clear.ignoresSafeArea()
+                .contentShape(Rectangle())
                 .onTapGesture { stage.menuOpen = false }
                 .accessibilityHidden(true)
         }

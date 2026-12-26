@@ -177,7 +177,6 @@ struct ImageStudioView: View {
             a.mode = .image
             a.allowsAttachments = model?.canEdit == true
             a.photosOnly = true
-            a.actionsTitle = "This picture"
             a.actions = { pictureActions }
             a.light = {
                 let art = LocalDiffusion.shared
@@ -311,7 +310,7 @@ struct ImageStudioView: View {
         Button("Delete", systemImage: "trash", role: .destructive) { deleting = item.attachment }
     }
 
-    /// "This picture" in the + menu.
+    /// What can be done with the picture, in the tray.
     private var pictureActions: [ComposerAction] {
         let items = recent()
         guard let item = items.first(where: { $0.attachment.id == shown }) ?? items.first, !diffusion.isBusy else { return [] }

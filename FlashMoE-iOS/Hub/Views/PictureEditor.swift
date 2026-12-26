@@ -127,7 +127,6 @@ struct PictureEditorView: View {
             a.modes = [.image]
             a.mode = .image
             a.allowsAttachments = false
-            a.actionsTitle = "This version"
             a.placeholder = tool == .paint ? "What goes here?" : tool == nil && current.cutOut ? "What’s behind it?" : "Change anything"
             a.actions = { versionActions }
             a.light = {

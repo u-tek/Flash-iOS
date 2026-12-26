@@ -17,7 +17,7 @@ final class AskModel {
     var text = ""
     var attachments: [Attachment] = []
     var mode: AskMode = .search
-    /// the modes in the + menu; the first is the page's normal one
+    /// the modes in the box; the first is the page's normal one
     var modes: [AskMode] = [.search, .chat, .research, .image]
     var placeholder: String?
     var allowsAttachments = true
@@ -30,8 +30,8 @@ final class AskModel {
     /// The site that's open beside the chat.
     var site: UUID?
     var column: CGFloat = 0
-    /// "This chat", "This answer": the page's own actions in the + menu
-    var actionsTitle = "This chat"
+    /// The chat on the page: what it asks before doing something stands over the box.
+    var chat: UUID?
 
     /// a message can be sent while the page's reply is still being written: it waits
     var queues = false
@@ -81,7 +81,7 @@ final class AskStage {
     var focus: AnswerFocus = .web
     /// the room pages keep free at the bottom for the box
     var height: CGFloat = 84
-    /// the + menu is open
+    /// the tray of photos and files is open
     var menuOpen = false
     /// a few words over the box that go away by themselves ("Added to tonight")
     private(set) var toast: String?

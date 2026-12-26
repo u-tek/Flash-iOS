@@ -272,6 +272,7 @@ private struct PagePan: UIGestureRecognizerRepresentable {
     func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
         let pan = UIPanGestureRecognizer()
         pan.maximumNumberOfTouches = 1
+        pan.name = PagePanName.page
         pan.delegate = context.coordinator
         return pan
     }
@@ -298,7 +299,7 @@ private struct PagePan: UIGestureRecognizerRepresentable {
             let v = pan.velocity(in: nil), at = pan.location(in: nil)
             guard abs(v.x) > abs(v.y) * 1.2, begins(v.x > 0) else { return false }
             if PanelState.shared.isOpen { return true }
-            return !PanelState.shared.isKept(at) && !Self.isTaken(pan.view?.window?.hitTest(at, with: nil), right: v.x > 0)
+            return !PanelState.shared.isKept(at) && !ChatWalk.shared.takes(at, right: v.x > 0) && !Self.isTaken(pan.view?.window?.hitTest(at, with: nil), right: v.x > 0)
         }
 
         /// Something under the finger moves that way itself.

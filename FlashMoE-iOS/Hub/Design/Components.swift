@@ -544,7 +544,7 @@ struct CopyIcon: View {
     }
 }
 
-/// A round icon button (send, stop, mic, voice, the + menu label).
+/// A round icon button (send, stop, mic, voice, +).
 struct RoundIcon: View {
     let symbol: String
     var fill: Color = Theme.Palette.surface
@@ -564,7 +564,7 @@ struct RoundIcon: View {
         RoundIcon(symbol: symbol, fill: Theme.Palette.prominent, foreground: Theme.Palette.onProminent)
     }
 
-    /// A quiet icon with no fill (mic, the + menu).
+    /// A quiet icon with no fill (mic, +).
     static func plain(_ symbol: String, color: Color = Theme.Palette.textSecondary) -> RoundIcon {
         RoundIcon(symbol: symbol, fill: .clear, foreground: color, bold: false)
     }

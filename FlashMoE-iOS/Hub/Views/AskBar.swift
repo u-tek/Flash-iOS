@@ -1,24 +1,28 @@
 /*
- * AskBar.swift — the ask box, its + menu and the light behind it.
+ * AskBar.swift — the ask box and the light behind it.
  *
- * + | the question | microphone | one button (voice while it's empty, send once there's text,
- * stop while it runs). While you dictate, + becomes cancel and the microphone done. What's sent while it runs waits in rows over the question. There is one for the whole app, drawn over the pages: what it shows and does
- * comes from the page on top (AskStage). The + menu is a glass pane that opens out of the
- * button: the modes, where Search looks, attachments, the page's own actions and the
- * privacy shield. Colours, sizes and motion come from Theme, the light from AskLight.
+ * At rest it's one line: + | the question | microphone | one button (voice while it's empty, send
+ * once there's text, stop while it runs). With the cursor in it the words get a line of their own
+ * and the modes come out beside +. + opens the tray of photos and files in the box itself, and so
+ * does a swipe up; a swipe sideways goes to the chat before or after. While you dictate, + becomes
+ * cancel and the microphone done. What's sent while it runs waits in rows over the question.
+ * There is one for the whole app, drawn over the pages: what it shows and does comes from the page
+ * on top (AskStage). What it opens into is in AskPieces, the chats beside in ChatWalk. Colours,
+ * sizes and motion come from Theme, the light from AskLight.
  */
 
 import SwiftUI
-import PhotosUI
-import UniformTypeIdentifiers
+import UIKit
 import HubKit
 
 struct AskBar: View {
     /// how far the light runs past the trailing edge (under the unfolded Duo's rail)
     var lightBleed: CGFloat = 0
     @Environment(AppRouter.self) private var router
+    @Environment(ChatRunner.self) private var runner
     @Environment(\.scenePhase) private var scenePhase
     @State private var stage = AskStage.shared
+    @State private var walk = ChatWalk.shared
     @State private var look = Appearance.shared
     @State private var boxHeight: CGFloat = 54
     @State private var gap: CGFloat = 0
@@ -41,6 +45,9 @@ struct AskBar: View {
         return s == .rest && typing ? .typing(ask.text.count) : s
     }
 
+    /// Something the chat on this page wants to do, and has to ask first.
+    private var asking: ToolCall? { ask.chat != nil && ask.chat == runner.activeConversation ? runner.approvalRequest : nil }
+
     var body: some View {
         let ask = ask
         let _ = ask.version   // redraw when a page fills in its actions
@@ -51,16 +58,18 @@ struct AskBar: View {
                 let bottom = Self.gap(under: g.safeAreaInsets.bottom)
                 ZStack(alignment: .bottomLeading) {
                     if stage.menuOpen {
-                        Color.black.opacity(0.35).ignoresSafeArea()
+                        Color.clear.ignoresSafeArea()
                             .contentShape(Rectangle())
                             .onTapGesture { stage.menuOpen = false }
-                            .transition(.opacity)
                             .accessibilityHidden(true)
                     }
                     VStack(alignment: .leading, spacing: Theme.Space.m) {
-                        if stage.menuOpen {
-                            AskMenu(ask: ask, wide: g.size.width - ask.column >= Theme.Size.wide - 40)
-                                .transition(.scale(scale: 0.12, anchor: .bottomLeading).combined(with: .opacity))
+                        if let name = walk.name {
+                            Text(name).font(Theme.Typography.line.weight(.semibold)).foregroundStyle(Theme.Palette.text).lineLimit(1)
+                                .padding(.horizontal, Theme.Space.xl).frame(height: 40)
+                                .glassPane(20)
+                                .frame(maxWidth: .infinity)
+                                .opacity(walk.part)
                         }
                         if let t = stage.toast {
                             Text(t).font(Theme.Typography.line.weight(.semibold)).foregroundStyle(Theme.Palette.onProminent)
@@ -69,7 +78,12 @@ struct AskBar: View {
                                 .frame(maxWidth: .infinity)
                                 .transition(.opacity.combined(with: .offset(y: 10)))
                         }
+                        if let call = asking {
+                            ApprovalCard(call: call, runner: runner)
+                                .transition(.scale(scale: 0.92, anchor: .bottom).combined(with: .opacity))
+                        }
                         AskBox(ask: ask, typing: $typing, onStop: { stopped = true })
+                            .modifier(Walks(isOn: canWalk, lifts: !stage.menuOpen && !typing && !dictation.isOn(ask)))
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { boxHeight = $0 }
                             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { stage.boxFrame = $0 }
                             .opacity(stage.opening ? 0 : 1)
@@ -92,6 +106,7 @@ struct AskBar: View {
         .animation(Theme.Motion.page, value: ask.column)
         .animation(Theme.Motion.pane, value: stage.menuOpen)
         .animation(Theme.Motion.pane, value: stage.toast)
+        .animation(Theme.Motion.pop, value: asking?.id)
         .animation(Theme.Motion.quick, value: ask.attachments.count)
         .animation(Theme.Motion.quick, value: ask.waiting().map(\.id))
         .onChange(of: boxHeight + gap, initial: true) { _, h in stage.height = h + Theme.Space.m }
@@ -114,6 +129,13 @@ struct AskBar: View {
         }
         .onChange(of: ask.mode) { if page == lastPage { pours += 1 } }
         .onChange(of: page, initial: true) { _, p in lastPage = p }   // last: the ones above compare with the page before
+    }
+
+    /// Between Home and the chats, with nothing in the box that would be left behind.
+    private var canWalk: Bool {
+        guard router.path.count <= 1, ask.isEmpty, ask.mode == ask.baseMode, !typing, !stage.menuOpen, !dictation.isOn(ask) else { return false }
+        if case .chat? = page { return true }
+        return page == nil
     }
 
     /// The page fading out under the box, and the light.
@@ -167,19 +189,28 @@ private struct AskBox: View {
     /// the cursor was in the box when dictation started: it goes back there
     @State private var wasTyping = false
 
-    /// a mode picked from the + menu shows as a chip in the box
-    private var chip: AskMode? { ask.mode != ask.baseMode ? ask.mode : nil }
-    private var prompt: String { (chip == nil ? ask.placeholder : nil) ?? ask.mode.prompt ?? ask.placeholder ?? "Ask anything" }
+    /// The modes are out: while it's being written in, and as long as one was picked.
+    private var showsModes: Bool {
+        ask.modes.count > 1 && !dictation.isOn(ask) && (typing.wrappedValue || stage.menuOpen || !ask.isEmpty || ask.mode != ask.baseMode)
+    }
+    private var prompt: String {
+        if ask.mode == .search, stage.focus != .web { return "Search \(stage.focus.rawValue)" }
+        return (ask.mode == ask.baseMode ? ask.placeholder : nil) ?? ask.mode.prompt ?? ask.placeholder ?? "Ask anything"
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             let line = ask.waiting()
+            if stage.menuOpen { AskTray(ask: ask).transition(.offset(y: 20).combined(with: .opacity)) }
             if !line.isEmpty { waiting(line) }
             if !ask.attachments.isEmpty { attachments }
             let listening = dictation.isOn(ask)
             AskRow {
                 if listening { cancelButton } else { plusButton }
-                if let m = chip { modeChip(m).layoutValue(key: AskRow.Part.self, value: .chip) }
+                if showsModes {
+                    ModeLens(ask: ask).layoutValue(key: AskRow.Part.self, value: .modes)
+                        .transition(.scale(scale: 0.9, anchor: .leading).combined(with: .offset(x: -14)).combined(with: .opacity))
+                }
                 if listening { DictatedWords().layoutValue(key: AskRow.Part.self, value: .words) } else { words }
                 if listening { doneButton.layoutValue(key: AskRow.Part.self, value: .side) }
                 else if queuesNow { stopButton.layoutValue(key: AskRow.Part.self, value: .side) }
@@ -190,7 +221,9 @@ private struct AskBox: View {
             }
         }
         .padding(5)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.askBox, style: .continuous))
         .askGlass()
+        .animation(Theme.Motion.pane, value: showsModes)
         .animation(Theme.Motion.quick, value: ask.mode)
         .animation(Theme.Motion.quick, value: dictation.isOn(ask))
         .onAppear { if !ask.modes.contains(ask.mode) { ask.mode = ask.baseMode } }
@@ -229,7 +262,7 @@ private struct AskBox: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.press)
-        .accessibilityLabel(stage.menuOpen ? "Close menu" : "Modes and attachments")
+        .accessibilityLabel(stage.menuOpen ? "Close" : "Add photos and files")
     }
 
     /// A plain round button in the box.
@@ -279,26 +312,6 @@ private struct AskBox: View {
             await dictation.finish()
             if !ask.isEmpty, ask.canSend(), !ask.isRunning() || ask.queues { ask.onSend() }
         }
-    }
-
-    private func modeChip(_ m: AskMode) -> some View {
-        Button { ask.mode = ask.baseMode } label: {
-            HStack(spacing: Theme.Space.s) {
-                Text(m.name)
-                Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.Palette.textSecondary)
-            }
-            .font(Theme.Typography.line.weight(.medium))
-            .foregroundStyle(Theme.Palette.text)
-            .padding(.horizontal, Theme.Space.m + 2).frame(height: 34)
-            .background(Theme.Palette.selected, in: Capsule())
-            .frame(height: Theme.Size.iconButton)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.press)
-        .fixedSize()
-        .transition(.scale(scale: 0.6, anchor: .leading).combined(with: .opacity))
-        .accessibilityLabel("\(m.name) is on")
-        .accessibilityHint("Turns it off")
     }
 
     /// There's something to send while a reply is still being written.
@@ -412,8 +425,10 @@ private struct AskBox: View {
                             .offset(x: 4, y: -4)
                             .accessibilityLabel("Remove \(a.displayName)")
                         }
+                        .transition(.scale(scale: 0.5).combined(with: .opacity))
                 }
             }
+            .animation(Theme.Motion.pop, value: ask.attachments.map(\.id))
             .padding(.top, Theme.Space.s)
             .padding(.horizontal, Theme.Space.m)
         }
@@ -467,12 +482,12 @@ enum Cursor {
     }
 }
 
-/// The box's row: +, the mode's chip, the words, the buttons. When the words need a second
-/// line beside a chip they move to a row of their own above, the full width of the box.
+/// The box's row: +, the words, the buttons. When the modes are out the words move to a line of
+/// their own above, the full width of the box, and the modes get the room between the buttons.
 private struct AskRow: Layout {
     enum Part: LayoutValueKey {
         /// `side`: the button beside `go`
-        case plus, chip, words, side, go
+        case plus, modes, words, side, go
         static let defaultValue = Part.plus
     }
 
@@ -486,15 +501,19 @@ private struct AskRow: Layout {
     }
 
     private func places(_ width: CGFloat, _ views: Subviews) -> Places {
-        var side: CGFloat = 0, bar: CGFloat = 0
-        let sizes = views.map { $0[Part.self] == .words ? .zero : $0.sizeThatFits(.unspecified) }
-        for (v, s) in zip(views, sizes) where v[Part.self] != .words { side += s.width + gap; bar = max(bar, s.height) }
         guard let words = views.first(where: { $0[Part.self] == .words }) else { return Places() }
-        let beside = max(40, width - side)
-        var wordsSize = words.sizeThatFits(ProposedViewSize(width: beside, height: nil))
-        let stacked = views.contains { $0[Part.self] == .chip } && wordsSize.height > bar + 8
-        if stacked { wordsSize = words.sizeThatFits(ProposedViewSize(width: width - inset * 2, height: nil)) }
-        let height = stacked ? wordsSize.height + bar : max(bar, wordsSize.height)
+        var sizes = views.map { [.words, .modes].contains($0[Part.self]) ? .zero : $0.sizeThatFits(.unspecified) }
+        let around = zip(views, sizes).reduce(0) { $0 + ([.words, .modes].contains($1.0[Part.self]) ? 0 : $1.1.width + gap) }
+        let between = max(40, width - around)
+        var bar = sizes.map(\.height).max() ?? 0
+        let stacked = views.contains { $0[Part.self] == .modes }
+        if let i = views.firstIndex(where: { $0[Part.self] == .modes }) {
+            sizes[i] = views[i].sizeThatFits(ProposedViewSize(width: between, height: bar))
+            bar = max(bar, sizes[i].height)
+        }
+        let wordsWidth = stacked ? width - inset * 2 : between
+        let wordsHeight = words.sizeThatFits(ProposedViewSize(width: wordsWidth, height: nil)).height
+        let height = stacked ? wordsHeight + bar : max(bar, wordsHeight)
 
         var p = Places(size: CGSize(width: width, height: height))
         var x: CGFloat = 0
@@ -502,18 +521,14 @@ private struct AskRow: Layout {
         for (v, s) in zip(views, sizes) {
             switch v[Part.self] {
             case .words:
-                if stacked {
-                    p.frames.append(CGRect(x: inset, y: 0, width: width - inset * 2, height: wordsSize.height))
-                } else {
-                    p.frames.append(CGRect(x: x, y: height - wordsSize.height, width: beside, height: wordsSize.height))
-                    x += beside + gap
-                }
+                p.frames.append(stacked ? CGRect(x: inset, y: 0, width: wordsWidth, height: wordsHeight)
+                                        : CGRect(x: x, y: height - wordsHeight, width: wordsWidth, height: wordsHeight))
             case .go:
                 p.frames.append(CGRect(x: width - s.width, y: height - s.height, width: s.width, height: s.height))
             case .side:
                 p.frames.append(CGRect(x: width - goWidth - gap - s.width, y: height - s.height, width: s.width, height: s.height))
-            case .plus, .chip:
-                p.frames.append(CGRect(x: x, y: height - s.height, width: s.width, height: s.height))
+            case .plus, .modes:
+                p.frames.append(CGRect(x: x, y: height - (bar + s.height) / 2, width: s.width, height: s.height))
                 x += s.width + gap
             }
         }
@@ -531,190 +546,7 @@ private struct AskRow: Layout {
     }
 }
 
-// MARK: - the + menu
-
-/// The glass pane over the + button.
-private struct AskMenu: View {
-    @Bindable var ask: AskModel
-    let wide: Bool
-    @State private var stage = AskStage.shared
-    @AppStorage(PrivacyShieldSettings.enabledKey) private var shieldOn = false
-
-    private enum Page { case main, focus, actions }
-    @State private var page: Page = UIDemo.scene == "plus-chat" ? .actions : .main
-
-    @State private var photoItems: [PhotosPickerItem] = []
-    @State private var showPhotos = false
-    @State private var showFiles = false
-    @State private var showCamera = false
-    @State private var showRecorder = false
-
-    var body: some View {
-        ViewThatFits(in: .vertical) {
-            rows
-            ScrollView { rows }.scrollBounceBehavior(.basedOnSize)
-        }
-        .frame(width: wide ? 330 : 296)
-        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.pane, style: .continuous))
-        .glassPane()
-        .animation(Theme.Motion.pane, value: page)
-        .accessibilityElement(children: .contain)
-        .accessibilityAddTraits(.isModal)
-        .photosPicker(isPresented: $showPhotos, selection: $photoItems, maxSelectionCount: 6, matching: .images)
-        .onChange(of: photoItems) {
-            let items = photoItems
-            photoItems = []
-            Task {
-                for item in items {
-                    if let d = try? await item.loadTransferable(type: Data.self), let a = ImageImport.attachment(from: d) {
-                        ask.attachments.append(a)
-                    }
-                }
-                stage.menuOpen = false
-            }
-        }
-        .fileImporter(isPresented: $showFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
-            if case .success(let urls) = result {
-                for u in urls {
-                    if let a = AttachmentStore.importFile(at: u) {
-                        if a.kind == .image, let d = AttachmentStore.data(a), let small = ImageImport.attachment(from: d) {
-                            ask.attachments.append(small)
-                        } else {
-                            ask.attachments.append(a)
-                        }
-                    }
-                }
-                stage.menuOpen = false
-            }
-        }
-        .sheet(isPresented: $showRecorder) {
-            RecorderSheet { a in
-                if let a { ask.attachments.append(a) }
-                showRecorder = false
-                if a != nil { stage.menuOpen = false }
-            }
-            .presentationDetents([.medium])
-        }
-        .fullScreenCover(isPresented: $showCamera) {
-            CameraPicker { img in
-                if let img, let d = img.jpegData(compressionQuality: 0.9), let a = ImageImport.attachment(from: d) {
-                    ask.attachments.append(a)
-                    stage.menuOpen = false
-                }
-            }
-            .ignoresSafeArea()
-        }
-    }
-
-    private var rows: some View {
-        VStack(spacing: 0) {
-            switch page {
-            case .main: main
-            case .focus: focusRows
-            case .actions: actionRows
-            }
-        }
-        .padding(Theme.Space.s + 2)
-        .transition(.opacity)
-    }
-
-    // MARK: first page
-
-    @ViewBuilder private var main: some View {
-        if ask.modes.count > 1 {
-            ForEach(ask.modes) { m in
-                PaneRow(title: m.menuName, dot: m.color, selected: ask.mode == m) {
-                    ask.mode = m
-                    stage.menuOpen = false
-                }
-            }
-        }
-        if ask.mode == .search {
-            PaneRow(title: "Look in", value: stage.focus.rawValue, more: true) { page = .focus }
-        }
-        if ask.allowsAttachments {
-            HStack(spacing: Theme.Space.s) {
-                tile("photo", "Photos") { showPhotos = true }
-                tile("camera", "Camera") { showCamera = true }
-                if !ask.photosOnly {
-                    tile("doc", "Files") { showFiles = true }
-                    tile("mic", "Audio") { showRecorder = true }
-                }
-            }
-            .padding(.vertical, Theme.Space.s + 2)
-            if !ask.photosOnly {
-                PaneRow(title: "Scan", symbol: "doc.viewfinder") { scan() }
-            }
-        }
-        if ask.photosOnly { buttons } else if !ask.actions().isEmpty {
-            PaneRow(title: ask.actionsTitle, symbol: "ellipsis.bubble", more: true) { page = .actions }
-        }
-        if !ask.photosOnly {   // Create runs on the phone: nothing to hide
-            PaneSwitch(title: "Privacy shield", symbol: "checkmark.shield", isOn: $shieldOn)
-                .accessibilityHint("Hides personal details from cloud models")
-        }
-    }
-
-    /// Paper through the document camera: the PDF is attached, with its text.
-    private func scan() {
-        stage.menuOpen = false
-        let ask = self.ask, stage = self.stage
-        Task {
-            do {
-                let doc = try await DocumentScan.scan(title: nil) { stage.say($0 == 1 ? "Reading the page" : "Reading \($0) pages") }
-                if let doc, let a = Attachment.scan(doc) { ask.attachments.append(a) }
-            } catch {
-                stage.say(error.localizedDescription)
-            }
-        }
-    }
-
-    private func tile(_ symbol: String, _ title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: Theme.Space.s) {
-                Image(systemName: symbol).font(.system(size: 19, weight: .regular)).frame(height: 22)
-                Text(title).font(.footnote).lineLimit(1).minimumScaleFactor(0.8)
-            }
-            .foregroundStyle(Theme.Palette.text)
-            .frame(maxWidth: .infinity, minHeight: 68)
-            .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous))
-        }
-        .buttonStyle(.press)
-    }
-
-    // MARK: second pages
-
-    @ViewBuilder private var focusRows: some View {
-        PaneRow(title: "Look in", symbol: "chevron.backward", strong: true) { page = .main }
-        ForEach(AnswerFocus.allCases) { f in
-            PaneRow(title: f.rawValue, symbol: f.symbol, selected: stage.focus == f) {
-                stage.focus = f
-                page = .main
-            }
-        }
-    }
-
-    @ViewBuilder private var actionRows: some View {
-        PaneRow(title: ask.actionsTitle, symbol: "chevron.backward", strong: true) { page = .main }
-        buttons
-    }
-
-    private var buttons: some View {
-        ForEach(ask.actions()) { a in
-            switch a.kind {
-            case .button(let run):
-                PaneRow(title: a.title, symbol: a.symbol) { stage.menuOpen = false; run() }
-                    .disabled(a.disabled)
-            case .share(let text):
-                ShareLink(item: text) { PaneRow.label(title: a.title, symbol: a.symbol) }
-                    .buttonStyle(.press)
-            case .toggle(let on):
-                PaneSwitch(title: a.title, symbol: a.symbol, isOn: on)
-            }
-        }
-    }
-}
+// MARK: - rows in a pane
 
 /// A row in a glass pane: an icon or a coloured dot, a name, and a value or a chevron.
 struct PaneRow: View {
@@ -793,7 +625,7 @@ enum AskMode: String, Codable, CaseIterable, Identifiable {
     /// Search leaves what the web can't answer ("make a website", "wake me at 7") to the
     /// model and its tools.
     func fitting(_ text: String) -> AskMode { self == .search && Errand.isAsked(text) ? .chat : self }
-    /// on its chip in the box
+    /// in the box's row of modes
     var name: String {
         switch self {
         case .search: return "Search"
@@ -802,13 +634,12 @@ enum AskMode: String, Codable, CaseIterable, Identifiable {
         case .image: return "Image"
         }
     }
-    /// its name in the composer's + menu
-    var menuName: String {
+    var symbol: String {
         switch self {
-        case .search: return "Search the web"
-        case .chat: return "Chat"
-        case .research: return "Deep research"
-        case .image: return "Create image"
+        case .search: return "magnifyingglass"
+        case .chat: return "bubble.left"
+        case .research: return "books.vertical"
+        case .image: return "photo"
         }
     }
     /// what the box asks for in this mode; nil = the page's own words
@@ -819,7 +650,7 @@ enum AskMode: String, Codable, CaseIterable, Identifiable {
         case .search, .chat: return nil
         }
     }
-    /// its dot in the + menu
+    /// its own colour
     var color: Color {
         switch self {
         case .search: return Theme.Palette.searchMode
@@ -838,7 +669,7 @@ enum AskMode: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-/// An action of the screen the ask box is on, shown in its + menu.
+/// An action of the page the ask box is on, shown in its tray.
 struct ComposerAction: Identifiable {
     enum Kind {
         case button(() -> Void)

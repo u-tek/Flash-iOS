@@ -1,10 +1,11 @@
 /*
  * HomeView.swift — the app's root: the model (and where your question will go), a greeting,
- * where you left off and fresh suggestions, gathered just above the one box to ask in. Every
- * other page opens over it (Navigation.swift); your chats and the places are under it (Panel.swift).
+ * what's waiting for you and what the phone has right now, gathered just above the one box to
+ * ask in. Every other page opens over it (Navigation.swift); your chats and the places are
+ * under it (Panel.swift). Its rows and tiles are in HomePieces.swift.
  *
  * Search opens an answer thread (sources + cited answer); Chat, Deep research and Create
- * image (from the + menu) start a chat. Both are saved to Chats. The box itself is AskBar,
+ * image (from the box's modes) start a chat. Both are saved to Chats. The box itself is AskBar,
  * drawn over the pages so it stays put when they change. Layout only: the look of every
  * piece comes from Theme / Components.
  */
@@ -31,21 +32,37 @@ struct HomeView: View {
     @State private var research: [WhereItGoes.Choice] = []
     @AppStorage("home.research") private var researchPlace = ResearchPlace.tonight.rawValue
     @State private var voiceChat: IdentifiedUUID?
-    @State private var suggestions = HomeSuggestions.shared
+    @State private var shelf = HomeShelf.shared
+    /// the tile that's being got ready
+    @State private var busy: String?
+    /// the first time it's seen, its parts come up one after the other
+    @State private var isUp = HomeView.wasUp
+    private static var wasUp = UIDemo.isOn
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.roomForSources) private var roomForSide
+    @Environment(\.isCover) private var isCover
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(SideListButton.key) private var sideOpen = true
     @State private var stage = AskStage.shared
     @State private var ask = AskStage.shared.model(for: nil)
     @State private var arrival = ModelArrival.shared
 
     private var wide: Bool { sizeClass == .regular }
     private var currentModel: ModelRef? { model ?? providers.resolvedDefault() }
+    /// The chats are down the left: what's waiting is there already.
+    private var listBeside: Bool { wide && roomForSide && sideOpen }
 
     var body: some View {
         @Bindable var nav = router
         NavigationStack(path: $nav.path) {
-            // as many suggestions as fit: fewer on the Duo's cover with the keyboard up
+            let rows = ask.isEmpty ? waiting : [], tiles = ask.isEmpty && !shelf.things.isEmpty
+            let found = ask.attachments.isEmpty ? TypedFinds.find(ask.text, store, router) : []
+            // as much as fits: less on the Duo's cover with the keyboard up
             ViewThatFits(in: .vertical) {
-                if ask.isEmpty { ForEach([wide ? 4 : 3, 2, 1], id: \.self) { n in content(suggestions: n) } }
-                content(suggestions: 0)
+                ForEach((0...max(rows.count, found.count)).reversed(), id: \.self) { n in
+                    content(rows: rows.prefix(n), tiles: tiles, found: found.prefix(n))
+                }
+                content(rows: [], tiles: false, found: [])
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             .roomForAskBox()
@@ -53,7 +70,16 @@ struct HomeView: View {
             .onTapGesture { stage.takeCursorOut() }
             .animation(Theme.Motion.pane, value: ask.isEmpty)
             .screenBackground()
-            .toolbar { if hasPanel { ToolbarItem(placement: .topBarLeading) { PanelButton() } } }
+            .toolbar {
+                if hasPanel { ToolbarItem(placement: .topBarLeading) { PanelButton() } }
+                if !isCover {
+                    ToolbarItem(placement: .principal) {
+                        goesLine.padding(.horizontal, Theme.Space.l).frame(height: 36).frame(maxWidth: 280)
+                            .glassEffect(.regular.interactive(), in: Capsule())
+                    }
+                }
+            }
+            .toolbarTitleDisplayMode(.inline)
             .modifier(SideListReturn(has: true))
             .navigationDestination(for: AppPage.self) { page in
                 PageView(page: page, model: $model)
@@ -61,6 +87,7 @@ struct HomeView: View {
                     .modifier(SideListReturn(has: page.companion != nil || page.isJournal || SideChats.shows(on: [page])))
             }
         }
+        .modifier(WalkedPages())
         .overlay { AskBar(lightBleed: lightBleed) }
         .overlay { SourceColumnHost() }
         .sheet(isPresented: $picking) { ModelPickerView(selection: Binding(get: { currentModel }, set: { model = $0 })) }
@@ -70,9 +97,17 @@ struct HomeView: View {
             ask.text = ""; ask.attachments = []; ask.mode = .search
             stage.putCursorIn()
         }
-        .task(id: store.conversations.count) {
-            await suggestions.refresh(recent: store.conversations.filter { !$0.messages.isEmpty }
-                .sorted { $0.updatedAt > $1.updatedAt }.prefix(6).map(\.title))
+        .task(id: LookKey(phase: scenePhase, isHome: router.path.isEmpty)) {
+            guard scenePhase == .active, router.path.isEmpty else { return }
+            if !isUp {
+                HomeView.wasUp = true
+                try? await Task.sleep(for: .milliseconds(60))
+                isUp = true
+            }
+            await shelf.refresh()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in
+            if router.path.isEmpty { Task { await shelf.refresh() } }
         }
         .task(id: ResearchKey(on: ask.mode == .research, models: providers.localModels.count, model: currentModel)) {
             if ask.mode == .research { research = WhereItGoes.research(currentModel, providers) }
@@ -106,34 +141,140 @@ struct HomeView: View {
         }
     }
 
-    private func content(suggestions n: Int) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+    private func content(rows: ArraySlice<Waiting>, tiles: Bool, found: ArraySlice<TypedFinds.Found>) -> some View {
+        let isBare = rows.isEmpty && !tiles && found.isEmpty
+        return VStack(alignment: .leading, spacing: 0) {
             Spacer(minLength: 0)
-            goesLine
-            Text("What’s on your mind?")
-                .font(Theme.Typography.display(wide ? 52 : 36))
-                .tracking(-1)
+            if isCover { goesLine }
+            Text(NextThings.greeting())
+                .font(Theme.Typography.statement(wide ? 44 : 33)).tracking(-0.9)
                 .foregroundStyle(Theme.Palette.text)
                 .lineLimit(1).minimumScaleFactor(0.6)
-                .padding(.top, Theme.Space.xs)
-            if n > 0 {
-                let left = Resume.line(store)
-                VStack(spacing: 0) {
-                    if let left { SuggestionRow(text: left.text, note: left.note, strong: true) { open(left) } }
-                    ForEach(suggestions.items.prefix(n - (left == nil ? 0 : 1)), id: \.text) { item in
-                        SuggestionRow(text: item.text) {
-                            ask.text = item.text
-                            if ask.mode == .search { send() }
-                        }
-                    }
-                }
-                .padding(.top, wide ? Theme.Space.xxl : Theme.Space.l)
-                .transition(.opacity)
+                .padding(.bottom, isBare ? 0 : Theme.Space.m)
+                .modifier(ComesUp(isUp: isUp, after: 0))
+            if !found.isEmpty { TypedFinds(found: Array(found)).transition(.opacity) }
+            ForEach(Array(rows.enumerated()), id: \.element.id) { i, w in
+                row(w).modifier(ComesUp(isUp: isUp, after: i + 1))
+                    .transition(.opacity)
+            }
+            if tiles {
+                NextTiles(things: shelf.things, shelf: shelf, busy: busy, tap: start)
+                    .padding(.top, rows.isEmpty ? Theme.Space.xs : Theme.Space.l)
+                    .modifier(ComesUp(isUp: isUp, after: rows.count + 1))
+                    .transition(.opacity)
             }
         }
         .padding(.horizontal, Theme.Space.page)
-        .padding(.bottom, n > 0 ? 0 : Theme.Space.l)
+        .padding(.bottom, tiles || isBare ? Theme.Space.l : Theme.Space.xs)
         .frame(maxWidth: 680, alignment: .leading)
+        .animation(reduceMotion ? nil : Theme.Motion.page, value: rows.map(\.id))
+    }
+
+    /// The greeting, then each row, then the tiles.
+    private struct ComesUp: ViewModifier {
+        let isUp: Bool
+        let after: Int
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        func body(content: Content) -> some View {
+            content.opacity(isUp ? 1 : 0).offset(y: isUp || reduceMotion ? 0 : 18)
+                .animation(Theme.Motion.page.delay(Double(after) * 0.05), value: isUp)
+        }
+    }
+
+    private struct LookKey: Hashable { var phase: ScenePhase; var isHome: Bool }
+
+    // MARK: what's waiting
+
+    /// A chat that wants an answer or has a new one, or work that was left or is going on.
+    private enum Waiting: Identifiable {
+        case chat(Conversation, ChatStanding), left(Resume.Line)
+        var id: AnyHashable {
+            switch self {
+            case .chat(let c, _): c.id
+            case .left(let l): l.opens
+            }
+        }
+    }
+
+    private var waiting: [Waiting] {
+        guard !listBeside else { return [] }
+        let now = ChatsNow(runner), time = Date()
+        var chats: [(chat: Conversation, entry: InboxEntry)] = []
+        for c in store.conversations where !c.isBlank {
+            let e = Inbox.settled(now.entry(c), now: time)
+            if e.standing.needsYou || e.standing == .new, Inbox.box(e, now: time) == .chats { chats.append((c, e)) }
+        }
+        chats.sort { a, b in a.entry.standing == b.entry.standing ? a.entry.updated > b.entry.updated : a.entry.standing < b.entry.standing }
+        var out = chats.prefix(3).map { Waiting.chat($0.chat, $0.entry.standing) }
+        if out.count < 3, let l = Resume.line(store) {
+            var isThere = false
+            if case .chat(let id) = l.opens { isThere = chats.contains { $0.chat.id == id } }
+            if !isThere { out.append(.left(l)) }
+        }
+        return out
+    }
+
+    @ViewBuilder private func row(_ w: Waiting) -> some View {
+        switch w {
+        case .chat(let c, let standing): chatRow(c, standing)
+        case .left(let l):
+            HomeRow(symbol: l.symbol, title: l.text, line: l.note ?? "", dot: l.job == nil ? nil : Theme.Palette.newReply, progress: l.progress,
+                    act: l.progress == nil && l.job == nil ? HomeRow.Act(word: "Carry on") { open(l) } : nil) { open(l) }
+        }
+    }
+
+    private func chatRow(_ c: Conversation, _ standing: ChatStanding) -> HomeRow {
+        let now = ChatsNow(runner), said = now.line(c, at: Date())
+        let look = { router.push(.chat(c.id)) }
+        guard standing == .asking else {
+            let last = c.messages.last { !$0.text.isEmpty }?.text ?? ""
+            return HomeRow(symbol: Inbox.symbol(for: c.title), title: c.title, line: said ?? Inbox.plain(String(last.prefix(300))), dot: standing.dot, open: look)
+        }
+        // what it wants to do is said in full before there's a yes to tap; else the chat shows it
+        let what = runner.approvalRequest.flatMap { Inbox.details($0.argumentsJSON) } ?? ""
+        let fits = what.count <= 28
+        return HomeRow(symbol: Inbox.symbol(for: c.title), title: said ?? c.title, line: fits && !what.isEmpty ? what : c.title, dot: standing.dot,
+                       act: HomeRow.Act(word: fits ? now.yes(c) : "Look", main: true) { if fits { yes(c) } else { look() } }, open: look)
+    }
+
+    private func yes(_ c: Conversation) {
+        guard runner.activeConversation == c.id, runner.approvalRequest != nil else { return }
+        Feel.send()
+        runner.answerApproval(true)
+    }
+
+    // MARK: what a tile does
+
+    private func start(_ t: NextThing) {
+        switch t.kind {
+        case .picture(let id): router.push(.edit(id))
+        case .tonight: router.push(.tonight)
+        case .journal: router.path = [.journal, .journalWrite(JournalStore.shared.page())]
+        case .event(let title, let starts):
+            begin(.init(text: "Help me get ready for “\(title)” at \(starts.formatted(date: .omitted, time: .shortened))"), t)
+        case .shot(let id): gather(t) { await shelf.askAboutShot(id, sees: providers.takesImages(currentModel)) }
+        case .link: gather(t) { await shelf.askAboutLink() }
+        }
+    }
+
+    private func gather(_ t: NextThing, _ get: @escaping () async -> HomeShelf.Ask?) {
+        guard busy == nil else { return }
+        busy = t.id
+        Task {
+            let ask = await get()
+            busy = nil
+            if let ask { begin(ask, t) } else { stage.say(t.kind == .link ? "Couldn’t read the link" : "Couldn’t read the screenshot") }
+        }
+    }
+
+    /// A chat with the question already asked.
+    private func begin(_ a: HomeShelf.Ask, _ t: NextThing) {
+        guard let m = currentModel else { picking = true; return }
+        stage.sent()
+        let id = store.create(model: m, toolsEnabled: Self.newChatTools)
+        runner.submit(a.text, attachments: a.attachments, mode: .chat, in: id)
+        shelf.putAway(t)
+        router.push(.chat(id))
     }
 
     /// The model; once there's something to send, where it will go. Tap to change it.

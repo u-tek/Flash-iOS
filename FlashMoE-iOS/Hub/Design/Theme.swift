@@ -152,7 +152,7 @@ enum Theme {
         static let small: CGFloat = 8
         /// the Home menu's glass pane
         static let panel: CGFloat = 34
-        /// the + menu and other small glass panes
+        /// small glass panes
         static let pane: CGFloat = 30
         /// a picture on the Create page
         static let canvas: CGFloat = 28
