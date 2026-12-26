@@ -1,0 +1,337 @@
+/*
+ * SettingsIndex.swift — every setting there is: its name, the page it's on, what kind of
+ * control it has and the words people would type for it. Settings' search looks things up
+ * here, so "dark mode", "wifi only" or "stop asking before it clicks" lead somewhere.
+ *
+ * Plain data and matching, nothing that draws. A new setting gets a line in `all`. What
+ * only the app knows (the tools it has, your accounts and models) is added to the list by
+ * the app before it searches.
+ */
+
+import Foundation
+
+public struct SettingEntry: Identifiable, Equatable, Sendable {
+    /// Where a setting is. Some aren't in Settings but where they're used.
+    public enum Page: String, CaseIterable, Sendable {
+        case models, spending, answers, style, voice, tools, memory, photos, privacy
+        case connections, look, app, files, tonight, create, journal, companions, developer
+
+        public var name: String {
+            switch self {
+            case .models: "Models"
+            case .spending: "Spending"
+            case .answers: "Answers"
+            case .style: "Write like me"
+            case .voice: "Voice"
+            case .tools: "Tools"
+            case .memory: "Memory"
+            case .photos: "Photo search"
+            case .privacy: "Privacy shield"
+            case .connections: "Connections"
+            case .look: "Look"
+            case .app: "App"
+            case .files: "Files"
+            case .tonight: "Tonight"
+            case .create: "Create"
+            case .journal: "Journal"
+            case .companions: "Companions"
+            case .developer: "Developer"
+            }
+        }
+    }
+
+    public enum Control: Equatable, Sendable {
+        /// a switch saved under a key; `standard` is what it is until it's been touched
+        case saved(_ key: String, _ standard: Bool)
+        /// a switch the app looks up by the entry's id
+        case looked
+        case pick
+        case field
+        /// opens a page
+        case page
+        /// does something
+        case action
+
+        /// It can be flipped right in the results.
+        public var flips: Bool {
+            switch self {
+            case .saved, .looked: true
+            default: false
+            }
+        }
+    }
+
+    public var id: String
+    public var name: String
+    public var page: Page
+    public var control: Control
+    /// what else people call it
+    public var words: String
+
+    public init(id: String, name: String, page: Page, control: Control, words: String) {
+        self.id = id; self.name = name; self.page = page; self.control = control; self.words = words
+    }
+}
+
+public enum SettingsIndex {
+    // MARK: searching
+
+    /// The settings that fit what was typed, best first: every word has to fit somewhere, or,
+    /// when nothing has them all, most of them. "How do I turn off the …" doesn't count.
+    public static func find(_ text: String, in list: [SettingEntry] = all, limit: Int = 8) -> [SettingEntry] {
+        let typed = split(text)
+        guard !typed.isEmpty else { return [] }
+        let meant = typed.filter { !filler.contains($0) }
+        let query = meant.isEmpty ? typed : meant
+        let whole = typed.joined(separator: " "), core = query.joined(separator: " ")
+        var found: [(entry: SettingEntry, missing: Int, score: Int, at: Int)] = []
+        for (at, e) in list.enumerated() {
+            let name = split(e.name), words = split(e.words), page = split(e.page.name)
+            var score = 0, missing = 0
+            for q in query {
+                let best = max(name.map { fit(q, $0) * 3 }.max() ?? 0, words.enumerated().map { near(fit(q, $0.element) * 2, $0.offset) }.max() ?? 0, page.map { fit(q, $0) }.max() ?? 0)
+                if best == 0 { missing += 1 }
+                score += best
+            }
+            guard missing * 2 < query.count else { continue }
+            let title = name.joined(separator: " ")
+            if title == whole || title == core { score += 100 } else if title.hasPrefix(core) { score += 30 }
+            // two words that belong together ("dark mode") count for more than two that are just both there
+            if query.count > 1, words.joined(separator: " ").contains(core) { score += 10 }
+            // "turn off …": something that can be turned off
+            if typed.contains(where: switching.contains), e.control.flips { score += 4 }
+            found.append((e, missing, score, at))
+        }
+        let fewest = found.map(\.missing).min() ?? 0
+        return found.filter { $0.missing == fewest }
+            .sorted { ($1.score, $0.at) < ($0.score, $1.at) }
+            .prefix(limit).map(\.entry)
+    }
+
+    /// Lowercase words without accents or marks: "Wi-Fi’s" is wi, fis.
+    static func split(_ s: String) -> [String] {
+        s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).lowercased()
+            .replacingOccurrences(of: "’", with: "").replacingOccurrences(of: "'", with: "")
+            .split { !$0.isLetter && !$0.isNumber }.map(String.init)
+    }
+
+    /// How well a typed word fits one of ours: the same, its beginning, another form of it
+    /// (asking, ask), or a slip of the finger; 0 when it doesn't.
+    static func fit(_ typed: String, _ word: String) -> Int {
+        if typed == word { return 5 }
+        if word.hasPrefix(typed) { return typed.count > 1 ? 4 : 1 }
+        let shared = zip(typed, word).prefix { $0 == $1 }.count
+        if shared >= 3, shared >= word.count - 3, shared >= typed.count - 3, shared * 2 > max(typed.count, word.count) { return 3 }
+        if typed.count >= 4, typed.first == word.first, abs(typed.count - word.count) <= 2,
+           slips(typed, word) <= (typed.count >= 7 ? 2 : 1) { return 2 }
+        return 0
+    }
+
+    /// The first few words of a setting are the ones most people would use.
+    private static func near(_ score: Int, _ at: Int) -> Int { score > 0 && at < 3 ? score + 1 : score }
+
+    /// Letters missing, extra, wrong or swapped between two words.
+    static func slips(_ a: String, _ b: String) -> Int {
+        let a = Array(a), b = Array(b)
+        var before: [Int] = [], last = Array(0...b.count)
+        for i in 1...max(1, a.count) where i <= a.count {
+            var row = [i] + Array(repeating: 0, count: b.count)
+            for j in 1...max(1, b.count) where j <= b.count {
+                row[j] = min(last[j] + 1, row[j - 1] + 1, last[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1))
+                if i > 1, j > 1, a[i - 1] == b[j - 2], a[i - 2] == b[j - 1] { row[j] = min(row[j], before[j - 2] + 1) }
+            }
+            before = last; last = row
+        }
+        return last[b.count]
+    }
+
+    private static let switching: Set<String> = ["turn", "switch", "disable", "enable", "stop", "off"]
+    private static let filler: Set<String> = [
+        "a", "an", "the", "my", "to", "of", "for", "in", "on", "off", "at", "is", "it", "its", "i", "me", "be", "how", "do", "does", "dont", "can", "cant", "could",
+        "turn", "set", "change", "make", "stop", "disable", "enable", "please", "want", "where", "what", "with", "and", "or", "setting", "settings", "option", "options",
+        "so", "have", "did", "are", "was", "that", "this", "you", "your", "should", "would", "get", "app", "from",
+    ]
+
+    // MARK: the settings
+
+    private static func s(_ id: String, _ name: String, _ page: SettingEntry.Page, _ control: SettingEntry.Control, _ words: String) -> SettingEntry {
+        SettingEntry(id: id, name: name, page: page, control: control, words: words)
+    }
+
+    public static let all: [SettingEntry] = [
+        // Models
+        s("model.default", "Default model", .models, .pick,
+          "main ai which use switch change new chats qwen claude gpt gemini"),
+        s("model.thinking", "Thinking", .models, .pick,
+          "reasoning effort think longer less smarter deeper slow quick fast answers"),
+        s("model.context", "Context window", .models, .pick,
+          "size tokens long chats remember forgets chat too long full kv"),
+        s("model.phone", "Models on this phone", .models, .page,
+          "download delete remove local offline on-device gguf mlx storage space free up manage"),
+        s("model.find", "Find a model", .models, .page,
+          "hugging face download new get more search browse recommended"),
+        s("model.cellular", "Download over cellular", .models, .saved("allowCellularDownload", false),
+          "mobile data 4g 5g wifi wi-fi only downloads network"),
+        s("model.apple", "Apple Intelligence", .models, .page,
+          "foundation on-device small model status siri"),
+        s("model.pc", "Use my PC", .models, .looked,
+          "computer desktop windows gpu faster remote link"),
+        s("model.pc.new", "Use the PC for new chats", .models, .looked,
+          "computer default desktop"),
+        s("model.pc.off", "When the PC is off", .models, .pick,
+          "computer fallback instead stand in unavailable asleep"),
+        s("model.pc.pair", "Pair a PC", .models, .action,
+          "computer app connect unpair exe download link qr windows"),
+        s("model.best", "Leaderboard", .models, .page,
+          "best fastest compare rank rating scores which model is"),
+        s("account.add", "Add an account", .models, .page,
+          "api key provider openai anthropic claude chatgpt gemini google openrouter groq cloud sign in log in server lm studio ollama base url"),
+        s("account.edit", "Accounts", .models, .page,
+          "api key replace provider remove hide show in picker reload model list base url image model favourite star cloud"),
+        // Spending
+        s("spend", "Spending", .spending, .page,
+          "cost money bill usage price dollars how much spent paid"),
+        s("spend.budget", "Monthly budget", .spending, .field,
+          "limit cap spending money max cost"),
+        s("spend.prices", "Model prices", .spending, .page,
+          "cost per token update openrouter price"),
+        s("spend.clear", "Clear spending history", .spending, .action,
+          "reset delete cost"),
+        // Answers
+        s("answers.instructions", "Instructions", .answers, .field,
+          "custom system prompt about me personality tone always every chat how to answer style rules"),
+        s("answers.doubt", "Mark unsure words", .answers, .saved("hub.showDoubt", true),
+          "not sure doubt confidence dotted line underline hallucination made up wrong uncertain"),
+        s("answers.ahead", "Work ahead", .answers, .looked,
+          "start reading while i type answer follow-ups early faster prefetch battery ready"),
+        s("answers.names", "Name chats", .answers, .saved("hub.autoTitles", true),
+          "title titles rename automatic automatically"),
+        // Write like me
+        s("style", "Write like me", .style, .page,
+          "my style your model learn how i write tone sounds personal train"),
+        // Voice
+        s("voice", "Voice", .voice, .page,
+          "speak speaker read aloud talk talking sound accent phonon kokoro siri tts sample"),
+        s("voice.dictation", "Dictation", .voice, .page,
+          "speech to text microphone mic parakeet transcribe type by talking"),
+        // Tools
+        s("tools.on", "Use tools", .tools, .saved("hub.localTools", true),
+          "agent abilities actions on-device functions"),
+        s("tools.each", "Single tools", .tools, .page,
+          "calendar reminders weather maps contacts python code files widgets scan translate alarms email messages javascript"),
+        s("tools.search", "Search with", .tools, .pick,
+          "web search engine duckduckgo brave tavily key google internet"),
+        s("tools.paid", "Paid web search", .tools, .saved("hub.nativeSearch", false),
+          "native provider search cost openai anthropic internet"),
+        s("tools.ask.browser", "Ask before it clicks or types", .tools, .saved("hub.browserAsk", true),
+          "browser permission confirm approve allow asking website"),
+        s("tools.ask.shortcuts", "Ask before running a shortcut", .tools, .saved("hub.shortcutsAsk", true),
+          "permission confirm approve allow asking"),
+        s("tools.ask.computer", "Ask before each command", .tools, .saved("hub.sshAsk", true),
+          "permission confirm approve allow asking computer terminal ssh"),
+        s("tools.shortcuts.any", "Allow any shortcut by name", .tools, .saved("hub.shortcutsAny", false),
+          "automation all"),
+        // Memory
+        s("memory", "Memory", .memory, .saved("hub.memoryEnabled", true),
+          "remember remembers forget facts about me knows learned"),
+        // Photo search
+        s("photos.search", "Photo search", .photos, .page,
+          "read my photos screenshots index words in pictures ocr find"),
+        s("photos.screens", "Screenshots only", .photos, .saved("hub.photos.screenshotsOnly", false),
+          "photo search index"),
+        // Privacy shield
+        s("privacy", "Privacy shield", .privacy, .saved("hub.shield.on", false),
+          "hide personal details names email phone number card redact private secret cloud data"),
+        s("privacy.kinds", "What the shield hides", .privacy, .page,
+          "names addresses numbers email phone card personal private"),
+        // Connections
+        s("connect.computers", "Computers", .connections, .page,
+          "ssh server mac linux windows pc terminal remote add computer password"),
+        s("connect.key", "This iPhone’s key", .connections, .action,
+          "ssh key copy let this iphone in public key command"),
+        s("connect.agents", "Coding agents", .connections, .page,
+          "claude code codex gemini cli aider programming tasks repo"),
+        s("connect.mcp", "MCP servers", .connections, .page,
+          "plugins extensions connector tools server token add"),
+        s("connect.github", "GitHub", .connections, .field,
+          "token code repo repository pull request personal access"),
+        s("connect.shortcuts", "Shortcuts", .connections, .page,
+          "automation siri apple lights home music"),
+        s("connect.pictures", "Picture servers", .connections, .page,
+          "comfyui automatic1111 image server computer draw stable diffusion"),
+        // Look
+        s("look.scheme", "Light or dark", .look, .pick,
+          "dark mode night light mode theme appearance white black automatic day background"),
+        s("look.colour", "Colour", .look, .pick,
+          "glow color app icon light teal blue gold accent theme"),
+        s("look.glow", "Coloured glow", .look, .looked,
+          "light behind color animation turn off lights"),
+        s("look.size", "Text size", .look, .pick,
+          "bigger larger smaller letters font size zoom read hard to see"),
+        s("look.font", "Font", .look, .pick,
+          "typeface rounded mono letters"),
+        s("look.messages", "Your messages", .look, .pick,
+          "bubble title outline plain chat style"),
+        s("look.compact", "Compact spacing", .look, .looked,
+          "dense tight space messages closer"),
+        s("look.reset", "Back to the default look", .look, .action,
+          "reset appearance undo restore"),
+        s("look.opening", "Play the opening", .look, .action,
+          "intro first launch welcome animation onboarding"),
+        // App
+        s("app.lock", "Lock Screen status", .app, .saved("hub.liveActivity", true),
+          "live activity dynamic island progress notification"),
+        s("app.import", "Import chats", .app, .page,
+          "chatgpt claude export history bring move transfer"),
+        s("app.delete", "Delete all chats", .app, .action,
+          "clear erase wipe remove history everything"),
+        s("app.updates", "Updates", .app, .page,
+          "version new build install testflight sideload latest update"),
+        // Files
+        s("files.library", "Offline library", .files, .page,
+          "wikipedia kiwix zim books survival kit without internet maps medical"),
+        // Tonight
+        s("tonight.routines", "Routines", .tonight, .page,
+          "schedule every day daily repeat automatic morning brief watch timer"),
+        s("tonight.jobs", "Tonight", .tonight, .page,
+          "overnight night sleep while i sleep charging research read"),
+        // Create
+        s("create.model", "Make pictures with", .create, .pick,
+          "image model source generator playground z-image draw"),
+        s("create.models", "Picture models", .create, .page,
+          "image download stable diffusion lora loras style"),
+        s("create.options", "Picture options", .create, .page,
+          "steps sampler guidance seed size shape negative prompt quality count"),
+        s("create.forming", "Show the picture forming", .create, .saved("studio.previews", true),
+          "preview image steps progress"),
+        s("create.comfy", "ComfyUI", .create, .page,
+          "workflow nodes graph image"),
+        // Journal
+        s("journal.asks", "Journal reminder", .journal, .looked,
+          "asks at notification remind time evening diary write every day"),
+        s("journal.lock", "Lock the journal", .journal, .looked,
+          "face id passcode private diary"),
+        s("journal.companions", "Companions can read the journal", .journal, .looked,
+          "diary share mara private"),
+        s("journal.model", "Journal model", .journal, .pick,
+          "which ai diary reads"),
+        s("journal.export", "Export the journal", .journal, .action,
+          "save backup diary download share"),
+        // Companions
+        s("companions", "Companions’ settings", .companions, .page,
+          "personality photos voice portrait skills writes first messages me how often prompts"),
+        // Developer
+        s("dev.speed", "Speed test", .developer, .page,
+          "benchmark diagnostics tokens per second tok/s slow performance how fast heat memory battery"),
+        s("dev.details", "Measurements", .developer, .page,
+          "memory ram footprint address space entitlements signature storage heat diagnostics"),
+        s("dev.logs", "Logs", .developer, .page,
+          "crash error problem report bug debug copy log something wrong"),
+        s("dev.io", "Expert I/O fanout", .developer, .pick,
+          "read chunks pread flash moe split storage"),
+        s("dev.template", "Chat template", .developer, .saved("chatTemplateEnabled", true),
+          "raw prompt format"),
+        s("dev.clear", "Clear test history", .developer, .action,
+          "benchmark errors reset diagnostics"),
+    ]
+}
