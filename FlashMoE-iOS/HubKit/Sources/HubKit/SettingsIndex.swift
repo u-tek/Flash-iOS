@@ -13,22 +13,18 @@ import Foundation
 public struct SettingEntry: Identifiable, Equatable, Sendable {
     /// Where a setting is. Some aren't in Settings but where they're used.
     public enum Page: String, CaseIterable, Sendable {
-        case models, spending, answers, style, voice, tools, memory, photos, privacy
-        case connections, look, app, files, tonight, create, journal, companions, developer
+        case models, spending, answers, you, voice, tools, connections, app, files
+        case tonight, create, journal, companions, developer
 
         public var name: String {
             switch self {
             case .models: "Models"
             case .spending: "Spending"
             case .answers: "Answers"
-            case .style: "Write like me"
+            case .you: "About you"
             case .voice: "Voice"
             case .tools: "Tools"
-            case .memory: "Memory"
-            case .photos: "Photo search"
-            case .privacy: "Privacy shield"
             case .connections: "Connections"
-            case .look: "Look"
             case .app: "App"
             case .files: "Files"
             case .tonight: "Tonight"
@@ -206,8 +202,8 @@ public enum SettingsIndex {
           "start reading while i type answer follow-ups early faster prefetch battery ready"),
         s("answers.names", "Name chats", .answers, .saved("hub.autoTitles", true),
           "title titles rename automatic automatically"),
-        // Write like me
-        s("style", "Write like me", .style, .page,
+        // About you
+        s("style", "Write like me", .you, .page,
           "my style your model learn how i write tone sounds personal train"),
         // Voice
         s("voice", "Voice", .voice, .page,
@@ -231,18 +227,16 @@ public enum SettingsIndex {
           "permission confirm approve allow asking computer terminal ssh"),
         s("tools.shortcuts.any", "Allow any shortcut by name", .tools, .saved("hub.shortcutsAny", false),
           "automation all"),
-        // Memory
-        s("memory", "Memory", .memory, .saved("hub.memoryEnabled", true),
+        // About you
+        s("memory", "Memory", .you, .saved("hub.memoryEnabled", true),
           "remember remembers forget facts about me knows learned"),
-        // Photo search
-        s("photos.search", "Photo search", .photos, .page,
+        s("photos.search", "Photo search", .you, .page,
           "read my photos screenshots index words in pictures ocr find"),
-        s("photos.screens", "Screenshots only", .photos, .saved("hub.photos.screenshotsOnly", false),
+        s("photos.screens", "Screenshots only", .you, .saved("hub.photos.screenshotsOnly", false),
           "photo search index"),
-        // Privacy shield
-        s("privacy", "Privacy shield", .privacy, .saved("hub.shield.on", false),
+        s("privacy", "Privacy shield", .you, .saved("hub.shield.on", false),
           "hide personal details names email phone number card redact private secret cloud data"),
-        s("privacy.kinds", "What the shield hides", .privacy, .page,
+        s("privacy.kinds", "What the shield hides", .you, .page,
           "names addresses numbers email phone card personal private"),
         // Connections
         s("connect.computers", "Computers", .connections, .page,
@@ -259,26 +253,25 @@ public enum SettingsIndex {
           "automation siri apple lights home music"),
         s("connect.pictures", "Picture servers", .connections, .page,
           "comfyui automatic1111 image server computer draw stable diffusion"),
-        // Look
-        s("look.scheme", "Light or dark", .look, .pick,
-          "dark mode night light mode theme appearance white black automatic day background"),
-        s("look.colour", "Colour", .look, .pick,
-          "glow color app icon light teal blue gold accent theme"),
-        s("look.glow", "Coloured glow", .look, .looked,
-          "light behind color animation turn off lights"),
-        s("look.size", "Text size", .look, .pick,
-          "bigger larger smaller letters font size zoom read hard to see"),
-        s("look.font", "Font", .look, .pick,
-          "typeface rounded mono letters"),
-        s("look.messages", "Your messages", .look, .pick,
-          "bubble title outline plain chat style"),
-        s("look.compact", "Compact spacing", .look, .looked,
-          "dense tight space messages closer"),
-        s("look.reset", "Back to the default look", .look, .action,
-          "reset appearance undo restore"),
-        s("look.opening", "Play the opening", .look, .action,
-          "intro first launch welcome animation onboarding"),
         // App
+        s("look.scheme", "Light or dark", .app, .pick,
+          "dark mode night light mode theme appearance white black automatic day background"),
+        s("look.colour", "Colour", .app, .pick,
+          "glow color app icon light teal blue gold accent theme"),
+        s("look.glow", "Coloured glow", .app, .looked,
+          "light behind color animation turn off lights"),
+        s("look.size", "Text size", .app, .pick,
+          "bigger larger smaller letters font size zoom read hard to see"),
+        s("look.font", "Font", .app, .pick,
+          "typeface rounded mono letters"),
+        s("look.messages", "Your messages", .app, .pick,
+          "bubble title outline plain chat style"),
+        s("look.compact", "Compact spacing", .app, .looked,
+          "dense tight space messages closer"),
+        s("look.reset", "Back to the default look", .app, .action,
+          "reset appearance undo restore"),
+        s("look.opening", "Play the opening", .app, .action,
+          "intro first launch welcome animation onboarding"),
         s("app.lock", "Lock Screen status", .app, .saved("hub.liveActivity", true),
           "live activity dynamic island progress notification"),
         s("app.import", "Import chats", .app, .page,
