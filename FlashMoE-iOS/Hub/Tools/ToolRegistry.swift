@@ -74,8 +74,6 @@ final class ToolRegistry {
         "Drafting": "Drafted",
         "Setting": "Set", "Cancelling": "Cancelled", "Translating": "Translated",
     ]
-
-    func entry(_ name: String) -> Entry? { entries.first { $0.id == name } }
 }
 
 

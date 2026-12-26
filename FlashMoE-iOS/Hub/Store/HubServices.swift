@@ -6,6 +6,7 @@
 import Foundation
 import Observation
 import HubKit
+import SwiftUI
 
 @MainActor
 final class HubServices {
