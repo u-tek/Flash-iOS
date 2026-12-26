@@ -358,11 +358,12 @@ enum ModelScanner {
             // MLX and GGUF downloads carry a marker written when they finished
             if let marker = LocalModelMarker.read(fullPath), let rt = ModelRuntime(rawValue: marker.runtime) {
                 excludeFromBackup(URL(fileURLWithPath: fullPath))
-                models.append(LocalModel(name: marker.displayName, path: fullPath, sizeBytes: directorySize(at: fullPath),
+                let size = directorySize(at: fullPath)
+                models.append(LocalModel(name: marker.displayName, path: fullPath, sizeBytes: size,
                                          hasTiered: false, has4bit: false, has2bit: false, engine: rt,
                                          repo: marker.repo, mainFile: marker.mainFile, vision: marker.vision ?? false,
                                          visionFile: marker.visionFile))
-                notes.append("OK '\(entry)': \(marker.runtime), \(directorySize(at: fullPath) >> 20) MB")
+                notes.append("OK '\(entry)': \(marker.runtime), \(size >> 20) MB")
                 continue
             }
             let valid = FlashMoEEngine.validateModel(at: fullPath)

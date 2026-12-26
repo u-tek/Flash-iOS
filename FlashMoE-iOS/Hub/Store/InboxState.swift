@@ -50,7 +50,10 @@ final class InboxState {
     var box: InboxBox = .chats { didSet { openRow = nil; search = "" } }
     /// the list shows one project's chats
     var project: UUID? { didSet { openRow = nil } }
-    var search = ""
+    var search = "" { didSet { if search != oldValue { look() } } }
+    /// the chats with the searched words in a message, and the words they were found for
+    private var hits: (words: String, ids: Set<UUID>) = ("", [])
+    @ObservationIgnored private var looking: Task<Void, Never>?
     /// the menu under the title: Chats, Snoozed, Done
     var boxesOpen = false
     var openRow: OpenRow?
@@ -75,15 +78,38 @@ final class InboxState {
         let time = Date(), q = search.trimmingCharacters(in: .whitespaces)
         let all = store.conversations.filter { !$0.isBlank || $0.id == fresh }
         guard q.isEmpty else {
-            return Inbox.found(all.filter { c in
-                c.title.localizedCaseInsensitiveContains(q) || c.messages.contains { $0.text.localizedCaseInsensitiveContains(q) }
-            }.map(now.entry), now: time)
+            // while more letters come in, what the first ones found stands until it's narrowed
+            let said = !hits.words.isEmpty && q.hasPrefix(hits.words) ? hits.ids : []
+            return Inbox.found(all.filter { said.contains($0.id) || $0.title.localizedCaseInsensitiveContains(q) }.map(now.entry), now: time)
         }
         if let project { return Inbox.groups(all.filter { $0.projectId == project }.map(now.entry), in: .chats, now: time) }
         // a project's chats are in the project, unless something's going on in one or it's put away
         let entries = all.map { (chat: $0, entry: now.entry($0)) }
             .filter { $0.chat.projectId == nil || box != .chats || Inbox.settled($0.entry, now: time).standing != .quiet }
         return Inbox.groups(entries.map(\.entry), in: box, now: time)
+    }
+
+    /// Goes through every message for the searched words, away from the main thread.
+    private func look() {
+        looking?.cancel()
+        let q = search.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { hits = ("", []); return }
+        let chats = store.conversations
+        looking = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(80))   // the next letter may be on its way
+            guard !Task.isCancelled else { return }
+            let work = Task.detached(priority: .userInitiated) { () -> Set<UUID> in
+                var ids = Set<UUID>()
+                for c in chats {
+                    if Task.isCancelled { break }
+                    if c.messages.contains(where: { $0.text.localizedCaseInsensitiveContains(q) }) { ids.insert(c.id) }
+                }
+                return ids
+            }
+            let ids = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
+            guard !Task.isCancelled else { return }
+            self?.hits = (q, ids)
+        }
     }
 
     func count(_ box: InboxBox, _ now: ChatsNow) -> Int {

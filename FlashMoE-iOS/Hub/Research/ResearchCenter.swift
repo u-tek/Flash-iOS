@@ -33,7 +33,7 @@ struct ResearchRun: Codable, Identifiable, Hashable {
 /// a report.
 @MainActor
 enum ResearchFiles {
-    private static func file(_ id: UUID) -> URL { HubPaths.dir("research").appendingPathComponent("\(id.uuidString).json") }
+    nonisolated private static func file(_ id: UUID) -> URL { HubPaths.dir("research").appendingPathComponent("\(id.uuidString).json") }
 
     static func save(_ run: ResearchRun) {
         opened[run.id] = nil
@@ -41,7 +41,7 @@ enum ResearchFiles {
         catch { DiagnosticsCenter.shared.recordError("Research", "Couldn't save the research: \(error.localizedDescription)") }
     }
 
-    static func load(_ id: UUID) -> ResearchRun? {
+    nonisolated static func load(_ id: UUID) -> ResearchRun? {
         (try? Data(contentsOf: file(id))).flatMap { try? JSONDecoder().decode(ResearchRun.self, from: $0) }
     }
 
@@ -58,15 +58,20 @@ enum ResearchFiles {
 
     static func delete(_ id: UUID) { opened[id] = nil; try? FileManager.default.removeItem(at: file(id)) }
 
-    private static func all() -> [ResearchRun] {
+    /// Reads every job there is: away from the main thread.
+    nonisolated private static func all() -> [ResearchRun] {
         let files = (try? FileManager.default.contentsOfDirectory(at: HubPaths.dir("research"), includingPropertiesForKeys: nil)) ?? []
         return files.compactMap { UUID(uuidString: $0.deletingPathExtension().lastPathComponent) }.compactMap(load)
     }
 
     /// The newest job that was started and never finished.
-    static func unfinished() -> ResearchRun? { all().filter { !$0.job.isDone }.max { $0.job.created < $1.job.created } }
+    static func unfinished() async -> ResearchRun? {
+        await Task.detached(priority: .utility) { all().filter { !$0.job.isDone }.max { $0.job.created < $1.job.created } }.value
+    }
 
-    static func watched() -> [ResearchRun] { all().filter { $0.job.isDone && $0.watch != nil } }
+    static func watched() async -> [ResearchRun] {
+        await Task.detached(priority: .utility) { all().filter { $0.job.isDone && $0.watch != nil } }.value
+    }
 }
 
 @MainActor
@@ -81,7 +86,10 @@ final class ResearchCenter {
     private(set) var waiting: NightRules.Wait?
 
     /// Finds a job the app was closed on.
-    func restore() { if run == nil, !UIDemo.isOn { run = ResearchFiles.unfinished() } }
+    func restore() async {
+        guard run == nil, !UIDemo.isOn, let was = await ResearchFiles.unfinished(), run == nil else { return }
+        run = was
+    }
 
     /// Stop offering to carry on with an unfinished job.
     func forget() {

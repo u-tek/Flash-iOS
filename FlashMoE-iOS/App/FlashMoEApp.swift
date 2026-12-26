@@ -60,7 +60,7 @@ struct FlashMoEApp: App {
                     await mcp.connectAll()
                 }
                 .task { LiveStatus.shared.start() }
-                .task { ResearchCenter.shared.restore() }
+                .task { await ResearchCenter.shared.restore() }
                 .task { WidgetShelf.shared.start() }
                 .onOpenURL { url in
                     if url.isFileURL { router.incoming = FileImport.receive(url) }
