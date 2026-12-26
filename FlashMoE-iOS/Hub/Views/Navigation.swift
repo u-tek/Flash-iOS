@@ -1,8 +1,8 @@
 /*
- * Navigation.swift — how you get around. Home is the root; every other page slides in
- * over it (swipe from the left edge or tap back to return).
+ * Navigation.swift — how you get around. Home is the root; a place you go to takes its spot,
+ * and what opens inside a place slides in over it (swipe or tap back to return).
  *
- * - Phones: the hamburger on Home opens into a glass menu (NavMenuPanel).
+ * - Phones: drag the page to the right for your chats and the places (Panel.swift).
  * - iPhone Duo unfolded: your chats down the left (SideChats) and a black rail on the
  *   right edge that reads as part of the bezel (NavRail), with the model's status on top.
  * - While a model works, a dot in the state's colour and a number show in the Dynamic
@@ -20,8 +20,6 @@ import HubKit
 struct PageView: View {
     let page: AppPage
     @Binding var model: ModelRef?
-    /// Chats' rows, for a chat that opens out of one
-    let zoom: Namespace.ID
     @Environment(AppRouter.self) private var router
     @Environment(ConversationStore.self) private var store
     @Environment(ProviderStore.self) private var providers
@@ -31,13 +29,10 @@ struct PageView: View {
         switch page {
         case .chat(let id):
             HubChatView(conversationId: id).id(id)
-                .modifier(OpensFromRow(id: id, space: zoom))
         case .answer(let id):
             if let s = router.answers[id] {
                 AnswerThreadView(session: s, id: id, model: $model, onOpenChat: { router.push(.chat($0)) })
             }
-        case .library:
-            ChatListView(zoom: zoom, onOpen: { router.pushFromRow($0) })
         case .create:
             CreateView()   // pictures or widgets
         case .edit(let id):
@@ -49,23 +44,17 @@ struct PageView: View {
         case .files:
             LibraryView(onOpenChat: { router.push(.chat($0)) }, standalone: false)
         case .settings:
-            SettingsView(standalone: false)
-        case .models:
-            ModelListView()
-        case .diagnostics:
-            DiagnosticsView()
-        case .spending:
-            SpendingView()
+            SettingsView()
+        case .setting(let p):
+            SettingPageView(page: p)
         case .comfy:
             ComfyUIScreen()
         case .tonight:
             TonightView()
         case .style:
             StyleView()
-        case .context:
-            ContextWindowView()
-        case .voice:
-            VoiceSettingsView()
+        case .routines: RoutinesView()
+        case .offline: OfflineLibraryView()
         case .companions: CompanionsView()
         case .companion(let id): CompanionTalkView(id: id).id(id)
         case .companionAbout(let id): CompanionAboutView(id: id).id(id)
@@ -87,25 +76,6 @@ struct PageView: View {
     }
 }
 
-/// A chat opened from its row in Chats grows out of the row, and closes back into it (by
-/// the back button or a swipe). Others slide in as usual.
-private struct OpensFromRow: ViewModifier {
-    let id: UUID
-    let space: Namespace.ID
-    @Environment(AppRouter.self) private var router
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// decided once: the transition can't change while the page is open
-    @State private var zooms: Bool?
-
-    func body(content: Content) -> some View {
-        let on = zooms ?? (router.fromRow == id && !reduceMotion)
-        Group {
-            if on { content.navigationTransition(.zoom(sourceID: id, in: space)) } else { content }
-        }
-        .onAppear { if zooms == nil { zooms = on } }
-    }
-}
-
 /// A page's own NavigationStack when it's shown on its own (a sheet). Pages pushed over
 /// Home use Home's stack instead.
 struct PageStack<Content: View>: View {
@@ -117,13 +87,14 @@ struct PageStack<Content: View>: View {
     }
 }
 
-/// The pages the menu and the rail lead to, in order.
+/// The pages the panel and the rail lead to, in order.
 enum NavItem: CaseIterable, Identifiable {
-    case chats, journal, companions, create, browser, files, tonight, settings
+    case journal, companions, create, tonight, browser, files, settings
+    /// the ones with a tile in the panel; Settings is at its foot
+    static let places: [NavItem] = [.journal, .companions, .create, .tonight, .browser, .files]
     var id: Self { self }
     var title: String {
         switch self {
-        case .chats: return "Chats"
         case .journal: return "Journal"
         case .companions: return "Companions"
         case .create: return "Create"
@@ -135,7 +106,6 @@ enum NavItem: CaseIterable, Identifiable {
     }
     var symbol: String {
         switch self {
-        case .chats: return "clock.arrow.circlepath"
         case .journal: return "book.closed"
         case .companions: return "heart"
         case .create: return "paintbrush.pointed"
@@ -147,7 +117,6 @@ enum NavItem: CaseIterable, Identifiable {
     }
     var page: AppPage {
         switch self {
-        case .chats: return .library
         case .journal: return .journal
         case .companions: return .companions
         case .create: return .create
@@ -242,214 +211,6 @@ struct ModelTitle: View {
     }()
 }
 
-// MARK: - phone menu
-
-/// The Home menu: a glass pane that opens out of the hamburger, with a new chat, your latest
-/// chats, the other pages and Settings.
-struct NavMenuPanel: View {
-    @Environment(AppRouter.self) private var router
-    @Environment(ConversationStore.self) private var store
-    @State private var activity = ModelActivity.shared
-    let modelLabel: String
-    let hasModel: Bool
-    let onNewChat: () -> Void
-    @Environment(\.isCover) private var cover
-
-    private var recent: [Conversation] {
-        Array(store.conversations.filter { !$0.isBlank && !$0.isAway }.sorted { $0.updatedAt > $1.updatedAt }.prefix(cover ? 3 : 4))
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Button { router.menuOpen = false } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 18, weight: .regular))
-                        .foregroundStyle(Theme.Palette.text)
-                        .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.press)
-                .accessibilityLabel("Close menu")
-                Spacer()
-                Button(action: onNewChat) {
-                    Label("New chat", systemImage: "square.and.pencil")
-                        .font(.callout.weight(.semibold))
-                        .foregroundStyle(Theme.Palette.onProminent)
-                        .padding(.horizontal, Theme.Space.xl + 1)
-                        .frame(height: Theme.Size.iconButton)
-                        .background(Theme.Palette.prominent, in: Capsule())
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.press)
-            }
-
-            VStack(alignment: .leading, spacing: 0) {
-                if recent.isEmpty {
-                    Text("No chats yet")
-                        .font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
-                        .padding(.vertical, Theme.Space.m + 1)
-                }
-                ForEach(recent) { c in
-                    Button { router.open(.chat(c.id)) } label: {
-                        HStack(alignment: .firstTextBaseline, spacing: Theme.Space.xl) {
-                            Text(c.title).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text).lineLimit(1)
-                            Spacer(minLength: 0)
-                            Text(Self.when(c.updatedAt)).font(Theme.Typography.line).monospacedDigit()
-                                .foregroundStyle(Theme.Palette.textSecondary).lineLimit(1).fixedSize()
-                        }
-                        .padding(.vertical, Theme.Space.m + 1)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.press)
-                }
-                Button { router.open(.library) } label: {
-                    HStack(spacing: Theme.Space.xs + 1) {
-                        Text("All chats")
-                        Image(systemName: "chevron.forward").font(.system(size: 11, weight: .semibold))
-                    }
-                    .font(Theme.Typography.line.weight(.medium))
-                    .foregroundStyle(Theme.Palette.textSecondary)
-                    .padding(.vertical, Theme.Space.m + 1)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.press)
-            }
-            .padding(.horizontal, Theme.Space.m + 2)
-            .padding(.top, Theme.Space.m)
-
-            HStack(spacing: Theme.Space.s + 2) {
-                ForEach([NavItem.create, .browser, .files]) { item in
-                    Button { router.open(item.page) } label: {
-                        VStack(alignment: .leading, spacing: Theme.Space.m) {
-                            Image(systemName: item.symbol).font(.system(size: 20, weight: .regular)).frame(height: 22)   // same height, so the labels line up
-                            Text(item.title).font(Theme.Typography.line.weight(.medium)).lineLimit(1).minimumScaleFactor(0.8)
-                        }
-                        .foregroundStyle(Theme.Palette.text)
-                        .frame(maxWidth: .infinity, minHeight: 84, alignment: .leading)
-                        .padding(.leading, Theme.Space.xl)
-                        .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous))
-                        .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous))
-                    }
-                    .buttonStyle(.press)
-                }
-            }
-            .padding(.top, Theme.Space.s)
-
-            Button { router.open(.journal) } label: {
-                HStack(spacing: Theme.Space.m + 2) {
-                    Image(systemName: NavItem.journal.symbol).font(.system(size: 19, weight: .regular)).frame(width: 24)
-                    Text(NavItem.journal.title).font(Theme.Typography.body)
-                    Spacer(minLength: Theme.Space.s)
-                }
-                .foregroundStyle(Theme.Palette.text)
-                .padding(.horizontal, Theme.Space.m + 2)
-                .frame(minHeight: 48)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.press)
-            .padding(.top, Theme.Space.s + 2)
-
-            Button { router.open(.companions) } label: {
-                HStack(spacing: Theme.Space.m + 2) {
-                    Image(systemName: NavItem.companions.symbol).font(.system(size: 19, weight: .regular)).frame(width: 24)
-                    Text(NavItem.companions.title).font(Theme.Typography.body)
-                    Spacer(minLength: Theme.Space.s)
-                    if CompanionStore.shared.hasNew { GlowDot(color: Theme.Palette.newReply) }
-                }
-                .foregroundStyle(Theme.Palette.text)
-                .padding(.horizontal, Theme.Space.m + 2)
-                .frame(minHeight: 48)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.press)
-            .padding(.top, Theme.Space.s + 2)
-
-            Button { router.open(.tonight) } label: {
-                HStack(spacing: Theme.Space.m + 2) {
-                    Image(systemName: NavItem.tonight.symbol).font(.system(size: 19, weight: .regular)).frame(width: 24)
-                    Text(NavItem.tonight.title).font(Theme.Typography.body)
-                    Spacer(minLength: Theme.Space.s)
-                    let n = Tonight.shared.planned.count
-                    if Tonight.shared.isRunning { Text("Working").font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary) }
-                    else if n > 0 { Text("\(n) to do").font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary) }
-                }
-                .foregroundStyle(Theme.Palette.text)
-                .padding(.horizontal, Theme.Space.m + 2)
-                .frame(minHeight: 48)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.press)
-            .padding(.top, Theme.Space.s + 2)
-
-            Button { router.open(.settings) } label: {
-                HStack(spacing: Theme.Space.m + 2) {
-                    Image(systemName: NavItem.settings.symbol).font(.system(size: 19, weight: .regular)).frame(width: 24)
-                    Text("Settings").font(Theme.Typography.body)
-                    Spacer(minLength: Theme.Space.s)
-                    if hasModel { GlowDot(color: activity.color, size: 6) }
-                    Text(modelLabel).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
-                        .lineLimit(1).truncationMode(.middle)
-                }
-                .foregroundStyle(Theme.Palette.text)
-                .padding(.horizontal, Theme.Space.m + 2)
-                .frame(minHeight: 48)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.press)
-        }
-        .padding(Theme.Space.m + 2)
-        .frame(maxWidth: 480)
-        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous))
-        .glassPane(Theme.Radius.panel)
-        .accessibilityElement(children: .contain)
-        .accessibilityAddTraits(.isModal)
-    }
-
-    /// "14:02" today, "Mon" this week, "12 Dec" before.
-    static func when(_ d: Date) -> String {
-        let cal = Calendar.current
-        if cal.isDateInToday(d) { return d.formatted(date: .omitted, time: .shortened) }
-        if let days = cal.dateComponents([.day], from: d, to: .now).day, days < 7 { return d.formatted(.dateTime.weekday(.abbreviated)) }
-        return d.formatted(.dateTime.day().month(.abbreviated))
-    }
-}
-
-/// Puts the menu over a screen: dims what's behind (tap to close) and opens the pane out of
-/// the hamburger, wherever the system put it (top left, or the Duo cover's right column).
-struct NavMenuHost: ViewModifier {
-    @Environment(AppRouter.self) private var router
-    let modelLabel: String
-    let hasModel: Bool
-    let onNewChat: () -> Void
-
-    func body(content: Content) -> some View {
-        content
-            .overlay {
-                GeometryReader { g in
-                    let top = g.safeAreaInsets.top
-                    let cover = g.safeAreaInsets.trailing > 40   // the cover's clock and buttons sit there
-                    if router.menuOpen {
-                        ZStack(alignment: .topLeading) {
-                            Color.black.opacity(0.4)
-                                .ignoresSafeArea()
-                                .contentShape(Rectangle())
-                                .onTapGesture { router.menuOpen = false }
-                                .transition(.opacity)
-                                .accessibilityHidden(true)
-                            NavMenuPanel(modelLabel: modelLabel, hasModel: hasModel, onNewChat: onNewChat)
-                                .padding(.horizontal, Theme.Space.s + 2)
-                                .padding(.top, max(Theme.Space.l, top - Theme.Space.m) - top)
-                                .transition(.scale(scale: 0.08, anchor: cover ? UnitPoint(x: 1, y: 0.4) : UnitPoint(x: 0.06, y: 0.05))
-                                    .combined(with: .opacity))
-                        }
-                    }
-                }
-            }
-            .animation(Theme.Motion.pane, value: router.menuOpen)
-    }
-}
-
 // MARK: - iPhone Duo unfolded
 
 /// Bigger type on the Duo's inner screen: the phone's text size, two steps up (Settings →
@@ -490,7 +251,7 @@ struct NavRail: View {
     @Environment(ChatRunner.self) private var runner
     @State private var activity = ModelActivity.shared
     let onNewChat: () -> Void
-    /// there's room for the chat list on the left (else its button opens the Chats page)
+    /// there's room for the chat list on the left (else its button opens the panel)
     var hasSide = true
     /// the chat list on the left is showing
     @Binding var sideOpen: Bool
@@ -517,9 +278,9 @@ struct NavRail: View {
                 .accessibilityLabel(activity.phase == nil ? "Model ready" : activity.title)
 
                 railButton("square.and.pencil", "New chat", selected: router.path.isEmpty, action: onNewChat)
-                railButton(NavItem.chats.symbol, !hasSide ? "Chats" : sideOpen ? "Hide chats" : "Show chats", selected: current == .library || router.openChat != nil,
+                railButton("bubble.left.and.text.bubble.right", !hasSide ? "Chats" : sideOpen ? "Hide chats" : "Show chats", selected: router.openChat != nil,
                            dot: ChatsNow(runner).waitsForYou(store.conversations)?.dot) {
-                    if !hasSide { router.open(.library) }
+                    if !hasSide { PanelState.shared.toggle() }
                     // on a page without the list, go back to where it is
                     else if !SideChats.shows(on: router.path) { router.home(); sideOpen = true }
                     else { sideOpen.toggle() }
@@ -590,9 +351,9 @@ struct SideListReturn: ViewModifier {
 
 /// Your chats down the left of the unfolded Duo, beside Home and the chat that's open.
 struct SideChats: View {
-    let list: InboxState
+    @Bindable var list: InboxState
     @Environment(AppRouter.self) private var router
-    @Environment(ProjectStore.self) private var projects
+    @FocusState private var searching: Bool
 
     /// The list is for getting between chats: pages that need the width go without.
     static func shows(on path: [AppPage]) -> Bool {
@@ -603,52 +364,22 @@ struct SideChats: View {
     }
 
     var body: some View {
-        ChatRows(list: list, leading: Theme.Space.wideEdge, trailing: Theme.Space.page, current: router.openChat) { router.open(.chat($0)) }
-            .safeAreaInset(edge: .top, spacing: 0) { head }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                InboxFoot(list: list, leading: Theme.Space.wideEdge - Theme.Space.xl, trailing: Theme.Space.xl, onNewChat: newChat)
+        ChatRows(list: list, leading: Theme.Space.xxxl, trailing: Theme.Space.xl + Theme.Space.xs, current: router.openChat, open: { router.open(.chat($0)) }) { EmptyView() }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                HStack(spacing: Theme.Space.s + 2) {
+                    SearchField(text: $list.search, focus: $searching)
+                    if !searching { SideListButton(glass: true).buttonStyle(.press).transition(.scale(scale: 0.6).combined(with: .opacity)) }
+                }
+                .animation(Theme.Motion.quick, value: searching)
+                .padding(.leading, Theme.Space.page).padding(.trailing, Theme.Space.xl)
+                .padding(.top, Theme.Space.xl).padding(.bottom, Theme.Space.s)
+                .background { Theme.Palette.background.ignoresSafeArea() }
             }
+            .overlay(alignment: .bottom) { UndoToast(list: list).padding(.bottom, Theme.Space.xxl) }
             .frame(width: Theme.Size.sideList)
             .overlay(alignment: .trailing) { Theme.Palette.hairline.frame(width: 1).ignoresSafeArea() }
-            .modifier(InboxDialogs(list: list, snoozeSheet: false))
-    }
-
-    private var head: some View {
-        HStack(spacing: Theme.Space.s) {
-            if let p = projects.project(list.project) {
-                Button { list.project = nil } label: {
-                    HStack(spacing: Theme.Space.s) {
-                        Image(systemName: "chevron.backward").font(.system(size: 17, weight: .semibold))
-                        Text(p.name).font(Theme.Typography.title).lineLimit(1)
-                    }
-                    .foregroundStyle(Theme.Palette.text)
-                    .frame(minHeight: Theme.Size.iconButton)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.press)
-                .accessibilityLabel("\(p.name), back to all chats")
-            } else {
-                InboxTitle(list: list, font: Theme.Typography.title)
-            }
-            Spacer(minLength: Theme.Space.s)
-            Button { list.namingProject = true } label: {
-                Image(systemName: "folder.badge.plus").font(.system(size: 19)).foregroundStyle(Theme.Palette.text)
-                    .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton)
-                    .glassEffect(.regular.interactive(), in: Circle())
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.press)
-            .accessibilityLabel("New project")
-            SideListButton(glass: true).buttonStyle(.press)
-        }
-        .padding(.leading, Theme.Space.wideEdge).padding(.trailing, Theme.Space.xl)
-        .padding(.top, Theme.Space.xl).padding(.bottom, Theme.Space.m)
-        .background { Theme.Palette.background.ignoresSafeArea() }
-    }
-
-    /// Home's ask box starts a chat; one in a project opens right away.
-    private func newChat() {
-        if list.project == nil { router.newChat() } else { router.open(.chat(list.newChat())) }
+            .modifier(InboxDialogs(list: list))
+            .onChange(of: router.searchTick) { searching = true }
     }
 }
 

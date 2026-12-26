@@ -1,6 +1,6 @@
 /*
- * Appearance.swift — the look choices in Settings → Appearance (accent colour,
- * light/dark, text size, font, message style, spacing). Theme reads these, so
+ * Appearance.swift — the look choices in Settings → App (the glow's
+ * colour, light/dark, text size, font, message style, spacing). Theme reads these, so
  * every screen follows a change at once; the defaults are the designed look.
  */
 
@@ -10,27 +10,6 @@ import Observation
 @Observable
 final class Appearance {
     static let shared = Appearance()
-
-    enum Accent: String, CaseIterable, Identifiable {
-        case system, orchid, blue, indigo, purple, pink, red, orange, green, teal, graphite
-        var id: String { rawValue }
-        var name: String { self == .system ? "Default (ink)" : rawValue.capitalized }
-        var color: Color {
-            switch self {
-            case .system: return Theme.Palette.mono
-            case .orchid: return Theme.Palette.orchid
-            case .blue: return .blue
-            case .indigo: return .indigo
-            case .purple: return .purple
-            case .pink: return .pink
-            case .red: return .red
-            case .orange: return .orange
-            case .green: return .green
-            case .teal: return .teal
-            case .graphite: return .gray
-            }
-        }
-    }
 
     /// The light behind the ask box at rest, and the app's icon.
     enum GlowColour: String, CaseIterable, Identifiable {
@@ -68,6 +47,16 @@ final class Appearance {
             case .largest: return "Largest"
             }
         }
+        /// Beside the others.
+        var short: String {
+            switch self {
+            case .system: return "iPhone"
+            case .small: return "S"
+            case .large: return "M"
+            case .larger: return "L"
+            case .largest: return "XL"
+            }
+        }
         var size: DynamicTypeSize? {
             switch self {
             case .system: return nil
@@ -80,14 +69,13 @@ final class Appearance {
     }
 
     enum FontStyle: String, CaseIterable, Identifiable {
-        case standard, rounded, serif, mono
+        case standard, rounded, mono
         var id: String { rawValue }
-        var name: String { self == .mono ? "Monospaced" : rawValue.capitalized }
+        var name: String { rawValue.capitalized }
         var design: Font.Design {
             switch self {
             case .standard: return .default
             case .rounded: return .rounded
-            case .serif: return .serif
             case .mono: return .monospaced
             }
         }
@@ -100,7 +88,6 @@ final class Appearance {
         var name: String { self == .heading ? "Title" : rawValue.capitalized }
     }
 
-    var accent: Accent { didSet { save("accent", accent.rawValue) } }
     var glowColour: GlowColour { didSet { save("glowColour", glowColour.rawValue) } }
     var scheme: Scheme { didSet { save("scheme", scheme.rawValue) } }
     var textSize: TextSize { didSet { save("textSize", textSize.rawValue) } }
@@ -112,7 +99,6 @@ final class Appearance {
 
     private init() {
         func read(_ k: String) -> String { UserDefaults.standard.string(forKey: "hub.look.\(k)") ?? "" }
-        accent = Accent(rawValue: read("accent")) ?? .system
         glowColour = GlowColour(rawValue: read("glowColour")) ?? .teal
         scheme = Scheme(rawValue: read("scheme")) ?? .system
         textSize = TextSize(rawValue: read("textSize")) ?? .system
@@ -125,7 +111,7 @@ final class Appearance {
     private func save(_ key: String, _ value: String) { if !UIDemo.isOn { UserDefaults.standard.set(value, forKey: "hub.look.\(key)") } }
 
     func reset() {
-        accent = .system; glowColour = .teal; scheme = .system; textSize = .system; font = .standard; messageStyle = .heading; compact = false; glows = true
+        glowColour = .teal; scheme = .system; textSize = .system; font = .standard; messageStyle = .heading; compact = false; glows = true
     }
 }
 
@@ -137,9 +123,8 @@ struct Themed<Content: View>: View {
 
     var body: some View {
         let base = content
-            .tint(look.accent.color)
-            .toggleStyle(InkSwitch(on: look.accent == .system ? Theme.Palette.switchOn : look.accent.color,
-                                   knob: look.accent == .system ? Theme.Palette.switchKnob : .white))
+            .tint(Theme.Palette.accent)
+            .toggleStyle(InkSwitch())
             .fontDesign(look.font.design)
             .preferredColorScheme(start.phase == .showing ? .dark : look.scheme.colorScheme)   // the opening is dark
         if let size = look.textSize.size {
@@ -151,7 +136,7 @@ struct Themed<Content: View>: View {
 }
 
 /// The app's switch: an ink track with a page-coloured knob when it's on (the system's knob
-/// is always white, which disappears on a white track), or the accent picked in Settings.
+/// is always white, which disappears on a white track).
 /// The whole row is tappable. Toggles that pick their own style keep it.
 struct InkSwitch: ToggleStyle {
     var on: Color = Theme.Palette.switchOn

@@ -51,6 +51,24 @@ enum NaturalVoice {
         }
     }
 
+    /// Who speaks now, for the row in Settings.
+    @MainActor
+    static func speaker(_ providers: ProviderStore) -> String {
+        let saved = UserDefaults.standard
+        switch source {
+        case phononSource:
+            let id = saved.string(forKey: phononVoiceKey)
+            return (PhononVoice.voices.first { $0.id == id } ?? PhononVoice.voices[0]).name
+        case kokoroSource:
+            let id = saved.string(forKey: kokoroVoiceKey)
+            return (KokoroVoice.voices.first { $0.id == id } ?? KokoroVoice.voices[0]).name
+        case systemSource:
+            return "iPhone"
+        default:
+            return (saved.string(forKey: voiceKey) ?? voices[0]).capitalized
+        }
+    }
+
     /// The voice to use now, or nil for the iPhone's own.
     @MainActor
     static func current() async -> Config? {

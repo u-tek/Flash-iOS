@@ -132,7 +132,7 @@ extension AppPage {
         switch self {
         case .chat, .answer, .create, .edit, .companion, .companionPortrait, .journal, .journalAsk: return !(isJournal && JournalLock.shared.isShut)
         case .journalBrief(_, let step): return step.asks
-        case .library, .browser, .files, .settings, .models, .diagnostics, .spending, .comfy, .tonight, .style, .context, .voice, .companions, .companionAbout, .companionSetup, .journalWrite, .journalEntry: return false
+        case .browser, .files, .settings, .models, .diagnostics, .spending, .comfy, .tonight, .style, .context, .voice, .companions, .companionAbout, .companionSetup, .journalWrite, .journalEntry: return false
         }
     }
 }

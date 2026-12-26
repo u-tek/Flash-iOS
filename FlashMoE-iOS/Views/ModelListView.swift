@@ -1,8 +1,6 @@
 /*
- * ModelListView.swift — Model discovery and loading
- *
- * Lists locally available models and allows downloading from HuggingFace.
- * For v1, supports loading models already present on device.
+ * ModelListView.swift — the models on this phone (what's in Documents) and where to get more.
+ * Settings → Models lists them.
  */
 
 import SwiftUI
@@ -72,141 +70,50 @@ struct LocalModel: Identifiable {
     var sizeGB: Double { sizeMB / 1024 }
 }
 
-// MARK: - Model List View
+// MARK: - Finding one
 
-struct ModelListView: View {
-    @Environment(FlashMoEEngine.self) private var engine
-    @State private var localModels: [LocalModel] = []
-    @State private var isScanning = true
-    @State private var selectedModel: LocalModel?
-    @AppStorage("cacheIOSplit") private var cacheIOSplit: Int = 1
-    @AppStorage("chatTemplateEnabled") private var chatTemplateEnabled: Bool = true
-    @AppStorage(QwenPrompt.effortKey) private var reasoningEffort: String = QwenPrompt.defaultEffort
-    @AppStorage("allowCellularDownload") private var allowCellularDownload: Bool = false
+/// Models to download: the recommended ones, the app's own list, and Hugging Face's search.
+struct FindModelsView: View {
     @State private var catalog: [CatalogEntry] = ModelCatalog.all
-    /// Whether each catalog model can be downloaded, by entry id (one small request each).
+    /// Whether each of them can be downloaded, by entry id (one small request each).
     @State private var repoStatus: [String: HuggingFace.RepoStatus] = [:]
-    private let downloadManager = DownloadManager.shared
+    private let downloads = DownloadManager.shared
 
     var body: some View {
         List {
-            if isScanning {
-                Section {
-                    HStack {
-                        ProgressView()
-                        Text("Scanning for models...")
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            } else if !localModels.isEmpty {
-                Section("On Device") {
-                    ForEach(localModels) { model in
-                        ModelRow(model: model, isLoading: engine.state == .loading && selectedModel?.id == model.id)
-                            .onTapGesture { if model.engine == .flashMoE { loadModel(model) } }
-                            .swipeActions {
-                                Button("Delete", role: .destructive) { deleteLocal(model) }
-                            }
-                    }
-                }
-            }
-
-            RecommendedModels(onAdded: { catalog = ModelCatalog.all })
-
-            // Download section
             Section {
+                NavigationLink { ModelBrowserView(onAdded: added) } label: { Label("Search Hugging Face", systemImage: "magnifyingglass") }
+            }
+            if let problem = downloads.error, downloads.activeDownload == nil { Section { ErrorNotice(text: problem) } }
+            RecommendedModels(onAdded: added)
+            Section("More") {
                 ForEach(catalog.filter(listed)) { entry in
-                    let hasActiveDownload = downloadManager.activeDownload?.catalogId == entry.id
-                        && downloadManager.activeDownload?.status != .complete
-                    ModelDownloadRow(
-                        entry: entry,
-                        downloadManager: downloadManager,
-                        isDownloaded: !hasActiveDownload && downloadManager.isModelDownloaded(entry.id),
-                        availability: repoStatus[entry.id] ?? .unknown
-                    )
-                    .swipeActions {
-                        if entry.id.hasPrefix("hf-") && !hasActiveDownload {
-                            Button("Remove", role: .destructive) {
-                                CustomModels.remove(entry.id)
-                                catalog = ModelCatalog.all
-                            }
+                    let isComing = downloads.activeDownload?.catalogId == entry.id && downloads.activeDownload?.status != .complete
+                    ModelDownloadRow(entry: entry, downloadManager: downloads, isDownloaded: !isComing && downloads.isModelDownloaded(entry.id),
+                                     availability: repoStatus[entry.id] ?? .unknown)
+                        .swipeActions {
+                            if entry.id.hasPrefix("hf-") && !isComing { Button("Remove", role: .destructive) { CustomModels.remove(entry.id); added() } }
                         }
-                    }
-                }
-                NavigationLink { ModelBrowserView(onAdded: { catalog = ModelCatalog.all }) } label: {
-                    Label("Find on Hugging Face", systemImage: "magnifyingglass")
-                }
-            } header: {
-                Text("Download from Hugging Face")
-            }
-
-            Section {
-                Toggle("Allow downloads over cellular", isOn: $allowCellularDownload)
-            } header: {
-                Text("Downloads")
-            }
-
-            Section("I/O Settings") {
-                Picker("Expert I/O Fanout", selection: $cacheIOSplit) {
-                    Text("Off (single pread)").tag(1)
-                    Text("2 chunks").tag(2)
-                    Text("4 chunks").tag(4)
-                    Text("8 chunks").tag(8)
-                }
-                .pickerStyle(.menu)
-            }
-
-            Section("Chat Settings") {
-                Toggle("Chat Template", isOn: $chatTemplateEnabled)
-                Picker("Qwen4 reasoning effort", selection: $reasoningEffort) {
-                    ForEach(QwenPrompt.efforts, id: \.self) { Text($0).tag($0) }
-                }
-                .pickerStyle(.menu)
-            }
-
-            if let error = downloadManager.error,
-               downloadManager.activeDownload == nil {
-                Section {
-                    Label(error, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.red)
-                        .font(.caption)
-                }
-            }
-
-            if case .error(let msg) = engine.state {
-                Section {
-                    Label(msg, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.red)
-                        .font(.caption)
                 }
             }
         }
         .screenBackground()
-        .navigationTitle("Models")
+        .navigationTitle("Find a model")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .automatic) {
-                DiagnosticsButton()
-            }
-        }
-        .onAppear { scanForModels(); catalog = ModelCatalog.all }
+        .onAppear(perform: added)
         .task(id: catalog.map(\.id)) { await checkRepos() }
-        .refreshable { scanForModels(); repoStatus = [:]; await checkRepos() }
-        .onChange(of: downloadManager.activeDownload?.status) { _, newStatus in
-            if newStatus == .complete {
-                scanForModels()
-            }
-        }
     }
+
+    private func added() { catalog = ModelCatalog.all }
 
     /// The recommended ones are above; here only while they're coming down, to pause or stop them.
     private func listed(_ e: CatalogEntry) -> Bool {
         guard e.id == SuggestedModels.biggest?.id || SuggestedModels.all.contains(where: { $0.entryId == e.id }) else { return true }
-        if downloadManager.isQueued(e.id) { return true }
-        return downloadManager.activeDownload.map { $0.catalogId == e.id && $0.status != .complete } ?? false
+        if downloads.isQueued(e.id) { return true }
+        return downloads.activeDownload.map { $0.catalogId == e.id && $0.status != .complete } ?? false
     }
 
-    /// Ask once per catalog model whether it can be downloaded, so a model that isn't
-    /// uploaded yet says so instead of failing with an HTTP error.
+    /// Asked once each, so one that isn't uploaded says so instead of failing with an HTTP error.
     private func checkRepos() async {
         let entries = catalog.filter { repoStatus[$0.id] == nil || repoStatus[$0.id] == .unknown }
         await withTaskGroup(of: (String, HuggingFace.RepoStatus).self) { group in
@@ -214,110 +121,15 @@ struct ModelListView: View {
             for await (id, status) in group { repoStatus[id] = status }
         }
     }
-
-    private func scanForModels() {
-        isScanning = true
-        localModels = []
-
-        Task {
-            let models = await ModelScanner.scanLocalModels()
-            await MainActor.run {
-                localModels = models
-                isScanning = false
-            }
-        }
-    }
-
-    private func deleteLocal(_ model: LocalModel) {
-        if engine.loadedPath == model.path { engine.unloadModel() }
-        Task { @MainActor in
-            await OnDeviceRuntimes.unloadAll()
-            try? FileManager.default.removeItem(atPath: model.path)
-            localModels.removeAll { $0.path == model.path }
-        }
-    }
-
-    private func loadModel(_ model: LocalModel) {
-        guard engine.state != .loading && engine.state != .generating else { return }
-        selectedModel = model
-
-        Task {
-            do {
-                try await engine.loadModel(
-                    at: model.path,
-                    maxContext: ContextChoice.tokens(model),
-                    useTiered: model.hasTiered,
-                    use2bit: model.has2bit && !model.hasTiered && !model.has4bit,
-                    cacheIOSplit: cacheIOSplit,
-                    verbose: true
-                )
-            } catch {
-                // Error state is set by the engine
-            }
-        }
-    }
-}
-
-// MARK: - Model Row
-
-struct ModelRow: View {
-    let model: LocalModel
-    let isLoading: Bool
-
-    var body: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(model.name)
-                    .font(.headline)
-
-                HStack(spacing: 8) {
-                    if model.engine != .flashMoE {
-                        QuantBadge(text: model.engine.label, color: .purple)
-                    }
-                    if model.vision {
-                        QuantBadge(text: "Vision", color: .teal)
-                    }
-                    if model.hasTiered {
-                        QuantBadge(text: "Tiered", color: .green)
-                    } else if model.has4bit {
-                        QuantBadge(text: "4-bit", color: .blue)
-                    } else if model.has2bit {
-                        QuantBadge(text: "2-bit", color: .orange)
-                    }
-
-                    Text(String(format: "%.1f GB", model.sizeGB))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                FitBadge(fit: model.fit)
-            }
-
-            Spacer()
-
-            if isLoading {
-                ProgressView()
-            } else {
-                Image(systemName: "chevron.right")
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .padding(.vertical, 4)
-        .contentShape(Rectangle())
-    }
 }
 
 struct QuantBadge: View {
     let text: String
-    let color: Color
 
     var body: some View {
-        Text(text)
-            .font(.caption2.bold())
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(color.opacity(0.15))
-            .foregroundStyle(color)
-            .clipShape(Capsule())
+        Text(text).quietLabel()
+            .padding(.horizontal, Theme.Space.s + 2).frame(height: 22)
+            .background(Theme.Palette.surface, in: Capsule())
     }
 }
 

@@ -1,5 +1,6 @@
 /*
- * ContentView.swift — Root: Home, with every other page opening over it (Navigation.swift).
+ * ContentView.swift — Root: Home, with every other page opening over it (Navigation.swift)
+ * and the panel under it (Panel.swift).
  */
 
 import SwiftUI
@@ -76,8 +77,12 @@ struct ContentView: View {
             if wide, roomForSide, sideOpen, router.path.last?.isJournal == true {
                 JournalSide().transition(.move(edge: .leading).combined(with: .opacity))
             }
+            if wide, roomForSide, SettingsSide.shows(on: router.path) {
+                SettingsSide().transition(.move(edge: .leading).combined(with: .opacity))
+            }
             HomeView(lightBleed: wide ? railReach : 0)
                 .frame(minWidth: 0, maxWidth: .infinity)
+                .modifier(PanelHost(on: !(wide && roomForSide), list: inbox))
             if wide { rail }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
@@ -87,27 +92,16 @@ struct ContentView: View {
         .animation(Theme.Motion.page, value: showsSide)
         .animation(Theme.Motion.page, value: sideOpen && router.path.last?.companion != nil)
         .animation(Theme.Motion.page, value: sideOpen && router.path.last?.isJournal == true)
+        .animation(Theme.Motion.page, value: SettingsSide.shows(on: router.path))
         .animation(Theme.Motion.page, value: start.phase == .showing)
         .background { if wide { Theme.Palette.background.ignoresSafeArea() } }
-        .overlay { if showsSide { SnoozeOver(list: inbox) } }
         .modifier(UnfoldedScale(on: wide))   // big screen, bigger type
-        .task(id: wide && roomForSide && router.path.last == .library) { await listBesideHome() }
         .overlay { IslandStatus(onOpen: { islandOpen = $0 }, enabled: !wide) }
         .overlay { CoverStatus(enabled: !wide) }
         .onGeometryChange(for: CGSize.self) { CGSize(width: $0.safeAreaInsets.trailing, height: $0.safeAreaInsets.top) } action: { corner = $0 }
         .statusBarHidden(islandOpen)
         .tint(Theme.Palette.accent)
         .background(WideScreenTraits())
-    }
-
-    /// Unfolded with the Chats page open: it's the list down the left there, with Home beside
-    /// it. After the screen's own change, which mustn't meet a new page.
-    private func listBesideHome() async {
-        guard wide, roomForSide, router.path.last == .library else { return }
-        try? await Task.sleep(for: .milliseconds(600))
-        guard !Task.isCancelled, wide, roomForSide, router.path.last == .library else { return }
-        sideOpen = true
-        if let id = UIDemo.besideList { router.open(.chat(id)) } else { router.home() }
     }
 
     /// The unfolded phone keeps a column on the right for its clock: the rail goes in there, under it.

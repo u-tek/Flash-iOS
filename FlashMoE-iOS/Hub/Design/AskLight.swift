@@ -370,11 +370,23 @@ struct LightSpot: View {
 
 // MARK: - feel
 
-/// Light taps: when you send, stop, and when a reply is finished. (iOS plays nothing when
-/// System Haptics are off.)
+/// Light taps: when you send, stop, when a reply is finished, and while things move under your
+/// finger. (iOS plays nothing when System Haptics are off.)
 @MainActor
 enum Feel {
-    static func send() { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
-    static func stop() { UIImpactFeedbackGenerator(style: .rigid).impactOccurred(intensity: 0.7) }
-    static func done() { UIImpactFeedbackGenerator(style: .soft).impactOccurred() }
+    private static let light = UIImpactFeedbackGenerator(style: .light)
+    private static let rigid = UIImpactFeedbackGenerator(style: .rigid)
+    private static let soft = UIImpactFeedbackGenerator(style: .soft)
+    private static let choice = UISelectionFeedbackGenerator()
+
+    /// A drag began: the next taps come without a delay.
+    static func ready() { light.prepare(); choice.prepare() }
+
+    static func send() { light.impactOccurred() }
+    static func stop() { rigid.impactOccurred(intensity: 0.7) }
+    static func done() { soft.impactOccurred() }
+    /// one step along a row of choices
+    static func tick() { choice.selectionChanged(); choice.prepare() }
+    /// a drag went past the point where letting go does something, or came back over it
+    static func notch() { light.impactOccurred(intensity: 0.7); light.prepare() }
 }

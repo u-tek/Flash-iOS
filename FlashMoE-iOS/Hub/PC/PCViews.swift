@@ -1,5 +1,5 @@
 /*
- * PCViews.swift — the PC app in Settings → Computers and in the model picker, and the question
+ * PCViews.swift — the PC app in Settings → Models and in the model picker, and the question
  * before pairing.
  */
 
@@ -88,34 +88,47 @@ struct PCSpeeds: View {
     }
 }
 
-struct PCSection: View {
+/// Settings → Models → Your PC.
+struct PCRows: View {
     @State private var link = PCLink.shared
     @Environment(ProviderStore.self) private var providers
     static let download = URL(string: "https://github.com/u-tek/Flash-iOS/releases/download/pc-app/FlashMoE-PC.exe")!
 
     var body: some View {
-        Section("PC app") {
+        Group {
             if let pc = link.pc {
-                PCSwitch()
-                PCSpeeds().padding(.vertical, Theme.Space.xs)
-                if link.use {
-                    Toggle("Use it for new chats", isOn: $link.forNewChats)
-                }
-                if link.phone == nil {
-                    NavigationLink("Get a model for when it's off") { ModelListView() }
-                } else {
-                    Picker("When it's off", selection: Binding(get: { link.phone }, set: { link.phone = $0 })) {
-                        ForEach(standIns, id: \.self) { Text(ModelTitle.short(providers.label($0))).tag(Optional($0)) }
+                PCStatus().padding(.horizontal, RowSpace.side).frame(maxWidth: .infinity, minHeight: RowSpace.height, alignment: .leading)
+                SwitchRow(id: "model.pc", title: "Use \(pc.name) when it's on")
+                if link.use { SwitchRow(id: "model.pc.new") }
+                HStack {
+                    Text(SettingsDesk.name("model.pc.off")).foregroundStyle(Theme.Palette.text)
+                    Spacer(minLength: Theme.Space.m)
+                    if standIns.isEmpty {
+                        Text("No model").foregroundStyle(Theme.Palette.textSecondary).padding(.trailing, Theme.Space.m)
+                    } else {
+                        Picker("When it's off", selection: Binding(get: { link.phone }, set: { link.phone = $0 })) {
+                            ForEach(standIns, id: \.self) { Text(ModelTitle.short(providers.label($0))).tag(Optional($0)) }
+                        }
+                        .labelsHidden().pickerStyle(.menu).tint(Theme.Palette.textSecondary)
                     }
                 }
-                Button("Unpair \(pc.name)", role: .destructive) { link.unpair() }
+                .font(Theme.Typography.body)
+                .padding(.leading, RowSpace.side).padding(.trailing, Theme.Space.s)
+                .frame(minHeight: RowSpace.height)
+                .setting("model.pc.off")
+                PCSpeeds().padding(.horizontal, RowSpace.side).padding(.vertical, Theme.Space.l)
+                ActRow(title: "Unpair", danger: true) { withAnimation(Theme.Motion.pane) { link.unpair() } }.setting("model.pc.pair")
             } else {
-                Button("Paste pairing link", systemImage: "link") {
+                ActRow(title: "Paste the pairing link", symbol: "link") {
                     if !link.open(UIPasteboard.general.string ?? "") { _ = link.open("flashmoe://pc") }
                 }
-                ShareLink(item: Self.download) { Label("Send the PC app to your PC", systemImage: "desktopcomputer.and.arrow.down") }
+                .setting("model.pc.pair")
+                ShareLink(item: Self.download) {
+                    RowLine(title: "Send the PC app to your PC") { Image(systemName: "square.and.arrow.up").foregroundStyle(Theme.Palette.textSecondary) }
+                }
+                .buttonStyle(RowStyle())
             }
-            if let p = link.problem { Text(p).foregroundStyle(Theme.Palette.danger) }
+            if let p = link.problem { ErrorNotice(text: p).padding(.horizontal, RowSpace.side).padding(.vertical, Theme.Space.m) }
         }
         .task {
             if providers.localModels.isEmpty { await providers.refreshLocalModels() }

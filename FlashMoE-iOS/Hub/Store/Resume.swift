@@ -25,7 +25,7 @@ enum Resume {
         let ready = t.jobs.filter { $0.state == .done && $0.seen != true }
             .sorted { (rank($0.work), $1.finished ?? .distantPast) < (rank($1.work), $0.finished ?? .distantPast) }
         if let j = ready.first {
-            let when = j.finished.map { NavMenuPanel.when($0) }
+            let when = j.finished.map { Inbox.when($0) }
             switch j.work {
             case .research:
                 if let c = j.chat, store.conversation(c) != nil { return Line(text: "Your report is ready", note: when, opens: .chat(c), job: j.id) }
@@ -47,7 +47,7 @@ enum Resume {
         // the chat they were in, for the rest of the day
         if let c = store.conversations.filter({ !$0.messages.isEmpty && !$0.isAway }).max(by: { $0.updatedAt < $1.updatedAt }),
            now.timeIntervalSince(c.updatedAt) < 12 * 3600 {
-            return Line(text: c.title, note: NavMenuPanel.when(c.updatedAt), opens: .chat(c.id))
+            return Line(text: c.title, note: Inbox.when(c.updatedAt), opens: .chat(c.id))
         }
         return nil
     }

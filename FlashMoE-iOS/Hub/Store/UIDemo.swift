@@ -82,9 +82,14 @@ enum UIDemo {
         LocalModel(name: "Qwen3.5 4B", path: "/demo/Qwen3.5-4B-4bit", sizeBytes: 2_400_000_000, hasTiered: false, has4bit: true, has2bit: false, engine: .mlx),
     ]
 
+    /// The panel, or the list down the left with a chat beside it.
+    @MainActor private static func showChats(_ router: AppRouter) {
+        if let id = besideList, !PanelState.shared.isHere { router.open(.chat(id)) } else { router.chats() }
+    }
+
     /// Opens the screen CI asked for.
     @MainActor static func open(_ scene: String, _ router: AppRouter, _ store: ConversationStore) {
-        if inboxScenes.contains(scene) { store.showOnly(inboxChats()); router.open(.library); return }
+        if inboxScenes.contains(scene) { store.showOnly(inboxChats()); showChats(router); return }
         if siteScenes.contains(scene) { openSite(scene, router, store); return }
         switch scene {
         case "thread":
@@ -132,7 +137,7 @@ enum UIDemo {
                     ask.stop = SourceStop(reply: first.id, cite: 0, source: first.sources[0], claim: "Blue light is scattered far more than red")
                 }
             }
-        case "library": router.open(.library)
+        case "library": showChats(router)
         case "files": router.open(.files)
         case "create", "create-wide", "options", "imagemodels", "loras", "viewer": router.open(.create)
         case "edit", "edit-paint", "edit-frame", "edit-compare", "edit-making", "edit-cutout":
@@ -163,11 +168,11 @@ enum UIDemo {
             router.open(.chat(store.add(c)))
         case "browser": router.open(.browser)
         case "settings": router.open(.settings)
-        case "models": router.open(.models)
-        case "context": router.open(.context)
-        case "diagnostics": DiagnosticsCenter.shared.seedDemoBenchmarks(); router.open(.diagnostics)
-        case "spending": SpendLedger.shared.seedDemo(); router.open(.spending)
-        case "menu": router.menuOpen = true
+        case "models": router.open(.setting(.models), in: .settings)
+        case "context": router.open(.setting(.models), in: .settings)
+        case "diagnostics": DiagnosticsCenter.shared.seedDemoBenchmarks(); router.open(.setting(.developer), in: .settings)
+        case "spending": SpendLedger.shared.seedDemo(); router.open(.setting(.spending), in: .settings)
+        case "menu": router.chats()
         case "plus", "plus-chat":
             if scene == "plus-chat", let id = router.demoChat { router.open(.chat(id)) }
             Task { try? await Task.sleep(for: .seconds(2)); AskStage.shared.menuOpen = true }
@@ -199,7 +204,7 @@ enum UIDemo {
         case "yours": MyStyle.shared.demo(); router.open(.style)
         case "arriving": ModelArrival.shared.demo(27)
         case "voice": VoicePack.shared.demo(.ready)
-        case "voice-settings": DictationPack.shared.demo(.downloading(0.42)); router.open(.voice)
+        case "voice-settings": DictationPack.shared.demo(.downloading(0.42)); router.open(.setting(.voice), in: .settings)
         case "voice-text": VoicePack.shared.demo(.downloading(0.42))
         case "start-colour": Appearance.shared.glowColour = .coral
         case "journal", "journal-written": journal(written: scene == "journal-written"); router.open(.journal)

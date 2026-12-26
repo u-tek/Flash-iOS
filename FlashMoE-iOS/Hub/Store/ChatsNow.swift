@@ -47,6 +47,30 @@ struct ChatsNow {
         return c.messages.last?.error
     }
 
+    /// How far it is, 0...1, when that's known: a model loading or reading, a picture's steps, research.
+    func progress(_ c: Conversation) -> Double? {
+        guard UIDemo.rows[c.id] == nil, runner.activeConversation == c.id, runner.approvalRequest == nil else { return nil }
+        let art = LocalDiffusion.shared, center = ResearchCenter.shared, model = ModelActivity.shared
+        if art.isBusy, art.step > 0 { return Double(art.step) / Double(max(art.step, art.stepCount)) }
+        if center.isRunning, let r = center.run, r.chat == c.id { return r.progress }
+        return model.phase == .loading || model.phase == .reading ? model.progress : nil
+    }
+
+    /// The reply's own words while it's being written.
+    func said(_ c: Conversation) -> String? {
+        guard UIDemo.rows[c.id] == nil, runner.activeConversation == c.id, runner.approvalRequest == nil, !LocalDiffusion.shared.isBusy,
+              ResearchCenter.shared.progressLine(of: c.id) == nil, ModelActivity.shared.phase == .writing || ModelActivity.shared.phase == nil,
+              let m = c.messages.last, m.role == .assistant, !m.text.isEmpty else { return nil }
+        return String(m.text.suffix(160))
+    }
+
+    /// The word on the button that lets it go on: "Send" for "Send an email?".
+    func yes(_ c: Conversation) -> String {
+        guard let call = runner.approvalRequest, let q = Inbox.question(runner.tools.statusText(for: call)),
+              let verb = q.split(separator: " ").first else { return "Allow" }
+        return String(verb)
+    }
+
     /// What stands where the time does: how many messages wait, or how long it's been at work.
     func note(_ c: Conversation, at now: Date) -> String? {
         if let d = UIDemo.rows[c.id] { return d.note }

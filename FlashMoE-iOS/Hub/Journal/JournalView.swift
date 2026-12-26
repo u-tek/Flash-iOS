@@ -167,7 +167,7 @@ private struct JournalSettings: View {
             Hairline()
             Toggle("Companions can read it", isOn: Binding(get: { store.settings.companions }, set: { store.settings.companions = $0 })).toggleStyle(InkSwitch()).frame(minHeight: 54)
             if mind.choices.isEmpty {
-                Button { router.push(.models) } label: { PageRow(title: "Model", value: "None", more: true) }.buttonStyle(.press)
+                Button { router.push(.setting(.models)) } label: { PageRow(title: "Model", value: "None", more: true) }.buttonStyle(.press)
             } else {
                 Menu {
                     ForEach(mind.choices, id: \.self) { m in

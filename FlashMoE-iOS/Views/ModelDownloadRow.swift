@@ -14,15 +14,6 @@ struct ModelDownloadRow: View {
     /// From a quick Hugging Face check when the list opens; .unknown until it answers.
     var availability: HuggingFace.RepoStatus = .unknown
 
-    private var quantColor: Color {
-        switch entry.quantization.lowercased() {
-        case "4-bit": return .blue
-        case "2-bit": return .orange
-        case "tiered": return .purple
-        default: return .gray
-        }
-    }
-
     private var isActiveDownload: Bool {
         downloadManager.activeDownload?.catalogId == entry.id
     }
@@ -40,7 +31,7 @@ struct ModelDownloadRow: View {
 
                 Spacer()
 
-                QuantBadge(text: entry.quantization, color: quantColor)
+                QuantBadge(text: entry.quantization)
             }
 
             // Status-specific content
@@ -111,7 +102,7 @@ struct ModelDownloadRow: View {
     private var downloadingView: some View {
         VStack(alignment: .leading, spacing: 6) {
             ProgressView(value: downloadManager.overallProgress)
-                .tint(.blue)
+                .tint(Theme.Palette.text)
 
             HStack {
                 // Progress text

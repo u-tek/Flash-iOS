@@ -272,7 +272,7 @@ final class WidgetShelf {
             guard let m = c.messages.last(where: { $0.research != nil }), let run = m.research.flatMap({ ResearchFiles.report($0) }) else { continue }
             let today = Calendar.current.isDateInToday(m.createdAt)
             let n = run.job.sources.count
-            return WidgetValue(text: today ? "Ready at \(m.createdAt.formatted(date: .omitted, time: .shortened))" : NavMenuPanel.when(m.createdAt),
+            return WidgetValue(text: today ? "Ready at \(m.createdAt.formatted(date: .omitted, time: .shortened))" : Inbox.when(m.createdAt),
                                title: run.job.question, detail: n > 0 ? "\(n) source\(n == 1 ? "" : "s")" : nil, dot: "green",
                                open: WidgetLink.chat(c.id).url.absoluteString)
         }
@@ -338,7 +338,7 @@ enum WidgetLinks {
             shelf.reload()
             if shelf.doc(id) != nil { show(.chat(shelf.chat(for: id)), r) } else { shelf.showsWidgets = true; show(.create, r) }
         case .chat(let id):
-            if s.store.conversation(id) != nil { show(.chat(id), r) } else { show(.library, r) }
+            if s.store.conversation(id) != nil { show(.chat(id), r) } else { r.chats() }
         case .web(let u):
             BrowserModel.shared.open(u.absoluteString)
             show(.browser, r)
@@ -346,12 +346,12 @@ enum WidgetLinks {
         case .page(let p):
             switch p {
             case "voice": r.pending = .voice
-            case "spending": show(.spending, r)
-            case "models": show(.models, r)
+            case "spending": r.open(.setting(.spending), in: .settings)
+            case "models": r.open(.setting(.models), in: .settings)
             case "tonight": show(.tonight, r)
             case "create": shelf.showsWidgets = false; show(.create, r)
             case "files": show(.files, r)
-            case "chats": show(.library, r)
+            case "chats": r.chats()
             case "browser": show(.browser, r)
             case "settings": show(.settings, r)
             default: r.newChat()

@@ -68,7 +68,7 @@ struct StyleView: View {
             guard case .success(let urls) = r else { return }
             for u in urls { if let a = AttachmentStore.importFile(at: u) { style.add(a) } }
         }
-        .sheet(isPresented: $gettingModel) { NavigationStack { ModelListView() } }
+        .sheet(isPresented: $gettingModel) { NavigationStack { FindModelsView() } }
         .animation(Theme.Motion.quick, value: style.usesFiles)
         .task(id: Sources(chats: style.usesChats, files: style.usesFiles ? style.files.map(\.id) : [], models: HubServices.shared.providers.localModels.count)) {
             if UIDemo.isOn { messages = 412; seconds = 3700; return }

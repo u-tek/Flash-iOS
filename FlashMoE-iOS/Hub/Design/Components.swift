@@ -130,6 +130,132 @@ struct GlowDot: View {
     }
 }
 
+/// The square before a chat, a model or a project: what it's about, in one symbol.
+struct ListTile: View, Equatable {
+    let symbol: String
+    var strong = false
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 18, weight: strong ? .medium : .regular))
+            .foregroundStyle(strong ? Theme.Palette.text : Theme.Palette.textSecondary)
+            .frame(width: Theme.Size.tile, height: Theme.Size.tile)
+            .background(Theme.Palette.surfaceStrong, in: RoundedRectangle(cornerRadius: Theme.Radius.tileSmall, style: .continuous))
+            .accessibilityHidden(true)
+    }
+}
+
+/// Round a tile while something's at work in it: as far as it is, or going round when that
+/// isn't known.
+struct StateRing: View {
+    var progress: Double?
+    var color = Theme.Palette.working
+    @Environment(\.listMoves) private var moves
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private static let side = Theme.Size.tile + 8
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Theme.Radius.tileSmall + 3, style: .continuous) }
+
+    var body: some View {
+        ZStack {
+            shape.stroke(color.opacity(0.22), lineWidth: 2.4)
+            if let progress {
+                shape.trim(from: 0, to: max(0.02, min(1, progress)))
+                    .stroke(color, style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
+                    .animation(.smooth(duration: 0.5), value: progress)
+            } else if moves, !reduceMotion {
+                Turning(color: color).mask { shape.stroke(lineWidth: 2.4) }
+            } else {
+                shape.stroke(color.opacity(0.7), lineWidth: 2.4)
+            }
+        }
+        .frame(width: Self.side, height: Self.side)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private struct Turning: View {
+        let color: Color
+        @State private var on = false
+        var body: some View {
+            AngularGradient(colors: [color.opacity(0), color.opacity(0), color], center: .center)
+                .frame(width: StateRing.side * 1.5, height: StateRing.side * 1.5)
+                .rotationEffect(.degrees(on ? 360 : 0))
+                .animation(.linear(duration: 1.5).repeatForever(autoreverses: false), value: on)
+                .onAppear { on = true }
+        }
+    }
+}
+
+/// The field at the top of a list you can search.
+struct SearchField: View {
+    @Binding var text: String
+    var prompt = "Search"
+    let focus: FocusState<Bool>.Binding
+
+    var body: some View {
+        HStack(spacing: Theme.Space.m) {
+            Image(systemName: "magnifyingglass").font(.system(size: 16, weight: .medium)).foregroundStyle(Theme.Palette.textSecondary)
+            TextField(prompt, text: $text, prompt: Text(prompt).foregroundStyle(Theme.Palette.textSecondary))
+                .focused(focus)
+                .submitLabel(.search)
+                .autocorrectionDisabled()
+                .foregroundStyle(Theme.Palette.text)
+            if !text.isEmpty {
+                Button { text = "" } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.Palette.textSecondary)
+                        .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton).contentShape(Circle())
+                }
+                .buttonStyle(.press)
+                .padding(.trailing, -Theme.Space.l)
+                .transition(.scale(scale: 0.6).combined(with: .opacity))
+                .accessibilityLabel("Clear")
+            }
+            if focus.wrappedValue {
+                Button("Cancel") { text = ""; focus.wrappedValue = false }
+                    .font(Theme.Typography.line.weight(.medium)).foregroundStyle(Theme.Palette.text)
+                    .frame(minHeight: Theme.Size.iconButton).contentShape(Rectangle())
+                    .buttonStyle(.press)
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+            }
+        }
+        .font(Theme.Typography.body)
+        .padding(.horizontal, Theme.Space.l + 1)
+        .frame(height: Theme.Size.searchField)
+        .background(Theme.Palette.surface, in: Capsule())
+        .contentShape(Capsule())
+        .onTapGesture { focus.wrappedValue = true }
+        .animation(Theme.Motion.quick, value: text.isEmpty)
+        .animation(Theme.Motion.quick, value: focus.wrappedValue)
+    }
+}
+
+/// A line that folds more rows open under it.
+struct FoldRow: View {
+    let title: String
+    let symbol: String
+    var count = 0
+    let isOpen: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button { withAnimation(Theme.Motion.pane) { action() } } label: {
+            HStack(spacing: Theme.Space.m + 3) {
+                ListTile(symbol: symbol)
+                Text(title).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text).lineLimit(1)
+                Spacer(minLength: 0)
+                if count > 0 { Text("\(count)").font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textTertiary).rolling(count) }
+                Image(systemName: "chevron.forward").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.Palette.textTertiary)
+                    .rotationEffect(.degrees(isOpen ? 90 : 0))
+            }
+            .padding(.vertical, Theme.Space.m)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.press)
+        .accessibilityValue(isOpen ? "Open" : "Closed")
+    }
+}
+
 /// The colours the light and the app's icon come in: tap one, or slide across them.
 struct GlowSwatches: View {
     var big = false

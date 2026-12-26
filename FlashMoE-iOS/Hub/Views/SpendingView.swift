@@ -59,6 +59,7 @@ struct SpendingView: View {
             .readableWidth(wide ? 1000 : Theme.Size.readableWidth)
         }
         .softTop()
+        .modifier(LeadsToSetting())
         .scrollDismissesKeyboard(.interactively)
         .modifier(RailWhenNarrow(slot: railSlot, wide: wide) { if total > 0 { rings(paid, total: total) } })
         .screenBackground()
@@ -164,6 +165,7 @@ struct SpendingView: View {
                 }
                 .onChange(of: typingBudget) { _, typing in if !typing { budgetDone() } }
             }
+            .setting("spend.budget")
             VStack(alignment: .leading, spacing: Theme.Space.m) {
                 HStack {
                     Text(ledger.book.fetched.map { "Estimate, prices from \($0.formatted(.relative(presentation: .named)))" } ?? "Prices not loaded yet")
@@ -172,10 +174,12 @@ struct SpendingView: View {
                     Button(ledger.refreshing ? "Updating" : "Update") { Task { await ledger.refreshPrices(force: true) } }
                         .disabled(ledger.refreshing)
                 }
+                .setting("spend.prices")
                 if let e = ledger.refreshError { ErrorNotice(text: e) }
                 if !ledger.entries.isEmpty {
                     Button("Clear spending history", role: .destructive) { confirmReset = true }
                         .padding(.top, Theme.Space.s)
+                        .setting("spend.clear")
                 }
             }
         }

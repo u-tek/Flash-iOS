@@ -1,7 +1,7 @@
 /*
- * InboxState.swift — what Chats is showing and in the middle of: which of its lists, a
- * search, a row that's swiped open, a chat being snoozed, what can be undone. The page
- * (phones, the Duo's cover) and the list beside a chat (Duo unfolded) each have one.
+ * InboxState.swift — what the list of chats is showing and in the middle of: a search, what's
+ * folded open, a row that's swiped open, a chat being put off, what can be undone. The panel
+ * (phones, the Duo's cover) and the list beside a page (Duo unfolded) share one.
  * The order of the chats is in HubKit's Inbox; how it looks is in Hub/Views/ChatRows.swift.
  */
 
@@ -10,12 +10,12 @@ import HubKit
 
 /// What can be done with a chat from its row.
 enum InboxAct {
-    case snooze, done, putBack, delete, pin, unpin
+    case later, archive, putBack, delete, pin, unpin
 
     var name: String {
         switch self {
-        case .snooze: "Snooze"
-        case .done: "Done"
+        case .later: "Later"
+        case .archive: "Archive"
         case .putBack: "Put back"
         case .delete: "Delete"
         case .pin: "Pin"
@@ -25,9 +25,9 @@ enum InboxAct {
     /// after it's happened, next to Undo; nil: nothing to undo
     var past: String? {
         switch self {
-        case .snooze: "Snoozed"
-        case .done: "Done"
-        case .putBack: "Back in Chats"
+        case .later: "Put off"
+        case .archive: "Archived"
+        case .putBack: "Put back"
         case .delete: "Deleted"
         case .pin, .unpin: nil
         }
@@ -47,20 +47,22 @@ final class InboxState {
         let was: Conversation
     }
 
-    var box: InboxBox = .chats { didSet { openRow = nil; search = "" } }
-    /// the list shows one project's chats
-    var project: UUID? { didSet { openRow = nil } }
+    /// what's folded open: Later, Archive, a project
+    enum Fold: Hashable { case later, archive, project(UUID) }
+    var open: Set<Fold> = []
     var search = "" { didSet { if search != oldValue { look() } } }
-    /// the chats with the searched words in a message, and the words they were found for
-    private var hits: (words: String, ids: Set<UUID>) = ("", [])
+    /// the chats with the searched words in a message, the part of it they're in, and the words
+    /// they were found for
+    private var hits: (words: String, parts: [UUID: String]) = ("", [:])
     @ObservationIgnored private var looking: Task<Void, Never>?
-    /// the menu under the title: Chats, Snoozed, Done
-    var boxesOpen = false
     var openRow: OpenRow?
-    var snoozing: UUID?
+    /// a chat that's waiting for the moment it should be back
+    var picking: UUID?
     var renaming: Conversation?
     var editingProject: UUID?
-    var namingProject = false
+    /// a new project that needs a name, and the chat it's made for
+    struct Naming: Equatable { var chat: UUID? }
+    var naming: Naming?
     private(set) var undo: Undo?
     /// a new empty chat stays listed until you open another
     private(set) var fresh: UUID?
@@ -73,48 +75,72 @@ final class InboxState {
 
     // MARK: what's listed
 
+    /// What's searched for, without the spaces around it.
+    var words: String { search.trimmingCharacters(in: .whitespaces) }
+
+    /// The list itself, or what was found.
     func groups(_ now: ChatsNow) -> [InboxGroup] {
         _ = tick
-        let time = Date(), q = search.trimmingCharacters(in: .whitespaces)
+        let time = Date(), q = words
         let all = store.conversations.filter { !$0.isBlank || $0.id == fresh }
         guard q.isEmpty else {
             // while more letters come in, what the first ones found stands until it's narrowed
-            let said = !hits.words.isEmpty && q.hasPrefix(hits.words) ? hits.ids : []
-            return Inbox.found(all.filter { said.contains($0.id) || $0.title.localizedCaseInsensitiveContains(q) }.map(now.entry), now: time)
+            let said = !hits.words.isEmpty && q.hasPrefix(hits.words) ? hits.parts : [:]
+            return Inbox.found(all.filter { said[$0.id] != nil || $0.title.localizedCaseInsensitiveContains(q) }.map(now.entry), now: time)
         }
-        if let project { return Inbox.groups(all.filter { $0.projectId == project }.map(now.entry), in: .chats, now: time) }
-        // a project's chats are in the project, unless something's going on in one or it's put away
-        let entries = all.map { (chat: $0, entry: now.entry($0)) }
-            .filter { $0.chat.projectId == nil || box != .chats || Inbox.settled($0.entry, now: time).standing != .quiet }
-        return Inbox.groups(entries.map(\.entry), in: box, now: time)
+        let entries = all.map { (chat: $0, entry: now.entry($0)) }.filter { !Self.isInProject($0.chat, $0.entry, time) }
+        return Inbox.groups(entries.map(\.entry), in: .chats, now: time)
+    }
+
+    /// The part of a message the searched words are in; nil when it's the title that has them.
+    func part(_ id: UUID) -> String? { !hits.words.isEmpty && words.hasPrefix(hits.words) ? hits.parts[id] : nil }
+
+    /// A project's quiet chats, newest first.
+    func chats(in project: UUID, _ now: ChatsNow) -> [InboxEntry] {
+        _ = tick
+        let time = Date()
+        return store.conversations.filter { $0.projectId == project && (!$0.isBlank || $0.id == fresh) }
+            .map { (chat: $0, entry: now.entry($0)) }
+            .filter { Self.isInProject($0.chat, $0.entry, time) && Inbox.box($0.entry, now: time) == .chats }
+            .map(\.entry).sorted { $0.updated > $1.updated }
+    }
+
+    /// Put off, the next one to come back first; or put away.
+    func away(_ box: InboxBox, _ now: ChatsNow) -> [InboxEntry] {
+        _ = tick
+        return Inbox.groups(store.conversations.filter { !$0.isBlank }.map(now.entry), in: box).flatMap(\.entries)
+    }
+
+    /// A project's chats are under the project, unless something's going on in one or it's pinned.
+    private static func isInProject(_ c: Conversation, _ e: InboxEntry, _ time: Date) -> Bool {
+        guard let p = c.projectId, ProjectStore.shared.project(p) != nil else { return false }
+        return !e.pinned && Inbox.settled(e, now: time).standing == .quiet
     }
 
     /// Goes through every message for the searched words, away from the main thread.
     private func look() {
         looking?.cancel()
         let q = search.trimmingCharacters(in: .whitespaces)
-        guard !q.isEmpty else { hits = ("", []); return }
+        guard !q.isEmpty else { hits = ("", [:]); return }
         let chats = store.conversations
         looking = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(80))   // the next letter may be on its way
             guard !Task.isCancelled else { return }
-            let work = Task.detached(priority: .userInitiated) { () -> Set<UUID> in
-                var ids = Set<UUID>()
+            let work = Task.detached(priority: .userInitiated) { () -> [UUID: String] in
+                var parts: [UUID: String] = [:]
                 for c in chats {
                     if Task.isCancelled { break }
-                    if c.messages.contains(where: { $0.text.localizedCaseInsensitiveContains(q) }) { ids.insert(c.id) }
+                    for m in c.messages.reversed() where m.text.localizedCaseInsensitiveContains(q) {
+                        parts[c.id] = Inbox.snippet(m.text, around: q) ?? ""
+                        break
+                    }
                 }
-                return ids
+                return parts
             }
-            let ids = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
+            let parts = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
             guard !Task.isCancelled else { return }
-            self?.hits = (q, ids)
+            self?.hits = (q, parts)
         }
-    }
-
-    func count(_ box: InboxBox, _ now: ChatsNow) -> Int {
-        _ = tick
-        return store.conversations.filter { !$0.isBlank && Inbox.box(now.entry($0)) == box }.count
     }
 
     /// Waits for the next moment the list changes by itself, then has it drawn again.
@@ -133,15 +159,8 @@ final class InboxState {
 
     // MARK: doing something with a chat
 
-    /// The two behind a swipe to the left; the second is also what a full swipe does. A chat
-    /// that waits for your answer can't be put off: everything else waits for it.
-    func acts(_ e: InboxEntry) -> (quiet: InboxAct?, main: InboxAct) {
-        switch Inbox.box(e) {
-        case .chats: (e.standing == .asking ? nil : .snooze, .done)
-        case .snoozed: (.done, .putBack)
-        case .done: (.delete, .putBack)
-        }
-    }
+    /// The two behind a swipe to the left; the second is also what a full swipe does.
+    func acts(_ e: InboxEntry) -> (quiet: InboxAct, main: InboxAct) { (.delete, Inbox.box(e) == .chats ? .archive : .putBack) }
     /// The one behind a swipe to the right.
     func pinAct(_ e: InboxEntry) -> InboxAct? { Inbox.box(e) == .chats ? (e.pinned ? .unpin : .pin) : nil }
 
@@ -149,9 +168,9 @@ final class InboxState {
         openRow = nil
         guard let was = store.conversation(id) else { return }
         switch act {
-        case .snooze: snoozing = id; return
+        case .later: picking = id; return
         case .pin, .unpin: store.update(id, touch: false) { $0.pinned = act == .pin }
-        case .done:
+        case .archive:
             if runner.activeConversation == id, runner.approvalRequest != nil { runner.answerApproval(false) }
             store.finish(id)
         case .putBack: store.putBack(id)
@@ -165,11 +184,11 @@ final class InboxState {
         if let word = act.past { offerUndo(word, was) }
     }
 
-    func snooze(until date: Date) {
-        guard let id = snoozing, let was = store.conversation(id) else { return }
-        snoozing = nil
+    func putOff(_ id: UUID, until date: Date) {
+        picking = nil
+        guard let was = store.conversation(id) else { return }
         store.snooze(id, until: date)
-        offerUndo("Snoozed", was)
+        offerUndo("Back \(Inbox.words(for: date))", was)
     }
 
     private func offerUndo(_ word: String, _ was: Conversation) {
@@ -191,9 +210,9 @@ final class InboxState {
 
     // MARK: new
 
-    /// A new chat (in the project that's open). An untouched one is used again instead of
+    /// A new chat in a project. An untouched one is used again instead of
     /// piling them up.
-    func newChat() -> UUID {
+    func newChat(in project: UUID) -> UUID {
         let s = HubServices.shared, p = s.projects.project(project)
         let id: UUID
         if let empty = store.conversations.first(where: \.isBlank) {
@@ -218,35 +237,16 @@ final class InboxState {
         guard !Task.isCancelled else { return }   // the page made way for the list beside a chat
         switch scene {
         case "swipe": openRow = OpenRow(id: UIDemo.InboxChat.kyoto.id, side: .trailing)
-        case "snooze": snoozing = UIDemo.InboxChat.kyoto.id
-        case "snoozed": box = .snoozed
-        case "done": box = .done
-        case "boxes": boxesOpen = true
-        case "undone": snoozing = UIDemo.InboxChat.bread.id; snooze(until: Inbox.snoozeChoices().last?.date ?? .distantFuture); undoEnds?.cancel()
+        case "snooze": picking = UIDemo.InboxChat.kyoto.id
+        case "snoozed": open = [.later]
+        case "done": open = [.archive]
+        case "undone": putOff(UIDemo.InboxChat.bread.id, until: Inbox.snoozeChoices().last?.date ?? .distantFuture); undoEnds?.cancel()
         default: break
         }
     }
 }
 
 // MARK: - words
-
-extension InboxBox {
-    var name: String {
-        switch self {
-        case .chats: "Chats"
-        case .snoozed: "Snoozed"
-        case .done: "Done"
-        }
-    }
-    /// what an empty list says
-    var nothing: String {
-        switch self {
-        case .chats: "All done"
-        case .snoozed: "Nothing snoozed"
-        case .done: "Nothing here yet"
-        }
-    }
-}
 
 extension InboxGroup.Heading {
     /// "Now", "Today", "December", "November 2025"; nil for a list without headings.
@@ -255,6 +255,7 @@ extension InboxGroup.Heading {
         case .now: "Now"
         case .pinned: "Pinned"
         case .today: "Today"
+        case .yesterday: "Yesterday"
         case .thisWeek: "This week"
         case .month(let y, let m):
             Calendar.current.date(from: DateComponents(year: y, month: m)).map {
@@ -281,6 +282,25 @@ extension SnoozeChoice {
 }
 
 extension Inbox {
+    /// "14:02" today, "Mon" this week, "12 Dec" before.
+    static func when(_ d: Date) -> String {
+        let cal = Calendar.current
+        if cal.isDateInToday(d) { return d.formatted(date: .omitted, time: .shortened) }
+        if let days = cal.dateComponents([.day], from: d, to: .now).day, days < 7 { return d.formatted(.dateTime.weekday(.abbreviated)) }
+        return d.formatted(.dateTime.day().month(.abbreviated))
+    }
+
+    /// A line of markdown as plain text: no **, #, `, [n] or link syntax.
+    static func plain(_ md: String) -> String {
+        var t = String(md.prefix(400))
+        t = t.replacingOccurrences(of: #"\[([^\]]+)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
+        t = t.replacingOccurrences(of: #"\s*\[\d+\]"#, with: "", options: .regularExpression)
+        t = t.replacingOccurrences(of: #"(\*\*|__|`|^#+\s*|(?<=\n)#+\s*|^\s*[-*]\s+|(?<=\n)\s*[-*]\s+)"#, with: "",
+                                   options: .regularExpression)
+        t = t.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+        return t.trimmingCharacters(in: .whitespaces)
+    }
+
     /// When a snoozed chat is back: "6:00 pm", "Tomorrow 8:00 am", "Mon 8:00 am", "4 Jan 8:00 am".
     static func words(for d: Date) -> String {
         let time = d.formatted(date: .omitted, time: .shortened)

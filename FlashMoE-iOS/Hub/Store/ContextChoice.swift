@@ -104,26 +104,3 @@ struct ContextPicker<L: View>: View {
         return gb >= 0.95 ? String(format: "%.1f GB", gb) : "\(max(1, Int(Double(b) / 1e6))) MB"
     }
 }
-
-/// Settings → Context window: every model on the phone and its size.
-struct ContextWindowView: View {
-    @Environment(ProviderStore.self) private var providers
-
-    var body: some View {
-        Form {
-            SettingsGroup {
-                ForEach(providers.localModels) { m in
-                    ContextPicker(model: m) { Text(m.name).foregroundStyle(Theme.Palette.text).lineLimit(1) }
-                }
-                if providers.localModels.isEmpty {
-                    NavigationLink { ModelListView() } label: { SettingsLabel("Get a model", "arrow.down.circle") }
-                }
-            }
-        }
-        .settingsPage()
-        .screenBackground()
-        .navigationTitle("Context window")
-        .navigationBarTitleDisplayMode(.inline)
-        .task { await providers.refreshLocalModels() }
-    }
-}

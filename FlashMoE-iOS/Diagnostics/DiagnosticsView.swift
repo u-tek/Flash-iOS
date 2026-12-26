@@ -1,8 +1,8 @@
 /*
  * DiagnosticsView.swift — how the phone's model runs: speed, memory, storage and heat, and
  * a "Copy report" button whose text can be pasted back to whoever is debugging. Everything
- * else that's measured (limits, entitlements, errors, build) is one tap further, under
- * Details.
+ * else that's measured (limits, entitlements, errors, build) is one tap further. Settings →
+ * Developer.
  */
 
 import SwiftUI
@@ -38,7 +38,7 @@ struct DiagnosticsView: View {
             } second: {
                 if wide { HStack(alignment: .top) { rings }.frame(maxWidth: .infinity) }
                 if diag.benchmarks.count >= 2 { recentRuns }
-                buttons
+                buttons.setting("dev.speed")
                 facts
             }
             .padding(.horizontal, Theme.Space.page)
@@ -49,7 +49,8 @@ struct DiagnosticsView: View {
         .softTop()
         .modifier(RailWhenNarrow(slot: railSlot, wide: wide) { rings })
         .screenBackground()
-        .navigationTitle("Diagnostics")
+        .modifier(LeadsToSetting())
+        .navigationTitle("Developer")
         .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -157,15 +158,23 @@ struct DiagnosticsView: View {
     }
 
     private var facts: some View {
-        VStack(spacing: 0) {
-            PageRow(title: "Extra memory from iOS", value: diag.signing.has(SigningInfo.memoryKeys[0]) ? "On" : "Off")
-            PageRow(title: "Last crash", value: diag.previousSessionWarning == nil ? "None" : "Last run, see Details")
-            NavigationLink { DiagnosticsDetails() } label: {
-                PageRow(title: "Details", value: diag.errors.isEmpty ? nil : "\(diag.errors.count) \(diag.errors.count == 1 ? "error" : "errors")", more: true)
+        VStack(alignment: .leading, spacing: Theme.Space.xl) {
+            RowGroup {
+                RowLine(title: "Extra memory from iOS", value: diag.signing.has(SigningInfo.memoryKeys[0]) ? "On" : "Off")
+                RowLine(title: "Last crash", value: diag.previousSessionWarning == nil ? "None" : "Last run")
+                NavigationLink { DiagnosticsDetails() } label: {
+                    RowLine(title: SettingsDesk.name("dev.details"), value: diag.errors.isEmpty ? nil : "\(diag.errors.count) \(diag.errors.count == 1 ? "error" : "errors")") { RowArrow() }
+                }
+                .buttonStyle(RowStyle()).setting("dev.details")
+                NavigationLink { LogsView() } label: { RowLine(title: SettingsDesk.name("dev.logs")) { RowArrow() } }
+                    .buttonStyle(RowStyle()).setting("dev.logs")
+                ActRow(title: SettingsDesk.name("dev.clear"), danger: true) { withAnimation(Theme.Motion.quick) { diag.clearHistory() } }
+                    .disabled(diag.errors.isEmpty && diag.benchmarks.isEmpty).setting("dev.clear")
             }
-            .buttonStyle(.press)
-            NavigationLink { LogsView() } label: { PageRow(title: "Logs", more: true) }
-                .buttonStyle(.press)
+            RowGroup {
+                SegRow(id: "dev.io", all: [(1, "Off"), (2, "2"), (4, "4"), (8, "8")], picked: cacheIOSplit) { cacheIOSplit = $0 }
+                SwitchRow(id: "dev.template")
+            }
         }
     }
 
@@ -322,7 +331,7 @@ struct DiagnosticsDetails: View {
             }
         }
         .screenBackground()
-        .navigationTitle("Details")
+        .navigationTitle("Measurements")
         .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -341,25 +350,5 @@ struct DiagnosticsDetails: View {
     private func percentOfRAM(_ v: Double) -> String {
         let ram = Double(ProcessInfo.processInfo.physicalMemory) / 1_048_576
         return String(format: "%.0f%% of RAM", 100 * v / max(ram, 1))
-    }
-}
-
-/// Toolbar button that opens Diagnostics in a sheet from anywhere.
-struct DiagnosticsButton: View {
-    @State private var show = false
-    @Environment(FlashMoEEngine.self) private var engine
-
-    var body: some View {
-        Button { show = true } label: {
-            Image(systemName: "stethoscope")
-        }
-        .accessibilityLabel("Diagnostics")
-        .sheet(isPresented: $show) {
-            NavigationStack {
-                DiagnosticsView()
-                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { show = false } } }
-            }
-            .environment(engine)
-        }
     }
 }

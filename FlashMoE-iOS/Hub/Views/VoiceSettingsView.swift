@@ -21,57 +21,31 @@ struct VoiceSettingsView: View {
     @State private var kokoroLoading = false
 
     var body: some View {
-        let accounts = NaturalVoice.candidates(providers)
-        Form {
-            Section {
-                Picker("Speak with", selection: $source) {
-                    Text("Phonon").tag(NaturalVoice.phononSource)
-                    Text("Kokoro").tag(NaturalVoice.kokoroSource)
-                    Text("iPhone").tag(NaturalVoice.systemSource)
-                    ForEach(accounts) { p in
-                        Text("\(p.name), about 1.5¢ a minute").tag(p.id.uuidString)
+        SettingsPage(title: "Voice") {
+            RowGroup {
+                VStack(spacing: Theme.Space.s) {
+                    ForEach(engines, id: \.id) { e in
+                        PickRow(title: e.name, detail: e.detail, isOn: source == e.id) { source = e.id }
                     }
                 }
-                .pickerStyle(.inline)
-                .labelsHidden()
-            } header: { Text("Voice mode and Read aloud") }
-
-            Section {
-                switch source {
-                case NaturalVoice.phononSource:
-                    Picker("Voice", selection: $phononVoice) {
-                        ForEach(PhononVoice.voices) { Text($0.name).tag($0.id) }
-                    }
-                    PackRow(pack: pack) { sampleButton }
-                case NaturalVoice.kokoroSource:
-                    Picker("Voice", selection: $kokoroVoice) {
-                        ForEach(KokoroVoice.voices) { Text($0.name).tag($0.id) }
-                    }
-                    if kokoroLoading { ProgressRow(text: "Getting the voice ready") } else { sampleButton }
-                case NaturalVoice.systemSource:
-                    LabeledContent("Using", value: SystemVoice.voice().map { "\($0.name) (\(quality($0)))" } ?? "Default")
-                    sampleButton
-                default:
-                    Picker("Voice", selection: $voice) {
-                        ForEach(NaturalVoice.voices, id: \.self) { Text($0.capitalized).tag($0) }
-                    }
-                    sampleButton
-                }
-                if let sampleError { ErrorNotice(text: sampleError) }
+                .padding(.vertical, Theme.Space.m)
+                .setting("voice")
             }
-
+            RowGroup {
+                voices
+                if let sampleError { ErrorNotice(text: sampleError).padding(.horizontal, RowSpace.side).padding(.vertical, Theme.Space.l) }
+            }
             if SpeechModel.knowsLanguage {
-                Section {
-                    PackRow(pack: dictation) {
-                        LabeledContent("Parakeet Ultra", value: dictation.size)
+                RowGroup(title: SettingsDesk.name("voice.dictation")) {
+                    PackRow(pack: dictation) { RowLine(title: "Parakeet Ultra", value: dictation.size) }.setting("voice.dictation")
+                    Link(destination: SpeechModel.page) {
+                        RowLine(title: "NVIDIA and Moondream, CC BY 4.0") { Image(systemName: "arrow.up.right").foregroundStyle(Theme.Palette.textSecondary) }
                     }
-                    Link("NVIDIA and Moondream, CC BY 4.0", destination: SpeechModel.page)
-                } header: { Text("Dictation") }
+                    .buttonStyle(RowStyle())
+                }
             }
         }
-        .screenBackground()
-        .navigationTitle("Voice")
-        .navigationBarTitleDisplayMode(.inline)
+        .animation(Theme.Motion.pane, value: source)
         .task(id: source) {
             Speech.shared.stop()
             sampleError = nil
@@ -80,11 +54,67 @@ struct VoiceSettingsView: View {
         .onDisappear { Speech.shared.stop() }
     }
 
-    private var sampleButton: some View {
-        Button("Play a sample", systemImage: "play.circle") {
-            Speech.shared.stop()
-            Speech.shared.speak("Hi! This is how I'll sound when we talk.")
+    private struct Engine { let id: String, name: String, detail: String }
+
+    private var engines: [Engine] {
+        [Engine(id: NaturalVoice.phononSource, name: "Phonon", detail: "On this phone"),
+         Engine(id: NaturalVoice.kokoroSource, name: "Kokoro", detail: "On this phone"),
+         Engine(id: NaturalVoice.systemSource, name: "iPhone", detail: "On this phone")]
+            + NaturalVoice.candidates(providers).map { Engine(id: $0.id.uuidString, name: $0.name, detail: "About 1.5¢ a minute") }
+    }
+
+    /// The voices of the one that's picked: tap one and it says hello.
+    @ViewBuilder
+    private var voices: some View {
+        switch source {
+        case NaturalVoice.phononSource:
+            PackRow(pack: pack) { tiles(PhononVoice.voices.map { ($0.id, $0.name) }, picked: phononVoice) { phononVoice = $0 } }
+        case NaturalVoice.kokoroSource:
+            if kokoroLoading {
+                ProgressRow(text: "Getting the voice ready").padding(.horizontal, RowSpace.side).frame(maxWidth: .infinity, minHeight: RowSpace.height, alignment: .leading)
+            } else {
+                tiles(KokoroVoice.voices.map { ($0.id, $0.name) }, picked: kokoroVoice) { kokoroVoice = $0 }
+            }
+        case NaturalVoice.systemSource:
+            RowLine(title: "Voice", value: SystemVoice.voice().map { "\($0.name), \(quality($0))" } ?? "Default")
+            ActRow(title: "Play a sample", symbol: "play.fill", action: sample)
+        default:
+            tiles(NaturalVoice.voices.map { ($0, $0.capitalized) }, picked: voice) { voice = $0 }
         }
+    }
+
+    private func tiles(_ all: [(id: String, name: String)], picked: String, pick: @escaping (String) -> Void) -> some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: Theme.Space.s + 2)], spacing: Theme.Space.s + 2) {
+            ForEach(all, id: \.id) { v in
+                let on = v.id == picked
+                let shape = RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
+                Button {
+                    Feel.tick()
+                    withAnimation(Theme.Motion.pop) { pick(v.id) }
+                    sample()
+                } label: {
+                    HStack(spacing: Theme.Space.s) {
+                        Image(systemName: "waveform").font(.system(size: 13, weight: .semibold))
+                            .symbolEffect(.variableColor.iterative, options: .repeat(2), value: on)
+                            .foregroundStyle(on ? Theme.Palette.onProminent : Theme.Palette.textTertiary)
+                        Text(v.name).font(Theme.Typography.line.weight(.medium)).lineLimit(1).minimumScaleFactor(0.75)
+                        Spacer(minLength: 0)
+                    }
+                    .foregroundStyle(on ? Theme.Palette.onProminent : Theme.Palette.text)
+                    .padding(.horizontal, Theme.Space.m + 2).frame(height: 46)
+                    .background(on ? Theme.Palette.prominent : Theme.Palette.surface, in: shape)
+                    .contentShape(shape)
+                }
+                .buttonStyle(.press)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(RowSpace.side)
+    }
+
+    private func sample() {
+        Speech.shared.stop()
+        Speech.shared.speak("Hi! This is how I'll sound when we talk.")
     }
 
     private func prepareKokoro() async {
@@ -111,20 +141,21 @@ private struct PackRow<Content: View>: View {
     var body: some View {
         switch pack.state {
         case .downloading(let f):
-            ProgressView(value: f) { Text("Downloading, \(Int(f * 100))% of \(pack.size)").font(Theme.Typography.secondary) }
+            VStack(alignment: .leading, spacing: 0) {
+                RowLine(title: "Downloading", value: "\(Int(f * 100))% of \(pack.size)")
+                ProgressLine(value: f, color: Theme.Palette.text).padding(.horizontal, RowSpace.side).padding(.bottom, Theme.Space.l)
+            }
         case .loading:
-            ProgressRow(text: "Getting it ready")
+            ProgressRow(text: "Getting it ready").padding(.horizontal, RowSpace.side).frame(maxWidth: .infinity, minHeight: RowSpace.height, alignment: .leading)
         case .missing:
             get
         case .failed(let why):
             get
-            ErrorNotice(text: why)
+            ErrorNotice(text: why).padding(.horizontal, RowSpace.side).padding(.vertical, Theme.Space.l)
         case .stored, .ready:
             content
         }
     }
 
-    private var get: some View {
-        Button("Download, \(pack.size)", systemImage: "arrow.down.circle") { pack.get() }
-    }
+    private var get: some View { ActRow(title: "Download, \(pack.size)", symbol: "arrow.down") { pack.get() } }
 }

@@ -1,7 +1,7 @@
 /*
  * HomeView.swift — the app's root: the model (and where your question will go), a greeting,
- * where you left off and fresh suggestions, gathered just above the one box to ask in. Every other page opens over it (Navigation.swift); the
- * hamburger opens the menu.
+ * where you left off and fresh suggestions, gathered just above the one box to ask in. Every
+ * other page opens over it (Navigation.swift); your chats and the places are under it (Panel.swift).
  *
  * Search opens an answer thread (sources + cited answer); Chat, Deep research and Create
  * image (from the + menu) start a chat. Both are saved to Chats. The box itself is AskBar,
@@ -21,6 +21,7 @@ struct HomeView: View {
     @Environment(ChatRunner.self) private var runner
     @Environment(AppRouter.self) private var router
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.hasPanel) private var hasPanel
 
     @State private var model: ModelRef?
     @State private var picking = ["model", "picks", "pick", "pc"].contains(UIDemo.scene ?? "")
@@ -34,7 +35,6 @@ struct HomeView: View {
     @State private var stage = AskStage.shared
     @State private var ask = AskStage.shared.model(for: nil)
     @State private var arrival = ModelArrival.shared
-    @Namespace private var zoom
 
     private var wide: Bool { sizeClass == .regular }
     private var currentModel: ModelRef? { model ?? providers.resolvedDefault() }
@@ -53,23 +53,16 @@ struct HomeView: View {
             .onTapGesture { stage.takeCursorOut() }
             .animation(Theme.Motion.pane, value: ask.isEmpty)
             .screenBackground()
-            .toolbar {
-                if !wide {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button { stage.takeCursorOut(); router.menuOpen = true } label: { Image(systemName: "line.3.horizontal") }
-                            .accessibilityLabel("Menu")
-                    }
-                }
-            }
+            .toolbar { if hasPanel { ToolbarItem(placement: .topBarLeading) { PanelButton() } } }
             .modifier(SideListReturn(has: true))
             .navigationDestination(for: AppPage.self) { page in
-                PageView(page: page, model: $model, zoom: zoom).modifier(SideListReturn(has: page.companion != nil || page.isJournal || SideChats.shows(on: [page])))
+                PageView(page: page, model: $model)
+                    .modifier(PlaceBar(page: page))
+                    .modifier(SideListReturn(has: page.companion != nil || page.isJournal || SideChats.shows(on: [page])))
             }
         }
         .overlay { AskBar(lightBleed: lightBleed) }
         .overlay { SourceColumnHost() }
-        .modifier(NavMenuHost(modelLabel: ModelTitle.short(providers.label(currentModel)), hasModel: currentModel != nil,
-                              onNewChat: { router.newChat() }))
         .sheet(isPresented: $picking) { ModelPickerView(selection: Binding(get: { currentModel }, set: { model = $0 })) }
         .sheet(isPresented: $choosing, onDismiss: { if showAll { showAll = false; picking = true } }) { choices }
         .fullScreenCover(item: $voiceChat) { VoiceModeView(conversationId: $0.id) }

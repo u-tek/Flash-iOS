@@ -21,17 +21,13 @@ import UIKit
 enum Theme {
     enum Palette {
         // MARK: brand
-        /// The default accent: ink, no colour (colour is kept for status and glows).
-        /// Settings → Appearance can pick a colour instead.
-        static let mono = Color(light: 0x10121A, dark: 0xECEAF2)
-        /// Orchid, the old default (still a choice in Appearance).
-        static let orchid = Color(light: 0x6B3FA0, dark: 0xC2A3FF)
-        /// Switches when the accent is ink: an ink track with a page-coloured knob.
+        /// Ink, no colour (colour is kept for status and glows).
+        static let accent = Color(light: 0x10121A, dark: 0xECEAF2)
+        /// Switches: an ink track with a page-coloured knob.
         static let switchOn = Color(light: 0x10121A, dark: 0xF4F2F8)
         /// the knob of a switch that's on, over `switchOn`
         static let switchKnob = Color(light: 0xFFFFFF, dark: 0x0B0B10)
         static let switchOff = Color(light: (0x10121A, 0.16), dark: (0xFFFFFF, 0.18))
-        static var accent: Color { Appearance.shared.accent.color }
 
         // MARK: backgrounds, from the page up
         /// Behind every screen (Night / Polar Mist).
@@ -46,6 +42,8 @@ enum Theme {
         static let surfaceStrong = Color(light: (0x10121A, 0.09), dark: (0xFFFFFF, 0.12))
         /// Thin borders and dividers.
         static let hairline = Color(light: (0x10121A, 0.08), dark: (0xFFFFFF, 0.09))
+        /// over a page that's been moved aside
+        static let shade = Color(light: (0x141E3C, 0.24), dark: (0x000000, 0.5))
         static let hairlineStrong = Color(light: (0x10121A, 0.14), dark: (0xFFFFFF, 0.15))
 
         // MARK: text
@@ -64,6 +62,8 @@ enum Theme {
         static var userBubble: Color { surface }
         /// a selected chip or row
         static let selected = Color(light: (0x10121A, 0.08), dark: (0xFFFFFF, 0.13))
+        /// what slides along a row of choices
+        static let slider = Color(light: (0xFFFFFF, 1), dark: (0xFFFFFF, 0.2))
         static let selectedBorder = Color(light: (0x10121A, 0.28), dark: (0xFFFFFF, 0.3))
         static let danger = Color(light: 0xD03A3A, dark: 0xFF5A5A)
         static let dangerSurface = Color(light: (0xD03A3A, 0.1), dark: (0xFF5A5A, 0.12))
@@ -158,6 +158,10 @@ enum Theme {
         static let canvas: CGFloat = 28
         /// a selected row inside a glass pane
         static let row: CGFloat = 18
+        /// the square before a chat, a model, a project
+        static let tileSmall: CGFloat = 13
+        /// rows that belong together
+        static let group: CGFloat = 24
     }
 
     enum Space {
@@ -234,7 +238,27 @@ enum Theme {
         }
     }
 
+    /// The panel under the page: search, the places and your chats.
+    enum Panel {
+        static let width: CGFloat = 334
+        /// on the Duo's cover
+        static let cover: CGFloat = 374
+        static let edge: CGFloat = 20
+        /// how far it comes in with the page
+        static let slide: CGFloat = 70
+        /// the moved page's corners
+        static let corner: CGFloat = 44
+    }
+
     enum Size {
+        /// the square before a chat, a model, a project
+        static let tile: CGFloat = 42
+        /// a place in the panel
+        static let place: CGFloat = 74
+        static let placeSmall: CGFloat = 52
+        static let searchField: CGFloat = 46
+        /// a choice you can slide along
+        static let seg: CGFloat = 40
         /// round buttons in the ask box and the menus
         static let iconButton: CGFloat = 44
         /// a row in a glass pane
@@ -256,7 +280,7 @@ enum Theme {
         /// a bar in an answer's chart
         static let bar: CGFloat = 8
         /// the chat list beside the page (iPhone Duo unfolded)
-        static let sideList: CGFloat = 404
+        static let sideList: CGFloat = 340
         /// a small menu that opens out of a title
         static let titleMenu: CGFloat = 236
         /// an answer's sources beside it, and one of their pages: about as wide as a phone
@@ -271,11 +295,25 @@ enum Theme {
         static let wide: CGFloat = 600
     }
 
-    /// How things move. One curve for pages and panes; nothing repeats on its own.
+    /// How things move: springs, so a thing can be caught and turned round on its way. Nothing
+    /// repeats on its own.
     enum Motion {
-        static let page = Animation.timingCurve(0.32, 0.72, 0, 1, duration: 0.42)
-        static let pane = Animation.timingCurve(0.32, 0.72, 0, 1, duration: 0.36)
-        static let quick = Animation.snappy(duration: 0.24)
+        /// pages, panels and rows that change places; what a finger lets go of
+        static let page = Animation.spring(response: 0.42, dampingFraction: 0.88)
+        /// what unfolds or changes its height: comes to rest without going past
+        static let pane = Animation.spring(response: 0.46, dampingFraction: 1)
+        /// a choice sliding to its place, a row under a swipe
+        static let quick = Animation.spring(response: 0.34, dampingFraction: 0.76)
+        /// a menu growing out of what was tapped
+        static let pop = Animation.spring(response: 0.38, dampingFraction: 0.74)
+        /// a card or a picture growing to a page
+        static let grow = Animation.spring(response: 0.44, dampingFraction: 0.84)
+        /// with Reduce Motion on
+        static let plain = Animation.easeOut(duration: 0.16)
+        /// `page` for something let go of at a speed (in parts of the way that's left, a second)
+        static func thrown(_ speed: Double) -> Animation {
+            .interpolatingSpring(Spring(response: 0.42, dampingRatio: 0.88), initialVelocity: min(14, max(-14, speed)))
+        }
         /// numbers rolling to a new value
         static let roll = Animation.snappy(duration: 0.6)
     }

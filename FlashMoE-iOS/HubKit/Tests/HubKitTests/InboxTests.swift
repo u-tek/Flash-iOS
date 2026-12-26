@@ -33,9 +33,10 @@ final class InboxTests: XCTestCase {
         let november = InboxEntry(updated: at(2026, 11, 2)), lastYear = InboxEntry(updated: at(2025, 11, 2))
         let ahead = InboxEntry(updated: at(2026, 12, 17))   // a clock that was set back
         let g = groups([lastYear, late, seven, early, november, six, ahead])
-        XCTAssertEqual(g.map(\.heading), [.today, .thisWeek, .month(year: 2026, month: 12), .month(year: 2026, month: 11), .month(year: 2025, month: 11)])
+        XCTAssertEqual(g.map(\.heading), [.today, .yesterday, .thisWeek, .month(year: 2026, month: 12), .month(year: 2026, month: 11), .month(year: 2025, month: 11)])
         XCTAssertEqual(g[0].entries.map(\.id), [ahead.id, early.id])
-        XCTAssertEqual(g[1].entries.map(\.id), [late.id, six.id])
+        XCTAssertEqual(g[1].entries.map(\.id), [late.id])
+        XCTAssertEqual(g[2].entries.map(\.id), [six.id])
         XCTAssertTrue(groups([]).isEmpty)
     }
 
@@ -82,6 +83,32 @@ final class InboxTests: XCTestCase {
         let e = [InboxEntry(updated: at(2026, 12, 1)), InboxEntry(updated: at(2026, 12, 3), snoozedUntil: at(2026, 12, 20)), InboxEntry(updated: at(2026, 12, 2), doneAt: now)]
         XCTAssertEqual(Inbox.found(e, now: now).first?.entries.map(\.id), [e[1].id, e[2].id, e[0].id])
         XCTAssertTrue(Inbox.found([]).isEmpty)
+    }
+
+    func testDetails() {
+        XCTAssertEqual(Inbox.details(#"{"body":"See you at eight","to":"dana@example.com","subject":"Friday"}"#), "dana@example.com · Friday · See you at eight")
+        XCTAssertEqual(Inbox.details(#"{"command":"ls -la"}"#), "ls -la")
+        XCTAssertEqual(Inbox.details(#"{"count":3,"to":["Ann","Bo"],"note":""}"#), "Ann, Bo · count: 3")
+        XCTAssertNil(Inbox.details("{}"))
+        XCTAssertEqual(Inbox.details("not json"), "not json")
+    }
+
+    func testSnippets() {
+        let t = "We could take the fast train from Tokyo.\nIt takes two hours and a bit, and the seats on the right see the mountain."
+        XCTAssertEqual(Inbox.snippet(t, around: "tokyo"), "…fast train from Tokyo. It takes two hours and a bit, and the seats on the right s")
+        XCTAssertEqual(Inbox.snippet("Tokyo", around: "TOKYO"), "Tokyo")
+        XCTAssertEqual(Inbox.snippet("In a café", around: "cafe"), "In a café")
+        XCTAssertNil(Inbox.snippet(t, around: "Kyoto"))
+    }
+
+    func testSymbols() {
+        XCTAssertEqual(Inbox.symbol(for: "Trip to Kyoto, budget"), "airplane")
+        XCTAssertEqual(Inbox.symbol(for: "Budget for the trip"), "dollarsign.circle")
+        XCTAssertEqual(Inbox.symbol(for: "Sourdough recipes"), "fork.knife")
+        XCTAssertEqual(Inbox.symbol(for: "Reply to Dana’s e-mail"), "envelope")
+        XCTAssertEqual(Inbox.symbol(for: "PYTHON: parse dates"), "chevron.left.forwardslash.chevron.right")
+        XCTAssertEqual(Inbox.symbol(for: "New chat"), "bubble.left")
+        XCTAssertEqual(Inbox.symbol(for: ""), "bubble.left")
     }
 
     func testNextChange() {

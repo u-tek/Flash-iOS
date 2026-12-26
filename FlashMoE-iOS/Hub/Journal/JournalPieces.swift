@@ -161,6 +161,7 @@ struct JournalCalendar: View {
             .simultaneousGesture(DragGesture(minimumDistance: 10).onChanged { g in
                 if abs(g.translation.width) > abs(g.translation.height) { pick(g.location, first, today, c, toggles: false) }
             })
+            .slidesItself()
             .sensoryFeedback(.selection, trigger: picked)
             .accessibilityElement()
             .accessibilityLabel("Days written")

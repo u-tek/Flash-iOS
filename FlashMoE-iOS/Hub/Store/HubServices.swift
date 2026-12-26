@@ -71,39 +71,44 @@ final class AppRouter {
             // drop answer threads nobody can go back to
             let open = Set(path.compactMap { if case .answer(let id) = $0 { return id }; return nil })
             if answers.keys.contains(where: { !open.contains($0) }) { answers = answers.filter { open.contains($0.key) } }
-            if let r = fromRow, !path.contains(.chat(r)) { fromRow = nil }
         }
     }
     /// Search answers whose page is open (Home starts them).
     var answers: [UUID: AnswerSession] = [:]
-    /// The Home menu (hamburger) is down.
-    var menuOpen = false
-    /// A chat opened from its row in Chats: it grows out of the row and closes back into it.
-    private(set) var fromRow: UUID?
 
-    /// Show a page over Home, from anywhere (closes whatever was open).
-    func open(_ page: AppPage) {
-        menuOpen = false
-        path = [page]
-    }
+    /// Go to a page, from anywhere (closes whatever was open).
+    func open(_ page: AppPage) { go([page]) }
+
+    /// Go straight to a page inside another, with the other to go back to.
+    func open(_ page: AppPage, in place: AppPage) { go([place, page]) }
 
     /// Open a page on top of the current one.
-    func push(_ page: AppPage) {
-        menuOpen = false
-        path.append(page)
-    }
-
-    /// Open a chat out of its row in a list.
-    func pushFromRow(_ chat: UUID) {
-        fromRow = chat
-        push(.chat(chat))
-    }
+    func push(_ page: AppPage) { path.append(page) }
 
     /// Back to Home.
-    func home() {
-        menuOpen = false
-        path = []
+    func home() { go([]) }
+
+    /// With the page moved aside for the panel, it's another page that comes back in.
+    private func go(_ to: [AppPage]) {
+        let panel = PanelState.shared
+        guard panel.shows else { path = to; return }
+        if path != to {
+            var t = Transaction()
+            t.disablesAnimations = true
+            withTransaction(t) { path = to }
+        }
+        DispatchQueue.main.async { panel.close() }   // once the new page is there
     }
+
+    /// Your chats: the panel on a phone, down the left of the unfolded Duo.
+    func chats(search: Bool = false) {
+        if PanelState.shared.isHere { PanelState.shared.open(search: search); return }
+        if !SideChats.shows(on: path) { path = [] }
+        UserDefaults.standard.set(true, forKey: SideListButton.key)
+        if search { DispatchQueue.main.async { self.searchTick += 1 } }
+    }
+    /// Goes up to put the cursor in the search of the list down the left.
+    private(set) var searchTick = 0
 
     /// Bumped by "New chat" (menu, rail): Home empties its ask box and puts the cursor in it.
     private(set) var newChatTick = 0
@@ -125,25 +130,23 @@ final class AppRouter {
 enum AppPage: Hashable {
     case chat(UUID)
     case answer(UUID)
-    case library
     case create
     /// changing a picture (a PictureSession)
     case edit(UUID)
     case browser
     case files
     case settings
-    case models
-    case diagnostics
-    case spending
+    /// a page of Settings
+    case setting(SettingEntry.Page)
     case comfy
     /// what the phone does overnight
     case tonight
     /// the model that writes like its owner
     case style
-    /// how long a chat each on-device model holds
-    case context
-    /// who speaks, and dictation's model
-    case voice
+    /// what the phone does by itself at set times
+    case routines
+    /// Wikipedia and other books kept on the phone
+    case offline
     /// the people you made up: all of them, one's chat, who they are, making or changing one, their portrait
     case companions
     case companion(UUID)

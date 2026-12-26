@@ -38,6 +38,16 @@ struct TonightView: View {
                         .pageRow(margin: Theme.Space.page)
                 }
             }
+            Button { HubServices.shared.router.push(.routines) } label: {
+                HStack {
+                    Label("Routines", systemImage: "alarm").foregroundStyle(Theme.Palette.text)
+                    Spacer(minLength: Theme.Space.m)
+                    if !RoutineStore.shared.routines.isEmpty { Text("\(RoutineStore.shared.routines.count)").foregroundStyle(Theme.Palette.textSecondary).monospacedDigit() }
+                    RowArrow()
+                }
+                .font(Theme.Typography.body).frame(minHeight: Theme.Size.iconButton).contentShape(Rectangle())
+            }
+            .pageRow(margin: Theme.Space.page)
         }
         .listStyle(.plain)
         .softTop()

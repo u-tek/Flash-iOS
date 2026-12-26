@@ -78,7 +78,7 @@ struct ModelPickerView: View {
                         }
                         recommendations
                         Hairline().padding(.vertical, Theme.Space.m).padding(.horizontal, Theme.Space.m)
-                        NavigationLink { ModelListView() } label: { linkLabel("Get more models", "arrow.down.circle") }.buttonStyle(.press)
+                        NavigationLink { FindModelsView() } label: { linkLabel("Get more models", "arrow.down.circle") }.buttonStyle(.press)
                         NavigationLink { AddProviderView() } label: { linkLabel("Add a cloud account", "plus") }.buttonStyle(.press)
                     }
                     .padding(.horizontal, Theme.Space.m)

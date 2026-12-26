@@ -15,7 +15,7 @@ struct PCAgentsView: View {
         List {
             if SSHHosts.all.isEmpty {
                 Section {
-                    NavigationLink { SSHHostsView() } label: { Label("Add a computer", systemImage: "desktopcomputer") }
+                    NavigationLink { SSHHostEditor(host: nil) } label: { Label("Add a computer", systemImage: "desktopcomputer") }
                 }
             } else {
                 Section {

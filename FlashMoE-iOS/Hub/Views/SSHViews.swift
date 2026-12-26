@@ -1,56 +1,10 @@
 /*
- * SSHViews.swift — Settings → Computers: add the computers the AI may run
- * commands on, test them, and a simple console to run commands yourself.
+ * SSHViews.swift — the computers the AI may run commands on: adding and testing one, and a
+ * simple console to run commands yourself. Sheets over Settings → Connections.
  */
 
 import SwiftUI
 import HubKit
-
-struct SSHHostsView: View {
-    @State private var hosts: [SSHHost] = SSHHosts.all
-    @State private var askFirst = SSHHosts.askFirst
-    @State private var copied: String?
-
-    var body: some View {
-        Form {
-            PCSection()
-            Section {
-                ForEach(hosts) { h in
-                    NavigationLink { SSHConsoleView(hostId: h.id) } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(h.name)
-                            Text("\(h.user)@\(h.host)\(h.port == 22 ? "" : ":\(h.port)")\(h.system.map { " · \($0)" } ?? "")")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                    .swipeActions {
-                        Button("Delete", role: .destructive) { SSHHosts.remove(h.id); hosts = SSHHosts.all }
-                    }
-                }
-                NavigationLink { SSHHostEditor(host: nil) } label: { Label("Add computer", systemImage: "plus") }
-            }
-            Section {
-                Toggle("Ask before each command", isOn: $askFirst)
-                    .onChange(of: askFirst) { UserDefaults.standard.set(askFirst, forKey: SSHHosts.askKey) }
-            }
-            Section("Let this iPhone in") {
-                copyButton("Copy Windows command", SSHSetup.windows(key: SSH.devicePublicKey))
-                copyButton("Copy Mac or Linux command", SSHSetup.unix(key: SSH.devicePublicKey))
-                copyButton("Copy key", SSH.devicePublicKey)
-            }
-        }
-        .screenBackground()
-        .navigationTitle("Computers")
-        .onAppear { hosts = SSHHosts.all }
-    }
-
-    private func copyButton(_ title: String, _ text: String) -> some View {
-        Button(title, systemImage: copied == title ? "checkmark" : "doc.on.doc") {
-            UIPasteboard.general.string = text
-            copied = title
-        }
-    }
-}
 
 struct SSHHostEditor: View {
     @Environment(\.dismiss) private var dismiss

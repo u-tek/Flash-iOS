@@ -115,6 +115,13 @@ struct LibraryView: View {
             .screenBackground()
             .navigationTitle("Files")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if !standalone {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { router.push(.offline) } label: { Image(systemName: "books.vertical") }.accessibilityLabel("Offline library")
+                    }
+                }
+            }
             .sheet(item: $preview) { ArtifactPreviewView(artifact: $0) }
             .fullScreenCover(item: $show) { PictureViewer($0) }
             .deletesPicture($deleting) { store.deletePicture($0) }

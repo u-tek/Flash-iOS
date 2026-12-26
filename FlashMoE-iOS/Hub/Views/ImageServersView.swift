@@ -12,7 +12,7 @@ struct ImageServersView: View {
     var body: some View {
         List {
             if servers.isEmpty {
-                NavigationLink { SSHHostsView() } label: { Label("Add a computer", systemImage: "plus") }
+                NavigationLink { SSHHostEditor(host: nil) } label: { Label("Add a computer", systemImage: "plus") }
             }
             ForEach(servers) { s in
                 NavigationLink { ImageServerEditor(server: s) } label: {
@@ -25,7 +25,8 @@ struct ImageServersView: View {
             .onDelete { idx in for i in idx { ImageServers.remove(servers[i].id) }; servers = ImageServers.all }
         }
         .screenBackground()
-        .navigationTitle("Image servers")
+        .navigationTitle("Picture servers")
+        .navigationBarTitleDisplayMode(.inline)
         .onAppear { servers = ImageServers.all }
     }
 }
