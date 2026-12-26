@@ -55,6 +55,8 @@ final class AskModel {
     @ObservationIgnored var context: () -> String = { "" }
     /// the text changed (a model on the phone can start reading it)
     @ObservationIgnored var onTyping: (String) -> Void = { _ in }
+    /// the cursor went into the empty box (a model on the phone can get ready)
+    @ObservationIgnored var onCursor: () -> Void = {}
     /// nil hides voice (the button then waits for text); needs `canTalk` too
     @ObservationIgnored var onVoice: (() -> Void)?
 

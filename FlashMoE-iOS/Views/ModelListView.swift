@@ -78,7 +78,6 @@ struct ModelListView: View {
     @Environment(FlashMoEEngine.self) private var engine
     @State private var localModels: [LocalModel] = []
     @State private var isScanning = true
-    @State private var loadError: String?
     @State private var selectedModel: LocalModel?
     @AppStorage("cacheIOSplit") private var cacheIOSplit: Int = 1
     @AppStorage("chatTemplateEnabled") private var chatTemplateEnabled: Bool = true

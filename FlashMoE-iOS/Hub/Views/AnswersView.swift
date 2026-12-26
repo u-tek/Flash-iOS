@@ -115,6 +115,10 @@ struct AnswerThreadView: View {
                 guard a.mode.fitting(t) == .search, let m = model ?? providers.resolvedDefault(), !isRunning else { return }
                 AnswerSession.typing(t, after: session.turns, focus: stage.focus, model: m, providers: providers, engine: engine)
             }
+            a.onCursor = {
+                guard a.mode == .search, let m = model ?? providers.resolvedDefault(), !isRunning else { return }
+                AnswerSession.typing("", after: session.turns, focus: stage.focus, model: m, providers: providers, engine: engine, cursor: true)
+            }
             a.onStop = { session.stop() }
             a.onVoice = {
                 stage.takeCursorOut()

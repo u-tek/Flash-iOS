@@ -24,6 +24,7 @@ struct FlashMoEApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
+        ChatFiles.readAhead()
         DiagnosticsCenter.shared.start()
         BackgroundRun.register()
         RoutineScheduler.register()
@@ -53,7 +54,11 @@ struct FlashMoEApp: App {
                 .environment(mcp)
                 .environment(router)
                 .environment(projects)
-                .task { await mcp.connectAll() }
+                .task {
+                    DiagnosticsCenter.shared.log(String(format: "first screen %.0f ms after launch, %d chats read in %.0f ms",
+                                                        Date().timeIntervalSince(DiagnosticsCenter.shared.launchDate) * 1000, store.conversations.count, ChatFiles.readIn * 1000))
+                    await mcp.connectAll()
+                }
                 .task { LiveStatus.shared.start() }
                 .task { ResearchCenter.shared.restore() }
                 .task { WidgetShelf.shared.start() }

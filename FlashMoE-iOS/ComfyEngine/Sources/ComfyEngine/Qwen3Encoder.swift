@@ -93,7 +93,7 @@ public final class Qwen3Encoder {
             k = applyRopeSplitHalf(rmsNorm(k, layer.kNorm, eps: eps), rope)
             x = x + layer.o(attention(q, k, v, mask: mask))
             let m = rmsNorm(x, layer.postNorm, eps: eps)
-            x = x + layer.down(silu(layer.gate(m)) * layer.up(m))
+            x = x + layer.down(silu(layer.gate(m), times: layer.up(m)))
             eval(x)
         }
         if taps.contains(layers.count) { out.append(x) }

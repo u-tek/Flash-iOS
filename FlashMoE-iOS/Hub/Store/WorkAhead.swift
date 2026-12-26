@@ -66,12 +66,14 @@ final class WorkAhead {
     // MARK: Reading while typing
 
     /// The text in the ask box changed. `request` builds what would be sent if it were
-    /// sent now (nil: nothing to read, or the model isn't on the phone).
-    func typed(_ text: String, in chat: UUID?, request: @escaping @MainActor () -> (provider: ChatProvider, request: ChatRequest)?) {
+    /// sent now (nil: nothing to read, or the model isn't on the phone). `cursor`: the cursor
+    /// only just went in; the model loads, and reads what comes before the words.
+    func typed(_ text: String, in chat: UUID?, cursor: Bool = false,
+               request: @escaping @MainActor () -> (provider: ChatProvider, request: ChatRequest)?) {
         debounce?.cancel()
-        guard Self.readsWhileTyping, text.count >= 8, text.count < 6000 else { return }
+        guard Self.readsWhileTyping, cursor || text.count >= 8, text.count < 6000 else { return }
         debounce = Task {
-            try? await Task.sleep(for: .milliseconds(600))
+            try? await Task.sleep(for: .milliseconds(cursor ? 350 : 600))   // the keyboard slides in first
             if !Task.isCancelled, self.reading != nil { await self.task?.value }   // the words before these
             guard !Task.isCancelled, self.task == nil, self.mayRead, let r = request() else { return }
             self.reading = .some(chat)

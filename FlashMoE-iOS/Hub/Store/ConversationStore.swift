@@ -2,7 +2,7 @@
  * ConversationStore.swift — chats, saved as one JSON file each.
  */
 
-import Foundation
+import UIKit
 import Observation
 import HubKit
 
@@ -86,65 +86,80 @@ struct Conversation: Codable, Identifiable, Hashable {
     }
 }
 
+/// One chat. Each is watched by itself: a reply that's being written has only what shows that
+/// chat drawn again.
+@MainActor
+@Observable
+final class ChatBox {
+    private(set) var c: Conversation
+    private(set) var companion: UUID?
+
+    init(_ c: Conversation) { self.c = c; companion = c.companionId }
+
+    func change(_ f: (inout Conversation) -> Void) {
+        f(&c)
+        if companion != c.companionId { companion = c.companionId }
+    }
+}
+
 @MainActor
 @Observable
 final class ConversationStore {
-    /// Every chat there is.
-    private var all: [Conversation] = []
+    /// Every chat there is, in the order they were made or read.
+    private var all: [ChatBox] = []
+    @ObservationIgnored private var byId: [UUID: ChatBox] = [:]
     /// The chats the app lists, suggests from and learns from. Chats with companions aren't among
-    /// them: those are only ever reached by their id.
-    var conversations: [Conversation] { all.filter { $0.companionId == nil } }
+    /// them: those are only ever reached by their id. The words of a reply that's being written
+    /// come in here once a second.
+    private(set) var conversations: [Conversation] = []
     /// Chats with a message waiting its turn, companions' too.
-    var queued: [Conversation] { all.filter { !$0.waiting.isEmpty } }
-    func chat(with companion: UUID) -> Conversation? { all.first { $0.companionId == companion } }
-    private var pendingSaves: Set<UUID> = []
-    private var saveTask: Task<Void, Never>?
+    var queued: [Conversation] { all.map { $0.c }.filter { !$0.waiting.isEmpty } }
+    func chat(with companion: UUID) -> Conversation? { all.first { $0.companion == companion }?.c }
+    @ObservationIgnored private var pendingSaves: Set<UUID> = []
+    @ObservationIgnored private var saveTask: Task<Void, Never>?
+    @ObservationIgnored private var saveDue = Date.distantFuture
+    /// chats whose newest words aren't in `conversations` yet
+    @ObservationIgnored private var unlisted: Set<UUID> = []
     /// chats on the screen (one can be there twice while a page slides over another)
     @ObservationIgnored private var onScreen: [UUID] = []
     /// false in screenshot mode's list scenes: their chats stay out of the files
     @ObservationIgnored private var saves = true
 
-    private static let encoder: JSONEncoder = {
-        let e = JSONEncoder()
-        e.dateEncodingStrategy = .iso8601
-        return e
-    }()
-    private static let decoder: JSONDecoder = {
-        let d = JSONDecoder()
-        d.dateDecodingStrategy = .iso8601
-        return d
-    }()
-
-    init() { load() }
-
-    var sorted: [Conversation] {
-        conversations.sorted { a, b in
-            if a.pinned != b.pinned { return a.pinned }
-            return a.updatedAt > b.updatedAt
-        }
-    }
+    init() { fill(ChatFiles.all()) }
 
     func conversation(_ id: UUID?) -> Conversation? {
         guard let id else { return nil }
-        return all.first { $0.id == id }
+        // a chat that isn't there yet, or goes, is news too
+        return all.isEmpty ? nil : byId[id]?.c
     }
 
-    func load() {
-        let fm = FileManager.default
-        let files = (try? fm.contentsOfDirectory(at: HubPaths.conversations, includingPropertiesForKeys: nil)) ?? []
-        var out: [Conversation] = []
-        for f in files where f.pathExtension == "json" {
-            guard let d = try? Data(contentsOf: f) else { continue }
-            do { out.append(try Self.decoder.decode(Conversation.self, from: d)) }
-            catch { NSLog("[chats] could not read \(f.lastPathComponent): \(error)") }
+    private func fill(_ chats: [Conversation]) {
+        all = chats.map { ChatBox($0) }
+        byId = Dictionary(all.map { ($0.c.id, $0) }, uniquingKeysWith: { a, _ in a })
+        conversations = chats.filter { $0.companionId == nil }
+    }
+
+    private func put(_ c: Conversation) {
+        let b = ChatBox(c)
+        byId[c.id] = b
+        all.append(b)
+        if c.companionId == nil { conversations.append(c) }
+    }
+
+    /// Has the lists hear of a chat as it is now.
+    private func list(_ b: ChatBox) {
+        unlisted.remove(b.c.id)
+        if let i = conversations.firstIndex(where: { $0.id == b.c.id }) {
+            if b.companion == nil { conversations[i] = b.c } else { conversations.remove(at: i) }
+        } else if b.companion == nil {
+            conversations = all.map { $0.c }.filter { $0.companionId == nil }
         }
-        all = out
     }
 
     @discardableResult
     func create(model: ModelRef?, toolsEnabled: Bool, projectId: UUID? = nil) -> UUID {
         let c = Conversation(model: model, toolsEnabled: toolsEnabled, projectId: projectId)
-        all.append(c)
+        put(c)
         return c.id
     }
 
@@ -163,17 +178,38 @@ final class ConversationStore {
     /// Adds a finished chat (a branch or a compared answer) and saves it.
     @discardableResult
     func add(_ c: Conversation) -> UUID {
-        all.append(c)
+        put(c)
         scheduleSave(c.id)
         return c.id
     }
 
-    /// Change a chat; saved to disk shortly after (coalesced while text streams in).
+    /// Change a chat; saved to disk shortly after.
     func update(_ id: UUID, touch: Bool = true, _ change: (inout Conversation) -> Void) {
-        guard let i = all.firstIndex(where: { $0.id == id }) else { return }
-        change(&all[i])
-        if touch { all[i].updatedAt = Date() }
+        guard let b = byId[id] else { return }
+        b.change { c in
+            change(&c)
+            if touch { c.updatedAt = Date() }
+        }
+        list(b)
         scheduleSave(id)
+    }
+
+    /// Words of a reply came in: the page of that chat has them at once, the lists within a
+    /// second, the file within a few. `update` ends it.
+    func stream(_ id: UUID, _ change: (inout Conversation) -> Void) {
+        guard let b = byId[id] else { return }
+        b.change { c in
+            change(&c)
+            c.updatedAt = Date()
+        }
+        // away from the screen, iOS can end the app at any moment
+        scheduleSave(id, within: UIApplication.shared.applicationState == .active ? 4 : 0.7)
+        guard b.companion == nil, unlisted.insert(id).inserted else { return }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard let self, self.unlisted.contains(id), let b = self.byId[id] else { return }
+            self.list(b)
+        }
     }
 
     // MARK: new, snoozed, done
@@ -230,44 +266,123 @@ final class ConversationStore {
     }
 
     func delete(_ id: UUID) {
-        all.removeAll { $0.id == id }
-        try? FileManager.default.removeItem(at: file(id))
+        byId[id] = nil
+        all.removeAll { $0.c.id == id }
+        conversations.removeAll { $0.id == id }
+        ChatFiles.remove([id])
     }
 
     /// Screenshot mode: these chats and nothing else, until the app is started again.
     func showOnly(_ chats: [Conversation]) {
         flush()
         saves = false
-        all = chats
+        fill(chats)
     }
 
     func deleteAll() {
-        for c in conversations { try? FileManager.default.removeItem(at: file(c.id)) }
-        all.removeAll { $0.companionId == nil }
+        let gone = conversations.map(\.id)
+        for id in gone { byId[id] = nil }
+        all.removeAll { $0.companion == nil }
+        conversations = []
+        ChatFiles.remove(gone)
     }
 
-    private func file(_ id: UUID) -> URL { HubPaths.conversations.appendingPathComponent("\(id.uuidString).json") }
-
-    private func scheduleSave(_ id: UUID) {
+    private func scheduleSave(_ id: UUID, within seconds: Double = 0.7) {
         pendingSaves.insert(id)
-        guard saveTask == nil else { return }
+        let due = Date().addingTimeInterval(seconds)
+        guard saveTask == nil || due < saveDue else { return }
+        saveDue = due
+        saveTask?.cancel()
         saveTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .milliseconds(700))
-            self?.flush()
+            try? await Task.sleep(for: .seconds(seconds))
+            if !Task.isCancelled { self?.flush() }
         }
     }
 
+    /// Writes what has changed. It's done off the main thread; once the app is on its way out,
+    /// this waits until it's written.
     func flush() {
+        saveTask?.cancel()
         saveTask = nil
         let ids = pendingSaves
         pendingSaves = []
         guard saves else { return }
-        for id in ids {
-            guard let c = all.first(where: { $0.id == id }) else { continue }
-            // Empty chats aren't worth a file.
-            if c.isBlank { continue }
-            do { try Self.encoder.encode(c).write(to: file(id), options: .atomic) }
-            catch { NSLog("[chats] save failed: \(error)") }
+        // empty chats aren't worth a file
+        ChatFiles.write(ids.compactMap { byId[$0]?.c }.filter { !$0.isBlank })
+        if UIApplication.shared.applicationState != .active { ChatFiles.finish() }
+    }
+}
+
+/// The chats' files: all read at once when the app starts, and written one after another away
+/// from the main thread.
+enum ChatFiles {
+    private static let queue = DispatchQueue(label: "chat files", qos: .utility)
+    private static let encoder: JSONEncoder = {
+        let e = JSONEncoder()
+        e.dateEncodingStrategy = .iso8601
+        return e
+    }()
+    private static func file(_ id: UUID) -> URL { HubPaths.conversations.appendingPathComponent("\(id.uuidString).json") }
+
+    /// Chats read ahead, while the rest of the app was still starting.
+    private final class Early: @unchecked Sendable {
+        let done = DispatchSemaphore(value: 0)
+        var chats: [Conversation] = []
+    }
+    nonisolated(unsafe) private static var early: Early?
+
+    /// The first thing the app does.
+    static func readAhead() {
+        let e = Early()
+        early = e
+        DispatchQueue.global(qos: .userInteractive).async {
+            e.chats = read()
+            e.done.signal()
         }
     }
+
+    static func all() -> [Conversation] {
+        guard let e = early else { return read() }
+        early = nil
+        e.done.wait()
+        return e.chats
+    }
+
+    private static func read() -> [Conversation] {
+        let began = Date()
+        let files = ((try? FileManager.default.contentsOfDirectory(at: HubPaths.conversations, includingPropertiesForKeys: nil)) ?? [])
+            .filter { $0.pathExtension == "json" }
+        let lock = NSLock()
+        var out: [(place: Int, chat: Conversation)] = []
+        DispatchQueue.concurrentPerform(iterations: files.count) { i in
+            guard let d = try? Data(contentsOf: files[i]) else { return }
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            do {
+                let c = try decoder.decode(Conversation.self, from: d)
+                lock.withLock { out.append((place: i, chat: c)) }
+            } catch { NSLog("[chats] could not read \(files[i].lastPathComponent): \(error)") }
+        }
+        readIn = Date().timeIntervalSince(began)
+        return out.sorted { $0.place < $1.place }.map(\.chat)
+    }
+    /// Seconds reading them took, for the logs.
+    nonisolated(unsafe) private(set) static var readIn = 0.0
+
+    static func write(_ chats: [Conversation]) {
+        guard !chats.isEmpty else { return }
+        queue.async {
+            for c in chats {
+                do { try encoder.encode(c).write(to: file(c.id), options: .atomic) }
+                catch { NSLog("[chats] save failed: \(error)") }
+            }
+        }
+    }
+
+    static func remove(_ ids: [UUID]) {
+        queue.async { for id in ids { try? FileManager.default.removeItem(at: file(id)) } }
+    }
+
+    /// Waits until everything asked for so far is in its file.
+    static func finish() { queue.sync {} }
 }

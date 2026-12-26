@@ -113,9 +113,6 @@ final class FlashMoEEngine: @unchecked Sendable {
     /// Why the last reply couldn't be written, if it wasn't for lack of room.
     private(set) var failure: String?
 
-    /// Smoke test mode: model has fewer than 512 experts (degraded, skip chat template)
-    var isSmoke: Bool { (modelInfo?.numExperts ?? 512) < 512 }
-
     // Private engine state
     private var context: OpaquePointer?  // FlashMoEContext*
     private let engineQueue = DispatchQueue(label: "com.flashmoe.engine", qos: .userInitiated)

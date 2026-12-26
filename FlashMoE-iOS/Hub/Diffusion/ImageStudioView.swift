@@ -489,24 +489,12 @@ extension PictureShape {
     var symbol: String { ratio == 1 ? "square" : ratio < 1 ? "rectangle.portrait" : "rectangle" }
 }
 
-/// A small copy of a picture, read and shrunk off the main thread.
+/// A small copy of a picture.
 struct AttachmentThumb: View {
     let attachment: Attachment
     let side: CGFloat
-    @State private var image: UIImage?
 
-    var body: some View {
-        Theme.Palette.surface
-            .overlay { if let image { Image(uiImage: image).resizable().scaledToFill() } }
-            .task(id: attachment.id) {
-                let path = AttachmentStore.url(attachment).path, px = side * 3
-                image = await Task.detached(priority: .utility) {
-                    guard let full = UIImage(contentsOfFile: path) else { return nil as UIImage? }
-                    let k = px / max(1, min(full.size.width, full.size.height))
-                    return k >= 1 ? full : full.preparingThumbnail(of: CGSize(width: full.size.width * k, height: full.size.height * k))
-                }.value
-            }
-    }
+    var body: some View { Theme.Palette.surface.overlay { FilePicture(file: AttachmentStore.url(attachment), side: side) } }
 }
 
 /// The model and every knob, behind one button.

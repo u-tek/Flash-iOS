@@ -314,7 +314,7 @@ final class ChatRunner {
                     switch ev {
                     case .messages(let produced):
                         let shown = before.flatMap { produced.allSatisfy(\.saysNothing) ? [$0] : nil } ?? produced
-                        self.store.update(convId) { $0.messages = base + shown }
+                        self.store.stream(convId) { $0.messages = base + shown }
                         if self.status?.hasPrefix("Loading") == true || LocalKVState.status != nil { self.status = LocalKVState.status }
                     case .toolStarted(let call):
                         DiagnosticsCenter.shared.doing("tool", call.name)
@@ -428,8 +428,8 @@ final class ChatRunner {
 
     /// A message is being typed in a chat (nil: a new one with this model): lets a model on
     /// this phone start on it. Cloud models get nothing until it's sent.
-    func typing(_ text: String, in chat: UUID?, model: ModelRef? = nil, attachments: [Attachment] = []) {
-        WorkAhead.shared.typed(text, in: chat) { [weak self] in
+    func typing(_ text: String, in chat: UUID?, model: ModelRef? = nil, attachments: [Attachment] = [], cursor: Bool = false) {
+        WorkAhead.shared.typed(text, in: chat, cursor: cursor) { [weak self] in
             guard let self, attachments.isEmpty else { return nil }
             let conv = self.store.conversation(chat) ?? Conversation(model: model, toolsEnabled: HubServices.shared.newChatTools)
             guard let ref = PCLink.shared.now(conv.model ?? model ?? self.providers.resolvedDefault()),

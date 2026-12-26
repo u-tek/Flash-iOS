@@ -32,8 +32,6 @@ enum Theme {
         static let switchKnob = Color(light: 0xFFFFFF, dark: 0x0B0B10)
         static let switchOff = Color(light: (0x10121A, 0.16), dark: (0xFFFFFF, 0.18))
         static var accent: Color { Appearance.shared.accent.color }
-        /// Blackberry Jam: deep fields such as the selected chip.
-        static let blackberry = Color(light: 0x5B2C6F, dark: 0x5B2C6F)
 
         // MARK: backgrounds, from the page up
         /// Behind every screen (Night / Polar Mist).
@@ -64,8 +62,6 @@ enum Theme {
         // MARK: roles
         /// your messages when Settings → Appearance → Messages is Bubble
         static var userBubble: Color { surface }
-        /// tinted panels (artifact links, highlights)
-        static var accentSurface: Color { accent.opacity(0.1) }
         /// a selected chip or row
         static let selected = Color(light: (0x10121A, 0.08), dark: (0xFFFFFF, 0.13))
         static let selectedBorder = Color(light: (0x10121A, 0.28), dark: (0xFFFFFF, 0.3))
@@ -282,11 +278,6 @@ enum Theme {
         static let quick = Animation.snappy(duration: 0.24)
         /// numbers rolling to a new value
         static let roll = Animation.snappy(duration: 0.6)
-    }
-
-    enum Shadow {
-        static let askBox = Color.black.opacity(0.06)
-        static let askBoxRadius: CGFloat = 12
     }
 }
 

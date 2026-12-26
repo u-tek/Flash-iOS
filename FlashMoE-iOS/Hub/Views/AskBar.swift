@@ -88,6 +88,7 @@ struct AskBar: View {
         .allowsHitTesting(shown)
         .accessibilityHidden(!shown)
         .animation(Theme.Motion.page, value: shown)
+        .onChange(of: typing) { _, on in if on, ask.text.isEmpty { ask.onCursor() } }
         .animation(Theme.Motion.page, value: ask.column)
         .animation(Theme.Motion.pane, value: stage.menuOpen)
         .animation(Theme.Motion.pane, value: stage.toast)

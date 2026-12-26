@@ -231,7 +231,7 @@ public final class Qwen35Encoder {
             let h = rmsNorm(x, layer.inputNorm, eps: eps)
             if let a = layer.linear { x = x + deltaNet(a, h) } else if let f = layer.full { x = x + fullAttention(f, h, rope: rope) }
             let m = rmsNorm(x, layer.postNorm, eps: eps)
-            x = x + layer.down(silu(layer.gate(m)) * layer.up(m))
+            x = x + layer.down(silu(layer.gate(m), times: layer.up(m)))
             eval(x)
         }
         if let finalNorm { x = rmsNorm(x, finalNorm, eps: eps) }

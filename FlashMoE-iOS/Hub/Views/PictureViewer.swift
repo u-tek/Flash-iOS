@@ -5,6 +5,7 @@
  */
 
 import SwiftUI
+import ImageIO
 import UIKit
 import HubKit
 
@@ -109,8 +110,72 @@ extension View {
 enum PictureFiles {
     static func image(_ a: Attachment) -> UIImage? { UIImage(contentsOfFile: AttachmentStore.url(a).path) }
 
+    nonisolated(unsafe) private static let made: NSCache<NSString, UIImage> = { let c = NSCache<NSString, UIImage>(); c.totalCostLimit = 60 << 20; return c }()
+    nonisolated(unsafe) private static let sizes = NSCache<NSString, NSValue>()
+
+    /// A picture's size, from the start of its file. Nil when there's no picture there.
+    static func size(_ file: URL) -> CGSize? {
+        if let s = sizes.object(forKey: file.path as NSString) { return s.cgSizeValue }
+        guard let source = CGImageSourceCreateWithURL(file as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary), let s = size(source) else { return nil }
+        sizes.setObject(NSValue(cgSize: s), forKey: file.path as NSString)
+        return s
+    }
+
+    private static func size(_ source: CGImageSource) -> CGSize? {
+        guard let p = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let w = (p[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue, let h = (p[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue,
+              w > 0, h > 0 else { return nil }
+        let lies = ((p[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1) >= 5
+        return lies ? CGSize(width: h, height: w) : CGSize(width: w, height: h)
+    }
+
+    static func key(_ file: URL, _ side: CGFloat, _ version: String) -> String { "\(file.path)|\(Int(side))|\(version)" }
+    static func kept(_ key: String) -> UIImage? { made.object(forKey: key as NSString) }
+
+    /// A copy as large as it's shown (`side`: its shorter one, in points), made off the main thread.
+    static func small(_ file: URL, side: CGFloat, key: String) async -> UIImage? {
+        let image = await Task.detached(priority: .userInitiated) { () -> UIImage? in
+            guard let source = CGImageSourceCreateWithURL(file as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary), let s = size(source) else { return nil }
+            let long = max(s.width, s.height), short = min(s.width, s.height)
+            let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+                                            kCGImageSourceShouldCacheImmediately: true,
+                                            kCGImageSourceThumbnailMaxPixelSize: Int(min(long, side * 3 * long / short).rounded(.up))]
+            return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary).map { UIImage(cgImage: $0) }
+        }.value
+        if let image { made.setObject(image, forKey: key as NSString, cost: Int(image.size.width * image.size.height) * 4) }
+        return image
+    }
+
     static func saveToPhotos(_ a: Attachment) {
         if let img = image(a) { UIImageWriteToSavedPhotosAlbum(img, nil, nil, nil) }
+    }
+}
+
+/// A picture from a file, filling what it's given. It's read and shrunk off the main thread,
+/// and there at once when it scrolls back in.
+struct FilePicture: View {
+    let file: URL?
+    /// About how large it's shown.
+    let side: CGFloat
+    var alignment: Alignment = .center
+    /// Changes when the file was written again.
+    var version = ""
+    @State private var loaded: (key: String, image: UIImage)?
+
+    private var key: String? { file.map { PictureFiles.key($0, side, version) } }
+
+    var body: some View {
+        let key = key
+        let image = key.flatMap { k in loaded?.key == k ? loaded?.image : PictureFiles.kept(k) }
+        Color.clear
+            .overlay(alignment: alignment) { if let image { Image(uiImage: image).resizable().scaledToFill() } }
+            .clipped()
+            .task(id: key) {
+                guard let file, let key else { return }
+                if let i = PictureFiles.kept(key) { loaded = (key, i); return }
+                let i = await PictureFiles.small(file, side: side, key: key)
+                if let i, !Task.isCancelled { loaded = (key, i) }
+            }
     }
 }
 

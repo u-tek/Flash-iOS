@@ -329,8 +329,8 @@ struct ToolCallView: View {
 struct AttachmentChip: View {
     let attachment: Attachment
     var body: some View {
-        if attachment.kind == .image, let img = UIImage(contentsOfFile: AttachmentStore.url(attachment).path) {
-            Image(uiImage: img).resizable().scaledToFill()
+        if attachment.kind == .image, PictureFiles.size(AttachmentStore.url(attachment)) != nil {
+            FilePicture(file: AttachmentStore.url(attachment), side: 72)
                 .frame(width: 72, height: 72)
                 .clipShape(RoundedRectangle(cornerRadius: 10))
         } else {
@@ -349,17 +349,18 @@ struct GeneratedImageView: View {
     @State private var deleting: Attachment?
 
     var body: some View {
-        if let img = PictureFiles.image(attachment) {
-            Image(uiImage: img).resizable().scaledToFit()
+        let file = AttachmentStore.url(attachment)
+        if let size = PictureFiles.size(file) {
+            FilePicture(file: file, side: Theme.Size.chatPicture)
+                .aspectRatio(size, contentMode: .fit)
                 .frame(maxWidth: Theme.Size.chatPicture, maxHeight: Theme.Size.chatPicture, alignment: .leading)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous))
                 .onTapGesture { show = PictureShow(attachment) }
                 .contextMenu {
-                    ShareLink(item: Image(uiImage: img), preview: SharePreview("Image", image: Image(uiImage: img)))
-                    Button("Save to Photos", systemImage: "square.and.arrow.down") {
-                        UIImageWriteToSavedPhotosAlbum(img, nil, nil, nil)
-                    }
-                    Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.image = img }
+                    ShareLink(item: file)
+                    Button("Save to Photos", systemImage: "square.and.arrow.down") { PictureFiles.saveToPhotos(attachment) }
+                    Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.image = PictureFiles.image(attachment) }
                     Button("Delete", systemImage: "trash", role: .destructive) { deleting = attachment }
                 }
                 .deletesPicture($deleting) { store.deletePicture($0) }
@@ -403,9 +404,8 @@ struct ArtifactRow: View {
     private func thumbnail(_ site: Site?) -> some View {
         ZStack {
             Theme.Palette.surfaceStrong
-            if let site, let img = UIImage(contentsOfFile: site.url.appendingPathComponent(Site.picture).path) {
-                Color.clear.overlay(alignment: .top) { Image(uiImage: img).resizable().scaledToFill() }
-            } else { Image(systemName: "macwindow").font(.system(size: 20, weight: .regular)) }
+            Image(systemName: "macwindow").font(.system(size: 20, weight: .regular))
+            FilePicture(file: site?.url.appendingPathComponent(Site.picture), side: 52, alignment: .top, version: "\(site?.at.timeIntervalSince1970 ?? 0)")
         }
         .frame(width: 52, height: 64)
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
@@ -427,7 +427,7 @@ enum ChatSources {
                 switch p {
                 case .toolCall(let c) where c.name == "web_search": searchIDs.insert(c.id)
                 case .toolResult(let r) where searchIDs.contains(r.callId) && !r.isError:
-                    for s in parse(r.content) where !out.contains(where: { $0.url == s.url }) {
+                    for s in pages(r.content) where !out.contains(where: { $0.url == s.url }) {
                         out.append(AnswerSource(id: out.count + 1, title: s.title, url: s.url, snippet: s.snippet, read: true))
                     }
                 default: break
@@ -435,6 +435,18 @@ enum ChatSources {
             }
         }
         return out
+    }
+
+    private final class Pages { let list: [(title: String, url: String, snippet: String)]; init(_ l: [(title: String, url: String, snippet: String)]) { list = l } }
+    nonisolated(unsafe) private static let parsed: NSCache<NSString, Pages> = { let c = NSCache<NSString, Pages>(); c.countLimit = 60; return c }()
+
+    /// `parse`, done once for each result: a chat asks for its sources with every word that comes in.
+    private static func pages(_ text: String) -> [(title: String, url: String, snippet: String)] {
+        let key = text as NSString
+        if let p = parsed.object(forKey: key) { return p.list }
+        let p = Pages(parse(text))
+        parsed.setObject(p, forKey: key)
+        return p.list
     }
 
     /// "1. Title\n   https://…\n   snippet" blocks, as web_search writes them.

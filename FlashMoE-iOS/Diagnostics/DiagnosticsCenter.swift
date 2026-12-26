@@ -134,7 +134,7 @@ final class DiagnosticsCenter: @unchecked Sendable {
     private var windowMinAvailable: Double = .greatestFiniteMagnitude
     private var lastSessionWrite = Date.distantPast
     private var metricSubscriber: MetricSubscriber?
-    private let launchDate = Date()
+    let launchDate = Date()
 
     // What's going on, for the log (any thread)
     private let traceLock = NSLock()

@@ -20,13 +20,6 @@ extension View {
         self.padding(padding).background(fill, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
     }
 
-    /// A card with a hairline edge (source cards, artifact cards, tiles).
-    func outlinedCard(_ fill: Color = Theme.Palette.surfaceSubtle, radius: CGFloat = Theme.Radius.card,
-                      padding: CGFloat = Theme.Space.m) -> some View {
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        return self.padding(padding).background(fill, in: shape).overlay(shape.strokeBorder(Theme.Palette.hairline))
-    }
-
     /// The bubble around a message you sent (style from Settings → Appearance).
     func userBubble() -> some View {
         modifier(UserBubbleStyle())
@@ -1086,25 +1079,6 @@ struct ProminentButtonStyle: ButtonStyle {
     }
 }
 
-/// A Liquid Glass pill tinted with the accent, text in the main ink (Copy report).
-struct AccentGlassButtonStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var enabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.body.weight(.semibold))
-            .foregroundStyle(Theme.Palette.text)
-            .padding(.horizontal, 18).padding(.vertical, 12)
-            .glassEffect(.regular.tint(Theme.Palette.accent.opacity(0.35)).interactive(), in: Capsule())
-            .opacity(enabled ? 1 : 0.4)
-            .contentShape(Capsule())
-    }
-}
-
 extension ButtonStyle where Self == ProminentButtonStyle {
     static var prominent: ProminentButtonStyle { .init() }
-}
-
-extension ButtonStyle where Self == AccentGlassButtonStyle {
-    static var accentGlass: AccentGlassButtonStyle { .init() }
 }

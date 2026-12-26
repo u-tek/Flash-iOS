@@ -262,7 +262,9 @@ func (b *Brain) launch(ctx context.Context, file string) error {
 	_ = l.Close()
 	_, port, _ := net.SplitHostPort(at)
 	// how much of the model goes on the graphics card is worked out by the engine
-	cmd := exec.Command(exe, "-m", filepath.Join(b.folder(), file), "--host", "127.0.0.1", "--port", port, "-c", "16384", "-np", "1", "--jinja", "--no-webui")
+	// words that were in the chat before are guessed ahead of the model, which checks them all at once
+	cmd := exec.Command(exe, "-m", filepath.Join(b.folder(), file), "--host", "127.0.0.1", "--port", port, "-c", "16384", "-np", "1", "--jinja", "--no-webui",
+		"--spec-type", "ngram-map-k")
 	cmd.Dir = filepath.Dir(exe)
 	hideWindow(cmd)
 	if f, err := os.Create(filepath.Join(b.app.dir, "engine.txt")); err == nil {

@@ -32,8 +32,61 @@ public struct ListItem: Equatable, Sendable {
 public enum Markdown {
     public static func parse(_ text: String) -> [MarkdownBlock] {
         let lines = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
-        var i = 0
-        return parseLines(lines, &i, stopAtEnd: true)
+        var starts: [Int] = []
+        return parseLines(lines, &starts)
+    }
+
+    /// Parses a reply that's still coming in: only what's near the change is read again.
+    public final class Reader {
+        private var text = ""
+        private var blocks: [MarkdownBlock] = []
+        /// where each block starts, in bytes
+        private var starts: [Int] = []
+        private var hadReturns = false
+        /// the block with the change in it, and the ones before it that it can still be part of
+        private static let open = 3
+
+        public init() {}
+
+        public func parse(_ new: String) -> [MarkdownBlock] {
+            if new == text { return blocks }
+            let returns = new.utf8.contains(13)
+            let same = returns || hadReturns ? 0 : Self.common(text, new)
+            let keep = max(0, (starts.lastIndex { $0 <= same } ?? 0) + 1 - Self.open)
+            let from = keep > 0 ? starts[keep] : 0
+            (text, hadReturns) = (new, returns)
+            blocks.removeSubrange(keep...)
+            starts.removeSubrange(keep...)
+            read(from: from)
+            return blocks
+        }
+
+        /// How many bytes both start with.
+        private static func common(_ a: String, _ b: String) -> Int {
+            var a = a, b = b
+            return a.withUTF8 { p in
+                b.withUTF8 { q in
+                    let n = min(p.count, q.count)
+                    var i = 0
+                    while i < n, p[i] == q[i] { i += 1 }
+                    return i
+                }
+            }
+        }
+
+        private func read(from: Int) {
+            let u = text.utf8
+            var tail = String(text[u.index(u.startIndex, offsetBy: from)...])
+            if from == 0 { tail = tail.replacingOccurrences(of: "\r\n", with: "\n") }
+            let lines = tail.components(separatedBy: "\n")
+            var at: [Int] = []
+            blocks += Markdown.parseLines(lines, &at)
+            var line = 0, bytes = from
+            for a in at {
+                while line < a { bytes += lines[line].utf8.count + 1; line += 1 }
+                starts.append(bytes)
+            }
+        }
     }
 
     // MARK: line classifiers
@@ -142,9 +195,13 @@ public enum Markdown {
 
     // MARK: parser
 
-    static func parseLines(_ lines: [String], _ i: inout Int, stopAtEnd: Bool) -> [MarkdownBlock] {
-        var blocks: [MarkdownBlock] = []
+    /// `starts`: gets the line each block starts at.
+    static func parseLines(_ lines: [String], _ starts: inout [Int]) -> [MarkdownBlock] {
+        var blocks: [MarkdownBlock] = [], i = 0, start = 0
+        defer { if blocks.count > starts.count { starts.append(start) } }
         while i < lines.count {
+            if blocks.count > starts.count { starts.append(start) }
+            start = i
             let line = lines[i]
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             if trimmed.isEmpty { i += 1; continue }
@@ -200,8 +257,8 @@ public enum Markdown {
                     } else { break }
                     i += 1
                 }
-                var j = 0
-                blocks.append(.quote(parseLines(inner, &j, stopAtEnd: true)))
+                var within: [Int] = []
+                blocks.append(.quote(parseLines(inner, &within)))
                 continue
             }
             if listMarker(line) != nil {

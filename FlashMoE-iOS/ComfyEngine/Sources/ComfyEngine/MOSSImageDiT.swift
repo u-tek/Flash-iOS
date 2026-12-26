@@ -95,11 +95,6 @@ public final class MOSSImageDiT {
         return out
     }
 
-    /// ComfyUI's `situ(hidden, gate)`.
-    func situ(_ h: MLXArray, _ g: MLXArray) -> MLXArray {
-        (4 * tanh(g / 4) * sigmoid(g)) * (25 * tanh(h / 25))
-    }
-
     /// q/k RMSNorm + split-half RoPE in float32 (ComfyUI's fused rms_rope_split_half), then attention.
     /// `seen`: keys and values of the reference pictures, looked at besides its own; `keep` is handed its own.
     func attend(_ q: MLXArray, _ k: MLXArray, _ v: MLXArray, qNorm: MLXArray, kNorm: MLXArray,

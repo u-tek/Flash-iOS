@@ -166,6 +166,10 @@ struct HubChatView: View {
                 guard a.mode == .chat, editing == nil else { return }
                 runner.typing(t, in: conversationId, attachments: a.attachments)
             }
+            a.onCursor = {
+                guard a.mode == .chat, editing == nil else { return }
+                runner.typing("", in: conversationId, attachments: a.attachments, cursor: true)
+            }
             a.onStop = { runner.stop() }
             a.onVoice = { stage.takeCursorOut(); voiceMode = true }
         }
@@ -180,26 +184,34 @@ struct HubChatView: View {
         let asked = first.role == .user ? first.text : nil
         return VStack(alignment: .leading, spacing: Theme.Space.l) {
             ForEach(turn.range.map { msgs[$0] }.enumerated().map { (i: turn.range.lowerBound + $0.offset, m: $0.element) }, id: \.m.id) { i, m in
-                let last = i == msgs.count - 1
+                let last = i == msgs.count - 1, running = runner.isRunning
+                let results = results(after: i, in: msgs)
+                let sources = m.role == .assistant && !m.text.isEmpty ? ChatSources.sources(before: i, in: msgs) : []
+                let stop = ask.stop.flatMap { $0.reply == m.id ? $0 : nil }
+                // the others stand still while words come in for one
+                Settled(key: Row(place: i, message: m, results: results, sources: sources, asked: asked, streaming: isActive && last,
+                                 last: last, running: running, room: room, stop: stop)) {
                 MessageView(message: m,
-                            toolResults: results(after: i, in: msgs),
-                            sources: m.role == .assistant && !m.text.isEmpty ? ChatSources.sources(before: i, in: msgs) : [],
+                            toolResults: results,
+                            sources: sources,
                             asked: asked,
                             isStreaming: isActive && last,
                             isLatest: last,
                             onPreview: { lang, code in
                                 preview = ArtifactContent(title: title(for: lang, code: code), language: lang, code: code)
                             },
-                            onRegenerate: last && !runner.isRunning ? { runner.regenerate(conversationId) } : nil,
-                            onRegenerateWith: last && !runner.isRunning && m.role == .assistant ? { showRegenPicker = true } : nil,
-                            onEdit: runner.isRunning ? nil : { editing = m.id; ask.text = m.text; stage.putCursorIn() },
-                            onBranch: runner.isRunning || m.role != .assistant ? nil : { branch(at: i) },
+                            onRegenerate: last && !running ? { runner.regenerate(conversationId) } : nil,
+                            onRegenerateWith: last && !running && m.role == .assistant ? { showRegenPicker = true } : nil,
+                            onEdit: running ? nil : { editing = m.id; ask.text = m.text; stage.putCursorIn() },
+                            onBranch: running || m.role != .assistant ? nil : { branch(at: i) },
                             onOpenArtifact: { id in
                                 if room { ask.site = ask.site == id ? nil : id } else { openSite = shelf.site(id) }
                             },
-                            openStop: ask.stop,
+                            openStop: stop,
                             onCite: { s in if room { ask.stop = ask.stop == s ? nil : s } else { opened = s.link } },
                             onSettled: { settle($0, in: m.id) })
+                }
+                .equatable()
                 if m.role == .user, isLast, isActive {
                     LiveStatusLine(fallback: fallbackStatus, fallbackColor: light.glow(rest: Theme.Glows.thinking).a,
                                    usesModel: ResearchCenter.shared.status == nil)
@@ -207,6 +219,17 @@ struct HubChatView: View {
             }
         }
         .animation(Theme.Motion.quick, value: isActive)
+    }
+
+    /// What a message's looks depend on.
+    private struct Row: Equatable, Sendable {
+        var place: Int
+        var message: Message
+        var results: [String: ToolResult]
+        var sources: [AnswerSource]
+        var asked: String?
+        var streaming: Bool, last: Bool, running: Bool, room: Bool
+        var stop: SourceStop?
     }
 
     /// The sources of the reply being read (or the last that has some), for the column beside

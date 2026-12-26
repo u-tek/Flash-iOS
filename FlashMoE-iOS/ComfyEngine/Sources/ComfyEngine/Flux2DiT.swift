@@ -186,7 +186,7 @@ public final class Flux2DiT {
         }
         func mlp(_ s: Stream, _ y: MLXArray) -> MLXArray {
             let ab = s.mlpIn(y).split(parts: 2, axis: -1)
-            return s.mlpOut(silu(ab[0]) * ab[1])
+            return s.mlpOut(silu(ab[0], times: ab[1]))
         }
 
         var blockIndex = 0
@@ -213,7 +213,7 @@ public final class Flux2DiT {
             let qkv = y[0..., 0..., 0..<(3 * dim)].split(parts: 3, axis: -1)
             let m = y[0..., 0..., (3 * dim)...]
             let a = attend(qk(qkv[0], b.qNorm), qk(qkv[1], b.kNorm), heads(qkv[2]))
-            let act = silu(m[0..., 0..., 0..<mlpHidden]) * m[0..., 0..., mlpHidden...]
+            let act = silu(m[0..., 0..., 0..<mlpHidden], times: m[0..., 0..., mlpHidden...])
             s = s + ms[2] * b.linear2(concatenated([a, act], axis: -1))
             eval(s)
             try afterBlock(blockIndex)

@@ -36,16 +36,6 @@ final class ModelRatings {
         }
     }
 
-    func vote(for message: UUID) -> Bool? { votes[message]?.up }
-
-    /// Tapping the same thumb again takes the vote back.
-    func setVote(_ up: Bool, message: Message) {
-        guard let model = message.modelLabel else { return }
-        if votes[message.id]?.up == up { votes[message.id] = nil }
-        else { votes[message.id] = Vote(model: model, up: up, date: Date()) }
-        save()
-    }
-
     func noteRedo(model: String?) {
         guard let model, !model.isEmpty else { return }
         redos[model, default: 0] += 1

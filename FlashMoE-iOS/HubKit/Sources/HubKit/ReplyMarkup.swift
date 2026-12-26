@@ -16,12 +16,13 @@ public enum ReplyMarkup {
     /// link to its place in `doubts`. Citations of numbers that aren't in `known` are dropped.
     /// Code is left as it is.
     public static func link(_ text: String, known: Set<Int>, doubts: [Doubt] = [], firstCite: Int = 0) -> (text: String, cites: [Cite]) {
+        if doubts.isEmpty, !text.utf8.contains(UInt8(ascii: "[")) { return (text, []) }
         struct Mark { var range: Range<String.Index>; var with: String }
         var marks: [Mark] = [], cites: [Cite] = []
         let code = codeRanges(text)
         func inCode(_ r: Range<String.Index>) -> Bool { code.contains { $0.overlaps(r) } }
 
-        if let re = try? NSRegularExpression(pattern: #"\[(\d+(?:,\s*\d+)*)\](?!\()"#) {
+        if let re = numbered {
             for m in re.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
                 guard let whole = Range(m.range, in: text), let inner = Range(m.range(at: 1), in: text), !inCode(whole) else { continue }
                 let numbers = text[inner].split { !$0.isNumber }.compactMap { Int($0) }
@@ -82,6 +83,9 @@ public enum ReplyMarkup {
         return out
     }
 
+    private static let numbered = try? NSRegularExpression(pattern: #"\[(\d+(?:,\s*\d+)*)\](?!\()"#)
+    private static let codeMarks = try? NSRegularExpression(pattern: "```[\\s\\S]*?(?:```|$)|`[^`\n]*`")
+
     // MARK: Places
 
     private static func place(_ d: Doubt, in text: String) -> Range<String.Index>? {
@@ -103,7 +107,7 @@ public enum ReplyMarkup {
     }
 
     private static func codeRanges(_ text: String) -> [Range<String.Index>] {
-        guard text.contains("`"), let re = try? NSRegularExpression(pattern: "```[\\s\\S]*?(?:```|$)|`[^`\n]*`") else { return [] }
+        guard text.utf8.contains(UInt8(ascii: "`")), let re = codeMarks else { return [] }
         return re.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { Range($0.range, in: text) }
     }
 

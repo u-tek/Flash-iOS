@@ -14,30 +14,51 @@ struct MarkdownView: View, Equatable {
     var desk: DoubtDesk? = nil
     var onPreview: ((String, String) -> Void)? = nil   // (language, code)
 
+    @State private var reader = Markdown.Reader()
+
     /// Finished replies aren't parsed again while another one streams (use `.equatable()`).
     nonisolated static func == (a: MarkdownView, b: MarkdownView) -> Bool { a.text == b.text && a.streaming == b.streaming && a.desk === b.desk }
 
     var body: some View {
-        let blocks = Markdown.parse(text)
+        let blocks = reader.parse(text)
         VStack(alignment: .leading, spacing: Theme.Space.l) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { i, block in
-                VStack(alignment: .leading, spacing: Theme.Space.m) {
-                    BlockView(block: block, fading: streaming && i == blocks.count - 1, onPreview: onPreview)
-                    DoubtSlot(desk: desk, text: block.words)
-                    QuoteSlot(text: block.words)
+                let fading = streaming && i == blocks.count - 1
+                Settled(key: Row(block: block, fading: fading, desk: desk.map { ObjectIdentifier($0) })) {
+                    VStack(alignment: .leading, spacing: Theme.Space.m) {
+                        BlockView(block: block, fading: fading, onPreview: onPreview)
+                        DoubtSlot(desk: desk, text: block.words)
+                        QuoteSlot(text: block.words)
+                    }
                 }
+                .equatable()
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
+
+    private struct Row: Equatable, Sendable { var block: MarkdownBlock; var fading: Bool; var desk: ObjectIdentifier? }
+}
+
+/// Draws what's in it again only when `key` changes, whatever happens around it (use
+/// `.equatable()`). What it reads from the environment or a shared object still counts.
+struct Settled<Key: Equatable & Sendable, Content: View>: View, Equatable {
+    let key: Key
+    @ViewBuilder let content: () -> Content
+
+    var body: some View { content() }
+
+    nonisolated static func == (a: Settled, b: Settled) -> Bool { a.key == b.key }
 }
 
 /// A run of text with its links, citations as small number chips, and (while it streams)
 /// its last few letters fading in.
-struct InlineText: View {
+struct InlineText: View, Equatable {
     let source: String
     var fading = false
     @Environment(\.openCite) private var openCite
+
+    nonisolated static func == (a: InlineText, b: InlineText) -> Bool { a.source == b.source && a.fading == b.fading }
 
     var body: some View {
         let (text, marked) = InlineMarkdown.text(source, open: openCite)
@@ -178,7 +199,7 @@ private struct BlockView: View {
                         }
                         .foregroundStyle(.secondary)
                         .frame(minWidth: 12, alignment: .leading)
-                        InlineText(source: item.text, fading: fading && i == items.count - 1)
+                        InlineText(source: item.text, fading: fading && i == items.count - 1).equatable()
                             .lineSpacing(Theme.Space.line)
                             .textSelection(.enabled)
                             .fixedSize(horizontal: false, vertical: true)

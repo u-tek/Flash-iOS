@@ -104,7 +104,7 @@ public final class ZImageDiT {
     }
 
     func feedForward(_ b: Block, _ x: MLXArray) -> MLXArray {
-        b.w2(silu(b.w1(x)) * b.w3(x))
+        b.w2(silu(b.w1(x), times: b.w3(x)))
     }
 
     func run(_ b: Block, _ x: MLXArray, _ rope: RopeTable, adaln: MLXArray?) -> MLXArray {

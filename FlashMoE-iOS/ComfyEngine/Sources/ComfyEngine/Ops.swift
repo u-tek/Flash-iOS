@@ -3,15 +3,22 @@
 import Foundation
 import MLX
 
-@inline(__always) func silu(_ x: MLXArray) -> MLXArray { x * sigmoid(x) }
+// A few small steps over the same numbers, joined into one pass: each on its own would read
+// and write the whole array in memory again.
+private let siluInOne: @Sendable (MLXArray) -> MLXArray = compile(shapeless: true) { x in x * sigmoid(x) }
+private let siluTimesInOne: @Sendable (MLXArray, MLXArray) -> MLXArray = compile(shapeless: true) { a, b in a * sigmoid(a) * b }
+private let situInOne: @Sendable (MLXArray, MLXArray) -> MLXArray = compile(shapeless: true) { h, g in
+    (4 * tanh(g / 4) * sigmoid(g)) * (25 * tanh(h / 25))
+}
 
-/// torch.nn.functional.gelu (exact, erf form).
+func silu(_ x: MLXArray) -> MLXArray { siluInOne(x) }
+/// silu(a) · b, for two of the same shape.
+func silu(_ a: MLXArray, times b: MLXArray) -> MLXArray { siluTimesInOne(a, b) }
+/// ComfyUI's `situ(hidden, gate)` (MOSS-Image).
+func situ(_ h: MLXArray, _ g: MLXArray) -> MLXArray { situInOne(h, g) }
+
 /// torch softplus (log(1 + eˣ)), stable for large x.
 @inline(__always) func softplus(_ x: MLXArray) -> MLXArray { logAddExp(x, MLXArray.zeros(like: x)) }
-
-@inline(__always) func gelu(_ x: MLXArray) -> MLXArray {
-    0.5 * x * (1 + erf(x * Float(1.0 / 2.0.squareRoot())))
-}
 
 @inline(__always) func rmsNorm(_ x: MLXArray, _ weight: MLXArray?, eps: Float) -> MLXArray {
     MLXFast.rmsNorm(x, weight: weight, eps: eps)

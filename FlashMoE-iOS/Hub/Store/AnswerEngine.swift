@@ -287,8 +287,9 @@ final class AnswerSession {
 
     /// A question is being typed: a model on this phone can start on it. Nothing is searched
     /// for until it's sent.
-    static func typing(_ text: String, after turns: [Turn], focus: AnswerFocus, model: ModelRef, providers: ProviderStore, engine: FlashMoEEngine) {
-        WorkAhead.shared.typed(text, in: nil) {
+    static func typing(_ text: String, after turns: [Turn], focus: AnswerFocus, model: ModelRef, providers: ProviderStore, engine: FlashMoEEngine,
+                       cursor: Bool = false) {
+        WorkAhead.shared.typed(text, in: nil, cursor: cursor) {
             guard let model = PCLink.shared.now(model), providers.provider(model.providerId)?.kind == .onDevice,
                   let resolved = try? ProviderFactory.make(model, providers: providers, engine: engine) else { return nil }
             let q = text.trimmingCharacters(in: .whitespacesAndNewlines)

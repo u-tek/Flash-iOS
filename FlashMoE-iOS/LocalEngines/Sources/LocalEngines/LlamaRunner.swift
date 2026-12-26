@@ -95,8 +95,6 @@ public actor LlamaRunner {
     public var loadedPath: String? { path }
     /// Whether the loaded model reads photos.
     public var readsImages: Bool { mtmd != nil }
-    /// Whether the next tokens are guessed by a helper model.
-    public var guessesAhead: Bool { ahead != nil }
 
     /// `vision`: the mmproj GGUF next to the model, if the download has one.
     /// `helper`: a DFlash2 GGUF made for this model; without room for it, the model runs alone.

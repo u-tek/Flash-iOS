@@ -100,6 +100,14 @@ struct HomeView: View {
                     case .research, .image: break
                     }
                 }
+                a.onCursor = { [providers, engine] in
+                    guard let m = model ?? providers.resolvedDefault() else { return }
+                    switch a.mode {
+                    case .chat: runner.typing("", in: nil, model: m, attachments: a.attachments, cursor: true)
+                    case .search: AnswerSession.typing("", after: [], focus: stage.focus, model: m, providers: providers, engine: engine, cursor: true)
+                    case .research, .image: break
+                    }
+                }
                 a.canTalk = { [runner] in a.mode == .search || !runner.isRunning }
             }
         }

@@ -13,26 +13,16 @@ struct CompanionFace: View {
     var file: String? = nil
     /// About how large it's shown.
     let side: CGFloat
-    @State private var image: UIImage?
 
     private var name: String? { file ?? companion.face }
 
     var body: some View {
         Theme.Palette.surface
             .overlay {
-                if let image { Image(uiImage: image).resizable().scaledToFill() }
-                else if name == nil, let l = companion.name.first {
+                if let name { FilePicture(file: CompanionStore.file(face: name), side: side) }
+                else if let l = companion.name.first {
                     Text(String(l)).font(.system(size: side * 0.36, weight: .light)).foregroundStyle(Theme.Palette.textSecondary)
                 }
-            }
-            .task(id: name) {
-                guard let name else { image = nil; return }
-                let path = CompanionStore.file(face: name).path, px = side * 3
-                image = await Task.detached(priority: .userInitiated) { () -> UIImage? in
-                    guard let full = UIImage(contentsOfFile: path) else { return nil }
-                    let k = px / max(1, min(full.size.width, full.size.height))
-                    return k >= 1 ? full : full.preparingThumbnail(of: CGSize(width: full.size.width * k, height: full.size.height * k))
-                }.value
             }
             .accessibilityHidden(true)
     }

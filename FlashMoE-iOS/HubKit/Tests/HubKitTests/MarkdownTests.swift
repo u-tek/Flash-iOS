@@ -51,6 +51,81 @@ final class MarkdownTests: XCTestCase {
         ])
     }
 
+    /// Read piece by piece, or changed in the middle, it comes out as if read at once.
+    func testReaderAgreesWithParse() {
+        let texts = ["""
+        # Title
+
+        Some **bold** text [1]
+        on two lines, *é* 👩‍💻.
+
+        - one
+        - two
+          - nested
+          more of it
+
+          and more
+        - [x] done
+        1. first
+        2. second
+        a | b
+        --|--
+        1 | 2
+        x
+
+        ```swift
+        let x = 1
+
+        - not a list
+        ```
+        > quoted
+        lazy
+        > - more
+        $$
+        E = mc^2
+        $$
+        * * *
+        Setext
+        ---
+        - item
+
+        - item
+
+        Last words
+        ===
+        """, "a\n-\n- b\n--\n---\n| x |\n|---|\n| 1 |\n\n~~~\n```\n~~~\n1. a\n- b\n1) c\n\n   d\n\ne", "one\r\ntwo\r\n\r\n- a\r\n- b\r\n\r\nend"]
+        for t in texts {
+            for step in [1, 3, 11] {
+                let r = Markdown.Reader()
+                for n in stride(from: 0, through: t.count + step, by: step) {
+                    let part = String(t.prefix(n))
+                    XCTAssertEqual(r.parse(part), Markdown.parse(part), "after \(n) letters")
+                }
+                // a source number becomes a link once it's closed, words go
+                for cut in stride(from: 0, to: t.count, by: 7) {
+                    let other = String(t.prefix(cut)) + "[[1]](cite:0)\n" + String(t.suffix(max(0, t.count - cut - 5)))
+                    XCTAssertEqual(r.parse(other), Markdown.parse(other), "changed at \(cut)")
+                    XCTAssertEqual(r.parse(t), Markdown.parse(t), "changed back at \(cut)")
+                }
+            }
+        }
+    }
+
+    func testReaderIsQuick() {
+        let t = String(repeating: "Some words of a paragraph with **bold** in it, and `code`.\n\n- one\n- two\n\n", count: 200)
+        let r = Markdown.Reader()
+        var (whole, piece) = (0.0, 0.0)
+        for n in stride(from: t.count - 600, to: t.count, by: 6) {
+            let part = String(t.prefix(n)), a = Date()
+            _ = Markdown.parse(part)
+            let b = Date()
+            _ = r.parse(part)
+            whole += b.timeIntervalSince(a); piece += Date().timeIntervalSince(b)
+        }
+        print(String(format: "markdown of %d letters: %.2f ms at once, %.2f ms going on", t.count, whole * 10, piece * 10))
+        XCTAssertLessThan(piece, whole)
+    }
+
     func testUnclosedFenceWhileStreaming() {
         XCTAssertEqual(Markdown.parse("Here:\n```html\n<b>hi</b>\n"),
                        [.paragraph("Here:"), .code(language: "html", code: "<b>hi</b>\n", closed: false)])

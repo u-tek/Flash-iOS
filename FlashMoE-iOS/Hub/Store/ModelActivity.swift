@@ -5,6 +5,7 @@
 
 import SwiftUI
 import Observation
+import os
 
 @MainActor
 @Observable
@@ -56,8 +57,17 @@ final class ModelActivity {
              detail: "\(nums[0]) of \(nums[1]) tokens", readout: "\(nums[0])/\(nums[1])")
     }
 
-    /// Thinking or writing, after each piece of the reply.
+    nonisolated private static let shown = OSAllocatedUnfairLock(initialState: (thinking: false, at: 0.0))
+
+    /// Thinking or writing, after each piece of the reply. Shown five times a second.
     nonisolated static func generating(thinking: Bool, tokens: Int, tokensPerSecond: Double) {
+        let now = ProcessInfo.processInfo.systemUptime
+        let due = shown.withLock { s in
+            if s.thinking == thinking, now - s.at < 0.2 { return false }
+            s = (thinking, now)
+            return true
+        }
+        guard due else { return }
         var d = "\(tokens) tokens"
         if tokensPerSecond > 0 { d += String(format: " · %.1f tok/s", tokensPerSecond) }
         let r = !thinking && tokensPerSecond > 0 ? String(format: "%.1f tok/s", tokensPerSecond) : "\(tokens)"

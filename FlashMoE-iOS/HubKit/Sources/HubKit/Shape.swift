@@ -87,7 +87,8 @@ public enum AnswerShape {
 
     /// Without bold marks, citations and the addresses of links, as it's read.
     public static func plain(_ s: String) -> String {
-        s.replacingOccurrences(of: "**", with: "")
+        guard s.utf8.contains(where: { $0 == UInt8(ascii: "*") || $0 == UInt8(ascii: "[") }) else { return s.trimmingCharacters(in: .whitespacesAndNewlines) }
+        return s.replacingOccurrences(of: "**", with: "")
             .replacingOccurrences(of: #"\s*\[\[\d+\]\]\([^)]*\)"#, with: "", options: .regularExpression)
             .replacingOccurrences(of: #"\s*\[\d+(?:,\s*\d+)*\](?!\()"#, with: "", options: .regularExpression)
             .replacingOccurrences(of: #"\[([^\]]+)\]\([^)]*\)"#, with: "$1", options: .regularExpression)

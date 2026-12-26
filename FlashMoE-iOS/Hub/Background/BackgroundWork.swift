@@ -88,7 +88,6 @@ final class BackgroundWork: @unchecked Sendable {
         #endif
     }
 
-    var isPaused: Bool { cond.lock(); defer { cond.unlock() }; return !gpuAllowed }
 
     /// A job started: keep the screen awake and ask iOS to let it finish in the background.
     func begin(_ id: String, title: String) { onMain { $0.beginNow(id, title: title) } }
