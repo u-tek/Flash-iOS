@@ -443,18 +443,51 @@ struct SourceChip: View {
     }
 }
 
+/// Comes into place when it's first shown, a beat after the one before it.
+struct Arrives: ViewModifier {
+    var after = 0
+    /// where it comes from, beside where it ends up
+    var from = CGSize(width: 0, height: 14)
+    var scale: CGFloat = 1
+    /// things that come back on the screen (scrolled away and back) stay put
+    var once: String?
+    var isOn = true
+    @State private var isThere = false
+    @Environment(\.accessibilityReduceMotion) private var still
+    private static var been: Set<String> = []
+
+    func body(content: Content) -> some View {
+        let there = isThere || !isOn || once.map(Self.been.contains) == true
+        content
+            .opacity(there ? 1 : 0)
+            .offset(there || still ? .zero : from)
+            .scaleEffect(there || still ? 1 : scale)
+            .onAppear {
+                withAnimation(Theme.Motion.page.delay(Double(min(after, 9)) * 0.045)) { isThere = true }
+                if let once { DispatchQueue.main.async { Self.been.insert(once) } }
+            }
+    }
+}
+
 /// The sources of an answer in one row, scrolling sideways when they don't fit.
 struct SourcesSection: View {
     let sources: [AnswerSource]
+    /// the reply they belong to: they come in one by one, once
+    var of: UUID?
+    /// where their page grows from
+    var space: Namespace.ID?
     let onOpen: (URL) -> Void
     var body: some View {
         // edge to edge of the page, and no further: chips don't slide under the screen's
         // edges (the Duo's cover keeps its clock and back button there)
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: Theme.Space.s + 2) {
-                ForEach(sources) { s in
+                ForEach(Array(sources.enumerated()), id: \.element.id) { i, s in
                     Button { if let u = URL(string: s.url) { onOpen(u) } } label: { SourceChip(source: s) }
                         .buttonStyle(.press)
+                        .modifier(GrowsFrom(id: s.url, space: space))
+                        .modifier(Arrives(after: i, from: CGSize(width: 22, height: 0), scale: 0.92,
+                                          once: "\(of?.uuidString ?? "")\(s.url)", isOn: of != nil))
                 }
             }
         }
@@ -702,10 +735,31 @@ struct IdentifiedURL: Identifiable {
 
 extension View {
     /// Opens a tapped link in a sheet: web pages in Safari, offline-library (zim://) pages in the reader.
-    func linkSheet(_ url: Binding<URL?>) -> some View {
+    /// It grows out of the source that was tapped, when that's in `space`.
+    func linkSheet(_ url: Binding<URL?>, from space: Namespace.ID? = nil) -> some View {
         sheet(item: Binding(get: { url.wrappedValue.map(IdentifiedURL.init) }, set: { url.wrappedValue = $0?.url })) { u in
-            if u.url.scheme == "zim" { ZimReaderView(start: u.url) } else { SafariSheet(url: u.url).ignoresSafeArea() }
+            Group {
+                if u.url.scheme == "zim" { ZimReaderView(start: u.url) } else { SafariSheet(url: u.url).ignoresSafeArea() }
+            }
+            .modifier(GrownFrom(id: u.url.absoluteString, space: space))
         }
+    }
+}
+
+/// What a page grows out of, and the page.
+struct GrowsFrom: ViewModifier {
+    let id: String
+    let space: Namespace.ID?
+    func body(content: Content) -> some View {
+        if let space { content.matchedTransitionSource(id: id, in: space) } else { content }
+    }
+}
+
+struct GrownFrom: ViewModifier {
+    let id: String
+    let space: Namespace.ID?
+    func body(content: Content) -> some View {
+        if let space { content.navigationTransition(.zoom(sourceID: id, in: space)) } else { content }
     }
 }
 

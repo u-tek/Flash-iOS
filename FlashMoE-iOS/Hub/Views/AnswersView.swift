@@ -24,6 +24,7 @@ struct AnswerThreadView: View {
 
     @State private var picking = false
     @State private var opened: URL?
+    @Namespace private var space
     /// the turn being read
     @State private var reading: UUID?
     @Environment(\.roomForSources) private var room
@@ -34,10 +35,10 @@ struct AnswerThreadView: View {
     private var ask: AskModel { stage.model(for: .answer(id)) }
     private var isRunning: Bool { session.turns.last.map { $0.phase != .done } ?? false }
 
-    /// What can be done with the answer, in the tray.
+    /// What can be done with the answer, under the model's name.
     private var answerActions: [ComposerAction] {
         var out: [ComposerAction] = []
-        if !isRunning, let id = session.chat { out.append(ComposerAction(title: "Open as a chat", symbol: "bubble.left.and.bubble.right", kind: .button({ onOpenChat(id) }))) }
+        if !isRunning, let id = session.chat { out.append(ComposerAction(title: "Open as chat", symbol: "bubble.left.and.bubble.right", kind: .button({ onOpenChat(id) }))) }
         if let text = shareText, !isRunning { out.append(ComposerAction(title: "Share", symbol: "square.and.arrow.up", kind: .share(text))) }
         return out
     }
@@ -55,8 +56,9 @@ struct AnswerThreadView: View {
     }
 
     var body: some View {
-        TurnsScroll(turns: session.turns, running: isRunning, question: \.question, onCurrent: { reading = $0 }) { t in
-            TurnView(turn: t, openStop: ask.stop, isReady: { t.id == session.turns.last?.id && session.isReady($0) },
+        TurnsScroll(turns: session.turns, running: isRunning, question: \.question, onCurrent: { reading = $0 },
+                    onPastEnd: isRunning || router.path.count != 1 ? nil : { router.newChat() }) { t in
+            TurnView(turn: t, space: space, openStop: ask.stop, isReady: { t.id == session.turns.last?.id && session.isReady($0) },
                      onOpen: { opened = $0 }, onCite: { cite($0) }, onAsk: { follow($0) },
                      onSettled: { session.settle(t.id, $0); session.keep() })
         }
@@ -66,8 +68,8 @@ struct AnswerThreadView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                ModelTitle(label: providers.label(model ?? providers.resolvedDefault()),
-                           color: light == .rest ? Theme.Glows.ready.a : light.glow(rest: Theme.Glows.ready).a) { picking = true }
+                ModelName(selection: $model, color: light == .rest ? Theme.Glows.ready.a : light.glow(rest: Theme.Glows.ready).a,
+                          actions: { answerActions }) { picking = true }
                     .padding(.trailing, ask.column)   // over the answer, not over the sources beside it
             }
             .sharedBackgroundVisibility(.hidden)   // the pill has its own glass
@@ -77,7 +79,7 @@ struct AnswerThreadView: View {
         }
         .sheet(isPresented: $picking) { ModelPickerView(selection: $model) }
         .fullScreenCover(item: $voiceChat, onDismiss: { if let id = session.chat { onOpenChat(id) } }) { VoiceModeView(conversationId: $0.id) }
-        .linkSheet($opened)
+        .linkSheet($opened, from: space)
         .onAppear(perform: fillAskBox)
         .onChange(of: shownSources, initial: true) { _, s in ask.sources = s }
     }
@@ -100,7 +102,7 @@ struct AnswerThreadView: View {
         ask.configure { a in
             a.modes = [.search, .chat, .research, .image]
             a.placeholder = "Ask a follow-up"
-            a.actions = { answerActions }
+            a.actions = { [] }
             a.light = { light }
             a.isRunning = { isRunning }
             a.queues = true
@@ -197,6 +199,8 @@ struct AnswerThreadView: View {
 
 private struct TurnView: View {
     let turn: AnswerSession.Turn
+    /// a page grows out of the source that was tapped
+    let space: Namespace.ID
     var openStop: SourceStop?
     let isReady: (String) -> Bool
     let onOpen: (URL) -> Void
@@ -215,7 +219,7 @@ private struct TurnView: View {
                 .accessibilityAddTraits(.isHeader)
             if turn.phase != .done { LiveStatusLine(fallback: status, fallbackColor: color, usesModel: turn.phase == .writing) }
             // the pages come first while they're read, and go under the answer once it's there
-            if !turn.sources.isEmpty, turn.answer.isEmpty, !room { SourcesSection(sources: turn.sources, onOpen: onOpen).transition(.opacity) }
+            if !turn.sources.isEmpty, turn.answer.isEmpty, !room { SourcesSection(sources: turn.sources, of: turn.id, space: space, onOpen: onOpen).transition(.opacity) }
             if !turn.answer.isEmpty {
                 ReplyText(id: turn.id, text: turn.answer, asked: turn.question, sources: turn.sources, doubts: turn.doubts,
                           streaming: turn.phase == .writing, openStop: openStop, onCite: onCite, onSettled: onSettled)
@@ -223,7 +227,7 @@ private struct TurnView: View {
             }
             if let e = turn.error { ErrorNotice(text: e) }
             if turn.phase == .done, !ReplyText.isCut(turn.answer, asked: turn.question, brief: brief) {
-                if !turn.sources.isEmpty, !turn.answer.isEmpty, !room { SourcesSection(sources: turn.sources, onOpen: onOpen).transition(.opacity) }
+                if !turn.sources.isEmpty, !turn.answer.isEmpty, !room { SourcesSection(sources: turn.sources, of: turn.id, space: space, onOpen: onOpen).transition(.opacity) }
                 if !turn.answer.isEmpty { actions.transition(.opacity) }
                 if !turn.related.isEmpty { RelatedSection(questions: turn.related, isReady: isReady, onAsk: onAsk).transition(.opacity) }
             }

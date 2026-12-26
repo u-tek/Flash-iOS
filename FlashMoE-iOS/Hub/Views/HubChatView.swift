@@ -39,6 +39,10 @@ struct HubChatView: View {
     /// the widget this chat changes (WidgetChatFrame)
     private var widget: UUID? { WidgetShelf.shared.doc(conversation?.widgetId)?.id }
 
+    private var chatModel: Binding<ModelRef?> {
+        Binding(get: { conversation?.model ?? providers.resolvedDefault() },
+                set: { ref in store.update(conversationId, touch: false) { $0.model = ref } })
+    }
     private var modelLabel: String { providers.label(conversation?.model ?? providers.resolvedDefault()) }
 
     /// Words of the reply have started to arrive.
@@ -73,7 +77,8 @@ struct HubChatView: View {
                 EmptyChatView()
             } else {
                 TurnsScroll(turns: ChatTurn.split(msgs), running: isActive, question: { msgs[$0.range.lowerBound].text },
-                            onCurrent: { reading = $0 }) { turn in
+                            onCurrent: { reading = $0 },
+                            onPastEnd: widget == nil && !isActive && router.path.count == 1 ? { router.newChat() } : nil) { turn in
                     turnView(turn, msgs)
                 }
                 .padding(.trailing, ask.column)
@@ -87,10 +92,8 @@ struct HubChatView: View {
         .toolbar {
             if widget == nil {   // a widget's chat has the widget's name
                 ToolbarItem(placement: .principal) {
-                    // the model, with a dot in the colour of what it's doing; tap to change it
-                    ModelTitle(label: modelLabel, color: light == .rest ? Theme.Glows.ready.a : light.glow(rest: Theme.Glows.ready).a) {
-                        showModelPicker = true
-                    }
+                    ModelName(selection: chatModel, color: light == .rest ? Theme.Glows.ready.a : light.glow(rest: Theme.Glows.ready).a,
+                              actions: { chatActions }) { showModelPicker = true }
                     .padding(.trailing, ask.column)   // over the text, not over the sources beside it
                 }
                 .sharedBackgroundVisibility(.hidden)   // the pill has its own glass
@@ -111,9 +114,7 @@ struct HubChatView: View {
             }
         }
         .sheet(isPresented: $showModelPicker) {
-            ModelPickerView(selection: Binding(
-                get: { conversation?.model ?? providers.resolvedDefault() },
-                set: { ref in store.update(conversationId, touch: false) { $0.model = ref } }))
+            ModelPickerView(selection: chatModel)
         }
         .sheet(isPresented: $showRegenPicker) { ModelPickerView(selection: $regenModel) }
         .onChange(of: regenModel) { _, ref in
@@ -150,7 +151,7 @@ struct HubChatView: View {
             a.placeholder = widget != nil ? "Change anything" : (conversation?.messages.isEmpty ?? true) ? nil : "Ask a follow-up"
             a.attachments += router.takeAttachments(for: conversationId)
             a.chat = conversationId
-            a.actions = { widget == nil ? chatActions : widgetActions }
+            a.actions = { widget == nil ? [] : widgetActions }
             a.light = { light }
             a.isRunning = { isActive }
             a.queues = true
@@ -211,6 +212,8 @@ struct HubChatView: View {
                             onSettled: { settle($0, in: m.id) })
                 }
                 .equatable()
+                // a question comes up out of the ask box
+                .modifier(Arrives(from: CGSize(width: 0, height: 90), scale: 0.94, once: m.id.uuidString, isOn: m.role == .user && isLast && isActive))
                 if m.role == .user, isLast, isActive {
                     LiveStatusLine(fallback: fallbackStatus, fallbackColor: light.glow(rest: Theme.Glows.thinking).a,
                                    usesModel: ResearchCenter.shared.status == nil)
@@ -308,20 +311,20 @@ struct HubChatView: View {
          }))]
     }
 
-    /// What can be done with the chat, in the tray.
+    /// What can be done with the chat, under the model's name.
     private var chatActions: [ComposerAction] {
         var out: [ComposerAction] = [
             ComposerAction(title: "Tools", symbol: "wrench.and.screwdriver",
                            kind: .toggle(Binding(get: { conversation?.toolsEnabled ?? true },
                                                  set: { v in store.update(conversationId, touch: false) { $0.toolsEnabled = v } }))),
-            ComposerAction(title: "Instructions for this chat", symbol: "text.quote", kind: .button({ showSystemPrompt = true })),
-            ComposerAction(title: "Compare models", symbol: "rectangle.split.2x1", kind: .button({ showCompare = true }),
+            ComposerAction(title: "Instructions", symbol: "text.quote", kind: .button({ showSystemPrompt = true })),
+            ComposerAction(title: "Compare", symbol: "rectangle.split.2x1", kind: .button({ showCompare = true }),
                            disabled: runner.isRunning),
         ]
         // not while it streams: the export is the whole chat
         if let conv = conversation, !conv.messages.isEmpty, !isActive {
-            out.append(ComposerAction(title: "Share chat", symbol: "square.and.arrow.up", kind: .share(ChatExport.markdown(conv))))
-            out.append(ComposerAction(title: "Copy chat", symbol: "doc.on.doc", kind: .button({ UIPasteboard.general.string = ChatExport.markdown(conv) })))
+            out.append(ComposerAction(title: "Share", symbol: "square.and.arrow.up", kind: .share(ChatExport.markdown(conv))))
+            out.append(ComposerAction(title: "Copy", symbol: "doc.on.doc", kind: .button({ UIPasteboard.general.string = ChatExport.markdown(conv); stage.say("Copied") })))
         }
         return out
     }

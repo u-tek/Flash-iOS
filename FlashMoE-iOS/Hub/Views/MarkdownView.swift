@@ -52,7 +52,7 @@ struct Settled<Key: Equatable & Sendable, Content: View>: View, Equatable {
 }
 
 /// A run of text with its links, citations as small number chips, and (while it streams)
-/// its last few letters fading in.
+/// its last few letters rising in.
 struct InlineText: View, Equatable {
     let source: String
     var fading = false
@@ -63,7 +63,7 @@ struct InlineText: View, Equatable {
     var body: some View {
         let (text, marked) = InlineMarkdown.text(source, open: openCite)
         if marked || fading {
-            text.textRenderer(InlineRenderer(tail: fading ? 16 : 0))
+            text.textRenderer(InlineRenderer(tail: fading ? 22 : 0))
         } else {
             text
         }
@@ -76,7 +76,7 @@ private struct CiteAttribute: TextAttribute { var isOpen = false }
 private struct DoubtAttribute: TextAttribute {}
 
 private struct InlineRenderer: TextRenderer {
-    /// how many of the last letters are still fading in
+    /// how many of the last letters are still on their way
     var tail: Int
 
     func draw(layout: Text.Layout, in ctx: inout GraphicsContext) {
@@ -100,7 +100,9 @@ private struct InlineRenderer: TextRenderer {
                 if tail > 0, left <= tail + run.count {
                     for glyph in run {
                         var c = ctx
-                        c.opacity = min(1, Double(left) / Double(tail))
+                        let there = min(1, Double(left) / Double(tail))
+                        c.opacity = there
+                        c.translateBy(x: 0, y: (1 - there) * (1 - there) * 7)
                         c.draw(glyph)
                         left -= 1
                     }

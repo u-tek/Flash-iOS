@@ -31,6 +31,7 @@ struct MessageView: View {
     var onSettled: (Int) -> Void = { _ in }
     @State private var openURL: URL?
     @State private var likeMe = false
+    @Namespace private var space
     @Environment(\.briefReplies) private var brief
     @Environment(\.roomForSources) private var room
     @Environment(\.isWidgetChat) private var widgetChat
@@ -88,7 +89,7 @@ struct MessageView: View {
                 if let err = message.error { ErrorNotice(text: err) }
             }
             if !isStreaming, report != nil || !ReplyText.isCut(message.text, asked: lead, brief: brief) {
-                if !sources.isEmpty, !room, report == nil { SourcesSection(sources: sources) { openURL = $0 } }
+                if !sources.isEmpty, !room, report == nil { SourcesSection(sources: sources, of: message.id, space: space) { openURL = $0 } }
                 if isLatest, !widgetChat { footer }
             }
         }
@@ -100,7 +101,7 @@ struct MessageView: View {
             openURL = url
             return .handled
         })
-        .linkSheet($openURL)
+        .linkSheet($openURL, from: space)
         .sheet(isPresented: $likeMe) { LikeMeSheet(text: message.text) }
         .contextMenu {
             Section(metaLine) {
