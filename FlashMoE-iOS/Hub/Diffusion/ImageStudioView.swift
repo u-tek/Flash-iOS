@@ -55,6 +55,13 @@ struct ImageStudioView: View {
     /// the shape of the one being made
     @State private var making: PictureSize?
     @State private var room = CGSize.zero
+    /// how many of the pictures are across; 0: one, on the canvas
+    @State private var across = 0
+    @State private var pinched: CGFloat = 1
+    @Namespace private var grid
+    /// the canvas has the next picture's shape, since that was changed
+    @State private var reshaped = false
+    @State private var pulling = false
 
     private var model: DiffusionModel? { (installed.first { $0.id == modelId } ?? installed.first).map { $0.pack?.model ?? $0 } }
     private var isTuned: Bool { model.map { $0.tuning == tuned } ?? false }
@@ -78,7 +85,12 @@ struct ImageStudioView: View {
         let current = items.first { $0.attachment.id == shown } ?? items.first
         let ratio = ratio(current)
         Group {
-            if wide {
+            if across > 0 {
+                PictureGallery(pictures: items.map(\.attachment), across: $across, levels: wide ? [3, 6] : [3, 5], shown: $shown, space: grid) { a in
+                    if let i = items.first(where: { $0.attachment.id == a.id }) { menuItems(i) }
+                }
+                .transition(.opacity)
+            } else if wide {
                 HStack(alignment: .top, spacing: Theme.Space.xxl) {
                     canvas(current, ratio)
                     VStack(alignment: .leading, spacing: Theme.Space.m) {
@@ -108,13 +120,15 @@ struct ImageStudioView: View {
                     .padding(.bottom, Theme.Space.l)
                 }
                 .scrollBounceBehavior(.basedOnSize)
+                .scrollDisabled(pulling)
                 .softTop()
                 .scrollDismissesKeyboard(.interactively)
             }
         }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { room = $0 }
-        .safeAreaInset(edge: .bottom, spacing: 0) { if model != nil, !diffusion.isBusy { chips.transition(.opacity.combined(with: .offset(y: 16))) } }
+        .safeAreaInset(edge: .bottom, spacing: 0) { if model != nil, !diffusion.isBusy, across == 0 { chips.transition(.opacity.combined(with: .offset(y: 16))) } }
         .animation(Theme.Motion.pop, value: diffusion.isBusy)
+        .background { watches }
         .roomForAskBox()
         .screenBackground()
         .navigationTitle("Create")
@@ -128,6 +142,14 @@ struct ImageStudioView: View {
                 .popover(isPresented: $showMenu) { menu.presentationCompactAdaptation(.popover) }
             }
             .sharedBackgroundVisibility(.hidden)   // the pill has its own glass
+            if items.count > 1, !diffusion.isBusy {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { if across == 0 { showAll() } else { withAnimation(Theme.Motion.page) { across = 0 } } } label: {
+                        Image(systemName: across == 0 ? "square.grid.3x3" : "photo").contentTransition(.symbolEffect(.replace))
+                    }
+                    .accessibilityLabel(across == 0 ? "All pictures" : "One picture")
+                }
+            }
         }
         .sheet(isPresented: $showModels, onDismiss: reload) { DiffusionModelsView() }
         .sheet(isPresented: $showLoras) {
@@ -196,6 +218,7 @@ struct ImageStudioView: View {
     /// The canvas takes the shape of what's on it.
     private func ratio(_ current: Recent?) -> CGFloat {
         if diffusion.isBusy, let p = making?.ratio ?? diffusion.preview.map({ $0.size.width / max(1, $0.size.height) }) { return p }
+        if reshaped, let m = model, let s = size(m) { return s.ratio }
         if current != nil, let s = canvasImage?.size, s.height > 0 { return s.width / s.height }
         return 1
     }
@@ -242,10 +265,23 @@ struct ImageStudioView: View {
         }
     }
 
-    private func canvas(_ current: Recent?, _ ratio: CGFloat) -> some View {
+    /// What the canvas and the gallery follow.
+    private var watches: some View {
+        Color.clear
+            .onChange(of: diffusion.isBusy) { _, busy in if busy { withAnimation(Theme.Motion.page) { across = 0 } } }
+            .onChange(of: shape) { withAnimation(Theme.Motion.page) { reshaped = true } }
+            .onChange(of: newShape) { withAnimation(Theme.Motion.page) { reshaped = newShape != nil } }
+            .onChange(of: shown) { reshaped = false }
+    }
+
+    /// The shape of the next picture, as far as it's known.
+    private var nextShape: PictureShape { startPicture == nil ? shape : newShape ?? shape }
+
+    /// What's on the canvas.
+    private func face(_ current: Recent?) -> some View {
         let shape = RoundedRectangle(cornerRadius: Theme.Radius.canvas, style: .continuous)
         let k = diffusion.stepCount > 0 ? Double(diffusion.step) / Double(diffusion.stepCount) : 0
-        let busy = diffusion.isBusy, size = canvasSize(ratio)
+        let busy = diffusion.isBusy
         return shape.fill(Theme.Palette.card).overlay {
             if busy {
                 FormingPicture(image: diffusion.preview, done: k).transition(.opacity)
@@ -258,9 +294,46 @@ struct ImageStudioView: View {
                     .symbolEffect(.wiggle, options: .nonRepeating, value: room)
             }
         }
-        .frame(width: size.width, height: size.height)
+        .overlay {
+            if pulling, let m = model, let px = size(m) {
+                Text("\(nextShape.rawValue)  \(px.text)").font(Theme.Typography.line.weight(.semibold)).monospacedDigit()
+                    .foregroundStyle(Theme.Palette.text)
+                    .padding(.horizontal, Theme.Space.l).frame(height: 38)
+                    .glassPane(19)
+                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
+            }
+        }
         .clipShape(shape)
+        .matchedGeometryEffect(id: current?.attachment.id ?? Self.none, in: grid)
+    }
+
+    private func canvas(_ current: Recent?, _ ratio: CGFloat) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.Radius.canvas, style: .continuous)
+        let busy = diffusion.isBusy, size = canvasSize(ratio)
+        return face(current)
+        .frame(width: size.width, height: size.height)
         .contentShape(shape)
+        .overlay(alignment: .bottomTrailing) {
+            if !busy, model?.sides.isEmpty == false {
+                ShapeCorner(size: size, shape: startPicture == nil ? self.shape : newShape ?? .nearest(width: size.width, height: size.height), pulling: $pulling) { s in
+                    if startPicture == nil { self.shape = s } else { newShape = s }
+                }
+            }
+        }
+        .scaleEffect(pinched)
+        .simultaneousGesture(
+            MagnifyGesture(minimumScaleDelta: 0.02)
+                .onChanged { g in
+                    guard !busy, current != nil, across == 0 else { return }
+                    let k = g.magnification
+                    pinched = k < 1 ? max(0.6, k) : 1 + (k - 1) * 0.25
+                    if k < 0.72 { showAll() }
+                }
+                .onEnded { g in
+                    withAnimation(Theme.Motion.page) { pinched = 1 }
+                    if g.magnification > 1.3, !busy, let current { show = PictureShow(recent().map(\.attachment), first: current.attachment.id) }
+                }
+        )
         .modifier(GrowsFrom(id: current?.attachment.id ?? Self.none, space: space, radius: Theme.Radius.canvas))
         .onTapGesture { if !busy, let current { show = PictureShow(recent().map(\.attachment), first: current.attachment.id) } }
         .contextMenu {
@@ -274,6 +347,14 @@ struct ImageStudioView: View {
     }
 
     private static let none = UUID()
+
+    /// From the canvas to all of them.
+    private func showAll() {
+        guard recent().count > 1 else { return }
+        stage.takeCursorOut()
+        Feel.notch()
+        withAnimation(Theme.Motion.page) { across = 3; pinched = 1 }
+    }
 
     /// As big as fits: a tall picture leaves room for the ones under it, a wide one for the ones beside it.
     private func canvasSize(_ ratio: CGFloat) -> CGSize {
@@ -416,6 +497,7 @@ struct ImageStudioView: View {
                 canvasImage = results.first?.image
                 keep(results, prompt: text, request: req, model: m)
                 shown = nil   // the newest
+                reshaped = false
             } catch is CancellationError {
             } catch {
                 self.error = error.localizedDescription

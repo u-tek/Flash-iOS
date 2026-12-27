@@ -1,7 +1,8 @@
 /*
  * PictureEditor.swift — the page a picture is changed on: say what to change in the ask box,
- * paint over a part, drag the frame in or out, cut out what's in front, or sharpen it. Every
- * change is a version you can go back to and hold against the one before. The work itself is in
+ * paint over a part, drag the frame in or out, slide through styles, cut out what's in front, or
+ * sharpen it. The picture stays where it is; the tools change in their bar under it. Every change
+ * is a version to go back to, with the one before under its left edge. The work itself is in
  * PictureSession (PictureEditing.swift); getting FLUX.2 klein is one button when it isn't here.
  */
 
@@ -21,7 +22,15 @@ struct PictureEditorView: View {
     /// the version `image` is of
     @State private var imageOf: UUID?
     @State private var before: UIImage?
-    @State private var comparing = false
+    /// the version that was just made, and how it comes in
+    @State private var fresh: UUID?
+    @State private var formed = false
+    /// how far it had come, shown until its file is read
+    @State private var last: PictureSession.Work?
+    @State private var sizing = false
+    @State private var style = 1
+    @State private var strength = 1.0
+    @State private var gettingStyles = false
     @State private var strokes: [BrushStroke] = []
     @State private var brush: CGFloat = 0.1
     @State private var frame = Self.whole
@@ -30,8 +39,10 @@ struct PictureEditorView: View {
     @State private var downloadProblem: String?
 
     private static let whole = CGRect(x: 0, y: 0, width: 1, height: 1)
+    private static let barHeight: CGFloat = 64
+    private static let barRoom: CGFloat = 136
 
-    enum Tool { case paint, frame }
+    enum Tool { case paint, frame, style }
 
     init(session: PictureSession) {
         self.session = session
@@ -47,25 +58,25 @@ struct PictureEditorView: View {
         Group {
             if wide {
                 HStack(alignment: .top, spacing: Theme.Space.xxl) {
-                    VStack(alignment: .leading, spacing: Theme.Space.m) {
-                        canvas
-                        caption
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    canvas.frame(maxWidth: .infinity, maxHeight: .infinity)
                     VStack(alignment: .leading, spacing: Theme.Space.l) {
-                        if tool == nil { toolList } else { controls }
+                        caption
                         ScrollView { versionGrid }.scrollIndicators(.hidden)
+                        bar
                     }
-                    .frame(width: 280)
+                    .frame(width: 320)
                 }
-                .padding(.top, Theme.Space.m)
+                .padding(.vertical, Theme.Space.m)
             } else {
                 VStack(alignment: .leading, spacing: Theme.Space.m) {
-                    canvas
+                    canvas.frame(maxWidth: .infinity, maxHeight: .infinity)
                     caption
-                    if session.versions.count > 1, tool == nil { versionStrip }
-                    if !canvasFills { Spacer(minLength: 0).layoutPriority(-2) }
-                    if tool == nil { toolRow } else { controls }
+                    // always as tall, so that the picture stays put
+                    VStack(spacing: Theme.Space.m) {
+                        if session.versions.count > 1, tool == nil { versionStrip.transition(.opacity) }
+                        bar
+                    }
+                    .frame(height: Self.barRoom, alignment: .bottom)
                 }
                 .padding(.bottom, Theme.Space.s)
             }
@@ -76,21 +87,24 @@ struct PictureEditorView: View {
         .navigationTitle("Edit")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { withAnimation(Theme.Motion.quick) { comparing.toggle() } } label: {
-                    Image(systemName: comparing ? "square.split.2x1.fill" : "square.split.2x1")
-                }
-                .disabled(session.before == nil || session.isBusy || tool != nil)
-                .accessibilityLabel("Before and after")
-                .accessibilityAddTraits(comparing ? .isSelected : [])
-            }
+            ToolbarItem(placement: .topBarTrailing) { ShareLink(item: AttachmentStore.url(current.picture)) }
         }
         .alert("Delete this version?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { v in
             Button("Delete", role: .destructive) { withAnimation(Theme.Motion.quick) { PictureSessions.shared.delete(v, of: session, in: store) } }
             Button("Cancel", role: .cancel) {}
         }
         .task(id: current.id) { await load() }
-        .onChange(of: current.id) { close(); comparing = false }
+        .onChange(of: current.id) { close() }
+        .onChange(of: session.work) { _, now in if let now { last = now; formed = now.preview != nil } }
+        .onChange(of: session.versions.count) { was, now in if now > was { fresh = session.current.id } }
+        .sheet(isPresented: $gettingStyles) {
+            if let klein {
+                NavigationStack {
+                    PictureLorasPage(pack: klein)
+                        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { gettingStyles = false } } }
+                }
+            }
+        }
         .onChange(of: tool) { fillAskBox() }
         .onChange(of: current.cutOut) { fillAskBox() }
         .onChange(of: downloads.activeDownload?.status) { fillAskBox() }
@@ -116,8 +130,9 @@ struct PictureEditorView: View {
         async let then = read(b)
         let (i, j) = await (now, then)
         guard !Task.isCancelled else { return }
-        withAnimation(Theme.Motion.page) { image = i; imageOf = v.id }
         before = j
+        withAnimation(Theme.Motion.page) { image = i; imageOf = v.id }
+        last = nil
     }
 
     // MARK: The ask box
@@ -127,7 +142,7 @@ struct PictureEditorView: View {
             a.modes = [.image]
             a.mode = .image
             a.allowsAttachments = false
-            a.placeholder = tool == .paint ? "What goes here?" : tool == nil && current.cutOut ? "What’s behind it?" : "Change anything"
+            a.placeholder = tool == .paint ? "What goes here?" : tool == nil && current.cutOut ? "What’s behind it?" : "Change this picture"
             a.actions = { versionActions }
             a.light = {
                 guard let w = session.work else { return session.problem == nil ? .rest : .error }
@@ -146,7 +161,6 @@ struct PictureEditorView: View {
         ask.text = ""
         stage.takeCursorOut()
         stage.sent()
-        comparing = false
         if tool == .paint {
             let s = strokes
             close()
@@ -169,20 +183,20 @@ struct PictureEditorView: View {
 
     // MARK: The picture
 
-    /// A tool that needs all the room there is, whatever the picture's shape.
-    private var canvasFills: Bool { tool == .frame }
-
     private var canvas: some View {
         let ratio = tool == nil ? session.work?.ratio ?? current.ratio : current.ratio
         return Group {
             if tool == .frame, let image {
                 FrameCanvas(image: image, ratio: current.ratio, frame: $frame, shape: shape, canGrow: hasKlein)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .slidesItself()
+                    .transition(.opacity)
             } else {
                 Theme.Palette.card
                     .overlay { if let image { picture(image) } }
                     .aspectRatio(ratio, contentMode: .fit)
                     .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.canvas, style: .continuous))
+                    .transition(.opacity)
             }
         }
         .layoutPriority(-1)   // gives way to what's under it
@@ -192,13 +206,29 @@ struct PictureEditorView: View {
     }
 
     @ViewBuilder private func picture(_ image: UIImage) -> some View {
+        // it's made, and on its way from the file
+        let arriving = session.work == nil && fresh == current.id && imageOf != current.id
         if tool == .paint {
             PaintCanvas(image: image, strokes: $strokes, brush: brush)
-        } else if comparing, let before {
-            CompareCanvas(before: before, after: image)
+                .overlay {
+                    GeometryReader { g in   // how thick, while that's being set
+                        Circle().stroke(.white, lineWidth: 2).background(Circle().fill(.white.opacity(0.25)))
+                            .frame(width: brush * g.size.width, height: brush * g.size.width)
+                            .position(x: g.size.width / 2, y: g.size.height / 2)
+                            .opacity(sizing ? 1 : 0)
+                    }
+                    .allowsHitTesting(false)
+                    .animation(Theme.Motion.quick, value: sizing)
+                }
+                .slidesItself()
+        } else if let before, session.work == nil, !arriving, let id = imageOf {
+            CompareCanvas(before: before, after: image, comes: fresh != id ? .there : formed ? .formed : .new) { fresh = nil }
+                .id(id)
+                .slidesItself()
+                .transition(fresh == id && !formed ? .identity : .opacity)
         } else {
             Image(uiImage: image).resizable().scaledToFill()
-                .overlay { if let w = session.work { coming(w) } }
+                .overlay { if let w = session.work ?? (arriving ? last : nil) { coming(w) } }
                 .id(imageOf)
                 .transition(.opacity)
         }
@@ -271,54 +301,52 @@ struct PictureEditorView: View {
     private var tools: [ToolItem] {
         [ToolItem(title: "Paint", symbol: "paintbrush.pointed", run: { open(.paint) }, needsKlein: true),
          ToolItem(title: "Frame", symbol: "crop", run: { open(.frame) }),
-         ToolItem(title: "Cut out", symbol: "person.and.background.dotted", run: { comparing = false; session.cutOut() }),
-         ToolItem(title: "Sharpen", symbol: "sparkle", run: { comparing = false; session.sharpen() })]
+         ToolItem(title: "Style", symbol: "paintpalette", run: { open(.style) }, needsKlein: true),
+         ToolItem(title: "Cut out", symbol: "person.and.background.dotted", run: { session.cutOut() }),
+         ToolItem(title: "Sharpen", symbol: "sparkle", run: { session.sharpen() })]
     }
 
     private func off(_ t: ToolItem) -> Bool { session.isBusy || (t.needsKlein && !hasKlein) || (t.title == "Cut out" && current.cutOut) }
 
+    /// The tools, or what the one that's open needs, in the same place.
+    private var bar: some View {
+        ZStack(alignment: .bottom) {
+            switch tool {
+            case nil: toolRow.transition(.opacity.combined(with: .scale(scale: 0.96)))
+            case .paint: paintBar.transition(.opacity.combined(with: .scale(scale: 0.96)))
+            case .frame: frameBar.transition(.opacity.combined(with: .scale(scale: 0.96)))
+            case .style: styleBar.transition(.opacity.combined(with: .offset(y: Theme.Space.xl)))
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
     private var toolRow: some View {
-        HStack(spacing: Theme.Space.m) {
+        HStack(spacing: 0) {
             ForEach(tools) { t in
-                Button(action: t.run) {
-                    VStack(spacing: Theme.Space.s) {
-                        Image(systemName: t.symbol).font(.system(size: 18)).frame(height: 20)
+                Button { Feel.tick(); t.run() } label: {
+                    VStack(spacing: Theme.Space.xs + 2) {
+                        Image(systemName: t.symbol).font(.system(size: 19)).frame(height: 22)
                         Text(t.title).font(Theme.Typography.label).lineLimit(1).minimumScaleFactor(0.8)
                     }
                     .foregroundStyle(Theme.Palette.text)
-                    .frame(maxWidth: .infinity, minHeight: 60)
-                    .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous))
-                }
-                .buttonStyle(.press)
-                .disabled(off(t))
-            }
-        }
-    }
-
-    private var toolList: some View {
-        VStack(spacing: 0) {
-            ForEach(tools) { t in
-                Button(action: t.run) {
-                    HStack(spacing: Theme.Space.l) {
-                        Image(systemName: t.symbol).font(.system(size: 18)).frame(width: 26)
-                        Text(t.title).font(Theme.Typography.rowTitle)
-                        Spacer(minLength: 0)
-                    }
-                    .foregroundStyle(Theme.Palette.text)
-                    .frame(minHeight: 54)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: Self.barHeight)
                     .contentShape(Rectangle())
+                    .opacity(off(t) ? 0.35 : 1)
                 }
                 .buttonStyle(.press)
                 .disabled(off(t))
-                if t.id != tools.last?.id { Hairline() }
             }
         }
+        .padding(.horizontal, Theme.Space.xs)
+        .glassPane(Theme.Radius.tile)
     }
 
     private func open(_ t: Tool) {
         stage.takeCursorOut()
+        if t == .style { PictureLoras.shared.refresh(); style = 1; strength = styles.dropFirst().first?.lora?.strength ?? 1 }
         withAnimation(Theme.Motion.pane) {
-            comparing = false
             strokes = []; frame = Self.whole; shape = nil
             tool = t
         }
@@ -327,31 +355,63 @@ struct PictureEditorView: View {
     private func close() {
         guard tool != nil else { return }
         withAnimation(Theme.Motion.pane) { tool = nil }
-        strokes = []; frame = Self.whole; shape = nil
+        strokes = []; frame = Self.whole; shape = nil; sizing = false
     }
 
-    @ViewBuilder private var controls: some View {
-        let row = HStack(spacing: Theme.Space.m) {
-            Button { close() } label: { RoundIcon(symbol: "xmark") }.buttonStyle(.press).accessibilityLabel("Close")
-            if tool == .paint {
-                Slider(value: $brush, in: 0.03...0.3).tint(Theme.Palette.text).accessibilityLabel("Brush size")
-                Button { strokes.removeLast() } label: { RoundIcon(symbol: "arrow.uturn.backward") }
-                    .buttonStyle(.press).disabled(strokes.isEmpty).accessibilityLabel("Undo")
-                action("Remove", off: strokes.isEmpty) { let s = strokes; close(); session.redraw(s, as: nil) }
-            } else {
-                if wide { Spacer(minLength: 0) } else { shapes }
-                action(grows ? "Extend" : "Crop", off: frame == Self.whole) { let f = frame; close(); session.reframe(f) }
+    private var paintBar: some View {
+        HStack(spacing: Theme.Space.s) {
+            GlassButton(symbol: "xmark", label: "Close") { close() }
+            Slider(value: $brush, in: 0.03...0.3) { sizing = $0 }
+                .tint(Theme.Palette.text).accessibilityLabel("Brush size")
+                .padding(.horizontal, Theme.Space.l).frame(height: Theme.Size.iconButton)
+                .glassPane(Theme.Size.iconButton / 2)
+            GlassButton(symbol: "arrow.uturn.backward", label: "Undo", isOff: strokes.isEmpty) { strokes.removeLast() }
+            action("Remove", off: strokes.isEmpty) { let s = strokes; close(); session.redraw(s, as: nil) }
+        }
+        .frame(height: Self.barHeight)
+    }
+
+    private var frameBar: some View {
+        HStack(spacing: Theme.Space.s) {
+            GlassButton(symbol: "xmark", label: "Close") { close() }
+            shapes.glassPane(Theme.Size.iconButton / 2)
+            action(grows ? "Extend" : "Crop", off: frame == Self.whole) { let f = frame; close(); session.reframe(f) }
+                .contentTransition(.opacity).animation(Theme.Motion.quick, value: grows)
+        }
+        .frame(height: Self.barHeight)
+    }
+
+    private var styles: [PictureStyle] { klein.map { PictureStyle.all(for: $0.id) } ?? [] }
+
+    private var styleBar: some View {
+        let all = styles, s = all.indices.contains(style) ? all[style] : nil
+        return VStack(spacing: Theme.Space.s) {
+            HStack(spacing: Theme.Space.s) {
+                GlassButton(symbol: "xmark", label: "Close") { close() }
+                HStack(spacing: Theme.Space.s) {
+                    Text(s?.name ?? "").font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text).lineLimit(1)
+                        .id(s?.id).transition(.opacity.combined(with: .offset(y: Theme.Space.s)))
+                    if s?.lora != nil {
+                        Text("\(Int((strength * 100).rounded()))%").font(Theme.Typography.line).monospacedDigit()
+                            .foregroundStyle(Theme.Palette.textSecondary).contentTransition(.numericText())
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .animation(Theme.Motion.quick, value: s?.id)
+                action("Draw", off: s?.draws != true) {
+                    guard let s else { return }
+                    let k = strength
+                    close()
+                    session.restyle(s, strength: k)
+                }
             }
+            PictureStyleSlider(styles: all, file: AttachmentStore.url(current.picture), chosen: $style, strength: $strength) { gettingStyles = true }
+                .id(all.count)   // one was added
         }
-        VStack(alignment: .leading, spacing: Theme.Space.m) {
-            row
-            if wide, tool == .frame { shapes }
-        }
-        .frame(minHeight: 60)
     }
 
     private func action(_ title: String, off: Bool, _ run: @escaping () -> Void) -> some View {
-        Button(title, action: run).buttonStyle(.pillMain).disabled(off).opacity(off ? 0.4 : 1)
+        Button(title) { Feel.send(); run() }.buttonStyle(.pillMain).disabled(off).opacity(off ? 0.4 : 1).fixedSize()
     }
 
     private var grows: Bool { frame.minX < -0.002 || frame.minY < -0.002 || frame.maxX > 1.002 || frame.maxY > 1.002 }
@@ -371,7 +431,7 @@ struct PictureEditorView: View {
                 .accessibilityAddTraits(shape == s ? .isSelected : [])
             }
         }
-        .frame(maxWidth: wide ? 220 : .infinity)
+        .frame(maxWidth: .infinity)
     }
 
     /// The first tap puts the frame around the picture, the next inside it.
@@ -431,7 +491,7 @@ struct PictureEditorView: View {
             open(.paint)
             strokes = [BrushStroke(points: stride(from: 0, through: 6.4, by: 0.3).map { CGPoint(x: 0.52 + 0.13 * cos($0), y: 0.4 + 0.12 * sin($0)) } + [CGPoint(x: 0.52, y: 0.4)], width: 0.14)]
         case "edit-frame": open(.frame); choose(.screen)
-        case "edit-compare": Task { try? await Task.sleep(for: .seconds(1)); comparing = true }
+        case "edit-style": open(.style)
         default: break
         }
     }
@@ -463,28 +523,85 @@ enum FrameShape: String, CaseIterable, Identifiable {
 
 // MARK: - Before and after
 
+/// A version with the one it was made from under its left edge: drag to pull that one over it.
 private struct CompareCanvas: View {
     let before: UIImage, after: UIImage
-    @State private var at: CGFloat = 0.5
+    /// it was there already, it formed in front of you, or it's new
+    enum Comes { case there, formed, new }
+    let comes: Comes
+    let onThere: () -> Void
+    /// how much of the one before shows
+    @State private var at: CGFloat
+    @State private var from: CGFloat?
+
+    init(before: UIImage, after: UIImage, comes: Comes, onThere: @escaping () -> Void) {
+        self.before = before; self.after = after; self.comes = comes; self.onThere = onThere
+        _at = State(initialValue: comes == .new ? 1 : 0)
+    }
 
     var body: some View {
         GeometryReader { g in
-            let x = at * g.size.width
+            let x = at * g.size.width, knob: CGFloat = 30
             ZStack(alignment: .topLeading) {
                 Image(uiImage: after).resizable().scaledToFill().frame(width: g.size.width, height: g.size.height).clipped()
                 Image(uiImage: before).resizable().scaledToFill().frame(width: g.size.width, height: g.size.height)
                     .mask(alignment: .leading) { Color.black.frame(width: x) }
-                Rectangle().fill(.white).frame(width: 2).offset(x: x - 1)
-                Circle().fill(.white).frame(width: 28, height: 28).shadow(color: .black.opacity(0.3), radius: 6, y: 2)
-                    .position(x: x, y: g.size.height / 2)
+                Rectangle().fill(.white).frame(width: 2).offset(x: x - 1).opacity(at < 0.005 ? 0 : 1)
+                Image(systemName: "chevron.left.chevron.right").font(.system(size: 11, weight: .bold)).foregroundStyle(.black)
+                    .frame(width: knob, height: knob).background(.white, in: Circle())
+                    .shadow(color: .black.opacity(0.3), radius: 6, y: 2)
+                    .position(x: min(g.size.width - knob * 0.7, max(knob * 0.7, x)), y: g.size.height / 2)
             }
             .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0).onChanged { at = min(1, max(0, $0.location.x / max(1, g.size.width))) })
+            .gesture(
+                DragGesture(minimumDistance: 6)
+                    .onChanged { d in
+                        if from == nil { from = at; Feel.ready() }
+                        at = min(1, max(0, (from ?? 0) + d.translation.width / max(1, g.size.width)))
+                    }
+                    .onEnded { d in
+                        from = nil
+                        let end = at + d.predictedEndTranslation.width / max(1, g.size.width) - d.translation.width / max(1, g.size.width)
+                        withAnimation(Theme.Motion.page) { at = at < 0.1 || end < -0.1 ? 0 : at > 0.94 ? 1 : at }
+                    }
+            )
+        }
+        .task {
+            switch comes {
+            case .there: return
+            case .new:
+                try? await Task.sleep(for: .milliseconds(180))
+                withAnimation(.smooth(duration: 1)) { at = 0 }
+            case .formed:   // it's been seen: only a little of the one before, so the handle is found
+                try? await Task.sleep(for: .milliseconds(500))
+                withAnimation(Theme.Motion.pop) { at = 0.16 }
+                try? await Task.sleep(for: .milliseconds(480))
+                if from == nil { withAnimation(Theme.Motion.page) { at = 0 } }
+            }
+            onThere()
         }
         .accessibilityElement()
         .accessibilityLabel("Before and after")
         .accessibilityValue("\(Int(at * 100))%")
         .accessibilityAdjustableAction { d in at = min(1, max(0, at + (d == .increment ? 0.1 : -0.1))) }
+    }
+}
+
+/// A round button of glass.
+private struct GlassButton: View {
+    let symbol: String, label: String
+    var isOff = false
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.Palette.text)
+                .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton)
+                .glassEffect(.regular.interactive(), in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.press)
+        .disabled(isOff).opacity(isOff ? 0.4 : 1)
+        .accessibilityLabel(label)
     }
 }
 
@@ -502,6 +619,8 @@ private struct FrameCanvas: View {
     /// what's in view while a finger is down, so that the picture stays under it
     @State private var held: CGRect?
     @State private var grip: Grip?
+    /// room around the picture to pull the frame into
+    @State private var air: CGFloat = 0
 
     private struct Grip { var left = false, right = false, top = false, bottom = false; var start: CGRect
         var moves: Bool { !(left || right || top || bottom) } }
@@ -511,7 +630,7 @@ private struct FrameCanvas: View {
 
     var body: some View {
         GeometryReader { g in
-            let view = held ?? CGRect(x: 0, y: 0, width: 1, height: 1).union(frame)
+            let view = held ?? CGRect(x: -air, y: -air, width: 1 + 2 * air, height: 1 + 2 * air).union(frame)
             let k = scale(view, g.size)
             let at = { (r: CGRect) -> CGRect in place(r, view, k, g.size) }
             let p = at(CGRect(x: 0, y: 0, width: 1, height: 1)), f = at(frame)
@@ -519,7 +638,7 @@ private struct FrameCanvas: View {
                 Hatch().fill(Theme.Palette.surfaceStrong).frame(width: f.width, height: f.height).clipped().offset(x: f.minX, y: f.minY)
                 Image(uiImage: image).resizable().frame(width: p.width, height: p.height).offset(x: p.minX, y: p.minY)
                 // what's left out
-                Path { q in q.addRect(CGRect(origin: .zero, size: g.size).insetBy(dx: -200, dy: -200)); q.addRect(f) }
+                Outside(frame: f)
                     .fill(Theme.Palette.background.opacity(0.72), style: FillStyle(eoFill: true))
                 Rectangle().strokeBorder(.white, lineWidth: 2).frame(width: f.width, height: f.height).offset(x: f.minX, y: f.minY)
                 ForEach(0..<4, id: \.self) { i in
@@ -538,6 +657,7 @@ private struct FrameCanvas: View {
                 }
                 .onEnded { _ in grip = nil; withAnimation(Theme.Motion.pane) { held = nil } })
         }
+        .onAppear { if canGrow { withAnimation(Theme.Motion.page) { air = 0.28 } } }
         .accessibilityElement()
         .accessibilityLabel("Frame")
         .accessibilityValue("\(Int((frame.width * 100).rounded()))% wide, \(Int((frame.height * 100).rounded()))% tall")
@@ -587,6 +707,13 @@ private struct FrameCanvas: View {
         }
         return CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0)
     }
+}
+
+/// Everything around the frame.
+private struct Outside: Shape {
+    var frame: CGRect
+    var animatableData: CGRect.AnimatableData { get { frame.animatableData } set { frame.animatableData = newValue } }
+    func path(in r: CGRect) -> Path { Path { p in p.addRect(r.insetBy(dx: -200, dy: -200)); p.addRect(frame) } }
 }
 
 /// Thin slanted lines, where there's no picture yet.

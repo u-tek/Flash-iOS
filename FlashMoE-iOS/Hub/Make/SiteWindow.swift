@@ -508,7 +508,8 @@ private struct SiteVersions: View {
     @State private var ruler: CGFloat = 1
 
     init(site: Site, look: SiteLook, locked: Bool) {
-        self.site = site; self.look = look; self.locked = locked
+        self.site = site; self.locked = locked
+        _look = Bindable(look)
         let i = site.versions.firstIndex { $0.id == look.version } ?? site.versions.count - 1
         _top = State(initialValue: Double(max(0, i)))
     }

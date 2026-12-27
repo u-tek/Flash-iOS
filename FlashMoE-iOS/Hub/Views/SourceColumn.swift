@@ -35,7 +35,8 @@ struct SourceColumnHost: View {
         let list = here && out && !ask.sources.isEmpty && !SourceList.hiddenInDemo
         GeometryReader { g in
             let most = max(Self.siteRange.lowerBound, min(Self.siteRange.upperBound, g.size.width - 300))
-            let width = site != nil ? held ?? min(most, max(Self.siteRange.lowerBound, CGFloat(siteWidth))) : here && ask.stop != nil ? min(Theme.Size.sourcePage, (g.size.width * 0.45).rounded())
+            let beside: CGFloat = held ?? min(most, max(Self.siteRange.lowerBound, CGFloat(siteWidth)))
+            let width: CGFloat = site != nil ? beside : here && ask.stop != nil ? min(Theme.Size.sourcePage, (g.size.width * 0.45).rounded())
                 : list ? Theme.Size.sourceList : 0
             ZStack {
                 if let site {

@@ -1,16 +1,15 @@
-Companions
-• Making someone is one question at a time: tap an answer or type your own. A sentence builds up under their picture; tap any part of it to change it. "Surprise me" does it all
-• Their portrait is drawn while you answer, and gets sharper as you go
-• "Say hi" takes the portrait into their chat, they write first, and a first photo comes without asking
-• Tap their name: everything about them is on one page. Portrait and look, what they remember (tap to change, x to forget, Undo), when they write first, voices you can hear, personality, photos and the prompt, which you can edit right there
-• Tell them something to remember in the box on that page. Dates are picked up
-• With the cursor in the box: "Send me a photo", then what kind. Type that you want a photo and you can pick the kind and place before sending
-• Photos appear in their bubble while they're being made
-• "Now and then" is called "Sometimes"
+Websites
+• A site draws itself in the chat while it's being written, file by file
+• It opens on its own page: Page, Files, Versions. Unfolded it's beside the chat; drag the edge between them
+• Tap a headline, a button or a picture on the page and say what should change. "Try it" makes the links and buttons work
+• Versions are a stack: slide through them, "Bring back" the one you want. Undo right after a change
+• Files unfold where they are. Share sends the whole folder
 
-Models
-• One page for what's on the phone, what to get, and Hugging Face, with search, size, speed and fit for this phone
-• The leaderboard is now a sort order: Smartest
-• The model's name fills up while it loads
+Pictures
+• Editor: the picture stays put and the tools change in one bar under it: Paint, Frame, Style, Cut out, Sharpen
+• Style: slide through nine styles and your LoRAs. Up and down sets how strong a LoRA is
+• The version before is under the picture's left edge: pull it over to compare
+• Create: pull the corner of the picture for another shape
+• Create: pinch, or tap the grid, for all pictures, three or five across (six unfolded)
 
 Not tried on a phone yet: all of the above

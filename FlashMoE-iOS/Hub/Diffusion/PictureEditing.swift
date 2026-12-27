@@ -106,6 +106,17 @@ final class PictureSession: Identifiable {
         }
     }
 
+    /// The whole picture again in another style; a LoRA's as strong as this.
+    func restyle(_ s: PictureStyle, strength: Double) {
+        guard s.draws else { return }
+        start(s.name, steps: 4) { [self] from in
+            guard let klein = ComfyPacks.klein else { throw DiffusionError("The picture engine didn't start.") }
+            var ask = ComfyPicture(prompt: s.prompt, start: try Data(contentsOf: AttachmentStore.url(from.picture)))
+            if let l = s.lora { ask.loras = [ComfyPicture.Lora(file: l.file, strength: strength)] }
+            return (try await ComfyHost.shared.picture(klein, ask, onStep: step, onPreview: preview), false)
+        }
+    }
+
     /// What was painted over: something else there, or nothing (nil).
     func redraw(_ strokes: [BrushStroke], as words: String?) {
         start(words ?? "Removed", steps: 4) { [self] from in
