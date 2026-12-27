@@ -1,5 +1,5 @@
   // ==== what the later parts add to the engine: each hangs its actions, gestures and pages in here
-  const EXT = { act: {}, drag: {}, drop: {}, begin: {}, decide: [], scrub: {}, scrubEnd: {}, now: [], send: [], ask: {}, hits: [], busy: [], init: [], changed: [], pinch: [] };
+  const EXT = { act: {}, drag: {}, drop: {}, begin: {}, decide: [], scrub: {}, scrubEnd: {}, now: [], send: [], ask: {}, hits: [], busy: [], init: [], changed: [], pinch: [], k: {}, early: [], none: { chats: '', files: '' } };
 
   // ==== 1. making things: a page that draws itself while its files are written
   const ART = {
@@ -99,7 +99,7 @@
   const DK = new Sv(0, (v) => { if (!open) return; dockV = v; dock.style.width = '620px'; dock.style.transform = `translate3d(${W - v}px,0,0)`; dock.style.setProperty('--dw', Math.max(300, DK.t || v) + 'px'); page.style.right = v + 'px'; dgrip.style.left = W - v + 'px'; dgrip.style.display = v > 60 ? '' : 'none'; dock.style.visibility = v > 1 ? 'visible' : 'hidden'; page.classList.toggle('docked', v > 60); });
   let docked = '';
   function dockFor() {
-    if (!open) return; const k = S.place.startsWith('chat:') && !S.stack.length && by(S.place.slice(5)), want = k && k.site && S.shut !== k.id ? k.id : ''; if (want && want !== docked) { dock.innerHTML = `<div class="hd two">${mkbar(k).replace('<div class="r">', `<div class="r"><button class="rnd glass pr" data-a="dockoff:${k.id}" aria-label="Close">${ico('close', 19, 2)}</button>`)}</div>${mkbody(k)}`; mkOn(k); } docked = want; S.docked = !!want; const v = want ? 548 : EXT.dockw ? EXT.dockw() : 0; if (DK.t !== v) DK.to(v, SP.page);
+    if (!open) return; const k = S.place.startsWith('chat:') && !S.stack.length && by(S.place.slice(5)); if (k && k.site && S.shut !== k.id && EXT.unbeside) EXT.unbeside(); const want = k && k.site && S.shut !== k.id ? k.id : ''; if (want && want !== docked) { dock.innerHTML = `<div class="hd two">${mkbar(k).replace('<div class="r">', `<div class="r"><button class="rnd glass pr" data-a="dockoff:${k.id}" aria-label="Close">${ico('close', 19, 2)}</button>`)}</div>${mkbody(k)}`; mkOn(k); } docked = want; const v = want ? 548 : EXT.dockw(); S.docked = !!v; if (DK.t !== v) DK.to(v, SP.page);
   }
   if (open) { DK.fn(0); EXT.changed.push(dockFor); }
 

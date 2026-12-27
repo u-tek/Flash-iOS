@@ -16,8 +16,8 @@ bat='<span style="width:25px;height:12px;border-radius:4px;box-shadow:inset 0 0 
 col='<div style="position:absolute;%s;width:84px;display:flex;flex-direction:column;align-items:center;gap:10px"><b style="font-weight:600;font-size:16px">9:41</b><span style="width:38px;height:38px;border-radius:50%%;display:flex;align-items:center;justify-content:center;box-shadow:inset 0 0 0 3px #34C46B">'+wifi%(19,19)+'</span></div>'
 KIND={'slab':('App12',390,844,'Phone',334,'<span style="position:absolute;left:50px;top:18px;font-size:16px">9:41</span><span style="position:absolute;left:133px;top:11px;width:124px;height:36px;border-radius:18px;background:#000"></span><span style="position:absolute;right:34px;top:20px;display:flex;gap:7px;align-items:center">'+wifi%(17,17)+bat+'</span>'),
  'cover':('App12p',466,678,'Duo cover',374,col%'right:-1px;top:78px'),'open':('App12o',951,669,'Duo unfolded',0,col%'right:0;top:22px')}
-ENG=''.join(rd('app12%s.js'%c) for c in 'abefghicd')
-CSS=rd('app12.css')+rd('app12x.css')
+ENG=''.join(rd('app12%s.js'%c) for c in 'abefghijcd')
+CSS=rd('app12.css')+rd('app12x.css')+rd('app12y.css')
 def small(js):
     r=subprocess.run(['node',T+'min12.js'],input=js,capture_output=True,text=True)
     if r.returncode: raise SystemExit(r.stderr)
@@ -89,9 +89,28 @@ class Component extends DCLogic {
 }'''%call
 GIVE='JSON.parse(JSON.stringify({ ...DATA12, ...GIVEN12 }))'
 def outside(): page('Outside12','Outside the app',430,844,rd('os12.css'),ENG+'\n'+rd('os12.js')+'\nconst GIVEN12 = '+data('slab',bars=wifi%(17,17)+bat,**{'status':''})+';\n'+comp('phone12(el, '+GIVE+')'))
+LONG=['It moves heat instead of making it, so one kilowatt of electricity brings in three to four of warmth.',
+ 'Outside, a fan pulls air over a coil filled with a liquid that boils at a very low temperature. Even air at minus five is warm enough to turn it into gas.',
+ 'A compressor then squeezes that gas, and squeezing makes it hot, the way a bicycle pump gets warm at the end. The hot gas runs through a second coil inside and gives its heat to the water in your radiators.',
+ 'As it cools it turns back into a liquid, passes a narrow valve, drops in pressure and temperature, and the round starts again. In summer the same machine can run the other way and cool the rooms.',
+ 'What matters most is how warm the water in the radiators has to be. At 35 °C the machine works easily, at 55 °C it needs almost twice as much electricity for the same warmth.']
+ENG2=lambda x: ENG.replace(rd('app12c.js'), x+rd('app12c.js'))
+nowifi='<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 10a12 12 0 0 1 16 0M7.500 13.500a7 7 0 0 1 9 0M4 3.500l16 17"/><circle cx="12" cy="17.500" r=".8" fill="currentColor"/></svg>'
+def kin(ks): 
+    o={}
+    for k in ks:
+        n,w,h,t,pw,st=KIND[k]; o[k]=dict(W=w,H=h,pw=pw,status=st)
+        if k=='slab': o[k]['off']=st.replace(wifi%(17,17),nowifi)
+        else: o[k]['off']=st.replace(wifi%(19,19),nowifi).replace('#34C46B','#7C7F8A')
+    return json.dumps(o,ensure_ascii=False,separators=(',',':'))
+def two(name,title,w,h,css,part,ctl,fn,ks): page(name,title,w,h,rd(css),ENG2(rd(part))+'\n'+rd(ctl)+'\nconst KIN12 = '+kin(ks)+';\nconst GIVEN12 = '+data('slab',status='',long=LONG)+';\n'+comp(fn+'(el, '+GIVE+')'))
+def states(): two('States12','Errors, empty places and moments',1260,884,'states12.css','app12s.js','states12.js','states12',['slab','cover','open'])
+def duo(): two('Duo12','Folding and unfolding',1064,800,'duo12.css','app12u.js','duo12.js','duo12',['cover','open'])
 if __name__=='__main__':
     import sys
     want=sys.argv[1:]
     for k in KIND:
         if not want or k in want: board(k)
     if not want or 'outside' in want: outside()
+    if not want or 'states' in want: states()
+    if not want or 'duo' in want: duo()

@@ -68,3 +68,6 @@ module.exports = {
   olkdone: "await wait(600);await ev(()=>{const c=app12api.C.find(c=>c.id==='heat');c.p=.98});await wait(3000);",
   jset: "await ev(()=>app12api.go('journal'));await wait(700);await ev(()=>{const e=document.querySelector('.pl:not([hidden]) .sc');e.scrollTop=9999});await wait(400);",
 };
+const DU = (c, w) => `await ev(()=>app12api.duo.build('${c}'));await wait(${w || 1900});`;
+const OP = "await ev(()=>app12api.duo.to(1));await wait(1700);";
+Object.assign(module.exports, { d0: DU('chat', 2500), d5: DU('chat', 2500) + "await ev(()=>app12api.duo.to(1));await wait(260);", d1: DU('chat', 2500) + OP, dsite: DU('site') + OP, dpic: DU('pic') + OP, dcomp: DU('comp') + OP, djour: DU('jour') + OP, dfile: DU('file') + OP, dback: DU('file') + OP + "await ev(()=>app12api.duo.to(0));await wait(1700);" });
