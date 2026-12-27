@@ -17,7 +17,7 @@ struct WidgetEditTool: AgentTool {
     countdown {label, date, big}; list {items: lines to tick}; number {value, label}; progress or ring {value, total, label}; \
     chart {values, label}; web {url, find, label} (a number on a web page or JSON API, kept up to date; find is the words just before it, or a JSON path); \
     image {url}; timer {minutes, label}; date; button {text, open}; row {items}; \
-    ask (box to ask the AI), resume, spending, download, report, routine {name}, pc (from this app). Dates: YYYY-MM-DD HH:mm.
+    ask (box to ask the AI), next (chats that wait for an answer), journal (days written), companion {name} (their last photo), resume, spending, download, report, routine {name}, pc (from this app). Dates: YYYY-MM-DD HH:mm.
     """
 
     var spec: ToolSpec {

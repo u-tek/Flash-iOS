@@ -57,6 +57,7 @@ struct AskBar: View {
         let writes = page?.writes
         let chips = shown && asking == nil && !stage.menuOpen && !dictation.isOn(ask) ? ask.chips(typing) : []
         ZStack(alignment: .bottom) {
+            CameraCover(ask: ask)
             backdrop
                 .ignoresSafeArea(.container, edges: [.horizontal, .bottom])
                 .opacity(isLit ? 1 : 0)
@@ -772,6 +773,23 @@ enum ImageImport {
         let out = UIGraphicsImageRenderer(size: size, format: fmt).image { _ in img.draw(in: CGRect(origin: .zero, size: size)) }
         guard let jpeg = out.jpegData(compressionQuality: 0.85) else { return nil }
         return AttachmentStore.save(jpeg, mimeType: "image/jpeg", displayName: "Photo.jpg")
+    }
+}
+
+/// The camera, opened from a widget: the photo goes into the box.
+private struct CameraCover: View {
+    let ask: AskModel
+    @State private var stage = AskStage.shared
+
+    var body: some View {
+        Color.clear.frame(width: 0, height: 0)
+            .fullScreenCover(isPresented: $stage.camera) {
+                CameraPicker { img in
+                    if let a = img?.jpegData(compressionQuality: 0.9).flatMap(ImageImport.attachment(from:)) { ask.attachments.append(a) }
+                }
+                .ignoresSafeArea()
+            }
+            .accessibilityHidden(true)
     }
 }
 

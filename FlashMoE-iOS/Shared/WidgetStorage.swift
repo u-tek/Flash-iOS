@@ -16,6 +16,8 @@ import Security
 struct WidgetFile: Codable {
     var saved = Date()
     var docs: [WidgetDoc]
+    /// which of the widgets that come with the app are in there
+    var starters: Int? = WidgetStarters.version
 }
 
 /// The extension's sign of life, for the report in Diagnostics.
@@ -156,7 +158,12 @@ enum WidgetStorage {
     // MARK: the widgets
 
     /// The widgets to choose from: the user's (newest first), then the ones that come with the app.
-    static func docs() -> [WidgetDoc] { sorted(load(WidgetFile.self, .widgets)?.docs ?? WidgetStarters.all) }
+    static func docs() -> [WidgetDoc] { sorted(saved() ?? WidgetStarters.all) }
+
+    /// As they were saved, with the ones that came with the app since.
+    static func saved() -> [WidgetDoc]? {
+        load(WidgetFile.self, .widgets).map { WidgetStarters.adding(to: $0.docs, savedWith: $0.starters) }
+    }
 
     static func sorted(_ docs: [WidgetDoc]) -> [WidgetDoc] {
         docs.filter { !$0.items.isEmpty }.enumerated()
@@ -165,7 +172,7 @@ enum WidgetStorage {
 
     /// A line of a list was ticked, on the Home Screen or in the app.
     static func tick(widget: UUID, row: String) {
-        var docs = load(WidgetFile.self, .widgets)?.docs ?? WidgetStarters.all
+        var docs = saved() ?? WidgetStarters.all
         guard let k = docs.firstIndex(where: { $0.id == widget }) else { return }
         func flip(_ items: inout [WidgetItem]) {
             for i in items.indices {

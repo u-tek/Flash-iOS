@@ -1,49 +1,41 @@
-// HubStatusAttributes — what the Live Activity shows (Dynamic Island and Lock Screen)
-// while a model loads or writes, or a model downloads, after the user leaves the app.
+// HubStatusAttributes — what the Live Activity shows (Dynamic Island and Lock Screen) while a
+// reply is written, research reads its pages or a model downloads, after the user leaves the app.
 // Compiled into the app (which starts and updates it) and the widget extension (which draws it).
 
 import ActivityKit
+import HubKit
 import SwiftUI
 
 struct HubStatusAttributes: ActivityAttributes {
     struct ContentState: Codable, Hashable {
-        /// loading, reading, thinking, writing, download, done
-        var kind: String
-        /// "Writing", "Downloading Qwen3.5 35B"
+        enum Kind: String, Codable { case working, asking, download, done, failed }
+        var kind: Kind
+        /// The chat's name, or the model that's downloading.
         var title: String
-        /// "120 of 340 tokens", "4.2 of 18 GB"
-        var detail: String?
-        /// the short number: "18.4 tok/s", "42%"
-        var readout: String?
+        /// "Reading 5 of 12 pages", "4.2 of 18 GB"
+        var line: String?
+        var symbol: String
         /// 0...1 when known
         var progress: Double?
-        /// when this state began (the Lock Screen counts up from it)
+        /// Research marks each page it has read.
+        var pages: PageMarks?
+        /// The answer's first words, once it's there.
+        var said: String?
+        var chat: UUID?
+        /// When it began.
         var since: Date
     }
-
-    /// what the work is on: "On this phone"
-    var place: String
 }
 
 extension HubStatusAttributes.ContentState {
-    /// The state's colour, the same as the app's status dot.
-    var tint: Color {
-        let hex: UInt32
-        switch kind {
-        case "loading": hex = 0xFF8A3D
-        case "reading": hex = 0xFF4FA3
-        case "thinking": hex = 0x8B6CFF
-        case "writing": hex = 0x2ED3C6
-        case "download": hex = 0x5B8CFF
-        default: hex = 0x5BE38A
-        }
-        return Color(red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255, blue: Double(hex & 0xFF) / 255)
-    }
+    var isOver: Bool { kind == .done || kind == .failed }
 
-    /// A few characters for the island's compact side: "18.4", "42%".
-    var short: String? {
-        readout?.replacingOccurrences(of: " tok/s", with: "")
-    }
+    /// "42%"
+    var percent: String? { isOver || kind == .asking ? nil : progress.map { "\(Int(($0 * 100).rounded()))%" } }
 
-    var isDone: Bool { kind == "done" }
+    /// Where a tap goes: its chat, the models, or just the app as it was left.
+    var link: URL {
+        if kind == .download { return WidgetLink.page("models").url }
+        return chat.map { WidgetLink.chat($0).url } ?? WidgetLink.page("here").url
+    }
 }

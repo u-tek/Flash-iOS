@@ -9,6 +9,7 @@
  */
 
 import Foundation
+import HubKit
 import UIKit
 import BackgroundTasks
 import UserNotifications
@@ -27,10 +28,10 @@ enum BackgroundRun {
     private static var goingOn = false
 
     /// A run is done and the next one starts right after it, on the same background time.
-    static func goOn(notify text: String?) {
+    static func goOn(notify text: String?, chat: UUID?) {
         guard active else { return }
         goingOn = true
-        if let text, UIApplication.shared.applicationState != .active { notifyDone(text) }
+        if let text, UIApplication.shared.applicationState != .active { notifyDone(text, chat: chat, onCard: false) }
     }
 
     /// Call once while the app launches.
@@ -77,7 +78,7 @@ enum BackgroundRun {
     }
 
     /// The run finished (or was stopped).
-    static func end(success: Bool, notify text: String? = nil) {
+    static func end(success: Bool, notify text: String? = nil, chat: UUID? = nil) {
         guard active else { return }
         active = false
         goingOn = false
@@ -87,7 +88,7 @@ enum BackgroundRun {
             t.setTaskCompleted(success: success)
             longTask = nil
         }
-        if let text, UIApplication.shared.applicationState != .active { notifyDone(text) }
+        if let text, UIApplication.shared.applicationState != .active { notifyDone(text, chat: chat, well: success) }
         endShort()
     }
 
@@ -130,12 +131,22 @@ enum BackgroundRun {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
     }
 
-    static func notifyDone(_ text: String, chat: UUID? = nil) {
-        let content = UNMutableNotificationContent()
-        content.title = "Reply ready"
-        content.body = String(text.prefix(180))
-        content.sound = .default
-        if let chat { content.userInfo = ["conversation": chat.uuidString] }
+    /// An answer the user isn't there to see: on the card that followed it, or as a notification.
+    /// `onCard`: false when that card goes on with the next one.
+    static func notifyDone(_ text: String, chat: UUID? = nil, well: Bool = true, onCard: Bool = true) {
+        let conv = HubServices.shared.store.conversation(chat), title = conv?.title ?? "Reply ready", said = Inbox.plain(String(text.prefix(1200)))
+        let content: UNMutableNotificationContent
+        if let chat, let who = CompanionStore.shared.companion(conv?.companionId) {
+            if onCard { LiveStatus.shared.putAway() }   // theirs can be written back to
+            content = NoticeDesk.message(from: who, String(text.prefix(300)), chat: chat)
+        } else {
+            if onCard, LiveStatus.shared.finish(said, title: title, chat: chat, well: well) { return }
+            content = UNMutableNotificationContent()
+            content.title = title
+            content.body = String(said.prefix(300))
+            content.sound = .default
+            if let chat { content.userInfo = ["conversation": chat.uuidString] }
+        }
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
     }
 }

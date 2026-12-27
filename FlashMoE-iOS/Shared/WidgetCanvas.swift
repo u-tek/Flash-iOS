@@ -119,7 +119,12 @@ struct WidgetCanvas: View {
     var body: some View {
         let look = WidgetLook(doc.background, dark: scheme == .dark)
         Group {
-            if WidgetFit.isStat(doc.items), let i = doc.items.first {
+            if doc.items.count == 1, let i = doc.items.first, i.kind == .companion {
+                CompanionBlock(value: value(i), name: i.name)
+            } else if doc.items.count == 1, let i = doc.items.first, i.kind == .journal {
+                JournalBlock(value: value(i), now: now)
+                    .padding(16)
+            } else if WidgetFit.isStat(doc.items), let i = doc.items.first {
                 StatBlock(item: i, value: value(i), now: now, wide: size != .small)
                     .padding(18)
             } else if !doc.items.isEmpty {
@@ -141,7 +146,7 @@ struct WidgetCanvas: View {
     private var endsWithRows: Bool { items.last.map(isRows) ?? false }
     private var endsWithAsk: Bool { items.last?.kind == .ask }
     private var onlyAsks: Bool { items.count == 1 && endsWithAsk }
-    private func isRows(_ i: WidgetItem) -> Bool { i.kind == .list || i.kind == .reminders }
+    private func isRows(_ i: WidgetItem) -> Bool { i.kind == .list || i.kind == .reminders || i.kind == .next }
 
     private var flow: some View {
         let items = items
@@ -264,7 +269,7 @@ private struct ItemBlock: View {
 
     var body: some View {
         switch item.kind {
-        case .list, .reminders, .ask, .row, .column, .button:   // these have taps of their own
+        case .list, .reminders, .ask, .row, .column, .button, .next:   // these have taps of their own
             content
         default:
             content.modifier(Taps(link: WidgetLink.of(item, value), on: live))
@@ -353,6 +358,15 @@ private struct ItemBlock: View {
                 lines(value?.title ?? item.name ?? "", value?.detail, font: WidgetLook.statTitle, limit: 1)
             }
         case .report: report
+        case .next: chats((value?.rows ?? []).prefix(item.count ?? 2))
+        case .journal:
+            HStack(spacing: 14) {
+                DayGrid(levels: value?.values ?? []).frame(width: 96, height: 74)
+                lines(value?.text ?? "Journal", value?.title, font: WidgetLook.title, limit: 1)
+            }
+        case .companion:
+            CompanionBlock(value: value, name: item.name)
+                .frame(height: 104).clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
     }
 
@@ -416,6 +430,36 @@ private struct ItemBlock: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    /// Chats that want something, each with its line, and a button when a yes is all it takes.
+    private func chats(_ list: ArraySlice<WidgetRow>) -> some View {
+        VStack(spacing: 0) {
+            if list.isEmpty {
+                Text("Nothing waiting").font(WidgetLook.title).frame(maxWidth: .infinity, minHeight: WidgetFit.chat, alignment: .leading)
+            }
+            ForEach(list) { r in
+                HStack(spacing: 10) {
+                    HStack(spacing: 12) {
+                        Image(systemName: r.symbol ?? "bubble.left").font(.system(size: 17, weight: .medium))
+                            .frame(width: 40, height: 40)
+                            .background(look.track, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(r.text).font(.system(size: 16, weight: .semibold)).lineLimit(1)
+                            if let d = r.detail { Text(d).font(WidgetLook.detail).foregroundStyle(look.secondary).lineLimit(r.button == nil ? 1 : 2) }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .modifier(Taps(link: WidgetLink(words: r.open), on: live))
+                    if let b = r.button {
+                        let word = Text(b).font(.system(size: 15, weight: .semibold)).foregroundStyle(look.onSolid).lineLimit(1)
+                            .padding(.horizontal, 16).frame(height: 36).background(look.solid, in: Capsule())
+                        if live { Button(intent: ApproveIntent(r.id)) { word }.buttonStyle(.plain) } else { word }
+                    }
+                }
+                .frame(height: WidgetFit.chat)
+            }
+        }
+    }
+
     private func allow(_ words: String) -> some View {
         Text(words).font(WidgetLook.title).lineLimit(1)
             .modifier(Taps(link: WidgetLink.of(item, value), on: live))
@@ -457,6 +501,81 @@ private struct TickCircle: View {
     }
 }
 
+/// The last weeks of writing: a square a day, a column a week.
+private struct DayGrid: View {
+    let levels: [Double]
+    @Environment(\.widgetLook) private var look
+
+    var body: some View {
+        let all: [Double] = levels.isEmpty ? [Double](repeating: 0, count: 63) : levels
+        HStack(spacing: 3) {
+            ForEach(0..<(all.count + 6) / 7, id: \.self) { week in
+                VStack(spacing: 3) {
+                    ForEach(0..<7, id: \.self) { d in
+                        let i = week * 7 + d
+                        RoundedRectangle(cornerRadius: 3, style: .continuous).fill(look.text.opacity(i < all.count ? 0.1 + 0.9 * all[i] : 0))
+                    }
+                }
+            }
+        }
+        .widgetAccentable()
+        .accessibilityHidden(true)
+    }
+}
+
+private struct JournalBlock: View {
+    let value: WidgetValue?
+    let now: Date
+
+    var body: some View {
+        // drawn again at midnight, when the app may not have been opened since
+        let late = value?.fetched.map { min(63, max(0, WidgetDates.days(to: now, from: $0))) } ?? 0
+        let old = value?.values ?? []
+        let levels: [Double] = Array(old.dropFirst(late)) + [Double](repeating: 0, count: min(late, old.count))
+        VStack(alignment: .leading, spacing: 0) {
+            DayGrid(levels: levels)
+                .frame(height: 74)
+            Spacer(minLength: 0)
+            if let n = value?.text {
+                Text(n).font(.system(size: 26, weight: .semibold)).tracking(-0.8).monospacedDigit().widgetAccentable()
+            }
+            Text(late > 0 ? "Write today" : value?.title ?? "Write today").font(WidgetLook.detail).lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Someone's last picture, edge to edge, with their name.
+private struct CompanionBlock: View {
+    let value: WidgetValue?
+    let name: String?
+    @Environment(\.widgetLook) private var look
+
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            if let d = value?.image, let img = UIImage(data: d) {
+                Color.clear.overlay(alignment: .top) {
+                    Image(uiImage: img).resizable().widgetAccentedRenderingMode(.fullColor).scaledToFill()
+                }
+                .clipped()
+                LinearGradient(colors: [.clear, .black.opacity(0.72)], startPoint: .center, endPoint: .bottom)
+            } else {
+                Image(systemName: "person").font(.system(size: 30, weight: .light)).foregroundStyle(look.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                Text(value?.title ?? name ?? "Companions").font(.system(size: 17, weight: .semibold)).lineLimit(1)
+                if let d = value?.detail { Text(d).font(WidgetLook.detail).lineLimit(1) }
+            }
+            .foregroundStyle(value?.image == nil ? look.text : .white)
+            .padding(.horizontal, 16).padding(.bottom, 14)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .combine)
+    }
+}
+
 private struct AskBlock: View {
     let live: Bool
     @Environment(\.widgetLook) private var look
@@ -465,6 +584,10 @@ private struct AskBlock: View {
             Text("Ask anything").font(WidgetLook.body).padding(.leading, 18)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 .modifier(Taps(link: .page("ask"), on: live))
+            Image(systemName: "camera").font(.system(size: 18, weight: .medium))
+                .frame(width: 44, height: 54)
+                .modifier(Taps(link: .page("camera"), on: live))
+                .accessibilityLabel("Camera")
             Image(systemName: "waveform").font(.system(size: 18, weight: .semibold)).foregroundStyle(look.onSolid)
                 .frame(width: 42, height: 42)
                 .background(look.solid, in: Circle())
@@ -579,6 +702,9 @@ enum WidgetWords {
             case .reminders: out += (v?.rows ?? []).filter { !$0.done }.prefix(2).map(\.text)
             case .list: out += (i.rows ?? []).filter { !$0.done }.prefix(2).map(\.text)
             case .text: if let t = i.text { out.append(t) }
+            case .next: out += (v?.rows ?? []).prefix(3).map(\.text)
+            case .journal: out += [v?.text.map { "\($0) entries" }, v?.title ?? "Write today"].compactMap { $0 }
+            case .companion: if let t = v?.title { out.append(t) }
             default: break
             }
         }
@@ -592,6 +718,7 @@ enum WidgetWords {
             switch i.kind {
             case .countdown: return (WidgetDates.countdown(i, now: now).number, "days", near(i.date, now))
             case .progress, .ring, .number: return (i.value ?? number(i), i.label ?? "", i.fraction.flatMap { i.kind == .number ? nil : $0 })
+            case .journal: if let t = v?.text { return (t, "entries", nil) }
             case .download, .pc, .spending, .web, .weather, .routine:
                 if let t = v?.text { return (t, i.kind == .weather ? "" : (i.label ?? v?.title ?? ""), v?.fraction) }
             default: break

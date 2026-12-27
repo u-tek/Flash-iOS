@@ -90,6 +90,9 @@ final class CompanionLife {
 
     // MARK: showing what was written
 
+    /// What they've written by now is in their chats.
+    func arrive() { deliver() }
+
     /// The app came to the front.
     func woke() {
         guard !CompanionStore.shared.shown.isEmpty else { return }
@@ -302,18 +305,7 @@ final class CompanionLife {
 
     private func notify(_ a: Ahead, from c: Companion, chat: UUID) async {
         guard kept.ahead.contains(where: { $0.id == a.id }) else { return }   // taken back meanwhile
-        let content = UNMutableNotificationContent()
-        content.title = c.name
-        content.body = a.text
-        content.sound = .default
-        content.threadIdentifier = "companion-\(c.id)"
-        content.userInfo = ["conversation": chat.uuidString]
-        if let p = a.photo {
-            // iOS moves the file it's given
-            let copy = FileManager.default.temporaryDirectory.appendingPathComponent("companion-\(a.id).png")
-            try? FileManager.default.removeItem(at: copy)
-            if (try? FileManager.default.copyItem(at: AttachmentStore.url(p), to: copy)) != nil, let x = try? UNNotificationAttachment(identifier: "photo", url: copy) { content.attachments = [x] }
-        }
+        let content = NoticeDesk.message(from: c, a.text, chat: chat, photo: a.photo)
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, a.at.timeIntervalSinceNow), repeats: false)
         try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "companion-\(a.id)", content: content, trigger: trigger))
     }

@@ -1,5 +1,5 @@
-// WidgetIntents — choosing which widget to show, ticking a line, and the voice button for
-// the Lock Screen and Control Center. Compiled into the app and the widget extension.
+// WidgetIntents — choosing which widget to show, ticking a line, saying yes to what the AI
+// asks, stopping what it does, and the voice button for the Lock Screen and Control Center. Compiled into the app and the widget extension.
 
 import AppIntents
 import Foundation
@@ -58,6 +58,43 @@ struct TickIntent: AppIntent {
         if reminder { WidgetRefresh.tickReminder(row) }
         else if let id = UUID(uuidString: widget) { WidgetStorage.tick(widget: id, row: row) }
         await MainActor.run { NotificationCenter.default.post(name: .widgetTicked, object: nil) }
+        return .result()
+    }
+}
+
+/// Stops what the Live Activity shows. Runs in the app, in the background.
+struct StopIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Stop"
+    static let isDiscoverable = false
+
+    /// set by the app
+    @MainActor static var stop: (() -> Void)?
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        Self.stop?()
+        return .result()
+    }
+}
+
+/// Says yes to the question a widget shows. Runs in the app, once the phone is unlocked.
+struct ApproveIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Allow"
+    static let isDiscoverable = false
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+
+    /// The very question that was shown: a yes to an old one does nothing.
+    @Parameter(title: "Question") var question: String
+
+    init() {}
+    init(_ question: String) { self.question = question }
+
+    /// set by the app
+    @MainActor static var approve: ((String) async -> Void)?
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        await Self.approve?(question)
         return .result()
     }
 }

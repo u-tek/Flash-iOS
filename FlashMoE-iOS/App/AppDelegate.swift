@@ -13,26 +13,30 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        NoticeDesk.start()
         BackgroundWork.shared.start()
         DownloadManager.shared.pumpQueue()
         DownloadManager.shared.fetchAdditions()
         return true
     }
 
-    /// Tapping a notification (a routine's result, a finished reply) opens its chat.
+    /// A tap on a notification (a routine's result, a finished reply) opens its chat; its buttons
+    /// answer without opening the app.
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         if response.notification.request.content.userInfo["journal"] != nil {
             await MainActor.run { HubServices.shared.router.open(.journal) }
             return
         }
-        guard let s = response.notification.request.content.userInfo["conversation"] as? String,
-              let id = UUID(uuidString: s) else { return }
-        await MainActor.run { HubServices.shared.router.pending = .chat(id) }
+        let info = response.notification.request.content.userInfo
+        let chat = (info["conversation"] as? String).flatMap(UUID.init(uuidString:)), asked = info["asked"] as? String
+        let action = response.actionIdentifier, text = (response as? UNTextInputNotificationResponse)?.userText
+        await NoticeDesk.tapped(action, text: text, chat: chat, asked: asked)
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        [.banner, .sound]
+        let chat = (notification.request.content.userInfo["conversation"] as? String).flatMap(UUID.init(uuidString:))
+        return await NoticeDesk.isOnScreen(chat) ? [] : [.banner, .sound]
     }
     func application(
         _ application: UIApplication,

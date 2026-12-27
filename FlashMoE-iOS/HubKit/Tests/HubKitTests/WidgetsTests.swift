@@ -154,6 +154,35 @@ final class WidgetsTests: XCTestCase {
         XCTAssertEqual(Set(WidgetStarters.all.map(\.id)).count, WidgetStarters.all.count)
     }
 
+    func testStartersThatCameLaterAreAddedOnce() {
+        let old = WidgetStarters.all.filter { ["Ask", "Today"].contains($0.name) }
+        let now = WidgetStarters.adding(to: old, savedWith: nil)
+        XCTAssertEqual(now.map(\.name), ["Ask", "Today", "Next", "Journal", "Companion"])
+        XCTAssertEqual(WidgetStarters.adding(to: now, savedWith: nil), now)
+        XCTAssertEqual(WidgetStarters.adding(to: old, savedWith: WidgetStarters.version), old)   // deleted since
+    }
+
+    func testTheAppsOwnParts() throws {
+        XCTAssertEqual(WidgetFit.natural([WidgetItem(.next)]), .medium)
+        XCTAssertEqual(WidgetFit.natural([WidgetItem(.journal)]), .small)
+        XCTAssertEqual(WidgetFit.natural([WidgetItem(.companion)]), .small)
+        XCTAssertEqual(WidgetFit.fitted([WidgetItem(.next), WidgetItem(.event)], .medium)[0].count, 1)
+        XCTAssertEqual(WidgetItem(.companion, name: "Mara").source, "companion:mara")
+        XCTAssertEqual(WidgetParse.kind("whats_next"), .next); XCTAssertEqual(WidgetParse.kind("diary"), .journal)
+        // a line saved by an older version has none of the new fields
+        let r = try JSONDecoder().decode(WidgetRow.self, from: Data(#"{"id":"a","text":"Milk","done":false}"#.utf8))
+        XCTAssertNil(r.button); XCTAssertEqual(r.text, "Milk")
+    }
+
+    func testLinksIntoTheApp() {
+        XCTAssertEqual(WidgetLink(URL(string: "flashmoe://open/journal/write")!), .page("journalwrite"))
+        XCTAssertEqual(WidgetLink(WidgetLink.page("journalwrite").url), .page("journalwrite"))
+        XCTAssertEqual(WidgetLink.of(WidgetItem(.journal), nil), .page("journalwrite"))
+        XCTAssertEqual(WidgetLink(words: "camera"), .page("camera"))
+        let id = UUID()
+        XCTAssertEqual(WidgetLink.of(WidgetItem(.companion), WidgetValue(open: WidgetLink.chat(id).url.absoluteString)), .chat(id))
+    }
+
     func testTooMuchForASmallOneIsCutFromTheEnd() {
         let items = [WidgetItem(.event), WidgetItem(.countdown, big: true), WidgetItem(.list, rows: (0..<5).map { WidgetRow(text: "\($0)") })]
         let cut = WidgetFit.fitted(items, .medium)

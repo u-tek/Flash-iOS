@@ -146,7 +146,7 @@ final class AnswerSession {
         if let chat { LeftOff.shared.ended(chat) }
         HubServices.shared.store.flush()
         guard let t = turns.last, !Task.isCancelled, UIApplication.shared.applicationState != .active else { return }
-        BackgroundRun.notifyDone(t.error ?? t.answer, chat: chat)
+        BackgroundRun.notifyDone(t.error ?? t.answer, chat: chat, well: t.error == nil)
     }
 
     /// Follow-ups sent while an answer was still coming, oldest first.

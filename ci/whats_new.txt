@@ -1,28 +1,8 @@
-All models
-• The page no longer works everything out again for every row, which held the app up, most of all with a paired PC that's off
-• Long lists show ten first, then "All"
-• If it still closes: Settings, Developer, Logs, Previous run, Copy, and paste that in our chat
-
-Websites
-• A site draws itself in the chat while it's being written, file by file
-• It opens on its own page: Page, Files, Versions. Unfolded it's beside the chat; drag the edge between them
-• Tap a headline, a button or a picture on the page and say what should change. "Try it" makes the links and buttons work
-• Versions are a stack: slide through them, "Bring back" the one you want. Undo right after a change
-• Files unfold where they are. Share sends the whole folder
-
-Pictures
-• Editor: the picture stays put and the tools change in one bar under it: Paint, Frame, Style, Cut out, Sharpen
-• Style: slide through nine styles and your LoRAs. Up and down sets how strong a LoRA is
-• The version before is under the picture's left edge: pull it over to compare
-• Create: pull the corner of the picture for another shape
-• Create: pinch, or tap the grid, for all pictures, three or five across (six unfolded)
-
-Journal
-• After Done the entry stays, and one question at a time comes up under it. How was today is one slide across five bars, and the light changes with it
-• The question marks the sentence it's about. Your answer goes into the entry
-• What was noted comes out of the words it was read from
-• Charts: every day is one mark. Pick another subject and they move; a comparison sorts them into two groups. Slide along to read a day
-• Change an entry by tapping its words. Delete has Undo
-• Tap the box for questions your journal can answer
+Outside the app
+• When it asks to do something and you're elsewhere, the notification has the button: Send, Add, or whatever it asks for, and Not now. It needs the phone unlocked. Long details open the chat instead
+• Companions: hold their notification to write back. Your PC or a cloud model answers right away; a model on the phone answers when you next open the app
+• Lock Screen and Dynamic Island: what the chat is doing, one mark per page read, Stop and Open. The answer's first lines stand there when it's done, and the island opens by itself
+• New widgets: Next (chats that want something), Journal (days written, never what's in it), Companion (their last photo). The ask widget has a camera button
+• A widget or notification for a companion opens their chat
 
 Not tried on a phone yet: all of the above

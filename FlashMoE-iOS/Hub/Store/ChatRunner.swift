@@ -103,6 +103,7 @@ final class ChatRunner {
         DiagnosticsCenter.shared.doing("chat", nil)
         if !well, takeover == nil, let chat = activeConversation, store.conversation(chat)?.waiting.isEmpty == false { held.insert(chat) }
         if let chat = activeConversation, well || store.conversation(chat)?.messages.last?.error != nil { store.arrived(chat) }
+        let done = activeConversation
         let next = takeover ?? store.queued.filter { !held.contains($0.id) }
             .compactMap { c in c.waiting.first.map { (at: $0.at, chat: c.id, message: $0.id) } }
             .min { $0.at < $1.at }.map { (chat: $0.chat, message: $0.message) }
@@ -112,11 +113,11 @@ final class ChatRunner {
         status = nil
         task = nil
         if let next, let m = drop(next.message, in: next.chat) {
-            BackgroundRun.goOn(notify: text)
+            BackgroundRun.goOn(notify: text, chat: done)
             go(m, in: next.chat)
             if isRunning { return }
         }
-        BackgroundRun.end(success: well, notify: text)
+        BackgroundRun.end(success: well, notify: text, chat: done)
     }
 
     /// `spoken`: said in voice mode, where the reply is read out loud.
@@ -198,11 +199,12 @@ final class ChatRunner {
     func stop() {
         task?.cancel()
         engine.cancel()
-        if let c = approvalContinuation { approvalContinuation = nil; approvalRequest = nil; c.resume(returning: false) }
+        if let c = approvalContinuation { approvalContinuation = nil; approvalRequest = nil; NoticeDesk.settled(); c.resume(returning: false) }
     }
 
     func answerApproval(_ ok: Bool) {
         approvalRequest = nil
+        NoticeDesk.settled()
         approvalContinuation?.resume(returning: ok)
         approvalContinuation = nil
     }
@@ -210,7 +212,9 @@ final class ChatRunner {
     private func requestApproval(_ call: ToolCall) async -> Bool {
         await withCheckedContinuation { cont in
             approvalContinuation = cont
+            NoticeDesk.asks(in: activeConversation)
             approvalRequest = call
+            NoticeDesk.show()
         }
     }
 

@@ -241,7 +241,7 @@ public enum Inbox {
     public static func question(_ status: String) -> String? {
         var s = status.trimmingCharacters(in: .whitespaces)
         while s.hasSuffix("…") || s.hasSuffix(".") { s.removeLast() }
-        guard let verb = s.split(separator: " ").first, let ask = plain[String(verb)] else { return nil }
+        guard let verb = s.split(separator: " ").first, let ask = asks[String(verb)] else { return nil }
         return ask + s.dropFirst(verb.count) + "?"
     }
     /// What a tool was asked to do it with, to read before saying yes: "dana@example.com · Friday ·
@@ -265,7 +265,7 @@ public enum Inbox {
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
-    private static let plain = [
+    static let asks = [
         "Running": "Run", "Creating": "Create", "Opening": "Open", "Clicking": "Click", "Typing": "Type", "Going": "Go", "Writing": "Write",
         "Editing": "Edit", "Deleting": "Delete", "Downloading": "Download", "Pushing": "Push", "Sending": "Send", "Fetching": "Fetch",
         "Starting": "Start", "Adding": "Add", "Setting": "Set", "Cancelling": "Cancel", "Using": "Use", "Saving": "Save", "Drafting": "Draft",

@@ -215,13 +215,7 @@ struct HomeView: View {
 
     private var waiting: [Waiting] {
         guard !listBeside else { return [] }
-        let now = ChatsNow(runner), time = Date()
-        var chats: [(chat: Conversation, entry: InboxEntry)] = []
-        for c in store.conversations where !c.isBlank {
-            let e = Inbox.settled(now.entry(c), now: time)
-            if e.standing.needsYou || e.standing == .new, Inbox.box(e, now: time) == .chats { chats.append((c, e)) }
-        }
-        chats.sort { a, b in a.entry.standing == b.entry.standing ? a.entry.updated > b.entry.updated : a.entry.standing < b.entry.standing }
+        let chats = ChatsNow(runner).waiting(store.conversations, at: Date())
         var out = chats.prefix(3).map { Waiting.chat($0.chat, $0.entry.standing) }
         if out.count < 3, let d = DownloadManager.shared.activeDownload, d.status != .complete { out.append(.coming(d.catalogId)) }
         if out.count < 3, let l = Resume.line(store) {

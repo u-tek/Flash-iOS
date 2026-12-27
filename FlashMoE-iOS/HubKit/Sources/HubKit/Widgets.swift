@@ -28,9 +28,15 @@ public struct WidgetRow: Codable, Hashable, Sendable, Identifiable {
     public var done: Bool
     public var date: Date?
     public var end: Date?
+    /// for a chat: its picture, where it opens, and the word on the button that says yes to what it asks
+    public var symbol: String?
+    public var open: String?
+    public var button: String?
 
-    public init(id: String = UUID().uuidString, text: String, detail: String? = nil, done: Bool = false, date: Date? = nil, end: Date? = nil) {
+    public init(id: String = UUID().uuidString, text: String, detail: String? = nil, done: Bool = false, date: Date? = nil, end: Date? = nil,
+                symbol: String? = nil, open: String? = nil, button: String? = nil) {
         self.id = id; self.text = text; self.detail = detail; self.done = done; self.date = date; self.end = end
+        self.symbol = symbol; self.open = open; self.button = button
     }
 }
 
@@ -42,7 +48,7 @@ public struct WidgetItem: Codable, Hashable, Sendable {
         // filled in from the phone or the web
         case event, reminders, weather, web
         // the app's own
-        case ask, resume, spending, download, report, routine, pc
+        case ask, resume, spending, download, report, routine, pc, next, journal, companion
     }
 
     public var kind: Kind
@@ -86,7 +92,8 @@ public struct WidgetItem: Codable, Hashable, Sendable {
         case .web: return "web:\(url ?? "")|\(find ?? "")"
         case .image: return "image:\(url ?? "")"
         case .routine: return "routine:\((name ?? "").lowercased())"
-        case .resume, .spending, .download, .report, .pc: return kind.rawValue
+        case .companion: return "companion:\((name ?? "").lowercased())"
+        case .resume, .spending, .download, .report, .pc, .next, .journal: return kind.rawValue
         default: return nil
         }
     }
@@ -102,7 +109,7 @@ public struct WidgetItem: Codable, Hashable, Sendable {
     /// A widget has one of these: adding a second changes the first.
     var isSingle: Bool {
         switch kind {
-        case .event, .ask, .resume, .spending, .download, .report, .pc: return true
+        case .event, .ask, .resume, .spending, .download, .report, .pc, .next, .journal, .companion: return true
         default: return false
         }
     }
@@ -166,6 +173,7 @@ public struct WidgetDoc: Codable, Hashable, Sendable, Identifiable {
         case .event: return "Today"
         case .ask, .resume: return "Ask"
         case .pc: return "Your PC"
+        case .next: return "Next"
         case .countdown, .timer: return "Countdown"
         default: return i.kind.rawValue.prefix(1).uppercased() + i.kind.rawValue.dropFirst()
         }
@@ -212,6 +220,8 @@ public struct WidgetValue: Codable, Hashable, Sendable {
 public enum WidgetFit {
     /// a line of a list, at least
     public static let row = 46.0
+    /// a chat with its line
+    public static let chat = 60.0
 
     /// Points of height an item takes in a widget at least 300 pt wide.
     static func height(_ i: WidgetItem) -> Double {
@@ -220,6 +230,9 @@ public enum WidgetFit {
         case .weather: return i.big == true ? 60 : 24
         case .countdown, .number, .web, .timer: return i.big == true ? 92 : 58
         case .spending, .download, .pc: return 100
+        case .next: return Double(max(1, min(4, i.count ?? 2))) * chat
+        case .journal: return 74
+        case .companion: return 110
         case .routine: return 64
         case .report: return 116
         case .text: return i.big == true ? 30 : 22
@@ -260,7 +273,7 @@ public enum WidgetFit {
     public static func isStat(_ items: [WidgetItem]) -> Bool {
         guard items.count == 1 else { return false }
         switch items[0].kind {
-        case .web, .spending, .download, .pc, .countdown, .number, .weather, .progress, .ring, .routine, .timer: return true
+        case .web, .spending, .download, .pc, .countdown, .number, .weather, .progress, .ring, .routine, .timer, .journal, .companion: return true
         default: return false
         }
     }
@@ -271,7 +284,7 @@ public enum WidgetFit {
         let h = total(items)
         let wide = items.contains { i in
             switch i.kind {
-            case .list, .reminders, .ask, .report, .row, .resume, .button: return true
+            case .list, .reminders, .ask, .report, .row, .resume, .button, .next: return true
             case .text: return (i.text?.count ?? 0) > 40
             default: return false
             }
@@ -282,7 +295,7 @@ public enum WidgetFit {
 
     /// The room inside each size (the smallest iPhones'). Lists go closer to the edge.
     static func room(_ size: WidgetSize, _ items: [WidgetItem]) -> Double {
-        func rows(_ i: WidgetItem?) -> Bool { i?.kind == .list || i?.kind == .reminders }
+        func rows(_ i: WidgetItem?) -> Bool { i?.kind == .list || i?.kind == .reminders || i?.kind == .next }
         return (size == .large ? 306 : 132) + (rows(items.first) ? 12 : 0) + (rows(items.last) ? 10 : 0)
     }
 
@@ -290,8 +303,8 @@ public enum WidgetFit {
     public static func fitted(_ items: [WidgetItem], _ size: WidgetSize) -> [WidgetItem] {
         var out = items
         while total(out) > room(size, out) {
-            if let k = out.lastIndex(where: { ($0.kind == .list && min($0.rows?.count ?? 0, $0.count ?? 99) > 1) || ($0.kind == .reminders && ($0.count ?? 3) > 1) }) {
-                let now = out[k].kind == .list ? min(out[k].rows?.count ?? 0, out[k].count ?? 99) : (out[k].count ?? 3)
+            if let k = out.lastIndex(where: { ($0.kind == .list && min($0.rows?.count ?? 0, $0.count ?? 99) > 1) || ($0.kind == .reminders && ($0.count ?? 3) > 1) || ($0.kind == .next && ($0.count ?? 2) > 1) }) {
+                let now = out[k].kind == .list ? min(out[k].rows?.count ?? 0, out[k].count ?? 99) : (out[k].count ?? (out[k].kind == .next ? 2 : 3))
                 out[k].count = now - 1
             } else if let k = out.lastIndex(where: { $0.big == true }) {
                 out[k].big = nil
@@ -320,6 +333,8 @@ enum WidgetParse {
         "lastchat": .resume, "recentchat": .resume, "spend": .spending, "cost": .spending, "costs": .spending, "budget": .spending, "usage": .spending,
         "downloads": .download, "modeldownload": .download, "research": .report, "brief": .report, "briefing": .report, "routines": .routine,
         "computer": .pc, "agent": .pc, "codingagent": .pc, "build": .pc,
+        "waiting": .next, "whatsnext": .next, "nextup": .next, "chats": .next, "inbox": .next, "approvals": .next,
+        "diary": .journal, "journalsquares": .journal, "journaling": .journal, "companions": .companion, "companionphoto": .companion,
     ]
 
     static func kind(_ raw: String?) -> WidgetItem.Kind? {
@@ -1045,7 +1060,7 @@ public enum WidgetLink: Hashable, Sendable {
         case "widget": guard let s = parts.first, let id = UUID(uuidString: s) else { return nil }; self = .widget(id)
         case "open":
             guard let p = parts.first else { return nil }
-            if p == "chat", parts.count > 1 { guard let id = UUID(uuidString: parts[1]) else { return nil }; self = .chat(id) } else { self = .page(p) }
+            if p == "chat", parts.count > 1 { guard let id = UUID(uuidString: parts[1]) else { return nil }; self = .chat(id) } else { self = .page(parts.joined()) }
         case "allow": guard let k = parts.first else { return nil }; self = .allow(k)
         case "web":
             guard let s = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "u" })?.value,
@@ -1064,7 +1079,8 @@ public enum WidgetLink: Hashable, Sendable {
         let k = w.lowercased().filter { $0.isLetter }
         let pages = ["ask": "ask", "chat": "ask", "newchat": "ask", "voice": "voice", "talk": "voice", "spending": "spending", "models": "models",
                      "report": "tonight", "tonight": "tonight", "research": "tonight", "create": "create", "files": "files", "chats": "chats",
-                     "browser": "browser", "settings": "settings", "pc": "chats"]
+                     "browser": "browser", "settings": "settings", "pc": "chats", "next": "chats", "camera": "camera", "companions": "companions",
+                     "journal": "journal", "journalwrite": "journalwrite", "write": "journalwrite"]
         guard let p = pages[k] else { return nil }
         self = .page(p)
     }
@@ -1079,6 +1095,9 @@ public enum WidgetLink: Hashable, Sendable {
         case .spending: return .page("spending")
         case .download: return .page("models")
         case .report: return .page("tonight")
+        case .next: return .page("chats")
+        case .journal: return .page("journalwrite")
+        case .companion: return .page("companions")
         default: return nil
         }
     }
@@ -1092,9 +1111,23 @@ public enum WidgetStarters {
     /// Ready to put on the Home Screen from the first launch.
     public static let all: [WidgetDoc] = [
         WidgetDoc(id: id(1), name: "Ask", size: .medium, items: [WidgetItem(.resume), WidgetItem(.ask)], open: "ask", changed: .distantPast),
+        WidgetDoc(id: id(6), name: "Next", size: .medium, items: [WidgetItem(.next)], open: "chats", changed: .distantPast),
+        WidgetDoc(id: id(7), name: "Journal", size: .small, items: [WidgetItem(.journal)], changed: .distantPast),
+        WidgetDoc(id: id(8), name: "Companion", size: .small, items: [WidgetItem(.companion)], changed: .distantPast),
         WidgetDoc(id: id(2), name: "Today", size: .medium, items: [WidgetItem(.event), WidgetItem(.weather)], changed: .distantPast),
         WidgetDoc(id: id(3), name: "Spending", items: [WidgetItem(.spending)], changed: .distantPast),
         WidgetDoc(id: id(4), name: "Download", items: [WidgetItem(.download)], changed: .distantPast),
         WidgetDoc(id: id(5), name: "Report", size: .medium, items: [WidgetItem(.report)], changed: .distantPast),
     ]
+
+    /// Goes up when more of them come with the app.
+    public static let version = 2
+
+    /// The saved widgets, with the ones that came with the app after they were saved. One that was
+    /// deleted since stays away.
+    public static func adding(to docs: [WidgetDoc], savedWith v: Int?) -> [WidgetDoc] {
+        guard (v ?? 1) < version else { return docs }
+        let new = Set([6, 7, 8].map(id))
+        return docs + all.filter { s in new.contains(s.id) && !docs.contains { $0.id == s.id } }
+    }
 }

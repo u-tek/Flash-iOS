@@ -53,6 +53,13 @@ final class LeftOff {
         if entries.removeValue(forKey: chat) != nil { save() }
     }
 
+    /// A message that came in while nothing could answer it: it's answered when the app is next opened.
+    func owes(_ chat: UUID, model: ModelRef?) {
+        guard !live.contains(chat) else { return }
+        entries[chat] = Entry(model: model, left: true)
+        save()
+    }
+
     // MARK: leaving and coming back
 
     func changed(_ phase: ScenePhase) {

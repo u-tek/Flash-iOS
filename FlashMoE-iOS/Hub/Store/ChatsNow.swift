@@ -31,6 +31,17 @@ struct ChatsNow {
         InboxEntry(id: c.id, updated: c.updatedAt, standing: standing(c), pinned: c.pinned, snoozedUntil: c.snoozedUntil, doneAt: c.doneAt)
     }
 
+    /// The chats that want an answer, were stopped or have a new reply, the most pressing first.
+    func waiting(_ all: [Conversation], at now: Date) -> [(chat: Conversation, entry: InboxEntry)] {
+        var out: [(chat: Conversation, entry: InboxEntry)] = []
+        for c in all where !c.isBlank {
+            let e = Inbox.settled(entry(c), now: now)
+            if e.standing.needsYou || e.standing == .new, Inbox.box(e, now: now) == .chats { out.append((c, e)) }
+        }
+        out.sort { a, b in a.entry.standing == b.entry.standing ? a.entry.updated > b.entry.updated : a.entry.standing < b.entry.standing }
+        return out
+    }
+
     /// Its second line, when that's something else than the last thing said.
     func line(_ c: Conversation, at now: Date) -> String? {
         if let d = UIDemo.rows[c.id] { return d.line }

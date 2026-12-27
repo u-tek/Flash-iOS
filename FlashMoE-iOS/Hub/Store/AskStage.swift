@@ -99,6 +99,8 @@ final class AskStage {
     var height: CGFloat = 84
     /// the tray of photos and files is open
     var menuOpen = false
+    /// the camera is open, for a photo that goes in the box
+    var camera = false
     /// a few words over the box that go away by themselves ("Added to tonight")
     private(set) var toast: String?
     @ObservationIgnored private var toastEnds: Task<Void, Never>?

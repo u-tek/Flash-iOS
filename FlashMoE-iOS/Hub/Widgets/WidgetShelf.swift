@@ -41,7 +41,7 @@ final class WidgetShelf {
     private static let historyFile = HubPaths.root.appendingPathComponent("widget-history.json")
 
     private init() {
-        docs = UIDemo.isOn ? WidgetStarters.all : WidgetStorage.load(WidgetFile.self, .widgets)?.docs ?? WidgetStarters.all
+        docs = UIDemo.isOn ? WidgetStarters.all : WidgetStorage.saved() ?? WidgetStarters.all
         past = UIDemo.isOn ? [:] : (try? Data(contentsOf: Self.historyFile)).flatMap { try? JSONDecoder().decode([UUID: [WidgetDoc]].self, from: $0) } ?? [:]
     }
 
@@ -75,7 +75,7 @@ final class WidgetShelf {
 
     /// What was ticked on the Home Screen meanwhile.
     func reload() {
-        guard !UIDemo.isOn, let saved = WidgetStorage.load(WidgetFile.self, .widgets)?.docs else { return }
+        guard !UIDemo.isOn, let saved = WidgetStorage.saved() else { return }
         if saved != docs { docs = saved }
         refresh()
     }
@@ -226,6 +226,9 @@ final class WidgetShelf {
         case .download: return download()
         case .report: return report()
         case .pc: return pc()
+        case .next: return next()
+        case .journal: return journal()
+        case .companion: return companion(i.name)
         case .routine:
             let all = RoutineStore.shared.routines, n = (i.name ?? "").lowercased()
             let named = all.first { $0.name.lowercased() == n } ?? all.first { $0.name.lowercased().contains(n) }
@@ -238,15 +241,70 @@ final class WidgetShelf {
         }
     }
 
-    private func resume() -> WidgetValue? {
-        if let l = Resume.line(store) {
-            let open: String
-            switch l.opens {
-            case .chat(let c): open = WidgetLink.chat(c).url.absoluteString
-            case .tonight, .style, .research: open = "tonight"
-            }
-            return WidgetValue(title: l.text, detail: l.note, open: open)
+    private static func link(_ t: Resume.Target) -> String {
+        switch t {
+        case .chat(let c): return WidgetLink.chat(c).url.absoluteString
+        case .tonight, .style, .research: return "tonight"
         }
+    }
+
+    /// Chats that want something, then what was left halfway. Words, no numbers: iOS decides when
+    /// a widget is drawn again.
+    private func next() -> WidgetValue {
+        let runner = HubServices.shared.runner, now = ChatsNow(runner), time = Date()
+        var rows: [WidgetRow] = now.waiting(store.conversations, at: time).prefix(4).map { c, e in
+            let link = WidgetLink.chat(c.id).url.absoluteString, symbol = Inbox.symbol(for: c.title)
+            if e.standing == .asking, let call = runner.approvalRequest, let ask = NoticeDesk.asking, ask.chat == c.id {
+                // what it would do is said in full before there's a button; else the chat shows it
+                let n = ApprovalNotice(chat: c.title, status: runner.tools.statusText(for: call), arguments: call.argumentsJSON, room: 60)
+                return WidgetRow(id: ask.id, text: n.question, detail: n.verb == nil || n.body.isEmpty ? c.title : n.body, symbol: symbol, open: link, button: n.verb)
+            }
+            let last = c.messages.last { !$0.text.isEmpty }?.text ?? ""
+            return WidgetRow(id: c.id.uuidString, text: c.title, detail: now.line(c, at: time) ?? Inbox.plain(String(last.prefix(300))), symbol: symbol, open: link)
+        }
+        if rows.count < 2, let l = Resume.line(store) {
+            let open = Self.link(l.opens)
+            let note = l.progress == nil ? l.note : l.note.flatMap { n in n.contains(",") ? n.components(separatedBy: ",").first : nil }
+            if !rows.contains(where: { $0.open == open }) { rows.append(WidgetRow(id: "resume", text: l.text, detail: note, symbol: l.symbol, open: open)) }
+        }
+        return WidgetValue(rows: rows)
+    }
+
+    /// How many entries, and which days: never what's in them. Nothing at all once it's behind Face ID.
+    private func journal() -> WidgetValue? {
+        guard JournalStore.isKept else { return WidgetValue(title: "Write today") }
+        let j = JournalStore.shared
+        guard j.isOpen else {   // the phone is locked
+            return sent?["journal"] ?? WidgetStorage.load([String: WidgetValue].self, .feed)?["journal"]
+        }
+        guard !j.settings.locked else { return WidgetValue(title: "Write today") }
+        let today = JournalCounts.day(Date())
+        return WidgetValue(text: "\(j.counts.entries)", title: j.days[today] == nil ? "Write today" : "Written today", values: DaySquares.levels(j.days), fetched: today)
+    }
+
+    /// Their last picture: a companion's by name, or whoever wrote last.
+    private func companion(_ name: String?) -> WidgetValue? {
+        let all = CompanionStore.shared.shown, n = (name ?? "").lowercased()
+        let wrote = { (c: Companion) in self.store.chat(with: c.id)?.updatedAt ?? c.created }
+        guard let c = n.isEmpty ? all.max(by: { wrote($0) < wrote($1) }) : all.first(where: { $0.name.lowercased() == n }) else { return nil }
+        let chat = store.chat(with: c.id)
+        let sent = chat?.messages.last { m in m.role == .assistant && m.attachments.contains { $0.kind == .image } }
+        let file = sent?.attachments.last { $0.kind == .image }.map { AttachmentStore.url($0) } ?? c.face.map { CompanionStore.file(face: $0) }
+        return WidgetValue(title: c.name, detail: sent.map { Inbox.when($0.createdAt) }, image: file.flatMap(small),
+                           open: chat.map { WidgetLink.chat($0.id).url.absoluteString } ?? "companions")
+    }
+
+    /// Small enough that all the widgets' values still go through the keychain.
+    private func small(_ file: URL) -> Data? {
+        if let s = picture, s.file == file { return s.data }
+        guard let d = SmallPicture.jpeg(file, side: 420) else { return nil }
+        picture = (file, d)
+        return d
+    }
+    @ObservationIgnored private var picture: (file: URL, data: Data)?
+
+    private func resume() -> WidgetValue? {
+        if let l = Resume.line(store) { return WidgetValue(title: l.text, detail: l.note, open: Self.link(l.opens)) }
         guard let c = store.conversations.filter({ !$0.messages.isEmpty && $0.widgetId == nil && $0.title != "Image Studio" }).max(by: { $0.updatedAt < $1.updatedAt }) else { return nil }
         return WidgetValue(title: c.title, open: WidgetLink.chat(c.id).url.absoluteString)
     }
@@ -313,6 +371,12 @@ final class WidgetShelf {
         send(feed())
     }
 
+    /// iOS started the app for a button on a widget that had nothing to do any more.
+    func correct() {
+        guard !UIDemo.isOn else { return }
+        send(feed())
+    }
+
     // MARK: screenshots
 
     func demo(_ docs: [WidgetDoc], _ values: [String: WidgetValue]) {
@@ -338,14 +402,24 @@ enum WidgetLinks {
             shelf.reload()
             if shelf.doc(id) != nil { show(.chat(shelf.chat(for: id)), r) } else { shelf.showsWidgets = true; show(.create, r) }
         case .chat(let id):
-            if s.store.conversation(id) != nil { show(.chat(id), r) } else { r.chats() }
+            guard let c = s.store.conversation(id) else { r.chats(); break }
+            // the search it came from may still be on screen
+            if case .answer(let a) = r.path.last, r.answers[a]?.chat == id { break }
+            show(c.companionId.map { AppPage.companion($0) } ?? .chat(id), r)
         case .web(let u):
             BrowserModel.shared.open(u.absoluteString)
             show(.browser, r)
         case .allow(let what): allow(what)
         case .page(let p):
             switch p {
+            case "here": break   // the app as it was left
             case "voice": r.pending = .voice
+            case "camera":
+                r.newChat()
+                AskStage.shared.camera = true
+            case "journal": show(.journal, r)
+            case "journalwrite": r.open(.journalWrite(JournalStore.shared.page()), in: .journal)
+            case "companions": show(.companions, r)
             case "spending": r.open(.setting(.spending), in: .settings)
             case "models": r.open(.setting(.models), in: .settings)
             case "tonight": show(.tonight, r)

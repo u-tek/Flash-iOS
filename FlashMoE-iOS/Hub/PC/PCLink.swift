@@ -484,14 +484,13 @@ final class PCLink {
     }
 
     private func notify(_ title: String, _ text: String, chat: UUID, picture: Attachment? = nil) {
-        let content = UNMutableNotificationContent()
-        content.title = title
-        content.body = String(text.prefix(180))
-        content.sound = .default
-        content.userInfo = ["conversation": chat.uuidString]
-        if let picture {
-            let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".jpg")   // iOS moves the file it's given
-            if (try? FileManager.default.copyItem(at: AttachmentStore.url(picture), to: copy)) != nil, let x = try? UNNotificationAttachment(identifier: "photo", url: copy) { content.attachments = [x] }
+        let who = CompanionStore.shared.companion(HubServices.shared.store.conversation(chat)?.companionId)
+        let content = who.map { NoticeDesk.message(from: $0, String(text.prefix(300)), chat: chat, photo: picture) } ?? UNMutableNotificationContent()
+        if who == nil {
+            content.title = title
+            content.body = Inbox.plain(String(text.prefix(300)))
+            content.sound = .default
+            content.userInfo = ["conversation": chat.uuidString]
         }
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
     }
