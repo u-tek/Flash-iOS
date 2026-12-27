@@ -1,0 +1,286 @@
+// Qwen-Image 2.1 (Turbo): ComfyUI's comfy/ldm/qwen_image21/model.py. One stream of
+// single blocks over text, reference pictures and the picture being made, in that
+// order. Text sees what comes before it, a picture sees everything up to its own
+// end, and text and references are always modulated as if at t = 0. So their keys and
+// values are the same at every step: they're worked out once and kept (in 8 bits when
+// memory is short), and each step runs the picture's own tokens only.
+import Foundation
+import MLX
+
+public final class QwenImageDiT {
+    struct Block {
+        let q, k, v, o, out: QLinear
+        /// [gate; up] in one matrix (ComfyUI's files) or apart (diffusers').
+        let gateUp, gate, up: QLinear?
+        let qNorm, kNorm: MLXArray
+    }
+
+    let imgIn, txtIn1, txtIn2, time1, time2, modulation, normOut, projOut: QLinear
+    let txtNorm: MLXArray
+    let blocks: [Block]
+    public let dim, nHeads, headDim, latentChannels: Int
+    let axesDims: [Int]
+    let eps: Float = 1e-6
+    public let dtype: DType
+    /// Rows the feed-forward part works on at once.
+    nonisolated(unsafe) static var mlpRows = 2048
+
+    public convenience init(file: URL, dtype: DType) throws {
+        try self.init(store: WeightStore(files: [file], dtype: dtype))
+    }
+
+    public init(store: WeightStore) throws {
+        let p = store.has("model.diffusion_model.img_in.weight") ? "model.diffusion_model." : ""
+        guard store.has(p + "txt_in.text_norm.weight"), store.has(p + "transformer_blocks.0.attn.to_q.weight") else {
+            throw EngineError.badModel("This isn't a Qwen-Image 2.1 model file (no txt_in.text_norm / transformer_blocks).")
+        }
+        dtype = store.dtype
+        imgIn = try store.linear(p + "img_in")
+        txtNorm = try store.raw(p + "txt_in.text_norm.weight").asType(.float32) + 1   // stored as scale - 1
+        txtIn1 = try store.linear(p + "txt_in.in_layer")
+        txtIn2 = try store.linear(p + "txt_in.out_layer")
+        time1 = try store.linear(p + "time_text_embed.timestep_embedder.linear_1")
+        time2 = try store.linear(p + "time_text_embed.timestep_embedder.linear_2")
+        modulation = try store.linear(p + (store.has(p + "modulation.1.weight") ? "modulation.1" : "modulation.layers.1"))
+        normOut = try store.linear(p + "norm_out.linear")
+        projOut = try store.linear(p + "proj_out")
+        blocks = try (0..<store.count(p + "transformer_blocks.")).map { i in
+            let b = "\(p)transformer_blocks.\(i).", fused = store.has(b + "img_mlp.gate_up.weight")
+            return Block(q: try store.linear(b + "attn.to_q"), k: try store.linear(b + "attn.to_k"),
+                         v: try store.linear(b + "attn.to_v"), o: try store.linear(b + "attn.to_out.0"),
+                         out: try store.linear(b + "img_mlp.out"),
+                         gateUp: try fused ? store.linear(b + "img_mlp.gate_up") : nil,
+                         gate: try fused ? nil : store.linear(b + "img_mlp.gate_layer"),
+                         up: try fused ? nil : store.linear(b + "img_mlp.proj"),
+                         qNorm: try store.tensor(b + "attn.norm_q.weight"), kNorm: try store.tensor(b + "attn.norm_k.weight"))
+        }
+        dim = imgIn.outFeatures
+        headDim = blocks[0].qNorm.dim(0)
+        nHeads = dim / headDim
+        latentChannels = projOut.outFeatures
+        // 16, 56, 56 for heads of 128
+        axesDims = [headDim / 8, headDim * 7 / 16, headDim * 7 / 16]
+    }
+
+    public var arrays: [MLXArray] {
+        var out = [txtNorm]
+        for l in [imgIn, txtIn1, txtIn2, time1, time2, modulation, normOut, projOut] { out += l.arrays }
+        for b in blocks {
+            out += [b.qNorm, b.kNorm]
+            for l in [b.q, b.k, b.v, b.o, b.out, b.gateUp, b.gate, b.up] { if let l { out += l.arrays } }
+        }
+        return out
+    }
+
+    // MARK: What stays the same at every step
+
+    /// Text and reference pictures, ready for a picture of one size.
+    public final class Prefix {
+        public let length: Int
+        let targetRope: RopeTable
+        var kept: [Kept] = []
+        /// Set when there's no room to keep anything: worked out again at every step.
+        var start: (x: MLXArray, rope: RopeTable, segments: [Segment])?
+
+        init(length: Int, targetRope: RopeTable) { self.length = length; self.targetRope = targetRope }
+        public var arrays: [MLXArray] { kept.flatMap(\.arrays) }
+    }
+
+    struct Segment { let from, to: Int; let isText: Bool }
+
+    /// One layer's keys and values.
+    struct Kept {
+        let k, v: [MLXArray]   // one tensor, or an 8-bit one with its scales and biases
+        var arrays: [MLXArray] { k + v }
+
+        init(_ k: MLXArray, _ v: MLXArray, small: Bool) {
+            func pack(_ x: MLXArray) -> [MLXArray] {
+                guard small else { return [x] }
+                let q = quantized(x, groupSize: 64, bits: 8)
+                return [q.wq, q.scales] + (q.biases.map { [$0] } ?? [])
+            }
+            self.k = pack(k); self.v = pack(v)
+        }
+
+        func values(_ dtype: DType) -> (MLXArray, MLXArray) {
+            func unpack(_ a: [MLXArray]) -> MLXArray {
+                a.count == 1 ? a[0] : dequantized(a[0], scales: a[1], biases: a.count > 2 ? a[2] : nil, groupSize: 64, bits: 8).asType(dtype)
+            }
+            return (unpack(k), unpack(v))
+        }
+    }
+
+    public enum Keep: Sendable { case full, small, nothing }
+
+    /// What there's room for, with the model's weights in memory already.
+    public func room(tokens: Int) -> Keep {
+        let bytes = 2 * blocks.count * tokens * dim * dtype.size, free = EngineMemory.available()
+        let spare = 900_000_000   // a step's own values
+        if free == .max || free > bytes + spare + 300_000_000 { return .full }
+        return free > bytes * 17 / 32 + spare ? .small : .nothing
+    }
+
+    /// Runs text and references through every layer. `hidden` is the text encoder's output
+    /// [1, L, 4096], `slots` how many of its tokens come before each reference (its pictures' own
+    /// tokens already taken out), `refs` the latents [1, C, h, w] after `processIn`.
+    public func prefix(_ hidden: MLXArray, slots: [Int] = [], refs: [MLXArray] = [], height: Int, width: Int, keep: Keep? = nil,
+                       afterBlock: (Int) throws -> Void = { _ in }) throws -> Prefix {
+        let txt = txtIn2(geluTanh(txtIn1(rmsNorm(hidden.asType(.float32), txtNorm, eps: eps).asType(dtype))))
+        let n = txt.dim(1)
+        let cuts = Array((slots + Array(repeating: n, count: refs.count)).prefix(refs.count)).map { min($0, n) }
+        var parts: [MLXArray] = [], ids: [[Double]] = [], segments: [Segment] = []
+        var pos = 0
+
+        func grid(_ h: Int, _ w: Int) -> [[Double]] {
+            // half a token over where the other picture's side is odd and this one's isn't, so centres meet
+            let y0 = Double(h / 2 - h) + 0.5 * Double(h % 2 - height % 2), x0 = Double(w / 2 - w) + 0.5 * Double(w % 2 - width % 2)
+            var out: [[Double]] = []
+            out.reserveCapacity(h * w)
+            for i in 0..<h { for j in 0..<w { out.append([Double(pos), y0 + Double(i), x0 + Double(j)]) } }
+            return out
+        }
+        func text(_ a: Int, _ b: Int) {
+            guard b > a else { return }
+            parts.append(txt[0..., a..<b])
+            segments.append(Segment(from: ids.count, to: ids.count + b - a, isText: true))
+            for i in 0..<(b - a) { ids.append(Array(repeating: Double(pos + i), count: 3)) }
+            pos += b - a
+        }
+        var from = 0
+        for (cut, r) in zip(cuts, refs) {
+            text(from, cut)
+            from = max(from, cut)
+            let h = r.dim(2), w = r.dim(3)
+            parts.append(imgIn(tokens(r)))
+            segments.append(Segment(from: ids.count, to: ids.count + h * w, isText: false))
+            ids += grid(h, w)
+            pos += max(h, w)
+        }
+        text(from, n)
+
+        let out = Prefix(length: ids.count, targetRope: RopeTable(positions: grid(height, width), axesDims: axesDims, theta: 10000))
+        guard !ids.isEmpty else { return out }
+        var x = concatenated(parts, axis: 1)
+        let rope = RopeTable(positions: ids, axesDims: axesDims, theta: 10000)
+        eval(x)
+        let keep = keep ?? room(tokens: ids.count)
+        guard keep != .nothing else {
+            out.start = (x, rope, segments)
+            return out
+        }
+        let m = mod(timeEmbedding(0))
+        for i in blocks.indices {
+            let (y, k, v) = prefixBlock(blocks[i], x, m, rope, segments, last: i == blocks.count - 1)
+            let kept = Kept(k, v, small: keep == .small)
+            x = y
+            eval([x] + kept.arrays)
+            out.kept.append(kept)
+            try afterBlock(i)
+        }
+        return out
+    }
+
+    /// Text and references through one block, with their keys (turned already) and values.
+    private func prefixBlock(_ b: Block, _ x: MLXArray, _ m: [MLXArray], _ rope: RopeTable, _ segments: [Segment],
+                             last: Bool) -> (MLXArray, MLXArray, MLXArray) {
+        let (q, k, v) = qkv(b, scaled(x, m[0]), rope)
+        if last { return (x, k, v) }   // nothing reads what comes out of the last block
+        let outs = segments.map { s -> MLXArray in
+            var mask: MLXFast.ScaledDotProductAttentionMaskMode = .none
+            if s.isText {
+                let i = MLXArray((s.from..<s.to).map(Int32.init), [s.to - s.from, 1]), j = MLXArray((0..<s.to).map(Int32.init), [1, s.to])
+                mask = .array(j .<= i)
+            }
+            return attention(q[0..., s.from..<s.to], k[0..., 0..<s.to], v[0..., 0..<s.to], mask: mask)
+        }
+        var y = x + b.o(outs.count == 1 ? outs[0] : concatenated(outs, axis: 1)) * m[1]
+        y = y + mlp(b, scaled(y, m[2])) * m[3]
+        return (y, k, v)
+    }
+
+    // MARK: A step
+
+    /// Model output for latent x [1, C, H, W] at timestep σ.
+    public func callAsFunction(_ x: MLXArray, timestep: Float, prefix: Prefix) -> MLXArray {
+        forward(x, timestep: timestep, prefix: prefix, afterBlock: { _ in })
+    }
+
+    /// The same, calling `afterBlock` after each block (progress, cancel).
+    public func forward(_ x: MLXArray, timestep: Float, prefix: Prefix, afterBlock: (Int) throws -> Void) rethrows -> MLXArray {
+        let h = x.dim(2), w = x.dim(3)
+        var s = imgIn(tokens(x))
+        let temb = timeEmbedding(timestep), m = mod(temb)
+        var before = prefix.start?.x
+        let m0 = before == nil ? [] : mod(timeEmbedding(0))
+        for (i, b) in blocks.enumerated() {
+            var pk: MLXArray?, pv: MLXArray?
+            if let start = prefix.start, let bx = before {
+                let (y, k, v) = prefixBlock(b, bx, m0, start.rope, start.segments, last: i == blocks.count - 1)
+                eval(y, k, v)
+                before = y; pk = k; pv = v
+            } else if i < prefix.kept.count {
+                let (k, v) = prefix.kept[i].values(dtype)
+                pk = k; pv = v
+            }
+            var (q, k, v) = qkv(b, scaled(s, m[0]), prefix.targetRope)
+            if let pk, let pv { k = concatenated([pk, k], axis: 1); v = concatenated([pv, v], axis: 1) }
+            s = s + b.o(attention(q, k, v)) * m[1]
+            (q, k, v) = (s, s, s)   // the keys can go before the feed-forward part needs room
+            eval(s)
+            s = s + mlp(b, scaled(s, m[2])) * m[3]
+            eval(s)
+            try afterBlock(i)
+        }
+        let out = projOut(scaled(s, normOut(silu(temb)).expandedDimensions(axis: 1)))
+        return out.transposed(0, 2, 1).reshaped([1, latentChannels, h, w]).asType(.float32)
+    }
+
+    // MARK: Pieces
+
+    /// [1, C, H, W] → [1, HW, C].
+    private func tokens(_ x: MLXArray) -> MLXArray {
+        x.asType(dtype).reshaped([x.dim(0), x.dim(1), x.dim(2) * x.dim(3)]).transposed(0, 2, 1)
+    }
+
+    /// The makers round t·1000 and then t to the compute type, so this does too.
+    private func timeEmbedding(_ t: Float) -> MLXArray {
+        let a = (MLXArray(t) * 1000).asType(dtype).asType(.float32)
+        let r = (a / 1000).asType(dtype).asType(.float32).item(Float.self)
+        return time2(silu(time1(timestepEmbedding([r * 1000], dim: time1.inFeatures).asType(dtype))))
+    }
+
+    /// scale, gate, scale, gate: one set for every block.
+    private func mod(_ temb: MLXArray) -> [MLXArray] {
+        let m = modulation(silu(temb)).split(parts: 4, axis: -1).map { $0.expandedDimensions(axis: 1) }
+        return [m[0], tanh(m[1]), m[2], tanh(m[3])]
+    }
+
+    private func scaled(_ x: MLXArray, _ scale: MLXArray) -> MLXArray { layerNorm(x, eps: eps) * (1 + scale) }
+
+    private func qkv(_ b: Block, _ x: MLXArray, _ rope: RopeTable) -> (MLXArray, MLXArray, MLXArray) {
+        let shape = [x.dim(0), x.dim(1), nHeads, headDim]
+        let q = applyRopeInterleaved(rmsNorm(b.q(x).reshaped(shape), b.qNorm, eps: eps), rope)
+        let k = applyRopeInterleaved(rmsNorm(b.k(x).reshaped(shape), b.kNorm, eps: eps), rope)
+        return (q, k, b.v(x).reshaped(shape))
+    }
+
+    private func mlp(_ b: Block, _ x: MLXArray) -> MLXArray {
+        func run(_ x: MLXArray) -> MLXArray {
+            if let both = b.gateUp {
+                let y = both(x).split(parts: 2, axis: -1)
+                return b.out(silu(y[0]) * y[1])
+            }
+            return b.out(silu(b.gate!(x)) * b.up!(x))
+        }
+        let n = x.dim(1)
+        guard n > Self.mlpRows else { return run(x) }
+        // three times as wide inside: a part at a time
+        eval(x)
+        let parts = stride(from: 0, to: n, by: Self.mlpRows).map { a -> MLXArray in
+            let y = run(x[0..., a..<min(n, a + Self.mlpRows)])
+            eval(y)
+            return y
+        }
+        return concatenated(parts, axis: 1)
+    }
+}
