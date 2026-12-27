@@ -53,7 +53,7 @@ on:
         default: false
 
       status:
-        description: Only show which builds testers can install (no Mac needed, under a minute)
+        description: Only show which builds testers can install and the crashes they sent (no Mac needed, under a minute)
         type: boolean
         default: false
 
@@ -80,6 +80,7 @@ jobs:
           pip -q install pyjwt cryptography
           python3 ci/asc.py identify --base io.github.utek.flashmoe --bundle "${{ vars.APP_BUNDLE_ID }}" --env-file "$GITHUB_ENV"
       - run: python3 ci/asc.py status --bundle-id "$BUNDLE_ID"
+      - run: python3 ci/asc.py crashes --bundle-id "$BUNDLE_ID"
 
   signing:
     if: inputs.signing_check

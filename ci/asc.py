@@ -347,6 +347,49 @@ def cmd_status(args):
         print(f"CHECK group {a['name']}: internal={a.get('isInternalGroup')}, all builds={a.get('hasAccessToAllBuilds')}, testers: {states}")
 
 
+def crash_lines(text: str) -> list[str]:
+    """Why it stopped and the thread it stopped in; nothing about the phone or its owner."""
+    try:
+        r = json.loads(text.split("\n", 1)[1])
+        images = r.get("usedImages", [])
+        out = [f"exception: {r.get('exception', {}).get('type')} {r.get('exception', {}).get('signal')} {r.get('exception', {}).get('subtype', '')}",
+               f"termination: {r.get('termination', {}).get('namespace')} {r.get('termination', {}).get('indicator')}"]
+        for f in r["threads"][r.get("faultingThread", 0)]["frames"][:90]:
+            image = images[f["imageIndex"]].get("name", "?")
+            out.append(f"{image} +{f['imageOffset']:#x} {f.get('symbol', '')}")
+        return out
+    except (ValueError, IndexError, KeyError):
+        pass
+    out, inside = [], False
+    for line in text.splitlines():
+        if re.match(r"(Exception|Termination|Triggered by|Application Specific)", line):
+            out.append(line)
+        if re.match(r"Thread \d+.*Crashed", line):
+            inside = True
+        elif inside and not line.strip():
+            break
+        if inside:
+            out.append(line)
+    return out[:110]
+
+
+def cmd_crashes(args):
+    """The crashes testers sent from TestFlight, newest first."""
+    asc = ASC()
+    apps = asc.call("GET", "/v1/apps", {"filter[bundleId]": args.bundle_id})["data"]
+    if not apps:
+        die("no app record for this bundle id")
+    r = asc.call("GET", f"/v1/apps/{apps[0]['id']}/betaFeedbackCrashSubmissions", {"sort": "-createdDate", "limit": args.last, "include": "build"})
+    builds = {x["id"]: x["attributes"].get("version") for x in r.get("included", []) if x["type"] == "builds"}
+    print(f"CHECK {len(r['data'])} crashes sent")
+    for c in r["data"]:
+        b = ((c.get("relationships", {}).get("build") or {}).get("data") or {}).get("id")
+        print(f"CHECK crash {c['attributes'].get('createdDate')} build {builds.get(b)}")
+        log = asc.call("GET", f"/v1/betaFeedbackCrashSubmissions/{c['id']}/crashLog").get("data") or {}
+        for line in crash_lines((log.get("attributes") or {}).get("logText") or ""):
+            print("  " + re.sub(r"\S+@\S+|/(?:Users|private|var)/\S+", "(left out)", line)[:220])
+
+
 def main():
     p = argparse.ArgumentParser()
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -357,6 +400,8 @@ def main():
     a = sub.add_parser("ensure-bundle"); a.add_argument("--bundle-id", required=True)
     a.add_argument("--name", default="Flash-MoE"); a.set_defaults(fn=cmd_ensure_bundle)
     a = sub.add_parser("status"); a.add_argument("--bundle-id", required=True); a.set_defaults(fn=cmd_status)
+    a = sub.add_parser("crashes"); a.add_argument("--bundle-id", required=True)
+    a.add_argument("--last", type=int, default=5); a.set_defaults(fn=cmd_crashes)
     a = sub.add_parser("register-device"); a.add_argument("--udid-env", default="DEVICE_UDID")
     a.add_argument("--name", default="iPhone Duo"); a.set_defaults(fn=cmd_register_device)
     a = sub.add_parser("testflight"); a.add_argument("--bundle-id", required=True)
