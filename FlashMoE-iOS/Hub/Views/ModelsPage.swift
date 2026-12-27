@@ -38,6 +38,8 @@ struct ModelsPage: View {
     /// the numbers are the PC's
     @State private var onPC = false
     @State private var sheet: Sheet?
+    /// what is being added: an account, the PC
+    @State private var adding: AddKind?
     /// lists that are open to the end: a group's title, or an account's id
     @State private var whole: Set<String> = []
     @State private var problems: [String: String] = [:]
