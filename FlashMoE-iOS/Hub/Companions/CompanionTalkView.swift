@@ -36,7 +36,8 @@ struct CompanionTalkView: View {
     final class Wish {
         /// "Send me a photo" was tapped: what kind comes next.
         var isOpen = false
-        var takenAs: String?, place: String?
+        var takenAs: String?
+        var place: String?
         func clear() { isOpen = false; takenAs = nil; place = nil }
     }
 

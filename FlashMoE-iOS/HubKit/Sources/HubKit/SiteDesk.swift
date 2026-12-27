@@ -31,13 +31,17 @@ public final class SiteDesk: @unchecked Sendable {
         /// The site changed: a version to keep. Called once per answer, when it's done.
         public var made: @Sendable (_ title: String, _ problems: [PageReport.Problem]) -> Void
         public var stage: @Sendable (Stage) -> Void
+        /// How the files look so far, for a small picture of the page while it's written: told
+        /// when one is finished, and now and then while the page itself is written.
+        public var draft: @Sendable ([String: String]) -> Void
 
         public init(open: @escaping @Sendable (URL) async -> (found: JSONValue, picture: Attachment?)?,
                     pictures: @escaping @Sendable ([SitePictures.Wanted]) async -> (pictures: [String: Data], credits: [String]) = { _ in ([:], []) },
                     online: @escaping @Sendable () -> Bool = { true },
                     made: @escaping @Sendable (String, [PageReport.Problem]) -> Void = { _, _ in },
-                    stage: @escaping @Sendable (Stage) -> Void = { _ in }) {
-            self.open = open; self.pictures = pictures; self.online = online; self.made = made; self.stage = stage
+                    stage: @escaping @Sendable (Stage) -> Void = { _ in },
+                    draft: @escaping @Sendable ([String: String]) -> Void = { _ in }) {
+            self.open = open; self.pictures = pictures; self.online = online; self.made = made; self.stage = stage; self.draft = draft
         }
     }
 
@@ -54,6 +58,8 @@ public final class SiteDesk: @unchecked Sendable {
     /// Room for a reply with files in it, for services that want a limit and default to a short one.
     private let output: Int?
     private let doors: Doors
+    /// The part of the page the message is about, when it was tapped.
+    private let part: SitePart?
 
     /// Times the model is sent back to fix what broke, and to go on with a cut-off file.
     private let mends = 3, goes = 5
@@ -73,10 +79,12 @@ public final class SiteDesk: @unchecked Sendable {
     private var called: String?           // what the model asked the builder for
     private var pushed = false            // told once to stop planning and write
     private var draft = ""                // the reply as it's coming in
+    private var sketched = 0              // how far the page was when the app was last given it
+    private var written: [String: String] = [:]   // files the model is writing with its tools
 
     public init(id: UUID, folder: URL, name: String, way: Way, context: Int? = nil, seesPictures: Bool = false, building: Bool,
-                kind: Building.Kind = .website, system: String = "", output: Int? = nil, doors: Doors) {
-        self.kind = kind; self.system = system; self.output = output
+                kind: Building.Kind = .website, system: String = "", output: Int? = nil, part: SitePart? = nil, doors: Doors) {
+        self.kind = kind; self.system = system; self.output = output; self.part = part
         self.id = id; self.folder = folder; self.name = name; self.way = way; self.context = context
         self.seesPictures = seesPictures; self.doors = doors
         let there = Self.read(folder)
@@ -230,6 +238,7 @@ public final class SiteDesk: @unchecked Sendable {
             m.parts = m.parts.compactMap { if case .artifact(_, let t) = $0 { return .text("(The site “\(t)” is open for the user.)\n") }; return $0 }
             return m
         }
+        if let part, let i = r.messages.lastIndex(where: { $0.role == .user && !$0.text.hasPrefix("(From the app") }) { r.messages[i].parts.append(.text(part.note)) }
         guard way == .reply, on else { return }
         let files = Self.ordered(Self.read(folder))
         if Self.page(files.map(\.name)) != nil, extra.isEmpty, let i = r.messages.lastIndex(where: { $0.role == .user }) {
@@ -253,6 +262,16 @@ public final class SiteDesk: @unchecked Sendable {
 
     private func isMine(_ path: String) -> Bool { ("/" + PageWriting.plain(path)).contains("/" + name + "/") }
 
+    /// Gives the app the page as far as it is: each time a file (or a change to one) is
+    /// finished, and every 60 lines of the page itself once there's something to see.
+    private func sketch(done: Int, open: String?, _ files: () -> [String: String]) {
+        let lines = open.flatMap { $0.range(of: "<body", options: .caseInsensitive) == nil ? nil : $0.components(separatedBy: "\n").count } ?? 0
+        let now = done * 1000 + min(999, lines / 60)
+        guard now > 0, locked({ defer { sketched = max(sketched, now) }; return now > sketched }) else { return }
+        let f = files()
+        if Self.page(f.keys) != nil { doors.draft(f) }
+    }
+
     /// A file tool's call on its way.
     private func draft(_ tool: String, _ json: String) {
         if tool == Self.toolName, way == .tools, !locked({ drafting }) {
@@ -265,6 +284,14 @@ public final class SiteDesk: @unchecked Sendable {
         if path.hasSuffix(".html"), let t = PageWriting.title(code) { locked { title = t } }
         locked { building = true; drafting = true }
         doors.stage(.writing(file: String(path.split(separator: "/").last ?? ""), lines: code.isEmpty ? 0 : code.components(separatedBy: "\n").count))
+        let plain = "/" + PageWriting.plain(path)
+        guard let r = plain.range(of: "/" + name + "/"), !code.isEmpty else { return }
+        let file = String(plain[r.upperBound...])
+        let (before, soFar) = locked { () -> (Int, [String: String]) in
+            written[file] = code
+            return (written.count - 1, written)
+        }
+        sketch(done: before, open: file.hasSuffix(".html") ? code : nil) { Self.read(folder).merging(soFar) { $1 } }
     }
 
     /// What the chat shows of a reply that's being written: its words, and the site in
@@ -286,6 +313,10 @@ public final class SiteDesk: @unchecked Sendable {
             doors.stage(.writing(file: n ?? (language == "css" ? "style.css" : language.hasPrefix("j") ? "app.js" : "index.html"), lines: code.isEmpty ? 0 : code.components(separatedBy: "\n").count))
         default: break
         }
+        var there = pieces
+        if case .file(let n, let language, _, false)? = pieces.last, n?.hasSuffix(".html") != true, language != "html" { there.removeLast() }   // half a stylesheet isn't worth a look
+        let open: String? = if case .file(_, _, let code, false)? = there.last { code } else { nil }
+        sketch(done: there.filter(\.isFinished).count, open: open) { PageWriting.applying(there, to: Self.read(folder)).files }
         return rest + shown(said + Self.words(pieces))
     }
 

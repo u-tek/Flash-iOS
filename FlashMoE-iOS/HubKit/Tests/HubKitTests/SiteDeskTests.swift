@@ -115,6 +115,35 @@ final class SiteDeskTests: XCTestCase {
         try? FileManager.default.removeItem(at: dir)
     }
 
+    func testThePageIsShownWhileItsWritten() async throws {
+        let dir = folder(), fine = self.fine
+        final class Seen: @unchecked Sendable { var drafts: [[String: String]] = [] }
+        let seen = Seen()
+        let desk = SiteDesk(id: UUID(), folder: dir, name: "Sites/bakery", way: .reply, building: true, doors: .init(
+            open: { _ in (fine, nil) }, draft: { seen.drafts.append($0) }))
+        let long = page.replacingOccurrences(of: "<h1>Crumb</h1>", with: "<h1>Crumb</h1>\n" + (0..<150).map { "<p>Loaf \($0)</p>" }.joined(separator: "\n"))
+        let whole = "```html index.html\n\(long)\n```\n```css style.css\nh1 { color: red; }\n```\n```js app.js\nlet a = 1;\n```\nDone."
+        // every few letters, as they come in
+        for n in stride(from: 40, through: whole.count + 40, by: 40) { _ = desk.workshop.live(Message(role: .assistant, parts: [.text(String(whole.prefix(n)))])) }
+        // twice while the page is written, then once for each file that's finished
+        XCTAssertEqual(seen.drafts.count, 5)
+        XCTAssertFalse(seen.drafts[0]["index.html"]!.contains("</html>"))
+        XCTAssertEqual(seen.drafts.map(\.count), [1, 1, 1, 2, 3])
+        XCTAssertTrue(seen.drafts[2]["index.html"]!.contains("</html>"))
+
+        _ = try await answer(Script([(whole, [], .endTurn)]), desk, "make me a website for my bakery")
+
+        // a tapped part goes to the model, not into the chat
+        let part = try XCTUnwrap(SitePart(selector: "header > h1", tag: "H1", text: "Crumb"))
+        let again = SiteDesk(id: desk.id, folder: dir, name: "Sites/bakery", way: .reply, building: false, part: part, doors: .init(open: { _ in (fine, nil) }, draft: { seen.drafts.append($0) }))
+        let q = Script([("<<<<<<< SEARCH\n<h1>Crumb</h1>\n=======\n<h1>Crumbs</h1>\n>>>>>>> REPLACE\nDone.", [], .endTurn)])
+        let m = try await answer(q, again, part.said("Say it differently"))
+        XCTAssertTrue(q.asked[0].messages.last!.text.contains("Headline: say it differently\n\n(The user tapped the headline in the page and means it: the element at `header > h1`, which reads “Crumb”."), q.asked[0].messages.last!.text)
+        XCTAssertEqual(m.last?.text, "Done.")
+        XCTAssertTrue(seen.drafts.last!["index.html"]!.contains("<h1>Crumbs</h1>"))
+        try? FileManager.default.removeItem(at: dir)
+    }
+
     func testOtherAnswersStayAsTheyAre() async throws {
         let dir = folder()
         let desk = SiteDesk(id: UUID(), folder: dir, name: "Sites/x", way: .reply, building: false, doors: .init(open: { _ in nil }))

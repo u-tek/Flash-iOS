@@ -15,6 +15,13 @@ public enum PageWriting {
         case change(search: String, replace: String, closed: Bool)
 
         public var isCode: Bool { if case .words = self { return false }; return true }
+        /// A file or a change that's written to its end.
+        public var isFinished: Bool {
+            switch self {
+            case .words: return false
+            case .file(_, _, _, let closed), .change(_, _, let closed): return closed
+            }
+        }
     }
 
     // MARK: Reading a reply
