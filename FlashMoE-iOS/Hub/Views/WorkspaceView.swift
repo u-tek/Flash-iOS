@@ -1,109 +1,103 @@
 /*
- * WorkspaceView.swift — browse the AI's workspace folder: preview, share, import,
- * delete. The same folder is in the Files app and is /workspace in Python.
+ * WorkspaceView.swift — the pieces of Files: what a thing in it is, its tile, the row of
+ * buttons that narrows a page down, and a folder of the workspace. The same folder is in
+ * the Files app and is /workspace in Python.
  */
 
 import SwiftUI
 import QuickLook
 import UniformTypeIdentifiers
+import HubKit
 
-struct WorkspaceView: View {
-    var dir: URL = Workspace.root
-    @State private var items: [URL] = []
-    @State private var preview: URL?
-    @State private var importing = false
-    @State private var newFolder = false
-    @State private var folderName = ""
-    @State private var error: String?
+// MARK: - a thing
 
-    var body: some View {
-        List {
-            ForEach(items, id: \.self) { url in
-                if isDirectory(url) {
-                    NavigationLink {
-                        WorkspaceView(dir: url).navigationTitle(url.lastPathComponent).navigationBarTitleDisplayMode(.inline)
-                    } label: {
-                        Label(url.lastPathComponent, systemImage: "folder")
-                    }
-                } else {
-                    Button { preview = url } label: {
-                        Label {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(url.lastPathComponent).foregroundStyle(.primary)
-                                Text(detail(url)).font(.caption).foregroundStyle(.secondary)
-                            }
-                        } icon: { Image(systemName: symbol(url)) }
-                    }
-                    .contextMenu { ShareLink(item: url) }
-                }
-            }
-            .onDelete { idx in
-                for i in idx { try? FileManager.default.removeItem(at: items[i]) }
-                reload()
-            }
-        }
-        .overlay {
-            if items.isEmpty {
-                NothingYet("No files yet")
-            }
-        }
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button("Add files", systemImage: "doc.badge.plus") { importing = true }
-                    Button("New folder", systemImage: "folder.badge.plus") { folderName = ""; newFolder = true }
-                } label: { Image(systemName: "plus") }
-            }
-        }
-        .quickLookPreview($preview, in: items.filter { !isDirectory($0) })
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
-            guard case .success(let urls) = result else { return }
-            for src in urls {
-                let scoped = src.startAccessingSecurityScopedResource()
-                defer { if scoped { src.stopAccessingSecurityScopedResource() } }
-                let dest = uniqueURL(dir.appendingPathComponent(src.lastPathComponent))
-                do { try FileManager.default.copyItem(at: src, to: dest) } catch { self.error = error.localizedDescription }
-            }
-            reload()
-        }
-        .alert("New folder", isPresented: $newFolder) {
-            TextField("Name", text: $folderName)
-            Button("Create") {
-                let name = folderName.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "/", with: "-")
-                if !name.isEmpty { try? FileManager.default.createDirectory(at: dir.appendingPathComponent(name), withIntermediateDirectories: true) }
-                reload()
-            }
-            Button("Cancel", role: .cancel) {}
-        }
-        .alert("Couldn't add the file", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
-            Button("OK") { error = nil }
-        } message: { Text(error ?? "") }
-        .onAppear(perform: reload)
-        .refreshable { reload() }
+struct FileThing: Identifiable {
+    enum What {
+        case picture(Attachment, chat: UUID)
+        case page(language: String, code: String, chat: UUID)
+        case site(Site)
+        case file(URL), folder(URL)
+        case recording(Recording)
+        case book(ZimBook)
     }
 
-    private func reload() {
+    let id: String
+    let what: What
+    let title: String
+    var detail = ""
+    let date: Date
+
+    init(picture a: Attachment, chat: UUID, at date: Date) {
+        id = a.id.uuidString; what = .picture(a, chat: chat); title = a.displayName; self.date = date
+    }
+
+    init(id: String, page code: String, language: String, title: String, chat: UUID, at date: Date) {
+        self.id = id; what = .page(language: language, code: code, chat: chat); self.title = title; detail = language.uppercased(); self.date = date
+    }
+
+    init(site s: Site) {
+        id = s.id.uuidString; what = .site(s); title = s.title.isEmpty ? (s.folder as NSString).lastPathComponent : s.title
+        detail = Self.day(s.at); date = s.at
+    }
+
+    init(recording r: Recording) {
+        id = r.id.uuidString; what = .recording(r); title = r.title; detail = Transcriber.clock(r.duration); date = r.date
+    }
+
+    init(book b: ZimBook) {
+        id = b.id; what = .book(b); title = b.title; detail = KiwixDownloader.bytes(Int64(b.size))
+        date = (try? b.url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+    }
+
+    init(file url: URL) {
+        let v = try? url.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey])
+        let isFolder = v?.isDirectory == true
+        id = url.path; what = isFolder ? .folder(url) : .file(url); title = url.lastPathComponent
+        date = v?.contentModificationDate ?? .distantPast
+        detail = isFolder ? Self.day(date) : Workspace.byteString(v?.fileSize ?? 0)
+    }
+
+    /// What's in a folder, newest first.
+    static func inside(_ dir: URL) -> [FileThing] {
         let urls = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey],
                                                                  options: [.skipsHiddenFiles])) ?? []
-        items = urls.sorted { a, b in
-            let da = isDirectory(a), db = isDirectory(b)
-            if da != db { return da }
-            return a.lastPathComponent.localizedStandardCompare(b.lastPathComponent) == .orderedAscending
+        return urls.map(FileThing.init(file:)).sorted { $0.date > $1.date }
+    }
+
+    private static func day(_ d: Date) -> String { d.formatted(date: .abbreviated, time: .omitted) }
+
+    var kind: LibraryView.Kind {
+        switch what {
+        case .picture: .pictures
+        case .page, .site: .pages
+        case .file, .folder: .files
+        case .recording: .recordings
+        case .book: .library
         }
     }
 
-    private func isDirectory(_ url: URL) -> Bool {
-        (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+    var file: URL? { if case .file(let u) = what { u } else { nil } }
+    var picture: Attachment? { if case .picture(let a, _) = what { a } else { nil } }
+
+    /// Shown instead of a symbol.
+    var image: URL? {
+        if let a = picture { return AttachmentStore.url(a) }
+        return file.flatMap { UTType(filenameExtension: $0.pathExtension)?.conforms(to: .image) == true ? $0 : nil }
     }
 
-    private func detail(_ url: URL) -> String {
-        let v = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
-        let size = Workspace.byteString(v?.fileSize ?? 0)
-        guard let d = v?.contentModificationDate else { return size }
-        return "\(size) · \(d.formatted(date: .abbreviated, time: .shortened))"
+    var symbol: String {
+        switch what {
+        case .picture: "photo"
+        case .page: "doc.richtext"
+        case .site: "globe"
+        case .folder: "folder"
+        case .recording: "waveform"
+        case .book: "book.closed"
+        case .file(let u): Self.symbol(u)
+        }
     }
 
-    private func symbol(_ url: URL) -> String {
+    private static func symbol(_ url: URL) -> String {
         guard let t = UTType(filenameExtension: url.pathExtension) else { return "doc" }
         if t.conforms(to: .image) { return "photo" }
         if t.conforms(to: .pdf) { return "doc.richtext" }
@@ -113,6 +107,204 @@ struct WorkspaceView: View {
         if t.conforms(to: .audiovisualContent) { return "play.rectangle" }
         return "doc"
     }
+}
 
-    private func uniqueURL(_ url: URL) -> URL { Workspace.uniqueURL(url) }
+// MARK: - its tile
+
+/// A square: the picture itself, or a symbol, a name and one short line.
+struct FileTile: View {
+    static let radius: CGFloat = Theme.Radius.group
+    static let columns = [GridItem(.adaptive(minimum: 108, maximum: 190), spacing: Theme.Space.m)]
+
+    var symbol: String
+    var title: String
+    var detail = ""
+    var image: URL?
+
+    init(symbol: String, title: String, detail: String = "") {
+        self.symbol = symbol; self.title = title; self.detail = detail
+    }
+
+    /// `detail`: what's happening to it now, in place of its own line.
+    init(thing t: FileThing, detail: String? = nil) {
+        symbol = t.symbol; title = t.title; self.detail = detail ?? t.detail; image = t.image
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
+        Color.clear
+            .aspectRatio(1, contentMode: .fit)
+            .overlay {
+                if let image {
+                    FilePicture(file: image, side: 170)
+                } else {
+                    VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+                        Image(systemName: symbol).font(.system(size: 24, weight: .light)).foregroundStyle(Theme.Palette.textSecondary)
+                        Spacer(minLength: 0)
+                        Text(title).font(Theme.Typography.label).foregroundStyle(Theme.Palette.text).lineLimit(2).multilineTextAlignment(.leading)
+                        if !detail.isEmpty {
+                            Text(detail).font(Theme.Typography.tiny).monospacedDigit().foregroundStyle(Theme.Palette.textSecondary).lineLimit(1)
+                                .contentTransition(.numericText())
+                        }
+                    }
+                    .padding(Theme.Space.l)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                }
+            }
+            .background(Theme.Palette.surface, in: shape)
+            .clipShape(shape)
+            .contentShape(shape)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(detail.isEmpty ? title : "\(title), \(detail)")
+    }
+}
+
+// MARK: - narrowing down
+
+/// A row of buttons, one of them on; the mark slides to the one you pick.
+struct FilterRow<T: Hashable & Identifiable>: View {
+    let all: [T]
+    @Binding var picked: T
+    let name: (T) -> String
+    @Namespace private var mark
+
+    var body: some View {
+        ScrollViewReader { to in
+            ScrollView(.horizontal) {
+                HStack(spacing: Theme.Space.s) {
+                    ForEach(all) { k in
+                        let on = k == picked
+                        Button {
+                            Feel.tick()
+                            withAnimation(Theme.Motion.quick) { picked = k; to.scrollTo(k.id) }
+                        } label: {
+                            Text(name(k)).font(Theme.Typography.label)
+                                .foregroundStyle(on ? Theme.Palette.onProminent : Theme.Palette.text)
+                                .padding(.horizontal, Theme.Space.l).frame(height: 36)
+                                .background {
+                                    if on { Capsule().fill(Theme.Palette.prominent).matchedGeometryEffect(id: "on", in: mark) }
+                                    else { Capsule().fill(Theme.Palette.surface) }
+                                }
+                                .padding(.vertical, Theme.Space.xs)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.press)
+                        .accessibilityAddTraits(on ? .isSelected : [])
+                        .id(k.id)
+                    }
+                }
+                .padding(.horizontal, Theme.Space.page)
+            }
+            .scrollIndicators(.hidden)
+        }
+    }
+}
+
+// MARK: - adding and deleting
+
+/// Files from the Files app, and new folders.
+struct AddsFiles: ViewModifier {
+    let dir: URL
+    @Binding var importing: Bool
+    @Binding var naming: Bool
+    let done: () -> Void
+    @State private var name = ""
+    @State private var error: String?
+
+    func body(content: Content) -> some View {
+        content
+            .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+                guard case .success(let urls) = result else { return }
+                for from in urls {
+                    let scoped = from.startAccessingSecurityScopedResource()
+                    defer { if scoped { from.stopAccessingSecurityScopedResource() } }
+                    do { try FileManager.default.copyItem(at: from, to: Workspace.uniqueURL(dir.appendingPathComponent(from.lastPathComponent))) }
+                    catch { self.error = error.localizedDescription }
+                }
+                done()
+            }
+            .alert("New folder", isPresented: $naming) {
+                TextField("Name", text: $name)
+                Button("Create") {
+                    let n = name.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "/", with: "-")
+                    name = ""
+                    guard !n.isEmpty, n != ".", n != ".." else { return }
+                    do { try FileManager.default.createDirectory(at: dir.appendingPathComponent(n), withIntermediateDirectories: true) }
+                    catch { self.error = error.localizedDescription }
+                    done()
+                }
+                Button("Cancel", role: .cancel) { name = "" }
+            }
+            .alert("That didn't work", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+                Button("OK") { error = nil }
+            } message: { Text(error ?? "") }
+    }
+}
+
+struct DeletesFile: ViewModifier {
+    @Binding var thing: FileThing?
+    let delete: (FileThing) -> Void
+
+    func body(content: Content) -> some View {
+        content.alert("Delete “\(thing?.title ?? "")”?", isPresented: Binding(get: { thing != nil }, set: { if !$0 { thing = nil } }), presenting: thing) { t in
+            Button("Delete", role: .destructive) { delete(t) }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+}
+
+// MARK: - a folder
+
+struct WorkspaceView: View {
+    var dir: URL = Workspace.root
+    @State private var things: [FileThing] = []
+    @State private var look: URL?
+    @State private var importing = false
+    @State private var naming = false
+    @State private var deleting: FileThing?
+
+    var body: some View {
+        ScrollView {
+            LazyVGrid(columns: FileTile.columns, spacing: Theme.Space.m) {
+                ForEach(things) { t in
+                    Group {
+                        if let url = t.file {
+                            Button { look = url } label: { FileTile(thing: t) }
+                        } else {
+                            NavigationLink { WorkspaceView(dir: URL(fileURLWithPath: t.id)) } label: { FileTile(thing: t) }
+                        }
+                    }
+                    .buttonStyle(.press)
+                    .contextMenu {
+                        if let url = t.file { ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") } }
+                        Button("Delete", systemImage: "trash", role: .destructive) { deleting = t }
+                    }
+                    .transition(.scale(scale: 0.86).combined(with: .opacity))
+                }
+            }
+            .padding(.horizontal, Theme.Space.page).padding(.vertical, Theme.Space.m)
+            .animation(Theme.Motion.pane, value: things.map(\.id))
+        }
+        .overlay { if things.isEmpty { NothingYet("No files yet") } }
+        .softTop()
+        .screenBackground()
+        .navigationTitle(dir == Workspace.root ? "Files" : dir.lastPathComponent)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button("Add files", systemImage: "doc.badge.plus") { importing = true }
+                    Button("New folder", systemImage: "folder.badge.plus") { naming = true }
+                } label: { Image(systemName: "plus") }
+                .accessibilityLabel("Add")
+            }
+        }
+        .modifier(AddsFiles(dir: dir, importing: $importing, naming: $naming, done: list))
+        .modifier(DeletesFile(thing: $deleting) { t in try? FileManager.default.removeItem(at: URL(fileURLWithPath: t.id)); list() })
+        .quickLookPreview($look, in: things.compactMap(\.file))
+        .onAppear(perform: list)
+        .refreshable { list() }
+    }
+
+    private func list() { things = FileThing.inside(dir) }
 }

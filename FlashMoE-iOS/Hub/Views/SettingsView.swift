@@ -43,8 +43,7 @@ struct SettingsSide: View {
                 .padding(.leading, Theme.Space.wideEdge).padding(.top, Theme.Space.xl).padding(.bottom, Theme.Space.s)
                 .background { Theme.Palette.background.ignoresSafeArea() }
         }
-        .frame(width: Theme.Size.sideList)
-        .overlay(alignment: .trailing) { Theme.Palette.hairline.frame(width: 1).ignoresSafeArea() }
+        .modifier(SidePane(folds: false))
     }
 }
 

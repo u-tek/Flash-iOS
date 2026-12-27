@@ -1,74 +1,51 @@
 /*
- * RoutinesView.swift — Settings → Routines: the list, templates, and the editor.
- * Styling comes from Theme / Components.
+ * RoutinesView.swift — what the phone does by itself at set times: the rows on Tonight, with
+ * a switch each, and the sheet that makes or changes one.
  */
 
 import SwiftUI
 import HubKit
 
-struct RoutinesView: View {
+/// Rows for Tonight's list.
+struct RoutineRows: View {
+    @Binding var editing: Routine?
     @State private var store = RoutineStore.shared
-    @State private var editing: Routine?
 
     var body: some View {
-        List {
-            if !store.routines.isEmpty {
-                Section("Your routines") {
-                    ForEach(store.routines) { r in
-                        Button { editing = r } label: { RoutineRow(routine: r, running: store.running == r.id) }
-                            .buttonStyle(.plain)
+        ForEach(store.routines) { r in
+            HStack(spacing: Theme.Space.l) {
+                Button { editing = r } label: {
+                    VStack(alignment: .leading, spacing: Theme.Space.xxs + 1) {
+                        Text(r.name).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text).lineLimit(2)
+                        if store.running == r.id {
+                            StatusLine(text: "Working", color: Theme.Palette.working)
+                        } else {
+                            Text(r.lastError ?? [r.timeText, r.repeatText, r.daysText].compactMap { $0 }.joined(separator: ", "))
+                                .font(Theme.Typography.line).monospacedDigit().lineLimit(2)
+                                .foregroundStyle(r.lastError == nil ? Theme.Palette.textSecondary : Theme.Palette.danger)
+                        }
                     }
-                    .onDelete { idx in for i in idx { store.delete(store.routines[i].id) } }
+                    .opacity(r.enabled ? 1 : 0.62)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.press)
+                Toggle(r.name, isOn: Binding(get: { r.enabled }, set: { on in var new = r; new.enabled = on; store.save(new) })).labelsHidden()
             }
-            Section {
-                ForEach(Routine.templates, id: \.name) { t in
-                    Button {
-                        var r = t
-                        r.id = UUID()
-                        r.created = Date()
-                        editing = r
-                    } label: {
-                        Label(t.name, systemImage: "plus.circle").font(Theme.Typography.body)
-                    }
-                    .buttonStyle(.plain)
-                }
-                Button {
-                    editing = Routine(name: "", prompt: "")
-                } label: { Label("Blank routine", systemImage: "square.and.pencil") }
-            } header: {
-                Text("Add")
-            }
+            .padding(.vertical, Theme.Space.s)
+            .pageRow(margin: Theme.Space.page)
+            .swipeActions { Button("Delete", role: .destructive) { withAnimation(Theme.Motion.quick) { store.delete(r.id) } } }
         }
-        .screenBackground()
-        .navigationTitle("Routines")
-        .sheet(item: $editing) { r in RoutineEditor(routine: r, isNew: store.routine(r.id) == nil) }
-    }
-
-}
-
-private struct RoutineRow: View {
-    let routine: Routine
-    let running: Bool
-
-    var body: some View {
-        HStack(alignment: .top, spacing: Theme.Space.m) {
-            VStack(alignment: .leading, spacing: Theme.Space.xxs) {
-                HStack(spacing: Theme.Space.xs) {
-                    Text(routine.name).font(Theme.Typography.body)
-                    if !routine.enabled { TagPill(text: "Off") }
-                }
-                Text([routine.timeText, routine.repeatText, routine.daysText].compactMap { $0 }.joined(separator: " · ")).font(Theme.Typography.meta).foregroundStyle(.secondary)
-                if let e = routine.lastError {
-                    Text(e).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.danger).lineLimit(2)
-                } else if let r = routine.lastResult {
-                    Text(r).font(Theme.Typography.meta).foregroundStyle(.secondary).lineLimit(2)
-                }
+        Menu {
+            Button("Blank", systemImage: "square.and.pencil") { editing = Routine(name: "", prompt: "") }
+            ForEach(Routine.templates, id: \.name) { t in
+                Button(t.name) { var r = t; r.id = UUID(); r.created = Date(); editing = r }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if running { ProgressView() }
+        } label: {
+            Label("New routine", systemImage: "plus").font(Theme.Typography.body).foregroundStyle(Theme.Palette.text)
+                .frame(maxWidth: .infinity, minHeight: Theme.Size.iconButton, alignment: .leading).contentShape(Rectangle())
         }
-        .contentShape(Rectangle())
+        .pageRow(margin: Theme.Space.page)
     }
 }
 

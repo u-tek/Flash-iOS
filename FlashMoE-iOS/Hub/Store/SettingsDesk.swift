@@ -129,7 +129,7 @@ final class SettingsDesk {
         if Self.isInFront(e) { return [.settings] }
         switch e.page {
         case .files: return [.files, .offline]
-        case .tonight: return e.id == "tonight.routines" ? [.tonight, .routines] : [.tonight]
+        case .tonight: return [.tonight]
         case .create: return e.id == "create.comfy" ? [.create, .comfy] : [.create]
         case .journal: return [.journal]
         case .companions: return [.companions]

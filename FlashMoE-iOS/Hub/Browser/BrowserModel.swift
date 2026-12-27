@@ -86,7 +86,10 @@ final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate {
         w.forEach { $0.resume() }
     }
 
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { releaseWaiters() }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        releaseWaiters()
+        if agentActivity == nil, let u = webView.url { Visits.shared.add(u, title: webView.title ?? "", ink: webView.themeColor) }
+    }
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { releaseWaiters() }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { releaseWaiters() }
 

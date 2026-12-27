@@ -53,7 +53,6 @@ struct PageView: View {
             TonightView()
         case .style:
             StyleView()
-        case .routines: RoutinesView()
         case .offline: OfflineLibraryView()
         case .companions: CompanionsView()
         case .companion(let id): CompanionTalkView(id: id).id(id).modifier(GrownPage(page: page, grew: router.growing == page))
@@ -259,9 +258,52 @@ struct NavRail: View {
     /// how far down the system's clock and battery reach, when they're in the same corner
     var clock: CGFloat?
 
+    /// the button under a finger that slides along the rail
+    @State private var over: String?
+    @State private var frames: [String: CGRect] = [:]
+    @Namespace private var mark
+
+    private struct Item: Identifiable {
+        let id: String, symbol: String, title: String
+        var dot: Color?
+        let go: () -> Void
+    }
+
     private var current: AppPage? { router.path.first }
+    private var side: CGFloat { clock == nil ? 48 : 46 }
+
+    private static let last: [NavItem] = [.create, .browser, .files, .tonight, .settings]
+
+    private var items: [Item] {
+        var all = [Item(id: "new", symbol: "square.and.pencil", title: "New chat", go: onNewChat),
+         Item(id: "chats", symbol: "bubble.left.and.text.bubble.right", title: !hasSide ? "Chats" : sideOpen ? "Hide chats" : "Show chats",
+              dot: ChatsNow(runner).waitsForYou(store.conversations)?.dot) {
+             if !hasSide { PanelState.shared.toggle() }
+             // on a page without the list, go back to where it is
+             else if !SideChats.shows(on: router.path) { router.home(); sideOpen = true }
+             else { sideOpen.toggle() }
+         },
+         Item(id: NavItem.journal.title, symbol: NavItem.journal.symbol, title: NavItem.journal.title) { router.open(.journal) },
+         Item(id: NavItem.companions.title, symbol: NavItem.companions.symbol, title: NavItem.companions.title,
+              dot: CompanionStore.shared.hasNew ? Theme.Palette.newReply : nil) {
+             // the list is beside the page: open whoever wrote last
+             if hasSide, let c = CompanionStore.shared.latest { router.open(.companion(c)) } else { router.open(.companions) }
+         }]
+        all += Self.last.map { n in Item(id: n.title, symbol: n.symbol, title: n.title) { router.open(n.page) } }
+        return all
+    }
+
+    /// Where you are.
+    private var here: String? {
+        if router.path.isEmpty { return "new" }
+        if router.openChat != nil { return "chats" }
+        if current == .journal { return NavItem.journal.title }
+        if current == .companions || current?.companion != nil { return NavItem.companions.title }
+        return Self.last.first { $0.page == current }?.title
+    }
 
     var body: some View {
+        let items = self.items
         VStack(spacing: 0) {
             if let clock { Color.clear.frame(height: clock) }
             Spacer(minLength: 0)
@@ -278,43 +320,142 @@ struct NavRail: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel(activity.phase == nil ? "Model ready" : activity.title)
 
-                railButton("square.and.pencil", "New chat", selected: router.path.isEmpty, action: onNewChat)
-                railButton("bubble.left.and.text.bubble.right", !hasSide ? "Chats" : sideOpen ? "Hide chats" : "Show chats", selected: router.openChat != nil,
-                           dot: ChatsNow(runner).waitsForYou(store.conversations)?.dot) {
-                    if !hasSide { PanelState.shared.toggle() }
-                    // on a page without the list, go back to where it is
-                    else if !SideChats.shows(on: router.path) { router.home(); sideOpen = true }
-                    else { sideOpen.toggle() }
-                }
-                railButton(NavItem.journal.symbol, NavItem.journal.title, selected: current == .journal) { router.open(.journal) }
-                railButton(NavItem.companions.symbol, NavItem.companions.title, selected: current == .companions || current?.companion != nil,
-                           dot: CompanionStore.shared.hasNew ? Theme.Palette.newReply : nil) {
-                    // the list is beside the page: open whoever wrote last
-                    if hasSide, let c = CompanionStore.shared.latest { router.open(.companion(c)) } else { router.open(.companions) }
-                }
-                ForEach([NavItem.create, .browser, .files, .tonight, .settings]) { item in
-                    railButton(item.symbol, item.title, selected: current == item.page) { router.open(item.page) }
-                }
+                VStack(spacing: clock == nil ? Theme.Space.s : 3) { ForEach(items) { button($0) } }
+                    .coordinateSpace(.named("rail"))
+                    .contentShape(Rectangle())
+                    .highPriorityGesture(slide(items))
+                    .overlay(alignment: .topLeading) { label(items) }
             }
             Spacer(minLength: 0)
         }
         .frame(width: BezelRail<EmptyView>.width)
     }
 
-    private func railButton(_ symbol: String, _ title: String, selected: Bool, dot: Color? = nil, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
+    private func button(_ i: Item) -> some View {
+        let isHere = i.id == here, isMarked = i.id == (over ?? here)
+        return Button(action: i.go) {
+            Image(systemName: i.symbol)
                 .font(.system(size: 20, weight: .regular))
-                .foregroundStyle(.white.opacity(selected ? 1 : 0.55))
-                .frame(width: clock == nil ? 48 : 46, height: clock == nil ? 48 : 46)
-                .background(Circle().fill(.white.opacity(selected ? 0.14 : 0)))
-                .overlay(alignment: .topTrailing) { if let dot { GlowDot(color: dot).padding(Theme.Space.s + 2) } }
+                .foregroundStyle(.white.opacity(isMarked ? 1 : 0.55))
+                .scaleEffect(over == i.id ? 1.12 : 1)
+                .frame(width: side, height: side)
+                .background { if isMarked { Circle().fill(.white.opacity(over == nil ? 0.14 : 0.24)).matchedGeometryEffect(id: "mark", in: mark) } }
+                .overlay(alignment: .topTrailing) { if let dot = i.dot { GlowDot(color: dot).padding(Theme.Space.s + 2) } }
                 .contentShape(Circle())
         }
         .buttonStyle(.press)
-        .accessibilityLabel(title)
-        .accessibilityValue(dot == nil ? "" : "New")
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("rail")) } action: { frames[i.id] = $0 }
+        .animation(Theme.Motion.quick, value: isMarked)
+        .accessibilityLabel(i.title)
+        .accessibilityValue(i.dot == nil ? "" : "New")
+        .accessibilityAddTraits(isHere ? .isSelected : [])
+    }
+
+    /// Slide along the rail to see what each one is; let go on it to go there. Off to the side, nothing.
+    private func slide(_ items: [Item]) -> some Gesture {
+        DragGesture(minimumDistance: 8, coordinateSpace: .named("rail"))
+            .onChanged { g in
+                let at = abs(g.location.x - side / 2) > 110 ? nil
+                    : items.min { abs((frames[$0.id]?.midY ?? .infinity) - g.location.y) < abs((frames[$1.id]?.midY ?? .infinity) - g.location.y) }?.id
+                guard at != over else { return }
+                if at != nil { Feel.notch() }
+                withAnimation(Theme.Motion.quick) { over = at }
+            }
+            .onEnded { _ in
+                let to = items.first { $0.id == over }
+                withAnimation(Theme.Motion.quick) { over = nil }
+                if let to { Feel.tick(); to.go() }
+            }
+    }
+
+    @ViewBuilder private func label(_ items: [Item]) -> some View {
+        if let i = items.first(where: { $0.id == over }), let f = frames[i.id] {
+            Text(i.title).font(Theme.Typography.heading).foregroundStyle(Theme.Palette.text)
+                .padding(.horizontal, Theme.Space.l).frame(height: 40)
+                .glassEffect(.regular, in: Capsule())
+                .contentTransition(.opacity)
+                .fixedSize()
+                .frame(width: 0, alignment: .trailing)   // out to the left of the rail
+                .offset(x: -Theme.Space.xxl, y: f.midY - 20)
+                .transition(.scale(scale: 0.7, anchor: .trailing).combined(with: .opacity))
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+/// How wide the list down the left is.
+@MainActor
+@Observable
+final class SideRoom {
+    static let shared = SideRoom()
+    private static let key = "hub.sideWidth"
+    var width: CGFloat
+
+    private init() {
+        let w = UserDefaults.standard.double(forKey: Self.key)
+        width = Theme.Size.sideListRange.contains(w) ? w : Theme.Size.sideList
+    }
+
+    func keep() { UserDefaults.standard.set(Double(width), forKey: Self.key) }
+}
+
+/// The list down the left: as wide as you drag its edge, and put away when that's dragged
+/// far to the left.
+struct SidePane: ViewModifier {
+    /// it can be put away (Settings' can't: it's the way around in there)
+    var folds = true
+    @AppStorage(SideListButton.key) private var out = true
+    @State private var room = SideRoom.shared
+    /// its width while the finger is on the edge, and before
+    @State private var held: CGFloat?
+    @State private var from: CGFloat = 0
+    @State private var folding = false
+
+    func body(content: Content) -> some View {
+        let w = held ?? room.width, least = Theme.Size.sideListRange.lowerBound
+        content
+            .frame(width: max(w, least))
+            .opacity(folding ? 0.35 : 1)
+            .frame(width: w, alignment: .leading)
+            .overlay(alignment: .trailing) { Theme.Palette.hairline.frame(width: 1).ignoresSafeArea() }
+            .overlay(alignment: .trailing) { edge }
+    }
+
+    private var edge: some View {
+        Capsule().fill(held == nil ? Theme.Palette.textTertiary.opacity(0.5) : Theme.Palette.text)
+            .frame(width: 4, height: held == nil ? 34 : 52)
+            .padding(.trailing, Theme.Space.s)
+            .frame(width: 22, alignment: .trailing)
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 2, coordinateSpace: .global)
+                    .onChanged { g in
+                        if held == nil { from = room.width; Feel.ready() }
+                        let to = from + g.translation.width, range = Theme.Size.sideListRange
+                        held = to > range.upperBound ? range.upperBound + (to - range.upperBound) * 0.12
+                            : folds ? max(60, to) : max(range.lowerBound - 10, to)
+                        let f = folds && to < Theme.Size.sideListFolds
+                        if f != folding { Feel.notch(); withAnimation(Theme.Motion.quick) { folding = f } }
+                    }
+                    .onEnded { _ in
+                        let range = Theme.Size.sideListRange
+                        let away = folding
+                        withAnimation(Theme.Motion.page) {
+                            if away { out = false } else { room.width = min(range.upperBound, max(range.lowerBound, held ?? room.width)) }
+                            held = nil; folding = false
+                        }
+                        room.keep()
+                    }
+            )
+            .accessibilityElement()
+            .accessibilityLabel("Width of the list")
+            .accessibilityAdjustableAction { d in
+                let by: CGFloat = d == .increment ? 30 : -30
+                room.width = min(Theme.Size.sideListRange.upperBound, max(Theme.Size.sideListRange.lowerBound, room.width + by))
+                room.keep()
+            }
     }
 }
 
@@ -377,8 +518,7 @@ struct SideChats: View {
                 .background { Theme.Palette.background.ignoresSafeArea() }
             }
             .overlay(alignment: .bottom) { UndoToast(list: list).padding(.bottom, Theme.Space.xxl) }
-            .frame(width: Theme.Size.sideList)
-            .overlay(alignment: .trailing) { Theme.Palette.hairline.frame(width: 1).ignoresSafeArea() }
+            .modifier(SidePane())
             .modifier(InboxDialogs(list: list))
             .onChange(of: router.searchTick) { searching = true }
     }

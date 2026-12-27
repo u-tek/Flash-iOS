@@ -49,8 +49,8 @@ final class AppRouter {
     var incoming: IncomingFile?
     /// Attachments to put in a chat's message box when it opens.
     var attachmentsForChat: [UUID: [Attachment]] = [:]
-    /// Ask the Library tab to show a section (3 = Recordings).
-    var librarySection: Int?
+    /// What Files should be narrowed down to when it opens.
+    var librarySection: LibraryView.Kind?
     /// Screenshot mode's sample chat (UIDemo).
     var demoChat: UUID?
     /// Last time the user typed or sent in a chat (watchers wait for a quiet moment).
@@ -161,8 +161,6 @@ enum AppPage: Hashable {
     case tonight
     /// the model that writes like its owner
     case style
-    /// what the phone does by itself at set times
-    case routines
     /// Wikipedia and other books kept on the phone
     case offline
     /// the people you made up: all of them, one's chat, who they are, making or changing one, their portrait

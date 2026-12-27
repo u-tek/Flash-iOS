@@ -1,136 +1,227 @@
 /*
- * LibraryView.swift — everything the AI made: images (generated, plots,
- * screenshots), previewable pages/drawings from code blocks, the workspace
- * files, and your recordings with their transcripts and notes.
+ * LibraryView.swift — Files: everything that was made or kept, in one grid, newest first.
+ * The buttons over it narrow it down: pictures, pages, the workspace's files, recordings,
+ * and the books that answer without a connection. Tiles are FileTile; a folder opens in
+ * WorkspaceView.
  */
 
 import SwiftUI
+import QuickLook
 import HubKit
 
 struct LibraryView: View {
+    enum Kind: Int, CaseIterable, Identifiable {
+        case all, pictures, pages, files, recordings, library
+        var id: Int { rawValue }
+        var name: String {
+            switch self {
+            case .all: "All"
+            case .pictures: "Pictures"
+            case .pages: "Pages"
+            case .files: "Files"
+            case .recordings: "Recordings"
+            case .library: "Library"
+            }
+        }
+        var empty: String {
+            switch self {
+            case .all, .files: "No files yet"
+            case .pictures: "No pictures yet"
+            case .pages: "No pages yet"
+            case .recordings: "No recordings yet"
+            case .library: "No books yet"
+            }
+        }
+    }
+
     var onOpenChat: (UUID) -> Void
     /// shown on its own (its own stack), or opened over Home
     var standalone = true
     @Environment(ConversationStore.self) private var store
     @Environment(AppRouter.self) private var router
-    @State private var kind = 0
-    @State private var preview: ArtifactContent?
+    @State private var kind = Kind.all
+    @State private var made: [FileThing] = []
+    @State private var files: [FileThing] = []
+    @State private var recordings = RecordingStore.shared
+    @State private var library = OfflineLibrary.shared
+    @State private var shelf = SiteShelf.shared
+    @State private var downloader = KiwixDownloader.shared
+
     @State private var show: PictureShow?
+    @State private var preview: ArtifactContent?
+    @State private var look: URL?
+    @State private var openSite: Site?
+    @State private var reading: ReaderTarget?
+    @State private var recording = false
+    @State private var importing = false
+    @State private var naming = false
+    @State private var deletingPicture: Attachment?
+    @State private var deleting: FileThing?
     @Namespace private var space
-    @State private var deleting: Attachment?
 
-    private struct ImageItem: Identifiable { let id: UUID; let attachment: Attachment; let chat: UUID; let date: Date }
-    private struct CodeItem: Identifiable { let id = UUID(); let language: String; let code: String; let chat: UUID; let title: String; let date: Date }
+    /// When to look through the chats again: something new in one, or back from the viewer (it can delete).
+    private struct Stamp: Equatable { let chats: [[Int]]; let isLooking: Bool }
 
-    private var images: [ImageItem] {
-        store.conversations.flatMap { c in
-            c.messages.flatMap { m in
-                m.parts.compactMap { p -> ImageItem? in
-                    if case .generatedImage(let a) = p { return ImageItem(id: a.id, attachment: a, chat: c.id, date: m.createdAt) }
-                    return nil
-                }
-            }
-        }
-        .sorted { $0.date > $1.date }
-    }
-
-    private var pages: [CodeItem] {
-        store.conversations.flatMap { c in
-            c.messages.filter { $0.role == .assistant }.flatMap { m in
-                Markdown.parse(m.text).compactMap { b -> CodeItem? in
-                    if case .code(let lang, let code, true) = b, Markdown.isPreviewable(language: lang) {
-                        return CodeItem(language: lang, code: code, chat: c.id, title: c.title, date: m.createdAt)
-                    }
-                    return nil
-                }
-            }
-        }
-        .sorted { $0.date > $1.date }
+    private var things: [FileThing] {
+        let all = made + files + shelf.sites.map(FileThing.init(site:)) + recordings.items.map(FileThing.init(recording:)) + library.books.map(FileThing.init(book:))
+        return (kind == .all ? all : all.filter { $0.kind == kind }).sorted { $0.date > $1.date }
     }
 
     var body: some View {
+        let shown = things
         PageStack(own: standalone) {
-            Group {
-                if kind == 0 {
-                    let items = images
-                    if items.isEmpty {
-                        NothingYet("No pictures yet")
-                    } else {
-                        ScrollView {
-                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: Theme.Space.s)], spacing: Theme.Space.s) {
-                                ForEach(items) { it in
-                                    let shape = RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-                                    Button { show = PictureShow(items.map(\.attachment), first: it.id) } label: {
-                                        AttachmentThumb(attachment: it.attachment, side: 130)
-                                            .aspectRatio(1, contentMode: .fit)
-                                            .clipShape(shape).contentShape(shape)
-                                            .modifier(GrowsFrom(id: it.id, space: space, radius: Theme.Radius.card))
-                                    }
-                                    .buttonStyle(.press)
-                                    .accessibilityLabel(it.attachment.displayName)
-                                    .contextMenu {
-                                        ShareLink(item: AttachmentStore.url(it.attachment)) { Label("Share", systemImage: "square.and.arrow.up") }
-                                        Button("Save to Photos", systemImage: "square.and.arrow.down") { PictureFiles.saveToPhotos(it.attachment) }
-                                        Button("Open chat", systemImage: "bubble.left") { onOpenChat(it.chat) }
-                                        Button("Delete", systemImage: "trash", role: .destructive) { deleting = it.attachment }
-                                    }
-                                }
-                            }
-                            .padding(.horizontal, Theme.Space.page)
-                            .padding(.vertical, Theme.Space.m)
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.Space.l) {
+                    FilterRow(all: Kind.allCases, picked: $kind) { $0.name }
+                    LazyVGrid(columns: FileTile.columns, spacing: Theme.Space.m) {
+                        if kind == .library { more }
+                        ForEach(shown) { t in
+                            tile(t).transition(.scale(scale: 0.86).combined(with: .opacity))
                         }
                     }
-                } else if kind == 2 {
-                    WorkspaceView()
-                } else if kind == 3 {
-                    RecordingsView(onOpenChat: onOpenChat)
-                } else {
-                    let items = pages
-                    if items.isEmpty {
-                        NothingYet("No pages yet")
-                    } else {
-                        List(items) { it in
-                            Button { preview = ArtifactContent(title: it.title, language: it.language, code: it.code) } label: {
-                                VStack(alignment: .leading, spacing: Theme.Space.xs - 1) {
-                                    Text(it.title).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text)
-                                    Text("\(it.language.uppercased()), \(it.date.formatted(date: .abbreviated, time: .shortened))")
-                                        .font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
-                                }
-                                .padding(.vertical, Theme.Space.s)
-                                .contentShape(Rectangle())
-                            }
-                            .swipeActions { Button("Chat") { onOpenChat(it.chat) } }
-                            .pageRow()
-                        }
-                        .listStyle(.plain)
-                        .contentMargins(.horizontal, Theme.Space.page - Theme.Space.xl, for: .scrollContent)
+                    .padding(.horizontal, Theme.Space.page)
+                    if shown.isEmpty {
+                        NothingYet(kind.empty).padding(.top, Theme.Space.xxxl)
                     }
                 }
+                .padding(.bottom, Theme.Space.xxl)
+                .animation(Theme.Motion.pane, value: kind)
+                .animation(Theme.Motion.pane, value: shown.map(\.id))
             }
-            .safeAreaInset(edge: .top, spacing: 0) {
-                Picker("Kind", selection: $kind) { Text("Images").tag(0); Text("Pages").tag(1); Text("Files").tag(2); Text("Recordings").tag(3) }
-                    .pickerStyle(.segmented)
-                    .padding(.horizontal, Theme.Space.page)
-                    .padding(.bottom, Theme.Space.s)
-                    .readableWidth(520)
-            }
+            .softTop()
             .screenBackground()
             .navigationTitle("Files")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if !standalone {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button { router.push(.offline) } label: { Image(systemName: "books.vertical") }.accessibilityLabel("Offline library")
-                    }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button("Add files", systemImage: "doc.badge.plus") { importing = true }
+                        Button("New folder", systemImage: "folder.badge.plus") { naming = true }
+                        Button("New recording", systemImage: "record.circle") { recording = true }
+                        Button("Wikipedia and more", systemImage: "books.vertical") { router.push(.offline) }
+                    } label: { Image(systemName: "plus") }
+                    .accessibilityLabel("Add")
                 }
             }
-            .sheet(item: $preview) { ArtifactPreviewView(artifact: $0) }
+            .modifier(AddsFiles(dir: Workspace.root, importing: $importing, naming: $naming, done: list))
             .pictureViewer($show, from: space)
-            .deletesPicture($deleting) { store.deletePicture($0) }
+            .sheet(item: $preview) { ArtifactPreviewView(artifact: $0) }
+            .sheet(item: $reading) { ZimReaderView(start: $0.url) }
+            .fullScreenCover(item: $openSite) { s in SiteWindow(id: s.id) { openSite = nil } }
+            .fullScreenCover(isPresented: $recording) { MeetingRecorderView() }
+            .quickLookPreview($look, in: files.compactMap(\.file))
+            .deletesPicture($deletingPicture) { a in store.deletePicture(a); made.removeAll { $0.picture?.id == a.id } }
+            .modifier(DeletesFile(thing: $deleting, delete: delete))
+            .onAppear { list(); library.refresh() }
+            .refreshable { list(); library.refresh() }
+            .task(id: Stamp(chats: store.conversations.map { [$0.id.hashValue, $0.messages.count] }, isLooking: show != nil)) { await gather() }
             .onChange(of: router.librarySection, initial: true) { _, section in
                 if let section { kind = section; router.librarySection = nil }
             }
         }
+    }
+
+    // MARK: a tile, and what a tap and a hold on it do
+
+    @ViewBuilder private func tile(_ t: FileThing) -> some View {
+        switch t.what {
+        case .picture(let a, let chat):
+            Button { show = PictureShow(made.compactMap(\.picture), first: a.id) } label: {
+                FileTile(thing: t).modifier(GrowsFrom(id: a.id, space: space, radius: FileTile.radius))
+            }
+            .buttonStyle(.press)
+            .contextMenu {
+                ShareLink(item: AttachmentStore.url(a)) { Label("Share", systemImage: "square.and.arrow.up") }
+                Button("Save to Photos", systemImage: "square.and.arrow.down") { PictureFiles.saveToPhotos(a) }
+                Button("Open chat", systemImage: "bubble.left") { onOpenChat(chat) }
+                Button("Delete", systemImage: "trash", role: .destructive) { deletingPicture = a }
+            }
+        case .page(let language, let code, let chat):
+            Button { preview = ArtifactContent(title: t.title, language: language, code: code) } label: { FileTile(thing: t) }
+                .buttonStyle(.press)
+                .contextMenu { Button("Open chat", systemImage: "bubble.left") { onOpenChat(chat) } }
+        case .site(let s):
+            Button { openSite = s } label: { FileTile(thing: t) }
+                .buttonStyle(.press)
+                .contextMenu { Button("Open chat", systemImage: "bubble.left") { onOpenChat(s.chat) } }
+        case .file(let url):
+            Button { look = url } label: { FileTile(thing: t) }
+                .buttonStyle(.press)
+                .contextMenu {
+                    ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") }
+                    Button("Delete", systemImage: "trash", role: .destructive) { deleting = t }
+                }
+        case .folder(let url):
+            NavigationLink { WorkspaceView(dir: url) } label: { FileTile(thing: t) }
+                .buttonStyle(.press)
+                .contextMenu { Button("Delete", systemImage: "trash", role: .destructive) { deleting = t } }
+        case .recording(let r):
+            NavigationLink { RecordingDetailView(id: r.id, onOpenChat: onOpenChat) } label: { FileTile(thing: t, detail: doing(r)) }
+                .buttonStyle(.press)
+                .contextMenu {
+                    ShareLink(item: recordings.url(r)) { Label("Share", systemImage: "square.and.arrow.up") }
+                    Button("Delete", systemImage: "trash", role: .destructive) { deleting = t }
+                }
+        case .book(let b):
+            Button { reading = ReaderTarget(url: URL(string: "zim://\(b.id)/")!) } label: { FileTile(thing: t) }
+                .buttonStyle(.press)
+                .contextMenu {
+                    Toggle("Use for answers", isOn: Binding(get: { library.isEnabled(b) }, set: { library.setEnabled(b, $0) }))
+                    Button("Delete", systemImage: "trash", role: .destructive) { deleting = t }
+                }
+        }
+    }
+
+    /// Where books come from, with the download that's running.
+    private var more: some View {
+        Button { router.push(.offline) } label: {
+            FileTile(symbol: "arrow.down.circle", title: downloader.book?.title ?? "Get books",
+                     detail: downloader.book == nil ? "Wikipedia and more" : downloader.progress.formatted(.percent.precision(.fractionLength(0))))
+        }
+        .buttonStyle(.press)
+    }
+
+    private func doing(_ r: Recording) -> String? {
+        recordings.transcribing[r.id] != nil ? "Transcribing" : recordings.writing[r.id] != nil ? "Writing notes" : r.error == nil ? nil : "Not transcribed"
+    }
+
+    private func delete(_ t: FileThing) {
+        switch t.what {
+        case .file(let u), .folder(let u): try? FileManager.default.removeItem(at: u); list()
+        case .recording(let r): recordings.delete(r.id)
+        case .book(let b): library.delete(b)
+        case .picture, .page, .site: break
+        }
+    }
+
+    // MARK: finding them
+
+    private func list() { files = FileThing.inside(Workspace.root) }
+
+    /// The pictures and pages in your chats. Reading every reply takes a moment, so not on the main thread.
+    private func gather() async {
+        guard show == nil else { return }
+        let chats = store.conversations
+        let found = await Task.detached(priority: .userInitiated) {
+            chats.flatMap { c in
+                c.messages.flatMap { m -> [FileThing] in
+                    var out = m.parts.compactMap { p -> FileThing? in
+                        if case .generatedImage(let a) = p { return FileThing(picture: a, chat: c.id, at: m.createdAt) }
+                        return nil
+                    }
+                    if m.role == .assistant, m.text.contains("```") {
+                        for (n, b) in Markdown.parse(m.text).enumerated() {
+                            if case .code(let language, let code, true) = b, Markdown.isPreviewable(language: language) {
+                                out.append(FileThing(id: "\(m.id)-\(n)", page: code, language: language, title: c.title, chat: c.id, at: m.createdAt))
+                            }
+                        }
+                    }
+                    return out
+                }
+            }
+        }.value
+        guard !Task.isCancelled else { return }
+        made = found.sorted { $0.date > $1.date }
     }
 }
 

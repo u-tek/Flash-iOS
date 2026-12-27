@@ -175,7 +175,7 @@ struct ContentView: View {
         router.incoming = nil
         Task {
             _ = try? await FileImport.recording(file)
-            router.librarySection = 3
+            router.librarySection = .recordings
             router.open(.files)
         }
     }

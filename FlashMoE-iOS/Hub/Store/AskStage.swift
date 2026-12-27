@@ -97,6 +97,8 @@ final class AskStage {
     /// draws the box itself while `opening`
     @ObservationIgnored var boxFrame = CGRect.null
     @ObservationIgnored var goFrame = CGRect.null
+    /// what voice mode grows out of: the round button, "go" in this space
+    @ObservationIgnored var goSpace: Namespace.ID?
     var opening = false
 
     /// one per page that has the box; nil is Home
@@ -132,7 +134,7 @@ extension AppPage {
         switch self {
         case .chat, .answer, .create, .edit, .companion, .companionPortrait, .journal, .journalAsk: return !(isJournal && JournalLock.shared.isShut)
         case .journalBrief(_, let step): return step.asks
-        case .browser, .files, .settings, .setting, .comfy, .tonight, .style, .routines, .offline, .companions, .companionAbout, .companionSetup, .journalWrite, .journalEntry: return false
+        case .browser, .files, .settings, .setting, .comfy, .tonight, .style, .offline, .companions, .companionAbout, .companionSetup, .journalWrite, .journalEntry: return false
         }
     }
 }

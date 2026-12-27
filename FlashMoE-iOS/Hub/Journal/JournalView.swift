@@ -103,8 +103,7 @@ struct JournalSide: View {
             .background { Theme.Palette.background.ignoresSafeArea() }
         }
         .modifier(JournalDoor())
-        .frame(width: Theme.Size.sideList)
-        .overlay(alignment: .trailing) { Theme.Palette.hairline.frame(width: 1).ignoresSafeArea() }
+        .modifier(SidePane())
     }
 }
 

@@ -515,6 +515,8 @@ struct VoiceModeView: View {
         }
         .onAppear { store.opened(conversationId) }
         .onDisappear { session?.end(); store.closed(conversationId) }
+        // out of the round button, and back into it: dragged down it ends
+        .modifier(GrownFrom(id: "go", space: AskStage.shared.goSpace))
     }
 
     /// The voice on its way to the phone, until it can speak.

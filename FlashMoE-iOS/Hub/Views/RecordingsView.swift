@@ -1,52 +1,12 @@
 /*
- * RecordingsView.swift — Library → Recordings: record a meeting or lecture
- * (keeps going with the screen locked), read its transcript, jump to any
- * moment, have a model write notes, or ask about it in a chat.
+ * RecordingsView.swift — record a meeting or lecture (keeps going with the screen locked),
+ * read its transcript, jump to any moment, have a model write notes, or ask about it in a
+ * chat. They're listed in Files (LibraryView).
  */
 
 import SwiftUI
 import AVFoundation
 import HubKit
-
-struct RecordingsView: View {
-    var onOpenChat: (UUID) -> Void
-    @State private var recordings = RecordingStore.shared
-    @State private var recording = false
-
-    var body: some View {
-        List {
-            SettingsGroup {
-                Button { recording = true } label: { SettingsLabel("New recording", "record.circle") }
-            }
-            ForEach(recordings.items) { r in
-                NavigationLink { RecordingDetailView(id: r.id, onOpenChat: onOpenChat) } label: { RecordingRow(recording: r) }
-                    .swipeActions { Button("Delete", role: .destructive) { recordings.delete(r.id) } }
-            }
-        }
-        .fullScreenCover(isPresented: $recording) { MeetingRecorderView() }
-    }
-}
-
-private struct RecordingRow: View {
-    let recording: Recording
-    @State private var store = RecordingStore.shared
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.xxs) {
-            Text(recording.title).font(.headline).lineLimit(2)
-            HStack(spacing: Theme.Space.s) {
-                Text(recording.date.formatted(date: .abbreviated, time: .shortened))
-                Text(Transcriber.clock(recording.duration))
-                if store.transcribing[recording.id] != nil { Text("Transcribing…") }
-                else if store.writing[recording.id] != nil { Text("Writing notes…") }
-                else if recording.notes != nil { Image(systemName: "list.bullet.clipboard").accessibilityLabel("Has notes") }
-                if recording.error != nil { Image(systemName: "exclamationmark.triangle").foregroundStyle(Theme.Palette.danger) }
-            }
-            .font(Theme.Typography.meta).foregroundStyle(.secondary)
-        }
-        .padding(.vertical, Theme.Space.xxs)
-    }
-}
 
 // MARK: - Recording
 

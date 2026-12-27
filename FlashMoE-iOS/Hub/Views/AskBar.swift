@@ -32,6 +32,7 @@ struct AskBar: View {
     @State private var pours = 0
     @State private var stopped = false
     @State private var lastPage: AppPage?
+    @Namespace private var space
     @FocusState private var typing: Bool
     private let dictation = Dictation.shared
 
@@ -216,6 +217,7 @@ private struct AskBox: View {
                 else if queuesNow { stopButton.layoutValue(key: AskRow.Part.self, value: .side) }
                 else { micButton.layoutValue(key: AskRow.Part.self, value: .side) }
                 goButton
+                    .modifier(GrowsFrom(id: "go", space: space, radius: Theme.Size.iconButton / 2))
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { stage.goFrame = $0 }
                     .layoutValue(key: AskRow.Part.self, value: .go)
             }
@@ -226,7 +228,10 @@ private struct AskBox: View {
         .animation(Theme.Motion.pane, value: showsModes)
         .animation(Theme.Motion.quick, value: ask.mode)
         .animation(Theme.Motion.quick, value: dictation.isOn(ask))
-        .onAppear { if !ask.modes.contains(ask.mode) { ask.mode = ask.baseMode } }
+        .onAppear {
+            stage.goSpace = space
+            if !ask.modes.contains(ask.mode) { ask.mode = ask.baseMode }
+        }
         .onChange(of: ask.text) { _, t in
             router.lastInteraction = Date()
             ask.onTyping(t)

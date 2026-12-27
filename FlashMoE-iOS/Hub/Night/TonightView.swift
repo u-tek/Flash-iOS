@@ -15,6 +15,7 @@ struct TonightView: View {
     @State private var asking = false
     @State private var question = ""
     @State private var importing = false
+    @State private var routine: Routine?
     @State private var facts: [UUID: Fact] = [:]
 
     /// What a row says about its job. Reading a long PDF for this takes a moment, so it's
@@ -38,16 +39,9 @@ struct TonightView: View {
                         .pageRow(margin: Theme.Space.page)
                 }
             }
-            Button { HubServices.shared.router.push(.routines) } label: {
-                HStack {
-                    Label("Routines", systemImage: "alarm").foregroundStyle(Theme.Palette.text)
-                    Spacer(minLength: Theme.Space.m)
-                    if !RoutineStore.shared.routines.isEmpty { Text("\(RoutineStore.shared.routines.count)").foregroundStyle(Theme.Palette.textSecondary).monospacedDigit() }
-                    RowArrow()
-                }
-                .font(Theme.Typography.body).frame(minHeight: Theme.Size.iconButton).contentShape(Rectangle())
-            }
-            .pageRow(margin: Theme.Space.page)
+            Heading(title: "Routines").padding(.top, Theme.Space.xl)
+                .listRowSeparator(.hidden, edges: .top).pageRow(margin: Theme.Space.page)
+            RoutineRows(editing: $routine)
         }
         .listStyle(.plain)
         .softTop()
@@ -78,6 +72,7 @@ struct TonightView: View {
             for u in urls { if let a = AttachmentStore.importFile(at: u) { tonight.add(.read(a)) } }
         }
         .fullScreenCover(isPresented: $bedside) { BedsideView() }
+        .sheet(item: $routine) { r in RoutineEditor(routine: r, isNew: RoutineStore.shared.routine(r.id) == nil) }
         .task(id: tonight.jobs.map(\.id)) { await work(out: tonight.jobs) }
     }
 
