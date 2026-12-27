@@ -93,15 +93,13 @@ struct ModelRow: View {
     }
 
     private func square(_ c: Coming?) -> some View {
-        Group {
+        LandingTile(lands: Moment.shared.model == item.id) { Group {
             if let c, c.isHeld { Image(systemName: "arrow.down").font(.system(size: 16, weight: .semibold)) }
             else if let c { Text("\(min(99, Int(c.share * 100)))").font(Theme.Typography.line.weight(.semibold)).monospacedDigit().contentTransition(.numericText()) }
             else if item.id == "apple" { Image(systemName: "apple.logo").font(.system(size: 17, weight: .medium)) }
             else { Text(String(name.prefix(1)).uppercased()).font(Theme.Typography.rowTitle.weight(.semibold)) }
         }
-        .foregroundStyle(Theme.Palette.text)
-        .frame(width: Theme.Size.tile, height: Theme.Size.tile)
-        .background(Theme.Palette.surfaceStrong, in: RoundedRectangle(cornerRadius: Theme.Radius.tileSmall, style: .continuous))
+        .foregroundStyle(Theme.Palette.text) }
         .overlay { if let c { StateRing(progress: c.status == nil ? 0 : c.share, color: c.status == .failed ? Theme.Palette.danger : Theme.Palette.working) } }
         .animation(Theme.Motion.quick, value: c?.isHeld)
     }

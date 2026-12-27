@@ -11,12 +11,13 @@ import HubKit
 struct LeadText: View {
     let source: String
     var fading = false
+    var part: Double?
     @ScaledMetric(relativeTo: .title) private var large = Theme.Size.lead
     @ScaledMetric(relativeTo: .title) private var long = Theme.Size.leadLong
 
     var body: some View {
         let size = AnswerShape.plain(source).count > 64 ? long : large
-        InlineText(source: source.replacingOccurrences(of: "**", with: ""), fading: fading)
+        InlineText(source: source.replacingOccurrences(of: "**", with: ""), fading: fading, part: part)
             .font(.system(size: size, weight: .semibold))
             .tracking(-size * 0.025)
             .foregroundStyle(Theme.Palette.text)

@@ -560,6 +560,7 @@ final class ChatRunner {
                 let done = try await ResearchCenter.shared.finish(run, provider: resolved.provider, onPhone: onPhone)
                 var m = Message(role: .assistant, parts: [.text(done.job.markdown)], modelLabel: resolved.label)
                 m.research = done.id
+                Moment.shared.finished(m.id)
                 self.store.update(chat) { $0.messages.append(m) }
                 TitleMaker.titleIfNeeded(chat, store: self.store, provider: resolved.provider, model: run.model.model)
                 note = done.job.answer

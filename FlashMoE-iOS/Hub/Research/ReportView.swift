@@ -38,8 +38,60 @@ struct ReportText: View {
     @State private var desk = QuoteDesk()
     @State private var expanded = false
     @State private var watching = false
+    /// It has just been written: its parts come one after the other.
+    @State private var comes: Bool
+    @State private var isThere: Bool
+    /// where the sources are, for the marks to run into
+    @State private var sites: CGRect?
+
+    init(id: UUID, run: ResearchRun, onCite: @escaping (SourceStop) -> Void = { _ in }) {
+        self.id = id; self.run = run; self.onCite = onCite
+        let new = Moment.shared.report == id
+        _comes = State(initialValue: new)
+        _isThere = State(initialValue: !new)
+    }
+
+    private struct Rises: ViewModifier {
+        let isThere: Bool
+        let after: Double
+        func body(content: Content) -> some View {
+            content.opacity(isThere ? 1 : 0).offset(y: isThere ? 0 : 22).animation(Theme.Motion.page.delay(after), value: isThere)
+        }
+    }
+
+    /// The first few places it read.
+    private var places: [String] {
+        guard run.job.kind == .web else { return [] }
+        var seen = Set<String>()
+        return Array(run.job.sources.map(\.site).filter { !$0.isEmpty && seen.insert($0).inserted }.prefix(5))
+    }
+    private static let face: CGFloat = 22, step: CGFloat = 16
+
+    /// How long the short answer takes to come in.
+    private static func time(_ s: String) -> Double { min(1.2, 0.3 + Double(s.count) * 0.006) }
+
+    private func marks(_ n: Int, _ s: CGRect) -> some View {
+        let read = run.job.pages.filter(\.opened).count
+        let first = s.minX + Self.face / 2
+        let points: [CGPoint] = (0..<n).map { i in CGPoint(x: first + CGFloat(i) * Self.step, y: s.midY) }
+        return MarksRun(marks: Moments.marks(pages: read, sources: n), sources: points)
+    }
+
+    private func faces(_ all: [String]) -> some View {
+        HStack(spacing: Self.step - Self.face) {
+            ForEach(Array(all.enumerated()), id: \.element) { i, s in
+                Favicon(domain: s).padding(2).frame(width: Self.face, height: Self.face).background(Theme.Palette.background, in: Circle())
+                    .zIndex(Double(-i))
+                    .scaleEffect(isThere ? 1 : 0.4).opacity(isThere ? 1 : 0)
+                    .animation(Theme.Motion.pop.delay(0.26 + Double(i) * 0.08), value: isThere)
+            }
+        }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("report")) } action: { sites = $0 }
+        .accessibilityHidden(true)
+    }
 
     var body: some View {
+        let places = places
         let report = Report(run.job)
         let parts = AnswerShape.headline(report.answer, asked: run.job.question)
         let known = Set(report.claims.indices.map { $0 + 1 })
@@ -51,19 +103,32 @@ struct ReportText: View {
         VStack(alignment: .leading, spacing: Theme.Space.l) {
             if !lead.text.isEmpty {
                 VStack(alignment: .leading, spacing: Theme.Space.m) {
-                    LeadText(source: lead.text, fading: false)
+                    LeadText(source: lead.text, part: comes ? (isThere ? 1 : 0) : nil)
+                        .animation(.linear(duration: Self.time(lead.text)).delay(0.42), value: isThere)
                     QuoteSlot(text: [lead.text])
                 }
             }
-            Text(report.counts).font(Theme.Typography.aside).monospacedDigit().foregroundStyle(Theme.Palette.textSecondary)
-            if !rest.text.isEmpty { MarkdownView(text: rest.text).equatable() }
+            HStack(spacing: Theme.Space.m) {
+                if !places.isEmpty { faces(places) }
+                Text(report.counts).font(Theme.Typography.aside).monospacedDigit().foregroundStyle(Theme.Palette.textSecondary)
+                    .modifier(Rises(isThere: isThere, after: 0.5))
+            }
+            if !rest.text.isEmpty { MarkdownView(text: rest.text).equatable().modifier(Rises(isThere: isThere, after: 0.9)) }
             if short {
-                MoreButton { withAnimation(Theme.Motion.page) { expanded = true } }
+                MoreButton { withAnimation(Theme.Motion.page) { expanded = true } }.modifier(Rises(isThere: isThere, after: 0.96))
             } else {
-                end(report)
+                end(report).modifier(Rises(isThere: isThere, after: 0.96))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .coordinateSpace(.named("report"))
+        .overlay(alignment: .topLeading) { if comes, let s = sites { marks(places.count, s) } }
+        .task {
+            guard comes else { return }
+            isThere = true
+            try? await Task.sleep(for: .seconds(2.6))
+            comes = false
+        }
         .environment(\.quoteDesk, desk)
         .environment(\.openCite, desk.open)
         .environment(\.openURL, OpenURLAction { url in

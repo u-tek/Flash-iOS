@@ -1,7 +1,7 @@
 /*
  * StartView.swift — the first launch. Light gets in at the bottom edge (through the fold on
  * the unfolded Duo), fills the screen and settles; then a colour, a model and your things.
- * At the end the white button becomes the ask box's round button on Home, which has been
+ * At the end the white button becomes the ask box itself, on Home, which has been
  * under this all along. Shown over the root by FirstLaunch.
  *
  * The places and sizes are in `Plan`, the opening's timing in `play()`.
@@ -36,7 +36,6 @@ struct StartView: View {
     @State private var buttonIn = false
     // the end
     @State private var veil = 1.0
-    @State private var boxOut = false
     // the model
     @State private var picked: String?
     @State private var busy = false
@@ -59,7 +58,6 @@ struct StartView: View {
                 pane(.colour, p, "Pick a", "colour.") { GlowSwatches(big: wide) }
                 pane(.model, p, "Pick a", "model.") { models }
                 pane(.bring, p, "Bring your", "things.") { things }
-                box(p)
                 mainButton(p)
                 backButton(p)
             }
@@ -198,7 +196,7 @@ struct StartView: View {
         }
     }
 
-    /// The button flies to the ask box's round one, the box opens out of it, and this goes.
+    /// The button becomes the ask box, Home's parts come up around it, and this goes.
     private func leave() {
         start.seen()
         guard !reduceMotion else {
@@ -207,8 +205,7 @@ struct StartView: View {
         }
         stage.opening = true
         start.phase = .leaving
-        withAnimation(Self.flight) { step = .home }
-        withAnimation(Self.flight.delay(0.08)) { boxOut = true }
+        withAnimation(.spring(response: 0.62, dampingFraction: 0.8)) { step = .home }
         withAnimation(.easeInOut(duration: 0.5).delay(0.08)) { veil = 0 }
         Task {
             try? await Task.sleep(for: .seconds(0.55))
@@ -217,8 +214,6 @@ struct StartView: View {
             withAnimation(.easeOut(duration: 0.15)) { start.phase = .done }
         }
     }
-
-    private static let flight = Animation.timingCurve(0.32, 0.72, 0, 1, duration: 0.62)
 
     // MARK: - pieces
 
@@ -260,40 +255,28 @@ struct StartView: View {
 
     private func mainButton(_ p: Plan) -> some View {
         let home = step == .home
-        let r = home ? p.local(stage.goFrame) ?? p.button : p.button
+        let r = home ? p.local(stage.boxFrame) ?? p.button : p.button
+        let shape = RoundedRectangle(cornerRadius: home ? Theme.Radius.askBox : r.height / 2, style: .continuous)
         return Button(action: next) {
             ZStack {
                 Text(label).font(.body.weight(.semibold)).monospacedDigit().lineLimit(1).fixedSize()
                     .contentTransition(.opacity)
                     .opacity(home || busy ? 0 : 1)
                 if busy { ProgressView().tint(Theme.Palette.onProminent) }
-                Image(systemName: "waveform").font(.system(size: 19, weight: .semibold)).opacity(home ? 1 : 0)
             }
             .foregroundStyle(Theme.Palette.onProminent)
             .frame(width: r.width, height: r.height)
-            .background(Theme.Palette.prominent, in: Capsule())
-            .clipShape(Capsule())
-            .contentShape(Capsule())
+            .background(home ? Theme.Palette.surfaceStrong : Theme.Palette.prominent, in: shape)
+            .clipShape(shape)
+            .contentShape(shape)
         }
         .buttonStyle(.press)
         .position(x: r.midX, y: r.midY)
         .offset(y: buttonIn ? 0 : 14)
-        .opacity(buttonIn ? 1 : 0)
+        .opacity(buttonIn && !(home && !stage.opening) ? 1 : 0)   // the real box has taken over
         .allowsHitTesting(buttonIn && !busy && !home)
         .accessibilityLabel(busy ? "Getting the model" : label)
         .accessibilityHidden(!buttonIn || home)
-    }
-
-    /// Home's ask box, opening out of the button until the real one takes over.
-    private func box(_ p: Plan) -> some View {
-        let r = p.local(boxOut ? stage.boxFrame : stage.goFrame) ?? p.button
-        return RoundedRectangle(cornerRadius: Theme.Radius.askBox, style: .continuous)
-            .fill(Theme.Palette.surfaceStrong)
-            .frame(width: r.width, height: r.height)
-            .position(x: r.midX, y: r.midY)
-            .opacity(step == .home && stage.opening ? 1 : 0)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
     }
 
     private func backButton(_ p: Plan) -> some View {

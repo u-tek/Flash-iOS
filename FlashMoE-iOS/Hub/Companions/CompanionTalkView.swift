@@ -27,6 +27,8 @@ struct CompanionTalkView: View {
     @State private var flight = CompanionFlight.shared
     /// What a photo that's being asked for should be.
     @State private var wish = Wish()
+    /// Goes up when their first picture has been laid down: the portrait nods.
+    @State private var nods = 0
     /// What was there when the page opened stands still; only what comes after grows in.
     @State private var settled = false
 
@@ -62,7 +64,7 @@ struct CompanionTalkView: View {
                     TypingDots().padding(.top, Theme.Space.s).transition(.scale(scale: 0.7, anchor: .bottomLeading).combined(with: .opacity))
                 }
                 if pictures.photo(of: id) != nil || PCLink.shared.awaitsPhoto(of: id) {
-                    ComingPhoto(job: pictures.photo(of: id)).padding(.top, Theme.Space.s).transition(.scale(scale: 0.8, anchor: .bottomLeading).combined(with: .opacity))
+                    ComingPhoto(job: pictures.photo(of: id)).modifier(Print(isOn: theirs.isEmpty && Moment.isFirstPicture(of: id, sent: 0))).padding(.top, Theme.Space.s).transition(.scale(scale: 0.8, anchor: .bottomLeading).combined(with: .opacity))
                 }
                 if let p = pictures.problems[id] { ErrorNotice(text: p).padding(.top, Theme.Space.m) }
             }
@@ -127,6 +129,7 @@ struct CompanionTalkView: View {
                     CompanionFace(companion: companion, side: 40).frame(width: 40, height: 40).clipShape(Circle())
                         .scaleEffect(flight.going == id ? 1.25 : 1).opacity(flight.going == id ? 0 : 1)
                         .animation(Theme.Motion.pop, value: flight.going)
+                        .modifier(Nods(times: nods))
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { flight.to = $0 }
                     VStack(alignment: .leading, spacing: 0) {
                         HStack(spacing: Theme.Space.s) {
@@ -172,6 +175,7 @@ struct CompanionTalkView: View {
                 }
                 .buttonStyle(.press)
                 .accessibilityLabel(a.displayName)
+                .modifier(Print(isOn: !l.mine && isFirst(a), settles: true) { Moment.showed(id); nods += 1 })
             case .voice(let a): VoiceNote(attachment: a)
             case .file(let a): AttachmentChip(attachment: a)
             case .error(let e):
@@ -182,6 +186,14 @@ struct CompanionTalkView: View {
         .frame(maxWidth: .infinity, alignment: l.mine ? .trailing : .leading)
         .padding(.top, l.turns ? Theme.Space.xl : Theme.Space.s)
         .transition(.scale(scale: 0.7, anchor: l.mine ? .bottomTrailing : .bottomLeading).combined(with: .opacity))
+    }
+
+    /// The pictures they sent.
+    private var theirs: [Attachment] { (conversation?.messages ?? []).filter { $0.role == .assistant }.flatMap(\.attachments).filter { $0.kind == .image } }
+
+    private func isFirst(_ a: Attachment) -> Bool {
+        let all = theirs
+        return all.first?.id == a.id && Moment.isFirstPicture(of: id, sent: all.count - 1)
     }
 
     private var photos: [Attachment] { (conversation?.messages ?? []).flatMap(\.attachments).filter { $0.kind == .image } }
@@ -336,6 +348,21 @@ private struct TypingDots: View {
         .padding(.horizontal, Theme.Space.xl).frame(height: 42)
         .background(Theme.Palette.surfaceStrong, in: Capsule())
         .accessibilityLabel("Typing")
+    }
+}
+
+/// The portrait at the top, when their first picture has come.
+private struct Nods: ViewModifier {
+    let times: Int
+    private struct Look { var scale: CGFloat = 1 }
+
+    func body(content: Content) -> some View {
+        content.keyframeAnimator(initialValue: Look(), trigger: times) { v, l in v.scaleEffect(l.scale) } keyframes: { _ in
+            KeyframeTrack(\.scale) {
+                CubicKeyframe(1.3, duration: 0.2)
+                SpringKeyframe(1, duration: 0.36, spring: Spring(response: 0.36, dampingRatio: 0.6))
+            }
+        }
     }
 }
 

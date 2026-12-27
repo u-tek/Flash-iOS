@@ -1,4 +1,4 @@
-One sheet for everything you add, a console, and routines in a sentence
+One sheet for everything you add, a console, routines in a sentence, and five small moments
 
 Adding things
 • Paste a key and it finds out whose it is. Paste an address and it finds the models
@@ -18,5 +18,13 @@ Routines
 
 Settings
 • Accounts and computers open in place
+
+Moments, each shown once
+• A model that finishes downloading lands in its square on the Models page
+• Research shows a mark for each page as it's read. When it's done, the marks run into the sources and the answer comes in
+• A companion's first picture is laid down like a print
+• In the journal, the days in a row answer when today's square fills in
+• The first launch: the button turns into the ask box
+• None of them play in Low Power Mode, on a hot phone or with Reduce Motion
 
 Not tried on a phone yet: all of the above.

@@ -213,6 +213,7 @@ struct HubChatView: View {
                 if m.role == .user, isLast, isActive {
                     LiveStatusLine(fallback: fallbackStatus, fallbackColor: light.glow(rest: Theme.Glows.thinking).a,
                                    usesModel: ResearchCenter.shared.status == nil)
+                    if let r = ResearchCenter.shared.run, r.chat == conversationId, let pages = PageMarks(r.job) { PagesLine(pages: pages).padding(.top, Theme.Space.m) }
                 }
             }
         }

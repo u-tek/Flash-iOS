@@ -59,14 +59,16 @@ struct Settled<Key: Equatable & Sendable, Content: View>: View, Equatable {
 struct InlineText: View, Equatable {
     let source: String
     var fading = false
+    /// 0...1: how much of it has come, when it comes in letter by letter
+    var part: Double?
     @Environment(\.openCite) private var openCite
 
-    nonisolated static func == (a: InlineText, b: InlineText) -> Bool { a.source == b.source && a.fading == b.fading }
+    nonisolated static func == (a: InlineText, b: InlineText) -> Bool { a.source == b.source && a.fading == b.fading && a.part == b.part }
 
     var body: some View {
         let (text, marked) = InlineMarkdown.text(source, open: openCite)
-        if marked || fading {
-            text.textRenderer(InlineRenderer(tail: fading ? 22 : 0))
+        if marked || fading || part != nil {
+            text.textRenderer(InlineRenderer(tail: fading ? 22 : 0, part: part ?? 1))
         } else {
             text
         }
@@ -81,10 +83,13 @@ private struct DoubtAttribute: TextAttribute {}
 private struct InlineRenderer: TextRenderer {
     /// how many of the last letters are still on their way
     var tail: Int
+    var part = 1.0
+    var animatableData: Double { get { part } set { part = newValue } }
 
     func draw(layout: Text.Layout, in ctx: inout GraphicsContext) {
         var left = 0
-        if tail > 0 { for line in layout { for run in line { left += run.count } } }
+        if tail > 0 || part < 1 { for line in layout { for run in line { left += run.count } } }
+        if part < 1 { return come(layout, left, &ctx) }
         for line in layout {
             for run in line {
                 if let cite = run[CiteAttribute.self] {
@@ -112,6 +117,24 @@ private struct InlineRenderer: TextRenderer {
                 } else {
                     ctx.draw(run)
                     left -= run.count
+                }
+            }
+        }
+    }
+
+    /// One letter after the other. The chips behind numbers come with the end.
+    private func come(_ layout: Text.Layout, _ all: Int, _ ctx: inout GraphicsContext) {
+        var i = 0
+        for line in layout {
+            for run in line {
+                for glyph in run {
+                    let there = Moments.letter(i, of: all, part: part)
+                    i += 1
+                    guard there > 0 else { continue }
+                    var c = ctx
+                    c.opacity = there
+                    c.translateBy(x: 0, y: (1 - there) * (1 - there) * 7)
+                    c.draw(glyph)
                 }
             }
         }

@@ -128,11 +128,12 @@ struct JournalFigure: View {
 /// read a day. `topic`: only the days about that stay bright.
 struct JournalCalendar: View {
     var topic: String? = nil
-    /// right after writing: today's square fills in once it's on the screen
-    var fills = false
     @State private var store = JournalStore.shared
     @State private var width: CGFloat = 340
     @State private var picked: Date?
+    /// Today's square has just filled in: the days before it answer, back to the last gap.
+    @State private var inARow: [Date] = []
+    @State private var answers = 0
 
     private struct Month: Identifiable {
         let column: Int, name: String
@@ -176,14 +177,25 @@ struct JournalCalendar: View {
             .frame(maxWidth: .infinity).frame(height: step * 7 - Self.gap)
             .overlay(alignment: .topLeading) {
                 let row = c.dateComponents([.day], from: week, to: today).day ?? 0
-                WhenSeen(value: store.days[today] ?? 0, from: fills ? 0 : nil) { words in
+                WhenSeen(value: store.days[today] ?? 0) { words in
                     RoundedRectangle(cornerRadius: 4, style: .continuous)
                         .fill(Theme.Palette.text.opacity(words > 0 ? Self.strength(words, about?.contains(today) ?? true) : 0))
                         .overlay { if picked == today { RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Theme.Palette.text, lineWidth: 1.5) } }
                         .frame(width: side, height: side)
                         .scaleEffect(words > 0 ? 1 : 0.2)
+                        .onChange(of: words > 0) { _, on in if on { answer(today) } }
                 }
                 .offset(x: CGFloat(weeks - 1) * step, y: CGFloat(row) * step)
+                .allowsHitTesting(false)
+            }
+            .overlay(alignment: .topLeading) {
+                ZStack(alignment: .topLeading) {
+                    ForEach(Array(inARow.enumerated()), id: \.element) { i, day in
+                        let n = c.dateComponents([.day], from: first, to: day).day ?? 0
+                        if n >= 0 { DayAnswers(after: 0.26 + Double(i) * 0.038, side: side).offset(x: CGFloat(n / 7) * step, y: CGFloat(n % 7) * step) }
+                    }
+                }
+                .id(answers)
                 .allowsHitTesting(false)
             }
             .contentShape(Rectangle())
@@ -206,6 +218,43 @@ struct JournalCalendar: View {
             .padding(.top, Theme.Space.xs)
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+    }
+
+    private func answer(_ today: Date) {
+        let all = Moments.run(Set(store.days.keys), today: today)
+        guard all.count > 1, Moment.mayPlay else { return }
+        answers += 1
+        inARow = all
+        Task {
+            try? await Task.sleep(for: .seconds(1.4))
+            inARow = []
+        }
+    }
+
+    /// One of them: it swells and goes back.
+    private struct DayAnswers: View {
+        let after: Double
+        let side: CGFloat
+        @State private var plays = 0
+        private struct Look { var scale: CGFloat = 1, there = 0.0 }
+
+        var body: some View {
+            RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Theme.Palette.text)
+                .frame(width: side, height: side)
+                .keyframeAnimator(initialValue: Look(), trigger: plays) { v, l in v.scaleEffect(l.scale).opacity(l.there) } keyframes: { _ in
+                    KeyframeTrack(\.scale) {
+                        LinearKeyframe(1, duration: after)
+                        CubicKeyframe(1.42, duration: 0.154)
+                        SpringKeyframe(1, duration: 0.286, spring: Spring(response: 0.3, dampingRatio: 0.74))
+                    }
+                    KeyframeTrack(\.there) {
+                        LinearKeyframe(0, duration: after)
+                        LinearKeyframe(1, duration: 0.12)
+                        LinearKeyframe(0, duration: 0.32)
+                    }
+                }
+                .onAppear { plays += 1 }
+        }
     }
 
     /// How bright a day's square is.

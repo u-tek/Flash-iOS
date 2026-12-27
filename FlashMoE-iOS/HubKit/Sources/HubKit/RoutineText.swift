@@ -90,7 +90,8 @@ public struct RoutineText: Equatable, Sendable {
         if var n = h, n < 24, m < 60 {
             if !isExact, n < 12, n > 0 {
                 switch part {
-                case .evening, .afternoon, .noon where n < 6: n += 12
+                case .evening, .afternoon: n += 12
+                case .noon where n < 6: n += 12
                 case .night where n >= 6: n += 12
                 default: break
                 }

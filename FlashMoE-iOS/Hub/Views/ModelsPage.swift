@@ -78,6 +78,14 @@ struct ModelsPage: View {
         return f
     }
 
+    /// A download is done: it's in the list as a model of the phone's, and its square shows it.
+    private func land(_ id: String) async {
+        await providers.refreshLocalModels()
+        shelf.refresh(providers)
+        let name = ModelCatalog.all.first { $0.id == id }.map(ModelArrival.localName)
+        Moment.shared.landed(providers.localModels.first { $0.key == id || $0.name == name }?.key ?? id)
+    }
+
     private var picks: Bool { selection != nil }
     private var words: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -120,7 +128,9 @@ struct ModelsPage: View {
         .onChange(of: Key(here: providers.localModels.map(\.key), active: downloads.activeDownload?.catalogId, status: downloads.activeDownload?.status,
                           queue: downloads.queue.map(\.id))) { was, now in
             shelf.refresh(providers)
-            if now.status == .complete, was.status != .complete { Task { await providers.refreshLocalModels() } }
+            if let id = now.active, Moments.hasLanded(was: was.active == id && was.status != nil && was.status != .complete, isDone: now.status == .complete) {
+                Task { await land(id) }
+            }
         }
         .onChange(of: desk.target, initial: true) { lead(to: desk.target) }
         .onDisappear {
@@ -353,16 +363,24 @@ private struct StorageLine: View {
         VStack(spacing: Theme.Space.m) {
             GeometryReader { g in
                 let width = g.size.width
+                let landed = parts.firstIndex { $0.id == Moment.shared.model }
                 HStack(spacing: 2) {
                     ForEach(Array(parts.enumerated()), id: \.element.id) { i, m in
-                        Rectangle().fill(Theme.Palette.text.opacity([1, 0.62, 0.42, 0.3][min(i, 3)])).frame(width: max(2, width * CGFloat(Double(m.bytes) / all)))
+                        Rectangle().fill(Theme.Palette.text.opacity([1, 0.62, 0.42, 0.3][min(i, 3)])).frame(width: part(m.bytes, all, width))
                     }
-                    if coming > 0 { Rectangle().fill(Theme.Palette.working).frame(width: max(2, width * CGFloat(Double(coming) / all))) }
+                    if coming > 0 { Rectangle().fill(Theme.Palette.working).frame(width: part(coming, all, width)) }
                     Rectangle().fill(Theme.Palette.surfaceStrong)
+                }
+                .clipShape(Capsule())
+                .overlay(alignment: .leading) {
+                    if let landed {
+                        let before = parts[..<landed].reduce(CGFloat(0)) { $0 + part($1.bytes, all, width) + 2 }
+                        LandedPart().frame(width: part(parts[landed].bytes, all, width)).offset(x: before)
+                            .transition(.opacity)
+                    }
                 }
             }
             .frame(height: 8)
-            .clipShape(Capsule())
             HStack {
                 Text(Bytes.text(used)).fontWeight(.semibold).foregroundStyle(Theme.Palette.text)
                 Spacer(minLength: Theme.Space.m)
@@ -373,6 +391,8 @@ private struct StorageLine: View {
         .padding(.horizontal, RowSpace.side).padding(.vertical, Theme.Space.l)
         .accessibilityElement(children: .combine)
     }
+
+    private func part(_ bytes: UInt64, _ all: Double, _ width: CGFloat) -> CGFloat { max(2, width * CGFloat(Double(bytes) / all)) }
 }
 
 /// What's coming down now, wherever work is listed: over the chats and on Home.
