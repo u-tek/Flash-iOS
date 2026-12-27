@@ -32,7 +32,7 @@ struct HomeView: View {
     @State private var showAll = false
     @State private var pickingPhotos = false
     @State private var photos: [PhotosPickerItem] = []
-    @State private var importing = false
+    @State private var adding: AddKind?
     @State private var research: [WhereItGoes.Choice] = []
     @AppStorage("home.research") private var researchPlace = ResearchPlace.tonight.rawValue
     @State private var voiceChat: IdentifiedUUID?
@@ -107,7 +107,7 @@ struct HomeView: View {
         }) { choices }
         .photosPicker(isPresented: $pickingPhotos, selection: $photos, maxSelectionCount: 6, matching: .images)
         .onChange(of: photos) { _, new in addPhotos(new) }
-        .sheet(isPresented: $importing) { SettingsSheet { ImportChatsView() } }
+        .adds($adding)
         .fullScreenCover(item: $voiceChat) { VoiceModeView(conversationId: $0.id) }
         .onChange(of: router.newChatTick) {
             ask.text = ""; ask.attachments = []; ask.mode = .search
@@ -272,7 +272,7 @@ struct HomeView: View {
         case .askPhoto: pickingPhotos = true
         case .makePicture: router.push(.create)
         case .companion: router.path = [.companions, .companionSetup(CompanionStore.shared.draft())]
-        case .importChats: importing = true
+        case .importChats: adding = .chats
         }
     }
 

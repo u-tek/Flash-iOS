@@ -1,60 +1,10 @@
 /*
- * ShortcutsSettingsView.swift — Settings → Shortcuts: which of the user's Shortcuts
- * the AI may run (run_shortcut), what each one does, and a test button.
+ * ShortcutEditor.swift — one of the user's Shortcuts the AI may run (run_shortcut): its name,
+ * what it does, and a test. They're added in AddSheet.swift.
  */
 
 import SwiftUI
 import HubKit
-
-struct ShortcutsSettingsView: View {
-    @State private var list: [UserShortcut] = UserShortcuts.all
-    @State private var askFirst = UserShortcuts.askFirst
-    @State private var allowAny = UserShortcuts.allowAny
-    @State private var editing: UserShortcut?
-    @State private var adding = false
-
-    var body: some View {
-        Form {
-            SettingsGroup(title: "Shortcuts the AI can run") {
-                ForEach(list) { s in
-                    Button { editing = s } label: {
-                        VStack(alignment: .leading, spacing: Theme.Space.xxs) {
-                            Text(s.name).foregroundStyle(Theme.Palette.text)
-                            if !s.about.isEmpty {
-                                Text(s.about).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary).lineLimit(2)
-                            }
-                        }
-                    }
-                }
-                .onDelete { idx in list.remove(atOffsets: idx); UserShortcuts.all = list }
-                Button { adding = true } label: { Label("Add a shortcut", systemImage: "plus") }
-            }
-
-            SettingsGroup {
-                Toggle("Ask before each run", isOn: $askFirst)
-                    .onChange(of: askFirst) { UserDefaults.standard.set(askFirst, forKey: UserShortcuts.askKey) }
-                Toggle("Allow any shortcut by name", isOn: $allowAny)
-                    .onChange(of: allowAny) { UserDefaults.standard.set(allowAny, forKey: UserShortcuts.anyKey) }
-            }
-
-        }
-        .settingsPage()
-        .navigationTitle("Shortcuts")
-        .onAppear { list = UserShortcuts.all }
-        .sheet(item: $editing) { s in
-            ShortcutEditor(shortcut: s) { updated in
-                if let i = list.firstIndex(where: { $0.id == updated.id }) { list[i] = updated }
-                UserShortcuts.all = list
-            }
-        }
-        .sheet(isPresented: $adding) {
-            ShortcutEditor(shortcut: UserShortcut(name: "")) { added in
-                list.append(added)
-                UserShortcuts.all = list
-            }
-        }
-    }
-}
 
 struct ShortcutEditor: View {
     @Environment(\.dismiss) private var dismiss

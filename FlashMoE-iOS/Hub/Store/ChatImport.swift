@@ -15,13 +15,19 @@ import Foundation
 import HubKit
 
 enum ChatImport {
-    struct Outcome { var source: String; var added: Int; var skipped: Int }
+    struct Outcome {
+        var source: String
+        var skipped = 0
+        /// what came in: how it's remembered, and which chat it is
+        var chats: [(key: String, id: UUID)] = []
+        var added: Int { chats.count }
+    }
 
     private static let seenKey = "hub.importedChats"
 
-    /// Imports into the store; chats imported before are skipped.
+    /// Imports into the store; chats imported before are skipped. Cancelled, it keeps those that are in.
     @MainActor
-    static func run(_ url: URL, into store: ConversationStore) async throws -> Outcome {
+    static func run(_ url: URL, into store: ConversationStore, progress: ((_ done: Int, _ of: Int) -> Void)? = nil) async throws -> Outcome {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let (source, chats) = try await Task.detached(priority: .userInitiated) { () -> (String, [(String, Conversation)]) in
@@ -29,16 +35,32 @@ enum ChatImport {
             return try ChatImport.parse(data)
         }.value
         var seen = Set(UserDefaults.standard.stringArray(forKey: seenKey) ?? [])
-        var added = 0, skipped = 0
-        for (key, c) in chats {
-            if seen.contains(key) { skipped += 1; continue }
-            store.add(c)
+        var out = Outcome(source: source)
+        for (i, (key, c)) in chats.enumerated() {
+            // a few at a time, so the screen keeps up
+            if i % 12 == 0 {
+                progress?(i, chats.count)
+                await Task.yield()
+                if progress != nil { try? await Task.sleep(for: .milliseconds(8)) }
+                if Task.isCancelled { break }
+            }
+            if seen.contains(key) { out.skipped += 1; continue }
+            out.chats.append((key, store.add(c)))
             seen.insert(key)
-            added += 1
         }
+        progress?(out.added + out.skipped, chats.count)
         UserDefaults.standard.set(Array(seen), forKey: seenKey)
         store.flush()
-        return Outcome(source: source, added: added, skipped: skipped)
+        return out
+    }
+
+    /// Takes them out again, and they can be imported another time.
+    @MainActor
+    static func undo(_ o: Outcome, in store: ConversationStore) {
+        for c in o.chats { store.delete(c.id) }
+        var seen = Set(UserDefaults.standard.stringArray(forKey: seenKey) ?? [])
+        seen.subtract(o.chats.map(\.key))
+        UserDefaults.standard.set(Array(seen), forKey: seenKey)
     }
 
     /// (source name, [(dedupe key, chat)]).

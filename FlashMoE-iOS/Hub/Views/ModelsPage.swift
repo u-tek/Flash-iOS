@@ -50,7 +50,7 @@ struct ModelsPage: View {
     init(selection: Binding<ModelRef?>? = nil) { self.selection = selection }
 
     private enum Sheet: Identifiable, Hashable {
-        case add, account(UUID)
+        case account(UUID)
         var id: Self { self }
     }
 
@@ -127,11 +127,11 @@ struct ModelsPage: View {
             DiagnosticsCenter.shared.doing("models page", nil)
             if !words.isEmpty { Task { await shelf.search("") } }
         }
+        .adds($adding)
         .sheet(item: $sheet) { s in
             SettingsSheet {
                 switch s {
-                case .add: AddProviderView()
-                case .account(let id): ProviderDetailView(providerId: id)
+                case .account(let id): AccountModels(id: id)
                 }
             }
         }
@@ -313,13 +313,12 @@ struct ModelsPage: View {
 
     @ViewBuilder private var settings: some View {
         if words.isEmpty {
-            RowGroup(title: "Your PC") { PCRows() }
+            RowGroup(title: "Your PC") { PCRows { adding = .pair } }
             RowGroup(title: "Accounts") {
                 ForEach(providers.cloudProviders.filter { !pc.isPC($0.id) }) { p in
-                    GoRow(title: p.name, value: p.models.count == 1 ? "1 model" : "\(p.models.count) models") { sheet = .account(p.id) }
-                        .setting("account.\(p.id.uuidString)")
+                    AccountRow(account: p) { sheet = .account(p.id) }
                 }
-                GoRow(title: SettingsDesk.name("account.add")) { sheet = .add }.setting("account.add")
+                ActRow(title: SettingsDesk.name("account.add"), symbol: "plus") { adding = .account }.setting("account.add")
             }
             .id("account.edit")
             RowGroup {

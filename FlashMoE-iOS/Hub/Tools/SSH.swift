@@ -79,7 +79,7 @@ enum SSHError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .hostKeyChanged(let fp):
-            return "The computer's identity changed (now \(fp)). If you reinstalled it or changed its SSH keys, forget the old key in Settings → Computers; otherwise someone may be intercepting the connection."
+            return "The computer's identity changed (now \(fp)). If you reinstalled it or changed its SSH keys, forget the old key in Settings → Connections; otherwise someone may be intercepting the connection."
         case .noLogin(let m): return m
         case .connect(let m): return m
         }
@@ -129,7 +129,7 @@ enum SSH {
         let password = Keychain.get(host.passwordAccount)
         let key = host.useKey ? NIOSSHPrivateKey(ed25519Key: deviceKey()) : nil
         guard key != nil || !(password ?? "").isEmpty else {
-            throw SSHError.noLogin("No password saved for \(host.name). Add it in Settings → Computers.")
+            throw SSHError.noLogin("No password saved for \(host.name). Add it in Settings → Connections.")
         }
         let auth = LoginDelegate(user: host.user, password: password, key: key)
         let pin = HostKeyDelegate(expected: host.hostKey)
@@ -363,7 +363,7 @@ private final class ExecHandler: ChannelDuplexHandler, @unchecked Sendable {
 struct SSHRunTool: AgentTool {
     var spec: ToolSpec {
         let hosts = SSHHosts.all
-        let list = hosts.isEmpty ? "None are set up yet (the user adds them in Settings → Computers)."
+        let list = hosts.isEmpty ? "None are set up yet (the user adds them in Settings → Connections)."
             : "Computers: " + hosts.map { $0.label }.joined(separator: "; ") + "."
         var hostParam: JSONValue = ["type": "string", "description": "Name of the computer"]
         if !hosts.isEmpty { hostParam = ["type": "string", "description": "Name of the computer", "enum": .array(hosts.map { .string($0.name) })] }
@@ -385,7 +385,7 @@ struct SSHRunTool: AgentTool {
     func run(_ arguments: JSONValue, context: ToolContext) async throws -> ToolOutput {
         guard var host = SSHHosts.find(arguments["host"]?.stringValue ?? "") else {
             let names = SSHHosts.all.map(\.name)
-            return .error(names.isEmpty ? "No computers are set up. The user can add one in Settings → Computers."
+            return .error(names.isEmpty ? "No computers are set up. The user can add one in Settings → Connections."
                           : "No computer called \(arguments["host"]?.stringValue ?? ""). Choose from: \(names.joined(separator: ", ")).")
         }
         guard let command = arguments["command"]?.stringValue, !command.isEmpty else { return .error("Missing command.") }

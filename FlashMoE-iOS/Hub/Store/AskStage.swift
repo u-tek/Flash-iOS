@@ -66,6 +66,8 @@ final class AskModel {
     @ObservationIgnored var onTyping: (String) -> Void = { _ in }
     /// the cursor went into the empty box (a model on the phone can get ready)
     @ObservationIgnored var onCursor: () -> Void = {}
+    /// the cursor left the box with nothing in it
+    @ObservationIgnored var onCursorOut: () -> Void = {}
     /// nil hides voice (the button then waits for text); needs `canTalk` too
     @ObservationIgnored var onVoice: (() -> Void)?
 
@@ -160,10 +162,11 @@ extension AppPage {
     /// The page uses the ask box.
     @MainActor var hasAskBox: Bool {
         switch self {
-        case .chat, .answer, .create, .edit, .site, .companion, .companionAbout, .companionSetup, .journal, .journalAsk, .compare, .file, .recording: return !(isJournal && JournalLock.shared.isShut)
+        case .chat, .answer, .create, .edit, .site, .companion, .companionAbout, .companionSetup, .journal, .journalAsk, .compare, .file, .recording, .console: return !(isJournal && JournalLock.shared.isShut)
         case .journalWrite(let id): return JournalWriting.on(id).asks && !JournalLock.shared.isShut
+        case .tonight: return RoutineDesk.shared.isWriting
         case .files, .folder: return AskStage.shared.model(for: self).beside != nil   // it asks what's open beside them
-        case .browser, .settings, .setting, .comfy, .tonight, .style, .offline, .companions, .journalCare, .journalEntry: return false
+        case .browser, .settings, .setting, .comfy, .style, .offline, .companions, .journalCare, .journalEntry: return false
         }
     }
 }

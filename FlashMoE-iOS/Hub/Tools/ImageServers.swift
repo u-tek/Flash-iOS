@@ -58,31 +58,6 @@ enum ImageServers {
         return URLSession(configuration: c)
     }()
 
-    // MARK: finding
-
-    /// Looks for WebUI (7860) and ComfyUI (8188) on a computer; adds what answers.
-    static func find(host: String, computer: String) async -> [String] {
-        let h = host.trimmingCharacters(in: .whitespaces)
-        let quick = URLSessionConfiguration.ephemeral
-        quick.timeoutIntervalForRequest = 4
-        let probe = URLSession(configuration: quick)
-        var lines: [String] = []
-        let candidates: [(ImageServer.Kind, Int, String)] = [(.webui, 7860, "/sdapi/v1/sd-models"), (.comfy, 8188, "/system_stats")]
-        for (kind, port, path) in candidates {
-            let base = "http://\(h):\(port)"
-            let label = kind == .webui ? "Stable Diffusion WebUI" : "ComfyUI"
-            if all.contains(where: { $0.baseURL == base }) { lines.append("\(label): already added"); continue }
-            guard let url = URL(string: base + path) else { continue }
-            let answer = try? await probe.data(from: url)
-            guard (answer?.1 as? HTTPURLResponse)?.statusCode == 200 else {
-                lines.append("\(label): not found. Start it with \(kind == .webui ? "--api --listen" : "--listen")."); continue
-            }
-            update(ImageServer(name: "\(computer) · \(label)", kind: kind, baseURL: base))
-            lines.append("\(label): added")
-        }
-        return lines
-    }
-
     /// ComfyUI checkpoints it can load.
     static func checkpoints(_ s: ImageServer) async throws -> [String] {
         guard let url = URL(string: s.baseURL + "/object_info/CheckpointLoaderSimple") else { throw ProviderError("Bad address") }

@@ -86,6 +86,11 @@
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
+	<!-- Adding a computer: the ones nearby that say they can be reached (SSH) -->
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_ssh._tcp</string>
+	</array>
 	<!-- http:// only for servers on the local network and inside web previews/browser. -->
 	<key>NSAppTransportSecurity</key>
 	<dict>

@@ -1372,7 +1372,7 @@ struct PillButtonStyle: ButtonStyle {
         configuration.label
             .font(Theme.Typography.heading)
             .lineLimit(1).fixedSize()
-            .foregroundStyle(main ? Theme.Palette.onProminent : Theme.Palette.text)
+            .foregroundStyle(configuration.role == .destructive ? Theme.Palette.danger : main ? Theme.Palette.onProminent : Theme.Palette.text)
             .padding(.horizontal, Theme.Space.xl + 1)
             .frame(height: Theme.Size.iconButton)
             .background(main ? Theme.Palette.prominent : Theme.Palette.selected, in: Capsule())

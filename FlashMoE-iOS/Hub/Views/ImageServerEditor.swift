@@ -1,38 +1,15 @@
 /*
- * ImageServersView.swift — Settings → Tools → Images → Your computers:
- * the Stable Diffusion WebUI / ComfyUI servers found on your computers,
- * with their size, steps, checkpoint and an optional custom workflow.
+ * ImageServerEditor.swift — one picture server (Stable Diffusion WebUI or ComfyUI on a computer
+ * of yours): size, steps, checkpoint and an optional workflow. A sheet over Settings →
+ * Connections; servers are added in AddSheet.swift.
  */
 
 import SwiftUI
 
-struct ImageServersView: View {
-    @State private var servers = ImageServers.all
-
-    var body: some View {
-        List {
-            if servers.isEmpty {
-                NavigationLink { SSHHostEditor(host: nil) } label: { Label("Add a computer", systemImage: "plus") }
-            }
-            ForEach(servers) { s in
-                NavigationLink { ImageServerEditor(server: s) } label: {
-                    VStack(alignment: .leading, spacing: Theme.Space.xxs) {
-                        Text(s.name)
-                        Text("\(s.kindName) · \(s.baseURL)").font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary)
-                    }
-                }
-            }
-            .onDelete { idx in for i in idx { ImageServers.remove(servers[i].id) }; servers = ImageServers.all }
-        }
-        .settingsPage()
-        .navigationTitle("Picture servers")
-        .navigationBarTitleDisplayMode(.inline)
-        .onAppear { servers = ImageServers.all }
-    }
-}
-
-private struct ImageServerEditor: View {
+struct ImageServerEditor: View {
     @State var server: ImageServer
+    @Environment(\.dismiss) private var dismiss
+    @State private var isGone = false
     @State private var checkpoints: [String] = []
     @State private var error: String?
     @State private var testing = false
@@ -73,6 +50,7 @@ private struct ImageServerEditor: View {
                 if let preview { Image(uiImage: preview).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card)) }
                 if let error { ErrorNotice(text: error) }
             }
+            SettingsGroup { Button("Remove", role: .destructive) { isGone = true; ImageServers.remove(server.id); dismiss() } }
         }
         .settingsPage()
         .navigationTitle(server.name)
@@ -80,7 +58,7 @@ private struct ImageServerEditor: View {
         .task {
             if server.kind == .comfy { checkpoints = (try? await ImageServers.checkpoints(server)) ?? [] }
         }
-        .onDisappear { ImageServers.update(server) }
+        .onDisappear { if !isGone { ImageServers.update(server) } }
     }
 
     private func test() async {

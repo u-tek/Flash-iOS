@@ -44,7 +44,7 @@ struct StartView: View {
     @State private var free: UInt64 = .max
     // your things
     @State private var choosingFile = false
-    @State private var addingKey = false
+    @State private var adding: AddKind?
     @State private var importing: String?
     @State private var brought: [String: Int] = UIDemo.isOn ? ["ChatGPT": 214] : [:]
 
@@ -82,13 +82,7 @@ struct StartView: View {
             case .failure(let e): problem = e.localizedDescription
             }
         }
-        .sheet(isPresented: $addingKey) {
-            NavigationStack {
-                AddProviderView().toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Close") { addingKey = false } }
-                }
-            }
-        }
+        .adds($adding)
     }
 
     // MARK: - the light
@@ -440,7 +434,7 @@ struct StartView: View {
         VStack(alignment: .leading, spacing: 0) {
             chats("ChatGPT", from: "https://chatgpt.com/#settings/DataControls")
             chats("Claude", from: "https://claude.ai/settings/data-privacy-controls")
-            Button { addingKey = true } label: {
+            Button { adding = .account } label: {
                 StartRow(name: "API key") { EmptyView() } trailing: { Tag(todo: "Add", done: hasKey ? "Added" : nil) }
             }
             .buttonStyle(.press)

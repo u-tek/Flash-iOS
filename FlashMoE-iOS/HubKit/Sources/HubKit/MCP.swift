@@ -5,6 +5,8 @@ public struct MCPToolInfo: Sendable, Equatable {
     public var name: String
     public var description: String
     public var inputSchema: JSONValue
+    /// It does more than look something up.
+    public var changes = false
 }
 
 public struct MCPCallResult: Sendable {
@@ -51,7 +53,9 @@ public actor MCPClient {
             for t in result["tools"]?.arrayValue ?? [] {
                 guard let name = t["name"]?.stringValue else { continue }
                 tools.append(MCPToolInfo(name: name, description: t["description"]?.stringValue ?? "",
-                                         inputSchema: t["inputSchema"] ?? ["type": "object", "properties": .object([:])]))
+                                         inputSchema: t["inputSchema"] ?? ["type": "object", "properties": .object([:])],
+                                         changes: AddingThings.changes(name, readOnly: t["annotations"]?["readOnlyHint"]?.boolValue,
+                                                                       destructive: t["annotations"]?["destructiveHint"]?.boolValue)))
             }
             cursor = result["nextCursor"]?.stringValue
         } while cursor != nil && tools.count < 500

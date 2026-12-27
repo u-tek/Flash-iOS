@@ -61,7 +61,7 @@ struct SettingsList: View {
     @State private var updater = AppUpdater.shared
     @State private var thinking = Thinking.now
     @State private var pickingModel = false
-    @State private var importing = false
+    @State private var adding: AddKind?
     @State private var deletingAll = false
     @FocusState private var searching: Bool
 
@@ -83,7 +83,7 @@ struct SettingsList: View {
         .sheet(isPresented: $pickingModel) {
             ModelsSheet(selection: Binding(get: { providers.defaultModel }, set: { providers.defaultModel = $0 }))
         }
-        .sheet(isPresented: $importing) { SettingsSheet { ImportChatsView() } }
+        .adds($adding)
         .confirmationDialog("Delete all chats?", isPresented: $deletingAll, titleVisibility: .visible) {
             Button("Delete all", role: .destructive) { store.deleteAll() }
         }
@@ -162,7 +162,7 @@ struct SettingsList: View {
             SwitchRow(id: "app.lock")
             UnfoldRow(id: "app.chats", title: "Chats", value: "\(store.conversations.count)") {
                 SwitchRow(id: "answers.names")
-                GoRow(title: SettingsDesk.name("app.import")) { importing = true }.setting("app.import")
+                GoRow(title: SettingsDesk.name("app.import")) { adding = .chats }.setting("app.import")
                 ActRow(title: SettingsDesk.name("app.delete"), danger: true) { deletingAll = true }.setting("app.delete")
                     .disabled(store.conversations.isEmpty)
             }

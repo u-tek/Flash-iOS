@@ -118,7 +118,7 @@ final class SettingsDesk {
     ]
     /// Rows that unfold themselves.
     private static let unfolds: Set<String> = [
-        "model.default", "answers.instructions", "app.updates", "tools.search", "connect.computers", "connect.key", "connect.mcp", "connect.github", "connect.shortcuts", "connect.pictures",
+        "model.default", "answers.instructions", "app.updates", "tools.search", "connect.key",
         "privacy.kinds", "model.token",
     ]
 
@@ -141,14 +141,24 @@ final class SettingsDesk {
     func show(_ e: SettingEntry) {
         query = ""
         if let f = Self.folds[e.id] { open.insert(f) }
-        if Self.unfolds.contains(e.id) || e.id.hasPrefix("local.") { open.insert(e.id) }
+        if Self.unfolds.contains(e.id) || e.id.hasPrefix("local.") || e.id.hasPrefix("account.") && e.id != "account.add" { open.insert(e.id) }
         let to = way(to: e), router = HubServices.shared.router
         if router.path != to || PanelState.shared.isOpen {
             if to.count > 1 { router.open(to[1], in: to[0]) } else { router.open(to[0]) }
         }
+        light(e.id)
+    }
+
+    /// Its row lights up for a moment, where it is. `after`: once a sheet is out of the way.
+    func light(_ id: String, after seconds: Double = 0) {
         looking?.cancel()
-        target = e.id
+        if seconds == 0 { target = id }
         looking = Task {
+            if seconds > 0 {
+                try? await Task.sleep(for: .seconds(seconds))
+                guard !Task.isCancelled else { return }
+                target = id
+            }
             try? await Task.sleep(for: .seconds(2.4))
             if !Task.isCancelled { target = nil }
         }

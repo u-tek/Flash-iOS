@@ -159,41 +159,45 @@ struct ConnectionsPage: View {
     @State private var shortcuts = UserShortcuts.all
     @State private var servers = ImageServers.all
     @State private var sheet: Sheet?
+    @State private var adding: AddKind?
     @State private var copied: String?
 
     private enum Sheet: Identifiable, Hashable {
-        case computer(UUID), newComputer, agents, server(UUID), newServer, pictures, shortcut(UserShortcut), newShortcut
+        case agents, server(UUID), pictures(ImageServer), shortcut(UserShortcut)
         var id: Self { self }
     }
 
     var body: some View {
         SettingsPage(title: "Connections") {
             RowGroup(title: "Computers") {
-                ForEach(hosts) { h in
-                    GoRow(title: h.name, value: "\(h.user)@\(h.host)") { sheet = .computer(h.id) }
-                        .contextMenu { Button("Remove", systemImage: "trash", role: .destructive) { SSHHosts.remove(h.id); reload() } }
-                }
-                ActRow(title: "Add a computer", symbol: "plus") { sheet = .newComputer }.setting("connect.computers")
+                ForEach(hosts) { ComputerRow(host: $0, changed: reload) }
+                ActRow(title: "Add a computer", symbol: "plus") { adding = .computer }.setting("connect.computers")
                 UnfoldRow(id: "connect.key") {
                     copy("Copy for Windows", SSHSetup.windows(key: SSH.devicePublicKey))
                     copy("Copy for Mac or Linux", SSHSetup.unix(key: SSH.devicePublicKey))
                     copy("Copy the key alone", SSH.devicePublicKey)
                 }
                 GoRow(title: SettingsDesk.name("connect.agents")) { sheet = .agents }.setting("connect.agents")
-                GoRow(title: SettingsDesk.name("connect.pictures"), value: servers.isEmpty ? nil : "\(servers.count)") { sheet = .pictures }.setting("connect.pictures")
+            }
+            RowGroup(title: SettingsDesk.name("connect.pictures")) {
+                ForEach(servers) { s in
+                    GoRow(title: s.name) { sheet = .pictures(s) }.setting("pictures.\(s.id.uuidString)")
+                        .contextMenu { Button("Remove", systemImage: "trash", role: .destructive) { ImageServers.remove(s.id); reload() } }
+                }
+                ActRow(title: "Add a server", symbol: "plus") { adding = .pictures }.setting("connect.pictures")
             }
             RowGroup(title: SettingsDesk.name("connect.mcp")) {
                 ForEach(mcp.servers) { s in
-                    GoRow(title: s.name, value: mcp.status[s.id] ?? "Not connected") { sheet = .server(s.id) }
+                    GoRow(title: s.name, value: mcp.status[s.id] ?? "Not connected") { sheet = .server(s.id) }.setting("server.\(s.id.uuidString)")
                 }
-                ActRow(title: "Add a server", symbol: "plus") { sheet = .newServer }.setting("connect.mcp")
+                ActRow(title: "Add a server", symbol: "plus") { adding = .server }.setting("connect.mcp")
             }
             RowGroup(title: SettingsDesk.name("connect.shortcuts")) {
                 ForEach(shortcuts) { s in
-                    GoRow(title: s.name) { sheet = .shortcut(s) }
+                    GoRow(title: s.name) { sheet = .shortcut(s) }.setting("shortcut.\(s.id.uuidString)")
                         .contextMenu { Button("Remove", systemImage: "trash", role: .destructive) { UserShortcuts.all.removeAll { $0.id == s.id }; reload() } }
                 }
-                ActRow(title: "Add a shortcut", symbol: "plus") { sheet = .newShortcut }.setting("connect.shortcuts")
+                ActRow(title: "Add a shortcut", symbol: "plus") { adding = .shortcut }.setting("connect.shortcuts")
             }
             RowGroup(title: SettingsDesk.name("connect.github")) {
                 SecretField(prompt: "Personal access token", account: GitHub.tokenAccount).padding(.top, RowSpace.side).padding(.bottom, Theme.Space.s).setting("connect.github")
@@ -201,18 +205,15 @@ struct ConnectionsPage: View {
             }
         }
         .onAppear(perform: reload)
+        .adds($adding, changed: reload)
         .sheet(item: $sheet, onDismiss: reload) { s in
             switch s {
-            case .computer(let id): SettingsSheet { SSHConsoleView(hostId: id) }
-            case .newComputer: SettingsSheet { SSHHostEditor(host: nil) }
             case .agents: SettingsSheet { PCAgentsView() }
             case .server(let id): SettingsSheet { MCPServerDetail(serverId: id) }
-            case .newServer: NavigationStack { MCPAddServerView() }
-            case .pictures: SettingsSheet { ImageServersView() }
+            case .pictures(let s): SettingsSheet { ImageServerEditor(server: s) }
             case .shortcut(let s): ShortcutEditor(shortcut: s) { new in
                 if let i = UserShortcuts.all.firstIndex(where: { $0.id == new.id }) { UserShortcuts.all[i] = new }
             }
-            case .newShortcut: ShortcutEditor(shortcut: UserShortcut(name: "")) { UserShortcuts.all.append($0) }
             }
         }
     }

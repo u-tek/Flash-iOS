@@ -15,7 +15,7 @@ struct TonightView: View {
     @State private var asking = false
     @State private var question = ""
     @State private var importing = false
-    @State private var routine: Routine?
+    private let routines = RoutineDesk.shared
     @State private var facts: [UUID: Fact] = [:]
 
     /// What a row says about its job. Reading a long PDF for this takes a moment, so it's
@@ -23,6 +23,17 @@ struct TonightView: View {
     private struct Fact { var line: String; var seconds: Double? }
 
     var body: some View {
+        ScrollViewReader { page in
+            list.onChange(of: routines.fresh) { _, id in
+                guard let id else { return }
+                Task { try? await Task.sleep(for: .milliseconds(120)); withAnimation(Theme.Motion.page) { page.scrollTo(id, anchor: .center) } }
+            }
+        }
+        .onAppear { routines.set(up: AskStage.shared.model(for: .tonight)) }
+        .onDisappear { routines.stopWriting() }
+    }
+
+    private var list: some View {
         List {
             header.listRowSeparator(.hidden).listRowBackground(Color.clear).listRowInsets(.horizontal, Theme.Space.page)
             ForEach(tonight.jobs) { j in
@@ -41,12 +52,14 @@ struct TonightView: View {
             }
             Heading(title: "Routines").padding(.top, Theme.Space.xl)
                 .listRowSeparator(.hidden, edges: .top).pageRow(margin: Theme.Space.page)
-            RoutineRows(editing: $routine)
+            RoutineRows()
         }
         .listStyle(.plain)
+        .scrollDisabled(routines.holds)
+        .scrollDismissesKeyboard(.interactively)
         .softTop()
         .readableWidth()
-        .pageFoot { footer }
+        .pageFoot { if routines.isWriting { Color.clear.frame(height: AskStage.shared.height) } else { footer } }
         .screenBackground()
         .navigationTitle("Tonight")
         .navigationBarTitleDisplayMode(.inline)
@@ -72,7 +85,6 @@ struct TonightView: View {
             for u in urls { if let a = AttachmentStore.importFile(at: u) { tonight.add(.read(a)) } }
         }
         .fullScreenCover(isPresented: $bedside) { BedsideView() }
-        .sheet(item: $routine) { r in RoutineEditor(routine: r, isNew: RoutineStore.shared.routine(r.id) == nil) }
         .task(id: tonight.jobs.map(\.id)) { await work(out: tonight.jobs) }
     }
 

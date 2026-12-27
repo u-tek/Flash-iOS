@@ -45,6 +45,12 @@ struct Routine: Codable, Identifiable, Hashable {
     var quiet: Bool? = nil
     /// Approve actions (commands on your computer, Shortcuts…) without asking.
     var autoApprove: Bool? = nil
+    /// The last seven runs, the newest last.
+    var runs: [Run]? = nil
+    /// When its times were last changed: what they'd have been before then isn't caught up on.
+    var changed: Date? = nil
+
+    enum Run: Int, Codable { case quiet, news, failed }
 
     static let quietReply = "NOTHING NEW"
 
@@ -67,17 +73,25 @@ struct Routine: Codable, Identifiable, Hashable {
         return n == 1 ? "every hour" : "every \(n) hours"
     }
 
-    var timeText: String {
-        var c = DateComponents(); c.hour = hour; c.minute = minute
-        return Calendar.current.date(from: c)?.formatted(date: .omitted, time: .shortened) ?? "\(hour):\(minute)"
+    var timeText: String { Self.clock(hour, minute) }
+
+    static func clock(_ hour: Int, _ minute: Int) -> String {
+        Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: Date())?.formatted(date: .omitted, time: .shortened) ?? "\(hour):\(minute)"
+    }
+
+    /// The same days, time and repeats, on or off alike.
+    func runs(like r: Routine) -> Bool {
+        hour == r.hour && minute == r.minute && weekdays == r.weekdays && repeatHours == r.repeatHours && enabled == r.enabled
     }
 
     var daysText: String {
         if weekdays.count == 7 { return "Every day" }
-        if weekdays == Set(2...6) { return "Weekdays" }
-        if weekdays == [1, 7] { return "Weekends" }
-        let names = Calendar.current.shortWeekdaySymbols
-        return weekdays.sorted().map { names[$0 - 1] }.joined(separator: ", ")
+        if weekdays == Set(2...6) { return "On weekdays" }
+        if weekdays == [1, 7] { return "At weekends" }
+        let cal = Calendar.current
+        let days = weekdays.sorted { ($0 - cal.firstWeekday + 7) % 7 < ($1 - cal.firstWeekday + 7) % 7 }
+        if days.count == 1 { return "On " + cal.weekdaySymbols[days[0] - 1] + "s" }
+        return "On " + days.map { cal.shortWeekdaySymbols[$0 - 1] }.formatted(.list(type: .and))
     }
 
     /// The latest scheduled time at or before `now` (within the past week).
@@ -105,32 +119,8 @@ struct Routine: Codable, Identifiable, Hashable {
     /// Due and not yet run, missed by no more than `within`.
     func isDue(now: Date = Date(), within: TimeInterval = 12 * 3600) -> Bool {
         guard enabled, let due = lastDue(before: now), now.timeIntervalSince(due) <= within else { return false }
-        return due > max(lastRun ?? .distantPast, created)
+        return due > max(lastRun ?? .distantPast, created, changed ?? .distantPast)
     }
-
-    static let templates: [Routine] = [
-        Routine(name: "Morning brief",
-                prompt: "Give me a short morning brief: my calendar for today and anything due in my reminders, today's weather where I live (search for it; my city is ___), and the 3 most important news stories. Keep it under 150 words.",
-                hour: 7, minute: 30),
-        Routine(name: "Topic digest",
-                prompt: "Search for what's new in the last day about: ___. List the 3–5 most important developments with links, one line each. Say \"Nothing new\" if there's nothing worth reading.",
-                hour: 18, minute: 0),
-        Routine(name: "GitHub check",
-                prompt: "Check my GitHub: open pull requests waiting for my review, new issues on my repositories, and failed CI runs since yesterday. One line each, most urgent first.",
-                hour: 9, minute: 0, weekdays: Set(2...6)),
-        Routine(name: "Evening wind-down",
-                prompt: "Ask me one thoughtful question about my day and suggest one small thing to do tomorrow. Two sentences.",
-                hour: 21, minute: 0),
-        Routine(name: "Price watch",
-                prompt: "Search for the current price of ___ at major stores. Tell me only if it's below $___: the store, the price and the link.",
-                hour: 8, minute: 0, repeatHours: 6, quiet: true),
-        Routine(name: "Page watch",
-                prompt: "Fetch ___ and compare it with what you saw on the previous run. Tell me what changed, in one line each.",
-                hour: 8, minute: 0, repeatHours: 3, quiet: true),
-        Routine(name: "Computer watch",
-                prompt: "On my computer ___, run `___` and tell me if ___ (for example: the training run finished, the disk is over 90% full).",
-                hour: 8, minute: 0, repeatHours: 1, quiet: true, autoApprove: true),
-    ]
 }
 
 @MainActor
@@ -150,7 +140,18 @@ final class RoutineStore {
     func routine(_ id: UUID) -> Routine? { routines.first { $0.id == id } }
 
     func save(_ r: Routine) {
-        if let i = routines.firstIndex(where: { $0.id == r.id }) { routines[i] = r } else { routines.append(r) }
+        if let i = routines.firstIndex(where: { $0.id == r.id }) {
+            var new = r
+            if !new.runs(like: routines[i]) { new.changed = Date() }
+            routines[i] = new
+        } else { routines.append(r) }
+        persist()
+    }
+
+    /// Back where it was.
+    func put(_ r: Routine, at i: Int) {
+        guard routine(r.id) == nil else { return }
+        routines.insert(r, at: min(i, routines.count))
         persist()
     }
 
@@ -182,22 +183,22 @@ enum RoutineRunner {
         }
     }
 
-    /// Runs one routine now and notifies with the result.
+    /// Runs one routine now and notifies with the result. `began` gets the chat it runs in.
     @discardableResult
-    static func run(_ id: UUID, background: Bool, notify: Bool = true) async -> Outcome {
+    static func run(_ id: UUID, background: Bool, notify: Bool = true, began: ((UUID) -> Void)? = nil) async -> Outcome {
         let store = RoutineStore.shared
-        guard var r = store.routine(id) else { return Outcome(error: "No such routine.") }
+        guard let r = store.routine(id) else { return Outcome(error: "No such routine.") }
         let s = HubServices.shared
         guard !s.runner.isRunning else { return Outcome(error: "The app is busy with another chat. Try again in a moment.") }
 
         guard var ref = r.model ?? s.providers.resolvedDefault() else {
-            return finish(&r, Outcome(error: "Add an API key or a model first."), notify: notify)
+            return finish(id, Outcome(error: "Add an API key or a model first."), notify: notify)
         }
         let inBackground = UIApplication.shared.applicationState != .active
         if ref.providerId == ProviderStore.onDeviceId && inBackground {
             // the on-device engine needs the app in front (memory, load time)
             guard AppleIntelligence.unavailableReason == nil else {
-                return finish(&r, Outcome(error: "This routine uses an on-device model, which can't run in the background. Pick a cloud model for it, or open the app."), notify: true)
+                return finish(id, Outcome(error: "This routine uses an on-device model, which can't run in the background. Pick a cloud model for it, or open the app."), notify: true)
             }
             ref = ModelRef(providerId: ProviderStore.appleId, model: "Apple Intelligence")
         }
@@ -208,7 +209,7 @@ enum RoutineRunner {
             cid = s.store.create(model: ref, toolsEnabled: r.useTools)
         }
         guard let convId = cid else { return Outcome(error: "Couldn't create the chat.") }
-        r.conversationId = convId
+        if r.conversationId != convId { var now = r; now.conversationId = convId; store.save(now) }
         let name = r.name
         s.store.update(convId) { c in
             c.model = ref
@@ -231,6 +232,7 @@ enum RoutineRunner {
         let now = Date().formatted(date: .complete, time: .shortened)
         let before = s.store.conversation(convId)?.messages.count ?? 0
         s.runner.send("\(r.prompt)\n\n(Run of \(now).)", attachments: [], in: convId)
+        began?(convId)
         let deadline = Date().addingTimeInterval(inBackground ? 25 : 180)
         while s.runner.activeConversation == convId {
             // nobody to ask: allowed only if the routine says so
@@ -246,15 +248,18 @@ enum RoutineRunner {
         let outcome = answer.isEmpty
             ? Outcome(error: replies.last?.error ?? "No answer came back.")
             : Outcome(text: answer)
-        return finish(&r, outcome, notify: notify || inBackground)
+        return finish(id, outcome, notify: notify || inBackground)
     }
 
-    private static func finish(_ r: inout Routine, _ o: Outcome, notify: Bool) -> Outcome {
+    /// Keeps the result with the routine as it is now: it may have been changed, or deleted, meanwhile.
+    private static func finish(_ id: UUID, _ o: Outcome, notify: Bool) -> Outcome {
+        guard var r = RoutineStore.shared.routine(id) else { return o }
         r.lastRun = Date()
         let nothing = r.quiet == true && o.error == nil
             && (o.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased().hasPrefix(Routine.quietReply)
         r.lastResult = nothing ? "Nothing new" : o.text.map(summary)
         r.lastError = o.error
+        r.runs = Array(((r.runs ?? []) + [o.error != nil ? .failed : nothing ? .quiet : .news]).suffix(7))
         RoutineStore.shared.save(r)
         if let chat = r.conversationId {
             if nothing { HubServices.shared.store.seen(chat) } else { HubServices.shared.store.arrived(chat, returns: true) }

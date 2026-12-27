@@ -27,7 +27,7 @@ struct ChatRows<Top: View>: View {
     @Environment(ChatRunner.self) private var runner
     @Environment(AppRouter.self) private var router
     @Environment(\.scenePhase) private var scenePhase
-    @State private var importing = false
+    @State private var adding: AddKind?
 
     var body: some View {
         let now = ChatsNow(runner), groups = list.groups(now), searches = !list.words.isEmpty
@@ -69,10 +69,10 @@ struct ChatRows<Top: View>: View {
             HStack(spacing: Theme.Space.m) {
                 Text("No chats yet").font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
                 Spacer(minLength: 0)
-                Button("Import") { importing = true }.buttonStyle(.pillQuiet)
+                Button("Import") { adding = .chats }.buttonStyle(.pillQuiet)
             }
             .padding(.leading, leading).padding(.trailing, trailing).padding(.vertical, Theme.Space.l)
-            .sheet(isPresented: $importing) { SettingsSheet { ImportChatsView() } }
+            .adds($adding)
         }
         let later = list.away(.snoozed, now), archive = list.away(.done, now)
         if !later.isEmpty || !archive.isEmpty {

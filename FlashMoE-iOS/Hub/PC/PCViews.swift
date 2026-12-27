@@ -90,6 +90,7 @@ struct PCSpeeds: View {
 
 /// Settings → Models → Your PC.
 struct PCRows: View {
+    let pair: () -> Void
     @State private var link = PCLink.shared
     @Environment(ProviderStore.self) private var providers
     static let download = URL(string: "https://github.com/u-tek/Flash-iOS/releases/download/pc-app/FlashMoE-PC.exe")!
@@ -119,10 +120,7 @@ struct PCRows: View {
                 PCSpeeds().padding(.horizontal, RowSpace.side).padding(.vertical, Theme.Space.l)
                 ActRow(title: "Unpair", danger: true) { withAnimation(Theme.Motion.pane) { link.unpair() } }.setting("model.pc.pair")
             } else {
-                ActRow(title: "Paste the pairing link", symbol: "link") {
-                    if !link.open(UIPasteboard.general.string ?? "") { _ = link.open("flashmoe://pc") }
-                }
-                .setting("model.pc.pair")
+                ActRow(title: "Pair with your PC", symbol: "qrcode.viewfinder", action: pair).setting("model.pc.pair")
                 ShareLink(item: Self.download) {
                     RowLine(title: "Send the PC app to your PC") { Image(systemName: "square.and.arrow.up").foregroundStyle(Theme.Palette.textSecondary) }
                 }

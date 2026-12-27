@@ -161,6 +161,8 @@ enum AppPage: Hashable {
     case folder(URL)
     case file(FileRef)
     case recording(UUID)
+    /// a computer of yours: commands, and what they said
+    case console(UUID)
     case settings
     /// a page of Settings
     case setting(SettingEntry.Page)

@@ -81,9 +81,9 @@ struct AskBar: View {
                                 .frame(maxWidth: .infinity)
                                 .opacity(walk.part)
                         }
-                        if let t = stage.toast, shown || writes != nil, let undo = stage.undo {
+                        if let t = stage.toast, let undo = stage.undo {
                             Toast(word: t) { stage.hush(); undo() }.frame(maxWidth: .infinity)
-                        } else if let t = stage.toast, shown || writes != nil {
+                        } else if let t = stage.toast {
                             Text(t).font(Theme.Typography.line.weight(.semibold)).foregroundStyle(Theme.Palette.onProminent)
                                 .padding(.horizontal, Theme.Space.xl).frame(height: 40)
                                 .background(Theme.Palette.prominent, in: Capsule())
@@ -120,12 +120,13 @@ struct AskBar: View {
                 .onChange(of: bottom, initial: true) { _, b in gap = b }
             }
         }
-        .allowsHitTesting(shown || writes != nil)
-        .accessibilityHidden(!shown && writes == nil)
+        .allowsHitTesting(shown || writes != nil || stage.toast != nil)
+        .accessibilityHidden(!shown && writes == nil && stage.toast == nil)
         .animation(Theme.Motion.page, value: shown)
         .onChange(of: typing) { _, on in
             stage.isTyping = on
             if on, ask.text.isEmpty { ask.onCursor() }
+            if !on, ask.isEmpty, !stage.menuOpen, !dictation.isOn(ask) { ask.onCursorOut() }
         }
         .animation(Theme.Motion.page, value: ask.column)
         .animation(Theme.Motion.pane, value: stage.menuOpen)

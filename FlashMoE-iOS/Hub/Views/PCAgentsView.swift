@@ -10,12 +10,14 @@ import HubKit
 struct PCAgentsView: View {
     @State private var store = PCJobStore.shared
     @State private var showNew = false
+    @State private var adding: AddKind?
+    @State private var hasNone = SSHHosts.all.isEmpty
 
     var body: some View {
         List {
-            if SSHHosts.all.isEmpty {
+            if hasNone {
                 SettingsGroup {
-                    NavigationLink { SSHHostEditor(host: nil) } label: { Label("Add a computer", systemImage: "desktopcomputer") }
+                    Button("Add a computer", systemImage: "desktopcomputer") { adding = .computer }
                 }
             } else {
                 SettingsGroup {
@@ -45,6 +47,7 @@ struct PCAgentsView: View {
         .settingsPage()
         .navigationTitle("Coding agents")
         .sheet(isPresented: $showNew) { NewPCJobView() }
+        .adds($adding) { withAnimation(Theme.Motion.pane) { hasNone = SSHHosts.all.isEmpty } }
     }
 }
 
