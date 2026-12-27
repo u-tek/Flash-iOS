@@ -33,6 +33,7 @@ static void FMEngineLog(NSString *format, ...) {
 #include "utf8_stream.h"
 #include <stdatomic.h>
 #include <os/proc.h>
+#include <sys/resource.h>
 
 // ============================================================================
 // FlashMoEContext — wraps engine state for the public C API
@@ -441,6 +442,13 @@ int flashmoe_load(FlashMoEContext *ctx, const FlashMoEConfig *config) {
         ctx->layer_mmaps = calloc(g_cfg.num_layers, sizeof(void *));
         ctx->layer_mmap_sizes = calloc(g_cfg.num_layers, sizeof(size_t));
 
+        // every expert file is opened twice, and an app starts with room for 256 files
+        struct rlimit files;
+        if (getrlimit(RLIMIT_NOFILE, &files) == 0 && files.rlim_cur < 1024) {
+            files.rlim_cur = MIN((rlim_t)1024, files.rlim_max);
+            setrlimit(RLIMIT_NOFILE, &files);
+        }
+
         memset(g_expert_seen, 0, sizeof(g_expert_seen));
         // Initialize per-layer quant arrays to match the global mode
         // (CLI main() does this during fd open; iOS must do it explicitly)
@@ -458,7 +466,11 @@ int flashmoe_load(FlashMoEContext *ctx, const FlashMoEConfig *config) {
             if (ctx->layer_fds[i] >= 0) {
                 if (g_use_2bit) g_layer_is_2bit[i] = 1;
             }
-            ctx->layer_fds_cold_local[i] = -1;
+            ctx->layer_fds_cold_local[i] = open(path, O_RDONLY);
+            if (ctx->layer_fds_cold_local[i] >= 0) {
+                fcntl(ctx->layer_fds_cold_local[i], F_NOCACHE, 1);
+                fcntl(ctx->layer_fds_cold_local[i], F_RDAHEAD, 0);
+            }
             ctx->layer_mmaps[i] = MAP_FAILED;
             ctx->layer_mmap_sizes[i] = 0;
             if (ctx->layer_fds[i] >= 0) {
@@ -542,6 +554,8 @@ int flashmoe_load(FlashMoEContext *ctx, const FlashMoEConfig *config) {
             return -1;
         }
 
+        expert_ram_init(ctx->layer_fds_cold_local);
+
         ctx->loaded = 1;
         ctx->current_pos = 0;
         ctx->turn_count = 0;
@@ -574,6 +588,7 @@ void flashmoe_unload(FlashMoEContext *ctx) {
 
         // Shutdown I/O pool
         io_pool_shutdown();
+        expert_ram_free();
 
         // Close expert files
         if (ctx->layer_fds) {
@@ -1103,6 +1118,37 @@ void flashmoe_clear_prefix_cache(void) {
 // Generation — the core inference loop adapted for callback-based streaming
 // ============================================================================
 
+// Runs one token through the model at `pos`. answer: also works out what comes after it
+// (ctx->logits); otherwise it's only read. What the GPU calls leave behind goes after each token:
+// kept until the end of a long reply, it came to hundreds of megabytes.
+static void flashmoe_step(FlashMoEContext *ctx, int token, int pos, int answer) {
+    @autoreleasepool {
+        embed_lookup(ctx->wf, token, ctx->hidden);
+        hc_begin_token(token);  // Qwen4 n-gram hash (no-op for other models)
+        for (int layer = 0; layer < g_cfg.num_layers; layer++) {
+            int is_full = ((layer + 1) % FULL_ATTN_INTERVAL == 0);
+            fused_layer_forward(ctx->wf, layer, ctx->hidden,
+                                is_full ? ctx->kv_caches[layer] : NULL,
+                                is_full ? NULL : ctx->layer_states[layer],
+                                pos,
+                                ctx->layer_mmaps[layer] != MAP_FAILED ? ctx->layer_mmaps[layer] : NULL,
+                                ctx->K, ctx->layer_fds[layer]);
+        }
+        if (!answer) {
+            discard_deferred_experts();
+            return;
+        }
+        complete_deferred_experts();
+        if (ctx->final_norm_w) {
+            float *normed = malloc(HIDDEN_DIM * sizeof(float));
+            cpu_rms_norm(ctx->hidden, ctx->final_norm_w, normed, HIDDEN_DIM, RMS_NORM_EPS);
+            memcpy(ctx->hidden, normed, HIDDEN_DIM * sizeof(float));
+            free(normed);
+        }
+        lm_head_forward(ctx->wf, ctx->hidden, ctx->logits);
+    }
+}
+
 // The prompt's tokens [from, until), the first of them at position *pos, through the model without
 // looking at what comes out: many at once where the engine can (Qwen4), else one by one. The state
 // is saved for the prompt cache at `points`. Returns 1 when all are read, 0 when it was cancelled
@@ -1131,18 +1177,7 @@ static int flashmoe_read_prompt(FlashMoEContext *ctx, const PromptTokens *pt, in
         });
         if (took < 0) { result = took == -2 ? 0 : -1; break; }
         if (took == 0) {
-            embed_lookup(ctx->wf, pt->ids[at], ctx->hidden);
-            hc_begin_token(pt->ids[at]);  // Qwen4 n-gram hash (no-op for other models)
-            for (int layer = 0; layer < g_cfg.num_layers; layer++) {
-                int is_full = ((layer + 1) % FULL_ATTN_INTERVAL == 0);
-                fused_layer_forward(ctx->wf, layer, ctx->hidden,
-                                    is_full ? ctx->kv_caches[layer] : NULL,
-                                    is_full ? NULL : ctx->layer_states[layer],
-                                    *pos,
-                                    ctx->layer_mmaps[layer] != MAP_FAILED ? ctx->layer_mmaps[layer] : NULL,
-                                    ctx->K, ctx->layer_fds[layer]);
-            }
-            discard_deferred_experts();
+            flashmoe_step(ctx, (int)pt->ids[at], *pos, 0);
             took = 1;
         }
         at += took;
@@ -1198,8 +1233,6 @@ int flashmoe_generate(
         }
         if (pt->count + max_tokens > g_kv_seq_len) max_tokens = g_kv_seq_len - pt->count;
 
-        int K = ctx->K;
-
         // ---- Reset state for new generation ----
         reset_delta_net_state();
         // Reset KV caches
@@ -1247,32 +1280,9 @@ int flashmoe_generate(
                   prefill_total > 0 ? read * 1000.0 / prefill_total : 0, start);
         }
 
-        // ---- Last prefill token (need full hidden state) ----
-        {
-            embed_lookup(ctx->wf, pt->ids[pt->count - 1], ctx->hidden);
-            hc_begin_token(pt->ids[pt->count - 1]);  // Qwen4 n-gram hash (no-op for other models)
-            for (int layer = 0; layer < g_cfg.num_layers; layer++) {
-                int is_full = ((layer + 1) % FULL_ATTN_INTERVAL == 0);
-                fused_layer_forward(ctx->wf, layer, ctx->hidden,
-                                    is_full ? ctx->kv_caches[layer] : NULL,
-                                    is_full ? NULL : ctx->layer_states[layer],
-                                    pos,
-                                    ctx->layer_mmaps[layer] != MAP_FAILED ? ctx->layer_mmaps[layer] : NULL,
-                                    K, ctx->layer_fds[layer]);
-            }
-            complete_deferred_experts();
-            pos++;
-        }
-
-        // ---- Final norm + LM head + sample first token ----
-        if (ctx->final_norm_w) {
-            float *normed = malloc(HIDDEN_DIM * sizeof(float));
-            cpu_rms_norm(ctx->hidden, ctx->final_norm_w, normed, HIDDEN_DIM, RMS_NORM_EPS);
-            memcpy(ctx->hidden, normed, HIDDEN_DIM * sizeof(float));
-            free(normed);
-        }
-
-        lm_head_forward(ctx->wf, ctx->hidden, ctx->logits);
+        // ---- The prompt's last token, and the first one written ----
+        expert_ram_count();
+        flashmoe_step(ctx, (int)pt->ids[pt->count - 1], pos++, 1);
         int next_token = flashmoe_sample(ctx->logits, VOCAB_SIZE);
         flashmoe_score(ctx, next_token);
 
@@ -1281,8 +1291,6 @@ int flashmoe_generate(
 
         // ---- Invoke callback for first token ----
         const char *token_text = decode_token(ctx->vocab, next_token);
-        NSLog(@"[gen] token %d: id=%d text=\"%s\"", ctx->tokens_generated, next_token,
-              token_text ? token_text : "(null)");
         if (callback) {
             double gen_time = now_ms() - t0 - ctx->ttft_ms;
             double tps = gen_time > 0 ? 1000.0 / gen_time : 0;
@@ -1311,41 +1319,14 @@ int flashmoe_generate(
             if (atomic_load(&ctx->cancelled)) break;
 
             // Check EOS
-            if (next_token == EOS_TOKEN_1 || next_token == EOS_TOKEN_2) {
-                NSLog(@"[gen] EOS token %d at position %d — stopping", next_token, ctx->tokens_generated);
-                break;
-            }
+            if (next_token == EOS_TOKEN_1 || next_token == EOS_TOKEN_2) break;
 
             // Think budget enforcement
             if (next_token == THINK_START_TOKEN) in_think = 1;
             if (next_token == THINK_END_TOKEN) in_think = 0;
             if (in_think) think_tokens++;
 
-            // Embed + forward pass
-            embed_lookup(ctx->wf, next_token, ctx->hidden);
-
-            hc_begin_token(next_token);  // Qwen4 n-gram hash (no-op for other models)
-            for (int layer = 0; layer < g_cfg.num_layers; layer++) {
-                int is_full = ((layer + 1) % FULL_ATTN_INTERVAL == 0);
-                fused_layer_forward(ctx->wf, layer, ctx->hidden,
-                                    is_full ? ctx->kv_caches[layer] : NULL,
-                                    is_full ? NULL : ctx->layer_states[layer],
-                                    pos,
-                                    ctx->layer_mmaps[layer] != MAP_FAILED ? ctx->layer_mmaps[layer] : NULL,
-                                    K, ctx->layer_fds[layer]);
-            }
-            complete_deferred_experts();
-            pos++;
-
-            // Final norm + LM head
-            if (ctx->final_norm_w) {
-                float *normed = malloc(HIDDEN_DIM * sizeof(float));
-                cpu_rms_norm(ctx->hidden, ctx->final_norm_w, normed, HIDDEN_DIM, RMS_NORM_EPS);
-                memcpy(ctx->hidden, normed, HIDDEN_DIM * sizeof(float));
-                free(normed);
-            }
-
-            lm_head_forward(ctx->wf, ctx->hidden, ctx->logits);
+            flashmoe_step(ctx, next_token, pos++, 1);
             next_token = flashmoe_sample(ctx->logits, VOCAB_SIZE);
             flashmoe_score(ctx, next_token);
 
@@ -1363,10 +1344,6 @@ int flashmoe_generate(
 
             // Invoke callback
             token_text = decode_token(ctx->vocab, next_token);
-            NSLog(@"[gen] token %d: id=%d text=\"%s\" (%.1f tok/s)",
-                  ctx->tokens_generated, next_token,
-                  token_text ? token_text : "(null)",
-                  ctx->tokens_per_second);
             if (callback) {
                 int stop = callback(utf8_stream_push(&ctx->utf8, token_text), next_token, ctx->tokens_generated,
                                     ctx->tokens_per_second, user_data);
@@ -1379,6 +1356,7 @@ int flashmoe_generate(
         if (ctx->tokens_generated > 1 && gen_elapsed > 0) {
             ctx->tokens_per_second = (ctx->tokens_generated - 1) * 1000.0 / gen_elapsed;
         }
+        expert_ram_report(ctx->tokens_generated);
 
         // Persist state for KV cache reuse in next turn
         ctx->current_pos = pos;
@@ -1462,7 +1440,6 @@ static int flashmoe_generate_continuation_impl(
             return -1;
         }
 
-        int K = ctx->K;
         int pos = ctx->current_pos;  // Resume from where we left off
 
         // Check we have room in the KV cache
@@ -1489,32 +1466,9 @@ static int flashmoe_generate_continuation_impl(
             }
         }
 
-        // Last prefill token
-        {
-            embed_lookup(ctx->wf, pt->ids[pt->count - 1], ctx->hidden);
-            hc_begin_token(pt->ids[pt->count - 1]);  // Qwen4 n-gram hash (no-op for other models)
-            for (int layer = 0; layer < g_cfg.num_layers; layer++) {
-                int is_full = ((layer + 1) % FULL_ATTN_INTERVAL == 0);
-                fused_layer_forward(ctx->wf, layer, ctx->hidden,
-                                    is_full ? ctx->kv_caches[layer] : NULL,
-                                    is_full ? NULL : ctx->layer_states[layer],
-                                    pos,
-                                    ctx->layer_mmaps[layer] != MAP_FAILED ? ctx->layer_mmaps[layer] : NULL,
-                                    K, ctx->layer_fds[layer]);
-            }
-            complete_deferred_experts();
-            pos++;
-        }
-
-        // ---- Final norm + LM head + sample first token ----
-        if (ctx->final_norm_w) {
-            float *normed = malloc(HIDDEN_DIM * sizeof(float));
-            cpu_rms_norm(ctx->hidden, ctx->final_norm_w, normed, HIDDEN_DIM, RMS_NORM_EPS);
-            memcpy(ctx->hidden, normed, HIDDEN_DIM * sizeof(float));
-            free(normed);
-        }
-
-        lm_head_forward(ctx->wf, ctx->hidden, ctx->logits);
+        // ---- The prompt's last token, and the first one written ----
+        expert_ram_count();
+        flashmoe_step(ctx, (int)pt->ids[pt->count - 1], pos++, 1);
         int next_token = flashmoe_sample(ctx->logits, VOCAB_SIZE);
         flashmoe_score(ctx, next_token);
 
@@ -1554,29 +1508,7 @@ static int flashmoe_generate_continuation_impl(
             if (next_token == THINK_END_TOKEN) in_think = 0;
             if (in_think) think_tokens++;
 
-            embed_lookup(ctx->wf, next_token, ctx->hidden);
-
-            hc_begin_token(next_token);  // Qwen4 n-gram hash (no-op for other models)
-            for (int layer = 0; layer < g_cfg.num_layers; layer++) {
-                int is_full = ((layer + 1) % FULL_ATTN_INTERVAL == 0);
-                fused_layer_forward(ctx->wf, layer, ctx->hidden,
-                                    is_full ? ctx->kv_caches[layer] : NULL,
-                                    is_full ? NULL : ctx->layer_states[layer],
-                                    pos,
-                                    ctx->layer_mmaps[layer] != MAP_FAILED ? ctx->layer_mmaps[layer] : NULL,
-                                    K, ctx->layer_fds[layer]);
-            }
-            complete_deferred_experts();
-            pos++;
-
-            if (ctx->final_norm_w) {
-                float *normed = malloc(HIDDEN_DIM * sizeof(float));
-                cpu_rms_norm(ctx->hidden, ctx->final_norm_w, normed, HIDDEN_DIM, RMS_NORM_EPS);
-                memcpy(ctx->hidden, normed, HIDDEN_DIM * sizeof(float));
-                free(normed);
-            }
-
-            lm_head_forward(ctx->wf, ctx->hidden, ctx->logits);
+            flashmoe_step(ctx, next_token, pos++, 1);
             next_token = flashmoe_sample(ctx->logits, VOCAB_SIZE);
             flashmoe_score(ctx, next_token);
 
@@ -1602,6 +1534,7 @@ static int flashmoe_generate_continuation_impl(
         if (ctx->tokens_generated > 1 && gen_elapsed > 0) {
             ctx->tokens_per_second = (ctx->tokens_generated - 1) * 1000.0 / gen_elapsed;
         }
+        expert_ram_report(ctx->tokens_generated);
 
         ctx->current_pos = pos;
         ctx->turn_count++;
@@ -1620,6 +1553,15 @@ int flashmoe_read(FlashMoEContext *ctx, const char *text, int fresh, FlashMoETok
                   : flashmoe_generate_continuation_impl(ctx, text, 1, 1, callback, user_data);
     if (r >= 0 && ctx->turn_count > 0) ctx->last_token = -1;
     return r;
+}
+
+void flashmoe_limit_kept(int64_t bytes) { atomic_store(&g_ram_limit, bytes); }
+
+int64_t flashmoe_kept(void) { return atomic_load(&g_ram_kept); }
+
+void flashmoe_settle(FlashMoEContext *ctx) {
+    if (!ctx || !ctx->loaded || g_deferred.active) return;
+    @autoreleasepool { expert_ram_settle(); }
 }
 
 void flashmoe_cancel(FlashMoEContext *ctx) {
@@ -1707,7 +1649,8 @@ void flashmoe_get_stats(FlashMoEContext *ctx, FlashMoEStats *stats) {
         // Approximate Metal buffer bytes
         stats->metal_buffer_bytes = (size_t)g_cfg.expert_size_computed * MAX_K * 2 +  // expert data (double-buffered)
                                     (size_t)HIDDEN_DIM * sizeof(float) * 20 +  // various working buffers
-                                    (size_t)VOCAB_SIZE * sizeof(float);          // logits
+                                    (size_t)VOCAB_SIZE * sizeof(float) +         // logits
+                                    (size_t)flashmoe_kept();                     // experts kept
     }
 
     stats->tokens_per_second = ctx->tokens_per_second;

@@ -548,14 +548,14 @@ struct SideChats: View {
     }
 
     var body: some View {
-        ChatRows(list: list, leading: Theme.Space.xxxl, trailing: Theme.Space.xl + Theme.Space.xs, current: router.openChat, open: { router.open(.chat($0)) }) { EmptyView() }
+        ChatRows(list: list, leading: Theme.Space.page, trailing: Theme.Panel.edge, current: router.openChat, open: { router.open(.chat($0)) }) { EmptyView() }
             .safeAreaInset(edge: .top, spacing: 0) {
                 HStack(spacing: Theme.Space.s + 2) {
                     SearchField(text: $list.search, focus: $searching)
                     if !searching { SideListButton(glass: true).buttonStyle(.press).transition(.scale(scale: 0.6).combined(with: .opacity)) }
                 }
                 .animation(Theme.Motion.quick, value: searching)
-                .padding(.leading, Theme.Space.page).padding(.trailing, Theme.Space.xl)
+                .padding(.leading, Theme.Space.page).padding(.trailing, Theme.Panel.edge)
                 .padding(.top, Theme.Space.xl).padding(.bottom, Theme.Space.s)
                 .background { Theme.Palette.background.ignoresSafeArea() }
             }
@@ -568,18 +568,17 @@ struct SideChats: View {
 
 // MARK: - Duo cover
 
-/// While a model works, its dot and number under the back button in the cover's right-hand
-/// column (there is no island there).
+/// While a model works, its dot and number at the foot of the cover's right-hand column, level
+/// with the ask box (there is no island there, and the page's buttons are at the top).
 struct CoverStatus: View {
     var enabled = true
     @Environment(ChatRunner.self) private var runner
-    @Environment(AppRouter.self) private var router
     @State private var activity = ModelActivity.shared
 
     var body: some View {
         GeometryReader { g in
             let column = g.safeAreaInsets.trailing
-            if enabled, column > 40, g.size.height > g.size.width {
+            if enabled, g.isDuoCover {
                 let on = activity.isBusy || runner.isRunning
                 VStack(spacing: Theme.Space.xs) {
                     GlowDot(color: runner.isRunning && !activity.isBusy ? Theme.Glows.thinking.a : activity.color, size: 8)
@@ -589,9 +588,8 @@ struct CoverStatus: View {
                 }
                 .frame(width: column)
                 .opacity(on ? 1 : 0)
-                // under the system's clock, battery and back button, which sit a little left of
-                // the column's middle (one more button on Create)
-                .position(x: g.size.width + column / 2 - 7, y: (router.path.last == .create ? 312 : 252) - g.safeAreaInsets.top)
+                // the system's buttons sit a little left of the column's middle
+                .position(x: g.size.width + column / 2 - 7, y: g.size.height - AskBar.gap(under: g.safeAreaInsets.bottom) - Theme.Size.footBar / 2)
                 .animation(Theme.Motion.quick, value: on)
                 .accessibilityHidden(true)
             }

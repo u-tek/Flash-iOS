@@ -242,11 +242,12 @@ struct HomeView: View {
 
     private func chatRow(_ c: Conversation, _ standing: ChatStanding) -> HomeRow {
         let now = ChatsNow(runner), said = now.line(c, at: Date())
-        let look = { router.push(.chat(c.id)) }
+        let look: () -> Void = {
+            if c.isPictureStudio { store.seen(c.id); router.push(.create) } else { router.push(.chat(c.id)) }
+        }
         guard standing == .asking else {
-            let last = c.messages.last { !$0.text.isEmpty }?.text ?? ""
             let fix = standing == .stopped ? Fixes.fix(for: c) : nil
-            return HomeRow(symbol: Inbox.symbol(for: c.title), title: c.title, line: said ?? Inbox.plain(String(last.prefix(300))), dot: standing.dot,
+            return HomeRow(symbol: Inbox.symbol(for: c.title), title: c.shownTitle, line: said ?? Inbox.plain(String(c.lastWords.prefix(300))), dot: standing.dot,
                            act: fix.map { f in HomeRow.Act(word: f.word.count <= 12 ? f.word : "Open", main: true) { if f.word.count <= 12 { f.run() }; look() } }, open: look)
         }
         // what it wants to do is said in full before there's a yes to tap; else the chat shows it

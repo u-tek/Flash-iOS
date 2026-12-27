@@ -145,6 +145,15 @@ struct ListTile: View, Equatable {
     }
 }
 
+extension GeometryProxy {
+    /// The Duo's cover: taller than wide, keyboard or not, with the clock and the page's buttons
+    /// in a column down the right.
+    var isDuoCover: Bool {
+        let i = safeAreaInsets
+        return i.trailing > 40 && size.height + i.top + i.bottom > size.width + i.leading + i.trailing
+    }
+}
+
 /// Round a tile while something's at work in it: as far as it is, or going round when that
 /// isn't known.
 struct StateRing: View {
@@ -183,6 +192,8 @@ struct StateRing: View {
                 .rotationEffect(.degrees(on ? 360 : 0))
                 .animation(.linear(duration: 1.5).repeatForever(autoreverses: false), value: on)
                 .onAppear { on = true }
+                // the ring is cut out of this: as big as the ring, whatever turns behind it
+                .frame(width: StateRing.side, height: StateRing.side)
         }
     }
 }
@@ -308,7 +319,7 @@ struct AppIconArt: View {
 
     var body: some View {
         ZStack {
-            Color(hex: 0x0B0B10)
+            Color(hex: 0x0B0B0C)
             spot(glow.b, x: 0.5, y: 1.02, w: 1.9, h: 1.2).opacity(0.8)
             spot(glow.a, x: 0.125, y: 0.925, w: 1.25, h: 1.15)
             spot(glow.b, x: 0.875, y: 0.945, w: 1.25, h: 1.15)
@@ -1291,7 +1302,7 @@ private struct BezelRailHost<R: View>: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-        .onGeometryChange(for: Bool.self) { g in g.safeAreaInsets.trailing > 40 && g.size.height > g.size.width } action: { cover in
+        .onGeometryChange(for: Bool.self) { $0.isDuoCover } action: { cover in
             slot.columnTop = cover ? 292 : nil
         }
         .overlay {

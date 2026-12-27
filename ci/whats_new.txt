@@ -1,18 +1,20 @@
-Chats remember you, and fixes from reading through the newest code
+Qwen4 uses the memory it has, and the design problems from the cover screenshot
 
-Memory
-• Chats now pick up what matters by themselves: people, work, plans, how you like answers
-• It's read on this phone by Apple's model, or by the chat's own model if that runs on your phone or PC. Never by a cloud model
-• What you say to a model on your phone or PC is never shown to a cloud model
-• "Forget that..." works in a chat. Everything it knows is in Settings > About you, where you can remove it or switch memory off
-• Without Apple Intelligence, only chats with a model on your phone or PC are read
+Qwen4 35B
+• The experts it uses most now stay in memory, up to 3 GB of them, instead of being read from storage for every word. Expect the app to use around 4 GB while it writes
+• It gives memory back when the phone runs short, and when you leave the app
+• Memory no longer creeps up during a long reply
+• The log has a new line after each reply: how many experts were in memory, and how long it waited for storage. That line is what to send me
 
 Fixed
-• Companions and Journal now say so when notifications are off for the app. That line could never show before, so if companions never write to you, look there first
-• Replies about a file show the page they come from. That button never appeared
-• Pairing: a code that fails no longer retries in a loop
-• Adding a computer: closing the sheet before Done no longer leaves the password behind
-• Compare: when one model can't start, the next one still gets its turn
-• Console: a computer you removed no longer spins forever
+• The log no longer contains the words of a reply. It did for the first reply after loading Qwen4
+• The ring round a working chat fits its tile
+• The speed number on the cover sits at the bottom right, clear of the buttons
+• The cover stays the cover while the keyboard is up
+• Greys are plain grey, no purple in them
+• Chat list: one left and right edge for everything, even space round the selected chat, times under Yesterday instead of the day again
+• Chats are named after what they're about. No more "Hello! How can I help you today?", and old ones are renamed a few at a time. Names you chose stay
+• A chat that never got an answer says "No reply" instead of repeating its title
+• Create's own chat is no longer in the chat list
 
-Not tried on a phone yet: all of the above.
+Not tried on a phone yet: all of the above. How much faster Qwen4 gets isn't measured.

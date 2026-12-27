@@ -14,8 +14,8 @@
 //      inside the kernel. Full attention stops once for the CPU, which norms and rotates the
 //      queries and keys, adds to the caches and picks the positions (qwen4_qsa.inc)
 //   2. the CPU picks each token's experts and lists the tokens of each expert
-//   3. in waves of 8: read the experts, run each on all its tokens, add the weighted results
-//      per token. The next wave is read while the GPU runs this one
+//   3. in waves of 8: read the experts that aren't in memory (expert_ram.inc), run each on all its
+//      tokens, add the weighted results per token. The next wave is read while the GPU runs this one
 //
 // It leaves behind exactly what the one-at-a-time loop does: convolution and delta-net state,
 // key/value caches, sparse-attention keys, n-gram history.
@@ -69,11 +69,13 @@ static struct {
     int *pick, *first, *seen;                 // [size * K] experts; [experts + 1]; [size]
     float *pick_w;
     Q4BWave *waves;
-    InferPreadTask tasks[2][MAX_K];
+    InferPreadTask tasks[2][MAX_K];           // of the wave the GPU runs and the one being read:
+    int task_of[2][MAX_K], reads[2];          // which of its experts each read is for, and how many
+    id<MTLBuffer> from[2][MAX_K];             // where its experts are
     char error[256];
     double t_storage, t_gpu;                  // of the current batch, ms spent waiting
     size_t bytes;
-    int blocks;
+    int blocks, kept;                         // experts read, and those that were in memory
 } g_q4b;
 
 // Buffers only: called when a prompt has been read.
@@ -229,7 +231,7 @@ static int q4b_room(int n, int wanted, int K) {
     if (wanted < 0) {
         most = 512;
 #if TARGET_OS_IOS
-        size_t spare = os_proc_available_memory() / 16;
+        size_t spare = (os_proc_available_memory() + (size_t)atomic_load(&g_ram_kept)) / 16;
         for (most = 1024; most >= 32 && q4b_plan(most, MIN(run, most), K).size > spare; most /= 2) ;
         if (most < 32) return g_q4b.size;
 #endif
@@ -581,6 +583,7 @@ static int q4b_route(int layer, int n, int K) {
     uint32_t *tok = q4b_at(p->tok);
     int E = NUM_EXPERTS, *first = g_q4b.first;
     memset(first, 0, (size_t)(E + 1) * sizeof(int));
+    double use = 1;                           // later tokens count for more
     for (int t = 0; t < n; t++) {
         float *s = scores + (size_t)t * E, *w = g_q4b.pick_w + t * K;
         int *e = g_q4b.pick + t * K;
@@ -590,7 +593,9 @@ static int q4b_route(int layer, int n, int K) {
         for (int k = 0; k < K; k++) {
             first[e[k] + 1]++;
             if (g_freq_tracking) g_expert_freq[layer][e[k]]++;
+            if (g_ram.on) keep_used(&g_ram.keep, layer, e[k], use);
         }
+        use *= g_ram.keep.grow;
     }
     if (g_freq_tracking && layer == 0) g_freq_total_tokens += n;
     int waves = 0;
@@ -623,14 +628,23 @@ static int q4b_route(int layer, int n, int K) {
 
 static int q4b_start_read(int layer, const Q4BWave *w, int set, int fd) {
     size_t size = layer_expert_size(layer);
+    int reads = 0;
+    if (g_ram.on) keep_next_fetch(&g_ram.keep);
     for (int i = 0; i < w->n; i++) {
         id<MTLBuffer> to = set ? g_metal->buf_multi_expert_data_B[i] : g_metal->buf_multi_expert_data[i];
-        g_q4b.tasks[set][i] = (InferPreadTask){ .fd = expert_pick_fd(layer, w->expert[i], fd), .dst = [to contents],
-                                                .offset = (off_t)w->expert[i] * (off_t)size, .size = size, .result = -1 };
+        int read = 1, from = expert_pick_fd(layer, w->expert[i], fd);
+        if (g_ram.on) to = expert_ram_get(layer, w->expert[i], to, &read, &from);
+        g_q4b.from[set][i] = to;
+        if (!read) continue;
+        g_q4b.task_of[set][reads] = i;
+        g_q4b.tasks[set][reads++] = (InferPreadTask){ .fd = from, .dst = [to contents], .size = size,
+                                                      .offset = (off_t)w->expert[i] * (off_t)size, .result = -1 };
     }
-    g_q4b.bytes += size * (size_t)w->n;
-    g_q4b.blocks += w->n;
-    return io_pool_start(g_q4b.tasks[set], w->n);
+    g_q4b.reads[set] = reads;
+    g_q4b.bytes += size * (size_t)reads;
+    g_q4b.blocks += reads;
+    g_q4b.kept += w->n - reads;
+    return io_pool_start(g_q4b.tasks[set], reads);
 }
 
 // Waits for the wave's experts. One that came short is read again here, piece by piece.
@@ -638,16 +652,18 @@ static int q4b_finish_read(int layer, const Q4BWave *w, int set, int generation)
     double t0 = now_ms();
     io_pool_wait_generation(generation);
     int ok = 1;
-    for (int i = 0; i < w->n && ok; i++) {
-        InferPreadTask *t = &g_q4b.tasks[set][i];
+    for (int r = 0; r < g_q4b.reads[set]; r++) {
+        InferPreadTask *t = &g_q4b.tasks[set][r];
+        int expert = w->expert[g_q4b.task_of[set][r]];
         size_t have = t->result > 0 ? (size_t)t->result : 0;
         while (have < t->size) {
             errno = 0;
             ssize_t got = pread(t->fd, (char *)t->dst + have, t->size - have, t->offset + (off_t)have);
             if (got < 0 && errno == EINTR) continue;
             if (got <= 0) {
-                snprintf(g_q4b.error, sizeof(g_q4b.error), "expert %d of layer %d can't be read: %s", w->expert[i], layer,
+                snprintf(g_q4b.error, sizeof(g_q4b.error), "expert %d of layer %d can't be read: %s", expert, layer,
                          errno ? strerror(errno) : "its file is cut short");
+                expert_ram_lost(layer, expert);
                 ok = 0;
                 break;
             }
@@ -685,7 +701,7 @@ static id<MTLCommandBuffer> q4b_run_wave(const Q4BWave *w, int set, int n, int *
     for (int step = 0; step < 2; step++) {
         for (int i = 0; i < w->n; i++) {
             int x = w->expert[i], from = first[x] - w->p0;
-            Q4BMul m = { .buf = set ? g_metal->buf_multi_expert_data_B[i] : g_metal->buf_multi_expert_data[i] };
+            Q4BMul m = { .buf = g_q4b.from[set][i] };
             size_t act = p->act + (size_t)from * S * 4;
             if (step == 0) {
                 m.kind = Q4B_GATE_UP;
@@ -725,6 +741,7 @@ static id<MTLCommandBuffer> q4b_run_wave(const Q4BWave *w, int set, int n, int *
 static int q4b_layer(int layer, int n, int pos, KVCache *kv, int fd, int K) {
     const Q4BPlan *p = &g_q4b.p;
     size_t N = (size_t)g_hc.N * 4, D = (size_t)g_hc.D * 4, di = (size_t)(g_hc.lr + g_hc.hc) * 4;
+    expert_ram_settle();
     @autoreleasepool {
         id<MTLCommandBuffer> cmd = nil;
         for (int from = 0; from < n; from += g_q4b.run) {
@@ -768,6 +785,7 @@ static int q4b_layer(int layer, int n, int pos, KVCache *kv, int fd, int K) {
             if (ok && w + 1 < waves) reading = q4b_start_read(layer, &g_q4b.waves[w + 1], (w + 1) & 1, fd);
         }
         if (running && !q4b_done(running, layer)) ok = 0;
+        for (int set = 0; set < 2; set++) for (int i = 0; i < MAX_K; i++) g_q4b.from[set][i] = nil;
         return ok ? 0 : -1;
     }
 }
@@ -835,7 +853,7 @@ static int q4b_read(WeightFile *wf, const uint32_t *ids, int n, int pos, KVCache
     double start = now_ms();
     g_q4b.t_storage = g_q4b.t_gpu = 0;
     g_q4b.bytes = 0;
-    g_q4b.blocks = 0;
+    g_q4b.blocks = g_q4b.kept = 0;
     g_q4b.error[0] = 0;
     if (!q4b_load_ngrams(ids, n)) return 0;
     double rows_ms = now_ms() - start;
@@ -852,10 +870,11 @@ static int q4b_read(WeightFile *wf, const uint32_t *ids, int n, int pos, KVCache
         }
         if (tick && tick(l + 1)) return -2;
     }
+    if (g_ram.on) keep_tokens(&g_ram.keep, n);
     double ms = now_ms() - start;
-    fprintf(stderr, "[qwen4] read %d tokens at once in %.0f ms (%.1f tok/s): %.0f MB of experts, %d blocks for %d picks; "
+    fprintf(stderr, "[qwen4] read %d tokens at once in %.0f ms (%.1f tok/s): %.0f MB of experts, %d blocks for %d picks, %d more in memory; "
             "waited %.0f ms for storage, %.0f ms for the GPU, %.0f ms for n-gram rows\n",
-            n, ms, n * 1000.0 / ms, g_q4b.bytes / 1e6, g_q4b.blocks, n * K * NUM_LAYERS, g_q4b.t_storage, g_q4b.t_gpu, rows_ms);
+            n, ms, n * 1000.0 / ms, g_q4b.bytes / 1e6, g_q4b.blocks, n * K * NUM_LAYERS, g_q4b.kept, g_q4b.t_storage, g_q4b.t_gpu, rows_ms);
     return n;
 }
 

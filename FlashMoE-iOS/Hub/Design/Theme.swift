@@ -25,20 +25,20 @@ enum Theme {
     enum Palette {
         // MARK: brand
         /// Ink, no colour (colour is kept for status and glows).
-        static let accent = Color(light: 0x10121A, dark: 0xECEAF2)
+        static let accent = Color(light: 0x10121A, dark: 0xEDEDED)
         /// Switches: an ink track with a page-coloured knob.
-        static let switchOn = Color(light: 0x10121A, dark: 0xF4F2F8)
+        static let switchOn = Color(light: 0x10121A, dark: 0xF5F5F5)
         /// the knob of a switch that's on, over `switchOn`
-        static let switchKnob = Color(light: 0xFFFFFF, dark: 0x0B0B10)
+        static let switchKnob = Color(light: 0xFFFFFF, dark: 0x0B0B0C)
         static let switchOff = Color(light: (0x10121A, 0.16), dark: (0xFFFFFF, 0.18))
 
         // MARK: backgrounds, from the page up
         /// Behind every screen (Night / Polar Mist).
-        static let background = Color(light: 0xEDF4FE, dark: 0x0B0B10)
+        static let background = Color(light: 0xEDF4FE, dark: 0x0B0B0C)
         /// Raised panels on the background: sheets, menus, cards that must be opaque.
-        static let elevated = Color(light: 0xFFFFFF, dark: 0x1E1E28)
+        static let elevated = Color(light: 0xFFFFFF, dark: 0x1F1F21)
         /// Tiles and cards (Diagnostics, artifact cards).
-        static let card = Color(light: 0xFFFFFF, dark: 0x15151C)
+        static let card = Color(light: 0xFFFFFF, dark: 0x161617)
         /// Fills for cards, fields and secondary buttons, from faint to strong.
         static let surfaceSubtle = Color(light: (0x10121A, 0.035), dark: (0xFFFFFF, 0.04))
         static let surface = Color(light: (0x10121A, 0.06), dark: (0xFFFFFF, 0.07))
@@ -50,15 +50,15 @@ enum Theme {
         static let hairlineStrong = Color(light: (0x10121A, 0.14), dark: (0xFFFFFF, 0.15))
 
         // MARK: text
-        static let text = Color(light: 0x10121A, dark: 0xF4F2F8)
-        static let textSecondary = Color(light: 0x4A5163, dark: 0xA9A6B8)
+        static let text = Color(light: 0x10121A, dark: 0xF5F5F5)
+        static let textSecondary = Color(light: 0x4A5163, dark: 0xA9A9AC)
         /// inside the glass: menus (nothing behind may read through) and the ask box (the
         /// light behind it should)
-        static let paneTint = Color(light: (0xFFFFFF, 0.86), dark: (0x0B0B10, 0.6))
-        static let askTint = Color(light: (0xFFFFFF, 0.3), dark: (0x0B0B10, 0.42))
+        static let paneTint = Color(light: (0xFFFFFF, 0.86), dark: (0x0B0B0C, 0.6))
+        static let askTint = Color(light: (0xFFFFFF, 0.3), dark: (0x0B0B0C, 0.42))
         /// the hint in the ask box, which has the light behind it
-        static let placeholder = Color(light: (0x10121A, 0.62), dark: (0xF4F2F8, 0.68))
-        static let textTertiary = Color(light: 0x5E6577, dark: 0x8A8799)
+        static let placeholder = Color(light: (0x10121A, 0.62), dark: (0xF5F5F5, 0.68))
+        static let textTertiary = Color(light: 0x5E6577, dark: 0x8B8B8F)
 
         // MARK: roles
         /// your messages when Settings → Appearance → Messages is Bubble
@@ -71,8 +71,8 @@ enum Theme {
         static let danger = Color(light: 0xD03A3A, dark: 0xFF5A5A)
         static let dangerSurface = Color(light: (0xD03A3A, 0.1), dark: (0xFF5A5A, 0.12))
         /// the round send button: white on Night, ink on Polar Mist
-        static let prominent = Color(light: 0x10121A, dark: 0xF4F2F8)
-        static let onProminent = Color(light: 0xFFFFFF, dark: 0x0B0B10)
+        static let prominent = Color(light: 0x10121A, dark: 0xF5F5F5)
+        static let onProminent = Color(light: 0xFFFFFF, dark: 0x0B0B0C)
         /// composer modes (text and icons; their glows are in Theme.Glows)
         static let searchMode = Color(light: 0x0E8C84, dark: 0x2ED3C6)
         static let chatMode = Color(light: 0x1F6FBF, dark: 0x7CC4FF)
@@ -102,7 +102,7 @@ enum Theme {
         static let tick = Color(light: (0x10121A, 0.3), dark: (0xFFFFFF, 0.35))
 
         /// Bars and lines in charts (one series).
-        static let chart = Color(light: (0x10121A, 0.72), dark: (0xF4F2F8, 0.62))
+        static let chart = Color(light: (0x10121A, 0.72), dark: (0xF5F5F5, 0.62))
     }
 
     /// Two colours of soft light: behind the ask box, in status pills and tiles.

@@ -621,7 +621,7 @@ extension View {
     func pictureFade(_ part: CGFloat = 0.5) -> some View {
         overlay(alignment: .bottom) {
             GeometryReader { g in
-                LinearGradient(colors: [Color(hex: 0x0B0B10).opacity(0), Color(hex: 0x0B0B10).opacity(0.84)], startPoint: .top, endPoint: .bottom)
+                LinearGradient(colors: [Color(hex: 0x0B0B0C).opacity(0), Color(hex: 0x0B0B0C).opacity(0.84)], startPoint: .top, endPoint: .bottom)
                     .frame(height: g.size.height * part).frame(maxHeight: .infinity, alignment: .bottom)
             }
             .allowsHitTesting(false)

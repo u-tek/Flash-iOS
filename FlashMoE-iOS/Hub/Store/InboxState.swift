@@ -82,7 +82,7 @@ final class InboxState {
     func groups(_ now: ChatsNow) -> [InboxGroup] {
         _ = tick
         let time = Date(), q = words
-        let all = store.conversations.filter { !$0.isBlank || $0.id == fresh }
+        let all = store.conversations.filter { (!$0.isBlank || $0.id == fresh) && Self.isListed($0, now) }
         guard q.isEmpty else {
             // while more letters come in, what the first ones found stands until it's narrowed
             let said = !hits.words.isEmpty && q.hasPrefix(hits.words) ? hits.parts : [:]
@@ -108,8 +108,12 @@ final class InboxState {
     /// Put off, the next one to come back first; or put away.
     func away(_ box: InboxBox, _ now: ChatsNow) -> [InboxEntry] {
         _ = tick
-        return Inbox.groups(store.conversations.filter { !$0.isBlank }.map(now.entry), in: box).flatMap(\.entries)
+        return Inbox.groups(store.conversations.filter { !$0.isBlank && Self.isListed($0, now) }.map(now.entry), in: box).flatMap(\.entries)
     }
+
+    /// Create keeps its pictures in a chat of its own. That one is only here while something is
+    /// going on in it: the rest of the time it's the Create page.
+    private static func isListed(_ c: Conversation, _ now: ChatsNow) -> Bool { !c.isPictureStudio || c.pinned || now.standing(c) != .quiet }
 
     /// A project's chats are under the project, unless something's going on in one or it's pinned.
     private static func isInProject(_ c: Conversation, _ e: InboxEntry, _ time: Date) -> Bool {

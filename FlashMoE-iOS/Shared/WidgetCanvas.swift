@@ -37,14 +37,14 @@ struct WidgetLook {
         } else if let pair {
             glow = (Color(widget: pair.0), Color(widget: pair.1))
         }
-        card = flat ?? (dark ? Color(widget: 0x101017) : .white)
-        text = Color(widget: dark ? 0xF4F2F8 : 0x10121A)
+        card = flat ?? (dark ? Color(widget: 0x111112) : .white)
+        text = Color(widget: dark ? 0xF5F5F5 : 0x10121A)
         let quiet = flat == nil
-        secondary = quiet ? Color(widget: dark ? 0xB4B1C2 : 0x4A5163) : Color(widget: dark ? 0xF4F2F8 : 0x10121A).opacity(0.72)
+        secondary = quiet ? Color(widget: dark ? 0xB3B3B6 : 0x4A5163) : Color(widget: dark ? 0xF5F5F5 : 0x10121A).opacity(0.72)
         hairline = dark ? .white.opacity(0.11) : .black.opacity(0.1)
         track = dark ? .white.opacity(0.17) : .black.opacity(0.12)
-        solid = Color(widget: dark ? 0xF4F2F8 : 0x10121A)
-        onSolid = Color(widget: dark ? 0x0B0B10 : 0xFFFFFF)
+        solid = Color(widget: dark ? 0xF5F5F5 : 0x10121A)
+        onSolid = Color(widget: dark ? 0x0B0B0C : 0xFFFFFF)
         good = Color(widget: dark ? 0x5BE38A : 0x1C8F4C)
     }
 

@@ -259,8 +259,7 @@ final class WidgetShelf {
                 let n = ApprovalNotice(chat: c.title, status: runner.tools.statusText(for: call), arguments: call.argumentsJSON, room: 60)
                 return WidgetRow(id: ask.id, text: n.question, detail: n.verb == nil || n.body.isEmpty ? c.title : n.body, symbol: symbol, open: link, button: n.verb)
             }
-            let last = c.messages.last { !$0.text.isEmpty }?.text ?? ""
-            return WidgetRow(id: c.id.uuidString, text: c.title, detail: now.line(c, at: time) ?? Inbox.plain(String(last.prefix(300))), symbol: symbol, open: link)
+            return WidgetRow(id: c.id.uuidString, text: c.shownTitle, detail: now.line(c, at: time) ?? Inbox.plain(String(c.lastWords.prefix(300))), symbol: symbol, open: link)
         }
         if rows.count < 2, let l = Resume.line(store) {
             let open = Self.link(l.opens)
@@ -305,7 +304,7 @@ final class WidgetShelf {
 
     private func resume() -> WidgetValue? {
         if let l = Resume.line(store) { return WidgetValue(title: l.text, detail: l.note, open: Self.link(l.opens)) }
-        guard let c = store.conversations.filter({ !$0.messages.isEmpty && $0.widgetId == nil && $0.title != "Image Studio" }).max(by: { $0.updatedAt < $1.updatedAt }) else { return nil }
+        guard let c = store.conversations.filter({ !$0.messages.isEmpty && $0.widgetId == nil && !$0.isPictureStudio }).max(by: { $0.updatedAt < $1.updatedAt }) else { return nil }
         return WidgetValue(title: c.title, open: WidgetLink.chat(c.id).url.absoluteString)
     }
 

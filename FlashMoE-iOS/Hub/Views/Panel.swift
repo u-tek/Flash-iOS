@@ -365,23 +365,27 @@ struct PanelView: View {
     @Bindable var list: InboxState
     @Environment(AppRouter.self) private var router
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isCover) private var cover
     @State private var panel = PanelState.shared
+    /// what the screen keeps free at the bottom
+    @State private var inset: CGFloat = 0
     @FocusState private var searching: Bool
 
     var body: some View {
         ChatRows(list: list, leading: Theme.Panel.edge, trailing: Theme.Panel.edge, current: router.openChat, open: { router.open(.chat($0)) }) {
             if !searching, list.search.isEmpty {
-                PlaceTiles().padding(.horizontal, Theme.Space.xl)
+                PlaceTiles().padding(.horizontal, Theme.Panel.edge)
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
         .animation(Theme.Motion.page, value: searching || !list.search.isEmpty)
         .safeAreaInset(edge: .top, spacing: 0) {
             SearchField(text: $list.search, prompt: "Search", focus: $searching)
-                .padding(.horizontal, Theme.Space.xl)
-                .padding(.top, Theme.Space.s).padding(.bottom, Theme.Space.m)
+                .padding(.horizontal, Theme.Panel.edge)
+                .padding(.top, cover ? Theme.Panel.edge : Theme.Space.s).padding(.bottom, Theme.Space.m)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { foot }
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { inset = $0 }
         .overlay(alignment: .bottom) { UndoToast(list: list).padding(.bottom, Theme.Size.footBar + Theme.Space.xxl) }
         .environment(\.listMoves, !reduceMotion)
         .modifier(InboxDialogs(list: list))
@@ -412,8 +416,8 @@ struct PanelView: View {
             }
             .buttonStyle(.press)
         }
-        .padding(.horizontal, Theme.Space.xl)
-        .padding(.top, Theme.Space.m).padding(.bottom, Theme.Space.s)
+        .padding(.horizontal, Theme.Panel.edge)
+        .padding(.top, Theme.Space.m).padding(.bottom, AskBar.gap(under: inset))   // where the ask box stands
         .background(alignment: .top) { FootShade() }
     }
 }

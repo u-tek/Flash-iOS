@@ -84,7 +84,7 @@ struct ChatRows<Top: View>: View {
 
     @ViewBuilder private func group(_ g: InboxGroup, _ now: ChatsNow) -> some View {
         if let name = g.heading.name { heading(name) }
-        ForEach(g.entries) { row($0, now) }
+        ForEach(g.entries) { row($0, now, under: g.heading) }
     }
 
     @ViewBuilder private func fold(_ title: String, _ symbol: String, _ which: InboxState.Fold, _ entries: [InboxEntry], _ now: ChatsNow) -> some View {
@@ -132,15 +132,15 @@ struct ChatRows<Top: View>: View {
             more()
         }
         .padding(.leading, leading).padding(.trailing, trailing)
-        .padding(.top, Theme.Space.xl + Theme.Space.xs).padding(.bottom, Theme.Space.xs + 1)
+        .padding(.top, Theme.Space.xl + Theme.Space.xs).padding(.bottom, Theme.Space.s + 2)
     }
 
-    private func row(_ e: InboxEntry, _ now: ChatsNow) -> some View {
+    private func row(_ e: InboxEntry, _ now: ChatsNow, under heading: InboxGroup.Heading = .plain) -> some View {
         Group {
             if let c = store.conversation(e.id) {
-                ChatRow(chat: c, entry: e, now: now, list: list, leading: leading, trailing: trailing, isCurrent: current == e.id) {
+                ChatRow(chat: c, entry: e, now: now, list: list, leading: leading, trailing: trailing, isCurrent: current == e.id, heading: heading) {
                     list.opening(e.id)
-                    open(e.id)
+                    if c.isPictureStudio { store.seen(e.id); router.open(.create) } else { open(e.id) }
                 }
             }
         }
@@ -216,6 +216,8 @@ private struct ChatRow: View {
     let leading: CGFloat
     let trailing: CGFloat
     let isCurrent: Bool
+    /// what it stands under
+    let heading: InboxGroup.Heading
     let open: () -> Void
     @Environment(ConversationStore.self) private var store
     @Environment(ProjectStore.self) private var projects
@@ -276,7 +278,7 @@ private struct ChatRow: View {
                 }
             VStack(alignment: .leading, spacing: Theme.Space.xxs) {
                 HStack(alignment: .firstTextBaseline, spacing: Theme.Space.m) {
-                    Found.marked(chat.title, list.words)
+                    Found.marked(chat.shownTitle, list.words)
                         .font(Theme.Typography.rowTitle.weight(strong ? .semibold : .medium))
                         .foregroundStyle(Theme.Palette.text)
                     Spacer(minLength: 0)
@@ -296,7 +298,7 @@ private struct ChatRow: View {
         if let part = list.part(chat.id), !part.isEmpty { Found.marked(part, list.words) }
         else if let said = now.said(chat) { Text(Inbox.plain(said)).truncationMode(.head) }
         else if let l = now.line(chat, at: at) { Text(l).monospacedDigit() }
-        else { PlainLine(markdown: chat.messages.last { !$0.text.isEmpty }?.text ?? "").equatable() }
+        else { PlainLine(markdown: chat.lastWords).equatable() }
     }
 
     private func note(_ at: Date) -> String {
@@ -305,7 +307,8 @@ private struct ChatRow: View {
         case .done: if let d = entry.doneAt { return Inbox.when(d) }
         case .chats: if let n = now.note(chat, at: at) { return n }
         }
-        return Inbox.when(entry.updated)
+        // the heading says the day already
+        return heading == .yesterday ? entry.updated.formatted(date: .omitted, time: .shortened) : Inbox.when(entry.updated)
     }
 
     private var spoken: String {
@@ -390,8 +393,10 @@ private struct ChatRow: View {
     private func shown(_ way: CGFloat, of width: CGFloat) -> Double { min(1, max(0, (way - width * 0.35) / (width * 0.5))) }
 
     private var currentFill: some View {
-        RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous).fill(Theme.Palette.selected)
-            .padding(.leading, max(Theme.Space.s, leading - Theme.Space.m)).padding(.trailing, max(Theme.Space.s, trailing - Theme.Space.m))
+        // the same space round the tile on every side, and corners that follow its own
+        let gap: CGFloat = 8
+        return RoundedRectangle(cornerRadius: Theme.Radius.tileSmall + gap, style: .continuous).fill(Theme.Palette.selected)
+            .padding(.vertical, Theme.Space.m - gap).padding(.leading, leading - gap).padding(.trailing, trailing - gap)
     }
 
     @ViewBuilder private var menu: some View {

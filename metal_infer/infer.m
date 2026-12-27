@@ -2741,7 +2741,7 @@ static MetalCtx *metal_setup(void) {
     // ---- NAX (Metal 4 / M5+) ----
     ctx->has_nax = 0;
     if (@available(macOS 26.2, *)) {
-        if ([ctx->device supportsFamily:(MTLGPUFamily)5002]) {
+        if (!g_nax_disabled && [ctx->device supportsFamily:(MTLGPUFamily)5002]) {
             // Try compiling NAX shaders with Metal 4.0
             NSArray *nax_paths = @[@"nax_gemm.metal", @"metal_infer/nax_gemm.metal"];
             NSString *nax_src = nil;
@@ -5895,6 +5895,8 @@ static void malloc_cache_free(MallocExpertCache *cache) {
     free(cache);
 }
 
+#include "expert_ram.inc"
+
 // ============================================================================
 // Background prefetch thread for double-buffered expert I/O (from main.m).
 // Runs pread on a background thread while main thread does GPU compute.
@@ -7656,7 +7658,10 @@ static void fused_layer_forward(
         int valid[MAX_K];
         id<MTLBuffer> expert_bufs[MAX_K];  // buffer to dispatch from per expert
 
-        if (g_malloc_cache) {
+        if (g_ram.on) {
+            // ---- The most used experts stay in memory (expert_ram.inc) ----
+            expert_ram_start(layer_idx, expert_indices, actual_K, packed_fd, expert_bufs);
+        } else if (g_malloc_cache) {
             // ---- Malloc cache path (zero-copy Metal buffer wrappers) ----
             // Phase 1: check cache for each expert, collect misses
             int miss_indices[MAX_K];
@@ -7851,6 +7856,8 @@ static void fused_layer_forward(
                SHARED_INTERMEDIATE * sizeof(float));
         memcpy([g_metal->buf_shared_up contents], shared_up,
                SHARED_INTERMEDIATE * sizeof(float));
+
+        if (g_ram_read.active) expert_ram_wait(layer_idx, expert_indices, actual_K, valid);
 
         // Wait for non-prediction async pread to complete
         if (!pred_started && g_async_pread.active) {
@@ -9705,6 +9712,7 @@ int main(int argc, char **argv) {
 
         // Wire up tiered I/O globals
         g_layer_fds_cold = layer_fds_cold;
+        expert_ram_init(layer_fds_cold);
         if (!g_use_lz4)
             printf("[tiered-io] Cold fds (F_NOCACHE) + warm fds (page cached) active\n");
         if (g_cache_io_split > 1) {

@@ -5,7 +5,7 @@ screen.
 
 - **Theme.swift**: the palette, the light's colours (`Glows`), corner radii, spacing,
   fonts, sizes and motion. Most restyling is changing a value here. Colours are light/dark
-  pairs: `Color(light: 0xEDF4FE, dark: 0x0B0B10)`.
+  pairs: `Color(light: 0xEDF4FE, dark: 0x0B0B0C)`.
 - **AskLight.swift**: the light behind the ask box. `LightState` is what it can show,
   `Pose` is what each state looks like.
 - **Appearance.swift**: what the user can change in Settings → Appearance (accent,

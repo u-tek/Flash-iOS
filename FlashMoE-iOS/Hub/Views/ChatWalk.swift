@@ -110,7 +110,7 @@ struct Walks: ViewModifier {
     /// Left goes on to older chats, right comes back to newer ones and then Home.
     private func next(_ right: Bool) -> Stop? {
         let here = router.openChat
-        let chats = store.conversations.filter { !$0.isBlank && !$0.isAway && $0.widgetId == nil }.sorted { $0.updatedAt > $1.updatedAt }
+        let chats = store.conversations.filter { !$0.isBlank && !$0.isAway && !$0.isPictureStudio && $0.widgetId == nil }.sorted { $0.updatedAt > $1.updatedAt }
         func stop(_ c: Conversation) -> Stop { Stop(chat: c.id, name: c.title.isEmpty ? "New chat" : c.title) }
         guard let here else { return right ? nil : chats.first.map(stop) }
         // a new chat with nothing in it yet comes before all the others

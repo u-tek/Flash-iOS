@@ -57,7 +57,7 @@ public enum Errand {
         }
     }
 
-    private static let polite: [[String]] = [
+    static let polite: [[String]] = [
         ["can", "you"], ["could", "you"], ["would", "you"], ["will", "you"], ["can", "u"], ["i", "want", "you", "to"], ["i", "need", "you", "to"],
         ["i'd", "like", "you", "to"], ["go", "ahead", "and"], ["help", "me"], ["let's"], ["lets"],
         ["hey"], ["hi"], ["hello"], ["ok"], ["okay"], ["so"], ["now"], ["then"], ["and"], ["also"], ["please"], ["just"], ["quickly"], ["yo"], ["cool"], ["thanks"], ["great"],

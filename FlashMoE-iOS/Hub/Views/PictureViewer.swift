@@ -226,6 +226,20 @@ extension Conversation {
     static let pictureStudio = "Image Studio"
     /// The chat Create keeps its pictures in.
     var isPictureStudio: Bool { title == Self.pictureStudio && !toolsEnabled }
+    /// What it's called where it's listed.
+    var shownTitle: String { isPictureStudio ? "Create" : title }
+
+    /// The line under its title: what was said last.
+    var lastWords: String {
+        guard let m = messages.last(where: { !$0.text.isEmpty || $0.isPicture }) else { return "" }
+        if m.text.isEmpty { return "Picture" }
+        // a question that's in the title already, and nothing after it
+        return m.role == .user && ChatTitle.repeats(m.text, title) ? "No reply" : m.text
+    }
+}
+
+private extension Message {
+    var isPicture: Bool { parts.contains { if case .generatedImage = $0 { true } else { false } } }
 }
 
 // MARK: - Zoom

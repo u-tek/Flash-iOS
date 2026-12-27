@@ -134,6 +134,16 @@ void flashmoe_cancel(FlashMoEContext *ctx);
 // Reset conversation state (KV cache, linear attention state, position).
 void flashmoe_reset(FlashMoEContext *ctx);
 
+// ---- Experts kept in memory ----
+
+// The engine keeps the experts it uses most in memory, as many as the app has room for. This sets
+// the most it may keep, in bytes; -1: no limit of its own. From any thread: it counts from the next
+// word on, or from flashmoe_settle (on the engine's thread) when nothing is being written. Loading
+// a model takes the limit away.
+void flashmoe_limit_kept(int64_t bytes);
+void flashmoe_settle(FlashMoEContext *ctx);
+int64_t flashmoe_kept(void);
+
 // ---- Stats ----
 
 // Get current engine stats. Fills the provided struct.

@@ -186,7 +186,7 @@ struct TypedFinds: View {
             Found(id: "s \(e.id)", title: e.name, detail: "Settings", symbol: e.page.symbol) { SettingsDesk.shared.show(e) }
         }
         if q.count > 2 {
-            out += store.conversations.filter { !$0.isBlank && starts($0.title, q) }.sorted { $0.updatedAt > $1.updatedAt }.prefix(3).map { c in
+            out += store.conversations.filter { !$0.isBlank && !$0.isPictureStudio && starts($0.title, q) }.sorted { $0.updatedAt > $1.updatedAt }.prefix(3).map { c in
                 Found(id: c.id.uuidString, title: c.title, detail: Inbox.when(c.updatedAt), symbol: Inbox.symbol(for: c.title)) { router.open(.chat(c.id)) }
             }
         }

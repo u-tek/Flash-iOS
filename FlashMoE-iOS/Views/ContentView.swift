@@ -43,6 +43,7 @@ struct ContentView: View {
             .task { await updater.check() }
             .task { openDemoScene() }
             .task { await catchUpWhenQuiet() }
+            .task { await TitleMaker.tidy() }
             .confirmationDialog(incomingTitle, isPresented: hasIncoming, titleVisibility: .visible, presenting: router.incoming) { file in
                 if file.isMedia {
                     Button("Transcribe and take notes") { importRecording(file) }
@@ -88,7 +89,7 @@ struct ContentView: View {
             if wide { rail }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .onGeometryChange(for: Bool.self) { $0.safeAreaInsets.trailing > 40 && $0.size.height > $0.size.width } action: { cover = $0 }
+        .onGeometryChange(for: Bool.self) { $0.isDuoCover } action: { cover = $0 }
         .environment(\.isCover, cover && !wide)
         .environment(\.roomForSources, wide && roomForSide)
         .animation(Theme.Motion.page, value: showsSide)

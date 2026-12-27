@@ -10,6 +10,7 @@
 import Foundation
 import HubKit
 import Observation
+import UIKit
 
 // MARK: - Data Types
 
@@ -118,7 +119,28 @@ final class FlashMoEEngine: @unchecked Sendable {
     private let engineQueue = DispatchQueue(label: "com.flashmoe.engine", qos: .userInitiated)
     private var isGenerating = false
 
-    init() {}
+    init() {
+        // the experts it keeps in memory: fewer when the phone runs short, none while the app is
+        // away, or iOS would close it sooner
+        let center = NotificationCenter.default
+        center.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.keepExperts(flashmoe_kept() / 4 * 3)
+        }
+        center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            self.keepExperts(self.state == .generating ? 1 << 30 : 0)
+        }
+        center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.keepExperts(-1)
+        }
+    }
+
+    /// At most this many bytes of experts stay in memory; -1: as many as fit.
+    private func keepExperts(_ bytes: Int64) {
+        flashmoe_limit_kept(bytes)
+        guard let ctx = context else { return }
+        engineQueue.async { flashmoe_settle(ctx) }
+    }
 
     deinit {
         if let ctx = context {
