@@ -77,13 +77,26 @@ public actor MLXRunner {
         Memory.clearCache()
     }
 
+    /// The prompt with what the reply says already after it.
+    private static func longer(_ input: LMInput, by more: [Int]) -> LMInput {
+        let all = input.text.tokens.flattened().asArray(Int32.self) + more.map { Int32($0) }
+        let tokens = MLXArray(all)
+        return LMInput(text: .init(tokens: input.text.tokens.ndim == 2 ? tokens.reshaped([1, all.count]) : tokens))
+    }
+
     /// Generates a reply to the conversation; events arrive through `onEvent`. With `maxTokens`
     /// 0 it only reads, up to the last message: that one may still be typed.
     public func generate(_ messages: [LocalMessage], tools: [[String: any Sendable]]?, options: LocalOptions,
                          onEvent: @Sendable (LocalEvent) -> Void) async throws {
         guard let container else { throw LocalEngineError("No MLX model is loaded.") }
         let toolSpecs = (tools?.isEmpty ?? true) ? nil : tools
-        let lmInput = try await container.prepare(input: Self.input(messages, tools: toolSpecs, thinking: options.thinking))
+        let prepared = try await container.prepare(input: Self.input(messages, tools: toolSpecs, thinking: options.thinking))
+        var more: [Int] = []
+        if !options.goesOn.isEmpty {
+            let said = options.goesOn
+            more = await container.perform { context in context.tokenizer.encode(text: said, addSpecialTokens: false) }
+        }
+        let lmInput = more.isEmpty ? prepared : Self.longer(prepared, by: more)
         // past this the cache drops the start of the prompt, and the reply is about nothing
         if lmInput.text.tokens.size >= options.contextTokens - 16 { throw LocalEngineError.full(options.contextTokens) }
         var params = GenerateParameters(maxTokens: options.maxTokens, temperature: options.temperature ?? 0.7, topP: options.topP ?? 0.95)

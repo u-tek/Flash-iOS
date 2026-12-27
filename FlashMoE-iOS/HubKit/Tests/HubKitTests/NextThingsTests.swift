@@ -59,4 +59,12 @@ final class NextThingsTests: XCTestCase {
         XCTAssertEqual(NextThings.greeting(at(23), calendar: cal), "Good evening")
         XCTAssertEqual(NextThings.greeting(at(5), calendar: cal), "Good morning")
     }
+
+    func testFiveThingsToDoBeforeAnythingIsAsked() {
+        var p = PhoneNow()
+        p.isNew = true
+        let all = NextThings.all(p, now: Date(timeIntervalSince1970: 0))
+        XCTAssertEqual(all.map(\.name), ["Ask about a photo", "Make a picture", "Write today", "New companion", "Import chats"])
+        XCTAssertEqual(NextThings.all(p, putAway: ["first import"], now: Date(timeIntervalSince1970: 0)).count, 4)
+    }
 }

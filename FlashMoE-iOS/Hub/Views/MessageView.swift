@@ -17,6 +17,8 @@ struct MessageView: View {
     var isStreaming: Bool = false
     /// the last message: only it shows Share / Copy / Rewrite under it
     var isLatest = false
+    /// the button by what went wrong with it
+    var fix: Fix? = nil
     var onPreview: ((String, String) -> Void)? = nil
     var onRegenerate: (() -> Void)? = nil
     /// Ask again with a model picked for this one reply.
@@ -86,13 +88,18 @@ struct MessageView: View {
                         partView(part, isLast: i == parts.count - 1)
                     }
                 }
-                if let err = message.error { ErrorNotice(text: err) }
+                if message.trouble?.kind == .noModel, isLatest {
+                    GetModelCard().transition(TroubleLine.comes)
+                } else if let what = message.problem {
+                    TroubleLine(text: what, trouble: message.trouble, fix: fix).padding(.vertical, Theme.Space.s).transition(TroubleLine.comes)
+                }
             }
             if !isStreaming, report != nil || !ReplyText.isCut(message.text, asked: lead, brief: brief) {
                 if !sources.isEmpty, !room, report == nil { SourcesSection(sources: sources, of: message.id, space: space) { openURL = $0 } }
                 if isLatest, !widgetChat { footer }
             }
         }
+        .animation(Theme.Motion.quick, value: message.problem)
         .frame(maxWidth: .infinity, alignment: .leading)
         .environment(\.openURL, OpenURLAction { url in
             guard let scheme = url.scheme?.lowercased(), ["http", "https", "zim"].contains(scheme),
@@ -307,10 +314,10 @@ struct ToolCallView: View {
             .buttonStyle(.plain)
             if expanded {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(call.argumentsJSON).font(.caption.monospaced()).foregroundStyle(.secondary)
+                    Text(call.argumentsJSON).font(Theme.Typography.code).foregroundStyle(Theme.Palette.textSecondary)
                     if let r = result {
                         Text(r.content.count > 4000 ? String(r.content.prefix(4000)) + "…" : r.content)
-                            .font(.caption.monospaced())
+                            .font(Theme.Typography.code)
                             .textSelection(.enabled)
                     }
                 }
@@ -336,7 +343,7 @@ struct AttachmentChip: View {
                 .clipShape(RoundedRectangle(cornerRadius: 10))
         } else {
             Label(attachment.displayName, systemImage: AttachmentText.isMedia(attachment) ? "waveform" : attachment.kind == .pdf ? "doc.richtext" : "doc.text")
-                .font(.caption).lineLimit(1)
+                .font(Theme.Typography.meta).lineLimit(1)
                 .padding(.horizontal, Theme.Space.m).padding(.vertical, Theme.Space.s)
                 .card(Theme.Palette.surface, radius: Theme.Radius.control)
         }

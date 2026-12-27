@@ -227,11 +227,35 @@ final class ChatRunner {
         }
     }
 
+    /// Writes on where the last reply stopped.
+    func writeOn(_ convId: UUID, with model: ModelRef? = nil) {
+        guard !isRunning else { return }
+        store.wake(convId)
+        start(convId, model: model, going: Going())
+    }
+
+    /// There's a model now: the last question that was asked before there was one is answered.
+    func answerKept() {
+        guard !isRunning, ModelArrival.shared.model == nil, providers.resolvedDefault() != nil,
+              let c = store.conversations.filter({ $0.messages.last?.trouble?.kind == .noModel }).max(by: { $0.updatedAt < $1.updatedAt }) else { return }
+        regenerate(c.id)
+    }
+
     private func start(_ convId: UUID, research: Bool = false, model: ModelRef? = nil, spoken: Bool = false, going: Going? = nil) {
         guard let conv = store.conversation(convId) else { if isRunning { ended(well: false) }; return }
         guard let ref = model ?? conv.model ?? providers.resolvedDefault() else {
-            appendError("Pick a model first: add an API key in Settings, or download an on-device model.", convId)
-            if isRunning { ended(well: false) }
+            // right after the app was opened, the ones on this phone aren't known yet
+            activeConversation = convId
+            task = Task { [weak self] in
+                guard let self else { return }
+                if self.providers.localModels.isEmpty { await self.providers.refreshLocalModels() }
+                if !Task.isCancelled {
+                    if self.providers.resolvedDefault() != nil { self.start(convId, research: research, spoken: spoken, going: going); return }
+                    self.appendError(Trouble(.noModel), convId)
+                }
+                if let c = conv.companionId { CompanionLife.shared.replied(c, well: false) }
+                self.ended(well: false)
+            }
             return
         }
         let link = PCLink.shared
@@ -245,7 +269,8 @@ final class ChatRunner {
             if !there, self.providers.localModels.isEmpty { await self.providers.refreshLocalModels() }
             if !Task.isCancelled {
                 if there || link.phone != nil { self.begin(convId, research: research, model: ref, spoken: spoken, going: going); return }
-                self.appendError(link.use ? "Your PC isn't answering, and there's no model on this phone to answer instead." : "Your PC is switched off in Settings, and there's no model on this phone.", convId)
+                if link.use { self.appendError(Trouble(.pcOff, name: link.pc?.name), convId) }
+                else { self.appendError("Your PC is switched off in Settings, and there's no model on this phone.", convId) }
             }
             if let c = conv.companionId { CompanionLife.shared.replied(c, well: false) }
             self.ended(well: false)
@@ -282,6 +307,8 @@ final class ChatRunner {
             if let j = going?.job { PCLink.shared.ended(j, stopped: true) }   // the PC is off: this phone writes it
         }
         let onPC = provider is PCProvider, began = Date()
+        // what's there of a reply that was cut off is written on from its last word (the PC sends the whole of it again)
+        let half = before.flatMap { $0.canGoOn && desk?.isBuilding != true && !(onPC && going?.job != nil) ? $0 : nil }
         activeConversation = convId
         LeftOff.shared.began(convId, model: picked)
         let letters = request.messages.reduce(0) { $0 + $1.text.count }, files = request.messages.flatMap(\.attachments).count
@@ -306,7 +333,7 @@ final class ChatRunner {
             let stream = Agent.run(provider: provider, request: request, tools: agentTools, modelLabel: resolved.label,
                                    context: ctx, maxSteps: desk?.isBuilding == true ? 40 : 16,
                                    fit: ToolRoom.fitter(request, provider: resolved.provider, models: self.providers.localModels, engine: self.engine),
-                                   workshop: desk?.workshop,
+                                   workshop: half == nil ? desk?.workshop : nil, goingOn: half,
                                    saveImage: { data, mime in AttachmentStore.save(data, mimeType: mime, displayName: "Generated image") },
                                    approve: { [weak self] call in await self?.requestApproval(call) ?? false })
             do {
@@ -329,11 +356,14 @@ final class ChatRunner {
                 }
             } catch {
                 if onPC, !Task.isCancelled, !PCLink.shared.isOn, PCLink.shared.phone != nil, UIApplication.shared.applicationState == .active {
-                    // the PC went away in the middle of it: this phone starts that step again
+                    // the PC went away in the middle of it: this phone goes on with it
                     DiagnosticsCenter.shared.log("pc: gone, this phone answers")
                     desk?.stopped()
-                    self.store.update(convId) { c in if c.messages.last?.role == .assistant { c.messages.removeLast() } }
-                    self.begin(convId, model: picked, spoken: spoken)
+                    self.store.update(convId) { c in
+                        guard let i = c.messages.indices.last, c.messages[i].role == .assistant else { return }
+                        if c.messages[i].canGoOn { c.messages[i].error = nil; c.messages[i].trouble = nil } else { c.messages.removeLast() }
+                    }
+                    self.begin(convId, model: picked, spoken: spoken, going: Going())
                     return
                 }
                 if !onPC, !Task.isCancelled, error is URLError, LeftOff.shared.wasLeft(since: began) {
@@ -346,10 +376,11 @@ final class ChatRunner {
                 if !Task.isCancelled { DiagnosticsCenter.shared.recordError("chat", error.localizedDescription) }
                 self.store.update(convId) { c in
                     if let i = c.messages.indices.last, c.messages[i].role == .assistant {
-                        if c.messages[i].error == nil { c.messages[i].error = error.localizedDescription }
+                        if c.messages[i].error == nil { c.messages[i].error = error.localizedDescription; c.messages[i].trouble = Trouble.from(error) }
                     } else {
                         c.messages.append(Message(role: .assistant, parts: [], modelLabel: resolved.label, error: error.localizedDescription))
                     }
+                    if let i = c.messages.indices.last { Fixes.named(&c.messages[i], model: ref) }
                 }
             }
             let cut = Task.isCancelled, over = self.takeover != nil
@@ -440,9 +471,16 @@ final class ChatRunner {
         }
     }
 
-    private func appendError(_ text: String, _ convId: UUID) {
-        DiagnosticsCenter.shared.recordError("chat", text)
-        store.update(convId) { $0.messages.append(Message(role: .assistant, parts: [], error: text)) }
+    private func appendError(_ t: Trouble, _ convId: UUID) { appendError(t.line ?? "", convId, t) }
+
+    private func appendError(_ text: String, _ convId: UUID, _ trouble: Trouble? = nil) {
+        DiagnosticsCenter.shared.recordError("chat", trouble?.kind.rawValue ?? text)
+        store.update(convId) { c in
+            // a reply that can't be gone on with keeps what it has
+            if c.messages.last?.role != .assistant || c.messages.last?.toolCalls.isEmpty == false { c.messages.append(Message(role: .assistant, parts: [])) }
+            c.messages[c.messages.count - 1].error = text
+            c.messages[c.messages.count - 1].trouble = trouble
+        }
         store.arrived(convId)
     }
 

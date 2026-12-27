@@ -1456,6 +1456,11 @@ static int flashmoe_generate_continuation_impl(
             snprintf(ctx->last_error, sizeof(ctx->last_error), "Failed to tokenize continuation turn");
             return -1;
         }
+        if (pt->count == 0) {  // no new words, and the last reply had come to its end
+            free(pt->ids); free(pt);
+            snprintf(ctx->last_error, sizeof(ctx->last_error), "Nothing to go on from");
+            return -1;
+        }
 
         int K = ctx->K;
         int pos = ctx->current_pos;  // Resume from where we left off

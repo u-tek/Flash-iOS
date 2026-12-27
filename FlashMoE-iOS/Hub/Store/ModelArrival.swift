@@ -28,7 +28,7 @@ final class ModelArrival {
             switch step {
             case .downloading(let p): return "\(title), \(p)%"
             case .waiting: return "\(title), waiting"
-            case .stopped: return "\(title), download stopped"
+            case .stopped: return "\(title), \(DownloadManager.shared.lostConnection ? "connection lost" : "download stopped")"
             }
         }
 
@@ -94,6 +94,7 @@ struct ArrivalWatcher: View {
                           here: providers.localModels.count, chosen: providers.defaultModel)) {
                 if downloads.activeDownload?.status == .complete { await providers.refreshLocalModels() }
                 ModelArrival.shared.look(providers)
+                HubServices.shared.runner.answerKept()
                 while !Task.isCancelled, ModelArrival.shared.model != nil, downloads.activeDownload?.status == .downloading {
                     try? await Task.sleep(for: .seconds(1))
                     ModelArrival.shared.look(providers)

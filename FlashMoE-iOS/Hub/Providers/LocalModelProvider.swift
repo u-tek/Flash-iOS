@@ -41,7 +41,7 @@ enum OnDeviceRuntimes {
     }
 }
 
-final class LocalModelProvider: ChatProvider, @unchecked Sendable {
+final class LocalModelProvider: ChatProvider, GoesOnWriting, @unchecked Sendable {
     let model: LocalModel
     let engine: FlashMoEEngine
     /// KV cache positions (prompt + reply).
@@ -52,6 +52,7 @@ final class LocalModelProvider: ChatProvider, @unchecked Sendable {
         contextTokens = ContextChoice.tokens(model)
     }
 
+    func canGoOn(_ request: ChatRequest) -> Bool { model.engine != .flashMoE }
     var supportsTools: Bool { model.engine == .mlx || model.engine == .gguf }
 
     /// The reply before this one. A stopped one still has a token to finish, and one model
@@ -167,15 +168,20 @@ final class LocalModelProvider: ChatProvider, @unchecked Sendable {
 
     private func run(_ request: ChatRequest, _ continuation: AsyncThrowingStream<ChatEvent, Error>.Continuation) async throws {
         await OnDeviceRuntimes.unloadAll(except: model.engine, engine: engine)
-        let messages = localMessages(request)
+        // a reply that was cut off is given back as the start of the new one
+        var asked = request
+        let half = request.goesOn ? asked.messages.popLast()?.text ?? "" : ""
+        let messages = localMessages(asked)
         let maxTokens = request.maxTokens ?? ContextWindow.replyTokens(contextTokens)
         let thinking = request.reasoning != .off
         var options = LocalOptions(maxTokens: maxTokens, temperature: request.temperature.map { Float($0) },
                                    contextTokens: contextTokens, scores: HubSettings.showDoubt, thinking: thinking)
         options.lively = request.lively
+        options.goesOn = half
         let collector = Collector(continuation, counts: model.engine != .gguf)
         if model.engine == .mlx {
-            collector.startedInThink = Self.templateOpensThink(model.path, thinking: thinking)
+            collector.startedInThink = half.isEmpty && Self.templateOpensThink(model.path, thinking: thinking)
+            if !half.isEmpty, Self.templateOpensThink(model.path, thinking: thinking) { options.goesOn = "\n</think>\n\n" + half }
             collector.splitter = ThinkSplitter(startInside: collector.startedInThink)
         }
 
@@ -183,15 +189,23 @@ final class LocalModelProvider: ChatProvider, @unchecked Sendable {
         defer { ModelActivity.post(nil) }
         switch model.engine {
         case .mlx:
-            try await MLXRunner.shared.load(URL(fileURLWithPath: model.path))
+            let free = MemoryRoom.free
+            // it reads the weights into memory: when they and the chat alone are too much, it would only crash
+            if await MLXRunner.shared.loadedPath != URL(fileURLWithPath: model.path).path,
+               let e = MemoryRoom.short(model, context: contextTokens, free: free, surely: true) { throw e }
+            do { try await MLXRunner.shared.load(URL(fileURLWithPath: model.path)) }
+            catch { throw MemoryRoom.short(model, context: contextTokens, free: free) ?? error }
             ModelActivity.post(.reading, "Reading the conversation")
             let tools = request.tools.isEmpty ? nil : request.tools.map(Self.toolSpec)
             try await MLXRunner.shared.generate(messages, tools: tools, options: options) { collector.handle($0) }
         case .gguf:
             guard let file = model.mainFile else { throw ProviderError("This GGUF download has no model file.") }
             let vision = model.visionFile.map { (model.path as NSString).appendingPathComponent($0) }
-            try await LlamaRunner.shared.load((model.path as NSString).appendingPathComponent(file), contextTokens: contextTokens,
-                                              vision: vision, helper: SpeedHelpers.path(for: model))
+            let path = (model.path as NSString).appendingPathComponent(file)
+            let free = await LlamaRunner.shared.loadedPath == nil ? MemoryRoom.free : nil
+            do {
+                try await LlamaRunner.shared.load(path, contextTokens: contextTokens, vision: vision, helper: SpeedHelpers.path(for: model))
+            } catch { throw free.flatMap { MemoryRoom.short(model, context: contextTokens, free: $0) } ?? error }
             ModelActivity.post(.reading, "Reading the conversation")
             let tools = request.tools.isEmpty ? nil : request.tools.map(Self.toolSpec)
             try await LlamaRunner.shared.generate(messages, tools: tools, options: options) { collector.handle($0) }

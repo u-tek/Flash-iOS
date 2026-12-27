@@ -340,7 +340,11 @@ public actor LlamaRunner {
         let marker = photos ? String(cString: mtmd_default_marker()) : nil
         var calls: ToolCallProcessor?
         let inkling = InklingChat.speaks(template)
-        let (text, told) = prompt(messages, tools: tools, marker: marker, thinking: options.thinking)
+        var (text, told) = prompt(messages, tools: tools, marker: marker, thinking: options.thinking)
+        if !options.goesOn.isEmpty {
+            if text.hasSuffix("<think>\n") { text += "\n</think>\n\n" } else if text.hasSuffix("<think>") { text += "</think>" }
+            text += options.goesOn
+        }
         if told, !inkling {
             let fmt = template.flatMap { ToolCallFormat.inferred(fromChatTemplate: $0) } ?? .json
             calls = ToolCallProcessor(format: fmt, tools: tools)

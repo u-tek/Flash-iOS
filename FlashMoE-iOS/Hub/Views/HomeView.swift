@@ -10,6 +10,7 @@
  * piece comes from Theme / Components.
  */
 
+import PhotosUI
 import SwiftUI
 import HubKit
 
@@ -29,6 +30,9 @@ struct HomeView: View {
     /// the short list under the line, and the full one it leads to
     @State private var choosing = false
     @State private var showAll = false
+    @State private var pickingPhotos = false
+    @State private var photos: [PhotosPickerItem] = []
+    @State private var importing = false
     @State private var research: [WhereItGoes.Choice] = []
     @AppStorage("home.research") private var researchPlace = ResearchPlace.tonight.rawValue
     @State private var voiceChat: IdentifiedUUID?
@@ -96,6 +100,9 @@ struct HomeView: View {
         .overlay { SourceColumnHost() }
         .sheet(isPresented: $picking) { ModelPickerView(selection: Binding(get: { currentModel }, set: { model = $0 })) }
         .sheet(isPresented: $choosing, onDismiss: { if showAll { showAll = false; picking = true } }) { choices }
+        .photosPicker(isPresented: $pickingPhotos, selection: $photos, maxSelectionCount: 6, matching: .images)
+        .onChange(of: photos) { _, new in addPhotos(new) }
+        .sheet(isPresented: $importing) { SettingsSheet { ImportChatsView() } }
         .fullScreenCover(item: $voiceChat) { VoiceModeView(conversationId: $0.id) }
         .onChange(of: router.newChatTick) {
             ask.text = ""; ask.attachments = []; ask.mode = .search
@@ -232,7 +239,9 @@ struct HomeView: View {
         let look = { router.push(.chat(c.id)) }
         guard standing == .asking else {
             let last = c.messages.last { !$0.text.isEmpty }?.text ?? ""
-            return HomeRow(symbol: Inbox.symbol(for: c.title), title: c.title, line: said ?? Inbox.plain(String(last.prefix(300))), dot: standing.dot, open: look)
+            let fix = standing == .stopped ? Fixes.fix(for: c) : nil
+            return HomeRow(symbol: Inbox.symbol(for: c.title), title: c.title, line: said ?? Inbox.plain(String(last.prefix(300))), dot: standing.dot,
+                           act: fix.map { f in HomeRow.Act(word: f.word.count <= 12 ? f.word : "Open", main: true) { if f.word.count <= 12 { f.run() }; look() } }, open: look)
         }
         // what it wants to do is said in full before there's a yes to tap; else the chat shows it
         let what = runner.approvalRequest.flatMap { Inbox.details($0.argumentsJSON) } ?? ""
@@ -258,6 +267,10 @@ struct HomeView: View {
             begin(.init(text: "Help me get ready for “\(title)” at \(starts.formatted(date: .omitted, time: .shortened))"), t)
         case .shot(let id): gather(t) { await shelf.askAboutShot(id, sees: providers.takesImages(currentModel)) }
         case .link: gather(t) { await shelf.askAboutLink() }
+        case .askPhoto: pickingPhotos = true
+        case .makePicture: router.push(.create)
+        case .companion: router.path = [.companions, .companionSetup(CompanionStore.shared.draft(), step: nil)]
+        case .importChats: importing = true
         }
     }
 
@@ -268,6 +281,17 @@ struct HomeView: View {
             let ask = await get()
             busy = nil
             if let ask { begin(ask, t) } else { stage.say(t.kind == .link ? "Couldn’t read the link" : "Couldn’t read the screenshot") }
+        }
+    }
+
+    private func addPhotos(_ new: [PhotosPickerItem]) {
+        guard !new.isEmpty else { return }
+        photos = []
+        Task {
+            for i in new {
+                if let d = try? await i.loadTransferable(type: Data.self), let a = ImageImport.attachment(from: d) { ask.attachments.append(a) }
+            }
+            stage.putCursorIn()
         }
     }
 
@@ -290,7 +314,7 @@ struct HomeView: View {
                             dot: a.step == .stopped ? Theme.Palette.danger : Theme.Glows.loading.b,
                             action: { if a.step == .stopped { DownloadManager.shared.resumeDownload() } else { stage.takeCursorOut(); choosing = true } })
         } else {
-            WhereItGoesLine(text: c.map { ready || ask.mode == .image ? $0.line : $0.name } ?? "Pick a model",
+            WhereItGoesLine(text: c.map { ready || ask.mode == .image ? $0.line : $0.name } ?? providers.label(nil),
                                leaves: c?.leaves, strong: ready || c == nil,
                                action: ask.mode == .image ? nil : { if c == nil { picking = true } else { stage.takeCursorOut(); choosing = true } })
         }
@@ -340,7 +364,15 @@ struct HomeView: View {
         guard !text.isEmpty || !atts.isEmpty else { return }
         let mode = ask.mode.fitting(text)
         guard let m = (mode == .research ? researchChoice?.model : nil) ?? model ?? providers.resolvedDefault() else {
-            if let a = arrival.model { stage.say(a.words) } else { picking = true }
+            // it's kept, and answered as soon as there's a model
+            guard mode == .search || mode == .chat else { picking = true; return }
+            ask.text = ""
+            ask.attachments = []
+            stage.takeCursorOut()
+            stage.sent()
+            let id = store.create(model: nil, toolsEnabled: Self.newChatTools)
+            runner.submit(text, attachments: atts, mode: .chat, in: id)
+            router.push(.chat(id))
             return
         }
         ask.text = ""

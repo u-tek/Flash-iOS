@@ -7,6 +7,7 @@
  */
 
 import Foundation
+import Network
 import Observation
 import HubKit
 
@@ -116,6 +117,38 @@ final class DownloadManager: NSObject, @unchecked Sendable {
     }
 
     private var retryCount = 0
+    @ObservationIgnored private var watch: Task<Void, Never>?
+
+    /// The download stopped because the internet went away.
+    var lostConnection: Bool {
+        guard activeDownload?.status == .failed, let why = activeDownload?.errorMessage else { return false }
+        return Self.connectionCodes.contains { why.contains("(\(NSURLErrorDomain) \($0))") }
+    }
+
+    private static let connectionCodes: Set<Int> = [NSURLErrorTimedOut, NSURLErrorNetworkConnectionLost, NSURLErrorNotConnectedToInternet,
+                                                    NSURLErrorCannotConnectToHost, NSURLErrorDNSLookupFailed, NSURLErrorBackgroundSessionWasDisconnected,
+                                                    NSURLErrorInternationalRoamingOff, NSURLErrorDataNotAllowed, NSURLErrorCannotFindHost]
+
+    /// Goes on as soon as the internet is back, for ten minutes.
+    private func watchForInternet(wasOut: Bool) {
+        guard watch == nil else { return }
+        watch = Task { @MainActor [weak self] in
+            let until = Date().addingTimeInterval(600)
+            var out = wasOut
+            for await p in NWPathMonitor() {
+                guard let self, Date() < until, self.activeDownload?.status == .failed else { break }
+                if p.status != .satisfied { out = true; continue }
+                guard out else { continue }
+                try? await Task.sleep(for: .seconds(2))
+                if self.activeDownload?.status == .failed {
+                    DiagnosticsCenter.shared.log("download: the internet is back")
+                    self.resumeDownload()
+                }
+                break
+            }
+            self?.watch = nil
+        }
+    }
 
     // MARK: - Public API
 
@@ -704,9 +737,6 @@ extension DownloadManager: URLSessionDownloadDelegate {
         }
 
         let errorMsg = "\(error.localizedDescription) (\(nsError.domain) \(nsError.code))"
-        let transient: Set<Int> = [NSURLErrorTimedOut, NSURLErrorNetworkConnectionLost, NSURLErrorNotConnectedToInternet,
-                                   NSURLErrorCannotConnectToHost, NSURLErrorDNSLookupFailed, NSURLErrorBackgroundSessionWasDisconnected,
-                                   NSURLErrorInternationalRoamingOff, NSURLErrorDataNotAllowed, NSURLErrorCannotFindHost]
         DiagnosticsCenter.shared.recordError("download", "\(task.taskDescription ?? "?"): \(errorMsg)")
 
         DispatchQueue.main.async { [weak self] in
@@ -715,7 +745,8 @@ extension DownloadManager: URLSessionDownloadDelegate {
             self.activeDownload?.status = .failed
             self.activeDownload?.errorMessage = errorMsg
             self.persistState()
-            if nsError.domain == NSURLErrorDomain && transient.contains(nsError.code) && self.retryCount < 8 {
+            if nsError.domain == NSURLErrorDomain && Self.connectionCodes.contains(nsError.code) && self.retryCount < 8 {
+                self.watchForInternet(wasOut: nsError.code == NSURLErrorNotConnectedToInternet)
                 self.retryCount += 1
                 let delay = min(300.0, 10.0 * pow(2.0, Double(self.retryCount - 1)))
                 DiagnosticsCenter.shared.log("download: retry \(self.retryCount)/8 in \(Int(delay))s")

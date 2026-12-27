@@ -27,6 +27,7 @@ struct ChatRows<Top: View>: View {
     @Environment(ChatRunner.self) private var runner
     @Environment(AppRouter.self) private var router
     @Environment(\.scenePhase) private var scenePhase
+    @State private var importing = false
 
     var body: some View {
         let now = ChatsNow(runner), groups = list.groups(now), searches = !list.words.isEmpty
@@ -64,8 +65,13 @@ struct ChatRows<Top: View>: View {
         if !projects.projects.isEmpty { projectRows(now) }
         ForEach(groups.dropFirst(first.count)) { group($0, now) }
         if groups.isEmpty, projects.projects.isEmpty {
-            Text("No chats yet").font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
-                .padding(.horizontal, leading).padding(.vertical, Theme.Space.xl)
+            HStack(spacing: Theme.Space.m) {
+                Text("No chats yet").font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
+                Spacer(minLength: 0)
+                Button("Import") { importing = true }.buttonStyle(.pillQuiet)
+            }
+            .padding(.leading, leading).padding(.trailing, trailing).padding(.vertical, Theme.Space.l)
+            .sheet(isPresented: $importing) { SettingsSheet { ImportChatsView() } }
         }
         let later = list.away(.snoozed, now), archive = list.away(.done, now)
         if !later.isEmpty || !archive.isEmpty {
@@ -238,7 +244,7 @@ private struct ChatRow: View {
             .accessibilityValue(spoken)
             .accessibilityAddTraits(isCurrent ? .isSelected : [])
             .accessibilityActions { spokenActs }
-            if entry.standing == .asking { answers }
+            if entry.standing == .asking { answers } else if entry.standing == .stopped, let fix = Fixes.fix(for: chat) { fixes(fix) }
         }
         .contextMenu { menu }
         .offset(x: dx)
@@ -330,6 +336,13 @@ private struct ChatRow: View {
         .padding(.leading, leading + Theme.Size.tile + Theme.Space.m + 3).padding(.trailing, trailing)
         .padding(.bottom, Theme.Space.m)
         .transition(.opacity)
+    }
+
+    private func fixes(_ f: Fix) -> some View {
+        Button(f.word) { Feel.send(); f.run() }.buttonStyle(.pillMain)
+            .padding(.leading, leading + Theme.Size.tile + Theme.Space.m + 3).padding(.trailing, trailing)
+            .padding(.bottom, Theme.Space.m)
+            .transition(.opacity)
     }
 
     private func answer(_ ok: Bool) {

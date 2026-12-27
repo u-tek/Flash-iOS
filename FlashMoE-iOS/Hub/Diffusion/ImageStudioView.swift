@@ -253,6 +253,9 @@ struct ImageStudioView: View {
                 Image(uiImage: img).resizable().scaledToFill().transition(.opacity)
             } else if installed.isEmpty {
                 gettingStarted
+            } else {
+                Image(systemName: "paintbrush.pointed").font(.system(size: 44, weight: .light)).foregroundStyle(Theme.Palette.textTertiary)
+                    .symbolEffect(.wiggle, options: .nonRepeating, value: room)
             }
         }
         .frame(width: size.width, height: size.height)

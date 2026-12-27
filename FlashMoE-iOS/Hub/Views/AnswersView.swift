@@ -58,7 +58,7 @@ struct AnswerThreadView: View {
     var body: some View {
         TurnsScroll(turns: session.turns, running: isRunning, question: \.question, onCurrent: { reading = $0 },
                     onPastEnd: isRunning || router.path.count != 1 ? nil : { router.newChat() }) { t in
-            TurnView(turn: t, space: space, openStop: ask.stop, isReady: { t.id == session.turns.last?.id && session.isReady($0) },
+            TurnView(turn: t, space: space, fix: session.fix(t), openStop: ask.stop, isReady: { t.id == session.turns.last?.id && session.isReady($0) },
                      onOpen: { opened = $0 }, onCite: { cite($0) }, onAsk: { follow($0) },
                      onSettled: { session.settle(t.id, $0); session.keep() })
         }
@@ -173,7 +173,11 @@ struct AnswerThreadView: View {
         for (i, t) in turns.enumerated() where !t.answer.isEmpty || i == turns.count - 1 {
             msgs.append(.user(t.question))
             if t.answer.isEmpty {   // still being answered, or it didn't work
-                if let e = t.error { msgs.append(Message(role: .assistant, parts: [], modelLabel: t.model.isEmpty ? nil : t.model, error: e)) }
+                if let e = t.error {
+                    var m = Message(role: .assistant, parts: [], modelLabel: t.model.isEmpty ? nil : t.model, error: e)
+                    m.trouble = t.trouble
+                    msgs.append(m)
+                }
                 continue
             }
             if t.sources.isEmpty {   // answered without a search
@@ -201,6 +205,7 @@ private struct TurnView: View {
     let turn: AnswerSession.Turn
     /// a page grows out of the source that was tapped
     let space: Namespace.ID
+    var fix: Fix?
     var openStop: SourceStop?
     let isReady: (String) -> Bool
     let onOpen: (URL) -> Void
@@ -225,7 +230,7 @@ private struct TurnView: View {
                           streaming: turn.phase == .writing, openStop: openStop, onCite: onCite, onSettled: onSettled)
                     .environment(\.openURL, OpenURLAction { url in onOpen(url); return .handled })
             }
-            if let e = turn.error { ErrorNotice(text: e) }
+            if let e = turn.trouble?.line ?? turn.error { TroubleLine(text: e, trouble: turn.trouble, fix: fix).transition(TroubleLine.comes) }
             if turn.phase == .done, !ReplyText.isCut(turn.answer, asked: turn.question, brief: brief) {
                 if !turn.sources.isEmpty, !turn.answer.isEmpty, !room { SourcesSection(sources: turn.sources, of: turn.id, space: space, onOpen: onOpen).transition(.opacity) }
                 if !turn.answer.isEmpty { actions.transition(.opacity) }

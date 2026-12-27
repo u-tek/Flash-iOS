@@ -687,15 +687,95 @@ struct ImagesMark: View {
     }
 }
 
-/// An error under a message.
+/// An error on a page or in a sheet: a red dot and what it is.
 struct ErrorNotice: View {
     let text: String
     var body: some View {
-        Label(text, systemImage: "exclamationmark.triangle")
-            .font(Theme.Typography.secondary)
-            .foregroundStyle(Theme.Palette.danger)
-            .textSelection(.enabled)
-            .card(Theme.Palette.dangerSurface, radius: Theme.Radius.control)
+        HStack(alignment: .firstTextBaseline, spacing: Theme.Space.m) {
+            GlowDot(color: Theme.Palette.danger).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 1 }
+            Text(text).font(Theme.Typography.line.weight(.medium)).foregroundStyle(Theme.Palette.text)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, Theme.Space.xs)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Where a reply went wrong: what it is, and the one button that puts it right.
+struct TroubleLine: View {
+    let text: String
+    var trouble: Trouble?
+    var fix: Fix?
+    @State private var done: Trouble?
+
+    static let comes = AnyTransition.opacity.combined(with: .offset(y: 16))
+
+    private var color: Color {
+        if done != nil { return Theme.Palette.good }
+        switch trouble?.kind {
+        case .limit, .pcOff, .noInternet, .lost, .noModel, .full: return Theme.Palette.doubt
+        case .memory, .other, nil: return Theme.Palette.danger
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.m) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Theme.Space.m + 2) { words.lineLimit(1); Spacer(minLength: 0); button }
+                VStack(alignment: .leading, spacing: Theme.Space.m) {
+                    words.fixedSize(horizontal: false, vertical: true)
+                    if fix != nil { HStack { Spacer(minLength: 0); button } }
+                }
+            }
+            if let t = done ?? trouble, let needs = t.needs, let free = t.free { MemoryLine(needs: needs, free: free, color: color).padding(.trailing, Theme.Space.s) }
+        }
+        .padding(.leading, Theme.Space.xl).padding([.vertical, .trailing], Theme.Space.m)
+        .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+        .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous))
+        .animation(Theme.Motion.quick, value: done)
+    }
+
+    private var words: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Theme.Space.m + 2) {
+            GlowDot(color: color, size: 9).alignmentGuide(.firstTextBaseline) { $0[.bottom] }
+            Text(done?.line ?? text).font(Theme.Typography.line.weight(.medium)).monospacedDigit().foregroundStyle(Theme.Palette.text)
+                .contentTransition(.numericText())
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var button: some View {
+        if let fix, done == nil {
+            Button(fix.word) {
+                Feel.send()
+                guard let after = fix.after else { fix.run(); return }
+                done = after
+                Task { try? await Task.sleep(for: .milliseconds(700)); fix.run(); done = nil }
+            }
+            .buttonStyle(.pillMain)
+        }
+    }
+}
+
+/// What a model needs against what's free: the mark is where the phone ends.
+private struct MemoryLine: View {
+    let needs: Double, free: Double
+    let color: Color
+
+    var body: some View {
+        GeometryReader { g in
+            let most = max(needs, free) * 1.04, w = g.size.width
+            ZStack(alignment: .leading) {
+                Capsule().fill(Theme.Palette.surfaceStrong).frame(height: 6)
+                Capsule().fill(color).frame(width: w * CGFloat(needs / most), height: 6)
+                Capsule().fill(Theme.Palette.text).frame(width: 2, height: 14).offset(x: w * CGFloat(free / most) - 1)
+            }
+            .frame(maxHeight: .infinity)
+        }
+        .frame(height: 14)
+        .accessibilityHidden(true)
     }
 }
 
@@ -705,7 +785,7 @@ struct ProgressRow: View {
     var body: some View {
         HStack(spacing: Theme.Space.s) {
             ProgressView()
-            Text(text).font(Theme.Typography.secondary).foregroundStyle(.secondary)
+            Text(text).font(Theme.Typography.secondary).foregroundStyle(Theme.Palette.textSecondary)
         }
     }
 }
@@ -934,7 +1014,7 @@ struct SettingsGroup<Content: View>: View {
             if let title {
                 Text(title).font(Theme.Typography.heading).foregroundStyle(Theme.Palette.text).textCase(nil)
             }
-        }
+        }.groupRows()
     }
 }
 

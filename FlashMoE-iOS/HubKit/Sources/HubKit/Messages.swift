@@ -77,6 +77,8 @@ public struct Message: Codable, Hashable, Sendable, Identifiable {
     public var modelLabel: String?
     public var usage: Usage?
     public var error: String?
+    /// What stopped it, when one button puts that right.
+    public var trouble: Trouble?
     /// Generation speed for on-device models.
     public var tokensPerSecond: Double?
     /// Names, dates and numbers the model wasn't sure of (on-device models).
@@ -131,6 +133,17 @@ public struct Message: Codable, Hashable, Sendable, Identifiable {
         if case .text(let t)? = parts.last { parts[parts.count - 1] = .text(t + s) } else { parts.append(.text(s)) }
     }
 
+    /// Leaves only this much of its text, which it starts with.
+    public mutating func cutBack(to kept: String) {
+        var left = kept.count
+        parts = parts.compactMap { p in
+            guard case .text(let t) = p else { return p }
+            let part = t.prefix(max(0, left))
+            left -= t.count
+            return part.isEmpty ? nil : .text(String(part))
+        }
+    }
+
     /// Take back the text at the end (`ChatEvent.startOver`).
     public mutating func dropDraft() {
         while case .text? = parts.last { parts.removeLast() }
@@ -178,6 +191,8 @@ public struct ChatRequest: Sendable {
     public var nativeWebSearch: Bool
     /// Talk, not answers: models on the phone pick words more freely and don't reuse them.
     public var lively = false
+    /// The last message is a reply that was cut off: write on from its last word (`GoesOnWriting`).
+    public var goesOn = false
 
     public init(model: String, system: String? = nil, messages: [Message], tools: [ToolSpec] = [],
                 maxTokens: Int? = nil, temperature: Double? = nil, reasoning: ReasoningEffort? = nil, nativeWebSearch: Bool = false) {

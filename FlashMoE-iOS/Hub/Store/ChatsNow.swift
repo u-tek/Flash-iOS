@@ -23,7 +23,7 @@ struct ChatsNow {
         if runner.activeConversation == c.id { return runner.approvalRequest == nil ? .working : .asking }
         if jobs[c.id]?.running == true { return .working }
         if !c.waiting.isEmpty { return runner.isHeld(c.id) ? .stopped : .working }
-        if c.isNew { return c.messages.last?.error == nil ? .new : .stopped }
+        if c.isNew { return c.messages.last?.problem == nil ? .new : .stopped }
         return .quiet
     }
 
@@ -44,7 +44,7 @@ struct ChatsNow {
             return j.lastLine ?? "\(j.agent.name) on \(j.hostName)"
         }
         if let next = c.waiting.first { return next.line }
-        return c.messages.last?.error
+        return c.messages.last?.problem
     }
 
     /// How far it is, 0...1, when that's known: a model loading or reading, a picture's steps, research.

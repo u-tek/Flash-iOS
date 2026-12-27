@@ -143,10 +143,8 @@ struct CompanionTalkView: View {
             case .voice(let a): VoiceNote(attachment: a)
             case .file(let a): AttachmentChip(attachment: a)
             case .error(let e):
-                VStack(alignment: .leading, spacing: Theme.Space.s) {
-                    ErrorNotice(text: e)
-                    if !runner.isRunning, let chat { Button("Try again") { runner.regenerate(chat) }.buttonStyle(.pillQuiet) }
-                }
+                if let c = conversation, c.messages.last?.trouble?.kind == .noModel { GetModelCard() }
+                else { TroubleLine(text: e, trouble: conversation?.messages.last?.trouble, fix: conversation.flatMap { Fixes.fix(for: $0) }) }
             }
         }
         .frame(maxWidth: .infinity, alignment: l.mine ? .trailing : .leading)
@@ -228,7 +226,7 @@ struct TalkLine: Identifiable {
             let mine = m.role == .user
             if mine { if !m.text.isEmpty { new.append(.text(m.text)) } }
             else { new += CompanionVoice.shown(m.text).split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.map { What.text($0) } }
-            if let e = m.error { new.append(.error(e)) }
+            if let e = m.problem, m.id == messages.last?.id { new.append(.error(e)) }
             guard !new.isEmpty else { continue }
             if last.map({ m.createdAt.timeIntervalSince($0) > 45 * 60 }) ?? true {
                 out.append(TalkLine(id: "\(m.id)-t", mine: false, what: .time(stamp(m.createdAt))))

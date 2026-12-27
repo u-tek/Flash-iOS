@@ -126,7 +126,7 @@ final class ProviderStore {
     }
 
     func label(_ ref: ModelRef?) -> String {
-        guard let ref = PCLink.shared.now(ref) else { return "Pick a model" }
+        guard let ref = PCLink.shared.now(ref) else { return localModels.isEmpty ? "Get a model" : "Pick a model" }
         guard let p = provider(ref.providerId) else { return ref.model }
         switch p.kind {
         case .appleIntelligence: return "Apple Intelligence"

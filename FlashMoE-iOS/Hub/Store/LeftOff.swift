@@ -98,7 +98,7 @@ final class LeftOff {
             entries[chat]?.tries += 1
             entries[chat]?.left = !isHere
             save()
-            DiagnosticsCenter.shared.log("left off: goes on, \(job != nil ? "from the PC" : e.focus != nil ? "a search" : "asked again")")
+            DiagnosticsCenter.shared.log("left off: goes on, \(job != nil ? "from the PC" : e.focus != nil ? "a search" : conv.messages.last?.canGoOn == true ? "from its last word" : "asked again")")
             var page: AppPage = conv.companionId.map { .companion($0) } ?? .chat(chat)
             if let f = e.focus {
                 guard let model = e.model ?? conv.model, let s = AnswerSession(goingOn: conv, focus: AnswerFocus(rawValue: f) ?? .web, model: model) else { ended(chat); continue }

@@ -42,6 +42,7 @@ struct DiffusionModelsView: View {
                 }
             }
             .settingsPage()
+            .settingsPage()
             .navigationTitle("Image models")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
@@ -194,18 +195,18 @@ struct DownloadLine: View {
             VStack(alignment: .leading, spacing: Theme.Space.s) {
                 ProgressLine(value: downloads.overallProgress)
                 if d.status == .failed, let why = d.errorMessage {
-                    Text(why).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.danger)
+                    ErrorNotice(text: downloads.lostConnection ? "Connection lost, \(Bytes.progress(downloads.bytesDownloaded, of: downloads.totalBytes, perSecond: 0))" : why)
                 }
                 HStack(spacing: Theme.Space.l) {
                     if d.status == .downloading {
                         Button("Pause") { downloads.pauseDownload() }
                     } else {
-                        Button("Resume") {
+                        Button("Go on") {
                             downloads.resumeDownload()
                             problem = downloads.error
                         }
                     }
-                    Text(Bytes.progress(downloads.bytesDownloaded, of: downloads.totalBytes, perSecond: d.status == .downloading ? downloads.downloadSpeed : 0))
+                    Text(downloads.lostConnection ? "" : Bytes.progress(downloads.bytesDownloaded, of: downloads.totalBytes, perSecond: d.status == .downloading ? downloads.downloadSpeed : 0))
                         .font(Theme.Typography.meta).monospacedDigit().foregroundStyle(Theme.Palette.textSecondary).lineLimit(1).minimumScaleFactor(0.8)
                     Spacer(minLength: 0)
                     Button("Cancel", role: .destructive) { downloads.cancelDownload() }
@@ -254,6 +255,7 @@ private struct CoreMLModelsPage: View {
             }
             if let problem { ErrorNotice(text: problem) }
         }
+        .settingsPage()
         .settingsPage()
         .navigationTitle("Stable Diffusion")
         .navigationBarTitleDisplayMode(.inline)
@@ -304,6 +306,7 @@ private struct RepoDiffusionOptions: View {
                 }
                 if let error { ErrorNotice(text: error) }
             }
+            .settingsPage()
             .settingsPage()
             .navigationTitle(info.name)
             .navigationBarTitleDisplayMode(.inline)

@@ -99,9 +99,9 @@ private struct NextTile: View {
                 look.frame(height: 58, alignment: .leading)
                 Spacer(minLength: 0)
                 Text(thing.name).font(Theme.Typography.heading).foregroundStyle(Theme.Palette.text)
-                Text(thing.detail).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary)
+                    .lineLimit(thing.detail.isEmpty ? 2 : 1).multilineTextAlignment(.leading)
+                if !thing.detail.isEmpty { Text(thing.detail).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary).lineLimit(1) }
             }
-            .lineLimit(1)
             .padding(Theme.Space.m + 3)
             .frame(width: 142, height: 128, alignment: .leading)
             .background(Theme.Palette.surface)
@@ -112,7 +112,7 @@ private struct NextTile: View {
         .buttonStyle(.press)
         .disabled(isBusy)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(thing.name), \(thing.detail)")
+        .accessibilityLabel(thing.detail.isEmpty ? thing.name : "\(thing.name), \(thing.detail)")
         .accessibilityAddTraits(.isButton)
         .accessibilityAction(named: "Put away") { shelf.putAway(thing) }
     }
@@ -154,6 +154,10 @@ private struct NextTile: View {
             }
         case .link: symbol("link")
         case .tonight: symbol("moon")
+        case .askPhoto: symbol("photo")
+        case .makePicture: symbol("paintbrush.pointed")
+        case .companion: symbol("person")
+        case .importChats: symbol("square.and.arrow.down")
         }
     }
 

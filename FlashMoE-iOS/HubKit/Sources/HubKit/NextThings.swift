@@ -39,6 +39,8 @@ public struct PhoneNow: Equatable, Sendable {
     public var journal: Journal?
     /// jobs planned for tonight
     public var tonight = 0
+    /// nothing has been asked yet
+    public var isNew = false
     public init() {}
 }
 
@@ -46,6 +48,8 @@ public struct PhoneNow: Equatable, Sendable {
 public struct NextThing: Identifiable, Equatable, Sendable {
     public enum Kind: Equatable, Sendable {
         case shot(String), event(title: String, starts: Date), link, picture(UUID), journal, tonight
+        /// what there is to do while there's nothing here yet
+        case askPhoto, makePicture, companion, importChats
     }
     /// The same as long as it's about the same thing.
     public var id: String
@@ -82,6 +86,13 @@ public enum NextThings {
         }
         if phone.tonight > 0, hour >= 18 || hour < 4 {
             add(6, "tonight \(day) \(phone.tonight)", .tonight, "Tonight", phone.tonight == 1 ? "1 job" : "\(phone.tonight) jobs")
+        }
+        if phone.isNew {
+            add(7, "first photo", .askPhoto, "Ask about a photo", "")
+            add(8, "first picture", .makePicture, "Make a picture", "")
+            if !out.contains(where: { $0.1.kind == .journal }) { add(9, "first page", .journal, "Write today", "") }
+            add(10, "first companion", .companion, "New companion", "")
+            add(11, "first import", .importChats, "Import chats", "")
         }
         return out.sorted { $0.at < $1.at }.map(\.1)
     }

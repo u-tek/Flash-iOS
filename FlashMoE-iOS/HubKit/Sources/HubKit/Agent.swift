@@ -93,10 +93,11 @@ public enum Agent {
     /// if that says nothing either, the run ends in an error.
     /// `fit`: shortens a tool's result to what the model has room for, given the messages so far.
     /// `workshop`: takes the site out of what the model writes and sends it back to what's broken.
+    /// `goingOn`: a reply that was cut off. It's written on from its last word, as the first message.
     public static func run(provider: ChatProvider, request: ChatRequest, tools: [AgentTool], modelLabel: String?,
                            context: ToolContext, maxSteps: Int = 12,
                            fit: (@Sendable (ToolCall, String, [Message]) async -> String)? = nil,
-                           workshop: Workshop? = nil,
+                           workshop: Workshop? = nil, goingOn: Message? = nil,
                            saveImage: @escaping @Sendable (Data, String) -> Attachment?,
                            approve: @escaping @Sendable (ToolCall) async -> Bool) -> AsyncThrowingStream<AgentEvent, Error> {
         AsyncThrowingStream { continuation in
@@ -120,11 +121,52 @@ public enum Agent {
                             req.messages += also.filter { $0.after == i }.map(\.message)
                         }
                         if step == limit() - 1 { req.tools = [] }  // last step: answer, no more tools
-                        produced.append(Message(role: .assistant, parts: [], modelLabel: modelLabel))
+                        let half = step == 0 ? goingOn : nil
+                        produced.append(half.map { var m = $0; m.error = nil; m.trouble = nil; return m } ?? Message(role: .assistant, parts: [], modelLabel: modelLabel))
                         let idx = produced.count - 1
                         var stop: StopReason = .endTurn
                         var lastYield = Date.distantPast
-                        if let workshop {
+                        var asItIs = true   // no site was made of it
+                        if let half {
+                            var sent = half, seam: Seam?
+                            sent.error = nil; sent.trouble = nil
+                            req.goesOn = true
+                            req.messages.append(sent)
+                            if (provider as? GoesOnWriting)?.canGoOn(req) != true {
+                                let s = Seam(after: half.text)
+                                req.goesOn = false
+                                sent.cutBack(to: s.kept)
+                                req.messages[req.messages.count - 1] = sent
+                                req.messages.append(.user(s.ask))
+                                seam = s
+                            }
+                            var begun = false
+                            let spent = half.usage
+                            func write(_ t: String) {
+                                guard !t.isEmpty else { return }
+                                if !begun, let s = seam { produced[idx].cutBack(to: s.kept) }   // stays whole until there's more
+                                begun = true
+                                produced[idx].appendText(t)
+                            }
+                            for try await ev in provider.stream(req) {
+                                switch ev {
+                                case .done(let r): stop = r; continue
+                                case .text(let t): write(seam?.add(t) ?? t)
+                                case .reasoning, .reasoningSignature, .startOver, .doubts: continue
+                                case .usage(let u):
+                                    produced[idx].usage = Usage(inputTokens: (spent?.inputTokens ?? 0) + u.inputTokens, outputTokens: (spent?.outputTokens ?? 0) + u.outputTokens)
+                                case .toolCall:
+                                    write(seam?.finish() ?? "")
+                                    Agent.apply(ev, to: &produced[idx], saveImage: saveImage)
+                                default: Agent.apply(ev, to: &produced[idx], saveImage: saveImage)
+                                }
+                                let now = Date()
+                                if now.timeIntervalSince(lastYield) > 0.033 { continuation.yield(.messages(produced)); lastYield = now }
+                            }
+                            write(seam?.finish() ?? "")
+                            try Task.checkCancellation()
+                            continuation.yield(.messages(produced))
+                        } else if let workshop {
                             // a reply can take several goes: the model is sent back until the site works
                             let whole = req
                             var spent = Usage()
@@ -166,6 +208,7 @@ public enum Agent {
                                 switch outcome {
                                 case .asItIs: break goes
                                 case .made(let parts), .again(let parts):
+                                    asItIs = false
                                     produced[idx].parts = parts
                                     continuation.yield(.messages(produced))
                                     guard case .again = outcome else { break goes }
@@ -209,6 +252,10 @@ public enum Agent {
                             lost = mended == nil
                             if lost { calls[calls.count - 1].argumentsJSON = "{}" } else { calls = mended! }
                             produced[idx].parts = produced[idx].parts.filter { if case .toolCall = $0 { return false }; return true } + calls.map { .toolCall($0) }
+                        }
+                        if calls.isEmpty, stop == .maxTokens, asItIs, produced[idx].canGoOn {
+                            produced[idx].trouble = Trouble(.limit)
+                            continuation.yield(.messages(produced))
                         }
                         guard !calls.isEmpty, cut != nil || stop == .toolUse || stop == .endTurn, !byName.isEmpty else { break }
                         var results = Message(role: .tool, parts: [])
@@ -266,6 +313,7 @@ public enum Agent {
                 } catch {
                     if let i = produced.indices.last, produced[i].role == .assistant {
                         produced[i].error = error.localizedDescription
+                        produced[i].trouble = Trouble.from(error)
                         continuation.yield(.messages(produced))
                     }
                     continuation.finish(throwing: error)

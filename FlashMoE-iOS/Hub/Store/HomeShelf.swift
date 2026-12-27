@@ -42,6 +42,7 @@ final class HomeShelf {
         p.link = await isLink ? UIPasteboard.general.changeCount : nil
         p.event = await event
         p.shot = await screenshot
+        p.isNew = HubServices.shared.store.conversations.allSatisfy(\.isBlank)
         p.tonight = Tonight.shared.isRunning ? 0 : Tonight.shared.planned.count
         if let u = PictureSessions.shared.unfinished {
             p.picture = .init(id: u.session.id, versions: u.session.versions.count, changed: u.changed)

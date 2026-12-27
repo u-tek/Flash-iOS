@@ -52,6 +52,8 @@ public struct LocalOptions: Sendable {
     public var thinking: Bool
     /// For talk instead of answers: freer word choice, and words just used are held back.
     public var lively = false
+    /// What the reply says already: it's written on from there.
+    public var goesOn = ""
     struct Lively { static let temperature: Float = 0.8, topP: Float = 0.92, topK = 40, minP: Float = 0.05, penalty: Float = 1.05, last = 256 }
     public init(maxTokens: Int = 1024, temperature: Float? = nil, topP: Float? = nil, contextTokens: Int = 4096, scores: Bool = false,
                 thinking: Bool = true) {

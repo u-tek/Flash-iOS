@@ -1,38 +1,14 @@
-Home
-• What needs you or is still running is at the top: answer an approval, open a finished reply, watch progress
-• Under it, things to do next, taken from your own day: a link or screenshot you copied, your next event, a page you left halfway
-• Type and it finds your chats, places and settings as well
+When something goes wrong
+• Every problem is one line with the button that fixes it, in the chat, in its row in Chats and on Home
+• A reply that got cut off (too long, connection gone, PC switched off, app closed) goes on from its last word: "Go on"
+• PC goes off halfway through a reply: the phone's model finishes it by itself
+• Not enough memory: shows what it needs and what's free, with the context size that fits
+• Chat too long for the model: one tap for a bigger context
+• Search without internet: use the offline library, or answer without searching
+• Download stopped by a lost connection: goes on by itself when the internet is back
 
-The ask box
-• Search, Chat, Research and Picture are in the box itself: tap, or slide along them
-• + opens a tray with your newest photos, the camera, files and scans
-• With nothing typed, slide along the box to go to the next chat; pull it up for the tray
-• When a model wants to do something, you get a plain question and one button
+Starting out
+• Ask a question before you have a model: it's kept, you get a model right there, and it's answered when the download is done
+• Home, Chats, Files and Create have something to tap when they're still empty
 
-Chats
-• Tap the model's name: models with their speed or price, thinking, context, share, copy, compare
-• Pull past the end of a chat for a new one
-• Sources and words come in one after the other; a source opens out of its chip
-
-Create, pictures
-• One menu under the model's name instead of the options page, with how long each model takes
-• Shape, look and LoRAs over the box
-• Pictures open out of the small one you tap; pull down to put them back
-
-Companions, journal
-• A companion's card grows into your chat, and today's page out of its card
-• Your entry is counted and today's square fills in when you come back
-
-Files, browser, Tonight, voice
-• Files is one grid: pictures, pages, files, recordings and books, with buttons to narrow it down
-• The browser has a start page with the sites you use most and what you read today, kept on this phone
-• Routines are on Tonight with a switch each
-• Voice opens out of its button; drag it down to end
-
-Duo unfolded
-• Slide along the rail to see each name, let go to go there
-• Drag the edge of the list to resize it, or far left to put it away
-
-Everywhere else
-• Accounts, computers, routines, offline library, survival kit, projects, shortcuts and model pages now look like the rest of the app
-• Downloads show how much is in and how fast, with Pause and Cancel, the same on every page
+Not tried on a phone yet: all of the above

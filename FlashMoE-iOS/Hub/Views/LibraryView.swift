@@ -75,12 +75,16 @@ struct LibraryView: View {
                     FilterRow(all: Kind.allCases, picked: $kind) { $0.name }
                     LazyVGrid(columns: FileTile.columns, spacing: Theme.Space.m) {
                         if kind == .library { more }
+                        if kind == .all, shown.isEmpty {
+                            Button { recording = true } label: { FileTile(symbol: "record.circle", title: "New recording") }.buttonStyle(.press)
+                            Button { importing = true } label: { FileTile(symbol: "plus", title: "Add files") }.buttonStyle(.press)
+                        }
                         ForEach(shown) { t in
                             tile(t).transition(.scale(scale: 0.86).combined(with: .opacity))
                         }
                     }
                     .padding(.horizontal, Theme.Space.page)
-                    if shown.isEmpty {
+                    if shown.isEmpty, kind != .all {
                         NothingYet(kind.empty).padding(.top, Theme.Space.xxxl)
                     }
                 }

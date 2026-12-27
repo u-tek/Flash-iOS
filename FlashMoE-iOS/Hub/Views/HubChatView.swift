@@ -60,7 +60,7 @@ struct HubChatView: View {
             // cloud models report no phase: thinking until words arrive
             return isWriting ? .writing(0.6) : .thinking
         }
-        if let last = conversation?.messages.last, last.role == .assistant, last.error != nil { return .error }
+        if let last = conversation?.messages.last, last.role == .assistant, let t = last.problem, !t.isEmpty, last.trouble?.isHalf != true { return .error }
         return .rest
     }
 
@@ -179,7 +179,7 @@ struct HubChatView: View {
 
     /// A question, what the model is doing about it, and the reply.
     private func turnView(_ turn: ChatTurn, _ msgs: [Message]) -> some View {
-        let isLast = turn.range.upperBound == msgs.count
+        let isLast = turn.range.upperBound == msgs.count, fix = isLast ? conversation.flatMap { Fixes.fix(for: $0) } : nil
         let first = msgs[turn.range.lowerBound]
         let asked = first.role == .user ? first.text : nil
         return VStack(alignment: .leading, spacing: Theme.Space.l) {
@@ -190,13 +190,14 @@ struct HubChatView: View {
                 let stop = ask.stop.flatMap { $0.reply == m.id ? $0 : nil }
                 // the others stand still while words come in for one
                 Settled(key: Row(place: i, message: m, results: results, sources: sources, asked: asked, streaming: isActive && last,
-                                 last: last, running: running, room: room, stop: stop)) {
+                                 last: last, running: running, room: room, fix: last ? fix?.word : nil, stop: stop)) {
                 MessageView(message: m,
                             toolResults: results,
                             sources: sources,
                             asked: asked,
                             isStreaming: isActive && last,
                             isLatest: last,
+                            fix: last ? fix : nil,
                             onPreview: { lang, code in
                                 preview = ArtifactContent(title: title(for: lang, code: code), language: lang, code: code)
                             },
@@ -231,6 +232,7 @@ struct HubChatView: View {
         var sources: [AnswerSource]
         var asked: String?
         var streaming: Bool, last: Bool, running: Bool, room: Bool
+        var fix: String?
         var stop: SourceStop?
     }
 
@@ -388,6 +390,7 @@ private struct SystemPromptSheet: View {
                     TextField("e.g. Answer like a patient tutor.", text: $text, axis: .vertical).lineLimit(4...12)
                 }
             }
+            .settingsPage()
             .settingsPage()
             .navigationTitle("Instructions")
             .navigationBarTitleDisplayMode(.inline)

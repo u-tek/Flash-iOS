@@ -83,6 +83,7 @@ final class AnswerSession {
         var related: [String] = []
         var phase: Phase = .searching
         var error: String?
+        var trouble: Trouble?
         var model: String = ""
     }
 
@@ -201,7 +202,27 @@ final class AnswerSession {
 
     func clear() { stop(); turns = []; waiting = []; asks = [:]; chat = nil; kept = 0 }
 
-    func ask(_ question: String, focus: AnswerFocus, model: ModelRef, providers: ProviderStore, engine: FlashMoEEngine) {
+    /// The button next to what went wrong with the last question.
+    func fix(_ t: Turn) -> Fix? {
+        guard !isRunning, t.id == turns.last?.id, t.error != nil else { return nil }
+        guard t.trouble?.kind == .noInternet else { return Fix(word: "Try again") { self.again() } }
+        let hub = HubServices.shared, model = modelAsked(), phone = PCLink.shared.phone
+        let isHere = model.flatMap { hub.providers.provider($0.providerId)?.kind } == .onDevice
+        guard isHere || phone != nil else { return Fix(word: "Try again") { self.again() } }
+        if !OfflineLibrary.shared.enabledBooks.isEmpty { return Fix(word: "Use the offline library") { self.again(focus: .offline, with: isHere ? nil : phone) } }
+        return Fix(word: "Answer without searching") { self.again(searches: false, with: isHere ? nil : phone) }
+    }
+
+    private func modelAsked() -> ModelRef? { HubServices.shared.store.conversation(chat)?.model ?? HubServices.shared.providers.resolvedDefault() }
+
+    private func again(focus: AnswerFocus? = nil, searches: Bool = true, with model: ModelRef? = nil) {
+        let hub = HubServices.shared
+        guard let t = turns.last, let m = model ?? modelAsked() else { return }
+        turns.removeLast()
+        ask(t.question, focus: focus ?? t.focus, searches: searches, model: m, providers: hub.providers, engine: hub.engine)
+    }
+
+    func ask(_ question: String, focus: AnswerFocus, searches: Bool = true, model: ModelRef, providers: ProviderStore, engine: FlashMoEEngine) {
         let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return }
         stop()
@@ -233,12 +254,12 @@ final class AnswerSession {
             await WorkAhead.shared.sending(in: nil)
             for k in 0..<3 {
                 let began = Date()
-                await self?.run(turn.id, q, focus, history: history, model: model, providers: providers, engine: engine)
+                await self?.run(turn.id, q, focus, searches: searches, history: history, model: model, providers: providers, engine: engine)
                 // the app was left, and its connections broke: once more, now that it's back
                 guard k < 2, !Task.isCancelled, let self, LeftOff.shared.wasLeft(since: began), self.turns.first(where: { $0.id == turn.id })?.error != nil else { break }
                 await LeftOff.shared.front()
                 guard !Task.isCancelled else { break }
-                self.edit(turn.id) { $0.error = nil; $0.answer = ""; $0.sources = []; $0.pages = 0; $0.pagesRead = 0; $0.phase = .searching }
+                self.edit(turn.id) { $0.error = nil; $0.trouble = nil; $0.answer = ""; $0.sources = []; $0.pages = 0; $0.pagesRead = 0; $0.phase = .searching }
             }
             if !Task.isCancelled { self?.settled() }
             if self?.ended() == false { self?.prepareFollowUps(focus: focus, model: model, providers: providers, engine: engine) }
@@ -335,7 +356,7 @@ final class AnswerSession {
     }
 
     /// "Hi", "what can you do?": answered without a search.
-    private func chat(_ tid: UUID, _ q: String, history: [Turn], provider: ChatProvider, label: String, model: ModelRef, phone: PhoneModel?) async throws {
+    private func chat(_ tid: UUID, _ q: String, plain: Bool = false, history: [Turn], provider: ChatProvider, label: String, model: ModelRef, phone: PhoneModel?) async throws {
         edit(tid) { $0.phase = .writing }
         var messages: [Message] = []
         for h in history.suffix(1) {
@@ -343,7 +364,10 @@ final class AnswerSession {
             messages.append(Message(role: .assistant, parts: [.text(h.answer)]))
         }
         messages.append(.user(q))
-        let request = ChatRequest(model: model.model, system: """
+        let request = ChatRequest(model: model.model, system: plain ? """
+            The phone has no internet, so nothing can be looked up. Answer the question from what you know, starting with the answer itself. \
+            Write a few short paragraphs, and a list where it helps. Where something may have changed since you learned it, or you aren't sure, say so in place.
+            """ : """
             You are the assistant in an AI app on the user's iPhone. The app searches the web and answers with sources, chats, reads photos and files, \
             researches a topic in depth, builds websites, apps and games and shows them live, makes and edits pictures, writes and runs code, \
             and can use the calendar, reminders, alarms, timers, maps, weather, messages, email and files. The user only has to ask for it here. \
@@ -382,7 +406,7 @@ final class AnswerSession {
         } else if let k = ready.firstIndex(where: { $0.id == id }) { f(&ready[k]) }
     }
 
-    private func run(_ tid: UUID, _ q: String, _ focus: AnswerFocus, history: [Turn], model: ModelRef,
+    private func run(_ tid: UUID, _ q: String, _ focus: AnswerFocus, searches: Bool = true, history: [Turn], model: ModelRef,
                      providers: ProviderStore, engine: FlashMoEEngine) async {
         do {
             // right after the app was opened, neither may be there yet
@@ -393,8 +417,8 @@ final class AnswerSession {
             let resolved = try ProviderFactory.make(model, providers: providers, engine: engine)
             edit(tid) { $0.model = resolved.label }
             let phone = PhoneModel(resolved.provider)
-            if SmallTalk.isSmallTalk(q) {
-                try await chat(tid, q, history: history, provider: resolved.provider, label: resolved.label, model: model, phone: phone)
+            if !searches || SmallTalk.isSmallTalk(q) {
+                try await chat(tid, q, plain: !searches, history: history, provider: resolved.provider, label: resolved.label, model: model, phone: phone)
                 return
             }
             let fits = Self.room(q, history: history, focus: focus, model: model, phone: phone), room = fits.tokens
@@ -475,8 +499,8 @@ final class AnswerSession {
         } catch is CancellationError {
             edit(tid) { $0.phase = .done }
         } catch {
-            let message = error.localizedDescription
-            edit(tid) { $0.error = message; $0.phase = .done }
+            let message = error.localizedDescription, trouble = Trouble.from(error)
+            edit(tid) { $0.error = message; $0.trouble = trouble; $0.phase = .done }
         }
     }
 

@@ -37,7 +37,9 @@ enum LocalKVState {
     }
 }
 
-final class LocalEngineProvider: ChatProvider, @unchecked Sendable {
+final class LocalEngineProvider: ChatProvider, GoesOnWriting, @unchecked Sendable {
+    func canGoOn(_ request: ChatRequest) -> Bool { true }
+
     let engine: FlashMoEEngine
     let model: LocalModel
     let effort: String
@@ -81,6 +83,7 @@ final class LocalEngineProvider: ChatProvider, @unchecked Sendable {
         LocalKVState.status = "Loading \(model.name)…"
         ModelActivity.shared.set(.loading, "Loading \(model.name)")
         defer { LocalKVState.status = nil }
+        let free = MemoryRoom.free
         try await engine.loadModel(at: model.path, maxContext: context,
                                    useTiered: model.hasTiered,
                                    use2bit: model.has2bit && !model.hasTiered && !model.has4bit,
@@ -88,7 +91,7 @@ final class LocalEngineProvider: ChatProvider, @unchecked Sendable {
                                    verbose: false)
         // the engine publishes .ready on the main queue just after load returns
         for _ in 0..<50 where engine.state == .loading { try await Task.sleep(for: .milliseconds(20)) }
-        if case .error(let msg) = engine.state { throw ProviderError(msg) }
+        if case .error(let msg) = engine.state { throw MemoryRoom.short(model, context: context, free: free) ?? ProviderError(msg) }
         LocalKVState.fingerprint = nil
         LocalKVState.ahead = nil
     }
@@ -98,13 +101,18 @@ final class LocalEngineProvider: ChatProvider, @unchecked Sendable {
         await WorkAhead.shared.giveWay()
         await CompanionPictures.shared.giveWay()
         try await ensureLoaded()
-        guard let last = request.messages.last, last.role == .user || last.role == .tool else { throw ProviderError("Nothing to answer.") }
+        let half = request.goesOn ? request.messages.last?.text ?? "" : nil   // a reply to write on
+        guard let last = request.messages.last, last.role == .user || last.role == .tool || half != nil else { throw ProviderError("Nothing to answer.") }
         let format = chatFormat(request)
         let context = engine.loadedContext
         let maxTokens = request.maxTokens ?? (format.thinkingOff ? ContextWindow.replyTokens(context) / 2 : ContextWindow.replyTokens(context))
 
         // Reuse the KV cache when the request only adds user or tool messages to what it holds.
-        var newMessages = unread(request.messages, format: format)
+        var newMessages = half == nil ? unread(request.messages, format: format) : nil
+        // it may hold that very reply: then the next word is all there is to do
+        let holdsHalf = half != nil && engine.canContinue && LocalKVState.ahead == nil && LocalKVState.cut != .thinking
+            && LocalKVState.fingerprint == LocalKVState.fingerprint(request.messages, format: format)
+        let whole = half.map { format.prompt(Array(request.messages.dropLast())) + (format.startsInsideThink ? format.thinkEnd : "") + $0 } ?? format.prompt(request.messages)
         let closing = LocalKVState.cut == .thinking ? format.thinkEnd : ""
 
         // What was read while the message was being typed: go on from there when it's still
@@ -112,7 +120,7 @@ final class LocalEngineProvider: ChatProvider, @unchecked Sendable {
         var readAhead = ""
         if let a = LocalKVState.ahead {
             LocalKVState.ahead = nil
-            let full = newMessages.map { closing + format.continuation($0) } ?? format.prompt(request.messages)
+            let full = newMessages.map { closing + format.continuation($0) } ?? whole
             if engine.canContinue, a.continues == (newMessages != nil), full.hasPrefix(a.text) {
                 readAhead = a.text
             } else if a.continues {
@@ -128,7 +136,7 @@ final class LocalEngineProvider: ChatProvider, @unchecked Sendable {
         engine.setScores(HubSettings.showDoubt)
         engine.setLively(request.lively)
         func generate(_ stream: AsyncStream<GenerationToken>) async {
-            var splitter = ThinkSplitter(startInside: format.startsInsideThink)
+            var splitter = ThinkSplitter(startInside: format.startsInsideThink && half == nil)
             var parser = QwenToolCallParser(tools: request.tools)
             var lastSpeed = Date.distantPast
             for await tok in stream {
@@ -152,8 +160,10 @@ final class LocalEngineProvider: ChatProvider, @unchecked Sendable {
         }
         ModelActivity.post(.reading, "Reading the conversation")
 
-        if newMessages != nil || !readAhead.isEmpty {
-            let full = newMessages.map { closing + format.continuation($0) } ?? format.prompt(request.messages)
+        if holdsHalf { await generate(engine.generateContinuation(rawText: "", maxTokens: maxTokens)) }
+        let done = !events.isEmpty || count > 0 || (holdsHalf && Task.isCancelled)
+        if !done, newMessages != nil || !readAhead.isEmpty {
+            let full = newMessages.map { closing + format.continuation($0) } ?? whole
             await generate(engine.generateContinuation(rawText: String(full.dropFirst(readAhead.count)), maxTokens: maxTokens))
             if events.isEmpty && count == 0 && !Task.isCancelled {
                 // the context window is full: start over from the whole conversation
@@ -161,9 +171,9 @@ final class LocalEngineProvider: ChatProvider, @unchecked Sendable {
                 readAhead = ""
             }
         }
-        if newMessages == nil, readAhead.isEmpty {
+        if !done, newMessages == nil, readAhead.isEmpty {
             engine.reset()
-            await generate(engine.generate(prompt: format.prompt(request.messages), maxTokens: maxTokens))
+            await generate(engine.generate(prompt: whole, maxTokens: maxTokens))
             if events.isEmpty && count == 0 && !Task.isCancelled {
                 throw ProviderError(engine.failure ?? ContextChoice.full(context))
             }
@@ -172,16 +182,16 @@ final class LocalEngineProvider: ChatProvider, @unchecked Sendable {
         continuation.yield(.usage(Usage(inputTokens: 0, outputTokens: count)))
 
         // The KV cache now holds the conversation plus this reply.
-        var reply = Message(role: .assistant, parts: [])
+        var reply = Message(role: .assistant, parts: half.map { [.text($0)] } ?? [])
         for ev in events { Agent.apply(ev, to: &reply, saveImage: { _, _ in nil }) }
-        if !scores.isEmpty {
+        if !scores.isEmpty, half == nil {
             let answer = DoubtFinder.afterThinking(scores, startsInside: format.startsInsideThink)
             continuation.yield(.doubts(DoubtFinder.find(in: reply.text, tokens: answer)))
         }
         let calledTools = events.contains { if case .toolCall = $0 { return true }; return false }
         // a stopped reply is kept too, so what comes next doesn't mean reading it all again
         if !Task.isCancelled || !calledTools {
-            LocalKVState.fingerprint = LocalKVState.fingerprint(request.messages + [reply], format: format)
+            LocalKVState.fingerprint = LocalKVState.fingerprint((half == nil ? request.messages : Array(request.messages.dropLast())) + [reply], format: format)
             if Task.isCancelled { LocalKVState.cut = thinking ? .thinking : .writing }
         }
         continuation.yield(.done(Task.isCancelled ? .cancelled
