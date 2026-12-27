@@ -29,6 +29,8 @@ final class AskModel {
     var stop: SourceStop?
     /// The site that's open beside the chat.
     var site: UUID?
+    /// The file or recording that's open beside the page.
+    var beside: AppPage?
     /// The site what's typed is about, and the part of it that was tapped.
     var look: SiteLook?
     var column: CGFloat = 0
@@ -56,6 +58,8 @@ final class AskModel {
     /// A row of choices over the box: what can be said with a tap, or what goes along with
     /// what's typed. Asked with whether the cursor is in the box.
     @ObservationIgnored var chips: (Bool) -> [AskChip] = { _ in [] }
+    /// The answer to what was asked on the page, lying over the box.
+    @ObservationIgnored var over: () -> AnyView? = { nil }
     /// what's on the page, for how dictation spells its names
     @ObservationIgnored var context: () -> String = { "" }
     /// the text changed (a model on the phone can start reading it)
@@ -156,9 +160,10 @@ extension AppPage {
     /// The page uses the ask box.
     @MainActor var hasAskBox: Bool {
         switch self {
-        case .chat, .answer, .create, .edit, .site, .companion, .companionAbout, .companionSetup, .journal, .journalAsk, .compare: return !(isJournal && JournalLock.shared.isShut)
+        case .chat, .answer, .create, .edit, .site, .companion, .companionAbout, .companionSetup, .journal, .journalAsk, .compare, .file, .recording: return !(isJournal && JournalLock.shared.isShut)
         case .journalWrite(let id): return JournalWriting.on(id).asks && !JournalLock.shared.isShut
-        case .browser, .files, .settings, .setting, .comfy, .tonight, .style, .offline, .companions, .journalCare, .journalEntry: return false
+        case .files, .folder: return AskStage.shared.model(for: self).beside != nil   // it asks what's open beside them
+        case .browser, .settings, .setting, .comfy, .tonight, .style, .offline, .companions, .journalCare, .journalEntry: return false
         }
     }
 }

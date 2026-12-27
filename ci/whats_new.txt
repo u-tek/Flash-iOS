@@ -14,4 +14,11 @@ Compare
 • The ask box asks all of them. Two models on the phone take turns
 • A chat on the phone goes to a cloud model only when you pick one
 
+Files and recordings
+• A PDF or text file opens on its own page. Ask about it: the answer lies over the ask box, and the file turns to the page with the sentence marked yellow. Slide along the marks at the edge to turn pages
+• In a chat, tap an attached file to open it. Replies about a file have a button with the page they come from
+• A recording has a line to slide along, speeds, and chapters with the words inside. Tap a sentence to go there, tap the name to change it, or ask the recording. Names and chapters come from a model on your phone or PC, never the cloud
+• Recording shows the words as you speak, once dictation's model is on the phone
+• Unfolded, files and recordings open beside Files or your chat
+
 Not tried on a phone yet: all of the above

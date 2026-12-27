@@ -32,16 +32,26 @@ struct SourceColumnHost: View {
         let ask = stage.model(for: router.path.last)
         let here = room && router.path.last != nil
         let site = here ? ask.site : nil
+        let file = here && site == nil ? ask.beside : nil
         let list = here && out && !ask.sources.isEmpty && !SourceList.hiddenInDemo
         GeometryReader { g in
             let most = max(Self.siteRange.lowerBound, min(Self.siteRange.upperBound, g.size.width - 300))
             let beside: CGFloat = held ?? min(most, max(Self.siteRange.lowerBound, CGFloat(siteWidth)))
-            let width: CGFloat = site != nil ? beside : here && ask.stop != nil ? min(Theme.Size.sourcePage, (g.size.width * 0.45).rounded())
+            let width: CGFloat = site != nil || file != nil ? beside : here && ask.stop != nil ? min(Theme.Size.sourcePage, (g.size.width * 0.45).rounded())
                 : list ? Theme.Size.sourceList : 0
             ZStack {
                 if let site {
                     SiteColumn(id: site, ask: ask) { ask.site = nil }
                         .id(site)
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.canvas, style: .continuous))
+                        .padding(.leading, Theme.Space.s).padding(.trailing, Theme.Space.l)
+                        .padding(.vertical, Theme.Space.s)
+                        .frame(width: width)
+                        .overlay(alignment: .leading) { edge(width, most) }
+                        .transition(.opacity.combined(with: .offset(x: 24)))
+                } else if let file, let page = router.path.last {
+                    BesidePage(page: file, over: page) { ask.beside = nil }
+                        .id(file)
                         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.canvas, style: .continuous))
                         .padding(.leading, Theme.Space.s).padding(.trailing, Theme.Space.l)
                         .padding(.vertical, Theme.Space.s)
@@ -105,7 +115,21 @@ struct SourceColumnHost: View {
             chat.site = nil
             router.swap(to: path + [.site(id)])
             keep(part, id)
+        } else if wide, let page = path.last, page.fitsBeside, let under = path.dropLast().last, AppPage.hasRoomBeside(under) {
+            hand(stage.model(for: page), to: stage.model(for: under), of: under)
+            router.swap(to: Array(path.dropLast()))
+            stage.model(for: under).beside = page
+        } else if !wide, let under = path.last, let page = stage.model(for: under).beside {
+            hand(stage.model(for: under), to: stage.model(for: page), of: under)
+            router.swap(to: path + [page])
+            stage.model(for: under).beside = nil
         }
+    }
+
+    /// What's typed about a file goes along with it; what's typed in its chat stays there.
+    private func hand(_ from: AskModel, to: AskModel, of under: AppPage) {
+        if case .chat = under { return }
+        if to.isEmpty { to.text = from.text; from.text = "" }
     }
 
     /// The view that goes takes the tapped part with it: put it back once the other is there.
@@ -113,6 +137,48 @@ struct SourceColumnHost: View {
         guard let part else { return }
         Task { try? await Task.sleep(for: .milliseconds(500)); SiteShelf.shared.look(id).part = part }
     }
+}
+
+/// A file or a recording, beside Files or a chat.
+private struct BesidePage: View {
+    let page: AppPage
+    /// the page it's beside: its ask box asks it (a chat's box stays the chat's)
+    let over: AppPage
+    let close: () -> Void
+    @State private var recordings = RecordingStore.shared
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: Theme.Space.s) {
+                Button(action: close) {
+                    Image(systemName: "xmark").font(.system(size: 16, weight: .medium)).frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton).contentShape(Rectangle())
+                }
+                .buttonStyle(.press)
+                .accessibilityLabel("Close")
+                Text(name).font(Theme.Typography.rowTitle).lineLimit(1).truncationMode(.middle).frame(maxWidth: .infinity)
+                Group {
+                    switch page {
+                    case .file(let f): ShareLink(item: f.url) { Image(systemName: "square.and.arrow.up") }.accessibilityLabel("Share")
+                    case .recording(let id): if let r = recordings.recording(id) { ShareRecording(recording: r) }
+                    default: EmptyView()
+                    }
+                }
+                .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton)
+            }
+            .foregroundStyle(Theme.Palette.text)
+            .padding(.horizontal, Theme.Space.s)
+            .frame(height: 56)
+            switch page {
+            case .file(let f): FileBody(ref: f, page: isChat ? nil : over)
+            case .recording(let id): RecordingBody(id: id, page: over)
+            default: EmptyView()
+            }
+        }
+        .background(Theme.Palette.card)
+    }
+
+    private var isChat: Bool { if case .chat = over { return true }; return false }
+    private var name: String { if case .file(let f) = page { return f.name }; return "" }
 }
 
 /// Puts the list away and brings it back: in the page's top bar, in the same place either way.

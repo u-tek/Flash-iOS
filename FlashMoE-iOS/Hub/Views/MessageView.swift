@@ -26,6 +26,8 @@ struct MessageView: View {
     var onEdit: (() -> Void)? = nil
     var onBranch: (() -> Void)? = nil
     var onOpenArtifact: ((UUID) -> Void)? = nil
+    /// a file in the chat, at a place in it
+    var onOpenFile: ((FileRef, FileReading.Place?) -> Void)? = nil
     /// its site's card shows the page (the ones in messages before it don't)
     var hasNewestSite = true
     /// the source that's open beside the chat
@@ -58,7 +60,13 @@ struct MessageView: View {
             let atts = message.attachments
             if !atts.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack { ForEach(atts) { AttachmentChip(attachment: $0) } }
+                    HStack {
+                        ForEach(atts) { a in
+                            if let onOpenFile, FileRef.reads(a) {
+                                Button { onOpenFile(FileRef(a), nil) } label: { AttachmentChip(attachment: a) }.buttonStyle(.press)
+                            } else { AttachmentChip(attachment: a) }
+                        }
+                    }
                 }
                 .frame(maxWidth: 300, alignment: isHeading ? .leading : .trailing)
             }

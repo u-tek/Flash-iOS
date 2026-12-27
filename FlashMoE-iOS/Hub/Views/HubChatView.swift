@@ -85,7 +85,7 @@ struct HubChatView: View {
                 }
                 .sharedBackgroundVisibility(.hidden)   // the pill has its own glass
             }
-            if room, !ask.sources.isEmpty, ask.stop == nil, ask.site == nil {
+            if room, !ask.sources.isEmpty, ask.stop == nil, ask.site == nil, ask.beside == nil {
                 ToolbarItem(placement: .topBarTrailing) { SourceListButton(sources: ask.sources) }
             }
             if hasPanel, router.path.count == 1, widget == nil {
@@ -197,6 +197,7 @@ struct HubChatView: View {
                                 stage.takeCursorOut()
                                 router.openSite(id, room: room, grows: newest[id] == m.id)
                             },
+                            onOpenFile: openFile,
                             hasNewestSite: isNewest,
                             openStop: stop,
                             onCite: { s in if room { ask.stop = ask.stop == s ? nil : s } else { opened = s.link } },
@@ -205,6 +206,10 @@ struct HubChatView: View {
                 .equatable()
                 // a question comes up out of the ask box
                 .modifier(Arrives(from: CGSize(width: 0, height: 90), scale: 0.94, once: m.id.uuidString, isOn: m.role == .user && isLast && isActive))
+                if m.role == .assistant, !(isActive && last), m.text.count > 20, m.research == nil, sources.isEmpty {
+                    let files = msgs[..<i].flatMap(\.attachments).filter(FileRef.reads)
+                    if !files.isEmpty { FilePlaceChip(reply: m, files: files, open: openFile) }
+                }
                 if m.role == .user, isLast, isActive {
                     LiveStatusLine(fallback: fallbackStatus, fallbackColor: light.glow(rest: Theme.Glows.thinking).a,
                                    usesModel: ResearchCenter.shared.status == nil)
@@ -212,6 +217,12 @@ struct HubChatView: View {
             }
         }
         .animation(Theme.Motion.quick, value: isActive)
+    }
+
+    private func openFile(_ file: FileRef, _ place: FileReading.Place?) {
+        stage.takeCursorOut()
+        if let place { FileDesk.on(file).show(place) }
+        router.openBeside(.file(file), room: room, closes: place == nil)
     }
 
     /// The message with a site's newest card: the ones before it are only a line.

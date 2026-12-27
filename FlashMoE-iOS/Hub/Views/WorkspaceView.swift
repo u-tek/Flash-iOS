@@ -257,6 +257,11 @@ struct DeletesFile: ViewModifier {
 
 struct WorkspaceView: View {
     var dir: URL = Workspace.root
+    /// it's one of the app's pages, not inside a sheet
+    var inPages = false
+    @Environment(AppRouter.self) private var router
+    @Environment(\.roomForSources) private var room
+    @State private var stage = AskStage.shared
     @State private var things: [FileThing] = []
     @State private var look: URL?
     @State private var importing = false
@@ -269,7 +274,9 @@ struct WorkspaceView: View {
                 ForEach(things) { t in
                     Group {
                         if let url = t.file {
-                            Button { look = url } label: { FileTile(thing: t) }
+                            Button { if inPages, FileRef.reads(url) { router.openBeside(.file(FileRef(url)), room: room) } else { look = url } } label: { FileTile(thing: t) }
+                        } else if inPages {
+                            Button { router.push(.folder(URL(fileURLWithPath: t.id))) } label: { FileTile(thing: t) }
                         } else {
                             NavigationLink { WorkspaceView(dir: URL(fileURLWithPath: t.id)) } label: { FileTile(thing: t) }
                         }
@@ -286,6 +293,7 @@ struct WorkspaceView: View {
             .animation(Theme.Motion.pane, value: things.map(\.id))
         }
         .overlay { if things.isEmpty { NothingYet("No files yet") } }
+        .padding(.trailing, inPages ? stage.model(for: .folder(dir)).column : 0)
         .softTop()
         .screenBackground()
         .navigationTitle(dir == Workspace.root ? "Files" : dir.lastPathComponent)

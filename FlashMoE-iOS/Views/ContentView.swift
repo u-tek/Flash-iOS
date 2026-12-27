@@ -64,7 +64,8 @@ struct ContentView: View {
     private var pages: some View {
         let showsSide = wide && roomForSide && sideOpen && SideChats.shows(on: router.path)
             && stage.model(for: router.path.last).sources.isEmpty   // an answer with sources gets the room, list or not
-            && stage.model(for: router.path.last).site == nil       // and so does a site
+            && stage.model(for: router.path.last).site == nil       // and so does a site, or a file
+            && stage.model(for: router.path.last).beside == nil
         return HStack(spacing: 0) {
             if showsSide {
                 SideChats(list: inbox)
@@ -175,9 +176,9 @@ struct ContentView: View {
     private func importRecording(_ file: IncomingFile) {
         router.incoming = nil
         Task {
-            _ = try? await FileImport.recording(file)
-            router.librarySection = .recordings
+            guard let id = try? await FileImport.recording(file) else { router.librarySection = .recordings; router.open(.files); return }
             router.open(.files)
+            router.push(.recording(id))
         }
     }
 

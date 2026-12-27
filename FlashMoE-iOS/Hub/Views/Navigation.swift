@@ -47,6 +47,9 @@ struct PageView: View {
                 .navigationBarTitleDisplayMode(.inline)
         case .files:
             LibraryView(onOpenChat: { router.push(.chat($0)) }, standalone: false)
+        case .folder(let url): WorkspaceView(dir: url, inPages: true).id(url)
+        case .file(let ref): FilePage(ref: ref).id(ref)
+        case .recording(let id): RecordingPage(id: id).id(id)
         case .settings:
             SettingsView()
         case .setting(let p):

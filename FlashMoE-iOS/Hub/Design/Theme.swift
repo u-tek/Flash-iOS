@@ -19,6 +19,9 @@ import SwiftUI
 import UIKit
 
 enum Theme {
+    /// the marker over a sentence in a file (its words are then black)
+    static let marker = UIColor(red: 1, green: 0.88, blue: 0.54, alpha: 1)
+
     enum Palette {
         // MARK: brand
         /// Ink, no colour (colour is kept for status and glows).

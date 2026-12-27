@@ -45,6 +45,7 @@ struct LibraryView: View {
     @State private var made: [FileThing] = []
     @State private var files: [FileThing] = []
     @State private var recordings = RecordingStore.shared
+    @State private var stage = AskStage.shared
     @State private var library = OfflineLibrary.shared
     @State private var shelf = SiteShelf.shared
     @State private var downloader = KiwixDownloader.shared
@@ -93,6 +94,7 @@ struct LibraryView: View {
                 .animation(Theme.Motion.pane, value: kind)
                 .animation(Theme.Motion.pane, value: shown.map(\.id))
             }
+            .padding(.trailing, stage.model(for: .files).column)
             .softTop()
             .screenBackground()
             .navigationTitle("Files")
@@ -112,7 +114,9 @@ struct LibraryView: View {
             .pictureViewer($show, from: space)
             .sheet(item: $preview) { ArtifactPreviewView(artifact: $0) }
             .sheet(item: $reading) { ZimReaderView(start: $0.url) }
-            .fullScreenCover(isPresented: $recording) { MeetingRecorderView() }
+            .fullScreenCover(isPresented: $recording) {
+                RecorderPage { file, length, date in openPage(.recording(recordings.add(file: file, duration: length, date: date))) }
+            }
             .quickLookPreview($look, in: files.compactMap(\.file))
             .deletesPicture($deletingPicture) { a in store.deletePicture(a); made.removeAll { $0.picture?.id == a.id } }
             .modifier(DeletesFile(thing: $deleting, delete: delete))
@@ -124,6 +128,8 @@ struct LibraryView: View {
             }
         }
     }
+
+    private func openPage(_ page: AppPage) { router.openBeside(page, room: room) }
 
     // MARK: a tile, and what a tap and a hold on it do
 
@@ -150,21 +156,24 @@ struct LibraryView: View {
                 .modifier(GrowsFrom(id: AppPage.site(s.id).card, space: pages, radius: Theme.Radius.tile))
                 .contextMenu { Button("Open chat", systemImage: "bubble.left") { onOpenChat(s.chat) } }
         case .file(let url):
-            Button { look = url } label: { FileTile(thing: t) }
+            Button { if FileRef.reads(url) { openPage(.file(FileRef(url))) } else { look = url } } label: { FileTile(thing: t) }
                 .buttonStyle(.press)
                 .contextMenu {
                     ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") }
                     Button("Delete", systemImage: "trash", role: .destructive) { deleting = t }
                 }
         case .folder(let url):
-            NavigationLink { WorkspaceView(dir: url) } label: { FileTile(thing: t) }
+            Button { router.push(.folder(url)) } label: { FileTile(thing: t) }
                 .buttonStyle(.press)
                 .contextMenu { Button("Delete", systemImage: "trash", role: .destructive) { deleting = t } }
         case .recording(let r):
-            NavigationLink { RecordingDetailView(id: r.id, onOpenChat: onOpenChat) } label: { FileTile(thing: t, detail: doing(r)) }
+            Button { openPage(.recording(r.id)) } label: { FileTile(thing: t, detail: doing(r)) }
                 .buttonStyle(.press)
                 .contextMenu {
                     ShareLink(item: recordings.url(r)) { Label("Share", systemImage: "square.and.arrow.up") }
+                    if !r.lines.isEmpty { ShareLink(item: r.shared) { Label("Share the words", systemImage: "text.alignleft") } }
+                    Button("Write it down again", systemImage: "arrow.clockwise") { recordings.transcribe(r.id) }
+                        .disabled(recordings.transcribing[r.id] != nil)
                     Button("Delete", systemImage: "trash", role: .destructive) { deleting = t }
                 }
         case .book(let b):
@@ -187,7 +196,7 @@ struct LibraryView: View {
     }
 
     private func doing(_ r: Recording) -> String? {
-        recordings.transcribing[r.id] != nil ? "Transcribing" : recordings.writing[r.id] != nil ? "Writing notes" : r.error == nil ? nil : "Not transcribed"
+        recordings.transcribing[r.id] != nil ? "Listening" : recordings.writing[r.id] != nil ? "Writing notes" : recordings.naming.contains(r.id) ? "Finding chapters" : r.error == nil ? nil : "Not transcribed"
     }
 
     private func delete(_ t: FileThing) {

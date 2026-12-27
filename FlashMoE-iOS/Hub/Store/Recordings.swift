@@ -6,6 +6,7 @@
 
 import Foundation
 import Observation
+import SwiftUI
 import HubKit
 
 struct Recording: Codable, Identifiable, Hashable {
@@ -17,6 +18,17 @@ struct Recording: Codable, Identifiable, Hashable {
     var notes: String?
     var notesModel: String?
     var error: String?
+    /// nil: not looked for yet; empty: it has none
+    var chapters: [RecordingReading.Chapter]?
+
+    /// It still has the name it got from the clock.
+    var isUnnamed: Bool { title.hasPrefix(Self.plainName) }
+    static let plainName = "Recording, "
+    var lines: [RecordingReading.Line] { (segments ?? []).map { .init(start: $0.start, text: $0.text) } }
+    /// Notes and words, to hand on.
+    var shared: String {
+        "# \(title)\n\(date.formatted(date: .complete, time: .shortened))\n\n" + (notes.map { $0 + "\n\n" } ?? "") + "## Transcript\n\n" + transcript
+    }
 
     var fileName: String { "\(id.uuidString).m4a" }
     var transcript: String { Transcriber.timestamped(segments ?? []) }
@@ -32,6 +44,8 @@ final class RecordingStore {
     private(set) var transcribing: [UUID: String] = [:]
     /// Recordings whose notes are being written, with the text so far.
     private(set) var writing: [UUID: String] = [:]
+    /// Recordings a model is naming and finding the chapters of.
+    private(set) var naming: Set<UUID> = []
 
     static var dir: URL { HubPaths.dir("recordings") }
     private var index: URL { Self.dir.appendingPathComponent("recordings.json") }
@@ -49,7 +63,7 @@ final class RecordingStore {
     @discardableResult
     func add(file: URL, duration: Double, date: Date) -> UUID {
         let df = DateFormatter(); df.dateStyle = .medium; df.timeStyle = .short
-        let r = Recording(date: date, duration: duration, title: "Recording, \(df.string(from: date))")
+        let r = Recording(date: date, duration: duration, title: Recording.plainName + df.string(from: date))
         try? FileManager.default.moveItem(at: file, to: url(r))
         items.insert(r, at: 0)
         save()
@@ -77,11 +91,42 @@ final class RecordingStore {
         Task {
             do {
                 let segments = try await Transcriber.transcribe(file) { [weak self] soFar in self?.transcribing[id] = soFar }
-                update(id) { $0.segments = segments; if segments.isEmpty { $0.error = "No speech was found in this recording." } }
+                let unnamed = recording(id)?.isUnnamed ?? false
+                update(id) { r in
+                    r.segments = segments
+                    r.chapters = nil
+                    if segments.isEmpty { r.error = "No speech was found in this recording." }
+                    if r.isUnnamed, let t = RecordingReading.plainTitle(r.lines) { r.title = t }
+                }
+                readChapters(id, names: unnamed)
             } catch {
                 update(id) { $0.error = error.localizedDescription }
             }
             transcribing[id] = nil
+        }
+    }
+
+    /// Its chapters, and a better name with `names`, from a model on the phone or the user's own
+    /// computer. Without one the recording stays as it is: it never goes to a cloud model by itself.
+    func readChapters(_ id: UUID, names: Bool = false) {
+        guard let r = recording(id), r.chapters == nil, !r.lines.isEmpty, !naming.contains(id),
+              !UIDemo.isOn, let ref = JournalMind.shared.model else { return }
+        let hub = HubServices.shared, plain = r.title
+        naming.insert(id)
+        Task {
+            defer { naming.remove(id) }
+            if hub.providers.localModels.isEmpty { await hub.providers.refreshLocalModels() }
+            while hub.runner.isRunning || LocalDiffusion.shared.isBusy { try? await Task.sleep(for: .seconds(1)) }
+            guard let m = try? ProviderFactory.make(ref, providers: hub.providers, engine: hub.engine) else { return }
+            let words = RecordingReading.outline(r.lines, most: 9_000)
+            guard let said = try? await OneShot(provider: m.provider, model: ref.model).ask(words, system: RecordingReading.system, maxTokens: 260) else { return }
+            let found = RecordingReading.read(said, lines: r.lines)
+            withAnimation(Theme.Motion.pane) {
+                update(id) { r in
+                    r.chapters = found.chapters
+                    if names, r.title == plain, let t = found.title { r.title = t }   // unless it was renamed meanwhile
+                }
+            }
         }
     }
 
@@ -114,7 +159,7 @@ final class RecordingStore {
                 update(id) { rec in
                     rec.notes = Self.body(notes)
                     rec.notesModel = resolved.label
-                    if let t = Self.title(notes) { rec.title = t }
+                    if rec.isUnnamed, let t = Self.title(notes) { rec.title = t }
                 }
             } catch {
                 update(id) { $0.error = error.localizedDescription }

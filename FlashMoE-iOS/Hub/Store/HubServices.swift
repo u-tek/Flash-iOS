@@ -157,6 +157,10 @@ enum AppPage: Hashable {
     case site(UUID)
     case browser
     case files
+    /// a folder in Files, a PDF or text you can ask, and a recording
+    case folder(URL)
+    case file(FileRef)
+    case recording(UUID)
     case settings
     /// a page of Settings
     case setting(SettingEntry.Page)

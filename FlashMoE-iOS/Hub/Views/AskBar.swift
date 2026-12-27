@@ -56,6 +56,7 @@ struct AskBar: View {
         let _ = ask.version   // redraw when a page fills in its actions
         let writes = page?.writes
         let chips = shown && asking == nil && !stage.menuOpen && !dictation.isOn(ask) ? ask.chips(typing) : []
+        let over = shown && !stage.menuOpen ? ask.over() : nil
         ZStack(alignment: .bottom) {
             CameraCover(ask: ask)
             backdrop
@@ -93,6 +94,7 @@ struct AskBar: View {
                             ApprovalCard(call: call, runner: runner)
                                 .transition(.scale(scale: 0.92, anchor: .bottom).combined(with: .opacity))
                         }
+                        if let over { over.transition(.scale(scale: 0.94, anchor: .bottom).combined(with: .opacity)) }
                         if !chips.isEmpty {
                             AskChips(all: chips).transition(.opacity.combined(with: .offset(y: Theme.Space.l)))
                         }
@@ -129,7 +131,7 @@ struct AskBar: View {
         .animation(Theme.Motion.pane, value: stage.menuOpen)
         .animation(Theme.Motion.pane, value: stage.toast)
         .animation(Theme.Motion.pop, value: asking?.id)
-        .animation(Theme.Motion.pop, value: chips.map(\.id))
+        .animation(Theme.Motion.pop, value: chips.map(\.id) + (over == nil ? [] : ["answer"]))
         .animation(Theme.Motion.quick, value: ask.attachments.count)
         .animation(Theme.Motion.quick, value: ask.waiting().map(\.id))
         .onChange(of: boxHeight + gap + (chips.isEmpty ? 0 : Theme.Size.iconButton + Theme.Space.m), initial: true) { _, h in stage.height = h + Theme.Space.m }

@@ -132,12 +132,12 @@ struct AskTray: View {
                 if a.kind == .image, let d = AttachmentStore.data(a), let small = ImageImport.attachment(from: d) { add(small) } else { add(a) }
             }
         }
-        .sheet(isPresented: $showRecorder) {
-            RecorderSheet { a in
-                showRecorder = false
-                add(a)
+        .fullScreenCover(isPresented: $showRecorder) {
+            RecorderPage { file, _, date in
+                defer { try? FileManager.default.removeItem(at: file) }
+                guard let d = try? Data(contentsOf: file) else { return }
+                add(AttachmentStore.save(d, mimeType: "audio/mp4", displayName: "Recording \(date.formatted(date: .omitted, time: .shortened)).m4a"))
             }
-            .presentationDetents([.medium])
         }
         .fullScreenCover(isPresented: $showCamera) {
             CameraPicker { img in add(img?.jpegData(compressionQuality: 0.9).flatMap(ImageImport.attachment(from:))) }
