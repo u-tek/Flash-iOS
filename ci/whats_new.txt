@@ -22,3 +22,13 @@ Create, pictures
 Companions, journal
 • A companion's card grows into your chat, and today's page out of its card
 • Your entry is counted and today's square fills in when you come back
+
+Files, browser, Tonight, voice
+• Files is one grid: pictures, pages, files, recordings and books, with buttons to narrow it down
+• The browser has a start page with the sites you use most and what you read today, kept on this phone
+• Routines are on Tonight with a switch each
+• Voice opens out of its button; drag it down to end
+
+Duo unfolded
+• Slide along the rail to see each name, let go to go there
+• Drag the edge of the list to resize it, or far left to put it away

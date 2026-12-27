@@ -58,8 +58,7 @@ struct HomeView: View {
     var body: some View {
         @Bindable var nav = router
         NavigationStack(path: $nav.path) {
-            // the list beside it has what's waiting
-            let rows = ask.isEmpty && !(roomForSide && sideOpen) ? waiting : [], tiles = ask.isEmpty && !shelf.things.isEmpty
+            let rows = ask.isEmpty ? waiting : [], tiles = ask.isEmpty && !shelf.things.isEmpty
             let found = ask.attachments.isEmpty ? TypedFinds.find(ask.text, store, router) : []
             // as much as fits: less on the Duo's cover with the keyboard up
             ViewThatFits(in: .vertical) {
