@@ -38,8 +38,8 @@ struct ModelsPage: View {
     /// the numbers are the PC's
     @State private var onPC = false
     @State private var sheet: Sheet?
-    /// accounts whose whole list is open
-    @State private var whole: Set<UUID> = []
+    /// lists that are open to the end: a group's title, or an account's id
+    @State private var whole: Set<String> = []
     @State private var problems: [String: String] = [:]
     @AppStorage("models.order") private var order = ModelOrder.fastest
     private let shelf = ModelShelf.shared
@@ -62,22 +62,39 @@ struct ModelsPage: View {
         var queue: [String]
     }
 
+    /// What every row is told, worked out once for all of them.
+    private struct Facts {
+        /// the model in use; while the PC is off, the phone's own stands in for it
+        var using: ModelRef?
+        /// the PC's, from the speed it measured with its own model
+        var bandwidth: Double?
+        /// the fastest in the list
+        var top: Double = 1
+    }
+
+    private var facts: Facts {
+        var f = Facts(using: picks ? pc.now(current) : current, bandwidth: bandwidth)
+        f.top = max(1, (shelf.here + shelf.offered).compactMap { speed($0, f) }.max() ?? 1)
+        return f
+    }
+
     private var picks: Bool { selection != nil }
     private var words: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
+        let f = facts
         SettingsPage(title: "Models") {
             top
-            mine
+            mine(f)
             if picks { pcModel; accountModels }
             if words.isEmpty {
-                group("Recommended", sorted(shelf.offered))
-                group("Popular on Hugging Face", sorted(shelf.popular))
+                group("Recommended", sorted(shelf.offered, f), f)
+                group("Popular on Hugging Face", sorted(shelf.popular, f), f)
             } else {
-                group("Hugging Face", sorted(shelf.offered) + sorted(shelf.found, byWords: false))
+                group("Hugging Face", sorted(shelf.offered, f) + sorted(shelf.found, f, byWords: false), f)
                 if shelf.searching, shelf.found.isEmpty { StatusLine(text: "Searching", color: Theme.Palette.working).padding(.leading, Theme.Space.s) }
                 if let p = shelf.problem { ErrorNotice(text: p).padding(.leading, Theme.Space.s) }
-                if isBare { Text("Nothing for “\(words)”").font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary).padding(.leading, Theme.Space.s) }
+                if isBare(f) { Text("Nothing for “\(words)”").font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary).padding(.leading, Theme.Space.s) }
             }
             settings
         }
@@ -91,7 +108,10 @@ struct ModelsPage: View {
                 .padding(.bottom, Theme.Space.xxl)
                 .animation(Theme.Motion.pop, value: shelf.gone)
         }
-        .task { await shelf.open(providers) }
+        .task {
+            DiagnosticsCenter.shared.doing("models page", "open")
+            await shelf.open(providers)
+        }
         .task { await pc.refresh() }
         .task(id: query) {
             if !words.isEmpty { try? await Task.sleep(for: .milliseconds(300)) }
@@ -103,7 +123,10 @@ struct ModelsPage: View {
             if now.status == .complete, was.status != .complete { Task { await providers.refreshLocalModels() } }
         }
         .onChange(of: desk.target, initial: true) { lead(to: desk.target) }
-        .onDisappear { if !words.isEmpty { Task { await shelf.search("") } } }
+        .onDisappear {
+            DiagnosticsCenter.shared.doing("models page", nil)
+            if !words.isEmpty { Task { await shelf.search("") } }
+        }
         .sheet(item: $sheet) { s in
             SettingsSheet {
                 switch s {
@@ -114,8 +137,8 @@ struct ModelsPage: View {
         }
     }
 
-    private var isBare: Bool {
-        !shelf.searching && shelf.problem == nil && shelf.found.isEmpty && sorted(shelf.offered).isEmpty && sorted(shelf.here).isEmpty
+    private func isBare(_ f: Facts) -> Bool {
+        !shelf.searching && shelf.problem == nil && shelf.found.isEmpty && sorted(shelf.offered, f).isEmpty && sorted(shelf.here, f).isEmpty
     }
 
     // MARK: the top
@@ -150,12 +173,12 @@ struct ModelsPage: View {
 
     // MARK: the models
 
-    private var mine: some View {
-        let all = sorted(shelf.here)
+    private func mine(_ f: Facts) -> some View {
+        let all = sorted(shelf.here, f)
         return Group {
             if !all.isEmpty || words.isEmpty {
                 RowGroup(title: "On this phone") {
-                    ForEach(all) { row($0) }
+                    ForEach(all) { row($0, f) }
                     if words.isEmpty { StorageLine(models: shelf.here.compactMap { m in m.local.map { (id: m.id, bytes: $0.sizeBytes) } }, free: shelf.device.freeDiskBytes) }
                 }
             }
@@ -163,13 +186,22 @@ struct ModelsPage: View {
         .id("model.phone")
     }
 
-    @ViewBuilder private func group(_ title: String, _ all: [ModelItem]) -> some View {
-        if !all.isEmpty { RowGroup(title: title) { ForEach(all) { row($0) } } }
+    /// The first rows of a long list; the rest when it's asked for.
+    private static let few = 10
+
+    @ViewBuilder private func group(_ title: String, _ all: [ModelItem], _ f: Facts) -> some View {
+        if !all.isEmpty {
+            let isLong = all.count > Self.few + 2 && !whole.contains(title)
+            RowGroup(title: title) {
+                ForEach(isLong ? Array(all.prefix(Self.few)) : all) { row($0, f) }
+                if isLong { ActRow(title: "All \(all.count)", symbol: "chevron.down") { withAnimation(Theme.Motion.grow) { _ = whole.insert(title) } } }
+            }
+        }
     }
 
-    private func row(_ m: ModelItem) -> some View {
-        ModelRow(item: m, isOpen: open == m.id, speed: speed(m), about: isAbout(m), top: fastest, isOn: isOn(m), picks: picks, onPC: onPC,
-                 lanes: open == m.id ? lanes(m) : [], problem: problems[m.id],
+    private func row(_ m: ModelItem, _ f: Facts) -> some View {
+        ModelRow(item: m, isOpen: open == m.id, speed: speed(m, f), about: isAbout(m), top: f.top, isOn: isOn(m, f.using), picks: picks, onPC: onPC,
+                 lanes: open == m.id ? lanes(m, f) : [], problem: problems[m.id],
                  unfold: { withAnimation(Theme.Motion.grow) { open = open == m.id ? nil : m.id } },
                  choose: { choose(m) },
                  get: { problems[m.id] = await shelf.get(m) },
@@ -178,11 +210,11 @@ struct ModelsPage: View {
     }
 
     /// The chips, the search and the order.
-    private func sorted(_ items: [ModelItem], byWords: Bool = true) -> [ModelItem] {
+    private func sorted(_ items: [ModelItem], _ f: Facts, byWords: Bool = true) -> [ModelItem] {
         var by: [String: ModelItem] = [:], all: [ModelListing] = []
         for i in items where i.listing.uses.contains(use) && (!byWords || words.isEmpty || i.listing.matches(words)) {
             var l = i.listing
-            if onPC { l.speed = speed(i); l.runs = nil }
+            if onPC { l.speed = speed(i, f); l.runs = nil }
             by[l.id] = i
             all.append(l)
         }
@@ -191,19 +223,17 @@ struct ModelsPage: View {
 
     // MARK: how fast
 
-    /// The PC's, from the speed it measured with its own model.
     private var bandwidth: Double? { pc.pc.flatMap { p in p.speed.flatMap { ModelFit.bandwidth(of: p.model, writing: $0) } } }
 
-    private func speed(_ m: ModelItem) -> Double? { onPC ? speedThere(m) : m.listing.speed }
-    private func speedThere(_ m: ModelItem) -> Double? { bandwidth.flatMap { b in m.spec.flatMap { ModelFit.speed($0, at: b) } } }
+    private func speed(_ m: ModelItem, _ f: Facts) -> Double? { onPC ? speedThere(m, f) : m.listing.speed }
+    private func speedThere(_ m: ModelItem, _ f: Facts) -> Double? { f.bandwidth.flatMap { b in m.spec.flatMap { ModelFit.speed($0, at: b) } } }
     private func isAbout(_ m: ModelItem) -> Bool { onPC || m.fit?.measured != true }
-    private var fastest: Double { max(1, (shelf.here + shelf.offered).compactMap(speed).max() ?? 1) }
 
     /// The phone next to the PC, writing.
-    private func lanes(_ m: ModelItem) -> [WritingLane] {
+    private func lanes(_ m: ModelItem, _ f: Facts) -> [WritingLane] {
         var all: [WritingLane] = []
         if let s = m.listing.speed { all.append(WritingLane(symbol: "iphone", speed: s, about: m.fit?.measured != true)) }
-        if let s = speedThere(m) { all.append(WritingLane(symbol: "desktopcomputer", speed: s, about: true)) }
+        if let s = speedThere(m, f) { all.append(WritingLane(symbol: "desktopcomputer", speed: s, about: true)) }
         return all
     }
 
@@ -215,12 +245,11 @@ struct ModelsPage: View {
         m.local.map { ModelRef(providerId: ProviderStore.onDeviceId, model: $0.name) } ?? (m.isHere ? providers.appleModel : nil)
     }
 
-    /// While the PC is off, the phone's own stands in for it.
-    private func isOn(_ m: ModelItem) -> Bool { ref(m).map { $0 == (picks ? pc.now(current) : current) } ?? false }
+    private func isOn(_ m: ModelItem, _ using: ModelRef?) -> Bool { ref(m).map { $0 == using } ?? false }
 
     private func choose(_ m: ModelItem) {
         guard let r = ref(m) else { return }
-        if picks { pick(r) } else if isOn(m) { HubServices.shared.router.newChat() } else {
+        if picks { pick(r) } else if isOn(m, current) { HubServices.shared.router.newChat() } else {
             Feel.tick()
             withAnimation(Theme.Motion.quick) { providers.defaultModel = r }
             if let l = m.local { shelf.warm(l) }
@@ -248,7 +277,7 @@ struct ModelsPage: View {
     private var accountModels: some View {
         ForEach(accounts) { p in
             let all = ordered(p), few = max(5, all.filter { isTop(p, $0) }.count)
-            let shown = words.isEmpty && !whole.contains(p.id) ? Array(all.prefix(few)) : all
+            let shown = words.isEmpty && !whole.contains(p.id.uuidString) ? Array(all.prefix(few)) : all
             if !shown.isEmpty {
                 RowGroup(title: p.name) {
                     ForEach(shown, id: \.self) { m in
@@ -256,7 +285,7 @@ struct ModelsPage: View {
                         cloudRow(r, ModelTitle.short(providers.label(r)), WhereItGoes.answer(r, mode: .chat, focus: .web, tools: true, providers).price)
                     }
                     if shown.count < all.count {
-                        ActRow(title: "All \(all.count)", symbol: "chevron.down") { withAnimation(Theme.Motion.grow) { _ = whole.insert(p.id) } }
+                        ActRow(title: "All \(all.count)", symbol: "chevron.down") { withAnimation(Theme.Motion.grow) { _ = whole.insert(p.id.uuidString) } }
                     }
                 }
             }

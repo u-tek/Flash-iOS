@@ -100,7 +100,11 @@ struct HomeView: View {
         .overlay { FlyingFace() }
         .overlay { SourceColumnHost() }
         .sheet(isPresented: $picking) { ModelsSheet(selection: Binding(get: { currentModel }, set: { model = $0 })) }
-        .sheet(isPresented: $choosing, onDismiss: { if showAll { showAll = false; picking = true } }) { choices }
+        .sheet(isPresented: $choosing, onDismiss: {
+            guard showAll else { return }
+            DiagnosticsCenter.shared.log("models page: opening from Home")
+            showAll = false; picking = true
+        }) { choices }
         .photosPicker(isPresented: $pickingPhotos, selection: $photos, maxSelectionCount: 6, matching: .images)
         .onChange(of: photos) { _, new in addPhotos(new) }
         .sheet(isPresented: $importing) { SettingsSheet { ImportChatsView() } }

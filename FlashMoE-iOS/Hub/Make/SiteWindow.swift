@@ -44,8 +44,8 @@ struct SitePage: View {
 
     private func fillAskBox() {
         ask.configure { [id, runner, store] a in
-            func now() -> UUID? { SiteShelf.shared.site(id)?.chat }
-            func active() -> Bool { now() != nil && runner.activeConversation == now() }
+            @MainActor func now() -> UUID? { SiteShelf.shared.site(id)?.chat }
+            @MainActor func active() -> Bool { now() != nil && runner.activeConversation == now() }
             a.mode = .chat
             a.modes = [.chat]
             a.chat = now()

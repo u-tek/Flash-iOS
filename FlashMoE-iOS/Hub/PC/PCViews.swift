@@ -48,20 +48,20 @@ struct PCSpeeds: View {
     private struct Side: Identifiable { let id: String; let model: String; let speed: Double?; let measured: Bool }
 
     private var sides: [Side] {
-        let phone = link.phoneSpeed
+        let ref = link.phone, phone = link.speed(of: ref)
         return [Side(id: "PC", model: link.pc?.model ?? "", speed: link.pc?.speed.flatMap { $0 > 0 ? $0 : nil }, measured: true)]
-            + (link.phone.map { [Side(id: "Phone", model: $0.model, speed: phone?.perSecond, measured: phone?.measured == true)] } ?? [])
+            + (ref.map { [Side(id: "Phone", model: $0.model, speed: phone?.perSecond, measured: phone?.measured == true)] } ?? [])
     }
 
     /// "2.6×": the PC next to the phone.
-    private var times: String? {
-        guard let pc = sides.first?.speed, let phone = link.phoneSpeed?.perSecond, phone > 0 else { return nil }
+    private func times(_ all: [Side]) -> String? {
+        guard let pc = all.first?.speed, let phone = all.first(where: { $0.id == "Phone" })?.speed, phone > 0 else { return nil }
         return String(format: pc / phone >= 10 ? "%.0f×" : "%.1f×", pc / phone)
     }
 
-    private func words(_ s: Side) -> String {
+    private func words(_ s: Side, _ all: [Side]) -> String {
         guard let t = s.speed else { return "Not measured yet" }
-        return (s.id == "PC" ? times.map { $0 + " · " } ?? "" : "") + (s.measured ? "" : "About ") + ModelFit.formatSpeed(t) + " tok/s"
+        return (s.id == "PC" ? times(all).map { $0 + " · " } ?? "" : "") + (s.measured ? "" : "About ") + ModelFit.formatSpeed(t) + " tok/s"
     }
 
     var body: some View {
@@ -73,7 +73,7 @@ struct PCSpeeds: View {
                         Text(s.id).foregroundStyle(Theme.Palette.text)
                         Text(ModelTitle.short(s.model)).foregroundStyle(Theme.Palette.textSecondary).truncationMode(.middle)
                         Spacer(minLength: Theme.Space.s)
-                        Text(words(s)).monospacedDigit().foregroundStyle(s.speed == nil ? Theme.Palette.textSecondary : Theme.Palette.text).layoutPriority(1)
+                        Text(words(s, all)).monospacedDigit().foregroundStyle(s.speed == nil ? Theme.Palette.textSecondary : Theme.Palette.text).layoutPriority(1)
                     }
                     .font(Theme.Typography.line).lineLimit(1)
                     Capsule().fill(Theme.Palette.surfaceStrong).frame(height: 4)

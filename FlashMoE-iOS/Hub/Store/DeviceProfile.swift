@@ -76,8 +76,29 @@ enum DeviceProfile {
         return max(2, ProcessInfo.processInfo.activeProcessorCount / 2)
     }()
 
-    /// The device as ModelFit sees it, read now.
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var recent: (device: DeviceSpec, at: TimeInterval)?
+
+    /// The device as ModelFit sees it. Lists of models ask for it once per model, and iOS takes
+    /// its time to say how much space is free, so it's read every two seconds at most.
     static var current: DeviceSpec {
+        lock.lock()
+        let r = recent
+        lock.unlock()
+        if let r, ProcessInfo.processInfo.systemUptime - r.at < 2 { return r.device }
+        return read()
+    }
+
+    /// Read now.
+    @discardableResult static func read() -> DeviceSpec {
+        let d = measure()
+        lock.lock()
+        recent = (d, ProcessInfo.processInfo.systemUptime)
+        lock.unlock()
+        return d
+    }
+
+    private static func measure() -> DeviceSpec {
         if UIDemo.isOn { return UIDemo.device }
         let id = identifier
         var chip = known[id]
@@ -112,7 +133,7 @@ enum DeviceProfile {
     static func measureIfNeeded() async {
         guard known[identifier] == nil, measuredBandwidth == nil else { return }
         let gbps = await Task.detached(priority: .utility) { DeviceProfile.measureReadBandwidth() }.value
-        if gbps > 0 { UserDefaults.standard.set(gbps, forKey: measuredKey + "." + identifier) }
+        if gbps > 0 { UserDefaults.standard.set(gbps, forKey: measuredKey + "." + identifier); read() }
     }
 
     /// Reads a 256 MB buffer from every core and reports the best of three passes, GB/s.
@@ -157,12 +178,22 @@ enum ModelSpeeds {
 
     struct Entry: Codable { var runtime: String; var tps: Double; var estimate: Double? }
 
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var kept: [String: Entry]?
+
     private static var all: [String: Entry] {
         get {
-            guard let d = UserDefaults.standard.data(forKey: key) else { return [:] }
-            return (try? JSONDecoder().decode([String: Entry].self, from: d)) ?? [:]
+            lock.lock(); defer { lock.unlock() }
+            if let kept { return kept }
+            let read = UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode([String: Entry].self, from: $0) } ?? [:]
+            kept = read
+            return read
         }
-        set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: key) }
+        set {
+            lock.lock(); defer { lock.unlock() }
+            kept = newValue
+            UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: key)
+        }
     }
 
     static func measured(_ modelKey: String) -> Double? { all[modelKey]?.tps }

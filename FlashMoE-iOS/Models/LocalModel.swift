@@ -36,16 +36,9 @@ struct LocalModel: Identifiable {
     /// The model itself, whatever its context.
     var plainSpec: ModelSpec {
         let named = ModelFit.params(fromName: repo ?? name)
-        var weights = sizeBytes
-        var resident: UInt64? = nil
-        if engine == .flashMoE {
-            let attrs = try? FileManager.default.attributesOfItem(atPath: (path as NSString).appendingPathComponent("model_weights.bin"))
-            resident = (attrs?[.size] as? NSNumber)?.uint64Value
-        }
-        if engine == .gguf, let f = mainFile {
-            let attrs = try? FileManager.default.attributesOfItem(atPath: (path as NSString).appendingPathComponent(f))
-            weights = (attrs?[.size] as? NSNumber)?.uint64Value ?? sizeBytes
-        }
+        let facts = ModelFacts.of(self)
+        let weights = engine == .gguf ? facts.fileBytes ?? sizeBytes : sizeBytes
+        let resident = engine == .flashMoE ? facts.fileBytes : nil
         if let pick = SuggestedModels.of(repo: repo, file: mainFile), pick.runtime == engine {
             var s = pick.spec
             s.weightBytes = weights
@@ -53,7 +46,7 @@ struct LocalModel: Identifiable {
         }
         return ModelSpec(runtime: engine, totalParams: named.total, activeParams: named.active,
                          weightBytes: weights, residentBytes: resident,
-                         attention: ModelFacts.of(self).attention)
+                         attention: facts.attention)
     }
 
     /// This model's badge on this phone.
@@ -83,6 +76,7 @@ enum ModelScanner {
         // Note: App Groups container removed — no entitlement configured.
         // Models are discovered from the Documents directory (accessible via Files.app).
 
+        for m in models { _ = ModelFacts.of(m) }   // here, so that no list has to wait for it
         return models.sorted { $0.name < $1.name }
     }
 

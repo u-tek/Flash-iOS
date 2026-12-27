@@ -1,3 +1,8 @@
+All models
+• The page no longer works everything out again for every row, which held the app up, most of all with a paired PC that's off
+• Long lists show ten first, then "All"
+• If it still closes: Settings, Developer, Logs, Previous run, Copy, and paste that in our chat
+
 Websites
 • A site draws itself in the chat while it's being written, file by file
 • It opens on its own page: Page, Files, Versions. Unfolded it's beside the chat; drag the edge between them

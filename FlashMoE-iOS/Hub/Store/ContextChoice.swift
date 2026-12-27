@@ -8,17 +8,20 @@ import Foundation
 import HubKit
 import SwiftUI
 
-/// What a downloaded model's own files say about its context. Read once per model.
+/// What a downloaded model's own files say about its size and its context. Read once per model.
 struct ModelFacts {
     var attention: AttentionLayout?
     var longest: Int?
+    /// the file its engine loads: the GGUF, or what the big model keeps in memory
+    var fileBytes: UInt64?
 
     private static let lock = NSLock()
     nonisolated(unsafe) private static var known: [String: ModelFacts] = [:]
 
     static func of(_ m: LocalModel) -> ModelFacts {
+        let key = "\(m.path)|\(m.sizeBytes)|\(m.mainFile ?? "")"   // the same folder can be downloaded anew
         lock.lock(); defer { lock.unlock() }
-        if let f = known[m.path] { return f }
+        if let f = known[key] { return f }
         let folder = URL(fileURLWithPath: m.path)
         var f = ModelFacts()
         if m.engine == .gguf, let file = m.mainFile {
@@ -29,7 +32,10 @@ struct ModelFacts {
             f = ModelFacts(attention: AttentionLayout(config: c),
                            longest: c["text_config"]?["max_position_embeddings"]?.intValue ?? c["max_position_embeddings"]?.intValue)
         }
-        known[m.path] = f
+        if let file = m.engine == .gguf ? m.mainFile : m.engine == .flashMoE ? "model_weights.bin" : nil {
+            f.fileBytes = ((try? FileManager.default.attributesOfItem(atPath: folder.appendingPathComponent(file).path))?[.size] as? NSNumber)?.uint64Value
+        }
+        known[key] = f
         return f
     }
 }

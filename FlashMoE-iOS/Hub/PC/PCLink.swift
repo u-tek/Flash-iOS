@@ -123,9 +123,9 @@ final class PCLink {
         }
     }
 
-    /// How fast the phone's stand-in runs, and whether that was measured.
-    var phoneSpeed: (perSecond: Double, measured: Bool)? {
-        guard let m = phone, let fit = HubServices.shared.providers.localModels.first(where: { $0.name == m.model })?.fit, let t = fit.tokensPerSecond else { return nil }
+    /// How fast a model on this phone runs, and whether that was measured.
+    func speed(of ref: ModelRef?) -> (perSecond: Double, measured: Bool)? {
+        guard let m = ref, let fit = HubServices.shared.providers.localModels.first(where: { $0.name == m.model })?.fit, let t = fit.tokensPerSecond else { return nil }
         return (t, fit.measured)
     }
 

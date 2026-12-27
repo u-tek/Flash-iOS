@@ -133,7 +133,8 @@ final class ModelShelf {
     // MARK: the lists
 
     func refresh(_ providers: ProviderStore) {
-        device = DeviceProfile.current
+        let d = DeviceProfile.read()
+        if d != device { device = d }
         let picks = SuggestedModels.groups(for: device).flatMap(\.models)
         let local = providers.localModels.filter { !leaving.contains($0.key) }
         var mine = local.map { ModelItem($0) }
@@ -156,22 +157,26 @@ final class ModelShelf {
             var seen = there
             return all.filter { $0.chats && seen.insert($0.id).inserted }.compactMap { ModelItem($0, on: device) }
         }
-        popular = new(trending).filter { $0.fit?.runs == true }
-        found = new(results)
+        let p = new(trending).filter { $0.fit?.runs == true }, f = new(results)
+        if p != popular { popular = p }
+        if f != found { found = f }
     }
 
     /// The phone's bandwidth is measured once; then what's popular is asked for.
     func open(_ providers: ProviderStore) async {
+        let log = DiagnosticsCenter.shared, began = Date()
         refresh(providers)
+        log.log(String(format: "models page: %d here, %d offered, listed in %.0f ms", here.count, offered.count, Date().timeIntervalSince(began) * 1000))
         await providers.refreshLocalModels()
         await DeviceProfile.measureIfNeeded()
         refresh(providers)
         guard trending.isEmpty else { return }
         async let mlx = HuggingFace.search("", filter: .mlx, sort: "trendingScore", limit: 30)
         async let gguf = HuggingFace.search("", filter: .gguf, sort: "trendingScore", limit: 30)
-        guard let (a, b) = try? await (mlx, gguf) else { return }
+        guard let (a, b) = try? await (mlx, gguf) else { return log.log("models page: no answer from Hugging Face") }
         trending = Self.mixed(a, b)
         sift()
+        log.log("models page: \(popular.count) popular ones")
     }
 
     /// Hugging Face's answer to what's typed, in the formats a phone runs.
