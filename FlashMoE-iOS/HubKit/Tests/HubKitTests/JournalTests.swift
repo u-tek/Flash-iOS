@@ -85,7 +85,10 @@ final class JournalTests: XCTestCase {
 
     func testCompares() {
         let g = JournalAsk.compare("Sleep", by: "Coffee", in: month, calendar: c)
-        XCTAssertEqual(g, [.init(label: "Up to 1", average: 7, days: 10), .init(label: "2 or more", average: 6, days: 10)])
+        XCTAssertEqual(g?.map(\.label), ["Up to 1", "2 or more"])
+        XCTAssertEqual(g?.map(\.average), [7, 6])
+        XCTAssertEqual(g?.map(\.days), [10, 10])
+        XCTAssertEqual(g?.map(\.marks.count), [10, 10], "every day is on one side")
         XCTAssertEqual(JournalAsk.compare("Sleep", by: "Work", in: month, calendar: c)?.map(\.days), [14, 6])
         XCTAssertNil(JournalAsk.compare("Sleep", by: "Coffee", in: Array(month.prefix(6)), calendar: c), "too few days to say anything")
     }

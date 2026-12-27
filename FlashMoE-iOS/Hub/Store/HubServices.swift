@@ -173,7 +173,8 @@ enum AppPage: Hashable {
     /// the journal, one page being written, the questions after it, an entry, and asking about all of it
     case journal
     case journalWrite(UUID)
-    case journalBrief(UUID, JournalStep)
+    /// someone to talk to, when an entry sounds like that's needed
+    case journalCare(UUID)
     case journalEntry(UUID)
     case journalAsk
 

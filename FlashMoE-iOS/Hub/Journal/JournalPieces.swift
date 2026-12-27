@@ -10,7 +10,7 @@ import SwiftUI
 extension AppPage {
     var isJournal: Bool {
         switch self {
-        case .journal, .journalWrite, .journalBrief, .journalEntry, .journalAsk: true
+        case .journal, .journalWrite, .journalCare, .journalEntry, .journalAsk: true
         default: false
         }
     }
@@ -42,7 +42,7 @@ extension Date {
     }
 }
 
-/// Today's question, with the way in.
+/// Today's question: tap to write, the button to talk. Written, it's the way to today's entry.
 struct TodayCard: View {
     @Environment(AppRouter.self) private var router
     /// nil in the list down the left: that isn't in the page's own space
@@ -50,29 +50,39 @@ struct TodayCard: View {
     @State private var store = JournalStore.shared
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.xl) {
-            VStack(alignment: .leading, spacing: Theme.Space.xs) {
-                Text(Date().formatted(.dateTime.weekday(.wide).day().month(.wide))).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
-                Text(store.question).font(.system(size: 26, weight: .semibold)).foregroundStyle(Theme.Palette.text)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            HStack(spacing: Theme.Space.m) {
-                Button(store.draft?.text.isEmpty == false ? "Continue" : "Write") { open(talks: false) }.buttonStyle(.wideMain)
-                Button { open(talks: true) } label: {
-                    Image(systemName: "mic").font(.system(size: 19)).foregroundStyle(Theme.Palette.text)
-                        .frame(width: 50, height: 50).background(Theme.Palette.surfaceStrong, in: Circle()).contentShape(Circle())
+        let today = store.counts.wroteToday ? store.entries.first : nil, half = store.draft.flatMap { $0.text.isEmpty ? nil : $0.text }
+        HStack(spacing: Theme.Space.l) {
+            Button { if let e = today { go(.journalEntry(e.id)) } else { write(talks: false) } } label: {
+                VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                    Text(Date().formatted(.dateTime.weekday(.wide).day().month(.wide))).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
+                    Text(today != nil ? "Today" : half != nil ? "Continue" : store.question).font(Theme.Typography.title).foregroundStyle(Theme.Palette.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let t = today?.text ?? half, !t.isEmpty {
+                        Text(t).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary).lineLimit(1)
+                    }
                 }
-                .buttonStyle(.press)
-                .accessibilityLabel("Talk")
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, Theme.Space.xl + 2).padding(.vertical, Theme.Space.l + 2)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.press)
+            Button { if let e = today { go(.journalEntry(e.id)) } else { write(talks: true) } } label: {
+                Image(systemName: today != nil ? "checkmark" : "microphone").font(.system(size: 19, weight: .medium)).foregroundStyle(Theme.Palette.onProminent)
+                    .contentTransition(.symbolEffect(.replace))
+                    .frame(width: 50, height: 50).background(Theme.Palette.prominent, in: Circle()).contentShape(Circle())
+            }
+            .buttonStyle(.press)
+            .accessibilityLabel(today != nil ? "Open today" : "Talk")
         }
-        .padding(Theme.Space.xl + 2)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.trailing, Theme.Space.l)
         .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.canvas, style: .continuous))
         .modifier(GrowsFrom(id: "today", space: space, radius: Theme.Radius.canvas))
     }
 
-    private func open(talks: Bool) {
+    private func go(_ page: AppPage) { if space == nil { router.path = [.journal, page] } else { router.push(page) } }
+
+    private func write(talks: Bool) {
         store.talks = talks
         let page = AppPage.journalWrite(store.page())
         if space == nil { router.path = [.journal, page] } else { router.grow(page, over: [.journal]) }
@@ -104,9 +114,10 @@ struct JournalNumbers: View {
 struct JournalFigure: View {
     let value: String
     let name: String
+    var size: CGFloat = 22
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.xs) {
-            Text(value).font(.system(size: 22, weight: .semibold)).monospacedDigit().contentTransition(.numericText()).foregroundStyle(Theme.Palette.text)
+            Text(value).font(Theme.Typography.statement(size)).monospacedDigit().contentTransition(.numericText()).foregroundStyle(Theme.Palette.text)
             Text(name).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
         }
         .accessibilityElement(children: .combine)
@@ -225,28 +236,21 @@ struct JournalCalendar: View {
 /// Mood, and whatever else keeps coming up, over the last 30 days; and when you write.
 struct JournalCharts: View {
     @State private var store = JournalStore.shared
-    @State private var tab = JournalSeries.mood
-    private static let hours = "Time of day"
+    @State private var tab = Tab(id: JournalSeries.mood)
+    private struct Tab: Identifiable, Hashable { let id: String }
+    private static let hours = Tab(id: "Time of day")
 
     var body: some View {
-        let names = store.series.map(\.name) + [Self.hours], shown = names.contains(tab) ? tab : names[0]
-        VStack(alignment: .leading, spacing: Theme.Space.m) {
-            ScrollView(.horizontal) {
-                HStack(spacing: Theme.Space.xl + 4) {
-                    ForEach(names, id: \.self) { n in
-                        Button { withAnimation(Theme.Motion.quick) { tab = n } } label: {
-                            Text(n).font(Theme.Typography.body.weight(.semibold)).foregroundStyle(n == shown ? Theme.Palette.text : Theme.Palette.textTertiary)
-                                .frame(minHeight: Theme.Size.iconButton).contentShape(Rectangle())
-                        }
-                        .buttonStyle(.press)
-                        .accessibilityAddTraits(n == shown ? .isSelected : [])
-                    }
-                }
+        let names = store.series.map { Tab(id: $0.name) } + [Self.hours], shown = names.contains(tab) ? tab : names[0]
+        VStack(alignment: .leading, spacing: Theme.Space.l) {
+            FilterRow(all: names, picked: Binding(get: { shown }, set: { tab = $0 })) { $0.id }
+                .padding(.horizontal, -Theme.Space.page)
+            ZStack(alignment: .top) {
+                if let s = store.series.first(where: { $0.name == shown.id }) {
+                    // what was just written comes in once this page is back
+                    WhenSeen(value: s) { DayMarks(show: .over($0)) }.transition(.opacity)
+                } else { HoursChart(hours: store.counts.hours).transition(.opacity) }
             }
-            .scrollIndicators(.hidden)
-            .scrollClipDisabled()
-            if shown == Self.hours { HoursChart(hours: store.counts.hours) }
-            else if let s = store.series.first(where: { $0.name == shown }) { SeriesChart(series: s, days: 30).id(shown) }
         }
     }
 }
@@ -256,7 +260,7 @@ private struct ReadOut: View {
     let value: String, note: String
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(value).font(.system(size: 24, weight: .semibold)).foregroundStyle(Theme.Palette.text)
+            Text(value).font(Theme.Typography.statement(28)).foregroundStyle(Theme.Palette.text)
             Spacer(minLength: Theme.Space.m)
             Text(note).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
         }
@@ -277,117 +281,6 @@ private struct Ends: View {
         }
         .font(Theme.Typography.meta).monospacedDigit().foregroundStyle(Theme.Palette.textSecondary)
         .accessibilityHidden(true)
-    }
-}
-
-/// One thing over the last days: a line for mood, bars for amounts, dots for what's done or not.
-struct SeriesChart: View {
-    let series: JournalSeries
-    let days: Int
-    @State private var at: Date?
-    /// The words down the right grow with the type.
-    @ScaledMetric(relativeTo: .footnote) private var words: CGFloat = 44
-
-    var body: some View {
-        let c = Calendar.current, today = JournalCounts.day(Date())
-        let first = c.date(byAdding: .day, value: 1 - days, to: today) ?? today
-        let shown = series.days.filter { $0.day >= first && $0.day <= today }
-        let pick = at.flatMap { a in shown.min { abs($0.day.timeIntervalSince(a)) < abs($1.day.timeIntervalSince(a)) } }
-        let mean = shown.isEmpty ? 0 : shown.reduce(0) { $0 + $1.value } / Double(shown.count)
-        VStack(alignment: .leading, spacing: Theme.Space.m) {
-            switch series.chart {
-            case .dots:
-                ReadOut(value: pick.map { $0.value > 0 ? "Yes" : "No" } ?? "\(shown.filter { $0.value > 0 }.count) days", note: pick?.day.journalDay ?? "Last \(days) days")
-                dots(first, shown, c)
-            case .line, .columns:
-                ReadOut(value: shown.isEmpty ? "Nothing yet" : series.shown(pick?.value ?? mean), note: pick?.day.journalDay ?? "Average, \(days) days")
-                chart(shown, first, today, pick, c)
-                Ends(words: [first, c.date(byAdding: .day, value: days / 2, to: first) ?? first, today].map { $0.formatted(.dateTime.day().month(.abbreviated)) })
-                    .padding(.trailing, words + 6)
-            }
-        }
-    }
-
-    private func chart(_ shown: [JournalSeries.Day], _ first: Date, _ today: Date, _ pick: JournalSeries.Day?, _ c: Calendar) -> some View {
-        let isMood = series.name == JournalSeries.mood
-        let isLine = series.chart == .line, values = shown.map(\.value)
-        let high = values.max() ?? 1, least = values.min() ?? 0, room = max((high - least) * 0.15, 0.5)
-        // a line that isn't mood is a number that hardly moves (a weight): from zero up it would look flat
-        let low: Double = isMood ? 1 : isLine ? least - room : 0
-        let scale: ClosedRange<Double> = isMood ? 0.8...5.2 : isLine ? low...(high + room) : 0...(max(high, 1) * 1.08)
-        let marks: [Double] = isMood ? [1, 3, 5] : isLine ? (high > least ? [least, high] : [high]) : Self.ticks(max(high, 1))
-        // a bar is a day wide, a point stands at its start
-        let end = c.date(byAdding: .hour, value: isLine ? 12 : 24, to: today) ?? today
-        return Chart {
-            if isLine { line(shown, pick, from: low) } else { bars(shown, pick) }
-        }
-        .chartXScale(domain: first...end)
-        .chartYScale(domain: scale)
-        .chartXAxis(.hidden)
-        .chartYAxis {
-            AxisMarks(position: .trailing, values: marks) { v in
-                AxisGridLine(stroke: StrokeStyle(lineWidth: 1)).foregroundStyle(Theme.Palette.hairline)
-                AxisValueLabel(horizontalSpacing: Theme.Space.s) {
-                    Text(v.as(Double.self).map(series.shown) ?? "").font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary)
-                        .lineLimit(1).minimumScaleFactor(0.8).frame(width: words, alignment: .trailing)
-                }
-            }
-        }
-        .chartXSelection(value: $at)
-        .frame(height: 132)
-    }
-
-    @ChartContentBuilder private func line(_ shown: [JournalSeries.Day], _ pick: JournalSeries.Day?, from low: Double) -> some ChartContent {
-        ForEach(shown, id: \.day) { d in
-            AreaMark(x: .value("Day", d.day), yStart: .value("Low", low), yEnd: .value("Value", d.value)).foregroundStyle(Theme.Palette.surface)
-        }
-        ForEach(shown, id: \.day) { d in
-            LineMark(x: .value("Day", d.day), y: .value("Value", d.value)).foregroundStyle(Theme.Palette.text)
-                .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-                .accessibilityLabel(Text(d.day.journalDay)).accessibilityValue(Text(series.shown(d.value)))
-        }
-        if let pick { RuleMark(x: .value("Day", pick.day)).foregroundStyle(Theme.Palette.hairlineStrong).lineStyle(StrokeStyle(lineWidth: 1)) }
-        if let d = pick ?? shown.last {
-            PointMark(x: .value("Day", d.day), y: .value("Value", d.value)).symbolSize(196).foregroundStyle(Theme.Palette.background)
-            PointMark(x: .value("Day", d.day), y: .value("Value", d.value)).symbolSize(78).foregroundStyle(Theme.Palette.text)
-        }
-    }
-
-    @ChartContentBuilder private func bars(_ shown: [JournalSeries.Day], _ pick: JournalSeries.Day?) -> some ChartContent {
-        ForEach(shown, id: \.day) { d in
-            BarMark(x: .value("Day", d.day, unit: .day), y: .value("Value", d.value), width: .ratio(0.78))
-                .foregroundStyle(d.day == pick?.day ? Theme.Palette.text : Theme.Palette.chart)
-                .clipShape(UnevenRoundedRectangle(topLeadingRadius: 4, topTrailingRadius: 4))
-                .accessibilityLabel(Text(d.day.journalDay)).accessibilityValue(Text(series.shown(d.value)))
-        }
-    }
-
-    /// The whole and the half of a round number near the top.
-    private static func ticks(_ top: Double) -> [Double] {
-        let size = pow(10, floor(log10(top)))
-        let n = [8, 6, 4, 2, 1].map { $0 * size }.first { $0 <= top } ?? top
-        return n >= 2 || n != n.rounded() ? [n / 2, n] : [n]
-    }
-
-    private func dots(_ first: Date, _ shown: [JournalSeries.Day], _ c: Calendar) -> some View {
-        let there = Dictionary(shown.map { ($0.day, $0.value) }) { $1 }
-        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Theme.Space.xs), count: 10), spacing: Theme.Space.m) {
-            ForEach(0..<days, id: \.self) { n in
-                let day = c.date(byAdding: .day, value: n, to: first) ?? first, v = there[day]
-                Button { at = at == day || v == nil ? nil : day } label: {
-                    ZStack {
-                        if let v {
-                            if v > 0 { Circle().fill(Theme.Palette.text) } else { Circle().strokeBorder(Theme.Palette.hairlineStrong, lineWidth: 1.5) }
-                        } else { Circle().fill(Theme.Palette.surfaceStrong).frame(width: 5, height: 5) }
-                    }
-                    .frame(width: 26, height: 26)
-                    .overlay { if at == day { Circle().strokeBorder(Theme.Palette.text, lineWidth: 1.5).padding(-4) } }
-                    .frame(maxWidth: .infinity).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("\(day.journalDay): \(v.map { $0 > 0 ? "yes" : "no" } ?? "nothing written")")
-            }
-        }
     }
 }
 

@@ -125,6 +125,8 @@ enum Theme {
         // modes, at rest (search and chat rest in the colour picked in Appearance)
         static let research = Glow(0xFF4FA3, 0xFF8A5C)
         static let image = Glow(0xFFC24D, 0xFF4FA3)
+        /// how a day was, rough to great
+        static let moods = [thinking, voice, writing, image, reading]
         // the colours to pick from (the app icons are drawn from these: tools/icons/make_icons.py)
         static let teal = Glow(0x2ED3C6, 0x2E6BFF)
         static let ice = Glow(0x8CCBF5, 0x4A86DC)
@@ -202,6 +204,8 @@ enum Theme {
         /// a question at the top of its answer: quieter than the answer under it
         static let question = Font.body.weight(.medium)
         static let answerTitle = Font.title2.weight(.semibold)
+        /// what's written in the journal
+        static let entry = Font.title3.weight(.regular)
         /// text in a small panel under an answer, a chart's labels
         static let aside = Font.subheadline
         /// small quiet labels (badges, notes): use `.quietLabel()`

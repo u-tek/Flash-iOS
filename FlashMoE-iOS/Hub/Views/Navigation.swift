@@ -63,7 +63,7 @@ struct PageView: View {
         case .journal: JournalView().modifier(JournalDoor())
         case .journalWrite(let id):
             JournalWriteView(id: id).id(id).modifier(JournalDoor()).modifier(GrownPage(page: page, grew: router.growing == page))
-        case .journalBrief(let id, let step): JournalBriefView(id: id, step: step).id(page).modifier(JournalDoor())
+        case .journalCare: JournalCareView()
         case .journalEntry(let id): JournalEntryView(id: id).id(id).modifier(JournalDoor())
         case .journalAsk: JournalAskView().modifier(JournalDoor())
         }

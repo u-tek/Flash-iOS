@@ -18,6 +18,8 @@ final class JournalMind {
     private(set) var reading: [UUID: Reading] = [:]
     /// The question about an entry, and what it wants to remember of it.
     private(set) var questions: [UUID: String] = [:]
+    /// Which of the entry's sentences that question is about.
+    private(set) var abouts: [UUID: Int] = [:]
     private(set) var kept: [UUID: [Remembered]] = [:]
     private(set) var worries: Set<UUID> = []
 
@@ -27,9 +29,10 @@ final class JournalMind {
         var text = ""
         var groups: [JournalAsk.Group] = []
         var series: JournalSeries?
-        /// What the bars or the line are: "Sleep".
-        var name = ""
-        var unit = ""
+        /// It's known what to look up; until then the days lie at rest.
+        var isPlanned = false
+        /// The entries are the answer, not a chart.
+        var isFound = false
         var entries: [UUID] = []
         var isDone = false
     }
@@ -121,6 +124,7 @@ final class JournalMind {
               store.entry(id)?.text == e.text else { reading[id] = .failed; return }
         let n = JournalReading.read(said, of: e, names: store.names, topics: store.topics)
         store.note(n, on: id)
+        abouts[id] = n.about
         questions[id] = n.questions.first
         kept[id] = n.keep
         if n.needsCare { worries.insert(id) }
@@ -171,6 +175,7 @@ final class JournalMind {
         let plan = JournalAsk.plan(await ask(JournalAsk.prompt(question, names: names, topics: topics), "Reply with one line.", 40, patient: true) ?? "",
                                    question: question, names: names, topics: topics)
         guard !Task.isCancelled else { return }
+        change(id) { $0.isPlanned = true }
         var figures = "", spoken = "", from: [JournalEntry] = []
         switch plan {
         case .compare(let what, let by):
@@ -179,7 +184,11 @@ final class JournalMind {
                 let lines = g.map { "\($0.label): \(value($0.average, s)) on average over \($0.days) days" }
                 figures = "\(what), by \(by). " + lines.joined(separator: ". ")
                 spoken = "\(what): \(value(g[0].average, s)) (\(g[0].label.lowercased())), \(value(g[1].average, s)) (\(g[1].label.lowercased()))."
-                change(id) { $0.groups = g; $0.name = what; $0.unit = s.unit }
+                // every day first, then they part
+                change(id) { $0.series = s }
+                try? await Task.sleep(for: .seconds(0.9))
+                guard !Task.isCancelled else { return }
+                change(id) { $0.groups = g }
             } else {
                 spoken = "There aren't enough days yet to compare \(what.lowercased()) and \(by.lowercased())."
                 change(id) { $0.text = spoken; $0.isDone = true }
@@ -195,10 +204,11 @@ final class JournalMind {
             figures = s.chart == .dots ? "\(name): on \(done) days in the last \(days)"
                 : "\(name) in the last \(days) days: \(value(s.average, s)) on average over \(s.days.count) days" + (name == JournalSeries.mood ? "" : ", \(sum)\(s.unit.isEmpty ? "" : " \(s.unit)") in all")
             spoken = figures + "."
-            change(id) { $0.series = s; $0.name = name; $0.unit = s.unit }
+            change(id) { $0.series = s }
             from = all.filter { e in e.at >= since && (name == JournalSeries.mood ? e.mood != nil : e.did.contains(name) || e.numbers.contains { $0.name == name }) }
         case .find(let words):
             from = JournalAsk.fitting(all, to: words == question ? question : question + " " + words)
+            change(id) { $0.isFound = true }
         }
         let read = from.isEmpty ? JournalAsk.fitting(all, to: question) : Array(from.prefix(6))
         change(id) { $0.entries = read.map(\.id) }
@@ -233,6 +243,7 @@ final class JournalMind {
 
     func demo(_ id: UUID, question: String, kept k: [Remembered], asked a: [Asked] = []) {
         reading[id] = .done; questions[id] = question; kept[id] = k; asked = a
+        abouts[id] = JournalStore.shared.entry(id).flatMap { JournalText.about(question, in: $0.text) }
     }
 }
 

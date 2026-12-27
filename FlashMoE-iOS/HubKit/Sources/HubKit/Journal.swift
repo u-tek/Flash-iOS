@@ -44,6 +44,8 @@ public enum JournalReading {
         public var topics: [String] = []
         public var keep: [Remembered] = []
         public var questions: [String] = []
+        /// the sentence the first question is about
+        public var about: Int?
         public var needsCare = false
     }
 
@@ -56,7 +58,7 @@ public enum JournalReading {
         did | sport, hobby or habit, one word
         about | a person or subject, one or two words (at most 4 lines)
         keep | a fact that still matters in weeks | its day as YYYY-MM-DD, or - | 1 to 3
-        ask | one short, warm question about their feelings or a choice they face (1 or 2 lines)
+        ask | one short, warm question about their feelings or a choice they face | the first words of the sentence it's about
 
         Example, written on Monday 2026-03-02:
         "Slept six hours. Gym before work, then two teas and a long call with Tom. He's getting married on 12 June and wants me to be best man. Nervous about the speech."
@@ -67,7 +69,7 @@ public enum JournalReading {
         about | Tom
         about | Wedding
         keep | Tom's wedding, I'm best man | 2026-06-12 | 3
-        ask | What would you want Tom to feel when you give that speech?
+        ask | What would you want Tom to feel when you give that speech? | Nervous about the
 
         Leave out a line when the entry has nothing for it; a short entry may need only mood and ask. Only amounts and activities the entry says. No advice, no passwords or card numbers. Write in the entry's language.
         If they may hurt themselves, or someone is hurting them, write only: care
@@ -109,12 +111,14 @@ public enum JournalReading {
                 guard first.filter(\.isLetter).count >= 4 else { continue }
                 n.keep += Remembering.read(p.prefix(3).joined(separator: " | "), now: now)
             case "ask":
-                if first.hasSuffix("?"), first.count <= 140, n.questions.count < 2 { n.questions.append(first) }
+                guard first.hasSuffix("?"), first.count <= 140, n.questions.count < 2 else { continue }
+                n.questions.append(first)
+                if n.questions.count == 1 { n.about = JournalText.about(first, quote: p.count > 1 ? p[1] : nil, in: entry.text) }
             default: continue
             }
         }
         if isWorrying(entry.text) { n.needsCare = true }
-        if n.needsCare { n.questions = [] }
+        if n.needsCare { n.questions = []; n.about = nil }
         return n
     }
 
@@ -280,7 +284,8 @@ public enum JournalAsk {
     /// What to work out for a question.
     public enum Plan: Equatable, Sendable { case compare(String, by: String), over(String, days: Int), find(String) }
 
-    public struct Group: Equatable, Sendable { public var label: String, average: Double, days: Int }
+    /// `marks`: the days it's made of.
+    public struct Group: Equatable, Sendable { public var label: String, average: Double, days: Int, marks: [JournalSeries.Day] = [] }
 
     public static func prompt(_ question: String, names: [String], topics: [String]) -> String {
         """
@@ -333,7 +338,7 @@ public enum JournalAsk {
     public static func compare(_ what: String, by: String, in entries: [JournalEntry], calendar c: Calendar = .current) -> [Group]? {
         let all = JournalSeries.all(entries, calendar: c)
         guard let a = all.first(where: { $0.name == what }) else { return nil }
-        var with: [Double] = [], without: [Double] = [], labels = ("Without", "With")
+        var with: [JournalSeries.Day] = [], without: [JournalSeries.Day] = [], labels = ("Without", "With")
         if let b = all.first(where: { $0.name == by }) {
             let v = Dictionary(b.days.map { ($0.day, $0.value) }) { $1 }
             if b.chart == .dots { labels = ("Without", by) } else {
@@ -343,18 +348,18 @@ public enum JournalAsk {
                 if cut == lo { cut = s.first { $0 > lo } ?? hi }
                 let most = s.last { $0 < cut } ?? lo, u = b.unit.isEmpty ? "" : " \(b.unit)"
                 labels = (most == 0 ? "None" : "Up to \(short(most))\(u)", "\(short(cut))\(u) or more")
-                for d in a.days { if let x = v[d.day] { if x >= cut { with.append(d.value) } else { without.append(d.value) } } }
+                for d in a.days { if let x = v[d.day] { if x >= cut { with.append(d) } else { without.append(d) } } }
             }
-            if b.chart == .dots { for d in a.days { if let x = v[d.day] { if x > 0 { with.append(d.value) } else { without.append(d.value) } } } }
+            if b.chart == .dots { for d in a.days { if let x = v[d.day] { if x > 0 { with.append(d) } else { without.append(d) } } } }
         } else {
             let on = Set(entries.filter { $0.topics.contains(by) }.map { JournalCounts.day($0.at, c) })
             guard !on.isEmpty else { return nil }
             labels = ("Other days", by)
-            for d in a.days { if on.contains(d.day) { with.append(d.value) } else { without.append(d.value) } }
+            for d in a.days { if on.contains(d.day) { with.append(d) } else { without.append(d) } }
         }
         guard with.count >= 5, without.count >= 5 else { return nil }
-        func mean(_ x: [Double]) -> Double { x.reduce(0, +) / Double(x.count) }
-        return [Group(label: labels.0, average: mean(without), days: without.count), Group(label: labels.1, average: mean(with), days: with.count)]
+        func mean(_ x: [JournalSeries.Day]) -> Double { x.reduce(0) { $0 + $1.value } / Double(x.count) }
+        return [Group(label: labels.0, average: mean(without), days: without.count, marks: without), Group(label: labels.1, average: mean(with), days: with.count, marks: with)]
     }
 
     public static func short(_ v: Double) -> String { v == v.rounded() ? String(Int(v)) : String(format: "%.1f", v) }

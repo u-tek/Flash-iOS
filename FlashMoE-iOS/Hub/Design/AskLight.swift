@@ -33,6 +33,8 @@ enum LightState: Equatable {
     case image(Double)
     /// the model is downloading, 0...1: your colour fills the band from the left
     case arriving(Double)
+    /// how a day was, 1...5 (0: not said yet): higher and warmer the better it was
+    case mood(Int)
 
     /// What a chat is doing.
     @MainActor static func chat(_ c: Conversation?, isActive: Bool) -> LightState {
@@ -51,7 +53,7 @@ enum LightState: Equatable {
     var isWorking: Bool {
         switch self {
         case .loading, .reading, .thinking, .writing, .image, .arriving: return true
-        case .rest, .typing, .error, .voice: return false
+        case .rest, .typing, .error, .voice, .mood: return false
         }
     }
 
@@ -66,6 +68,7 @@ enum LightState: Equatable {
         case .error: return Theme.Glows.error
         case .voice: return Theme.Glows.voice
         case .image: return Theme.Glows.image
+        case .mood(let n): return n == 0 ? rest : Theme.Glows.moods[min(5, n) - 1]
         }
     }
 
@@ -83,6 +86,7 @@ enum LightState: Equatable {
         case .voice: return 7
         case .image: return 8
         case .arriving: return 9
+        case .mood: return 10
         }
     }
 }
@@ -323,6 +327,8 @@ private struct Pose: Equatable {
         case .voice(let l, let r):
             return Pose(base: Spot(x: 0.5, o: 0.5), a: Spot(x: 0.15, sy: 0.7 + 0.55 * min(1, max(0, l))),
                         b: Spot(x: 0.85, sy: 0.7 + 0.55 * min(1, max(0, r))))
+        case .mood(let n):
+            return of(.image(n == 0 ? 0 : 0.1 + 0.16 * Double(min(5, n))))
         case .image(let v):
             // the whole band climbs as the picture comes in
             let k = CGFloat(min(1, max(0, v)))

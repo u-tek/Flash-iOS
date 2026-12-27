@@ -38,10 +38,13 @@ struct AskBar: View {
     private var page: AppPage? { router.path.last }
     private var shown: Bool { page?.hasAskBox ?? true }
     private var ask: AskModel { stage.model(for: shown ? page : nil) }
+    /// The light may be there without the box (the journal).
+    private var isLit: Bool { shown || page?.isLit == true }
+    private var lit: AskModel { shown || !isLit ? ask : stage.model(for: page) }
 
     /// The page's state, or the cursor's when nothing is going on.
     private var light: LightState {
-        let s = ask.light()
+        let s = lit.light()
         return s == .rest && typing ? .typing(ask.text.count) : s
     }
 
@@ -51,10 +54,14 @@ struct AskBar: View {
     var body: some View {
         let ask = ask
         let _ = ask.version   // redraw when a page fills in its actions
+        let writes = page?.writes
         let chips = shown && asking == nil && !stage.menuOpen && !dictation.isOn(ask) ? ask.chips(typing) : []
         ZStack(alignment: .bottom) {
             backdrop
                 .ignoresSafeArea(.container, edges: [.horizontal, .bottom])
+                .opacity(isLit ? 1 : 0)
+                .offset(y: isLit ? 0 : 40)
+                .animation(Theme.Motion.page, value: isLit)
             GeometryReader { g in
                 let bottom = Self.gap(under: g.safeAreaInsets.bottom)
                 ZStack(alignment: .bottomLeading) {
@@ -72,7 +79,7 @@ struct AskBar: View {
                                 .frame(maxWidth: .infinity)
                                 .opacity(walk.part)
                         }
-                        if let t = stage.toast {
+                        if let t = stage.toast, shown || writes != nil {
                             Text(t).font(Theme.Typography.line.weight(.semibold)).foregroundStyle(Theme.Palette.onProminent)
                                 .padding(.horizontal, Theme.Space.xl).frame(height: 40)
                                 .background(Theme.Palette.prominent, in: Capsule())
@@ -90,7 +97,14 @@ struct AskBar: View {
                             .modifier(Walks(isOn: canWalk, lifts: !stage.menuOpen && !typing && !dictation.isOn(ask)))
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { boxHeight = $0 }
                             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { stage.boxFrame = $0 }
-                            .opacity(stage.opening ? 0 : 1)
+                            .opacity(stage.opening || !shown ? 0 : 1)
+                            .offset(y: shown ? 0 : 40)
+                            .allowsHitTesting(shown)
+                            .accessibilityHidden(!shown)
+                            .overlay(alignment: .bottom) {
+                                if let writes, let page { JournalFoot(id: writes, box: stage.model(for: page)).transition(.opacity.combined(with: .offset(y: 110))) }
+                            }
+                            .animation(Theme.Motion.page, value: writes)
                     }
                     .padding(.horizontal, Theme.Space.askBox)
                     .padding(.bottom, bottom)
@@ -101,10 +115,8 @@ struct AskBar: View {
                 .onChange(of: bottom, initial: true) { _, b in gap = b }
             }
         }
-        .opacity(shown ? 1 : 0)
-        .offset(y: shown ? 0 : 40)
-        .allowsHitTesting(shown)
-        .accessibilityHidden(!shown)
+        .allowsHitTesting(shown || writes != nil)
+        .accessibilityHidden(!shown && writes == nil)
         .animation(Theme.Motion.page, value: shown)
         .onChange(of: typing) { _, on in if on, ask.text.isEmpty { ask.onCursor() } }
         .animation(Theme.Motion.page, value: ask.column)
@@ -152,7 +164,7 @@ struct AskBar: View {
                            startPoint: .top, endPoint: .bottom)
                 .frame(height: boxHeight + 26 + Theme.Space.l)
             if look.glows {
-                VoiceLight(ask: ask, state: light, rest: ask.mode.glow, sends: stage.sends, finishes: finishes, pours: pours)
+                VoiceLight(ask: lit, state: light, rest: lit.mode.glow, sends: stage.sends, finishes: finishes, pours: pours)
                     .padding(.trailing, -lightBleed)
             }
         }

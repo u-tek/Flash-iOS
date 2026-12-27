@@ -209,10 +209,10 @@ enum UIDemo {
         case "start-colour": Appearance.shared.glowColour = .coral
         case "journal", "journal-written": journal(written: scene == "journal-written"); router.open(.journal)
         case "journal-write": router.path = [.journal, .journalWrite(journal())]
-        case "journal-mood": router.path = [.journal, .journalBrief(journal(written: true), .mood)]
-        case "journal-about": router.path = [.journal, .journalBrief(journal(written: true), .about)]
-        case "journal-kept": router.path = [.journal, .journalBrief(journal(written: true), .kept)]
-        case "journal-care": router.path = [.journal, .journalBrief(journal(written: true), .care)]
+        case "journal-mood": router.path = [.journal, .journalWrite(journal(after: .mood))]
+        case "journal-about": router.path = [.journal, .journalWrite(journal(after: .about))]
+        case "journal-kept": router.path = [.journal, .journalWrite(journal(after: .kept))]
+        case "journal-care": router.path = [.journal, .journalCare(journal(written: true))]
         case "journal-entry": router.path = [.journal, .journalEntry(journal(written: true))]
         case "journal-ask": journal(); router.path = [.journal, .journalAsk]
         case "companions": companions(); router.open(.companions)
@@ -377,7 +377,8 @@ enum UIDemo {
     }
 
     /// A made-up journal of four months, in memory only. Returns today's entry, or the page it's being written on.
-    @discardableResult @MainActor private static func journal(written: Bool = false) -> UUID {
+    @discardableResult @MainActor private static func journal(written: Bool = false, after step: JournalStep? = nil) -> UUID {
+        let written = written || step != nil
         let c = Calendar.current, noon = c.date(bySettingHour: 12, minute: 0, second: 0, of: Date()) ?? Date()
         let texts = ["Five hours of sleep and it showed. Snapped at Priya in the stand-up, said sorry at lunch. Ran 6 km after work and it helped more than I expected.",
                      "Ana called about Christmas. She’s bringing the dog. I said I’d cook, so now I have to learn how.",
@@ -412,9 +413,15 @@ enum UIDemo {
         store.demo(all, known: known, draft: written ? nil : today)
         var asked = JournalMind.Asked(question: "Do I sleep worse after coffee?", text: "Yes. On days with coffee you sleep about an hour less.")
         asked.groups = JournalAsk.compare("Sleep", by: "Coffee", in: all) ?? []
-        asked.name = "Sleep"; asked.unit = "h"; asked.entries = store.entries.prefix(2).map(\.id); asked.isDone = true
+        asked.series = store.series.first { $0.name == "Sleep" }; asked.isPlanned = true; asked.entries = store.entries.prefix(2).map(\.id); asked.isDone = true
         mind.demo(today.id, question: "What does Ana need to see before you’d sign?",
                   kept: [Remembered(text: "The flat: second floor, balcony", learned: now), Remembered(text: "They answer by Tuesday", day: "2026-12-29", learned: now)], asked: [asked])
+        if let step {
+            let w = JournalWriting.on(today.id)
+            w.sentences = JournalText.sentences(today.text)
+            w.step = step
+            if step == .about || step == .kept { w.question = mind.questions[today.id]; w.about = mind.abouts[today.id] }
+        }
         return today.id
     }
 

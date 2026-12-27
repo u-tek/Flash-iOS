@@ -192,9 +192,43 @@ final class JournalStore {
         return true
     }
 
-    func remove(_ id: UUID) {
+    /// Just deleted, and still to be had back.
+    private(set) var gone: JournalEntry?
+    @ObservationIgnored private var goes: Task<Void, Never>?
+
+    /// Deletes an entry, with a few seconds to change your mind.
+    func take(_ id: UUID) {
+        guard let e = entries.first(where: { $0.id == id }) else { return }
+        letGo()
+        remove(id, photos: false)
+        gone = e
+        goes = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(5))
+            if !Task.isCancelled { self?.letGo() }
+        }
+    }
+
+    func bringBack() {
+        guard let e = gone else { return }
+        goes?.cancel()
+        gone = nil
+        entries.insert(e, at: 0)
+        entries.sort { $0.at > $1.at }
+        write(e, to: Self.file(e.id))
+        if e.numbers.isEmpty, e.did.isEmpty, e.topics.isEmpty, !e.text.isEmpty { about.unread.append(e.id); saveAbout() }
+        count()
+        schedule()
+    }
+
+    private func letGo() {
+        goes?.cancel()
+        gone?.photos.forEach(AttachmentStore.remove)
+        gone = nil
+    }
+
+    func remove(_ id: UUID, photos: Bool = true) {
         saving?.cancel()
-        entry(id)?.photos.forEach(AttachmentStore.remove)
+        if photos { entry(id)?.photos.forEach(AttachmentStore.remove) }
         if draft?.id == id {
             draft = nil
             try? FileManager.default.removeItem(at: Self.draftFile)
@@ -336,19 +370,5 @@ extension JournalEntry {
         for n in numbers { out.append(Noted(name: n.name, value: JournalAsk.short(n.value) + (n.unit.isEmpty ? "" : " \(n.unit)"))) }
         for d in did { out.append(Noted(name: d, value: "Yes")) }
         return out
-    }
-
-    /// The sentence a question is about: the one that shares most words with it.
-    func line(for question: String) -> String? {
-        func words(_ t: String) -> Set<String> { Set(t.lowercased().split { !$0.isLetter }.map(String.init).filter { $0.count > 3 }) }
-        let q = words(question)
-        var out: (String, Int)?
-        text.enumerateSubstrings(in: text.startIndex..., options: .bySentences) { s, _, _, _ in
-            guard let s = s?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty else { return }
-            let n = words(s).intersection(q).count
-            if n > (out?.1 ?? 0) { out = (s, n) }
-        }
-        guard let line = out?.0 else { return nil }
-        return line.count > 180 ? String(line.prefix(177)) + "…" : line
     }
 }

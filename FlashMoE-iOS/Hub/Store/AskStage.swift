@@ -149,9 +149,24 @@ extension AppPage {
     @MainActor var hasAskBox: Bool {
         switch self {
         case .chat, .answer, .create, .edit, .site, .companion, .companionAbout, .companionSetup, .journal, .journalAsk: return !(isJournal && JournalLock.shared.isShut)
-        case .journalBrief(_, let step): return step.asks
-        case .browser, .files, .settings, .setting, .comfy, .tonight, .style, .offline, .companions, .journalWrite, .journalEntry: return false
+        case .journalWrite(let id): return JournalWriting.on(id).asks && !JournalLock.shared.isShut
+        case .browser, .files, .settings, .setting, .comfy, .tonight, .style, .offline, .companions, .journalCare, .journalEntry: return false
         }
+    }
+}
+
+extension AppPage {
+    /// The journal page that's being written: photo and talk stand where the ask box would.
+    @MainActor var writes: UUID? {
+        guard case .journalWrite(let id) = self, JournalWriting.on(id).step == nil, !JournalLock.shared.isShut else { return nil }
+        return id
+    }
+
+    /// The light is there without the box: while a page is written or talked, and while it's asked how the day was.
+    @MainActor var isLit: Bool {
+        guard case .journalWrite(let id) = self, !JournalLock.shared.isShut else { return false }
+        let step = JournalWriting.on(id).step
+        return step == .mood || step == .about || step == nil && Dictation.shared.isOn(AskStage.shared.model(for: self))
     }
 }
 

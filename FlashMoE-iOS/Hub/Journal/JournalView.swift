@@ -23,7 +23,7 @@ struct JournalView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 36) {
-                if !beside, !store.counts.wroteToday { TodayCard() }
+                if !beside { TodayCard() }
                 VStack(alignment: .leading, spacing: Theme.Space.l) {
                     JournalNumbers()
                     JournalCalendar(topic: topic)
@@ -40,6 +40,11 @@ struct JournalView: View {
         .softTop()
         .scrollDismissesKeyboard(.interactively)
         .roomForAskBox()
+        .overlay(alignment: .bottom) {
+            ZStack { if let g = store.gone { Toast(word: "Deleted") { withAnimation(Theme.Motion.page) { store.bringBack() } }.id(g.id) } }
+                .padding(.bottom, AskStage.shared.height + Theme.Space.m)
+                .animation(Theme.Motion.pop, value: store.gone?.id)
+        }
         .screenBackground()
         .navigationTitle(beside ? "" : "Journal")   // the list beside it says so
         .navigationBarTitleDisplayMode(.inline)
@@ -82,7 +87,7 @@ struct JournalSide: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.xxxl) {
-                if !store.counts.wroteToday { TodayCard() }
+                TodayCard()
                 if !store.entries.isEmpty { JournalEntries(topic: $topic) { router.path = [.journal, .journalEntry($0)] } }
             }
             .padding(.leading, Theme.Space.wideEdge).padding(.trailing, Theme.Space.page).padding(.vertical, Theme.Space.m)
@@ -199,6 +204,12 @@ private struct JournalSettings: View {
 
 @MainActor
 enum JournalAskBox {
+    /// What could be asked next.
+    static func ideas(_ mind: JournalMind, most: Int = 4) -> [String] {
+        let store = JournalStore.shared
+        return JournalAsk.ideas(store.series, topics: store.topics, not: mind.asked.map(\.question), most: most)
+    }
+
     static func fill(_ page: AppPage, then: @escaping () -> Void) {
         let ask = AskStage.shared.model(for: page), mind = JournalMind.shared
         ask.configure { a in
@@ -207,6 +218,10 @@ enum JournalAskBox {
             a.allowsAttachments = false
             a.onVoice = nil
             a.context = { JournalStore.shared.known.map(\.text).joined(separator: ". ") }
+            a.chips = { typing in
+                guard typing, ask.text.isEmpty, !mind.isAsking, !JournalLock.shared.isShut else { return [] }
+                return ideas(mind).map { q in AskChip(title: q) { AskStage.shared.takeCursorOut(); AskStage.shared.sent(); mind.ask(q); then() } }
+            }
             a.light = { mind.isAsking ? ModelActivity.shared.light ?? .thinking : .rest }
             a.isRunning = { mind.isAsking }
             a.canSend = { !JournalLock.shared.isShut }
@@ -248,73 +263,88 @@ struct JournalAskView: View {
         .onAppear { JournalAskBox.fill(.journalAsk) {} }
     }
 
-    @ViewBuilder private func answer(_ a: JournalMind.Asked) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Space.xl) {
+    private func answer(_ a: JournalMind.Asked) -> some View {
+        let from = a.entries.compactMap { store.entry($0) }, isLast = a.id == mind.asked.last?.id
+        return VStack(alignment: .leading, spacing: Theme.Space.xl) {
             Text(a.question).font(Theme.Typography.body).foregroundStyle(Theme.Palette.onProminent)
                 .padding(.horizontal, Theme.Space.xl).padding(.vertical, Theme.Space.m)
                 .background(Theme.Palette.prominent, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .padding(.leading, 48)
-            if a.isDone { Text(a.text).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
-            else { StatusLine(text: ModelActivity.shared.phase == .loading ? "Loading the model" : "Reading your journal", color: ModelActivity.shared.color) }
-            if a.groups.count == 2 { Compared(asked: a) }
-            else if let s = a.series { SeriesChart(series: s, days: a.span) }
-            let from = a.entries.compactMap { store.entry($0) }
-            if a.isDone, !from.isEmpty {
-                Wrap {
-                    ForEach(from) { e in
-                        Button { router.push(.journalEntry(e.id)) } label: {
-                            Text(e.at.journalDay).font(Theme.Typography.line).foregroundStyle(Theme.Palette.text)
-                                .padding(.horizontal, Theme.Space.xl).frame(minHeight: Theme.Size.iconButton)
-                                .background(Theme.Palette.surface, in: Capsule()).contentShape(Capsule())
+                .modifier(Arrives(from: CGSize(width: 0, height: 90), scale: 0.94, once: a.id.uuidString))
+            if a.isDone {
+                Text(a.text).font(Theme.Typography.entry).foregroundStyle(Theme.Palette.text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    .transition(.opacity.combined(with: .offset(y: Theme.Space.m)))
+            } else {
+                StatusLine(text: ModelActivity.shared.phase == .loading ? "Loading the model" : a.groups.count == 2 ? "Comparing \(a.groups[0].days + a.groups[1].days) days"
+                           : store.entries.count == 1 ? "Reading 1 entry" : "Reading \(store.entries.count) entries", color: ModelActivity.shared.color)
+            }
+            // the days lie there from the start, then rise, then part
+            if a.series != nil || !a.isPlanned { DayMarks(show: a.show, days: a.span).transition(.opacity) }
+            if a.isDone, !from.isEmpty { entries(from, big: a.isFound).transition(.opacity) }
+            if a.isDone, isLast {
+                VStack(spacing: 0) {
+                    ForEach(JournalAskBox.ideas(mind, most: 2), id: \.self) { q in
+                        Hairline()
+                        Button { AskStage.shared.sent(); mind.ask(q) } label: {
+                            HStack(spacing: Theme.Space.m) {
+                                Text(q).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+                                Image(systemName: "plus").font(.system(size: 16)).foregroundStyle(Theme.Palette.textTertiary)
+                            }
+                            .frame(minHeight: 52).contentShape(Rectangle())
                         }
                         .buttonStyle(.press)
                     }
                 }
+                .transition(.opacity)
             }
         }
+        .animation(Theme.Motion.page, value: a.isDone)
+        .animation(Theme.Motion.page, value: a.isPlanned)
     }
-}
 
-/// Two averages side by side.
-private struct Compared: View {
-    let asked: JournalMind.Asked
-    var body: some View {
-        let top = max(0.001, asked.groups.map(\.average).max() ?? 1), high = asked.groups.indices.max { asked.groups[$0].average < asked.groups[$1].average }
-        VStack(spacing: Theme.Space.m) {
-            HStack(alignment: .bottom, spacing: 0) {
-                ForEach(asked.groups.indices, id: \.self) { i in
-                    VStack(spacing: Theme.Space.s) {
-                        Text(asked.shown(asked.groups[i].average)).font(Theme.Typography.body.weight(.semibold)).monospacedDigit().foregroundStyle(Theme.Palette.text)
-                        UnevenRoundedRectangle(topLeadingRadius: 4, topTrailingRadius: 4)
-                            .fill(i == high ? Theme.Palette.chart : Theme.Palette.text)
-                            .frame(width: 24, height: max(3, 126 * asked.groups[i].average / top))
+    /// The entries it's from: a day each, or the first few to read when they are the answer.
+    @ViewBuilder private func entries(_ from: [JournalEntry], big: Bool) -> some View {
+        if big {
+            VStack(spacing: Theme.Space.m) {
+                ForEach(from.prefix(3)) { e in
+                    Button { router.push(.journalEntry(e.id)) } label: {
+                        VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                            Text(e.at.journalDay).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
+                            Text(e.text).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text).lineLimit(4).multilineTextAlignment(.leading)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(Theme.Space.xl)
+                        .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous))
+                        .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous))
                     }
-                    .frame(maxWidth: .infinity)
+                    .buttonStyle(.press)
                 }
             }
-            .overlay(alignment: .bottom) { Rectangle().fill(Theme.Palette.hairlineStrong).frame(height: 1) }
-            HStack(alignment: .top, spacing: Theme.Space.m) {
-                ForEach(asked.groups.indices, id: \.self) { i in
-                    VStack(spacing: Theme.Space.xxs) {
-                        Text(asked.groups[i].label).foregroundStyle(Theme.Palette.text)
-                        Text("\(asked.groups[i].days) days").foregroundStyle(Theme.Palette.textSecondary)
+        } else {
+            Wrap {
+                ForEach(from) { e in
+                    Button { router.push(.journalEntry(e.id)) } label: {
+                        Text(e.at.journalDay).font(Theme.Typography.line).foregroundStyle(Theme.Palette.text)
+                            .padding(.horizontal, Theme.Space.xl).frame(minHeight: Theme.Size.iconButton)
+                            .background(Theme.Palette.surface, in: Capsule()).contentShape(Capsule())
                     }
-                    .font(Theme.Typography.line).monospacedDigit().multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity)
+                    .buttonStyle(.press)
                 }
             }
         }
-        .accessibilityElement(children: .combine)
     }
 }
 
 private extension JournalMind.Asked {
+    var show: DayMarks.Show {
+        guard let s = series else { return .rest }
+        return groups.count == 2 ? .apart(s, groups) : .over(s)
+    }
+
     /// The days its chart goes back.
     var span: Int {
         guard let first = series?.days.first?.day else { return 30 }
         return min(90, max(7, (Calendar.current.dateComponents([.day], from: first, to: Date()).day ?? 29) + 1))
     }
-    /// An average keeps its decimal here: two words for mood would often be the same one.
-    func shown(_ v: Double) -> String { JournalAsk.short((v * 10).rounded() / 10) + (name == JournalSeries.mood ? " of 5" : unit.isEmpty ? "" : " \(unit)") }
 }
