@@ -6,7 +6,7 @@ const [,,out,bd,w,h,sc,th,...sn0]=process.argv,SC=require('./scenes.js'),sn=sn0.
 for(let i=0;i<sn.length;i++){const p=await b.newPage({viewport:{width:+w,height:+h},deviceScaleFactor:+sc,reducedMotion:process.env.RM?'reduce':'no-preference'});
 p.on('pageerror',e=>console.log('ERR',i,e.message.slice(0,300)));p.on('console',m=>{if(m.type()==='error')console.log('LOG',i,m.text().slice(0,300))});
 await p.goto(`http://localhost:${port}/${bd}.dc.html`);await p.waitForSelector('.app',{timeout:15000});await p.waitForTimeout(700);
-if(th==='light')await p.evaluate(()=>{document.querySelector('.app').dataset.th='light'});
+if(th==='light')await p.evaluate(()=>{document.querySelectorAll('.app').forEach(e=>{e.dataset.th='light'})});
 const loc=async(s)=>{for(const l of await p.locator(s).all()){if(await l.isVisible()){const r=await l.boundingBox();if(r&&r.x+r.width/2>0&&r.x+r.width/2<+w&&r.y+r.height/2>0&&r.y+r.height/2<+h)return r}}throw new Error('not on screen: '+s)};
 const tap=async(s)=>{const r=await loc(s);await p.mouse.click(r.x+r.width/2,r.y+r.height/2);await p.waitForTimeout(620)};
 const drag=async(s,dx,dy,hold)=>{const r=await loc(s);const x=r.x+r.width/2,y=r.y+r.height/2;await p.mouse.move(x,y);await p.mouse.down();for(let k=1;k<=12;k++){await p.mouse.move(x+dx*k/12,y+(dy||0)*k/12);await p.waitForTimeout(16)}if(!hold){await p.mouse.up();await p.waitForTimeout(700)}};

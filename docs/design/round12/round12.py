@@ -1,5 +1,5 @@
 # Round 12: one playable app, made three times from the same code (phone, Duo cover, Duo unfolded), and the map of the settings.
-import base64,io,json,os,re
+import base64,io,json,os,re,subprocess
 from PIL import Image
 from settings12 import ALL,PAGES
 R=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..'); P=R+'/project/'; T=os.path.dirname(os.path.abspath(__file__))+'/'
@@ -16,8 +16,13 @@ bat='<span style="width:25px;height:12px;border-radius:4px;box-shadow:inset 0 0 
 col='<div style="position:absolute;%s;width:84px;display:flex;flex-direction:column;align-items:center;gap:10px"><b style="font-weight:600;font-size:16px">9:41</b><span style="width:38px;height:38px;border-radius:50%%;display:flex;align-items:center;justify-content:center;box-shadow:inset 0 0 0 3px #34C46B">'+wifi%(19,19)+'</span></div>'
 KIND={'slab':('App12',390,844,'Phone',334,'<span style="position:absolute;left:50px;top:18px;font-size:16px">9:41</span><span style="position:absolute;left:133px;top:11px;width:124px;height:36px;border-radius:18px;background:#000"></span><span style="position:absolute;right:34px;top:20px;display:flex;gap:7px;align-items:center">'+wifi%(17,17)+bat+'</span>'),
  'cover':('App12p',466,678,'Duo cover',374,col%'right:-1px;top:78px'),'open':('App12o',951,669,'Duo unfolded',0,col%'right:0;top:22px')}
-ENG=''.join(rd('app12%s.js'%c) for c in 'abefghcd')
+ENG=''.join(rd('app12%s.js'%c) for c in 'abefghicd')
 CSS=rd('app12.css')+rd('app12x.css')
+def small(js):
+    r=subprocess.run(['node',T+'min12.js'],input=js,capture_output=True,text=True)
+    if r.returncode: raise SystemExit(r.stderr)
+    return r.stdout
+CSS=re.sub(r'\n+','\n',re.sub(r'/\*.*?\*/','',CSS,flags=re.S))
 def board(k,th='dark',start=None,name=None):
     n,w,h,t,pw,st=KIND[k]
     data=json.dumps(dict(W=w,H=h,th=th,pw=pw,status=st,index=IDX,pages=dict(PAGES),filler=FILL,mini={p:mini(p) for p in PICS},lens={'create':True,'talk':False},**({'start':start} if start else {})),ensure_ascii=False,separators=(',',':'))
@@ -27,6 +32,7 @@ class Component extends DCLogic {
   componentWillUnmount() { if (this.api) this.api.off(); this.api = null; }
   renderVals() { return { host: this.host }; }
 }'''%(k,w,h,pw,k)
+    js=small(js)
     assert '</script' not in js
     s='''<!doctype html>
 <html lang="en">
@@ -49,5 +55,43 @@ class Component extends DCLogic {
 </html>
 '''%(t,FONT,CSS,w,h,w,h,js)
     open(P+(name or n)+'.dc.html','w').write(s); print(name or n,len(s)//1024,'KB')
+def data(k,**x):
+    n,w,h,t,pw,st=KIND[k]
+    return json.dumps(dict(W=w,H=h,th='dark',pw=pw,**{'status':st,**x},index=IDX,pages=dict(PAGES),filler=FILL,mini={p:mini(p) for p in PICS},lens={'create':True,'talk':False}),ensure_ascii=False,separators=(',',':'))
+def page(name,title,w,h,css,js):
+    js=small(js); assert '</script' not in js
+    s='''<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>%s</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>%s%s</style>
+</helmet>
+<div ref="{{host}}" style="position:relative;width:%dpx;height:%dpx"></div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":%d,"height":%d}}'>
+%s
+</script>
+</body>
+</html>
+'''%(title,FONT,CSS+re.sub(r'\n+','\n',re.sub(r'/\*.*?\*/','',css,flags=re.S)),w,h,w,h,js)
+    open(P+name+'.dc.html','w').write(s); print(name,len(s)//1024,'KB')
+def comp(call): return '''
+class Component extends DCLogic {
+  constructor(p) { super(p); this.host = (el) => { if (el === this.el) return; if (this.api) { this.api.off(); this.api = null; } this.el = el; if (el) { el.textContent = ''; this.api = %s; if (typeof window !== 'undefined') window.app12api = this.api; } }; }
+  componentWillUnmount() { if (this.api) this.api.off(); this.api = null; }
+  renderVals() { return { host: this.host }; }
+}'''%call
+GIVE='JSON.parse(JSON.stringify({ ...DATA12, ...GIVEN12 }))'
+def outside(): page('Outside12','Outside the app',430,844,rd('os12.css'),ENG+'\n'+rd('os12.js')+'\nconst GIVEN12 = '+data('slab',bars=wifi%(17,17)+bat,**{'status':''})+';\n'+comp('phone12(el, '+GIVE+')'))
 if __name__=='__main__':
-    for k in KIND: board(k)
+    import sys
+    want=sys.argv[1:]
+    for k in KIND:
+        if not want or k in want: board(k)
+    if not want or 'outside' in want: outside()

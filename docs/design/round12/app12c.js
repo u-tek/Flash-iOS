@@ -8,7 +8,7 @@
   const AY = new Sv(0, (v) => { askw.style.transform = `translate3d(0,${v}px,0)`; }), LB = new Sv(0, (v) => { const b = $('.lens .bl'); b.style.transform = `translate3d(${v}px,0,0)`; });
   const ASK = { home: { ph: () => [S.where[0] ? 'Search ' + LOOK[0][S.where[0]][0].replace(/^(News|Academic|Code|Offline)$/, (m) => m.toLowerCase()) : 'Search or ask', 'Ask anything', S.where[2] ? 'Research tonight' : 'Research', 'Describe a picture'][S.mode], lens: 1 }, chat: { ph: () => ['Ask a follow-up', 'Ask a follow-up', 'Research', 'Describe a picture'][S.mode], lens: 1 }, create: { ph: () => 'Describe a picture' }, pic: { ph: () => 'Change this picture' }, talk: { ph: () => 'Message ' + D.people[S.who].n }, companions: { ph: () => 'Message ' + D.people[S.who].n }, journal: { ph: () => 'Ask your journal' }, browser: { ph: () => 'Address or question' }, site: { ph: () => 'Ask about this page' } };
   Object.assign(ASK, EXT.ask); { const p = ASK.chat.ph; ASK.chat.ph = () => { const c = siteNow(); return c ? (c.site.sel ? 'Change the ' + ELN[c.site.sel] : 'Change this page') : p(); }; }
-  const askKind = () => { const k = cur().split(':')[0]; return (k === 'companions' && !open) || (k === 'maker' && S.nc && !NQ[S.nc.i]) ? null : ASK[k] ? k : null; };
+  const askKind = () => { const k = cur().split(':')[0]; return (k === 'companions' && !open) || (k === 'maker' && S.nc && !NQ[S.nc.i]) || (ASK[k] && ASK[k].off && ASK[k].off()) ? null : ASK[k] ? k : null; };
   let askWas = null;
   function askFor() {
     EXT.asked();
@@ -22,7 +22,7 @@
     const a = askKind() && ASK[askKind()]; if (a) { if (inp.placeholder !== a.ph()) { inp.placeholder = a.ph(); if (!quiet && !inp.value) anim(inp, [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], SP.snap, { fill: 'none' }); } } if (!S.run) restLight(); if (!quiet) { bloom(2.4); hit(); }
   }
   const LOOK = { 0: [['Web', 'globe'], ['News', 'doc'], ['Academic', 'book'], ['Reddit', 'chat'], ['YouTube', 'play'], ['Code', 'code'], ['Offline', 'folder']], 2: [['Now', 'doc', '6 min'], ['Tonight', 'moon', 'while charging']] }; S.where = {};
-  function focus() { if (S.foc) return; S.foc = true; ask.classList.toggle('foc', true); if (!ASK[askKind()].lens) ask.classList.toggle('foc', false); LY.to(34, SP.slow); LS.to(1.16, SP.slow, 1.6); }
+  function focus() { if (S.foc) return; S.foc = true; ask.classList.toggle('foc', true); if (!ASK[askKind()].lens) ask.classList.toggle('foc', false); LY.to(34, SP.slow); LS.to(1.16, SP.slow, 1.6); hit(); }
   function blur() { S.tray = false; ask.classList.remove('tray'); if (!S.foc) return; S.foc = false; inp.blur(); if (!inp.value) ask.classList.remove('foc'); LY.to(askKind() ? 0 : -140, SP.slow); LS.to(1, SP.slow); LX.to(0, SP.slow); hit(); }
   const chipset = { create: [['Square', 'Portrait', 'Wide'], ['Photo', 'Drawing', 'Paint']] };
   function hit() {
@@ -249,5 +249,6 @@
   S.gone = {}; S.hour = 1; root.dataset.th = D.th; root.dataset.m = 0; OPT['create.count'] = ['1', '2', '4']; SET['create.count'] = 0; OPT['create.steps'] = ['4', '8', '20', '40']; SET['create.steps'] = 1; SET.writes = true; SET['night.charge'] = true; D.jobs.forEach((j) => { SET['job.' + j.id] = true; }); D.routines.forEach((r) => { SET[r[2]] = true; });
   tint(); lens(0, true); PX.fn(0); LS.fn(1); if (open) SW.set(340); go(D.start || 'home', { quiet: 1, force: 1 }); askFor(); if (!open) list();
   if (!still) { $$('.nx,.greet', node('home')).forEach((e, i) => { e.classList.add('in'); e.style.setProperty('--n', i * 2); }); $$('.tl', node('home')).forEach((e, i) => { e.classList.add('in'); e.style.setProperty('--n', 5 + i * 1.5); }); LS.set(.5); LS.to(1, SP.slow, 3); after(1500, () => $$('.in', node('home')).forEach((e) => e.classList.remove('in'))); }
-  const api = { IDX: D.index, jump, S, SET, go, push, pop, find, live, ACT, C, off: () => { dead = true; timers.forEach(clearTimeout); live.clear(); cancelAnimationFrame(raf); } }; return api;
+  EXT.init.forEach((f) => f());
+  const api = { k: { Sv, anim, numeric, PIC, esc, stopRun, by, flip, say1 }, IDX: D.index, jump, S, SET, go, push, pop, find, live, ACT, C, off: () => { dead = true; timers.forEach(clearTimeout); live.clear(); cancelAnimationFrame(raf); } }; return api;
 }

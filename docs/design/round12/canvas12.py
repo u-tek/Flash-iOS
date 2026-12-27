@@ -5,22 +5,27 @@ d = json.load(open(P))
 d['notes']['try12']['text'] = '''Things to try
 
 NEW
-Home: type “make me a website for a bakery” and send. When it’s up, tap it. Tap its headline, then say what should change. Slide along Versions.
+Journal: tap the microphone on Write today, then Done. Slide along the bars, answer or skip. The numbers come out of your own words.
 
-Tap the model’s name in a chat, then All models. Switch to Studio PC. Search “code”. Get one and look at your chats while it loads.
+Journal again: tap Sleep, Running, Coffee. Slide a finger over the chart. Tap the ask box and pick “Do I sleep worse after coffee?”.
 
-Create: pull the corner of the canvas. Pinch the picture to see them all (on a computer: Ctrl and scroll). Open one, then Paint, Frame and Style. Drag the line for before and after.
-
-Companions: + makes someone. Tap Mara’s name for Mara’s page. Back in the talk: Send me a photo.
-
-Unfolded: open the bakery from the chats. Talk left, page right.
+Outside the app (the phone below): hold Mara’s message and answer it. Swipe up. Hold the island. Tap Write today. Swipe up from the bottom to go home. The button on the right side locks it. Wait half a minute and see it finish.
 
 FROM BEFORE
-Drag the page right: your chats are under it. Slide along the ask box for the next chat. Pull a chat up past its end for a new one. Pull Home down to search.
+Home: “make me a website for a bakery”. Tap its headline, say what should change.
 
-In the list: slide a chat, or hold it.
+A model’s name in a chat, then All models. Search “code”.
 
-In Settings, search “wifi only”.
+Create: pull the corner of the canvas, pinch the picture (on a computer: Ctrl and scroll). Open one: Paint, Frame, Style.
 
-People, chats and speeds are made up. No real model is running here.'''
+Companions: + makes someone. Tap a name for their page.
+
+Drag the page right for your chats. Slide along the ask box for the next one. Pull Home down to search.
+
+People, chats, days and speeds are made up. No real model is running here.'''
+def place(name, x, y, w, h, title, r=44, live=True):
+    d['boards'][name + '.dc.html'] = {'x': x, 'y': y, 'w': w, 'h': h, 'title': title, 'page': 'round12', 'is_interactive': live, 'radius': r}
+    if isinstance(d.get('order'), list) and name + '.dc.html' not in d['order']:
+        d['order'].append(name + '.dc.html')
+place('Outside12', 1320, 964, 430, 844, 'Outside the app', 0)
 open(P, 'w').write(json.dumps(d, ensure_ascii=False, separators=(',', ':')))
