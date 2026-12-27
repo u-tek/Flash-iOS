@@ -120,6 +120,8 @@ public enum LocalEngineHooks {
     nonisolated(unsafe) public static var pausePoint: () -> Void = {}
     /// A line for the app's log (never what was written).
     nonisolated(unsafe) public static var log: (String) -> Void = { _ in }
+    /// How much of a GGUF has been loaded, 0...1; called from the loading thread.
+    nonisolated(unsafe) public static var loading: (Double) -> Void = { _ in }
     /// For tests: the next tokens are guessed even where it's slower, or never.
     nonisolated(unsafe) public static var guesses: Bool?
     /// An MLX model has been loaded in this run.

@@ -75,6 +75,8 @@ struct RecommendedModel: Identifiable {
     let spec: ModelSpec
     fileprivate let pick: SuggestedModel?
     fileprivate let entry: CatalogEntry?
+    /// GGUF: which of the repo's files, by its quant.
+    var quant: String? { pick?.quant ?? entry?.quantization }
 
     init(_ m: SuggestedModel) {
         id = m.entryId; repo = m.repo; name = m.title; goodFor = m.goodFor; bytes = m.weightBytes
@@ -187,7 +189,7 @@ enum SuggestedModels {
             var models = all.filter { m in
                 m.purpose == p && ModelFit.estimate(m.spec, on: device, checkDisk: false).verdict != .tooBig && repos.insert(m.repo).inserted
             }.map { RecommendedModel($0) }
-            if p == .heavy, let e = biggest { models.append(RecommendedModel(e, name: "Qwen4 35B", goodFor: ["Hard questions"])) }
+            if p == .heavy, let e = biggest { models.append(RecommendedModel(e, name: biggestName, goodFor: biggestGoodFor)) }
             return models.isEmpty ? nil : RecommendedGroup(purpose: p, models: models)
         }
     }
@@ -202,6 +204,7 @@ enum SuggestedModels {
     static var first: SuggestedModel { all[0] }
 
     /// The app's own big model: its experts stay in storage.
+    static let biggestName = "Qwen4 35B", biggestGoodFor = ["Hard questions"]
     static var biggest: CatalogEntry? { ModelCatalog.models.first { $0.repoId == ModelCatalog.qwen4RepoId } }
 
     static func spec(_ e: CatalogEntry) -> ModelSpec {

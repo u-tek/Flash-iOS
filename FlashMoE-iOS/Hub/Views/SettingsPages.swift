@@ -1,6 +1,6 @@
 /*
- * SettingsPages.swift — the pages one step into Settings: Models, Tools, Connections and
- * About you. (Spending, Voice and Developer have files of their own.) What takes more than a
+ * SettingsPages.swift — the pages one step into Settings: Tools, Connections and About
+ * you. (Models, Spending, Voice and Developer have files of their own.) What takes more than a
  * row opens as a sheet over the page.
  */
 
@@ -29,126 +29,6 @@ struct SettingPageView: View {
         default: SettingsView()
         }
     }
-}
-
-// MARK: - Models
-
-struct ModelsPage: View {
-    @Environment(ProviderStore.self) private var providers
-    @Environment(FlashMoEEngine.self) private var engine
-    @State private var sheet: Sheet?
-    @State private var deleting: LocalModel?
-    private let downloads = DownloadManager.shared
-
-    private enum Sheet: Identifiable, Hashable {
-        case find, best, add, account(UUID)
-        var id: Self { self }
-    }
-
-    var body: some View {
-        SettingsPage(title: "Models") {
-            RowGroup {
-                ForEach(coming) { e in
-                    ModelDownloadRow(entry: e, downloadManager: downloads, isDownloaded: false)
-                        .padding(.horizontal, RowSpace.side).padding(.vertical, Theme.Space.s)
-                }
-                ForEach(providers.localModels, id: \.key) { m in one(m) }
-                GoRow(title: SettingsDesk.name("model.find")) { sheet = .find }.setting("model.find")
-            }
-            .id("model.phone")
-            RowGroup {
-                SwitchRow(id: "model.cellular")
-                GoRow(title: SettingsDesk.name("model.best")) { sheet = .best }.setting("model.best")
-                let why = AppleIntelligence.unavailableReason
-                RowLine(title: SettingsDesk.name("model.apple"), value: why == nil ? "On" : "Off").setting("model.apple")
-                if let why { ErrorNotice(text: why).padding(.horizontal, RowSpace.side).padding(.bottom, Theme.Space.l) }
-            }
-            RowGroup(title: "Your PC") { PCRows() }
-            RowGroup(title: "Accounts") {
-                ForEach(providers.cloudProviders.filter { $0.id != PCLink.shared.pc?.provider }) { p in
-                    GoRow(title: p.name, value: p.models.count == 1 ? "1 model" : "\(p.models.count) models") { sheet = .account(p.id) }
-                        .setting("account.\(p.id.uuidString)")
-                }
-                GoRow(title: SettingsDesk.name("account.add")) { sheet = .add }.setting("account.add")
-            }
-            .id("account.edit")
-        }
-        .animation(Theme.Motion.pane, value: providers.localModels.map(\.key))
-        .task { await providers.refreshLocalModels(); await PCLink.shared.refresh() }
-        .onChange(of: downloads.activeDownload?.status) { _, now in if now == .complete { Task { await providers.refreshLocalModels() } } }
-        .sheet(item: $sheet, onDismiss: { Task { await providers.refreshLocalModels() } }) { s in
-            SettingsSheet {
-                switch s {
-                case .find: FindModelsView()
-                case .best: LeaderboardView()
-                case .add: AddProviderView()
-                case .account(let id): ProviderDetailView(providerId: id)
-                }
-            }
-        }
-        .confirmationDialog("Delete \(deleting.map { ModelTitle.short($0.name) } ?? "it")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { m in
-            Button("Delete, frees \(gigabytes(m))", role: .destructive) { delete(m) }
-        }
-    }
-
-    /// Being downloaded, or waiting for it.
-    private var coming: [CatalogEntry] {
-        ModelCatalog.all.filter { e in downloads.isQueued(e.id) || downloads.activeDownload.map { $0.catalogId == e.id && $0.status != .complete } == true }
-    }
-
-    private func one(_ m: LocalModel) -> some View {
-        UnfoldRow(id: "local.\(m.key)", title: ModelTitle.short(m.name), value: gigabytes(m)) {
-            HStack {
-                FitBadge(fit: m.fit)
-                Spacer(minLength: Theme.Space.m)
-                if m.takesImages { ImagesMark() }
-            }
-            .padding(.horizontal, RowSpace.side).padding(.bottom, Theme.Space.s)
-            HStack {
-                Text(SettingsDesk.name("model.context")).foregroundStyle(Theme.Palette.text)
-                Spacer(minLength: Theme.Space.m)
-                ContextPicker(model: m) { Text(SettingsDesk.name("model.context")) }.labelsHidden()
-            }
-            .font(Theme.Typography.body)
-            .padding(.leading, RowSpace.side).padding(.trailing, Theme.Space.s)
-            .frame(minHeight: RowSpace.height)
-            .modifier(FirstSetting(id: "model.context", on: m.key == providers.localModels.first?.key))
-            if providers.defaultModel != ref(m) { ActRow(title: "Use for new chats") { withAnimation(Theme.Motion.quick) { providers.defaultModel = ref(m) } } }
-            if m.engine == .flashMoE, engine.loadedPath != m.path {
-                ActRow(title: engine.state == .loading ? "Loading" : "Load it now") { load(m) }
-                    .disabled(engine.state == .loading || engine.state == .generating)
-            }
-            ActRow(title: "Delete", symbol: "trash", danger: true) { deleting = m }
-        }
-    }
-
-    private func ref(_ m: LocalModel) -> ModelRef { ModelRef(providerId: ProviderStore.onDeviceId, model: m.name) }
-    private func gigabytes(_ m: LocalModel) -> String { String(format: m.sizeGB >= 10 ? "%.0f GB" : "%.1f GB", m.sizeGB) }
-
-    private func delete(_ m: LocalModel) {
-        if engine.loadedPath == m.path { engine.unloadModel() }
-        Task { @MainActor in
-            await OnDeviceRuntimes.unloadAll()
-            try? FileManager.default.removeItem(atPath: m.path)
-            await providers.refreshLocalModels()
-        }
-    }
-
-    private func load(_ m: LocalModel) {
-        let split = UserDefaults.standard.object(forKey: "cacheIOSplit") as? Int ?? 1
-        Task {
-            // what goes wrong is in the engine's state
-            try? await engine.loadModel(at: m.path, maxContext: ContextChoice.tokens(m), useTiered: m.hasTiered,
-                                        use2bit: m.has2bit && !m.hasTiered && !m.has4bit, cacheIOSplit: split, verbose: true)
-        }
-    }
-}
-
-/// A setting that every one of a list has: the search leads to the first.
-private struct FirstSetting: ViewModifier {
-    let id: String
-    let on: Bool
-    func body(content: Content) -> some View { if on { content.setting(id) } else { content } }
 }
 
 // MARK: - Tools

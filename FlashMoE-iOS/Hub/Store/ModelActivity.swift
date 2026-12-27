@@ -49,6 +49,16 @@ final class ModelActivity {
         }
     }
 
+    /// How much of the model has been loaded, in steps of a few hundredths.
+    nonisolated static func loaded(_ share: Double) {
+        let step = Int(share * 40)
+        guard lastStep.withLock({ last in defer { last = step }; return last != step }) else { return }
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated { if shared.phase == .loading { shared.set(.loading, shared.title, progress: share) } }
+        }
+    }
+    private nonisolated static let lastStep = OSAllocatedUnfairLock(initialState: -1)
+
     /// "Reading the conversation" from the engine's "[prefill 12/340]" note.
     nonisolated static func prefill(_ note: String) {
         let nums = note.split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }

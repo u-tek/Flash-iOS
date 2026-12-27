@@ -654,12 +654,16 @@ struct FitBadge: View {
         .accessibilityLabel(fit.label)
     }
 
-    private var color: Color {
-        switch fit.verdict {
-        case .great, .good: return Theme.Palette.fitGood
-        case .slow, .tight: return Theme.Palette.fitWarn
-        case .tooBig, .noDisk: return Theme.Palette.fitBad
-        case .unknown: return Theme.Palette.textTertiary
+    private var color: Color { fit.color }
+}
+
+extension FitEstimate {
+    var color: Color {
+        switch verdict {
+        case .great, .good: Theme.Palette.fitGood
+        case .slow, .tight: Theme.Palette.fitWarn
+        case .tooBig, .noDisk: Theme.Palette.fitBad
+        case .unknown: Theme.Palette.textTertiary
         }
     }
 }
@@ -1014,7 +1018,7 @@ struct SettingsGroup<Content: View>: View {
             if let title {
                 Text(title).font(Theme.Typography.heading).foregroundStyle(Theme.Palette.text).textCase(nil)
             }
-        }.groupRows()
+        }.groupRows().groupRows()
     }
 }
 

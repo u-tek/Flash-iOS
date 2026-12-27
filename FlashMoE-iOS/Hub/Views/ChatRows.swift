@@ -59,6 +59,7 @@ struct ChatRows<Top: View>: View {
     // MARK: everything
 
     @ViewBuilder private func all(_ groups: [InboxGroup], _ now: ChatsNow) -> some View {
+        ComingRow().padding(.leading, leading).padding(.trailing, trailing)
         // the projects come after what's going on and what's pinned
         let first = groups.prefix { $0.heading == .now || $0.heading == .pinned }
         ForEach(first) { group($0, now) }
@@ -550,23 +551,33 @@ struct UndoToast: View {
     var body: some View {
         ZStack {
             if let u = list.undo {
-                HStack(spacing: Theme.Space.l) {
-                    Text(u.word).fontWeight(.medium).lineLimit(1)
-                    Button { list.undoLast() } label: {
-                        Text("Undo").fontWeight(.bold).frame(minHeight: Theme.Size.iconButton).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.press)
-                }
-                .font(Theme.Typography.line)
-                .foregroundStyle(Theme.Palette.onProminent)
-                .padding(.horizontal, Theme.Space.xl + 2)
-                .background(Theme.Palette.prominent, in: Capsule())
-                .fixedSize()
-                .id(u.id)
-                .transition(.opacity.combined(with: .scale(scale: 0.86, anchor: .bottom)).combined(with: .offset(y: Theme.Space.l)))
+                Toast(word: u.word) { list.undoLast() }.id(u.id)
             }
         }
         .animation(Theme.Motion.pop, value: list.undo?.id)
+    }
+}
+
+/// What was just done, and Undo.
+struct Toast: View {
+    let word: String
+    var button = "Undo"
+    let run: () -> Void
+
+    var body: some View {
+        HStack(spacing: Theme.Space.l) {
+            Text(word).fontWeight(.medium).lineLimit(1)
+            Button(action: run) {
+                Text(button).fontWeight(.bold).frame(minHeight: Theme.Size.iconButton).contentShape(Rectangle())
+            }
+            .buttonStyle(.press)
+        }
+        .font(Theme.Typography.line)
+        .foregroundStyle(Theme.Palette.onProminent)
+        .padding(.horizontal, Theme.Space.xl + 2)
+        .background(Theme.Palette.prominent, in: Capsule())
+        .fixedSize()
+        .transition(.opacity.combined(with: .scale(scale: 0.86, anchor: .bottom)).combined(with: .offset(y: Theme.Space.l)))
     }
 }
 

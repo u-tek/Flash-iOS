@@ -88,6 +88,7 @@ struct ProjectEditorView: View {
                 }
             }
             .settingsPage()
+            .settingsPage()
             .navigationTitle(draft?.name ?? "Project")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -97,7 +98,7 @@ struct ProjectEditorView: View {
                 }
             }
             .sheet(isPresented: $pickingModel) {
-                ModelPickerView(selection: Binding(get: { draft?.model }, set: { draft?.model = $0 }))
+                ModelsSheet(selection: Binding(get: { draft?.model }, set: { draft?.model = $0 }))
             }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
                 guard case .success(let urls) = result, let draft else { return }

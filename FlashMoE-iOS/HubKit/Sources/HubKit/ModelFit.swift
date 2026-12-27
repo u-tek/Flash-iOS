@@ -258,6 +258,27 @@ public enum ModelFit {
         }
     }
 
+    // MARK: a computer
+
+    /// A computer's bandwidth, from how fast it writes with a GGUF whose file name says its size.
+    public static func bandwidth(of file: String, writing t: Double) -> Double? {
+        let named = params(fromName: file)
+        let m = ModelSpec(runtime: .gguf, totalParams: named.total, activeParams: named.active, bitsPerWeight: bits(name: file) ?? 4.85)
+        guard t > 0, let w = weightBytes(m), w > 0 else { return nil }
+        return t * w * activeRatio(m) / efficiency / 1e9
+    }
+
+    /// About how fast a model would write there, as a GGUF.
+    public static func speed(_ m: ModelSpec, at bandwidthGBps: Double) -> Double? {
+        var there = m
+        if m.runtime == .flashMoE {   // its files hold more than a GGUF would
+            guard m.totalParams != nil else { return nil }
+            there.weightBytes = nil; there.residentBytes = nil; there.bitsPerWeight = 4.85
+        }
+        there.runtime = .gguf
+        return tokensPerSecond(there, on: DeviceSpec(name: "", ramBytes: .max, appMemoryLimitBytes: .max, bandwidthGBps: bandwidthGBps, freeDiskBytes: .max))
+    }
+
     public static func formatSpeed(_ t: Double) -> String {
         t >= 10 ? String(Int(t.rounded())) : String(format: "%.1f", t)
     }

@@ -112,7 +112,7 @@ struct CompareView: View {
                     }
                 }
             }
-            .sheet(isPresented: $adding) { ModelPickerView(selection: $newModel) }
+            .sheet(isPresented: $adding) { ModelsSheet(selection: $newModel) }
             .sheet(item: $preview) { ArtifactPreviewView(artifact: $0) }
             .onChange(of: newModel) {
                 if let m = newModel, !session.columns.contains(where: { $0.ref == m }), session.columns.count < 4 {
@@ -150,6 +150,7 @@ struct CompareView: View {
                 .disabled(prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || session.columns.count < 2)
             }
         }
+        .settingsPage()
         .settingsPage()
     }
 

@@ -1,7 +1,7 @@
 /*
  * ModelMenu.swift — the model's name at the top of a chat or an answer, and what opens out of
  * it: the models in use with their speed or price, how much it thinks, how long a chat it
- * holds, and what can be done with the chat. "All models" goes on to ModelPickerView.
+ * holds, and what can be done with the chat. "All models" goes on to the Models page (ModelsPage.swift).
  */
 
 import SwiftUI
@@ -18,7 +18,7 @@ struct ModelName: View {
     @State private var isOpen = false
 
     var body: some View {
-        ModelTitle(label: providers.label(selection ?? providers.resolvedDefault()), color: color) { isOpen = true }
+        ModelTitle(label: providers.label(selection ?? providers.resolvedDefault()), color: color, loads: true) { isOpen = true }
             .popover(isPresented: $isOpen) {
                 ModelMenu(selection: $selection, actions: actions(), onAll: onAll)
                     .presentationCompactAdaptation(.popover)

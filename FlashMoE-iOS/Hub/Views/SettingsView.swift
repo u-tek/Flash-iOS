@@ -81,7 +81,7 @@ struct SettingsList: View {
         .task { if providers.localModels.isEmpty { await providers.refreshLocalModels() } }
         .task { await updater.check() }
         .sheet(isPresented: $pickingModel) {
-            ModelPickerView(selection: Binding(get: { providers.defaultModel }, set: { providers.defaultModel = $0 }))
+            ModelsSheet(selection: Binding(get: { providers.defaultModel }, set: { providers.defaultModel = $0 }))
         }
         .sheet(isPresented: $importing) { SettingsSheet { ImportChatsView() } }
         .confirmationDialog("Delete all chats?", isPresented: $deletingAll, titleVisibility: .visible) {

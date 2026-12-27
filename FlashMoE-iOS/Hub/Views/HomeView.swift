@@ -98,7 +98,7 @@ struct HomeView: View {
         .modifier(WalkedPages())
         .overlay { AskBar(lightBleed: lightBleed) }
         .overlay { SourceColumnHost() }
-        .sheet(isPresented: $picking) { ModelPickerView(selection: Binding(get: { currentModel }, set: { model = $0 })) }
+        .sheet(isPresented: $picking) { ModelsSheet(selection: Binding(get: { currentModel }, set: { model = $0 })) }
         .sheet(isPresented: $choosing, onDismiss: { if showAll { showAll = false; picking = true } }) { choices }
         .photosPicker(isPresented: $pickingPhotos, selection: $photos, maxSelectionCount: 6, matching: .images)
         .onChange(of: photos) { _, new in addPhotos(new) }
@@ -198,11 +198,12 @@ struct HomeView: View {
 
     /// A chat that wants an answer or has a new one, or work that was left or is going on.
     private enum Waiting: Identifiable {
-        case chat(Conversation, ChatStanding), left(Resume.Line)
+        case chat(Conversation, ChatStanding), left(Resume.Line), coming(String)
         var id: AnyHashable {
             switch self {
             case .chat(let c, _): c.id
             case .left(let l): l.opens
+            case .coming(let id): id
             }
         }
     }
@@ -217,6 +218,7 @@ struct HomeView: View {
         }
         chats.sort { a, b in a.entry.standing == b.entry.standing ? a.entry.updated > b.entry.updated : a.entry.standing < b.entry.standing }
         var out = chats.prefix(3).map { Waiting.chat($0.chat, $0.entry.standing) }
+        if out.count < 3, let d = DownloadManager.shared.activeDownload, d.status != .complete { out.append(.coming(d.catalogId)) }
         if out.count < 3, let l = Resume.line(store) {
             var isThere = false
             if case .chat(let id) = l.opens { isThere = chats.contains { $0.chat.id == id } }
@@ -228,6 +230,7 @@ struct HomeView: View {
     @ViewBuilder private func row(_ w: Waiting) -> some View {
         switch w {
         case .chat(let c, let standing): chatRow(c, standing)
+        case .coming: ComingRow()
         case .left(let l):
             HomeRow(symbol: l.symbol, title: l.text, line: l.note ?? "", dot: l.job == nil ? nil : Theme.Palette.newReply, progress: l.progress,
                     act: l.progress == nil && l.job == nil ? HomeRow.Act(word: "Carry on") { open(l) } : nil) { open(l) }

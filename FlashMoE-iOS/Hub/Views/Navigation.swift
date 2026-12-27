@@ -166,6 +166,8 @@ struct ModelTitle: View {
     let color: Color
     /// marks a model that takes images (voice mode, where the camera depends on it)
     var images = false
+    /// fills up while the phone loads a model
+    var loads = false
     let action: () -> Void
 
     var body: some View {
@@ -181,6 +183,7 @@ struct ModelTitle: View {
             }
             .padding(.horizontal, Theme.Space.l)
             .frame(height: 36)
+            .background { if loads { LoadingFill() } }
             .glassEffect(.regular.interactive(), in: Capsule())
             .contentShape(Capsule())
         }
@@ -209,6 +212,38 @@ struct ModelTitle: View {
         for m in SuggestedModels.all { names[m.repo.components(separatedBy: "/").last ?? m.repo] = m.title }
         return names
     }()
+}
+
+/// As much of the pill as has been loaded, or a band going across while that isn't known.
+private struct LoadingFill: View {
+    private let activity = ModelActivity.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let on = activity.phase == .loading
+        GeometryReader { g in
+            if on, let share = activity.progress {
+                Rectangle().fill(Theme.Palette.selected).frame(width: g.size.width * CGFloat(share))
+                    .animation(.smooth(duration: 0.4), value: share)
+            } else if on, reduceMotion {
+                Rectangle().fill(Theme.Palette.selected.opacity(0.6))
+            } else if on { Band(width: g.size.width) }
+        }
+        .clipShape(Capsule())
+        .animation(Theme.Motion.page, value: on)
+        .allowsHitTesting(false)
+    }
+
+    private struct Band: View {
+        let width: CGFloat
+        @State private var across = false
+        var body: some View {
+            LinearGradient(colors: [.clear, Theme.Palette.selected, .clear], startPoint: .leading, endPoint: .trailing)
+                .frame(width: width * 0.7)
+                .offset(x: across ? width : -width * 0.7)
+                .onAppear { withAnimation(.easeInOut(duration: 1.3).repeatForever(autoreverses: false)) { across = true } }
+        }
+    }
 }
 
 // MARK: - iPhone Duo unfolded

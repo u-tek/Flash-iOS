@@ -74,7 +74,7 @@ struct CompanionTalkView: View {
         .fullScreenCover(isPresented: $calling) { if let chat { VoiceModeView(conversationId: chat) } }
         .pictureViewer($show, from: space)
         .sheet(isPresented: $picking) {
-            ModelPickerView(selection: Binding(get: { conversation?.model ?? providers.resolvedDefault() },
+            ModelsSheet(selection: Binding(get: { conversation?.model ?? providers.resolvedDefault() },
                                                set: { ref in if let chat { store.update(chat, touch: false) { $0.model = ref } } }))
         }
         .sheet(item: $asking) { a in

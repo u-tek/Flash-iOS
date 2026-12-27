@@ -109,6 +109,7 @@ public actor LlamaRunner {
         LocalEngineHooks.log("GGUF load \((path as NSString).lastPathComponent), \(bytes >> 20) MB, context \(contextTokens)\(vision == nil ? "" : ", with vision")")
         var mp = llama_model_default_params()
         mp.n_gpu_layers = 999
+        mp.progress_callback = { share, _ in LocalEngineHooks.loading(Double(share)); return true }
         guard let m = llama_model_load_from_file(path, mp) else {
             LocalEngineHooks.log("GGUF load failed")
             throw LocalEngineError("llama.cpp couldn't open this GGUF file (it may be an architecture this llama.cpp build doesn't know, or too big for memory).")

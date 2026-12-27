@@ -111,7 +111,7 @@ struct MeetingRecorderView: View {
                     }
                     .accessibilityHidden(true)
                 Text(rec.phase == .paused ? "Paused" : rec.phase == .recording ? "Recording" : "Starting…")
-                    .font(Theme.Typography.secondary).foregroundStyle(.secondary)
+                    .font(Theme.Typography.secondary).foregroundStyle(Theme.Palette.textSecondary)
                 if let e = rec.error { ErrorNotice(text: e).padding(.horizontal) }
                 Spacer()
                 HStack(spacing: 48) {
@@ -226,7 +226,7 @@ struct RecordingDetailView: View {
             VStack(alignment: .leading, spacing: Theme.Space.l) {
                 Text(r.title).font(Theme.Typography.answerTitle)
                 Text("\(r.date.formatted(date: .complete, time: .shortened)) · \(Transcriber.clock(r.duration))")
-                    .font(Theme.Typography.meta).foregroundStyle(.secondary)
+                    .font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary)
                 playerBar
                 Picker("Show", selection: $tab) { Text("Notes").tag(0); Text("Transcript").tag(1) }
                     .pickerStyle(.segmented)
@@ -255,7 +255,7 @@ struct RecordingDetailView: View {
             Button("Save") { let t = newTitle.trimmingCharacters(in: .whitespaces); if !t.isEmpty { store.update(r.id) { $0.title = t } } }
             Button("Cancel", role: .cancel) {}
         }
-        .sheet(isPresented: $pickModel) { ModelPickerView(selection: $notesModel) }
+        .sheet(isPresented: $pickModel) { ModelsSheet(selection: $notesModel) }
         .onChange(of: notesModel) { _, ref in
             guard let ref else { return }
             store.writeNotes(r.id, model: ref)
@@ -280,7 +280,7 @@ struct RecordingDetailView: View {
                 Spacer()
                 Text(Transcriber.clock(player.duration))
             }
-            .font(Theme.Typography.meta.monospacedDigit()).foregroundStyle(.secondary)
+            .font(Theme.Typography.meta.monospacedDigit()).foregroundStyle(Theme.Palette.textSecondary)
         }
         .card()
     }
@@ -288,16 +288,16 @@ struct RecordingDetailView: View {
     @ViewBuilder
     private func notes(_ r: Recording) -> some View {
         if let partial = store.writing[r.id] {
-            HStack { ProgressView(); Text("Writing notes…").foregroundStyle(.secondary) }
+            HStack { ProgressView(); Text("Writing notes…").foregroundStyle(Theme.Palette.textSecondary) }
             if !partial.isEmpty { MarkdownView(text: RecordingStore.body(partial)) }
         } else if let n = r.notes {
             MarkdownView(text: n)
-            if let m = r.notesModel { Text("Written by \(m)").font(Theme.Typography.meta).foregroundStyle(.tertiary) }
+            if let m = r.notesModel { Text("Written by \(m)").font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textTertiary) }
             Button("Write again with…") { pickModel = true }.font(Theme.Typography.secondary)
         } else if store.transcribing[r.id] != nil {
-            Text("Transcribing…").foregroundStyle(.secondary)
+            Text("Transcribing…").foregroundStyle(Theme.Palette.textSecondary)
         } else if (r.segments ?? []).isEmpty {
-            Text("No transcript yet.").foregroundStyle(.secondary)
+            Text("No transcript yet.").foregroundStyle(Theme.Palette.textSecondary)
         } else {
             VStack(alignment: .leading, spacing: Theme.Space.m) {
                 if let def = providers.resolvedDefault() {
@@ -314,8 +314,8 @@ struct RecordingDetailView: View {
     @ViewBuilder
     private func transcript(_ r: Recording) -> some View {
         if let partial = store.transcribing[r.id] {
-            HStack { ProgressView(); Text("Transcribing on this iPhone…").foregroundStyle(.secondary) }
-            if !partial.isEmpty { Text(partial).foregroundStyle(.secondary).textSelection(.enabled) }
+            HStack { ProgressView(); Text("Transcribing on this iPhone…").foregroundStyle(Theme.Palette.textSecondary) }
+            if !partial.isEmpty { Text(partial).foregroundStyle(Theme.Palette.textSecondary).textSelection(.enabled) }
         } else if let segs = r.segments, !segs.isEmpty {
             LazyVStack(alignment: .leading, spacing: Theme.Space.m) {
                 ForEach(Array(segs.enumerated()), id: \.offset) { _, s in
@@ -324,7 +324,7 @@ struct RecordingDetailView: View {
                         HStack(alignment: .firstTextBaseline, spacing: Theme.Space.m) {
                             Text(Transcriber.clock(s.start)).font(Theme.Typography.code)
                                 .foregroundStyle(Theme.Palette.accent)
-                            Text(s.text.trimmingCharacters(in: .whitespaces)).foregroundStyle(.primary)
+                            Text(s.text.trimmingCharacters(in: .whitespaces)).foregroundStyle(Theme.Palette.text)
                                 .multilineTextAlignment(.leading)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }

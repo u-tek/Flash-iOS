@@ -72,7 +72,8 @@ its modes, what send and stop do, what the light shows, and its own actions for 
   (`Hub/Night/StyleView.swift`).
 - **Create** (`Hub/Diffusion/ImageStudioView.swift`), **Files** (`LibraryView.swift`),
   **Diagnostics** (`Diagnostics/DiagnosticsView.swift`), **Spending**, **Settings**,
-  **Voice** (`VoiceModeView.swift`), model picker (`ModelPickerView.swift`).
+  **Voice** (`VoiceModeView.swift`), **Models** (`ModelsPage.swift`, its rows `ModelRows.swift`,
+  what's in them `Hub/Store/ModelShelf.swift`), which is also where a chat's model is picked.
 
 Screens use Theme / Components rather than literal colours or numbers, and state lives in
 the stores under `Hub/Store`, so a screen can be rearranged or replaced without touching how

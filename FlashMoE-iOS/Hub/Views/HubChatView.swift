@@ -114,9 +114,9 @@ struct HubChatView: View {
             }
         }
         .sheet(isPresented: $showModelPicker) {
-            ModelPickerView(selection: chatModel)
+            ModelsSheet(selection: chatModel)
         }
-        .sheet(isPresented: $showRegenPicker) { ModelPickerView(selection: $regenModel) }
+        .sheet(isPresented: $showRegenPicker) { ModelsSheet(selection: $regenModel) }
         .onChange(of: regenModel) { _, ref in
             guard let ref else { return }
             regenModel = nil
@@ -390,6 +390,7 @@ private struct SystemPromptSheet: View {
                     TextField("e.g. Answer like a patient tutor.", text: $text, axis: .vertical).lineLimit(4...12)
                 }
             }
+            .settingsPage()
             .settingsPage()
             .settingsPage()
             .navigationTitle("Instructions")

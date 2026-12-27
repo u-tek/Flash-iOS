@@ -79,6 +79,7 @@ final class BackgroundWork: @unchecked Sendable {
         ComfyHooks.node = { DiagnosticsCenter.shared.doing("picture", $0) }
         ComfyHooks.failed = { DiagnosticsCenter.shared.recordError("picture", "\($0): \($1.localizedDescription)") }
         LocalEngineHooks.pausePoint = { BackgroundWork.pausePoint() }
+        LocalEngineHooks.loading = { ModelActivity.loaded($0) }
         LocalEngineHooks.log = { DiagnosticsCenter.shared.trace("engine: \($0)") }
         #if !targetEnvironment(simulator)   // MLX doesn't run there
         DiagnosticsCenter.shared.gpuMemory = {

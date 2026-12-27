@@ -117,13 +117,14 @@ struct RoutineEditor: View {
                     if let last = store.routine(routine.id)?.lastRun {
                         Text("Last ran \(last.formatted(.relative(presentation: .named))).")
                     }
-                }.groupRows()
+                }.groupRows().groupRows()
                 if !isNew {
                     SettingsGroup {
                         Button("Delete routine", role: .destructive) { store.delete(routine.id); dismiss() }
                     }
                 }
             }
+            .settingsPage()
             .settingsPage()
             .navigationTitle(isNew ? "New routine" : routine.name)
             .navigationBarTitleDisplayMode(.inline)
@@ -133,7 +134,7 @@ struct RoutineEditor: View {
                     Button("Save") { save(); dismiss() }.disabled(!valid)
                 }
             }
-            .sheet(isPresented: $picking) { ModelPickerView(selection: $routine.model) }
+            .sheet(isPresented: $picking) { ModelsSheet(selection: $routine.model) }
         }
     }
 

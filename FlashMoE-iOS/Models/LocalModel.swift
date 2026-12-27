@@ -1,12 +1,9 @@
 /*
- * ModelListView.swift — the models on this phone (what's in Documents) and where to get more.
- * Settings → Models lists them.
+ * LocalModel.swift — a model on this phone, and the scan of Documents that finds them.
  */
 
 import SwiftUI
 import HubKit
-
-// MARK: - Local Model Entry
 
 struct LocalModel: Identifiable {
     let id = UUID()
@@ -68,59 +65,6 @@ struct LocalModel: Identifiable {
 
     var sizeMB: Double { Double(sizeBytes) / 1_048_576 }
     var sizeGB: Double { sizeMB / 1024 }
-}
-
-// MARK: - Finding one
-
-/// Models to download: the recommended ones, the app's own list, and Hugging Face's search.
-struct FindModelsView: View {
-    @State private var catalog: [CatalogEntry] = ModelCatalog.all
-    /// Whether each of them can be downloaded, by entry id (one small request each).
-    @State private var repoStatus: [String: HuggingFace.RepoStatus] = [:]
-    private let downloads = DownloadManager.shared
-
-    var body: some View {
-        List {
-            SettingsGroup {
-                NavigationLink { ModelBrowserView(onAdded: added) } label: { Label("Search Hugging Face", systemImage: "magnifyingglass") }
-            }
-            if let problem = downloads.error, downloads.activeDownload == nil { SettingsGroup { ErrorNotice(text: problem) } }
-            RecommendedModels(onAdded: added)
-            SettingsGroup(title: "More") {
-                ForEach(catalog.filter(listed)) { entry in
-                    let isComing = downloads.activeDownload?.catalogId == entry.id && downloads.activeDownload?.status != .complete
-                    ModelDownloadRow(entry: entry, downloadManager: downloads, isDownloaded: !isComing && downloads.isModelDownloaded(entry.id),
-                                     availability: repoStatus[entry.id] ?? .unknown)
-                        .swipeActions {
-                            if entry.id.hasPrefix("hf-") && !isComing { Button("Remove", role: .destructive) { CustomModels.remove(entry.id); added() } }
-                        }
-                }
-            }
-        }
-        .settingsPage()
-        .navigationTitle("Find a model")
-        .navigationBarTitleDisplayMode(.inline)
-        .onAppear(perform: added)
-        .task(id: catalog.map(\.id)) { await checkRepos() }
-    }
-
-    private func added() { catalog = ModelCatalog.all }
-
-    /// The recommended ones are above; here only while they're coming down, to pause or stop them.
-    private func listed(_ e: CatalogEntry) -> Bool {
-        guard e.id == SuggestedModels.biggest?.id || SuggestedModels.all.contains(where: { $0.entryId == e.id }) else { return true }
-        if downloads.isQueued(e.id) { return true }
-        return downloads.activeDownload.map { $0.catalogId == e.id && $0.status != .complete } ?? false
-    }
-
-    /// Asked once each, so one that isn't uploaded says so instead of failing with an HTTP error.
-    private func checkRepos() async {
-        let entries = catalog.filter { repoStatus[$0.id] == nil || repoStatus[$0.id] == .unknown }
-        await withTaskGroup(of: (String, HuggingFace.RepoStatus).self) { group in
-            for entry in entries { group.addTask { (entry.id, await HuggingFace.availability(of: entry)) } }
-            for await (id, status) in group { repoStatus[id] = status }
-        }
-    }
 }
 
 // MARK: - Model Scanner

@@ -119,7 +119,7 @@ final class SettingsDesk {
     /// Rows that unfold themselves.
     private static let unfolds: Set<String> = [
         "model.default", "answers.instructions", "app.updates", "tools.search", "connect.computers", "connect.key", "connect.mcp", "connect.github", "connect.shortcuts", "connect.pictures",
-        "privacy.kinds",
+        "privacy.kinds", "model.token",
     ]
 
     static func isInFront(_ e: SettingEntry) -> Bool { inFront.contains(e.id) || e.page == .answers || e.page == .app }

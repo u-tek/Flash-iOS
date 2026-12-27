@@ -77,7 +77,7 @@ struct AnswerThreadView: View {
                 ToolbarItem(placement: .topBarTrailing) { SourceListButton(sources: ask.sources) }
             }
         }
-        .sheet(isPresented: $picking) { ModelPickerView(selection: $model) }
+        .sheet(isPresented: $picking) { ModelsSheet(selection: $model) }
         .fullScreenCover(item: $voiceChat, onDismiss: { if let id = session.chat { onOpenChat(id) } }) { VoiceModeView(conversationId: $0.id) }
         .linkSheet($opened, from: space)
         .onAppear(perform: fillAskBox)

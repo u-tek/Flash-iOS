@@ -497,7 +497,7 @@ struct VoiceModeView: View {
         .animation(Theme.Motion.pop, value: asking?.id)
         .onChange(of: level) { old, _ in trailing = old * 0.85 }
         .sheet(isPresented: $picking) {
-            ModelPickerView(selection: Binding(
+            ModelsSheet(selection: Binding(
                 get: { model },
                 set: { ref in store.update(conversationId, touch: false) { $0.model = ref } }))
         }
