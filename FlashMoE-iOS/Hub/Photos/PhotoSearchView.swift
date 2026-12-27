@@ -14,12 +14,12 @@ struct PhotoSearchView: View {
 
     var body: some View {
         List {
-            Section {
+            SettingsGroup {
                 if indexer.total > 0 || indexer.done > 0 {
                     VStack(alignment: .leading, spacing: Theme.Space.s) {
-                        ProgressView(value: Double(min(indexer.done, max(indexer.total, 1))), total: Double(max(indexer.total, 1)))
+                        ProgressLine(value: Double(indexer.done) / Double(max(indexer.total, 1)))
                         Text("\(indexer.done.formatted()) of \(indexer.total.formatted()) pictures")
-                            .font(Theme.Typography.meta).foregroundStyle(.secondary)
+                            .font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary)
                     }
                 }
                 if indexer.running {
@@ -37,7 +37,7 @@ struct PhotoSearchView: View {
                 if let m = indexer.message { ErrorNotice(text: m) }
             }
             if indexer.done > 0 {
-                Section("Search") {
+                SettingsGroup(title: "Search") {
                     TextField("Words in the picture", text: $query)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -47,12 +47,12 @@ struct PhotoSearchView: View {
                 }
             }
             if indexer.done > 0 && !indexer.running {
-                Section {
+                SettingsGroup {
                     Button("Clear the index", role: .destructive) { Task { await indexer.reset() } }
                 }
             }
         }
-        .screenBackground()
+        .settingsPage()
         .navigationTitle("Photo search")
         .navigationBarTitleDisplayMode(.inline)
         .task { await indexer.refreshCounts() }
@@ -79,7 +79,7 @@ private struct HitRow: View {
             VStack(alignment: .leading, spacing: Theme.Space.xxs) {
                 Text(hit.snippet).font(Theme.Typography.secondary).lineLimit(3)
                 Text((hit.screenshot ? "Screenshot · " : "Photo · ") + (hit.date?.formatted(date: .abbreviated, time: .shortened) ?? ""))
-                    .font(Theme.Typography.tiny).foregroundStyle(.secondary)
+                    .font(Theme.Typography.tiny).foregroundStyle(Theme.Palette.textSecondary)
             }
         }
         .task(id: hit.id) { image = await PhotoIndexer.thumbnail(hit.id, side: 160) }

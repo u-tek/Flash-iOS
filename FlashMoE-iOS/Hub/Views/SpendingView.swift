@@ -244,16 +244,16 @@ private struct PriceEditor: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
+                SettingsGroup(title: group.title) {
                     LabeledContent("Input, $ per 1M tokens") {
                         TextField("0.00", text: $input).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
                     }
                     LabeledContent("Output, $ per 1M tokens") {
                         TextField("0.00", text: $output).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
                     }
-                } header: { Text(group.title) }
+                }
                 if let id = group.providerId, let m = group.model, ledger.override(providerId: id, model: m) != nil {
-                    Section {
+                    SettingsGroup {
                         Button("Use the OpenRouter price") {
                             ledger.setOverride(nil, providerId: id, model: m)
                             dismiss()
@@ -261,6 +261,7 @@ private struct PriceEditor: View {
                     }
                 }
             }
+            .settingsPage()
             .navigationTitle("Price")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

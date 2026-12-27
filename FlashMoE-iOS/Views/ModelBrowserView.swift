@@ -70,7 +70,7 @@ struct ModelBrowserView: View {
             phoneSection
 
             if let repo = HuggingFace.repoId(query), query.contains("/") {
-                Section {
+                SettingsGroup {
                     NavigationLink { ModelRepoView(repo: repo, info: nil, onAdded: onAdded) } label: {
                         Label("Open \(repo)", systemImage: "arrow.up.right.square")
                     }
@@ -78,7 +78,7 @@ struct ModelBrowserView: View {
             }
 
             if let error {
-                Section { ErrorNotice(text: error) }
+                SettingsGroup { ErrorNotice(text: error) }
             }
 
             if query.isEmpty && filter == .all && sort == .popular {
@@ -88,7 +88,7 @@ struct ModelBrowserView: View {
             resultsSection
             tokenSection
         }
-        .screenBackground()
+        .settingsPage()
         .navigationTitle("Hugging Face")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -111,10 +111,10 @@ struct ModelBrowserView: View {
     }
 
     private var phoneSection: some View {
-        Section {
+        SettingsGroup {
             Label(DeviceProfile.summary, systemImage: "iphone")
                 .font(Theme.Typography.meta)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.Palette.textSecondary)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: Theme.Space.s) {
                     ForEach(HuggingFace.Filter.allCases) { f in
@@ -129,9 +129,9 @@ struct ModelBrowserView: View {
     }
 
     private var resultsSection: some View {
-        Section {
+        SettingsGroup(title: resultsTitle) {
             if searching && results.isEmpty {
-                HStack { ProgressView(); Text("Searching…").foregroundStyle(.secondary) }
+                HStack { ProgressView(); Text("Searching…").foregroundStyle(Theme.Palette.textSecondary) }
             }
             ForEach(shown) { row in
                 NavigationLink { ModelRepoView(repo: row.info.id, info: row.info, onAdded: onAdded) } label: {
@@ -140,10 +140,8 @@ struct ModelBrowserView: View {
             }
             if !searching && shown.isEmpty && error == nil {
                 Text(results.isEmpty ? "No models found." : "None of these run on this phone.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.Palette.textSecondary)
             }
-        } header: {
-            Text(resultsTitle)
         }
     }
 
@@ -154,13 +152,11 @@ struct ModelBrowserView: View {
     }
 
     private var tokenSection: some View {
-        Section {
+        SettingsGroup(title: "Hugging Face token (optional)") {
             SecureField("hf_…", text: $token)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                 .onSubmit { saveToken() }
             Button("Save token") { saveToken() }.disabled(token == (HuggingFace.token ?? ""))
-        } header: {
-            Text("Hugging Face token (optional)")
         }
     }
 
@@ -215,7 +211,7 @@ struct ModelResultRow: View {
         VStack(alignment: .leading, spacing: Theme.Space.xs) {
             Text(model.name).font(Theme.Typography.body.weight(.medium)).lineLimit(1)
             Text("\(model.owner) · \(Self.count(model.downloads)) downloads")
-                .font(Theme.Typography.meta).foregroundStyle(.secondary).lineLimit(1)
+                .font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary).lineLimit(1)
             HStack(spacing: Theme.Space.xs) {
                 if let rt = model.runtime { TagPill(text: rt.label) }
                 if let p = Self.paramsText(model) { TagPill(text: p) }
@@ -273,7 +269,7 @@ struct ModelRepoView: View {
 
     var body: some View {
         List {
-            Section {
+            SettingsGroup {
                 if let info {
                     ModelResultRow(model: info, fit: info.spec.map { ModelFit.estimate($0, on: device) })
                 }
@@ -281,21 +277,20 @@ struct ModelRepoView: View {
                     Label("Model card on huggingface.co", systemImage: "safari")
                 }
             }
-            if let error { Section { ErrorNotice(text: error) } }
-            if let message { Section { Text(message).foregroundStyle(.secondary) } }
+            if let error { SettingsGroup { ErrorNotice(text: error) } }
+            if let message { SettingsGroup { Text(message).foregroundStyle(Theme.Palette.textSecondary) } }
             if let o = options {
-                if let p = o.problem { Section { Label(p, systemImage: "info.circle").foregroundStyle(.secondary) } }
+                if let p = o.problem { SettingsGroup { Label(p, systemImage: "info.circle").foregroundStyle(Theme.Palette.textSecondary) } }
                 if !o.variants.isEmpty {
-                    Section {
+                    SettingsGroup(title: "Downloads") {
                         ForEach(o.variants) { v in variantRow(v) }
-                    } header: {
-                        Text("Downloads")
                     }
                 }
             } else if error == nil {
-                Section { HStack { ProgressView(); Text("Reading the repo…").foregroundStyle(.secondary) } }
+                SettingsGroup { HStack { ProgressView(); Text("Reading the repo…").foregroundStyle(Theme.Palette.textSecondary) } }
             }
         }
+        .settingsPage()
         .navigationTitle(repo.split(separator: "/").last.map(String.init) ?? repo)
         .navigationBarTitleDisplayMode(.inline)
         .task {
@@ -313,7 +308,7 @@ struct ModelRepoView: View {
                 if v.id == best { TagPill(text: "Best for this phone", symbol: "star.fill") }
                 Spacer()
                 Text(ByteCountFormatter.string(fromByteCount: Int64(v.entry.totalSizeBytes), countStyle: .file))
-                    .font(Theme.Typography.meta).foregroundStyle(.secondary)
+                    .font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary)
             }
             if let q = ModelFit.quality(v.spec) {
                 Text(q.label)
@@ -324,7 +319,7 @@ struct ModelRepoView: View {
                 FitBadge(fit: fit)
                 if let ram = fit.ramBytes {
                     Text("needs \(String(format: "%.1f", Double(ram) / 1_073_741_824)) GB")
-                        .font(Theme.Typography.tiny).foregroundStyle(.secondary)
+                        .font(Theme.Typography.tiny).foregroundStyle(Theme.Palette.textSecondary)
                 }
                 Spacer()
                 Button(isAdded ? "Added" : "Download") { download(v) }

@@ -18,14 +18,12 @@ struct RecommendedModels: View {
     var body: some View {
         let groups = SuggestedModels.groups(for: device)
         ForEach(groups) { group in
-            Section {
+            SettingsGroup(title: group.purpose.rawValue) {
                 ForEach(group.models) { m in
                     NavigationLink { ModelDetails(model: m, onAdded: onAdded) } label: {
                         RecommendedRow(model: m, fit: m.fit(on: device), problem: $problem, onAdded: onAdded)
                     }
                 }
-            } header: {
-                Text(group.purpose.rawValue)
             }
             .task {
                 guard group.purpose == groups.first?.purpose else { return }   // once is enough
@@ -33,7 +31,7 @@ struct RecommendedModels: View {
                 device = DeviceProfile.current
             }
         }
-        if let problem { Section { ErrorNotice(text: problem) } }
+        if let problem { SettingsGroup { ErrorNotice(text: problem) } }
     }
 }
 

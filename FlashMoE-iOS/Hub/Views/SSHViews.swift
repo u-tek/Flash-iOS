@@ -31,7 +31,7 @@ struct SSHHostEditor: View {
 
     var body: some View {
         Form {
-            Section {
+            SettingsGroup {
                 TextField("Name (e.g. PC)", text: $host.name)
                 TextField("Address (192.168.1.20 or pc.tailnet.ts.net)", text: $host.host)
                     .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
@@ -39,7 +39,7 @@ struct SSHHostEditor: View {
                 TextField("User name", text: $host.user)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
             }
-            Section {
+            SettingsGroup {
                 Picker("Log in with", selection: $host.useKey) {
                     Text("Password").tag(false)
                     Text("This iPhone's key").tag(true)
@@ -48,18 +48,18 @@ struct SSHHostEditor: View {
                     SecureField(hasPassword ? "Replace password (saved)" : "Password", text: $password)
                 }
             }
-            Section {
+            SettingsGroup {
                 Button(testing ? "Testing…" : "Test connection") { Task { await test() } }
                     .disabled(!ready || testing)
                 if let result {
-                    Text(result).font(.callout).foregroundStyle(failed ? .red : .secondary)
+                    Text(result).font(Theme.Typography.secondary).foregroundStyle(failed ? Theme.Palette.danger : Theme.Palette.textSecondary)
                 }
                 if let k = host.hostKey {
-                    LabeledContent("Identity", value: SSH.fingerprint(k)).font(.caption.monospaced())
+                    LabeledContent("Identity", value: SSH.fingerprint(k)).font(Theme.Typography.code)
                     Button("Forget identity", role: .destructive) { host.hostKey = nil }
                 }
             }
-            Section {
+            SettingsGroup(title: "AI models on this computer") {
                 Button(finding ? "Looking…" : "Find LM Studio or Ollama") { Task { await findServers() } }
                     .disabled(host.host.isEmpty || finding)
                 Button(finding ? "Looking…" : "Find image servers") {
@@ -70,10 +70,10 @@ struct SSHHostEditor: View {
                     }
                 }
                 .disabled(host.host.isEmpty || finding)
-                if let found { Text(found).font(.callout).foregroundStyle(.secondary) }
-            } header: { Text("AI models on this computer") }
+                if let found { Text(found).font(Theme.Typography.secondary).foregroundStyle(Theme.Palette.textSecondary) }
+            }
         }
-        .screenBackground()
+        .settingsPage()
         .navigationTitle(isNew ? "Add computer" : host.name)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
@@ -151,15 +151,15 @@ struct SSHConsoleView: View {
         VStack(spacing: 0) {
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 12) {
+                    LazyVStack(alignment: .leading, spacing: Theme.Space.l) {
                         ForEach(log) { e in
-                            VStack(alignment: .leading, spacing: 4) {
+                            VStack(alignment: .leading, spacing: Theme.Space.xs) {
                                 Text("$ " + e.command).bold()
                                 Text(e.output.isEmpty ? "(no output)" : e.output)
-                                    .foregroundStyle(e.failed ? .red : .primary)
+                                    .foregroundStyle(e.failed ? Theme.Palette.danger : Theme.Palette.text)
                                     .textSelection(.enabled)
                             }
-                            .font(.caption.monospaced())
+                            .font(Theme.Typography.code)
                             .id(e.id)
                         }
                     }
@@ -168,21 +168,21 @@ struct SSHConsoleView: View {
                 }
                 .onChange(of: log.count) { if let last = log.last { proxy.scrollTo(last.id, anchor: .bottom) } }
             }
-            Divider()
-            HStack {
+            HStack(spacing: Theme.Space.s) {
                 TextField("Command", text: $command)
-                    .font(.body.monospaced())
+                    .font(Theme.Typography.code)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                     .focused($focused)
                     .onSubmit(run)
+                    .frame(minHeight: 26).fieldStyle()
                 if running != nil {
-                    Button { running?.cancel() } label: { Image(systemName: "stop.circle.fill").font(.title2) }
+                    disc("stop.fill", "Stop") { running?.cancel() }
                 } else {
-                    Button(action: run) { Image(systemName: "arrow.up.circle.fill").font(.title2) }
+                    disc("arrow.up", "Run", action: run)
                         .disabled(command.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
-            .padding(10)
+            .padding(.horizontal, Theme.Space.xl).padding(.vertical, Theme.Space.m)
         }
         .screenBackground()
         .navigationTitle(host?.name ?? "Console")
@@ -198,6 +198,17 @@ struct SSHConsoleView: View {
             }
         }
         .onAppear { focused = true }
+    }
+
+    private func disc(_ symbol: String, _ name: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.Palette.onProminent)
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton)
+                .background(Theme.Palette.prominent, in: Circle())
+        }
+        .buttonStyle(.press)
+        .accessibilityLabel(name)
     }
 
     private func run() {

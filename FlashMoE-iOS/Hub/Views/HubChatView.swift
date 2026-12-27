@@ -384,10 +384,11 @@ private struct SystemPromptSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
+                SettingsGroup {
                     TextField("e.g. Answer like a patient tutor.", text: $text, axis: .vertical).lineLimit(4...12)
                 }
             }
+            .settingsPage()
             .navigationTitle("Instructions")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

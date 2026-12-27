@@ -18,13 +18,13 @@ struct ImageServersView: View {
                 NavigationLink { ImageServerEditor(server: s) } label: {
                     VStack(alignment: .leading, spacing: Theme.Space.xxs) {
                         Text(s.name)
-                        Text("\(s.kindName) · \(s.baseURL)").font(Theme.Typography.meta).foregroundStyle(.secondary)
+                        Text("\(s.kindName) · \(s.baseURL)").font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary)
                     }
                 }
             }
             .onDelete { idx in for i in idx { ImageServers.remove(servers[i].id) }; servers = ImageServers.all }
         }
-        .screenBackground()
+        .settingsPage()
         .navigationTitle("Picture servers")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { servers = ImageServers.all }
@@ -40,24 +40,24 @@ private struct ImageServerEditor: View {
 
     var body: some View {
         Form {
-            Section {
+            SettingsGroup {
                 TextField("Name", text: $server.name)
                 TextField("Address", text: $server.baseURL)
                     .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
             }
-            Section("New images") {
+            SettingsGroup(title: "New images") {
                 Stepper("Width \(server.width)", value: $server.width, in: 256...2048, step: 64)
                 Stepper("Height \(server.height)", value: $server.height, in: 256...2048, step: 64)
                 Stepper("Steps \(server.steps)", value: $server.steps, in: 1...100)
             }
-            Section {
+            SettingsGroup(title: "Edits") {
                 VStack(alignment: .leading) {
                     Text("Edit strength \(Int((server.editStrength * 100).rounded()))%")
                     Slider(value: $server.editStrength, in: 0.1...1)
                 }
-            } header: { Text("Edits") }
+            }
             if server.kind == .comfy {
-                Section {
+                SettingsGroup(title: "ComfyUI") {
                     Picker("Checkpoint", selection: Binding(get: { server.checkpoint ?? "" }, set: { server.checkpoint = $0.isEmpty ? nil : $0 })) {
                         Text("First one").tag("")
                         ForEach(checkpoints, id: \.self) { Text($0).tag($0) }
@@ -65,16 +65,16 @@ private struct ImageServerEditor: View {
                     TextField("ComfyUI workflow JSON, with %prompt%", text: Binding(get: { server.workflow ?? "" }, set: { server.workflow = $0.isEmpty ? nil : $0 }), axis: .vertical)
                         .lineLimit(3...10).font(Theme.Typography.code)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
-                } header: { Text("ComfyUI") }
+                }
             }
-            Section {
+            SettingsGroup {
                 Button(testing ? "Making a test image…" : "Make a test image") { Task { await test() } }
                     .disabled(testing)
                 if let preview { Image(uiImage: preview).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card)) }
                 if let error { ErrorNotice(text: error) }
             }
         }
-        .screenBackground()
+        .settingsPage()
         .navigationTitle(server.name)
         .navigationBarTitleDisplayMode(.inline)
         .task {

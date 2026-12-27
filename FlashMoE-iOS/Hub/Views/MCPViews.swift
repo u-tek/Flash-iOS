@@ -15,13 +15,13 @@ struct MCPAddServerView: View {
     @State private var header = "Authorization"
 
     var body: some View {
-        Form {
+        Form { SettingsGroup {
             TextField("Name", text: $name)
             TextField("URL", text: $url).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
             SecureField("Token (optional)", text: $token).textInputAutocapitalization(.never).autocorrectionDisabled()
             TextField("Token header", text: $header).textInputAutocapitalization(.never).autocorrectionDisabled()
-        }
-        .screenBackground()
+        } }
+        .settingsPage()
         .navigationTitle("Add MCP server")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -48,7 +48,7 @@ struct MCPServerDetail: View {
     var body: some View {
         if let s = mcp.servers.first(where: { $0.id == serverId }) {
             Form {
-                Section {
+                SettingsGroup {
                     LabeledContent("URL", value: s.url)
                     LabeledContent("Status", value: mcp.status[s.id] ?? "Not connected")
                     Toggle("On", isOn: Binding(get: { s.enabled }, set: { v in var c = s; c.enabled = v; Task { await mcp.update(c) } }))
@@ -58,19 +58,19 @@ struct MCPServerDetail: View {
                     if !token.isEmpty { Button("Save token") { let t = token; token = ""; Task { await mcp.setToken(t, for: s.id) } } }
                     Button("Reconnect") { Task { await mcp.connect(s.id) } }
                 }
-                Section("Tools") {
+                SettingsGroup(title: "Tools") {
                     ForEach(tools.entries.filter { $0.group == s.name }) { e in
                         Toggle(isOn: Binding(get: { tools.isEnabled(e.id) }, set: { tools.setEnabled(e.id, $0) })) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(e.title.components(separatedBy: ": ").last ?? e.title)
-                                Text(e.detail).font(.caption).foregroundStyle(.secondary).lineLimit(3)
+                                Text(e.detail).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary).lineLimit(3)
                             }
                         }
                     }
                 }
-                Section { Button("Remove server", role: .destructive) { mcp.remove(s.id); dismiss() } }
+                SettingsGroup { Button("Remove server", role: .destructive) { mcp.remove(s.id); dismiss() } }
             }
-            .screenBackground()
+            .settingsPage()
             .navigationTitle(s.name)
         }
     }

@@ -44,14 +44,14 @@ struct LeaderboardView: View {
                 ContentUnavailableView("No answers yet", systemImage: "trophy")
             }
 
-            Section {
+            SettingsGroup {
                 ForEach(Array(list.enumerated()), id: \.element.id) { i, r in
                     LeaderboardRow(rank: i + 1, row: r)
                 }
             }
 
         }
-        .screenBackground()
+        .settingsPage()
         .navigationTitle("Your leaderboard")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -72,13 +72,13 @@ private struct LeaderboardRow: View {
                     if row.redos > 0 { Label("\(row.redos)", systemImage: "arrow.clockwise") }
                     if let s = row.speed { Text(String(format: "%.1f tok/s", s)) }
                 }
-                .font(Theme.Typography.meta).foregroundStyle(.secondary)
+                .font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary)
                 HStack(spacing: Theme.Space.m) {
                     Text("\(row.answers) answer\(row.answers == 1 ? "" : "s")")
                     if row.outputTokens > 0 { Text("\(SpendLedger.tokens(row.outputTokens)) tokens out") }
                     if let usd = row.usd { Text(SpendLedger.money(usd)) }
                 }
-                .font(Theme.Typography.meta).foregroundStyle(.tertiary)
+                .font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textTertiary)
             }
             Spacer(minLength: 0)
         }

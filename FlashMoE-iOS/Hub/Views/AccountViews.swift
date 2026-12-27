@@ -13,22 +13,22 @@ struct AddProviderView: View {
 
     var body: some View {
         List {
-            Section {
+            SettingsGroup {
                 ForEach(ProviderPreset.all) { p in
                     Button { preset = p } label: {
                         HStack {
-                            Text(p.name).foregroundStyle(.primary)
+                            Text(p.name).foregroundStyle(Theme.Palette.text)
                             Spacer()
                             if providers.cloudProviders.contains(where: { $0.name == p.name }) {
-                                Text("Added").font(.caption).foregroundStyle(.secondary)
+                                Text("Added").font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary)
                             }
-                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                            Image(systemName: "chevron.right").font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textTertiary)
                         }
                     }
                 }
             }
         }
-        .screenBackground()
+        .settingsPage()
         .navigationTitle("Add an account")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $preset) { p in
@@ -61,11 +61,11 @@ private struct ProviderSetupView: View {
                 if let k = preset.keyURL, let url = URL(string: k) {
                     Link("Get a key at \(url.host() ?? k)", destination: url)
                 }
-            }
+            }.groupRows()
             if let error {
-                Section { Text(error).foregroundStyle(.red).font(.callout) }
+                SettingsGroup { Text(error).font(Theme.Typography.secondary).foregroundStyle(Theme.Palette.danger) }
             }
-            Section {
+            SettingsGroup {
                 Button {
                     Task { await save() }
                 } label: {
@@ -74,7 +74,7 @@ private struct ProviderSetupView: View {
                 .disabled(testing || name.isEmpty || (preset.needsKey && key.isEmpty))
             }
         }
-        .screenBackground()
+        .settingsPage()
         .navigationTitle(preset.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
@@ -113,7 +113,7 @@ struct ProviderDetailView: View {
     var body: some View {
         if let p = providers.provider(providerId) {
             Form {
-                Section("Account") {
+                SettingsGroup(title: "Account") {
                     TextField("Name", text: binding(p, \.name))
                     TextField("Base URL", text: binding(p, \.baseURL)).textInputAutocapitalization(.never).autocorrectionDisabled()
                     SecureField(providers.apiKey(p.id) == nil ? "API key" : "Replace API key (saved)", text: $newKey)
@@ -127,11 +127,11 @@ struct ProviderDetailView: View {
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
                     }
                 }
-                Section {
+                SettingsGroup(title: "Models (\(p.models.count))") {
                     Button { Task { await refresh() } } label: {
                         HStack { Text("Reload model list"); if refreshing { Spacer(); ProgressView() } }
                     }
-                    if let error { Text(error).foregroundStyle(.red).font(.callout) }
+                    if let error { Text(error).font(Theme.Typography.secondary).foregroundStyle(Theme.Palette.danger) }
                     TextField("Filter", text: $filter).textInputAutocapitalization(.never)
                     ForEach(p.models.filter { filter.isEmpty || $0.localizedCaseInsensitiveContains(filter) }, id: \.self) { m in
                         Button {
@@ -140,19 +140,19 @@ struct ProviderDetailView: View {
                             providers.update(c)
                         } label: {
                             HStack {
-                                Text(m).foregroundStyle(.primary).font(.callout)
+                                Text(m).foregroundStyle(Theme.Palette.text).font(Theme.Typography.secondary)
                                 Spacer()
                                 Image(systemName: p.favoriteModels.contains(m) ? "star.fill" : "star")
                                     .foregroundStyle(p.favoriteModels.contains(m) ? Theme.Palette.text : Theme.Palette.textTertiary)
                             }
                         }
                     }
-                } header: { Text("Models (\(p.models.count))") }
-                Section {
+                }
+                SettingsGroup {
                     Button("Remove account", role: .destructive) { providers.remove(p.id); dismiss() }
                 }
             }
-            .screenBackground()
+            .settingsPage()
             .navigationTitle(p.name)
             .navigationBarTitleDisplayMode(.inline)
         } else {

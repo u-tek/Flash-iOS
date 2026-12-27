@@ -15,24 +15,22 @@ struct ShortcutsSettingsView: View {
 
     var body: some View {
         Form {
-            Section {
+            SettingsGroup(title: "Shortcuts the AI can run") {
                 ForEach(list) { s in
                     Button { editing = s } label: {
                         VStack(alignment: .leading, spacing: Theme.Space.xxs) {
                             Text(s.name).foregroundStyle(Theme.Palette.text)
                             if !s.about.isEmpty {
-                                Text(s.about).font(Theme.Typography.meta).foregroundStyle(.secondary).lineLimit(2)
+                                Text(s.about).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary).lineLimit(2)
                             }
                         }
                     }
                 }
                 .onDelete { idx in list.remove(atOffsets: idx); UserShortcuts.all = list }
                 Button { adding = true } label: { Label("Add a shortcut", systemImage: "plus") }
-            } header: {
-                Text("Shortcuts the AI can run")
             }
 
-            Section {
+            SettingsGroup {
                 Toggle("Ask before each run", isOn: $askFirst)
                     .onChange(of: askFirst) { UserDefaults.standard.set(askFirst, forKey: UserShortcuts.askKey) }
                 Toggle("Allow any shortcut by name", isOn: $allowAny)
@@ -40,7 +38,7 @@ struct ShortcutsSettingsView: View {
             }
 
         }
-        .screenBackground()
+        .settingsPage()
         .navigationTitle("Shortcuts")
         .onAppear { list = UserShortcuts.all }
         .sheet(item: $editing) { s in
@@ -69,14 +67,14 @@ struct ShortcutEditor: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
+                SettingsGroup {
                     TextField("Name in the Shortcuts app", text: $shortcut.name)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                     TextField("What it does", text: $shortcut.about, axis: .vertical)
                         .lineLimit(2...5)
                 }
-                Section {
+                SettingsGroup(title: "Test") {
                     TextField("Input (optional)", text: $testInput)
                     Button {
                         Task { await test() }
@@ -87,10 +85,9 @@ struct ShortcutEditor: View {
                     if let result {
                         Text(result).font(Theme.Typography.code).textSelection(.enabled)
                     }
-                } header: {
-                    Text("Test")
                 }
             }
+            .settingsPage()
             .navigationTitle(shortcut.name.isEmpty ? "Add a shortcut" : shortcut.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

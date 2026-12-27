@@ -16,13 +16,13 @@ struct ProjectHeader: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(project.instructions.isEmpty ? "Add instructions"
                      : project.instructions)
-                    .font(.callout)
+                    .font(Theme.Typography.secondary)
                     .foregroundStyle(project.instructions.isEmpty ? .secondary : .primary)
                     .lineLimit(3)
                     .multilineTextAlignment(.leading)
                 let n = projects.files(project).count
                 Label(n == 0 ? "No files" : "\(n) file\(n == 1 ? "" : "s")", systemImage: "doc.on.doc")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, 4)
@@ -49,14 +49,14 @@ struct ProjectEditorView: View {
         NavigationStack {
             Form {
                 if draft != nil {
-                    Section("Name") {
+                    SettingsGroup(title: "Name") {
                         TextField("Name", text: Binding(get: { draft!.name }, set: { draft!.name = $0 }))
                     }
-                    Section {
+                    SettingsGroup(title: "Instructions") {
                         TextEditor(text: Binding(get: { draft!.instructions }, set: { draft!.instructions = $0 }))
                             .frame(minHeight: 160)
-                    } header: { Text("Instructions") }
-                    Section {
+                    }
+                    SettingsGroup {
                         Button { pickingModel = true } label: {
                             LabeledContent("Model for new chats", value: draft!.model == nil ? "Default" : providers.label(draft!.model))
                         }
@@ -64,13 +64,13 @@ struct ProjectEditorView: View {
                             Button("Use the default model") { draft!.model = nil }
                         }
                     }
-                    Section {
+                    SettingsGroup(title: "Files") {
                         ForEach(files) { f in
                             HStack {
-                                Image(systemName: "doc").foregroundStyle(.secondary)
+                                Image(systemName: "doc").foregroundStyle(Theme.Palette.textSecondary)
                                 Text(f.path).lineLimit(1)
                                 Spacer()
-                                Text(Workspace.byteString(f.size)).font(.caption).foregroundStyle(.secondary)
+                                Text(Workspace.byteString(f.size)).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary)
                             }
                         }
                         .onDelete { idx in
@@ -81,12 +81,13 @@ struct ProjectEditorView: View {
                         NavigationLink { WorkspaceView(dir: projects.folder(draft!)) } label: {
                             Label("Open the folder", systemImage: "folder")
                         }
-                    } header: { Text("Files") }
-                    Section {
+                    }
+                    SettingsGroup {
                         Button("Delete project", role: .destructive) { confirmDelete = true }
                     }
                 }
             }
+            .settingsPage()
             .navigationTitle(draft?.name ?? "Project")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -82,7 +82,7 @@ struct SurvivalKitView: View {
 
     var body: some View {
         List {
-            Section {
+            SettingsGroup {
                 Picker("Size", selection: $tier) {
                     ForEach(KitItem.Tier.allCases) { Text($0.label).tag($0) }
                 }
@@ -97,12 +97,13 @@ struct SurvivalKitView: View {
                 .disabled(missing.isEmpty)
             }
             if downloader.book != nil {
-                Section("Downloading") { DownloadProgressRow(downloader: downloader) }
+                SettingsGroup(title: "Downloading") { DownloadProgressRow(downloader: downloader) }
             }
-            Section("In this kit") {
+            SettingsGroup(title: "In this kit") {
                 ForEach(shown) { item in row(item) }
             }
         }
+        .settingsPage()
         .navigationTitle("Survival kit")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: tier) { await load() }
@@ -111,17 +112,17 @@ struct SurvivalKitView: View {
     @ViewBuilder private func row(_ item: KitItem) -> some View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.label).font(.body.weight(.medium))
+                Text(item.label).font(Theme.Typography.body)
             }
             Spacer()
             if let b = books[item.id] {
                 if installed(b) {
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.Palette.fitGood)
                 } else if queued(b) {
-                    Text(downloader.book?.id == b.id ? "Downloading" : "Queued").font(.caption).foregroundStyle(.secondary)
+                    Text(downloader.book?.id == b.id ? "Downloading" : "Queued").font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary)
                 } else {
                     Button(KiwixDownloader.bytes(Int64(b.size))) { downloader.start(b) }
-                        .buttonStyle(.bordered).font(.caption)
+                        .buttonStyle(.pillQuiet)
                 }
             } else {
                 ProgressView()

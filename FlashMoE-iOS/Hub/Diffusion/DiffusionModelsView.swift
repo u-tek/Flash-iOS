@@ -22,7 +22,7 @@ struct DiffusionModelsView: View {
         NavigationStack {
             List {
                 if !installed.isEmpty {
-                    Section("On this phone") {
+                    SettingsGroup(title: "On this phone") {
                         ForEach(installed) { m in
                             ImageModelRow(model: m, problem: $problem, isChosen: m.id == current,
                                           onUse: { DiffusionCatalog.choose(m) }, onDelete: reload)
@@ -30,17 +30,18 @@ struct DiffusionModelsView: View {
                     }
                 }
                 if !packs.isEmpty {
-                    Section("Recommended") {
+                    SettingsGroup(title: "Recommended") {
                         ForEach(packs) { m in ImageModelRow(model: m, problem: $problem, onGet: { DiffusionCatalog.choose(m) }) }
                     }
                 }
                 // a Core ML model on its way, from the page below
                 ForEach(DiffusionCatalog.onTheWay(downloads)) { ImageModelRow(model: $0, problem: $problem) }
                 if let problem { ErrorNotice(text: problem) }
-                Section {
+                SettingsGroup {
                     NavigationLink("Stable Diffusion and Hugging Face") { CoreMLModelsPage() }
                 }
             }
+            .settingsPage()
             .navigationTitle("Image models")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
@@ -195,7 +196,7 @@ struct DownloadLine: View {
                 if d.status == .failed, let why = d.errorMessage {
                     Text(why).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.danger)
                 }
-                HStack {
+                HStack(spacing: Theme.Space.l) {
                     if d.status == .downloading {
                         Button("Pause") { downloads.pauseDownload() }
                     } else {
@@ -204,7 +205,9 @@ struct DownloadLine: View {
                             problem = downloads.error
                         }
                     }
-                    Spacer()
+                    Text(Bytes.progress(downloads.bytesDownloaded, of: downloads.totalBytes, perSecond: d.status == .downloading ? downloads.downloadSpeed : 0))
+                        .font(Theme.Typography.meta).monospacedDigit().foregroundStyle(Theme.Palette.textSecondary).lineLimit(1).minimumScaleFactor(0.8)
+                    Spacer(minLength: 0)
                     Button("Cancel", role: .destructive) { downloads.cancelDownload() }
                 }
                 .font(Theme.Typography.line)
@@ -229,10 +232,10 @@ private struct CoreMLModelsPage: View {
             ForEach(DiffusionCatalog.onTheWay(downloads).filter { w in !featured.contains { $0.id == w.id } }) {
                 ImageModelRow(model: $0, problem: $problem)
             }
-            Section {
+            SettingsGroup {
                 ForEach(featured) { m in ImageModelRow(model: m, problem: $problem, onGet: { DiffusionCatalog.choose(m) }) }
             }
-            Section("Hugging Face") {
+            SettingsGroup(title: "Hugging Face") {
                 HStack {
                     TextField("Search", text: $query)
                         .submitLabel(.search).onSubmit(search)
@@ -251,6 +254,7 @@ private struct CoreMLModelsPage: View {
             }
             if let problem { ErrorNotice(text: problem) }
         }
+        .settingsPage()
         .navigationTitle("Stable Diffusion")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $picked) { RepoDiffusionOptions(info: $0) { m in DiffusionCatalog.choose(m); picked = nil } }
@@ -292,7 +296,7 @@ private struct RepoDiffusionOptions: View {
                                     catch { self.error = error.localizedDescription }
                                 }
                             }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(.pillQuiet)
                         }
                     }
                 } else if error == nil {
@@ -300,6 +304,7 @@ private struct RepoDiffusionOptions: View {
                 }
                 if let error { ErrorNotice(text: error) }
             }
+            .settingsPage()
             .navigationTitle(info.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }

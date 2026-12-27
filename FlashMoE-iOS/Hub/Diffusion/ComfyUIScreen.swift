@@ -566,9 +566,12 @@ struct ComfyPacksView: View {
     var body: some View {
         NavigationStack {
             List {
-                ForEach(ComfyPacks.listed) { ImageModelRow(model: $0.model, problem: $problem) }
-                if let problem { ErrorNotice(text: problem) }
+                SettingsGroup {
+                    ForEach(ComfyPacks.listed) { ImageModelRow(model: $0.model, problem: $problem) }
+                    if let problem { ErrorNotice(text: problem) }
+                }
             }
+            .settingsPage()
             .navigationTitle("Models")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }

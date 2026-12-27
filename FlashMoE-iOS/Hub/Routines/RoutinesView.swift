@@ -70,12 +70,12 @@ struct RoutineEditor: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
+                SettingsGroup {
                     TextField("Name", text: $routine.name)
                     TextField("What should it do?", text: $routine.prompt, axis: .vertical)
                         .lineLimit(4...12)
                 }
-                Section {
+                SettingsGroup(title: "When") {
                     DatePicker(routine.repeatHours == nil ? "Time" : "Starting at", selection: $time, displayedComponents: .hourAndMinute)
                     Picker("Repeat", selection: $routine.repeatHours) {
                         Text("Once a day").tag(Int?.none)
@@ -85,8 +85,8 @@ struct RoutineEditor: View {
                     }
                     WeekdayPicker(days: $routine.weekdays)
                     Toggle("On", isOn: $routine.enabled)
-                } header: { Text("When") }
-                Section {
+                }
+                SettingsGroup(title: "How") {
                     Button { picking = true } label: {
                         LabeledContent("Model", value: routine.model?.model ?? "Default model")
                     }
@@ -95,7 +95,7 @@ struct RoutineEditor: View {
                     if routine.useTools {
                         Toggle("Allow actions without asking", isOn: Binding(get: { routine.autoApprove ?? false }, set: { routine.autoApprove = $0 }))
                     }
-                } header: { Text("How") }
+                }
                 Section {
                     Button {
                         Task { await runNow() }
@@ -117,13 +117,14 @@ struct RoutineEditor: View {
                     if let last = store.routine(routine.id)?.lastRun {
                         Text("Last ran \(last.formatted(.relative(presentation: .named))).")
                     }
-                }
+                }.groupRows()
                 if !isNew {
-                    Section {
+                    SettingsGroup {
                         Button("Delete routine", role: .destructive) { store.delete(routine.id); dismiss() }
                     }
                 }
             }
+            .settingsPage()
             .navigationTitle(isNew ? "New routine" : routine.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

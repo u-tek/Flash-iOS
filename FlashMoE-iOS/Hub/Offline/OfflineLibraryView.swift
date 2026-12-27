@@ -16,22 +16,20 @@ struct OfflineLibraryView: View {
     var body: some View {
         List {
             if downloader.book != nil {
-                Section("Downloading") { DownloadProgressRow(downloader: downloader) }
+                SettingsGroup(title: "Downloading") { DownloadProgressRow(downloader: downloader) }
             }
-            Section {
+            SettingsGroup(title: "On this phone") {
                 if library.books.isEmpty {
                     Text(library.scanning ? "Looking…" : "None yet")
-                        .font(Theme.Typography.secondary).foregroundStyle(.secondary)
+                        .font(Theme.Typography.secondary).foregroundStyle(Theme.Palette.textSecondary)
                 }
                 ForEach(library.books) { b in
                     BookRow(book: b, enabled: Binding(get: { library.isEnabled(b) }, set: { library.setEnabled(b, $0) }),
                             onOpen: { reading = ReaderTarget(url: URL(string: "zim://\(b.id)/")!) })
                 }
                 .onDelete { idx in for i in idx { library.delete(library.books[i]) } }
-            } header: {
-                Text("On this phone")
             }
-            Section {
+            SettingsGroup {
                 NavigationLink { SurvivalKitView() } label: {
                     Label("Survival kit", systemImage: "cross.case")
                 }
@@ -42,7 +40,7 @@ struct OfflineLibraryView: View {
                 if let importError { ErrorNotice(text: importError) }
             }
         }
-        .screenBackground()
+        .settingsPage()
         .navigationTitle("Offline library")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { library.refresh() }
@@ -76,8 +74,8 @@ private struct BookRow: View {
         HStack(alignment: .top, spacing: Theme.Space.m) {
             Button(action: onOpen) {
                 VStack(alignment: .leading, spacing: Theme.Space.xs) {
-                    Text(book.title).font(Theme.Typography.body).foregroundStyle(.primary)
-                    Text(details).font(Theme.Typography.meta).foregroundStyle(.secondary)
+                    Text(book.title).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text)
+                    Text(details).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -101,9 +99,9 @@ struct DownloadProgressRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.s) {
             Text(downloader.book?.title ?? "Download").font(Theme.Typography.body)
-            ProgressView(value: downloader.progress)
+            ProgressLine(value: downloader.progress)
             HStack {
-                Text(line).font(Theme.Typography.meta).foregroundStyle(.secondary)
+                Text(line).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary)
                 Spacer()
                 switch downloader.status {
                 case .downloading:
@@ -150,7 +148,7 @@ struct KiwixCatalogView: View {
 
     var body: some View {
         List {
-            Section {
+            SettingsGroup {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: Theme.Space.s) {
                         ForEach(KiwixCatalog.Category.allCases) { c in
@@ -162,22 +160,22 @@ struct KiwixCatalogView: View {
                 Toggle("All languages", isOn: $allLanguages)
             }
             if downloader.book != nil {
-                Section("Downloading") { DownloadProgressRow(downloader: downloader) }
+                SettingsGroup(title: "Downloading") { DownloadProgressRow(downloader: downloader) }
             }
-            if let error { Section { ErrorNotice(text: error) } }
-            Section {
+            if let error { SettingsGroup { ErrorNotice(text: error) } }
+            SettingsGroup {
                 if loading && books.isEmpty {
-                    HStack { ProgressView(); Text("Loading the Kiwix library…").foregroundStyle(.secondary) }
+                    HStack { ProgressView(); Text("Loading the Kiwix library…").foregroundStyle(Theme.Palette.textSecondary) }
                 }
                 ForEach(books) { b in
                     CatalogRow(book: b, state: state(b), onGet: { downloader.start(b) })
                 }
                 if !loading && books.isEmpty && error == nil {
-                    Text("Nothing found.").foregroundStyle(.secondary)
+                    Text("Nothing found.").foregroundStyle(Theme.Palette.textSecondary)
                 }
             }
         }
-        .screenBackground()
+        .settingsPage()
         .navigationTitle("Kiwix library")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, prompt: "Search")
@@ -226,16 +224,16 @@ private struct CatalogRow: View {
                     if book.articleCount > 0 { TagPill(text: "\(book.articleCount.formatted(.number.notation(.compactName))) articles") }
                 }
                 if !book.summary.isEmpty {
-                    Text(book.summary).font(Theme.Typography.meta).foregroundStyle(.secondary).lineLimit(2)
+                    Text(book.summary).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary).lineLimit(2)
                 }
-                if !book.date.isEmpty { Text(book.date).font(Theme.Typography.tiny).foregroundStyle(.secondary) }
+                if !book.date.isEmpty { Text(book.date).font(Theme.Typography.tiny).foregroundStyle(Theme.Palette.textSecondary) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             switch state {
             case .available:
-                Button("Get", action: onGet).buttonStyle(.bordered)
+                Button("Get", action: onGet).buttonStyle(.pillQuiet)
             case .downloading(let p):
-                ProgressView(value: p).frame(width: 44)
+                ProgressLine(value: p).frame(width: 44)
             case .installed:
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.Palette.fitGood)
             }

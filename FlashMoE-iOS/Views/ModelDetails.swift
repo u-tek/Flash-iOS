@@ -22,7 +22,7 @@ struct ModelDetails: View {
 
     var body: some View {
         List {
-            Section {
+            SettingsGroup {
                 fact("Good for", model.goodFor.joined(separator: ", "))
                 fact("Download", model.size)
                 fact("Memory", fit.ramBytes.map { String(format: "%.1f GB", Double($0) / 1_073_741_824) } ?? "Unknown")
@@ -34,13 +34,13 @@ struct ModelDetails: View {
             Section { download }
                 .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
             ForEach(tables) { results($0) }
-            Section {
+            SettingsGroup {
                 link("Model page", "https://huggingface.co/\(model.repo)")
                 NavigationLink { ModelRepoView(repo: model.repo, info: nil, onAdded: onAdded) } label: { Text("Other sizes") }
             }
             .font(Theme.Typography.line)
         }
-        .screenBackground()
+        .settingsPage()
         .navigationTitle(model.name)
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { if UIDemo.scene == "pick", let t = tables.first(where: { $0.lines.count > 2 && $0.tests.count > 1 }) { open = [key(t, 2)] } }
@@ -103,7 +103,7 @@ struct ModelDetails: View {
                 Text(t.line(model.repo)?.own == true ? "\(t.by), its maker" : t.by)
                 Text(t.tested.label + (t.thinking ? ", thinking on" : "")).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary)
             }
-        }
+        }.groupRows()
     }
 
     @ViewBuilder private func result(_ t: ScoreTable, _ i: Int, _ test: ScoreTable.Test, _ mine: Double) -> some View {

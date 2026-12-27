@@ -200,10 +200,10 @@ struct PictureLorasPage: View {
         let mine = loras.here(for: pack.id)
         List {
             if !mine.isEmpty {
-                Section("On this phone") { ForEach(mine) { row($0) } }
+                SettingsGroup(title: "On this phone") { ForEach(mine) { row($0) } }
             }
             if let problem { ErrorNotice(text: problem) }
-            Section("Hugging Face") {
+            SettingsGroup(title: "Hugging Face") {
                 HStack {
                     TextField("Search", text: $query)
                         .submitLabel(.search).onSubmit(search)
@@ -219,6 +219,7 @@ struct PictureLorasPage: View {
                 }
             }
         }
+        .settingsPage()
         .navigationTitle("LoRAs")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -284,6 +285,7 @@ private struct LoraFilesPage: View {
                 LoraListingRow(listing: listing, file: f, pack: pack, problem: $problem, title: ((f as NSString).lastPathComponent as NSString).deletingPathExtension)
             }
         }
+        .settingsPage()
         .navigationTitle(listing.name)
         .navigationBarTitleDisplayMode(.inline)
     }

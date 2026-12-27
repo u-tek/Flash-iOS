@@ -14,19 +14,19 @@ struct ImportChatsView: View {
 
     var body: some View {
         List {
-            Section {
+            SettingsGroup {
                 Button { picking = true } label: { Label("Choose the export file", systemImage: "square.and.arrow.down") }
                     .disabled(working)
-                if working { HStack { ProgressView(); Text("Importing…").foregroundStyle(.secondary) } }
+                if working { HStack { ProgressView(); Text("Importing…").foregroundStyle(Theme.Palette.textSecondary) } }
                 if let result { Label(result, systemImage: "checkmark.circle.fill").foregroundStyle(Theme.Palette.fitGood) }
                 if let error { ErrorNotice(text: error) }
             }
-            Section("Get an export file") {
+            SettingsGroup(title: "Get an export file") {
                 Link("ChatGPT", destination: URL(string: "https://chatgpt.com/#settings/DataControls")!)
                 Link("Claude", destination: URL(string: "https://claude.ai/settings/data-privacy-controls")!)
             }
         }
-        .screenBackground()
+        .settingsPage()
         .navigationTitle("Import chats")
         .navigationBarTitleDisplayMode(.inline)
         .fileImporter(isPresented: $picking, allowedContentTypes: [.zip, .json], allowsMultipleSelection: false) { r in

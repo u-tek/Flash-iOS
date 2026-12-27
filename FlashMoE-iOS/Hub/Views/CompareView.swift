@@ -131,17 +131,17 @@ struct CompareView: View {
 
     private var setup: some View {
         Form {
-            Section {
+            SettingsGroup {
                 TextField("Message", text: $prompt, axis: .vertical).lineLimit(3...10)
             }
-            Section("Models (up to 4)") {
+            SettingsGroup(title: "Models (up to 4)") {
                 ForEach(session.columns) { c in Text(c.label) }
                     .onDelete { session.columns.remove(atOffsets: $0) }
                 if session.columns.count < 4 {
                     Button { adding = true } label: { Label("Add a model", systemImage: "plus") }
                 }
             }
-            Section {
+            SettingsGroup {
                 Button {
                     run()
                 } label: {
@@ -150,6 +150,7 @@ struct CompareView: View {
                 .disabled(prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || session.columns.count < 2)
             }
         }
+        .settingsPage()
     }
 
     private var results: some View {
@@ -160,7 +161,7 @@ struct CompareView: View {
                         Button { withAnimation { page = c.id } } label: {
                             HStack(spacing: 4) {
                                 if c.running { ProgressView().controlSize(.mini) }
-                                else if c.error != nil { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red) }
+                                else if c.error != nil { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.Palette.danger) }
                                 Text(c.label).lineLimit(1)
                             }
                             .font(.caption.weight(.medium))
@@ -172,7 +173,7 @@ struct CompareView: View {
                 }
                 .padding(.horizontal).padding(.vertical, 8)
             }
-            Text(sentPrompt).font(.callout).foregroundStyle(.secondary).lineLimit(2)
+            Text(sentPrompt).font(Theme.Typography.secondary).foregroundStyle(Theme.Palette.textSecondary).lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal)
             ScrollView(.horizontal) {
                 LazyHStack(spacing: 0) {
@@ -186,7 +187,7 @@ struct CompareView: View {
                                     ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
                                 }
                                 if let e = c.error {
-                                    Label(e, systemImage: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(.red)
+                                    Label(e, systemImage: "exclamationmark.triangle.fill").font(Theme.Typography.secondary).foregroundStyle(Theme.Palette.danger)
                                 }
                                 if !c.running, c.reply != nil, c.error == nil {
                                     Button { continueWith(c) } label: {

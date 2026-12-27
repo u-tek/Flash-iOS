@@ -14,16 +14,16 @@ struct PCAgentsView: View {
     var body: some View {
         List {
             if SSHHosts.all.isEmpty {
-                Section {
+                SettingsGroup {
                     NavigationLink { SSHHostEditor(host: nil) } label: { Label("Add a computer", systemImage: "desktopcomputer") }
                 }
             } else {
-                Section {
+                SettingsGroup {
                     Button("New task", systemImage: "plus.circle.fill") { showNew = true }
                 }
             }
             if !store.jobs.isEmpty {
-                Section("Tasks") {
+                SettingsGroup(title: "Tasks") {
                     ForEach(store.jobs.reversed()) { job in
                         NavigationLink { PCJobView(jobId: job.id) } label: { PCJobRow(job: job) }
                     }
@@ -33,16 +33,16 @@ struct PCAgentsView: View {
                     }
                 }
             }
-            Section {
+            SettingsGroup(title: "Installing an agent") {
                 ForEach(PCAgentKind.allCases) { a in
                     VStack(alignment: .leading, spacing: Theme.Space.xxs) {
                         Text(a.name)
-                        Text(a.install).font(Theme.Typography.code).foregroundStyle(.secondary).textSelection(.enabled)
+                        Text(a.install).font(Theme.Typography.code).foregroundStyle(Theme.Palette.textSecondary).textSelection(.enabled)
                     }
                 }
-            } header: { Text("Installing an agent") }
+            }
         }
-        .screenBackground()
+        .settingsPage()
         .navigationTitle("Coding agents")
         .sheet(isPresented: $showNew) { NewPCJobView() }
     }
@@ -56,7 +56,7 @@ private struct PCJobRow: View {
             HStack(spacing: Theme.Space.s) {
                 PCJobStatusLabel(job: job)
                 Text("\(job.agent.name) · \(job.hostName) · \(job.started.formatted(.relative(presentation: .named)))")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.Palette.textSecondary)
             }
             .font(Theme.Typography.meta)
         }
@@ -71,7 +71,7 @@ private struct PCJobStatusLabel: View {
         } else if job.exitCode == 0 {
             Label("Done", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.Palette.fitGood)
         } else if job.exitCode == 130 {
-            Label("Stopped", systemImage: "stop.circle").foregroundStyle(.secondary)
+            Label("Stopped", systemImage: "stop.circle").foregroundStyle(Theme.Palette.textSecondary)
         } else {
             Label("Failed (\(job.exitCode ?? -1))", systemImage: "exclamationmark.circle.fill").foregroundStyle(Theme.Palette.danger)
         }
@@ -95,7 +95,7 @@ struct PCJobView: View {
                         Text(job.task).font(Theme.Typography.secondary).textSelection(.enabled)
                             .card(Theme.Palette.surfaceSubtle, radius: Theme.Radius.card)
                         Text("\(job.agent.name) on \(job.hostName) in \(job.folder)\(job.fullAccess ? " · full access" : "")")
-                            .font(Theme.Typography.meta).foregroundStyle(.secondary)
+                            .font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary)
                     }
                     if let error { ErrorNotice(text: error) }
                     Text(job?.output.isEmpty == false ? job!.output : (job?.running == true ? "Waiting for output…" : "(no output)"))
@@ -155,7 +155,7 @@ private struct NewPCJobView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
+                SettingsGroup {
                     Picker("Computer", selection: $hostId) {
                         ForEach(hosts) { Text($0.name).tag(Optional($0.id)) }
                     }
@@ -165,14 +165,15 @@ private struct NewPCJobView: View {
                     TextField("Folder (e.g. ~/code/app)", text: $folder)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                 }
-                Section("Task") {
+                SettingsGroup(title: "Task") {
                     TextField("What should it do?", text: $task, axis: .vertical).lineLimit(4...12)
                 }
-                Section {
+                SettingsGroup {
                     Toggle("Full access", isOn: $fullAccess)
                 }
-                if let error { Section { ErrorNotice(text: error) } }
+                if let error { SettingsGroup { ErrorNotice(text: error) } }
             }
+            .settingsPage()
             .navigationTitle("New task")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -1,8 +1,6 @@
 /*
- * ModelDownloadRow.swift — Download progress UI for catalog entries
- *
- * Shows different states: available for download, downloading with progress,
- * paused, failed with retry, or completed.
+ * ModelDownloadRow.swift — a model that can be downloaded: its name, its size, and where the
+ * download is. The button, the bar and Pause / Cancel are the same as for picture models.
  */
 
 import SwiftUI
@@ -13,244 +11,53 @@ struct ModelDownloadRow: View {
     let isDownloaded: Bool
     /// From a quick Hugging Face check when the list opens; .unknown until it answers.
     var availability: HuggingFace.RepoStatus = .unknown
-
-    private var isActiveDownload: Bool {
-        downloadManager.activeDownload?.catalogId == entry.id
-    }
-
-    private var downloadStatus: DownloadStatus? {
-        guard isActiveDownload else { return nil }
-        return downloadManager.activeDownload?.status
-    }
+    @State private var problem: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            // Header row
-            HStack {
-                Text(entry.displayName).font(.headline)
-
-                Spacer()
-
-                QuantBadge(text: entry.quantization)
-            }
-
-            // Status-specific content
-            if isDownloaded {
-                downloadedView
-            } else if let status = downloadStatus {
-                switch status {
-                case .downloading:
-                    downloadingView
-                case .paused:
-                    pausedView
-                case .failed:
-                    failedView
-                case .complete:
-                    downloadedView
+        VStack(alignment: .leading, spacing: Theme.Space.s) {
+            HStack(spacing: Theme.Space.m) {
+                VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+                    Text(entry.displayName).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text).lineLimit(2)
+                    Text("\(Bytes.text(entry.totalSizeBytes)), \(entry.quantization)")
+                        .font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary).lineLimit(1)
+                    if let note { Text(note).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.fitWarn) }
                 }
-            } else if downloadManager.isQueued(entry.id) {
-                HStack {
-                    Label("Queued", systemImage: "clock")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Remove") { downloadManager.unqueue(entry.id) }.font(.caption).buttonStyle(.borderless)
+                Spacer(minLength: 0)
+                DownloadBadge(id: entry.id, name: entry.displayName, isHere: isDownloaded, problem: $problem) {
+                    await start()
                 }
-            } else {
-                availableView
-            }
-        }
-        .padding(.vertical, 4)
-    }
-
-    // MARK: - State Views
-
-    private var availableView: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if let note = availabilityNote {
-                Label(note, systemImage: availability == .missing ? "clock" : "key")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-            }
-            HStack {
-                Label(formatSize(entry.totalSizeBytes), systemImage: "internaldrive")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                Spacer()
-
-                Button {
-                    downloadManager.startDownload(entry: entry)
-                } label: {
-                    Label(availability == .missing ? "Not available" : "Download",
-                          systemImage: availability == .missing ? "nosign" : "arrow.down.circle.fill")
-                        .font(.subheadline.weight(.medium))
-                }
-                .buttonStyle(.prominent)
                 .disabled(availability == .missing)
             }
+            DownloadLine(id: entry.id, problem: $problem)
+            if let problem { ErrorNotice(text: problem) }
+        }
+        .contextMenu {
+            if isDownloaded {
+                Button("Delete", systemImage: "trash", role: .destructive) { downloadManager.deleteModel(catalogId: entry.id) }
+            }
         }
     }
 
-    private var availabilityNote: String? {
+    @MainActor private func start() async { downloadManager.startDownload(entry: entry) }
+
+    private var note: String? {
+        guard !isDownloaded else { return nil }
         switch availability {
-        case .missing: return "Not uploaded to \(entry.sourceName) yet."
+        case .missing: return "Not uploaded to \(entry.sourceName) yet"
         case .needsAccess: return "Needs a Hugging Face token"
         default: return nil
         }
     }
-
-    private var downloadingView: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ProgressView(value: downloadManager.overallProgress)
-                .tint(Theme.Palette.text)
-
-            HStack {
-                // Progress text
-                Text("\(formatSize(downloadManager.bytesDownloaded)) / \(formatSize(downloadManager.totalBytes))")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                if downloadManager.downloadSpeed > 0 {
-                    Text("(\(formatSpeed(downloadManager.downloadSpeed)))")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer()
-
-                // Current file
-                if let currentFile = downloadManager.activeDownload?.currentFile {
-                    Text(shortFilename(currentFile))
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                }
-
-                // Pause button
-                Button {
-                    downloadManager.pauseDownload()
-                } label: {
-                    Image(systemName: "pause.circle.fill")
-                        .foregroundStyle(.orange)
-                }
-
-                // Cancel button
-                Button {
-                    downloadManager.cancelDownload()
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.red)
-                }
-            }
-        }
-    }
-
-    private var pausedView: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ProgressView(value: downloadManager.overallProgress)
-                .tint(.orange)
-
-            HStack {
-                Text("Paused — \(formatSize(downloadManager.bytesDownloaded)) / \(formatSize(downloadManager.totalBytes))")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-
-                Spacer()
-
-                Button {
-                    downloadManager.resumeDownload()
-                } label: {
-                    Label("Resume", systemImage: "play.circle.fill")
-                        .font(.subheadline.weight(.medium))
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(.orange)
-
-                Button {
-                    downloadManager.cancelDownload()
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.red)
-                }
-            }
-        }
-    }
-
-    private var failedMessage: String? {
-        if availability == .missing {
-            return "Not uploaded to \(entry.sourceName) yet."
-        }
-        if let m = downloadManager.activeDownload?.errorMessage { return m }
-        return downloadManager.error
-    }
-
-    private var failedView: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if let error = failedMessage {
-                Label(error, systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption)
-                    .foregroundStyle(.red)
-            }
-
-            HStack {
-                Text("\(formatSize(downloadManager.bytesDownloaded)) downloaded")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                Spacer()
-
-                Button {
-                    downloadManager.resumeDownload()
-                } label: {
-                    Label("Retry", systemImage: "arrow.clockwise.circle.fill")
-                        .font(.subheadline.weight(.medium))
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(.red)
-
-                Button {
-                    downloadManager.cancelDownload()
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.secondary)
-                }
-            }
-        }
-    }
-
-    private var downloadedView: some View {
-        HStack {
-            Label("Downloaded", systemImage: "checkmark.circle.fill")
-                .font(.caption)
-                .foregroundStyle(.green)
-
-            Spacer()
-
-            Button(role: .destructive) {
-                downloadManager.deleteModel(catalogId: entry.id)
-            } label: {
-                Image(systemName: "trash")
-                    .font(.caption)
-            }
-        }
-    }
-
-    // MARK: - Formatting
-
-    private func formatSize(_ bytes: UInt64) -> String {
-        let gb = Double(bytes) / (1024.0 * 1024.0 * 1024.0)
-        if gb >= 1 { return String(format: "%.1f GB", gb) }
-        let mb = Double(bytes) / (1024.0 * 1024.0)
-        return String(format: "%.0f MB", mb)
-    }
-
-    private func formatSpeed(_ bytesPerSec: Double) -> String {
-        let mbps = bytesPerSec / (1024 * 1024)
-        return String(format: "%.1f MB/s", mbps)
-    }
-
-    private func shortFilename(_ filename: String) -> String {
-        (filename as NSString).lastPathComponent
-    }
 }
 
-// QuantBadge is defined in ModelListView.swift
+/// Sizes and speeds in words.
+enum Bytes {
+    static func text(_ n: UInt64) -> String { ByteCountFormatter.string(fromByteCount: Int64(clamping: n), countStyle: .file) }
+
+    /// "1.2 of 3.4 GB, 45 MB/s"
+    static func progress(_ got: UInt64, of all: UInt64, perSecond: Double) -> String {
+        guard all > 0 else { return text(got) }
+        let speed = perSecond > 0 ? ", \(text(UInt64(perSecond)))/s" : ""
+        return "\(text(got)) of \(text(all))\(speed)"
+    }
+}

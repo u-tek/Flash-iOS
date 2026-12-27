@@ -81,12 +81,12 @@ struct FindModelsView: View {
 
     var body: some View {
         List {
-            Section {
+            SettingsGroup {
                 NavigationLink { ModelBrowserView(onAdded: added) } label: { Label("Search Hugging Face", systemImage: "magnifyingglass") }
             }
-            if let problem = downloads.error, downloads.activeDownload == nil { Section { ErrorNotice(text: problem) } }
+            if let problem = downloads.error, downloads.activeDownload == nil { SettingsGroup { ErrorNotice(text: problem) } }
             RecommendedModels(onAdded: added)
-            Section("More") {
+            SettingsGroup(title: "More") {
                 ForEach(catalog.filter(listed)) { entry in
                     let isComing = downloads.activeDownload?.catalogId == entry.id && downloads.activeDownload?.status != .complete
                     ModelDownloadRow(entry: entry, downloadManager: downloads, isDownloaded: !isComing && downloads.isModelDownloaded(entry.id),
@@ -97,7 +97,7 @@ struct FindModelsView: View {
                 }
             }
         }
-        .screenBackground()
+        .settingsPage()
         .navigationTitle("Find a model")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear(perform: added)
@@ -120,16 +120,6 @@ struct FindModelsView: View {
             for entry in entries { group.addTask { (entry.id, await HuggingFace.availability(of: entry)) } }
             for await (id, status) in group { repoStatus[id] = status }
         }
-    }
-}
-
-struct QuantBadge: View {
-    let text: String
-
-    var body: some View {
-        Text(text).quietLabel()
-            .padding(.horizontal, Theme.Space.s + 2).frame(height: 22)
-            .background(Theme.Palette.surface, in: Capsule())
     }
 }
 

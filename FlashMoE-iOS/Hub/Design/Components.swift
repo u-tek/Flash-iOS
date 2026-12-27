@@ -929,7 +929,7 @@ struct SettingsGroup<Content: View>: View {
 
     var body: some View {
         Section {
-            content.listRowBackground(Theme.Palette.card).listRowSeparatorTint(Theme.Palette.hairline)
+            content.groupRows()
         } header: {
             if let title {
                 Text(title).font(Theme.Typography.heading).foregroundStyle(Theme.Palette.text).textCase(nil)
@@ -962,11 +962,20 @@ struct SettingsLabel: View {
 }
 
 extension View {
-    /// A page of SettingsGroups: taller rows and one gap between groups.
+    /// A page of SettingsGroups: taller rows, one gap between groups, the app's own switches.
     func settingsPage() -> some View {
-        self.environment(\.defaultMinListRowHeight, 52)
+        self.environment(\.defaultMinListRowHeight, RowSpace.height)
             .listSectionSpacing(Theme.Space.xl)
+            .toggleStyle(InkSwitch())
+            .font(Theme.Typography.body)
+            .scrollDismissesKeyboard(.interactively)
+            .softTop()
             .screenBackground()
+    }
+
+    /// The card colour and thin lines of a group, for a Section with a header or footer of its own.
+    func groupRows() -> some View {
+        self.listRowBackground(Theme.Palette.card).listRowSeparatorTint(Theme.Palette.hairline)
     }
 }
 

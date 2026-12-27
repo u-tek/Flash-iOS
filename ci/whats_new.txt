@@ -32,3 +32,7 @@ Files, browser, Tonight, voice
 Duo unfolded
 • Slide along the rail to see each name, let go to go there
 • Drag the edge of the list to resize it, or far left to put it away
+
+Everywhere else
+• Accounts, computers, routines, offline library, survival kit, projects, shortcuts and model pages now look like the rest of the app
+• Downloads show how much is in and how fast, with Pause and Cancel, the same on every page
