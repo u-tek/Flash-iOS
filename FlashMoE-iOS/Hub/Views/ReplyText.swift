@@ -102,7 +102,7 @@ struct ReplyText: View {
                 }
             }
             if !rest.text.isEmpty {
-                MarkdownView(text: rest.text, streaming: streaming && short == nil, desk: doubted, onPreview: onPreview).equatable()
+                MarkdownView(text: rest.text, streaming: streaming && short == nil, desk: doubted, reply: id, onPreview: onPreview).equatable()
             }
             if short != nil {
                 MoreButton { withAnimation(Theme.Motion.page) { expanded = true } }

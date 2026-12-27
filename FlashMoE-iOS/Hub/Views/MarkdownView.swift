@@ -12,6 +12,8 @@ struct MarkdownView: View, Equatable {
     var streaming = false
     /// what's known about the words the model wasn't sure of (links to "doubt:0" in the text)
     var desk: DoubtDesk? = nil
+    /// the reply it is, when its place is kept while it's read
+    var reply: UUID? = nil
     var onPreview: ((String, String) -> Void)? = nil   // (language, code)
 
     @State private var reader = Markdown.Reader()
@@ -32,6 +34,7 @@ struct MarkdownView: View, Equatable {
                     }
                 }
                 .equatable()
+                .modifier(NotesPlace(reply: reply, block: i))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

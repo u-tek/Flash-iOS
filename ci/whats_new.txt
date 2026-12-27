@@ -5,4 +5,8 @@ Outside the app
 • New widgets: Next (chats that want something), Journal (days written, never what's in it), Companion (their last photo). The ask widget has a camera button
 • A widget or notification for a companion opens their chat
 
+Folding and unfolding
+• The paragraph you're reading stays at the top. A long reply you're in the middle of isn't cut short when you fold
+• The cursor stays in the box, and what you typed goes along
+
 Not tried on a phone yet: all of the above

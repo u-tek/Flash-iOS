@@ -6,6 +6,7 @@
  * what you're reading. A chat you open starts at its last question. With a few questions,
  * marks at the screen's edge jump between them. Pinching shortens the replies and opens them
  * again; on the Duo's cover they start short. Pulling past the end starts a new chat.
+ * Opening or closing the Duo keeps the paragraph you're reading at the top.
  */
 
 import SwiftUI
@@ -35,6 +36,7 @@ struct TurnsScroll<Turn: Identifiable, Row: View>: View {
     /// how far past the end it's pulled, 0 to 1
     @State private var pull: CGFloat = 0
     @State private var isHeld = false
+    @State private var place = ReadingPlace()
 
     /// this far past the end
     private static var far: CGFloat { 96 }
@@ -70,10 +72,13 @@ struct TurnsScroll<Turn: Identifiable, Row: View>: View {
             .onScrollTargetVisibilityChange(idType: Turn.ID.self, threshold: 0.01) { visible = Set($0) }
             .onChange(of: current) { _, id in if let id { onCurrent(id) } }
             .environment(\.briefReplies, brief ?? cover)
+            .environment(\.readingPlace, place)
             .simultaneousGesture(MagnifyGesture().onEnded { g in
                 if g.magnification > 1.15 { brief = false } else if g.magnification < 0.87 { brief = true }
             })
-            .onChange(of: cover) { brief = nil }   // folded or unfolded: that screen's own way
+            // folded or unfolded: that screen's own way, but what's being read isn't cut short
+            .onChange(of: cover) { _, c in brief = c && (place.kept?.block ?? 0) > 0 ? false : nil }
+            .onChange(of: sizeClass) { goBack(proxy, turn: current) }
             .overlay(alignment: .trailing) {
                 if turns.count > 2 {
                     QuestionTicks(items: turns.map { ($0.id, question($0)) }, current: current, cover: cover) { proxy.scrollTo($0, anchor: .top) }
@@ -128,6 +133,20 @@ struct TurnsScroll<Turn: Identifiable, Row: View>: View {
             }
         }
         .roomForAskBox()
+    }
+
+    /// To what was at the top before the screen changed, and again once everything has its new height.
+    private func goBack(_ proxy: ScrollViewProxy, turn: Turn.ID?) {
+        let was = place.kept
+        Task {
+            try? await Task.sleep(for: .milliseconds(80))
+            let spot = place.kept ?? was
+            for _ in 0..<2 {
+                guard !isHeld else { return }
+                if let spot { proxy.scrollTo(spot, anchor: .top) } else if let turn { proxy.scrollTo(turn, anchor: .top) }
+                try? await Task.sleep(for: .milliseconds(320))
+            }
+        }
     }
 }
 

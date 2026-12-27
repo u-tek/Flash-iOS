@@ -995,13 +995,12 @@ struct PageColumns<A: View, B: View>: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
-        if sizeClass == .regular {
-            HStack(alignment: .top, spacing: Theme.Space.xxxl + Theme.Space.m) {
-                VStack(alignment: .leading, spacing: Theme.Space.xxl) { first }.frame(maxWidth: .infinity, alignment: .topLeading)
-                VStack(alignment: .leading, spacing: Theme.Space.xxl) { second }.frame(maxWidth: .infinity, alignment: .topLeading)
-            }
-        } else {
-            VStack(alignment: .leading, spacing: Theme.Space.xxl) { first; second }
+        // the same views either way: what's open or half typed in them stays when the Duo folds
+        let layout = sizeClass == .regular ? AnyLayout(HStackLayout(alignment: .top, spacing: Theme.Space.xxxl + Theme.Space.m))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Space.xxl))
+        layout {
+            VStack(alignment: .leading, spacing: Theme.Space.xxl) { first }.frame(maxWidth: .infinity, alignment: .topLeading)
+            VStack(alignment: .leading, spacing: Theme.Space.xxl) { second }.frame(maxWidth: .infinity, alignment: .topLeading)
         }
     }
 }

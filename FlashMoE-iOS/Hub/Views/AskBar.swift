@@ -119,7 +119,10 @@ struct AskBar: View {
         .allowsHitTesting(shown || writes != nil)
         .accessibilityHidden(!shown && writes == nil)
         .animation(Theme.Motion.page, value: shown)
-        .onChange(of: typing) { _, on in if on, ask.text.isEmpty { ask.onCursor() } }
+        .onChange(of: typing) { _, on in
+            stage.isTyping = on
+            if on, ask.text.isEmpty { ask.onCursor() }
+        }
         .animation(Theme.Motion.page, value: ask.column)
         .animation(Theme.Motion.pane, value: stage.menuOpen)
         .animation(Theme.Motion.pane, value: stage.toast)

@@ -91,7 +91,8 @@ struct SourceColumnHost: View {
 
     /// Unfolded, a site moves beside its chat; folded, it gets the whole screen. What's typed goes along.
     private func fold(_ wide: Bool) {
-        let path = router.path
+        let path = router.path, typing = stage.isTyping
+        defer { if typing, router.path != path { Task { try? await Task.sleep(for: .milliseconds(120)); stage.putCursorIn() } } }
         if wide, case .site(let id)? = path.last, let s = SiteShelf.shared.site(id), path.dropLast().last == .chat(s.chat) {
             let was = stage.model(for: .site(id)), chat = stage.model(for: .chat(s.chat)), part = was.look?.part
             if chat.isEmpty { chat.text = was.text; chat.attachments = was.attachments }
