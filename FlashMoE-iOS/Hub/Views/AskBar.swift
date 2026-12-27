@@ -32,7 +32,6 @@ struct AskBar: View {
     @State private var pours = 0
     @State private var stopped = false
     @State private var lastPage: AppPage?
-    @Namespace private var space
     @FocusState private var typing: Bool
     private let dictation = Dictation.shared
 
@@ -185,6 +184,7 @@ private struct AskBox: View {
     /// told when the reply is stopped by hand (no bloom, no "done" tap)
     let onStop: () -> Void
     @State private var stage = AskStage.shared
+    @Namespace private var space
     @Environment(AppRouter.self) private var router
     private let dictation = Dictation.shared
     /// the cursor was in the box when dictation started: it goes back there
