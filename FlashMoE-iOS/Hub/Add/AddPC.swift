@@ -18,6 +18,8 @@ struct AddPC: View {
     @State private var paired: PCLink.PC?
     @State private var wrong: String?
     @State private var isPairing = false
+    /// The code that didn't work: it's tried again once it has been out of sight, or a while later.
+    @State private var refused: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.l) {
@@ -65,7 +67,7 @@ struct AddPC: View {
     }
 
     private var camera: some View {
-        CodeCamera { said, at in take(said, at: at) }
+        CodeCamera(seen: { said, at in take(said, at: at) }, lost: { refused = nil })
             .frame(height: 270)
             .overlay {
                 GeometryReader { g in
@@ -81,7 +83,7 @@ struct AddPC: View {
     }
 
     private func take(_ said: String, at place: CGRect?) {
-        guard !isPairing, paired == nil else { return }
+        guard !isPairing, paired == nil, place == nil || said != refused else { return }
         guard let a = PCAddress(link: said) else {
             // the camera sees all kinds of codes; only a pasted one is worth a word
             if place == nil { withAnimation(Theme.Motion.page) { wrong = "That isn't a pairing link from the PC app." } }
@@ -98,6 +100,9 @@ struct AddPC: View {
             isPairing = false
             if let p = link.problem {
                 withAnimation(Theme.Motion.page) { wrong = p; code = nil }
+                refused = said
+                try? await Task.sleep(for: .seconds(6))
+                if refused == said { refused = nil }
             } else if let pc = link.pc {
                 Feel.done()
                 withAnimation(Theme.Motion.page) { paired = pc }
@@ -125,6 +130,8 @@ private struct Corners: Shape {
 /// The camera, looking for a QR code. `seen`: what it says and where it is.
 private struct CodeCamera: UIViewControllerRepresentable {
     let seen: (String, CGRect) -> Void
+    /// no code in sight any more
+    let lost: () -> Void
 
     func makeUIViewController(context: Context) -> DataScannerViewController {
         let v = DataScannerViewController(recognizedDataTypes: [.barcode(symbologies: [.qr])], qualityLevel: .balanced, recognizesMultipleItems: false,
@@ -140,17 +147,21 @@ private struct CodeCamera: UIViewControllerRepresentable {
 
     func updateUIViewController(_ v: DataScannerViewController, context: Context) {
         context.coordinator.seen = seen
+        context.coordinator.lost = lost
     }
 
     static func dismantleUIViewController(_ v: DataScannerViewController, coordinator: Eye) { v.stopScanning() }
-    func makeCoordinator() -> Eye { Eye(seen) }
+    func makeCoordinator() -> Eye { Eye(seen, lost) }
 
     @MainActor final class Eye: NSObject, DataScannerViewControllerDelegate {
         var seen: (String, CGRect) -> Void
-        init(_ seen: @escaping (String, CGRect) -> Void) { self.seen = seen }
+        var lost: () -> Void
+        init(_ seen: @escaping (String, CGRect) -> Void, _ lost: @escaping () -> Void) { self.seen = seen; self.lost = lost }
 
         func dataScanner(_ scanner: DataScannerViewController, didAdd items: [RecognizedItem], allItems: [RecognizedItem]) { look(items) }
         func dataScanner(_ scanner: DataScannerViewController, didUpdate items: [RecognizedItem], allItems: [RecognizedItem]) { look(items) }
+
+        func dataScanner(_ scanner: DataScannerViewController, didRemove items: [RecognizedItem], allItems: [RecognizedItem]) { if allItems.isEmpty { lost() } }
 
         private func look(_ items: [RecognizedItem]) {
             for case .barcode(let b) in items {

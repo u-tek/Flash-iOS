@@ -235,9 +235,10 @@ struct ConnectionsPage: View {
 
 struct AboutYouPage: View {
     @Environment(AppRouter.self) private var router
-    @State private var facts = MemoryStore.items
+    @State private var memory = MemoryStore.shared
+    @State private var showsAll = false
     @State private var kinds = PrivacyShieldSettings.kinds
-    @State private var forgotten: (fact: String, at: Int)?
+    @State private var forgotten: (fact: String, before: Memories)?
     @State private var showsPhotos = false
     @State private var reveals = false
     @State private var photos = PhotoIndexer.shared
@@ -247,9 +248,9 @@ struct AboutYouPage: View {
         SettingsPage(title: "About you") {
             RowGroup {
                 SwitchRow(id: "memory")
-                ForEach(facts, id: \.self) { f in
+                ForEach(showsAll ? facts : Array(facts.prefix(6))) { f in
                     HStack(spacing: Theme.Space.m) {
-                        Text(f).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text).frame(maxWidth: .infinity, alignment: .leading)
+                        Text(f.text).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text).frame(maxWidth: .infinity, alignment: .leading)
                         Button { forget(f) } label: {
                             Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.Palette.textTertiary)
                                 .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton).contentShape(Rectangle())
@@ -259,6 +260,7 @@ struct AboutYouPage: View {
                     }
                     .padding(.leading, RowSpace.side).padding(.trailing, Theme.Space.xs).padding(.vertical, Theme.Space.xs)
                 }
+                if !showsAll, facts.count > 6 { ActRow(title: "Show all \(facts.count)") { withAnimation(Theme.Motion.pane) { showsAll = true } } }
                 if let f = forgotten { ActRow(title: "Bring back “\(f.fact)”", symbol: "arrow.uturn.backward") { bringBack() } }
             }
             RowGroup {
@@ -286,20 +288,19 @@ struct AboutYouPage: View {
                 }
             }
         }
-        .onAppear { facts = MemoryStore.items }
         .task { await photos.refreshCounts() }
         .sheet(isPresented: $showsPhotos) { SettingsSheet { PhotoSearchView() } }
     }
 
-    private func forget(_ f: String) {
-        guard let i = facts.firstIndex(of: f) else { return }
-        withAnimation(Theme.Motion.pane) { facts.remove(at: i); forgotten = (f, i) }
-        MemoryStore.items = facts
+    private var facts: [Remembered] { memory.memories.all }
+
+    private func forget(_ f: Remembered) {
+        let before = memory.memories
+        withAnimation(Theme.Motion.pane) { memory.change { $0.remove(f.id) }; forgotten = (f.text, before) }
     }
 
     private func bringBack() {
         guard let f = forgotten else { return }
-        withAnimation(Theme.Motion.pane) { facts.insert(f.fact, at: min(f.at, facts.count)); forgotten = nil }
-        MemoryStore.items = facts
+        withAnimation(Theme.Motion.pane) { memory.change { $0 = f.before }; forgotten = nil }
     }
 }

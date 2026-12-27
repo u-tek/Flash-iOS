@@ -105,7 +105,7 @@ public enum Prompts {
             long: "What's on their Home Screen from this app is changed with the widget tool.",
             short: nil),
         Use(needs: ["remember"],
-            long: "When the user asks you to remember something: remember.",
+            long: "When the user asks you to remember something: remember; to forget it: forget.",
             short: nil),
     ]
 }

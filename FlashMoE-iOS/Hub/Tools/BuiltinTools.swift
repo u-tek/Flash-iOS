@@ -112,5 +112,7 @@ enum BuiltinTools {
                           status: { "Translating to \($0["to"]?.stringValue ?? "your language")…" })
         registry.register(RememberTool(), title: "Memory", detail: "Remember things you tell it to", symbol: "brain.head.profile",
                           status: { _ in "Saving to memory…" })
+        registry.register(ForgetTool(), title: "Memory: forget", detail: "Forget things you tell it to", symbol: "brain.head.profile",
+                          status: { _ in "Forgetting…" })
     }
 }

@@ -89,7 +89,11 @@ final class ConsoleDesk {
     // MARK: running one
 
     func run(_ id: UUID) {
-        guard let known = host, let b = blocks.first(where: { $0.id == id }), !b.command.isEmpty, work[id] == nil || b.state != .running else { return }
+        guard let b = blocks.first(where: { $0.id == id }), !b.command.isEmpty, work[id] == nil || b.state != .running else { return }
+        guard let known = host else {
+            withAnimation(Theme.Motion.quick) { change(id) { $0.output = "This computer was removed from Settings."; $0.state = .failed } }
+            return
+        }
         withAnimation(Theme.Motion.quick) { change(id) { $0.state = .running; $0.output = "" } }
         work[id] = Task {
             do {
@@ -232,11 +236,11 @@ private struct ConsoleBlock: View {
             if block.state == .thinking {
                 ProgressView().frame(height: 24)
             } else if !block.command.isEmpty {
-                Text("$ \(block.command)").font(Theme.Typography.code.weight(.bold)).foregroundStyle(Theme.Palette.text).textSelection(.enabled)
+                Text(verbatim: "$ \(block.command)").font(Theme.Typography.code.weight(.bold)).foregroundStyle(Theme.Palette.text).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if !block.output.isEmpty {
-                Text(block.output).font(Theme.Typography.code).foregroundStyle(block.state == .failed ? Theme.Palette.danger : Theme.Palette.textSecondary)
+                Text(verbatim: block.output).font(Theme.Typography.code).foregroundStyle(block.state == .failed ? Theme.Palette.danger : Theme.Palette.textSecondary)
                     .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                     .transition(.opacity)
             }

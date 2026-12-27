@@ -144,6 +144,8 @@ private struct ComputerLogin: View {
     @State private var shakes = 0
     @State private var up: SSHHost?
     @State private var runs: [ComputerFinds.Thing] = []
+    /// Where its password is kept, until it's added: closing the sheet before that takes it out again.
+    @State private var unsaved: String?
     @FocusState private var focus: Int?
 
     init(name: String, host: String, port: Int, user: String, done: @escaping (Added) -> Void) {
@@ -184,6 +186,7 @@ private struct ComputerLogin: View {
             }
         }
         .animation(Theme.Motion.page, value: withKey)
+        .onDisappear { if let unsaved { Keychain.set(nil, for: unsaved) } }
     }
 
     private func connect() {
@@ -192,7 +195,7 @@ private struct ComputerLogin: View {
         focus = nil
         isConnecting = true
         let new = SSHHost(name: name.isEmpty ? host : name, host: host, port: port, user: who, useKey: withKey)
-        if !withKey { Keychain.set(password, for: new.passwordAccount) }
+        if !withKey { Keychain.set(password, for: new.passwordAccount); unsaved = new.passwordAccount }
         withAnimation(Theme.Motion.quick) { wrong = nil }
         Task {
             defer { isConnecting = false }
@@ -205,6 +208,7 @@ private struct ComputerLogin: View {
                 withAnimation(Theme.Motion.page) { runs = found; up = h }
             } catch {
                 Keychain.set(nil, for: new.passwordAccount)
+                unsaved = nil
                 shakes += 1
                 withAnimation(Theme.Motion.page) { wrong = error.localizedDescription }
             }
@@ -212,6 +216,7 @@ private struct ComputerLogin: View {
     }
 
     private func add(_ h: SSHHost) {
+        unsaved = nil
         SSHHosts.update(h)
         let along = runs.filter(\.isOn)
         ComputerFinds.add(along)

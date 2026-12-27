@@ -404,6 +404,7 @@ final class ChatRunner {
                 CompanionLife.shared.replied(c, well: !Task.isCancelled)
             } else if !Task.isCancelled {
                 TitleMaker.titleIfNeeded(convId, store: self.store, provider: resolved.provider, model: ref.model)
+                MemoryStore.shared.replied(convId, model: ref)
             }
             let last = self.store.conversation(convId)?.messages.last
             let says = CompanionStore.shared.companion(conv.companionId).map { c in last.map { CompanionChat.banner(c, $0.text) } } ?? last?.text
@@ -429,7 +430,8 @@ final class ChatRunner {
         // desk takes it out.
         let builds = conv.widgetId == nil && conv.companionId == nil && tools.isEnabled(SiteDesk.toolName)
         if !builds { agentTools.removeAll { $0.spec.name == SiteDesk.toolName } }
-        var system = systemPrompt(conv, withTime: !small, smallContext: small, spoken: spoken, tools: agentTools.map(\.spec.name))
+        if !MemoryStore.enabled { agentTools.removeAll { ["remember", "forget"].contains($0.spec.name) } }
+        var system = systemPrompt(conv, for: ref, withTime: !small, smallContext: small, spoken: spoken, tools: agentTools.map(\.spec.name))
         let asked = messages.last { $0.role == .user }?.text ?? ""
         let writes = !small && agentTools.contains { $0.spec.name == "write_file" }
         let limit = ref.model.hasPrefix("claude") && !ref.model.hasPrefix("claude-3") ? 32_000 : nil   // Anthropic wants a limit; its default is short for a site
@@ -591,7 +593,7 @@ final class ChatRunner {
 
     /// `building`: only what matters for making a site.
     /// `tools`: the names of the ones that go with it.
-    static func systemPrompt(_ conv: Conversation, withTime: Bool = true, smallContext: Bool = false, building: Bool = false, spoken: Bool = false, tools: [String] = []) -> String {
+    static func systemPrompt(_ conv: Conversation, for ref: ModelRef? = nil, withTime: Bool = true, smallContext: Bool = false, building: Bool = false, spoken: Bool = false, tools: [String] = []) -> String {
         var parts: [String] = []
         let custom = (conv.systemPrompt ?? "").isEmpty ? HubSettings.systemPrompt : conv.systemPrompt!
         if !custom.isEmpty { parts.append(custom) }
@@ -600,7 +602,7 @@ final class ChatRunner {
         df.dateStyle = .full
         df.timeStyle = withTime ? .short : .none
         parts.append(Prompts.chat(day: df.string(from: Date()), spoken: spoken))
-        if let mem = MemoryStore.promptSection { parts.append(mem) }
+        if let mem = MemoryStore.shared.section(for: conv, model: ref, onPhone: smallContext) { parts.append(mem) }
         if let p = ProjectStore.shared.project(conv.projectId) {
             // on-device models have small contexts: list the files, don't paste them
             parts.append(ProjectStore.shared.promptSection(p, inlineBudget: smallContext ? 0 : 60_000))

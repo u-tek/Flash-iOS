@@ -142,12 +142,13 @@ final class CompareSession {
         catch {
             columns[i].error = error.localizedDescription
             columns[i].state = .done
+            Task { [weak self] in self?.go() }   // the next one on that device
             return
         }
         columns[i].label = resolved.label
         columns[i].state = .running
         columns[i].began = Date()
-        let request = ChatRequest(model: ref.model, system: ChatRunner.systemPrompt(plain), messages: q.messages, tools: [],
+        let request = ChatRequest(model: ref.model, system: ChatRunner.systemPrompt(plain, for: ref), messages: q.messages, tools: [],
                                   maxTokens: UserDefaults.standard.object(forKey: HubSettings.maxTokensKey) as? Int,
                                   reasoning: HubSettings.reasoning)
         tasks[id] = Task { [weak self] in

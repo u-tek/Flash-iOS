@@ -642,7 +642,7 @@ struct NotificationsOff: View {
     @Environment(\.scenePhase) private var phase
     @State private var off = false
     var body: some View {
-        Group {
+        ZStack {   // a Group with nothing in it would never start the task
             if off {
                 Button { if let u = URL(string: UIApplication.openNotificationSettingsURLString) { UIApplication.shared.open(u) } } label: { PageRow(title: "Notifications are off", value: "Settings", more: true) }
                     .buttonStyle(.press)

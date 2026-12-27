@@ -1,0 +1,160 @@
+/*
+ * MemoryStore.swift — what chats remember about the user. Once a chat has been quiet for a
+ * moment, what was written in it is read for what's worth keeping, by Apple's model on the
+ * phone, or else by the chat's own model if that's a private one. Never by a cloud model.
+ */
+
+import Foundation
+import Observation
+import HubKit
+
+@MainActor
+@Observable
+final class MemoryStore {
+    static let shared = MemoryStore()
+    static var enabled: Bool { UserDefaults.standard.object(forKey: "hub.memoryEnabled") as? Bool ?? true }
+
+    private struct Kept: Codable {
+        var memories = Memories()
+        /// chat → the last message in it that was read
+        var read: [String: Date] = [:]
+    }
+    private struct Waiting { let model: ModelRef; let isPrivate: Bool }
+
+    private(set) var memories = Memories()
+    @ObservationIgnored private var readTo: [String: Date] = [:]
+    @ObservationIgnored private var waiting: [UUID: Waiting] = [:]
+    @ObservationIgnored private var pause: Task<Void, Never>?
+    /// The file is there and can't be read (a locked phone): nothing is written over it.
+    @ObservationIgnored private var isShut = false
+    private static let file = HubPaths.root.appendingPathComponent("memory.plist")
+    private static let oldKey = "hub.memories"
+
+    private init() {
+        if FileManager.default.fileExists(atPath: Self.file.path) {
+            if let d = try? Data(contentsOf: Self.file), let k = try? PropertyListDecoder().decode(Kept.self, from: d) { memories = k.memories; readTo = k.read }
+            else { isShut = true }
+        } else if let old = UserDefaults.standard.stringArray(forKey: Self.oldKey) {
+            memories.open = old.map { Remembered(text: $0, learned: Date(timeIntervalSince1970: 0), weight: 3) }
+            save()
+        }
+    }
+
+    private func save() {
+        guard !isShut else { return }
+        do {
+            try PropertyListEncoder().encode(Kept(memories: memories, read: readTo)).write(to: Self.file, options: .atomic)
+            UserDefaults.standard.removeObject(forKey: Self.oldKey)
+        } catch { DiagnosticsCenter.shared.recordError("memory", "saving failed (\((error as NSError).code))") }
+    }
+
+    func change(_ how: (inout Memories) -> Void) {
+        how(&memories)
+        save()
+    }
+
+    /// Asked to forget in this chat: what was written there up to now isn't read for more.
+    func forget(_ what: String, in chat: UUID) -> [String] {
+        let gone = memories.forget(what)
+        readTo[chat.uuidString] = Date()
+        save()
+        return gone
+    }
+
+    /// What this chat's model is told.
+    func section(for conv: Conversation, model: ModelRef?, onPhone: Bool) -> String? {
+        guard Self.enabled else { return nil }
+        let own = model.map { JournalMind.isPrivate($0) } ?? false
+        if onPhone { return memories.section(isPrivate: own, at: conv.createdAt, most: 14) }
+        return memories.section(isPrivate: own, about: conv.messages.last { $0.role == .user }?.text ?? "", at: Date(), most: 40)
+    }
+
+    // MARK: picking up
+
+    /// A reply ended.
+    func replied(_ chat: UUID, model: ModelRef) {
+        guard Self.enabled, !UIDemo.isOn, !isShut else { return }
+        let hasApple = AppleIntelligence.unavailableReason == nil, isPrivate = JournalMind.isPrivate(model)
+        guard hasApple || isPrivate else { return }
+        waiting[chat] = Waiting(model: model, isPrivate: isPrivate || waiting[chat]?.isPrivate == true)
+        pause?.cancel()
+        pause = Task {
+            // the chat's own model has to put the chat aside for it: only once it's really quiet
+            try? await Task.sleep(for: .seconds(hasApple ? 6 : 45))
+            for _ in 0..<30 {
+                if Task.isCancelled { return }
+                if self.isFree {
+                    WorkAhead.shared.start { for (id, w) in self.waiting where !Task.isCancelled { await self.read(id, w) } }
+                    return
+                }
+                try? await Task.sleep(for: .seconds(20))
+            }
+        }
+    }
+
+    private var isFree: Bool {
+        let s = PhoneState.now
+        return s.heat < .hot && !s.lowPower && !HubServices.shared.runner.isRunning && !WorkAhead.shared.isBusy
+            && !LocalDiffusion.shared.isBusy && !Tonight.shared.isRunning
+    }
+
+    private func read(_ id: UUID, _ w: Waiting) async {
+        let hub = HubServices.shared, key = id.uuidString
+        guard let chat = hub.store.conversation(id), chat.companionId == nil, chat.widgetId == nil, let last = chat.messages.last?.createdAt else {
+            waiting[id] = nil
+            return
+        }
+        let from = readTo[key], said = Memories.said(CompanionVoice.calm(chat.messages), after: from)
+        guard said.count > 40 else { waiting[id] = nil; return }
+        let ref = (AppleIntelligence.unavailableReason == nil ? hub.providers.appleModel : nil) ?? w.model
+        guard JournalMind.isPrivate(ref), let r = try? ProviderFactory.make(ref, providers: hub.providers, engine: hub.engine) else { waiting[id] = nil; return }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "EEEE yyyy-MM-dd"
+        let reply = try? await OneShot(provider: r.provider, model: ref.model)
+            .ask(memories.prompt(today: f.string(from: Date()), said: said, isPrivate: w.isPrivate), system: "You keep notes. Reply with the list only.", maxTokens: 300)
+        // something of the user's came first: next time. Asked to forget meanwhile: not this.
+        guard !Task.isCancelled else { return }
+        waiting[id] = nil
+        guard readTo[key] == from, Self.enabled else { return }
+        let new = Memories.found(reply ?? "", in: said)
+        readTo[key] = last
+        if !new.isEmpty { memories.learn(new, isPrivate: w.isPrivate) }
+        save()
+        DiagnosticsCenter.shared.log("memory: \(reply == nil ? "the model didn't answer" : "\(new.count) found"), \(memories.all.count) kept")
+    }
+}
+
+// MARK: - the tools
+
+struct RememberTool: AgentTool {
+    var spec: ToolSpec {
+        ToolSpec(name: "remember", description: "Save a short fact or preference about the user for future chats, when they ask you to remember something.",
+                 parameters: ["type": "object",
+                              "properties": ["fact": ["type": "string", "description": "One short sentence"]],
+                              "required": ["fact"]])
+    }
+
+    func run(_ arguments: JSONValue, context: ToolContext) async throws -> ToolOutput {
+        guard let f = arguments["fact"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !f.isEmpty else { return .error("Missing fact") }
+        guard let m = Remembering.told(f, day: nil) else { return .error("Not kept: no passwords or numbers of cards or IDs.") }
+        await MainActor.run { MemoryStore.shared.change { $0.tell(m) } }
+        return ToolOutput("Saved to memory.")
+    }
+}
+
+struct ForgetTool: AgentTool {
+    var spec: ToolSpec {
+        ToolSpec(name: "forget", description: "Forget something you know about the user, when they ask you to.",
+                 parameters: ["type": "object",
+                              "properties": ["what": ["type": "string", "description": "What to forget, in a few words"]],
+                              "required": ["what"]])
+    }
+
+    func run(_ arguments: JSONValue, context: ToolContext) async throws -> ToolOutput {
+        guard let w = arguments["what"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !w.isEmpty else { return .error("Missing what") }
+        let chat = context.conversationId
+        let gone = await MainActor.run { MemoryStore.shared.forget(w, in: chat) }
+        return ToolOutput(gone.isEmpty ? "Nothing was known about that." : "Forgotten: \(gone.joined(separator: "; ")).")
+    }
+}

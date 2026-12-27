@@ -1,30 +1,18 @@
-One sheet for everything you add, a console, routines in a sentence, and five small moments
+Chats remember you, and fixes from reading through the newest code
 
-Adding things
-• Paste a key and it finds out whose it is. Paste an address and it finds the models
-• MCP servers: pick which tools are on. Ones that change things start switched off
-• Computers near you are listed by themselves, with the Ollama, LM Studio or ComfyUI they run
-• Pair with your PC by pointing the camera at the code
-• ChatGPT and Claude chats count in as they arrive
-• Everything you add can be undone for a few seconds
+Memory
+• Chats now pick up what matters by themselves: people, work, plans, how you like answers
+• It's read on this phone by Apple's model, or by the chat's own model if that runs on your phone or PC. Never by a cloud model
+• What you say to a model on your phone or PC is never shown to a cloud model
+• "Forget that..." works in a chat. Everything it knows is in Settings > About you, where you can remove it or switch memory off
+• Without Apple Intelligence, only chats with a model on your phone or PC are read
 
-Console
-• Settings > Connections > a computer > Console
-• Type a command, or ask a question. A question becomes a command that waits until you tap Run
-
-Routines
-• Write one as a sentence: "Every weekday at 7, my calendar and the weather"
-• Drag the time to change it. The separate edit page is gone
-
-Settings
-• Accounts and computers open in place
-
-Moments, each shown once
-• A model that finishes downloading lands in its square on the Models page
-• Research shows a mark for each page as it's read. When it's done, the marks run into the sources and the answer comes in
-• A companion's first picture is laid down like a print
-• In the journal, the days in a row answer when today's square fills in
-• The first launch: the button turns into the ask box
-• None of them play in Low Power Mode, on a hot phone or with Reduce Motion
+Fixed
+• Companions and Journal now say so when notifications are off for the app. That line could never show before, so if companions never write to you, look there first
+• Replies about a file show the page they come from. That button never appeared
+• Pairing: a code that fails no longer retries in a loop
+• Adding a computer: closing the sheet before Done no longer leaves the password behind
+• Compare: when one model can't start, the next one still gets its turn
+• Console: a computer you removed no longer spins forever
 
 Not tried on a phone yet: all of the above.

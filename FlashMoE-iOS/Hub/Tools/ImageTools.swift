@@ -256,36 +256,3 @@ struct GenerateImageTool: AgentTool {
         return ToolOutput(inputs.isEmpty ? "Image created and shown to the user." : "Edited image shown to the user.", images: [a])
     }
 }
-
-/// Things the user asked the AI to remember across chats.
-enum MemoryStore {
-    private static let key = "hub.memories"
-    static var items: [String] {
-        get { UserDefaults.standard.stringArray(forKey: key) ?? [] }
-        set { UserDefaults.standard.set(newValue, forKey: key) }
-    }
-    static var enabled: Bool {
-        get { UserDefaults.standard.object(forKey: "hub.memoryEnabled") as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: "hub.memoryEnabled") }
-    }
-
-    static var promptSection: String? {
-        guard enabled, !items.isEmpty else { return nil }
-        return "Things the user asked you to remember:\n" + items.map { "- \($0)" }.joined(separator: "\n")
-    }
-}
-
-struct RememberTool: AgentTool {
-    var spec: ToolSpec {
-        ToolSpec(name: "remember", description: "Save a short fact or preference about the user for future chats, when they ask you to remember something.",
-                 parameters: ["type": "object",
-                              "properties": ["fact": ["type": "string", "description": "One short sentence"]],
-                              "required": ["fact"]])
-    }
-
-    func run(_ arguments: JSONValue, context: ToolContext) async throws -> ToolOutput {
-        guard let f = arguments["fact"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !f.isEmpty else { return .error("Missing fact") }
-        await MainActor.run { MemoryStore.items.append(f) }
-        return ToolOutput("Saved to memory.")
-    }
-}

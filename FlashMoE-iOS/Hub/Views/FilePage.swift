@@ -284,7 +284,7 @@ struct FilePlaceChip: View {
     private static var known: [UUID: (Attachment, FileReading.Place)?] = [:]
 
     var body: some View {
-        Group {
+        ZStack(alignment: .leading) {   // a Group with nothing in it would never start the task
             if let f = found {
                 Button { open(FileRef(f.file), f.place) } label: {
                     HStack(spacing: Theme.Space.s) {
