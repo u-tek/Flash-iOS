@@ -151,8 +151,6 @@ struct CompareView: View {
             }
         }
         .settingsPage()
-        .settingsPage()
-        .settingsPage()
     }
 
     private var results: some View {

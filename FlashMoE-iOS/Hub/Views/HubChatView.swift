@@ -391,9 +391,6 @@ private struct SystemPromptSheet: View {
                 }
             }
             .settingsPage()
-            .settingsPage()
-            .settingsPage()
-            .settingsPage()
             .navigationTitle("Instructions")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

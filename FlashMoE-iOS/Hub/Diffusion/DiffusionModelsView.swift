@@ -42,7 +42,6 @@ struct DiffusionModelsView: View {
                 }
             }
             .settingsPage()
-            .settingsPage()
             .navigationTitle("Image models")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
@@ -256,7 +255,6 @@ private struct CoreMLModelsPage: View {
             if let problem { ErrorNotice(text: problem) }
         }
         .settingsPage()
-        .settingsPage()
         .navigationTitle("Stable Diffusion")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $picked) { RepoDiffusionOptions(info: $0) { m in DiffusionCatalog.choose(m); picked = nil } }
@@ -306,7 +304,6 @@ private struct RepoDiffusionOptions: View {
                 }
                 if let error { ErrorNotice(text: error) }
             }
-            .settingsPage()
             .settingsPage()
             .navigationTitle(info.name)
             .navigationBarTitleDisplayMode(.inline)

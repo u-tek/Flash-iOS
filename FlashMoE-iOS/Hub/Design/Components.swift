@@ -1018,7 +1018,7 @@ struct SettingsGroup<Content: View>: View {
             if let title {
                 Text(title).font(Theme.Typography.heading).foregroundStyle(Theme.Palette.text).textCase(nil)
             }
-        }.groupRows().groupRows().groupRows()
+        }.groupRows()
     }
 }
 
