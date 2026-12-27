@@ -485,7 +485,7 @@ struct SourcesSection: View {
                 ForEach(Array(sources.enumerated()), id: \.element.id) { i, s in
                     Button { if let u = URL(string: s.url) { onOpen(u) } } label: { SourceChip(source: s) }
                         .buttonStyle(.press)
-                        .modifier(GrowsFrom(id: s.url, space: space))
+                        .modifier(GrowsFrom(id: s.url, space: space, radius: Theme.Radius.row))
                         .modifier(Arrives(after: i, from: CGSize(width: 22, height: 0), scale: 0.92,
                                           once: "\(of?.uuidString ?? "")\(s.url)", isOn: of != nil))
                 }
@@ -748,18 +748,73 @@ extension View {
 
 /// What a page grows out of, and the page.
 struct GrowsFrom: ViewModifier {
-    let id: String
+    let id: AnyHashable
     let space: Namespace.ID?
+    /// its corners, so the page starts with the same ones
+    var radius: CGFloat = 0
     func body(content: Content) -> some View {
-        if let space { content.matchedTransitionSource(id: id, in: space) } else { content }
+        if let space {
+            content.matchedTransitionSource(id: id, in: space) { $0.clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous)) }
+        } else { content }
     }
 }
 
 struct GrownFrom: ViewModifier {
-    let id: String
+    let id: AnyHashable
     let space: Namespace.ID?
     func body(content: Content) -> some View {
         if let space { content.navigationTransition(.zoom(sourceID: id, in: space)) } else { content }
+    }
+}
+
+extension EnvironmentValues {
+    /// Where the cards are that a page can grow out of (`AppRouter.grow`).
+    @Entry var pageSpace: Namespace.ID? = nil
+}
+
+/// A page that was opened with `AppRouter.grow` comes out of its card, and goes back into it.
+struct GrownPage: ViewModifier {
+    let page: AppPage
+    /// decided once: how it came is how it leaves
+    @State private var grew: Bool
+    @Environment(\.pageSpace) private var space
+
+    init(page: AppPage, grew: Bool) { self.page = page; _grew = State(initialValue: grew) }
+
+    func body(content: Content) -> some View { content.modifier(GrownFrom(id: page.card, space: grew ? space : nil)) }
+}
+
+extension AppPage {
+    /// The card it grows out of.
+    var card: AnyHashable {
+        if case .journalWrite = self { return "today" }   // whichever page that turns out to be
+        return self
+    }
+}
+
+/// A value that changes once it can be seen: what changed while another page was on top
+/// changes when this one is back.
+struct WhenSeen<Value: Equatable, Content: View>: View {
+    let value: Value
+    @ViewBuilder let content: (Value) -> Content
+    @State private var shown: Value?
+    @State private var isSeen = false
+
+    /// `from`: what it starts at the first time, to be seen changing then too.
+    init(value: Value, from: Value? = nil, @ViewBuilder content: @escaping (Value) -> Content) {
+        self.value = value
+        self.content = content
+        _shown = State(initialValue: from)
+    }
+
+    var body: some View {
+        content(shown ?? value)
+            .onAppear {
+                isSeen = true
+                if shown == nil { shown = value } else if shown != value { withAnimation(Theme.Motion.page.delay(0.35)) { shown = value } }
+            }
+            .onDisappear { isSeen = false }
+            .onChange(of: value) { _, v in if isSeen { withAnimation(Theme.Motion.page) { shown = v } } }
     }
 }
 

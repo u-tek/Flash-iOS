@@ -45,6 +45,8 @@ extension Date {
 /// Today's question, with the way in.
 struct TodayCard: View {
     @Environment(AppRouter.self) private var router
+    /// nil in the list down the left: that isn't in the page's own space
+    @Environment(\.pageSpace) private var space
     @State private var store = JournalStore.shared
 
     var body: some View {
@@ -67,11 +69,13 @@ struct TodayCard: View {
         .padding(Theme.Space.xl + 2)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.canvas, style: .continuous))
+        .modifier(GrowsFrom(id: "today", space: space, radius: Theme.Radius.canvas))
     }
 
     private func open(talks: Bool) {
         store.talks = talks
-        router.path = [.journal, .journalWrite(store.page())]
+        let page = AppPage.journalWrite(store.page())
+        if space == nil { router.path = [.journal, page] } else { router.grow(page, over: [.journal]) }
     }
 }
 
@@ -79,15 +83,17 @@ struct TodayCard: View {
 struct JournalNumbers: View {
     @State private var store = JournalStore.shared
     var body: some View {
-        let c = store.counts
-        HStack(alignment: .lastTextBaseline, spacing: Theme.Space.xxl) {
-            VStack(alignment: .leading, spacing: 0) {
-                Text("\(c.entries)").font(Theme.Typography.statement(64)).foregroundStyle(Theme.Palette.text).rolling(c.entries)
-                Text(c.entries == 1 ? "entry" : "entries").font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
+        // an entry just written is counted once this page is back
+        WhenSeen(value: [Double(store.counts.entries), Double(store.counts.run), store.counts.perWeek]) { n in
+            HStack(alignment: .lastTextBaseline, spacing: Theme.Space.xxl) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("\(Int(n[0]))").font(Theme.Typography.statement(64)).foregroundStyle(Theme.Palette.text).monospacedDigit().contentTransition(.numericText(value: n[0]))
+                    Text(n[0] == 1 ? "entry" : "entries").font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
+                }
+                .accessibilityElement(children: .combine)
+                JournalFigure(value: "\(Int(n[1]))", name: n[1] == 1 ? "day in a row" : "days in a row")
+                JournalFigure(value: JournalAsk.short((n[2] * 10).rounded() / 10), name: "a week")
             }
-            .accessibilityElement(children: .combine)
-            JournalFigure(value: "\(c.run)", name: c.run == 1 ? "day in a row" : "days in a row")
-            JournalFigure(value: JournalAsk.short((c.perWeek * 10).rounded() / 10), name: "a week")
         }
         .lineLimit(1)
         .minimumScaleFactor(0.7)
@@ -100,7 +106,7 @@ struct JournalFigure: View {
     let name: String
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.xs) {
-            Text(value).font(.system(size: 22, weight: .semibold)).monospacedDigit().foregroundStyle(Theme.Palette.text)
+            Text(value).font(.system(size: 22, weight: .semibold)).monospacedDigit().contentTransition(.numericText()).foregroundStyle(Theme.Palette.text)
             Text(name).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
         }
         .accessibilityElement(children: .combine)
@@ -111,6 +117,8 @@ struct JournalFigure: View {
 /// read a day. `topic`: only the days about that stay bright.
 struct JournalCalendar: View {
     var topic: String? = nil
+    /// right after writing: today's square fills in once it's on the screen
+    var fills = false
     @State private var store = JournalStore.shared
     @State private var width: CGFloat = 340
     @State private var picked: Date?
@@ -144,9 +152,8 @@ struct JournalCalendar: View {
                         let box = CGRect(x: CGFloat(col) * step, y: CGFloat(row) * step, width: side, height: side)
                         let path = Path(roundedRect: box, cornerRadius: 4, style: .continuous)
                         let words = store.days[day] ?? 0
-                        if words > 0 {
-                            let on = about?.contains(day) ?? true
-                            ctx.fill(path, with: .color(Theme.Palette.text.opacity(on ? 0.34 + 0.66 * min(1, Double(words) / 200) : 0.16)))
+                        if words > 0, day != today {
+                            ctx.fill(path, with: .color(Theme.Palette.text.opacity(Self.strength(words, about?.contains(day) ?? true))))
                         } else { ctx.fill(path, with: .color(Theme.Palette.surface)) }
                         if day == picked || (picked == nil && day == today && words == 0) {
                             ctx.stroke(Path(roundedRect: box.insetBy(dx: 0.75, dy: 0.75), cornerRadius: 3.5, style: .continuous), with: .color(Theme.Palette.text), lineWidth: 1.5)
@@ -156,6 +163,18 @@ struct JournalCalendar: View {
             }
             // never a width of its own: the page's width is what `width` is measured from
             .frame(maxWidth: .infinity).frame(height: step * 7 - Self.gap)
+            .overlay(alignment: .topLeading) {
+                let row = c.dateComponents([.day], from: week, to: today).day ?? 0
+                WhenSeen(value: store.days[today] ?? 0, from: fills ? 0 : nil) { words in
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .fill(Theme.Palette.text.opacity(words > 0 ? Self.strength(words, about?.contains(today) ?? true) : 0))
+                        .overlay { if picked == today { RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Theme.Palette.text, lineWidth: 1.5) } }
+                        .frame(width: side, height: side)
+                        .scaleEffect(words > 0 ? 1 : 0.2)
+                }
+                .offset(x: CGFloat(weeks - 1) * step, y: CGFloat(row) * step)
+                .allowsHitTesting(false)
+            }
             .contentShape(Rectangle())
             .gesture(SpatialTapGesture().onEnded { pick($0.location, first, today, c, toggles: true) })
             .simultaneousGesture(DragGesture(minimumDistance: 10).onChanged { g in
@@ -177,6 +196,9 @@ struct JournalCalendar: View {
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
+
+    /// How bright a day's square is.
+    private static func strength(_ words: Int, _ on: Bool) -> Double { on ? 0.34 + 0.66 * min(1, Double(words) / 200) : 0.16 }
 
     private func pick(_ at: CGPoint, _ first: Date, _ today: Date, _ c: Calendar, toggles: Bool) {
         let step = side + Self.gap, col = min(weeks - 1, max(0, Int(at.x / step))), row = min(6, max(0, Int(at.y / step)))

@@ -356,13 +356,13 @@ struct JournalBriefView: View {
     // MARK: what was noted
 
     @ViewBuilder private var kept: some View {
-        title("Entry \(store.counts.entries)")
+        WhenSeen(value: store.counts.entries, from: max(0, store.counts.entries - 1)) { n in title("Entry \(n)").contentTransition(.numericText(value: Double(n))) }
         if let e = store.entry(id), !e.noted.isEmpty {
             Wrap(gap: Theme.Space.xxl) {
                 ForEach(e.noted) { n in JournalFigure(value: n.value, name: n.name) }
             }
         }
-        JournalCalendar()
+        JournalCalendar(fills: true)
         if mind.reading[id] == .waiting {
             StatusLine(text: ModelActivity.shared.phase == .loading ? "Loading the model" : "Reading your entry", color: ModelActivity.shared.color)
         }
@@ -437,6 +437,7 @@ struct JournalEntryView: View {
     @State private var store = JournalStore.shared
     @State private var deleting = false
     @State private var show: PictureShow?
+    @Namespace private var space
 
     var body: some View {
         ScrollView {
@@ -482,7 +483,7 @@ struct JournalEntryView: View {
         .confirmationDialog("Delete this entry?", isPresented: $deleting, titleVisibility: .visible) {
             Button("Delete", role: .destructive) { router.open(.journal); store.remove(id) }
         }
-        .fullScreenCover(item: $show) { PictureViewer($0) }
+        .pictureViewer($show, from: space)
     }
 
     private func pictures(_ all: [Attachment]) -> some View {
@@ -491,6 +492,7 @@ struct JournalEntryView: View {
                 ForEach(all) { a in
                     Button { show = PictureShow(all, first: a.id) } label: {
                         AttachmentThumb(attachment: a, side: 160).frame(width: 160, height: 160).clipShape(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous))
+                            .modifier(GrowsFrom(id: a.id, space: space, radius: Theme.Radius.row))
                     }
                     .buttonStyle(.press)
                     .accessibilityLabel("Photo")

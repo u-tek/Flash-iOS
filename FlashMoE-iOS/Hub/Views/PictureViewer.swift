@@ -1,7 +1,7 @@
 /*
  * PictureViewer.swift — pictures on their own, full screen: pinch or double-tap to zoom, drag
- * to look around, swipe for the next one, tap to hide the bar. Share, save and delete are in
- * the bar. Create, Files and chats all open this one.
+ * to look around, swipe for the next one, tap to hide the bar, pull down to put it back where
+ * it was. Share, save and delete are in the bar. Every picture in the app opens in this one.
  */
 
 import SwiftUI
@@ -29,10 +29,15 @@ struct PictureViewer: View {
     @State private var bare = false
     @State private var saved: UUID?
     @State private var deleting: Attachment?
+    /// where the small ones are, and who wants to know which one is showing
+    private let space: Namespace.ID?
+    private let onTurn: (UUID) -> Void
 
-    init(_ show: PictureShow) {
+    init(_ show: PictureShow, space: Namespace.ID? = nil, onTurn: @escaping (UUID) -> Void = { _ in }) {
         _pictures = State(initialValue: show.pictures)
         _current = State(initialValue: show.first)
+        self.space = space
+        self.onTurn = onTurn
     }
 
     private var picture: Attachment? { pictures.first { $0.id == current } ?? pictures.first }
@@ -80,6 +85,9 @@ struct PictureViewer: View {
         }
         .statusBarHidden(bare)
         .preferredColorScheme(.dark)
+        .interactiveDismissDisabled(zoomed)
+        .onChange(of: current) { _, id in if let id { onTurn(id) } }
+        .modifier(GrownFrom(id: picture?.id ?? UUID(), space: space))
     }
 
     /// Shows the next picture, or closes after the last one.
@@ -97,6 +105,11 @@ struct PictureViewer: View {
 }
 
 extension View {
+    /// Opens pictures out of the small one that was tapped (`GrowsFrom` with the attachment's id).
+    func pictureViewer(_ show: Binding<PictureShow?>, from space: Namespace.ID, onTurn: @escaping (UUID) -> Void = { _ in }) -> some View {
+        fullScreenCover(item: show) { PictureViewer($0, space: space, onTurn: onTurn) }
+    }
+
     /// Asks before a picture is deleted.
     func deletesPicture(_ asked: Binding<Attachment?>, delete: @escaping (Attachment) -> Void) -> some View {
         alert("Delete this picture?", isPresented: Binding(get: { asked.wrappedValue != nil }, set: { if !$0 { asked.wrappedValue = nil } }),

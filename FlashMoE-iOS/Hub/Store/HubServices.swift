@@ -86,6 +86,16 @@ final class AppRouter {
     /// Open a page on top of the current one.
     func push(_ page: AppPage) { path.append(page) }
 
+    /// The page that's opening out of its card (`GrowsFrom` with the page as its id).
+    @ObservationIgnored private(set) var growing: AppPage?
+
+    /// Opens a page out of the card that was tapped.
+    func grow(_ page: AppPage, over: [AppPage]? = nil) {
+        growing = page
+        path = (over ?? path) + [page]
+        Task { try? await Task.sleep(for: .seconds(1)); if growing == page { growing = nil } }
+    }
+
     /// Back to Home.
     func home() { go([]) }
 

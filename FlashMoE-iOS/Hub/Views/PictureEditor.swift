@@ -210,9 +210,7 @@ struct PictureEditorView: View {
             let k = w.steps > 0 ? min(1, Double(w.step) / Double(w.steps)) : 0
             let a = w.area ?? Self.whole
             if let p = w.preview {
-                Image(uiImage: p).resizable()
-                    .blur(radius: 22 * (1 - k) * (1 - k))
-                    .opacity(min(1, k * 1.6))
+                FormingPicture(image: p, done: k)
                     .mask { if let e = w.edge { Image(uiImage: e).resizable() } else { Color.black } }
                     .frame(width: a.width * g.size.width, height: a.height * g.size.height)
                     .offset(x: a.minX * g.size.width, y: a.minY * g.size.height)

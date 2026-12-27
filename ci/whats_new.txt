@@ -1,15 +1,24 @@
-Getting around
-• Drag any page to the right: your chats and every place are underneath
-• Chats show what they're about, a ring while they work, and are sorted by what needs you first
-• Answer a chat's question right on its row; swipe for Archive, Delete and Pin, all with Undo
-• One search for chats, places and settings
+Home
+• What needs you or is still running is at the top: answer an approval, open a finished reply, watch progress
+• Under it, things to do next, taken from your own day: a link or screenshot you copied, your next event, a page you left halfway
+• Type and it finds your chats, places and settings as well
 
-Settings
-• Search every setting, and flip switches right in the results
-• Seven pages instead of a maze of menus; most things change on the row itself
-• Tools are tiles: tap to turn a kind on or off, hold for single tools
-• On the unfolded Duo, the list stays beside the page
-• Offline library is in Files, Routines are in Tonight
+The ask box
+• Search, Chat, Research and Picture are in the box itself: tap, or slide along them
+• + opens a tray with your newest photos, the camera, files and scans
+• With nothing typed, slide along the box to go to the next chat; pull it up for the tray
+• When a model wants to do something, you get a plain question and one button
 
-Look
-• Springy movement throughout, no purple, no serif font
+Chats
+• Tap the model's name: models with their speed or price, thinking, context, share, copy, compare
+• Pull past the end of a chat for a new one
+• Sources and words come in one after the other; a source opens out of its chip
+
+Create, pictures
+• One menu under the model's name instead of the options page, with how long each model takes
+• Shape, look and LoRAs over the box
+• Pictures open out of the small one you tap; pull down to put them back
+
+Companions, journal
+• A companion's card grows into your chat, and today's page out of its card
+• Your entry is counted and today's square fills in when you come back

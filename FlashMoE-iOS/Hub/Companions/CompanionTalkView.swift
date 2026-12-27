@@ -22,6 +22,7 @@ struct CompanionTalkView: View {
     @State private var picking = false
     @State private var asking: Asking?
     @State private var show: PictureShow?
+    @Namespace private var space
 
     struct Asking: Identifiable { let id = UUID(); let said: String }
 
@@ -71,7 +72,7 @@ struct CompanionTalkView: View {
             }
         }
         .fullScreenCover(isPresented: $calling) { if let chat { VoiceModeView(conversationId: chat) } }
-        .fullScreenCover(item: $show) { PictureViewer($0) }
+        .pictureViewer($show, from: space)
         .sheet(isPresented: $picking) {
             ModelPickerView(selection: Binding(get: { conversation?.model ?? providers.resolvedDefault() },
                                                set: { ref in if let chat { store.update(chat, touch: false) { $0.model = ref } } }))
@@ -135,6 +136,7 @@ struct CompanionTalkView: View {
             case .photo(let a):
                 Button { show = PictureShow(photos, first: a.id) } label: {
                     AttachmentThumb(attachment: a, side: 245).frame(width: 196, height: 245).clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                        .modifier(GrowsFrom(id: a.id, space: space, radius: 22))
                 }
                 .buttonStyle(.press)
                 .accessibilityLabel(a.displayName)

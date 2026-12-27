@@ -14,6 +14,7 @@ struct CompanionAboutView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var companions = CompanionStore.shared
     @State private var show: PictureShow?
+    @Namespace private var space
     @State private var askingAge = false
     @State private var deleting = false
 
@@ -35,7 +36,7 @@ struct CompanionAboutView: View {
         .screenBackground()
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
-        .fullScreenCover(item: $show) { PictureViewer($0) }
+        .pictureViewer($show, from: space)
         .sheet(isPresented: $askingAge) { AgeSheet { companions.update(id) { $0.explicit = true } } }
         .confirmationDialog("Delete \(companions.companion(id)?.name ?? "")?", isPresented: $deleting, titleVisibility: .visible) {
             Button("Delete", role: .destructive) { router.open(.companions); companions.remove(id) }
@@ -98,6 +99,7 @@ struct CompanionAboutView: View {
                     ForEach(all) { a in
                         Button { show = PictureShow(all, first: a.id) } label: {
                             AttachmentThumb(attachment: a, side: 130).frame(width: 104, height: 130).clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                                .modifier(GrowsFrom(id: a.id, space: space, radius: 18))
                         }
                         .buttonStyle(.press)
                         .accessibilityLabel(a.displayName)

@@ -348,6 +348,7 @@ struct GeneratedImageView: View {
     @Environment(ConversationStore.self) private var store
     @State private var show: PictureShow?
     @State private var deleting: Attachment?
+    @Namespace private var space
 
     var body: some View {
         let file = AttachmentStore.url(attachment)
@@ -357,6 +358,7 @@ struct GeneratedImageView: View {
                 .frame(maxWidth: Theme.Size.chatPicture, maxHeight: Theme.Size.chatPicture, alignment: .leading)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous))
                 .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous))
+                .modifier(GrowsFrom(id: attachment.id, space: space, radius: Theme.Radius.tile))
                 .onTapGesture { show = PictureShow(attachment) }
                 .contextMenu {
                     ShareLink(item: file)
@@ -365,7 +367,7 @@ struct GeneratedImageView: View {
                     Button("Delete", systemImage: "trash", role: .destructive) { deleting = attachment }
                 }
                 .deletesPicture($deleting) { store.deletePicture($0) }
-                .fullScreenCover(item: $show) { PictureViewer($0) }
+                .pictureViewer($show, from: space)
         } else {
             AttachmentChip(attachment: attachment)
         }

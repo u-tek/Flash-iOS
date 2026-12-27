@@ -22,7 +22,7 @@ struct CompanionsView: View {
 
     var body: some View {
         ScrollView {
-            CompanionGrid(current: nil) { router.push($0) }
+            CompanionGrid(current: nil) { router.grow($0) }
                 .padding(.horizontal, Theme.Space.page).padding(.vertical, Theme.Space.m)
         }
         .softTop()
@@ -68,6 +68,7 @@ private struct CompanionGrid: View {
     let current: UUID?
     let open: (AppPage) -> Void
     @State private var store = CompanionStore.shared
+    @Environment(\.pageSpace) private var space
 
     var body: some View {
         TimelineView(.everyMinute) { t in
@@ -75,6 +76,7 @@ private struct CompanionGrid: View {
                 ForEach(store.shown) { c in
                     Button { open(.companion(c.id)) } label: { card(c, at: t.date) }
                         .buttonStyle(.press)
+                        .modifier(GrowsFrom(id: AppPage.companion(c.id).card, space: space, radius: 24))
                         .accessibilityLabel("\(c.name), \(c.doing(at: t.date))\(store.isNew(c) ? ", new" : "")")
                 }
                 Button { open(.companionSetup(store.draft(), step: nil)) } label: {

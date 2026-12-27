@@ -16,6 +16,7 @@ struct LibraryView: View {
     @State private var kind = 0
     @State private var preview: ArtifactContent?
     @State private var show: PictureShow?
+    @Namespace private var space
     @State private var deleting: Attachment?
 
     private struct ImageItem: Identifiable { let id: UUID; let attachment: Attachment; let chat: UUID; let date: Date }
@@ -63,6 +64,7 @@ struct LibraryView: View {
                                         AttachmentThumb(attachment: it.attachment, side: 130)
                                             .aspectRatio(1, contentMode: .fit)
                                             .clipShape(shape).contentShape(shape)
+                                            .modifier(GrowsFrom(id: it.id, space: space, radius: Theme.Radius.card))
                                     }
                                     .buttonStyle(.press)
                                     .accessibilityLabel(it.attachment.displayName)
@@ -123,7 +125,7 @@ struct LibraryView: View {
                 }
             }
             .sheet(item: $preview) { ArtifactPreviewView(artifact: $0) }
-            .fullScreenCover(item: $show) { PictureViewer($0) }
+            .pictureViewer($show, from: space)
             .deletesPicture($deleting) { store.deletePicture($0) }
             .onChange(of: router.librarySection, initial: true) { _, section in
                 if let section { kind = section; router.librarySection = nil }

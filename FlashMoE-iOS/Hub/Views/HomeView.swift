@@ -47,6 +47,9 @@ struct HomeView: View {
     @State private var ask = AskStage.shared.model(for: nil)
     @State private var arrival = ModelArrival.shared
 
+    /// the cards pages grow out of
+    @Namespace private var pages
+
     private var wide: Bool { sizeClass == .regular }
     private var currentModel: ModelRef? { model ?? providers.resolvedDefault() }
     /// The chats are down the left: what's waiting is there already.
@@ -87,6 +90,7 @@ struct HomeView: View {
                     .modifier(SideListReturn(has: page.companion != nil || page.isJournal || SideChats.shows(on: [page])))
             }
         }
+        .environment(\.pageSpace, pages)
         .modifier(WalkedPages())
         .overlay { AskBar(lightBleed: lightBleed) }
         .overlay { SourceColumnHost() }
