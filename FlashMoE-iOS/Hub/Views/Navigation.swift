@@ -57,8 +57,7 @@ struct PageView: View {
         case .companions: CompanionsView()
         case .companion(let id): CompanionTalkView(id: id).id(id).modifier(GrownPage(page: page, grew: router.growing == page))
         case .companionAbout(let id): CompanionAboutView(id: id).id(id)
-        case .companionSetup(let id, let step): CompanionSetupView(id: id, step: step).id(id)
-        case .companionPortrait(let id): CompanionPortraitView(id: id).id(id)
+        case .companionSetup(let id): CompanionSetupView(id: id).id(id)
         case .journal: JournalView().modifier(JournalDoor())
         case .journalWrite(let id):
             JournalWriteView(id: id).id(id).modifier(JournalDoor()).modifier(GrownPage(page: page, grew: router.growing == page))

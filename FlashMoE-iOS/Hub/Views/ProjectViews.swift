@@ -89,6 +89,7 @@ struct ProjectEditorView: View {
             }
             .settingsPage()
             .settingsPage()
+            .settingsPage()
             .navigationTitle(draft?.name ?? "Project")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

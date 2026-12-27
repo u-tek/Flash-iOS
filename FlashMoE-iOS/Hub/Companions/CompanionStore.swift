@@ -26,7 +26,7 @@ final class CompanionStore {
     /// The one being made: the last one left halfway, or a new one.
     func draft() -> UUID {
         if let d = all.first(where: \.isDraft) { return d.id }
-        var c = Companion(name: "", age: 28, traits: ["Warm"], voice: "en_gb_Maeve")
+        var c = Companion(name: "", age: 28, voice: "en_gb_Maeve")
         c.isDraft = true
         c.portrait.seed = Int.random(in: 1...999_999)
         save(c)
@@ -85,13 +85,17 @@ final class CompanionStore {
 
     func portrait(_ id: UUID) -> URL? { companion(id)?.face.map(Self.file(face:)) }
 
-    /// A new picture of them becomes their portrait. The last eight stay to go back to.
-    func add(face png: Data, look: Portrait, to id: UUID) {
+    /// A new picture of them becomes their portrait. The last eight stay to go back to; while
+    /// they're being made it's only ever the last one.
+    /// `instead`: the quick ones it takes the place of.
+    func add(face png: Data, look: Portrait, to id: UUID, instead: Set<String> = []) {
         let name = "\(id.uuidString)-\(UUID().uuidString.prefix(8)).png"
         guard companion(id) != nil, (try? png.write(to: Self.file(face: name), options: .atomic)) != nil else { return }
         update(id) { c in
+            for old in c.faces where instead.contains(old) { c.looks[old] = nil; try? FileManager.default.removeItem(at: Self.file(face: old)) }
+            c.faces.removeAll(where: instead.contains)
             c.faces.append(name); c.face = name; c.looks[name] = look
-            while c.faces.count > 8 { let old = c.faces.removeFirst(); c.looks[old] = nil; try? FileManager.default.removeItem(at: Self.file(face: old)) }
+            while c.faces.count > (c.isDraft ? 1 : 8) { let old = c.faces.removeFirst(); c.looks[old] = nil; try? FileManager.default.removeItem(at: Self.file(face: old)) }
         }
         portraits += 1
     }

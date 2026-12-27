@@ -51,6 +51,9 @@ final class AskModel {
     @ObservationIgnored var onDrop: (UUID) -> Void = { _ in }
     @ObservationIgnored var onSend: () -> Void = {}
     @ObservationIgnored var onStop: () -> Void = {}
+    /// A row of choices over the box: what can be said with a tap, or what goes along with
+    /// what's typed. Asked with whether the cursor is in the box.
+    @ObservationIgnored var chips: (Bool) -> [AskChip] = { _ in [] }
     /// what's on the page, for how dictation spells its names
     @ObservationIgnored var context: () -> String = { "" }
     /// the text changed (a model on the phone can start reading it)
@@ -71,6 +74,17 @@ final class AskModel {
 
     var baseMode: AskMode { modes.first ?? .chat }
     var isEmpty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachments.isEmpty }
+}
+
+/// One of the choices over the box.
+struct AskChip: Identifiable {
+    let title: String
+    var symbol: String? = nil
+    var isOn = false
+    /// a wider gap before it: another kind of choice starts here
+    var starts = false
+    let act: () -> Void
+    var id: String { title }
 }
 
 @MainActor @Observable
@@ -132,9 +146,9 @@ extension AppPage {
     /// The page uses the ask box.
     @MainActor var hasAskBox: Bool {
         switch self {
-        case .chat, .answer, .create, .edit, .companion, .companionPortrait, .journal, .journalAsk: return !(isJournal && JournalLock.shared.isShut)
+        case .chat, .answer, .create, .edit, .companion, .companionAbout, .companionSetup, .journal, .journalAsk: return !(isJournal && JournalLock.shared.isShut)
         case .journalBrief(_, let step): return step.asks
-        case .browser, .files, .settings, .setting, .comfy, .tonight, .style, .offline, .companions, .companionAbout, .companionSetup, .journalWrite, .journalEntry: return false
+        case .browser, .files, .settings, .setting, .comfy, .tonight, .style, .offline, .companions, .journalWrite, .journalEntry: return false
         }
     }
 }

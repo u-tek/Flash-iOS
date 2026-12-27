@@ -117,13 +117,14 @@ struct RoutineEditor: View {
                     if let last = store.routine(routine.id)?.lastRun {
                         Text("Last ran \(last.formatted(.relative(presentation: .named))).")
                     }
-                }.groupRows().groupRows()
+                }.groupRows().groupRows().groupRows()
                 if !isNew {
                     SettingsGroup {
                         Button("Delete routine", role: .destructive) { store.delete(routine.id); dismiss() }
                     }
                 }
             }
+            .settingsPage()
             .settingsPage()
             .settingsPage()
             .navigationTitle(isNew ? "New routine" : routine.name)

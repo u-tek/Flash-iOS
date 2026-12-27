@@ -218,8 +218,8 @@ enum UIDemo {
         case "companions": companions(); router.open(.companions)
         case "companion-talk", "companion-photo": router.path = [.companions, .companion(companions())]
         case "companion-about", "companion-age": router.path = [.companions, .companionAbout(companions())]
-        case "companion-portrait": router.path = [.companions, .companionPortrait(companions())]
-        case "companion-new", "companion-look", "companion-meet": router.path = [.companions, .companionSetup(companions(), step: nil)]
+        case "companion-new": companions(); router.path = [.companions, .companionSetup(CompanionStore.shared.draft())]
+        case "companion-made": router.path = [.companions, .companionSetup(made())]
         default: break   // home, model, start…: their views
         }
     }
@@ -362,6 +362,18 @@ enum UIDemo {
             }
         }
         return first
+    }
+
+    /// Someone halfway through being made.
+    @MainActor private static func made() -> UUID {
+        companions()
+        let id = CompanionStore.shared.draft()
+        CompanionStore.shared.update(id) { c in
+            CompanionMaking.pick("Woman", for: .kind, in: &c); CompanionMaking.pick("Ines", for: .name, in: &c)
+            _ = CompanionMaking.take("34", for: .age, in: &c); c.answered.insert(.look); CompanionMaking.pick("Architect", for: .work, in: &c)
+        }
+        if let d = picture(4, .classicTall).pngData() { CompanionStore.shared.add(face: d, look: CompanionStore.shared.companion(id)?.portrait ?? Portrait(), to: id) }
+        return id
     }
 
     /// A made-up journal of four months, in memory only. Returns today's entry, or the page it's being written on.

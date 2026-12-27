@@ -78,7 +78,7 @@ private struct CompanionGrid: View {
                         .modifier(GrowsFrom(id: AppPage.companion(c.id).card, space: space, radius: 24))
                         .accessibilityLabel("\(c.name), \(c.doing(at: t.date))\(store.isNew(c) ? ", new" : "")")
                 }
-                Button { open(.companionSetup(store.draft(), step: nil)) } label: {
+                Button { open(.companionSetup(store.draft())) } label: {
                     Image(systemName: "plus").font(.system(size: 24, weight: .light)).foregroundStyle(Theme.Palette.text)
                         .frame(maxWidth: .infinity).frame(height: 206)
                         .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))

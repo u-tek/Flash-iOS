@@ -97,6 +97,7 @@ struct HomeView: View {
         .environment(\.pageSpace, pages)
         .modifier(WalkedPages())
         .overlay { AskBar(lightBleed: lightBleed) }
+        .overlay { FlyingFace() }
         .overlay { SourceColumnHost() }
         .sheet(isPresented: $picking) { ModelsSheet(selection: Binding(get: { currentModel }, set: { model = $0 })) }
         .sheet(isPresented: $choosing, onDismiss: { if showAll { showAll = false; picking = true } }) { choices }
@@ -272,7 +273,7 @@ struct HomeView: View {
         case .link: gather(t) { await shelf.askAboutLink() }
         case .askPhoto: pickingPhotos = true
         case .makePicture: router.push(.create)
-        case .companion: router.path = [.companions, .companionSetup(CompanionStore.shared.draft(), step: nil)]
+        case .companion: router.path = [.companions, .companionSetup(CompanionStore.shared.draft())]
         case .importChats: importing = true
         }
     }

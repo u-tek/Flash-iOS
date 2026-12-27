@@ -163,12 +163,11 @@ enum AppPage: Hashable {
     case style
     /// Wikipedia and other books kept on the phone
     case offline
-    /// the people you made up: all of them, one's chat, who they are, making or changing one, their portrait
+    /// the people you made up: all of them, one's chat, who they are, and making one
     case companions
     case companion(UUID)
     case companionAbout(UUID)
-    case companionSetup(UUID, step: Int?)
-    case companionPortrait(UUID)
+    case companionSetup(UUID)
     /// the journal, one page being written, the questions after it, an entry, and asking about all of it
     case journal
     case journalWrite(UUID)
@@ -178,7 +177,7 @@ enum AppPage: Hashable {
 
     var companion: UUID? {
         switch self {
-        case .companion(let id), .companionAbout(let id), .companionSetup(let id, _), .companionPortrait(let id): return id
+        case .companion(let id), .companionAbout(let id), .companionSetup(let id): return id
         default: return nil
         }
     }

@@ -1,327 +1,243 @@
 /*
- * CompanionSetupView.swift — making someone, one question at a time, and meeting them. The same
- * steps open one by one from their About page to change something later.
+ * CompanionSetupView.swift — making someone, one question at a time, answered with a tap or in
+ * the ask box. Each answer adds to the sentence under their picture, and any part of it can be
+ * tapped to change it. The picture is drawn meanwhile.
  */
 
-import AVFoundation
 import SwiftUI
 import HubKit
 
-enum CompanionStep: Int, CaseIterable {
-    case who, look, like, life, photos, skills, first, prompts
-    /// Only from their page, once explicit talk is on.
-    case intimate
-
-    static let making = allCases.filter { $0 != .intimate }
-
-    func title(_ name: String) -> String {
-        let n = name.isEmpty ? "they" : name, whose = name.isEmpty ? "Their" : "\(name)’s"
-        switch self {
-        case .who: return "Who are they?"
-        case .look: return name.isEmpty ? "What do they look like?" : "What does \(n) look like?"
-        case .like: return name.isEmpty ? "What are they like?" : "What’s \(n) like?"
-        case .life: return "What’s their life?"
-        case .photos: return "What are their photos like?"
-        case .skills: return "What can \(n) do?"
-        case .first: return name.isEmpty ? "When do they write first?" : "When does \(n) write first?"
-        case .prompts: return "\(whose) prompts"
-        case .intimate: return "When it’s just you two"
-        }
-    }
-}
-
 struct CompanionSetupView: View {
     let id: UUID
-    /// One step on its own, to change something. Nil: making someone new.
-    let step: Int?
     @Environment(AppRouter.self) private var router
+    @Environment(\.isCover) private var cover
     @Environment(\.horizontalSizeClass) private var sizeClass
-    @State private var at = CompanionStep.who
-    @State private var met = false
+    @State private var stage = AskStage.shared
+    @State private var pictures = CompanionPictures.shared
+    /// What's being asked. Nil: they're done, and can be met.
+    @State private var at: CompanionQuestion? = .kind
+    /// The next question comes from below, an earlier one from above.
+    @State private var goesOn = true
+    @State private var problem: String?
 
     private var companion: Companion? { CompanionStore.shared.companion(id) }
-    private var shownStep: CompanionStep { step.flatMap(CompanionStep.init) ?? at }
-    private var name: String { companion?.name.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
+    private var ask: AskModel { stage.model(for: .companionSetup(id)) }
+    private var wide: Bool { sizeClass == .regular }
 
     var body: some View {
-        if met, let companion { MeetView(companion: companion) } else { steps }
-    }
-
-    private var steps: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Space.xxl) {
-                if step == nil {
-                    HStack(spacing: 5) {
-                        ForEach(CompanionStep.making, id: \.self) { s in
-                            Capsule().fill(s.rawValue <= at.rawValue ? Theme.Palette.text : Theme.Palette.surfaceStrong).frame(height: 3)
+            if let c = companion {
+                Group {
+                    if wide {
+                        HStack(alignment: .top, spacing: Theme.Space.xxxl) {
+                            portrait(c, height: 400).frame(maxWidth: 320)
+                            asked(c).frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    } else {
+                        VStack(alignment: .leading, spacing: Theme.Space.xl) {
+                            portrait(c, height: cover ? 200 : 280)
+                            asked(c)
                         }
                     }
-                    .accessibilityElement()
-                    .accessibilityLabel("Step \(at.rawValue + 1) of \(CompanionStep.making.count)")
                 }
-                Text(shownStep.title(name)).font(.system(size: 28, weight: .semibold)).foregroundStyle(Theme.Palette.text)
-                    .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
-                StepFields(id: id, step: shownStep, isNew: step == nil)
-                if let p = companion?.problem, !name.isEmpty { ErrorNotice(text: p) }
+                .padding(.horizontal, wide ? Theme.Space.xxxl : Theme.Space.page).padding(.vertical, Theme.Space.m)
+                .readableWidth(wide ? 900 : Theme.Size.readableWidth)
             }
-            .padding(.horizontal, sizeClass == .regular ? Theme.Space.xxxl : Theme.Space.page).padding(.vertical, Theme.Space.m)
-            .readableWidth()
         }
-        .id(shownStep)
         .softTop()
         .scrollDismissesKeyboard(.interactively)
+        .roomForAskBox()
         .screenBackground()
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(step == nil && at != .who)
+        .navigationBarBackButtonHidden(at != .kind)
         .toolbar {
-            if step == nil, at != .who {
+            if at != .kind {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button { go(-1) } label: { Image(systemName: "chevron.backward") }.accessibilityLabel("Back")
+                    Button { go(to: at.map { CompanionMaking.before($0) ?? .kind } ?? .voice, on: false) } label: { Image(systemName: "chevron.backward") }
+                        .accessibilityLabel("Question before")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { router.open(.companions) } label: { Image(systemName: "xmark") }.accessibilityLabel("Close")
                 }
             }
         }
-        .pageFoot(fades: true) {
-            HStack(spacing: Theme.Space.m) {
-                if step == nil, at == .who { Button("Surprise me", action: surprise).buttonStyle(.wideQuiet) }
-                Button(step != nil ? "Done" : at == .prompts ? "Meet \(name)" : "Next", action: next)
-                    .buttonStyle(.wideMain)
-                    .disabled(companion?.problem != nil)
-            }
-            .padding(.horizontal, sizeClass == .regular ? Theme.Space.xxxl : Theme.Space.page)
-            .readableWidth()
-        }
         .onAppear {
-            if UIDemo.scene == "companion-look" { at = .look }
-            if UIDemo.scene == "companion-meet" { met = true }
+            guard let c = companion else { return }
+            let q = CompanionMaking.open(c)
+            at = q
+            fillAskBox(q)
+            if q == nil { pictures.redraw(id) }
         }
+    }
+
+    // MARK: the picture and the sentence
+
+    private func portrait(_ c: Companion, height: CGFloat) -> some View {
+        Group {
+            if c.answered.contains(.kind) { GrowingPortrait(companion: c, side: height) }
+            else { Theme.Palette.surface.overlay { Image(systemName: "person").font(.system(size: 72, weight: .ultraLight)).foregroundStyle(Theme.Palette.textTertiary) } }
+        }
+        .frame(height: height).frame(maxWidth: .infinity)
+        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { CompanionFlight.shared.from = $0 }
+    }
+
+    private func asked(_ c: Companion) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Space.xl) {
+            let said = CompanionMaking.sentence(c, voice: CompanionVoices.name(c.voice))
+            if !said.isEmpty {
+                Wrap(gap: Theme.Space.s) {
+                    ForEach(said) { p in
+                        Button { go(to: p.from, on: false) } label: {
+                            Text(p.text).font(Theme.Typography.title).foregroundStyle(p.from == at ? Theme.Palette.textSecondary : Theme.Palette.text)
+                                .contentTransition(.opacity)
+                                .frame(minHeight: 30).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.press)
+                        .accessibilityHint("Changes it")
+                        .transition(.opacity.combined(with: .scale(scale: 0.86, anchor: .leading)).combined(with: .offset(y: Theme.Space.m)))
+                    }
+                }
+            }
+            ZStack(alignment: .topLeading) {
+                question(c).id(at)
+                    .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: goesOn ? 26 : -26)), removal: .opacity.combined(with: .offset(y: goesOn ? -18 : 18))))
+            }
+            if let problem { ErrorNotice(text: problem).transition(.opacity) }
+            else if let p = pictures.problems[id] { ErrorNotice(text: p) }
+        }
+        .animation(Theme.Motion.pop, value: CompanionMaking.sentence(c, voice: CompanionVoices.name(c.voice)))
+        .animation(Theme.Motion.quick, value: problem)
+    }
+
+    // MARK: the question
+
+    @ViewBuilder private func question(_ c: Companion) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Space.l) {
+            if let q = at {
+                Text(CompanionMaking.title(q, c)).font(Theme.Typography.pageTitle).foregroundStyle(Theme.Palette.text)
+                    .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+                switch q {
+                case .age: AgeRuler(age: c.age) { n in CompanionStore.shared.update(id) { $0.setAge(n) } }
+                case .look:
+                    let look = CompanionStore.shared.binding(id).portrait
+                    Swatches(all: CompanionChoices.hairColours, pick: seen(look.hairColour))
+                    Pills(CompanionChoices.hairLengths, one: seen(look.hairLength.small))
+                    if c.portrait.hairLength != "shaved" { Pills(CompanionChoices.curls, one: seen(look.hairCurl.small)) }
+                    if CompanionPictures.painter == nil, !UIDemo.isOn { GetPainter() }
+                case .voice: VoiceTiles(id: id) { CompanionStore.shared.update(id) { $0.answered.insert(.voice) } }
+                default:
+                    let own = q == .traits ? c.traits.filter { t in !CompanionChoices.traits.contains(t) } : []
+                    Pills(title: nil, all: CompanionMaking.options(q) + own, isOn: { isOn($0, q, c) }, tap: { tap($0, q) })
+                }
+            } else {
+                Button("Say hi to \(c.name)", action: hi).buttonStyle(.wideMain).disabled(c.problem != nil)
+                if let p = c.problem { ErrorNotice(text: p) }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// A pick on the look shows in the sentence at once, and they're drawn with it.
+    private func seen(_ v: Binding<String>) -> Binding<String> {
+        Binding(get: { v.wrappedValue }, set: { n in
+            v.wrappedValue = n
+            CompanionStore.shared.update(id) { $0.answered.insert(.look) }
+            pictures.changed(id, draft: true, after: 1.1)
+        })
+    }
+
+    private func isOn(_ o: String, _ q: CompanionQuestion, _ c: Companion) -> Bool {
+        if q == .traits { return c.traits.contains(o) }
+        guard c.answered.contains(q) else { return false }
+        switch q {
+        case .kind: return c.portrait.kind == o.lowercased()
+        case .name: return c.name == o
+        case .work: return c.work == o
+        case .bond: return c.bond == o
+        case .writes: return CompanionChoices.often.first { $0.value == c.writes }?.name == o
+        case .age, .look, .traits, .voice: return false
+        }
+    }
+
+    // MARK: answering
+
+    private func tap(_ option: String, _ q: CompanionQuestion) {
+        Feel.tick()
+        if option == CompanionMaking.surprise { return surprise() }
+        CompanionStore.shared.update(id) { c in
+            CompanionMaking.pick(option, for: q, in: &c)
+            if q == .kind { c.voice = CompanionVoices.all(for: c.portrait.kind).first?.id }
+        }
+        guard !q.isOpen else { return }
+        // what was tapped is seen before the next one comes
+        Task { try? await Task.sleep(for: .milliseconds(170)); if at == q { next() } }
     }
 
     private func surprise() {
         CompanionStore.shared.update(id) { c in
             var g = SystemRandomNumberGenerator()
             c = CompanionChoices.surprise(c, using: &g)
+            c.voice = CompanionVoices.all(for: c.portrait.kind).prefix(12).randomElement()?.id
         }
+        go(to: nil, on: true)
     }
 
-    private func go(_ n: Int) { withAnimation(Theme.Motion.page) { at = CompanionStep(rawValue: at.rawValue + n) ?? at } }
+    /// The box: what was typed answers the question; the button alone goes on from one with several picks.
+    private func send() {
+        let t = ask.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard var c = companion else { return }
+        let q = at ?? .look
+        if t.isEmpty {
+            guard at != nil else { return }
+            c.answered.insert(q)
+        } else if q == .voice {
+            guard let v = CompanionVoices.match(t, not: c.voice) else { problem = "There’s no voice like that."; return }
+            c.voice = v
+            c.answered.insert(.voice)
+            CompanionVoices.sample(c)
+        } else if let p = CompanionMaking.take(t, for: q, in: &c) { problem = p; return }
+        else if q == .kind { c.voice = CompanionVoices.all(for: c.portrait.kind).first?.id }
+        ask.text = ""
+        CompanionStore.shared.save(c)
+        Feel.tick()
+        next()
+    }
 
     private func next() {
-        guard step == nil else { if !router.path.isEmpty { router.path.removeLast() }; return }
-        // the picture is on its way while the rest is asked
-        if at == .look, companion?.face == nil, CompanionPictures.painter != nil { CompanionPictures.shared.portrait(id, newFace: false) }
-        guard at == .prompts else { go(1); return }
-        CompanionStore.shared.update(id) { $0.isDraft = false; $0.created = Date() }
-        withAnimation(Theme.Motion.page) { met = true }
+        guard let c = companion else { return }
+        go(to: CompanionMaking.open(c), on: true)
     }
-}
 
-/// What one step asks.
-private struct StepFields: View {
-    let id: UUID
-    let step: CompanionStep
-    let isNew: Bool
-    @State private var pictures = CompanionPictures.shared
+    private func go(to q: CompanionQuestion?, on: Bool) {
+        goesOn = on
+        withAnimation(Theme.Motion.page) { at = q; problem = nil }
+        fillAskBox(q)
+        guard let c = companion, c.answered.contains(.look) else { return }
+        // their real portrait once everything's answered, a quick one until then
+        if q == nil { pictures.redraw(id) } else { pictures.changed(id, draft: true, after: 1.1) }
+    }
 
-    var body: some View {
-        let c = CompanionStore.shared.binding(id)
-        switch step {
-        case .who:
-            VStack(spacing: 0) {
-                FieldRow(title: "Name") {
-                    TextField("Name", text: c.name).multilineTextAlignment(.trailing).textContentType(.givenName).submitLabel(.done).foregroundStyle(Theme.Palette.text)
-                }
-                FieldRow(title: "Age") {
-                    HStack(spacing: Theme.Space.m) {
-                        Text("\(c.wrappedValue.age)").monospacedDigit()
-                        Stepper("Age", value: Binding(get: { c.wrappedValue.age }, set: { n in CompanionStore.shared.update(id) { $0.setAge(n) } }), in: Companion.youngest...99).labelsHidden()
-                    }
-                }
-                FieldRow(title: "Voice", last: true) {
-                    HStack(spacing: Theme.Space.s) {
-                        Button { sample(c.wrappedValue) } label: { Image(systemName: "speaker.wave.2").frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton) }
-                            .buttonStyle(.press).accessibilityLabel("Hear the voice")
-                        VoiceMenu(voice: c.voice)
-                    }
-                }
-            }
-            Pills("Person", CompanionChoices.kinds, one: c.portrait.kind.small)
-        case .look:
-            PortraitPicture(id: id, height: 300)
-            if CompanionPictures.painter == nil, !UIDemo.isOn { GetPainter() }
-            PortraitPicks(portrait: c.portrait)
-        case .like:
-            Pills("Personality", CompanionChoices.traits, many: c.traits)
-            Pills("Texts", ["Short", "Long", "In bursts"], one: pick(c.texting.length, [("Short", .short), ("Long", .long), ("In bursts", .bursts)]))
-            Pills("Emoji", ["Never", "Sometimes", "Lots"], one: pick(c.texting.emoji, [("Never", .never), ("Sometimes", .seldom), ("Lots", .often)]))
-            Pills("Disagrees", ["Gently", "Openly"], one: pick(c.texting.disagreesOpenly, [("Gently", false), ("Openly", true)]))
-        case .life:
-            VStack(spacing: 0) {
-                FieldRow(title: "Work") { TextField("Work", text: words(c.work)).multilineTextAlignment(.trailing).foregroundStyle(Theme.Palette.text) }
-                FieldRow(title: "City", last: true) { TextField("City", text: words(c.city)).multilineTextAlignment(.trailing).foregroundStyle(Theme.Palette.text) }
-            }
-            Pills("You two", CompanionChoices.bonds, one: c.bond)
-            Pills("Into", CompanionChoices.into, many: c.into)
-        case .photos:
-            PainterPick(id: id, photos: true)
-            PhotoPicks(id: id, title: "Taken as", group: .takenAs, all: CompanionChoices.photoKinds, picks: c.photos.takenAs, many: true)
-            PhotoPicks(id: id, title: "Wears", group: .wearing, all: CompanionChoices.photoClothes, picks: c.photos.wears, many: true)
-            PhotoPicks(id: id, title: "Where", group: .place, all: CompanionChoices.photoPlaces, picks: c.photos.places, many: true)
-            PhotoPicks(id: id, title: "Light", group: .light, all: CompanionChoices.lights, picks: c.photos.light.alone)
-            Pills("Sends them", ["When asked", "Sometimes", "Often"], one: pick(c.photos.sends, [("When asked", .never), ("Sometimes", .seldom), ("Often", .often)]))
-        case .skills:
-            VStack(spacing: 0) {
-                ForEach(CompanionSkill.allCases, id: \.self) { s in
-                    VStack(spacing: 0) {
-                        Toggle(s.title, isOn: has(s, c.skills)).toggleStyle(InkSwitch()).font(Theme.Typography.body).frame(minHeight: 54)
-                        if s != CompanionSkill.allCases.last { Hairline() }
-                    }
-                }
-            }
-        case .first:
-            Pills(["Never", "Now and then", "Daily", "Often"], one: pick(c.writes, [("Never", .never), ("Now and then", .seldom), ("Daily", .daily), ("Often", .often)]))
-            if c.wrappedValue.writes != .never {
-                let all: [(String, Companion.About)] = [("Your plans", .plans), ("Their day", .theirDay), ("Good morning", .goodMorning), ("Good night", .goodNight), ("A photo", .photo), ("Something they found", .found)]
-                Pills(title: "About", all: all.map(\.0), isOn: { p in all.first { $0.0 == p }.map { c.wrappedValue.about.contains($0.1) } ?? false }, tap: { p in
-                    guard let a = all.first(where: { $0.0 == p })?.1 else { return }
-                    if c.wrappedValue.about.contains(a) { c.wrappedValue.about.remove(a) } else { c.wrappedValue.about.insert(a) }
-                })
-                FieldRow(title: "Hours", last: true) {
-                    HStack(spacing: Theme.Space.s) {
-                        hour(c.wrappedValue.hours.lowerBound, 5...(c.wrappedValue.hours.upperBound - 1)) { n in c.wrappedValue.hours = n...c.wrappedValue.hours.upperBound }
-                        Text("to")
-                        hour(c.wrappedValue.hours.upperBound, (c.wrappedValue.hours.lowerBound + 1)...23) { n in c.wrappedValue.hours = c.wrappedValue.hours.lowerBound...n }
-                    }
-                }
-                NotificationsOff()
-            }
-        case .prompts:
-            PromptField(title: "System prompt", usual: Prompts.persona(c.wrappedValue), own: c.ownPrompt)
-            PromptField(title: "Portrait", usual: { var p = c.wrappedValue.portrait; p.own = nil; return p.prompt(age: c.wrappedValue.age) }(), own: c.portrait.own)
-            PromptField(title: "Photos", usual: CompanionPhoto.template, own: c.photos.own)
-        case .intimate:
-            Pills("Pace", Intimacy.paces, one: c.intimacy.pace)
-            Pills("Who leads", Intimacy.leads, one: c.intimacy.lead)
-            Pills("Tone", Intimacy.tones, many: c.intimacy.tone)
-            Pills("Writes", Intimacy.lengths, one: c.intimacy.length)
-            Pills(title: "Scene", all: Intimacy.scenes, isOn: { c.wrappedValue.intimacy.scene == $0 }, tap: { s in c.wrappedValue.intimacy.scene = c.wrappedValue.intimacy.scene == s ? nil : s })
-            TextField("Your own scene", text: Binding(get: { c.wrappedValue.intimacy.scene.flatMap { Intimacy.scenes.contains($0) ? nil : $0 } ?? "" }, set: { c.wrappedValue.intimacy.scene = $0.isEmpty ? nil : $0 }), axis: .vertical).lineLimit(1...5).fieldStyle()
-            TextField("What you like", text: words(c.intimacy.likes), axis: .vertical).lineLimit(1...5).fieldStyle()
-            TextField("Never", text: words(c.intimacy.never), axis: .vertical).lineLimit(1...5).fieldStyle()
+    private func hi() {
+        guard let c = companion else { return }
+        Feel.send()
+        stage.takeCursorOut()
+        CompanionStore.shared.update(id) { $0.isDraft = false; $0.created = Date(); $0.owesPhoto = true }
+        CompanionFlight.shared.start(c)
+        router.path = [.companions, .companion(id)]
+    }
+
+    private func fillAskBox(_ q: CompanionQuestion?) {
+        ask.configure { a in
+            a.modes = [.chat]; a.mode = .chat
+            a.placeholder = q.map(CompanionMaking.hint) ?? "Change anything else"
+            a.allowsAttachments = false
+            a.sendSymbol = q?.isOpen == true ? "arrow.forward" : "arrow.up"
+            a.sendsEmpty = q?.isOpen == true
+            a.light = { pictures.progress(pictures.portrait(of: id)).map(LightState.image) ?? .rest }
+            a.canSend = { !ask.isEmpty || q != .traits || companion?.traits.isEmpty == false }
+            a.onSend = send
         }
-    }
-
-    private func pick<T: Equatable>(_ v: Binding<T>, _ all: [(String, T)]) -> Binding<String> {
-        Binding(get: { all.first { $0.1 == v.wrappedValue }?.0 ?? "" }, set: { n in if let x = all.first(where: { $0.0 == n }) { v.wrappedValue = x.1 } })
-    }
-
-    private func words(_ v: Binding<String?>) -> Binding<String> { Binding(get: { v.wrappedValue ?? "" }, set: { v.wrappedValue = $0.isEmpty ? nil : $0 }) }
-
-    private func has(_ s: CompanionSkill, _ v: Binding<Set<CompanionSkill>>) -> Binding<Bool> {
-        Binding(get: { v.wrappedValue.contains(s) }, set: { on in if on { _ = v.wrappedValue.insert(s) } else { _ = v.wrappedValue.remove(s) } })
-    }
-
-    private func hour(_ now: Int, _ range: ClosedRange<Int>, set: @escaping (Int) -> Void) -> some View {
-        Menu {
-            Picker("Hour", selection: Binding(get: { now }, set: set)) { ForEach(Array(range), id: \.self) { Text("\($0):00").tag($0) } }
-        } label: {
-            Text("\(now):00").monospacedDigit().foregroundStyle(Theme.Palette.text).frame(minHeight: Theme.Size.iconButton).contentShape(Rectangle())
-        }
-    }
-
-    private func sample(_ c: Companion) {
-        Task {
-            guard let v = await NaturalVoice.voice(of: c) else { Speech.shared.speak(c.hello(at: Date())); return }
-            let p = VoiceSample.shared
-            await p.play(c.hello(at: Date()), v)
-        }
-    }
-}
-
-/// Plays a few words in some voice.
-@MainActor
-final class VoiceSample {
-    static let shared = VoiceSample()
-    private var player: AVAudioPlayer?
-
-    func play(_ words: String, _ voice: NaturalVoice.Config) async {
-        var samples: [Float] = []
-        do { for try await s in NaturalVoice.samples(words, voice) { samples += s } }
-        catch { DiagnosticsCenter.shared.log("voice sample: \(error.localizedDescription)"); return }
-        guard let wav = SendVoiceNote.wav(samples) else { return }
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
-        try? AVAudioSession.sharedInstance().setActive(true)
-        player = try? AVAudioPlayer(data: wav)
-        player?.play()
-    }
-}
-
-/// A prompt as it's sent, to change; "Reset" goes back to what the picks make.
-private struct PromptField: View {
-    let title: String
-    let usual: String
-    @Binding var own: String?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.s) {
-            HStack {
-                Text(title).font(Theme.Typography.heading).foregroundStyle(Theme.Palette.textSecondary)
-                Spacer()
-                if own != nil { Button("Reset") { own = nil }.font(Theme.Typography.line).foregroundStyle(Theme.Palette.text).buttonStyle(.press) }
-            }
-            .frame(minHeight: Theme.Size.iconButton)
-            TextField(title, text: Binding(get: { own ?? usual }, set: { own = $0 == usual ? nil : $0 }), axis: .vertical)
-                .lineLimit(3...14).font(Theme.Typography.line).foregroundStyle(Theme.Palette.text)
-                .padding(Theme.Space.l)
-                .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
-        }
-    }
-}
-
-/// They're here: their picture, and the first thing they say.
-private struct MeetView: View {
-    let companion: Companion
-    @Environment(AppRouter.self) private var router
-    @State private var pictures = CompanionPictures.shared
-    @State private var hello = ""
-
-    var body: some View {
-        let c = CompanionStore.shared.companion(companion.id) ?? companion
-        CompanionFace(companion: c, side: 420)
-            .ignoresSafeArea()
-            .overlay(alignment: .bottom) {
-                LinearGradient(colors: [.black.opacity(0), .black.opacity(0.82)], startPoint: .top, endPoint: .bottom).frame(height: 420).ignoresSafeArea().allowsHitTesting(false)
-            }
-            .overlay(alignment: .bottomLeading) {
-                VStack(alignment: .leading, spacing: Theme.Space.l) {
-                    if let job = pictures.portrait(of: c.id) { ProgressLine(value: pictures.progress(job) ?? 0) }
-                    HStack(alignment: .firstTextBaseline, spacing: Theme.Space.m) {
-                        Text(c.name).foregroundStyle(.white)
-                        Text("\(c.age)").foregroundStyle(.white.opacity(0.7))
-                    }
-                    .font(.system(size: 34, weight: .semibold))
-                    Text(hello).font(Theme.Typography.body).foregroundStyle(.white)
-                        .padding(.horizontal, Theme.Space.xl).padding(.vertical, Theme.Space.m)
-                        .background(.white.opacity(0.2), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                    Button("Say hi", action: start).buttonStyle(.wideMain)
-                }
-                .padding(Theme.Space.page)
-                .readableWidth()
-            }
-            .background(Theme.Palette.background.ignoresSafeArea())
-            .navigationBarBackButtonHidden()
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button { router.open(.companions) } label: { Image(systemName: "xmark") }.accessibilityLabel("Close")
-                }
-            }
-            .onAppear {
-                hello = c.hello(at: Date())
-                if HubServices.shared.store.chat(with: c.id) == nil, !UIDemo.isOn { CompanionChat.send([.text(hello)], from: c.id) }
-            }
-    }
-
-    private func start() {
-        router.path = [.companions, .companion(companion.id)]
     }
 }

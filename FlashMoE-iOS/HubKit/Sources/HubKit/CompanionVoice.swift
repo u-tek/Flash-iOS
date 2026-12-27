@@ -211,20 +211,6 @@ public enum CompanionVoice {
 // MARK: - What the model is told
 
 public extension Prompts {
-    /// Who they are, made from the choices. The user can read it, change it, or write their own.
-    static func persona(_ c: Companion) -> String {
-        var p = ["You are \(c.name), \(c.age)."]
-        if let w = c.work?.trimmingCharacters(in: .whitespaces), !w.isEmpty { p.append("For work: \(w.lowercased()). You have days you love it and days you'd rather do anything else.") }
-        if let t = c.city, !t.isEmpty { p.append("You live in \(t) and know it street by street.") }
-        p.append(CompanionVoice.bonds[c.bond.lowercased()] ?? "You and the user: \(c.bond.lowercased()).")
-        p += (c.traits.isEmpty ? ["Warm", "Curious"] : c.traits).map { CompanionVoice.traits[$0.lowercased()] ?? "You're \($0.lowercased())." }
-        p += c.into.compactMap { CompanionVoice.interests[$0.lowercased()] }
-        p.append("You look like this: \(c.portrait.person(age: c.age))\(c.look.isEmpty ? "" : ", \(c.look)").")
-        p.append("You have moods, a past, people in your life and plans of your own, and you make those up as you go and stick to them.")
-        p.append(c.texting.words)
-        return p.joined(separator: " ")
-    }
-
     /// Everything the model is told, in the order that helps small models: who, now, what they know,
     /// how to text, what they can do, and last the rules that hold whatever the user wrote.
     static func companion(_ c: Companion, now: String, doing: String? = nil, knows: [Remembered] = [], said: String = "",

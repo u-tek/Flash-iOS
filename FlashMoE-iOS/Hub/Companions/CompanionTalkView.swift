@@ -24,7 +24,21 @@ struct CompanionTalkView: View {
     @State private var show: PictureShow?
     @Namespace private var space
 
+    @State private var flight = CompanionFlight.shared
+    /// What a photo that's being asked for should be.
+    @State private var wish = Wish()
+    /// What was there when the page opened stands still; only what comes after grows in.
+    @State private var settled = false
+
     struct Asking: Identifiable { let id = UUID(); let said: String }
+
+    @MainActor @Observable
+    final class Wish {
+        /// "Send me a photo" was tapped: what kind comes next.
+        var isOpen = false
+        var takenAs: String?, place: String?
+        func clear() { isOpen = false; takenAs = nil; place = nil }
+    }
 
     private var ask: AskModel { stage.model(for: .companion(id)) }
     private var companion: Companion? { CompanionStore.shared.companion(id) }
@@ -43,14 +57,20 @@ struct CompanionTalkView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(lines) { l in row(l) }
-                if isActive, conversation?.messages.last?.role != .assistant || conversation?.messages.last?.text.isEmpty == true { TypingDots().padding(.top, Theme.Space.s) }
-                if let job = pictures.photo(of: id) { ComingPhoto(value: pictures.progress(job)).padding(.top, Theme.Space.s) }
-                else if PCLink.shared.awaitsPhoto(of: id) { ComingPhoto(value: nil).padding(.top, Theme.Space.s) }
+                if flight.greeting == id || isActive && (conversation?.messages.last?.role != .assistant || conversation?.messages.last?.text.isEmpty == true) {
+                    TypingDots().padding(.top, Theme.Space.s).transition(.scale(scale: 0.7, anchor: .bottomLeading).combined(with: .opacity))
+                }
+                if pictures.photo(of: id) != nil || PCLink.shared.awaitsPhoto(of: id) {
+                    ComingPhoto(job: pictures.photo(of: id)).padding(.top, Theme.Space.s).transition(.scale(scale: 0.8, anchor: .bottomLeading).combined(with: .opacity))
+                }
                 if let p = pictures.problems[id] { ErrorNotice(text: p).padding(.top, Theme.Space.m) }
             }
             .padding(.horizontal, sizeClass == .regular ? Theme.Space.xxxl : Theme.Space.page)
             .padding(.vertical, Theme.Space.m)
             .readableWidth()
+            .animation(settled ? Theme.Motion.pop : nil, value: lines.count)
+            .animation(Theme.Motion.pop, value: isActive || flight.greeting == id)
+            .animation(Theme.Motion.pop, value: pictures.photo(of: id)?.id)
         }
         .defaultScrollAnchor(.bottom)
         .softTop()
@@ -81,11 +101,19 @@ struct CompanionTalkView: View {
             if let companion { PhotoAskSheet(id: id, companion: companion, said: a.said, back: { ask.text = $0 }, send: sendAsk) }
         }
         .task { await providers.refreshLocalModels() }
+        .task {
+            try? await Task.sleep(for: .seconds(0.6))
+            settled = true
+        }
         .onAppear {
             chat = CompanionStore.shared.chat(with: id)
             if let chat { store.opened(chat) }
             fillAskBox()
             if let companion, companion.textsFirst, companion.writes != .never, UIDemo.scene == nil { BackgroundRun.requestNotifications() }
+            if flight.greeting != id {
+                // the app was closed before they said hello
+                if let companion, companion.owesPhoto, conversation?.messages.isEmpty == true { flight.start(companion) } else { pictures.first(id) }
+            }
             if UIDemo.scene == "companion-photo" { asking = Asking(said: "") }
         }
         .onDisappear { if let chat { store.closed(chat) } }
@@ -96,6 +124,9 @@ struct CompanionTalkView: View {
             HStack(spacing: Theme.Space.m) {
                 if let companion {
                     CompanionFace(companion: companion, side: 40).frame(width: 40, height: 40).clipShape(Circle())
+                        .scaleEffect(flight.going == id ? 1.25 : 1).opacity(flight.going == id ? 0 : 1)
+                        .animation(Theme.Motion.pop, value: flight.going)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { flight.to = $0 }
                     VStack(alignment: .leading, spacing: 0) {
                         HStack(spacing: Theme.Space.s) {
                             Text(companion.name).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.Palette.text)
@@ -149,6 +180,7 @@ struct CompanionTalkView: View {
         }
         .frame(maxWidth: .infinity, alignment: l.mine ? .trailing : .leading)
         .padding(.top, l.turns ? Theme.Space.xl : Theme.Space.s)
+        .transition(.scale(scale: 0.7, anchor: l.mine ? .bottomTrailing : .bottomLeading).combined(with: .opacity))
     }
 
     private var photos: [Attachment] { (conversation?.messages ?? []).flatMap(\.attachments).filter { $0.kind == .image } }
@@ -171,6 +203,7 @@ struct CompanionTalkView: View {
                 [ComposerAction(title: "A photo from \(companion?.name ?? "them")", symbol: "person.crop.square", kind: .button({ asking = Asking(said: "") })),
                  ComposerAction(title: ModelTitle.short(providers.label(conversation?.model ?? providers.resolvedDefault())), symbol: "cpu", kind: .button({ picking = true }))]
             }
+            a.chips = chips
             a.light = { light }
             a.isRunning = { isActive }
             a.canTalk = { !runner.isRunning }
@@ -188,23 +221,63 @@ struct CompanionTalkView: View {
         guard let chat else { return }
         let text = ask.text, files = ask.attachments
         ask.text = ""; ask.attachments = []
-        if files.isEmpty, companion?.skills.contains(.photos) == true, PhotoAsk.wanted(text) {
+        if files.isEmpty, let c = companion, c.skills.contains(.photos), PhotoAsk.wanted(text) {
             stage.takeCursorOut()
-            asking = Asking(said: text)
+            if canSend(c) { sendAsk(wished(c, text), nil, text) } else { asking = Asking(said: text) }
             return
         }
+        wish.clear()
         stage.sent()
         router.lastInteraction = Date()
         runner.submit(text, attachments: files, mode: .chat, in: chat)
     }
 
-    /// The checklist was sent: what was asked for stands in the chat, and the photo follows.
+    // MARK: asking for a photo
+
+    private func canSend(_ c: Companion) -> Bool { c.face != nil && CompanionPictures.canSend(c) || UIDemo.isOn }
+
+    /// Over the box, with the cursor in it: "Send me a photo" while it's empty, then what kind. While a photo is being
+    /// asked for in words, what kind and where go along with it.
+    private func chips(_ typing: Bool) -> [AskChip] {
+        guard let c = companion, c.skills.contains(.photos), !isActive, flight.greeting != id, pictures.photo(of: id) == nil, !PCLink.shared.awaitsPhoto(of: id) else { return [] }
+        let isEmpty = ask.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if isEmpty, !wish.isOpen {
+            guard typing else { return [] }
+            return [AskChip(title: "Send me a photo", symbol: "camera") { if canSend(c) { wish.isOpen = true } else { asking = Asking(said: "") } },
+                    AskChip(title: "How was your day?") { ask.text = "How was your day?"; send() }]
+        }
+        guard isEmpty || PhotoAsk.wanted(ask.text) else { return [] }
+        let all = AskChip(title: "All", symbol: "slider.horizontal.3") { let t = ask.text; ask.text = ""; wish.clear(); stage.takeCursorOut(); asking = Asking(said: t) }
+        let kinds = CompanionChoices.askKinds.map { k in
+            AskChip(title: k, isOn: wish.takenAs == k.lowercased()) {
+                if isEmpty { wish.takenAs = k.lowercased(); sendAsk(wished(c, ""), nil, "") }
+                else { wish.takenAs = wish.takenAs == k.lowercased() ? nil : k.lowercased() }
+            }
+        }
+        guard !isEmpty else { return [AskChip(title: "Close", symbol: "xmark") { wish.clear() }] + kinds + [all] }
+        let places = CompanionChoices.askPlaces.prefix(5).enumerated().map { i, p in
+            AskChip(title: p, isOn: wish.place == p.lowercased(), starts: i == 0) { wish.place = wish.place == p.lowercased() ? nil : p.lowercased() }
+        }
+        return Array(kinds.prefix(4)) + places + [all]
+    }
+
+    /// What they usually send, with what was said and tapped.
+    private func wished(_ c: Companion, _ said: String) -> PhotoAsk {
+        var a = PhotoAsk(c.photos, hour: Calendar.current.component(.hour, from: Date()))
+        a.fill(from: said)
+        if let k = wish.takenAs { a.takenAs = k }
+        if let p = wish.place { a.place = p }
+        return a
+    }
+
+    /// The photo was asked for: that stands in the chat, and it starts to appear under it.
     private func sendAsk(_ p: PhotoAsk, _ own: String?, _ said: String) {
         guard let chat else { return }
         let words = said.isEmpty ? "Send me a photo? \(p.takenAs.prefix(1).uppercased() + p.takenAs.dropFirst()), \(p.place)" : said
         stage.sent()
         store.update(chat) { $0.messages.append(.user(words)) }
         if own == nil { CompanionStore.shared.update(id) { $0.photos.keep(p) } }
+        wish.clear()
         pictures.photo(id, p, words: own)
     }
 }
@@ -265,14 +338,20 @@ private struct TypingDots: View {
     }
 }
 
-/// Where a photo will be.
+/// A photo on its way: its bubble is there at once, and it gets sharper where it stands.
 private struct ComingPhoto: View {
-    let value: Double?
+    /// Nil: the user's computer makes it.
+    let job: CompanionPictures.Job?
+
     var body: some View {
-        RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Theme.Palette.surface)
-            .frame(width: 196, height: 245)
+        let value = CompanionPictures.shared.progress(job)
+        Theme.Palette.surfaceStrong
             .overlay { Image(systemName: "photo").font(.system(size: 26, weight: .light)).foregroundStyle(Theme.Palette.textTertiary) }
+            .overlay { if let value, let p = LocalDiffusion.shared.preview { FormingPicture(image: p, done: value).transition(.opacity) } }
             .overlay(alignment: .bottom) { if let value { ProgressLine(value: value).padding(Theme.Space.xl) } }
+            .frame(width: 196, height: 245)
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .accessibilityElement()
             .accessibilityLabel("A photo is coming")
     }
 }
@@ -372,7 +451,7 @@ struct PhotoAskSheet: View {
                     TextField("Anything else", text: $ask.note, axis: .vertical).lineLimit(1...4).fieldStyle()
                     }
                     .disabled(own != nil).opacity(own == nil ? 1 : 0.4)
-                    if prompt == nil { ErrorNotice(text: "Photos are of adults, and dressed.") }
+                    if prompt == nil { ErrorNotice(text: CompanionPhoto.refusal) }
                 }
                 .padding(.horizontal, Theme.Space.page).padding(.vertical, Theme.Space.m)
             }

@@ -51,6 +51,7 @@ struct AskBar: View {
     var body: some View {
         let ask = ask
         let _ = ask.version   // redraw when a page fills in its actions
+        let chips = shown && asking == nil && !stage.menuOpen && !dictation.isOn(ask) ? ask.chips(typing) : []
         ZStack(alignment: .bottom) {
             backdrop
                 .ignoresSafeArea(.container, edges: [.horizontal, .bottom])
@@ -82,6 +83,9 @@ struct AskBar: View {
                             ApprovalCard(call: call, runner: runner)
                                 .transition(.scale(scale: 0.92, anchor: .bottom).combined(with: .opacity))
                         }
+                        if !chips.isEmpty {
+                            AskChips(all: chips).transition(.opacity.combined(with: .offset(y: Theme.Space.l)))
+                        }
                         AskBox(ask: ask, typing: $typing, onStop: { stopped = true })
                             .modifier(Walks(isOn: canWalk, lifts: !stage.menuOpen && !typing && !dictation.isOn(ask)))
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { boxHeight = $0 }
@@ -107,9 +111,10 @@ struct AskBar: View {
         .animation(Theme.Motion.pane, value: stage.menuOpen)
         .animation(Theme.Motion.pane, value: stage.toast)
         .animation(Theme.Motion.pop, value: asking?.id)
+        .animation(Theme.Motion.pop, value: chips.map(\.id))
         .animation(Theme.Motion.quick, value: ask.attachments.count)
         .animation(Theme.Motion.quick, value: ask.waiting().map(\.id))
-        .onChange(of: boxHeight + gap, initial: true) { _, h in stage.height = h + Theme.Space.m }
+        .onChange(of: boxHeight + gap + (chips.isEmpty ? 0 : Theme.Size.iconButton + Theme.Space.m), initial: true) { _, h in stage.height = h + Theme.Space.m }
         .onChange(of: scenePhase) { _, p in if p == .background { Task { await dictation.finish() } } }
         .onChange(of: router.path) { _, path in
             Task { await dictation.finish() }   // it stays in the box it was said into
@@ -159,6 +164,37 @@ struct AskBar: View {
     static func gap(under inset: CGFloat) -> CGFloat {
         if inset > 100 { return Theme.Space.s + 2 }   // the keyboard is up
         return inset > 0 ? max(-Theme.Space.m, 26 - inset) : Theme.Space.askBox
+    }
+}
+
+/// The choices over the box, slid along when there are many.
+private struct AskChips: View {
+    let all: [AskChip]
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: Theme.Space.s) {
+                ForEach(all) { c in
+                    Button { Feel.tick(); withAnimation(Theme.Motion.quick) { c.act() } } label: {
+                        HStack(spacing: Theme.Space.s) {
+                            if let s = c.symbol { Image(systemName: s).font(.system(size: 15, weight: .medium)) }
+                            Text(c.title).font(Theme.Typography.line.weight(.medium)).lineLimit(1)
+                        }
+                        .foregroundStyle(c.isOn ? Theme.Palette.onProminent : Theme.Palette.text)
+                        .padding(.horizontal, Theme.Space.xl).frame(height: 40)
+                        .background { if c.isOn { Capsule().fill(Theme.Palette.prominent) } }
+                        .glassEffect(.regular.interactive(), in: Capsule())
+                        .frame(height: Theme.Size.iconButton).contentShape(Capsule())
+                    }
+                    .buttonStyle(.press)
+                    .padding(.leading, c.starts ? Theme.Space.m : 0)
+                    .accessibilityAddTraits(c.isOn ? .isSelected : [])
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
+        .scrollClipDisabled()
+        .slidesItself()
     }
 }
 

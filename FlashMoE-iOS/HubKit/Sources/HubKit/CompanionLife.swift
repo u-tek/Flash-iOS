@@ -190,6 +190,8 @@ public enum CompanionPhoto {
     /// Words that may be in a photo.
     public static func allows(_ words: String) -> Bool { !Companion.readsAsMinor(words) && !isSexual(words) }
 
+    public static let refusal = "Photos are of adults, and dressed."
+
     /// Adds what always holds, and refuses what's never drawn.
     static func checked(_ p: String, age: Int, user: String) -> String? {
         guard allows(user) else { return nil }

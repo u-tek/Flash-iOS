@@ -49,6 +49,10 @@ public struct Companion: Codable, Identifiable, Hashable, Sendable {
     public var ownPrompt: String?
     /// How explicit talk goes, when it's on.
     public var intimacy = Intimacy()
+    /// What's been answered while making them.
+    public var answered: Set<CompanionQuestion> = []
+    /// They haven't sent their first photo yet, the one nobody asks for.
+    public var owesPhoto = false
 
     public init(id: UUID = UUID(), name: String, age: Int, look: String = "", traits: [String] = [], voice: String? = nil,
                 city: String? = nil, work: String? = nil, textsFirst: Bool = true, hours: ClosedRange<Int> = 9...21,
@@ -58,7 +62,7 @@ public struct Companion: Codable, Identifiable, Hashable, Sendable {
         self.memories = memories; self.created = created
     }
 
-    private enum CodingKeys: String, CodingKey { case id, name, age, look, traits, voice, city, work, textsFirst, hours, explicit, memories, created, portrait, photos, texting, bond, into, skills, writes, about, faces, face, looks, isDraft, ownPrompt, intimacy }
+    private enum CodingKeys: String, CodingKey { case id, name, age, look, traits, voice, city, work, textsFirst, hours, explicit, memories, created, portrait, photos, texting, bond, into, skills, writes, about, faces, face, looks, isDraft, ownPrompt, intimacy, answered, owesPhoto }
 
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -83,6 +87,8 @@ public struct Companion: Codable, Identifiable, Hashable, Sendable {
         isDraft = try c.decodeIfPresent(Bool.self, forKey: .isDraft) ?? false
         ownPrompt = try c.decodeIfPresent(String.self, forKey: .ownPrompt)
         intimacy = try c.decodeIfPresent(Intimacy.self, forKey: .intimacy) ?? Intimacy()
+        answered = try c.decodeIfPresent([Int].self, forKey: .answered).map { Set($0.compactMap(CompanionQuestion.init(rawValue:))) } ?? []
+        owesPhoto = try c.decodeIfPresent(Bool.self, forKey: .owesPhoto) ?? false
     }
 
     public mutating func setAge(_ a: Int) { age = max(Self.youngest, a) }

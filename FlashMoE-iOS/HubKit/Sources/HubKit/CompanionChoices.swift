@@ -72,6 +72,7 @@ public enum CompanionChoices {
         c.portrait = p
         c.photos.takenAs = some(photoKinds, 3...5).map { $0.lowercased() }; c.photos.wears = some(photoClothes, 2...3).map { $0.lowercased() }
         c.photos.places = some(photoPlaces, 2...4).map { $0.lowercased() }; c.photos.light = one(lights).lowercased()
+        c.answered = Set(CompanionQuestion.allCases)
         return c
     }
 }

@@ -27,6 +27,8 @@ final class CompanionPictures {
         var pack: String?
         /// A portrait, with what was picked for it. Nil: a photo.
         var look: Portrait?
+        /// A small, quick one while they're still being made.
+        var isDraft = false
         /// How often it stopped for a reply.
         var stops = 0
         /// It's for the chat the user is looking at.
@@ -39,6 +41,10 @@ final class CompanionPictures {
     private(set) var problems: [UUID: String] = [:]
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var unwanted: Set<UUID> = []
+    /// Portraits that are drawn again once the picks have rested for a moment.
+    @ObservationIgnored private var resting: [UUID: Task<Void, Never>] = [:]
+    /// The portraits here that were drawn small and quick.
+    @ObservationIgnored private var drafts: Set<String> = []
 
     /// MOSS-Image and its add-on are here: photos of someone who already has a face.
     static var canDraw: Bool { ComfyPacks.moss.map { ComfyPacks.isInstalled($0) && $0.drawsPeople } ?? false }
@@ -114,8 +120,40 @@ final class CompanionPictures {
         add(job)
     }
 
+    /// Something about how they look was changed: they're drawn again when no more changes come for a moment.
+    func changed(_ id: UUID, draft: Bool = false, after seconds: Double = 1.8) {
+        guard Self.painter != nil else { return }
+        resting[id]?.cancel()
+        resting[id] = Task {
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled else { return }
+            resting[id] = nil
+            redraw(id, draft: draft)
+        }
+    }
+
+    /// Draws them if the portrait that's there, or on its way, isn't what's picked.
+    func redraw(_ id: UUID, draft: Bool = false) {
+        resting.removeValue(forKey: id)?.cancel()
+        guard Self.painter != nil, let c = CompanionStore.shared.companion(id), let prompt = CompanionPhoto.portrait(c) else { return }
+        if let job = portrait(of: id) {
+            if job.prompt == prompt, job.look?.seed == c.portrait.seed, job.isDraft == draft { return }
+            cancel(job)
+        } else if let f = c.face, c.looks[f] == c.portrait, draft || !drafts.contains(f) { return }
+        portrait(id, newFace: false, draft: draft)
+    }
+
+    /// The first photo, which nobody asked for: once they've said hello and their portrait is done.
+    func first(_ id: UUID) {
+        guard let c = CompanionStore.shared.companion(id), c.owesPhoto, !c.isDraft, c.face != nil, portrait(of: id) == nil, photo(of: id) == nil,
+              c.skills.contains(.photos), c.writes != .never, c.photos.sends != .never, Self.canSend(c),
+              HubServices.shared.store.chat(with: id)?.messages.isEmpty == false else { return }
+        CompanionStore.shared.update(id) { $0.owesPhoto = false }
+        photo(id, PhotoAsk(c.photos, hour: Calendar.current.component(.hour, from: Date())))
+    }
+
     /// Their portrait from what's picked. The face stays when it can, unless a new one is asked for.
-    func portrait(_ id: UUID, newFace: Bool) {
+    func portrait(_ id: UUID, newFace: Bool, draft: Bool = false) {
         guard portrait(of: id) == nil, let before = CompanionStore.shared.companion(id) else { return }
         if newFace { CompanionStore.shared.update(id) { $0.portrait.seed = Int.random(in: 1...999_999) } }
         guard let c = CompanionStore.shared.companion(id) else { return }
@@ -124,9 +162,12 @@ final class CompanionPictures {
             return
         }
         let same = !newFace && Self.canDraw && before.face.flatMap { before.looks[$0] }.map(c.portrait.isSamePerson(as:)) == true
-        var job = Job(companion: id, prompt: prompt, size: PictureSize(768, 960), seed: UInt32(c.portrait.seed), sameFace: same, look: c.portrait) { png in
-            CompanionStore.shared.add(face: png, look: c.portrait, to: id)
+        var job = Job(companion: id, prompt: prompt, size: draft ? PictureSize(512, 640) : PictureSize(768, 960), seed: UInt32(c.portrait.seed), sameFace: same, look: c.portrait) { png in
+            CompanionStore.shared.add(face: png, look: c.portrait, to: id, instead: Self.shared.drafts)
+            if draft, let f = CompanionStore.shared.companion(id)?.face { Self.shared.drafts.insert(f) }
+            Task { try? await Task.sleep(for: .seconds(1)); Self.shared.first(id) }
         }
+        job.isDraft = draft
         job.pack = same ? ComfyPacks.moss?.id : Self.painter(for: c, photos: false)
         add(job)
     }
@@ -178,7 +219,7 @@ final class CompanionPictures {
         var face: Data?
         if job.sameFace, let file = CompanionStore.shared.portrait(job.companion) { face = await headOf(file) }
         guard quiet, !unwanted.contains(job.id) else { return }
-        var r = DiffusionRequest(prompt: job.prompt, steps: pack.usual.steps, guidance: Float(pack.usual.guidance))
+        var r = DiffusionRequest(prompt: job.prompt, steps: job.isDraft ? min(4, pack.usual.steps) : pack.usual.steps, guidance: Float(pack.usual.guidance))
         r.seed = job.seed; r.size = job.size; r.face = face
         do {
             let made = try await LocalDiffusion.shared.generate(pack.model, r).first?.image.pngData()

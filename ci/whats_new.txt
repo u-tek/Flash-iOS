@@ -1,14 +1,16 @@
-When something goes wrong
-• Every problem is one line with the button that fixes it, in the chat, in its row in Chats and on Home
-• A reply that got cut off (too long, connection gone, PC switched off, app closed) goes on from its last word: "Go on"
-• PC goes off halfway through a reply: the phone's model finishes it by itself
-• Not enough memory: shows what it needs and what's free, with the context size that fits
-• Chat too long for the model: one tap for a bigger context
-• Search without internet: use the offline library, or answer without searching
-• Download stopped by a lost connection: goes on by itself when the internet is back
+Companions
+• Making someone is one question at a time: tap an answer or type your own. A sentence builds up under their picture; tap any part of it to change it. "Surprise me" does it all
+• Their portrait is drawn while you answer, and gets sharper as you go
+• "Say hi" takes the portrait into their chat, they write first, and a first photo comes without asking
+• Tap their name: everything about them is on one page. Portrait and look, what they remember (tap to change, x to forget, Undo), when they write first, voices you can hear, personality, photos and the prompt, which you can edit right there
+• Tell them something to remember in the box on that page. Dates are picked up
+• With the cursor in the box: "Send me a photo", then what kind. Type that you want a photo and you can pick the kind and place before sending
+• Photos appear in their bubble while they're being made
+• "Now and then" is called "Sometimes"
 
-Starting out
-• Ask a question before you have a model: it's kept, you get a model right there, and it's answered when the download is done
-• Home, Chats, Files and Create have something to tap when they're still empty
+Models
+• One page for what's on the phone, what to get, and Hugging Face, with search, size, speed and fit for this phone
+• The leaderboard is now a sort order: Smartest
+• The model's name fills up while it loads
 
 Not tried on a phone yet: all of the above
