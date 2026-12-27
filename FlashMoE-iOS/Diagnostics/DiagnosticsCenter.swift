@@ -336,7 +336,7 @@ final class DiagnosticsCenter: @unchecked Sendable {
         defer { try? h.close() }
         let t = DateFormatter()
         t.dateFormat = "HH:mm:ss"
-        let how = s.endedCleanly ? "closed in the background" : s.foreground ? "DIED IN THE FOREGROUND" : "ended"
+        let how = s.endedCleanly ? "closed in the background" : Self.wasNeverOpened(s) ? "ended, never on screen" : s.foreground ? "DIED IN THE FOREGROUND" : "ended"
         let text = "=== \(how), last seen \(t.string(from: s.lastUpdate)), \(Int(s.lastUpdate.timeIntervalSince(s.start))) s after launch, " +
             "while: \(s.phase) (for \(Int(s.lastUpdate.timeIntervalSince(s.phaseSince))) s). App memory \(Int(s.lastFootprintMB)) MB, most \(Int(s.peakFootprintMB)) MB, " +
             "\(Int(s.lastAvailableMB)) MB left of \(Int(s.limitMB)) MB, \(s.memoryWarnings) memory warnings ===\n"
@@ -344,10 +344,16 @@ final class DiagnosticsCenter: @unchecked Sendable {
         try? h.write(contentsOf: Data(text.utf8))
     }
 
+    /// iOS starts the app without showing it, for a download or a background job. Opening it gets
+    /// it out of "launch" within seconds: iOS ends an app that takes longer than 20 of them.
+    private static func wasNeverOpened(_ s: SessionRecord) -> Bool {
+        s.phase == "launch" && s.lastUpdate.timeIntervalSince(s.start) > 30
+    }
+
     private func inspectPreviousSession() {
         guard let data = try? Data(contentsOf: sessionURL),
               let prev = try? JSONDecoder().decode(SessionRecord.self, from: data) else { return }
-        if !prev.endedCleanly && prev.foreground && !UIDemo.isOn {   // (CI ends the app after each picture)
+        if !prev.endedCleanly && prev.foreground && !Self.wasNeverOpened(prev) && !UIDemo.isOn {   // (CI ends the app after each picture)
             let f = { (v: Double) in String(format: "%.0f", v) }
             let msg = "Previous run (\(prev.build)) ended unexpectedly in the foreground while '\(prev.phase)' " +
                 "(for \(Int(prev.lastUpdate.timeIntervalSince(prev.phaseSince)))s). Last footprint \(f(prev.lastFootprintMB)) MB, " +

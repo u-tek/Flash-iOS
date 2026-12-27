@@ -829,7 +829,7 @@ void flashmoe_destroy(FlashMoEContext *ctx) {
 
 #define PREFIX_MAGIC   0x43504d46u   // "FMPC"
 #define PREFIX_VERSION 2u
-#define PREFIX_MAX_FILES 4
+#define PREFIX_MAX_FILES 8
 #define PREFIX_MAX_POINTS 4
 
 typedef struct {
@@ -850,7 +850,12 @@ static uint64_t prefix_hash(uint64_t h, const void *data, size_t n) {
 
 static uint64_t prefix_model_key(const char *model_path, const FlashMoEConfig *config) {
     uint64_t h = 0xcbf29ce484222325ull;
-    h = prefix_hash(h, model_path, strlen(model_path));
+    // Its folder's name, not the whole path: the app's own folder moves with an update, and
+    // everything that was read would have to be read again.
+    size_t end = strlen(model_path), from;
+    while (end > 0 && model_path[end - 1] == '/') end--;
+    for (from = end; from > 0 && model_path[from - 1] != '/';) from--;
+    h = prefix_hash(h, model_path + from, end - from);
     char path[1200];
     snprintf(path, sizeof(path), "%s/model_weights.bin", model_path);
     struct stat st;

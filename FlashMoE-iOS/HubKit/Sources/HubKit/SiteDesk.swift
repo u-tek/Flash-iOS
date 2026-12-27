@@ -215,10 +215,14 @@ public final class SiteDesk: @unchecked Sendable {
             if !brief.isEmpty, let i = r.messages.lastIndex(where: { $0.role == .user }) { r.messages[i].parts.append(.text("\n\n(What to build: \(brief))")) }
         }
         if way == .reply, on {
-            r.messages = r.messages.compactMap { m in
+            let asked = r.messages.lastIndex { $0.role == .user } ?? 0
+            r.messages = r.messages.enumerated().compactMap { i, m in
                 guard m.parts.contains(where: Self.isBuilder) else { return m }
                 var m = m
                 m.parts.removeAll(where: Self.isBuilder)
+                // what it said before calling the builder goes with the call: a request that ends
+                // with the model's own words has nothing to answer
+                if i > asked, m.role == .assistant, m.toolCalls.isEmpty { return nil }
                 return m.parts.isEmpty || m.saysNothing && m.role == .assistant ? nil : m
             }
         } else if way == .tools, r.system?.contains("Website builder. You're building in \(name)/") == true {

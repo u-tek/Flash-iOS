@@ -22,7 +22,7 @@
 #include <os/proc.h>
 #endif
 
-#define EXPERT_RAM_MOST  ((size_t)3000 << 20)
+#define EXPERT_RAM_MOST  ((size_t)2000 << 20)   // with more, iOS runs short and takes it back
 #define EXPERT_RAM_SPARE ((size_t)1250 << 20)
 
 static struct {
@@ -196,11 +196,21 @@ static void expert_ram_wait(int layer, const int *experts, int n, int *valid) {
     }
 }
 
-// Starts counting for expert_ram_report.
-static void expert_ram_count(void) { g_ram.wanted = g_ram.found = 0; g_ram.waited = 0; }
+// Starts counting for expert_ram_report: the experts found, and where a word's time goes.
+static void expert_ram_count(void) {
+    g_ram.wanted = g_ram.found = 0; g_ram.waited = 0;
+    memset(&g_timing, 0, sizeof(g_timing));
+    g_timing_enabled = 1;
+}
 
 static void expert_ram_report(int words) {
-    if (!g_ram.on || words < 1 || !g_ram.wanted) return;
+    g_timing_enabled = 0;
+    if (words < 1 || !g_timing.count) return;
+    fprintf(stderr, "[speed] ms a word: %.0f in the layers; %.0f waiting for the GPU (%.0f of work on it), %.0f preparing its work, %.0f getting experts\n",
+            g_timing.total / words, (g_timing.cmd1_wait + g_timing.cmd2_wait) / words, g_timing.gpu / words,
+            (g_timing.cmd1_submit + g_timing.cmd2_encode + g_timing.cmd3_encode + g_timing.cpu_attn + g_timing.deferred_cpu + g_timing.routing_cpu) / words,
+            g_timing.expert_io / words);
+    if (!g_ram.on || !g_ram.wanted) return;
     fprintf(stderr, "[experts] %d words: %.0f%% of the experts were in memory (%.1f GB kept); %.0f ms a word waiting for storage\n",
             words, 100.0 * g_ram.found / g_ram.wanted, atomic_load(&g_ram_kept) / 1e9, g_ram.waited / words);
 }

@@ -251,6 +251,31 @@ final class SiteDeskTests: XCTestCase {
         try? FileManager.default.removeItem(at: dir)
     }
 
+    /// It says what it's about to do and then calls the builder: the words can't be what the builder answers.
+    func testWordsBeforeTheCallDontStopTheBuilder() async throws {
+        let dir = folder(), log = Log(), fine = self.fine
+        let desk = SiteDesk(id: UUID(), folder: dir, name: "Sites/order", way: .reply, context: 16_384, building: false, doors: .init(
+            open: { _ in (fine, nil) }, made: { t, _ in log.made.append(t) }))
+        let search = ToolCall(id: "0", name: "write_file", argumentsJSON: "{\"path\":\"notes.txt\",\"content\":\"x\"}")
+        let call = ToolCall(id: "1", name: SiteDesk.toolName, argumentsJSON: "{\"brief\":\"A page where people order bread\"}")
+        let site = "```html index.html\n\(page)\n```\n```css style.css\nbody { font-size: 17px; }\n```\n```js app.js\nfunction order() {}\n```\nPeople can order bread now."
+        let before: [Message] = [.user("hi"), Message(role: .assistant, parts: [.text("Hello.")])]
+        let p = Script([("I'll build that for you now.", [call], .toolUse), (site, [], .endTurn)])
+        let m = try await answer(p, desk, "make a website for my bakery", before: before, tools: [desk.tool])
+        XCTAssertEqual(log.made, ["Crumb"])
+        XCTAssertEqual(p.asked[1].messages.map(\.role), [.user, .assistant, .user])
+        XCTAssertEqual(p.asked[1].messages[1].text, "Hello.")
+        XCTAssertTrue(m.contains { $0.text == "I'll build that for you now." })   // still in the chat
+
+        // something it looked up first stays
+        let root = folder()
+        let other = SiteDesk(id: UUID(), folder: folder(), name: "Sites/b", way: .reply, building: false, doors: .init(open: { _ in (fine, nil) }))
+        let q = Script([("First a note.", [search], .toolUse), ("Now the site.", [call], .toolUse), (site, [], .endTurn)])
+        _ = try await answer(q, other, "make a website for my bakery", tools: [other.tool, Writer(root: root)])
+        XCTAssertEqual(q.asked[2].messages.map(\.role), [.user, .assistant, .tool])
+        for d in [dir, root] { try? FileManager.default.removeItem(at: d) }
+    }
+
     func testAModelWithFileToolsStartsTheBuilder() async throws {
         let root = folder(), dir = root.appendingPathComponent("Sites/order"), fine = self.fine
         let desk = SiteDesk(id: UUID(), folder: dir, name: "Sites/order", way: .tools, building: false, output: 32_000, doors: .init(open: { _ in (fine, nil) }))

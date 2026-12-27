@@ -381,6 +381,7 @@ typedef struct {
     double expert_io;        // parallel pread + cache lookup
     double cmd3_encode;      // CMD3 encode experts + submit (deferred)
     double lm_head;          // LM head projection (per-token, outside layer loop)
+    double gpu;              // time the GPU spent on command buffers (fused path)
     double total;            // total per-layer time
     double total_linear;     // total time for linear attention layers
     double total_full;       // total time for full attention layers
@@ -6362,6 +6363,11 @@ static void discard_deferred_experts(void) {
     }
 }
 
+// How long the GPU worked on a finished command buffer.
+static double gpu_ms(id<MTLCommandBuffer> cmd) {
+    return cmd ? MAX(0, cmd.GPUEndTime - cmd.GPUStartTime) * 1000 : 0;
+}
+
 // ============================================================================
 // Fused layer forward: GPU/CPU overlap + deferred expert pipeline
 //
@@ -6491,6 +6497,8 @@ static void fused_layer_forward(
     // PHASE 1: Deferred completion + CMD1 (attention projections)
     // =====================================================================
 
+    id<MTLCommandBuffer> cmd3_before = g_timing_enabled && g_deferred.active ? g_deferred.cmd_experts : nil;
+
     // ---- Prepare attention projection specs (doesn't depend on hidden) ----
     int num_attn_specs = 0;
     BatchMatvecSpec attn_specs[5];
@@ -6536,6 +6544,7 @@ static void fused_layer_forward(
     float *residual = s_residual;
     id<MTLCommandBuffer> cmd1 = nil;
     int gpu_linear_attn = 0;  // set to 1 if GPU handles entire linear attention pipeline
+    int cmd1_open = 0;        // CMD1 was committed but not waited for: CMD2's wait covers it
 
     // Pre-compute linear_layer_idx for GPU linear attention encoding in CMD1
     int linear_layer_idx = -1;
@@ -6682,9 +6691,14 @@ static void fused_layer_forward(
 
         if (g_timing_enabled) { t1 = now_ms(); g_timing.cmd1_submit += t1 - t0; }
 
+        // Qwen4's linear layers need nothing from the GPU until the routing: the residual streams
+        // live there. So CMD2 is encoded while CMD1 runs, and the one wait after it covers
+        // CMD3(N-1), CMD1 and CMD2. (Predicted experts are read into buffers CMD3(N-1) still uses.)
+        cmd1_open = hc_mode && gpu_linear_attn && !(g_pred_enabled && g_pred_generating);
+
         // Wait for CMD1 (implies CMD3(N-1) also done, since queue is serial)
         if (g_timing_enabled) { t0 = now_ms(); }
-        [cmd1 waitUntilCompleted];
+        if (!cmd1_open) [cmd1 waitUntilCompleted];
         if (!gpu_linear_attn) {
             gpu_flush_batch_results(g_metal, attn_specs, num_attn_specs);
         }
@@ -6692,7 +6706,13 @@ static void fused_layer_forward(
 
         // Now CMD3(N-1) is done. Read back hidden state from GPU.
         if (g_timing_enabled) { t0 = now_ms(); }
-        finalize_deferred_experts();  // reads buf_moe_hidden -> hidden
+        if (cmd1_open) {
+            g_deferred.active = 0;   // `hidden` isn't used: see above
+            g_deferred.gpu_combined = 0;
+            g_deferred.cmd_experts = nil;
+        } else {
+            finalize_deferred_experts();  // reads buf_moe_hidden -> hidden
+        }
 
         // Start predicted expert preads AFTER CMD1_wait.
         // CMD3(N-1) is guaranteed done (serial queue), so buf_B is safe to overwrite.
@@ -7545,10 +7565,14 @@ static void fused_layer_forward(
         memcpy(h_post, [g_metal->buf_input contents], HIDDEN_DIM * sizeof(float));
         // Update hidden state to h_mid (= residual + o_proj)
         memcpy(hidden, h_mid, HIDDEN_DIM * sizeof(float));
-        if (g_timing_enabled) { t1 = now_ms(); g_timing.cmd2_wait += t1 - t0; }
+        if (g_timing_enabled) {
+            t1 = now_ms(); g_timing.cmd2_wait += t1 - t0;
+            g_timing.gpu += gpu_ms(cmd3_before) + gpu_ms(cmd1) + gpu_ms(cmd_fused);
+        }
 
     } else {
         // ---- Non-fused fallback path ----
+        if (cmd1_open) [cmd1 waitUntilCompleted];
         if (hc_mode) {
             fprintf(stderr, "[qwen4] ERROR: layer %d fell back to the non-fused CMD2 path (unsupported)\n", layer_idx);
         }
