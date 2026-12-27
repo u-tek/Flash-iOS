@@ -34,7 +34,7 @@ s='''<!doctype html>
 <style>%s%s</style>
 </helmet>
 <div class="m"><div style="display:grid;grid-template-columns:680px 1fr;gap:0 48px"><div><h2>Today</h2><div class="k"><span><b>36</b>rows</span><span><b>41</b>pages and sheets below</span><span><b>5</b>deep</span></div><div class="c" style="grid-template-columns:1fr 1fr 1fr"><div>%s</div><div>%s</div><div>%s</div></div></div>
-<div><h2>New</h2><div class="k"><span><b>19</b>rows</span><span><b>17</b>pages and sheets below</span><span><b>3</b>deep</span></div><div class="c" style="grid-template-columns:1fr 1fr"><div>%s</div><div>%s</div></div>
+<div><h2>New</h2><div class="k"><span><b>19</b>rows</span><span><b>15</b>pages and sheets below</span><span><b>3</b>deep</span></div><div class="c" style="grid-template-columns:1fr 1fr"><div>%s</div><div>%s</div></div>
 <div style="margin-top:18px"><div class="t" style="border:0"><b>Taps</b><span class="o">today</span><b>new</b></div>%s</div></div></div>
 <div class="kk"><span><i class="pg"></i>opens a page</span><span><i class="tg"></i>switch</span><span><i class="ct"></i>works on the row</span><span><i class="no"></i>does nothing</span></div></div>
 </x-dc>

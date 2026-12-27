@@ -5,13 +5,13 @@
 | | Today | New |
 |---|---|---|
 | Rows on the Settings page | 36, and one for each account | 19 |
-| Pages and sheets below it | 41 | 17: 7 pages, 10 sheets |
+| Pages and sheets below it | 41 | 15: 7 pages, 8 sheets |
 | Deepest | 5 | 3 |
 | Rows that do nothing when tapped | 3 | 0 |
 | Search | none | everything |
 
 **The 7 pages:** Models, Spending, Voice, Tools, Connections, About you, Developer.  
-**The 10 sheets:** browse models, a model on Hugging Face, an account, a computer, its console, pair a PC, an MCP server, a picture server, a shortcut, import chats.
+**The 8 sheets:** an account, a computer, its console, pair a PC, an MCP server, a picture server, a shortcut, import chats.
 
 ## Every setting
 
