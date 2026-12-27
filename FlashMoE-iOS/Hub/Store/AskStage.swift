@@ -105,6 +105,8 @@ final class AskStage {
     @ObservationIgnored var isTyping = false
     /// a few words over the box that go away by themselves ("Added to tonight")
     private(set) var toast: String?
+    /// what takes it back, for as long as the words are there
+    @ObservationIgnored private(set) var undo: (() -> Void)?
     @ObservationIgnored private var toastEnds: Task<Void, Never>?
 
     /// goes up with every send (the light's streak)
@@ -136,12 +138,14 @@ final class AskStage {
         models = models.filter { key, _ in key.map(open.contains) ?? true }
     }
 
-    func say(_ words: String) {
+    func say(_ words: String, undo: (() -> Void)? = nil) {
+        self.undo = undo
         toast = words
         AccessibilityNotification.Announcement(words).post()
         toastEnds?.cancel()
-        toastEnds = Task { try? await Task.sleep(for: .seconds(2.4)); if !Task.isCancelled { toast = nil } }
+        toastEnds = Task { try? await Task.sleep(for: .seconds(undo == nil ? 2.4 : 6)); if !Task.isCancelled { hush() } }
     }
+    func hush() { toast = nil; undo = nil }
 
     func sent() { sends += 1; Feel.send() }
     func putCursorIn() { focusTick += 1 }
@@ -152,7 +156,7 @@ extension AppPage {
     /// The page uses the ask box.
     @MainActor var hasAskBox: Bool {
         switch self {
-        case .chat, .answer, .create, .edit, .site, .companion, .companionAbout, .companionSetup, .journal, .journalAsk: return !(isJournal && JournalLock.shared.isShut)
+        case .chat, .answer, .create, .edit, .site, .companion, .companionAbout, .companionSetup, .journal, .journalAsk, .compare: return !(isJournal && JournalLock.shared.isShut)
         case .journalWrite(let id): return JournalWriting.on(id).asks && !JournalLock.shared.isShut
         case .browser, .files, .settings, .setting, .comfy, .tonight, .style, .offline, .companions, .journalCare, .journalEntry: return false
         }

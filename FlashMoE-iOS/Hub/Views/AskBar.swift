@@ -80,7 +80,9 @@ struct AskBar: View {
                                 .frame(maxWidth: .infinity)
                                 .opacity(walk.part)
                         }
-                        if let t = stage.toast, shown || writes != nil {
+                        if let t = stage.toast, shown || writes != nil, let undo = stage.undo {
+                            Toast(word: t) { stage.hush(); undo() }.frame(maxWidth: .infinity)
+                        } else if let t = stage.toast, shown || writes != nil {
                             Text(t).font(Theme.Typography.line.weight(.semibold)).foregroundStyle(Theme.Palette.onProminent)
                                 .padding(.horizontal, Theme.Space.xl).frame(height: 40)
                                 .background(Theme.Palette.prominent, in: Capsule())

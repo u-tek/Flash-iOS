@@ -1,9 +1,11 @@
 /*
- * CompareView.swift — send one message to several models at once and read
- * their answers side by side; continue the chat with the one you like.
+ * CompareView.swift — the last question, answered by two or three models at once. It opens
+ * from the model's name in a chat and starts by itself; each answer is a card with its time
+ * and cost, "Keep" puts one into the chat, and the ask box asks all of them the next question.
  *
- * Each model sees the chat so far plus the new message, without tools. The
- * chosen answer becomes a new branch of the chat, on that model.
+ * Each model sees the chat so far and what the chat's own tools found, without tools of its
+ * own. Two models on one device answer one after the other. What's in a chat with a model on
+ * the phone goes to a cloud model only when that one is picked by hand.
  */
 
 import SwiftUI
@@ -13,223 +15,433 @@ import HubKit
 @Observable
 final class CompareSession {
     struct Column: Identifiable {
+        enum State { case waiting, running, done }
         let id = UUID()
-        let ref: ModelRef
+        var ref: ModelRef
         var label: String
+        var state = State.waiting
         var reply: Message?
         var error: String?
-        var running = false
+        var began: Date?
+        var seconds: Double?
+        /// US dollars, when it's known
+        var cost: Double?
     }
 
-    var columns: [Column] = []
-    private var tasks: [Task<Void, Never>] = []
-    var isRunning: Bool { columns.contains(where: \.running) }
+    let chat: UUID
+    private(set) var question: Comparing.Question?
+    private(set) var columns: [Column] = []
+    static let most = 3
+    var isRunning: Bool { columns.contains { $0.state != .done } }
 
-    func run(prompt: String, history: [Message], system: String, providers: ProviderStore, engine: FlashMoEEngine) {
-        stop()
-        let messages = history + [.user(prompt)]
-        for i in columns.indices {
-            columns[i].reply = nil
-            columns[i].error = nil
-            let ref = columns[i].ref
-            let resolved: ProviderFactory.Resolved
-            do { resolved = try ProviderFactory.make(ref, providers: providers, engine: engine) }
-            catch { columns[i].error = error.localizedDescription; continue }
-            columns[i].label = resolved.label
-            columns[i].running = true
-            let id = columns[i].id
-            let request = ChatRequest(model: ref.model, system: system, messages: messages, tools: [],
-                                      maxTokens: UserDefaults.standard.object(forKey: HubSettings.maxTokensKey) as? Int,
-                                      reasoning: HubSettings.reasoning)
-            tasks.append(Task { [weak self] in
-                let stream = Agent.run(provider: resolved.provider, request: request, tools: [], modelLabel: resolved.label,
-                                       context: ToolContext(conversationId: UUID()), maxSteps: 1,
-                                       saveImage: { data, mime in AttachmentStore.save(data, mimeType: mime, displayName: "Generated image") },
-                                       approve: { _ in false })
-                do {
-                    for try await ev in stream {
-                        if case .messages(let produced) = ev, let last = produced.last {
-                            self?.update(id) { $0.reply = last }
-                        }
-                    }
-                } catch is CancellationError {
-                } catch {
-                    self?.update(id) { $0.error = error.localizedDescription }
-                }
-                self?.update(id) { $0.running = false }
-            })
+    @ObservationIgnored private var tasks: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var line: Task<Void, Never>?
+    private var hub: HubServices { .shared }
+
+    init(chat: UUID) { self.chat = chat }
+
+    // one per chat, for as long as its page is open
+    private static var all: [UUID: CompareSession] = [:]
+    static func on(_ chat: UUID) -> CompareSession {
+        if let s = all[chat] { return s }
+        let s = CompareSession(chat: chat)
+        all[chat] = s
+        return s
+    }
+    static func close(_ chat: UUID) { all.removeValue(forKey: chat)?.stop() }
+
+    // MARK: who answers
+
+    private var current: ModelRef? { hub.store.conversation(chat)?.model ?? hub.providers.resolvedDefault() }
+    private func place(_ ref: ModelRef) -> SendPlan.Place { WhereItGoes.place(of: ref, hub.providers) }
+
+    /// Models that could answer too: the ones in use.
+    var others: [ModelRef] {
+        var all = WhereItGoes.models(current, hub.providers)
+        let pc = PCLink.shared
+        if pc.use, let r = pc.ref, !all.contains(where: pc.runs) { all.append(r) }
+        return all.filter { r in !columns.contains { $0.ref == r } }
+    }
+
+    /// Starts with the chat's last question, or with one that was typed but not sent.
+    func begin(_ typed: String = "", _ files: [Attachment] = []) {
+        guard columns.isEmpty, let conv = hub.store.conversation(chat), let first = current else { return }
+        let isNew = !typed.isEmpty || !files.isEmpty
+        question = isNew ? Comparing.Question(before: conv.messages, asked: .user(typed, attachments: files)) : Comparing.last(in: conv.messages)
+        guard let q = question else { return }
+        var own = Column(ref: first, label: hub.providers.label(first))
+        if let r = q.reply, ModelTitle.short(r.modelLabel ?? "") == ModelTitle.short(own.label) {
+            own.reply = r; own.state = .done
+            own.cost = cost(r, first)
+            if let t = r.tokensPerSecond, t > 0, let n = r.usage?.outputTokens, n > 0 { own.seconds = Double(n) / t }
         }
+        columns = [own]
+        let from = place(first)
+        if let next = others.first(where: { Comparing.mayGo(from: from, to: place($0)) }) { add(next) }
+        go()
+    }
+
+    func add(_ ref: ModelRef) {
+        guard columns.count < Self.most, !columns.contains(where: { $0.ref == ref }) else { return }
+        columns.append(Column(ref: ref, label: hub.providers.label(ref)))
+        go()
+    }
+
+    /// Another model in a card's place.
+    func change(_ id: UUID, to ref: ModelRef) {
+        guard let i = columns.firstIndex(where: { $0.id == id }), !columns.contains(where: { $0.ref == ref }) else { return }
+        tasks.removeValue(forKey: id)?.cancel()
+        columns[i] = Column(ref: ref, label: hub.providers.label(ref))
+        go()
+    }
+
+    func again(_ id: UUID) {
+        update(id) { $0.reply = nil; $0.error = nil; $0.seconds = nil; $0.cost = nil; $0.state = .waiting }
+        go()
+    }
+
+    /// The next question, for all of them. It isn't in the chat until an answer is kept.
+    func ask(_ text: String, _ files: [Attachment]) {
+        guard let conv = hub.store.conversation(chat) else { return }
+        stop()
+        question = Comparing.Question(before: conv.messages, asked: .user(text, attachments: files))
+        columns = columns.map { Column(ref: $0.ref, label: $0.label) }
+        go()
     }
 
     func stop() {
-        tasks.forEach { $0.cancel() }
-        tasks = []
-        for i in columns.indices { columns[i].running = false }
+        line?.cancel(); line = nil
+        tasks.values.forEach { $0.cancel() }
+        tasks = [:]
+        for i in columns.indices where columns[i].state != .done { columns[i].state = .done }
+    }
+
+    // MARK: answering
+
+    /// Starts everyone whose device is free.
+    private func go() {
+        let lines = columns.map { Comparing.line(place($0.ref)) }
+        let of = { (s: Column.State) in Set(self.columns.indices.filter { self.columns[$0].state == s }) }
+        let phoneIsBusy = hub.runner.isRunning || LocalDiffusion.shared.isBusy
+        for i in Comparing.starting(lines, waiting: of(.waiting), running: of(.running)) where !(phoneIsBusy && lines[i] == "phone") { start(i) }
+        guard phoneIsBusy, columns.contains(where: { $0.state == .waiting }), line == nil else { return }
+        line = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled else { return }
+            self?.line = nil
+            self?.go()
+        }
+    }
+
+    private func start(_ i: Int) {
+        guard let q = question, var plain = hub.store.conversation(chat) else { return }
+        plain.toolsEnabled = false
+        let id = columns[i].id, ref = columns[i].ref
+        let resolved: ProviderFactory.Resolved
+        do { resolved = try ProviderFactory.make(ref, providers: hub.providers, engine: hub.engine) }
+        catch {
+            columns[i].error = error.localizedDescription
+            columns[i].state = .done
+            return
+        }
+        columns[i].label = resolved.label
+        columns[i].state = .running
+        columns[i].began = Date()
+        let request = ChatRequest(model: ref.model, system: ChatRunner.systemPrompt(plain), messages: q.messages, tools: [],
+                                  maxTokens: UserDefaults.standard.object(forKey: HubSettings.maxTokensKey) as? Int,
+                                  reasoning: HubSettings.reasoning)
+        tasks[id] = Task { [weak self] in
+            let stream = Agent.run(provider: resolved.provider, request: request, tools: [], modelLabel: resolved.label,
+                                   context: ToolContext(conversationId: UUID()), maxSteps: 1,
+                                   saveImage: { data, mime in AttachmentStore.save(data, mimeType: mime, displayName: "Generated image") },
+                                   approve: { _ in false })
+            do {
+                for try await ev in stream {
+                    if case .messages(let produced) = ev, let last = produced.last { self?.update(id) { $0.reply = last } }
+                }
+            } catch is CancellationError {
+                return
+            } catch {
+                self?.update(id) { $0.error = error.localizedDescription }
+            }
+            guard !Task.isCancelled, let self else { return }
+            self.update(id) { c in
+                c.state = .done
+                c.seconds = c.began.map { Date().timeIntervalSince($0) }
+                c.cost = c.reply.flatMap { self.cost($0, ref) }
+            }
+            self.tasks[id] = nil
+            Feel.done()
+            self.go()
+        }
+    }
+
+    private func cost(_ m: Message, _ ref: ModelRef) -> Double? {
+        guard case .cloud = place(ref), let u = m.usage else { return nil }
+        return SpendLedger.shared.price(providerId: ref.providerId, model: ref.model,
+                                        host: URL(string: hub.providers.provider(ref.providerId)?.baseURL ?? "")?.host)?.cost(u)
     }
 
     private func update(_ id: UUID, _ change: (inout Column) -> Void) {
         guard let i = columns.firstIndex(where: { $0.id == id }) else { return }
         change(&columns[i])
     }
+
+    /// Puts an answer into the chat, which goes on with its model. Returns how to take that back.
+    func keep(_ c: Column) -> (() -> Void)? {
+        guard let q = question, var reply = c.reply, let was = hub.store.conversation(chat) else { return nil }
+        reply.modelLabel = c.label
+        let msgs = Comparing.keeping(reply, to: q.asked, in: was.messages), store = hub.store, chat = chat
+        store.update(chat) { conv in
+            if conv.messages.isEmpty { conv.title = TitleMaker.plainTitle(q.asked.text) }
+            conv.messages = msgs
+        }
+        return {
+            guard store.conversation(chat)?.messages.map(\.id) == msgs.map(\.id) else { return }   // it went on since
+            store.update(chat) { $0.messages = was.messages; $0.model = was.model }
+        }
+    }
 }
 
 struct CompareView: View {
-    let conversationId: UUID
-    var initialPrompt: String = ""
+    let chat: UUID
+    @Environment(AppRouter.self) private var router
     @Environment(ConversationStore.self) private var store
     @Environment(ProviderStore.self) private var providers
-    @Environment(FlashMoEEngine.self) private var engine
-    @Environment(AppRouter.self) private var router
-    @Environment(\.dismiss) private var dismiss
-    @State private var session = CompareSession()
-    @State private var prompt = ""
-    @State private var sentPrompt = ""
-    @State private var adding = false
-    @State private var newModel: ModelRef?
-    @State private var page: UUID?
+    @Environment(\.horizontalSizeClass) private var width
+    @State private var session: CompareSession
+    @State private var stage = AskStage.shared
+    /// the answer that's being kept: the others leave
+    @State private var kept: UUID?
+    @State private var changing: UUID?
+    @State private var picking = false
+    @State private var picked: ModelRef?
     @State private var preview: ArtifactContent?
 
+    init(chat: UUID) { self.chat = chat; _session = State(initialValue: CompareSession.on(chat)) }
+
+    private var ask: AskModel { stage.model(for: .compare(chat)) }
+    private var wide: Bool { width == .regular }
+
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                if sentPrompt.isEmpty {
-                    setup
-                } else {
-                    results
-                }
-            }
-            .navigationTitle("Compare models")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Close") { session.stop(); dismiss() } }
-                if !sentPrompt.isEmpty {
-                    ToolbarItem(placement: .primaryAction) {
-                        if session.isRunning {
-                            Button("Stop") { session.stop() }
-                        } else {
-                            Button("New question") { prompt = sentPrompt; sentPrompt = "" }
-                        }
+        GeometryReader { g in
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.Space.xl) {
+                    if let q = session.question?.asked {
+                        Text(q.text).font(Theme.Typography.answerTitle).foregroundStyle(Theme.Palette.text)
+                            .lineLimit(6)
+                            .frame(maxWidth: 640, alignment: .leading)
+                            .padding(.horizontal, Theme.Space.page)
+                            .id(q.id)
+                            .transition(.opacity.combined(with: .offset(y: Theme.Space.turn)))
                     }
+                    cards(g.size.width)
+                }
+                .padding(.top, Theme.Space.s)
+                .padding(.bottom, Theme.Space.xxl)
+                .animation(Theme.Motion.page, value: session.question?.asked.id)
+            }
+            .roomForAskBox()
+        }
+        .softTop()
+        .screenBackground()
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if session.columns.count < CompareSession.most, kept == nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu { choices { session.add($0) } } label: { Image(systemName: "plus") }.accessibilityLabel("One more model")
                 }
             }
-            .sheet(isPresented: $adding) { ModelsSheet(selection: $newModel) }
-            .sheet(item: $preview) { ArtifactPreviewView(artifact: $0) }
-            .onChange(of: newModel) {
-                if let m = newModel, !session.columns.contains(where: { $0.ref == m }), session.columns.count < 4 {
-                    session.columns.append(.init(ref: m, label: providers.label(m)))
-                }
-                newModel = nil
-            }
-            .onAppear {
-                if prompt.isEmpty { prompt = initialPrompt }
-                if session.columns.isEmpty, let current = store.conversation(conversationId)?.model ?? providers.resolvedDefault() {
-                    session.columns.append(.init(ref: current, label: providers.label(current)))
-                }
+        }
+        .sheet(isPresented: $picking) { ModelsSheet(selection: $picked) }
+        .sheet(item: $preview) { ArtifactPreviewView(artifact: $0) }
+        .onChange(of: picked) { _, ref in
+            guard let ref else { return }
+            withAnimation(Theme.Motion.page) { if let id = changing { session.change(id, to: ref) } else { session.add(ref) } }
+            changing = nil; picked = nil
+        }
+        .onChange(of: session.columns.count) { fillAskBox() }
+        .onAppear(perform: begin)
+        .onDisappear { if !router.path.contains(.compare(chat)) { CompareSession.close(chat) } }
+    }
+
+    private func begin() {
+        fillAskBox()
+        guard session.columns.isEmpty else { return }
+        let from = stage.model(for: .chat(chat))
+        session.begin(from.text.trimmingCharacters(in: .whitespacesAndNewlines), from.attachments)
+        from.text = ""; from.attachments = []
+    }
+
+    private func fillAskBox() {
+        ask.configure { a in
+            a.mode = .chat
+            a.modes = [.chat]
+            a.placeholder = session.columns.count > 2 ? "Ask all three" : session.columns.count == 2 ? "Ask both" : "Ask"
+            a.isRunning = { session.isRunning }
+            a.canSend = { !session.isRunning && kept == nil }
+            a.light = { light }
+            a.onStop = { session.stop() }
+            a.onSend = {
+                let text = a.text.trimmingCharacters(in: .whitespacesAndNewlines), files = a.attachments
+                a.text = ""; a.attachments = []
+                stage.takeCursorOut(); stage.sent()
+                withAnimation(Theme.Motion.page) { session.ask(text, files) }
             }
         }
     }
 
-    private var setup: some View {
-        Form {
-            SettingsGroup {
-                TextField("Message", text: $prompt, axis: .vertical).lineLimit(3...10)
-            }
-            SettingsGroup(title: "Models (up to 4)") {
-                ForEach(session.columns) { c in Text(c.label) }
-                    .onDelete { session.columns.remove(atOffsets: $0) }
-                if session.columns.count < 4 {
-                    Button { adding = true } label: { Label("Add a model", systemImage: "plus") }
-                }
-            }
-            SettingsGroup {
-                Button {
-                    run()
-                } label: {
-                    Label("Ask \(session.columns.count) model\(session.columns.count == 1 ? "" : "s")", systemImage: "paperplane.fill")
-                }
-                .disabled(prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || session.columns.count < 2)
-            }
-        }
-        .settingsPage()
+    private var light: LightState {
+        guard session.isRunning else { return session.columns.contains { $0.error != nil } ? .error : .rest }
+        return session.columns.contains { $0.state == .running && $0.reply?.text.isEmpty == false } ? .writing(0.6) : .thinking
     }
 
-    private var results: some View {
-        VStack(spacing: 0) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(session.columns) { c in
-                        Button { withAnimation { page = c.id } } label: {
-                            HStack(spacing: 4) {
-                                if c.running { ProgressView().controlSize(.mini) }
-                                else if c.error != nil { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.Palette.danger) }
-                                Text(c.label).lineLimit(1)
-                            }
-                            .font(.caption.weight(.medium))
-                            .padding(.horizontal, 10).padding(.vertical, 6)
-                            .background(page == c.id ? Theme.Palette.selected : Theme.Palette.surface, in: Capsule())
-                        }
-                        .buttonStyle(.plain)
+    // MARK: the answers
+
+    private func cards(_ page: CGFloat) -> some View {
+        let n = max(1, session.columns.count + (needsOne ? 1 : 0)), gap = Theme.Space.m
+        let edge = wide ? Theme.Space.page : Theme.Space.xl
+        let each = kept != nil ? page - edge * 2 : wide ? (page - edge * 2 - gap * CGFloat(n - 1)) / CGFloat(n) : min(312, (page * 0.86).rounded())
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(alignment: .top, spacing: gap) {
+                ForEach(Array(session.columns.enumerated()), id: \.element.id) { i, c in
+                    if kept == nil || kept == c.id {
+                        CompareCard(column: c, asked: session.question?.asked.text, isKept: kept == c.id,
+                                    choices: { choices { session.change(c.id, to: $0) } onAll: { changing = c.id } },
+                                    onAgain: { session.again(c.id) },
+                                    onPreview: { lang, code in preview = ArtifactContent(title: "Page", language: lang, code: code) },
+                                    onKeep: { keep(c) })
+                            .frame(width: max(200, each))
+                            .modifier(Arrives(after: i, from: CGSize(width: 60, height: 0)))
+                            .transition(.opacity.combined(with: .scale(scale: 0.94)).combined(with: .offset(x: 80)))
                     }
                 }
-                .padding(.horizontal).padding(.vertical, 8)
-            }
-            Text(sentPrompt).font(Theme.Typography.secondary).foregroundStyle(Theme.Palette.textSecondary).lineLimit(2)
-                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal)
-            ScrollView(.horizontal) {
-                LazyHStack(spacing: 0) {
-                    ForEach(session.columns) { c in
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 12) {
-                                if let m = c.reply {
-                                    MessageView(message: m, isStreaming: c.running, isLatest: true,
-                                                onPreview: { lang, code in preview = ArtifactContent(title: "Preview", language: lang, code: code) })
-                                } else if c.running {
-                                    ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
-                                }
-                                if let e = c.error {
-                                    Label(e, systemImage: "exclamationmark.triangle.fill").font(Theme.Typography.secondary).foregroundStyle(Theme.Palette.danger)
-                                }
-                                if !c.running, c.reply != nil, c.error == nil {
-                                    Button { continueWith(c) } label: {
-                                        Label("Continue with \(c.label)", systemImage: "arrow.triangle.branch")
-                                            .frame(maxWidth: .infinity)
-                                    }
-                                    .buttonStyle(.prominent)
-                                }
-                            }
-                            .padding()
-                        }
-                        .containerRelativeFrame(.horizontal)
-                        .id(c.id)
-                    }
+                if needsOne, kept == nil {
+                    VStack(alignment: .leading, spacing: 0) { list }
+                        .padding(Theme.Space.s)
+                        .frame(width: max(200, each), alignment: .topLeading)
+                        .card(Theme.Palette.surface, radius: Theme.Radius.group)
+                        .transition(.opacity)
                 }
-                .scrollTargetLayout()
             }
-            .scrollTargetBehavior(.paging)
-            .scrollPosition(id: $page)
+            .fixedSize(horizontal: false, vertical: true)
+            .scrollTargetLayout()
+            .padding(.horizontal, edge)
         }
+        .scrollTargetBehavior(.viewAligned)
+        .scrollDisabled(wide || kept != nil)
+        .scrollClipDisabled()
+        .slidesItself()
+        .animation(Theme.Motion.page, value: session.columns.map(\.id))
     }
 
-    private func run() {
-        guard let conv = store.conversation(conversationId) else { return }
-        var plain = conv
-        plain.toolsEnabled = false
-        sentPrompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        page = session.columns.first?.id
-        session.run(prompt: sentPrompt, history: conv.messages, system: ChatRunner.systemPrompt(plain),
-                    providers: providers, engine: engine)
+    /// Nobody to compare with was picked by itself: the ones to pick from stand in the second card's place.
+    private var needsOne: Bool { session.columns.count == 1 }
+
+    @ViewBuilder private var list: some View {
+        ForEach(session.others, id: \.self) { ref in
+            let goes = WhereItGoes.answer(ref, mode: .chat, focus: .web, tools: false, providers)
+            PaneRow(title: goes.name, symbol: goes.leaves ? "cloud" : "iphone", value: goes.leaves ? goes.price : nil) {
+                withAnimation(Theme.Motion.page) { session.add(ref) }
+            }
+        }
+        PaneRow(title: "All models", symbol: "square.grid.2x2", more: true) { changing = nil; picking = true }
     }
 
-    /// The chat so far + this question + that answer, as a new chat on that model.
-    private func continueWith(_ c: CompareSession.Column) {
-        guard let conv = store.conversation(conversationId), let reply = c.reply else { return }
-        var copy = Conversation(title: conv.messages.isEmpty ? TitleMaker.plainTitle(sentPrompt) : conv.title + " (\(c.label))",
-                                model: c.ref, toolsEnabled: conv.toolsEnabled, projectId: conv.projectId)
-        copy.systemPrompt = conv.systemPrompt
-        copy.messages = conv.messages + [.user(sentPrompt), reply]
-        let id = store.add(copy)
+    @ViewBuilder private func choices(_ pick: @escaping (ModelRef) -> Void, onAll: @escaping () -> Void = {}) -> some View {
+        ForEach(session.others, id: \.self) { ref in
+            let goes = WhereItGoes.answer(ref, mode: .chat, focus: .web, tools: false, providers)
+            Button { withAnimation(Theme.Motion.page) { pick(ref) } } label: {
+                Label(goes.name, systemImage: goes.leaves ? "cloud" : "iphone")
+                if goes.leaves, let p = goes.price { Text(p) }
+            }
+        }
+        Button("All models", systemImage: "square.grid.2x2") { changing = nil; onAll(); picking = true }
+    }
+
+    /// The others leave, this one takes the page, and the chat goes on with it.
+    private func keep(_ c: CompareSession.Column) {
+        guard kept == nil, let back = session.keep(c) else { return }
         session.stop()
-        dismiss()
-        router.pending = .chat(id)
+        Feel.done()
+        withAnimation(Theme.Motion.page) { kept = c.id }
+        Task {
+            try? await Task.sleep(for: .milliseconds(360))
+            if router.path.last == .compare(chat) { router.path.removeLast() }
+            stage.say("Kept", undo: back)
+            // the name at the top of the chat rolls to the new one once it's there to be seen
+            try? await Task.sleep(for: .milliseconds(420))
+            store.update(chat, touch: false) { $0.model = c.ref }
+        }
+    }
+}
+
+/// One model's answer.
+private struct CompareCard<Choices: View>: View {
+    let column: CompareSession.Column
+    let asked: String?
+    let isKept: Bool
+    @ViewBuilder let choices: () -> Choices
+    let onAgain: () -> Void
+    let onPreview: (String, String) -> Void
+    let onKeep: () -> Void
+    @Environment(ProviderStore.self) private var providers
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.m) {
+            HStack(spacing: Theme.Space.s) {
+                Menu { choices() } label: {
+                    HStack(spacing: Theme.Space.s) {
+                        Circle().fill(isCloud ? Theme.Palette.cloudDot : Theme.Palette.phoneDot).frame(width: 7, height: 7)
+                        Text(ModelTitle.short(column.label)).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text).lineLimit(1)
+                    }
+                    .frame(minHeight: Theme.Size.iconButton)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Picks another model")
+                Spacer(minLength: Theme.Space.s)
+                time
+            }
+            if let m = column.reply {
+                MessageView(message: m, asked: asked, isStreaming: column.state == .running, onPreview: onPreview)
+            }
+            if let e = column.error {
+                TroubleLine(text: e, trouble: nil, fix: nil)
+                Button("Again", action: onAgain).buttonStyle(.pillQuiet)
+            }
+            Spacer(minLength: 0)
+            if column.state == .done, column.reply?.saysNothing == false, column.error == nil, !isKept {
+                HStack(spacing: Theme.Space.m) {
+                    Button("Keep", action: onKeep).buttonStyle(.pillMain)
+                    if let c = column.cost {
+                        Text(SendPlan.money(c)).font(Theme.Typography.line).monospacedDigit().foregroundStyle(Theme.Palette.textSecondary)
+                    }
+                }
+                .transition(.opacity.combined(with: .offset(y: Theme.Space.m)))
+            }
+        }
+        .padding(.horizontal, Theme.Space.xl + 2).padding(.top, Theme.Space.m).padding(.bottom, Theme.Space.l)
+        .frame(minHeight: 340, maxHeight: .infinity, alignment: .topLeading)
+        .background(Theme.Palette.surface.opacity(isKept ? 0 : 1), in: RoundedRectangle(cornerRadius: Theme.Radius.group + 2, style: .continuous))
+        .animation(Theme.Motion.quick, value: column.state)
+    }
+
+    private var isCloud: Bool {
+        if case .cloud = WhereItGoes.place(of: column.ref, providers) { return true }
+        return false
+    }
+
+    @ViewBuilder private var time: some View {
+        Group {
+            switch column.state {
+            case .waiting: Text("Next")
+            case .running:
+                TimelineView(.periodic(from: .now, by: 0.1)) { t in Text(Comparing.time(t.date.timeIntervalSince(column.began ?? t.date))) }
+            case .done:
+                if let s = column.seconds { Text(Comparing.time(s)) }
+            }
+        }
+        .font(Theme.Typography.line).monospacedDigit().foregroundStyle(Theme.Palette.textSecondary).fixedSize()
     }
 }

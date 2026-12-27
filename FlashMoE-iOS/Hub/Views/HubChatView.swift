@@ -20,7 +20,6 @@ struct HubChatView: View {
     @State private var shelf = SiteShelf.shared
     @State private var showSystemPrompt = false
     @State private var editing: UUID?
-    @State private var showCompare = false
     @State private var voiceMode = false
     @State private var activity = ModelActivity.shared
     @State private var stage = AskStage.shared
@@ -115,7 +114,6 @@ struct HubChatView: View {
             // made just now: it opens by itself where it doesn't cover the chat
             if room, isActive, at != nil, UIDemo.scene != "site-chat", let s = shelf.site(of: conversationId) { ask.site = s.id }
         }
-        .sheet(isPresented: $showCompare) { CompareView(conversationId: conversationId, initialPrompt: ask.text) }
         .sheet(isPresented: $showSystemPrompt) { SystemPromptSheet(conversationId: conversationId) }
         .fullScreenCover(isPresented: $voiceMode) { VoiceModeView(conversationId: conversationId) }
         .linkSheet($opened)
@@ -323,8 +321,8 @@ struct HubChatView: View {
                            kind: .toggle(Binding(get: { conversation?.toolsEnabled ?? true },
                                                  set: { v in store.update(conversationId, touch: false) { $0.toolsEnabled = v } }))),
             ComposerAction(title: "Instructions", symbol: "text.quote", kind: .button({ showSystemPrompt = true })),
-            ComposerAction(title: "Compare", symbol: "rectangle.split.2x1", kind: .button({ showCompare = true }),
-                           disabled: runner.isRunning),
+            ComposerAction(title: "Compare", symbol: "rectangle.split.2x1", kind: .button({ stage.takeCursorOut(); router.push(.compare(conversationId)) }),
+                           disabled: runner.isRunning || conversation?.messages.isEmpty != false && ask.isEmpty),
         ]
         // not while it streams: the export is the whole chat
         if let conv = conversation, !conv.messages.isEmpty, !isActive {

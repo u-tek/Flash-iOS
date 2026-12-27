@@ -148,6 +148,8 @@ final class AppRouter {
 enum AppPage: Hashable {
     case chat(UUID)
     case answer(UUID)
+    /// a chat's last question, answered by two or three models
+    case compare(UUID)
     case create
     /// changing a picture (a PictureSession)
     case edit(UUID)

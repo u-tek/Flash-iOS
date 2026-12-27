@@ -33,6 +33,8 @@ struct PageView: View {
             if let s = router.answers[id] {
                 AnswerThreadView(session: s, id: id, model: $model, onOpenChat: { router.push(.chat($0)) })
             }
+        case .compare(let id):
+            CompareView(chat: id).id(id)
         case .create:
             CreateView()   // pictures or widgets
         case .edit(let id):
