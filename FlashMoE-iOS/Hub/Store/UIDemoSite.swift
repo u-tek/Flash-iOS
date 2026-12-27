@@ -43,6 +43,7 @@ extension UIDemo {
             note("site: \(found.map { $0.found.jsonString.prefix(600) } ?? "not tried")")
             s.at = Date()
             SiteShelf.shared.demo(s, stage: making ? .writing(file: "style.css", lines: 84) : nil)
+            if scene == "site-code" { SiteShelf.shared.look(siteId).tab = .files }
             if scene == "site" || scene == "site-code" { siteToOpen?(s) }
         }
     }

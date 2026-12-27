@@ -29,6 +29,8 @@ final class AskModel {
     var stop: SourceStop?
     /// The site that's open beside the chat.
     var site: UUID?
+    /// The site what's typed is about, and the part of it that was tapped.
+    var look: SiteLook?
     var column: CGFloat = 0
     /// The chat on the page: what it asks before doing something stands over the box.
     var chat: UUID?
@@ -146,7 +148,7 @@ extension AppPage {
     /// The page uses the ask box.
     @MainActor var hasAskBox: Bool {
         switch self {
-        case .chat, .answer, .create, .edit, .companion, .companionAbout, .companionSetup, .journal, .journalAsk: return !(isJournal && JournalLock.shared.isShut)
+        case .chat, .answer, .create, .edit, .site, .companion, .companionAbout, .companionSetup, .journal, .journalAsk: return !(isJournal && JournalLock.shared.isShut)
         case .journalBrief(_, let step): return step.asks
         case .browser, .files, .settings, .setting, .comfy, .tonight, .style, .offline, .companions, .journalWrite, .journalEntry: return false
         }

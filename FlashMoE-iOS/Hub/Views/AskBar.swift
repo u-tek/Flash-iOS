@@ -232,6 +232,7 @@ private struct AskBox: View {
     }
     private var prompt: String {
         if ask.mode == .search, stage.focus != .web { return "Search \(stage.focus.rawValue)" }
+        if let look = ask.look, ask.mode == ask.baseMode { return "Change " + (look.part?.theName ?? (look.kind == .website ? "this page" : "it")) }
         return (ask.mode == ask.baseMode ? ask.placeholder : nil) ?? ask.mode.prompt ?? ask.placeholder ?? "Ask anything"
     }
 
@@ -240,6 +241,7 @@ private struct AskBox: View {
             let line = ask.waiting()
             if stage.menuOpen { AskTray(ask: ask).transition(.offset(y: 20).combined(with: .opacity)) }
             if !line.isEmpty { waiting(line) }
+            if let look = ask.look, let p = look.part { part(p) { look.part = nil } }
             if !ask.attachments.isEmpty { attachments }
             let listening = dictation.isOn(ask)
             AskRow {
@@ -262,6 +264,7 @@ private struct AskBox: View {
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.askBox, style: .continuous))
         .askGlass()
         .animation(Theme.Motion.pane, value: showsModes)
+        .animation(Theme.Motion.pop, value: ask.look?.part)
         .animation(Theme.Motion.quick, value: ask.mode)
         .animation(Theme.Motion.quick, value: dictation.isOn(ask))
         .onAppear {
@@ -451,6 +454,27 @@ private struct AskBox: View {
         .buttonStyle(.press)
         .disabled(!ready)
         .accessibilityLabel(running ? "Stop" : voice ? (ask.voiceSymbol == "waveform" ? "Voice mode" : "Call") : "Send")
+    }
+
+    /// The part of the site that was tapped: what's typed is about it.
+    private func part(_ p: SitePart, _ drop: @escaping () -> Void) -> some View {
+        Button(action: drop) {
+            HStack(spacing: Theme.Space.s) {
+                Text(p.name).font(Theme.Typography.line.weight(.semibold)).foregroundStyle(Theme.Palette.text).contentTransition(.opacity)
+                if !p.text.isEmpty {
+                    Text(p.text).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary).lineLimit(1).truncationMode(.tail)
+                }
+                Image(systemName: "xmark").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.Palette.textSecondary)
+            }
+            .padding(.horizontal, Theme.Space.l).frame(height: 36)
+            .background(Theme.Palette.surfaceStrong, in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.press)
+        .padding(.top, Theme.Space.s).padding(.horizontal, Theme.Space.s).padding(.bottom, Theme.Space.xs)
+        .transition(.scale(scale: 0.7, anchor: .leading).combined(with: .opacity))
+        .accessibilityLabel("About \(p.theName)")
+        .accessibilityHint("Removes it")
     }
 
     private var attachments: some View {

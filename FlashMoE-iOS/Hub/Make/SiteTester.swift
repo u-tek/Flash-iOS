@@ -12,6 +12,8 @@ import HubKit
 final class SiteFiles: NSObject, WKURLSchemeHandler {
     static let scheme = "site"
     let folder: URL
+    /// files as they're being written, in place of the folder's
+    var over: [String: String] = [:]
     private var stopped = Set<ObjectIdentifier>()
 
     init(_ folder: URL) { self.folder = folder }
@@ -20,9 +22,9 @@ final class SiteFiles: NSObject, WKURLSchemeHandler {
 
     func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
         guard let url = task.request.url else { return }
-        let key = ObjectIdentifier(task), folder = folder
+        let key = ObjectIdentifier(task), folder = folder, over = over
         Task.detached(priority: .userInitiated) {
-            let file = Self.load(url, folder)
+            let file = Self.load(url, folder, over)
             await MainActor.run {
                 guard self.stopped.remove(key) == nil else { return }
                 guard let file, let head = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: [
@@ -40,7 +42,7 @@ final class SiteFiles: NSObject, WKURLSchemeHandler {
 
     func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) { stopped.insert(ObjectIdentifier(task)) }
 
-    nonisolated private static func load(_ url: URL, _ folder: URL) -> (data: Data, mime: String)? {
+    nonisolated private static func load(_ url: URL, _ folder: URL, _ over: [String: String]) -> (data: Data, mime: String)? {
         var name = PageWriting.plain(url.path(percentEncoded: false))
         let base = folder.resolvingSymlinksInPath().path
         func at(_ n: String) -> URL? {
@@ -48,12 +50,17 @@ final class SiteFiles: NSObject, WKURLSchemeHandler {
             var dir: ObjCBool = false
             return u.path.hasPrefix(base + "/") && FileManager.default.fileExists(atPath: u.path, isDirectory: &dir) && !dir.boolValue ? u : nil
         }
+        if let t = over[name.isEmpty ? "index.html" : name] {
+            let mime = AttachmentStore.mimeType(forExtension: ((name.isEmpty ? "index.html" : name) as NSString).pathExtension)
+            return (Data(t.utf8), mime + "; charset=utf-8")
+        }
         if name.isEmpty { name = "index.html" } else if at(name) == nil, at(name + "/index.html") != nil { name += "/index.html" }
         if let u = at(name), let d = try? Data(contentsOf: u) {
             let mime = AttachmentStore.mimeType(forExtension: u.pathExtension)
             return (d, mime.hasPrefix("text/") || mime.contains("javascript") || mime.contains("json") || mime.contains("svg") ? mime + "; charset=utf-8" : mime)
         }
         // a React component on its own
+        if name == "index.html", let code = over["App.jsx"] ?? over["App.tsx"] { return (Data(ArtifactContent.reactPage(code).utf8), "text/html; charset=utf-8") }
         if name == "index.html", let page = ["App.jsx", "App.tsx"].compactMap(at).first, let code = try? String(contentsOf: page, encoding: .utf8) {
             return (Data(ArtifactContent.reactPage(code).utf8), "text/html; charset=utf-8")
         }

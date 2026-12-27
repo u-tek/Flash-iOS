@@ -64,6 +64,7 @@ struct ContentView: View {
     private var pages: some View {
         let showsSide = wide && roomForSide && sideOpen && SideChats.shows(on: router.path)
             && stage.model(for: router.path.last).sources.isEmpty   // an answer with sources gets the room, list or not
+            && stage.model(for: router.path.last).site == nil       // and so does a site
         return HStack(spacing: 0) {
             if showsSide {
                 SideChats(list: inbox)

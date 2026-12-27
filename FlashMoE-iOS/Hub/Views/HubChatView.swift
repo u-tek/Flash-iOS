@@ -18,8 +18,6 @@ struct HubChatView: View {
     @State private var regenModel: ModelRef?
     @State private var preview: ArtifactContent?
     @State private var shelf = SiteShelf.shared
-    /// the site that's open over the chat (beside it when there's room: `ask.site`)
-    @State private var openSite: Site?
     @State private var showSystemPrompt = false
     @State private var editing: UUID?
     @State private var showCompare = false
@@ -52,17 +50,7 @@ struct HubChatView: View {
     }
 
     /// What the light behind the ask box shows.
-    private var light: LightState {
-        if isActive {
-            if let l = activity.light { return l }
-            let art = LocalDiffusion.shared
-            if art.isBusy { return .image(Double(art.step) / Double(max(1, art.stepCount))) }
-            // cloud models report no phase: thinking until words arrive
-            return isWriting ? .writing(0.6) : .thinking
-        }
-        if let last = conversation?.messages.last, last.role == .assistant, let t = last.problem, !t.isEmpty, last.trouble?.isHalf != true { return .error }
-        return .rest
-    }
+    private var light: LightState { .chat(conversation, isActive: isActive) }
 
     /// The status line's words when the model reports nothing: a tool at work, a picture
     /// coming in, or a cloud model.
@@ -123,7 +111,6 @@ struct HubChatView: View {
             runner.regenerate(conversationId, with: ref)
         }
         .sheet(item: $preview) { ArtifactPreviewView(artifact: $0) }
-        .fullScreenCover(item: $openSite) { s in SiteWindow(id: s.id) { openSite = nil } }
         .onChange(of: shelf.site(of: conversationId)?.at) { _, at in
             // made just now: it opens by itself where it doesn't cover the chat
             if room, isActive, at != nil, UIDemo.scene != "site-chat", let s = shelf.site(of: conversationId) { ask.site = s.id }
@@ -138,7 +125,7 @@ struct HubChatView: View {
             store.opened(conversationId)
             Tonight.shared.seen(chat: conversationId)
             if WidgetShelf.shared.talks == conversationId { WidgetShelf.shared.talks = nil; voiceMode = true }
-            if UIDemo.isOn { UIDemo.siteToOpen = { s in if room { ask.site = s.id } else { openSite = s } } }
+            if UIDemo.isOn { UIDemo.siteToOpen = { s in router.openSite(s.id, room: room, grows: false) } }
         }
         .onDisappear { store.closed(conversationId) }
     }
@@ -172,6 +159,7 @@ struct HubChatView: View {
             }
             a.onStop = { runner.stop() }
             a.onVoice = { stage.takeCursorOut(); voiceMode = true }
+            a.chips = { [weak a] typing in a.flatMap { m in m.site.map { SiteTalk.chips(m, site: $0, typing) } } ?? [] }
         }
     }
 
@@ -182,15 +170,17 @@ struct HubChatView: View {
         let isLast = turn.range.upperBound == msgs.count, fix = isLast ? conversation.flatMap { Fixes.fix(for: $0) } : nil
         let first = msgs[turn.range.lowerBound]
         let asked = first.role == .user ? first.text : nil
+        let newest = Self.newestSites(msgs)
         return VStack(alignment: .leading, spacing: Theme.Space.l) {
             ForEach(turn.range.map { msgs[$0] }.enumerated().map { (i: turn.range.lowerBound + $0.offset, m: $0.element) }, id: \.m.id) { i, m in
                 let last = i == msgs.count - 1, running = runner.isRunning
                 let results = results(after: i, in: msgs)
                 let sources = m.role == .assistant && !m.text.isEmpty ? ChatSources.sources(before: i, in: msgs) : []
                 let stop = ask.stop.flatMap { $0.reply == m.id ? $0 : nil }
+                let isNewest = newest.values.contains(m.id)
                 // the others stand still while words come in for one
                 Settled(key: Row(place: i, message: m, results: results, sources: sources, asked: asked, streaming: isActive && last,
-                                 last: last, running: running, room: room, fix: last ? fix?.word : nil, stop: stop)) {
+                                 last: last, running: running, room: room, isNewest: isNewest, fix: last ? fix?.word : nil, stop: stop)) {
                 MessageView(message: m,
                             toolResults: results,
                             sources: sources,
@@ -206,8 +196,10 @@ struct HubChatView: View {
                             onEdit: running ? nil : { editing = m.id; ask.text = m.text; stage.putCursorIn() },
                             onBranch: running || m.role != .assistant ? nil : { branch(at: i) },
                             onOpenArtifact: { id in
-                                if room { ask.site = ask.site == id ? nil : id } else { openSite = shelf.site(id) }
+                                stage.takeCursorOut()
+                                router.openSite(id, room: room, grows: newest[id] == m.id)
                             },
+                            hasNewestSite: isNewest,
                             openStop: stop,
                             onCite: { s in if room { ask.stop = ask.stop == s ? nil : s } else { opened = s.link } },
                             onSettled: { settle($0, in: m.id) })
@@ -224,6 +216,13 @@ struct HubChatView: View {
         .animation(Theme.Motion.quick, value: isActive)
     }
 
+    /// The message with a site's newest card: the ones before it are only a line.
+    private static func newestSites(_ msgs: [Message]) -> [UUID: UUID] {
+        var out: [UUID: UUID] = [:]
+        for m in msgs { for case .artifact(let id, _) in m.parts { out[id] = m.id } }
+        return out
+    }
+
     /// What a message's looks depend on.
     private struct Row: Equatable, Sendable {
         var place: Int
@@ -231,7 +230,7 @@ struct HubChatView: View {
         var results: [String: ToolResult]
         var sources: [AnswerSource]
         var asked: String?
-        var streaming: Bool, last: Bool, running: Bool, room: Bool
+        var streaming: Bool, last: Bool, running: Bool, room: Bool, isNewest: Bool
         var fix: String?
         var stop: SourceStop?
     }
@@ -290,6 +289,10 @@ struct HubChatView: View {
         if editing != nil, runner.isRunning { return }   // it changes the chat the reply is for
         ask.text = ""
         ask.attachments = []
+        if editing == nil, mode == .chat, let site = ask.site {   // it's about the site that's open beside it
+            SiteTalk.tell(text, atts, ask, site: site)
+            return
+        }
         ask.placeholder = widget == nil ? "Ask a follow-up" : "Change anything"
         stage.takeCursorOut()
         stage.sent()

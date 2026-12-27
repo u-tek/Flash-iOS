@@ -39,6 +39,8 @@ struct LibraryView: View {
     var standalone = true
     @Environment(ConversationStore.self) private var store
     @Environment(AppRouter.self) private var router
+    @Environment(\.roomForSources) private var room
+    @Environment(\.pageSpace) private var pages
     @State private var kind = Kind.all
     @State private var made: [FileThing] = []
     @State private var files: [FileThing] = []
@@ -50,7 +52,6 @@ struct LibraryView: View {
     @State private var show: PictureShow?
     @State private var preview: ArtifactContent?
     @State private var look: URL?
-    @State private var openSite: Site?
     @State private var reading: ReaderTarget?
     @State private var recording = false
     @State private var importing = false
@@ -111,7 +112,6 @@ struct LibraryView: View {
             .pictureViewer($show, from: space)
             .sheet(item: $preview) { ArtifactPreviewView(artifact: $0) }
             .sheet(item: $reading) { ZimReaderView(start: $0.url) }
-            .fullScreenCover(item: $openSite) { s in SiteWindow(id: s.id) { openSite = nil } }
             .fullScreenCover(isPresented: $recording) { MeetingRecorderView() }
             .quickLookPreview($look, in: files.compactMap(\.file))
             .deletesPicture($deletingPicture) { a in store.deletePicture(a); made.removeAll { $0.picture?.id == a.id } }
@@ -145,8 +145,9 @@ struct LibraryView: View {
                 .buttonStyle(.press)
                 .contextMenu { Button("Open chat", systemImage: "bubble.left") { onOpenChat(chat) } }
         case .site(let s):
-            Button { openSite = s } label: { FileTile(thing: t) }
+            Button { router.openSite(s.id, room: room, grows: true) } label: { FileTile(thing: t) }
                 .buttonStyle(.press)
+                .modifier(GrowsFrom(id: AppPage.site(s.id).card, space: pages, radius: Theme.Radius.tile))
                 .contextMenu { Button("Open chat", systemImage: "bubble.left") { onOpenChat(s.chat) } }
         case .file(let url):
             Button { look = url } label: { FileTile(thing: t) }

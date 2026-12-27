@@ -22,6 +22,11 @@ struct SourceColumnHost: View {
     @Environment(\.roomForSources) private var room
     @AppStorage(SourceList.key) private var out = true
     @State private var stage = AskStage.shared
+    /// how wide a site is beside its chat, and while the finger is on its edge
+    @AppStorage("hub.siteWidth") private var siteWidth = 480.0
+    @State private var held: CGFloat?
+    @State private var from: CGFloat = 0
+    private static let siteRange: ClosedRange<CGFloat> = 400...620
 
     var body: some View {
         let ask = stage.model(for: router.path.last)
@@ -29,16 +34,18 @@ struct SourceColumnHost: View {
         let site = here ? ask.site : nil
         let list = here && out && !ask.sources.isEmpty && !SourceList.hiddenInDemo
         GeometryReader { g in
-            let width = site != nil ? (g.size.width * 0.5).rounded() : here && ask.stop != nil ? min(Theme.Size.sourcePage, (g.size.width * 0.45).rounded())
+            let most = max(Self.siteRange.lowerBound, min(Self.siteRange.upperBound, g.size.width - 300))
+            let width = site != nil ? held ?? min(most, max(Self.siteRange.lowerBound, CGFloat(siteWidth))) : here && ask.stop != nil ? min(Theme.Size.sourcePage, (g.size.width * 0.45).rounded())
                 : list ? Theme.Size.sourceList : 0
             ZStack {
                 if let site {
-                    SiteWindow(id: site) { ask.site = nil }
+                    SiteColumn(id: site, ask: ask) { ask.site = nil }
                         .id(site)
                         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.canvas, style: .continuous))
                         .padding(.leading, Theme.Space.s).padding(.trailing, Theme.Space.l)
                         .padding(.vertical, Theme.Space.s)
                         .frame(width: width)
+                        .overlay(alignment: .leading) { edge(width, most) }
                         .transition(.opacity.combined(with: .offset(x: 24)))
                 } else if width > 0 {
                     SourceColumn(sources: ask.sources, stop: Binding(get: { ask.stop }, set: { ask.stop = $0 }))
@@ -49,9 +56,60 @@ struct SourceColumnHost: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
             .onChange(of: width, initial: true) { _, w in ask.column = w }
             .onChange(of: router.path.last) { _, page in stage.model(for: page).column = width }
-            .animation(Theme.Motion.page, value: width)
+            .animation(held == nil ? Theme.Motion.page : nil, value: width)
         }
         .ignoresSafeArea(.keyboard)
+        .onChange(of: room) { _, wide in fold(wide) }
+    }
+
+    /// The edge between the chat and the site: drag it.
+    private func edge(_ width: CGFloat, _ most: CGFloat) -> some View {
+        Capsule().fill(held == nil ? Theme.Palette.textTertiary.opacity(0.5) : Theme.Palette.text)
+            .frame(width: 4, height: held == nil ? 34 : 52)
+            .frame(width: 24)
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .offset(x: -Theme.Space.s)
+            .gesture(
+                DragGesture(minimumDistance: 2, coordinateSpace: .global)
+                    .onChanged { g in
+                        if held == nil { from = width; Feel.ready() }
+                        let to = from - g.translation.width, least = Self.siteRange.lowerBound
+                        held = to < least ? least - (least - to) * 0.12 : to > most ? most + (to - most) * 0.12 : to
+                    }
+                    .onEnded { _ in
+                        let to = min(most, max(Self.siteRange.lowerBound, held ?? width))
+                        withAnimation(Theme.Motion.page) { siteWidth = Double(to); held = nil }
+                    }
+            )
+            .animation(Theme.Motion.quick, value: held == nil)
+            .accessibilityElement()
+            .accessibilityLabel("Width of the page")
+            .accessibilityAdjustableAction { d in siteWidth = Double(min(most, max(Self.siteRange.lowerBound, width + (d == .increment ? 30 : -30)))) }
+    }
+
+    /// Unfolded, a site moves beside its chat; folded, it gets the whole screen. What's typed goes along.
+    private func fold(_ wide: Bool) {
+        let path = router.path
+        if wide, case .site(let id)? = path.last, let s = SiteShelf.shared.site(id), path.dropLast().last == .chat(s.chat) {
+            let was = stage.model(for: .site(id)), chat = stage.model(for: .chat(s.chat)), part = was.look?.part
+            if chat.isEmpty { chat.text = was.text; chat.attachments = was.attachments }
+            router.swap(to: Array(path.dropLast()))
+            chat.site = id
+            keep(part, id)
+        } else if !wide, let page = path.last, let id = stage.model(for: page).site {
+            let chat = stage.model(for: page), own = stage.model(for: .site(id)), part = chat.look?.part
+            if own.isEmpty { own.text = chat.text; own.attachments = chat.attachments; chat.text = ""; chat.attachments = [] }
+            chat.site = nil
+            router.swap(to: path + [.site(id)])
+            keep(part, id)
+        }
+    }
+
+    /// The view that goes takes the tapped part with it: put it back once the other is there.
+    private func keep(_ part: SitePart?, _ id: UUID) {
+        guard let part else { return }
+        Task { try? await Task.sleep(for: .milliseconds(500)); SiteShelf.shared.look(id).part = part }
     }
 }
 

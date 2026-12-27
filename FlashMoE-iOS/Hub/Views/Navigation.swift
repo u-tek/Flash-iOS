@@ -37,6 +37,8 @@ struct PageView: View {
             CreateView()   // pictures or widgets
         case .edit(let id):
             if let s = PictureSessions.shared.session(id) { PictureEditorView(session: s).id(id) }
+        case .site(let id):
+            SitePage(id: id).id(id).modifier(GrownPage(page: page, grew: router.growing == page))
         case .browser:
             BrowserView(onAsk: ask)
                 .navigationTitle("Browser")

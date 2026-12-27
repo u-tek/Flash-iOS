@@ -151,6 +151,8 @@ enum AppPage: Hashable {
     case create
     /// changing a picture (a PictureSession)
     case edit(UUID)
+    /// a site that was made in a chat
+    case site(UUID)
     case browser
     case files
     case settings

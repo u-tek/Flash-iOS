@@ -26,6 +26,8 @@ struct MessageView: View {
     var onEdit: (() -> Void)? = nil
     var onBranch: (() -> Void)? = nil
     var onOpenArtifact: ((UUID) -> Void)? = nil
+    /// its site's card shows the page (the ones in messages before it don't)
+    var hasNewestSite = true
     /// the source that's open beside the chat
     var openStop: SourceStop? = nil
     var onCite: ((SourceStop) -> Void)? = nil
@@ -179,10 +181,7 @@ struct MessageView: View {
         case .image(let a):
             GeneratedImageView(attachment: a)
         case .artifact(let id, let title):
-            Button { onOpenArtifact?(id) } label: {
-                ArtifactRow(id: id, title: title)
-            }
-            .buttonStyle(.press)
+            SiteCard(id: id, title: title, isBig: hasNewestSite) { onOpenArtifact?(id) }
         }
     }
 
@@ -218,10 +217,7 @@ struct MessageView: View {
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(images) { GeneratedImageView(attachment: $0) }
                 ForEach(artifacts, id: \.0) { a in
-                    Button { onOpenArtifact?(a.0) } label: {
-                        ArtifactRow(id: a.0, title: a.1)
-                    }
-                    .buttonStyle(.press)
+                    SiteCard(id: a.0, title: a.1, isBig: hasNewestSite) { onOpenArtifact?(a.0) }
                 }
             }
         }
@@ -378,48 +374,6 @@ struct GeneratedImageView: View {
         } else {
             AttachmentChip(attachment: attachment)
         }
-    }
-}
-
-/// A made page (artifact) in a message: tap to open.
-/// A site made in the chat: how it looks, its name, and what's being done to it.
-struct ArtifactRow: View {
-    let id: UUID
-    let title: String
-    @State private var shelf = SiteShelf.shared
-
-    var body: some View {
-        let site = shelf.site(id), stage = shelf.stages[id]
-        HStack(spacing: Theme.Space.l) {
-            thumbnail(site)
-            VStack(alignment: .leading, spacing: Theme.Space.xxs) {
-                Text(site.map { $0.title.isEmpty ? title : $0.title } ?? title).font(Theme.Typography.rowTitle).lineLimit(1)
-                if let stage {
-                    Text(stage.words).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary)
-                        .lineLimit(1).monospacedDigit().contentTransition(.numericText())
-                } else if let n = site?.problems.count, n > 0 {
-                    Text(n == 1 ? "1 thing doesn’t work" : "\(n) things don’t work").font(Theme.Typography.meta).foregroundStyle(Theme.Palette.danger)
-                }
-            }
-            Spacer(minLength: 0)
-            if stage != nil { ProgressView().controlSize(.small) }
-            else { Image(systemName: "arrow.up.right").font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textTertiary) }
-        }
-        .foregroundStyle(Theme.Palette.text)
-        .padding(.leading, Theme.Space.m).padding(.trailing, Theme.Space.xl).padding(.vertical, Theme.Space.m)
-        .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous))
-        .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous))
-    }
-
-    private func thumbnail(_ site: Site?) -> some View {
-        ZStack {
-            Theme.Palette.surfaceStrong
-            Image(systemName: "macwindow").font(.system(size: 20, weight: .regular))
-            FilePicture(file: site?.url.appendingPathComponent(Site.picture), side: 52, alignment: .top, version: "\(site?.at.timeIntervalSince1970 ?? 0)")
-        }
-        .frame(width: 52, height: 64)
-        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
-        .id(site?.at)
     }
 }
 

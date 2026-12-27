@@ -11,6 +11,7 @@
 
 import SwiftUI
 import Observation
+import HubKit
 
 /// What the light shows.
 enum LightState: Equatable {
@@ -32,6 +33,19 @@ enum LightState: Equatable {
     case image(Double)
     /// the model is downloading, 0...1: your colour fills the band from the left
     case arriving(Double)
+
+    /// What a chat is doing.
+    @MainActor static func chat(_ c: Conversation?, isActive: Bool) -> LightState {
+        if isActive {
+            if let l = ModelActivity.shared.light { return l }
+            let art = LocalDiffusion.shared
+            if art.isBusy { return .image(Double(art.step) / Double(max(1, art.stepCount))) }
+            // cloud models report no phase: thinking until words arrive
+            return c?.messages.last.map { $0.role == .assistant && !$0.text.isEmpty } == true ? .writing(0.6) : .thinking
+        }
+        if let last = c?.messages.last, last.role == .assistant, let t = last.problem, !t.isEmpty, last.trouble?.isHalf != true { return .error }
+        return .rest
+    }
 
     /// the model is busy
     var isWorking: Bool {
