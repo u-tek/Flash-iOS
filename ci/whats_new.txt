@@ -1,24 +1,22 @@
-Outside the app
-• When it asks to do something and you're elsewhere, the notification has the button: Send, Add, or whatever it asks for, and Not now. It needs the phone unlocked. Long details open the chat instead
-• Companions: hold their notification to write back. Your PC or a cloud model answers right away; a model on the phone answers when you next open the app
-• Lock Screen and Dynamic Island: what the chat is doing, one mark per page read, Stop and Open. The answer's first lines stand there when it's done, and the island opens by itself
-• New widgets: Next (chats that want something), Journal (days written, never what's in it), Companion (their last photo). The ask widget has a camera button
-• A widget or notification for a companion opens their chat
+One sheet for everything you add, a console, and routines in a sentence
 
-Folding and unfolding
-• The paragraph you're reading stays at the top. A long reply you're in the middle of isn't cut short when you fold
-• The cursor stays in the box, and what you typed goes along
+Adding things
+• Paste a key and it finds out whose it is. Paste an address and it finds the models
+• MCP servers: pick which tools are on. Ones that change things start switched off
+• Computers near you are listed by themselves, with the Ollama, LM Studio or ComfyUI they run
+• Pair with your PC by pointing the camera at the code
+• ChatGPT and Claude chats count in as they arrive
+• Everything you add can be undone for a few seconds
 
-Compare
-• Opens straight on your last question. Each answer shows its time and what it cost; Keep puts one into the chat, with Undo
-• The ask box asks all of them. Two models on the phone take turns
-• A chat on the phone goes to a cloud model only when you pick one
+Console
+• Settings > Connections > a computer > Console
+• Type a command, or ask a question. A question becomes a command that waits until you tap Run
 
-Files and recordings
-• A PDF or text file opens on its own page. Ask about it: the answer lies over the ask box, and the file turns to the page with the sentence marked yellow. Slide along the marks at the edge to turn pages
-• In a chat, tap an attached file to open it. Replies about a file have a button with the page they come from
-• A recording has a line to slide along, speeds, and chapters with the words inside. Tap a sentence to go there, tap the name to change it, or ask the recording. Names and chapters come from a model on your phone or PC, never the cloud
-• Recording shows the words as you speak, once dictation's model is on the phone
-• Unfolded, files and recordings open beside Files or your chat
+Routines
+• Write one as a sentence: "Every weekday at 7, my calendar and the weather"
+• Drag the time to change it. The separate edit page is gone
 
-Not tried on a phone yet: all of the above
+Settings
+• Accounts and computers open in place
+
+Not tried on a phone yet: all of the above.
