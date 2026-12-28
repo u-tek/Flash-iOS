@@ -17,6 +17,8 @@ public struct TouchCard: Equatable, Sendable {
         /// a line of what `sum` is while `over` goes from one end to the other
         case curve(label: String, sum: Formula, over: String, from: Double, to: Double, unit: String?)
         case bars(label: String, all: [Bar], unit: String?)
+        /// figures that stay as they are
+        case graph(GraphFigure)
         case timer(label: String, seconds: Formula)
         case checks(label: String?, all: [String])
         case words(String)
@@ -97,14 +99,18 @@ public struct TouchCard: Equatable, Sendable {
 
     public static let language = "touch"
     /// The block goes by one of these.
-    public static func isCard(_ language: String) -> Bool { ["touch", "json touch", "interactive", "ui"].contains(language.lowercased().trimmingCharacters(in: .whitespaces)) }
+    public static func isCard(_ language: String) -> Bool { GraphFigure.isGraph(language) || ["touch", "json touch", "interactive", "ui"].contains(language.lowercased().trimmingCharacters(in: .whitespaces)) }
 
     public init?(_ text: String) {
-        guard let j = JSONValue.parse(text) ?? JSONValue.parse(Self.mended(text)) else { return nil }
+        guard let j = JSONValue.parse(text) ?? JSONValue.parse(Self.mended(text)) ?? LooseJSON.read(text) else { return nil }
         self.init(j)
     }
 
+    /// A graph on its own.
+    public init(_ g: GraphFigure) { title = nil; pieces = [.graph(g)]; start = [:] }
+
     public init?(_ j: JSONValue) {
+        if j["items"] == nil, let g = GraphFigure(j), !Self.isSum(j) { title = nil; pieces = [.graph(g)]; start = [:]; return }
         let list = j.arrayValue ?? ["items", "pieces", "controls", "elements", "parts", "ui"].lazy.compactMap { j[$0]?.arrayValue }.first ?? (j.objectValue != nil ? [j] : [])
         var out: [Piece] = [], start: [String: Double] = [:]
         for i in list.prefix(24) { if let p = Self.piece(i, &start) { out.append(p) } }
@@ -134,6 +140,12 @@ public struct TouchCard: Equatable, Sendable {
             .replacingOccurrences(of: "“", with: "\"").replacingOccurrences(of: "”", with: "\"")
     }
 
+    /// Whether a chart's amounts are sums that follow the sliders.
+    private static func isSum(_ j: JSONValue) -> Bool {
+        guard let list = (j["bars"] ?? j["values"] ?? j["data"])?.arrayValue else { return false }
+        return list.contains { x in (x["value"] ?? x["y"] ?? x["formula"] ?? x).stringValue.flatMap { Double($0) == nil ? Formula($0) : nil }.map { !$0.names.isEmpty } ?? false }
+    }
+
     private static let kinds: [(String, [String])] = [
         ("slider", ["slider", "range", "number", "stepper", "input"]),
         ("choice", ["choice", "select", "options", "picker", "segmented", "radio", "dropdown"]),
@@ -152,6 +164,7 @@ public struct TouchCard: Equatable, Sendable {
         var kind: String?, short: JSONValue?
         if let t = (o["type"] ?? o["kind"])?.stringValue?.lowercased() { kind = kinds.first { $0.1.contains(t) }?.0 }
         else { for (k, names) in kinds { if let n = names.first(where: { n in o[n] != nil && !(n == "value" || n == "options" || n == "steps" || n == "number" || n == "formula" || n == "text" && o.count > 2) }) { kind = k; short = o[n]; break } } }
+        if kind == nil, GraphFigure.kind((o["type"] ?? o["kind"])?.stringValue) != nil { kind = "chart" }   // {"kind": "line", "series": …}
         if kind == nil { kind = o["formula"] != nil ? "result" : o["options"] != nil ? "choice" : o["min"] != nil ? "slider" : o["text"] != nil ? "text" : nil }
         guard let kind else { return nil }
 
@@ -196,6 +209,7 @@ public struct TouchCard: Equatable, Sendable {
             return .result(id: s("id", "name", "key") ?? (named == nil || short == named ? nil : short?.stringValue), label: s("label", "title", "caption") ?? (named == nil ? "" : label), sum: f, unit: unit, digits: n("digits", "decimals", "round").map { Int($0) }, big: o["big"]?.boolValue ?? false)
         case "chart":
             let title = s("label", "title", "caption") ?? ""
+            if !isSum(j), let g = GraphFigure(j), g.kind != .bars || g.series.count > 1 || g.series[0].dots.count > 12 { return .graph(g) }
             if let list = (o["bars"] ?? o["values"] ?? o["data"])?.arrayValue {
                 let bars = list.prefix(12).enumerated().compactMap { k, x -> Bar? in
                     let name = (x["label"] ?? x["name"] ?? x["x"])?.stringValue ?? o["labels"]?[k]?.stringValue ?? ""

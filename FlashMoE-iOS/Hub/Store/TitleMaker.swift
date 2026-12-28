@@ -92,7 +92,7 @@ enum TitleMaker {
     /// The start of the chat, set apart from what's asked about it; nil while there's nothing to name.
     private static func excerpt(_ c: Conversation) -> String? {
         guard let s = subject(c), let reply = c.messages.last(where: { $0.role == .assistant && !$0.text.isEmpty }) else { return nil }
-        return "<chat>\nFirst person: \(s.prefix(600))\n\nSecond person: \(reply.text.prefix(600))\n</chat>\n\nName this chat in 2 to 6 words. Write only the name."
+        return "<chat>\nFirst person: \(s.prefix(600))\n\nSecond person: \(InReply.plain(reply.text).prefix(600))\n</chat>\n\nName this chat in 2 to 6 words. Write only the name."
     }
 
 #if canImport(FoundationModels)

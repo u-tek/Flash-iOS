@@ -505,7 +505,7 @@ final class PCLink {
         let content = who.map { NoticeDesk.message(from: $0, String(text.prefix(300)), chat: chat, photo: picture) } ?? UNMutableNotificationContent()
         if who == nil {
             content.title = title
-            content.body = Inbox.plain(String(text.prefix(300)))
+            content.body = Inbox.plain(String(InReply.plain(text).prefix(300)))
             content.sound = .default
             content.userInfo = ["conversation": chat.uuidString]
         }

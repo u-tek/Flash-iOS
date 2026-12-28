@@ -249,6 +249,8 @@ private struct BlockView: View {
                 .lineSpacing(Theme.Space.line)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
+        case .code(let lang, let code, let closed) where InReply.form(lang, code) != nil:
+            DrawnBlock(language: lang, code: code, closed: closed, onPreview: onPreview)
         case .code(let lang, let code, let closed) where TouchCard.isCard(lang) && (!closed || TouchCard(code) != nil):
             if closed, let card = TouchCard(code) { TouchCardView(card: card, code: code).transition(.opacity) }
             else { StatusLine(text: "Making something to touch", color: Theme.Glows.writing.a) }

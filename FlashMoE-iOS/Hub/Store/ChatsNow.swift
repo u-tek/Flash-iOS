@@ -72,7 +72,7 @@ struct ChatsNow {
         guard UIDemo.rows[c.id] == nil, runner.activeConversation == c.id, runner.approvalRequest == nil, !LocalDiffusion.shared.isBusy,
               ResearchCenter.shared.progressLine(of: c.id) == nil, ModelActivity.shared.phase == .writing || ModelActivity.shared.phase == nil,
               let m = c.messages.last, m.role == .assistant, !m.text.isEmpty else { return nil }
-        return String(m.text.suffix(160))
+        return String(InReply.plain(m.text).suffix(160))
     }
 
     /// The word on the button that lets it go on: "Send" for "Send an email?".

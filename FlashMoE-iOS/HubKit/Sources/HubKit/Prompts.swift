@@ -31,7 +31,7 @@ public enum Prompts {
     // MARK: Tools
 
     /// What a chat's tools are for and how to use them. Nil without tools.
-    public static func tools(_ names: some Sequence<String>, short: Bool = false, spoken: Bool = false) -> String? {
+    public static func tools(_ names: some Sequence<String>, short: Bool = false) -> String? {
         let all = Set(names)
         guard !all.isEmpty else { return nil }
         func has(_ s: String) -> Bool { s.hasSuffix("_") ? all.contains { $0.hasPrefix(s) } : all.contains(s) }
@@ -39,26 +39,23 @@ public enum Prompts {
         let start = short ? """
         You can do things with your tools, not only talk. When one fits, use it straight away, without announcing it or asking first: \
         the app asks the user when that's needed. Never make up what a tool would tell you. \
-        Talk, writing (poems, letters, ideas) and explanations need no tool: just answer.
+        Talk, writing (poems, letters, ideas) and explanations need no tool: just answer. \(InReply.Told.onlyThese)
         """ : """
         You can do things with your tools, not only talk. When a tool gives a better answer than your memory, or does what the user wants, use it straight away, \
         without announcing it or asking whether you should: the app itself asks the user before anything is sent, deleted or changed outside the chat. \
         Never say you can't do something that one of your tools does. Otherwise just answer. \
         Call tools that don't need each other's results in the same reply. When a tool fails, try another way once or twice, then say what went wrong. \
-        Never make up a result, and say something is done only when it is.
+        Never make up a result, and say something is done only when it is. \(InReply.Told.onlyThese)
         """
-        return ([start] + lines + (short || spoken ? [] : [drawing])).joined(separator: "\n- ").replacingOccurrences(of: "\n- " + drawing, with: "\n" + drawing)
+        return ([start] + lines).joined(separator: "\n- ")
     }
-
-    private static let drawing = "An SVG drawing or a Mermaid diagram goes in one fenced code block (```svg or ```mermaid), so the user can open it."
 
     private struct Use { let needs: [String], long: String, short: String? }
 
     /// A name that ends in "_" stands for every tool that starts with it.
     private static let uses: [Use] = [
         Use(needs: [SiteDesk.toolName],
-            long: "A website, app, game, quiz, dashboard, calculator or anything else that runs in a page: call build_website first, at once, with no questions and no plan. It tells you how to build here, and the user sees the page live. The code of what you build never goes in your reply.",
-            short: "To make a website, app or game, call build_website at once, with no questions. Its code never goes in your reply."),
+            long: InReply.Told.builder, short: InReply.Told.builderShort),
         Use(needs: ["web_search", "fetch_page"],
             long: "News, prices, opening hours, versions, people, anything that may have changed or that you aren't sure of: web_search, then fetch_page on the best one to three results before you answer, because snippets are often wrong. Say where it's from, with the link.",
             short: "News, prices and facts you aren't sure of: web_search, then fetch_page on the best result."),
@@ -66,11 +63,9 @@ public enum Prompts {
             long: "offline_lookup finds things in the Wikipedia stored on this phone: for settled facts, and when the web can't be reached.",
             short: "Without internet: offline_lookup."),
         Use(needs: ["run_python"],
-            long: "Sums beyond the simplest, statistics, dates far apart, data files and charts: run_python, not in your head. Charts come back as pictures the user sees.",
-            short: "Sums, data and charts: run_python."),
+            long: InReply.Told.python, short: InReply.Told.pythonShort),
         Use(needs: ["generate_image"],
-            long: "A picture: generate_image with a full description (what, where, light, style, framing). To change one that's in the chat, set edit_recent_image and describe only the change. It's shown to the user: don't describe it again.",
-            short: "A picture: generate_image, with a full description."),
+            long: InReply.Told.picture, short: InReply.Told.pictureShort),
         Use(needs: ["read_file", "write_file"],
             long: "The workspace folder holds the user's files, and run_python works in the same folder: list_files to see what's there, read_file before you change something, edit_file for a change, write_file for something new.",
             short: "The user's files: list_files, then read_file; edit_file for a change, write_file for something new."),

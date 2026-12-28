@@ -134,7 +134,7 @@ enum BackgroundRun {
     /// An answer the user isn't there to see: on the card that followed it, or as a notification.
     /// `onCard`: false when that card goes on with the next one.
     static func notifyDone(_ text: String, chat: UUID? = nil, well: Bool = true, onCard: Bool = true) {
-        let conv = HubServices.shared.store.conversation(chat), title = conv?.title ?? "Reply ready", said = Inbox.plain(String(text.prefix(1200)))
+        let conv = HubServices.shared.store.conversation(chat), title = conv?.title ?? "Reply ready", said = Inbox.plain(String(InReply.plain(text).prefix(1200)))
         let content: UNMutableNotificationContent
         if let chat, let who = CompanionStore.shared.companion(conv?.companionId) {
             if onCard { LiveStatus.shared.putAway() }   // theirs can be written back to

@@ -170,11 +170,7 @@ public final class SiteDesk: @unchecked Sendable {
 
     public static let toolName = "build_website"
 
-    public static let toolSpec = ToolSpec(name: toolName, description: """
-        Start building a website, app, game, quiz, dashboard, calculator or anything else that runs in a page, or go on changing the one in this chat. \
-        The app saves its files, finds real photos for it, tries it at phone size and shows it to the user live. \
-        Call it as soon as the user wants something like that, however they put it. Not for a picture, a logo, a document, a text or a question.
-        """, parameters: ["type": "object", "required": ["brief"], "properties": [
+    public static let toolSpec = ToolSpec(name: toolName, description: InReply.Told.builderTool, parameters: ["type": "object", "required": ["brief"], "properties": [
             "brief": ["type": "string", "description": "What to build or change, in one to three sentences, with everything the user said about it"],
             "kind": ["type": "string", "enum": .array(Building.Kind.allCases.map { .string($0.rawValue) })],
         ]])
@@ -267,6 +263,20 @@ public final class SiteDesk: @unchecked Sendable {
 
     // MARK: While it writes
 
+    /// What a reply is made of. Nobody asked for a site: a small thing to play with stays in the
+    /// reply, where it runs by itself (`SmallPage`), instead of becoming one.
+    private func pieces(_ text: String, changing on: Bool) -> [PageWriting.Piece] {
+        let all = PageWriting.pieces(text, changing: on)
+        guard !on, !designer, all.contains(where: \.isCode), all.allSatisfy({ p in
+            switch p {
+            case .words: true
+            case .file(nil, let language, let code, let closed): language.hasPrefix("htm") && code.utf8.count < 8000 && (closed ? SmallPage(code) != nil : !SmallPage.needsOutside(code))
+            default: false
+            }
+        }) else { return all }
+        return [.words(text)]
+    }
+
     private func isMine(_ path: String) -> Bool { ("/" + PageWriting.plain(path)).contains("/" + name + "/") }
 
     /// Gives the app the page as far as it is: each time a file (or a change to one) is
@@ -312,7 +322,7 @@ public final class SiteDesk: @unchecked Sendable {
         let text = m.text
         locked { draft = text }
         let rest = m.parts.filter { if case .text = $0 { return false }; return true }
-        let pieces = PageWriting.pieces(before.isEmpty ? text : PageWriting.joined(before, text), changing: on)
+        let pieces = pieces(before.isEmpty ? text : PageWriting.joined(before, text), changing: on)
         guard pieces.contains(where: \.isCode) || !before.isEmpty || !said.isEmpty || locked({ rounds > 0 || called != nil }) else { return m.parts }
         switch pieces.last {
         case .file(let n, let language, let code, false)?:
@@ -368,7 +378,7 @@ public final class SiteDesk: @unchecked Sendable {
             }
             return .again(shown(locked { words }))
         }
-        let pieces = PageWriting.pieces(text, changing: on)
+        let pieces = pieces(text, changing: on)
         guard pieces.contains(where: \.isCode) else {
             // a plan or a question where the first files should be: told once to go ahead
             if on, Self.page(Self.names(folder)) == nil, !m.saysNothing, locked({ rounds == 0 && !pushed }) {
@@ -415,7 +425,7 @@ public final class SiteDesk: @unchecked Sendable {
         defer { doors.stage(.done(problems: 0)) }
         let old = Self.read(folder)
         guard way == .reply, Self.page(old.keys) == nil else { return }
-        let new = PageWriting.applying(PageWriting.pieces(text, changing: on), to: old).files
+        let new = PageWriting.applying(pieces(text, changing: on), to: old).files
         guard Self.page(new.keys) != nil else { return }
         write(new, over: old)
         doors.made(t.isEmpty ? Self.plainName(name) : t, [])

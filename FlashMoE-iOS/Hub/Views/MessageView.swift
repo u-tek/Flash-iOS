@@ -134,8 +134,8 @@ struct MessageView: View {
         .sheet(isPresented: $showsMemories) { MemoriesUsedSheet(ids: message.memories ?? []) }
         .contextMenu {
             Section(metaLine) {
-                Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }
-                if !message.text.isEmpty { ShareLink(item: message.text) { Label("Share", systemImage: "square.and.arrow.up") } }
+                Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = words }
+                if !message.text.isEmpty { ShareLink(item: words) { Label("Share", systemImage: "square.and.arrow.up") } }
                 if let onRegenerate { Button("Regenerate", systemImage: "arrow.clockwise", action: onRegenerate) }
                 if let onRegenerateWith { Button("Regenerate with another model…", systemImage: "arrow.up.arrow.down", action: onRegenerateWith) }
                 if let onSide { Button("Ask on the side", systemImage: "text.bubble", action: onSide) }
@@ -156,6 +156,9 @@ struct MessageView: View {
 
     /// The research this is the report of, with every quote behind it.
     private var report: ResearchRun? { message.research.flatMap { ResearchFiles.report($0) } }
+
+    /// The reply where only words fit: what it shows is called by its name.
+    private var words: String { isStreaming ? message.text : InReply.plain(message.text, asked: asked) }
 
     /// Only the reply itself has a short answer, not what's said on the way to a tool.
     private var lead: String? { message.toolCalls.isEmpty ? asked : nil }
@@ -206,6 +209,7 @@ struct MessageView: View {
                       doubts: t == message.text ? message.doubts ?? [] : [],   // they're counted over the whole text
                       streaming: isStreaming && isLast, openStop: openStop, onPreview: onPreview,
                       onCite: { s in if let onCite { onCite(s) } else { openURL = s.link } }, onSettled: onSettled)
+                .environment(\.askedFor, asked)
         case .reasoning(let r):
             ReasoningView(id: message.id, text: r, isStreaming: isStreaming && isLast)
         case .tool(let call):
@@ -226,10 +230,10 @@ struct MessageView: View {
     private var footer: some View {
         HStack(spacing: Theme.Space.xs) {
             if !message.text.isEmpty {
-                ShareLink(item: message.text) { ActionIcon.icon("square.and.arrow.up") }
+                ShareLink(item: words) { ActionIcon.icon("square.and.arrow.up") }
                     .buttonStyle(.press)
                     .accessibilityLabel("Share")
-                CopyIcon { message.text }
+                CopyIcon { words }
             }
             if let onRegenerate { ActionIcon(symbol: "arrow.clockwise", label: "Rewrite", action: onRegenerate) }
             Spacer(minLength: 0)

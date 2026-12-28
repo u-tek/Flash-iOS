@@ -218,7 +218,7 @@ struct HubChatView: View {
                             isLatest: last,
                             fix: last ? fix : nil,
                             onPreview: { lang, code in
-                                preview = ArtifactContent(title: title(for: lang, code: code), language: lang, code: code)
+                                preview = ArtifactContent(title: InReply.name(lang, code) ?? title(for: lang, code: code), language: lang, code: code)
                             },
                             onRegenerate: last && !running ? { runner.regenerate(conversationId) } : nil,
                             onRegenerateWith: last && !running && m.role == .assistant ? { showRegenPicker = true } : nil,

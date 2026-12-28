@@ -210,6 +210,25 @@ final class SiteDeskTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: dir.path))
     }
 
+    /// A small demo nobody asked for as a page runs in the reply; one that needs the internet, a
+    /// large one and one that was asked for are made as sites.
+    func testASmallThingStaysInTheReply() async throws {
+        let dir = folder()
+        func desk(_ building: Bool = false) -> SiteDesk { SiteDesk(id: UUID(), folder: dir, name: "Sites/x", way: .reply, building: building, doors: .init(open: { _ in (fine, nil) })) }
+        let toy = "Here:\n```html\n<!doctype html><html><head><title>Pendulum</title><style>body{margin:0}</style></head><body><canvas></canvas><script>\(String(repeating: "step();", count: 40))</script></body></html>\n```\nDrag it."
+        let m = try await answer(Script([(toy, [], .endTurn)]), desk(), "show me how a pendulum swings")
+        XCTAssertEqual(m[0].parts, [.text(toy)])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.path))
+        for other in [toy.replacingOccurrences(of: "<script>", with: "<script src=\"https://cdn.example/a.js\"></script><script>"), toy.replacingOccurrences(of: "step();", with: String(repeating: "step();", count: 40))] {
+            let m = try await answer(Script([(other, [], .endTurn)]), desk(), "show me how a pendulum swings")
+            XCTAssertTrue(m[0].parts.contains { if case .artifact = $0 { true } else { false } })
+            try? FileManager.default.removeItem(at: dir)
+        }
+        let asked = try await answer(Script([(toy, [], .endTurn)]), desk(true), "make a page with a pendulum")
+        XCTAssertTrue(asked[0].parts.contains { if case .artifact = $0 { true } else { false } })
+        try? FileManager.default.removeItem(at: dir)
+    }
+
     private struct Writer: AgentTool {
         let root: URL
         var spec: ToolSpec { ToolSpec(name: "write_file", description: "", parameters: [:]) }

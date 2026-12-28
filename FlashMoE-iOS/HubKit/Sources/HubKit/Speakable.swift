@@ -96,6 +96,10 @@ public struct SpeechCutter: Sendable {
     private var started = false
     /// the line being read has already lost its beginning to an earlier piece
     private var midLine = false
+    /// a block that's shown in the reply instead of its code: it's called by its name once it's there
+    private var drawn: (language: String, code: String)?
+    /// a drawing without a fence around it
+    private var bare = false
 
     public static let codeNotice = "The code is on screen."
     /// Words before a comma worth starting with.
@@ -120,13 +124,19 @@ public struct SpeechCutter: Sendable {
             if let fence = midLine ? nil : isFence(line, whole: whole) {
                 guard fence else { break }          // may still become a fence
                 guard whole else { break }
-                if !inCode, !TouchCard.isCard(line.trimmingCharacters(in: CharacterSet(charactersIn: "`~ \t"))) { say(Self.codeNotice, &out) }
+                if inCode { name(&out) } else {
+                    let language = line.trimmingCharacters(in: CharacterSet(charactersIn: "`~ \t"))
+                    if InReply.form(language, "") != nil { drawn = (language, "") } else if !TouchCard.isCard(language) { say(Self.codeNotice, &out) }
+                }
                 inCode.toggle()
                 rest = next(rest, end)
                 continue
             }
+            if !inCode, !midLine, line.drop(while: { $0 == " " }).prefix(4).lowercased() == "<svg" { inCode = true; bare = true; drawn = ("svg", "") }
             if inCode {
                 guard whole else { break }
+                drawn?.code += line + "\n"
+                if bare, line.range(of: "</svg>", options: .caseInsensitive) != nil { name(&out); inCode = false }
                 rest = next(rest, end)
                 continue
             }
@@ -144,11 +154,18 @@ public struct SpeechCutter: Sendable {
             rest = rest[cut...]
             break
         }
+        if final, inCode { name(&out) }
         done = reply.utf8.distance(from: reply.startIndex, to: rest.startIndex)
         return out
     }
 
-    private mutating func restart() { done = 0; inCode = false; started = false; midLine = false }
+    private mutating func name(_ out: inout [String]) {
+        guard let d = drawn else { return }
+        drawn = nil; bare = false
+        say(InReply.name(d.language, d.code).map { Speakable.line($0) } ?? Self.codeNotice, &out)
+    }
+
+    private mutating func restart() { done = 0; inCode = false; started = false; midLine = false; drawn = nil; bare = false }
 
     private mutating func say(_ s: String, _ out: inout [String]) {
         guard !s.isEmpty else { return }

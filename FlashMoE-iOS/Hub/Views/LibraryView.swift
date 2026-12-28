@@ -238,15 +238,17 @@ struct LibraryView: View {
         let chats = store.conversations
         let found = await Task.detached(priority: .userInitiated) {
             chats.flatMap { c in
-                c.messages.flatMap { m -> [FileThing] in
+                c.messages.enumerated().flatMap { i, m -> [FileThing] in
                     var out = m.parts.compactMap { p -> FileThing? in
                         if case .generatedImage(let a) = p { return FileThing(picture: a, chat: c.id, at: m.createdAt) }
                         return nil
                     }
-                    if m.role == .assistant, m.text.contains("```") {
+                    if m.role == .assistant, m.text.contains("```") || m.text.contains("<svg") {
+                        let asked = c.messages[..<i].last { $0.role == .user }?.text
                         for (n, b) in Markdown.parse(m.text).enumerated() {
                             if case .code(let language, let code, true) = b, Markdown.isPreviewable(language: language) {
-                                out.append(FileThing(id: "\(m.id)-\(n)", page: code, language: language, title: c.title, chat: c.id, at: m.createdAt))
+                                if let d = SVGDrawing.isDrawing(language, code) ? SVGDrawing(code) : nil, !InReply.mayShow(d, asked: asked) { continue }
+                                out.append(FileThing(id: "\(m.id)-\(n)", page: code, language: language, title: InReply.name(language, code) ?? c.title, chat: c.id, at: m.createdAt))
                             }
                         }
                     }

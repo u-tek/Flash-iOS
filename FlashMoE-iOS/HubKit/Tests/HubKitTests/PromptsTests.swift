@@ -20,10 +20,10 @@ final class PromptsTests: XCTestCase {
                 XCTAssertFalse(less.contains(all[k] + ":") || less.contains(": " + all[k]), "\(all[k]) \(short)")
             }
         }
-        XCTAssertLessThan(TokenCount.estimate(Prompts.tools(["web_search", "fetch_page", "run_python", "remember", "build_website"], short: true)!), 200)
+        XCTAssertLessThan(TokenCount.estimate(Prompts.tools(["web_search", "fetch_page", "run_python", "remember", "build_website"], short: true)!), 220)
         XCTAssertLessThan(TokenCount.estimate(Prompts.tools(all)!), 1300)
-        XCTAssertTrue(Prompts.tools(["web_search"])!.contains("```mermaid"))
-        XCTAssertFalse(Prompts.tools(["web_search"], spoken: true)!.contains("```mermaid"))
+        XCTAssertFalse(Prompts.tools(all)!.contains("```"), "what goes into a reply is told apart, so a spoken chat never hears of it")
+        for short in [true, false] { XCTAssertTrue(Prompts.tools(["web_search"], short: short)!.contains("are all there are")) }
         XCTAssertTrue(Prompts.chat(day: "Wednesday 23 December 2026").contains("12 words at most"))
         XCTAssertTrue(Prompts.chat(day: "Wednesday 23 December 2026 at 23:20", spoken: true).contains("read out loud"))
     }

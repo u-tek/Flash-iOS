@@ -363,7 +363,7 @@ struct CompareView: View {
                         CompareCard(column: c, asked: session.question?.asked.text, isKept: kept == c.id,
                                     choices: { choices { session.change(c.id, to: $0) } onAll: { changing = c.id } },
                                     onAgain: { session.again(c.id) },
-                                    onPreview: { lang, code in preview = ArtifactContent(title: "Page", language: lang, code: code) },
+                                    onPreview: { lang, code in preview = ArtifactContent(title: InReply.name(lang, code) ?? "Page", language: lang, code: code) },
                                     onKeep: { keep(c) })
                             .frame(width: max(200, each))
                             .modifier(Arrives(after: i, from: CGSize(width: 60, height: 0)))

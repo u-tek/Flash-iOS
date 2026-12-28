@@ -105,6 +105,9 @@ enum Theme {
 
         /// Bars and lines in charts (one series).
         static let chart = Color(light: (0x10121A, 0.72), dark: (0xF5F5F5, 0.62))
+        /// Several in one chart, always in this order: next to each other they can be told apart, colour-blind too.
+        static let series = [barTop, Color(light: 0xC45A12, dark: 0xE8712E), Color(light: 0x1F6FBF, dark: 0x4A94E0), Color(light: 0xB38600, dark: 0xC09212),
+                             Color(light: 0xC8436F, dark: 0xE0648C), Color(light: 0x3C8F2E, dark: 0x5AA845)]
     }
 
     /// Every colour, as the profile that's on has it (Skin), or else the app's own.
@@ -156,6 +159,7 @@ enum Theme {
         static var bar: Color { own(.bar, Base.bar) }
         static var tick: Color { own(.tick, Base.tick) }
         static var chart: Color { own(.chart, Base.chart) }
+        static var series: [Color] { Base.series }
     }
 
     /// Two colours of soft light: behind the ask box, in status pills and tiles.

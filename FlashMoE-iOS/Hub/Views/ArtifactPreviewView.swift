@@ -17,19 +17,19 @@ struct ArtifactContent: Identifiable, Equatable {
     /// the one it was written in
     var chat: UUID? = nil
 
+    /// A drawing or a diagram: it needs nothing from anywhere, and gets nothing.
+    var isDrawn: Bool { InReply.form(language, code).map { $0 == .drawing || $0 == .diagram } ?? false }
+
     /// A full HTML document for the preview.
-    var html: String {
-        switch language.lowercased() {
-        case "svg", "xml-svg":
-            return Self.page(body: code, style: "body{margin:0;display:flex;align-items:center;justify-content:center;min-height:100vh}svg{max-width:100%;height:auto}")
-        case "jsx", "tsx", "react":
-            return Self.reactPage(code)
-        case "mermaid":
-            let escaped = code.replacingOccurrences(of: "<", with: "&lt;")
-            return Self.page(body: "<pre class=\"mermaid\">\(escaped)</pre>",
-                             head: "<script type=\"module\">import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';mermaid.initialize({startOnLoad:true,theme:matchMedia('(prefers-color-scheme: dark)').matches?'dark':'default'});</script>",
-                             style: "body{margin:12px}")
+    @MainActor var html: String {
+        switch InReply.form(language, code) {
+        case .drawing:
+            let d = SVGDrawing(code), under = d?.ground == .light ? "background:#F5F5F5;color:#10121A" : d?.ground == .dark ? "background:#10121A;color:#F5F5F5" : ""
+            return Self.page(body: d?.code ?? "", style: "body{margin:0;display:flex;align-items:center;justify-content:center;min-height:100vh;\(under)}svg{width:100%;height:auto;max-height:100vh}")
+        case .diagram:
+            return Self.page(body: "<div id=\"diagram\"></div>", head: Diagrams.page(code), style: "#diagram svg{width:100%;height:auto;max-width:none!important}")
         default:
+            if ["jsx", "tsx", "react"].contains(language.lowercased()) { return Self.reactPage(code) }
             if code.range(of: "<html", options: .caseInsensitive) != nil || code.range(of: "<!doctype", options: .caseInsensitive) != nil {
                 return code
             }
@@ -55,7 +55,7 @@ struct ArtifactContent: Identifiable, Equatable {
     var fileExtension: String {
         switch language.lowercased() {
         case "svg", "xml-svg": return "svg"
-        case "mermaid": return "mmd"
+        case "mermaid", "mmd": return "mmd"
         case "jsx", "react": return "jsx"
         case "tsx": return "tsx"
         default: return "html"
@@ -156,7 +156,7 @@ struct ArtifactPreviewView: View {
         self.artifact = artifact
         isSealed = HubServices.shared.store.conversation(chat)?.sealed == true
         // these are drawn by code from the web
-        if isSealed, ["jsx", "tsx", "react", "mermaid"].contains(artifact.language.lowercased()) { _showCode = State(initialValue: true) }
+        if isSealed, ["jsx", "tsx", "react"].contains(artifact.language.lowercased()) { _showCode = State(initialValue: true) }
         let a = ArtifactActivity()
         _activity = State(initialValue: a)
         _bridge = State(initialValue: ArtifactBridge(storageKey: artifact.storageKey, activity: a, chat: { chat }))
@@ -170,7 +170,7 @@ struct ArtifactPreviewView: View {
                         Text(artifact.code).font(.system(.footnote, design: .monospaced)).textSelection(.enabled).padding()
                     }
                 } else {
-                    HTMLWebView(html: artifact.html, bridge: bridge, isSealed: isSealed)
+                    HTMLWebView(html: artifact.html, bridge: artifact.isDrawn ? nil : bridge, isSealed: isSealed || artifact.isDrawn)
                         .ignoresSafeArea(edges: .bottom)
                         .overlay(alignment: .bottom) { activityBadge }
                 }
@@ -209,7 +209,7 @@ struct ArtifactPreviewView: View {
     private func exportURL() -> URL {
         let safe = artifact.title.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }.joined(separator: "-")
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(safe.isEmpty ? "artifact" : safe).\(artifact.fileExtension)")
-        try? (artifact.language.lowercased() == "mermaid" ? artifact.code : artifact.html).write(to: url, atomically: true, encoding: .utf8)
+        try? (artifact.isDrawn ? artifact.code : artifact.html).write(to: url, atomically: true, encoding: .utf8)
         return url
     }
 }

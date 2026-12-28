@@ -471,6 +471,7 @@ final class ChatRunner {
         // with file tools write it with them; the others write it into their reply, where the
         // desk takes it out.
         let builds = conv.widgetId == nil && conv.profileId == nil && conv.companionId == nil && tools.isEnabled(SiteDesk.toolName) && Seal.may(conv, use: SiteDesk.toolName)
+            && InReply.offersBuilder(messages.filter { $0.role == .user }.map(\.text), hasSite: SiteShelf.shared.site(of: conv.id) != nil)
         if !builds { agentTools.removeAll { $0.spec.name == SiteDesk.toolName } }
         if !MemoryStore.enabled { agentTools.removeAll { ["remember", "forget"].contains($0.spec.name) } }
         if PhoneLock.isShut(conv.id) { agentTools.removeAll { SiriWords.isKept($0.spec.name) } }
@@ -663,9 +664,11 @@ final class ChatRunner {
             // on-device models have small contexts: list the files, don't paste them
             parts.append(ProjectStore.shared.promptSection(p, inlineBudget: smallContext ? 0 : 60_000))
         }
-        if let t = Prompts.tools(tools, short: smallContext, spoken: spoken) { parts.append(t) }
+        if let t = Prompts.tools(tools, short: smallContext) { parts.append(t) }
+        let shows = !spoken && conv.widgetId == nil && conv.profileId == nil && conv.companionId == nil
+        if shows { parts.append(InReply.guide(short: smallContext)) }
         // a small model hears of it once the chat has something to work out
-        if !spoken, HubSettings.touchCards, conv.widgetId == nil, conv.profileId == nil, conv.companionId == nil, !smallContext || TouchCard.fits(conv.messages.filter { $0.role == .user }.map(\.text)) {
+        if shows, HubSettings.touchCards, !smallContext || TouchCard.fits(conv.messages.filter { $0.role == .user }.map(\.text)) {
             parts.append(TouchCard.guide(short: smallContext))
         }
         if let s = SkillStore.shared.section(for: conv, model: ref, tools: tools, small: smallContext) { parts.append(s) }
