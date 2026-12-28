@@ -96,8 +96,11 @@ final class LooseEndDesk {
     var due: LooseEnd? { ends.groups().due.first }
     /// Home shows one that was said to a private model: no cloud model gets to see that either.
     var staysHere: Bool {
-        guard let p = due?.place, p.kind == .chat else { return false }
-        return AppPage.chat(p.id).staysHere
+        HomeShelf.shared.things.contains { t in
+            guard case .loose(let id) = t.kind else { return false }
+            guard let p = ends[id]?.place else { return true }
+            return p.kind == .journal || p.kind == .chat && AppPage.chat(p.id).staysHere
+        }
     }
 
     private func isOwn(_ e: LooseEnd) -> Bool { e.place.kind == .journal }
@@ -316,25 +319,28 @@ final class LooseEndDesk {
 
     /// nil when something of the user's came first.
     private func find(_ lines: [LooseReading.Line], open: [LooseEnd], with ref: ModelRef?) async -> LooseReading.Found? {
-        let hub = HubServices.shared, worth = LooseReading.worth(lines, done: !open.isEmpty)
-        guard !worth.isEmpty, let ref, JournalMind.isPrivate(ref), let r = try? ProviderFactory.make(ref, providers: hub.providers, engine: hub.engine) else {
-            return Task.isCancelled ? nil : LooseReading.byRule(lines, open: open)
-        }
+        let hub = HubServices.shared
+        let (worth, ruled) = await Self.aside { (LooseReading.worth(lines, done: !open.isEmpty), LooseReading.byRule(lines, open: open)) }
+        guard !Task.isCancelled else { return nil }
+        guard !worth.isEmpty, let ref, JournalMind.isPrivate(ref), let r = try? ProviderFactory.make(ref, providers: hub.providers, engine: hub.engine) else { return ruled }
         let one = OneShot(provider: r.provider, model: ref.model), known = Array(open.prefix(26))
-        var out = LooseReading.byRule(lines, open: open)
-        let ruled = out.new
-        out.new = []
+        var out = LooseReading.Found(closed: ruled.closed)
         // a meeting of hours: the rules read what's left of it
         for (i, part) in LooseReading.portions(worth).enumerated() {
-            let said = Set(part.map(\.text)), plain = ruled.filter { said.contains($0.sentence) }
+            let said = Set(part.map(\.text)), plain = ruled.new.filter { said.contains($0.sentence) }
             guard i < 6 else { out.new += plain; continue }
             let reply = try? await one.ask(LooseReading.prompt(part, open: known), system: "You keep a list of what someone said they would do. Reply with the lines only.", maxTokens: 240)
             guard !Task.isCancelled else { return nil }
-            guard let f = LooseReading.read(reply ?? "", lines: part, all: lines, open: known) else { out.new += plain; continue }
+            guard let f = await Self.aside({ LooseReading.read(reply ?? "", lines: part, all: lines, open: known) }) else { out.new += plain; continue }
             out.new += f.new
             out.closed += f.closed.filter { !out.closed.contains($0) }
         }
         return out
+    }
+
+    /// The rules take a moment over hours of talk: not where the screen is drawn.
+    private nonisolated static func aside<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
+        await Task.detached(priority: .utility) { work() }.value
     }
 
     /// The journal is only for a private model: without one it isn't read at all.

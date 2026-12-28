@@ -31,7 +31,10 @@ struct LooseEndsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .modifier(AsksToRemind(asked: $asked))
         .onChange(of: phase, initial: true) { _, p in
-            if p == .background { lock.shut() }
+            if p == .background {
+                lock.shut()
+                if asked?.place.kind == .journal { asked = nil }
+            }
             if p == .active { journal.open(); desk.opened() }
         }
     }
