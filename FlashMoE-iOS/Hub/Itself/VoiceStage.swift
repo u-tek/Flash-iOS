@@ -93,6 +93,8 @@ struct FloatingBar: View {
             Button("Save") { if let s = desk.naming { desk.keep(s, as: naming) }; naming = "" }
             Button("Cancel", role: .cancel) { naming = "" }
         } message: { Text((desk.naming ?? []).map(desk.line).filter { !$0.isEmpty }.joined(separator: ", ")) }
+        // on the ask box's side: left of what's beside it
+        .clearOfFold(margin: Theme.Space.askBox, near: stage.model(for: router.path.last).column > 0 ? CGPoint.zero : nil)
     }
 
     /// The chat's own page has the card over its box already.

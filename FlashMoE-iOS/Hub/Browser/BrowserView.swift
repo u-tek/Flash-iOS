@@ -117,7 +117,7 @@ struct BrowserView: View {
         }
         .askGlass()
         .padding(.horizontal, Theme.Space.askBox).padding(.vertical, Theme.Space.s)
-        .readableWidth()
+        .readableOffFold(margin: Theme.Space.askBox)
         .animation(Theme.Motion.quick, value: browser.canGoBack)
         .animation(Theme.Motion.quick, value: editing)
         .animation(Theme.Motion.quick, value: browser.isLoading)

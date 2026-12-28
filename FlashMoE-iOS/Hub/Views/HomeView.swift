@@ -46,6 +46,7 @@ struct HomeView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.roomForSources) private var roomForSide
     @Environment(\.isCover) private var isCover
+    @Environment(\.fold) private var fold
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(SideListButton.key) private var sideOpen = true
     @State private var stage = AskStage.shared
@@ -90,7 +91,7 @@ struct HomeView: View {
                         }
                         content(rows: [], tiles: false, found: [])
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    .clearOfFold(.looks, margin: Theme.Space.page)
                 }
             }
             .roomForAskBox()
@@ -202,6 +203,7 @@ struct HomeView: View {
                 .padding(.horizontal, Theme.Space.page).padding(.vertical, Theme.Space.l)
                 .frame(maxWidth: 680, alignment: isMiddle ? .center : .leading)
                 .frame(maxWidth: .infinity, minHeight: g.size.height, alignment: where_)
+                .padding(.leading, g.pastFold(fold, margin: Theme.Space.page))
             }
             .scrollIndicators(.hidden)
             .scrollBounceBehavior(.basedOnSize)

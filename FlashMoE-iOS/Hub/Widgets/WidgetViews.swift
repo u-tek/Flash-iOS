@@ -223,7 +223,7 @@ struct WidgetChatFrame: ViewModifier {
                 .environment(\.isWidgetChat, true)
                 .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: chips.isEmpty ? 0 : 56).allowsHitTesting(false) }
                 .safeAreaInset(edge: .top, spacing: 0) { if !d.items.isEmpty { pinned(d) } }
-                .overlay(alignment: .bottom) { if !chips.isEmpty { row(chips).padding(.bottom, stage.height + Theme.Space.s) } }
+                .overlay(alignment: .bottom) { if !chips.isEmpty { row(chips).padding(.bottom, stage.height + Theme.Space.s).clearOfFold() } }
                 .onGeometryChange(for: CGSize.self) { $0.size } action: { room = $0 }
                 .onAppear { shelf.reload() }
         } else {
