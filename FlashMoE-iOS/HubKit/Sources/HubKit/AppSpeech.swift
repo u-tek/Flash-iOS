@@ -430,6 +430,16 @@ extension AppStep {
         default: false
         }
     }
+    /// A page that was made for a profile can have this done: going somewhere and small settings.
+    /// Not what tells it something (which chats there are), asks or answers for the user, or picks a
+    /// model that can cost money.
+    public var isForPages: Bool {
+        switch self {
+        case .open, .page, .show, .back, .newChat, .wear: true
+        case .flip, .pick, .nudge: isLook
+        case .model, .find, .chat, .voice, .undo, .own, .watch, .quiz: false
+        }
+    }
     /// Worth keeping in a command of one's own.
     public var repeats: Bool {
         switch self {
