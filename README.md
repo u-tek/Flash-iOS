@@ -49,9 +49,7 @@ What every earlier build brought is in [docs/BUILD_NOTES.md](docs/BUILD_NOTES.md
 2. `python3 tools/check/map.py` prints every app file with what it says about itself. Nearly all open with
    a few lines on what they're for: read those before the code, and keep them true.
 3. `FlashMoE-iOS/Hub/Design/README.md` before touching how anything looks.
-4. Fetch before you start and before you push. The branch `claude/optimistic-cray-u7lz5f` is the other
-   session's; it's three small commits to the checks ahead of `main` (`2b36d88`), worth merging: they stop
-   `main` from being tested twice and fix the music check's setup.
+4. Fetch before you start and before you push: more than one session may be at work.
 
 **The two repositories.** This one has the newest code. **Flash-iOS is still needed**: the app downloads from
 its releases, so don't rename, empty or delete it.
@@ -349,8 +347,9 @@ Don't loosen these without the owner asking for exactly that, and some not even 
 - **Sending asks first:** messages, mail, deleting, pushing, running things on a computer. After a web page or file was read in a
   reply, changes to the app ask too: the idea may have come from there.
 - LoRA search leaves out adult and face-swap ones. Companions' faces are drawn with MOSS-Image or Z-Image, not FLUX.
-- **Licences:** Forge is MIT; Qwen4 35B, Z-Image Turbo, MOSS-Image and FLUX.2 klein 4B are Apache 2.0; ACE Music has a community licence of its own that
-  nobody has gone through yet. Read a model's page before adding it. HerAndHim is AGPL: ideas only,
+- **Licences:** Forge is MIT; Qwen4 35B, Z-Image Turbo, MOSS-Image and FLUX.2 klein 4B are Apache 2.0; ACE Music has a community licence of its own:
+  fine for the owner's own use. Once anyone else gets the app, "ACE Music" has to be linked to https://acemusic.ai on the music page, the about page and
+  here; an app mainly for making music needs their permission. No training other models on it, no copying a real singer's voice without consent. Read a model's page before adding it. HerAndHim is AGPL: ideas only,
   never its code. Liquid's lfm3-metal has no licence: don't copy it. The music engine's notices are in `ComfyEngine/MUSIC_NOTICES.md`.
 
 ## How the owner wants it done
@@ -404,8 +403,10 @@ dictation; the journal's Duo layout.
 
 **Unfinished**
 
-- **Music:** the engine needs a page, a download and a tool, and someone to read the weights' licence first. Its check (`comfyengine-test.yml`) stopped twice
-  while making the reference; that part passed at `fd40763` (not in `main`), but then no Mac came for the comparison itself.
+- **Music:** the engine ([ACE Music](https://acemusic.ai) V1 Flash) needs a page (a sketch first), a download and a tool. `MusicMaker.make` makes a song, `MusicFiles.pack` shrinks
+  the model on the phone. The download is about 7.75 GB; by the sums it needs 11 GB free while it's shrunk and 5 GB after. The engine looks for folders
+  called `lm`, `dit` and `decoder`; on Hugging Face the first is `lm-mlx-4bit`. In its check (`comfyengine-test.yml`) the reference part passes; no Mac
+  came for the comparison with the original yet. That's the one Mac test worth running.
 - **Qwen-Image 2.1 Turbo:** the image model is written, never compiled: `docs/wip/QwenImageDiT.swift.txt` on Flash-iOS's branch
   `wip/qwen-image`. Its encoder, decoder, wiring and files are still to do. Its licence is for research, not for selling.
 - **The regular Qwen4 35B is slow** because words wait for storage. Fast is the answer on the Duo; more experts in memory is the
