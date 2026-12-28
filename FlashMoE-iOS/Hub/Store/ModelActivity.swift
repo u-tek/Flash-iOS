@@ -133,13 +133,25 @@ struct LiveStatusLine: View {
     var fallbackColor = Theme.Glows.thinking.a
     /// false while the model isn't part of it (searching, reading pages)
     var usesModel = true
+    /// there's something to read along with: a tap opens its window
+    var opens = false
     @State private var activity = ModelActivity.shared
+    @State private var work = LiveWork.shared
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { ctx in
             VStack(alignment: .leading, spacing: Theme.Space.m) {
-                StatusLine(text: usesModel ? activity.words(at: ctx.date) ?? fallback : fallback,
-                           color: !usesModel || activity.phase == nil ? fallbackColor : activity.color)
+                Button { work.toggle() } label: {
+                    HStack(spacing: Theme.Space.s) {
+                        StatusLine(text: usesModel ? activity.words(at: ctx.date) ?? fallback : fallback,
+                                   color: !usesModel || activity.phase == nil ? fallbackColor : activity.color)
+                        if opens { OpensMark(isOpen: work.isOpen).transition(.opacity) }
+                    }
+                    .contentShape(Rectangle().inset(by: -10))
+                }
+                .buttonStyle(.press)
+                .allowsHitTesting(opens)
+                .accessibilityRemoveTraits(opens ? [] : .isButton)
                 if usesModel, let p = activity.progress, activity.phase == .loading || activity.phase == .reading {
                     ProgressLine(value: p, color: activity.color).frame(maxWidth: 220)
                 }

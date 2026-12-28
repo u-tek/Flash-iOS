@@ -81,6 +81,8 @@ public enum LocalEvent: Sendable {
     case text(String)
     case reasoning(String)
     case toolCall(LocalToolCall)
+    /// Part of a tool call that's still being written, as the model writes it.
+    case held(String)
     /// Twice a second while it writes: tokens so far, and how many a second since the first.
     case progress(tokens: Int, perSecond: Double)
     /// At the end: prompt and reply token counts and decoding speed.

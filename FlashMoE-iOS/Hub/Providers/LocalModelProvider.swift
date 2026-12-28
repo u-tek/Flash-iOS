@@ -99,6 +99,8 @@ final class LocalModelProvider: ChatProvider, GoesOnWriting, @unchecked Sendable
         var scores: [TokenScore] = []
         var startedInThink = false
         private var thinks = false
+        /// The tool call being written, and how much of it was passed on.
+        private var held = "", passed = 0
         /// When the first words came: loading and reading aren't writing.
         private var began: Date?
         private let counts: Bool
@@ -109,6 +111,7 @@ final class LocalModelProvider: ChatProvider, GoesOnWriting, @unchecked Sendable
             switch ev {
             case .text(let s):
                 thinks = false
+                held = ""; passed = 0
                 for e in splitter.feed(s) { pass(e) }
                 counted()
             case .reasoning(let s):
@@ -120,7 +123,13 @@ final class LocalModelProvider: ChatProvider, GoesOnWriting, @unchecked Sendable
                 ModelActivity.generating(thinking: thinks || splitter.inThink, tokens: n, tokensPerSecond: perSecond)
             case .toolCall(let c):
                 calledTools = true
+                held = ""; passed = 0
                 continuation.yield(.toolCall(ToolCall(id: c.id ?? "call_\(UUID().uuidString.prefix(8))", name: c.name, argumentsJSON: c.argumentsJSON)))
+            case .held(let s):
+                held += s
+                guard held.utf8.count - passed >= 80 else { return }
+                passed = held.utf8.count
+                continuation.yield(.toolDraft(name: "", json: held))
             case .stats(let p, let g, let t):
                 prompt = p; generated = g; tps = t
             case .scores(let list):

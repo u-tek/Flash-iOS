@@ -696,7 +696,7 @@ public actor LlamaRunner {
         func text(_ s: String) {
             if let inkling { inkling.write(s); return }
             guard let calls else { onEvent(.text(s)); return }
-            if let shown = calls.processChunk(s), !shown.isEmpty { onEvent(.text(shown)) }
+            if let shown = calls.processChunk(s), !shown.isEmpty { onEvent(.text(shown)) } else { onEvent(.held(s)) }
         }
         func finish() {
             inkling?.finish()

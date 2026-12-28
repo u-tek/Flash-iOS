@@ -94,10 +94,12 @@ public enum Agent {
     /// `fit`: shortens a tool's result to what the model has room for, given the messages so far.
     /// `workshop`: takes the site out of what the model writes and sends it back to what's broken.
     /// `goingOn`: a reply that was cut off. It's written on from its last word, as the first message.
+    /// `watch`: everything the model puts out, as it does (nil: it starts on something new).
     public static func run(provider: ChatProvider, request: ChatRequest, tools: [AgentTool], modelLabel: String?,
                            context: ToolContext, maxSteps: Int = 12,
                            fit: (@Sendable (ToolCall, String, [Message]) async -> String)? = nil,
                            workshop: Workshop? = nil, goingOn: Message? = nil,
+                           watch: (@Sendable (ChatEvent?) -> Void)? = nil,
                            saveImage: @escaping @Sendable (Data, String) -> Attachment?,
                            approve: @escaping @Sendable (ToolCall) async -> Bool) -> AsyncThrowingStream<AgentEvent, Error> {
         AsyncThrowingStream { continuation in
@@ -148,7 +150,9 @@ public enum Agent {
                                 begun = true
                                 produced[idx].appendText(t)
                             }
+                            watch?(nil)
                             for try await ev in provider.stream(req) {
+                                watch?(ev)
                                 switch ev {
                                 case .done(let r): stop = r; continue
                                 case .text(let t): write(seam?.add(t) ?? t)
@@ -170,20 +174,23 @@ public enum Agent {
                             // a reply can take several goes: the model is sent back until the site works
                             let whole = req
                             var spent = Usage()
+                            var thoughts: [ContentPart] = []   // what it thought before it was sent back
                             goes: while true {
                                 req = whole
                                 workshop.prepare(&req)
                                 var raw = Message(id: produced[idx].id, role: .assistant, parts: [], createdAt: produced[idx].createdAt, modelLabel: modelLabel)
                                 func show() {
                                     var m = raw
-                                    m.parts = workshop.live(raw)
+                                    m.parts = thoughts + workshop.live(raw)
                                     if spent.outputTokens > 0 { m.usage = Usage(inputTokens: spent.inputTokens + (raw.usage?.inputTokens ?? 0), outputTokens: spent.outputTokens + (raw.usage?.outputTokens ?? 0)) }
                                     produced[idx] = m
                                 }
                                 for again in [false, true] {
                                     if again { req.reasoning = .off }
+                                    watch?(nil)
                                     do {
                                         for try await ev in provider.stream(req) {
+                                            watch?(ev)
                                             if case .done(let r) = ev { stop = r; continue }
                                             if case .toolDraft(let name, let json) = ev { workshop.draft(name, json) }
                                             Agent.apply(ev, to: &raw, saveImage: saveImage)
@@ -209,7 +216,11 @@ public enum Agent {
                                 case .asItIs: break goes
                                 case .made(let parts), .again(let parts):
                                     asItIs = false
-                                    produced[idx].parts = parts
+                                    thoughts += raw.parts.compactMap {
+                                        guard case .reasoning(let t, _) = $0, !t.allSatisfy(\.isWhitespace) else { return nil }
+                                        return .reasoning(t, signature: nil)
+                                    }
+                                    produced[idx].parts = thoughts + parts
                                     continuation.yield(.messages(produced))
                                     guard case .again = outcome else { break goes }
                                     spent.inputTokens += raw.usage?.inputTokens ?? 0
@@ -219,8 +230,10 @@ public enum Agent {
                         } else {
                         for again in [false, true] {
                             if again { req.reasoning = .off }
+                            watch?(nil)
                             do {
                                 for try await ev in provider.stream(req) {
+                                    watch?(ev)
                                     if case .done(let r) = ev { stop = r; continue }
                                     Agent.apply(ev, to: &produced[idx], saveImage: saveImage)
                                     // ~30 updates a second is plenty for the UI

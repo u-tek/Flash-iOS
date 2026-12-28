@@ -22,6 +22,7 @@ struct HubChatView: View {
     @State private var editing: UUID?
     @State private var voiceMode = false
     @State private var activity = ModelActivity.shared
+    @State private var work = LiveWork.shared
     @State private var stage = AskStage.shared
     /// the turn being read
     @State private var reading: UUID?
@@ -50,6 +51,9 @@ struct HubChatView: View {
 
     /// What the light behind the ask box shows.
     private var light: LightState { .chat(conversation, isActive: isActive) }
+
+    /// A site is being made in this chat: its card shows the code.
+    private var isBuilding: Bool { shelf.site(of: conversationId).map { shelf.stages[$0.id] != nil } ?? false }
 
     /// The status line's words when the model reports nothing: a tool at work, a picture
     /// coming in, or a cloud model.
@@ -212,10 +216,12 @@ struct HubChatView: View {
                 }
                 if m.role == .user, isLast, isActive {
                     LiveStatusLine(fallback: fallbackStatus, fallbackColor: light.glow(rest: Theme.Glows.thinking).a,
-                                   usesModel: ResearchCenter.shared.status == nil)
+                                   usesModel: ResearchCenter.shared.status == nil,
+                                   opens: widget == nil && work.doing != nil && (work.doing != .words || isBuilding))
                     if let r = ResearchCenter.shared.run, r.chat == conversationId, let pages = PageMarks(r.job) { PagesLine(pages: pages).padding(.top, Theme.Space.m) }
                 }
             }
+            if isLast, isActive, widget == nil, !isBuilding { LiveCallRow() }
         }
         .animation(Theme.Motion.quick, value: isActive)
     }

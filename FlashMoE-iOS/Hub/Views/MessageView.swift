@@ -179,7 +179,7 @@ struct MessageView: View {
                       streaming: isStreaming && isLast, openStop: openStop, onPreview: onPreview,
                       onCite: { s in if let onCite { onCite(s) } else { openURL = s.link } }, onSettled: onSettled)
         case .reasoning(let r):
-            ReasoningView(id: message.id, text: r, isStreaming: isStreaming && message.text.isEmpty)
+            ReasoningView(id: message.id, text: r, isStreaming: isStreaming && isLast)
         case .tool(let call):
             if call.name == WidgetEditTool.name, let r = toolResults[call.id], r.content.hasPrefix(WidgetEditTool.changed) {
                 WidgetEditView(result: r)
@@ -239,13 +239,14 @@ private enum ThinkingTimes {
     static var seconds: [UUID: Int] = [:]
 }
 
-/// The model's thinking: its last lines while it runs, then folded away behind "Thought for
-/// 12 s"; tap to read it all.
+/// The model's thinking: its last lines while it runs, or all of it in a window; then folded
+/// away behind "Thought for 12 s". A tap opens either.
 struct ReasoningView: View {
     let id: UUID
     let text: String
     let isStreaming: Bool
     @State private var expanded = false
+    @State private var work = LiveWork.shared
 
     private var title: String {
         guard let s = ThinkingTimes.seconds[id], s > 0 else { return "Thoughts" }
@@ -258,8 +259,7 @@ struct ReasoningView: View {
                 Button { withAnimation(Theme.Motion.quick) { expanded.toggle() } } label: {
                     HStack(spacing: Theme.Space.s) {
                         Text(title)
-                        Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
-                            .rotationEffect(.degrees(expanded ? 180 : 0))
+                        OpensMark(isOpen: expanded)
                     }
                     .font(Theme.Typography.line)
                     .foregroundStyle(Theme.Palette.textSecondary)
@@ -269,16 +269,33 @@ struct ReasoningView: View {
                 .buttonStyle(.press)
                 .accessibilityHint(expanded ? "Hides the thinking" : "Shows the thinking")
             }
-            if isStreaming || expanded {
-                Text(isStreaming ? String(text.suffix(240)) : text)
+            if isStreaming, work.isOpen {
+                LiveLines(text: text.trimmingCharacters(in: .whitespacesAndNewlines), isCode: false)
+                    .overlay(alignment: .topTrailing) {
+                        Button { work.toggle() } label: { OpensMark(isOpen: true).frame(width: 44, height: 44).contentShape(Rectangle()) }
+                            .buttonStyle(.press).accessibilityLabel("Hide the thinking")
+                    }
+                    .transition(.opacity)
+            } else if isStreaming {
+                Button { work.toggle() } label: {
+                    Text(String(text.suffix(240)))
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, maxHeight: 84, alignment: .bottomLeading)
+                        .clipped()
+                        .mask { LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .center) }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.press)
+                .font(Theme.Typography.line)
+                .foregroundStyle(Theme.Palette.textSecondary)
+                .accessibilityHint("Shows the thinking")
+                .transition(.opacity)
+            } else if expanded {
+                Text(text)
                     .font(Theme.Typography.line)
                     .foregroundStyle(Theme.Palette.textSecondary)
                     .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, maxHeight: isStreaming ? 84 : nil, alignment: .bottomLeading)
-                    .clipped()
-                    .mask {
-                        if isStreaming { LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .center) } else { Color.black }
-                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .transition(.opacity)
             }
         }
@@ -318,7 +335,13 @@ struct ToolCallView: View {
             .buttonStyle(.plain)
             if expanded {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(call.argumentsJSON).font(Theme.Typography.code).foregroundStyle(Theme.Palette.textSecondary)
+                    let wrote = LiveDraft.call(call.argumentsJSON)
+                    if wrote.file != nil, let t = wrote.text {
+                        Text(t.count > 12_000 ? String(t.prefix(12_000)) + "…" : t).font(Theme.Typography.code)
+                            .foregroundStyle(Theme.Palette.textSecondary).textSelection(.enabled)
+                    } else {
+                        Text(call.argumentsJSON).font(Theme.Typography.code).foregroundStyle(Theme.Palette.textSecondary)
+                    }
                     if let r = result {
                         Text(r.content.count > 4000 ? String(r.content.prefix(4000)) + "…" : r.content)
                             .font(Theme.Typography.code)
