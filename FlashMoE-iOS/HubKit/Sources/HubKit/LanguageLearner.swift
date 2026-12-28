@@ -91,15 +91,23 @@ public struct LanguageMark: Codable, Hashable, Sendable {
         if wasTaught { try c.encode(true, forKey: .wasTaught) }
     }
 
+    /// Whether it's to be asked again. What was last asked later than now was asked by a clock that was wrong: its day might never come.
+    func isBack(_ now: Date) -> Bool { recall.isDue(now) || wasAskedLater(than: now) }
+    private func wasAskedLater(than now: Date) -> Bool { recall.step != nil && recall.asked.map { $0 > now.addingTimeInterval(86_400) } ?? false }
+
     /// What's left of it by now.
     func left(_ now: Date) -> Double { weight * pow(2, -max(0, now.timeIntervalSince(at)) / 86_400 / holds) }
-    /// What answers and talks still say about how far they are. That fades slowly: a word that's gone again was known once.
-    func says(_ now: Date) -> Double { answers * pow(2, -max(0, now.timeIntervalSince(at)) / 86_400 / max(60, holds)) }
+    /// What answers and talks still say about how far they are. That fades slowly: a word that's gone again was known once, and
+    /// whoever comes back after a year isn't at the beginning.
+    func says(_ now: Date) -> Double { answers * lasts(now) }
+    func lasts(_ now: Date) -> Double { pow(2, -max(0, now.timeIntervalSince(at)) / 86_400 / max(Self.halfLevel, holds)) }
+    static let halfLevel = 365.0
     /// What was done with it in texts: looked up, unless enough speaks for its being known by now.
     var text: LanguageTally.Text { looked > 0 && weight < 0 ? .tapped : passed > 0 ? .past : .none }
 
     /// `fooled`: how often this person says they know a word that doesn't exist. `taps`: how often they tap one they don't know.
     mutating func take(_ s: LanguageSign, at now: Date, fooled: Double, taps: Double, calendar: Calendar) {
+        if wasAskedLater(than: now) { recall = Recall().answered(false, at: now.addingTimeInterval(-86_400), calendar: calendar) }
         let days = max(0, now.timeIntervalSince(at) / 86_400), before = left(now), said = says(now)
         var add = 0.0, most = 5.0
         func odds(_ known: Double, _ not: Double) -> Double { log(known / not) }
@@ -338,8 +346,8 @@ public struct LanguageLearner: Hashable, Sendable {
         // in order, so the same learner gives the same number to the last digit
         for m in marks.values.compactMap({ $0[side] }).filter({ $0.rank != nil }).sorted(by: { ($0.rank!, $0.at, $0.weight) < ($1.rank!, $1.at, $1.weight) }) {
             // a word learned here was one they didn't know: a word more, not a sign of others like it
-            if m.wasTaught { seen.add(m.rank!, odds: min(m.says(now), -2), .none); if m.left(now) > 0.3 { learned.append(m.rank!) } }
-            else if m.text != .none { seen.add(m.rank!, odds: m.says(now), m.text, share: pow(2, -max(0, now.timeIntervalSince(m.at)) / 86_400 / 180)) }
+            if m.wasTaught { seen.add(m.rank!, odds: min(m.says(now), -2), .none, share: m.lasts(now)); if m.left(now) > 0.3 { learned.append(m.rank!) } }
+            else if m.text != .none { seen.add(m.rank!, odds: m.says(now), m.text, share: pow(2, -max(0, now.timeIntervalSince(m.at)) / 86_400 / LanguageMark.halfLevel)) }
             else if abs(m.says(now)) > 0.1 { seen.add(m.rank!, odds: m.says(now), .none) }
         }
         return seen.level(sizes, learned: learned)
@@ -371,7 +379,7 @@ public struct LanguageLearner: Hashable, Sendable {
 
     /// What has come back, the longest waiting first.
     public func due(_ now: Date = Date()) -> [Due] {
-        marks.flatMap { item, sides in sides.compactMap { side, m in m.recall.isDue(now) ? m.recall.due.map { Due(item: item, side: side, since: $0) } : nil } }
+        marks.flatMap { item, sides in sides.compactMap { side, m in m.isBack(now) ? m.recall.due.map { Due(item: item, side: side, since: $0) } : nil } }
             .sorted { ($0.since, $0.item.id, $0.side.rawValue) < ($1.since, $1.item.id, $1.side.rawValue) }
     }
 

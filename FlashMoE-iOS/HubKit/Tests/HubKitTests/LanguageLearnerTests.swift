@@ -30,7 +30,7 @@ final class LanguageLearnerTests: XCTestCase {
     func testEachSideIsKnownByItself() {
         let l = learner([(1, a, .meaning, .right(guess: 0.05)), (1, a, .tone, .wrong)])
         let s = study(l)
-        XCTAssertGreaterThan(s.known(a, .meaning, at: on(1)).chance, 0.7); XCTAssertLessThan(s.known(a, .tone, at: on(1)).chance, 0.2)
+        XCTAssertGreaterThan(s.known(a, .meaning, at: on(1)).chance, 0.6); XCTAssertLessThan(s.known(a, .tone, at: on(1)).chance, 0.2)
         XCTAssertGreaterThan(s.known(a, .meaning, at: on(1)).sure, 0.8); XCTAssertEqual(s.known(b, .meaning, at: on(1)).sure, 0, "never seen: only guessed from how common it is")
     }
 

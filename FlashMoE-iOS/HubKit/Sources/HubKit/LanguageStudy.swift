@@ -32,12 +32,12 @@ public struct LanguageStudy: Sendable {
                 activities: [LanguageActivity] = LanguageActivity.all, ahead: [LanguageItem] = [], now: Date = Date()) {
         self.pack = pack; self.own = own; self.activities = activities; self.ahead = ahead
         let l = learner ?? LanguageLearner(pack.id)
-        self.learner = l; lexicon = words; sizes = .init(words.ranked)
+        self.learner = l; lexicon = words; sizes = .init(words)
         self.words = LanguageBoth(first: words, second: LanguageWordList(l.found))
         var has = pack.has.union(phone)
         if words.longest > 0 || !l.found.isEmpty { has.insert(.words) }
         there = has
-        level = LanguageLevel(LanguageGauge(), sizes, seen: 0)
+        level = LanguageLevel(LanguageGauge(sizes), sizes, seen: 0)
         recount(now)
     }
 
@@ -160,6 +160,12 @@ public struct LanguageStudy: Sendable {
     }
 
     // MARK: activities
+
+    /// What has come back and can be asked here: characters to write don't wait for somebody who has writing switched off.
+    public func due(at now: Date = Date()) -> [LanguageLearner.Due] {
+        let can = possible
+        return learner.due(now).filter { d in can.contains { $0.side == d.side && $0.takes.contains(d.item.kind) } }
+    }
 
     /// What can be done here, on this phone, now, in the order of the list.
     public var possible: [LanguageActivity] { activities.filter { $0.missing(there).isEmpty && !learner.without.contains($0.id) && !learner.without.contains($0.family) } }

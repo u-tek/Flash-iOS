@@ -21,7 +21,7 @@ public struct LanguageStart: Sendable {
     /// How often somebody says yes to a word they don't know: each of these may be it, some likelier than others.
     private static let guesses: [Double] = [0.02, 0.1, 0.25, 0.45, 0.65, 0.85, 0.98]
     private static let slip = 0.04
-    private var gauges = Array(repeating: LanguageGauge(), count: 7)
+    private var gauges: [LanguageGauge]
     private var weights: [Double] = [0.45, 0.2, 0.12, 0.08, 0.06, 0.05, 0.04]
 
     private let words: any LanguageLexicon
@@ -37,7 +37,8 @@ public struct LanguageStart: Sendable {
     public init(_ words: any LanguageLexicon, madeUp: [String] = [], most: Int = 16, seed: UInt64 = 1) {
         self.words = words; self.most = most
         self.seed = seed &* 0x9E37_79B9_7F4A_7C15 | 1
-        sizes = LanguageGauge.Sizes(words.ranked)
+        sizes = LanguageGauge.Sizes(words)
+        gauges = Array(repeating: LanguageGauge(sizes), count: Self.guesses.count)
         scale = sizes.all.map { log($0 + 10) }
         self.madeUp = madeUp
         let own = Self.mixed(words, seed: seed, count: max(0, 8 - madeUp.count))
@@ -81,7 +82,8 @@ public struct LanguageStart: Sendable {
         if g.size(0.93, sizes) < 12 { return true }
         // somebody who said yes to a lot and was never tested isn't done
         if yesSince >= nextFalse, !madeUp.isEmpty { return false }
-        return log((g.size(0.9, sizes) + 10) / (g.size(0.1, sizes) + 10)) < 1.1
+        // sure to within a third or so either way
+        return log((g.size(0.9, sizes) + 10) / (g.size(0.1, sizes) + 10)) < 0.6
     }
 
     private mutating func next() -> Ask? {
