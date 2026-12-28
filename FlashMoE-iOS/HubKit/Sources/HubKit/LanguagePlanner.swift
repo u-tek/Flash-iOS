@@ -56,9 +56,10 @@ public struct LanguageWish: Codable, Hashable, Sendable {
         for (i, x) in words.enumerated() where ["min", "mins", "minute", "minutes", "hour", "hours"].contains(x) && i > 0 {
             if i > 1, words[i - 1] == "an" || words[i - 1] == "a", words[i - 2] == "half" { w.minutes = 30; break }
             var n = number(words[i - 1])
+            if n == nil, i > 1, words[i - 1] == "more" { n = number(words[i - 2]) }   // "five more minutes"
             if n == nil, i > 1, ["few", "couple"].contains(words[i - 1]) || words[i - 1] == "of" { n = 5 }
             if words[i - 1] == "an" || words[i - 1] == "one", x.hasPrefix("hour") { n = 1 }
-            if let n { w.minutes = min(180, max(1, x.hasPrefix("hour") ? n * 60 : n)); break }
+            if let n { w.minutes = min(180, max(1, x.hasPrefix("hour") ? min(n, 3) * 60 : n)); break }
         }
         if w.minutes == nil, has("no time", "not much time", "in a hurry", "quick one", "something quick", "something short") { w.minutes = 5 }
         if has("easier", "too hard", "too difficult", "something easy", "simpler", "i'm tired", "im tired") { w.ease = -1 }
@@ -152,29 +153,31 @@ public enum LanguagePlanner {
         }
         // what's asked for may need new words shown first
         var acts = wish.only.isEmpty ? there : asked
-        guard !acts.isEmpty else { return rest(.needs, "Nothing works here yet: it takes a word list or a language model.") }
+        guard !s.possible.isEmpty else { return rest(.needs, "Nothing works here yet: it takes a word list or a language model.") }
 
+        // what's down for later than now is from a clock that was wrong
+        let done = l.done.filter { $0.at <= now.addingTimeInterval(3_600) }
         // the visit so far: rounds with less than half an hour between them
         var visit: [LanguageDone] = [], last = now
-        for d in l.done.reversed() where !d.wasSkipped { guard last.timeIntervalSince(d.at) < 1_800 + d.seconds else { break }; visit.insert(d, at: 0); last = d.at }
+        for d in done.reversed() where !d.wasSkipped { guard last.timeIntervalSince(d.at) < 1_800 + d.seconds else { break }; visit.insert(d, at: 0); last = d.at }
         let family = visit.last?.family, run = Array(visit.reversed().prefix { $0.family == family })
         let isTired = run.count >= rounds || run.reduce(0) { $0 + $1.seconds } >= stretch
         if isTired, wish.only.isEmpty {
             let others = acts.filter { $0.family != family }
-            if others.isEmpty { return rest(.enough, "That's enough of one kind for now.") }
             acts = others
         }
         // no time for the long ones
         if let m = wish.minutes, wish.only.isEmpty { let short = acts.filter { $0.least <= Double(m) * 60 }; if !short.isEmpty { acts = short } }
 
         let day = calendar.startOfDay(for: now), budget = Double(min(wish.minutes ?? 5, 5)) * 60
-        let due = l.due(now), drills = acts.filter { $0.side != nil }
+        let due = s.due(at: now), drills = acts.filter { $0.side != nil }
         /// Shown for the first time today, and not asked for since.
-        func isFreshlyMet(_ m: LanguageMark) -> Bool { m.asked == 0 && m.recall.step == 0 && (m.recall.asked ?? .distantPast) >= day }
-        let metToday = l.done.filter { d in d.at >= day && s.activities.contains { $0.id == d.activity && $0.isMeeting } }.reduce(0) { $0 + $1.count }
+        func isFreshlyMet(_ m: LanguageMark) -> Bool { m.asked == 0 && m.recall.step == 0 && (day...now.addingTimeInterval(3_600)).contains(m.recall.asked ?? .distantPast) }
+        // those they knew already weren't new
+        let metToday = done.filter { d in d.at >= day && s.activities.contains { $0.id == d.activity && $0.isMeeting } }.reduce(0) { $0 + $1.count - $1.right }
 
         /// When each was last done: of two that ask for the same, the other one gets its turn.
-        let turns = Dictionary(l.done.filter { !$0.wasSkipped }.map { ($0.activity, $0.at) }, uniquingKeysWith: max)
+        let turns = Dictionary(done.filter { !$0.wasSkipped }.map { ($0.activity, $0.at) }, uniquingKeysWith: max)
         /// Which of the activities asks for this side of this item best.
         func best(_ item: LanguageItem, _ side: LanguageSide) -> LanguageActivity? {
             let mine = drills.filter { $0.side == side && $0.takes.contains(item.kind) }
@@ -227,7 +230,7 @@ public enum LanguagePlanner {
             for a in (isAskedNew ? there : acts).filter(\.isMeeting) {
                 let items = s.fresh(a.takes, min(room, max(2, Int(budget / a.seconds / 2))), at: now)
                 guard !items.isEmpty else { continue }
-                let isFirst = l.marks.isEmpty || l.done.isEmpty && s.size < 12
+                let isFirst = l.marks.isEmpty || done.isEmpty && s.size < 12
                 let tapped = items.filter { (l.mark($0)?.looked ?? 0) > 0 }
                 add(a, items, isAskedNew ? 120 : isFirst ? 90 : due.isEmpty ? 56 : 44,
                     isAskedNew ? .init(.asked, "You asked for new words.") : isFirst ? .init(.first, "A first few words to begin with.")
@@ -243,12 +246,12 @@ public enum LanguagePlanner {
                     .sorted { ($1.0, $0.1.id) < ($0.0, $1.1.id) }.prefix(6).map(\.1)
             }
             guard !items.isEmpty, wish.new != false || a.takes.contains(.word) else { continue }
-            let days = since(a.family, l, now)
+            let days = since(a.family, done, now)
             add(a, items, 34 + min(12, (days ?? 2.5) * 4), .init(.notLately, lately(days)))
         }
         // texts and talks
         for a in acts where a.isWhole && (!s.hasList || s.size >= a.from || !wish.only.isEmpty) {
-            let days = since(a.family, l, now)
+            let days = since(a.family, done, now)
             var words = due.filter { $0.side == .meaning && $0.item.kind == .word }.prefix(3).map(\.item)
             if words.count < 3, wish.new != false, s.hasList { words += s.fresh([.word], 3 - words.count, at: now).filter { !words.contains($0) } }
             add(a, Array(words), 38 + min(26, (days ?? 2.5) * 6), .init(.notLately, lately(days)))
@@ -268,12 +271,17 @@ public enum LanguagePlanner {
         for i in picks.indices {
             let f = picks[i].act.family
             picks[i].score -= 8 * Double(visit.filter { $0.family == f }.count)
-            picks[i].score -= 25 * Double(l.done.filter { $0.wasSkipped && $0.activity == picks[i].act.id && now.timeIntervalSince($0.at) < 3 * 86_400 }.count)
+            picks[i].score -= 25 * Double(done.filter { $0.wasSkipped && $0.activity == picks[i].act.id && now.timeIntervalSince($0.at) < 3 * 86_400 }.count)
             if wish.ease < 0, picks[i].act.depth > 0 { picks[i].score -= 10 }
-            if picks[i].act.isExtra, picks[i].why.kind == .notLately, !l.done.contains(where: { $0.family == f && !$0.wasSkipped }) { picks[i].score -= 14 }
+            if picks[i].act.isExtra, picks[i].why.kind == .notLately, !done.contains(where: { $0.family == f && !$0.wasSkipped }) { picks[i].score -= 14 }
             if wish.about != nil, picks[i].act.isWhole { picks[i].score += 60 }
         }
         guard let p = picks.enumerated().max(by: { ($0.element.score, -$0.offset) < ($1.element.score, -$1.offset) })?.element else {
+            if !due.isEmpty {
+                let waits = "\(due.count) \(due.allSatisfy { $0.item.kind == .word } ? "word" : "thing")\(due.count == 1 ? " is" : "s are") still waiting."
+                return isTired && wish.only.isEmpty ? rest(.enough, "That's enough of one kind for now. \(waits)") : rest(.nothing, "There's nothing else now. \(waits)")
+            }
+            if isTired, wish.only.isEmpty, acts.isEmpty { return rest(.enough, "That's enough of one kind for now.") }
             let n = l.back(in: 1, from: now, calendar: calendar)
             return rest(.nothing, n > 0 ? "All done for today. \(n) \(n == 1 ? "comes" : "come") back tomorrow." : "All done for today.")
         }
@@ -303,8 +311,8 @@ public enum LanguagePlanner {
     }
 
     /// Days since that kind of thing was last done; nil: never.
-    private static func since(_ family: String, _ l: LanguageLearner, _ now: Date) -> Double? {
-        l.done.last { $0.family == family && !$0.wasSkipped }.map { max(0, now.timeIntervalSince($0.at) / 86_400) }
+    private static func since(_ family: String, _ done: [LanguageDone], _ now: Date) -> Double? {
+        done.last { $0.family == family && !$0.wasSkipped }.map { max(0, now.timeIntervalSince($0.at) / 86_400) }
     }
     private static func lately(_ days: Double?) -> String {
         guard let days else { return "You haven't tried this yet." }

@@ -78,7 +78,7 @@ public enum LanguageTeacher {
 
     /// How the learner is doing, in a few lines.
     static func today(_ s: LanguageStudy, at now: Date, calendar: Calendar) -> [String] {
-        let l = s.learner, due = l.due(now)
+        let l = s.learner, due = s.due(at: now)
         var out: [String] = []
         func ago(_ d: Date) -> String { let n = calendar.dateComponents([.day], from: calendar.startOfDay(for: d), to: calendar.startOfDay(for: now)).day ?? 0; return n <= 0 ? "today" : n == 1 ? "yesterday" : "\(n) days ago" }
         out.append(l.marks.isEmpty && l.done.isEmpty ? "This is their first visit." : s.size < 12 ? "They know only a few words yet." : "They know about \(s.size < 100 ? s.size : Int((Double(s.size) / 50).rounded()) * 50) words.")

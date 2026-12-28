@@ -51,22 +51,46 @@ public struct LanguageVisit: Sendable {
     /// The model takes tools; otherwise it's told the small text form.
     public let hasTools: Bool
     private let standing: String
+    /// When the time is up they said they have.
+    private var until: Date?
     private var asked: LanguageRequest?
     private var rounds = 0
 
     public init(_ s: LanguageStudy, hasModel: Bool, hasTools: Bool = false, wish: LanguageWish = LanguageWish(), at now: Date = Date(), calendar: Calendar = .current) {
         self.hasModel = hasModel; self.hasTools = hasTools; self.wish = wish
+        until = wish.minutes.map { now.addingTimeInterval(Double($0) * 60) }
         standing = LanguageTeacher.standing(s, hasTools: hasTools, at: now, calendar: calendar)
     }
 
     /// The tools to send along, for a model that has them.
     public func tools(_ s: LanguageStudy) -> [ToolSpec] { hasTools ? LanguageAction.tools(s.possible) : [] }
 
+    // MARK: what comes next
+
+    private func isOver(_ now: Date) -> Bool { until.map { $0.timeIntervalSince(now) < 30 } ?? false }
+
+    /// What the planner says, with what's left of the time they have. `other`: another wish than the one that holds.
+    private func next(_ s: LanguageStudy, _ other: LanguageWish? = nil, at now: Date, _ calendar: Calendar) -> LanguagePlan {
+        var w = other ?? wish
+        if let until {
+            if isOver(now) { return LanguagePlan(step: nil, why: .init(.enough, w.minutes.map { $0 == 1 ? "Your minute is up." : "Your \($0) minutes are up." } ?? "Your time is up.")) }
+            w.minutes = max(1, Int((until.timeIntervalSince(now) / 60).rounded()))
+        }
+        return LanguagePlanner.next(s, wish: w, at: now, calendar: calendar)
+    }
+
+    private mutating func wished(_ w: LanguageWish, at now: Date) {
+        // the time was up and they want more: then it isn't about the time any more
+        if isOver(now) { wish.minutes = nil; until = nil }
+        wish = wish.and(w)
+        if let m = w.minutes { until = now.addingTimeInterval(Double(m) * 60) }
+    }
+
     // MARK: what the learner does
 
     /// They come in: one thing to do, chosen by the planner.
     public mutating func open(_ s: LanguageStudy, at now: Date = Date(), calendar: Calendar = .current) -> LanguageMove {
-        plan = LanguagePlanner.next(s, wish: wish, at: now, calendar: calendar)
+        plan = next(s, at: now, calendar)
         let hello = s.pack.always.first.map { h in h.prefix(1).uppercased() + h.dropFirst() + (s.pack.hasSpaces ? "! " : "！ ") } ?? ""
         return ask("The learner has just come in. Say hello and offer them what comes next.", s, plain: hello + LanguageTeacher.offer(plan!, s), at: now, step: plan?.step)
     }
@@ -89,14 +113,21 @@ public struct LanguageVisit: Sendable {
         let said = said.trimmingCharacters(in: .whitespacesAndNewlines)
         rounds = 0
         // agreeing needs nobody to think about it
-        if screen.task == nil, let p = plan?.step, Self.isYes(said) {
-            turns.append(LanguageTurn(isLearner: true, said))
-            return LanguageMove(plain: "", step: p, begins: true)
+        if screen.task == nil, Self.isYes(said) {
+            // it said that's enough, and they want to go on all the same
+            if plan?.step == nil, plan?.why.kind == .enough {
+                if isOver(now) { wished(LanguageWish(), at: now); plan = next(s, at: now, calendar) }
+                else if let f = s.learner.done.last(where: { !$0.wasSkipped })?.family { plan = next(s, wish.and(LanguageWish(only: [f])), at: now, calendar) }
+            }
+            if let p = plan?.step {
+                turns.append(LanguageTurn(isLearner: true, said))
+                return LanguageMove(plain: "", step: p, begins: true)
+            }
         }
         var isChanged = false
         if !LanguageRule.asksWhy(said), let w = LanguageWish.read(said, s.activities) {
-            wish = wish.and(w); isChanged = true
-            plan = LanguagePlanner.next(s, wish: wish, at: now, calendar: calendar)
+            wished(w, at: now); isChanged = true
+            plan = next(s, at: now, calendar)
         }
         let facts = LanguageTeacher.facts(said, s, screen: screen, repaired: repaired)
         // what it says about them
@@ -118,7 +149,7 @@ public struct LanguageVisit: Sendable {
     public mutating func finished(_ step: LanguageStep, _ results: [LanguageResult] = [], seconds: Double, about: String? = nil, _ s: inout LanguageStudy, at now: Date = Date(), calendar: Calendar = .current) -> LanguageMove {
         s.finish(step, results, seconds: seconds, about: about, at: now, calendar: calendar)
         screen = LanguageScreen(); rounds = 0
-        plan = LanguagePlanner.next(s, wish: wish, at: now, calendar: calendar)
+        plan = next(s, at: now, calendar)
         let went = LanguageTeacher.outcome(results, s)
         return ask("They have just done this: \(s.line(step)). \(went.isEmpty ? "" : "How it went: \(went) ")Say one short thing about that, and offer what comes next.", s,
                    plain: (went.isEmpty ? "" : went + "\n") + LanguageTeacher.offer(plan!, s), at: now, step: plan?.step)
@@ -129,8 +160,8 @@ public struct LanguageVisit: Sendable {
         s.skip(step, at: now)
         screen = LanguageScreen(); rounds = 0
         let without = wish.and(LanguageWish(without: [step.activity]))
-        let other = LanguagePlanner.next(s, wish: wish.only == [step.activity] ? wish : without, at: now, calendar: calendar)
-        plan = other.step == nil ? LanguagePlanner.next(s, wish: wish, at: now, calendar: calendar) : other
+        let other = next(s, wish.only == [step.activity] ? wish : without, at: now, calendar)
+        plan = other.step == nil ? next(s, at: now, calendar) : other
         return ask("They don't want this now: \(s.line(step)). Offer what comes next, without asking why.", s, plain: LanguageTeacher.offer(plan!, s), at: now, step: plan?.step)
     }
 
@@ -143,8 +174,8 @@ public struct LanguageVisit: Sendable {
         for a in (calls.compactMap { LanguageAction.read($0, s.activities) } + read.actions).prefix(4) {
             switch a {
             case .next(let w):
-                wish = wish.and(w)
-                plan = LanguagePlanner.next(s, wish: wish, at: now, calendar: calendar)
+                wished(w, at: now)
+                plan = next(s, at: now, calendar)
                 h.step = plan?.step
                 // nothing there: it has to say so
                 if let p = plan, p.step == nil { back.append("The app has nothing to offer for that: \(p.why.words)") }
@@ -205,6 +236,6 @@ public struct LanguageVisit: Sendable {
 
     private static func isYes(_ s: String) -> Bool {
         let t = LanguageText.bare(s)
-        return ["yes", "ok", "okay", "sure", "yep", "yeah", "letsgo", "go", "start", "begin", "ready", "imready", "letsstart", "soundsgood", "good", "alright", "yesplease", "okletsgo", "letsdoit", "letsdothat", "ja", "oui", "sí", "si", "claro", "好", "好的", "好啊", "はい"].contains(t)
+        return ["yes", "ok", "okay", "sure", "yep", "yeah", "letsgo", "go", "start", "begin", "ready", "imready", "letsstart", "soundsgood", "good", "alright", "yesplease", "okletsgo", "letsdoit", "letsdothat", "goon", "more", "continue", "keepgoing", "onemore", "ja", "oui", "sí", "si", "claro", "好", "好的", "好啊", "はい"].contains(t)
     }
 }
