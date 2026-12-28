@@ -17,6 +17,8 @@ public enum ForgeHooks {
     /// Waits while the GPU may not be used (the app is in the background).
     nonisolated(unsafe) public static var pausePoint: @Sendable () -> Void = {}
     nonisolated(unsafe) public static var log: @Sendable (String) -> Void = { _ in }
+    /// Bytes iOS allows that the engine leaves alone.
+    nonisolated(unsafe) public static var heldBack: @Sendable () -> Double = { 0 }
 }
 
 public enum ForgeStage: Sendable {
@@ -195,7 +197,7 @@ public actor ForgeRunner {
     private static func cacheMiB() -> Int {
         let rest = 740.0, spare = 800.0, mib = 1.048576
         let most = (HardwareProfile.current().ramBudget.recommendedGB * 1000 - rest) / mib
-        let room = (PlatformMemory.availableMemoryMB() - rest - spare) / mib
+        let room = (PlatformMemory.availableMemoryMB() - ForgeHooks.heldBack() / 1e6 - rest - spare) / mib
         return max(1280, Int(min(most, room)) / 64 * 64)
     }
     #endif

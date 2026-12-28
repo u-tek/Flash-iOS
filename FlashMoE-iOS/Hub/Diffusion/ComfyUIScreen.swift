@@ -322,7 +322,7 @@ final class ComfyHost {
         let s = ComfyServer(frontend: web, dataRoot: Self.dataRoot)
         s.files.extraModelRoots = { ComfyPacks.installedRoots() }
         s.deviceName = "iPhone GPU (MLX)"
-        s.freeMemory = { Int64(os_proc_available_memory()) }
+        s.freeMemory = { Int64(MemoryRoom.free) }
         s.onFree = { EngineModels.shared.unloadAll() }
         // follow runs: keep the phone awake, show progress in the system, keep going in the background
         s.onEvent = { event, data in

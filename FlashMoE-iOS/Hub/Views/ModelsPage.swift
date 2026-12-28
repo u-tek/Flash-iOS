@@ -334,6 +334,12 @@ struct ModelsPage: View {
             }
             .id("account.edit")
             RowGroup {
+                if MemoryRoom.canGrow {
+                    SwitchRow(id: "model.memory")
+                    TimelineView(.periodic(from: .now, by: 3)) { _ in
+                        RowLine(title: "Game Mode", value: gameMode)
+                    }
+                }
                 SwitchRow(id: "model.cellular")
                 if let why = AppleIntelligence.unavailableReason {
                     RowLine(title: SettingsDesk.name("model.apple"), value: "Off").setting("model.apple")
@@ -342,6 +348,12 @@ struct ModelsPage: View {
                 UnfoldRow(id: "model.token") { SecretField(prompt: "hf_…", account: HuggingFace.tokenAccount) }
             }
         }
+    }
+
+    /// Only iOS knows whether it's on; what it allows the app tells.
+    private var gameMode: String {
+        let gb = MemoryRoom.limit / 1_073_741_824
+        return String(format: gb > 6.5 ? "On, %.1f GB" : "Off, %.1f GB", gb)
     }
 
     /// A model or a setting that was looked for: its row unfolds.

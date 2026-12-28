@@ -13,6 +13,12 @@
 	<true/>
 	<key>NSSupportsLiveActivitiesFrequentUpdates</key>
 	<true/>
+	<!-- Game Mode: iOS then allows the app 8 GB of a 12 GB iPhone's memory instead of 6. It turns it
+	     on by itself; Control Center turns it off. The models take the extra when MemoryRoom lets them. -->
+	<key>LSSupportsGameMode</key>
+	<true/>
+	<key>GCSupportsGameMode</key>
+	<true/>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>FMGitSHA</key>

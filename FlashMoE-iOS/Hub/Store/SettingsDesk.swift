@@ -44,6 +44,7 @@ final class SettingsDesk {
     private func isThere(_ id: String) -> Bool {
         switch id {
         case "model.pc", "model.pc.new", "model.pc.off": PCLink.shared.pc != nil
+        case "model.memory": MemoryRoom.canGrow
         case "voice.dictation": SpeechModel.knowsLanguage
         default: true
         }
@@ -83,6 +84,10 @@ final class SettingsDesk {
         let saved = UserDefaults.standard
         if let e = Self.known[id], case .saved(let key, _) = e.control {
             saved.set(on, forKey: key)
+            if id == "model.memory" {
+                DeviceProfile.read()
+                ModelShelf.shared.refresh(HubServices.shared.providers)
+            }
             if id == "photos.screens" { Task { await PhotoIndexer.shared.refreshCounts() } }
             return
         }

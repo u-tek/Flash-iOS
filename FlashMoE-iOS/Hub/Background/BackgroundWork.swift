@@ -85,6 +85,8 @@ final class BackgroundWork: @unchecked Sendable {
         LocalEngineHooks.log = { DiagnosticsCenter.shared.trace("engine: \($0)") }
         ForgeHooks.pausePoint = { BackgroundWork.pausePoint() }
         ForgeHooks.log = { DiagnosticsCenter.shared.log($0) }
+        ForgeHooks.heldBack = { MemoryRoom.heldBack }
+        EngineHooks.heldBack = { Int(MemoryRoom.heldBack) }
         #if !targetEnvironment(simulator)   // MLX doesn't run there
         DiagnosticsCenter.shared.gpuMemory = {
             if LocalEngineHooks.usesMLX { EngineHooks.inUse = true }

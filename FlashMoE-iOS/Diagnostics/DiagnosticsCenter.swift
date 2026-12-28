@@ -461,10 +461,15 @@ final class DiagnosticsCenter: @unchecked Sendable {
     private func startSampler() {
         let t = DispatchSource.makeTimerSource(queue: queue)
         t.schedule(deadline: .now(), repeating: .milliseconds(250))
-        var last = MemorySample(), tick = 0, high = 0.0
+        var last = MemorySample(), tick = 0, high = 0.0, limit = 0.0
         t.setEventHandler { [weak self] in
             guard let self else { return }
             let m = Self.snapshot()
+            // Game Mode comes and goes while the app runs
+            if abs(m.limitMB - limit) > 1000 {
+                limit = m.limitMB
+                self.log(String(format: "memory: iOS allows the app %.1f GB", limit / 1024))
+            }
             // written here and not on the main thread, which can be busy when it matters
             let busy = self.isBusy
             let moved = abs(m.footprintMB - last.footprintMB), since = m.date.timeIntervalSince(last.date)

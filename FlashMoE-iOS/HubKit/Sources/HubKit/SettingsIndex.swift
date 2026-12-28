@@ -166,6 +166,8 @@ public enum SettingsIndex {
           "download delete remove local offline on-device gguf mlx storage space free up manage"),
         s("model.find", "Find a model", .models, .page,
           "hugging face download new get more search browse recommended best fastest smartest smallest compare rank which model is"),
+        s("model.memory", "Let models use more than 6 GB", .models, .saved("hub.moreMemory", false),
+          "game mode memory ram limit 8 gb bigger larger"),
         s("model.cellular", "Download over cellular", .models, .saved("allowCellularDownload", false),
           "mobile data 4g 5g wifi wi-fi only downloads network"),
         s("model.apple", "Apple Intelligence", .models, .page,

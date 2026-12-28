@@ -24,7 +24,7 @@ public enum EngineMemory {
     public static func available() -> Int {
         if let limit { return max(0, limit - Memory.activeMemory - Memory.cacheMemory) }
         #if os(iOS)
-        return Int(os_proc_available_memory())
+        return max(0, Int(os_proc_available_memory()) - EngineHooks.heldBack())
         #else
         return Int.max
         #endif
@@ -374,6 +374,8 @@ public enum EngineHooks {
     nonisolated(unsafe) public static var pausePoint: () -> Void = {}
     /// A line for the app's log (the app points this at its Logs page).
     nonisolated(unsafe) public static var log: (String) -> Void = { _ in }
+    /// Bytes iOS allows that pictures leave alone.
+    nonisolated(unsafe) public static var heldBack: () -> Int = { 0 }
 
     /// MLX has been used in this run (asking it for its memory would start it up).
     nonisolated(unsafe) public static var inUse = false

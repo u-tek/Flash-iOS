@@ -84,7 +84,7 @@ actor LightReader {
         guard let k = LightReading.pick(specs, for: main.spec, mainLoaded: loaded, on: DeviceProfile.current),
               let file = small[k].mainFile, let need = ModelFit.ramNeeded(specs[k]),
               // what's free at this moment has the last word
-              DiagnosticsCenter.snapshot().availableMB * 1_048_576 > need + 500_000_000 else { return nil }
+              MemoryRoom.free > need + 500_000_000 else { return nil }
         return LightReader(.gguf((small[k].path as NSString).appendingPathComponent(file)), PhoneModel.pace(small[k]),
                            seconds: seconds - 1)   // about a second to load
     }

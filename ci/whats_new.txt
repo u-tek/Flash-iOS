@@ -7,4 +7,10 @@ Qwen4 35B Fast
 A thermometer on the Duo
 • On the right edge, folded and unfolded: Cool, Warm, Hot, Too hot. iPhones don't tell apps the degrees.
 
-Not tried on a phone yet: both of these.
+Game Mode
+• iOS now treats the app as a game, which raises its memory limit from 6 to 8 GB. iOS turns Game Mode on by itself. To turn it off, open Control Center while the app is open.
+• New switch under Models: "Let models use more than 6 GB". It's off to start with. Bigger models and longer chats then fit.
+• The line under it shows whether Game Mode is on and the limit you have now.
+• The phone may get hotter and slow down sooner in Game Mode, and iPhone Mirroring may not work.
+
+Not tried on a phone yet: all three.

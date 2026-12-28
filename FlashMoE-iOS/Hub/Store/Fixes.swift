@@ -87,7 +87,24 @@ enum Fixes {
 
 /// Whether a model gets the memory it needs.
 enum MemoryRoom {
-    static var free: Double { Double(os_proc_available_memory()) }
+    static var free: Double { max(0, Double(os_proc_available_memory()) - heldBack) }
+
+    /// The switch in Settings: models may take more than the usual 6 GB.
+    static let moreKey = "hub.moreMemory"
+    static let usual = 6_442_450_944.0
+    private static let ram = Double(ProcessInfo.processInfo.physicalMemory)
+    /// A 12 GB iPhone: in Game Mode iOS allows the app 8 GB there.
+    static let canGrow = ram > 11.0 * 1_073_741_824 && ram < 13.0 * 1_073_741_824
+
+    /// What iOS allows the app now, used or not.
+    static var limit: Double { DiagnosticsCenter.snapshot().limitMB * 1_048_576 }
+    static var heldBack: Double { heldBack(of: limit) }
+    /// The part of the limit models leave alone: what's over 6 GB, or with the switch on, what
+    /// the phone itself needs (it runs out of real memory before an app gets to 8 GB).
+    static func heldBack(of limit: Double) -> Double {
+        guard canGrow else { return 0 }
+        return max(0, limit - (UserDefaults.standard.bool(forKey: moreKey) ? ram * 0.66 : usual))
+    }
 
     /// Weights, the chat and what the engine takes on top.
     static func needs(_ m: LocalModel, context: Int) -> Double? {

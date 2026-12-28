@@ -109,7 +109,8 @@ enum DeviceProfile {
         let ram = ProcessInfo.processInfo.physicalMemory
         // newer than the table: at least the newest known chip, or what the test measured
         let bandwidth = chip?.bandwidthGBps ?? max(68, measuredBandwidth ?? 0)
-        let limit = UInt64(max(0, mem.limitMB) * 1_048_576)
+        let allowed = max(0, mem.limitMB) * 1_048_576
+        let limit = UInt64(max(0, allowed - MemoryRoom.heldBack(of: allowed)))
         return DeviceSpec(name: chip?.device ?? id, chip: chip?.chip, ramBytes: ram,
                           appMemoryLimitBytes: limit > 0 ? limit : ram / 2,
                           bandwidthGBps: bandwidth,
@@ -122,7 +123,10 @@ enum DeviceProfile {
         let gb = { (b: UInt64) in String(format: "%.1f GB", Double(b) / 1_073_741_824) }
         var s = "\(d.name) (\(identifier))"
         if let c = d.chip { s += " · \(c)" }
-        s += " · \(gb(d.ramBytes)) RAM · app limit \(gb(d.appMemoryLimitBytes)) · \(Int(d.bandwidthGBps)) GB/s"
+        let allowed = UIDemo.isOn ? d.appMemoryLimitBytes : UInt64(max(0, MemoryRoom.limit))
+        s += " · \(gb(d.ramBytes)) RAM · app limit \(gb(allowed))"
+        if allowed > d.appMemoryLimitBytes + 100_000_000 { s += " (models up to \(gb(d.appMemoryLimitBytes)))" }
+        s += " · \(Int(d.bandwidthGBps)) GB/s"
         if known[identifier] == nil {
             s += measuredBandwidth.map { " (measured \(Int($0)) GB/s)" } ?? " (not measured yet)"
         }
