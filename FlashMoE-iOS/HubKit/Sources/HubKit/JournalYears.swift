@@ -17,7 +17,11 @@ public struct JournalYear: Identifiable, Equatable, Sendable {
     public static func before(_ now: Date = Date(), in all: [JournalEntry], most: Int = 4, calendar c: Calendar = .current) -> [JournalYear] {
         let today = c.dateComponents([.year, .month, .day], from: JournalCounts.day(now, c))
         var found: [Int: (day: Date, entries: [JournalEntry])] = [:]
+        let long = 365.2425 * 86_400, near = 3.0 * 86_400
         for e in all where !e.text.isEmpty || !e.photos.isEmpty {
+            // the calendar is slow: it's only asked about the days around this one
+            let far = abs(now.timeIntervalSince(e.at).remainder(dividingBy: long))
+            guard far < near else { continue }
             let day = JournalCounts.day(e.at, c), d = c.dateComponents([.year, .month, .day], from: day)
             guard d.month == today.month, d.day == today.day, let y = d.year, let now = today.year, y < now else { continue }
             found[y, default: (day, [])].entries.append(e)

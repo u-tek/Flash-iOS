@@ -106,7 +106,11 @@ struct SideTalkView: View {
         }
         .safeAreaInset(edge: .bottom) { box }
         .background { if !isBeside { Theme.Palette.background.ignoresSafeArea() } }
-        .onAppear { if UIDemo.scene == "side" { words = UIDemo.sideWords } }
+        .onAppear {
+            if UIDemo.scene == "side" { words = UIDemo.sideWords }
+            if isBeside { text = AskStage.shared.model(for: .chat(spot.chat)).asideText }
+        }
+        .onChange(of: text) { _, t in if isBeside { AskStage.shared.model(for: .chat(spot.chat)).asideText = t } }
         .onDisappear { if !isBeside { asked?.stop() } }   // beside the chat it's kept when it's done
     }
 

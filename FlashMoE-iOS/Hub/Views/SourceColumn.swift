@@ -57,12 +57,15 @@ struct SourceColumnHost: View {
             let strip: CGFloat = onFold == nil ? 0 : own.frame.width / 2
             let picked: BesideKind = site != nil ? .page : file != nil ? .file : aside != nil ? .aside : .sources
             let kinds: [BesideKind] = ask.goesWith.filter { $0 != .sources || !ask.sources.isEmpty }
-            let hasTabs = chat != nil && line.way == .book && width >= 320 && kinds.count > 1
+            // what's asked on the side has no way of its own to be closed
+            let hasTabs = chat != nil && (aside != nil || line.way == .book && width >= 320 && kinds.count > 1)
             let top: CGFloat = hasTabs ? 0 : Theme.Space.s
             VStack(spacing: 0) {
                 if hasTabs, let chat {
                     HStack(spacing: Theme.Space.s) {
-                        Seg(all: kinds.map { (value: $0, name: name($0, ask)) }, picked: picked) { show($0, ask, chat) }
+                        if kinds.count > 1 {
+                            Seg(all: kinds.map { (value: $0, name: name($0, ask)) }, picked: picked) { show($0, ask, chat) }
+                        } else { Spacer(minLength: 0) }
                         if let r = ask.report {
                             ShareLink(item: r) { Image(systemName: "square.and.arrow.up").modifier(HeadIcon()) }
                                 .accessibilityLabel("Share the report")

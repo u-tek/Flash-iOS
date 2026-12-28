@@ -88,7 +88,8 @@ struct HubChatView: View {
                 }
                 .padding(.trailing, ask.column)
                 .onChange(of: shownSources(msgs), initial: true) { _, s in ask.sources = s }
-                .modifier(GoesWith(ask: ask, kinds: goesWith(msgs), report: isActive ? nil : msgs.last { $0.research != nil }))
+                .modifier(GoesWith(ask: ask, kinds: goesWith(msgs), report: isActive ? nil : msgs.last { $0.research != nil },
+                                    newest: isActive ? nil : conversation.flatMap { BesideChat.aside($0) }))
             }
         }
         .modifier(RoomForMood(chat: conversation))
@@ -567,10 +568,14 @@ private struct GoesWith: ViewModifier {
     let ask: AskModel
     let kinds: [BesideKind]
     let report: Message?
+    /// the newest reply that's done
+    let newest: SideSpot?
 
     func body(content: Content) -> some View {
         content
             .onChange(of: kinds, initial: true) { _, k in ask.goesWith = k }
+            // the chat went on: so does what's asked on the side
+            .onChange(of: newest) { _, n in if ask.aside != nil, let n { ask.aside = n } }
             .onChange(of: report?.id, initial: true) { ask.report = report?.text }
     }
 }

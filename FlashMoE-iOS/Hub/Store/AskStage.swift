@@ -33,6 +33,8 @@ final class AskModel {
     var beside: AppPage?
     /// What's asked on the side, beside the chat.
     var aside: SideSpot?
+    /// What's typed there and not asked yet: it's still there when the phone was shut in between.
+    @ObservationIgnored var asideText = ""
     /// What there is to choose from beside a chat, and whether the choice stands over it.
     var goesWith: [BesideKind] = []
     var hasTabs = false
