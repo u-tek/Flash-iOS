@@ -147,7 +147,7 @@ struct LibraryView: View {
                 Button("Delete", systemImage: "trash", role: .destructive) { deletingPicture = a }
             }
         case .page(let language, let code, let chat):
-            Button { preview = ArtifactContent(title: t.title, language: language, code: code) } label: { FileTile(thing: t) }
+            Button { preview = ArtifactContent(title: t.title, language: language, code: code, chat: chat) } label: { FileTile(thing: t) }
                 .buttonStyle(.press)
                 .contextMenu { Button("Open chat", systemImage: "bubble.left") { onOpenChat(chat) } }
         case .site(let s):

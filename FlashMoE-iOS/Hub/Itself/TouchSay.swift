@@ -46,6 +46,7 @@ final class TouchSay {
     // MARK: held
 
     func held(_ at: CGPoint, in w: UIWindow) {
+        if HubServices.shared.router.path.last?.isOutbox == true { return }   // no model reads that
         guard Self.isOn, thing == nil, FirstLaunch.shared.phase != .showing, !(HubServices.shared.router.path.last?.isJournal ?? false) || !JournalLock.shared.isShut else { return }
         Feel.send()
         let picture = UIGraphicsImageRenderer(bounds: w.bounds).image { _ in w.drawHierarchy(in: w.bounds, afterScreenUpdates: false) }
@@ -189,9 +190,9 @@ final class TouchSay {
 
 extension AppPage {
     /// What's on it is only for a model on the phone or the PC: the journal, companions, and
-    /// whatever a model there answered.
+    /// whatever a model there answered. And a sealed chat.
     @MainActor var staysHere: Bool {
-        if isJournal || companion != nil { return true }
+        if isJournal || isOutbox || companion != nil { return true }
         let hub = HubServices.shared, chat: UUID?
         switch self {
         case .companions: return true
@@ -200,7 +201,7 @@ extension AppPage {
         default: return false
         }
         guard let c = hub.store.conversation(chat) else { return false }
-        return c.companionId != nil || (c.model ?? hub.providers.resolvedDefault()).map { JournalMind.isPrivate($0) } ?? false
+        return c.companionId != nil || c.sealed || (c.model ?? hub.providers.resolvedDefault()).map { JournalMind.isPrivate($0) } ?? false
     }
 }
 

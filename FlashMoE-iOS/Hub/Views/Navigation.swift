@@ -55,6 +55,8 @@ struct PageView: View {
             SettingsView()
         case .setting(let p):
             SettingPageView(page: p)
+        case .outbox: OutboxView()
+        case .sent(let e): SentView(entry: e).id(e.id)
         case .comfy:
             ComfyUIScreen()
         case .tonight:

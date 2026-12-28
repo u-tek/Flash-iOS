@@ -14,6 +14,8 @@ struct ArtifactContent: Identifiable, Equatable {
     var title: String
     var language: String
     var code: String
+    /// the one it was written in
+    var chat: UUID? = nil
 
     /// A full HTML document for the preview.
     var html: String {
@@ -104,6 +106,8 @@ struct HTMLWebView: UIViewRepresentable {
     let html: String
     /// Gives the page window.hub (AI, storage, fetch); nil for a plain page.
     var bridge: ArtifactBridge? = nil
+    /// Written in a sealed chat: it can neither load anything nor go anywhere.
+    var isSealed = false
 
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
@@ -113,10 +117,12 @@ struct HTMLWebView: UIViewRepresentable {
         v.isInspectable = true
         v.isOpaque = false
         v.backgroundColor = .clear
+        if isSealed { v.navigationDelegate = context.coordinator }
         return v
     }
 
     func updateUIView(_ v: WKWebView, context: Context) {
+        let html = isSealed ? Sealing.closed(html) : html
         if context.coordinator.loaded != html {
             context.coordinator.loaded = html
             v.loadHTMLString(html, baseURL: URL(string: "about:blank"))
@@ -128,21 +134,32 @@ struct HTMLWebView: UIViewRepresentable {
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
-    final class Coordinator { var loaded: String? }
+    @MainActor final class Coordinator: NSObject, WKNavigationDelegate {
+        var loaded: String?
+        func webView(_ v: WKWebView, decidePolicyFor a: WKNavigationAction) async -> WKNavigationActionPolicy {
+            ["http", "https"].contains(a.request.url?.scheme?.lowercased() ?? "") ? .cancel : .allow
+        }
+    }
 }
 
 struct ArtifactPreviewView: View {
     let artifact: ArtifactContent
+    private let isSealed: Bool
     @Environment(\.dismiss) private var dismiss
     @State private var showCode = false
     @State private var activity: ArtifactActivity
     @State private var bridge: ArtifactBridge
 
-    init(artifact: ArtifactContent) {
+    /// `chat`: the one it was written in.
+    init(artifact: ArtifactContent, chat: UUID? = nil) {
+        let chat = chat ?? artifact.chat
         self.artifact = artifact
+        isSealed = HubServices.shared.store.conversation(chat)?.sealed == true
+        // these are drawn by code from the web
+        if isSealed, ["jsx", "tsx", "react", "mermaid"].contains(artifact.language.lowercased()) { _showCode = State(initialValue: true) }
         let a = ArtifactActivity()
         _activity = State(initialValue: a)
-        _bridge = State(initialValue: ArtifactBridge(storageKey: artifact.storageKey, activity: a))
+        _bridge = State(initialValue: ArtifactBridge(storageKey: artifact.storageKey, activity: a, chat: { chat }))
     }
 
     var body: some View {
@@ -153,7 +170,7 @@ struct ArtifactPreviewView: View {
                         Text(artifact.code).font(.system(.footnote, design: .monospaced)).textSelection(.enabled).padding()
                     }
                 } else {
-                    HTMLWebView(html: artifact.html, bridge: bridge)
+                    HTMLWebView(html: artifact.html, bridge: bridge, isSealed: isSealed)
                         .ignoresSafeArea(edges: .bottom)
                         .overlay(alignment: .bottom) { activityBadge }
                 }
@@ -180,7 +197,7 @@ struct ArtifactPreviewView: View {
     @ViewBuilder
     private var activityBadge: some View {
         if activity.asking > 0 {
-            Label("Asking \(HubServices.shared.providers.label(HubServices.shared.providers.resolvedDefault()))…", systemImage: "sparkles")
+            Label("Asking \(HubServices.shared.providers.label(bridge.model))…", systemImage: "sparkles")
                 .font(Theme.Typography.meta)
                 .padding(.horizontal, Theme.Space.l).padding(.vertical, Theme.Space.s)
                 .background(.regularMaterial, in: Pill())

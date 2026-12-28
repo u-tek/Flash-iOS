@@ -1,7 +1,8 @@
 /*
  * MemoryStore.swift — what chats remember about the user. Once a chat has been quiet for a
  * moment, what was written in it is read for what's worth keeping, by Apple's model on the
- * phone, or else by the chat's own model if that's a private one. Never by a cloud model.
+ * phone, or else by the chat's own model if that's a private one. Never by a cloud model. What's
+ * kept from a sealed chat is never told to one either.
  */
 
 import Foundation
@@ -74,7 +75,8 @@ final class MemoryStore {
     /// A reply ended.
     func replied(_ chat: UUID, model: ModelRef) {
         guard Self.enabled, !UIDemo.isOn, !isShut else { return }
-        let hasApple = AppleIntelligence.unavailableReason == nil, isPrivate = JournalMind.isPrivate(model)
+        let hasApple = AppleIntelligence.unavailableReason == nil
+        let isPrivate = JournalMind.isPrivate(model) || Self.keepsClosed(chat)
         guard hasApple || isPrivate else { return }
         waiting[chat] = Waiting(model: model, isPrivate: isPrivate || waiting[chat]?.isPrivate == true)
         pause?.cancel()
@@ -92,6 +94,24 @@ final class MemoryStore {
         }
     }
 
+    /// What's kept from this chat is for private models only.
+    fileprivate static func keepsClosed(_ chat: UUID) -> Bool {
+        !Sealing.may(HubServices.shared.store.conversation(chat)?.sealed ?? false, .remember(open: true))
+    }
+
+    /// The user's own words at the user's own wish: kept, for private models only when the chat is sealed.
+    func told(_ m: Remembered, in chat: UUID) {
+        let closed = Self.keepsClosed(chat)
+        change { if closed { $0.learn([m], isPrivate: true) } else { $0.tell(m) } }
+    }
+
+    /// A chat was sealed until now: what's in it isn't read for more.
+    func passOver(_ chat: UUID) {
+        waiting[chat] = nil
+        readTo[chat.uuidString] = Date()
+        save()
+    }
+
     private var isFree: Bool {
         let s = PhoneState.now
         return s.heat < .hot && !s.lowPower && !HubServices.shared.runner.isRunning && !WorkAhead.shared.isBusy
@@ -106,20 +126,21 @@ final class MemoryStore {
         }
         let from = readTo[key], said = Memories.said(CompanionVoice.calm(chat.messages), after: from)
         guard said.count > 40 else { waiting[id] = nil; return }
+        let isPrivate = w.isPrivate || Self.keepsClosed(id)
         let ref = (AppleIntelligence.unavailableReason == nil ? hub.providers.appleModel : nil) ?? w.model
         guard JournalMind.isPrivate(ref), let r = try? ProviderFactory.make(ref, providers: hub.providers, engine: hub.engine) else { waiting[id] = nil; return }
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "EEEE yyyy-MM-dd"
-        let reply = try? await OneShot(provider: r.provider, model: ref.model)
-            .ask(memories.prompt(today: f.string(from: Date()), said: said, isPrivate: w.isPrivate), system: "You keep notes. Reply with the list only.", maxTokens: 300)
+        let reply = try? await OneShot(provider: Seal.asked(by: id, r.provider), model: ref.model)
+            .ask(memories.prompt(today: f.string(from: Date()), said: said, isPrivate: isPrivate), system: "You keep notes. Reply with the list only.", maxTokens: 300)
         // something of the user's came first: next time. Asked to forget meanwhile: not this.
         guard !Task.isCancelled else { return }
         waiting[id] = nil
         guard readTo[key] == from, Self.enabled else { return }
         let new = Memories.found(reply ?? "", in: said)
         readTo[key] = last
-        if !new.isEmpty { memories.learn(new, isPrivate: w.isPrivate) }
+        if !new.isEmpty { memories.learn(new, isPrivate: isPrivate) }
         save()
         DiagnosticsCenter.shared.log("memory: \(reply == nil ? "the model didn't answer" : "\(new.count) found"), \(memories.all.count) kept")
     }
@@ -138,7 +159,8 @@ struct RememberTool: AgentTool {
     func run(_ arguments: JSONValue, context: ToolContext) async throws -> ToolOutput {
         guard let f = arguments["fact"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !f.isEmpty else { return .error("Missing fact") }
         guard let m = Remembering.told(f, day: nil) else { return .error("Not kept: no passwords or numbers of cards or IDs.") }
-        await MainActor.run { MemoryStore.shared.change { $0.tell(m) } }
+        let chat = context.conversationId
+        await MainActor.run { MemoryStore.shared.told(m, in: chat) }
         return ToolOutput("Saved to memory.")
     }
 }

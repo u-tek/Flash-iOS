@@ -120,8 +120,9 @@ final class AppDesk {
     // MARK: doing it
 
     /// `shows`: the setting's page opens first, so it's seen to change (voice mode, where nothing else is).
+    /// `byModel`: it wasn't the user who said it, but the model of that chat.
     @discardableResult
-    func run(_ step: AppStep, chat: UUID? = nil, until: Lasting? = nil, shows: Bool = false) -> Outcome {
+    func run(_ step: AppStep, chat: UUID? = nil, until: Lasting? = nil, shows: Bool = false, byModel: Bool = false) -> Outcome {
         let was = isActing
         isActing = true
         defer { isActing = was }
@@ -159,6 +160,7 @@ final class AppDesk {
             guard let m = models.first(where: { Self.key($0.ref) == key }) else { return Outcome(said: "I can’t find that model", worked: false) }
             let label = m.names.last ?? key
             if let chat, let c = hub.store.conversation(chat) {
+                guard Seal.may(c, m.ref) else { return Outcome(said: Sealing.word, worked: false) }
                 let old = c.model
                 hub.store.update(chat, touch: false) { $0.model = m.ref }
                 remember("\(label) in this chat") { HubServices.shared.store.update(chat, touch: false) { $0.model = old } }
@@ -172,7 +174,7 @@ final class AppDesk {
             stepAside(); router.newChat()
             return Outcome(said: "", moved: true)
         case .find(let words):
-            guard let id = find(words) else { return Outcome(said: "No chat about that", worked: false) }
+            guard let id = find(words, from: byModel ? chat : nil) else { return Outcome(said: "No chat about that", worked: false) }
             stepAside(); router.open(.chat(id))
             return Outcome(said: hub.store.conversation(id)?.title ?? "", moved: true)
         case .chat(let deed):
@@ -275,6 +277,16 @@ final class AppDesk {
             store.delete(chat)
             remember("Delete") { HubServices.shared.store.restore(was); HubServices.shared.router.path = path }
             return Outcome(said: "Deleted “\(was.title)”", moved: true)
+        case .seal:
+            guard Seal.fits(was) else { return Outcome(said: "This chat can’t be sealed", worked: false) }
+            Seal.close(chat)
+            return Outcome(said: "Sealed")
+        case .unseal:
+            // only its switch does that
+            guard was.sealed else { return Outcome(said: "It isn’t sealed") }
+            stepAside()
+            if hub.router.openChat != chat { hub.router.open(.chat(chat)) }
+            return Outcome(said: "Unsealing needs your tap", needsTap: true, moved: true)
         }
     }
 
@@ -289,11 +301,12 @@ final class AppDesk {
     }
 
     /// The chat these words are about: in its title, or else in what was written; the newest of the best.
-    func find(_ words: String) -> UUID? {
+    /// `from`: another chat's model wants to know, and isn't told about sealed ones.
+    func find(_ words: String, from: UUID? = nil) -> UUID? {
         let q = SettingsIndex.words(words)
         guard !q.isEmpty else { return nil }
         var best: (id: UUID, score: Int, at: Date)?
-        for c in hub.store.conversations where !c.isBlank {
+        for c in hub.store.conversations where !c.isBlank && (from == nil || from == c.id || Sealing.may(c.sealed, .share)) {
             let title = Set(SettingsIndex.words(c.title))
             let named = q.filter { (w: String) -> Bool in
                 title.contains(w) || w.count > 3 && title.contains { (t: String) -> Bool in t.hasPrefix(w) }

@@ -106,7 +106,7 @@ public actor MCPClient {
     }
 
     private func notify(_ method: String) async throws {
-        let (_, resp) = try await session.data(for: makeRequest(["jsonrpc": "2.0", "method": .string(method)]))
+        let (_, resp) = try await session.data(for: makeRequest(["jsonrpc": "2.0", "method": .string(method)]).leaving(.server))
         if let s = (resp as? HTTPURLResponse)?.value(forHTTPHeaderField: "Mcp-Session-Id") { sessionId = s }
     }
 
@@ -114,7 +114,7 @@ public actor MCPClient {
         let id = nextId
         nextId += 1
         let body: JSONValue = ["jsonrpc": "2.0", "id": .number(Double(id)), "method": .string(method), "params": .object(params)]
-        let (data, resp) = try await session.data(for: makeRequest(body))
+        let (data, resp) = try await session.data(for: makeRequest(body).leaving(.server))
         let http = resp as? HTTPURLResponse
         if let s = http?.value(forHTTPHeaderField: "Mcp-Session-Id") { sessionId = s }
         let status = http?.statusCode ?? 0

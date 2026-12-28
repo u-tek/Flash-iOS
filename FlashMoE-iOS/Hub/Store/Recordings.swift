@@ -119,7 +119,7 @@ final class RecordingStore {
             while hub.runner.isRunning || PhoneWork.isMaking { try? await Task.sleep(for: .seconds(1)) }
             guard let m = try? ProviderFactory.make(ref, providers: hub.providers, engine: hub.engine) else { return }
             let words = RecordingReading.outline(r.lines, most: 9_000)
-            guard let said = try? await OneShot(provider: m.provider, model: ref.model).ask(words, system: RecordingReading.system, maxTokens: 260) else { return }
+            guard let said = try? await OneShot(provider: AskedFrom(SentFrom(page: "Recordings"), m.provider), model: ref.model).ask(words, system: RecordingReading.system, maxTokens: 260) else { return }
             let found = RecordingReading.read(said, lines: r.lines)
             withAnimation(Theme.Motion.pane) {
                 update(id) { r in
@@ -151,7 +151,7 @@ final class RecordingStore {
                                           messages: [.user("Recording from \(r.date.formatted(date: .complete, time: .shortened)), \(Transcriber.clock(r.duration)) long\(cut ? " (transcript shortened to fit the model)" : ""):\n\n\(transcript)")],
                                           maxTokens: 3000)
                 var out = ""
-                for try await ev in resolved.provider.stream(request) {
+                for try await ev in AskedFrom(SentFrom(page: "Recordings"), resolved.provider).stream(request) {
                     out.collect(ev); writing[id] = out
                 }
                 let notes = out.trimmingCharacters(in: .whitespacesAndNewlines)
