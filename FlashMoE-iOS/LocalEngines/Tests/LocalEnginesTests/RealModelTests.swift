@@ -44,6 +44,7 @@ final class Collected: @unchecked Sendable {
         switch e {
         case .text(let s): text += s
         case .reasoning(let s): reasoning += s
+        case .held: break
         case .toolCall(let c): calls.append(c)
         case .stats(let p, let g, let tps): promptTokens = p; generated = g; tokensPerSecond = tps
         case .scores(let s): scores = s

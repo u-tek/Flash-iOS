@@ -98,6 +98,39 @@ final class SiteDeskTests: XCTestCase {
         XCTAssertEqual(q.asked[0].reasoning, .off)
     }
 
+    /// What it thought stays above the site, and everything it puts out can be watched.
+    func testThinkingStaysWithTheSite() async throws {
+        struct Thinker: ChatProvider {
+            func stream(_ request: ChatRequest) -> AsyncThrowingStream<ChatEvent, Error> {
+                AsyncThrowingStream { c in
+                    for e in [ChatEvent.reasoning("A warm palette."), .text("<!doctype html>\n<html><head><title>Crumb</title></head>"), .text("<body><h1>Crumb</h1></body>\n</html>"), .done(.endTurn)] { c.yield(e) }
+                    c.finish()
+                }
+            }
+        }
+        final class Seen: @unchecked Sendable { let lock = NSLock(); var draft = LiveDraft(), kinds: [LiveDraft.Kind] = []; var starts = 0 }
+        let dir = folder(), fine = self.fine, seen = Seen()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let desk = SiteDesk(id: UUID(), folder: dir, name: "Sites/bakery", way: .reply, context: 32_768, building: true, designer: true, doors: .init(open: { _ in (fine, nil) }))
+        var out: [Message] = []
+        for try await e in Agent.run(provider: Thinker(), request: ChatRequest(model: "m", messages: [.user("make a website for my bakery")]), tools: [], modelLabel: "M",
+                                     context: ToolContext(conversationId: UUID()), workshop: desk.workshop,
+                                     watch: { ev in
+                                         seen.lock.lock(); defer { seen.lock.unlock() }
+                                         if let ev { seen.draft.add(ev) } else { seen.draft = LiveDraft(); seen.starts += 1 }
+                                         if seen.kinds.last != seen.draft.kind { seen.kinds.append(seen.draft.kind) }
+                                     },
+                                     saveImage: { _, _ in nil }, approve: { _ in true }) {
+            if case .messages(let m) = e { out = m }
+        }
+        XCTAssertEqual(out.count, 1)
+        XCTAssertEqual(out[0].reasoning, "A warm palette.")
+        XCTAssertTrue(out[0].parts.contains { if case .artifact = $0 { return true }; return false })
+        XCTAssertEqual(seen.starts, 1)
+        XCTAssertEqual(seen.kinds, [.words, .thinking, .words])
+        XCTAssertTrue(seen.draft.shown.text.hasSuffix("</html>"))
+    }
+
     func testAWebsiteFromAReply() async throws {
         let dir = folder(), log = Log()
         let broken: JSONValue = ["title": "T", "text": "Hi", "pressed": 1, "width": 390,

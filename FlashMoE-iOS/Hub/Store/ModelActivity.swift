@@ -31,6 +31,7 @@ final class ModelActivity {
             since = Date()
             let last = self.detail
             if self.phase == .writing || self.phase == .thinking, let last { DiagnosticsCenter.shared.log("model: \(last)") }
+            ScreenWatch.shared.look(at: phase == .thinking ? "thinking" : phase == .writing ? "writing" : nil)
             DiagnosticsCenter.shared.doing("model", phase.map { "\($0)\($0 == .loading ? " " + title.replacingOccurrences(of: "Loading ", with: "") : "")" })
         }
         self.phase = phase
@@ -102,10 +103,14 @@ extension ModelActivity {
     }
 
     /// 0...1 from tokens a second, in steps, so the light doesn't move with every token.
+    /// A speed between two steps stays on the one it was on.
     static func liveliness(_ speed: Double?) -> Double {
         guard let s = speed else { return 0.6 }
-        return min(1, max(0.2, (s / 24 * 5).rounded() / 5))
+        let exact = min(1, max(0.2, s / 24))
+        if abs(exact - step) > 0.14 { step = (exact * 5).rounded() / 5 }
+        return step
     }
+    private static var step = 0.6
 
     /// "Loading Qwen4 35B, 42%", "Reading, 60%", "Thinking", "Writing": the status line in
     /// a chat, with how long it has taken once that's worth knowing.
@@ -133,13 +138,25 @@ struct LiveStatusLine: View {
     var fallbackColor = Theme.Glows.thinking.a
     /// false while the model isn't part of it (searching, reading pages)
     var usesModel = true
+    /// there's something to read along with: a tap opens its window
+    var opens = false
     @State private var activity = ModelActivity.shared
+    @State private var work = LiveWork.shared
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { ctx in
             VStack(alignment: .leading, spacing: Theme.Space.m) {
-                StatusLine(text: usesModel ? activity.words(at: ctx.date) ?? fallback : fallback,
-                           color: !usesModel || activity.phase == nil ? fallbackColor : activity.color)
+                Button { work.toggle() } label: {
+                    HStack(spacing: Theme.Space.s) {
+                        StatusLine(text: usesModel ? activity.words(at: ctx.date) ?? fallback : fallback,
+                                   color: !usesModel || activity.phase == nil ? fallbackColor : activity.color)
+                        if opens { OpensMark(isOpen: work.isOpen).transition(.opacity) }
+                    }
+                    .contentShape(Rectangle().inset(by: -10))
+                }
+                .buttonStyle(.press)
+                .allowsHitTesting(opens)
+                .accessibilityRemoveTraits(opens ? [] : .isButton)
                 if usesModel, let p = activity.progress, activity.phase == .loading || activity.phase == .reading {
                     ProgressLine(value: p, color: activity.color).frame(maxWidth: 220)
                 }

@@ -99,6 +99,7 @@ final class ChatRunner {
     private func ended(well: Bool, notify text: String? = nil) {
         if let chat = activeConversation { LeftOff.shared.ended(chat) }
         store.flush()
+        LiveWork.take(nil)
         DiagnosticsCenter.shared.doing("tool", nil)
         DiagnosticsCenter.shared.doing("chat", nil)
         if !well, takeover == nil, let chat = activeConversation, store.conversation(chat)?.waiting.isEmpty == false { held.insert(chat) }
@@ -338,6 +339,7 @@ final class ChatRunner {
                                    context: ctx, maxSteps: desk?.isBuilding == true ? 40 : 16,
                                    fit: ToolRoom.fitter(request, provider: resolved.provider, models: self.providers.localModels, engine: self.engine),
                                    workshop: half == nil ? desk?.workshop : nil, goingOn: half,
+                                   watch: { LiveWork.take($0) },
                                    saveImage: { data, mime in AttachmentStore.save(data, mimeType: mime, displayName: "Generated image") },
                                    approve: { [weak self] call in await self?.requestApproval(call) ?? false })
             do {

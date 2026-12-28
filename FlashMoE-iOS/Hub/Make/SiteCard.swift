@@ -16,6 +16,7 @@ struct SiteCard: View {
     let open: () -> Void
     @State private var shelf = SiteShelf.shared
     @State private var stage = AskStage.shared
+    @State private var work = LiveWork.shared
     @State private var files: [String] = []
     @Environment(\.pageSpace) private var pages
 
@@ -23,10 +24,15 @@ struct SiteCard: View {
         let site = shelf.site(id), step = shelf.stages[id], draft = shelf.drafts[id]
         let beside = site.map { stage.model(for: .chat($0.chat)).site == id } ?? false
         VStack(alignment: .leading, spacing: Theme.Space.m) {
-            Button(action: open) {
-                VStack(spacing: 0) {
-                    bar(site, step)
-                    if isBig, !beside {
+            VStack(spacing: 0) {
+                bar(site, step)
+                if isBig, step != nil, work.isOpen {
+                    LiveWindow()
+                        .padding(.horizontal, Theme.Space.s).padding(.bottom, Theme.Space.s)
+                        .transition(.opacity)
+                }
+                if isBig, !beside {
+                    Button(action: open) {
                         ZStack {
                             Theme.Palette.surfaceStrong
                             if let site { SiteFace(site: site, isMaking: step != nil, draft: draft) }
@@ -34,13 +40,12 @@ struct SiteCard: View {
                         .aspectRatio(39 / 30, contentMode: .fit)
                         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
                         .padding(.horizontal, Theme.Space.s).padding(.bottom, Theme.Space.s)
-                        .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .top)))
                     }
+                    .buttonStyle(.press)
+                    .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .top)))
                 }
-                .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous))
-                .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous))
             }
-            .buttonStyle(.press)
+            .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous))
             .modifier(GrowsFrom(id: AppPage.site(id).card, space: isBig && !beside ? pages : nil, radius: Theme.Radius.tile))
             if isBig, !files.isEmpty { chips(writing: step) }
         }
@@ -58,24 +63,57 @@ struct SiteCard: View {
 
     private struct Look: Equatable { var at: Date?; var turn: Int?; var step: String? }
 
+    /// Its name, which opens it, and what's being done to it, which opens the code.
     private func bar(_ site: Site?, _ step: SiteDesk.Stage?) -> some View {
         HStack(spacing: Theme.Space.m) {
-            Text(site.map { $0.title.isEmpty ? title : $0.title } ?? title).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text)
-                .lineLimit(1).layoutPriority(1)
-            if let step {
-                Text(step.words).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary)
-                    .lineLimit(1).monospacedDigit().contentTransition(.numericText())
-            } else if let n = site?.problems.count, n > 0 {
-                Text(n == 1 ? "1 thing doesn’t work" : "\(n) things don’t work").font(Theme.Typography.meta).foregroundStyle(Theme.Palette.danger).lineLimit(1)
-            } else if isBig, let n = site?.versions.count, n > 1 {
-                Text("\(n) versions").font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary).lineLimit(1).rolling(n)
+            Button(action: open) {
+                HStack(spacing: Theme.Space.m) {
+                    Text(site.map { $0.title.isEmpty ? title : $0.title } ?? title).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text)
+                        .lineLimit(1).layoutPriority(1)
+                    if step == nil { result(site) }
+                }
+                .frame(height: 50)
+                .contentShape(Rectangle())
             }
-            Spacer(minLength: 0)
-            if step != nil { ProgressView().controlSize(.small) }
-            else { Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.Palette.textSecondary) }
+            .buttonStyle(.press)
+            .layoutPriority(1)
+            if let step {
+                Button { work.toggle() } label: {
+                    HStack(spacing: Theme.Space.xs + 2) {
+                        Text(step.words).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary)
+                            .lineLimit(1).monospacedDigit().contentTransition(.numericText())
+                        if isBig { OpensMark(isOpen: work.isOpen) }
+                    }
+                    .frame(height: 50)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.press)
+                .allowsHitTesting(isBig)
+                .accessibilityHint(work.isOpen ? "Hides the code" : "Shows the code")
+            }
+            Button(action: open) {
+                HStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    if step != nil { ProgressView().controlSize(.small) }
+                    else { Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.Palette.textSecondary) }
+                }
+                .frame(height: 50)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.press)
+            .accessibilityLabel("Open")
         }
         .padding(.leading, Theme.Space.xl).padding(.trailing, Theme.Space.l)
-        .frame(height: 50)
+    }
+
+    /// How the last round went, or how many there were.
+    @ViewBuilder
+    private func result(_ site: Site?) -> some View {
+        if let n = site?.problems.count, n > 0 {
+            Text(n == 1 ? "1 thing doesn’t work" : "\(n) things don’t work").font(Theme.Typography.meta).foregroundStyle(Theme.Palette.danger).lineLimit(1)
+        } else if isBig, let n = site?.versions.count, n > 1 {
+            Text("\(n) versions").font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary).lineLimit(1).rolling(n)
+        }
     }
 
     /// Its files, each coming in when it's there.

@@ -192,6 +192,7 @@ public struct QwenToolCallParser: Sendable {
     private var inside = false
     private var pending = ""
     private var body = ""
+    private var drafted = 0
     private var afterCall = false
     public private(set) var calls: [ToolCall] = []
     private static let open = "<tool_call>"
@@ -229,7 +230,12 @@ public struct QwenToolCallParser: Sendable {
             if inside {
                 body += buf
                 buf = ""
-                guard let r = body.range(of: Self.close) else { return }
+                guard let r = body.range(of: Self.close) else {
+                    let n = body.utf8.count / 120
+                    if n > drafted { drafted = n; out.append(.toolDraft(name: "", json: body)) }
+                    return
+                }
+                drafted = 0
                 let rest = String(body[r.upperBound...])
                 let callText = String(body[..<r.lowerBound])
                 body = ""
