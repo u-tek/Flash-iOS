@@ -239,6 +239,33 @@ final class ToneTests: XCTestCase {
         XCTAssertTrue(ToneAdvice.allCases.allSatisfy { $0.words.hasSuffix(".") && $0.words.count < 32 })
     }
 
+    func testAThirdToneThatStaysLowIsRight() {
+        // as it's mostly said at the end and before other syllables: low, without coming back up
+        for course in [[-1, -4, -6, -6.5, -6.5], [-4, -5, -5, -5, -5], [-1, -4, -6, -7, -3]] as [[Double]] {
+            for middle in [110.0, 210] {
+                var v = MadeVoice(middle: middle); v.hiss(0.03); v.vowel(course, 0.4); v.quiet(0.2)
+                let h = hear(v, "dǎ", "打", voice: ToneVoice(middle: middle))
+                XCTAssertEqual(h.verdict, .right, "\(course) \(middle): \(h.syllables[0])"); XCTAssertEqual(h.syllables[0].sounds, 3)
+                // level is high or low only for who knows the voice
+                if course[0] == -4 { XCTAssertEqual(hear(v, "dǎ", "打").verdict, .unsure) }
+            }
+        }
+        var high = MadeVoice(middle: 210); high.hiss(0.03); high.vowel([4.5, 4.5], 0.4); high.quiet(0.2)
+        XCTAssertEqual(hear(high, "dǎ", "打", voice: ToneVoice(middle: 210)).verdict, .wrong)
+        XCTAssertEqual(hear(high, "dǎ", "打", voice: ToneVoice(middle: 210)).syllables[0].advice.first, .startsHigh)
+    }
+
+    func testAdviceNeverSaysWhatTheToneIsnt() {
+        // beside other syllables a rising tone may hardly rise: still nobody is told that it should stay level
+        let flat = [Double](repeating: 0, count: 6)
+        for said in [[4, 3, 2, 0, -2, -4], [5, 5, 5, 5, 5, 5], [-3, -3, -2, 0, 2, 4]] as [[Double]] {
+            XCTAssertTrue(Set(ToneListener.advice(said, flat, long: 0, as: .init([3, 5]))).isDisjoint(with: [.drops, .rises, .shouldFall, .fallsLittle, .notLow]))
+            XCTAssertTrue(Set(ToneListener.advice(said, flat, long: 0, as: .init([5, 1]))).isDisjoint(with: [.drops, .rises, .shouldRise, .risesLittle, .notLow]))
+            XCTAssertTrue(Set(ToneListener.advice(said, flat, long: 0, as: .init([2, 1, 4]))).isDisjoint(with: [.drops, .rises, .shouldFall, .fallsLittle]))
+        }
+        XCTAssertEqual(ToneListener.advice([4, 3, 2, 0, -2, -4], flat, long: 0, as: .init([3, 5])).first, .shouldRise)
+    }
+
     func testNotSureWhenItCantBe() {
         let word = ToneWord("dà", of: "大", zh)!, ear = ToneListener(zh)!
         XCTAssertEqual(ear.hear(ToneTrack.of([], rate: 16000), word).trouble, .nothing)

@@ -146,16 +146,34 @@ public struct ToneListener: Sendable {
             o.curve = curve(track, c.span, i, n, h.middle, range)
             o.verdict = .of(p, want: s.right.compactMap { t in shapes.shapes.firstIndex { $0.number == t } }, clear: track.above, heard: c.heard)
             o.sure = p[best]
+            let kind = Kind(pack.tones.first { $0.number == s.said }?.course ?? [])
+            if o.verdict != .right, kind == .dipping {
+                switch Self.low(c.points, voice: voice, middle: h.middle, isAlone: n == 1) {
+                case true?: o.verdict = .right; o.sure = min(1, p[best] + (want[i].map { p[$0] } ?? 0))
+                case nil: o.verdict = .unsure
+                case false?: break
+                }
+            }
             if o.verdict == .right { o.sounds = s.right.contains(shapes.shapes[best].number) ? shapes.shapes[best].number : s.said }
             if o.verdict == .wrong {
                 o.sounds = shapes.shapes[best].number
-                o.advice = Self.advice(c.points.map { ($0 - h.middle) / range }, ideal[i], long: c.long, isLight: light[i])
+                o.advice = Self.advice(c.points.map { ($0 - h.middle) / range }, ideal[i], long: c.long, as: kind)
             }
             return o
         }
         // a voice is learned from words that were understood
         if out.contains(where: { $0.verdict != .unsure }) { new.learn(h.middle, h.range) }
         return ToneHeard(syllables: out, trouble: nil, voice: new)
+    }
+
+    /// A third tone that goes low and stays there is a good one: that's how it's said before other syllables, and mostly
+    /// at the end too. What was measured alone is one voice that always comes back up. Nil: nobody can tell, for a single
+    /// level syllable is high or low only for somebody who knows the voice.
+    static func low(_ p: [Double], voice: ToneVoice, middle: Double, isAlone: Bool) -> Bool? {
+        let n = Double(p.count), mean = p.reduce(0, +) / n, own = ToneTrack.semitones(voice.middle), isMine = voice.words >= 3 && abs(mean - own) < 10
+        guard isMine || !isAlone else { return (p.max() ?? 0) - (p.min() ?? 0) < 6 ? nil : false }
+        let m = isMine ? own : middle, end = p.dropFirst(2)
+        return p[0] - m < 1 && (end.max() ?? 0) - m < -1.5 && end.reduce(0, +) / Double(end.count) - m < -2.5
     }
 
     // MARK: how it should be
@@ -175,29 +193,41 @@ public struct ToneListener: Sendable {
         return c.map { $0?.points ?? [] }
     }
 
+    /// What a tone does, as its language describes it. Beside other syllables a rising tone may hardly rise, and still
+    /// nobody should hear that it stays level.
+    enum Kind {
+        case light, level, falling, rising, dipping
+        init(_ c: [Double]) {
+            guard let a = c.first, let z = c.last, let low = c.min() else { self = .light; return }
+            self = a > low && z > low ? .dipping : z <= a - 2 ? .falling : z >= a + 1 ? .rising : .level
+        }
+    }
+
     /// What's off about a syllable, by how it differs from the shape it should have. In semitones, from the middle.
-    static func advice(_ said: [Double], _ want: [Double], long: Double, isLight: Bool) -> [ToneAdvice] {
-        guard said.count == want.count, said.count > 2, let top = want.max(), let low = want.min() else { return [] }
+    static func advice(_ said: [Double], _ want: [Double], long: Double, as kind: Kind) -> [ToneAdvice] {
+        guard said.count == want.count, said.count > 2, let low = want.min() else { return [] }
         let n = said.count, off = zip(said, want).map { $0 - $1 }, start = (off[0] + off[1]) / 2, all = off.reduce(0, +) / Double(n)
         let move = said[n - 1] - said[0], should = want[n - 1] - want[0], deep = want.firstIndex(of: low)!, lowest = said[1...].min()!
         var out: [ToneAdvice] = []
-        if isLight {
+        switch kind {
+        case .light:
             if long > 0.1 { out.append(.tooLong) }
             if all > 2.5 { out.append(.tooHigh) } else if all < -2.5 { out.append(.tooLow) }
-        } else if low < -1.8, deep > 1, top - low > 1.5, want[0] < 1.5 {
+        case .dipping:
             // one that goes down and stays there, or comes back
+            if start > 4 { out.append(.startsHigh) }
             if lowest > low + 1.5 { out.append(.notLow) }
-            if start > 2.5 { out.append(.startsHigh) }
+            if start > 2.5, start <= 4 { out.append(.startsHigh) }
             if deep >= n - 2, said[n - 1] - lowest > 3 { out.append(.endsHigh) }
             if deep < n - 2, should > -1, said[n - 1] - lowest < (want[n - 1] - low) * 0.4 { out.append(.risesLittle) }
-        } else if should < -2 {
-            if move > 1 { out.append(.shouldFall) } else if move > should * 0.6 { out.append(.fallsLittle) }
+        case .falling:
+            if move > 1 { out.append(.shouldFall) } else if move > min(should, -2) * 0.6 { out.append(.fallsLittle) }
             if start < -2 { out.append(.startsLow) }
-        } else if want[n - 1] - low > 1.4 {
+        case .rising:
             let rise = said[n - 1] - said[..<(n - 1)].min()!
-            if move < -1.5, rise < 1 { out.append(.shouldRise) } else if rise < (want[n - 1] - low) * 0.6 { out.append(.risesLittle) }
+            if move < -1.5, rise < 1 { out.append(.shouldRise) } else if rise < max(1, want[n - 1] - low) * 0.6 { out.append(.risesLittle) }
             if start > 2 { out.append(.startsHigh) }
-        } else {
+        case .level:
             if move < -2.5 { out.append(.drops) } else if move > 2.5 { out.append(.rises) }
             if all < -2 { out.append(.tooLow) } else if all > 3 { out.append(.tooHigh) }
         }
