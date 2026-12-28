@@ -49,6 +49,16 @@ public struct WordsFile: LanguageLexicon {
         return a < b ? box.read { p in (a..<b).map { entry(p, $0) } } : []
     }
 
+    /// What form of its word this is: "I, present" for hablo, "plural" for casas. Empty: the word itself, or nobody says.
+    public func form(_ text: String) -> String {
+        let forms = box.part("keyForm"), at = box.part("formAt"), names = box.part("forms")
+        return box.read { b in
+            guard forms.bytes > 0, let i = keys.find(b, Self.bytes(text)), i * 2 < forms.bytes else { return "" }
+            let n = Int(b[forms.from + i * 2])
+            return n == 0 || n >= at.count ? "" : b.string(b.row(at, names, n - 1))
+        }
+    }
+
     // MARK: by what it means
 
     /// The entries a word of a meaning is in, in their order. An odd number: the word is all there is to one of its meanings.

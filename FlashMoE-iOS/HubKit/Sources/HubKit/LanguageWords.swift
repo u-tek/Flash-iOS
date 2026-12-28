@@ -122,6 +122,8 @@ public protocol LanguageLexicon: Sendable {
     /// A line without spaces cut into words, by a list that knows more about it than how common they are. `with`: words
     /// that count as well, folded. Nil: the usual way (LanguageText.pieces).
     func cut(_ line: [Character], with more: Set<String>) -> [LanguageCut]?
+    /// What form of its word this is, in English: "I, present" for hablo. Empty: the word itself, or nobody says.
+    func form(_ text: String) -> String
 }
 
 /// A word of a line.
@@ -135,6 +137,7 @@ public struct LanguageCut: Hashable, Sendable {
 public extension LanguageLexicon {
     func has(_ text: String) -> Bool { !entries(text).isEmpty }
     func cut(_ line: [Character], with more: Set<String>) -> [LanguageCut]? { nil }
+    func form(_ text: String) -> String { "" }
     func rank(_ text: String) -> Int? { entries(text).first?.rank }
     /// Goes through the common words one by one. A list with an index of its own does it better.
     func meaning(_ said: String, most: Int = 3) -> [LanguageWord] {
@@ -196,4 +199,5 @@ struct LanguageBoth: LanguageLexicon {
     var longest: Int { max(first.longest, second.longest) }
     func meaning(_ said: String, most: Int) -> [LanguageWord] { let a = first.meaning(said, most: most); return a.isEmpty ? second.all.isEmpty ? [] : second.meaning(said, most: most) : a }
     func cut(_ line: [Character], with more: Set<String>) -> [LanguageCut]? { first.cut(line, with: found.isEmpty ? more : more.union(found)) }
+    func form(_ text: String) -> String { first.form(text) }
 }

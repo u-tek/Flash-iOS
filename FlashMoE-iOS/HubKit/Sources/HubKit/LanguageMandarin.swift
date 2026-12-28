@@ -94,11 +94,20 @@ extension LanguagePacks {
       ],
       "data": [
         { "part": "words", "name": "CC-CEDICT", "link": "https://www.mdbg.net/chinese/dictionary?page=cc-cedict", "licence": "CC BY-SA 4.0",
-          "licenceLink": "https://creativecommons.org/licenses/by-sa/4.0/", "credit": "CC-CEDICT, published by MDBG" },
+          "licenceLink": "https://creativecommons.org/licenses/by-sa/4.0/", "credit": "CC-CEDICT, published by MDBG; FrequencyWords by Hermit Dave, from OpenSubtitles (CC BY-SA 4.0); jieba, Sun Junyi (MIT); Unihan, Unicode, Inc.",
+          "version": "2026-12-28",
+          "changed": "another file format; everyday words have new meanings; ordered by how common the words are",
+          "file": "https://github.com/u-tek/Flash-iOS/releases/download/language-zh/zh-words.bin", "bytes": 15284904, "sha256": "89fe9ded6919b1c698e98b25e0c0fab45fb0f33edf4707fb602874e7f394be1a" },
         { "part": "sentences", "name": "Tatoeba", "link": "https://tatoeba.org", "licence": "CC BY 2.0 FR",
-          "licenceLink": "https://creativecommons.org/licenses/by/2.0/fr/", "credit": "Tatoeba, each sentence with its author" },
+          "licenceLink": "https://creativecommons.org/licenses/by/2.0/fr/", "credit": "Tatoeba, each sentence with its author",
+          "version": "2026-12-28",
+          "changed": "only short sentences in simplified writing with an English translation",
+          "file": "https://github.com/u-tek/Flash-iOS/releases/download/language-zh/zh-sentences.bin", "bytes": 3631003, "sha256": "5827b879b2dd26a1e72ecc5915a9e275ab94e185208e1f2261f97f074688b068" },
         { "part": "parts", "name": "Make Me a Hanzi, dictionary.txt", "link": "https://github.com/skishore/makemeahanzi", "licence": "LGPL 3.0 or later",
-          "licenceLink": "https://www.gnu.org/licenses/lgpl-3.0.html", "credit": "Make Me a Hanzi, from Unihan and cjklib" },
+          "licenceLink": "https://www.gnu.org/licenses/lgpl-3.0.html", "credit": "Make Me a Hanzi, from Unihan and cjklib; jieba, Sun Junyi (MIT)",
+          "version": "2026-12-28",
+          "changed": "another file format; each part knows the characters it stands in",
+          "file": "https://github.com/u-tek/Flash-iOS/releases/download/language-zh/zh-parts.bin", "bytes": 1043674, "sha256": "208549b68166bac375fb3ac530e3a347a75b62020d33fb9dba4c5bf3371cb16b" },
         { "part": "strokes", "name": "Make Me a Hanzi, graphics.txt", "link": "https://github.com/skishore/makemeahanzi", "licence": "Arphic Public License",
           "licenceLink": "https://www.freedesktop.org/wiki/Arphic_Public_License/", "credit": "Make Me a Hanzi, from fonts by Arphic Technology" }
       ]

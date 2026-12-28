@@ -291,7 +291,7 @@ public enum LanguageAsking {
         var ask: [String] = []
         for t in a.troubles {
             switch t {
-            case .unknown(let w): ask.append("These words are not in the list: \(w.prefix(12).joined(separator: ", ")). Write the story again without them: say it with words from the list, or leave it out.")
+            case .unknown(let w): ask.append("These words are not in the list: \(named(Array(w.prefix(12)), s)). Write the story again without them: say it with words from the list, or leave it out.")
             case .missing(let w): ask.append("These new words are missing: \(w.joined(separator: ", ")). Use them.")
             case .tooLong: ask.append(r.kind == .story ? "It's too long." : "Say it in fewer sentences.")
             case .untrue(let w): ask.append("The dictionary says otherwise: \(w.joined(separator: "; ")). Write your answer again with that put right, and nothing about this message.")
