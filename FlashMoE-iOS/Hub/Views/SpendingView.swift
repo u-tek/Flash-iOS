@@ -141,7 +141,7 @@ struct SpendingView: View {
                         ForEach(models) { g in
                             Button { editing = g } label: {
                                 PageRow(title: g.title,
-                                        detail: "\(SpendLedger.tokens(g.input)) tokens in, \(SpendLedger.tokens(g.output)) out",
+                                        detail: "\(SpendLedger.tokens(g.input)) tokens in, \(g.reused > 0 ? SpendLedger.tokens(g.reused) + " reused, " : "")\(SpendLedger.tokens(g.output)) out",
                                         value: g.unpriced > 0 && g.usd == 0 ? "No price" : SpendLedger.money(g.usd))
                             }
                             .buttonStyle(.press)

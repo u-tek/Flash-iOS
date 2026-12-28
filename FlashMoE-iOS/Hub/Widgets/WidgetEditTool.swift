@@ -126,7 +126,7 @@ enum WidgetChat {
         request.nativeWebSearch = false
         guard let k = request.messages.lastIndex(where: { $0.role == .user }) else { return }
         let state = doc.items.isEmpty ? "The widget is new and empty." : "The widget now: \(WidgetEditor.describe(doc))."
-        request.messages[k].parts.append(.text("\n\n(\(state))"))
+        if onPhone { request.messages[k].parts.append(.text("\n\n(\(state))")) } else { request.messages.tell(Aside(.state, "(\(state))")) }
     }
 
     /// A model without tools wrote its change in the reply: makes it, and says so instead.

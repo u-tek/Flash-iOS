@@ -121,14 +121,16 @@ public final class ShieldVault: @unchecked Sendable {
     public func restoreJSON(_ json: String) -> String {
         guard !isEmpty else { return json }
         guard let v = JSONValue.parse(json) else { return restore(json) }
-        return Self.map(v) { restore($0) }.jsonString
+        let out = Self.map(v) { restore($0) }
+        return out == v ? json : out.jsonString
     }
 
     /// Shield every string inside a JSON document.
     public func shieldJSON(_ json: String) -> String {
         guard !isEmpty else { return json }      // keep the exact bytes (prompt caching)
         guard let v = JSONValue.parse(json) else { return shield(json, find: false) }
-        return Self.map(v) { shield($0, find: false) }.jsonString
+        let out = Self.map(v) { shield($0, find: false) }
+        return out == v ? json : out.jsonString   // the first name in a chat changes nothing in the calls without it
     }
 
     private static func map(_ v: JSONValue, _ f: (String) -> String) -> JSONValue {
@@ -303,7 +305,7 @@ public struct ShieldedChatProvider: ChatProvider {
 
     public static let note = """
     Privacy note: on the user's device, personal details in this conversation (names, contact details, \
-    numbers) were replaced with placeholders such as [NAME_1] or [EMAIL_1]. Use the placeholders exactly \
+    numbers) are replaced with placeholders such as [NAME_1] or [EMAIL_1]. Use the placeholders exactly \
     as written whenever you refer to those details, including inside tool calls; the device puts the real \
     values back before the user sees your reply or a tool runs. Don't ask the user what they stand for.
     """
@@ -333,9 +335,8 @@ public struct ShieldedChatProvider: ChatProvider {
             }
             return m
         }
-        if !vault.entities.isEmpty {
-            req.system = (req.system.map { $0 + "\n\n" } ?? "") + Self.note
-        }
+        // from the first message on: put in when the first name comes up, it would make everything before it new
+        req.system = (req.system.map { $0 + "\n\n" } ?? "") + Self.note
         return (req, vault, files)
     }
 
@@ -353,6 +354,11 @@ public struct ShieldedChatProvider: ChatProvider {
                         case .text(let t):
                             let out = restorer.feed(t)
                             if !out.isEmpty { continuation.yield(.text(out)) }
+                        case .reasoning, .reasoningSignature:
+                            // what was held back of the words stands before the thought
+                            let rest = restorer.flush()
+                            if !rest.isEmpty { continuation.yield(.text(rest)) }
+                            continuation.yield(ev)
                         case .startOver:
                             _ = restorer.flush()
                             continuation.yield(ev)

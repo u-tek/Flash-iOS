@@ -187,11 +187,15 @@ public enum Building {
         \(about(kind, short: false))
         \(design)
         """
-        if let p = project, !p.files.isEmpty {
-            s += "\nMade in this chat so far, in \(p.folder)/: " + p.files.map { "\($0.name) (\(size($0.bytes)))" }.joined(separator: ", ")
-                + ". When the user wants something changed, read what you need with read_file, then change only that and keep the rest as it is. When they only ask something, just answer."
-        }
+        if let p = project, let f = filesNow(p) { s += "\n" + f }
         return s
+    }
+
+    /// The files a site has, which is the only thing in it that changes.
+    static func filesNow(_ p: Project) -> String? {
+        guard !p.files.isEmpty else { return nil }
+        return "Made in this chat so far, in \(p.folder)/: " + p.files.map { "\($0.name) (\(size($0.bytes)))" }.joined(separator: ", ")
+            + ". When the user wants something changed, read what you need with read_file, then change only that and keep the rest as it is. When they only ask something, just answer."
     }
 
     /// For models that write the files into their reply, where the app takes them out.

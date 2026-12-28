@@ -17,11 +17,16 @@ public struct ResponsesWire: WireFormat {
         ]
         let system = ([req.system ?? ""] + req.messages.filter { $0.role == .system }.map(\.text)).filter { !$0.isEmpty }.joined(separator: "\n\n")
         if !system.isEmpty { body["instructions"] = .string(system) }
-        if !req.tools.isEmpty {
-            body["tools"] = .array(req.tools.map { t in
+        let closed = req.tools.isEmpty && !req.closedTools.isEmpty
+        let tools = Wire.ordered(closed ? req.closedTools : req.tools)
+        if !tools.isEmpty {
+            body["tools"] = .array(tools.map { t in
                 ["type": "function", "name": .string(t.name), "description": .string(t.description), "parameters": t.parameters, "strict": false]
             })
+            if closed { body["tool_choice"] = "none" }
         }
+        // finds again what it read for this chat's last message
+        if let key = req.reuse?.key { body["prompt_cache_key"] = .string(key) }
         if let r = req.reasoning {
             body["reasoning"] = ["effort": .string(r == .off ? "minimal" : r.rawValue), "summary": "auto"]
         }
@@ -109,7 +114,9 @@ public struct ResponsesWire: WireFormat {
                 if r?["incomplete_details"]?["reason"]?.stringValue == "max_output_tokens" { reason = .maxTokens }
                 var out: [ChatEvent] = []
                 if let u = r?["usage"], u != .null {
-                    out.append(.usage(Usage(inputTokens: u["input_tokens"]?.intValue ?? 0, outputTokens: u["output_tokens"]?.intValue ?? 0)))
+                    let from = u["input_tokens_details"]
+                    out.append(.usage(Usage(inputTokens: u["input_tokens"]?.intValue ?? 0, outputTokens: u["output_tokens"]?.intValue ?? 0,
+                                            cacheRead: from?["cached_tokens"]?.intValue, cacheWrite: from?["cache_write_tokens"]?.intValue)))
                 }
                 return out + finish()
             case "response.failed":

@@ -188,7 +188,7 @@ public enum SentWords {
     private static func content(_ v: JSONValue, _ kind: SentPart.Kind, _ files: [Int: String]) -> [SentPart] {
         switch v {
         case .null: return []
-        case .string(let s): return [SentPart(kind, named(s, files))]
+        case .string(let s): return apart(named(s, files), kind)
         case .array(let a): return a.flatMap { $0.stringValue.map { [SentPart(kind, $0)] } ?? block($0, kind, files) }
         case .object(let o): return (o["parts"] ?? o["content"]).map { content($0, kind, files) } ?? block(v, kind, files)
         default: return [SentPart(kind, compact(v, files))]
@@ -201,7 +201,7 @@ public enum SentWords {
         // words
         if let t = o["text"]?.stringValue, ["", "text", "input_text", "output_text", "summary_text"].contains(type) {
             let seal = o["thoughtSignature"]?.stringValue.map { [SentPart(.thinking, "[\(size($0.utf8.count))]")] } ?? []
-            return [SentPart(o["thought"]?.boolValue == true ? .thinking : kind, t)] + seal
+            return apart(t, o["thought"]?.boolValue == true ? .thinking : kind) + seal
         }
         // a thought, and the seal that comes with it
         if type.contains("thinking") || type == "reasoning" {
@@ -227,6 +227,12 @@ public enum SentWords {
             }
         }
         return [SentPart(kind, compact(b, files))]
+    }
+
+    /// What the app told along with a question (Asides) isn't something the user said.
+    private static func apart(_ s: String, _ kind: SentPart.Kind) -> [SentPart] {
+        guard kind == .you, s.hasPrefix("<app>\n"), let end = s.range(of: "\n</app>") else { return [SentPart(kind, s)] }
+        return [SentPart(.instructions, String(s[..<end.lowerBound].dropFirst(6))), SentPart(.you, String(s[end.upperBound...]))]
     }
 
     private static func call(_ name: JSONValue?, _ arguments: JSONValue?, _ files: [Int: String]) -> String {

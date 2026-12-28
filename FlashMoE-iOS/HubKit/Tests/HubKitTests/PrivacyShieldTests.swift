@@ -128,7 +128,7 @@ final class PrivacyShieldTests: XCTestCase {
         let req = ChatRequest(model: "m", system: "Be brief.", messages: [.user("What is 2+2?")])
         let (sent, vault, _) = p.shield(req)
         XCTAssertTrue(vault.entities.isEmpty)
-        XCTAssertEqual(sent.system, "Be brief.")
+        XCTAssertEqual(sent.system, "Be brief.\n\n" + ShieldedChatProvider.note)   // the same before and after the first name comes up
         XCTAssertEqual(sent.messages[0].text, "What is 2+2?")
     }
 }
