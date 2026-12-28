@@ -162,6 +162,7 @@ final class ChatRunner {
                 try Task.checkCancellation()
                 let a = AttachmentStore.save(data, mimeType: mime, displayName: "Generated image")
                 self.store.update(convId) { $0.messages.append(Message(role: .assistant, parts: a.map { [.generatedImage($0)] } ?? [], modelLabel: "Image")) }
+                RoutineWatch.shared.picture(a, of: p, in: convId)
                 well = true
             } catch is CancellationError {
             } catch {
@@ -473,6 +474,7 @@ final class ChatRunner {
         let builds = conv.widgetId == nil && conv.profileId == nil && conv.companionId == nil && tools.isEnabled(SiteDesk.toolName) && Seal.may(conv, use: SiteDesk.toolName)
         if !builds { agentTools.removeAll { $0.spec.name == SiteDesk.toolName } }
         if !MemoryStore.enabled { agentTools.removeAll { ["remember", "forget"].contains($0.spec.name) } }
+        if PhoneLock.isShut(conv.id) { agentTools.removeAll { SiriWords.isKept($0.spec.name) } }
         agentTools = SkillStore.shared.fitting(agentTools, for: conv, messages, model: ref, small: small)
         var system = systemPrompt(conv, for: ref, withTime: !small, smallContext: small, spoken: spoken, tools: agentTools.map(\.spec.name))
         let asked = messages.last { $0.role == .user }?.text ?? ""

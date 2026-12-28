@@ -21,14 +21,13 @@ from. Everything was written and shipped from Linux, **without a Mac or Xcode**.
 
 | | |
 |---|---|
-| Newest build on TestFlight | **1075** (commit `4e6fa1a`), from [u-tek/Flash-iOS](https://github.com/u-tek/Flash-iOS) |
-| Newest code | **`main` here**: all of 1075, plus the work below that has never shipped |
-| Does `main` compile? | `1d46bd4` passed the compile check and is the code of build 1076, whose release was still running when this was written. **What came after it hasn't been compiled yet** |
-| Logic tests | 622 pass on Linux, 2 are skipped |
+| Newest build on TestFlight | **1076** (commit `1d46bd4`), out since 28 December, from [u-tek/Flash-iOS](https://github.com/u-tek/Flash-iOS) |
+| Newest code | **`main` here**; finished features are gathered on a branch until they compile, then go to `main` |
+| Does `main` compile? | `1d46bd4` did, it's the code of build 1076. **What came after it hasn't been compiled yet** |
+| Logic tests | 661 pass on Linux, 2 are skipped |
 | PC app | 1.8, on Flash-iOS's [pc-app release](https://github.com/u-tek/Flash-iOS/releases/tag/pc-app) |
 
-Two sessions worked side by side and `main` joins them. **In `main`, but in no build yet and never
-tried on a phone:**
+**In build 1076, and nobody has reported back on it:**
 
 - **Profiles** (`Hub/Profiles`, `HubKit/AppProfile.swift`): ask for a change in plain words and the app changes:
   colours, type, shapes, background, Home, places, buttons, rules, whole new pages and tools
@@ -38,10 +37,14 @@ tried on a phone:**
 - **Answers you can touch** (`HubKit/TouchCard.swift`): sliders, results, charts, timers and lists inside a reply.
   Also side questions, split chats, a verdict after Compare, and **Auto**, which picks the smallest model that will do
 - **Prompt builder** in Create (`PromptBuilderView.swift`)
+
+**Finished, but in no build yet and never tried on a phone:**
+
 - **Everything that left the phone** (`HubKit/SentLog.swift`): the outbox shows it word for word, and a chat can be **sealed**, so nothing of it leaves except to the owner's PC
 - **Memories say which chat they're from**, a reply says which it used, and **skills** are taught once (`HubKit/MemoryUse.swift`, `Skills.swift`)
 - **Recordings know who says what**, and two voices talk a report or file through (`HubKit/WhoSays.swift`, `TwoVoices.swift`)
 - **Journal:** a month on one page, and asking an earlier you (`HubKit/JournalMonth.swift`, `JournalEarlier.swift`)
+- **Routines that start when something happens**, more for Siri and Shortcuts, and Speak for the Action button (`Hub/Routines/RoutineWatch.swift`, `Hub/Intents`)
 - **Music engine** (`ComfyEngine/…/Music`): ACE Music V1 Flash. The download, the maker and the shelf songs are kept on are
   written (`Hub/Music`), but **no page or tool uses them yet**, they've never been compiled, and the engine's **sound model doesn't match the original yet** (see [What's open](#whats-open))
 
@@ -96,7 +99,7 @@ REPO=u-tek/flash-ios tools/check/watch_run.sh <run id> release "error: |ARCHIVE 
    `ASC_ISSUER_ID`, `ASC_KEY_P8`, `APPLE_TEAM_ID`. `DEVICE_UDID` is only for ad hoc builds, `HF_TOKEN` only for
    converting models. How they're made: [docs/IPHONE_DUO.md](docs/IPHONE_DUO.md).
 2. **The build number.** It's the run's number + 1000, and runs start again at 1 here, so the first build would be
-   1001. TestFlight wants one above 1075: in `.github/workflows/ios-release.yml`, raise the `1000` in
+   1001. TestFlight wants one above 1076: in `.github/workflows/ios-release.yml`, raise the `1000` in
    `build="$((GITHUB_RUN_NUMBER + 1000))…"` to `2000`.
 3. **The branch.** Run it with `--ref main`; the automatic release on a push listens to `claude/iphone-duo` only.
 
@@ -145,7 +148,7 @@ A compile on GitHub costs 10 minutes and a place in the queue, so find what you 
 
 | | What it does | Takes |
 |---|---|---|
-| `hubkit_linux.sh [--filter Companion]` | HubKit's tests, all but those that need Apple's networking. 622 pass, 2 are skipped | 1 min, then 15 s |
+| `hubkit_linux.sh [--filter Companion]` | HubKit's tests, all but those that need Apple's networking. 661 pass, 2 are skipped | 1 min, then 15 s |
 | `hubkit_types.sh` | type-checks all of HubKit. One line is always there: `URLSession` has no member `bytes` | 30 s |
 | `all.sh [last good commit]` | eleven checks that read the app's code as text | 5 s |
 | `watch_run.sh <run> <job> <pattern>` | follows a run on GitHub | |
@@ -223,6 +226,8 @@ New files under the app's folders are picked up by themselves; a new top-level f
   `AskStage`, and `AppPage.hasAskBox` says which have it.
 - **Settings:** every setting is one line in `HubKit/SettingsIndex.swift`, which also feeds the search; rows are drawn from
   `SettingsPieces.swift`; what only the app knows is in `SettingsDesk.swift`.
+- **Routines** start at a time or when something happens. What the app sees itself goes through `RoutineWatch.shared.ready(…)`, `.file` or `.pc`; `RoutineLog` decides which routine that
+  starts and holds back (never twice for the same thing, pauses, slower after failures). What only Shortcuts is told goes through `RunRoutineIntent`.
 - **Kept on the phone:** chats, attachments, companions and the journal are JSON files in Application Support/Hub (`HubPaths`), out of
   backups. Models, LoRAs and the workspace are in Documents, visible in Files. Keys are in the Keychain.
 - **Only one big model is in memory at a time.** `MemoryRoom` (`Fixes.swift`) and `HubKit/ModelFit.swift` decide what fits; pictures
@@ -292,7 +297,7 @@ in HubKit under a similar name.
 | Browser the agent can drive | `Hub/Browser` |
 | Offline Wikipedia and survival kit | `Hub/Offline`, `ZimKit` |
 | Your computers: SSH, coding agents, console | `Hub/Tools/SSH.swift`, `PCAgents.swift`, `ConsolePage.swift` |
-| Routines, notifications you can answer | `Hub/Routines`, `Hub/Store/NoticeDesk.swift` |
+| Routines, notifications you can answer | `Hub/Routines` (`RoutineWatch.swift` starts them when something happens), `HubKit/RoutineText.swift`, `RoutineStart.swift`, `RoutineLog.swift`, `Hub/Store/NoticeDesk.swift` |
 | Models page, speeds, PC against phone | `ModelsPage.swift`, `ModelRows.swift`, `Hub/Store/ModelShelf.swift` |
 | Compare | `CompareView.swift`, `HubKit/Comparing.swift`, `VerdictCard.swift` |
 | Memory of what you've told it, which chat it's from, which a reply used | `Hub/Store/MemoryStore.swift`, `MemoryRows.swift`, `HubKit/Memories.swift`, `MemoryUse.swift` |
@@ -301,7 +306,7 @@ in HubKit under a similar name.
 | Outbox, sealed chats | `OutboxView.swift`, `Hub/Store/Seal.swift`, `HubKit/Sealing.swift` (what a sealed chat may do), `Leaving.swift` (the way out for requests), `SentLog.swift`, `SentWords.swift` |
 | Adding anything (key, server, PC, old chats) | `Hub/Add` |
 | Thermometer on the Duo's edge | `Hub/Design/HeatGauge.swift` |
-| Shortcuts, Siri, Focus | `Hub/Intents` |
+| Shortcuts, Siri, Focus, the Action button | `Hub/Intents` (`HubShortcuts` has the ten iOS allows), `Shared/WidgetIntents.swift` (`TalkIntent`, the Speak control), `Hub/Itself/PhoneLock.swift`, `HubKit/SiriWords.swift` |
 
 **The tools models have** are registered in `Hub/Tools/BuiltinTools.swift`: web search and pages, the workspace's files, JavaScript and Python,
 GitHub, SSH, skills you taught (`skill_save`, `skill_read`; `SkillStore.fitting` decides which go with a chat), calendar and reminders, alarms and timers, weather, places, contacts, messages and mail (only you can send), scanning,
@@ -354,6 +359,9 @@ Don't loosen these without the owner asking for exactly that, and some not even 
 - **Pages that stay here** (`AppPage.staysHere`, in `TouchSay.swift`): the journal, companions, Settings, About you, sealed chats, chats a model on the phone or the PC
   answered, and talks two voices had about something private. What stands beside the page counts too.
   Whatever takes something from the screen or from an answer and asks a model asks there first. `resolvedDefault()` is a cloud model as soon as there's an account.
+- **Somebody else's words never act.** A routine started by a message, a mail, a file, an event's title or what a report found always asks first, whatever its switch says, and nothing is
+  learned about the user from it (`RoutineLog.isRun`). A cloud model is only told that a picture, a song or a private report is ready.
+- **A locked phone:** the journal can only be added to, "Remember" asks to unlock, and a question through Siri gets no memories, files, photos, contacts or computers (`PhoneLock`, `SiriWords.isKept`).
 - **What leaves is written down.** A request with something of the user's in it goes out through `URLRequest.leaving(...)` or is noted with `SentLog.shared.leaves(...)`. Only
   the outbox's own page reads it: no model, no tool, not Diagnostics. Keys are struck out before anything is written.
 - **Sealed chats:** where one may go is decided by `Sealing.may` and nowhere else. Work done for a chat runs in `Seal.work(chat)`; a row or picture that shows a sealed chat's
@@ -381,6 +389,7 @@ Don't loosen these without the owner asking for exactly that, and some not even 
 - **Ship first.** A compile check and the quick checks above are all that hold a build back. No Mac tests, no screenshots of the app.
 - **Work on your own.** Ask only for what nobody else can do, and before anything costs money. Free so far.
 - Small fixes, features and tools: just build them. A visible change to the design: a sketch first, then the code once it's approved.
+- **Sketches show the iPhone Duo**, the owner's phone: folded (466 x 678 points) and unfolded (951 x 669), not another iPhone.
 - Short, plain answers: what's in the build, what isn't tested, what to try. Say so when something didn't work.
 - Things should happen by themselves: the app picks the mode, the tools and the model rather than asking.
 - Nobody working on this can see the phone. The log and the diagnostics report are how you find out, so log what would explain a problem.
@@ -417,7 +426,7 @@ And these compile, but don't do what they look like:
 1. **Hear how 1076 does.** Never been on a phone before it: profiles, accounts (signing in to ChatGPT is the least certain: the page has to come back to an address on the
    phone itself), holding two fingers and whether it gets in the way of pinching, touch cards, split chats, Auto, the prompt builder. If the app doesn't last
    six seconds with a profile on, it starts without it the next time (`ProfileShelf.swift`).
-2. **Waiting to hear back on 1075:** does the folded chat still overlap, and does Qwen4 35B Fast still go in circles? The guard was never
+2. **Waiting to hear back on what 1075 fixed:** does the folded chat still overlap, and does Qwen4 35B Fast still go in circles? The guard was never
    run with the real Fast model. Ask for the log: `forge:` lines for Fast, the `screen:` line if text still stutters.
 3. **"All models" at first launch crashed.** The likeliest cause was fixed in 1059; it's not proven.
 
@@ -438,6 +447,8 @@ dictation; the journal's Duo layout; everything listed above as never tried, amo
   other way, and Game Mode's extra room would pay for it.
 - **Muse Glimmer 1.5** (the 3-bit `oQ3h` format) needs an engine that reads that format; nothing in the app does.
 - **My month** can't be shared as a picture or PDF, and its songs open nothing until there's a songs page (`JournalMade.of` in `JournalMonthView.swift`).
+- **Speak on a phone that stays locked** needs `AudioRecordingIntent` with a Live Activity; for now iOS unlocks the phone first.
+- **The PC app** needs a new release for routines that start when the PC comes on (`/pc/hello` says `since`, `pc/since.go`). Until then the phone goes by whether the PC answered before.
 - **The outbox** doesn't see what web pages load by themselves, or what a widget fetches. Widgets and notifications show a sealed chat's title like any other's.
 - A companion's face stays alike only roughly.
 - Widget pictures on the Duo's cover; dragging files onto the ask box.
@@ -450,7 +461,7 @@ look before deleting any, `wip/qwen-image` isn't merged.
 
 | | |
 |---|---|
-| [docs/BUILD_NOTES.md](docs/BUILD_NOTES.md) | What every build brought, 1029 to 1075 |
+| [docs/BUILD_NOTES.md](docs/BUILD_NOTES.md) | What every build brought, 1029 to 1076 |
 | [docs/IPHONE_DUO.md](docs/IPHONE_DUO.md) | One-time Apple and GitHub setup. Its section on using the app is from the first builds |
 | [docs/design/round12](docs/design/round12) | The last design round: a playable sketch, its plan, where every setting went |
 | [tools/qwen4/README.md](tools/qwen4/README.md) | How Qwen4 was converted and checked |

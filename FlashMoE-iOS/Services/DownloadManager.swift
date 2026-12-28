@@ -483,6 +483,10 @@ final class DownloadManager: NSObject, @unchecked Sendable {
                 activeDownload = state
                 persistState()
             }
+            if state.status == .complete {
+                let id = entry.id, name = entry.displayName, day = Date().formatted(.iso8601.year().month().day())
+                Task { @MainActor in RoutineWatch.shared.ready(.download, id: "\(id) \(day)", "The model “\(name)” is downloaded.") }
+            }
             return
         }
 
