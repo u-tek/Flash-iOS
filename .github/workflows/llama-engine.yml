@@ -30,11 +30,16 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/llama/ggml/src/ggml-metal"
-          xcrun -sdk iphoneos metal -v 2>&1 | head -2
-          for std in metal3.2 metal4.0; do
-            xcrun -sdk iphoneos metal -std=$std -mios-version-min=26.0 -O2 -fno-fast-math -I. -I.. -c ggml-metal.metal -o /tmp/$std.air 2> /tmp/$std.txt || { grep -E "error" -A4 /tmp/$std.txt | head -60; exit 1; }
-            echo "GPUOK $std $(stat -f %z /tmp/$std.air) bytes, $(grep -c warning /tmp/$std.txt || true) warnings"
-          done
+          check() {
+            xcrun -sdk iphoneos metal -std=$2 -mtargetos=ios26.0 -DGGML_METAL_HAS_BF16 $3 -I. -I.. -Ikernels -c "$1" -o "/tmp/$(basename "$1").$2.air" 2> "/tmp/$(basename "$1").$2.txt" \
+              || { echo "GPUBAD $1 $2"; grep "error" -A4 "/tmp/$(basename "$1").$2.txt" | head -40; return 1; }
+          }
+          export -f check
+          { for f in $(sed -n 's/^ *\(kernels\/[a-z0-9_]*\.metal\)$/\1/p' CMakeLists.txt); do
+              echo "$f metal3.2 -DAPP=1"; done
+            for f in kernels/mul_mm_tensor.metal kernels/fa_tensor.metal; do echo "$f metal4.0 -DGGML_METAL_HAS_TENSOR=1"; done; } > /tmp/list.txt
+          xargs -P 4 -L 1 bash -c 'check "$@"' _ < /tmp/list.txt
+          echo "GPUOK $(wc -l < /tmp/list.txt | tr -d ' ') pieces"
       - name: Build
         if: inputs.build
         run: |
