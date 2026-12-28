@@ -134,6 +134,10 @@ what the engines did, never what was written. For a crash report: `tools/ci/cras
 for its addresses: `FlashMoE-dSYMs.zip` from that build's release, then
 `llvm-symbolizer --obj=<the dSYM's binary> --demangle --inlines 0x1000<offset>`.
 
+**`libBNNS` or `MPSGraph` in the report, while a voice speaks:** that's Kokoro. FluidAudio warns that no way of running it on iOS 26.4 and later is known to be safe in long
+sessions ([#889](https://github.com/FluidInference/FluidAudio/issues/889)); 0.18.7, which the app uses, has the fix for the likely cause. Phonon is the app's own choice, Kokoro only runs when
+it's picked, or for a companion's voice note while Phonon isn't ready.
+
 ## Checking without a Mac
 
 A compile on GitHub costs 10 minutes and a place in the queue, so find what you can first. All of these are in
