@@ -356,6 +356,7 @@ final class VoiceSample {
         do { for try await s in NaturalVoice.samples(words, voice) { samples += s } }
         catch { DiagnosticsCenter.shared.log("voice sample: \(error.localizedDescription)"); return }
         guard let wav = SendVoiceNote.wav(samples) else { return }
+        SongPlayer.makeWay()
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
         try? AVAudioSession.sharedInstance().setActive(true)
         player = try? AVAudioPlayer(data: wav)

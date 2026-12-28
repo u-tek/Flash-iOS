@@ -215,6 +215,8 @@ struct MessageView: View {
                 ProfileEditView(result: r, isLatest: hasNewestProfile)
             } else if call.name == WidgetEditTool.name, let r = toolResults[call.id], r.content.hasPrefix(WidgetEditTool.changed) {
                 WidgetEditView(result: r)
+            } else if call.name == MakeSongTool.name, let song = MakeSongTool.song(call, toolResults[call.id]) {
+                SongCard(id: song)
             } else {
                 ToolCallView(call: call, result: toolResults[call.id])
             }

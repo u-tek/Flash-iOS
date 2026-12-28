@@ -142,6 +142,7 @@ enum UIDemo {
         case "library": showChats(router)
         case "files": router.open(.files)
         case "create", "create-wide", "options", "imagemodels", "loras", "viewer", "describe", "described": router.open(.create)
+        case "songs", "songs-making", "songs-lyrics", "songs-length", "songs-model", "song-chat": songScene(scene, store, router)
         case "edit", "edit-paint", "edit-frame", "edit-compare", "edit-making", "edit-cutout":
             let said = ["Original", "Make it evening", "Removed", "Extended"]
             let made = [2, 0, 3, 0].enumerated().compactMap { i, n -> PictureVersion? in
