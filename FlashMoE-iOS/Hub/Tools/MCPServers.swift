@@ -96,6 +96,7 @@ final class MCPStore {
         if let t = token(id), !t.isEmpty {
             headers[s.authHeader] = s.authHeader.lowercased() == "authorization" && !t.lowercased().hasPrefix("bearer ") ? "Bearer \(t)" : t
         }
+        SentLog.shared.call(url.host() ?? "", s.name)
         let client = MCPClient(url: url, headers: headers)
         status[id] = "Connecting…"
         do {

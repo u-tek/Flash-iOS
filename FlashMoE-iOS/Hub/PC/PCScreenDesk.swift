@@ -196,7 +196,14 @@ final class PCScreenDesk {
     private func ask(_ q: PCScreen.Asked, in id: String) async throws -> PCScreen.Answered {
         let r = try await link.call("POST", "pc/screen/\(id)/do", try JSONEncoder().encode(q), within: 60)
         switch r.code {
-        case 200: return try JSONDecoder().decode(PCScreen.Answered.self, from: r.data)
+        case 200:
+            let a = try JSONDecoder().decode(PCScreen.Answered.self, from: r.data)
+            // what's typed there is all of the user's that goes along; for a password only that it did
+            if q.act.do == .type, q.ticket == nil, let pc = link.pc {
+                let words = a.spot.known && !a.spot.password ? q.act.text : "•••"
+                try SentLog.shared.leaves(.computer, to: pc.base.host() ?? "", name: pc.name) { [SentPart(.you, words)] }
+            }
+            return a
         case 400: throw Refused(why: Self.words(r.data))
         case 409: throw ProviderError(PCScreen.ended("steps"))
         case 410:

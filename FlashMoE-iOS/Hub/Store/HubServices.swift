@@ -22,6 +22,7 @@ final class HubServices {
     let router = AppRouter()
 
     private init() {
+        if !UIDemo.isOn { SentLog.shared.open(HubPaths.dir("sent")) }
         engine = FlashMoEEngine()
         store = ConversationStore()
         providers = ProviderStore()
@@ -70,6 +71,7 @@ final class AppRouter {
                 if path.count > oldValue.count || path.first != oldValue.first, let p = path.last {
                     if let own = p.place { AppDesk.shared.noticed(.open(own)) } else if case .made(let id) = p { AppDesk.shared.noticed(.page(id)) }
                 }
+                SentLog.shared.show(AppPage.called(path.last))
                 DiagnosticsCenter.shared.log("page: \(path.last.map { String("\($0)".prefix { $0 != "(" }) } ?? "home")")
             }
             // drop answer threads nobody can go back to
@@ -171,6 +173,9 @@ enum AppPage: Hashable {
     case settings
     /// a page of Settings
     case setting(SettingEntry.Page)
+    /// everything that left the phone, and one of them word for word
+    case outbox
+    case sent(SentEntry)
     case comfy
     /// what the phone does overnight
     case tonight

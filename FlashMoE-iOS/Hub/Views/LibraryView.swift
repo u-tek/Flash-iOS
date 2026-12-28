@@ -82,7 +82,7 @@ struct LibraryView: View {
                             Button { importing = true } label: { FileTile(symbol: "plus", title: "Add files") }.buttonStyle(.press)
                         }
                         ForEach(shown) { t in
-                            tile(t).transition(.scale(scale: 0.86).combined(with: .opacity))
+                            tile(t).background { if isSealed(t) { SealedMark() } }.transition(.scale(scale: 0.86).combined(with: .opacity))
                         }
                     }
                     .padding(.horizontal, Theme.Space.page)
@@ -133,6 +133,15 @@ struct LibraryView: View {
 
     // MARK: a tile, and what a tap and a hold on it do
 
+    /// It was made in a sealed chat.
+    private func isSealed(_ t: FileThing) -> Bool {
+        switch t.what {
+        case .picture(_, let chat), .page(_, _, let chat): store.conversation(chat)?.sealed == true
+        case .site(let s): store.conversation(s.chat)?.sealed == true
+        default: false
+        }
+    }
+
     @ViewBuilder private func tile(_ t: FileThing) -> some View {
         switch t.what {
         case .picture(let a, let chat):
@@ -147,7 +156,7 @@ struct LibraryView: View {
                 Button("Delete", systemImage: "trash", role: .destructive) { deletingPicture = a }
             }
         case .page(let language, let code, let chat):
-            Button { preview = ArtifactContent(title: t.title, language: language, code: code) } label: { FileTile(thing: t) }
+            Button { preview = ArtifactContent(title: t.title, language: language, code: code, chat: chat) } label: { FileTile(thing: t) }
                 .buttonStyle(.press)
                 .contextMenu { Button("Open chat", systemImage: "bubble.left") { onOpenChat(chat) } }
         case .site(let s):

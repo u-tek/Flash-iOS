@@ -209,7 +209,8 @@ final class PCHelp {
     /// True once the PC has it. When it doesn't wait any more, that's said, and the card goes.
     @discardableResult
     private func send(_ given: PCAsk.Answer, for a: PCAsk) async throws -> Bool {
-        let r = try await PCLink.shared.call("POST", "pc/asks/\(a.id)", try JSONEncoder().encode(given), within: 40)
+        let r = try await PCLink.shared.call("POST", "pc/asks/\(a.id)", try JSONEncoder().encode(given), within: 40,
+                                             noted: given.yes ? .computer : nil, name: a.from, files: given.picture.map { [$0.count: "Photo.jpg"] } ?? [:])
         switch r.code {
         case 200:
             drop(a.id)
