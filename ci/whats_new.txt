@@ -12,7 +12,7 @@ New
 • Pages in a profile can show your calendar, reminders, mood and songs. Each one asks first
 • Long chats with cloud models cost less, and the newest Claude models work
 
-With the new PC app, which comes separately
+With PC app 1.9 (download it again on the PC)
 • Say "I wish the app could ...": Claude Code on your PC makes the change, you look at it, and your yes builds it
 • Claude Code can ask your phone for a photo, a calendar entry, a contact or an answer
 • See and steer your PC's screen

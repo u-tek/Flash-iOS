@@ -25,7 +25,7 @@ from. Everything was written and shipped from Linux, **without a Mac or Xcode**.
 | Newest code | **`main` here**; finished features are gathered on a branch until they compile, then go to `main` |
 | Does `main` compile? | Yes: `fd407cb`, the code of build 1078, with Xcode 27 |
 | Logic tests | 1,083 pass on Linux, 2 are skipped |
-| PC app | 1.8, on Flash-iOS's [pc-app release](https://github.com/u-tek/Flash-iOS/releases/tag/pc-app) |
+| PC app | 1.9, on Flash-iOS's [pc-app release](https://github.com/u-tek/Flash-iOS/releases/tag/pc-app) |
 
 **In build 1076, 1077 or 1078, and nobody has reported back on it:**
 
@@ -56,13 +56,13 @@ from. Everything was written and shipped from Linux, **without a Mac or Xcode**.
 - **Quiz me**, with missed ones coming back, and **your exam** for new models, judged blind (`Hub/Learn`, `HubKit/Quiz.swift`, `Exam.swift`)
 - **Loose ends:** what you said you'd do in chats, recordings and the journal, with your own sentence; one message a day at most, off until switched on (`Hub/Store/LooseEndDesk.swift`, `HubKit/LooseEnds.swift`)
 - **Pages made in a profile** may see the owner's things, each page and kind asked for (`HubKit/PageData.swift`, `Hub/Profiles/ProfileData.swift`), and have no internet (`HubKit/PageWall.swift`, `Hub/Profiles/ProfileWall.swift`)
-- **The phone helps the PC, and the PC's screen on the phone** (`Hub/PC/PCHelp.swift`, `PCScreenDesk.swift`, `PCScreenPage.swift`, `HubKit/PCAsk.swift`, `PCScreen.swift`, `PCRisk.swift`): needs a new PC app; never tried on real Windows
+- **The phone helps the PC, and the PC's screen on the phone** (`Hub/PC/PCHelp.swift`, `PCScreenDesk.swift`, `PCScreenPage.swift`, `HubKit/PCAsk.swift`, `PCScreen.swift`, `PCRisk.swift`): needs PC app 1.9; the screen was never tried on real Windows
 - **Mood sliders** for GGUF models: Blunt to Kind, Calm to Lively, Serious to Playful, each with a stop measured for the model (`Hub/Mood`, `HubKit/MoodMeasure.swift`)
 - **Long cloud chats cost less:** what changes (time, memories, skills, a site's files) goes with the message it belongs to and stays there, so a service can reuse what it
   has read. And the newest Claude models (`Hub/Store/CloudTalk.swift`, `HubKit/Asides.swift`, `ClaudeModels.swift`, `Seals.swift`). Never tried with a real key
 - **What made it say that**, which writes a reply again without each source, and a **second opinion** from the offline books (`Hub/Store/SourceTrials.swift`, `BookOpinion.swift`)
 - **A wish becomes a build:** Claude Code on the PC makes the change, the phone shows every line, a yes builds it; and **videos** made on the PC (`Hub/PC/ChangeDesk.swift`,
-  `ChangesPage.swift`, `VideosPage.swift`). Needs a new PC app; never tried with a real Claude Code or ComfyUI
+  `ChangesPage.swift`, `VideosPage.swift`). Needs PC app 1.9; never tried with a real Claude Code or ComfyUI
 - **A voice that talks rather than reads:** ZONOS3-Mini, to pick in Settings → Voice and for companions (`Hub/Tools/LivelyVoice.swift`, `VoiceEngine`). It's set for every
   sentence from what both sides say (`HubKit/SpeakingManner.swift`), and replies are written for it (`Prompts.livelyVoice`). Phonon stays the app's own choice
 
@@ -525,8 +525,8 @@ dictation; the journal's Duo layout; everything listed above as never tried, amo
 - **The search** only updates while the app is open and left alone for 20 seconds; until it has caught up, files are found by name only. How near counts as "about the same" was tuned on made-up numbers.
 - **A quiz** that's still being written is lost when iOS closes the app; an exam can't be started from a chat.
 - **Speak on a phone that stays locked** needs `AudioRecordingIntent` with a Live Activity; for now iOS unlocks the phone first.
-- **The PC app** needs a new release for routines that start when the PC comes on (`/pc/hello` says `since`, `pc/since.go`). Until then the phone goes by whether the PC answered before.
-  Also for its screen, for Claude Code asking the phone, for videos and for changes to the app.
+- **The PC app** doesn't update itself: a new version is downloaded by hand. GitHub's Windows machine only proves that it starts, fetches a model and answers; its screen, Claude Code
+  asking the phone, videos and changes to the app were never tried on the owner's PC. With 1.8 the phone goes by whether the PC answered before, for routines that start with it.
 - **Prompt caching** and the newest Claude models were never tried with a real key. Gemini 4 charges 1.25x for kept input from 12 January 2027 and doesn't report how much, so Spending
   may show a little too little.
 - **Python's page** is served by the app since the packages came. That was tried in Chromium, never in WebKit; if it doesn't start, the log says `python: didn't start from the phone` and the page from the web takes over, without packages.
