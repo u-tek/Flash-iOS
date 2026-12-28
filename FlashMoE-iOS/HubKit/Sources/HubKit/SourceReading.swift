@@ -156,8 +156,13 @@ public enum SourceReading {
     /// fair share for each page first. `picked`: a page's sentences (by index) a lighter
     /// model chose, which go first; none means it found nothing there.
     public static func block(_ pages: [SourcePage], question: String, tokens: Int, picked: [Int: [Int]] = [:]) -> String {
-        let whole = pages.map { header($0) + ($0.text ?? $0.snippet) }.joined(separator: "\n\n")
-        if TokenCount.estimate(whole) <= tokens { return whole }
+        pieces(pages, question: question, tokens: tokens, picked: picked).map(\.text).joined(separator: "\n\n")
+    }
+
+    /// The same, source by source: the number it's cited as and what the model is shown of it.
+    public static func pieces(_ pages: [SourcePage], question: String, tokens: Int, picked: [Int: [Int]] = [:]) -> [(id: Int, text: String)] {
+        let all = pages.map { (id: $0.id, text: header($0) + ($0.text ?? $0.snippet)) }
+        if TokenCount.estimate(all.map(\.text).joined(separator: "\n\n")) <= tokens { return all }
 
         // as many pages as get something said about them
         var left = tokens
@@ -221,7 +226,7 @@ public enum SourceReading {
             let cost = run.reduce(0) { $0 + (chosen[r.k].contains($1) ? 0 : texts[r.k].costs[$1]) }
             if cost <= left { chosen[r.k].formUnion(run); left -= cost }
         }
-        return kept.indices.map { header(kept[$0]) + (cut[$0] ?? texts[$0].text(of: chosen[$0])) }.joined(separator: "\n\n")
+        return kept.indices.map { (id: kept[$0].id, text: header(kept[$0]) + (cut[$0] ?? texts[$0].text(of: chosen[$0]))) }
     }
 
     static func header(_ p: SourcePage) -> String {
