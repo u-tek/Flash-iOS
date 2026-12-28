@@ -110,6 +110,12 @@ final class PCChangeTests: XCTestCase {
         XCTAssertEqual(all[1].lines.map(\.text), ["a", "b"])
         XCTAssertTrue(all[2].isGone)
         XCTAssertTrue(all[3].isBinary)
+        // a file with Windows' line ends doesn't swallow the ones after it, and an accent on its own is a line like others
+        let two = DiffFile.read("diff --git a/w b/w\n--- a/w\n+++ b/w\n@@ -1,2 +1,3 @@\n one\r\n-two\r\n+Two\r\n+\u{301}\r\ndiff --git a/n b/n\n+++ b/n\n@@ -0,0 +1 @@\n+after\n")
+        XCTAssertEqual(two.map(\.path), ["w", "n"])
+        XCTAssertEqual(two[0].lines.map(\.text), ["one", "two", "Two", "\u{301}"])
+        XCTAssertEqual(two[0].lines.map(\.kind), [.same, .gone, .new, .new])
+        XCTAssertEqual(two[1].lines.map(\.text), ["after"])
         XCTAssertTrue(DiffFile.read("").isEmpty)
         XCTAssertTrue(DiffFile.read("@@ -1 +1 @@\n+x").isEmpty)
         XCTAssertEqual(DiffFile.read("diff --git a/x b/x\n@@ -a,b +c @@\n+x").first?.lines, [])
@@ -122,6 +128,7 @@ final class PCChangeTests: XCTestCase {
         for s in ["I wish the weather was better", "I wish you could sing", "The app could be faster", "I wish the app", "I wish the app could", "Write a story: I wish the app could talk"] { XCTAssertNil(AppWish.read(s), s) }
         XCTAssertEqual(AppSpeech().read("I wish the app could play chess with me, and keep the score?")?.steps, [.wish("I wish the app could play chess with me, and keep the score?")])
         XCTAssertFalse(AppStep.wish("x").repeats)
+        XCTAssertFalse(AppStep.wish("x").isForPages)
     }
 
     func testOpeningThem() {

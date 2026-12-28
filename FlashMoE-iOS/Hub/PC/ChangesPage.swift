@@ -33,7 +33,7 @@ struct ChangesView: View {
         .animation(Theme.Motion.page, value: desk.changes.map(\.id))
         .roomForAskBox()
         .throwsAway($deleting) { desk.throwAway($0) }
-        .saysWhatItCosts($costly) { send($0) }
+        .saysWhatItCosts($costly) { send($0, paid: true) }
         .onAppear { desk.problem = nil; fillAskBox() }
         .task(id: "\(phase == .active)\(link.use)\(link.pc?.provider.uuidString ?? "")") {
             guard phase == .active else { return }
@@ -68,9 +68,9 @@ struct ChangesView: View {
         .contextMenu { Button(c.away, systemImage: "trash", role: .destructive) { deleting = c } }
     }
 
-    private func send(_ words: String) {
+    private func send(_ words: String, paid: Bool = false) {
         Task {
-            guard let id = await desk.send(words) else { return }
+            guard let id = await desk.send(words, paid: paid) else { return }
             ask.text = ""
             if router.path.last == .changes { router.push(.change(id)) }
         }
@@ -145,7 +145,7 @@ struct ChangePage: View {
                 if router.path.last == .change(id) { router.path.removeLast() }
                 desk.throwAway(c)
             }
-            .saysWhatItCosts($costly) { correct($0) }
+            .saysWhatItCosts($costly) { correct($0, paid: true) }
             .onAppear { desk.problem = nil; fillAskBox() }
             .task(id: "\(phase == .active)\(id)") {
                 guard phase == .active else { return }
@@ -317,8 +317,8 @@ struct ChangePage: View {
 
     // MARK: a correction
 
-    private func correct(_ words: String) {
-        Task { if await desk.correct(id, words) { ask.text = "" } }
+    private func correct(_ words: String, paid: Bool = false) {
+        Task { if await desk.correct(id, words, paid: paid) { ask.text = "" } }
     }
 
     private func fillAskBox() {
@@ -424,7 +424,7 @@ private struct DiffRow: View {
         HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
             Text(line.kind == .gap ? "" : "\(line.number)").foregroundStyle(Theme.Palette.textTertiary).frame(width: 38, alignment: .trailing)
             Text(mark).foregroundStyle(Theme.Palette.textSecondary)
-            Text(line.text.isEmpty ? " " : String(line.text.prefix(2000)))
+            Text(line.text.isEmpty ? " " : line.text.count > 2000 ? "\(line.text.prefix(2000)) … \(line.text.count - 2000) more" : line.text)
                 .foregroundStyle(line.kind == .gap ? Theme.Palette.textSecondary : Theme.Palette.text)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }

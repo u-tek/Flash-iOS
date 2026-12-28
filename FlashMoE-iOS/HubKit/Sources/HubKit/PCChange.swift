@@ -156,16 +156,17 @@ public struct DiffFile: Equatable, Identifiable, Sendable {
     /// Every file of it. What it can't read it leaves out.
     public static func read(_ diff: String) -> [DiffFile] {
         var out: [DiffFile] = [], was = 0, now = 0, left = 0, right = 0   // lines the hunk still has, as it was and as it is
-        for raw in diff.split(separator: "\n", omittingEmptySubsequences: false) {
-            let l = raw.hasSuffix("\r") ? String(raw.dropLast()) : String(raw)
+        // to Swift "\r\n" is one character, and not the same as "\n"
+        for l in diff.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "\n" || $0 == "\r\n" }).map(String.init) {
             if left > 0 || right > 0 {
                 guard !out.isEmpty else { continue }
                 let i = out.count - 1
-                switch l.first {
-                case "+": out[i].lines.append(Line(kind: .new, text: String(l.dropFirst()), number: now)); now += 1; right -= 1
-                case "-": out[i].lines.append(Line(kind: .gone, text: String(l.dropFirst()), number: was)); was += 1; left -= 1
+                let text = String(l.unicodeScalars.dropFirst())   // not a whole character: a line can start with an accent for the "+"
+                switch l.unicodeScalars.first {
+                case "+": out[i].lines.append(Line(kind: .new, text: text, number: now)); now += 1; right -= 1
+                case "-": out[i].lines.append(Line(kind: .gone, text: text, number: was)); was += 1; left -= 1
                 case "\\": break
-                default: out[i].lines.append(Line(kind: .same, text: String(l.dropFirst()), number: now)); was += 1; now += 1; left -= 1; right -= 1
+                default: out[i].lines.append(Line(kind: .same, text: text, number: now)); was += 1; now += 1; left -= 1; right -= 1
                 }
                 continue
             }

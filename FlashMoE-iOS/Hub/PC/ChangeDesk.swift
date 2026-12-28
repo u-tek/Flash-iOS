@@ -120,15 +120,15 @@ final class ChangeDesk {
         if router.path.last != .changes { router.push(.changes) }
     }
 
-    /// A new one. Nil when it wasn't taken: `problem` says why.
-    func send(_ wish: String) async -> String? {
+    /// A new one. Nil when it wasn't taken: `problem` says why. `paid`: the user said yes to what it costs.
+    func send(_ wish: String, paid: Bool = false) async -> String? {
         let id = UUID().uuidString.lowercased()
-        return await post("pc/changes", ["id": id, "wish": wish], words: wish) ? id : nil
+        return await post("pc/changes", ["id": id, "wish": wish, "paid": paid ? "yes" : ""], words: wish) ? id : nil
     }
 
     /// Something to change about it.
-    func correct(_ id: String, _ words: String) async -> Bool {
-        await post("pc/changes/\(id)/ask", ["words": words], words: words)
+    func correct(_ id: String, _ words: String, paid: Bool = false) async -> Bool {
+        await post("pc/changes/\(id)/ask", ["words": words, "paid": paid ? "yes" : ""], words: words)
     }
 
     /// The user's yes, to exactly this one.
@@ -146,7 +146,11 @@ final class ChangeDesk {
         BackgroundRun.requestNotifications()
         do {
             let r = try await PCLink.shared.call("POST", path, JSONEncoder().encode(body), within: 60, noted: words == nil ? nil : .model, name: "Claude Code")
-            guard r.code == 200, let c = try? JSONDecoder().decode(PCChange.self, from: r.data) else { problem = PCSaid.problem(r.code, r.data); return false }
+            guard r.code == 200, let c = try? JSONDecoder().decode(PCChange.self, from: r.data) else {
+                problem = PCSaid.problem(r.code, r.data)
+                await look()   // what the computer has, and what it costs, isn't what was known here
+                return false
+            }
             put(c)
             return true
         } catch is CancellationError { return false } catch { problem = error.localizedDescription; return false }

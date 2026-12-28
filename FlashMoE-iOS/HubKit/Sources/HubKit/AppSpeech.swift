@@ -444,7 +444,7 @@ extension AppStep {
         switch self {
         case .open, .page, .show, .back, .newChat, .wear: true
         case .flip, .pick, .nudge: isLook
-        case .model, .find, .chat, .voice, .undo, .own, .watch, .quiz: false
+        case .model, .find, .chat, .voice, .undo, .own, .watch, .quiz, .wish: false
         }
     }
     /// Worth keeping in a command of one's own.
