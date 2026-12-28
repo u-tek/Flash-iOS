@@ -395,19 +395,33 @@ final class SystemVoice: NSObject, AVSpeechSynthesizerDelegate {
     private var writing: AsyncStream<[Float]>.Continuation?
     private var current: ObjectIdentifier?
 
-    private override init() {
+    /// `shared` talks; a talk that's being made has one of its own (TalkMaker).
+    override init() {
         super.init()
         synth.delegate = self
     }
 
     /// The best installed voice for a language (Premium, then Enhanced), by default the user's.
     static func voice(_ language: String? = nil) -> AVSpeechSynthesisVoice? {
-        let lang = language ?? Locale.current.language.languageCode?.identifier ?? "en"
+        // text is known by its script, a voice by its country
+        let lang = language.map { ["zh-Hans": "zh-CN", "zh-Hant": "zh-TW"][$0] ?? $0 } ?? Locale.current.language.languageCode?.identifier ?? "en"
         let region = Locale.current.identifier.replacingOccurrences(of: "_", with: "-")
         return AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix(lang) }.max { a, b in
             if a.quality != b.quality { return a.quality.rawValue < b.quality.rawValue }
             return (a.language == region ? 1 : 0) < (b.language == region ? 1 : 0)
         } ?? AVSpeechSynthesisVoice(language: lang)
+    }
+
+    /// Two that sound different in a language. With only one, the second talks lower.
+    static func two(_ language: String? = nil) -> [(voice: AVSpeechSynthesisVoice?, pitch: Float)] {
+        guard let first = voice(language) else { return [(nil, 1), (nil, 0.75)] }
+        let others = AVSpeechSynthesisVoice.speechVoices().filter { v in
+            v.language.prefix(2) == first.language.prefix(2) && (v.language == "zh-HK") == (first.language == "zh-HK") && v.identifier != first.identifier && v.name != first.name
+                && !v.voiceTraits.contains(.isNoveltyVoice) && !v.identifier.contains("eloquence")
+        }
+        func rank(_ v: AVSpeechSynthesisVoice) -> Int { (v.gender != first.gender ? 100 : 0) + v.quality.rawValue * 10 + (v.language == first.language ? 1 : 0) }
+        guard let second = others.max(by: { rank($0) < rank($1) }) else { return [(first, 1), (first, 0.75)] }
+        return [(first, 1), (second, 1)]
     }
 
     private func utterance(_ text: String, _ language: String?) -> AVSpeechUtterance {
@@ -417,12 +431,14 @@ final class SystemVoice: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     /// `text` as 24 kHz mono, for VoicePlayer. Ends empty if the voice won't give its sound away.
-    func samples(_ text: String, language: String?) -> AsyncStream<[Float]> {
+    func samples(_ text: String, language: String?, voice: AVSpeechSynthesisVoice? = nil, pitch: Float = 1) -> AsyncStream<[Float]> {
         writing?.finish()
         let (stream, c) = AsyncStream.makeStream(of: [Float].self)
         writing = c
         let sink = Sink(c)
         let u = utterance(text, language)
+        if let voice { u.voice = voice }
+        u.pitchMultiplier = pitch
         current = ObjectIdentifier(u)
         synth.write(u, toBufferCallback: Self.receive(sink))
         Task {
