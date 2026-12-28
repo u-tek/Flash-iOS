@@ -80,6 +80,20 @@ enum Seal {
     /// The same model, asked for that chat from somewhere else.
     static func asked(by chat: UUID?, _ provider: ChatProvider) -> ChatProvider { chat == nil ? provider : AskedFrom(from(chat), provider) }
 
+    // MARK: listening
+
+    /// May what's said now be heard by Apple's servers, for a language this phone can't make out by itself?
+    static var mayHear: Bool { Sealing.may(hub.store.conversation(talk)?.sealed ?? false, .send(.cloud)) }
+
+    /// They're listening. What was said isn't known yet, so that it was is all there is to note.
+    static func heard() {
+        SentFrom.$now.withValue(from(talk)) {
+            _ = try? SentLog.shared.leaves(.voice, to: "", name: "Apple") { [SentPart(.you, "[Voice]")] }
+        }
+    }
+
+    private static var talk: UUID? { VoiceStage.shared.chat ?? hub.router.openChat }
+
     // MARK: the switch
 
     /// Chats with a menu that has it. A companion's, a widget's and a profile's own chat have rules of their own.
