@@ -13,6 +13,7 @@ struct InterpreterView: View {
     @Environment(AppRouter.self) private var router
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var session = InterpreterSession.shared
+    @State private var voice = VoiceStage.shared
     /// the owner sits at the other end
     @State private var swapped = false
 
@@ -28,6 +29,7 @@ struct InterpreterView: View {
         .background { Theme.Palette.background.ignoresSafeArea() }
         .accessibilityAction(.escape) { leave() }
         .onAppear { session.begin() }
+        .onChange(of: voice.chat) { _, chat in if chat != nil { leave() } }   // one microphone: voice mode was started over it
         .onDisappear { session.close() }
     }
 
