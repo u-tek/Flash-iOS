@@ -24,6 +24,7 @@ struct SongsPage: View {
     @AppStorage("songs.lyrics") private var lyrics = ""
     /// They, or what's in the ask box, come from a song that's private (Song.isPrivate).
     @AppStorage("songs.private") private var isPrivate = false
+    static var holdsPrivate: Bool { UserDefaults.standard.bool(forKey: "songs.private") }
     /// what the song that's being made was asked with, until it's there
     @AppStorage("songs.asked") private var asked = ""
 
@@ -243,7 +244,14 @@ struct SongsPage: View {
         ask.text = s.style
         lyrics = s.lyrics
         length = Songs.nearest(Int(s.seconds))
-        isPrivate = s.isPrivate == true
+        isPrivate = s.isPrivate == true || isSealed(s)
+    }
+
+    /// Its chat was sealed after it was made.
+    private func isSealed(_ s: Song) -> Bool {
+        HubServices.shared.store.conversations.contains { c in
+            c.sealed && c.messages.contains { m in m.toolResults.contains { SongNote.id(in: $0.content) == s.id } }
+        }
     }
 
     /// Nothing is left of a private song's words.
