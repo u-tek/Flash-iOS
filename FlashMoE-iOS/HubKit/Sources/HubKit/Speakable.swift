@@ -26,7 +26,7 @@ public enum Speakable {
         }
         s = inline(s)
         guard s.contains(where: { $0.isLetter || $0.isNumber }) else { return "" }
-        if let last = s.last, !".!?…:;,".contains(last), !"\"')”’".contains(last) { s += "." }
+        if let last = s.last, !".!?…:;,。！？：；，、".contains(last), !"\"')”’」』）》".contains(last) { s += "." }
         return s
     }
 
@@ -187,18 +187,18 @@ public struct SpeechCutter: Sendable {
         var out: [Substring.Index] = []
         var i = s.startIndex
         while i < s.endIndex {
-            guard ".!?…".contains(s[i]) else { i = s.index(after: i); continue }
-            let mark = i
-            while i < s.endIndex, ".!?…".contains(s[i]) { i = s.index(after: i) }
+            guard ".!?…。！？".contains(s[i]) else { i = s.index(after: i); continue }
+            let mark = i, isWide = "。！？".contains(s[i])   // Chinese and Japanese leave no space after it
+            while i < s.endIndex, ".!?…。！？".contains(s[i]) { i = s.index(after: i) }
             let single = s.distance(from: mark, to: i) == 1 && s[mark] == "."
             // closing quotes and marks, and the sources that follow a sentence
             while i < s.endIndex {
-                if "\"')]”’*_`".contains(s[i]) { i = s.index(after: i) }
+                if "\"')]”’*_`」』）".contains(s[i]) { i = s.index(after: i) }
                 else if s[i] == "[" || s[i] == "【", let close = s[i...].firstIndex(where: { $0 == "]" || $0 == "】" }),
                         s[i..<close].contains(where: \.isNumber), s.distance(from: i, to: close) < 24 { i = s.index(after: close) }
                 else { break }
             }
-            guard i < s.endIndex, s[i].isWhitespace, let after = s[i...].firstIndex(where: { !$0.isWhitespace }) else { continue }
+            guard i < s.endIndex, isWide || s[i].isWhitespace, let after = s[i...].firstIndex(where: { !$0.isWhitespace }) else { continue }
             if single, s[after].isLowercase || isShort(s[..<mark], before: s[after]) { continue }
             out.append(after)
             i = after

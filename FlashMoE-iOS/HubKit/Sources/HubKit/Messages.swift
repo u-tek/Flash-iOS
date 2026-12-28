@@ -87,6 +87,8 @@ public struct Message: Codable, Hashable, Sendable, Identifiable {
     public var why: String?
     /// The research job behind this report, which holds the quote for every claim.
     public var research: UUID?
+    /// What the app remembers of the user that it leans on (`Memories.used`).
+    public var memories: [UUID]?
 
     public init(id: UUID = UUID(), role: Role, parts: [ContentPart], createdAt: Date = Date(),
                 modelLabel: String? = nil, usage: Usage? = nil, error: String? = nil, tokensPerSecond: Double? = nil) {
