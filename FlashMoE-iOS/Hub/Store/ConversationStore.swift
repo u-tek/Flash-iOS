@@ -35,6 +35,8 @@ struct Conversation: Codable, Identifiable, Hashable {
     var messages: [Message]
     var model: ModelRef?
     var systemPrompt: String?
+    /// its prompt stands in for the app's own (PromptShelf)
+    var promptAlone = false
     var toolsEnabled: Bool
     var pinned: Bool
     /// the project this chat belongs to, if any
@@ -85,7 +87,7 @@ struct Conversation: Codable, Identifiable, Hashable {
         self.projectId = projectId
     }
 
-    enum CodingKeys: String, CodingKey { case id, title, createdAt, updatedAt, messages, model, systemPrompt, toolsEnabled, pinned, projectId, widgetId, profileId, companionId, auto, wentOut, splitFrom, waiting, isNew, snoozedUntil, doneAt, sealed, flirt, dark, reuseKey, mood }
+    enum CodingKeys: String, CodingKey { case id, title, createdAt, updatedAt, messages, model, systemPrompt, promptAlone, toolsEnabled, pinned, projectId, widgetId, profileId, companionId, auto, wentOut, splitFrom, waiting, isNew, snoozedUntil, doneAt, sealed, flirt, dark, reuseKey, mood }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -96,6 +98,7 @@ struct Conversation: Codable, Identifiable, Hashable {
         messages = try c.decodeIfPresent([Message].self, forKey: .messages) ?? []
         model = try c.decodeIfPresent(ModelRef.self, forKey: .model)
         systemPrompt = try c.decodeIfPresent(String.self, forKey: .systemPrompt)
+        promptAlone = try c.decodeIfPresent(Bool.self, forKey: .promptAlone) ?? false
         toolsEnabled = try c.decodeIfPresent(Bool.self, forKey: .toolsEnabled) ?? true
         pinned = try c.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
         projectId = try c.decodeIfPresent(UUID.self, forKey: .projectId)
@@ -214,7 +217,7 @@ final class ConversationStore {
 
     private func split(_ src: Conversation, before end: Int) -> UUID {
         var c = Conversation(title: src.title, model: src.model, toolsEnabled: src.toolsEnabled, projectId: src.projectId)
-        c.systemPrompt = src.systemPrompt; c.auto = src.auto; c.wentOut = src.wentOut; c.sealed = src.sealed; c.mood = src.mood; c.flirt = src.flirt; c.dark = src.dark
+        c.systemPrompt = src.systemPrompt; c.promptAlone = src.promptAlone; c.auto = src.auto; c.wentOut = src.wentOut; c.sealed = src.sealed; c.mood = src.mood; c.flirt = src.flirt; c.dark = src.dark
         c.messages = Array(src.messages[..<end])
         if let m = c.messages.last { c.splitFrom = .init(chat: src.id, message: m.id) }
         WordBook.shared.copy(from: src.id, to: c.id, Set(c.messages.filter { $0.role == .assistant }.flatMap(\.versions)))

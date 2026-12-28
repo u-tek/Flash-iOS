@@ -533,7 +533,8 @@ final class ChatRunner {
             system = alone
         }
         if let g = desk?.guidance(), !(stays && writes) { system += "\n\n" + g }
-        var sent = CloudTalk.told(messages, conv, ref, resolved, system: system, tools: agentTools.map(\.spec.name), desk: desk, stays: stays, goesOn: goesOn)
+        var sent = CloudTalk.told(messages, conv, ref, resolved, system: system, tools: agentTools.map(\.spec.name), desk: desk, stays: stays, goesOn: goesOn,
+                                  isAlone: isAlone(conv, ref, spoken: spoken))
         // what they set in the last reply's card goes along with what they ask next
         if !stays, let k = sent.lastIndex(where: { $0.role == .user }), let before = sent[..<k].last(where: { $0.role == .assistant })?.text, let note = TouchBook.shared.note(before) {
             sent[k].parts.append(.text("\n\n" + note))
@@ -692,28 +693,34 @@ final class ChatRunner {
         return full
     }
 
+    /// The user's prompt stands in for all of the app's own but how its tools work. Voice mode and After dark keep their rules.
+    static func isAlone(_ conv: Conversation, _ ref: ModelRef?, spoken: Bool) -> Bool {
+        !spoken && PromptShelf.told(conv).alone && DarkDesk.turn(conv, ref) == nil
+    }
+
     /// `building`: only what matters for making a site.
     /// `tools`: the names of the ones that go with it.
     /// `stays`: without anything that's different with the next message.
     static func systemPrompt(_ conv: Conversation, for ref: ModelRef? = nil, withTime: Bool = true, smallContext: Bool = false, building: Bool = false, spoken: Bool = false, tools: [String] = [],
                              stays: Bool = false) -> String {
         var parts: [String] = []
-        let custom = (conv.systemPrompt ?? "").isEmpty ? HubSettings.systemPrompt : conv.systemPrompt!
+        let custom = PromptShelf.told(conv).text
         // After dark a chat has its own instructions and the day, and nobody real in it: no memories, no project
         let night = DarkDesk.turn(conv, ref)
+        let only = isAlone(conv, ref, spoken: spoken)
         if !custom.isEmpty, night == nil || !AfterDark.isYoung(custom) { parts.append(custom) }
-        if !building, night == nil, let own = Skin.shared.profile?.chat.instructions { parts.append(own) }
+        if !building, !only, night == nil, let own = Skin.shared.profile?.chat.instructions { parts.append(own) }
         if building { return parts.joined(separator: "\n\n") }
+        // on-device models have small contexts: list the files, don't paste them
+        let project = night == nil ? ProjectStore.shared.project(conv.projectId).map { ProjectStore.shared.promptSection($0, inlineBudget: smallContext ? 0 : 60_000) } : nil
+        if only { return (parts + [project, Prompts.tools(tools, short: smallContext)].compactMap { $0 }).joined(separator: "\n\n") }
         let df = DateFormatter()
         df.dateStyle = .full
         df.timeStyle = withTime ? .short : .none
         parts.append(Prompts.chat(day: stays ? nil : df.string(from: Date()), spoken: spoken, lively: spoken && NaturalVoice.isLively))
         if let night { parts.append(AfterDark.prompt(night)) }
         if night == nil, let mem = MemoryStore.shared.section(for: conv, model: ref, onPhone: smallContext, stays: stays) { parts.append(mem) }
-        if night == nil, let p = ProjectStore.shared.project(conv.projectId) {
-            // on-device models have small contexts: list the files, don't paste them
-            parts.append(ProjectStore.shared.promptSection(p, inlineBudget: smallContext ? 0 : 60_000))
-        }
+        if let project { parts.append(project) }
         if let t = Prompts.tools(tools, short: smallContext) { parts.append(t) }
         let shows = !spoken && night == nil && conv.widgetId == nil && conv.profileId == nil && conv.companionId == nil
         if shows { parts.append(InReply.guide(short: smallContext)) }

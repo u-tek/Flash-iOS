@@ -61,6 +61,7 @@ struct SettingsList: View {
     @State private var updater = AppUpdater.shared
     @State private var thinking = Thinking.now
     @State private var pickingModel = false
+    @State private var writingPrompt = false
     @State private var adding: AddKind?
     @State private var deletingAll = false
     @FocusState private var searching: Bool
@@ -80,6 +81,7 @@ struct SettingsList: View {
         .onDisappear { desk.query = "" }
         .task { if providers.localModels.isEmpty { await providers.refreshLocalModels() } }
         .task { await updater.check() }
+        .sheet(isPresented: $writingPrompt) { SystemPromptSheet(chat: nil) }
         .sheet(isPresented: $pickingModel) {
             ModelsSheet(selection: Binding(get: { providers.defaultModel }, set: { providers.defaultModel = $0 }))
         }
@@ -122,10 +124,8 @@ struct SettingsList: View {
 
     private var answers: some View {
         RowGroup(title: "Answers") {
-            UnfoldRow(id: "answers.instructions", value: instructions.isEmpty ? "None" : nil) {
-                TextField("For every chat", text: $instructions, axis: .vertical).lineLimit(3...10)
-                    .fieldStyle().padding(.horizontal, RowSpace.side).padding(.bottom, Theme.Space.m)
-            }
+            GoRow(title: SettingsDesk.name("answers.instructions"), value: instructions.isEmpty ? "None" : nil) { writingPrompt = true }
+                .setting("answers.instructions")
             page(.voice, value: NaturalVoice.speaker(providers))
             SwitchRow(id: "answers.doubt")
             SwitchRow(id: "answers.words")

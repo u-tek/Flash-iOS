@@ -268,12 +268,13 @@ final class RecordingStore {
         guard let r = recording(id), !(r.segments ?? []).isEmpty else { return nil }
         let tools = UserDefaults.standard.object(forKey: HubSettings.toolsDefaultKey) as? Bool ?? true
         let chat = store.create(model: model, toolsEnabled: tools && r.talk?.isPrivate != true)
-        var system = HubSettings.systemPrompt
+        let own = SavedPrompt.told(chat: nil, alone: false, every: HubSettings.systemPrompt, everyAlone: HubSettings.promptAlone)
+        var system = own.text
         if !system.isEmpty { system += "\n\n" }
         let what = r.talk == nil ? "recorded \"\(r.title)\" on \(r.date.formatted(date: .complete, time: .shortened))" : "listened to two voices talk \"\(r.title)\" through"
         system += "The user \(what) (\(Transcriber.clock(r.duration)) long) and wants to talk about it. Answer from the transcript and cite moments as [mm:ss].\n\n<transcript>\n\(r.transcript)\n</transcript>"
         if let n = r.notes { system += "\n\n<notes>\n\(n)\n</notes>" }
-        store.update(chat) { c in c.systemPrompt = system; c.title = r.title }
+        store.update(chat) { c in c.systemPrompt = system; c.promptAlone = own.alone; c.title = r.title }
         return chat
     }
 

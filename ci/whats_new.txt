@@ -1,14 +1,9 @@
 Try first
-• Open the phone in a chat that made a page: the page comes up on the right half. Shut it, and the chat is alone again. Files, sources and side questions do the same
-• Stand the phone half open like a laptop: voice mode, a song, the PC's screen and the picture editor have their controls on the lower half
-• Half open like a book: last year beside today in the journal, two models' answers side by side, a song beside its lines
-• Fully open, plus, Back screen: large words, a picture or a code for somebody opposite. A quiz can be asked there too
-
-New
-• Closing the phone over a song muffles it like a lid. In the picture editor it goes back through the versions
-• After dark: a switch in Settings, Answers, off at first. With it on, Mood has a slider from Reserved to Flirty, in words only
+• In a chat, tap the model's name, then System prompt: write one, or save it under a name and pick it in other chats. Settings, Answers has the one for every chat
+• Replace the app's own: only what you wrote is sent, with how the tools work if they're on
 
 Still to hear about
+• Opening the Duo in a chat, half open like a laptop or a book, the back screen, closing the phone over a song, After dark
 • The new voice, drawings in replies, search by meaning, quizzes, mood sliders
 • Songs, installing for Python, ChatGPT sign-in, profiles after reopening the app
 

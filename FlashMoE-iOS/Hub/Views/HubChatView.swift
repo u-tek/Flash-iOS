@@ -142,7 +142,7 @@ struct HubChatView: View {
             // made just now: it opens by itself where it doesn't cover the chat
             if room, isActive, at != nil, UIDemo.scene != "site-chat", let s = shelf.site(of: conversationId) { ask.drawn = nil; ask.cameByOpening = true; ask.site = s.id }
         }
-        .sheet(isPresented: $showSystemPrompt) { SystemPromptSheet(conversationId: conversationId) }
+        .sheet(isPresented: $showSystemPrompt) { SystemPromptSheet(chat: conversationId) }
         .linkSheet($opened)
         .sheet(item: $side) { SideSheet(spot: $0) }
         .modifier(ReplyCheckSheets(trial: $trial, opinion: $opinion))
@@ -453,7 +453,7 @@ struct HubChatView: View {
             ComposerAction(title: "Tools", symbol: "wrench.and.screwdriver",
                            kind: .toggle(Binding(get: { conversation?.toolsEnabled ?? true },
                                                  set: { v in store.update(conversationId, touch: false) { $0.toolsEnabled = v } }))),
-            ComposerAction(title: "Instructions", symbol: "text.quote", kind: .button({ showSystemPrompt = true })),
+            ComposerAction(title: "System prompt", symbol: "text.quote", kind: .button({ showSystemPrompt = true })),
         ]
         if !isDark {
             out.append(ComposerAction(title: "Compare", symbol: "rectangle.split.2x1", kind: .button({ stage.takeCursorOut(); router.push(.compare(conversationId)) }),
@@ -534,37 +534,6 @@ private struct EmptyChatView: View {
             .frame(maxWidth: 680, alignment: .leading)
             .clearOfFold(.looks, margin: Theme.Space.page)
             .roomForAskBox()
-    }
-}
-
-private struct SystemPromptSheet: View {
-    let conversationId: UUID
-    @Environment(ConversationStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
-    @State private var text = ""
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                SettingsGroup {
-                    TextField("e.g. Answer like a patient tutor.", text: $text, axis: .vertical).lineLimit(4...12)
-                }
-            }
-            .settingsPage()
-            .navigationTitle("Instructions")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        store.update(conversationId, touch: false) { $0.systemPrompt = text.isEmpty ? nil : text }
-                        dismiss()
-                    }
-                }
-            }
-            .onAppear { text = store.conversation(conversationId)?.systemPrompt ?? "" }
-        }
-        .presentationDetents([.medium, .large])
     }
 }
 

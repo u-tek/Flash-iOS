@@ -178,6 +178,7 @@ extension ProviderStore {
 /// App-wide preferences.
 enum HubSettings {
     static let systemPromptKey = "hub.systemPrompt"
+    static let promptAloneKey = "hub.systemPrompt.alone"
     static let toolsDefaultKey = "hub.toolsDefault"
     static let reasoningKey = "hub.reasoning"
     static let maxTokensKey = "hub.maxTokens"
@@ -203,6 +204,8 @@ enum HubSettings {
     static var systemPrompt: String {
         UserDefaults.standard.string(forKey: systemPromptKey) ?? ""
     }
+    /// It stands in for the app's own.
+    static var promptAlone: Bool { UserDefaults.standard.bool(forKey: promptAloneKey) }
 
     static var reasoning: ReasoningEffort? {
         guard let s = UserDefaults.standard.string(forKey: reasoningKey), s != "default" else { return nil }

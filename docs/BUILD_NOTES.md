@@ -4,6 +4,27 @@ The notes testers saw with every build that went out from u-tek/Flash-iOS, newes
 `ci/whats_new.txt` as it was at each build's commit). Builds that only repeated the notes of the
 one before are left out. "Not tried on a phone" means just that: nobody has reported back on it.
 
+## Build 1080 (2026-12-28, `ebbcbca`)
+
+Try first
+
+- Open the phone in a chat that made a page: the page comes up on the right half. Shut it, and the chat is alone again. Files, sources and side questions do the same
+- Stand the phone half open like a laptop: voice mode, a song, the PC's screen and the picture editor have their controls on the lower half
+- Half open like a book: last year beside today in the journal, two models' answers side by side, a song beside its lines
+- Fully open, plus, Back screen: large words, a picture or a code for somebody opposite. A quiz can be asked there too
+
+New
+
+- Closing the phone over a song muffles it like a lid. In the picture editor it goes back through the versions
+- After dark: a switch in Settings, Answers, off at first. With it on, Mood has a slider from Reserved to Flirty, in words only
+
+Still to hear about
+
+- The new voice, drawings in replies, search by meaning, quizzes, mood sliders
+- Songs, installing for Python, ChatGPT sign-in, profiles after reopening the app
+
+Not tried on a phone yet.
+
 ## Build 1079 (2026-12-28, `215cb8c`)
 
 Try first

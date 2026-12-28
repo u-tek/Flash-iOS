@@ -21,13 +21,13 @@ from. Everything was written and shipped from Linux, **without a Mac or Xcode**.
 
 | | |
 |---|---|
-| Newest build on TestFlight | **1079** (commit `215cb8c`), out since 28 December, from [u-tek/Flash-iOS](https://github.com/u-tek/Flash-iOS) |
+| Newest build on TestFlight | **1080** (commit `ebbcbca`), out since 28 December, from [u-tek/Flash-iOS](https://github.com/u-tek/Flash-iOS) |
 | Newest code | **`main` here**; finished features are gathered on a branch until they compile, then go to `main` |
-| Does `main` compile? | Yes: `793716f`, the code of build 1079, with Xcode 27 |
-| Logic tests | 1,123 pass on Linux, 2 are skipped |
+| Does `main` compile? | Yes: `ebbcbca`, the code of build 1080, with Xcode 27 |
+| Logic tests | 1,129 pass on Linux, 2 are skipped |
 | PC app | 1.9, on Flash-iOS's [pc-app release](https://github.com/u-tek/Flash-iOS/releases/tag/pc-app) |
 
-**In build 1076 to 1079, and nobody has reported back on it:**
+**In build 1076 to 1080, and nobody has reported back on it:**
 
 - **Profiles** (`Hub/Profiles`, `HubKit/AppProfile.swift`): ask for a change in plain words and the app changes:
   colours, type, shapes, background, Home, places, buttons, rules, whole new pages and tools
@@ -66,13 +66,18 @@ from. Everything was written and shipped from Linux, **without a Mac or Xcode**.
 - **A voice that talks rather than reads:** ZONOS3-Mini, to pick in Settings → Voice and for companions (`Hub/Tools/LivelyVoice.swift`, `VoiceEngine`). It's set for every
   sentence from what both sides say (`HubKit/SpeakingManner.swift`), and replies are written for it (`Prompts.livelyVoice`). Phonon stays the app's own choice
 
-**Merged since, for the build after 1079:**
+**New in build 1080, never tried on a phone either:**
 
 - **The Duo opened and half open:** in a chat the page, file, sources or side question it goes with comes up on the other half; like a book, the journal has earlier years beside today, two models' answers have
   a page each and a song its lines; standing like a laptop, voice mode, songs, the PC's screen and pictures have their controls on the lower half (`Hub/Views/SourceColumn.swift`, `HubKit/Beside.swift`)
 - **The Duo's back screen and its hinge:** large words, a picture, a code or a quiz for somebody opposite (needs iOS 27.1, a fully open phone and a running camera). Closing the phone muffles a song, and goes
   through a picture's versions (`Hub/Duo/BackDesk.swift`, `BackPages.swift`)
 - **After dark** (`Hub/Mood/DarkDesk.swift`, `HubKit/AfterDark.swift`): a slider from Reserved to Flirty in normal chats, words only, for models on the phone and the owner's PC. Off at first
+
+**Merged since, for the build after 1080:**
+
+- **System prompts of your own:** for one chat or for every chat, kept under a name, and with a switch they stand in for the app's own (`Hub/Views/SystemPromptSheet.swift`,
+  `Hub/Store/PromptShelf.swift`, `HubKit/SavedPrompts.swift`)
 
 What every earlier build brought is in [docs/BUILD_NOTES.md](docs/BUILD_NOTES.md).
 
@@ -125,7 +130,7 @@ REPO=u-tek/flash-ios tools/check/watch_run.sh <run id> release "error: |ARCHIVE 
    `ASC_ISSUER_ID`, `ASC_KEY_P8`, `APPLE_TEAM_ID`. `DEVICE_UDID` is only for ad hoc builds, `HF_TOKEN` only for
    converting models. How they're made: [docs/IPHONE_DUO.md](docs/IPHONE_DUO.md).
 2. **The build number.** It's the run's number + 1000, and runs start again at 1 here, so the first build would be
-   1001. TestFlight wants one above 1079: in `.github/workflows/ios-release.yml`, raise the `1000` in
+   1001. TestFlight wants one above 1080: in `.github/workflows/ios-release.yml`, raise the `1000` in
    `build="$((GITHUB_RUN_NUMBER + 1000))…"` to `2000`.
 3. **The branch.** Run it with `--ref main`; the automatic release on a push listens to `claude/iphone-duo` only.
 
@@ -258,11 +263,12 @@ New files under the app's folders are picked up by themselves; a new top-level f
 - **Routines** start at a time or when something happens. What the app sees itself goes through `RoutineWatch.shared.ready(…)`, `.file` or `.pc`; `RoutineLog` decides which routine that
   starts and holds back (never twice for the same thing, pauses, slower after failures). What only Shortcuts is told goes through `RunRoutineIntent`.
 - **Kept on the phone:** chats, attachments, companions and the journal are JSON files in Application Support/Hub (`HubPaths`), out of
-  backups. Models, LoRAs and the workspace are in Documents, visible in Files. Keys are in the Keychain. Quizzes are in `quizzes.json` and the exam in `exam.json`, in the same folder.
+  backups. Models, LoRAs and the workspace are in Documents, visible in Files. Keys are in the Keychain. Quizzes are in `quizzes.json`, the exam in `exam.json` and saved system prompts in `prompts.json`, in the same folder.
 - **Only one big model is in memory at a time.** `MemoryRoom` (`Fixes.swift`) and `HubKit/ModelFit.swift` decide what fits; pictures
   unload the language model first.
 - **What waits for what:** `PhoneWork.isTaken` is a picture or a song, everything waits for those; `PhoneWork.isMaking` adds an answer that's being written again (`TrialDesk`),
   only what the app does by itself waits for that.
+- **A system prompt that stands alone** leaves out the app's own, the profile's, the date, memories and skills. The project and how the tools work stay in, and voice mode and After dark keep their rules (`ChatRunner.isAlone`).
 - **A cloud chat's instructions never hold anything that changes.** Time, memories, skills and a site's files go with the message they belong to and stay there
   (`Hub/Store/CloudTalk.swift`, `HubKit/Asides.swift`), or the service charges for reading the whole chat again. `ClaudeModels.swift` decides by name how a Claude model is asked;
   `Seals.swift` leaves out signed thoughts whose conversation has changed.
@@ -361,6 +367,7 @@ in HubKit under a similar name.
 | Your exam for new models, judged blind | `Hub/Learn/ExamStore.swift`, `ExamViews.swift`, `Hub/Night/Tonight.swift` (asks the questions), `HubKit/Exam.swift` |
 | Memory of what you've told it, which chat it's from, which a reply used | `Hub/Store/MemoryStore.swift`, `MemoryRows.swift`, `HubKit/Memories.swift`, `MemoryUse.swift` |
 | Python, and packages the owner said yes to | `Hub/Tools/CodeTools.swift`, `PythonShelf.swift`, `Hub/Views/PythonRows.swift`, `HubKit/PythonPackages.swift` (what code needs), `PythonPage.swift` (the page, the installer) |
+| System prompts: a chat's, every chat's, the saved ones | `Hub/Views/SystemPromptSheet.swift`, `Hub/Store/PromptShelf.swift`, `HubKit/SavedPrompts.swift` |
 | Skills taught once | `Hub/Store/SkillStore.swift`, `SkillEditor.swift`, `HubKit/Skills.swift` |
 | Spending, privacy shield | `Hub/Store/Spending.swift`, `HubKit/PrivacyShield.swift` |
 | Outbox, sealed chats | `OutboxView.swift`, `Hub/Store/Seal.swift`, `HubKit/Sealing.swift` (what a sealed chat may do), `Leaving.swift` (the way out for requests), `SentLog.swift`, `SentWords.swift` |
@@ -563,7 +570,7 @@ look before deleting any, `wip/qwen-image` isn't merged.
 
 | | |
 |---|---|
-| [docs/BUILD_NOTES.md](docs/BUILD_NOTES.md) | What every build brought, 1029 to 1079 |
+| [docs/BUILD_NOTES.md](docs/BUILD_NOTES.md) | What every build brought, 1029 to 1080 |
 | [docs/IPHONE_DUO.md](docs/IPHONE_DUO.md) | One-time Apple and GitHub setup. Its section on using the app is from the first builds |
 | [docs/design/round12](docs/design/round12) | The last design round: a playable sketch, its plan, where every setting went |
 | [tools/qwen4/README.md](tools/qwen4/README.md) | How Qwen4 was converted and checked |

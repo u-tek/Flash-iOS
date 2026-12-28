@@ -210,8 +210,8 @@ public enum SettingsIndex {
         s("spend.clear", "Clear spending history", .spending, .action,
           "reset delete cost"),
         // Answers
-        s("answers.instructions", "Instructions", .answers, .field,
-          "custom system prompt about me personality tone always every chat how to answer style rules"),
+        s("answers.instructions", "System prompt", .answers, .field,
+          "custom instructions saved prompts replace about me personality tone always every chat how to answer style rules"),
         s("answers.doubt", "Mark unsure words", .answers, .saved("hub.showDoubt", true),
           "not sure doubt confidence dotted line underline hallucination made up wrong uncertain"),
         s("answers.words", "Tap a word to change it", .answers, .saved("hub.tapWords", true),
