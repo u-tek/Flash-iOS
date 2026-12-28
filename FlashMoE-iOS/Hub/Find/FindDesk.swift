@@ -79,7 +79,9 @@ final class FindDesk {
     }
 
     private func journal(_ q: String) async -> [FoundThing] {
-        guard hasJournal, JournalStore.shared.isOpen, !JournalLock.shared.isShut else { return [] }
+        guard hasJournal, !JournalLock.shared.isShut else { return [] }
+        JournalStore.shared.open()   // when the phone was still locked the last time
+        guard JournalStore.shared.isOpen else { return [] }
         let r = await FindLook.look(q, FindThing.entries(JournalStore.shared.entries), in: .journal)
         return JournalLock.shared.isShut ? [] : r
     }
