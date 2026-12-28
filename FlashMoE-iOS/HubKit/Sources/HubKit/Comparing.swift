@@ -22,6 +22,8 @@ public enum Comparing {
 
         /// What a model is sent.
         public var messages: [Message] {
+            var before = before
+            before.asides { _ in nil }   // the instructions here say all of that themselves
             guard !found.isEmpty else { return before + [asked] }
             var m = asked
             m.appendText("\n\nWhat was looked up for this:\n<found>\n\(found)\n</found>")

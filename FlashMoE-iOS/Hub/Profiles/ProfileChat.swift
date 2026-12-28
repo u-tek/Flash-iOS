@@ -226,7 +226,7 @@ enum ProfileChat {
         if !canCall || onPhone, parts.contains(.pages) {
             for x in p.pages where p.pages.count == 1 || asked.localizedCaseInsensitiveContains(x.title) { if let h = ProfileShelf.shared.html(x.id, p.id), h.count < 14_000 { state += "\nThe page “\(x.id)” now:\n```html \(x.id)\n\(h)\n```" } }
         }
-        request.messages[k].parts.append(.text("\n\n(\(state))"))
+        if onPhone { request.messages[k].parts.append(.text("\n\n(\(state))")) } else { request.messages.tell(Aside(.state, "(\(state))")) }
     }
 
     // MARK: making a change

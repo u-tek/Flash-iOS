@@ -57,10 +57,8 @@ public enum Agent {
         case .toolDraft: break
         case .image(let d, let mime): if let a = saveImage(d, mime) { msg.parts.append(.generatedImage(a)) }
         case .usage(let u):
-            var cur = msg.usage ?? Usage()
-            if u.inputTokens > 0 { cur.inputTokens = u.inputTokens }
-            if u.outputTokens > 0 { cur.outputTokens = u.outputTokens }
-            msg.usage = cur
+            msg.usage = msg.usage ?? Usage()
+            msg.usage?.take(u)
         case .speed(let s): msg.tokensPerSecond = s
         case .doubts(let d): msg.doubts = d.isEmpty ? nil : d
         case .done: break
@@ -110,7 +108,6 @@ public enum Agent {
             let task = Task {
                 var produced: [Message] = []
                 var cuts = 0
-                var also: [(after: Int, message: Message)] = []   // sent along, kept out of the chat
                 let byName = Dictionary(tools.map { ($0.spec.name, $0) }, uniquingKeysWith: { a, _ in a })
                 do {
                     // building a site takes more of them, and a model can start on one at any step
@@ -121,12 +118,8 @@ public enum Agent {
                         // a tool that couldn't be stopped may have come back after the run was
                         try Task.checkCancellation()
                         var req = request
-                        req.messages = request.messages
-                        for (i, m) in produced.enumerated() {
-                            req.messages.append(m)
-                            req.messages += also.filter { $0.after == i }.map(\.message)
-                        }
-                        if step == limit() - 1 { req.tools = [] }  // last step: answer, no more tools
+                        req.messages = (request.messages + produced).flatMap(\.told)
+                        if step == limit() - 1 { req.closedTools = req.tools; req.tools = [] }  // last step: answer, no more tools
                         let half = step == 0 ? goingOn : nil
                         produced.append(half.map { var m = $0; m.error = nil; m.trouble = nil; return m } ?? Message(role: .assistant, parts: [], modelLabel: modelLabel))
                         let idx = produced.count - 1
@@ -169,7 +162,7 @@ public enum Agent {
                                 case .text(let t): write(seam?.add(t) ?? t)
                                 case .reasoning, .reasoningSignature, .startOver, .doubts: continue
                                 case .usage(let u):
-                                    produced[idx].usage = Usage(inputTokens: (spent?.inputTokens ?? 0) + u.inputTokens, outputTokens: (spent?.outputTokens ?? 0) + u.outputTokens)
+                                    produced[idx].usage = (spent ?? Usage()) + u
                                 case .toolCall:
                                     write(seam?.finish() ?? "")
                                     Agent.apply(ev, to: &produced[idx], saveImage: saveImage)
@@ -195,7 +188,7 @@ public enum Agent {
                                 func show() {
                                     var m = raw
                                     m.parts = thoughts + workshop.live(raw)
-                                    if spent.outputTokens > 0 { m.usage = Usage(inputTokens: spent.inputTokens + (raw.usage?.inputTokens ?? 0), outputTokens: spent.outputTokens + (raw.usage?.outputTokens ?? 0)) }
+                                    if spent.outputTokens > 0 { m.usage = spent + (raw.usage ?? Usage()) }
                                     produced[idx] = m
                                 }
                                 for again in [false, true] {
@@ -238,8 +231,7 @@ public enum Agent {
                                     produced[idx].parts = thoughts + parts
                                     continuation.yield(.messages(produced))
                                     guard case .again = outcome else { break goes }
-                                    spent.inputTokens += raw.usage?.inputTokens ?? 0
-                                    spent.outputTokens += raw.usage?.outputTokens ?? 0
+                                    spent = spent + (raw.usage ?? Usage())
                                 }
                             }
                         } else {
@@ -331,7 +323,7 @@ public enum Agent {
                                 results.parts[i] = .toolResult(r)
                             }
                             results.parts += after.parts
-                            if let m = after.also { also.append((produced.count, m)) }
+                            if let a = after.also { results.aside = [a] }
                         }
                         produced.append(results)
                         continuation.yield(.messages(produced))

@@ -177,7 +177,7 @@ struct MessageView: View {
                 if case .text(let prev)? = out.last { out[out.count - 1] = .text(prev + t) } else { out.append(.text(t)) }
             case .reasoning(let r, _):
                 if r.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { continue }
-                if case .reasoning(let prev)? = out.last { out[out.count - 1] = .reasoning(prev + r) } else { out.append(.reasoning(r)) }
+                if case .reasoning(let prev)? = out.last { out[out.count - 1] = .reasoning(prev + "\n\n" + r) } else { out.append(.reasoning(r)) }
             case .toolCall(let c):
                 if Site.isWork(c) { continue }   // its card says what's being done to it
                 out.append(.tool(c))

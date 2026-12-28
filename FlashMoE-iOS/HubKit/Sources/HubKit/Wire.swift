@@ -17,10 +17,30 @@ public protocol StreamDecoder: AnyObject {
     func finish() -> [ChatEvent]
 }
 
+/// A request on its way, with what reads its answer.
+public struct Exchange {
+    public var request: URLRequest
+    public var decoder: StreamDecoder
+    /// The service refused it: what to ask instead, once.
+    public var instead: ((ProviderError) -> Exchange?)?
+    /// The answer ended without being over: what gets the rest of it.
+    public var rest: (() -> Exchange?)?
+
+    public init(request: URLRequest, decoder: StreamDecoder) { self.request = request; self.decoder = decoder }
+}
+
 /// One cloud API's request format and stream format.
 public protocol WireFormat: Sendable {
     func makeRequest(_ req: ChatRequest, endpoint: Endpoint, loader: AttachmentLoader) throws -> URLRequest
     func makeDecoder() -> StreamDecoder
+    /// Both together, for a service whose answer can only be read knowing what was asked.
+    func exchange(_ req: ChatRequest, endpoint: Endpoint, loader: @escaping AttachmentLoader) throws -> Exchange
+}
+
+public extension WireFormat {
+    func exchange(_ req: ChatRequest, endpoint: Endpoint, loader: @escaping AttachmentLoader) throws -> Exchange {
+        Exchange(request: try makeRequest(req, endpoint: endpoint, loader: loader), decoder: makeDecoder())
+    }
 }
 
 // MARK: - Shared helpers
@@ -33,7 +53,8 @@ public enum Wire {
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")
         r.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         for (k, v) in headers { r.setValue(v, forHTTPHeaderField: k) }
-        r.httpBody = try JSONSerialization.data(withJSONObject: body.anyValue, options: [.withoutEscapingSlashes])
+        // in one order: what a service has read before counts only when it's the same letter for letter
+        r.httpBody = try JSONSerialization.data(withJSONObject: body.anyValue, options: [.withoutEscapingSlashes, .sortedKeys])
         return r
     }
 
@@ -47,6 +68,9 @@ public enum Wire {
     }
 
     static func missing(_ a: Attachment) -> String { "[attachment \(a.displayName) is missing]" }
+
+    /// Tools come first in what a service reads: one in another place, and all of it is new.
+    static func ordered(_ tools: [ToolSpec]) -> [ToolSpec] { tools.sorted { ($0.name, $0.description) < ($1.name, $1.description) } }
 
     /// Drop messages that would be empty and merge neighbours with the same wire role.
     static func mergeSameRole<T>(_ items: [(role: String, blocks: [T])]) -> [(role: String, blocks: [T])] {
@@ -96,31 +120,38 @@ public struct HTTPChatProvider: ChatProvider {
                 do {
                     var endpoint = endpoint
                     if let freshKey { endpoint.apiKey = try await freshKey() }
-                    let urlRequest = try wire.makeRequest(request, endpoint: endpoint, loader: loader).leaving(.model, files: request.filesBySize)
-                    let (bytes, response) = try await session.bytes(for: urlRequest)
-                    let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-                    if !(200..<300).contains(status) {
-                        var body = Data()
-                        for try await b in bytes { body.append(b); if body.count > 65_536 { break } }
-                        throw ProviderError(status: status, Wire.errorMessage(from: body))
-                    }
-                    let decoder = wire.makeDecoder()
-                    var parser = SSEParser()
-                    var chunk: [UInt8] = []
-                    chunk.reserveCapacity(4096)
-                    for try await b in bytes {
-                        chunk.append(b)
-                        if b == 0x0A || chunk.count >= 4096 {
-                            for e in parser.feed(chunk) {
-                                for ev in try decoder.decode(e) { continuation.yield(ev) }
-                            }
-                            chunk.removeAll(keepingCapacity: true)
+                    var next: Exchange? = try wire.exchange(request, endpoint: endpoint, loader: loader)
+                    while let now = next {
+                        next = nil
+                        let (bytes, response) = try await session.bytes(for: now.request.leaving(.model, files: request.filesBySize))
+                        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                        if !(200..<300).contains(status) {
+                            var body = Data()
+                            for try await b in bytes { body.append(b); if body.count > 65_536 { break } }
+                            let error = ProviderError(status: status, Wire.errorMessage(from: body))
+                            guard let other = now.instead?(error) else { throw error }
+                            next = other
+                            continue
                         }
+                        let decoder = now.decoder
+                        var parser = SSEParser()
+                        var chunk: [UInt8] = []
+                        chunk.reserveCapacity(4096)
+                        for try await b in bytes {
+                            chunk.append(b)
+                            if b == 0x0A || chunk.count >= 4096 {
+                                for e in parser.feed(chunk) {
+                                    for ev in try decoder.decode(e) { continuation.yield(ev) }
+                                }
+                                chunk.removeAll(keepingCapacity: true)
+                            }
+                        }
+                        for e in parser.feed(chunk) + parser.finish() {
+                            for ev in try decoder.decode(e) { continuation.yield(ev) }
+                        }
+                        next = now.rest?()
+                        if next == nil { for ev in decoder.finish() { continuation.yield(ev) } }
                     }
-                    for e in parser.feed(chunk) + parser.finish() {
-                        for ev in try decoder.decode(e) { continuation.yield(ev) }
-                    }
-                    for ev in decoder.finish() { continuation.yield(ev) }
                     continuation.finish()
                 } catch is CancellationError {
                     continuation.yield(.done(.cancelled))

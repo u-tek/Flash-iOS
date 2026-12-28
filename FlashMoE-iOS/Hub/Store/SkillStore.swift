@@ -49,11 +49,24 @@ final class SkillStore {
     }
 
     /// At the end of the prompt, so what a model on the phone has read of it before stays true.
-    func section(for conv: Conversation, model: ModelRef?, tools: [String], small: Bool) -> String? {
+    /// `stays`: the one that fits the question goes along with that instead (`aside`).
+    func section(for conv: Conversation, model: ModelRef?, tools: [String], small: Bool, stays: Bool = false) -> String? {
         guard !PhoneLock.isShut(conv.id) else { return nil }
         let all = usable(by: model)
         if tools.contains(SkillReadTool.name) { return Skills.list(all, reads: SkillReadTool.name) }
+        if stays { return nil }
         return Skills.best(for: conv.messages.filter { $0.role == .user }.map(\.text), in: all).map { Skills.whole($0, room: small ? 1500 : Skill.longest) }
+    }
+
+    /// For a cloud model that can't go and read one: the skill the question is about.
+    func aside(for messages: [Message], model: ModelRef?, tools: [String]) -> Aside? {
+        guard !tools.contains(SkillReadTool.name) else { return nil }
+        return Skills.best(for: messages.filter { $0.role == .user }.map(\.text), in: usable(by: model)).map { Aside(.skill, Skills.whole($0, room: Skill.longest)) }
+    }
+
+    /// The same, unless the skill was changed, switched off or deleted since.
+    func still(_ a: Aside, model: ModelRef?) -> Aside? {
+        a.kind != .skill || usable(by: model).contains { Skills.whole($0, room: Skill.longest) == a.text } ? a : nil
     }
 
     /// The tools that go with a chat, with those for skills only where there's something to read or to keep.

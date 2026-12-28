@@ -22,6 +22,11 @@ struct SpendEntry: Codable, Identifiable, Hashable {
     /// Priced when recorded (nil: no price was known then).
     var usd: Double?
     var estimated = false
+    /// Of the input: read from what the service had kept, and kept by it.
+    var cacheRead: Int?
+    var cacheWrite: Int?
+
+    var usage: Usage { Usage(inputTokens: input, outputTokens: output, cacheRead: cacheRead, cacheWrite: cacheWrite) }
 }
 
 @MainActor
@@ -77,7 +82,8 @@ final class SpendLedger {
         guard usage.inputTokens + usage.outputTokens > 0 else { return }
         let before = monthTotal()
         var e = SpendEntry(date: Date(), providerId: providerId, provider: provider, host: host, model: model,
-                           input: usage.inputTokens, output: usage.outputTokens, estimated: estimated)
+                           input: usage.inputTokens, output: usage.outputTokens, estimated: estimated,
+                           cacheRead: usage.cacheRead, cacheWrite: usage.cacheWrite)
         e.usd = price(providerId: providerId, model: model, host: host)?.cost(usage)
         entries.append(e)
         // keep about 13 months
@@ -100,7 +106,7 @@ final class SpendLedger {
     // MARK: Prices
 
     func price(providerId: UUID, model: String, host: String?) -> ModelPrice? {
-        overrides["\(providerId.uuidString)|\(model)"] ?? book.price(model: model, host: host)
+        (overrides["\(providerId.uuidString)|\(model)"] ?? book.price(model: model, host: host))?.filled(for: model, host: host)
     }
 
     func override(providerId: UUID, model: String) -> ModelPrice? { overrides["\(providerId.uuidString)|\(model)"] }
@@ -112,7 +118,7 @@ final class SpendLedger {
         if let price {
             // reprice this model's history with the user's price
             for i in entries.indices where entries[i].providerId == providerId && entries[i].model == model {
-                entries[i].usd = price.cost(Usage(inputTokens: entries[i].input, outputTokens: entries[i].output))
+                entries[i].usd = price.filled(for: model, host: entries[i].host).cost(entries[i].usage)
             }
             save()
         }
@@ -138,7 +144,7 @@ final class SpendLedger {
             var changed = false
             for i in entries.indices where entries[i].usd == nil {
                 if let p = price(providerId: entries[i].providerId, model: entries[i].model, host: entries[i].host) {
-                    entries[i].usd = p.cost(Usage(inputTokens: entries[i].input, outputTokens: entries[i].output))
+                    entries[i].usd = p.cost(entries[i].usage)
                     changed = true
                 }
             }
@@ -177,6 +183,7 @@ final class SpendLedger {
         var output: Int
         var unpriced: Int        // replies without a price
         var replies = 0
+        var reused = 0           // of the input: what the service still had
         var providerId: UUID?
         var model: String?
     }
@@ -222,6 +229,7 @@ final class SpendLedger {
         for e in es {
             g.replies += 1
             g.input += e.input
+            g.reused += e.cacheRead ?? 0
             g.output += e.output
             if let usd = e.usd { g.usd += usd } else { g.unpriced += 1 }
         }

@@ -40,7 +40,7 @@ public struct GeminiWire: WireFormat {
         var body: [String: JSONValue] = ["contents": .array(Self.contents(req, loader: loader))]
         if let s = req.system, !s.isEmpty { body["systemInstruction"] = ["parts": [["text": .string(s)]]] }
         if !req.tools.isEmpty {
-            body["tools"] = [["functionDeclarations": .array(req.tools.map { t in
+            body["tools"] = [["functionDeclarations": .array(Wire.ordered(req.tools).map { t in
                 ["name": .string(t.name), "description": .string(t.description), "parameters": Self.sanitizeSchema(t.parameters)]
             })]]
         } else if req.nativeWebSearch {
@@ -53,6 +53,8 @@ public struct GeminiWire: WireFormat {
             gen["thinkingConfig"] = ["thinkingBudget": .number(Double(b)), "includeThoughts": .bool(b > 0)]
         }
         if !gen.isEmpty { body["generationConfig"] = .object(gen) }
+        // it keeps what it reads by itself, and from Gemini 4 on that costs (aistudio.google.com/docs/caching): not for what's asked once
+        if req.reuse == nil, Self.paysToKeep(req.model), endpoint.baseURL.host == "generativelanguage.googleapis.com" { body["cacheControl"] = ["mode": "OFF"] }
         var headers = endpoint.extraHeaders
         if let k = endpoint.apiKey, !k.isEmpty { headers["x-goog-api-key"] = k }
         let model = req.model.hasPrefix("models/") ? String(req.model.dropFirst(7)) : req.model
@@ -60,6 +62,11 @@ public struct GeminiWire: WireFormat {
                                   resolvingAgainstBaseURL: false)!
         comps.queryItems = [URLQueryItem(name: "alt", value: "sse")]
         return try Wire.jsonRequest(url: comps.url!, body: .object(body), headers: headers)
+    }
+
+    static func paysToKeep(_ model: String) -> Bool {
+        guard let at = model.range(of: "gemini-") else { return false }
+        return (Int(model[at.upperBound...].prefix(while: \.isNumber)) ?? 0) >= 4
     }
 
     static func contents(_ req: ChatRequest, loader: AttachmentLoader) -> [JSONValue] {
@@ -148,7 +155,8 @@ public struct GeminiWire: WireFormat {
             if let f = cand["finishReason"]?.stringValue { finishReason = f }
             if let u = j["usageMetadata"] {
                 usage = Usage(inputTokens: u["promptTokenCount"]?.intValue ?? usage.inputTokens,
-                              outputTokens: (u["candidatesTokenCount"]?.intValue ?? 0) + (u["thoughtsTokenCount"]?.intValue ?? 0))
+                              outputTokens: (u["candidatesTokenCount"]?.intValue ?? 0) + (u["thoughtsTokenCount"]?.intValue ?? 0),
+                              cacheRead: u["cachedContentTokenCount"]?.intValue ?? usage.cacheRead)
             }
             if let block = j["promptFeedback"]?["blockReason"]?.stringValue {
                 throw ProviderError("Gemini blocked the prompt (\(block))")
