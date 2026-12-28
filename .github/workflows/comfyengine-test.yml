@@ -59,6 +59,7 @@ jobs:
             set -x
             python -m venv "$RUNNER_TEMP/music"
             . "$RUNNER_TEMP/music/bin/activate"
+            python -m pip install -q "pip==26.0"   # 25 stumbles over mlx-audio's extras
             pip install -q "mlx==0.33.0" "mlx-cpu==0.33.0" numpy pyyaml jinja2 "transformers==5.27.1"
             pip install -q --no-deps "mlx-audio==0.6.13"
             mkdir -p "$RUNNER_TEMP/tokmusic"
