@@ -84,14 +84,13 @@ final class MemoryStore {
 
     // MARK: what replies lean on
 
-    /// A reply ended. `before`: what was learned after that it can't have had.
-    func leaned(_ chat: UUID, on request: ChatRequest, before: Date? = nil) {
-        guard let c = Self.chat(chat), let reply = c.messages.last, reply.role == .assistant else { return }
-        Task {
-            guard let ids = await self.leans(c.messages, on: request, before: before) else { return }
-            HubServices.shared.store.update(chat, touch: false) { c in
-                if let i = c.messages.firstIndex(where: { $0.id == reply.id }) { c.messages[i].memories = ids }
-            }
+    /// A reply ended. `before`: what was learned after that it can't have had. It's waited for: the
+    /// next reply in the chat is written over the messages as they are when that begins.
+    func leaned(_ chat: UUID, on request: ChatRequest, before: Date? = nil) async {
+        guard let c = Self.chat(chat), let reply = c.messages.last, reply.role == .assistant,
+              let ids = await leans(c.messages, on: request, before: before) else { return }
+        HubServices.shared.store.update(chat, touch: false) { c in
+            if let i = c.messages.firstIndex(where: { $0.id == reply.id }) { c.messages[i].memories = ids }
         }
     }
 

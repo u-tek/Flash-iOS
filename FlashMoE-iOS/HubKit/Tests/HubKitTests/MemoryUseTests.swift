@@ -96,6 +96,20 @@ final class MemoryUseTests: XCTestCase {
         XCTAssertNil(try JSONDecoder().decode(Message.self, from: Data(message.utf8)).memories)
     }
 
+    func testBroughtBack() {
+        var m = Memories(open: [leeds, bo], closed: [ida, veg])
+        let before = m
+        m.remove(ida.id)
+        m.correct(veg.id, to: "Vegan")
+        m.tell(Remembered(text: "Plays the cello"))
+        m.putBack(ida.id, from: before)
+        XCTAssertEqual(m.closed.map(\.text), [ida.text, "Vegan"])   // where it was, for whom it was
+        XCTAssertEqual(m.open.map(\.text), [leeds.text, bo.text, "Plays the cello"])
+        m.putBack(ida.id, from: before)
+        m.putBack(UUID(), from: before)
+        XCTAssertEqual(m.all.count, 5)
+    }
+
     func testWhereItWasSaidAndPuttingItRight() {
         let a = UUID(), b = UUID()
         var m = Memories()

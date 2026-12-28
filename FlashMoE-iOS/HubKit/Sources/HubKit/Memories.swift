@@ -53,6 +53,15 @@ public struct Memories: Codable, Hashable, Sendable {
         closed.removeAll { $0.id == id }
     }
 
+    /// One that was taken out goes back as it was `before`. What changed since then stays changed.
+    public mutating func putBack(_ id: UUID, from before: Memories) {
+        guard !(open + closed).contains(where: { $0.id == id }) else { return }
+        for k in [\Memories.open, \Memories.closed] {
+            guard let i = before[keyPath: k].firstIndex(where: { $0.id == id }) else { continue }
+            self[keyPath: k].insert(before[keyPath: k][i], at: min(i, self[keyPath: k].count))
+        }
+    }
+
     /// What a model is told. A model on the phone keeps the start of a chat in its cache, so there
     /// `text` stays empty and `at` is when the chat began: the same lines for as long as it goes on.
     public func section(isPrivate: Bool, about text: String = "", at: Date, most: Int, calendar: Calendar = .current) -> String? {

@@ -239,7 +239,7 @@ struct AboutYouPage: View {
     @State private var memory = MemoryStore.shared
     @State private var showsAll = false
     @State private var kinds = PrivacyShieldSettings.kinds
-    @State private var forgotten: (fact: String, before: Memories)?
+    @State private var forgotten: (fact: Remembered, before: Memories)?
     @State private var showsPhotos = false
     @State private var reveals = false
     @State private var photos = PhotoIndexer.shared
@@ -253,7 +253,7 @@ struct AboutYouPage: View {
                     KnownRow(memory: f, open: { router.push(.chat($0)) }, forget: { forget(f) })
                 }
                 if !showsAll, facts.count > 6 { ActRow(title: "Show all \(facts.count)") { withAnimation(Theme.Motion.pane) { showsAll = true } } }
-                if let f = forgotten { ActRow(title: "Bring back “\(f.fact)”", symbol: "arrow.uturn.backward") { bringBack() } }
+                if let f = forgotten { ActRow(title: "Bring back “\(f.fact.text)”", symbol: "arrow.uturn.backward") { bringBack() } }
             }
             SkillRows()
             RowGroup {
@@ -289,11 +289,11 @@ struct AboutYouPage: View {
 
     private func forget(_ f: Remembered) {
         let before = memory.memories
-        withAnimation(Theme.Motion.pane) { memory.change { $0.remove(f.id) }; forgotten = (f.text, before) }
+        withAnimation(Theme.Motion.pane) { memory.change { $0.remove(f.id) }; forgotten = (f, before) }
     }
 
     private func bringBack() {
         guard let f = forgotten else { return }
-        withAnimation(Theme.Motion.pane) { memory.change { $0 = f.before }; forgotten = nil }
+        withAnimation(Theme.Motion.pane) { memory.change { $0.putBack(f.fact.id, from: f.before) }; forgotten = nil }
     }
 }

@@ -412,7 +412,7 @@ final class ChatRunner {
                 if c.auto, let i = c.messages.indices.last, c.messages[i].role == .assistant { c.messages[i].why = AutoPick.shared.why[convId] }
             }
             // a PC may have had it from before the app was closed: what was learned since wasn't in it
-            MemoryStore.shared.leaned(convId, on: request, before: going?.job == nil ? nil : base.last { $0.role == .user }?.createdAt)
+            await MemoryStore.shared.leaned(convId, on: request, before: going?.job == nil ? nil : base.last { $0.role == .user }?.createdAt)
             if conv.widgetId != nil {
                 if !Task.isCancelled { await WidgetChat.replied(convId, self.store) }
             } else if conv.profileId != nil {

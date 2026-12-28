@@ -63,7 +63,7 @@ struct MemoriesUsedSheet: View {
     let ids: [UUID]
     @Environment(\.dismiss) private var dismiss
     @State private var memory = MemoryStore.shared
-    @State private var forgotten: (fact: String, before: Memories)?
+    @State private var forgotten: (fact: Remembered, before: Memories)?
 
     var body: some View {
         SettingsSheet {
@@ -72,11 +72,14 @@ struct MemoriesUsedSheet: View {
                     ForEach(used) { m in
                         KnownRow(memory: m, open: { show($0) }, forget: { forget(m) })
                     }
-                    if let f = forgotten { ActRow(title: "Bring back “\(f.fact)”", symbol: "arrow.uturn.backward") { bringBack() } }
+                    if let f = forgotten { ActRow(title: "Bring back “\(f.fact.text)”", symbol: "arrow.uturn.backward") { bringBack() } }
                 }
             }
         }
         .presentationDetents([.medium, .large])
+        // what's in it, and the chats it's from, stay here like on the page in Settings
+        .onAppear { TouchSay.shared.isOverPrivate = true }
+        .onDisappear { TouchSay.shared.isOverPrivate = false }
     }
 
     private var used: [Remembered] { memory.memories.all.filter { ids.contains($0.id) } }
@@ -88,11 +91,11 @@ struct MemoriesUsedSheet: View {
 
     private func forget(_ m: Remembered) {
         let before = memory.memories
-        withAnimation(Theme.Motion.pane) { memory.change { $0.remove(m.id) }; forgotten = (m.text, before) }
+        withAnimation(Theme.Motion.pane) { memory.change { $0.remove(m.id) }; forgotten = (m, before) }
     }
 
     private func bringBack() {
         guard let f = forgotten else { return }
-        withAnimation(Theme.Motion.pane) { memory.change { $0 = f.before }; forgotten = nil }
+        withAnimation(Theme.Motion.pane) { memory.change { $0.putBack(f.fact.id, from: f.before) }; forgotten = nil }
     }
 }
