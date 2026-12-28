@@ -100,6 +100,11 @@ enum Transcriber {
         let request = SFSpeechURLRecognitionRequest(url: url)
         request.shouldReportPartialResults = false
         if recognizer.supportsOnDeviceRecognition { request.requiresOnDeviceRecognition = true }
+        else {
+            // Apple's servers listen to it
+            let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0, name = url.lastPathComponent
+            try SentLog.shared.leaves(.voice, to: "", name: "Apple") { [SentPart(.you, "[\(name), \(SentWords.size(size))]")] }
+        }
         request.addsPunctuation = true
         let text: String = try await withCheckedThrowingContinuation { c in
             var done = false

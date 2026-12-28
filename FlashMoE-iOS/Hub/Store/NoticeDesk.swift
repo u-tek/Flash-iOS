@@ -135,7 +135,7 @@ enum NoticeDesk {
         let time = BackgroundRun.moreTime("reply")
         defer { time() }
         if conv.companionId != nil { CompanionLife.shared.arrive() }   // what this answers comes first in the chat
-        let model = conv.model ?? hub.providers.resolvedDefault()
+        let model = Seal.model(of: conv)
         var can = model != nil && model?.providerId != ProviderStore.onDeviceId
         if can, PCLink.shared.runs(model) { can = await PCLink.shared.ready() }
         if can || UIApplication.shared.applicationState == .active || hub.runner.activeConversation == chat {

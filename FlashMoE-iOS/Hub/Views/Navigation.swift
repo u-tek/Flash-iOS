@@ -55,6 +55,8 @@ struct PageView: View {
             SettingsView()
         case .setting(let p):
             SettingPageView(page: p)
+        case .outbox: OutboxView()
+        case .sent(let e): SentView(entry: e).id(e.id)
         case .comfy:
             ComfyUIScreen()
         case .tonight:
@@ -73,6 +75,8 @@ struct PageView: View {
         case .journalCare: JournalCareView()
         case .journalEntry(let id): JournalEntryView(id: id).id(id).modifier(JournalDoor())
         case .journalAsk: JournalAskView().modifier(JournalDoor())
+        case .journalMonth: JournalMonthView().modifier(JournalDoor())
+        case .journalEarlier: JournalEarlierView().modifier(JournalDoor())
         case .profiles: ProfilesView()
         case .profile(let id): ProfilePage(id: id).id(id)
         case .made(let id): MadePage(id: id).id(id)

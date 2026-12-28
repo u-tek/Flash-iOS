@@ -222,6 +222,8 @@ public enum SettingsIndex {
           "speak speaker read aloud talk talking sound accent phonon kokoro siri tts sample"),
         s("voice.dictation", "Dictation", .voice, .page,
           "speech to text microphone mic parakeet transcribe type by talking"),
+        s("voice.speakers", "Speakers in recordings", .voice, .page,
+          "who said what names people meeting tell apart diarization"),
         // Tools
         s("tools.on", "Use tools", .tools, .saved("hub.localTools", true),
           "agent abilities actions on-device functions"),
@@ -242,6 +244,8 @@ public enum SettingsIndex {
         // About you
         s("memory", "Memory", .you, .saved("hub.memoryEnabled", true),
           "remember remembers forget facts about me knows learned"),
+        s("skills", "Skills", .you, .page,
+          "teach taught learn how to do steps instructions procedure"),
         s("loose", "Loose ends", .you, .page,
           "promises promised said id do todo list owe"),
         s("loose.find", "Find loose ends", .you, .saved("hub.loose.find", true),
@@ -256,6 +260,8 @@ public enum SettingsIndex {
           "hide personal details names email phone number card redact private secret cloud data"),
         s("privacy.kinds", "What the shield hides", .you, .page,
           "names addresses numbers email phone card personal private"),
+        s("privacy.outbox", "Outbox", .you, .page,
+          "sent log left the phone history what was sent cloud data privacy requests word for word"),
         // Connections
         s("connect.computers", "Computers", .connections, .page,
           "ssh server mac linux windows pc terminal remote add computer password"),
