@@ -62,6 +62,12 @@ final class JournalMind {
         return PCLink.shared.phone.flatMap { Self.isPrivate($0) ? $0 : nil }
     }
 
+    /// The same, once it's known which models are on the phone.
+    func modelNow() async -> ModelRef? {
+        if hub.providers.localModels.isEmpty { await hub.providers.refreshLocalModels() }
+        return model
+    }
+
     /// Asks it one thing, once the chat and the picture model are done with the phone.
     private func ask(_ prompt: String, _ system: String, _ most: Int, patient: Bool) async -> String? {
         if hub.providers.localModels.isEmpty { await hub.providers.refreshLocalModels() }

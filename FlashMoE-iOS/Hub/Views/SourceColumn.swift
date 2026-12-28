@@ -158,7 +158,7 @@ private struct BesidePage: View {
                 Text(name).font(Theme.Typography.rowTitle).lineLimit(1).truncationMode(.middle).frame(maxWidth: .infinity)
                 Group {
                     switch page {
-                    case .file(let f): ShareLink(item: f.url) { Image(systemName: "square.and.arrow.up") }.accessibilityLabel("Share")
+                    case .file(let f): ShareFile(file: f)
                     case .recording(let id): if let r = recordings.recording(id) { ShareRecording(recording: r) }
                     default: EmptyView()
                     }

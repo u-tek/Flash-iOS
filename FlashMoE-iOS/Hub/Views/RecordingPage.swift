@@ -1,7 +1,9 @@
 /*
  * RecordingPage.swift — one recording: its line to slide along, three buttons, and its
  * chapters with the words inside. The sentence that's being said is bright; tap one to go
- * there. The ask box asks this recording, and the answer's times become marks on the line.
+ * there. With more than one voice, a name stands where someone else starts; tap it to give
+ * them another. The ask box asks this recording, and the answer's times become marks on the
+ * line. A talk by two voices (TalkMaker) has the same page, and can be heard while it's made.
  */
 
 import SwiftUI
@@ -29,10 +31,29 @@ struct ShareRecording: View {
 
     var body: some View {
         Menu {
-            ShareLink(item: RecordingStore.shared.url(recording)) { Label("Sound", systemImage: "waveform") }
+            if TalkMaker.shared.making != recording.id { ShareLink(item: RecordingStore.shared.url(recording)) { Label("Sound", systemImage: "waveform") } }
             if !recording.lines.isEmpty { ShareLink(item: recording.shared) { Label("Words", systemImage: "text.alignleft") } }
+            if recording.talk == nil, !recording.lines.isEmpty { Divider() }
+            RecordingActions(recording: recording)
         } label: { Image(systemName: "square.and.arrow.up") }
         .accessibilityLabel("Share")
+    }
+}
+
+/// What else can be done with what was said, in its menus.
+struct RecordingActions: View {
+    let recording: Recording
+    @Environment(\.roomForSources) private var room
+    @State private var store = RecordingStore.shared
+
+    var body: some View {
+        if recording.talk == nil, !recording.lines.isEmpty {
+            Button("Talk it through", systemImage: "person.2.wave.2") { TalkMaker.shared.start(recording: recording, room: room) }
+            if (recording.speakers?.count ?? 0) < 2 {
+                Button("Find the speakers", systemImage: "person.wave.2") { store.findSpeakers(recording.id, asked: true) }
+                    .disabled(store.finding.contains(recording.id) || store.transcribing[recording.id] != nil)
+            }
+        }
     }
 }
 
@@ -45,6 +66,10 @@ struct RecordingBody: View {
     @State private var desk: RecordingDesk
     @State private var stage = AskStage.shared
     @State private var title = ""
+    @State private var talks = TalkMaker.shared
+    /// the line whose speaker is getting a name, and the name so far
+    @State private var renaming: Int?
+    @State private var called = ""
     @FocusState private var naming: Bool
 
     init(id: UUID, page: AppPage) {
@@ -65,12 +90,12 @@ struct RecordingBody: View {
                             .font(Theme.Typography.pageTitle).foregroundStyle(Theme.Palette.text)
                             .focused($naming).submitLabel(.done)
                             .onChange(of: title) { _, t in if t.contains("\n") { title = t.replacingOccurrences(of: "\n", with: ""); naming = false } }
-                        Text(r.date.formatted(date: .abbreviated, time: .shortened))
+                        Text(Self.when(r))
                             .font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
                     }
                     RecordingLine(desk: desk, length: r.duration)
                     RecordingButtons(player: desk.player)
-                    if let e = r.error { TroubleLine(text: e, trouble: nil, fix: Fix(word: "Try again") { store.transcribe(id) }) }
+                    if let e = r.error { TroubleLine(text: e, trouble: nil, fix: fix(r)) }
                     words(r)
                 }
                 .padding(.horizontal, Theme.Space.page).padding(.top, Theme.Space.s).padding(.bottom, Theme.Space.xxl)
@@ -94,6 +119,18 @@ struct RecordingBody: View {
         }
     }
 
+    /// When it was, and how much of a very long text two voices talked through.
+    private static func when(_ r: Recording) -> String {
+        let day = r.date.formatted(date: .abbreviated, time: .shortened)
+        guard let part = r.talk?.covers else { return day }
+        return day + ", the first \(part.formatted(.percent.precision(.fractionLength(0))))"
+    }
+
+    private func fix(_ r: Recording) -> Fix? {
+        if r.talk == nil { return Fix(word: "Try again") { store.transcribe(id) } }
+        return talks.canGoOn(id) ? Fix(word: "Go on") { talks.goOn(id) } : nil
+    }
+
     private func rename(_ r: Recording) {
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
         if t.isEmpty { title = r.title } else if t != r.title { store.update(id) { $0.title = t } }
@@ -107,10 +144,11 @@ struct RecordingBody: View {
             ProgressRow(text: "Listening")
             if !soFar.isEmpty { Text(soFar).font(Theme.Typography.body).foregroundStyle(Theme.Palette.textSecondary) }
         } else if lines.isEmpty {
-            if r.error == nil { Button("Write it down") { store.transcribe(id) }.buttonStyle(.pillQuiet) }
+            if talks.making == id { beingMade } else if r.error == nil, r.talk == nil { Button("Write it down") { store.transcribe(id) }.buttonStyle(.pillQuiet) }
         } else {
             let chapters = r.chapters ?? [], ranges = RecordingReading.lines(lines, in: chapters)
             if store.naming.contains(id) { ProgressRow(text: "Finding chapters") }
+            if store.finding.contains(id) { ProgressRow(text: "Finding the speakers") }
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(ranges.indices, id: \.self) { k in
                     let isOpen = chapters.isEmpty || desk.open.contains(k)
@@ -121,7 +159,7 @@ struct RecordingBody: View {
                     }
                     if isOpen {
                         LazyVStack(alignment: .leading, spacing: 0) {
-                            ForEach(ranges[k], id: \.self) { i in SaidLine(line: lines[i], number: i, desk: desk).id(i) }
+                            ForEach(ranges[k], id: \.self) { i in said(r, lines[i], i, isFirst: i == ranges[k].lowerBound).id(i) }
                         }
                         .padding(.bottom, Theme.Space.l)
                         .transition(.opacity)
@@ -129,7 +167,41 @@ struct RecordingBody: View {
                     if !chapters.isEmpty { Hairline() }
                 }
             }
-            notes(r)
+            if talks.making == id { beingMade } else if r.talk == nil { notes(r) }
+        }
+    }
+
+    /// A line, with who says it over it when that's someone else than before, or a chapter starts.
+    private func said(_ r: Recording, _ line: RecordingReading.Line, _ i: Int, isFirst: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let s = r.speakers, let who = isFirst ? s.who(i) : s.turn(at: i) {
+                SpeakerName(name: s.name(who), text: $called, isTyping: renaming == i,
+                            offers: { s.offers(store.knownNames(besides: id), typed: called == s.names[who] ? "" : called) },
+                            onTap: {
+                                callThem(called)   // the one that was being typed
+                                called = s.names[who] ?? ""
+                                withAnimation(Theme.Motion.quick) { renaming = i }
+                            },
+                            onName: { name in if renaming == i { callThem(name) } })
+            }
+            SaidLine(line: line, number: i, desk: desk)
+        }
+    }
+
+    /// The speaker who's getting a name has one now.
+    private func callThem(_ name: String) {
+        guard let i = renaming else { return }
+        withAnimation(Theme.Motion.quick) {
+            renaming = nil
+            if let who = store.recording(id)?.speakers?.who(i) { store.rename(id, speaker: who, to: name) }
+        }
+    }
+
+    /// Two voices are still at it.
+    private var beingMade: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.l) {
+            ProgressRow(text: talks.doing)
+            Button("Stop") { talks.stop() }.buttonStyle(.pillQuiet)
         }
     }
 
@@ -277,6 +349,54 @@ private struct ChapterRow: View {
         .buttonStyle(.press)
         .animation(Theme.Motion.quick, value: isOn)
         .accessibilityValue(isOpen ? "Open" : "Closed")
+    }
+}
+
+/// Who's talking. A tap gives them another name, or one from another recording.
+private struct SpeakerName: View {
+    let name: String
+    @Binding var text: String
+    let isTyping: Bool
+    let offers: () -> [String]
+    let onTap: () -> Void
+    let onName: (String) -> Void
+    @FocusState private var isOn: Bool
+
+    var body: some View {
+        if isTyping {
+            VStack(alignment: .leading, spacing: 0) {
+                TextField(name, text: $text)
+                    .font(Theme.Typography.heading).foregroundStyle(Theme.Palette.text)
+                    .textInputAutocapitalization(.words).autocorrectionDisabled()
+                    .focused($isOn).submitLabel(.done)
+                    .frame(minHeight: 44)
+                    .onSubmit { onName(text) }
+                Wrap(gap: Theme.Space.s) {
+                    ForEach(offers(), id: \.self) { n in chip(n) }
+                }
+            }
+            .padding(.top, Theme.Space.s)
+            .onAppear { Task { isOn = true } }
+            .onChange(of: isOn) { was, on in if was, !on { onName(text) } }
+        } else {
+            Button { Feel.tick(); onTap() } label: {
+                Text(name).font(Theme.Typography.heading).foregroundStyle(Theme.Palette.textSecondary)
+                    .frame(minHeight: 44, alignment: .bottomLeading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.press)
+            .accessibilityHint("Gives them a name")
+        }
+    }
+
+    private func chip(_ n: String) -> some View {
+        Button { Feel.tick(); onName(n) } label: {
+            Text(n).font(Theme.Typography.label).foregroundStyle(Theme.Palette.text)
+                .padding(.horizontal, Theme.Space.l).frame(height: 34)
+                .background(Theme.Palette.surfaceStrong, in: Pill())
+                .padding(.vertical, 5).contentShape(Rectangle())
+        }
+        .buttonStyle(.press)
     }
 }
 

@@ -19,10 +19,21 @@ struct FilePage: View {
             .navigationTitle(ref.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    ShareLink(item: ref.url) { Image(systemName: "square.and.arrow.up") }.accessibilityLabel("Share")
-                }
+                ToolbarItem(placement: .topBarTrailing) { ShareFile(file: ref) }
             }
+    }
+}
+
+struct ShareFile: View {
+    let file: FileRef
+    @Environment(\.roomForSources) private var room
+
+    var body: some View {
+        Menu {
+            ShareLink(item: file.url) { Label("Share", systemImage: "square.and.arrow.up") }
+            Button("Talk it through", systemImage: "person.2.wave.2") { TalkMaker.shared.start(file: file, room: room) }
+        } label: { Image(systemName: "square.and.arrow.up") }
+        .accessibilityLabel("Share")
     }
 }
 
