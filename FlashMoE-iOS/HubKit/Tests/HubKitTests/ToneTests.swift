@@ -266,6 +266,33 @@ final class ToneTests: XCTestCase {
         XCTAssertEqual(ToneListener.advice([4, 3, 2, 0, -2, -4], flat, long: 0, as: .init([3, 5])).first, .shouldRise)
     }
 
+    func testSaidTwiceSoftlyOrBesideTheMiddle() {
+        func word(_ v: inout MadeVoice) { v.hiss(0.03); v.vowel([4, 3, 0, -2.5], 0.28); v.quiet(0.05); v.hiss(0.06); v.vowel([3, 3, 3], 0.35) }
+        var twice = MadeVoice(middle: 150); word(&twice); twice.quiet(0.6); let from = Double(twice.samples.count) / twice.rate; word(&twice); twice.quiet(0.3)
+        let h = hear(twice, "dà kē", "大科")
+        XCTAssertEqual(h.verdict, .right, "\(h)"); XCTAssertGreaterThan(h.syllables[0].span!.start, from - 0.05)
+        // one syllable after the other, slowly, is still one word
+        var slow = MadeVoice(middle: 150); slow.hiss(0.03); slow.vowel([5, 4, 0, -5], 0.35); slow.quiet(0.6); slow.hiss(0.03); slow.vowel([3.5, 3.5], 0.4); slow.quiet(0.2)
+        XCTAssertLessThan(hear(slow, "dà kē", "大科").syllables[0].span!.end, 0.7)
+        var once = MadeVoice(middle: 150); word(&once); once.quiet(0.3)
+        for (loud, beside) in [(1.0, 0.1), (0.02, 0), (0.02, 0.02)] as [(Float, Float)] {
+            let t = ToneTrack.of(once.samples.map { $0 * loud + beside }, rate: once.rate)
+            XCTAssertEqual(ToneListener(zh)!.hear(t, ToneWord("dà kē", of: "大科", zh)!).verdict, .right, "\(loud) \(beside)")
+        }
+    }
+
+    func testAForgottenMicrophoneIsNoWord() {
+        // half a minute of talking: the track is made up, only the cutting is at stake
+        var m: [ToneTrack.Moment] = []
+        for i in 0..<3000 {
+            let isOn = i % 25 < 18, high = 200 + 20 * sin(Double(i) / 9)
+            m.append(ToneTrack.Moment(hertz: isOn ? high : nil, clear: 1, loud: isOn ? -20 : -50, open: isOn ? -30 : -55))
+        }
+        let t = ToneTrack(m), began = Date()
+        let h = ToneListener(zh)!.hear(t, ToneWord("yī lù píng ān", of: "一路平安", zh)!)
+        XCTAssertEqual(h.verdict, .unsure); XCTAssertNil(h.trouble); XCTAssertLessThan(Date().timeIntervalSince(began), 1)
+    }
+
     func testNotSureWhenItCantBe() {
         let word = ToneWord("dà", of: "大", zh)!, ear = ToneListener(zh)!
         XCTAssertEqual(ear.hear(ToneTrack.of([], rate: 16000), word).trouble, .nothing)

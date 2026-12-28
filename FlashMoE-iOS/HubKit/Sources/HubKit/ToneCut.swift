@@ -36,13 +36,40 @@ enum ToneCut {
         var isLight = false
     }
 
-    /// Where the voice is: from the first to the last moment that belongs to the word.
-    static func voice(_ t: ToneTrack) -> Range<Int>? {
+    /// Where the voice is: from the first to the last moment that belongs to the word. Said twice, it's the last time.
+    static func voice(_ t: ToneTrack, of count: Int = 1) -> Range<Int>? {
         let m = t.moments, peak = m.filter { $0.hertz != nil }.map(\.loud).max() ?? t.quiet, floor = max(peak - 30, t.quiet + 5)
         guard let a = m.firstIndex(where: { $0.hertz != nil && $0.loud > floor }), var b = m.lastIndex(where: { $0.hertz != nil && $0.loud > floor }) else { return nil }
         // a last syllable that's only creaked has no pitch, but it's there
         if let c = m.lastIndex(where: { isVowel($0, max(peak - 16, t.quiet + 10)) }), c > b { b = c }
-        return a..<(b + 1)
+        let all = a..<(b + 1), soft = max(peak - 24, t.quiet + 6)
+        // parted by a pause nobody makes inside a word
+        var parts: [Range<Int>] = [], last = a
+        for i in all where m[i].hertz != nil || m[i].loud > soft {
+            if i - last > 32, let p = parts.popLast() { parts += [p.lowerBound..<(last + 1), i..<(i + 1)] }
+            if parts.isEmpty { parts = [i..<(i + 1)] } else { parts[parts.count - 1] = parts[parts.count - 1].lowerBound..<(i + 1) }
+            last = i
+        }
+        // a knock or a breath isn't one
+        func size(_ r: Range<Int>) -> Int { r.filter { m[$0].hertz != nil }.count }
+        let most = parts.map(size).max() ?? 0
+        parts = parts.filter { size($0) * 2 > most }
+        guard parts.count > 1, let end = parts.last else { return parts.first.map { size($0) == most && $0.count * 2 > all.count ? all : $0 } ?? all }
+        // the mouth closes inside each of them: then each is more than one syllable
+        func isSeveral(_ r: Range<Int>) -> Bool {
+            r.dropFirst(5).dropLast(5).contains { i in
+                let l = m[max(r.lowerBound, i - 18)...i].map(\.open).max()!, right = m[i...min(r.upperBound - 1, i + 18)].map(\.open).max()!
+                return min(l, right) - m[i].open > 9
+            }
+        }
+        if count == 1 { return end }
+        if parts.count < count {
+            // half of a long word, or all of it: whichever makes syllables of a usual length, a quarter of a second
+            let one = Double(end.count) / Double(count) / 24, sum = Double(parts.reduce(0) { $0 + $1.count }) / Double(count) / 24
+            return abs(log(one)) < abs(log(sum)) ? end : all
+        }
+        if parts.allSatisfy(isSeveral) { return end }
+        return parts.count == count ? all : parts[parts.count - count].lowerBound..<end.upperBound
     }
 
     /// Loud and not a hiss: a vowel, also one that creaks.
@@ -51,7 +78,7 @@ enum ToneCut {
     /// The moments each syllable takes. Nil: there's too little voice for so many.
     static func cut(_ t: ToneTrack, _ known: [Known], times: [ToneSpan] = []) -> [Range<Int>]? {
         let n = known.count
-        guard n > 0, let all = voice(t), all.count >= n * 6 else { return nil }
+        guard n > 0, let all = voice(t, of: n), all.count >= n * 6 else { return nil }
         if n == 1 { return [all] }
         let m = t.moments, a = all.lowerBound, size = all.count
         // the mouth closing, as a dip between two louder places

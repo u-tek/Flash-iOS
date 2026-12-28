@@ -65,7 +65,7 @@ public struct ToneEar: Sendable {
 
     let every: Int, rate: Double, filter: [Float], window: Int, longest: Int, shortest: Int, hop: Double
     private var raw: [Float] = [], slow: [Float] = [], dropped = 0, next = 0.0
-    private var before: Float = 0, after: Float = 0
+    private var before: Float = 0, after: Float = 0, isOn = false
     private(set) var heard: [Heard] = []
 
     public init(rate: Double) {
@@ -89,6 +89,8 @@ public struct ToneEar: Sendable {
 
     public mutating func hear(_ samples: [Float]) {
         raw += samples.map { $0.isFinite ? $0 : 0 }
+        // a microphone that isn't at 0 when nobody speaks doesn't begin with a knock
+        if !isOn, let first = raw.first { before = first; isOn = true }
         var at = 0
         raw.withUnsafeBufferPointer { r in
             filter.withUnsafeBufferPointer { f in
@@ -109,7 +111,7 @@ public struct ToneEar: Sendable {
 
     /// Nothing more comes: what's left is listened to as well.
     public mutating func end() {
-        hear([Float](repeating: 0, count: filter.count + Int(Double(window + longest) * Double(every))))
+        hear([Float](repeating: raw.last ?? before, count: filter.count + Int(Double(window + longest) * Double(every))))
     }
 
     private mutating func look() {
@@ -131,7 +133,7 @@ public struct ToneEar: Sendable {
         var power: Float = 0, open: Float = 0
         for i in (middle - window / 2)..<(middle + window / 2) { power += x[i] * x[i]; let d = x[i + 1] - x[i]; open += d * d }
         let loud = 10 * log10(Double(power) / Double(window) + 1e-10), bright = 10 * log10(Double(open) / Double(window) + 1e-10)
-        guard loud > -75 else { return Heard(fits: [], loud: loud, open: bright) }
+        guard loud > -90 else { return Heard(fits: [], loud: loud, open: bright) }
         var d = [Double](repeating: 1, count: longest + 1), sum = 0.0
         for lag in 1...longest {
             let a = middle - (window + lag) / 2
@@ -159,7 +161,7 @@ public struct ToneEar: Sendable {
         guard !all.isEmpty else { return ToneTrack([]) }
         let sorted = all.map(\.loud).sorted(), peak = sorted[sorted.count - 1 - sorted.count / 50]
         // digital silence before and after isn't how loud the room is
-        let real = sorted.filter { $0 > -80 }, quiet = real.isEmpty ? -80 : min(real[real.count / 12], peak - 6)
+        let none = min(-80, peak - 60), real = sorted.filter { $0 > none }, quiet = real.isEmpty ? none : min(real[real.count / 12], peak - 6)
         let floor = max(peak - 34, quiet + 3)
         var score: [Double] = [0], from: [[Int]] = [], last: [Fit] = []
         for h in all {

@@ -132,6 +132,8 @@ public struct ToneListener: Sendable {
         }
         guard track.voiced >= 0.05 else { return none(.nothing) }
         guard track.above >= 8 else { return none(.noisy) }
+        // somebody forgot to stop: no word is that long, and looking for one would take seconds
+        guard ToneCut.voice(track, of: n).map({ $0.count <= 1200 }) ?? true else { return none(nil) }
         let gaps = word.syllables.map(\.isGapped), light = word.syllables.map { s in shapes.shapes.first { $0.number == s.said }?.isLight ?? false }
         guard let parts = ToneCut.cut(track, zip(gaps, light).map { ToneCut.Known(isGapped: $0, isLight: $1) }, times: times) else { return none(.short) }
         let courses = ToneCut.courses(track, parts), known = gaps.map { $0 ?? true }
