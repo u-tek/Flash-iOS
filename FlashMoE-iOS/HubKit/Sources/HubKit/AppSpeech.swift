@@ -13,6 +13,8 @@ import Foundation
 /// A place in the app that's asked for by name.
 public enum AppPlace: String, Codable, CaseIterable, Sendable {
     case home, chats, journal, companions, create, tonight, browser, files, recordings, offline, settings
+    /// the side of Create that makes videos, and changes to the app itself on their way to a build
+    case videos, changes
 
     public var name: String { self == .offline ? "Offline library" : rawValue.capitalized }
 
@@ -30,6 +32,8 @@ public enum AppPlace: String, Codable, CaseIterable, Sendable {
         case .recordings: ["recordings", "voice memos"]
         case .offline: ["offline library", "offline books", "offline wikipedia"]
         case .settings: ["settings", "preferences", "options"]
+        case .videos: ["videos", "videos page", "video maker", "video studio"]
+        case .changes: ["changes", "changes to app", "changes to the app", "app changes", "wishes", "next build"]
         }
     }
 }
@@ -67,6 +71,8 @@ public enum AppStep: Codable, Equatable, Hashable, Sendable {
     case own(String)
     /// "watch this", and when it's been shown
     case watch(Bool)
+    /// "I wish the app could …": what Claude Code on the PC is asked for, once the user sends it
+    case wish(String)
 }
 
 /// "Until tomorrow": what was changed goes back by itself.
@@ -131,6 +137,7 @@ public struct AppSpeech: Sendable {
     /// What's asked of the app, or nil when it isn't, or isn't clear.
     public func read(_ text: String) -> AppOrder? {
         let said = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let w = AppWish.read(said) { return AppOrder([.wish(w)]) }
         guard !said.isEmpty, !said.contains("?"), !said.contains("\n") else { return nil }
         // own commands are whole sentences, whatever they say
         let whole = Self.words(said)
@@ -422,7 +429,7 @@ extension AppStep {
     /// Worth keeping in a command of one's own.
     public var repeats: Bool {
         switch self {
-        case .undo, .watch, .own, .back, .chat: false
+        case .undo, .watch, .own, .back, .chat, .wish: false
         default: true
         }
     }

@@ -440,7 +440,7 @@ func (s *Changes) diff(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(b)
 }
 
-func words(s string, most int) string {
+func wholeWords(s string, most int) string {
 	s = strings.TrimSpace(strings.ToValidUTF8(strings.ReplaceAll(s, "\x00", ""), ""))
 	if utf8.RuneCountInString(s) > most {
 		return ""
@@ -453,7 +453,7 @@ func (s *Changes) start(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	q.ID, q.Wish = strings.ToLower(q.ID), words(q.Wish, 6000)
+	q.ID, q.Wish = strings.ToLower(q.ID), wholeWords(q.Wish, 6000)
 	if !changePattern.MatchString(q.ID) || q.ID == "home" || q.Wish == "" {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
@@ -505,7 +505,7 @@ func (s *Changes) ask(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	said := words(q.Words, 6000)
+	said := wholeWords(q.Words, 6000)
 	if said == "" {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return

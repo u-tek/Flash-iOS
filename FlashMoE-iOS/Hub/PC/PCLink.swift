@@ -338,20 +338,30 @@ final class PCLink {
     }
 
     func post(_ path: String, _ body: Data) async throws {
+        let code = try await call("POST", path, body, noted: path == "pc/photo" ? .picture : .model).code
+        guard code == 200 else { throw ProviderError(code == 401 ? "Your PC has a new pairing code. Pair again." : "Your PC answered with an error.") }
+    }
+
+    /// One request, whatever comes back. `within`: seconds until it counts as away. `noted`: what the
+    /// outbox calls it, for one that has something of the user's in it; `name` and `files` go with that.
+    func call(_ method: String, _ path: String, _ body: Data? = nil, query: [String: String] = [:], within: TimeInterval = 12,
+              noted: SentKind? = nil, name: String? = nil, files: [Int: String] = [:]) async throws -> (code: Int, data: Data, said: HTTPURLResponse?) {
         guard let pc = box.pc, let key else { throw ProviderError("Pair your PC again in Settings.") }
-        var r = URLRequest(url: pc.base.appendingPathComponent(path), timeoutInterval: 12)
-        r.httpMethod = "POST"
+        var url = pc.base.appendingPathComponent(path)
+        if !query.isEmpty { url.append(queryItems: query.map { URLQueryItem(name: $0.key, value: $0.value) }) }
+        var r = URLRequest(url: url, timeoutInterval: within)
+        r.httpMethod = method
         r.httpBody = body
         r.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
-        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let out = try r.leaving(path == "pc/photo" ? .picture : .model, to: pc.name), resp: URLResponse
-        do { (_, resp) = try await web.data(for: out) } catch is CancellationError { throw CancellationError() } catch let e as URLError where e.code == .cancelled { throw CancellationError() } catch {
+        if body != nil { r.setValue("application/json", forHTTPHeaderField: "Content-Type") }
+        let out = try noted.map { try r.leaving($0, to: name ?? pc.name, files: files) } ?? r, d: Data, resp: URLResponse
+        do { (d, resp) = try await web.data(for: out) } catch is CancellationError { throw CancellationError() } catch let e as URLError where e.code == .cancelled { throw CancellationError() } catch {
             answers = false; heard = Date()
             throw ProviderError(Self.away)
         }
-        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        let said = resp as? HTTPURLResponse, code = said?.statusCode ?? 0
         answers = code != 401; heard = Date()
-        guard code == 200 else { throw ProviderError(code == 401 ? "Your PC has a new pairing code. Pair again." : "Your PC answered with an error.") }
+        return (code, d, said)
     }
 
     // MARK: a reply this app follows
@@ -432,7 +442,7 @@ final class PCLink {
         listening?.cancel(); listening = nil
         guard use, box.pc != nil else { return }
         let life = CompanionStore.shared.shown.contains { c in c.textsFirst && c.writes != .never }
-        guard !box.waiting.isEmpty || !box.photos.isEmpty || life else { return }
+        guard !box.waiting.isEmpty || !box.photos.isEmpty || life || VideoMaker.shared.waits || ChangeDesk.shared.waits else { return }
         PCPost.shared.arm((1...6).compactMap { outbox(count: $0, wait: 40 * 3600) })
     }
 
@@ -454,6 +464,8 @@ final class PCLink {
             case "reply": await reply(i)
             case "photo": photo(i)
             case "ahead": if let slot = UUID(uuidString: i.job) { CompanionLife.shared.written(slot, i.text ?? "") }
+            case "video": await VideoMaker.shared.arrived(i.job)
+            case "change": ChangeDesk.shared.arrived(i.job, i.text ?? "")
             // its tools are here: the app was woken to run them
             case "calls": if box.waiting[i.job] != nil, !live.contains(i.job) { LeftOff.shared.pickUp() }
             case "failed": if box.waiting[i.job] != nil { await reply(i) } else { lost(i.job, i.text ?? "The photo didn't work.") }
