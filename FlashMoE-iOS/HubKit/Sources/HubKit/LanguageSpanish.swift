@@ -54,7 +54,7 @@ extension LanguagePacks {
           "licenceLink": "https://creativecommons.org/licenses/by-sa/4.0/", "credit": "Wiktionary and its authors, extracted by kaikki.org (Tatu Ylonen); FrequencyWords by Hermit Dave, from OpenSubtitles (CC BY-SA 4.0)",
           "version": "2026-10-30",
           "changed": "shortened to words, meanings and forms; everyday words have new meanings; ordered by how common the words are",
-          "file": "https://github.com/u-tek/Flash-iOS/releases/download/language-es/es-words.bin", "bytes": 12326880, "sha256": "bee59a2adc407c4ed6a31a0bd2abe0c9bfc5dba2d23d5b7fa5cdb47f45276df2" }
+          "file": "https://github.com/u-tek/Flash-iOS/releases/download/language-es/es-words.bin", "bytes": 12273856, "sha256": "acb0b2e4a4bdcd7ad51358304786524beb5fb47aef3d353b76f93f810c2a39f7" }
       ]
     }
     """#

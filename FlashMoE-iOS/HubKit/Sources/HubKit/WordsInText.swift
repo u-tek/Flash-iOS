@@ -109,7 +109,7 @@ enum WordsHere {
         let isLast = b == nil
         switch t {
         case "得":
-            if a == nil || speakers.contains(p) || ["也", "都", "就", "还", "必须", "总", "可", "又", "只", "今天", "明天", "现在", "非", "这", "那", "恐怕", "一定", "先", "真"].contains(p) {
+            if a == nil || speakers.contains(p) || ["也", "都", "就", "还", "必须", "总", "可", "又", "只", "今天", "明天", "现在", "非", "这", "那", "恐怕", "一定", "先", "真", "首先", "最好", "至少", "可能", "大概", "看来"].contains(p) {
                 // 得奖 is to win, 得走 is to have to go
                 return ["奖", "病", "癌症", "感冒", "分", "满分", "第一", "冠军", "金牌", "了"].contains(n) || isLast ? "dé" : "děi"
             }

@@ -168,7 +168,12 @@ def main():
             for k in order:
                 for r, g in kinds[k]:
                     if r == old:
-                        for x in pack.outside(g, ";"):
+                        near = pack.outside(g, ",")
+                        # "house, home" is two meanings, "a cup, as a prize" is one
+                        near = near if all(len(x.split()) <= 2 + x.startswith("to ") for x in near) else pack.outside(g, ";")
+                        for x in near:
+                            if k == "verb" and near[0].startswith("to ") and not x.startswith("to "):
+                                x = "to " + x
                             x = ("to " + x[3:]) if k == "verb" and x.startswith("to ") else x
                             if x not in means:
                                 means.append(x)
@@ -177,6 +182,8 @@ def main():
             had = {" ".join(pack.tokens(x)) for x in mine[1]}
             sets = [set(pack.tokens(x)) for x in mine[1]]
             means, kind = mine[1] + [x for x in means if " ".join(pack.tokens(x)) not in had and not any(t and t <= set(pack.tokens(x)) for t in sets)], mine[2]
+        # a coarse meaning isn't what a word is learned for
+        means.sort(key=lambda x: bool(RUDE.search(x)))
         g = said.get(w, "") if kind == "noun" else ""
         entries[w] = dict(text=w, meanings=means[:8], kind=kind, also=[], **{"with": {"m": "el", "f": "la", "m or f": "el, la"}.get(g, "")})
         # el agua, but it stays feminine
@@ -186,7 +193,7 @@ def main():
     missing = [w for (w, _) in everyday if w not in entries]
     if missing:
         sys.exit("es_everyday.txt, not in the dictionary: " + " ".join(missing))
-    offered = [w for w in entries if count[w] >= 20 and w not in never and not any(RUDE.search(m) for m in entries[w]["meanings"][:3]) and (entries[w]["kind"] != "name" or (w, None) in everyday) and entries[w]["kind"] != "contraction" and not w[-1] == "-" and w[0].isalpha() and len(w) + ((w, None) in everyday) > 1]
+    offered = [w for w in entries if count[w] >= 20 and w not in never and not any(RUDE.search(m) for m in entries[w]["meanings"][:1]) and (entries[w]["kind"] != "name" or (w, None) in everyday) and entries[w]["kind"] != "contraction" and not w[-1] == "-" and w[0].isalpha() and len(w) + ((w, None) in everyday) > 1]
     offered.sort(key=lambda w: (-count[w], w))
     place = {w: i + 1.0 for i, w in enumerate(offered)}
     before = 0
@@ -211,8 +218,8 @@ def main():
         if film.get(f, 0) < 3:
             continue
         here_ = sorted((w for w in to if w in number), key=lambda w: number[w])
-        own = low.get(f, [])
-        if own and own[0] in number and not SURE.get(f) and not CLOSED & set(words[own[0]]) and here_ and number[here_[0]] * 6 < number[own[0]] and alone[own[0]] * 6 < alone[here_[0]]:
+        own = sorted((w for w in low.get(f, []) if w in number), key=lambda w: number[w])
+        if own and not SURE.get(f) and not CLOSED & set(words[own[0]]) and here_ and number[here_[0]] * 6 < number[own[0]] and alone[own[0]] * 6 < alone[here_[0]]:
             table[f] = [number[here_[0]]] + table[f] + [number[w] for w in here_[1:]]
         else:
             table[f] += [number[w] for w in here_ if number[w] not in table[f]]
