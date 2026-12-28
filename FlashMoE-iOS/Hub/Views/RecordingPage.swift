@@ -57,10 +57,10 @@ struct RecordingActions: View {
     }
 }
 
-/// `page`: whose ask box is about it.
+/// `page`: whose ask box is about it (nil: the chat's own box beside it).
 struct RecordingBody: View {
     let id: UUID
-    let page: AppPage
+    let page: AppPage?
     @Environment(AppRouter.self) private var router
     @State private var store = RecordingStore.shared
     @State private var desk: RecordingDesk
@@ -72,7 +72,7 @@ struct RecordingBody: View {
     @State private var called = ""
     @FocusState private var naming: Bool
 
-    init(id: UUID, page: AppPage) {
+    init(id: UUID, page: AppPage?) {
         self.id = id; self.page = page
         _desk = State(initialValue: RecordingDesk.on(id))
     }
@@ -226,6 +226,7 @@ struct RecordingBody: View {
     }
 
     private func fillAskBox() {
+        guard let page else { return }
         let desk = desk, router = router, id = id
         stage.model(for: page).asks("Ask this recording", questions: RecordingDesk.questions, asked: { desk.question }, run: desk.ask) { a in
             PageAnswer(asked: a, places: a.times.map { t in PageAnswer.Place(name: RecordingReading.clock(t)) { desk.go(to: t, in: RecordingStore.shared.recording(id)) } },
