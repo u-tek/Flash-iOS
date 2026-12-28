@@ -207,7 +207,7 @@ struct QuizPage: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .pageFoot {
-            foot(run).padding(.horizontal, Theme.Space.askBox).padding(.top, Theme.Space.m).readableWidth()
+            foot(run).padding(.horizontal, Theme.Space.askBox).padding(.top, Theme.Space.m).readableOffFold(margin: Theme.Space.askBox)
         }
     }
 
@@ -350,7 +350,7 @@ struct QuizPage: View {
                 Button(run.missed.isEmpty ? "Again" : "Missed ones again") { typed = ""; withAnimation(Theme.Motion.page) { run.again() } }.buttonStyle(.wideQuiet)
                 Button("Done") { if router.path.last == .quiz(id) { router.path.removeLast() } }.buttonStyle(.wideMain)
             }
-            .padding(.horizontal, Theme.Space.askBox).padding(.top, Theme.Space.m).readableWidth()
+            .padding(.horizontal, Theme.Space.askBox).padding(.top, Theme.Space.m).readableOffFold(margin: Theme.Space.askBox)
         }
     }
 

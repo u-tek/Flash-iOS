@@ -55,7 +55,7 @@ struct ExamView: View {
             questions
         }
         .pageFoot(fades: true) {
-            foot.padding(.horizontal, Theme.Space.askBox).padding(.top, Theme.Space.m).readableWidth()
+            foot.padding(.horizontal, Theme.Space.askBox).padding(.top, Theme.Space.m).readableOffFold(margin: Theme.Space.askBox)
         }
         .task {
             if providers.localModels.isEmpty { await providers.refreshLocalModels() }
@@ -194,6 +194,8 @@ struct ExamRoundView: View {
     @Environment(AppRouter.self) private var router
     @Environment(ProviderStore.self) private var providers
     @Environment(\.horizontalSizeClass) private var width
+    @Environment(\.fold) private var fold
+    @Environment(\.foldStage) private var pages
     @State private var store = ExamStore.shared
     @State private var tonight = Tonight.shared
     /// the last one that was judged, to take back
@@ -263,7 +265,7 @@ struct ExamRoundView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(.horizontal, Theme.Space.page).padding(.vertical, Theme.Space.m)
         .readableWidth()
-        .pageFoot { answering(r).padding(.horizontal, Theme.Space.askBox).padding(.top, Theme.Space.m).readableWidth() }
+        .pageFoot { answering(r).padding(.horizontal, Theme.Space.askBox).padding(.top, Theme.Space.m).readableOffFold(margin: Theme.Space.askBox) }
     }
 
     private func status(_ r: ExamRound) -> String {
@@ -301,7 +303,7 @@ struct ExamRoundView: View {
                         Text(p.question.text).font(Theme.Typography.answerTitle).foregroundStyle(Theme.Palette.text)
                             .lineLimit(8).padding(.horizontal, Theme.Space.page)
                             .accessibilityAddTraits(.isHeader)
-                        cards(p, g.size.width)
+                        cards(p, g.size.width, g.sees(fold, on: pages))
                     }
                     .id(p.id)
                     .transition(.opacity.combined(with: .offset(x: Theme.Space.turn)))
@@ -316,17 +318,19 @@ struct ExamRoundView: View {
                 Button("B") { judge(p, .right) }.accessibilityLabel("B is better")
             }
             .buttonStyle(.wideQuiet)
-            .padding(.horizontal, Theme.Space.askBox).padding(.top, Theme.Space.m).readableWidth()
+            .padding(.horizontal, Theme.Space.askBox).padding(.top, Theme.Space.m).readableOffFold(margin: Theme.Space.askBox)
         }
     }
 
-    private func cards(_ p: ExamRound.Pair, _ page: CGFloat) -> some View {
+    private func cards(_ p: ExamRound.Pair, _ page: CGFloat, _ fold: Fold) -> some View {
         let gap = Theme.Space.m, edge = wide ? Theme.Space.page : Theme.Space.xl
         let each = wide ? (page - edge * 2 - gap) / 2 : min(312, (page * 0.86).rounded())
+        // the Duo partly folded: one on each side, as in Compare
+        let halves = fold.way == .book ? fold.sides(of: CGRect(x: edge, y: 0, width: page - edge * 2, height: 1)) : nil
         return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(alignment: .top, spacing: gap) {
-                ExamCard(name: "A", text: p.left?.text ?? "").frame(width: max(200, each))
-                ExamCard(name: "B", text: p.right?.text ?? "").frame(width: max(200, each))
+            HStack(alignment: .top, spacing: halves == nil ? gap : fold.frame.width) {
+                ExamCard(name: "A", text: p.left?.text ?? "").frame(width: halves?.first.width ?? max(200, each))
+                ExamCard(name: "B", text: p.right?.text ?? "").frame(width: halves?.second.width ?? max(200, each))
             }
             .fixedSize(horizontal: false, vertical: true)
             .scrollTargetLayout()
@@ -336,6 +340,7 @@ struct ExamRoundView: View {
         .scrollDisabled(wide)
         .scrollClipDisabled()
         .slidesItself()
+        .movesWithFold(halves)
     }
 
     private func judge(_ p: ExamRound.Pair, _ side: ExamRound.Side) {
@@ -386,7 +391,7 @@ struct ExamRoundView: View {
                 }
                 Button("Done") { if router.path.last == .examRound(id) { router.path.removeLast() } }.buttonStyle(.wideMain)
             }
-            .padding(.horizontal, Theme.Space.askBox).padding(.top, Theme.Space.m).readableWidth()
+            .padding(.horizontal, Theme.Space.askBox).padding(.top, Theme.Space.m).readableOffFold(margin: Theme.Space.askBox)
         }
     }
 }
