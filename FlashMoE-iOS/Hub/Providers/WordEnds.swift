@@ -29,7 +29,7 @@ extension LocalModelProvider: EndsWords {
         var options = LocalOptions(maxTokens: 8, temperature: 0, contextTokens: contextTokens, thinking: thinking)
         options.goesOn = before + piece
         let tools = request.tools.isEmpty ? nil : request.tools.map(Self.toolSpec)
-        let more = OSAllocatedUnfairLock(initialState: (text: "", tokens: 0))
+        let more = OSAllocatedUnfairLock(initialState: (text: "", tokens: -1))   // -1: it never came to its end
         let take: @Sendable (LocalEvent) -> Void = { ev in
             switch ev {
             case .text(let s): more.withLock { $0.text += s }
@@ -52,7 +52,7 @@ extension LocalModelProvider: EndsWords {
         } catch { return nil }
         guard !Task.isCancelled else { return nil }
         let said = more.withLock { $0 }
-        return WordEnd.whole(piece, then: said.text, over: said.tokens > 0 && said.tokens < options.maxTokens)
+        return WordEnd.whole(piece, then: said.text, over: said.tokens >= 0 && said.tokens < options.maxTokens)
     }
 }
 

@@ -295,6 +295,14 @@ public struct ReplyWords: Sendable {
         return Array(old[..<fork]) + [TokenScore(put, share, rivals: rivals)] + new
     }
 
+    /// The scores of what's there of a reply that was cut off. Those of words that were taken
+    /// back go: the next ones stand right behind its last letter.
+    public static func kept(_ tokens: [TokenScore], of text: String) -> [TokenScore] {
+        guard let last = DoubtFinder.align(Array(text), tokens).max(), last >= 0 else { return text.isEmpty ? [] : [unknown(text)] }
+        // the bytes of an emoji at its end may have no letter yet
+        return Array(tokens[...last]) + tokens[(last + 1)...].prefix { $0.text.contains("\u{FFFD}") }
+    }
+
     /// Text whose tokens nobody kept.
     public static func unknown(_ text: String) -> TokenScore { TokenScore(text, -1) }
 }

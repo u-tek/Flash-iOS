@@ -416,7 +416,14 @@ enum ChatFiles {
     }
 
     static func remove(_ ids: [UUID]) {
-        queue.async { for f in ids.flatMap({ [file($0), words($0)] }) { try? FileManager.default.removeItem(at: f) } }
+        queue.async {
+            gone = [:]
+            var left = 4 << 20
+            for id in ids {
+                if let d = try? Data(contentsOf: words(id)), d.count <= left { gone[id] = d; left -= d.count }
+                for f in [file(id), words(id)] { try? FileManager.default.removeItem(at: f) }
+            }
+        }
     }
 
     /// What else was likely in a chat's newest replies (WordBook).
@@ -424,6 +431,12 @@ enum ChatFiles {
 
     static func keep(_ s: WordShelf, for id: UUID) {
         queue.async { try? JSONEncoder().encode(s).write(to: words(id), options: .atomic) }
+    }
+
+    /// What was deleted with the chats that went last, in case one comes back.
+    nonisolated(unsafe) private static var gone: [UUID: Data] = [:]
+    static func putBack(_ id: UUID) {
+        queue.async { if let d = gone.removeValue(forKey: id) { try? d.write(to: words(id), options: .atomic) } }
     }
 
     /// Not from the main thread: it waits its turn.

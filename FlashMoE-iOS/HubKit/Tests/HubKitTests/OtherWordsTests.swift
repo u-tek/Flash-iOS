@@ -185,6 +185,21 @@ final class OtherWordsTests: XCTestCase {
         XCTAssertEqual(DoubtFinder.find(in: "In 1956 it went", tokens: [ReplyWords.unknown("In 1956 it"), t(" went")]), [])
     }
 
+    func testWhatIsLeftOfACutReply() {
+        let x = "\u{FFFD}"
+        let toks = [t("It"), t(" is"), t(" round"), t(" round"), t(" round"), t("<|im_end|>")]
+        let left = ReplyWords.kept(toks, of: "It is round")
+        XCTAssertEqual(left.map(\.text), ["It", " is", " round"])
+        XCTAssertEqual(ReplyWords("It is round. New", tokens: left + [t("."), t(" New", 0.5, [(" Old", 0.4)])]).words.count, 4)
+        // cut right behind an emoji: its pieces stay
+        let emoji = ReplyWords.kept([t("Hi"), t(" " + x), t(x), t(x), t(" fox")], of: "Hi 🦊")
+        XCTAssertEqual(emoji.count, 4)
+        XCTAssertEqual(names(ReplyWords("Hi 🦊 dog", tokens: emoji + [t(" dog", 0.5, [(" fox", 0.4)])]).others(at: 1)), ["dog", "fox…"])
+        // of another reply
+        XCTAssertEqual(ReplyWords.kept([t("Never")], of: "It is"), [ReplyWords.unknown("It is")])
+        XCTAssertEqual(ReplyWords.kept(toks, of: ""), [])
+    }
+
     func testLinesUnderAFewWordsOnly() {
         let reply = (0..<70).map { "word\($0)" }.joined(separator: " ")
         let toks = plain(reply).enumerated().map { t($0.element.text, 0.5, [(" other", 0.3 + Double($0.offset) * 0.001)]) }
@@ -227,6 +242,7 @@ final class OtherWordsTests: XCTestCase {
 
     func testWays() throws {
         var m = Message(role: .assistant, parts: [.reasoning("hm", signature: nil), .text("It opened in 1956.")], modelLabel: "Q", usage: Usage(inputTokens: 1, outputTokens: 2))
+        m.memories = [UUID()]
         let id = m.id
         XCTAssertEqual(m.version, id)
         m.turn(back: true)
@@ -238,6 +254,7 @@ final class OtherWordsTests: XCTestCase {
         XCTAssertEqual(b.text, "It")
         XCTAssertEqual(b.reasoning, "hm")
         XCTAssertNil(b.usage)
+        XCTAssertNil(b.memories)
         XCTAssertEqual([b.ways?.place, b.ways?.count], [2, 2])
         b.appendText(" began in 1948.")
         let second = b.version
@@ -246,6 +263,7 @@ final class OtherWordsTests: XCTestCase {
         XCTAssertEqual(b.version, id)
         XCTAssertEqual(b.id, id)
         XCTAssertEqual(b.usage?.outputTokens, 2)
+        XCTAssertEqual(b.memories, m.memories)
         XCTAssertEqual([b.ways?.place, b.ways?.count], [1, 2])
         // from the first of two: the third comes last
         var c = b.another(from: "It op")

@@ -16,6 +16,8 @@ extension EnvironmentValues {
     @Entry var wordsOf: UUID? = nil
     /// The words of the reply around it, for its pieces of text.
     @Entry var tapWords: TapWords? = nil
+    /// The page is this much further up as long as something lies over its lower part.
+    @Entry var pageLift: CGFloat = 0
 }
 
 /// Where a reply's words are in each piece of text it's shown in, by block (-1: the short
@@ -201,7 +203,7 @@ struct WordPlace: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .safeAreaPadding(.bottom, desk.open?.chat == chat ? desk.room : 0)
+            .environment(\.pageLift, desk.open?.chat == chat ? desk.lift : 0)
             .environment(\.wordsOf, isOn ? chat : nil)
             .onChange(of: HubServices.shared.runner.isRunning) { _, on in if on { desk.close() } }
             .onDisappear { if desk.open?.chat == chat { desk.close() } }

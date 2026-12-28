@@ -47,6 +47,7 @@ final class WordBook {
 
     func keep(_ r: WordShelf.Reply, in chat: UUID) async {
         var s = await shelf(chat)
+        guard HubServices.shared.store.conversation(chat) != nil else { return }   // deleted by now: no file for it
         s.keep(r)
         put(s, chat)
         ChatFiles.keep(s, for: chat)
@@ -66,7 +67,8 @@ final class WordBook {
 
     /// A deleted chat is back.
     func putBack(_ chat: UUID) {
-        if let s = shelves[chat], !s.replies.isEmpty { ChatFiles.keep(s, for: chat) }
+        ChatFiles.putBack(chat)
+        if shelves[chat]?.replies.isEmpty == true { shelves[chat] = nil }   // looked for while it was gone
     }
 }
 
@@ -82,16 +84,15 @@ struct OtherWay {
     /// an error, it was never there.
     @MainActor
     func settle(in chat: UUID, _ store: ConversationStore, cut: Bool) {
+        store.update(chat, touch: false) { c in
+            // there's nothing here that would run a tool it asked for
+            guard let i = c.messages.lastIndex(where: { $0.id == former.id }), !c.messages[i].toolCalls.isEmpty else { return }
+            c.messages[i].parts.removeAll { if case .toolCall = $0 { return true }; return false }
+            c.messages.removeSubrange((i + 1)...)
+        }
         guard let m = store.conversation(chat)?.messages.last, m.role == .assistant, m.id == former.id else { return }
         let more = m.text.count > start.count
-        if m.error != nil ? !(more && m.canGoOn) : cut && !more {
-            back(in: chat, store, saying: m.problem)
-        } else if !m.toolCalls.isEmpty {   // there's nothing here that would run them
-            store.update(chat, touch: false) { c in
-                guard let i = c.messages.indices.last else { return }
-                c.messages[i].parts.removeAll { if case .toolCall = $0 { return true }; return false }
-            }
-        }
+        if m.error != nil ? !(more && m.canGoOn) : cut && !more { back(in: chat, store, saying: m.problem) }
     }
 
     @MainActor
@@ -125,7 +126,7 @@ final class ScoreCatch {
         if let way { before = way.kept }
         else if let half {
             let old = WordBook.shared.reply(half.version, in: conv.id)
-            before = old.flatMap { $0.provider == model.providerId && $0.model == model.model ? $0.tokens : nil } ?? [ReplyWords.unknown(half.text)]
+            before = old.flatMap { $0.provider == model.providerId && $0.model == model.model ? ReplyWords.kept($0.tokens, of: half.text) : nil } ?? [ReplyWords.unknown(half.text)]
         } else { before = [] }
     }
 

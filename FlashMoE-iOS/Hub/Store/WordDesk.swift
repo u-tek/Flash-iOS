@@ -23,8 +23,10 @@ final class WordDesk {
         var other: OtherWords
     }
     private(set) var open: Open?
-    /// Kept free at the page's end when the word would be under the panel.
-    private(set) var room: CGFloat = 0
+    /// How far the page is moved up so that the word isn't under the panel.
+    private(set) var lift: CGFloat = 0
+    /// How far down the screen the word is.
+    @ObservationIgnored private var spot: CGFloat?
     @ObservationIgnored private var isPlaced = false
     /// Counts the panels, so what was begun for one isn't put into the next.
     @ObservationIgnored private var round = 0
@@ -44,27 +46,48 @@ final class WordDesk {
         if self.word(in: version) == word { close(); return }
         guard let other = words.others(at: word) else { return }
         Feel.tick()
+        let keyboard = AskStage.shared.isTyping
         AskStage.shared.takeCursorOut()
         round += 1
-        isPlaced = false
+        spot = nil
+        isPlaced = keyboard
         withAnimation(Theme.Motion.pop) { open = Open(chat: chat, reply: reply, version: version, model: model, words: words, other: other) }
+        if keyboard {   // where things are is known once it's gone
+            let mine = round
+            Task {
+                try? await Task.sleep(for: .milliseconds(450))
+                guard round == mine else { return }
+                isPlaced = false
+                place()
+            }
+        }
         finish()
     }
 
     func close() {
         guard open != nil else { return }
         round += 1
-        withAnimation(Theme.Motion.pop) { open = nil; room = 0 }
+        withAnimation(Theme.Motion.pop) { open = nil; lift = 0 }
         if isFinishing { Task { await WorkAhead.shared.giveWay() } }
     }
 
-    /// How far down the screen the word is, told once the panel is there.
+    /// Told by the text with the word in it, whenever it's somewhere else.
     func stands(at y: CGFloat) {
-        guard let open, !isPlaced else { return }
+        guard open != nil else { return }
+        spot = y
+        place()
+    }
+
+    /// Once for each word: from there on the page is moved by the finger only.
+    private func place() {
+        guard let open, let spot, !isPlaced else { return }
         isPlaced = true
-        let high = WordPanel.height(open.other)
-        // the page's end moves up with it, like for the keyboard (TurnsScroll)
-        if room == 0, y > AskStage.shared.boxFrame.minY - Theme.Space.m - high { room = high }
+        let ask = AskStage.shared
+        guard !ask.boxFrame.isNull else { return }
+        let chips = ask.model(for: .chat(open.chat)).chips(false).isEmpty ? 0 : Theme.Size.iconButton + Theme.Space.m
+        // `spot` can be a line too high
+        let under = spot + Theme.Size.iconButton - (ask.boxFrame.minY - chips - Theme.Space.m - WordPanel.height(open.other))
+        if under > 0 { withAnimation(Theme.Motion.pop) { lift += under } }
     }
 
     // MARK: whole words
