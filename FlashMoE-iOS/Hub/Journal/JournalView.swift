@@ -28,6 +28,7 @@ struct JournalView: View {
                     JournalNumbers()
                     JournalCalendar(topic: topic)
                 }
+                if !store.entries.isEmpty { JournalWays() }
                 if !store.entries.isEmpty { JournalCharts() }
                 if !store.counts.topics.isEmpty { JournalTopics(topic: $topic) }
                 if !store.entries.isEmpty, !beside || topic != nil { JournalEntries(topic: $topic) { router.push(.journalEntry($0)) } }
@@ -65,6 +66,19 @@ struct JournalView: View {
             store.count()
             JournalMind.shared.catchUp()
             JournalAskBox.fill(.journal) { router.push(.journalAsk) }
+        }
+    }
+}
+
+/// To what's made of the entries.
+private struct JournalWays: View {
+    @Environment(AppRouter.self) private var router
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Button { router.push(.journalMonth) } label: { PageRow(title: "My month", more: true) }.buttonStyle(.press)
+            Button { router.push(.journalEarlier) } label: { PageRow(title: "Ask an earlier me", more: true) }.buttonStyle(.press)
+            Hairline()
         }
     }
 }
@@ -266,12 +280,7 @@ struct JournalAskView: View {
     private func answer(_ a: JournalMind.Asked) -> some View {
         let from = a.entries.compactMap { store.entry($0) }, isLast = a.id == mind.asked.last?.id
         return VStack(alignment: .leading, spacing: Theme.Space.xl) {
-            Text(a.question).font(Theme.Typography.body).foregroundStyle(Theme.Palette.onProminent)
-                .padding(.horizontal, Theme.Space.xl).padding(.vertical, Theme.Space.m)
-                .background(Theme.Palette.prominent, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .padding(.leading, 48)
-                .modifier(Arrives(from: CGSize(width: 0, height: 90), scale: 0.94, once: a.id.uuidString))
+            JournalQuestion(text: a.question, id: a.id)
             if a.isDone {
                 Text(a.text).font(Theme.Typography.entry).foregroundStyle(Theme.Palette.text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                     .transition(.opacity.combined(with: .offset(y: Theme.Space.m)))
@@ -283,20 +292,7 @@ struct JournalAskView: View {
             if a.series != nil || !a.isPlanned { DayMarks(show: a.show, days: a.span).transition(.opacity) }
             if a.isDone, !from.isEmpty { entries(from, big: a.isFound).transition(.opacity) }
             if a.isDone, isLast {
-                VStack(spacing: 0) {
-                    ForEach(JournalAskBox.ideas(mind, most: 2), id: \.self) { q in
-                        Hairline()
-                        Button { AskStage.shared.sent(); mind.ask(q) } label: {
-                            HStack(spacing: Theme.Space.m) {
-                                Text(q).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
-                                Image(systemName: "plus").font(.system(size: 16)).foregroundStyle(Theme.Palette.textTertiary)
-                            }
-                            .frame(minHeight: 52).contentShape(Rectangle())
-                        }
-                        .buttonStyle(.press)
-                    }
-                }
-                .transition(.opacity)
+                JournalIdeas(all: JournalAskBox.ideas(mind, most: 2)) { q in AskStage.shared.sent(); mind.ask(q) }.transition(.opacity)
             }
         }
         .animation(Theme.Motion.page, value: a.isDone)
@@ -307,19 +303,7 @@ struct JournalAskView: View {
     @ViewBuilder private func entries(_ from: [JournalEntry], big: Bool) -> some View {
         if big {
             VStack(spacing: Theme.Space.m) {
-                ForEach(from.prefix(3)) { e in
-                    Button { router.push(.journalEntry(e.id)) } label: {
-                        VStack(alignment: .leading, spacing: Theme.Space.xs) {
-                            Text(e.at.journalDay).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
-                            Text(e.text).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text).lineLimit(4).multilineTextAlignment(.leading)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(Theme.Space.xl)
-                        .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous))
-                        .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous))
-                    }
-                    .buttonStyle(.press)
-                }
+                ForEach(from.prefix(3)) { e in JournalCard(entry: e.id, at: e.at, text: e.text, lines: 4) }
             }
         } else {
             Wrap {

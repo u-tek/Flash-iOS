@@ -75,6 +75,13 @@ final class SpeakableTests: XCTestCase {
         XCTAssertEqual(stream("It opens at nine.[1] Tickets are $18 [2]. Go early."), ["It opens at nine.", "Tickets are $18.", "Go early."])
     }
 
+    func testChinese() {
+        var c = SpeechCutter()
+        XCTAssertEqual(c.take("蜜蜂很小。但是它"), ["蜜蜂很小。"], "without a space after it")
+        XCTAssertEqual(c.take("蜜蜂很小。但是它们很重要！“真的？”是的", final: true), ["但是它们很重要！", "“真的？”", "是的."])
+        XCTAssertEqual(Speakable.text("- 你好，\n- 「很好。」"), "你好， 「很好。」")
+    }
+
     func testStreamingSaysTheSameWordsAsTheWhole() {
         let reply = "## Plan\n\nThe museum opens at nine, so go early.[1] Then:\n\n- **Lunch** at noon\n- See [the park](https://a.com/x. y)\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n```\ncode. Here\n```\n\nReady? Let's go!"
         for step in [1, 2, 5, 17, 400] {

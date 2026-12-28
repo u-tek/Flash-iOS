@@ -161,6 +161,7 @@ struct LibraryView: View {
                 .buttonStyle(.press)
                 .contextMenu {
                     ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") }
+                    if FileRef.reads(url) { Button("Talk it through", systemImage: "person.2.wave.2") { TalkMaker.shared.start(file: FileRef(url), room: room) } }
                     Button("Delete", systemImage: "trash", role: .destructive) { deleting = t }
                 }
         case .folder(let url):
@@ -171,10 +172,13 @@ struct LibraryView: View {
             Button { openPage(.recording(r.id)) } label: { FileTile(thing: t, detail: doing(r)) }
                 .buttonStyle(.press)
                 .contextMenu {
-                    ShareLink(item: recordings.url(r)) { Label("Share", systemImage: "square.and.arrow.up") }
+                    if TalkMaker.shared.making != r.id { ShareLink(item: recordings.url(r)) { Label("Share", systemImage: "square.and.arrow.up") } }
                     if !r.lines.isEmpty { ShareLink(item: r.shared) { Label("Share the words", systemImage: "text.alignleft") } }
-                    Button("Write it down again", systemImage: "arrow.clockwise") { recordings.transcribe(r.id) }
-                        .disabled(recordings.transcribing[r.id] != nil)
+                    RecordingActions(recording: r)
+                    if r.talk == nil {
+                        Button("Write it down again", systemImage: "arrow.clockwise") { recordings.transcribe(r.id) }
+                            .disabled(recordings.transcribing[r.id] != nil)
+                    }
                     Button("Delete", systemImage: "trash", role: .destructive) { deleting = t }
                 }
         case .book(let b):
@@ -197,7 +201,9 @@ struct LibraryView: View {
     }
 
     private func doing(_ r: Recording) -> String? {
-        recordings.transcribing[r.id] != nil ? "Listening" : recordings.writing[r.id] != nil ? "Writing notes" : recordings.naming.contains(r.id) ? "Finding chapters" : r.error == nil ? nil : "Not transcribed"
+        if TalkMaker.shared.making == r.id { return TalkMaker.shared.doing }
+        if recordings.finding.contains(r.id) { return "Finding the speakers" }
+        return recordings.transcribing[r.id] != nil ? "Listening" : recordings.writing[r.id] != nil ? "Writing notes" : recordings.naming.contains(r.id) ? "Finding chapters" : r.error == nil || r.talk != nil ? nil : "Not transcribed"
     }
 
     private func delete(_ t: FileThing) {
