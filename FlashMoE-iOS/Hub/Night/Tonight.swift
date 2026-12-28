@@ -159,11 +159,20 @@ final class Tonight {
                 case .learn: try await learn()
                 }
                 change(j.id) { $0.state = .done; $0.finished = Date() }
+                RoutineWatch.shared.ready(.night, id: j.id.uuidString, Self.done(j.work), plain: "Something the phone worked on overnight is done.")
             } catch {
                 if Task.isCancelled { return }   // stopped by hand: it stays on the list
                 DiagnosticsCenter.shared.recordError("Tonight", error.localizedDescription)
                 change(j.id) { $0.state = .failed(error.localizedDescription) }
             }
+        }
+    }
+
+    private static func done(_ w: NightJob.Work) -> String {
+        switch w {
+        case .research(let q): "The overnight research is done: “\(q)”."
+        case .read(let a): "“\(a.displayName)” was read overnight."
+        case .learn: "The phone learned how its owner writes, overnight."
         }
     }
 
