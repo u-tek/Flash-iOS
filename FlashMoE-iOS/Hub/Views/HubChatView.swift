@@ -31,6 +31,7 @@ struct HubChatView: View {
     @State private var reading: UUID?
     @State private var opened: URL?
     @Environment(\.roomForSources) private var room
+    @Environment(\.crease) private var crease
     @Environment(\.hasPanel) private var hasPanel
 
     private var ask: AskModel { stage.model(for: .chat(conversationId)) }
@@ -87,6 +88,8 @@ struct HubChatView: View {
                 }
                 .padding(.trailing, ask.column)
                 .onChange(of: shownSources(msgs), initial: true) { _, s in ask.sources = s }
+                .modifier(GoesWith(ask: ask, kinds: goesWith(msgs), report: isActive ? nil : msgs.last { $0.research != nil },
+                                    newest: isActive ? nil : conversation.flatMap { BesideChat.aside($0) }))
             }
         }
         .modifier(RoomForMood(chat: conversation))
@@ -109,7 +112,7 @@ struct HubChatView: View {
                 }
                 .sharedBackgroundVisibility(.hidden)   // the pill has its own glass
             }
-            if room, !ask.sources.isEmpty, ask.stop == nil, ask.site == nil, ask.beside == nil, ask.drawn == nil {
+            if room, !ask.sources.isEmpty, ask.stop == nil, ask.site == nil, ask.beside == nil, ask.drawn == nil, !ask.hasTabs {
                 ToolbarItem(placement: .topBarTrailing) { SourceListButton(sources: ask.sources) }
             }
             if hasPanel, router.path.count == 1, widget == nil {
@@ -117,7 +120,7 @@ struct HubChatView: View {
                     Button { router.newChat() } label: { Image(systemName: "square.and.pencil") }.accessibilityLabel("New chat")
                 }
             }
-            if !isActive, let r = msgs.last(where: { $0.research != nil }) {
+            if !isActive, !(room && ask.hasTabs), let r = msgs.last(where: { $0.research != nil }) {
                 ToolbarItem(placement: .topBarTrailing) {
                     ShareLink(item: r.text, subject: Text(conversation?.title ?? "Report")) { Image(systemName: "square.and.arrow.up") }
                         .accessibilityLabel("Share the report")
@@ -136,7 +139,7 @@ struct HubChatView: View {
         .modifier(OpenedLarge(content: $preview, chat: conversationId, ask: ask, hasRoom: room && widget == nil))
         .onChange(of: shelf.site(of: conversationId)?.at) { _, at in
             // made just now: it opens by itself where it doesn't cover the chat
-            if room, isActive, at != nil, UIDemo.scene != "site-chat", let s = shelf.site(of: conversationId) { ask.drawn = nil; ask.site = s.id }
+            if room, isActive, at != nil, UIDemo.scene != "site-chat", let s = shelf.site(of: conversationId) { ask.drawn = nil; ask.cameByOpening = true; ask.site = s.id }
         }
         .sheet(isPresented: $showSystemPrompt) { SystemPromptSheet(conversationId: conversationId) }
         .linkSheet($opened)
@@ -248,7 +251,7 @@ struct HubChatView: View {
                             onRegenerateWith: last && !running && m.role == .assistant ? { showRegenPicker = true } : nil,
                             onEdit: running ? nil : { editing = m.id; ask.text = m.text; stage.putCursorIn() },
                             onBranch: running || widget != nil || profile != nil ? nil : m.role == .assistant ? { branch(at: i) } : m.role == .user ? { anotherWay(m) } : nil,
-                            onSide: m.role == .assistant && !(isActive && last) && !m.text.isEmpty && widget == nil && profile == nil ? { side = SideSpot(chat: conversationId, message: m.id) } : nil,
+                            onSide: m.role == .assistant && !(isActive && last) && !m.text.isEmpty && widget == nil && profile == nil ? { askAside(m.id) } : nil,
                             onQuiz: isActive && last ? nil : quiz(about: m),
                             checks: checks,
                             onOpenArtifact: { id in
@@ -272,7 +275,7 @@ struct HubChatView: View {
                 if m.role == .assistant, !(isActive && last) {
                     SideLines(spot: SideSpot(chat: conversationId, message: m.id), splits: (splits[m.id] ?? []).compactMap { store.conversation($0) }.filter { !$0.messages.isEmpty },
                               from: conversation?.splitFrom.flatMap { $0.message == m.id ? store.conversation($0.chat) : nil },
-                              onSide: { side = SideSpot(chat: conversationId, message: m.id) }, open: { router.pending = .chat($0) })
+                              onSide: { askAside(m.id) }, open: { router.pending = .chat($0) })
                     TrialLine(spot: TrialDesk.spot(conversationId, i, msgs)) { trial = TrialDesk.spot(conversationId, i, msgs) }
                 }
                 if m.role == .user, isLast, isActive {
@@ -297,6 +300,24 @@ struct HubChatView: View {
             guard BookOpinion.mayLook else { router.push(.offline); return }
             opinion = OpinionSpot(id: m.id.uuidString, reply: m.text, question: asked ?? "")
         }
+        return out
+    }
+
+    /// A question on the side: beside the chat when there's room for both, else over it.
+    private func askAside(_ message: UUID) {
+        let spot = SideSpot(chat: conversationId, message: message)
+        guard room, crease.way == .book else { side = spot; return }
+        withAnimation(Theme.Motion.page) { ask.site = nil; ask.beside = nil; ask.drawn = nil; ask.stop = nil; ask.cameByOpening = false; ask.aside = spot }
+    }
+
+    /// What there is to choose from beside the chat.
+    private func goesWith(_ msgs: [Message]) -> [BesideKind] {
+        guard widget == nil, profile == nil, conversation?.companionId == nil else { return [] }
+        var out: [BesideKind] = []
+        if shelf.site(of: conversationId) != nil { out.append(.page) }
+        if ask.beside != nil || msgs.contains(where: { $0.attachments.contains(where: FileRef.reads) }) { out.append(.file) }
+        out.append(.sources)   // when there are some
+        if msgs.contains(where: { $0.role == .assistant && !$0.text.isEmpty }) { out.append(.aside) }
         return out
     }
 
@@ -539,5 +560,22 @@ private struct SystemPromptSheet: View {
             .onAppear { text = store.conversation(conversationId)?.systemPrompt ?? "" }
         }
         .presentationDetents([.medium, .large])
+    }
+}
+
+/// What the other half of the opened Duo can show beside this chat, for the one that shows it (SourceColumnHost).
+private struct GoesWith: ViewModifier {
+    let ask: AskModel
+    let kinds: [BesideKind]
+    let report: Message?
+    /// the newest reply that's done
+    let newest: SideSpot?
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: kinds, initial: true) { _, k in ask.goesWith = k }
+            // the chat went on: so does what's asked on the side
+            .onChange(of: newest) { _, n in if ask.aside != nil, let n { ask.aside = n } }
+            .onChange(of: report?.id, initial: true) { ask.report = report?.text }
     }
 }

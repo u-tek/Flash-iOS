@@ -2,7 +2,7 @@
  * SongsPage.swift — Songs, the second side of Create: describe a song in the ask box and the phone
  * makes it. The wave is the player: a tap or a finger on it goes somewhere, and it grows while a
  * song is being made, which can be played as far as it has come. The other songs are under it, or
- * beside it on the unfolded Duo. Over the ask box: how long, the lyrics, and the questions that
+ * beside it on the unfolded Duo; half open it's a player on two halves (SongStand). Over the ask box: how long, the lyrics, and the questions that
  * fill all of it in (PromptBuilderView). Making and keeping them is SongMaker, playing them
  * SongPlayer.
  */
@@ -39,6 +39,17 @@ struct SongsPage: View {
     @State private var deleting: Song?
     @State private var dropping = false
     @State private var room = CGSize.zero
+    @Environment(\.fold) private var fold
+    /// standing: back at the page itself, for another song or a new one
+    @State private var isBack = false
+    @State private var showsLyrics = false
+
+    /// The Duo stands like a laptop with a song on it. One that's being made has the page as it is, where it can be stopped.
+    private var standing: SongFace? {
+        guard fold.way == .laptop, !isBack, problem == nil, let id = shown, shelf.song(id) != nil else { return nil }
+        return SongFace.of(id)
+    }
+    private func sung(_ face: SongFace) -> SongWords { SongWords(shelf.song(face.id)?.lyrics ?? "") }
 
     private var wide: Bool { sizeClass == .regular }
 
@@ -65,7 +76,14 @@ struct SongsPage: View {
             .onChange(of: downloads.activeDownload?.status) { maker.prepare() }
             .onChange(of: maker.problem) { _, p in problem = p }
             .onChange(of: lyrics.isEmpty) { forget() }
+            .onChange(of: standing != nil, initial: true) { _, on in
+                if on { stage.takeCursorOut() }
+                withAnimation(Theme.Motion.page) { ask.isAway = on }
+            }
+            .onAppear { ask.isAway = standing != nil }   // back from a page over it
+            .onChange(of: fold.way) { isBack = false }
             .onDisappear {
+                ask.isAway = false
                 // Pictures has the same ask box, and a "Help me" that any model may answer
                 if isPrivate, !maker.isBusy, !ask.text.isEmpty { asked = ask.text; ask.text = "" }
             }
@@ -73,23 +91,57 @@ struct SongsPage: View {
 
     private var page: some View {
         ZStack(alignment: .top) {
-            if wide { columns } else { column }
+            if let face = standing { stand(face) } else if wide { columns } else { column }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { room = $0 }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if maker.isReady, !maker.isBusy { chips.transition(.opacity.combined(with: .offset(y: 16))) }
+            if maker.isReady, !maker.isBusy, standing == nil { chips.transition(.opacity.combined(with: .offset(y: 16))) }
         }
         .animation(Theme.Motion.pop, value: maker.isBusy)
         .animation(Theme.Motion.page, value: maker.id)
-        .roomForAskBox()
+        .roomForAskBox(standing == nil)
         .screenBackground()
         .navigationTitle(NavItem.create.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .principal) { modelTitle }
-                .sharedBackgroundVisibility(.hidden)   // the pill has its own glass
+            if let face = standing {
+                ToolbarItem(placement: .principal) { titled(face) }
+                    .sharedBackgroundVisibility(.hidden)
+                if let s = shelf.song(face.id) { ToolbarItem(placement: .topBarTrailing) { SongShare(song: s) } }
+            } else {
+                ToolbarItem(placement: .principal) { modelTitle }
+                    .sharedBackgroundVisibility(.hidden)   // the pill has its own glass
+            }
         }
+    }
+
+    // MARK: standing
+
+    private func stand(_ face: SongFace) -> some View {
+        let words = sung(face)
+        return TwoSides(AnyLayout(VStackLayout(spacing: Theme.Space.l)), laptop: true, at: .top) { _ in
+            SongStandTop(face: face, words: words, showsLyrics: showsLyrics)
+        } second: { _ in
+            SongStandKeys(face: face, hasWords: !words.lines.isEmpty, showsLyrics: $showsLyrics,
+                          again: maker.isReady && !maker.isBusy ? { useAgain(face.id) } : nil) { withAnimation(Theme.Motion.page) { isBack = true } }
+        }
+    }
+
+    private func useAgain(_ id: UUID) {
+        guard let s = shelf.song(id) else { return }
+        again(s)
+        withAnimation(Theme.Motion.page) { isBack = true }
+    }
+
+    private func titled(_ face: SongFace) -> some View {
+        VStack(spacing: 1) {
+            Text(face.title).font(Theme.Typography.rowTitle.weight(.semibold)).foregroundStyle(Theme.Palette.text)
+            let facts = shelf.song(face.id)?.facts ?? []
+            if !facts.isEmpty { Text(facts.joined(separator: " · ")).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary) }
+        }
+        .lineLimit(1)
+        .frame(maxWidth: 360)
     }
 
     private var modelTitle: some View {
@@ -119,18 +171,21 @@ struct SongsPage: View {
         .scrollDismissesKeyboard(.interactively)
     }
 
-    /// The wave at the left and every song beside it.
+    /// The wave at the left and every song beside it; open like a book, its lines before them.
     private var columns: some View {
-        HStack(alignment: .top, spacing: Theme.Space.xxxl) {
+        TwoSides(AnyLayout(HStackLayout(alignment: .top, spacing: Theme.Space.xxxl)), at: .top) { _ in
             ScrollView { VStack(alignment: .leading, spacing: Theme.Space.xl) { top } }
                 .scrollBounceBehavior(.basedOnSize)
                 .scrollIndicators(.hidden)
                 .frame(maxWidth: .infinity)
-            if !shelf.songs.isEmpty {
+        } second: { way in
+            if way == .book, let face = shown.flatMap({ SongFace.of($0) }), case let words = sung(face), !words.lines.isEmpty {
+                SongLyrics(face: face, words: words) { list.padding(.top, Theme.Space.xxl) }
+            } else if !shelf.songs.isEmpty {
                 ScrollView { list }
                     .scrollBounceBehavior(.basedOnSize)
                     .scrollIndicators(.hidden)
-                    .frame(width: 290)
+                    .frame(width: way == .none ? 290 : nil)
             }
         }
         .scrollDismissesKeyboard(.interactively)
@@ -190,7 +245,7 @@ struct SongsPage: View {
 
     private func row(_ id: UUID, _ title: String, _ clock: String, isNow: Bool) -> some View {
         Button {
-            withAnimation(Theme.Motion.quick) { picked = id }
+            withAnimation(Theme.Motion.quick) { picked = id; isBack = false }
             player.play(id)
         } label: {
             VStack(spacing: 0) {
@@ -267,6 +322,7 @@ struct SongsPage: View {
         stage.takeCursorOut()
         stage.sent()
         picked = nil
+        isBack = false
         problem = nil
         let words = lyrics, long = length, own = isPrivate
         Task {

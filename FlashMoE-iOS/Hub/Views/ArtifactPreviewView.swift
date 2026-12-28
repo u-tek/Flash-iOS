@@ -120,11 +120,11 @@ struct OpenedLarge: ViewModifier {
                 content = nil
                 // the same once more puts it away
                 let isOpen = ask.drawn.map { $0.language == new.language && $0.code == new.code } ?? false
-                withAnimation(Theme.Motion.page) { ask.site = nil; ask.beside = nil; ask.stop = nil; ask.drawn = isOpen ? nil : new }
+                withAnimation(Theme.Motion.page) { ask.alone(); ask.drawn = isOpen ? nil : new }
             }
             .onChange(of: hasRoom) { _, wide in
                 // folded and unfolded: it stays open
-                if wide, let c = content { content = nil; ask.drawn = c } else if !wide, let d = ask.drawn { ask.drawn = nil; content = d }
+                if wide, let c = content { content = nil; ask.alone(); ask.drawn = c } else if !wide, let d = ask.drawn { ask.drawn = nil; content = d }
             }
     }
 }

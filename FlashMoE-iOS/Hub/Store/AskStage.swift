@@ -33,11 +33,29 @@ final class AskModel {
     var beside: AppPage?
     /// The drawing, diagram or small page from a reply that's open large beside the chat.
     var drawn: ArtifactContent?
+    /// What's asked on the side, beside the chat.
+    var aside: SideSpot?
+    /// What's typed there and not asked yet: it's still there when the phone was shut in between.
+    @ObservationIgnored var asideText = ""
+    /// What there is to choose from beside a chat, and whether the choice stands over it.
+    var goesWith: [BesideKind] = []
+    var hasTabs = false
+    /// The file that was open last, for the way back to it.
+    @ObservationIgnored var lastFile: AppPage?
+    /// It came up because the phone was opened, not because it was asked for: closed, the chat is alone again.
+    @ObservationIgnored var cameByOpening = false
+    /// What it was then, for the next time.
+    @ObservationIgnored var was: BesideKind?
+    /// A report in the chat, to share.
+    var report: String?
     /// The site what's typed is about, and the part of it that was tapped.
     var look: SiteLook?
     var column: CGFloat = 0
     /// The chat on the page: what it asks before doing something stands over the box.
     var chat: UUID?
+
+    /// The page has something else to press where the box would be (a song on the standing Duo).
+    var isAway = false
 
     /// a message can be sent while the page's reply is still being written: it waits
     var queues = false
@@ -81,6 +99,12 @@ final class AskModel {
     /// goes up when a page fills the model in, so the box redraws with its closures
     private(set) var version = 0
     func configure(_ fill: (AskModel) -> Void) { fill(self); version += 1 }
+
+    /// Whatever stands beside the page goes: something else comes in its place.
+    func alone() { site = nil; beside = nil; stop = nil; aside = nil; drawn = nil; cameByOpening = false }
+
+    /// Something is open beside the page that needs the room of the list down the left.
+    var isSplit: Bool { !sources.isEmpty || site != nil || beside != nil || drawn != nil || aside != nil }
 
     var baseMode: AskMode { modes.first ?? .chat }
     var isEmpty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachments.isEmpty }
@@ -162,7 +186,7 @@ extension AppPage {
     /// The page uses the ask box.
     @MainActor var hasAskBox: Bool {
         switch self {
-        case .create: return WidgetShelf.shared.side != .songs || SongMaker.shared.isReady
+        case .create: return !AskStage.shared.model(for: self).isAway && (WidgetShelf.shared.side != .songs || SongMaker.shared.isReady)
         case .chat, .answer, .edit, .site, .companion, .companionAbout, .companionSetup, .journal, .journalAsk, .journalEarlier, .compare, .file, .recording, .console: return !(isJournal && JournalLock.shared.isShut)
         case .journalWrite(let id): return JournalWriting.on(id).asks && !JournalLock.shared.isShut
         case .tonight: return RoutineDesk.shared.isWriting
@@ -192,12 +216,13 @@ extension AppPage {
 
 extension View {
     /// Keeps a page's content clear of the ask box floating over it.
-    func roomForAskBox() -> some View { modifier(AskBoxRoom()) }
+    func roomForAskBox(_ isThere: Bool = true) -> some View { modifier(AskBoxRoom(isThere: isThere)) }
 }
 
 private struct AskBoxRoom: ViewModifier {
+    let isThere: Bool
     @State private var stage = AskStage.shared
     func body(content: Content) -> some View {
-        content.safeAreaPadding(.bottom, stage.height)
+        content.safeAreaPadding(.bottom, isThere ? stage.height : 0)
     }
 }

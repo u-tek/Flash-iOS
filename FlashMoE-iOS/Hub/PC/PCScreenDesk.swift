@@ -53,6 +53,8 @@ final class PCScreenDesk {
     private(set) var isWorking = false
     /// What's typed goes to the PC, not to the model.
     var types = false
+    /// Where the arrow is that the trackpad moves (PCDeck). The PC hears of it when it's clicked there.
+    private(set) var pointer = PCPointer()
 
     private var session: String?
     var isOpen: Bool { session != nil }
@@ -222,11 +224,22 @@ final class PCScreenDesk {
         }
     }
 
+    /// A finger on the trackpad.
+    func move(_ dx: Double, _ dy: Double, across width: Double, speed: Double) {
+        pointer.move(dx, dy, across: width, shape: Double(shape), speed: speed)
+    }
+
     /// The user's own finger, or words typed here for the PC. One after the other, as they came.
     func hand(_ it: PCAct) {
         guard let id = session, card == nil else { return }
         var a = it
         a.screen = display
+        // the PC's own arrow goes there, so the trackpad's does too
+        switch a.do {
+        case .click, .double, .right: pointer = PCPointer(x: a.x, y: a.y)
+        case .drag: pointer = PCPointer(x: a.x2, y: a.y2)
+        case .scroll, .type, .key: break
+        }
         if isWorking { stop() }
         if a.do == .scroll {
             if rolled != nil { rolled?.by += a.by; return }   // the last one hasn't gone yet

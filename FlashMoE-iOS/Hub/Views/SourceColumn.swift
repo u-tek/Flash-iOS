@@ -1,9 +1,11 @@
 /*
- * SourceColumn.swift — on the unfolded Duo, an answer's sources beside it: a narrow list
- * that can be put away (the answer then gets the whole page), or one of the pages itself,
- * opened at the words it was used for with a highlight on them. It's drawn over the ask
- * box's light (HomeView), so the page looks like a sheet of paper lying on it. On smaller
- * screens a source opens in a sheet instead.
+ * SourceColumn.swift — on the unfolded Duo, what goes with a page beside it. A chat has its half
+ * up to the fold, and on the other one there's what it's about: the site being made in it, a
+ * file, its sources, or what's asked on the side, with the choice between them on top. It comes
+ * up when the phone is opened in the chat and goes when it's shut. An answer has a narrow list of
+ * its sources that can be put away, or one of the pages itself, opened at the words it was used
+ * for with a highlight on them. It's drawn over the ask box's light (HomeView), so the page looks
+ * like a sheet of paper lying on it. On smaller screens a source opens in a sheet instead.
  */
 
 import SwiftUI
@@ -22,76 +24,162 @@ struct SourceColumnHost: View {
     @Environment(\.roomForSources) private var room
     @AppStorage(SourceList.key) private var out = true
     @State private var stage = AskStage.shared
-    /// how wide a site is beside its chat, and while the finger is on its edge
-    @AppStorage("hub.siteWidth") private var siteWidth = 480.0
+    /// how wide a site is beside its chat, and while the finger is on its edge. 0: half the phone
+    @AppStorage("hub.siteWidth") private var siteWidth = 0.0
     @State private var held: CGFloat?
     @State private var from: CGFloat = 0
-    @Environment(\.fold) private var crease
-    private static let siteRange: ClosedRange<CGFloat> = 400...620
+    @Environment(\.fold) private var folded
+    @Environment(\.crease) private var crease
+    private static let siteRange: ClosedRange<CGFloat> = 380...620
+    private static let usualWidth: CGFloat = 480
 
     var body: some View {
         let ask = stage.model(for: router.path.last)
         let here = room && router.path.last != nil
+        let chat = here ? router.path.last?.chat : nil
         let site = here ? ask.site : nil
         let file = here && site == nil ? ask.beside : nil
-        let drawn = here && site == nil && file == nil ? ask.drawn : nil
+        let drawn = chat != nil && site == nil && file == nil ? ask.drawn : nil
+        let aside = here && site == nil && file == nil && drawn == nil && ask.stop == nil ? ask.aside : nil
         let list = here && out && !ask.sources.isEmpty && !SourceList.hiddenInDemo
         GeometryReader { g in
             let most = max(Self.siteRange.lowerBound, min(Self.siteRange.upperBound, g.size.width - 300))
-            let beside: CGFloat = held ?? min(most, max(Self.siteRange.lowerBound, CGFloat(siteWidth)))
-            let flat: CGFloat = site != nil || file != nil || drawn != nil ? beside : here && ask.stop != nil ? min(Theme.Size.sourcePage, (g.size.width * 0.45).rounded())
+            let beside: CGFloat = held ?? min(most, max(Self.siteRange.lowerBound, siteWidth > 0 ? CGFloat(siteWidth) : Self.usualWidth))
+            let isWide = site != nil || file != nil || drawn != nil   // its edge can be dragged
+            let isPage = here && (ask.stop != nil || aside != nil)
+            let flat: CGFloat = isWide ? beside : isPage ? min(Theme.Size.sourcePage, (g.size.width * 0.45).rounded())
                 : list ? Theme.Size.sourceList : 0
-            // the Duo partly folded: it begins on the fold and stays there, as wide as what it's beside
-            let own = g.sees(crease)
-            let half: CGFloat? = own.way == .book && flat > 0 ? own.half(.second, of: g.room) : nil
-            let width = half ?? flat
-            let strip: CGFloat = half == nil ? 0 : own.frame.width / 2
-            ZStack {
-                if let site {
-                    SiteColumn(id: site, ask: ask) { ask.site = nil }
-                        .id(site)
-                        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.canvas, style: .continuous))
+            // the Duo partly folded: it begins on the fold and stays there, as wide as what it's beside.
+            // Beside a chat it does so on the flat phone too, unless its edge was dragged somewhere else
+            let own = g.sees(folded), line = g.sees(crease)
+            let onFold: CGFloat? = own.way == .book && flat > 0 ? own.half(.second, of: g.room) : nil
+            let dragged = held != nil || (siteWidth > 0 && isWide)
+            let half: CGFloat? = line.way == .book && flat > 0 && chat != nil ? line.half(.second, of: g.room) : nil
+            let width = onFold ?? (dragged ? nil : half) ?? flat
+            let strip: CGFloat = onFold == nil ? 0 : own.frame.width / 2
+            let picked: BesideKind = site != nil ? .page : file != nil ? .file : aside != nil ? .aside : .sources
+            let kinds: [BesideKind] = ask.goesWith.filter { $0 != .sources || !ask.sources.isEmpty }
+            // what's asked on the side has no way of its own to be closed
+            let hasChoice = line.way == .book && width >= 320 && kinds.count > 1
+            let hasTabs = chat != nil && drawn == nil && (hasChoice || aside != nil)   // a drawing has its own bar
+            let sheet = SheetBeside(width: width, start: max(strip, Theme.Space.s), top: hasTabs ? 0 : Theme.Space.s, edge: onFold == nil ? edge(width, most, half) : nil)
+            VStack(spacing: 0) {
+                if hasTabs, let chat {
+                    tabs(kinds, picked, ask, chat)
                         .padding(.leading, max(strip, Theme.Space.s)).padding(.trailing, Theme.Space.l)
-                        .padding(.vertical, Theme.Space.s)
-                        .frame(width: width)
-                        .overlay(alignment: .leading) { if half == nil { edge(width, most) } }
-                        .transition(.opacity.combined(with: .offset(x: 24)))
-                } else if let file, let page = router.path.last {
-                    BesidePage(page: file, over: page) { ask.beside = nil }
-                        .id(file)
-                        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.canvas, style: .continuous))
-                        .padding(.leading, max(strip, Theme.Space.s)).padding(.trailing, Theme.Space.l)
-                        .padding(.vertical, Theme.Space.s)
-                        .frame(width: width)
-                        .overlay(alignment: .leading) { if half == nil { edge(width, most) } }
-                        .transition(.opacity.combined(with: .offset(x: 24)))
-                } else if let drawn, case .chat(let chat)? = router.path.last {
-                    ArtifactPreviewView(artifact: drawn, chat: chat) { ask.drawn = nil }
-                        .id(drawn.id)
-                        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.canvas, style: .continuous))
-                        .padding(.leading, max(strip, Theme.Space.s)).padding(.trailing, Theme.Space.l)
-                        .padding(.vertical, Theme.Space.s)
-                        .frame(width: width)
-                        .overlay(alignment: .leading) { if half == nil { edge(width, most) } }
-                        .transition(.opacity.combined(with: .offset(x: 24)))
-                } else if width > 0 {
-                    SourceColumn(sources: ask.sources, stop: Binding(get: { ask.stop }, set: { ask.stop = $0 }))
-                        .padding(.leading, ask.stop == nil ? strip : max(0, strip - Theme.Space.s))
-                        .frame(width: width)
-                        .transition(.opacity.combined(with: .offset(x: 24)))
+                        .frame(width: width, height: 56)
+                        .transition(.opacity)
                 }
+                ZStack {
+                    if let site {
+                        SiteColumn(id: site, ask: ask) { ask.site = nil }
+                            .id(site)
+                            .modifier(sheet)
+                    } else if let file, let page = router.path.last {
+                        BesidePage(page: file, over: page) { ask.beside = nil }
+                            .id(file)
+                            .modifier(sheet)
+                    } else if let drawn, let chat {
+                        ArtifactPreviewView(artifact: drawn, chat: chat) { ask.drawn = nil }
+                            .id(drawn.id)
+                            .modifier(sheet)
+                    } else if let aside, width > 0 {
+                        SideTalkView(spot: aside, isBeside: true)
+                            .id(aside.chat)
+                            .padding(.leading, strip)
+                            .frame(width: width)
+                            .transition(.opacity.combined(with: .offset(x: 24)))
+                    } else if width > 0 {
+                        SourceColumn(sources: ask.sources, stop: Binding(get: { ask.stop }, set: { ask.stop = $0 }), isHalf: chat != nil && width > Theme.Size.sourceList, hasTabs: hasTabs)
+                            .padding(.leading, ask.stop == nil ? strip : max(0, strip - Theme.Space.s))
+                            .frame(width: width)
+                            .transition(.opacity.combined(with: .offset(x: 24)))
+                    }
+                }
+                .frame(maxHeight: .infinity)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
             .onChange(of: width + strip, initial: true) { _, w in ask.column = w }
-            .onChange(of: router.path.last) { _, page in stage.model(for: page).column = width + strip }
+            .onChange(of: hasTabs, initial: true) { _, on in ask.hasTabs = on }
+            .onChange(of: router.path.last) { _, page in
+                let now = stage.model(for: page)
+                now.column = width + strip; now.hasTabs = hasTabs
+            }
             .animation(held == nil ? Theme.Motion.page : nil, value: width)
         }
-        .ignoresSafeArea(.keyboard)
+        .ignoresSafeArea(aside == nil ? SafeAreaRegions.keyboard : [])   // what's asked on the side is typed there
+        .onChange(of: ask.beside) { _, page in if let page { ask.lastFile = page } }
         .onChange(of: room) { _, wide in fold(wide) }
+        .onChange(of: router.path.last) { _, page in
+            let now = stage.model(for: page)
+            if !room, now.cameByOpening { shut(now) }   // it was shut on another page
+        }
+    }
+
+    // MARK: what goes with a chat
+
+    /// The choice of what stands beside it, a report to share, and the way to put it away.
+    private func tabs(_ kinds: [BesideKind], _ picked: BesideKind, _ ask: AskModel, _ chat: UUID) -> some View {
+        HStack(spacing: Theme.Space.s) {
+            if kinds.count > 1 {
+                Seg(all: kinds.map { (value: $0, name: name($0, ask)) }, picked: picked) { show($0, ask, chat) }
+            } else { Spacer(minLength: 0) }
+            if let r = ask.report {
+                ShareLink(item: r) { Image(systemName: "square.and.arrow.up").modifier(HeadIcon()) }
+                    .accessibilityLabel("Share the report")
+            }
+            Button { putAway(ask) } label: { Image(systemName: "sidebar.right").modifier(HeadIcon()) }
+                .accessibilityLabel("Close")
+        }
+        .buttonStyle(.press)
+        .foregroundStyle(Theme.Palette.text)
+    }
+
+    private func name(_ k: BesideKind, _ ask: AskModel) -> String {
+        switch k {
+        case .page: return "Page"
+        case .file: if case .recording? = ask.beside ?? ask.lastFile { return "Recording" }; return "File"
+        case .sources: return "Sources"
+        case .aside: return "Aside"
+        }
+    }
+
+    private func show(_ k: BesideKind, _ ask: AskModel, _ chat: UUID) {
+        guard let c = HubServices.shared.store.conversation(chat) else { return }
+        withAnimation(Theme.Motion.page) {
+            ask.site = k == .page ? SiteShelf.shared.site(of: chat)?.id : nil
+            ask.beside = k == .file ? ask.lastFile ?? BesideChat.file(c) : nil
+            ask.aside = k == .aside ? BesideChat.aside(c) : nil
+            ask.stop = nil; ask.drawn = nil
+            if k == .sources { out = true }
+        }
+    }
+
+    /// The chat gets the whole page.
+    private func putAway(_ ask: AskModel) {
+        withAnimation(Theme.Motion.page) {
+            ask.site = nil; ask.beside = nil; ask.aside = nil; ask.stop = nil; ask.drawn = nil
+            if !ask.sources.isEmpty { out = false }
+        }
+    }
+
+    /// The phone was opened in a chat: what goes with it comes up beside it.
+    private func open(_ chat: UUID) {
+        let ask = stage.model(for: .chat(chat))
+        guard ask.site == nil, ask.beside == nil, ask.stop == nil, ask.aside == nil, ask.drawn == nil,
+              let c = HubServices.shared.store.conversation(chat), let k = BesideKind.first(BesideChat.places(c), after: ask.was) else { return }
+        ask.cameByOpening = true
+        if k != .sources { show(k, ask, chat) }   // the list is there by itself, unless it was put away
+    }
+
+    /// It was shut again: the chat is as it was before.
+    private func shut(_ ask: AskModel) {
+        ask.was = ask.site != nil ? .page : ask.beside != nil ? .file : ask.aside != nil ? .aside : .sources
+        ask.site = nil; ask.beside = nil; ask.aside = nil; ask.cameByOpening = false
     }
 
     /// The edge between the chat and the site: drag it.
-    private func edge(_ width: CGFloat, _ most: CGFloat) -> some View {
+    private func edge(_ width: CGFloat, _ most: CGFloat, _ half: CGFloat?) -> some View {
         Pill().fill(held == nil ? Theme.Palette.textTertiary.opacity(0.5) : Theme.Palette.text)
             .frame(width: 4, height: held == nil ? 34 : 52)
             .frame(width: 24)
@@ -107,7 +195,8 @@ struct SourceColumnHost: View {
                     }
                     .onEnded { _ in
                         let to = min(most, max(Self.siteRange.lowerBound, held ?? width))
-                        withAnimation(Theme.Motion.page) { siteWidth = Double(to); held = nil }
+                        // let go near the middle of the phone, it stays there
+                        withAnimation(Theme.Motion.page) { siteWidth = half.map { abs($0 - to) < 16 } == true ? 0 : Double(to); held = nil }
                     }
             )
             .animation(Theme.Motion.quick, value: held == nil)
@@ -120,7 +209,9 @@ struct SourceColumnHost: View {
     private func fold(_ wide: Bool) {
         let path = router.path, typing = stage.isTyping
         defer { if typing, router.path != path { Task { try? await Task.sleep(for: .milliseconds(120)); stage.putCursorIn() } } }
-        if wide, case .site(let id)? = path.last, let s = SiteShelf.shared.site(id), path.dropLast().last == .chat(s.chat) {
+        if !wide, let page = path.last, stage.model(for: page).cameByOpening {
+            shut(stage.model(for: page))
+        } else if wide, case .site(let id)? = path.last, let s = SiteShelf.shared.site(id), path.dropLast().last == .chat(s.chat) {
             let was = stage.model(for: .site(id)), chat = stage.model(for: .chat(s.chat)), part = was.look?.part
             if chat.isEmpty { chat.text = was.text; chat.attachments = was.attachments }
             router.swap(to: Array(path.dropLast()))
@@ -140,6 +231,8 @@ struct SourceColumnHost: View {
             hand(stage.model(for: under), to: stage.model(for: page), of: under)
             router.swap(to: path + [page])
             stage.model(for: under).beside = nil
+        } else if wide, let chat = path.last?.chat {
+            open(chat)
         }
     }
 
@@ -154,6 +247,69 @@ struct SourceColumnHost: View {
         guard let part else { return }
         Task { try? await Task.sleep(for: .milliseconds(500)); SiteShelf.shared.look(id).part = part }
     }
+}
+
+/// A site, a file or a drawing beside a page: a sheet with round corners, with an edge to drag
+/// unless it lies on the fold.
+private struct SheetBeside<Edge: View>: ViewModifier {
+    let width: CGFloat, start: CGFloat, top: CGFloat
+    let edge: Edge?
+
+    func body(content: Content) -> some View {
+        content
+            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.canvas, style: .continuous))
+            .padding(.leading, start).padding(.trailing, Theme.Space.l)
+            .padding(.top, top).padding(.bottom, Theme.Space.s)
+            .frame(width: width)
+            .overlay(alignment: .leading) { edge }
+            .transition(.opacity.combined(with: .offset(x: 24)))
+    }
+}
+
+/// A button over what's beside a chat.
+private struct HeadIcon: ViewModifier {
+    func body(content: Content) -> some View {
+        content.font(.system(size: 17, weight: .medium)).frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton).contentShape(Rectangle())
+    }
+}
+
+/// What can stand beside a chat, read from the chat.
+@MainActor
+enum BesideChat {
+    /// Where in it each thing was last spoken of. A chat that belongs to something has none.
+    static func places(_ c: Conversation) -> [BesideKind: Int] {
+        guard c.widgetId == nil, c.profileId == nil, c.companionId == nil else { return [:] }
+        let msgs = c.messages
+        var at: [BesideKind: Int] = [:]
+        if let s = SiteShelf.shared.site(of: c.id) {
+            at[.page] = msgs.lastIndex { m in m.parts.contains { p in if case .artifact(let id, _) = p { return id == s.id }; return false } } ?? 0
+        }
+        at[.file] = msgs.lastIndex { $0.attachments.contains(where: FileRef.reads) }
+        at[.sources] = msgs.indices.last { i in
+            msgs[i].role == .assistant && !msgs[i].text.isEmpty && (msgs[i].research != nil || !ChatSources.sources(before: i, in: msgs).isEmpty)
+        }
+        at[.aside] = msgs.lastIndex { !SideNotes.shared.notes($0.id).isEmpty }
+        return at
+    }
+
+    /// The newest file in it that can be read on a page.
+    static func file(_ c: Conversation) -> AppPage? {
+        let all = c.messages.flatMap(\.attachments).filter(FileRef.reads)
+        guard let a = all.last else { return nil }
+        let ref = FileRef(a)
+        FileDesk.on(ref).chat = c.id
+        return .file(ref)
+    }
+
+    /// The reply the next question on the side is about: the newest.
+    static func aside(_ c: Conversation) -> SideSpot? {
+        c.messages.last { $0.role == .assistant && !$0.text.isEmpty }.map { SideSpot(chat: c.id, message: $0.id) }
+    }
+}
+
+extension AppPage {
+    /// The chat that's on it.
+    var chat: UUID? { if case .chat(let id) = self { return id }; return nil }
 }
 
 /// A file or a recording, beside Files or a chat.
@@ -232,6 +388,10 @@ struct SourceListButton: View {
 private struct SourceColumn: View {
     let sources: [AnswerSource]
     @Binding var stop: SourceStop?
+    /// It has half the phone: what each source says fits under its name.
+    var isHalf = false
+    /// The choice of what's beside the chat stands over it.
+    var hasTabs = false
     @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
@@ -251,16 +411,17 @@ private struct SourceColumn: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(sources) { s in
-                    Button { stop = SourceStop(reply: UUID(), cite: -1, source: s, claim: s.quote ?? s.snippet) } label: { SourceRow(source: s) }
+                    Button { stop = SourceStop(reply: UUID(), cite: -1, source: s, claim: s.quote ?? s.snippet) } label: { SourceRow(source: s, isHalf: isHalf) }
                         .buttonStyle(.press)
                 }
             }
-            .padding(.trailing, Theme.Space.l)
+            .padding(.leading, isHalf ? Theme.Space.l : 0)
+            .padding(.trailing, isHalf ? Theme.Space.page : Theme.Space.l)
             .padding(.bottom, Theme.Space.l)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .padding(.top, Self.bar)   // under the page's top bar, whose button puts the list away
-        .dynamicTypeSize(UnfoldedScale.unstepped(size))   // smaller than the answer
+        .padding(.top, hasTabs ? 0 : Self.bar)   // under the page's top bar, whose button puts the list away
+        .dynamicTypeSize(isHalf ? size : UnfoldedScale.unstepped(size))   // smaller than the answer
     }
 
     private static let bar: CGFloat = 60
@@ -288,14 +449,35 @@ private struct SourceColumn: View {
         .background(Color(hex: 0xFBFBFD))
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.canvas, style: .continuous))
         .padding(.leading, Theme.Space.s).padding(.trailing, Theme.Space.l)
-        .padding(.vertical, Theme.Space.s)
+        .padding(.top, hasTabs ? 0 : Theme.Space.s).padding(.bottom, Theme.Space.s)
     }
 }
 
 /// A source in the list: its site's icon, its title, the site.
 private struct SourceRow: View {
     let source: AnswerSource
+    var isHalf = false
+
     var body: some View {
+        if isHalf { said } else { narrow }
+    }
+
+    /// Its name and what it says.
+    private var said: some View {
+        let words = (source.quote ?? source.snippet).trimmingCharacters(in: .whitespacesAndNewlines)
+        return VStack(alignment: .leading, spacing: Theme.Space.s) {
+            Text(source.title).font(Theme.Typography.rowTitle.weight(.semibold)).foregroundStyle(Theme.Palette.text)
+                .lineLimit(2)
+            Text(words.isEmpty ? source.domain : "“\(words)”").font(Theme.Typography.body).foregroundStyle(Theme.Palette.textSecondary)
+                .lineLimit(5)
+        }
+        .multilineTextAlignment(.leading)
+        .padding(.vertical, Theme.Space.m)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    private var narrow: some View {
         HStack(alignment: .top, spacing: Theme.Space.m) {
             Favicon(domain: source.domain, offline: source.isOffline)
             VStack(alignment: .leading, spacing: 2) {

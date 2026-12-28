@@ -54,6 +54,7 @@ struct JournalWriteView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.isCover) private var cover
     @Environment(\.scenePhase) private var phase
+    @Environment(\.besideYears) private var besideYears
     @State private var store = JournalStore.shared
     @State private var mind = JournalMind.shared
     @State private var dictation = Dictation.shared
@@ -80,7 +81,7 @@ struct JournalWriteView: View {
         }
         .roomForAskBox()
         .screenBackground()
-        .navigationTitle((store.entry(id)?.at ?? Date()).journalDay)
+        .navigationTitle(besideYears && w.step == nil ? "" : day.journalDay)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { button } }
         .onAppear(perform: begin)
@@ -93,10 +94,17 @@ struct JournalWriteView: View {
         }
     }
 
+    private var day: Date { store.entry(id)?.at ?? Date() }
+
     // MARK: writing
 
     private var writing: some View {
         VStack(alignment: .leading, spacing: Theme.Space.m) {
+            if besideYears {   // like the page beside it
+                let d = JournalCounts.day(day)
+                JournalDayName(name: day.journalDay, day: d, line: d.formatted(.dateTime.weekday(.wide).day().month(.wide)))
+                    .padding(.horizontal, 5).padding(.top, Theme.Space.s)
+            }
             if listening { JournalDictated() } else { editor }
             if let e = store.entry(id), !e.photos.isEmpty { strip(e.photos) }
         }

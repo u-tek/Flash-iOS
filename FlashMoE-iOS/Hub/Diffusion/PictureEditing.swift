@@ -45,6 +45,13 @@ struct BrushStroke: Equatable {
         line.addLine(to: at.count == 1 ? CGPoint(x: first.x + 0.1, y: first.y) : last)
         return line
     }
+
+    /// Something so wide touches it there, on a picture of this size.
+    func isTouched(at p: CGPoint, wide: CGFloat, on size: CGSize) -> Bool {
+        path(size.width, size.height)
+            .copy(strokingWithWidth: width * size.width + wide, lineCap: .round, lineJoin: .round, miterLimit: 1)
+            .contains(CGPoint(x: p.x * size.width, y: p.y * size.height))
+    }
 }
 
 @MainActor @Observable
@@ -95,9 +102,9 @@ final class PictureSession: Identifiable {
     /// The longest side a picture is worked on at.
     nonisolated private static let longest = 3072
 
-    /// The whole picture, as the words say.
-    func change(_ words: String) {
-        start(words, steps: 4) { [self] from in
+    /// The whole picture, as the words say; `name` is what the version's called, if not that.
+    func change(_ words: String, name: String? = nil) {
+        start(name ?? words, steps: 4) { [self] from in
             let file = AttachmentStore.url(from.picture)
             guard let klein = ComfyPacks.klein else { throw DiffusionError("The picture engine didn't start.") }
             let data = try await ComfyHost.shared.picture(klein, ComfyPicture(prompt: words, start: Data(contentsOf: file)),
