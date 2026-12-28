@@ -60,7 +60,7 @@ struct BrowserClickTool: AgentTool {
         ToolSpec(name: "browser_click", description: "Click an element by its number from the latest page listing.",
                  parameters: ["type": "object", "properties": ["element": ["type": "integer", "description": "Element number"]], "required": ["element"]])
     }
-    var needsApproval: Bool { BrowserSettings.askBeforeActions }
+    var needsApproval: Bool { BrowserSettings.askBeforeActions || AppTools.startedOutside }
     func run(_ arguments: JSONValue, context: ToolContext) async throws -> ToolOutput {
         guard let id = arguments["element"]?.intValue else { return .error("Missing element") }
         return try await MainActor.run { BrowserModel.shared }.withActivity("Clicking [\(id)]…") { b in
@@ -83,7 +83,7 @@ struct BrowserTypeTool: AgentTool {
                                              "submit": ["type": "boolean", "description": "Press Enter after typing"]],
                               "required": ["element", "text"]])
     }
-    var needsApproval: Bool { BrowserSettings.askBeforeActions }
+    var needsApproval: Bool { BrowserSettings.askBeforeActions || AppTools.startedOutside }
     func run(_ arguments: JSONValue, context: ToolContext) async throws -> ToolOutput {
         guard let id = arguments["element"]?.intValue, let text = arguments["text"]?.stringValue else { return .error("Missing element or text") }
         let submit = arguments["submit"]?.boolValue ?? false

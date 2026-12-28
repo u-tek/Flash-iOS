@@ -380,7 +380,7 @@ struct SSHRunTool: AgentTool {
             ]])
     }
 
-    var needsApproval: Bool { SSHHosts.askFirst }
+    var needsApproval: Bool { SSHHosts.askFirst || AppTools.startedOutside }
 
     func run(_ arguments: JSONValue, context: ToolContext) async throws -> ToolOutput {
         guard var host = SSHHosts.find(arguments["host"]?.stringValue ?? "") else {
@@ -481,7 +481,7 @@ struct SSHUploadTool: AgentTool {
                     "remote_path": ["type": "string", "description": "Where to put it on the computer"],
                  ]])
     }
-    var needsApproval: Bool { SSHHosts.askFirst }
+    var needsApproval: Bool { SSHHosts.askFirst || AppTools.startedOutside }
 
     func run(_ arguments: JSONValue, context: ToolContext) async throws -> ToolOutput {
         guard var host = SSHHosts.find(arguments["host"]?.stringValue ?? "") else { return .error("No computer called \(arguments["host"]?.stringValue ?? "").") }
@@ -504,7 +504,7 @@ struct SSHDownloadTool: AgentTool {
                     "path": ["type": "string", "description": "Where to save it in the workspace; defaults to the file's name"],
                  ]])
     }
-    var needsApproval: Bool { SSHHosts.askFirst }
+    var needsApproval: Bool { SSHHosts.askFirst || AppTools.startedOutside }
 
     func run(_ arguments: JSONValue, context: ToolContext) async throws -> ToolOutput {
         guard var host = SSHHosts.find(arguments["host"]?.stringValue ?? "") else { return .error("No computer called \(arguments["host"]?.stringValue ?? "").") }

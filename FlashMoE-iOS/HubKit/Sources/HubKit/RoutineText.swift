@@ -43,7 +43,7 @@ public struct RoutineText: Equatable, Sendable {
         }
         // "when I plug in", before "tell me when" is taken for a condition
         let whole = t
-        start = RoutineStart.take(from: &t)
+        if !Self.isTimed(t) { start = RoutineStart.take(from: &t) }
         if quiet {} else if t.range(of: #"\b(?:only|tell me|let me know)\s+(?:if|when|once)\b|\bnur,?\s+(?:wenn|falls)\b"#, options: [.regularExpression, .caseInsensitive]) != nil {
             quiet = true
         }
@@ -121,6 +121,13 @@ public struct RoutineText: Equatable, Sendable {
         }
         guard let first = t.first else { return nil }
         task = first.uppercased() + t.dropFirst()
+    }
+
+    /// It has days and a time, side by side ("weekdays at 5"): "when I leave work" is then only what it's about.
+    private static func isTimed(_ t: String) -> Bool {
+        let days = #"(?:every\s+(?:single\s+)?(?:day|morning|evening|night|afternoon)|each\s+day|daily|weekdays?|weekends?|(?:mon|tues|wednes|thurs|fri|satur|sun)days?|jeden\s+(?:tag|morgen|abend)|täglich|werktags|(?:mon|diens|donners|frei|sams|sonn)tags?|mittwochs?)"#
+        let time = #"(?:(?:at|um)\s+\d{1,2}\b|\d{1,2}:\d{2}\b|\d{1,2}\s*(?:am|pm|uhr)\b)"#
+        return t.range(of: "\\b\(days),?\\s+\(time)|\\b\(time)(?:\\s*(?:am|pm|uhr))?,?\\s+(?:on\\s+|am\\s+)?\(days)\\b", options: [.regularExpression, .caseInsensitive]) != nil
     }
 
     /// A short name: the first words, cut between two of them.

@@ -26,6 +26,8 @@ final class RoutineWatch {
     private var looksAgain: Task<Void, Never>?
     /// iOS woke the app for a moment: wake() does the runs.
     private var isWoken = false
+    /// The PC came on, and its model may still be loading.
+    private var pcOn = Date.distantPast
 
     private init() {
         guard !UIDemo.isOn, let d = try? Data(contentsOf: Self.file) else { return }
@@ -70,19 +72,20 @@ final class RoutineWatch {
     func pc(_ isOn: Bool, since: Int? = nil) {
         guard isOn || UIApplication.shared.applicationState == .active else { return }
         let was = log
-        if let t = log.pc(isOn, session: since, now: Date()) { happened(t) }
+        if let t = log.pc(isOn, session: since, now: Date()) { pcOn = Date(); happened(t) }
         else if was != log, waits(for: .pc) { save() }
     }
 
     /// Something is ready. `id` is the thing's own, so it counts once.
-    /// `plain`: all a cloud model is told of it, when it was made here.
-    func ready(_ what: RoutineStart.When, id: String, _ words: String, plain: String? = nil, files: [Attachment] = []) {
-        happened(RoutineThing(what, id: id, words: words, plain: plain, at: Date(), files: files, isPrivate: plain != nil))
+    /// `plain`: without what's in it, for a run that acts by itself, and all a cloud model is told
+    /// unless it wasn't made here (`isPrivate`).
+    func ready(_ what: RoutineStart.When, id: String, _ words: String, plain: String? = nil, files: [Attachment] = [], isPrivate: Bool = true) {
+        happened(RoutineThing(what, id: id, words: words, plain: plain, at: Date(), files: files, isPrivate: isPrivate && plain != nil))
     }
 
-    /// A picture the user asked for.
-    func picture(_ a: Attachment?, of prompt: String) {
-        guard let a else { return }
+    /// A picture the user asked for. What's made in a companion's chat stays there.
+    func picture(_ a: Attachment?, of prompt: String, in chat: UUID? = nil) {
+        guard let a, HubServices.shared.store.conversation(chat)?.companionId == nil else { return }
         ready(.picture, id: a.id.uuidString, "A picture is ready. It was made from: “\(prompt.prefix(400))”", plain: "A picture is ready.", files: [a])
     }
 
@@ -174,14 +177,23 @@ final class RoutineWatch {
     /// Its chat engine is free and nobody is in the middle of something.
     private var isFree: Bool {
         let hub = HubServices.shared
-        guard !hub.runner.isRunning, RoutineStore.shared.running == nil, !PhoneWork.isMaking, !Tonight.shared.isRunning, !VoiceStage.shared.isOn else { return false }
+        guard !hub.runner.isRunning, RoutineStore.shared.running == nil, !PhoneWork.isMaking, !Tonight.shared.isRunning, !VoiceStage.shared.isOn,
+              !RecordingNow.isOn, !WorkAhead.shared.isBusy, TalkMaker.shared.making == nil else { return false }
         return UIApplication.shared.applicationState != .active || Date().timeIntervalSince(hub.router.lastInteraction) > 15
     }
 
     /// A model on the phone runs while the app is in front and the phone isn't hot. Apple's stands in behind it.
     private func mayRun(_ id: UUID) -> Bool {
         guard let r = RoutineStore.shared.routine(id) else { return false }
-        guard (r.model ?? HubServices.shared.providers.resolvedDefault())?.providerId == ProviderStore.onDeviceId else { return true }
+        let ref = r.model ?? HubServices.shared.providers.resolvedDefault(), pc = PCLink.shared
+        var isHere = ref?.providerId == ProviderStore.onDeviceId
+        if pc.runs(ref), !(pc.use && pc.answers == true && pc.thinks) {
+            // it has just come on: its model gets a moment to load. Otherwise this phone stands in, if it can
+            if pc.use, pc.answers == true, Date().timeIntervalSince(pcOn) < 180 { return false }
+            guard pc.phone != nil else { return false }
+            isHere = true
+        }
+        guard isHere else { return true }
         return UIApplication.shared.applicationState == .active ? PhoneState.now.heat < .hot : AppleIntelligence.unavailableReason == nil
     }
 
@@ -220,7 +232,8 @@ final class RoutineWatch {
         pump?.cancel()
         pump = nil
         look()
-        if waits(for: .pc) { await PCLink.shared.refresh() }
+        let pc = PCLink.shared, usual = HubServices.shared.providers.resolvedDefault()
+        if waits(for: .pc) || waiters.contains(where: { pc.runs(RoutineStore.shared.routine($0.id)?.model ?? usual) }) { await pc.refresh() }
         while !Task.isCancelled, await turn() {}
         isWoken = false
         go()

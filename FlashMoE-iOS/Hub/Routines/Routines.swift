@@ -211,13 +211,17 @@ enum RoutineRunner {
         let store = RoutineStore.shared
         guard let r = store.routine(id) else { return Outcome(error: "No such routine.") }
         let s = HubServices.shared
+        // right after the app was opened, or woken, the ones on this phone aren't known yet
+        if s.providers.localModels.isEmpty { await s.providers.refreshLocalModels() }
+        let inBackground = UIApplication.shared.applicationState != .active
+        var needsFront = false
+        if inBackground, let m = r.model ?? s.providers.resolvedDefault() { needsFront = await SiriDesk.needsFront(m) }
         guard !s.runner.isRunning else { return Outcome(error: "The app is busy with another chat. Try again in a moment.", isPutOff: true) }
 
         guard var ref = r.model ?? s.providers.resolvedDefault() else {
             return finish(id, Outcome(error: "Add an API key or a model first."), notify: notify)
         }
-        let inBackground = UIApplication.shared.applicationState != .active
-        if ref.providerId == ProviderStore.onDeviceId && inBackground {
+        if needsFront {
             // the on-device engine needs the app in front (memory, load time)
             guard AppleIntelligence.unavailableReason == nil else {
                 return finish(id, Outcome(error: "This routine uses an on-device model, which can't run in the background. Pick a cloud model for it, or open the app."), notify: true)
@@ -258,7 +262,7 @@ enum RoutineRunner {
         let mayAct = r.autoApprove == true && !isOutside
         let here = JournalMind.isPrivate(ref), told = things.map { $0.told(here: here) }
         let text = RoutineLog.message(r.prompt, things: told, plainly: mayAct, given: given, now: now)
-        send(text, files: told.flatMap(\.files), to: convId, isOutside: isOutside)
+        send(text, files: told.flatMap(\.files), to: convId, isOutside: isOutside || (!mayAct && told.contains(where: \.quotesOthers)))
         began?(convId)
         let deadline = Date().addingTimeInterval(inBackground ? 25 : 180)
         var ticks = 0

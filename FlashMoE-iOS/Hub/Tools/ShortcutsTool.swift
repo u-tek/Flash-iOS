@@ -139,7 +139,7 @@ struct RunShortcutTool: AgentTool {
             ]])
     }
 
-    var needsApproval: Bool { UserShortcuts.askFirst }
+    var needsApproval: Bool { UserShortcuts.askFirst || AppTools.startedOutside }
 
     func run(_ arguments: JSONValue, context: ToolContext) async throws -> ToolOutput {
         let asked = arguments["name"]?.stringValue ?? ""

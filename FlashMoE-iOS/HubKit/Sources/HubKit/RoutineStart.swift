@@ -16,8 +16,8 @@ public struct RoutineStart: Codable, Hashable, Sendable {
 
         /// The app finds out by itself, while it's open or iOS wakes it.
         public var isSeen: Bool { Self.seen.contains(self) }
-        /// Something the app or the PC makes: a routine that makes one mustn't start itself.
-        public var isMade: Bool { [.download, .picture, .song, .report, .night].contains(self) }
+        /// Something a routine can make itself with its tools: that mustn't start it again.
+        public var isMade: Bool { [.picture, .song].contains(self) }
 
         public static let seen: [When] = [.opens, .pc, .charging, .battery, .begins, .ends, .file, .download, .picture, .song, .report, .night]
         public static let told: [When] = [.arriving, .leaving, .alarm, .focus, .car, .message, .mail, .shortcut]
