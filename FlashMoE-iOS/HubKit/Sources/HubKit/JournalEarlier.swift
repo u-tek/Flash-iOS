@@ -232,9 +232,9 @@ public enum JournalEarlier {
     static func found(_ question: String, more: [String] = [], in entries: [JournalEntry], most: Int = 5) -> [Line] {
         let all = scored(question, more, entries, topics: false)
         guard let best = all.first?.score else { return [] }
-        var out: [Line] = [], said = Set<[String]>()
-        for s in all where s.score >= best / 2 && out.count < most && said.insert(words(s.line.text)).inserted { out.append(s.line) }
-        return out.sorted { $0.at < $1.at }
+        var out: [(place: Int, line: Line)] = [], said = Set<[String]>()
+        for s in all where s.score >= best / 2 && out.count < most && said.insert(words(s.line.text)).inserted { out.append((s.place, s.line)) }
+        return out.sorted { ($0.line.at, $0.place) < ($1.line.at, $1.place) }.map(\.line)
     }
 
     /// What a model chooses from, oldest first: what fits the words, and the last things before that
@@ -255,42 +255,62 @@ public enum JournalEarlier {
     }
 
     /// Every sentence that has a word of the question, the best first. A word that's rare in the
-    /// journal says more than one that's everywhere.
-    private static func scored(_ question: String, _ more: [String], _ entries: [JournalEntry], topics: Bool) -> [(score: Double, line: Line)] {
-        let want = Array(keys(words(question))), extra = Array(keys(more).subtracting(want))
+    /// journal says more than one that's everywhere. `place`: where it stands in the entries as they're given.
+    private static func scored(_ question: String, _ more: [String], _ entries: [JournalEntry], topics: Bool) -> [(score: Double, place: Int, line: Line)] {
+        let brief = brief(question), want = Array(keys(words(question), and: brief)), extra = Array(keys(more).subtracting(want))
         guard !want.isEmpty || !extra.isEmpty else { return [] }
-        let all = entries.flatMap { e in lines(of: e).map { (line: $0, keys: keys(words($0.text)), topics: topics ? keys(words(e.topics.joined(separator: " "))) : []) } }
+        let all = entries.flatMap { e in lines(of: e).map { (line: $0, keys: keys(words($0.text), and: brief), topics: topics ? keys(words(e.topics.joined(separator: " "))) : []) } }
         let hits = all.map { s in (want + extra).map { q in s.keys.contains { alike($0, q) } } }
+        let times = (want + extra).indices.map { i in hits.reduce(0) { $0 + ($1[i] ? 1 : 0) } }
+        // a question about work, by someone who writes about work every other day: a word that's
+        // everywhere still counts when it's what the question is about, after everything that's rarer
+        let names = names(question), subjects = keys(entries.flatMap { $0.topics }.flatMap(words)), isAllThere = want.indices.allSatisfy { times[$0] > 0 }
         let weight = (want + extra).indices.map { i -> Double in
-            let n = hits.reduce(0) { $0 + ($1[i] ? 1 : 0) }
-            if n == 0 || all.count >= 30 && n > all.count / 5 { return 0 }
-            return log(1 + Double(all.count) / Double(n)) * (i < want.count ? 1 : 0.6)   // the question's own words count more
+            let n = times[i]
+            guard n > 0 else { return 0 }
+            let rare = log(1 + Double(all.count) / Double(n)) * (i < want.count ? 1 : 0.6)   // the question's own words count more
+            guard all.count >= 30, n > all.count / 5 else { return rare }
+            return i < want.count && (isAllThere || names.contains(want[i]) || subjects.contains { alike($0, want[i]) }) ? rare * 0.1 : 0
         }
-        var out: [(score: Double, line: Line)] = []
-        for (s, hit) in zip(all, hits) {
+        var out: [(score: Double, place: Int, line: Line)] = []
+        for (i, (s, hit)) in zip(all, hits).enumerated() {
             var score = hit.indices.reduce(0) { $0 + (hit[$1] ? weight[$1] : 0) }
             if !s.topics.isEmpty { score += 0.5 * Double(want.filter { q in s.topics.contains { alike($0, q) } }.count) }
-            if score > 0 { out.append((score, s.line)) }
+            if score > 0 { out.append((score, i, s.line)) }
         }
-        return out.enumerated().sorted { ($0.element.score, $1.offset) > ($1.element.score, $0.offset) }.map(\.element)
+        return out.sorted { ($0.score, $1.place) > ($1.score, $0.place) }
     }
 
-    /// The words worth looking for; two characters in a row where there are no spaces.
-    static func keys(_ w: [String]) -> Set<String> {
+    /// The words worth looking for; two characters in a row where there are no spaces. `brief`: short
+    /// ones that count too.
+    static func keys(_ w: [String], and brief: Set<String> = []) -> Set<String> {
         var out: Set<String> = []
         for (i, x) in w.enumerated() {
             if let c = x.first, x.count == 1, hasNoSpaces(c) {
                 if i + 1 < w.count, let d = w[i + 1].first, w[i + 1].count == 1, hasNoSpaces(d) { out.insert(x + w[i + 1]) }
-            } else if x.count > 2 || Int(x) != nil, !small.contains(x) { out.insert(x) }
+            } else if x.count > (isKorean(x) ? 1 : 2) || Int(x) != nil || brief.contains(x), !small.contains(x) { out.insert(x) }
         }
         return out
     }
+
+    /// The words of a question with a capital that isn't only the one it starts with: "Jo", "TV".
+    private static func names(_ question: String) -> Set<String> {
+        let all = question.split { !$0.isLetter && !$0.isNumber && !"'’".contains($0) }
+        return Set(all.enumerated().filter { i, x in x.first!.isUppercase && (i > 0 || x.count > 1 && x.allSatisfy(\.isUppercase)) }.flatMap { words(String($0.element)) })
+    }
+
+    /// The names with two letters, that would be too short to look for otherwise.
+    private static func brief(_ question: String) -> Set<String> { names(question).filter { $0.count == 2 } }
+
+    private static func isKorean(_ x: String) -> Bool { (0xAC00...0xD7A3).contains(x.unicodeScalars.first?.value ?? 0) }
 
     /// The same word, or another form of it: "Tom's" and "Tom", "wedding" and "weddings", "работа" and "работе".
     static func alike(_ a: String, _ b: String) -> Bool {
         if a == b { return true }
         guard a.first == b.first else { return false }
         let (s, l) = a.count < b.count ? (a, b) : (b, a), same = zip(s, l).prefix { $0 == $1 }.count
+        // "엄마가", "엄마는": two syllables, and what a noun ends with
+        if isKorean(s) { return same >= 2 && s.count - same <= 2 && l.count - same <= 3 }
         if same == s.count { return l == s + "s" || l == s + "es" || same >= 4 && l.count - s.count <= 3 }
         let isLatin = (s.unicodeScalars.first?.value ?? 0) < 0x0250
         return same >= (isLatin ? 5 : 4) && l.count - same <= 2

@@ -132,6 +132,33 @@ final class JournalEarlierTests: XCTestCase {
         XCTAssertEqual(JournalEarlier.found("Coffee in Lisbon?", in: days).map(\.text), ["Coffee with Ana in Lisbon."])
     }
 
+    func testWhatsWrittenAboutAllTheTimeIsStillFound() {
+        let e = (1...40).map { entry(at(2025, 7, $0 % 28 + 1), $0 % 3 == 0 ? "Work ran late again, number \($0)." : "Read for an hour in the park, \($0).", topics: $0 == 3 ? ["Work"] : []) }
+        // the first question the page itself comes up with
+        XCTAssertEqual(JournalEarlier.ideas(e), ["What did I say about Work?"])
+        let work = JournalEarlier.found("What did I say about work?", in: e)
+        XCTAssertEqual(work.count, 5)
+        XCTAssertTrue(work.allSatisfy { $0.text.hasPrefix("Work ran late") })
+        // beside something that isn't there it says nothing by itself, unless it's a name or a subject
+        let plain = e.map { x in var x = x; x.topics = []; return x }
+        XCTAssertEqual(JournalEarlier.found("Was the park near the volcano?", in: plain), [])
+        XCTAssertEqual(JournalEarlier.found("Did I enjoy Work?", in: plain).count, 5)
+        XCTAssertEqual(JournalEarlier.found("Did I enjoy work?", in: e).count, 5)
+        // and something rarer goes before it
+        XCTAssertEqual(JournalEarlier.found("Did work go on in the storm?", in: e + [entry(at(2025, 7, 9), "Work stopped for the storm, nobody could drive."), entry(at(2025, 7, 10), "A storm all night.")]).map(\.text),
+                       ["Work stopped for the storm, nobody could drive.", "A storm all night."])
+    }
+
+    func testShortNames() {
+        let e = [entry(at(2025, 1, 5), "Jo came over. We watched TV. I’m so tired."), entry(at(2025, 1, 4), "엄마가 전화했다. 오늘은 비가 왔다.")]
+        func found(_ q: String) -> [String] { JournalEarlier.found(q, in: e).map(\.text) }
+        XCTAssertEqual(found("What did I think of Jo?"), ["Jo came over."])
+        XCTAssertEqual(found("Did I watch TV with Jo?"), ["Jo came over.", "We watched TV."])
+        XCTAssertEqual(found("What if I'm wrong, or I'd rather go so soon?"), [], "small words stay small")
+        XCTAssertEqual(found("엄마는 뭐라고 했지?"), ["엄마가 전화했다."])
+        XCTAssertFalse(JournalEarlier.alike("엄마", "엄격한"))
+    }
+
     func testOffersWhatFitsAndWhatCameLast() {
         var e = (1...200).map { entry(at(2024, 1, 1).addingTimeInterval(Double($0) * 86_400), "Nothing much on day \($0), only rain.") }
         e[20].text = "Signed the contract for the flat. Hands shaking."

@@ -225,7 +225,7 @@ public struct JournalMonth: Equatable, Sendable {
         guard !plain.contains("```"), !plain.hasPrefix("#") else { return nil }
         let good = Sentences.split(plain).filter { s in
             let w = s.split { !$0.isLetter && $0 != "'" && $0 != "’" }.map { $0.replacingOccurrences(of: "’", with: "'") }
-            let isTheirs = w.contains { ["I", "I'm", "I've", "I'd", "I'll"].contains($0) }
+            let isTheirs = w.contains { ["I", "I'm", "I've", "I'd", "I'll"].contains($0) || ["me", "my", "myself", "ich", "yo", "ik", "я"].contains($0.lowercased()) }
             return !isTheirs && !s.hasSuffix(":") && JournalReading.numbers(in: s).isSubset(of: known)
         }
         let out = good.prefix(3).joined(separator: " ")

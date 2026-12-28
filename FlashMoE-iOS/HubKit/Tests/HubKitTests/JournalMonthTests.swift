@@ -117,6 +117,7 @@ final class JournalMonthTests: XCTestCase {
         XCTAssertEqual(read("I had a good month with Tom. You laughed with Ana by the river."), "You laughed with Ana by the river.")
         XCTAssertEqual(read("Hai visto Tom e i suoi muri dipinti."), "Hai visto Tom e i suoi muri dipinti.", "a small i is a word elsewhere")
         XCTAssertNil(read("I loved it."))
+        XCTAssertEqual(read("Work took most of my month. Tom’s wedding came up often. Das habe ich nie gesagt."), "Tom’s wedding came up often.", "it's about them, not by them")
         XCTAssertNil(read("```\nmonth\n```"))
         XCTAssertNil(read("Here is what it was about:"))
         XCTAssertEqual(read("You saw Tom a lot. You worked late. You met Ana. You slept badly after that.").map { $0.contains("slept") }, false)
