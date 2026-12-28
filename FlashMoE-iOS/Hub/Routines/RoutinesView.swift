@@ -465,14 +465,14 @@ private struct RoutineTiming: View {
 private struct RoutineStartMore: View {
     let name: String
     let start: RoutineStart
-    let set: (RoutineStart) -> Void
+    let pick: (RoutineStart) -> Void
     @State private var lacksCalendar = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.l) {
             if start.when == .begins {
-                Pills(all: RoutineStart.leads.map(Self.lead), isOn: { $0 == Self.lead(start.lead) },
-                      tap: { n in if let m = RoutineStart.leads.first(where: { Self.lead($0) == n }) { set(RoutineStart(.begins, minutes: m)) } })
+                Pills(all: RoutineStart.leads.map { Self.lead($0) }, isOn: { $0 == Self.lead(start.lead) },
+                      tap: { n in if let m = RoutineStart.leads.first(where: { Self.lead($0) == n }) { pick(RoutineStart(.begins, minutes: m)) } })
             }
             if lacksCalendar {
                 Button("Allow the calendar") { allow() }.buttonStyle(.pillQuiet)

@@ -41,7 +41,7 @@ struct UseProfileIntent: AppIntent {
     }
 }
 
-/// "Turn on dark mode", "open my journal", or a command of your own.
+/// "Turn on dark mode", "open my journal", "remember that …", or a command of your own.
 struct TellAppIntent: AppIntent {
     static let title: LocalizedStringResource = "Tell the App"
     static let description = IntentDescription("Do something in the app by saying it, like “open my journal” or “turn on dark mode”, or one of your own commands.")
@@ -54,6 +54,12 @@ struct TellAppIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
+        if let fact = SiriWords.toRemember(what) {
+            try RememberIntent.keep(fact)
+            AskStage.shared.say("I’ll remember that.")
+            return .result()
+        }
+        try SiriDesk.mayLeave()
         guard AppDesk.shared.obey(what) != nil else { throw IntentError("The app doesn’t know how to do that by itself.") }
         return .result()
     }

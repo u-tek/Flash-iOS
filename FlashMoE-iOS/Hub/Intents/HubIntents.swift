@@ -1,67 +1,81 @@
 /*
  * HubIntents.swift — Siri, Shortcuts, Spotlight and the Action button.
  *
- *  - Ask AI: answers a question without opening the app (cloud models or Apple
- *    Intelligence; on-device Qwen needs the app open) and saves it as a chat.
- *  - Start voice chat: opens the app in voice mode (a good Action button choice).
+ *  - Ask AI: answers a question without opening the app and saves it as a chat, with the model
+ *    that's picked, or named first ("With Opus: …"). A model on this phone needs the app in front.
+ *  - Speak: voice mode, listening at once, from anywhere.
  *  - New chat: opens the app on a new chat, optionally sending a message.
+ *  - Run Routine: also what an automation in Shortcuts starts a routine with.
+ *
+ * The rest is in SiriIntents.swift and ProfileIntents.swift. HubShortcuts has the ten things
+ * that can be said to Siri without setting anything up: iOS allows no more.
  */
 
 import AppIntents
 import Foundation
 import HubKit
+import UIKit
 
 struct AskAIIntent: AppIntent {
     static let title: LocalizedStringResource = "Ask AI"
-    static let description = IntentDescription("Ask your default AI model a question and get the answer back. The question and answer are saved as a chat.")
+    static let description = IntentDescription("Ask one of your AI models a question and get the answer back. The question and answer are saved as a chat.")
+    static let supportedModes: IntentModes = [.background, .foreground(.dynamic)]
 
     @Parameter(title: "Question", requestValueDialog: "What do you want to ask?")
     var question: String
 
-    static var parameterSummary: some ParameterSummary { Summary("Ask AI \(\.$question)") }
+    /// Nil: the one new chats get.
+    @Parameter(title: "Model")
+    var model: SiriModel?
+
+    static var parameterSummary: some ParameterSummary { Summary("Ask \(\.$question) with \(\.$model)") }
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
         let s = HubServices.shared
-        guard var ref = s.providers.resolvedDefault() else {
+        if s.providers.localModels.isEmpty { await s.providers.refreshLocalModels() }
+        let models = AppDesk.shared.models
+        var asked = self.question, key = self.model?.id
+        if key == nil, let named = SiriWords.addressed(asked, models.map { (id: AppDesk.key($0.ref), names: $0.names) }) {
+            asked = named.question
+            key = named.id
+        }
+        let picked = models.first { AppDesk.key($0.ref) == key }?.ref
+        if key != nil, picked == nil { throw IntentError("That model isn’t there any more.") }
+        guard var ref = picked ?? s.providers.resolvedDefault() else {
             throw IntentError("Open the app and add an API key or a model first.")
         }
-        if ref.providerId == ProviderStore.onDeviceId {
-            // the on-device engine needs the app in front (memory, load time)
-            guard AppleIntelligence.unavailableReason == nil else {
-                throw IntentError("Your default model runs on this iPhone, which Shortcuts can't use in the background. Pick a cloud model or Apple Intelligence as the default, or use Start Voice Chat.")
+        if ref.providerId == ProviderStore.onDeviceId, UIApplication.shared.applicationState == .background {
+            if picked == nil, AppleIntelligence.unavailableReason == nil {
+                ref = ModelRef(providerId: ProviderStore.appleId, model: "Apple Intelligence")
+            } else {
+                // a model on the phone needs the app in front (memory, load time)
+                guard systemContext.currentMode.canContinueInForeground else { throw IntentError("That model runs on this iPhone and needs the app open.") }
+                try await continueInForeground(alwaysConfirm: false)
+                await SiriDesk.untilInFront()
             }
-            ref = ModelRef(providerId: ProviderStore.appleId, model: "Apple Intelligence")
         }
-        guard !s.runner.isRunning else { throw IntentError("The app is busy answering another chat.") }
+        let runner = try await SiriDesk.engine()
         let id = s.store.create(model: ref, toolsEnabled: s.newChatTools)
-        s.runner.send(question, attachments: [], in: id)
-        let deadline = Date().addingTimeInterval(110)
-        while s.runner.activeConversation == id {
-            if s.runner.approvalRequest != nil { s.runner.answerApproval(false) }  // nobody to ask
-            if Date() > deadline { s.runner.stop(); break }
-            try await Task.sleep(for: .milliseconds(200))
-        }
-        s.store.flush()
+        PhoneLock.began(id)
+        if ref.providerId == ProviderStore.onDeviceId { SiriDesk.show(.chat(id)) }
+        runner.send(asked, attachments: [], in: id)
+        try await SiriDesk.wait(for: id, most: ref.providerId == ProviderStore.onDeviceId ? 300 : 110)
         let msgs = s.store.conversation(id)?.messages ?? []
         let replies = msgs.filter { $0.role == .assistant }
         let answer = replies.map(\.text).filter { !$0.isEmpty }.joined(separator: "\n\n")
         if answer.isEmpty {
             throw IntentError(replies.last?.error ?? "No answer came back.")
         }
-        return .result(value: answer, dialog: IntentDialog(stringLiteral: Self.speakable(answer)))
-    }
-
-    /// Siri reads the dialog: keep it short and without Markdown.
-    static func speakable(_ s: String) -> String {
-        let t = Speakable.text(s)
-        return t.count > 1200 ? String(t.prefix(1200)) + "…" : t
+        return .result(value: answer, dialog: IntentDialog(stringLiteral: SiriWords.spoken(answer)))
     }
 }
 
+/// Voice mode, listening at once. The button for the lock screen, Control Center and the Action
+/// button is TalkIntent's (Shared), which does the same.
 struct StartVoiceChatIntent: AppIntent {
-    static let title: LocalizedStringResource = "Start Voice Chat"
-    static let description = IntentDescription("Open a new chat in hands-free voice mode.")
+    static let title: LocalizedStringResource = "Speak"
+    static let description = IntentDescription("Talk to the app: it listens at once.")
     static let openAppWhenRun = true
 
     @MainActor
@@ -95,17 +109,39 @@ struct IntentError: LocalizedError, CustomLocalizedStringResourceConvertible {
 
 struct HubShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
+        AppShortcut(intent: StartVoiceChatIntent(), phrases: [
+            "Talk to \(.applicationName)",
+            "Speak with \(.applicationName)",
+            "Start a voice chat in \(.applicationName)",
+        ], shortTitle: "Speak", systemImageName: "waveform")
         AppShortcut(intent: AskAIIntent(), phrases: [
             "Ask \(.applicationName)",
             "Ask \(.applicationName) a question",
         ], shortTitle: "Ask AI", systemImageName: "sparkles")
-        AppShortcut(intent: StartVoiceChatIntent(), phrases: [
-            "Start a voice chat in \(.applicationName)",
-            "Talk to \(.applicationName)",
-        ], shortTitle: "Voice Chat", systemImageName: "waveform")
-        AppShortcut(intent: NewChatIntent(), phrases: [
-            "New chat in \(.applicationName)",
-        ], shortTitle: "New Chat", systemImageName: "square.and.pencil")
+        AppShortcut(intent: OpenPageIntent(), phrases: [
+            "Open \(\.$page) in \(.applicationName)",
+            "Show \(\.$page) in \(.applicationName)",
+        ], shortTitle: "Open Page", systemImageName: "square.grid.2x2")
+        AppShortcut(intent: AddToJournalIntent(), phrases: [
+            "Add to my \(.applicationName) journal",
+            "Write in my journal with \(.applicationName)",
+        ], shortTitle: "Add to Journal", systemImageName: "book")
+        AppShortcut(intent: StartRecordingIntent(), phrases: [
+            "Record with \(.applicationName)",
+            "Start a recording in \(.applicationName)",
+        ], shortTitle: "Record", systemImageName: "record.circle")
+        AppShortcut(intent: RunRoutineIntent(), phrases: [
+            "Run \(\.$routine) in \(.applicationName)",
+            "Run \(\.$routine) with \(.applicationName)",
+        ], shortTitle: "Run Routine", systemImageName: "clock.arrow.circlepath")
+        AppShortcut(intent: MakePictureIntent(), phrases: [
+            "Make a picture with \(.applicationName)",
+            "Draw something with \(.applicationName)",
+        ], shortTitle: "Make a Picture", systemImageName: "photo")
+        AppShortcut(intent: ReadLastReplyIntent(), phrases: [
+            "Read the last reply in \(.applicationName)",
+            "Read me what \(.applicationName) said",
+        ], shortTitle: "Read Aloud", systemImageName: "speaker.wave.2")
         AppShortcut(intent: UseProfileIntent(), phrases: [
             "Use \(\.$profile) in \(.applicationName)",
             "Change \(.applicationName) to \(\.$profile)",
@@ -138,19 +174,32 @@ struct RoutineQuery: EntityQuery {
     }
 }
 
-/// Runs a routine now: put it in a Shortcuts "Time of Day" automation to run it exactly on time.
+/// Runs a routine now. In an automation of the Shortcuts app it runs exactly on time, or when
+/// something happens that only Shortcuts is told: arriving somewhere, a Focus, a message.
 struct RunRoutineIntent: AppIntent {
     static let title: LocalizedStringResource = "Run Routine"
-    static let description = IntentDescription("Run one of your AI routines now and get its result as a notification. Add it to a Time of Day automation to run the routine exactly on time.")
+    static let description = IntentDescription("Run one of your AI routines now and get its result as a notification. Add it to an automation to run it at an exact time, when you arrive somewhere, when a Focus turns on and so on.")
 
     @Parameter(title: "Routine")
     var routine: RoutineEntity
 
-    static var parameterSummary: some ParameterSummary { Summary("Run \(\.$routine)") }
+    /// What the automation was started with: the message, the e-mail.
+    @Parameter(title: "Text")
+    var given: String?
+
+    static var parameterSummary: some ParameterSummary { Summary("Run \(\.$routine) with \(\.$given)") }
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
-        let o = await RoutineRunner.run(routine.id, background: true)
+        guard let r = RoutineStore.shared.routine(routine.id) else { throw IntentError("No such routine.") }
+        // switched off, it isn't started by its automation either
+        if !r.enabled, r.start?.when.isSeen == false { return .result(value: "", dialog: "\(r.name) is off.") }
+        // the app saw it too, and was first
+        if RoutineWatch.shared.hasJustRun(r.id) { return .result(value: r.lastResult ?? "", dialog: "\(r.name) has just run.") }
+        _ = try await SiriDesk.engine()
+        RoutineWatch.shared.ranOtherwise(r.id)
+        let o = await RoutineRunner.run(r.id, background: true, given: given)
+        RoutineWatch.shared.ranOtherwise(r.id)
         guard let text = o.text else { throw IntentError(o.error ?? "No answer came back.") }
         return .result(value: text, dialog: IntentDialog(stringLiteral: RoutineRunner.summary(text)))
     }

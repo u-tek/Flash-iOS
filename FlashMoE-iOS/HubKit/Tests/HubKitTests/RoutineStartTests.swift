@@ -103,7 +103,7 @@ final class RoutineStartTests: XCTestCase {
         XCTAssertEqual(RoutineStart(.arriving, about: "home").recipe("Shopping"), "Arrive → Run Immediately → Run Routine: Shopping")
         XCTAssertEqual(RoutineStart(.shortcut).recipe("Shopping"), "Run Routine: Shopping")
         XCTAssertEqual(RoutineStart(.charging).recipe("Backup"), "With the app closed: Charger → Run Immediately → Run Routine: Backup")
-        XCTAssertEqual(RoutineStart(.message, about: "Anna").recipe("Answers"), "Message → Run Immediately → Run Routine: Answers, With: Shortcut Input")
+        XCTAssertEqual(RoutineStart(.message, about: "Anna").recipe("Answers"), "Message → Run Immediately → Run Routine: Answers with Shortcut Input")
         XCTAssertEqual(Set(RoutineStart.When.seen + RoutineStart.When.told), Set(RoutineStart.When.allCases))
         XCTAssertEqual(RoutineStart(.charging, minutes: 10).minutes, nil)
     }
@@ -232,6 +232,16 @@ final class RoutineLogTests: XCTestCase {
         l.happened(RoutineThing(.charging, id: "c", words: "Plugged in.", at: at(0)), to: w)
         l.ranOtherwise(a, now: at(0))
         XCTAssertNil(l.next(at(0.1), routines: w))
+        l.ranOtherwise(a, now: at(0.5))   // it's over: still one run
+        l.ranOtherwise(a, now: at(20))
+        l.ranOtherwise(a, now: at(20.5))
+        l.happened(RoutineThing(.charging, id: "d", words: "Plugged in.", at: at(31)), to: w)
+        XCTAssertNotNil(l.next(at(31), routines: w))
+    }
+
+    func testRunByShortcutsJustNow() {
+        var l = RoutineLog()
+        l.ranOtherwise(a, now: at(0))
         XCTAssertTrue(l.justRan(a, now: at(1)))
         XCTAssertFalse(l.justRan(a, now: at(3)))
     }
@@ -326,6 +336,27 @@ final class RoutineLogTests: XCTestCase {
 }
 
 final class SiriWordsTests: XCTestCase {
+    private let models = [(id: "a", names: ["claude-opus-5", "Anthropic claude-opus-5", "Opus 5"]), (id: "b", names: ["Qwen4 35B", "Qwen4 35B Fast"]), (id: "c", names: ["Opus"])]
+
+    func testAModelSpokenTo() {
+        func ask(_ s: String) -> String? { SiriWords.addressed(s, models).map { "\($0.id) \($0.question)" } }
+        XCTAssertEqual(ask("With Opus 5: who won yesterday?"), "a Who won yesterday?")
+        XCTAssertEqual(ask("ask opus to write a haiku"), "c Write a haiku")
+        XCTAssertEqual(ask("Opus, what is a haiku?"), "c What is a haiku?")
+        XCTAssertEqual(ask("ask qwen 4 35b how tall Everest is"), "b How tall Everest is")
+        XCTAssertEqual(ask("Mit Opus: Wie spät ist es in Tokio?"), "c Wie spät ist es in Tokio?")
+        XCTAssertNil(ask("Opus magnum, what does it mean?"))
+        XCTAssertNil(ask("Opus is what kind of word?"))
+        XCTAssertNil(ask("What is Opus?"))
+        XCTAssertNil(ask("Ask Opus"))
+        XCTAssertNil(ask("use a metaphor for time"))
+    }
+
+    func testWhatALockedPhoneKeeps() {
+        XCTAssertTrue(["app_find", "app_open", "forget", "profile_read"].allSatisfy(SiriWords.isKept))
+        XCTAssertFalse(["web_search", "weather", "calendar_events"].contains(where: SiriWords.isKept))
+    }
+
     func testToRemember() {
         XCTAssertEqual(SiriWords.toRemember("Remember that the car is on level 3."), "The car is on level 3")
         XCTAssertEqual(SiriWords.toRemember("please remember, my shoe size is 43"), "My shoe size is 43")

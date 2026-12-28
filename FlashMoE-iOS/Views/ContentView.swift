@@ -187,6 +187,7 @@ struct ContentView: View {
     private func handleRoute() {
         guard let route = router.pending else { return }
         router.pending = nil
+        guard !RecordingNow.isOn else { return }
         let tools = UserDefaults.standard.object(forKey: HubSettings.toolsDefaultKey) as? Bool ?? true
         switch route {
         case .chat(let id):
@@ -197,7 +198,13 @@ struct ContentView: View {
             if let p = prompt, !p.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 runner.submit(p, attachments: [], mode: .chat, in: id)
             }
+        case .record:
+            voice.end()   // it has the microphone
+            router.librarySection = .recordings
+            router.records = true
+            router.open(.files)
         case .voice:
+            if voice.isOn { voice.resume(); return }
             let id = store.create(model: providers.resolvedDefault(), toolsEnabled: tools)
             router.open(.chat(id))
             voice.start(id)

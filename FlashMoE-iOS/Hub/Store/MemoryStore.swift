@@ -63,7 +63,7 @@ final class MemoryStore {
 
     /// What this chat's model is told.
     func section(for conv: Conversation, model: ModelRef?, onPhone: Bool) -> String? {
-        guard Self.enabled else { return nil }
+        guard Self.enabled, !PhoneLock.isShut(conv.id) else { return nil }
         let own = model.map { JournalMind.isPrivate($0) } ?? false
         if onPhone { return memories.section(isPrivate: own, at: conv.createdAt, most: 14) }
         return memories.section(isPrivate: own, about: conv.messages.last { $0.role == .user }?.text ?? "", at: Date(), most: 40)

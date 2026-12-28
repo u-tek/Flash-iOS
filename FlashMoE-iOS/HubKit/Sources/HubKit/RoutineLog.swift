@@ -196,6 +196,8 @@ public struct RoutineLog: Codable, Equatable, Sendable {
     public mutating func ranOtherwise(_ id: UUID, now: Date) {
         var e = entries[id] ?? Entry()
         e.waiting = []
+        // told when it begins and again when it's over: one run
+        if let last = e.ran.last, now.timeIntervalSince(last) < 5 * 60 { e.ran.removeLast() }
         e.ran.append(now)
         entries[id] = e
     }

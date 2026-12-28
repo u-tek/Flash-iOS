@@ -289,10 +289,13 @@ enum RoutineRunner {
         AppTools.$startedOutside.withValue(isOutside) { HubServices.shared.runner.send(text, attachments: files, in: chat) }
     }
 
+    /// Siri or a shortcut waits for the chat engine.
+    static var isAsked = false
+
     /// Someone talks to the app, or their message waits for the chat engine.
     private static func isWanted(beside chat: UUID) -> Bool {
         let s = HubServices.shared
-        return VoiceStage.shared.isOn || s.store.queued.contains { $0.id != chat && !s.runner.isHeld($0.id) }
+        return isAsked || VoiceStage.shared.isOn || s.store.queued.contains { $0.id != chat && !s.runner.isHeld($0.id) }
     }
 
     /// Stops halfway, and leaves nothing of it behind.

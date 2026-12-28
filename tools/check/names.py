@@ -1,6 +1,6 @@
 # Labels of calls against the initialisers of the app's own views (memberwise or written out).
 import re,glob,sys,collections
-files=[f for d in ('App','Bridge','Diagnostics','Hub','Models','Services','Views') for f in glob.glob(d+'/**/*.swift',recursive=True)]
+files=[f for d in ('App','Bridge','Diagnostics','Hub','Models','Services','Shared','Views') for f in glob.glob(d+'/**/*.swift',recursive=True)]
 src={f:open(f).read() for f in files}
 def close(s,i,o='(',c=')'):
     d=0; q=False

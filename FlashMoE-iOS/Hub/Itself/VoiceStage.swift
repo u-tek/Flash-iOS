@@ -29,6 +29,7 @@ final class VoiceStage {
         let hub = HubServices.shared, store = hub.store, accounts = hub.providers
         self.onEnd = onEnd
         self.chat = chat
+        PhoneLock.began(chat)
         store.opened(chat)
         let s = VoiceSession(runner: hub.runner, store: store, convId: chat, takesImages: {
             accounts.takesImages(store.conversation(chat)?.model ?? accounts.resolvedDefault())
@@ -36,10 +37,15 @@ final class VoiceStage {
         session = s
         isFull = true
         if UIDemo.isOn { s.demo(); return }
-        Task {
-            if accounts.localModels.isEmpty { await accounts.refreshLocalModels() }
-            await s.start()
-        }
+        // it listens at once; the models are there by the time something was said
+        if accounts.localModels.isEmpty { Task { await accounts.refreshLocalModels() } }
+        Task { await s.start() }
+    }
+
+    /// Asked for while it's on: full again, and listening if it had stopped.
+    func resume() {
+        enlarge()
+        if session?.phase == .stopped { session?.tap() }
     }
 
     /// Makes room for the page; the talk goes on.

@@ -17,6 +17,52 @@ public enum SiriWords {
         return fact.prefix(1).uppercased() + String(fact.dropFirst())
     }
 
+    /// "With Opus: who won yesterday?" or "Opus, who won yesterday?": the model that's meant, and the question.
+    /// `models`: their ids and what each is called. Nil: no model is named first.
+    public static func addressed(_ said: String, _ models: [(id: String, names: [String])]) -> (id: String, question: String)? {
+        var rest = Substring(said.trimmingCharacters(in: .whitespacesAndNewlines)), isLed = false
+        if let r = rest.range(of: #"^(?:please\s+)?(?:ask|use|with|mit|frage?|nimm)\s+"#, options: [.regularExpression, .caseInsensitive]) {
+            rest = rest[r.upperBound...]
+            isLed = true
+        }
+        var best: (id: String, length: Int, end: Substring.Index)?
+        for m in models {
+            for n in m.names {
+                let letters = n.lowercased().filter { $0.isLetter || $0.isNumber }
+                guard letters.count > 1, letters.count > best?.length ?? 0, let end = after(letters, in: rest) else { continue }
+                best = (m.id, letters.count, end)
+            }
+        }
+        guard let best else { return nil }
+        var q = rest[best.end...].trimmingCharacters(in: .whitespaces)
+        // without "ask" or "with", only a pause says it was the model that's spoken to
+        guard isLed || q.first == "," || q.first == ":" else { return nil }
+        q = q.trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: ",:")))
+        if isLed, let r = q.range(of: #"^(?:to|and ask)\s+"#, options: [.regularExpression, .caseInsensitive]) { q = String(q[r.upperBound...]) }
+        guard q.count > 1 else { return nil }
+        return (best.id, q.prefix(1).uppercased() + q.dropFirst())
+    }
+
+    /// Where the words go on after a name, however it's spaced ("Qwen4 35B", "qwen 4 35b"). Nil: they don't start with it.
+    private static func after(_ letters: String, in t: Substring) -> Substring.Index? {
+        var want = letters[...], i = t.startIndex
+        while let next = want.first {
+            guard i < t.endIndex else { return nil }
+            let c = t[i]
+            if c.isLetter || c.isNumber {
+                guard c.lowercased() == String(next) else { return nil }
+                want = want.dropFirst()
+            } else if !" -._".contains(c) { return nil }
+            i = t.index(after: i)
+        }
+        if i < t.endIndex, t[i].isLetter || t[i].isNumber { return nil }
+        return i
+    }
+
+    /// With the phone locked, what a chat begun there may not use: the app itself (its chats and
+    /// pages) and what it knows about its owner.
+    public static func isKept(_ tool: String) -> Bool { tool.hasPrefix("app_") || tool.hasPrefix("profile_") || ["remember", "forget"].contains(tool) }
+
     /// Whether a picture may be made of this. Never anything sexual, whoever asks and wherever it's drawn.
     public static func mayDraw(_ prompt: String) -> Bool { !CompanionPhoto.isSexual(prompt) }
 

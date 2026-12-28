@@ -43,6 +43,7 @@ final class AppRouter {
         case newChat(prompt: String?)
         case voice
         case chat(UUID)
+        case record
     }
     var pending: Route?
     /// A file shared to the app, waiting for the user to say what to do with it.
@@ -51,6 +52,8 @@ final class AppRouter {
     var attachmentsForChat: [UUID: [Attachment]] = [:]
     /// What Files should be narrowed down to when it opens.
     var librarySection: LibraryView.Kind?
+    /// It opens with the recorder running.
+    var records = false
     /// Screenshot mode's sample chat (UIDemo).
     var demoChat: UUID?
     /// Last time the user typed or sent in a chat (watchers wait for a quiet moment).

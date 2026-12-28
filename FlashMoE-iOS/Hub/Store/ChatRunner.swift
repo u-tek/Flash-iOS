@@ -454,6 +454,7 @@ final class ChatRunner {
         let builds = conv.widgetId == nil && conv.profileId == nil && conv.companionId == nil && tools.isEnabled(SiteDesk.toolName)
         if !builds { agentTools.removeAll { $0.spec.name == SiteDesk.toolName } }
         if !MemoryStore.enabled { agentTools.removeAll { ["remember", "forget"].contains($0.spec.name) } }
+        if PhoneLock.isShut(conv.id) { agentTools.removeAll { SiriWords.isKept($0.spec.name) } }
         var system = systemPrompt(conv, for: ref, withTime: !small, smallContext: small, spoken: spoken, tools: agentTools.map(\.spec.name))
         let asked = messages.last { $0.role == .user }?.text ?? ""
         let writes = !small && agentTools.contains { $0.spec.name == "write_file" }

@@ -172,7 +172,7 @@ public struct RoutineStart: Codable, Hashable, Sendable {
     public func recipe(_ routine: String) -> String {
         let steps = [automation, automation == nil ? nil : "Run Immediately", "Run Routine: \(routine)"].compactMap { $0 }.joined(separator: " → ")
         // the message comes along as what the shortcut was started with
-        let hands = when == .message || when == .mail ? ", With: Shortcut Input" : ""
+        let hands = when == .message || when == .mail ? " with Shortcut Input" : ""
         return (when.isSeen ? "With the app closed: " : "") + steps + hands
     }
 }
