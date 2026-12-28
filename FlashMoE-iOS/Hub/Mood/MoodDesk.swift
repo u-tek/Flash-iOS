@@ -174,6 +174,7 @@ final class MoodDesk {
             p.measure.result(fellApart: sign != nil)
             try keep()
         }
+        guard !p.measure.isHopeless else { partial = nil; throw Self.cannot }
         v.measured(p.measure.ends)
         guard MoodFiles.save(v, m) else { throw LocalEngineError("There’s no room to keep what was found.") }
         let stops = MoodAxis.allCases.map { a in v.ends[a].map { String(format: "%@ -%.2f +%.2f", a.rawValue, $0.low, $0.high) } ?? "" }
@@ -183,14 +184,15 @@ final class MoodDesk {
         version += 1
     }
 
-    /// `next`: the usual replies. The first reply that says the same over and over is enough.
+    /// `next`: the usual replies. The first reply that falls apart is enough.
     private static func replies(_ t: MoodMeasure.Trial, _ v: MoodVectors, next usual: [MoodReply]) async throws -> [MoodReply] {
         let mood = t.strengths.isEmpty ? nil : LocalSteering(id: "trial", width: v.width, layers: v.layers, rows: v.sum(t.strengths))
         var out: [MoodReply] = []
         for q in t.questions {
             let r = try await LlamaRunner.shared.moodReply(to: q, steering: mood, maxTokens: t.tokens)
-            out.append(MoodReply(text: r.text, each: r.likelihoods))
-            if !usual.isEmpty, let s = FallingApart.sign(in: Array(out.suffix(1)), usual: usual), s != .unlikely { break }
+            let one = MoodReply(question: q, text: r.text, each: r.likelihoods)
+            out.append(one)
+            if !usual.isEmpty, FallingApart.sign(of: one, usual: usual) != nil { break }
         }
         return out
     }

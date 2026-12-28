@@ -8,28 +8,28 @@ import Foundation
 /// A short reply written to try a model out, and how likely its words are to the model left alone:
 /// the natural logarithm of each one's chance.
 public struct MoodReply: Sendable, Hashable {
+    public var question: String
     public var text: String
-    /// On average.
-    public var likelihood: Double
-    /// Of the stretch it finds the least likely: a text can begin well and wander off.
-    public var lowest: Double
+    public var each: [Double]
+
+    public init(question: String = "", text: String, each: [Double]) { self.question = question; self.text = text; self.each = each }
 
     /// As many words as say something about a stretch.
     static let stretch = 24
+    /// Long enough to have wandered off.
+    var isLong: Bool { each.count >= 2 * Self.stretch }
 
-    public init(text: String, likelihood: Double, lowest: Double? = nil) {
-        self.text = text; self.likelihood = likelihood; self.lowest = lowest ?? likelihood
+    /// On average, over its first `n` words.
+    func likelihood(first n: Int = .max) -> Double {
+        let some = each.prefix(max(1, n))
+        return some.isEmpty ? -.infinity : some.reduce(0, +) / Double(some.count)
     }
 
-    public init(text: String, each: [Double]) {
-        guard !each.isEmpty else { self.init(text: text, likelihood: -.infinity); return }
+    /// Of the stretch it finds the least likely: a text can begin well and wander off.
+    var lowest: Double {
         let n = min(Self.stretch, each.count)
-        var now = each[..<n].reduce(0, +), least = now
-        for i in n..<max(n, each.count) {
-            now = each[(i - n + 1)...i].reduce(0, +)
-            least = min(least, now)
-        }
-        self.init(text: text, likelihood: each.reduce(0, +) / Double(each.count), lowest: least / Double(n))
+        guard n > 0 else { return -.infinity }
+        return (0...(each.count - n)).map { each[$0..<($0 + n)].reduce(0, +) }.min()! / Double(n)
     }
 }
 
@@ -44,28 +44,40 @@ public enum FallingApart: String, Sendable, Equatable {
     case unlikely
 
     /// How much less likely each word may get, on average (natural logarithms of the chances,
-    /// so 0.8 is less than half as likely, word for word).
-    public static let drop = 0.8
+    /// so 0.8 is less than half as likely, word for word). Long replies say it more surely.
+    public static let drop = 0.8, longDrop = 0.5
+    /// How much less likely the worst stretch of a long reply may be than the worst one unpushed.
+    static let stretchDrop = 1.0
 
-    /// What's wrong with `text`, or nil. `likelihood`: what the unpushed model gives each of its
-    /// words on average, and `usual` what it gives the ones it writes unpushed.
-    public static func sign(_ text: String, likelihood: Double? = nil, usual: Double? = nil) -> FallingApart? {
+    /// What can be seen of `text` alone, or nil.
+    public static func sign(_ text: String) -> FallingApart? {
         let words = Self.words(text)
         if repeats(text, words) { return .repeats }
         if words.isEmpty { return .silent }
-        if isBroken(text, words) { return .broken }
-        if let likelihood, let usual, !likelihood.isFinite || usual - likelihood > drop { return .unlikely }
-        return nil
+        return isBroken(text, words) ? .broken : nil
     }
 
-    /// What's wrong with replies written while the mood was pushed, next to the `usual` ones of
-    /// the same model. What it does anyway, like answering with nothing but a table, isn't held against it.
+    /// What one reply written while the mood was pushed shows by itself, next to the `usual` ones
+    /// of the same model. What it does unpushed when it's asked the same, like answering with
+    /// nothing but a table, isn't held against it.
+    public static func sign(of r: MoodReply, usual: [MoodReply]) -> FallingApart? {
+        let same = usual.filter { $0.question == r.question }
+        if let s = sign(r.text), !same.contains(where: { sign($0.text) == s }) { return s }
+        guard r.isLong, let worst = (same.isEmpty ? usual : same).filter(\.isLong).map(\.lowest).min() else { return nil }
+        return worst - r.lowest > stretchDrop ? .unlikely : nil
+    }
+
+    /// The same for all replies of a trial, and for how likely they are together.
     public static func sign(in replies: [MoodReply], usual: [MoodReply]) -> FallingApart? {
         guard !replies.isEmpty else { return .silent }
-        let ways = Set(usual.compactMap { sign($0.text) })
-        for r in replies { if let s = sign(r.text), !ways.contains(s) { return s } }
-        let now = average(replies)
-        return !now.isFinite || average(usual) - now > drop ? .unlikely : nil
+        for r in replies { if let s = sign(of: r, usual: usual) { return s } }
+        // each next to what was written unpushed to the same question, as far as it goes
+        let drops = replies.map { r in
+            let same = usual.filter { $0.question == r.question }
+            return average(same.isEmpty ? usual : same, first: r.each.count) - r.likelihood()
+        }
+        let one = drops.reduce(0, +) / Double(drops.count)
+        return !one.isFinite || one > (replies.allSatisfy(\.isLong) ? longDrop : drop) ? .unlikely : nil
     }
 
     /// Whether a model's usual replies are something to go by.
@@ -73,7 +85,7 @@ public enum FallingApart: String, Sendable, Equatable {
         !usual.isEmpty && average(usual).isFinite && usual.filter { sign($0.text) != nil }.count * 2 < usual.count
     }
 
-    private static func average(_ r: [MoodReply]) -> Double { r.reduce(0) { $0 + $1.likelihood } / Double(max(1, r.count)) }
+    private static func average(_ r: [MoodReply], first n: Int = .max) -> Double { r.reduce(0) { $0 + $1.likelihood(first: n) } / Double(max(1, r.count)) }
 
     /// The words in small letters, without what stands around them.
     static func words(_ text: String) -> [String] {

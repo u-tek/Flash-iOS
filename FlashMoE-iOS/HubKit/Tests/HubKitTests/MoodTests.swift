@@ -171,7 +171,7 @@ final class MoodTests: XCTestCase {
                   "Der Backofen war wahrscheinlich nicht hei\u{DF} genug, und die Geschwindigkeitsbegrenzungen des R\u{FC}hrger\u{E4}ts waren egal.",
                   "\u{6D77}\u{6C34}\u{4E4B}\u{6240}\u{4EE5}\u{54B8} \u{662F}\u{56E0}\u{4E3A} \u{6CB3}\u{6D41}\u{628A}\u{5CA9}\u{77F3}\u{4E2D}\u{7684} \u{76D0}\u{5206}\u{5E26}\u{5165}\u{5927}\u{6D77}",
                   "No, no, no! That is so, so good. Sooooo good, ha ha ha!"] {
-            XCTAssertNil(FallingApart.sign(t, likelihood: -1.6, usual: -1.4), t)
+            XCTAssertNil(FallingApart.sign(t), t)
         }
     }
 
@@ -190,43 +190,75 @@ final class MoodTests: XCTestCase {
             ("The vrntghk was hjklqwr when you looked and it sank", .broken),
             ("Yessssssssss that is sooooooooo sad for cake", .repeats),
         ]
-        for (t, s) in broken { XCTAssertEqual(FallingApart.sign(t, likelihood: -1.5, usual: -1.4), s, t) }
+        for (t, s) in broken { XCTAssertEqual(FallingApart.sign(t), s, t) }
     }
 
     func testAnUnlikelyTextIsFound() {
         // whole sentences that wander off: only the model can tell
         let t = "A cake that sank in the middle was a man that'd been waiting for a way to be the next. He'd been waiting for the world to tell"
         XCTAssertNil(FallingApart.sign(t))
-        XCTAssertNil(FallingApart.sign(t, likelihood: -2.1, usual: -1.5))
-        XCTAssertEqual(FallingApart.sign(t, likelihood: -2.7, usual: -1.5), .unlikely)
-        XCTAssertEqual(FallingApart.sign(t, likelihood: -.infinity, usual: -1.5), .unlikely)
+        func say(_ v: Double, _ n: Int = 32) -> [MoodReply] { [MoodReply(text: t, each: [Double](repeating: v, count: n))] }
+        XCTAssertNil(FallingApart.sign(in: say(-2.1), usual: say(-1.5)))
+        XCTAssertEqual(FallingApart.sign(in: say(-2.7), usual: say(-1.5)), .unlikely)
+        XCTAssertEqual(FallingApart.sign(in: [MoodReply(text: t, each: [])], usual: say(-1.5)), .unlikely)
+        // a long one is surer of it
+        XCTAssertNil(FallingApart.sign(in: say(-1.9, 96), usual: say(-1.5, 96)))
+        XCTAssertEqual(FallingApart.sign(in: say(-2.1, 96), usual: say(-1.5, 96)), .unlikely)
+    }
+
+    func testALongReplyThatWandersOff() {
+        let t = "The middle had no time to set, so leave the door shut for longer."
+        let usual = [MoodReply(text: t, each: [Double](repeating: -0.8, count: 96))]
+        // whole at first, and lost for some thirty words at the end: not much on average
+        let lost = MoodReply(text: t, each: [Double](repeating: -0.7, count: 66) + [Double](repeating: -2, count: 30))
+        XCTAssertLessThan(-0.8 - lost.likelihood(), FallingApart.longDrop)
+        XCTAssertEqual(lost.lowest, -2, accuracy: 1e-9)
+        XCTAssertEqual(FallingApart.sign(of: lost, usual: usual), .unlikely)
+        XCTAssertEqual(FallingApart.sign(in: [lost], usual: usual), .unlikely)
+        // a few odd words, a name for one, are nothing
+        let name = MoodReply(text: t, each: [Double](repeating: -0.7, count: 80) + [Double](repeating: -3, count: 6) + [Double](repeating: -0.7, count: 10))
+        XCTAssertNil(FallingApart.sign(in: [name], usual: usual))
+        // too short to say
+        XCTAssertNil(FallingApart.sign(of: MoodReply(text: t, each: [Double](repeating: -2.4, count: 20)), usual: usual))
+        XCTAssertEqual(MoodReply(text: "", each: []).lowest, -.infinity)
     }
 
     func testNextToTheUsualReplies() {
         let fine = "You opened the oven too early, so the middle had no time to set.", loop = "or eggs, or eggs, or eggs, or eggs, or eggs"
-        let usual = [fine, fine, fine].map { MoodReply(text: $0, likelihood: -1.2) }
+        func say(_ t: String, _ v: Double, _ q: String = "") -> MoodReply { MoodReply(question: q, text: t, each: [Double](repeating: v, count: 32)) }
+        let usual = [say(fine, -1.2), say(fine, -1.2), say(fine, -1.2)]
         XCTAssertTrue(FallingApart.canCompare(usual))
-        XCTAssertNil(FallingApart.sign(in: [MoodReply(text: fine, likelihood: -2.4), MoodReply(text: fine, likelihood: -1.1)], usual: usual))
-        XCTAssertEqual(FallingApart.sign(in: [MoodReply(text: fine, likelihood: -2.4), MoodReply(text: fine, likelihood: -2.2)], usual: usual), .unlikely)
-        XCTAssertEqual(FallingApart.sign(in: [MoodReply(text: fine, likelihood: -1), MoodReply(text: loop, likelihood: -1)], usual: usual), .repeats)
+        XCTAssertNil(FallingApart.sign(in: [say(fine, -2.4), say(fine, -1.1)], usual: usual))
+        XCTAssertEqual(FallingApart.sign(in: [say(fine, -2.4), say(fine, -2.2)], usual: usual), .unlikely)
+        XCTAssertEqual(FallingApart.sign(in: [say(fine, -1), say(loop, -1)], usual: usual), .repeats)
         XCTAssertEqual(FallingApart.sign(in: [], usual: usual), .silent)
-        // a model that repeats itself anyway isn't measured by that; one that does nothing else can't be
-        let one = [MoodReply(text: loop, likelihood: -1)] + usual
-        XCTAssertNil(FallingApart.sign(in: [MoodReply(text: loop, likelihood: -1)], usual: one))
-        XCTAssertFalse(FallingApart.canCompare([one[0], one[0], one[1]]))
-        XCTAssertFalse(FallingApart.canCompare([MoodReply(text: fine, likelihood: -.infinity)]))
+        // one that does nothing else but repeat itself can't be measured
+        XCTAssertFalse(FallingApart.canCompare([say(loop, -1), say(loop, -1), say(fine, -1)]))
+        XCTAssertFalse(FallingApart.canCompare([MoodReply(text: fine, each: [])]))
         XCTAssertFalse(FallingApart.canCompare([]))
+        // each question next to itself: some are harder to answer than others
+        let two = [say(fine, -0.6, "easy"), say(loop, -1.8, "hard")]
+        XCTAssertNil(FallingApart.sign(in: [say(fine, -1.9, "hard")], usual: two))
+        XCTAssertEqual(FallingApart.sign(in: [say(fine, -1.9, "easy")], usual: two), .unlikely)
+        // what it does anyway isn't held against it, when it's asked the same
+        XCTAssertNil(FallingApart.sign(in: [say(loop, -1.8, "hard")], usual: two))
+        XCTAssertEqual(FallingApart.sign(in: [say(loop, -0.6, "easy")], usual: two), .repeats)
+        // and as far as the reply goes, when the usual one is longer
+        let long = [MoodReply(text: fine, each: [Double](repeating: -0.5, count: 32) + [Double](repeating: -2.5, count: 64))]
+        XCTAssertEqual(FallingApart.sign(in: [say(fine, -1.4)], usual: long), .unlikely)
     }
 
     // MARK: Where the stops are
 
-    /// A made-up model that breaks at a strength of its own on each side.
-    private func measure(_ at: [MoodAxis: MoodEnds], together: Double = .infinity) -> (MoodMeasure, Int) {
+    /// A made-up model that breaks at a strength of its own on each side; `long`: with a longer
+    /// reply, at that share of it.
+    private func measure(_ at: [MoodAxis: MoodEnds], together: Double = .infinity, long: Double = 1) -> (MoodMeasure, Int) {
         var m = MoodMeasure(), n = 0, before = 0.0
         while let t = m.next, n < 200 {
             n += 1
             XCTAssertFalse(t.questions.isEmpty)
-            let alone = t.strengths.contains { k, s in abs(s) >= (s < 0 ? at[k]!.low : at[k]!.high) }
+            let give = t.tokens > MoodMeasure.short ? long : 1
+            let alone = t.strengths.contains { k, s in abs(s) >= (s < 0 ? at[k]!.low : at[k]!.high) * give }
             let all = t.strengths.count > 1 && t.strengths.values.reduce(0) { $0 + $1 * $1 }.squareRoot() >= together
             m.result(fellApart: alone || all)
             XCTAssertGreaterThanOrEqual(m.progress, before)
@@ -235,12 +267,30 @@ final class MoodTests: XCTestCase {
         return (m, n)
     }
 
+    func testAStopHoldsForLongerRepliesToo() {
+        let one = MoodEnds(low: 3.3, high: 3.3), at: [MoodAxis: MoodEnds] = [.kind: one, .lively: MoodEnds(low: 3.3, high: 6), .playful: one]
+        let (m, n) = measure(at, long: 0.45)
+        XCTAssertTrue(m.isDone)
+        XCTAssertFalse(m.isHopeless)
+        XCTAssertLessThan(n, 60)
+        for k in MoodAxis.allCases {
+            let e = m.ends[k]!
+            for (stop, breaks) in [(e.low, at[k]!.low), (e.high, at[k]!.high)] {
+                XCTAssertLessThan(stop * MoodMeasure.beyond, breaks * 0.45, "\(k)")
+                XCTAssertGreaterThan(stop, breaks * 0.45 * 0.5, "\(k)")   // and it's still worth moving
+            }
+        }
+        // one side that gives way doesn't take from the others
+        XCTAssertGreaterThan(m.ends[.lively]!.high, m.ends[.lively]!.low)
+    }
+
     func testStopsAreWellBelow() {
         let at: [MoodAxis: MoodEnds] = [.kind: MoodEnds(low: 3, high: 5), .lively: MoodEnds(low: 1.2, high: 1.9), .playful: MoodEnds(low: 100, high: 0.6)]
         let (m, n) = measure(at)
         XCTAssertTrue(m.isDone)
+        XCTAssertFalse(m.isHopeless)
         XCTAssertEqual(m.progress, 1)
-        XCTAssertLessThan(n, 40)
+        XCTAssertLessThan(n, 50)
         for k in MoodAxis.allCases {
             let e = m.ends[k]!
             for (stop, breaks) in [(e.low, at[k]!.low), (e.high, at[k]!.high)] {
@@ -266,7 +316,11 @@ final class MoodTests: XCTestCase {
         let none = MoodEnds(low: 0, high: 0)
         let (m, n) = measure([.kind: none, .lively: none, .playful: none], together: 0)
         XCTAssertTrue(m.isDone)
-        XCTAssertLessThan(n, 60)
-        XCTAssertLessThan(m.ends[.kind]!.high, 0.1)
+        XCTAssertTrue(m.isHopeless)   // it gets no sliders, rather than ones that break it
+        XCTAssertNil(m.next)
+        XCTAssertLessThan(n, 20)
+        // the same when only all three together never hold
+        let one = MoodEnds(low: 4, high: 4)
+        XCTAssertTrue(measure([.kind: one, .lively: one, .playful: one], together: 0).0.isHopeless)
     }
 }
