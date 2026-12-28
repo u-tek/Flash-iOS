@@ -172,7 +172,7 @@ public enum QuizText {
     /// A reply without its marks: no code, tables' lines, stars, link addresses or list of sources.
     public static func plain(_ markdown: String) -> String {
         var out: [String] = [], isCode = false
-        for raw in markdown.split(separator: "\n", omittingEmptySubsequences: false) {
+        for raw in InReply.apart(markdown).words.split(separator: "\n", omittingEmptySubsequences: false) {
             let line = raw.trimmingCharacters(in: .whitespaces)
             if line.hasPrefix("```") || line.hasPrefix("~~~") { isCode.toggle(); continue }
             if isCode || line.isEmpty { continue }

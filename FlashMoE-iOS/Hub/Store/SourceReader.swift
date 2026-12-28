@@ -141,7 +141,8 @@ enum ToolRoom {
     /// The chat's messages, with old tool results cut short when they no longer fit.
     static func fitting(_ request: ChatRequest, provider: ChatProvider) -> [Message] {
         guard let phone = PhoneModel(provider) else { return request.messages }
-        return SourceReading.shorteningOldResults(request.messages, to: SourceReading.room(context: phone.context, used: TokenCount.fixed(request)))
+        let room = SourceReading.room(context: phone.context, used: TokenCount.fixed(request))
+        return InReply.shorteningOldOnes(SourceReading.shorteningOldResults(request.messages, to: room), to: room)
     }
 
     /// Shortens a tool's result to what there's room for, or nil for cloud models.

@@ -180,4 +180,19 @@ final class SpeakableTests: XCTestCase {
         XCTAssertEqual(ImageInput.parse(Data("[]".utf8)), [:])
         XCTAssertEqual(ImageInput.parse(Data("nope".utf8)), [:])
     }
+
+    /// A drawing is called by its title once it's there; its code is never read.
+    func testDrawingsAreCalledByTheirNames() {
+        let reply = "Here you go.\n```svg\n<svg viewBox=\"0 0 9 9\">\n<title>Cat in space</title>\n<rect/>\n</svg>\n```\nLike it?"
+        XCTAssertEqual(Speakable.text(reply), "Here you go. Cat in space. Like it?")
+        XCTAssertEqual(Speakable.text("Look:\n<svg viewBox='0 0 9 9'>\n<path d='M0 0. L1 1. Z'/></svg>\nNice."), "Look: Drawing. Nice.")
+        XCTAssertEqual(Speakable.text("```chart\n{\"title\":\"Rain\",\"kind\":\"line\",\"values\":[1,2]}\n```"), "Rain.")
+        XCTAssertEqual(Speakable.text("```html\n<b>x</b>\n```"), "The code is on screen.")
+        var c = SpeechCutter(), said: [String] = []
+        for n in 1...reply.count { said += c.take(String(reply.prefix(n))) }
+        said += c.take(reply, final: true)
+        XCTAssertEqual(said, ["Here you go.", "Cat in space.", "Like it?"])
+        var cut = SpeechCutter()
+        XCTAssertEqual(cut.take("So.\n```svg\n<svg viewBox='0 0 9 9'><rect/>", final: true), ["So.", "Drawing."])
+    }
 }

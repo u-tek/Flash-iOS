@@ -26,7 +26,7 @@ public enum Errand {
 
         if k == 0 || !["what", "how"].contains(verb), questions.contains(verb), !(verb == "what's" || verb == "what" || verb == "do" || verb == "when" || verb == "am" || verb == "show") { return false }
         switch verb {
-        case "remind", "wake", "draw", "sketch", "paint", "illustrate", "rewrite", "rephrase", "reword", "proofread", "translate", "calculate", "scan":
+        case "remind", "wake", "draw", "sketch", "doodle", "plot", "paint", "illustrate", "visualize", "visualise", "rewrite", "rephrase", "reword", "proofread", "translate", "calculate", "scan":
             return !rest.isEmpty
         case "write", "draft", "compose":
             return !rest.isEmpty
@@ -70,7 +70,8 @@ public enum Errand {
     private static let mine: Set<String> = ["calendar", "schedule", "agenda", "reminders", "reminder", "alarms", "alarm", "timer", "contacts", "photos", "files", "workspace", "widget",
                                             "computer", "pc", "to-do", "todo", "list", "meetings", "appointments", "repo", "repository"]
     private static let pictures: Set<String> = ["picture", "pictures", "image", "images", "photo", "drawing", "illustration", "logo", "poster", "wallpaper", "icon", "sticker", "avatar",
-                                                "painting", "sketch", "portrait", "diagram", "flowchart", "chart"]
+                                                "painting", "sketch", "portrait", "diagram", "flowchart", "chart",
+                                                "svg", "graph", "drawings", "icons", "doodle", "diagrams", "charts", "graphs", "infographic", "histogram", "animation", "pictogram", "mindmap"]
     private static let songs: Set<String> = ["song", "songs", "jingle", "lullaby", "melody"]
     private static let people: Set<String> = ["my", "mum", "mom", "dad", "him", "her", "them", "everyone", "the"]
 }

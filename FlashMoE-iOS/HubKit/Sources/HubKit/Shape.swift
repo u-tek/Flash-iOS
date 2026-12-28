@@ -100,6 +100,7 @@ public enum AnswerShape {
     /// `alone`: no short answer stands above it, so what's shown is never empty: a title
     /// brings the paragraph under it, and a reply that opens with a list or code is whole.
     public static func brief(_ rest: String, saving least: Int = 280, alone: Bool = false) -> String? {
+        if InReply.shows(rest) { return nil }   // what was asked for may be the drawing in it
         let first = rest.range(of: "\n\n").map { String(rest[..<$0.lowerBound]) } ?? rest
         var shown = isProse(first) && (alone || first.count <= 420) ? first : ""
         if alone, shown.isEmpty {

@@ -183,6 +183,7 @@ struct TouchCardView: View {
                     .accessibilityElement(children: .combine)
                 }
             }
+        case .graph(let g): GraphView(figure: g)
         case .timer(let label, let seconds): TouchTimer(label: label, seconds: max(1, seconds.value(v) ?? 60))
         case .checks(let label, let all):
             VStack(alignment: .leading, spacing: 0) {

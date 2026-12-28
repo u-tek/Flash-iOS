@@ -52,14 +52,20 @@ struct SideSheet: View {
     @State private var asked: PageAsk?
     @State private var words = ""
     @State private var text = ""
+    @State private var preview: ArtifactContent?
     @FocusState private var typing: Bool
 
     private var chat: Conversation? { store.conversation(spot.chat) }
     private var reply: Message? { chat?.messages.first { $0.id == spot.message } }
+    /// What the reply answers.
+    private var answered: String? {
+        guard let all = chat?.messages, let i = all.firstIndex(where: { $0.id == spot.message }) else { return nil }
+        return all[..<i].last { $0.role == .user }?.text
+    }
     /// The reply without its marks, as it can be marked: code and tables stay as they are.
-    private var plain: String {
+    private func plain(_ reply: String) -> String {
         var fenced = false, hidden = false, out: [String] = []
-        for raw in (reply?.text ?? "").components(separatedBy: "\n") {
+        for raw in reply.components(separatedBy: "\n") {
             let t = raw.trimmingCharacters(in: .whitespaces)
             if t.hasPrefix("```") {
                 fenced.toggle()
@@ -76,10 +82,12 @@ struct SideSheet: View {
     }
 
     var body: some View {
+        let said = InReply.apart(reply?.text ?? "")
         ScrollViewReader { reader in
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Space.xl) {
-                    MarkableText(text: plain, marked: $words)
+                    MarkableText(text: plain(said.words), marked: $words)
+                    ForEach(said.shown, id: \.self) { drawn($0).environment(\.askedFor, answered) }
                     ForEach(notes.notes(spot.message)) { n in note(n) }
                     if let asked, !asked.isDone || asked.error != nil { running(asked) }
                     Color.clear.frame(height: 1).id("end")
@@ -97,20 +105,27 @@ struct SideSheet: View {
         .presentationDragIndicator(.visible)
         .onAppear { if UIDemo.scene == "side" { words = UIDemo.sideWords } }
         .onDisappear { asked?.stop() }
+        .sheet(item: $preview) { ArtifactPreviewView(artifact: $0, chat: spot.chat) }
     }
 
     // MARK: what was asked
+
+    private func drawn(_ s: InReply.Shown) -> some View {
+        DrawnBlock(language: s.language, code: s.code, closed: true) { l, c in preview = ArtifactContent(title: InReply.name(l, c) ?? "", language: l, code: c) }
+    }
 
     private func note(_ n: SideNote) -> some View {
         VStack(alignment: .leading, spacing: Theme.Space.s) {
             Hairline().padding(.bottom, Theme.Space.s)
             head(n.question, n.words)
-            Text(InlineMarkdown.attributed(n.answer)).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text)
+            let said = InReply.apart(n.answer)
+            Text(InlineMarkdown.attributed(said.words)).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text)
                 .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            ForEach(said.shown, id: \.self) { drawn($0).environment(\.askedFor, n.question) }
         }
         .contentShape(Rectangle())
         .contextMenu {
-            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = n.answer }
+            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = InReply.plain(n.answer) }
             Button("Make it a chat", systemImage: "bubble.left.and.text.bubble.right") { makeChat(from: n) }
             Button("Delete", systemImage: "trash", role: .destructive) { withAnimation(Theme.Motion.quick) { notes.remove(n.id, from: spot.message) } }
         }
@@ -122,7 +137,7 @@ struct SideSheet: View {
             head(a.question, "")
             if let e = a.error { TroubleLine(text: e, trouble: nil, fix: nil) }
             else if a.text.isEmpty { ProgressRow(text: "Thinking") }
-            else { Text(a.text).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text).fixedSize(horizontal: false, vertical: true) }
+            else { Text(InReply.plain(a.text)).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text).fixedSize(horizontal: false, vertical: true) }
         }
     }
 

@@ -187,8 +187,21 @@ public enum Markdown {
         return out
     }
 
+    /// A drawing written into the reply without a fence around it.
+    static func svg(_ lines: [String], at i: Int) -> (end: Int, closed: Bool)? {
+        guard isDrawing(lines[i]) else { return nil }
+        for k in i..<lines.count where lines[k].range(of: "</svg>", options: .caseInsensitive) != nil { return (k + 1, true) }
+        return (lines.count, false)
+    }
+
+    private static func isDrawing(_ line: String) -> Bool {
+        let t = line.drop(while: { $0 == " " })
+        guard t.first == "<", line.count - t.count <= 3, t.prefix(4).lowercased() == "<svg" else { return false }
+        return t.dropFirst(4).first.map { $0 == " " || $0 == ">" } ?? true
+    }
+
     static func startsBlock(_ line: String) -> Bool {
-        fence(line) != nil || heading(line) != nil || isRule(line) || listMarker(line) != nil
+        fence(line) != nil || isDrawing(line) || heading(line) != nil || isRule(line) || listMarker(line) != nil
             || line.trimmingCharacters(in: .whitespaces).hasPrefix(">")
             || line.trimmingCharacters(in: .whitespaces) == "$$"
     }
@@ -223,6 +236,11 @@ public enum Markdown {
                 }
                 let lang = f.info.split(separator: " ").first.map(String.init) ?? ""
                 blocks.append(.code(language: lang, code: code.joined(separator: "\n"), closed: closed))
+                continue
+            }
+            if let d = svg(lines, at: i) {
+                blocks.append(.code(language: "svg", code: lines[i..<d.end].joined(separator: "\n"), closed: d.closed))
+                i = d.end
                 continue
             }
             if trimmed == "$$" || trimmed == "\\[" {

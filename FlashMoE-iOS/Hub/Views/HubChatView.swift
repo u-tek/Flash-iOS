@@ -109,7 +109,7 @@ struct HubChatView: View {
                 }
                 .sharedBackgroundVisibility(.hidden)   // the pill has its own glass
             }
-            if room, !ask.sources.isEmpty, ask.stop == nil, ask.site == nil, ask.beside == nil {
+            if room, !ask.sources.isEmpty, ask.stop == nil, ask.site == nil, ask.beside == nil, ask.drawn == nil {
                 ToolbarItem(placement: .topBarTrailing) { SourceListButton(sources: ask.sources) }
             }
             if hasPanel, router.path.count == 1, widget == nil {
@@ -133,10 +133,10 @@ struct HubChatView: View {
             regenModel = nil
             runner.regenerate(conversationId, with: ref)
         }
-        .sheet(item: $preview) { ArtifactPreviewView(artifact: $0, chat: conversationId) }
+        .modifier(OpenedLarge(content: $preview, chat: conversationId, ask: ask, hasRoom: room && widget == nil))
         .onChange(of: shelf.site(of: conversationId)?.at) { _, at in
             // made just now: it opens by itself where it doesn't cover the chat
-            if room, isActive, at != nil, UIDemo.scene != "site-chat", let s = shelf.site(of: conversationId) { ask.site = s.id }
+            if room, isActive, at != nil, UIDemo.scene != "site-chat", let s = shelf.site(of: conversationId) { ask.drawn = nil; ask.site = s.id }
         }
         .sheet(isPresented: $showSystemPrompt) { SystemPromptSheet(conversationId: conversationId) }
         .linkSheet($opened)
@@ -242,7 +242,7 @@ struct HubChatView: View {
                             isLatest: last,
                             fix: last ? fix : nil,
                             onPreview: { lang, code in
-                                preview = ArtifactContent(title: title(for: lang, code: code), language: lang, code: code)
+                                preview = ArtifactContent(title: InReply.name(lang, code) ?? title(for: lang, code: code), language: lang, code: code)
                             },
                             onRegenerate: last && !running ? { runner.regenerate(conversationId) } : nil,
                             onRegenerateWith: last && !running && m.role == .assistant ? { showRegenPicker = true } : nil,
@@ -259,7 +259,7 @@ struct HubChatView: View {
                             hasNewestSite: isNewest,
                             hasNewestProfile: m.id == newestProfile,
                             openStop: stop,
-                            onCite: { s in if room { ask.stop = ask.stop == s ? nil : s } else { opened = s.link } },
+                            onCite: { s in if room { ask.drawn = nil; ask.stop = ask.stop == s ? nil : s } else { opened = s.link } },
                             onSettled: { settle($0, in: m.id) })
                 }
                 .equatable()

@@ -235,6 +235,7 @@ private struct TurnView: View {
     var spot: TrialSpot?
     @Environment(\.briefReplies) private var brief
     @Environment(\.roomForSources) private var room
+    @State private var preview: ArtifactContent?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.l) {
@@ -248,7 +249,11 @@ private struct TurnView: View {
             if !turn.sources.isEmpty, turn.answer.isEmpty, !room { SourcesSection(sources: turn.sources, of: turn.id, space: space, onOpen: onOpen).transition(.opacity) }
             if !turn.answer.isEmpty {
                 ReplyText(id: turn.id, text: turn.answer, asked: turn.question, sources: turn.sources, doubts: turn.doubts,
-                          streaming: turn.phase == .writing, openStop: openStop, onCite: onCite, onSettled: onSettled)
+                          streaming: turn.phase == .writing, openStop: openStop,
+                          onPreview: { lang, code in preview = ArtifactContent(title: InReply.name(lang, code) ?? "Page", language: lang, code: code) },
+                          onCite: onCite, onSettled: onSettled)
+                    .environment(\.askedFor, turn.question)
+                    .sheet(item: $preview) { ArtifactPreviewView(artifact: $0) }
                     .environment(\.openURL, OpenURLAction { url in onOpen(url); return .handled })
             }
             if let e = turn.trouble?.line ?? turn.error { TroubleLine(text: e, trouble: turn.trouble, fix: fix).transition(TroubleLine.comes) }

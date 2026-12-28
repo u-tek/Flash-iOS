@@ -14,6 +14,8 @@ public struct BarFigure: Hashable, Sendable {
     }
     public var bars: [Bar]
 
+    public init(bars: [Bar]) { self.bars = bars }
+
     public init?(header: [String], rows: [[String]]) {
         guard header.count == 2, (3...10).contains(rows.count), rows.allSatisfy({ $0.count == 2 }) else { return nil }
         let cells = rows.compactMap { TableNumbers.read($0[1]) }

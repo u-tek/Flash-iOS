@@ -17,19 +17,22 @@ struct ArtifactContent: Identifiable, Equatable {
     /// the one it was written in
     var chat: UUID? = nil
 
+    /// A drawing or a diagram: it needs nothing from anywhere, and gets nothing.
+    var isDrawn: Bool { InReply.form(language, code).map { $0 == .drawing || $0 == .diagram } ?? false }
+
+    /// So does a small thing that ran in the reply without: opening it large gives it no more.
+    @MainActor var isClosed: Bool { isDrawn || InReply.form(language, code) == .page && DrawingDesk.shared.page(code) != nil }
+
     /// A full HTML document for the preview.
-    var html: String {
-        switch language.lowercased() {
-        case "svg", "xml-svg":
-            return Self.page(body: code, style: "body{margin:0;display:flex;align-items:center;justify-content:center;min-height:100vh}svg{max-width:100%;height:auto}")
-        case "jsx", "tsx", "react":
-            return Self.reactPage(code)
-        case "mermaid":
-            let escaped = code.replacingOccurrences(of: "<", with: "&lt;")
-            return Self.page(body: "<pre class=\"mermaid\">\(escaped)</pre>",
-                             head: "<script type=\"module\">import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';mermaid.initialize({startOnLoad:true,theme:matchMedia('(prefers-color-scheme: dark)').matches?'dark':'default'});</script>",
-                             style: "body{margin:12px}")
+    @MainActor var html: String {
+        switch InReply.form(language, code) {
+        case .drawing:
+            let d = SVGDrawing(code), under = d?.ground == .light ? "background:#F5F5F5;color:#10121A" : d?.ground == .dark ? "background:#10121A;color:#F5F5F5" : ""
+            return Self.page(body: d?.code ?? "", style: "body{margin:0;display:flex;align-items:center;justify-content:center;min-height:100vh;\(under)}svg{width:100%;height:auto;max-height:100vh}")
+        case .diagram:
+            return Diagrams.kept(code) { Self.page(body: "<div id=\"diagram\"></div>", head: Diagrams.page(code), style: "#diagram svg{width:100%;height:auto;max-width:none!important}") }
         default:
+            if ["jsx", "tsx", "react"].contains(language.lowercased()) { return Self.reactPage(code) }
             if code.range(of: "<html", options: .caseInsensitive) != nil || code.range(of: "<!doctype", options: .caseInsensitive) != nil {
                 return code
             }
@@ -55,7 +58,7 @@ struct ArtifactContent: Identifiable, Equatable {
     var fileExtension: String {
         switch language.lowercased() {
         case "svg", "xml-svg": return "svg"
-        case "mermaid": return "mmd"
+        case "mermaid", "mmd": return "mmd"
         case "jsx", "react": return "jsx"
         case "tsx": return "tsx"
         default: return "html"
@@ -102,17 +105,42 @@ struct ArtifactContent: Identifiable, Equatable {
     }
 }
 
+/// Something from a reply, opened large: beside its chat when there's room for both, else in a sheet.
+struct OpenedLarge: ViewModifier {
+    @Binding var content: ArtifactContent?
+    let chat: UUID
+    let ask: AskModel
+    let hasRoom: Bool
+
+    func body(content page: Content) -> some View {
+        page
+            .sheet(item: Binding(get: { hasRoom ? nil : content }, set: { content = $0 })) { ArtifactPreviewView(artifact: $0, chat: chat) }
+            .onChange(of: content) { _, new in
+                guard hasRoom, let new else { return }
+                content = nil
+                // the same once more puts it away
+                let isOpen = ask.drawn.map { $0.language == new.language && $0.code == new.code } ?? false
+                withAnimation(Theme.Motion.page) { ask.site = nil; ask.beside = nil; ask.stop = nil; ask.drawn = isOpen ? nil : new }
+            }
+            .onChange(of: hasRoom) { _, wide in
+                // folded and unfolded: it stays open
+                if wide, let c = content { content = nil; ask.drawn = c } else if !wide, let d = ask.drawn { ask.drawn = nil; content = d }
+            }
+    }
+}
+
 struct HTMLWebView: UIViewRepresentable {
     let html: String
     /// Gives the page window.hub (AI, storage, fetch); nil for a plain page.
     var bridge: ArtifactBridge? = nil
-    /// Written in a sealed chat: it can neither load anything nor go anywhere.
+    /// Written in a sealed chat, or something that needs nothing: it can neither load anything nor go anywhere.
     var isSealed = false
 
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
-        bridge?.install(in: config)
+        if let bridge { bridge.install(in: config) }
+        else { config.userContentController.addUserScript(WKUserScript(source: SmallPage.wall, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page)) }
         let v = WKWebView(frame: .zero, configuration: config)
         v.isInspectable = true
         v.isOpaque = false
@@ -122,11 +150,11 @@ struct HTMLWebView: UIViewRepresentable {
     }
 
     func updateUIView(_ v: WKWebView, context: Context) {
-        let html = isSealed ? Sealing.closed(html) : html
-        if context.coordinator.loaded != html {
-            context.coordinator.loaded = html
-            v.loadHTMLString(html, baseURL: URL(string: "about:blank"))
-        }
+        let c = context.coordinator
+        guard c.loaded != html || c.isClosed != isSealed else { return }
+        c.loaded = html
+        c.isClosed = isSealed
+        v.loadHTMLString(isSealed ? Sealing.closed(html) : html, baseURL: URL(string: "about:blank"))
     }
 
     static func dismantleUIView(_ v: WKWebView, coordinator: Coordinator) {
@@ -136,6 +164,7 @@ struct HTMLWebView: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
     @MainActor final class Coordinator: NSObject, WKNavigationDelegate {
         var loaded: String?
+        var isClosed = false
         func webView(_ v: WKWebView, decidePolicyFor a: WKNavigationAction) async -> WKNavigationActionPolicy {
             ["http", "https"].contains(a.request.url?.scheme?.lowercased() ?? "") ? .cancel : .allow
         }
@@ -145,18 +174,21 @@ struct HTMLWebView: UIViewRepresentable {
 struct ArtifactPreviewView: View {
     let artifact: ArtifactContent
     private let isSealed: Bool
+    /// it stands beside the chat and this puts it away; nil in a sheet
+    private let close: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
     @State private var showCode = false
     @State private var activity: ArtifactActivity
     @State private var bridge: ArtifactBridge
 
     /// `chat`: the one it was written in.
-    init(artifact: ArtifactContent, chat: UUID? = nil) {
+    init(artifact: ArtifactContent, chat: UUID? = nil, close: (() -> Void)? = nil) {
         let chat = chat ?? artifact.chat
         self.artifact = artifact
+        self.close = close
         isSealed = HubServices.shared.store.conversation(chat)?.sealed == true
         // these are drawn by code from the web
-        if isSealed, ["jsx", "tsx", "react", "mermaid"].contains(artifact.language.lowercased()) { _showCode = State(initialValue: true) }
+        if isSealed, ["jsx", "tsx", "react"].contains(artifact.language.lowercased()) { _showCode = State(initialValue: true) }
         let a = ArtifactActivity()
         _activity = State(initialValue: a)
         _bridge = State(initialValue: ArtifactBridge(storageKey: artifact.storageKey, activity: a, chat: { chat }))
@@ -170,7 +202,8 @@ struct ArtifactPreviewView: View {
                         Text(artifact.code).font(.system(.footnote, design: .monospaced)).textSelection(.enabled).padding()
                     }
                 } else {
-                    HTMLWebView(html: artifact.html, bridge: bridge, isSealed: isSealed)
+                    let isClosed = artifact.isClosed
+                    HTMLWebView(html: artifact.html, bridge: isClosed ? nil : bridge, isSealed: isSealed || isClosed)
                         .ignoresSafeArea(edges: .bottom)
                         .overlay(alignment: .bottom) { activityBadge }
                 }
@@ -178,7 +211,7 @@ struct ArtifactPreviewView: View {
             .navigationTitle(artifact.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .topBarLeading) { Button("Done") { if let close { close() } else { dismiss() } } }
                 ToolbarItem(placement: .topBarTrailing) {
                     Picker("View", selection: $showCode) {
                         Image(systemName: "eye").tag(false)
@@ -209,7 +242,8 @@ struct ArtifactPreviewView: View {
     private func exportURL() -> URL {
         let safe = artifact.title.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }.joined(separator: "-")
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(safe.isEmpty ? "artifact" : safe).\(artifact.fileExtension)")
-        try? (artifact.language.lowercased() == "mermaid" ? artifact.code : artifact.html).write(to: url, atomically: true, encoding: .utf8)
+        // a drawing as it's shown, without what was taken out of it
+        try? (artifact.isDrawn ? SVGDrawing(artifact.code)?.code ?? artifact.code : artifact.html).write(to: url, atomically: true, encoding: .utf8)
         return url
     }
 }

@@ -34,11 +34,12 @@ struct SourceColumnHost: View {
         let here = room && router.path.last != nil
         let site = here ? ask.site : nil
         let file = here && site == nil ? ask.beside : nil
+        let drawn = here && site == nil && file == nil ? ask.drawn : nil
         let list = here && out && !ask.sources.isEmpty && !SourceList.hiddenInDemo
         GeometryReader { g in
             let most = max(Self.siteRange.lowerBound, min(Self.siteRange.upperBound, g.size.width - 300))
             let beside: CGFloat = held ?? min(most, max(Self.siteRange.lowerBound, CGFloat(siteWidth)))
-            let flat: CGFloat = site != nil || file != nil ? beside : here && ask.stop != nil ? min(Theme.Size.sourcePage, (g.size.width * 0.45).rounded())
+            let flat: CGFloat = site != nil || file != nil || drawn != nil ? beside : here && ask.stop != nil ? min(Theme.Size.sourcePage, (g.size.width * 0.45).rounded())
                 : list ? Theme.Size.sourceList : 0
             // the Duo partly folded: it begins on the fold and stays there, as wide as what it's beside
             let own = g.sees(crease)
@@ -58,6 +59,15 @@ struct SourceColumnHost: View {
                 } else if let file, let page = router.path.last {
                     BesidePage(page: file, over: page) { ask.beside = nil }
                         .id(file)
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.canvas, style: .continuous))
+                        .padding(.leading, max(strip, Theme.Space.s)).padding(.trailing, Theme.Space.l)
+                        .padding(.vertical, Theme.Space.s)
+                        .frame(width: width)
+                        .overlay(alignment: .leading) { if half == nil { edge(width, most) } }
+                        .transition(.opacity.combined(with: .offset(x: 24)))
+                } else if let drawn, case .chat(let chat)? = router.path.last {
+                    ArtifactPreviewView(artifact: drawn, chat: chat) { ask.drawn = nil }
+                        .id(drawn.id)
                         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.canvas, style: .continuous))
                         .padding(.leading, max(strip, Theme.Space.s)).padding(.trailing, Theme.Space.l)
                         .padding(.vertical, Theme.Space.s)

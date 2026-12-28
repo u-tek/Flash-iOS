@@ -156,7 +156,9 @@ final class InboxState {
                 for c in chats {
                     if Task.isCancelled { break }
                     for m in c.messages.reversed() where m.text.localizedCaseInsensitiveContains(q) {
-                        parts[c.id] = Said(message: m.id, part: Inbox.snippet(m.text, around: q) ?? "")
+                        let words = FindThing.words(m)   // not what's only in a drawing's code
+                        guard words.localizedCaseInsensitiveContains(q) else { continue }
+                        parts[c.id] = Said(message: m.id, part: Inbox.snippet(words, around: q) ?? "")
                         break
                     }
                 }
@@ -317,7 +319,7 @@ extension Inbox {
 
     /// A line of markdown as plain text: no **, #, `, [n] or link syntax.
     static func plain(_ md: String) -> String {
-        var t = String(md.prefix(400))
+        var t = String(InReply.plain(String(md.prefix(4000))).prefix(400))
         t = t.replacingOccurrences(of: #"\[([^\]]+)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
         t = t.replacingOccurrences(of: #"\s*\[\d+\]"#, with: "", options: .regularExpression)
         t = t.replacingOccurrences(of: #"(\*\*|__|`|^#+\s*|(?<=\n)#+\s*|^\s*[-*]\s+|(?<=\n)\s*[-*]\s+)"#, with: "",

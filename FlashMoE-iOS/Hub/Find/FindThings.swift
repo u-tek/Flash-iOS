@@ -130,7 +130,7 @@ struct FindThing: Sendable {
 
     private static func outline(_ c: Conversation) -> String {
         var s = c.title
-        for m in c.messages { s += "\n\(m.id.uuidString) \(m.text.utf8.count)" }
+        for m in c.messages { s += "\n\(m.id.uuidString) \(words(m).utf8.count)" }
         return s
     }
 
@@ -139,7 +139,7 @@ struct FindThing: Sendable {
         var out: [FindIndex.Part] = []
         switch what {
         case .chat(let c):   // the newest first: of an endless chat only so much is kept
-            for m in c.messages.reversed() where Self.isSaid(m) { out.append(FindIndex.Part(m.id.uuidString, m.text)) }
+            for m in c.messages.reversed() where Self.isSaid(m) { out.append(FindIndex.Part(m.id.uuidString, Self.words(m))) }
         case .file(let u, _):
             if Self.reads(u) { out = Self.pages(u, isPDF: Self.isPDF(u)) }
         case .document(let a, _):
@@ -162,12 +162,15 @@ struct FindThing: Sendable {
     /// One of them, without reading all of a book.
     func text(_ spot: String) -> String? {
         switch what {
-        case .chat(let c): return c.messages.first { $0.id.uuidString == spot }?.text
+        case .chat(let c): return c.messages.first { $0.id.uuidString == spot }.map(Self.words)
         case .file(let u, _) where Self.isPDF(u): return Self.page(u, spot)
         case .document(let a, _) where a.kind == .pdf: return Self.page(AttachmentStore.url(a), spot)
         default: return parts().first { $0.spot == spot }?.text
         }
     }
+
+    /// What there is to read in it: a drawing in a reply goes by its name, its code isn't looked through.
+    static func words(_ m: Message) -> String { m.role == .assistant ? InReply.plain(m.text) : m.text }
 
     static func isSaid(_ m: Message) -> Bool { (m.role == .user || m.role == .assistant) && !m.text.isEmpty }
 
