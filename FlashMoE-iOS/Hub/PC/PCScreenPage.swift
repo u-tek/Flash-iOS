@@ -2,7 +2,8 @@
  * PCScreenPage.swift — the PC's screen, to look at and to steer: a tap clicks, twice
  * double-clicks, held it's the right button, held and moved it drags, a swipe up or down scrolls,
  * and two fingers bring it closer. What's typed in the ask box is a task for a model that looks at
- * the screen, or, with "Type there" on, words for the PC itself.
+ * the screen, or, with "Type there" on, words for the PC itself. On the Duo standing like a laptop
+ * the screen is on the upper half and a trackpad with keys on the lower one (PCDeck).
  *
  * What it shows and does is in PCScreenDesk; which steps ask first is in HubKit's PCRisk.
  */
@@ -16,6 +17,7 @@ struct PCScreenPage: View {
     @State private var stage = AskStage.shared
     @Environment(ProviderStore.self) private var providers
     @Environment(\.scenePhase) private var phase
+    @Environment(\.fold) private var fold
     /// It was on when the app was left: it comes back with it.
     @State private var comesBack = false
 
@@ -27,6 +29,8 @@ struct PCScreenPage: View {
             .navigationTitle("PC screen")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                if isLaptop, let pc = PCLink.shared.pc { ToolbarItem(placement: .principal) { PCNamePill(name: pc.name, isOpen: desk.isOpen) } }
+                if isLaptop, desk.isWorking { ToolbarItem(placement: .topBarTrailing) { Button("Stop") { desk.stop() } } }
                 ToolbarItem(placement: .topBarTrailing) { PCScreenMenu(desk: desk) }
             }
             .task { if providers.localModels.isEmpty { await providers.refreshLocalModels() } }
@@ -51,6 +55,9 @@ struct PCScreenPage: View {
             }
     }
 
+    /// The phone stands on its lower half.
+    private var isLaptop: Bool { fold.way == .laptop && desk.over == nil }
+
     @ViewBuilder private var content: some View {
         if let why = desk.over {
             VStack(spacing: Theme.Space.xl) {
@@ -66,17 +73,19 @@ struct PCScreenPage: View {
                 let height: CGFloat = !wide && steps ? min(g.size.width / desk.shape, g.size.height * 0.6) : g.size.height
                 let flat = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
                 TwoSides(flat, laptop: true, at: .top) { way in
-                    screen.frame(width: way == .none ? width : nil, height: way == .none ? height : nil)
-                } second: { _ in
-                    if steps { PCSteps(desk: desk).transition(.opacity) }
+                    screen(arrow: way == .laptop ? desk.pointer : nil)
+                        .frame(width: way == .none ? width : nil, height: way == .none ? height : nil)
+                } second: { way in
+                    if way == .laptop, !desk.isWorking { PCDeck(desk: desk).transition(.opacity) }
+                    else if steps { PCSteps(desk: desk).transition(.opacity) }
                 }
             }
         }
     }
 
-    private var screen: some View {
+    private func screen(arrow: PCPointer?) -> some View {
         ZStack {
-            PCPad(picture: desk.picture, act: { desk.hand($0) }, near: { desk.near($0) })
+            PCPad(picture: desk.picture, arrow: arrow, act: { desk.hand($0) }, near: { desk.near($0) })
             if let note = desk.note {
                 Text(note).font(Theme.Typography.line).foregroundStyle(Theme.Palette.text).multilineTextAlignment(.center)
                     .padding(.horizontal, Theme.Space.xl).padding(.vertical, Theme.Space.l)
@@ -92,7 +101,7 @@ struct PCScreenPage: View {
 
     // MARK: the ask box
 
-    private var hint: String { desk.types ? "Type on the PC" : desk.asks ? "Answer" : "What should be done there?" }
+    private var hint: String { desk.types ? "Type on the PC" : desk.asks ? "Answer" : "Tell it what to do there" }
 
     /// Keys a phone's keyboard doesn't have.
     private static let keys: [(title: String, keys: String)] = [
@@ -132,6 +141,22 @@ struct PCScreenPage: View {
             }
             a.over = { desk.card.map { AnyView(PCStepCard(card: $0, desk: desk).id($0.id)) } }
         }
+    }
+}
+
+/// Which PC that is.
+private struct PCNamePill: View {
+    let name: String
+    let isOpen: Bool
+
+    var body: some View {
+        HStack(spacing: Theme.Space.s + 2) {
+            GlowDot(color: isOpen ? Theme.Glows.ready.a : Theme.Palette.textTertiary)
+            Text(verbatim: name).font(Theme.Typography.line.weight(.medium)).foregroundStyle(Theme.Palette.text).lineLimit(1)
+        }
+        .padding(.horizontal, Theme.Space.l).frame(height: 36)
+        .glassEffect(.regular, in: Pill())
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -260,6 +285,8 @@ private struct PCStepRow: View {
 
 private struct PCPad: UIViewRepresentable {
     let picture: UIImage?
+    /// Where the trackpad's arrow is.
+    let arrow: PCPointer?
     let act: (PCAct) -> Void
     let near: (Bool) -> Void
 
@@ -269,6 +296,7 @@ private struct PCPad: UIViewRepresentable {
         v.act = act
         v.near = near
         v.show(picture)
+        v.point(arrow)
     }
 }
 
@@ -280,6 +308,8 @@ private final class PCPadView: UIScrollView, UIScrollViewDelegate {
     /// Where the finger was, for a moment: what it did shows only once the PC has sent a new picture.
     private let spot = UIView(frame: CGRect(x: 0, y: 0, width: 34, height: 34))
     private let wheel = UIPanGestureRecognizer()
+    private let arrow = UIImageView(image: UIImage(systemName: "cursorarrow", withConfiguration: UIImage.SymbolConfiguration(pointSize: 21, weight: .semibold)))
+    private var at: PCPointer?
     private var laidOut = CGSize.zero
     private var shape: CGFloat = 0
     private var from: CGPoint?
@@ -302,6 +332,13 @@ private final class PCPadView: UIScrollView, UIScrollViewDelegate {
         spot.isUserInteractionEnabled = false
         spot.alpha = 0
         addSubview(spot)
+        arrow.tintColor = .white
+        arrow.layer.shadowColor = UIColor.black.cgColor
+        arrow.layer.shadowOpacity = 0.9
+        arrow.layer.shadowRadius = 1.5
+        arrow.layer.shadowOffset = .zero
+        arrow.isHidden = true
+        addSubview(arrow)
 
         let two = UITapGestureRecognizer(target: self, action: #selector(tappedTwice))
         two.numberOfTapsRequired = 2
@@ -326,6 +363,23 @@ private final class PCPadView: UIScrollView, UIScrollViewDelegate {
         guard let size = image?.size, size.height > 0 else { return }
         let new = size.width / size.height
         if abs(new - shape) > 0.02 { shape = new; laidOut = .zero; setNeedsLayout() }   // another screen
+    }
+
+    func point(_ p: PCPointer?) {
+        guard p != at else { return }
+        let moved = at != nil && p != nil
+        at = p
+        putArrow()
+        // brought closer, the picture goes along with it
+        if moved, zoomScale > 1.01 { scrollRectToVisible(arrow.frame.insetBy(dx: -40, dy: -40), animated: false) }
+    }
+
+    /// Its tip is at the place itself.
+    private func putArrow() {
+        arrow.isHidden = at == nil || picture.image == nil
+        guard let at else { return }
+        let f = picture.frame, size = arrow.image?.size ?? .zero
+        arrow.frame = CGRect(x: f.minX + f.width * CGFloat(at.x) - size.width * 0.2, y: f.minY + f.height * CGFloat(at.y) - size.height * 0.1, width: size.width, height: size.height)
     }
 
     override func layoutSubviews() {
@@ -353,6 +407,7 @@ private final class PCPadView: UIScrollView, UIScrollViewDelegate {
         let x = max(0, (bounds.width - contentSize.width) / 2), y = max(0, (bounds.height - contentSize.height) / 2)
         let inset = UIEdgeInsets(top: y, left: x, bottom: y, right: x)
         if contentInset != inset { contentInset = inset }
+        putArrow()
     }
 
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { picture }
