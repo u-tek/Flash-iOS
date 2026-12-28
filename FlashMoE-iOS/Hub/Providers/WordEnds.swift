@@ -1,7 +1,8 @@
 /*
  * WordEnds.swift — the model writes on from one piece of a word until the word is over, so the
  * panel over a tapped word (WordPanel) can show whole words. Only a model that's loaded does
- * it, and what it holds of the chat stays as good as it was.
+ * it. The own engine holds the chat afterwards as it did before; GGUF and MLX models go back to
+ * that word, and read the rest of the reply again with the next question.
  */
 
 import Foundation
@@ -77,7 +78,7 @@ extension LocalEngineProvider: EndsWords {
         engine.setScores(false)
         engine.setLively(false)
         var more = "", whole: String?, over = false
-        for await t in engine.generateContinuation(rawText: text, maxTokens: 8) where t.tokensGenerated >= 0 {
+        for await t in engine.generateContinuation(rawText: text, maxTokens: 8, aside: true) where t.tokensGenerated >= 0 {
             if t.text.hasPrefix("<|") { over = true; break }
             more += t.text
             whole = WordEnd.whole(piece, then: more)
