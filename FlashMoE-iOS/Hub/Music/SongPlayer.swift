@@ -172,8 +172,8 @@ final class SongPlayer {
 
     private func load(_ id: UUID, toPlay: Bool = false) -> Bool {
         if UIDemo.isOn { return false }
-        if current == id, source != nil { return true }
-        let from: Source
+        if current == id, let source, isPlaying || !isShort(source, id) { return true }
+        let from: Source, before = current == id ? at : 0
         if SongMaker.shared.id == id {
             guard let live = SongMaker.shared.live, live.frames > 0 else { return false }
             from = .live(live)
@@ -183,9 +183,15 @@ final class SongPlayer {
         }
         let was = isPlaying
         halt()
-        source = from; current = id; at = 0; held = nil; interrupted = false
+        source = from; current = id; at = before; held = nil; interrupted = false
         if was, !toPlay { rest(); tellPhone() }
         return true
+    }
+
+    /// There's more in the song's file than what came in while it was made (the phone was full).
+    private func isShort(_ s: Source, _ id: UUID) -> Bool {
+        guard case .live(let p) = s, p.isDone, SongMaker.shared.id != id, let song = SongShelf.shared.song(id) else { return false }
+        return Double(p.frames) / Double(p.rate) < song.seconds - 0.5
     }
 
     private func start() throws {
@@ -230,9 +236,13 @@ final class SongPlayer {
     /// The others can go on with theirs.
     private func rest() { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
 
-    /// The frame that's being heard.
+    /// The frame that's being heard. An engine that iOS has stopped (a call, headphones) can't tell
+    /// any more: then it's where the last look found it.
     private var now: Int {
-        guard !isWaiting, let source, let node, let t = node.lastRenderTime, let p = node.playerTime(forNodeTime: t), p.sampleRate > 0 else { return isWaiting ? next : base }
+        guard !isWaiting, let source else { return next }
+        guard let node, let t = node.lastRenderTime, let p = node.playerTime(forNodeTime: t), p.sampleRate > 0 else {
+            return min(next, max(base, Int(at * source.rate)))
+        }
         return min(next, base + max(0, Int(Double(p.sampleTime) / p.sampleRate * source.rate)))
     }
 
@@ -304,7 +314,11 @@ final class SongPlayer {
         observers = [
             // headphones in or out: the engine has to begin again
             center.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
-                Task { @MainActor in self?.again() }
+                // a moment later: headphones that were taken out pause it first, or it would go on out loud
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(200))
+                    self?.again()
+                }
             },
             center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] n in
                 let gone = (n.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt) == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue
