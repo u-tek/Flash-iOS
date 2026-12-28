@@ -77,6 +77,7 @@ struct FlashMoEApp: App {
             if phase == .active { RoutineScheduler.catchUp(); SourceWatcher.checkDue(); WidgetShelf.shared.reload(); CompanionLife.shared.woke(); PCLink.shared.listen(); LeftOff.shared.pickUp(); NoticeDesk.hide(); LiveStatus.shared.woke(); AppDesk.shared.keepTime(); ProfileRules.shared.happened(.opens); Task { await PassKeeper.shared.sweep() } }
             if phase == .inactive { PCLink.shared.leave() }
             if phase == .background {
+                JournalLock.shared.shut()   // also when no page of it is open: a profile's page may show its numbers
                 NoticeDesk.show()
                 WidgetShelf.shared.leave()
                 RoutineScheduler.scheduleRefresh()

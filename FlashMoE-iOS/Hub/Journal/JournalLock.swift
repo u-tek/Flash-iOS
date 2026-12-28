@@ -32,11 +32,14 @@ final class JournalLock {
         // without a passcode on the phone there's nothing to check, and nobody should be locked out of their own journal
         guard c.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else { isUnlocked = true; return true }
         let ok = (try? await c.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: why)) ?? false
-        if ok { isUnlocked = true }
+        if ok { isUnlocked = true; ProfileShelf.shared.journalTurned() }
         return ok
     }
 
-    func shut() { isUnlocked = false; offered = false }
+    func shut() {
+        if isUnlocked { ProfileShelf.shared.journalTurned() }
+        isUnlocked = false; offered = false
+    }
 
     /// When a page of the journal is opened, or the app comes back to one.
     func offer() {

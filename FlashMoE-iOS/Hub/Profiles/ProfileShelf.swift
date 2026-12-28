@@ -29,8 +29,17 @@ final class ProfileShelf {
     private(set) var leftOff: UUID?
 
     /// Something a profile's page or tool wants to use, waiting for a yes.
-    struct Ask: Identifiable { let id = UUID(); let title: String, detail: String; let answer: (Bool) -> Void }
+    /// `key`: what's allowed from then on; nil: it's this once, for `who`.
+    struct Ask: Identifiable { let id = UUID(); let key: String?, who: String, title: String, detail: String; var answers: [(Bool) -> Void] }
     private(set) var asks: [Ask] = []
+    /// The last one is on its way off the screen: the next waits for that, or it wouldn't be shown.
+    private var isBetween = false
+    var asking: Ask? { isBetween ? nil : asks.first }
+    /// "Not now" to one of the user's own things. It isn't asked again until the app is opened
+    /// anew; the profile's page has the switch.
+    @ObservationIgnored private var refused: Set<String> = []
+    /// When something else was last refused: a page that keeps trying doesn't keep asking.
+    @ObservationIgnored private var refusedAt: [String: Date] = [:]
     /// What a button of its own came up with.
     struct Shown: Identifiable { let id = UUID(); let title: String, text: String }
     var shown: Shown?
@@ -38,12 +47,14 @@ final class ProfileShelf {
     private struct Saved: Codable {
         var order: [UUID] = []
         var active: UUID?
+        /// what a profile may use, by its id; what one page, tool or button of it may see of the
+        /// user's own (PageUser), by "id/page"
         var allowed: [String: [String]] = [:]
         /// how the settings it holds were before it was put on, and what it set them to
         var before: [String: JSONValue] = [:]
         var held: [String: JSONValue] = [:]
     }
-    @ObservationIgnored private var saved = Saved()
+    private var saved: Saved = Saved()
     @ObservationIgnored private var settle: Task<Void, Never>?
     @ObservationIgnored private var knows: AppProfile.Known?
 
@@ -65,6 +76,13 @@ final class ProfileShelf {
             return AppProfile.read(doc, id: id).profile
         }
         active = saved.active.flatMap { id in all.contains { $0.id == id } ? id : nil }
+        // pages could be let on the internet once, and have any of the app's tools
+        for (k, had) in saved.allowed {
+            let still = had.filter { $0 == "ai" || PageData.tools.contains($0) || PageData.Kind(rawValue: $0) != nil }
+            saved.allowed[k] = still.isEmpty ? nil : still
+            // what its pages kept then may be out of the calendar
+            if let id = UUID(uuidString: k), had.contains(where: { PageData.kind(ofTool: $0) != nil }) { try? JSONEncoder().encode(Array(kept(id).keys)).write(to: markFile(id), options: .atomic) }
+        }
         // it was on the last time and the app closed within seconds: without it, this time
         if active != nil, UserDefaults.standard.bool(forKey: Self.trying) {
             leftOff = active
@@ -176,7 +194,7 @@ final class ProfileShelf {
         for e in SettingsDesk.shared.entries where e.control.flips && settings[e.id] == nil && e.id != "app.itself" && !AppGuard.needsTap(.flip(e.id, false)) { settings.updateValue(nil, forKey: e.id) }
         let fonts = Set(UIFont.familyNames)
         return AppProfile.Known(isSymbol: { UIImage(systemName: $0) != nil }, isFont: { fonts.contains($0) }, settings: settings,
-                                models: AppDesk.shared.models.compactMap(\.names.last), tools: Set(HubServices.shared.tools.builtinEntries.map(\.id)))
+                                models: AppDesk.shared.models.compactMap(\.names.last))
     }
 
     @discardableResult
@@ -205,6 +223,9 @@ final class ProfileShelf {
         var problems = r.problems
         let files = pages.reduce(into: [String: String]()) { $0[AppProfile.slug($1.key)] = $1.value }
         for p in r.profile.pages where files[p.id] == nil && html(p.id, id) == nil { problems.append("The page “\(p.id)” has no HTML yet: send it too.") }
+        for (k, code) in files { let w = PageWall.wants(code); if !w.isEmpty { problems.append("The page “\(k)” has no internet, so this in it won’t work: \(w.joined(separator: ", ")). Put what it needs in the page itself, or take it from hub.data.") } }
+        let scripts = ["tools", "buttons", "rules"].compactMap { patch[$0]?.jsonString }.joined(separator: "\n")
+        if PageWall.wants(scripts).contains(PageWall.scripts) { problems.append("Scripts have no internet: they can’t load or send anything.") }
         guard r.profile != old || !files.isEmpty else { return problems }
         keepEarlier(old, note)
         for (k, code) in files where r.profile.pages.contains(where: { $0.id == k }) {
@@ -225,6 +246,9 @@ final class ProfileShelf {
             if isOn { hold(); Skin.shared.wear(p, picture: picture(p.id)) }
         }
         write(p)
+        // what was allowed to a page that's gone goes with it
+        let ids = p.userIds, own = "\(p.id)/"
+        for k in saved.allowed.keys where k.hasPrefix(own) && !ids.contains(String(k.dropFirst(own.count))) { saved.allowed[k] = nil }
         save()
         if isOn { tryOut(); ProfileRules.shared.plan() }
         if paints { paint(p) }
@@ -238,7 +262,7 @@ final class ProfileShelf {
     func delete(_ id: UUID) {
         if active == id { wear(nil) }
         all.removeAll { $0.id == id }
-        saved.allowed[id.uuidString] = nil
+        for k in saved.allowed.keys where k.hasPrefix(id.uuidString) { saved.allowed[k] = nil }
         try? FileManager.default.removeItem(at: folder(id))
         let store = HubServices.shared.store
         for c in store.conversations where c.profileId == id { store.delete(c.id) }
@@ -351,56 +375,125 @@ final class ProfileShelf {
     func kept(_ id: UUID) -> [String: String] {
         (try? Data(contentsOf: dataFile(id))).flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:]
     }
-    func keep(_ id: UUID, _ key: String, _ value: String?) {
+    /// `isPrivate`: by one that was given something private, so it may be in it.
+    func keep(_ id: UUID, _ key: String, _ value: String?, isPrivate: Bool = false) {
         guard profile(id) != nil else { return }
-        var d = kept(id)
-        guard d[key] != value else { return }
+        var d = kept(id), marked = keptPrivate(id)
+        let isNew = d[key] != value
         d[key] = value
-        guard d.values.reduce(0, { $0 + $1.utf8.count }) < 8_000_000 else { return }
+        guard isNew || isPrivate, d.values.reduce(0, { $0 + $1.utf8.count }) < 8_000_000 else { return }
+        let had = marked
+        if value != nil, isPrivate { marked.insert(key) } else { marked.remove(key) }
+        if marked != had { try? JSONEncoder().encode(marked.sorted()).write(to: markFile(id), options: .atomic) }
+        guard isNew else { return }
         try? JSONEncoder().encode(d).write(to: dataFile(id), options: .atomic)
         dataTurn += 1
     }
 
+    /// What of it something private may be in: whoever reads that has been given it too.
+    func keptPrivate(_ id: UUID) -> Set<String> {
+        (try? Data(contentsOf: markFile(id))).flatMap { try? JSONDecoder().decode(Set<String>.self, from: $0) } ?? []
+    }
+    private func markFile(_ id: UUID) -> URL { folder(id).appendingPathComponent("data-private.json") }
+
     // MARK: what it may use
 
-    func isAllowed(_ what: String, _ id: UUID) -> Bool { saved.allowed[id.uuidString]?.contains(what) == true }
-    func setAllowed(_ what: String, _ id: UUID, _ on: Bool) {
-        var a = Set(saved.allowed[id.uuidString] ?? [])
+    private static func key(_ id: UUID, _ who: String?) -> String { who.map { "\(id)/\($0)" } ?? id.uuidString }
+
+    /// `who`: one page, tool or button, for what it may see of the user's own; nil: all of it.
+    func isAllowed(_ what: String, _ id: UUID, who: String? = nil) -> Bool { saved.allowed[Self.key(id, who)]?.contains(what) == true }
+    func setAllowed(_ what: String, _ id: UUID, who: String? = nil, _ on: Bool) {
+        guard profile(id) != nil else { return }
+        let k = Self.key(id, who)
+        var a = Set(saved.allowed[k] ?? [])
         if on { a.insert(what) } else { a.remove(what) }
-        saved.allowed[id.uuidString] = a.sorted()
+        saved.allowed[k] = a.isEmpty ? nil : a.sorted()
         save()
     }
 
-    /// Asks once for each thing a profile uses; `detail`: every time, with what it's about to do.
-    func permit(_ what: String, _ id: UUID, detail: String? = nil) async -> Bool {
+    /// By hand, on the profile's page: the page it's for loads again, with or without it.
+    func flip(_ k: PageData.Kind, _ id: UUID, who: String, _ on: Bool) {
+        setAllowed(k.rawValue, id, who: who, on)
+        refused.remove("\(Self.key(id, who)) \(k.rawValue)")
+        turns[Self.key(id, who), default: 0] += 1
+    }
+
+    /// The pages, tools and buttons that ask for something of the user's own, or were allowed it.
+    func users(_ p: AppProfile) -> [PageUser] {
+        p.users({ html($0, p.id) }, allowed: { who in PageData.Kind.allCases.filter { isAllowed($0.rawValue, p.id, who: who) } })
+    }
+
+    /// Something private may be on this page of it: only for a model on the phone or the PC.
+    func isPrivate(_ page: String, of id: UUID? = nil) -> Bool {
+        guard let id = id ?? active else { return false }
+        // titles and pictures can be from a chat that stays here
+        return PageData.Kind.allCases.contains { ($0.isPrivate || $0 == .chats || $0 == .pictures) && isAllowed($0.rawValue, id, who: page) } || !keptPrivate(id).isEmpty
+    }
+    /// The same for Home, by the pages that are on it as cards.
+    var isHomePrivate: Bool { current?.home.show?.contains { if case .page(let x) = $0 { return isPrivate(x) }; return false } ?? false }
+
+    /// The journal was locked or unlocked: pages that show something of it load again.
+    func journalTurned() {
+        for (k, a) in saved.allowed where k.contains("/") && a.contains(PageData.Kind.journal.rawValue) { turns[k, default: 0] += 1 }
+    }
+
+    /// Asks once for each thing a profile uses.
+    func permit(_ what: String, _ id: UUID) async -> Bool {
         guard let p = profile(id) else { return false }
-        if detail == nil, isAllowed(what, id) { return true }
-        guard asks.count < 4 else { return false }
-        let title = detail == nil ? "Let “\(p.name)” use \(Self.named(what))?" : "Let “\(p.name)” do this?"
-        let yes = await withCheckedContinuation { c in
-            asks.append(Ask(title: title, detail: detail ?? Self.why(what)) { c.resume(returning: $0) })
-        }
-        if yes, detail == nil { setAllowed(what, id, true) }
+        if isAllowed(what, id) { return true }
+        let key = "\(id) \(what)"
+        guard !isTooSoon(key) else { return false }
+        let yes = await ask("Let “\(p.name)” use \(Self.named(what))?", Self.why(what), who: key, key: key)
+        if yes { setAllowed(what, id, true) }
         return yes
     }
+    /// Asks once for each kind of the user's own things, for one page, tool or button.
+    func permit(_ k: PageData.Kind, _ id: UUID, who: String) async -> Bool {
+        guard let p = profile(id) else { return false }
+        if isAllowed(k.rawValue, id, who: who) { return true }
+        let key = "\(Self.key(id, who)) \(k.rawValue)"
+        guard !refused.contains(key) else { return false }
+        let yes = await ask("Let “\(p.title(ofUser: who))” see \(k.asked)?", k.what, who: key, key: key)
+        if yes { setAllowed(k.rawValue, id, who: who, true) }
+        return yes
+    }
+    /// Asks every time, with what it's about to do.
+    func permit(_ id: UUID, who: String, to what: String, _ detail: String) async -> Bool {
+        let key = Self.key(id, who)
+        guard let p = profile(id), !isTooSoon(key) else { return false }
+        return await ask("Let “\(p.title(ofUser: who))” \(what)?", detail, who: key)
+    }
+    private func isTooSoon(_ who: String) -> Bool { refusedAt[who].map { Date().timeIntervalSince($0) < 20 } ?? false }
+
+    /// `key`: the same question that's already waiting is asked once.
+    private func ask(_ title: String, _ detail: String, who: String, key: String? = nil) async -> Bool {
+        let there = key.flatMap { k in asks.firstIndex { $0.key == k } }
+        guard there != nil || asks.count < 8 else { return false }
+        return await withCheckedContinuation { c in
+            if let there { asks[there].answers.append({ c.resume(returning: $0) }) }
+            else { asks.append(Ask(key: key, who: who, title: title, detail: detail, answers: [{ c.resume(returning: $0) }])) }
+        }
+    }
     func answer(_ yes: Bool) {
-        guard !asks.isEmpty else { return }
-        asks.removeFirst().answer(yes)
+        guard !isBetween, !asks.isEmpty else { return }
+        let a = asks.removeFirst()
+        isBetween = true
+        if !yes {
+            refusedAt[a.who] = Date()
+            if let k = a.key { refused.insert(k) }
+            // no to one thing it wants to do is no to the ones it has lined up behind it
+            for x in asks where x.key == nil && x.who == a.who { for f in x.answers { f(false) } }
+            asks.removeAll { $0.key == nil && $0.who == a.who }
+        }
+        for f in a.answers { f(yes) }
+        Task { try? await Task.sleep(for: .milliseconds(400)); isBetween = false }
     }
 
     static func named(_ what: String) -> String {
-        switch what {
-        case "internet": return "the internet"
-        case "ai": return "the AI"
-        default: return HubServices.shared.tools.entry(what).map { "\($0.title)" } ?? what
-        }
+        what == "ai" ? "the AI" : HubServices.shared.tools.entry(what).map { "\($0.title)" } ?? what
     }
     private static func why(_ what: String) -> String {
-        switch what {
-        case "internet": return "Its pages can then load things from the web and send things to it."
-        case "ai": return "Its pages can then ask your default model. With a cloud model that can cost money."
-        default: return HubServices.shared.tools.entry(what)?.detail ?? ""
-        }
+        what == "ai" ? "Its pages can then ask your default model. With a cloud model that can cost money." : HubServices.shared.tools.entry(what)?.detail ?? ""
     }
 
     // MARK: passing one on

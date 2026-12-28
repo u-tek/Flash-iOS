@@ -76,7 +76,7 @@ final class Composer: NSObject, MFMessageComposeViewControllerDelegate, MFMailCo
         sheet = nil
     }
 
-    private static var top: UIViewController? {
+    static var top: UIViewController? {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         // inactive for a moment after a permission question closes
         let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first { $0.activationState == .foregroundInactive }

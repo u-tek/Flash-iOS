@@ -108,7 +108,7 @@ final class TouchSay {
             if Dictation.shared.isOn(ask) { await Dictation.shared.finish() }
             guard let t = thing, !ask.isEmpty else { return }
             let said = ask.text, change = isChange, hub = HubServices.shared
-            let stays = t.page?.staysHere ?? false
+            let stays = t.page?.staysHere ?? ProfileShelf.shared.isHomePrivate
             @MainActor func words(_ model: ModelRef?) -> (String, [Attachment]) {
                 let isKept = stays && !(model.map { JournalMind.isPrivate($0) } ?? false)
                 let shown = isKept || !hub.providers.takesImages(model) ? nil
@@ -188,8 +188,8 @@ final class TouchSay {
 }
 
 extension AppPage {
-    /// What's on it is only for a model on the phone or the PC: the journal, companions, and
-    /// whatever a model there answered.
+    /// What's on it is only for a model on the phone or the PC: the journal, companions, whatever a
+    /// model there answered, and a page of a profile that may see something private.
     @MainActor var staysHere: Bool {
         if isJournal || companion != nil { return true }
         let hub = HubServices.shared, chat: UUID?
@@ -197,6 +197,7 @@ extension AppPage {
         case .companions: return true
         case .chat(let id), .compare(let id): chat = id
         case .answer(let id): chat = hub.router.answers[id]?.chat
+        case .made(let id): return ProfileShelf.shared.isPrivate(id)
         default: return false
         }
         guard let c = hub.store.conversation(chat) else { return false }
