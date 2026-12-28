@@ -26,11 +26,12 @@ public enum Touched {
         return true
     }
 
-    /// `near`: the words where the finger was, nearest first.
-    public static func say(_ said: String, near: [String], page: String, side: String, hasPicture: Bool) -> String {
+    /// `near`: the words where the finger was, nearest first; `isKept`: this model isn't told them.
+    public static func say(_ said: String, near: [String], page: String, side: String, hasPicture: Bool, isKept: Bool = false) -> String {
+        let near = isKept ? [] : near, hasPicture = hasPicture && !isKept
         var s = said.trimmingCharacters(in: .whitespacesAndNewlines)
         s += "\n\n(Said while holding a finger on "
-        s += near.first.map { "“\($0.prefix(120))”" } ?? "something without words"
+        s += near.first.map { "“\($0.prefix(120))”" } ?? (isKept ? "something private, which you aren’t shown" : "something without words")
         s += ", \(side) of the screen, on \(page) in this app."
         let rest = near.dropFirst().prefix(5).map { "“\($0.prefix(60))”" }
         if !rest.isEmpty { s += " Around it: \(rest.joined(separator: ", "))." }

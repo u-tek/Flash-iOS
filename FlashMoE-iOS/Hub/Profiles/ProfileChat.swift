@@ -53,7 +53,7 @@ struct ProfileEditTool: AgentTool {
     }()
 
     /// Something read outside may have put the idea there.
-    func asksFirst(_ arguments: JSONValue, after: [String]) -> Bool { after.contains { $0.hasPrefix("browser_") || $0 == "fetch_page" || $0.contains("__") } }
+    func asksFirst(_ arguments: JSONValue, after: [String]) -> Bool { AppTools.hasReadOutside(after) }
     func run(_ a: JSONValue, context: ToolContext) async throws -> ToolOutput { await Self.edit(a, context.conversationId) }
 
     @MainActor static func edit(_ a: JSONValue, _ chat: UUID) async -> ToolOutput {
@@ -92,6 +92,7 @@ struct ProfileUseTool: AgentTool {
     var spec: ToolSpec {
         ToolSpec(name: Self.name, description: "Put one of the user’s profiles of this app on, by name, or take it off (“standard”).", parameters: AppTools.takes(["profile": AppTools.words], ["profile"]))
     }
+    func asksFirst(_ arguments: JSONValue, after: [String]) -> Bool { AppTools.hasReadOutside(after) }
     func run(_ a: JSONValue, context: ToolContext) async throws -> ToolOutput {
         await MainActor.run {
             let n = a["profile"]?.stringValue ?? "", shelf = ProfileShelf.shared

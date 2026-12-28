@@ -83,6 +83,8 @@ enum ProfilePageStyle {
 final class ProfileBridge: NSObject, WKScriptMessageHandler {
     let profile: UUID
     let activity = ArtifactActivity()
+    /// It was given an answer from a private chat: only a model on the phone or the PC may be asked.
+    var staysHere = false
     private var said = Date.distantPast
     /// This one's own saves: no reason to load it again.
     private(set) var ownTurns = 0
@@ -166,7 +168,9 @@ final class ProfileBridge: NSObject, WKScriptMessageHandler {
     private func ask(_ prompt: String, _ system: String) async throws -> String {
         guard activity.asked < ArtifactBridge.maxAsks else { throw ProviderError("This page has asked the AI \(ArtifactBridge.maxAsks) times. Close and reopen it to continue.") }
         let hub = HubServices.shared
-        guard let ref = hub.providers.resolvedDefault() else { throw ProviderError("Choose a default model in Settings first.") }
+        guard let ref = staysHere ? JournalMind.shared.model : hub.providers.resolvedDefault() else {
+            throw ProviderError(staysHere ? "That needs a model on this phone." : "Choose a default model in Settings first.")
+        }
         if ref.providerId == ProviderStore.onDeviceId, hub.runner.isRunning { throw ProviderError("The model is busy with a chat. Try again when it’s done.") }
         activity.asked += 1; activity.asking += 1
         defer { activity.asking -= 1 }
@@ -302,8 +306,9 @@ struct MadeCard: View {
 /// Runs a tool's or a button's script where nobody sees it.
 @MainActor
 enum ProfileScript {
-    static func run(_ code: String, _ args: [String: JSONValue], _ profile: UUID) async throws -> String {
+    static func run(_ code: String, _ args: [String: JSONValue], _ profile: UUID, staysHere: Bool = false) async throws -> String {
         let config = WKWebViewConfiguration(), bridge = ProfileBridge(profile)
+        bridge.staysHere = staysHere
         config.websiteDataStore = .nonPersistent()
         bridge.install(in: config, card: false)
         let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 844), configuration: config)
@@ -342,8 +347,8 @@ enum ProfileDeeds {
         case .ask(let prompt):
             let day = Date().formatted(date: .complete, time: .omitted)
             var p = prompt.replacingOccurrences(of: "{date}", with: day).replacingOccurrences(of: "{text}", with: text)
-            if let chat, !hub.runner.isRunning || hub.runner.activeConversation == chat {
-                // the answer is in the chat: it's named, not said again
+            if let chat {
+                // the answer is in the chat: it's named, not said again, and stays with the chat's model
                 p = p.replacingOccurrences(of: "{answer}", with: "your last answer")
                 AskStage.shared.sent()
                 hub.runner.submit(p, attachments: [], mode: .chat, in: chat)
@@ -355,9 +360,10 @@ enum ProfileDeeds {
             hub.runner.submit(p, attachments: [], mode: .chat, in: id)
             hub.router.open(.chat(id))
         case .run(let code, let then):
+            let stays = chat.map { AppPage.chat($0).staysHere } ?? false
             Task {
                 do {
-                    let out = try await ProfileScript.run(code, ["answer": .string(answer), "text": .string(text), "date": .string(ISO8601DateFormatter().string(from: Date()))], profile)
+                    let out = try await ProfileScript.run(code, ["answer": .string(answer), "text": .string(text), "date": .string(ISO8601DateFormatter().string(from: Date()))], profile, staysHere: stays)
                     switch then {
                     case .show: if !out.isEmpty { shelf.shown = .init(title: title, text: out) }
                     case .copy: UIPasteboard.general.string = out; AskStage.shared.say("Copied")

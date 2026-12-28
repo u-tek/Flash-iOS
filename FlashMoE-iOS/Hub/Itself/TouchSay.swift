@@ -3,6 +3,9 @@
  * this", "why this number?". A ring closes around what was held, and what you say is written
  * down as you talk. A change goes to the profile that's on (its model works while you stay
  * where you are); anything else is asked, in the chat that's open or a new one.
+ *
+ * What's on a private page (AppPage.staysHere) only goes to a model on the phone or the PC. A
+ * cloud model that changes the app hears where the finger was, not what's written there.
  */
 
 import SwiftUI
@@ -105,26 +108,32 @@ final class TouchSay {
             if Dictation.shared.isOn(ask) { await Dictation.shared.finish() }
             guard let t = thing, !ask.isEmpty else { return }
             let said = ask.text, change = isChange, hub = HubServices.shared
-            let shown = ringed(t).jpegData(compressionQuality: 0.8).flatMap { AttachmentStore.save($0, mimeType: "image/jpeg", displayName: "Screen.jpg") }
+            let stays = t.page?.staysHere ?? false
             @MainActor func words(_ model: ModelRef?) -> (String, [Attachment]) {
-                let sees = hub.providers.takesImages(model)
-                return (Touched.say(said, near: t.near, page: Self.name(t.page), side: Touched.side(x: t.at.x / t.screen.width, y: t.at.y / t.screen.height), hasPicture: sees && shown != nil),
-                        sees ? [shown].compactMap { $0 } : [])
+                let isKept = stays && !(model.map { JournalMind.isPrivate($0) } ?? false)
+                let shown = isKept || !hub.providers.takesImages(model) ? nil
+                    : ringed(t).jpegData(compressionQuality: 0.8).flatMap { AttachmentStore.save($0, mimeType: "image/jpeg", displayName: "Screen.jpg") }
+                return (Touched.say(said, near: t.near, page: Self.name(t.page), side: Touched.side(x: t.at.x / t.screen.width, y: t.at.y / t.screen.height), hasPicture: shown != nil, isKept: isKept),
+                        [shown].compactMap { $0 })
             }
             close()
             Feel.send()
             if change {
                 let shelf = ProfileShelf.shared, id = shelf.active ?? shelf.create()
                 shelf.wear(id)
-                let chat = ProfileChat.chat(id), (text, pictures) = words(hub.store.conversation(chat)?.model)
+                let chat = ProfileChat.chat(id), (text, pictures) = words(hub.store.conversation(chat)?.model ?? hub.providers.resolvedDefault())
                 working = chat
                 hub.runner.submit(text, attachments: pictures, mode: .chat, in: chat)
             } else if case .chat(let open)? = t.page {
-                let (text, pictures) = words(hub.store.conversation(open)?.model)
+                let (text, pictures) = words(hub.store.conversation(open)?.model ?? hub.providers.resolvedDefault())
                 hub.runner.submit(text, attachments: pictures, mode: .chat, in: open)
             } else {
-                let model = hub.providers.resolvedDefault(), (text, pictures) = words(model)
-                let chat = hub.store.create(model: model, toolsEnabled: true)
+                if stays, hub.providers.localModels.isEmpty { await hub.providers.refreshLocalModels() }
+                let model = stays ? JournalMind.shared.model : hub.providers.resolvedDefault()
+                // a chat without a model would go to the default one, which can be in the cloud
+                if stays, model == nil { AskStage.shared.say("That needs a model on this phone"); return }
+                let (text, pictures) = words(model)
+                let chat = hub.store.create(model: model, toolsEnabled: !stays)
                 hub.router.push(.chat(chat))
                 hub.runner.submit(text, attachments: pictures, mode: .chat, in: chat)
             }
@@ -175,6 +184,23 @@ final class TouchSay {
     func demo(_ at: CGPoint, _ said: String, in w: UIWindow) {
         held(at, in: w)
         ask.text = said
+    }
+}
+
+extension AppPage {
+    /// What's on it is only for a model on the phone or the PC: the journal, companions, and
+    /// whatever a model there answered.
+    @MainActor var staysHere: Bool {
+        if isJournal || companion != nil { return true }
+        let hub = HubServices.shared, chat: UUID?
+        switch self {
+        case .companions: return true
+        case .chat(let id), .compare(let id): chat = id
+        case .answer(let id): chat = hub.router.answers[id]?.chat
+        default: return false
+        }
+        guard let c = hub.store.conversation(chat) else { return false }
+        return c.companionId != nil || (c.model ?? hub.providers.resolvedDefault()).map { JournalMind.isPrivate($0) } ?? false
     }
 }
 

@@ -427,7 +427,7 @@ extension AppStep {
 /// What the app may not do by itself, whoever asks: these are opened for the user to tap.
 public enum AppGuard {
     private static let keepOn: Set<String> = ["tools.ask.browser", "tools.ask.shortcuts", "tools.ask.computer", "privacy", "journal.lock"]
-    private static let keepOff: Set<String> = ["tools.shortcuts.any", "journal.companions", "tools.paid"]
+    private static let keepOff: Set<String> = ["tools.shortcuts.any", "journal.companions", "tools.paid", "model.autoCloud"]
 
     public static func needsTap(_ step: AppStep) -> Bool {
         switch step {

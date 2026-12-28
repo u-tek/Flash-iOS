@@ -23,8 +23,8 @@ from. Everything was written and shipped from Linux, **without a Mac or Xcode**.
 |---|---|
 | Newest build on TestFlight | **1075** (commit `4e6fa1a`), from [u-tek/Flash-iOS](https://github.com/u-tek/Flash-iOS) |
 | Newest code | **`main` here**: all of 1075, plus the work below that has never shipped |
-| Does `main` compile? | Yes: the compile check passed on `755850e`. Since then only docs and `tools/check` changed |
-| Logic tests | 495 pass on Linux; the full set passes on a Mac |
+| Does `main` compile? | `755850e` passed the compile check. The privacy fix for "hold two fingers" came after it and **hasn't been compiled yet** |
+| Logic tests | 494 pass on Linux, 2 are skipped; the full set passed on a Mac before that fix |
 | PC app | 1.8, on Flash-iOS's [pc-app release](https://github.com/u-tek/Flash-iOS/releases/tag/pc-app) |
 
 Two sessions worked side by side and `main` joins them. **In `main`, but in no build yet and never
@@ -139,7 +139,7 @@ A compile on GitHub costs 10 minutes and a place in the queue, so find what you 
 
 | | What it does | Takes |
 |---|---|---|
-| `hubkit_linux.sh [--filter Companion]` | HubKit's tests, all but those that need Apple's networking. 495 pass, 2 are skipped | 1 min, then 15 s |
+| `hubkit_linux.sh [--filter Companion]` | HubKit's tests, all but those that need Apple's networking. 494 pass, 2 are skipped | 1 min, then 15 s |
 | `hubkit_types.sh` | type-checks all of HubKit. One line is always there: `URLSession` has no member `bytes` | 30 s |
 | `all.sh [last good commit]` | ten checks that read the app's code as text | 5 s |
 | `watch_run.sh <run> <job> <pattern>` | follows a run on GitHub | |
@@ -337,6 +337,8 @@ Don't loosen these without the owner asking for exactly that, and some not even 
 
 - **Private stays private.** Nothing typed or said leaves the phone before it's sent. A chat with a model on the phone or the PC never goes to a cloud
   model by itself, not in Compare, not through Auto, not through memory. The journal is only ever read by a model on the phone or the PC.
+- **Pages that stay here** (`AppPage.staysHere`, in `TouchSay.swift`): the journal, companions, and chats a model on the phone or the PC answered.
+  Whatever takes something from the screen or from an answer and asks a model asks there first. `resolvedDefault()` is a cloud model as soon as there's an account.
 - **Logs** hold no messages, prompts, searches or device names. Browser history, the photo index and training data stay on the phone.
 - **Pictures are never sexual or suggestive**, on the phone or the PC, whatever a prompt or a setting says. Every way to a companion's
   picture goes through `CompanionPhoto.allows` / `checked`, and `mayDraw` in `pc/safety.go`. That stays as it is.
@@ -389,7 +391,8 @@ And these compile, but don't do what they look like:
 
 **First**
 
-1. **Ship what's in `main`.** Profiles, accounts, touch cards, Auto and the prompt builder compile but have never been on a phone. If the app doesn't last
+1. **Ship what's in `main`, with the privacy fix and after a compile check.** Without it, two fingers held on the journal, a companion or a private chat
+   sent a picture of the page to the default model, also one in the cloud. Profiles, accounts, touch cards, Auto and the prompt builder have never been on a phone. If the app doesn't last
    six seconds with a profile on, it starts without it the next time (`ProfileShelf.swift`).
 2. **Waiting to hear back on 1075:** does the folded chat still overlap, and does Qwen4 35B Fast still go in circles? The guard was never
    run with the real Fast model. Ask for the log: `forge:` lines for Fast, the `screen:` line if text still stutters.

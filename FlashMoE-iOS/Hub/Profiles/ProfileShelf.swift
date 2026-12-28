@@ -191,8 +191,8 @@ final class ProfileShelf {
     }
 
     /// Makes a change: what's different, and pages as whole files or with a part of one replaced.
-    /// Returns what couldn't be done.
-    func change(_ id: UUID, _ patch: JSONValue, pages: [String: String] = [:], note: String = "") -> [String] {
+    /// Returns what couldn't be done. `paints`: the picture it wants is made too.
+    func change(_ id: UUID, _ patch: JSONValue, pages: [String: String] = [:], note: String = "", paints: Bool = true) -> [String] {
         guard let i = all.firstIndex(where: { $0.id == id }) else { return ["That profile was deleted."] }
         let old = all[i]
         var patch = patch
@@ -213,11 +213,11 @@ final class ProfileShelf {
             try? code.write(to: f, atomically: true, encoding: .utf8)
             turns["\(id)/\(k)", default: 0] += 1
         }
-        put(r.profile, at: i)
+        put(r.profile, at: i, paints: paints)
         return problems
     }
 
-    private func put(_ p: AppProfile, at i: Int) {
+    private func put(_ p: AppProfile, at i: Int, paints: Bool = true) {
         let isOn = p.id == active
         withAnimation(Theme.Motion.page) {
             if isOn { putBack() }
@@ -227,7 +227,7 @@ final class ProfileShelf {
         write(p)
         save()
         if isOn { tryOut(); ProfileRules.shared.plan() }
-        paint(p)
+        if paints { paint(p) }
     }
 
     func rename(_ id: UUID, _ name: String) {
@@ -432,7 +432,8 @@ final class ProfileShelf {
         var pages: [String: String] = [:]
         for (k, h) in v["html"]?.objectValue ?? [:] { pages[k] = h.stringValue }
         if let d = v["picture"]?.stringValue.flatMap({ Data(base64Encoded: $0) }) { setPicture(id, d, about: doc["look"]?["backdrop"]?["picture"]?.stringValue ?? Self.theirs) }
-        _ = change(id, doc, pages: pages, note: "As it came")
+        // a picture that didn't come with it isn't made here: that can cost money nobody agreed to
+        _ = change(id, doc, pages: pages, note: "As it came", paints: false)
         return id
     }
 }

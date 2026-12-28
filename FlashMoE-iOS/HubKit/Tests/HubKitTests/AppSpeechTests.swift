@@ -107,6 +107,8 @@ final class AppSpeechTests: XCTestCase {
         XCTAssertTrue(AppGuard.needsTap(.flip("journal.lock", false)))
         XCTAssertFalse(AppGuard.needsTap(.flip("journal.lock", true)))
         XCTAssertTrue(AppGuard.needsTap(.flip("tools.shortcuts.any", true)))
+        XCTAssertTrue(AppGuard.needsTap(.flip("model.autoCloud", true)))
+        XCTAssertFalse(AppGuard.needsTap(.flip("model.autoCloud", false)))
         XCTAssertFalse(AppGuard.needsTap(.flip("look.glow", false)))
     }
 }

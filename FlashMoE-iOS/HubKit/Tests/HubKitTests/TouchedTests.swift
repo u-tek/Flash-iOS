@@ -23,4 +23,14 @@ final class TouchedTests: XCTestCase {
         XCTAssertEqual(Touched.shown(s), "smaller")
         XCTAssertEqual(Touched.shown("a (b)"), "a (b)")
     }
+
+    /// A page that stays on the phone: a cloud model hears where it was held, and nothing of what's there.
+    func testKept() {
+        let s = Touched.say("smaller", near: ["Slept badly", "Mood"], page: "the journal", side: "at the top", hasPicture: true, isKept: true)
+        XCTAssertFalse(s.contains("Slept"))
+        XCTAssertFalse(s.contains("Mood"))
+        XCTAssertFalse(s.contains("picture"))
+        XCTAssertTrue(s.contains("something private, which you aren’t shown, at the top of the screen, on the journal"))
+        XCTAssertEqual(Touched.shown(s), "smaller")
+    }
 }
