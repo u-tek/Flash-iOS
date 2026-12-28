@@ -68,6 +68,7 @@ final class VoiceSession {
         guard !ended else { return }
         VoicePack.shared.warmUp()
         Speech.shared.stop()
+        SongPlayer.makeWay()
         if observers.isEmpty {
             observers = [
                 NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] n in

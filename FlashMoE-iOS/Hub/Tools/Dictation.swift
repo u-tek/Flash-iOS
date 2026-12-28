@@ -78,6 +78,7 @@ final class Dictation {
 
     private func listen(_ ask: AskModel) async {
         Speech.shared.stop()
+        SongPlayer.makeWay()
         guard let h = DictationPack.hearing(names: Dictated.names(in: ask.context())) else {
             AskStage.shared.say("Dictation isn't available right now")
             return

@@ -270,7 +270,7 @@ public enum Inbox {
         "Editing": "Edit", "Deleting": "Delete", "Downloading": "Download", "Pushing": "Push", "Sending": "Send", "Fetching": "Fetch",
         "Starting": "Start", "Adding": "Add", "Setting": "Set", "Cancelling": "Cancel", "Using": "Use", "Saving": "Save", "Drafting": "Draft",
         "Reading": "Read", "Searching": "Search", "Checking": "Check", "Translating": "Translate", "Scrolling": "Scroll", "Taking": "Take",
-        "Looking": "Look", "Naming": "Name", "Pinning": "Pin", "Unpinning": "Unpin", "Archiving": "Archive", "Moving": "Move", "Putting": "Put", "Changing": "Change",
+        "Looking": "Look", "Naming": "Name", "Pinning": "Pin", "Unpinning": "Unpin", "Archiving": "Archive", "Moving": "Move", "Putting": "Put", "Changing": "Change", "Making": "Make",
     ]
 }
 

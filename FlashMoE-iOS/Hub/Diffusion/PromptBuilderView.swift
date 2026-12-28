@@ -77,7 +77,7 @@ final class PromptTalk: Identifiable {
     private func run(_ work: @escaping @MainActor () async -> Void) { task?.cancel(); task = Task { await work() } }
 
     /// The one that answers chats; with Auto, one for an everyday question.
-    private static func model() throws -> OneShot {
+    static func model() throws -> OneShot {
         let hub = HubServices.shared
         let auto = AutoPick.shared.isOn ? AutoPick.shared.now("Help me describe something I want to have made", [], tools: false)?.ref : nil
         guard let ref = auto ?? hub.providers.resolvedDefault() else { throw ProviderError("Pick a model first.") }

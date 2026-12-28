@@ -321,7 +321,7 @@ struct HomeView: View {
     private func chatRow(_ c: Conversation, _ standing: ChatStanding) -> HomeRow {
         let now = ChatsNow(runner), said = now.line(c, at: Date())
         let look: () -> Void = {
-            if c.isPictureStudio { store.seen(c.id); router.push(.create) } else { router.push(.chat(c.id)) }
+            if c.isPictureStudio { store.seen(c.id); WidgetShelf.shared.side = .pictures; router.push(.create) } else { router.push(.chat(c.id)) }
         }
         guard standing == .asking else {
             let fix = standing == .stopped ? Fixes.fix(for: c) : nil
@@ -353,7 +353,7 @@ struct HomeView: View {
         case .shot(let id): gather(t) { await shelf.askAboutShot(id, sees: providers.takesImages(currentModel)) }
         case .link: gather(t) { await shelf.askAboutLink() }
         case .askPhoto: pickingPhotos = true
-        case .makePicture: router.push(.create)
+        case .makePicture: WidgetShelf.shared.side = .pictures; router.push(.create)
         case .companion: router.path = [.companions, .companionSetup(CompanionStore.shared.draft())]
         case .importChats: adding = .chats
         }

@@ -21,6 +21,7 @@ final class Speech {
         let pieces = cutter.take(text, final: true)
         guard !pieces.isEmpty else { return }
         VoicePack.shared.warmUp()
+        SongPlayer.makeWay()
         do {
             try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
             try AVAudioSession.sharedInstance().setActive(true)
