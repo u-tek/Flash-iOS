@@ -220,6 +220,8 @@ final class LearnDesk {
         guard let s = study else { return }
         offered = step
         var parts = LearnLine.parts(text, step: step, s)
+        // the word list was put off, and there's nothing without it
+        if step == nil, let p = pack, without.contains(p.id) { parts.append(LearnPart(" ")); parts.append(LearnPart("Download the words", .act("words"))) }
         // nothing to begin with, but a model that knows words
         if step == nil, !s.hasList, s.learner.found.isEmpty, visit?.hasModel == true { parts.append(LearnPart(" ")); parts.append(LearnPart("The first words", .act("first"))) }
         say(parts)
@@ -323,6 +325,7 @@ final class LearnDesk {
         case .begin: if let s = offered { Feel.send(); begin(s) }
         case .word(let w): show(w)
         case .act("later"): if let p = pack { LearnData.shared.cancel(); without.insert(p.id); begin(p) }
+        case .act("words"): if let p = pack { without.remove(p.id); begin(p) }
         case .act("first"): firstWords()
         case .act("open"): if let p = pack { begin(p) }
         case .act(let a): exercise?.tap(a)
