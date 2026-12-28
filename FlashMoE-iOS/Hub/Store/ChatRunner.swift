@@ -543,6 +543,7 @@ final class ChatRunner {
             request.messages = ToolRoom.fitting(request, provider: resolved.provider)
         }
         if stays { request.reuse = CloudTalk.reuse(conv, desk) }
+        if desk?.isBuilding != true { request.mood = MoodDesk.levels(conv) }
         return (request, agentTools, desk)
     }
 

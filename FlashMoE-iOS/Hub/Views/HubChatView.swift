@@ -89,6 +89,7 @@ struct HubChatView: View {
                 .onChange(of: shownSources(msgs), initial: true) { _, s in ask.sources = s }
             }
         }
+        .modifier(RoomForMood(chat: conversation))
         .modifier(WordPlace(chat: conversationId, isOn: widget == nil && profile == nil && conversation?.companionId == nil))
         .modifier(WidgetChatFrame(widget: widget, chat: conversationId))
         .modifier(SealedPage(isSealed: isSealed, changed: fillAskBox))
@@ -192,8 +193,9 @@ struct HubChatView: View {
             a.onVoice = { stage.takeCursorOut(); VoiceStage.shared.start(conversationId) }
             a.chips = { [weak a] typing in
                 if let p = conversation?.profileId { return ProfileChat.chips(p, conversationId, typing) }
-                return a.flatMap { m in m.site.map { SiteTalk.chips(m, site: $0, typing) } } ?? []
+                return a.flatMap { m in m.site.map { SiteTalk.chips(m, site: $0, typing) } } ?? MoodDesk.shared.chip(conversation)
             }
+            a.over = { MoodDesk.shared.panel(conversation) }
         }
     }
 
@@ -435,6 +437,9 @@ struct HubChatView: View {
                            disabled: runner.isRunning || conversation?.messages.isEmpty != false && ask.isEmpty),
         ]
         out.insert(contentsOf: sealing, at: 1)
+        if MoodDesk.model(conversation) != nil {
+            out.append(ComposerAction(title: "Mood", symbol: "slider.horizontal.3", kind: .button({ stage.takeCursorOut(); MoodDesk.shared.show(conversationId) })))
+        }
         if ExpertShelf.shared.chats[conversationId] != nil {
             out.append(ComposerAction(title: "Chat picture", symbol: "circle.circle", kind: .button({ stage.takeCursorOut(); router.push(.chatPicture(conversationId)) })))
         }

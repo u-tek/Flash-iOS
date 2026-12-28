@@ -131,6 +131,7 @@ struct AskBar: View {
         let moving = moves(layers, over: chips.map(\.id) + (over == nil ? [] : ["answer"]))
         .onChange(of: typing) { _, on in
             stage.isTyping = on
+            if on { MoodDesk.shared.hide() }   // the keyboard needs the room
             if on, ask.text.isEmpty { ask.onCursor() }
             if !on, ask.isEmpty, !stage.menuOpen, !dictation.isOn(ask) { ask.onCursorOut() }
         }

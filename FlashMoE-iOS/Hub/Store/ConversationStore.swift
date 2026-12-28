@@ -47,6 +47,8 @@ struct Conversation: Codable, Identifiable, Hashable {
     var companionId: UUID?
     /// the app picks the model for each question (AutoPick)
     var auto = false
+    /// where its mood sliders stand (MoodPanel); nil: all in the middle
+    var mood: MoodLevels?
     /// what's in it has been with a cloud model since its first reply
     var wentOut: Bool?
     /// the chat this one was split from, and the last message they share
@@ -77,7 +79,7 @@ struct Conversation: Codable, Identifiable, Hashable {
         self.projectId = projectId
     }
 
-    enum CodingKeys: String, CodingKey { case id, title, createdAt, updatedAt, messages, model, systemPrompt, toolsEnabled, pinned, projectId, widgetId, profileId, companionId, auto, wentOut, splitFrom, waiting, isNew, snoozedUntil, doneAt, sealed, reuseKey }
+    enum CodingKeys: String, CodingKey { case id, title, createdAt, updatedAt, messages, model, systemPrompt, toolsEnabled, pinned, projectId, widgetId, profileId, companionId, auto, wentOut, splitFrom, waiting, isNew, snoozedUntil, doneAt, sealed, reuseKey, mood }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -103,6 +105,7 @@ struct Conversation: Codable, Identifiable, Hashable {
         doneAt = try c.decodeIfPresent(Date.self, forKey: .doneAt)
         sealed = try c.decodeIfPresent(Bool.self, forKey: .sealed) ?? false
         reuseKey = try c.decodeIfPresent(String.self, forKey: .reuseKey)
+        mood = try? c.decodeIfPresent(MoodLevels.self, forKey: .mood)
     }
 }
 
@@ -203,7 +206,7 @@ final class ConversationStore {
 
     private func split(_ src: Conversation, before end: Int) -> UUID {
         var c = Conversation(title: src.title, model: src.model, toolsEnabled: src.toolsEnabled, projectId: src.projectId)
-        c.systemPrompt = src.systemPrompt; c.auto = src.auto; c.wentOut = src.wentOut; c.sealed = src.sealed
+        c.systemPrompt = src.systemPrompt; c.auto = src.auto; c.wentOut = src.wentOut; c.sealed = src.sealed; c.mood = src.mood
         c.messages = Array(src.messages[..<end])
         if let m = c.messages.last { c.splitFrom = .init(chat: src.id, message: m.id) }
         WordBook.shared.copy(from: src.id, to: c.id, Set(c.messages.filter { $0.role == .assistant }.flatMap(\.versions)))

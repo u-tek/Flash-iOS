@@ -24,7 +24,7 @@ from. Everything was written and shipped from Linux, **without a Mac or Xcode**.
 | Newest build on TestFlight | **1078** (commit `5ba5cf7`), out since 28 December, from [u-tek/Flash-iOS](https://github.com/u-tek/Flash-iOS) |
 | Newest code | **`main` here**; finished features are gathered on a branch until they compile, then go to `main` |
 | Does `main` compile? | Yes: `fd407cb`, the code of build 1078, with Xcode 27 |
-| Logic tests | 1,019 pass on Linux, 2 are skipped |
+| Logic tests | 1,036 pass on Linux, 2 are skipped |
 | PC app | 1.8, on Flash-iOS's [pc-app release](https://github.com/u-tek/Flash-iOS/releases/tag/pc-app) |
 
 **In build 1076, 1077 or 1078, and nobody has reported back on it:**
@@ -55,6 +55,7 @@ from. Everything was written and shipped from Linux, **without a Mac or Xcode**.
 - **Loose ends:** what you said you'd do in chats, recordings and the journal, with your own sentence; one message a day at most, off until switched on (`Hub/Store/LooseEndDesk.swift`, `HubKit/LooseEnds.swift`)
 - **Pages made in a profile** may see the owner's things, each page and kind asked for (`HubKit/PageData.swift`, `Hub/Profiles/ProfileData.swift`), and have no internet (`HubKit/PageWall.swift`, `Hub/Profiles/ProfileWall.swift`)
 - **The phone helps the PC, and the PC's screen on the phone** (`Hub/PC/PCHelp.swift`, `PCScreenDesk.swift`, `PCScreenPage.swift`, `HubKit/PCAsk.swift`, `PCScreen.swift`, `PCRisk.swift`): needs a new PC app; never tried on real Windows
+- **Mood sliders** for GGUF models: Blunt to Kind, Calm to Lively, Serious to Playful, each with a stop measured for the model (`Hub/Mood`, `HubKit/MoodMeasure.swift`)
 - **Long cloud chats cost less:** what changes (time, memories, skills, a site's files) goes with the message it belongs to and stays there, so a service can reuse what it
   has read. And the newest Claude models (`Hub/Store/CloudTalk.swift`, `HubKit/Asides.swift`, `ClaudeModels.swift`, `Seals.swift`). Never tried with a real key
 - **What made it say that**, which writes a reply again without each source, and a **second opinion** from the offline books (`Hub/Store/SourceTrials.swift`, `BookOpinion.swift`)
@@ -163,7 +164,7 @@ A compile on GitHub costs 10 minutes and a place in the queue, so find what you 
 
 | | What it does | Takes |
 |---|---|---|
-| `hubkit_linux.sh [--filter Companion]` | HubKit's tests, all but those that need Apple's networking. 1,019 pass, 2 are skipped | 1 min, then 15 s |
+| `hubkit_linux.sh [--filter Companion]` | HubKit's tests, all but those that need Apple's networking. 1,036 pass, 2 are skipped | 1 min, then 15 s |
 | `hubkit_types.sh` | type-checks all of HubKit. One line is always there: `URLSession` has no member `bytes` | 30 s |
 | `voice.sh <mlx-swift> <model> [golden]` | builds `VoiceEngine` here and compares it with the original on the real model (`tools/voice/golden.py`) | 30 min the first time, then 10 |
 | `all.sh [last good commit]` | eleven checks that read the app's code as text | 5 s |
@@ -277,6 +278,10 @@ New files under the app's folders are picked up by themselves; a new top-level f
   quarter of it, at most 8192 tokens; a website gets all that's left.
 - **Songs:** `SongPlayer` plays for the whole app, one song at a time, also with the phone locked. Whatever else makes or takes sound calls `SongPlayer.makeWay()` first.
 - **Another way:** a tapped word is a link of the app's own (`word:12`). `ReplyWords` finds the token under it, `ChatRunner.goAnotherWay` writes on from there, and the versions are in `Message.ways`. Only the own engine, GGUF and MLX give scores. They're kept in a `.words` file beside the chat and deleted with it.
+- **Mood sliders** (`Hub/Mood`, GGUF only): a direction per mood is added to the middle layers while the answer is written (`LlamaMoods`), never to the thinking. All in the
+  middle: no call is made for it. Directions and stops are found once per model, on the phone, in some minutes, and kept in `moods/`: `MoodMeasure` pushes until the text falls
+  apart (`FallingApart`), goes well below, and longer replies have to hold 25% past every stop. Only kinds in `MoodVectors.engines` may be read, any other stops the app: look for
+  `t_layer_inp` and `build_cvec` in llama.cpp's `src/models` first. Change the sentences or the arithmetic: raise `MoodFile.version`.
 - **Which experts wrote a reply:** `ChatRequest.draws` names the chat it counts for. The counts are in Application Support/Hub/experts. ForgeCore differs from ANEMLL's only in the lines marked "expert use" and in `q4_expert_use.h`: put them back after an update of Forge.
 - **Partly folded, nothing you touch lies on the fold.** New pages use `TwoSides`, `clearOfFold`, `readableOffFold` and `FoldGrid`. Apple's interfaces for it came with Xcode 27.1, so **a compile check on `macos-26` only sees the half without a fold**; the other half needs the `xcode-27` runner.
   Create opens on the side it was last on (`WidgetShelf.side`): code that means the pictures sets the side before it opens `.create`.
@@ -434,6 +439,7 @@ Don't loosen these without the owner asking for exactly that, and some not even 
   anyone else gets the app** or it goes to the App Store.
 - **Sending asks first:** messages, mail, deleting, pushing, running things on a computer. After a web page or file was read in a
   reply, changes to the app ask too: the idea may have come from there.
+- **Companions', widgets' and profiles' chats have no mood** (`MoodDesk.allows`): a slider can't be used on a companion's fixed rules.
 - **A wish is sent by hand.** No model, page or phrase can send one, nothing from a sealed chat becomes one, and a yes counts only for the lines that were shown: if they come out
   differently on the newest main, it asks again. Videos go through `VideoRules` on the phone and `mayFilm` in `pc/video.go`; both lists stay the same.
 - **A second opinion never says wrong:** found, with the book's own words, or not found, also when the figures differ. "What made it say that" only uses the model that wrote the

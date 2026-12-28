@@ -226,6 +226,8 @@ public struct ChatRequest: Sendable {
     public var reuse: Reuse?
     /// The tools of the steps before, when none may be called any more: `tools` is empty then.
     public var closedTools: [ToolSpec] = []
+    /// The chat's mood sliders: for models on this phone whose moods are known.
+    public var mood: MoodLevels?
     /// The chat whose picture this reply adds to (`ExpertPicture`): models on the phone. Nil for all else that's asked.
     public var draws: UUID?
     /// Told once, at the end, how likely each piece of the answer was and what else was (models
