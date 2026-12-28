@@ -113,11 +113,12 @@ enum Seal {
     /// Chats with a menu that has it. A companion's, a widget's and a profile's own chat have rules of their own.
     static func fits(_ c: Conversation) -> Bool { c.companionId == nil && c.widgetId == nil && c.profileId == nil && !c.isPictureStudio }
 
-    /// Closes a chat, also when the app is asked to. What's being written for it by a cloud model stops.
+    /// Closes a chat, also when the app is asked to. What's being written for it by a cloud model stops, and so does
+    /// research: that lives on the web.
     static func close(_ chat: UUID) {
         guard let c = hub.store.conversation(chat), !c.sealed, fits(c) else { return }
         let answers = c.model ?? hub.providers.resolvedDefault(), stays = answers.map { Sealing.may(true, .model(place(of: $0))) } ?? false
-        if !stays, hub.runner.isRunning, hub.runner.activeConversation == chat { hub.runner.stop() }
+        if !stays || ResearchCenter.shared.isRunning, hub.runner.isRunning, hub.runner.activeConversation == chat { hub.runner.stop() }
         let to = stays ? answers : own
         hub.store.seal(chat, model: to)
         if to != nil { if !stays { say(to) }; return }
