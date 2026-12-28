@@ -52,6 +52,16 @@ jobs:
         run: python tools/comfy/reference_moss.py "$RUNNER_TEMP/ComfyUI" "$RUNNER_TEMP/tok35" "$RUNNER_TEMP/moss-ref"
       - name: Reference tensors (FLUX.2 klein)
         run: python tools/comfy/reference_flux2.py "$RUNNER_TEMP/ComfyUI" "$RUNNER_TEMP/tok" "$RUNNER_TEMP/flux2-ref"
+      - name: Reference tensors (ACE Music, from mlx-audio's own code)
+        run: |
+          python -m venv "$RUNNER_TEMP/music" && . "$RUNNER_TEMP/music/bin/activate"
+          pip install -q "mlx==0.33.0" "mlx-cpu==0.33.0" numpy pyyaml jinja2 "transformers==5.27.1"
+          pip install -q --no-deps "mlx-audio==0.6.13"
+          mkdir -p "$RUNNER_TEMP/tokmusic"
+          for f in tokenizer.json tokenizer_config.json; do
+            curl -sfL -o "$RUNNER_TEMP/tokmusic/$f" "https://huggingface.co/ACE-Music/ACE-Music-V1-Flash/resolve/main/dit/tokenizer/$f"
+          done
+          python tools/comfy/reference_music.py "$RUNNER_TEMP/tokmusic" "$RUNNER_TEMP/music-ref"
       - uses: actions/upload-artifact@v4
         with:
           name: zimage-ref
@@ -64,6 +74,10 @@ jobs:
         with:
           name: flux2-ref
           path: ${{ runner.temp }}/flux2-ref
+      - uses: actions/upload-artifact@v4
+        with:
+          name: music-ref
+          path: ${{ runner.temp }}/music-ref
 
   engine:
     needs: reference
@@ -88,15 +102,26 @@ jobs:
         with:
           name: flux2-ref
           path: ${{ runner.temp }}/flux2-ref
+      - uses: actions/download-artifact@v4
+        with:
+          name: music-ref
+          path: ${{ runner.temp }}/music-ref
       - name: Engine vs ComfyUI
         working-directory: FlashMoE-iOS/ComfyEngine
         env:
           TEST_RUNNER_COMFYENGINE_REF: ${{ runner.temp }}/zimage-ref
           TEST_RUNNER_COMFYENGINE_MOSS_REF: ${{ runner.temp }}/moss-ref
           TEST_RUNNER_COMFYENGINE_FLUX2_REF: ${{ runner.temp }}/flux2-ref
+          TEST_RUNNER_COMFYENGINE_MUSIC_REF: ${{ runner.temp }}/music-ref
           TEST_RUNNER_VAE_MEMORY: "1"
         run: |
           set -o pipefail
           xcodebuild test -scheme ComfyEngine -destination 'platform=macOS' \
-            -skipMacroValidation -skipPackagePluginValidation 2>&1 \
+            -skipMacroValidation -skipPackagePluginValidation 2>&1 | tee "$RUNNER_TEMP/engine.log" \
             | grep -E "CHECK |error:|Test Case|Executed|XCTAssert|failed|passed|\*\* TEST" | grep -v "^\s*$" | tail -150
+      - name: What went wrong, on the run's page
+        if: failure()
+        run: |
+          l=$(grep -E "error:|CHECK .*FAIL" "$RUNNER_TEMP/engine.log" | sort -u | head -40 | cut -c1-400)
+          l="${l//'%'/%25}"; l="${l//$'\n'/%0A}"
+          echo "::error title=Engine::$l"
