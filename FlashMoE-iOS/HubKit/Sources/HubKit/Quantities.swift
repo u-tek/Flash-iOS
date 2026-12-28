@@ -543,17 +543,28 @@ extension Quantity {
             return end
         }
 
-        /// In "10–20 km" and "10 to 20 km" both have the unit.
+        /// In "10–20 km" and "10 to 20 km" both have the unit, in "€20–30" both are money and in
+        /// "5–10 million" both are millions.
         private mutating func shareUnits() {
-            for i in out.indices.dropLast().reversed() where out[i].kind == .number || out[i].mayBeCount {
+            func isRange(_ i: Int, dashOnly: Bool = false) -> Bool {
+                guard out[i].range.upperBound <= out[i + 1].range.lowerBound else { return false }
+                let between = String(c[out[i].range.upperBound..<out[i + 1].range.lowerBound]).trimmingCharacters(in: .whitespaces)
+                return ["-", "–", "—", "‑"].contains(between) || (dashOnly ? ["to", "bis"] : Quantity.ranges).contains(Quantity.fold(between))
+            }
+            func times(_ i: Int, _ factor: Double, _ plus: Double = 0) { out[i].readings = out[i].readings.map { Reading(value: $0.value * factor + plus, play: $0.play * factor) } }
+            for i in out.indices.dropLast().reversed() {
                 let b = out[i + 1]
-                guard b.kind != .number, b.kind != .date, out[i].range.upperBound <= b.range.lowerBound else { continue }
-                let between = String(c[out[i].range.upperBound..<b.range.lowerBound]).trimmingCharacters(in: .whitespaces)
-                guard ["-", "–", "—", "‑"].contains(between) || Quantity.ranges.contains(Quantity.fold(between)) else { continue }
+                if case .money = out[i].kind, b.kind == .number, let sign = out[i].text.first, Quantity.signs[sign] != nil, isRange(i, dashOnly: true) {
+                    out[i + 1].kind = out[i].kind
+                    if out[i].factor == 1, b.factor >= 1_000 { times(i, b.factor) }
+                    continue
+                }
+                if out[i].kind == .number, b.kind == .number, out[i].factor == 1, b.factor >= 1_000, isRange(i, dashOnly: true) { times(i, b.factor); continue }
+                guard out[i].kind == .number || out[i].mayBeCount, b.kind != .number, b.kind != .date, isRange(i) else { continue }
                 out[i].kind = b.kind
                 out[i].mayBeCount = false
                 if out[i].readings.isEmpty, let y = out[i].days.first?.year { out[i].readings = [Reading(value: Double(y), play: 0.5)]; out[i].days = [] }
-                out[i].readings = out[i].readings.map { Reading(value: $0.value * b.factor + b.plus, play: $0.play * b.factor) }
+                times(i, b.factor, b.plus)
             }
         }
 
@@ -664,11 +675,41 @@ extension Quantity {
             return nil
         }
 
-        /// 10:30.
+        /// 10:30, 10.30 am, 9 p.m., 21 Uhr, 10h30: minutes since midnight.
         private func clock(at i: Int) -> Quantity? {
-            guard let h = whole(at: i, most: 2), h.value < 24, h.end < c.count, c[h.end] == ":", let m = whole(at: h.end + 1, most: 2), m.digits == 2, m.value < 60,
-                  !(m.end < c.count && c[m.end] == ":") else { return nil }
-            return Quantity(text: String(c[i..<m.end]), kind: .measure("clock"), readings: [Reading(value: Double(h.value * 60 + m.value), play: 0)], range: i..<m.end)
+            guard let h = whole(at: i, most: 2), h.value < 25, h.end < c.count else { return nil }
+            var minutes = 0, end = h.end, isClock = false
+            if ":.h".contains(c[h.end]), let m = whole(at: h.end + 1, most: 2), m.digits == 2, m.value < 60, !(m.end < c.count && c[m.end] == ":") {
+                minutes = m.value; end = m.end
+                isClock = c[h.end] != "."   // "10.30" may be any number
+            }
+            func said(_ hour: Int, _ to: Int) -> Quantity {
+                Quantity(text: String(c[i..<to]), kind: .measure("clock"), readings: [Reading(value: Double(hour * 60 + minutes), play: 0)], range: i..<to, factor: 60)
+            }
+            if (1...12).contains(h.value), let half = half(after: end) { return said(h.value % 12 + (half.isLate ? 12 : 0), half.end) }
+            guard h.value < 24 else { return nil }
+            let w = word(at: spaces(end))
+            if w.text == "uhr" {
+                if minutes == 0, let m = whole(at: spaces(w.end), most: 2), m.digits == 2, m.value < 60, spaces(w.end) > w.end { minutes = m.value; return said(h.value, m.end) }
+                return said(h.value, w.end)
+            }
+            return isClock ? said(h.value, end) : nil
+        }
+
+        /// "am", "p.m." after an hour.
+        private func half(after end: Int) -> (isLate: Bool, end: Int)? {
+            let from = spaces(end)
+            guard from < c.count else { return nil }
+            let w = word(at: from)
+            if ["am", "pm"].contains(w.text) {
+                // "die 5 am Rhein"
+                let next = spaces(w.end)
+                if from > end, c[from] == "a", next > w.end, next < c.count, c[next].isUppercase { return nil }
+                return (w.text == "pm", w.end)
+            }
+            guard ["a", "p"].contains(w.text), w.end + 1 < c.count, c[w.end] == ".", word(at: w.end + 1).text == "m" else { return nil }
+            let stop = w.end + 2
+            return (w.text == "p", stop < c.count && c[stop] == "." ? stop + 1 : stop)
         }
 
         /// Whether a year-like number has something to count after it, and no "in" before it.

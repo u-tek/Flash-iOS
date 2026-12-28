@@ -99,6 +99,31 @@ final class SecondOpinionTests: XCTestCase {
         XCTAssertEqual(find("Berlin covers 891 square kilometres.", berlin)?.words, "Die Fläche beträgt 891,1 km².")
     }
 
+    /// The opening of an article says when someone was born and died without the words for it.
+    func testLifespan() {
+        let en = BookPage(title: "Albert Einstein", text: "Albert Einstein (14 March 1879 – 18 April 1955) was a theoretical physicist best known for the theory of relativity.")
+        XCTAssertEqual(find("Einstein died in 1955.", en)?.hasAll, true)
+        XCTAssertEqual(find("Albert Einstein was born on 14 March 1880.", en)?.hasAll, false)
+        XCTAssertNotNil(find("He died in Princeton in 1955.", en, question: "Albert Einstein"))
+        XCTAssertNil(find("Einstein moved to Bern in 1902.", en))
+        let de = BookPage(title: "Albert Einstein", text: "Albert Einstein (* 14. März 1879 in Ulm; † 18. April 1955 in Princeton, New Jersey) war ein theoretischer Physiker.")
+        XCTAssertEqual(find("Albert Einstein died on April 18, 1955.", de)?.hasAll, true)
+        XCTAssertTrue(BookPage.isLifespan("Bach (1685–1750) was a composer."))
+        XCTAssertFalse(BookPage.isLifespan("The tower (330 m) is tall."))
+    }
+
+    func testChinese() {
+        let zh = BookPage(title: "珠穆朗玛峰", text: "珠穆朗玛峰是喜马拉雅山脉的主峰，位于中国与尼泊尔边境线上。海拔8848.86米，是世界最高峰。1953年5月29日，人类首次登顶。")
+        XCTAssertEqual(find("珠穆朗玛峰高8848.86米。", zh)?.words, "海拔8848.86米，是世界最高峰。")
+        XCTAssertNil(find("北京有2100万人口。", zh))
+    }
+
+    func testOtherWords() {
+        let everest = BookPage(title: "Mount Everest", text: "Mount Everest is Earth's highest mountain. The first documented ascent was on 29 May 1953 by Tenzing Norgay and Edmund Hillary.")
+        XCTAssertEqual(find("Mount Everest was first climbed in 1953.", everest)?.hasAll, true)
+        XCTAssertEqual(find("Der Mount Everest wurde 1954 erstmals bestiegen.", everest)?.hasAll, false, "found, and the reader judges")
+    }
+
     func testNamesOnly() {
         XCTAssertEqual(find("The Eiffel Tower is named after the engineer Gustave Eiffel.", tower)?.words.hasPrefix("It is named after the engineer Gustave Eiffel"), true)
     }

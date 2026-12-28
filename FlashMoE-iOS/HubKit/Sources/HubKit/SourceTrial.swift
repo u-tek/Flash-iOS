@@ -270,14 +270,18 @@ public enum SourceTrial {
         var pool: [(text: String, meaning: Meaning)] = theirs.map { ($0.text, Meaning($0.text)) }
         // one sentence may have become two
         for (a, b) in zip(theirs, theirs.dropFirst()) where a.paragraph == b.paragraph { let t = a.text + " " + b.text; pool.append((t, Meaning(t))) }
-        return lines.map { l in
-            let mine = Meaning(l.text)
-            guard l.place != .heading, carries(mine) else { return nil }
+        let mine = lines.map { $0.place == .heading ? nil : Meaning($0.text) }
+        // "Yes." is all there is: then it's compared as it stands
+        guard mine.contains(where: { $0.map(carries) == true }) else {
+            return lines.map { l in l.place == .heading ? nil : wordForWord(l.text, theirs.map(\.text)) }
+        }
+        return mine.map { m in
+            guard let mine = m, carries(mine) else { return nil }
             var best: (Fit, String)?
             for (k, p) in pool.enumerated() {
                 let f = Fit(mine, p.meaning, joined: k >= theirs.count)
                 // a single sentence wins over two that say no more
-                if best == nil || f.isSame && !best!.0.isSame || f.isSame == best!.0.isSame && f.score > best!.0.score + 1e-9 { best = (f, p.text) }
+                if best == nil || f.isBetter(than: best!.0) { best = (f, p.text) }
             }
             guard let best else { return .gone }
             return best.0.isSame ? .same : best.0.isAbout ? .now(best.1) : .gone
@@ -286,6 +290,18 @@ public enum SourceTrial {
 
     /// Enough in it to be found again.
     private static func carries(_ m: Meaning) -> Bool { m.words.count + m.quantities.count >= 2 || m.quantities.contains(where: \.isTelling) }
+
+    /// For an answer with next to nothing in it: the same words in one of the other's sentences, or what it says instead.
+    private static func wordForWord(_ text: String, _ others: [String]) -> LineChange {
+        func words(_ s: String) -> Set<String> { Set(Quantity.fold(s).split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)) }
+        let mine = words(text), denies = Meaning(text).denies
+        let same = others.contains { o in
+            let theirs = words(o)
+            return !theirs.isEmpty && Meaning(o).denies == denies && (mine.isSubset(of: theirs) || theirs.isSubset(of: mine))
+        }
+        if same { return .same }
+        return others.first.map { .now($0) } ?? .gone
+    }
 
     /// How much of one sentence another one says.
     struct Fit {
@@ -304,9 +320,21 @@ public enum SourceTrial {
             if let names { sum += names * 0.15; weight += 0.15 }
             score = weight == 0 ? 0 : sum / weight
             let agree = a.denies == b.denies || (joined && b.denies)
-            isSame = (a.words.isEmpty || words >= 0.6) && (figures ?? 1) == 1 && (names ?? 1) == 1 && agree
-            isAbout = score >= 0.4 && (words >= 0.34 || a.words.isEmpty)
+            // figures that agree say more than the words around them: "revenue rose 12% to $4.2bn"
+            let telling = a.quantities.filter(\.isTelling), held = telling.filter { q in b.quantities.contains { q.says($0) } }
+            let exact = held.contains { $0.isRare && $0.kind != .date }   // not a year: many sentences have the same
+            let least = held.count < max(1, telling.count) ? 0.6 : held.count > 1 ? 0.1 : exact && a.words.count < 2 ? 0 : 0.6
+            isSame = (a.words.isEmpty || words >= least) && (figures ?? 1) == 1 && (names ?? 1) == 1 && agree
+            // one of them has changed, the others are still there
+            let alike = held.count > 0 && telling.count > 1 && words > 0 && telling.allSatisfy { q in b.quantities.contains { q.isLike($0) } }
+            isAbout = score >= 0.4 && (words >= 0.3 || a.words.isEmpty) || exact || alike
             if !agree { score *= 0.9 }
+        }
+
+        func isBetter(than other: Fit) -> Bool {
+            if isSame != other.isSame { return isSame }
+            if isAbout != other.isAbout { return isAbout }
+            return score > other.score + 1e-9
         }
     }
 }

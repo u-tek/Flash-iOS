@@ -48,8 +48,32 @@ final class SourceTrialTests: XCTestCase {
     }
 
     func testNothingToCompare() {
-        XCTAssertEqual(changes("# Title\nYes.", "No."), [nil, nil])
+        XCTAssertEqual(changes("# Title\nThe tower is 330 m tall. Yes.", "The tower is 330 m tall."), [nil, .same, nil])
         XCTAssertEqual(change("330 m", "It is 330 metres tall"), .same)
+    }
+
+    /// The same figures in other words, and one of them changed.
+    func testFiguresHoldASentence() {
+        let a = "The company reported revenue of $4.2 billion in 2023, up 12% from the year before."
+        XCTAssertEqual(change(a, "Revenue rose 12% to $4.2bn in 2023."), .same)
+        XCTAssertEqual(change(a, "Revenue rose 9% to $4.1bn in 2023."), .now("Revenue rose 9% to $4.1bn in 2023."))
+        XCTAssertEqual(change(a, "The war in the north ended in 2023."), .gone, "a year is in many sentences")
+        XCTAssertEqual(change("The population is about 8.3 million.", "Around 8,300,000 people live there."), .same)
+        XCTAssertEqual(change("The population is about 8.3 million.", "Its population is 8.8 million."), .now("Its population is 8.8 million."))
+        XCTAssertEqual(change("It costs between €20 and €30.", "It costs €20–30."), .same)
+        XCTAssertEqual(change("The ferry leaves at 10:30 from Piraeus.", "From Piraeus, the ferry leaves at 10.30 am."), .same)
+        XCTAssertEqual(change("You should store it in the fridge for up to three days.", "It keeps in the fridge for 3 days."), .now("It keeps in the fridge for 3 days."))
+    }
+
+    /// "Yes." is a whole answer too.
+    func testShortAnswers() {
+        XCTAssertEqual(changes("Yes.", "Yes, it is."), [.same])
+        XCTAssertEqual(changes("Yes.", "No."), [.now("No.")])
+        XCTAssertEqual(changes("Yes, it is waterproof.", "It is waterproof."), [.same])
+        XCTAssertEqual(changes("It is waterproof.", "It is not waterproof."), [.now("It is not waterproof.")])
+        XCTAssertEqual(changes("Yes.", ""), [.gone])
+        XCTAssertEqual(TrialResult(answer: "Yes.[1]", again: "Yes.", without: [1: "Yes."]).verdict, .anyway)
+        XCTAssertEqual(TrialResult(answer: "Yes.[1]", again: "Yes.", without: [1: "No."]).effects[1], [0: .now("No.")])
     }
 
     // MARK: The result

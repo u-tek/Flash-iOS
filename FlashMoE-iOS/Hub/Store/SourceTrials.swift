@@ -242,6 +242,7 @@ final class TrialDesk {
         // how it's asked: like the chat asks, without tools, with what they found in the question
         var plain = conv
         plain.toolsEnabled = false
+        plain.messages = Array(conv.messages[...asked])   // what's remembered and taught is picked by what's asked
         let isPC = PCLink.shared.runs(ref)
         var phone: PhoneModel?
         if !isPC {

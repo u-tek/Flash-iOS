@@ -116,6 +116,27 @@ final class QuantitiesTests: XCTestCase {
         XCTAssertEqual(Quantity.all(in: "−40 °C").first?.readings.first?.value, -40)
     }
 
+    func testOneUnitForTwo() {
+        XCTAssertEqual(Quantity.all(in: "€20–30").map(\.kind), [.money("eur"), .money("eur")])
+        XCTAssertEqual(Quantity.all(in: "$5–10 million").map { $0.readings[0].value }, [5e6, 10e6])
+        XCTAssertEqual(Quantity.all(in: "5 to 10 million people").map { $0.readings[0].value }, [5e6, 10e6])
+        XCTAssertEqual(Quantity.all(in: "$5 and 10 people").map(\.kind), [.money("usd"), .number])
+        XCTAssertEqual(Quantity.all(in: "9–17 Uhr").map { $0.readings[0].value }, [540, 1020])
+    }
+
+    func testTimesOfDay() {
+        same("10:30", "10.30 am")
+        same("um 21 Uhr", "at 9 p.m.")
+        same("à 10h30", "10.30 Uhr")
+        same("9:15", "9 Uhr 15")
+        same("12 am", "0:00")
+        differ("9 am", "9 pm")
+        differ("10:30", "10:45")
+        XCTAssertEqual(one("10.30 m").kind, .measure("length"))
+        XCTAssertEqual(one("Die 5 am Rhein").kind, .number)
+        XCTAssertEqual(one("5 members").kind, .number)
+    }
+
     func testNamesWithDigits() {
         XCTAssertTrue(Quantity.all(in: "The A20 chip, COVID-19, B12, 3D and Qwen4").isEmpty)
         XCTAssertEqual(Quantity.all(in: "約330メートル").first?.readings.first?.value, 330)

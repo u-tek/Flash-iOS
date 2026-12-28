@@ -37,37 +37,37 @@ enum MeaningWords: String, CaseIterable {
         .en: set("""
         the a an and or of to in on at for with by from as is are was were be been being has have had having it its this that these those than then but not no can could will would
         may might must should which who whom whose what when where how why about into over their they them he she his her him i you your we our us my me also more most some such there
-        only both each other others do does did done so if any all very just through during while after before until since because within without between among under per about around
+        yes only both each other others do does did done so if any all very just through during while after before until since because within without between among under per about around
         approximately roughly nearly almost called known however although though still even many much few own same too yet here now first used use using made include includes including
         """),
         .de: set("""
         der die das den dem des ein eine einer eines einem einen und oder von zu zum zur in im ins an am auf aus bei beim mit nach vor für ist sind war waren wird werden wurde wurden
         worden sein seine seiner seinen seinem hat haben hatte hatten es er sie ihr ihre ihrer ihren ihrem wir uns ich du man sich dass daß als wie wenn weil nicht kein keine auch nur
         noch schon sehr mehr über unter durch um bis seit während etwa rund circa ungefähr fast dieser diese dieses diesen diesem welche welcher welches was wer wo wann aber sowie zwischen
-        kann können konnte muss soll wurde damit dabei dort hier heute genannt allem alle vom gegen ohne je so denn doch da
+        kann können konnte muss soll wurde damit dabei dort hier heute genannt allem alle vom gegen ohne je so denn doch da ja erste ersten erster erstes erstmals zuerst
         """),
         .fr: set("""
         le la les l un une des du de d et ou en au aux à dans par pour sur sous avec est sont était étaient été être a ont avait avaient il elle ils elles on nous vous je se s son sa ses leur
         leurs ce cet cette ces qui que qu quoi dont où ne pas plus moins très comme mais si aussi entre depuis jusqu vers chez environ près plusieurs tout tous toute toutes y n c même après
-        avant lors ainsi fait peut selon afin alors
+        avant lors ainsi fait peut selon afin alors oui premier première fois
         """),
         .es: set("""
         el la los las lo un una unos unas y o u e de del al a en por para con sin sobre es son era eran fue fueron ser sido ha han había hay se su sus le les que quien cual cuyo donde cuando
         como más menos muy pero no si también entre desde hasta hacia unos cerca aproximadamente este esta estos estas ese esa eso esto yo tú nos mi todo todos toda todas ya solo está están
-        según durante tras
+        según durante tras sí primer primero primera vez
         """),
         .it: set("""
         il lo la i gli le l un uno una di del dello della dei degli delle d a al allo alla ai agli alle da dal dalla dai in nel nello nella nei nelle su sul sulla con per tra fra e ed o è sono
         era erano fu furono essere stato stata stati state ha hanno aveva si suo sua suoi sue loro che chi cui dove quando come più meno molto ma se non anche circa questo questa questi queste
-        quello quella ci ne già dopo prima durante solo tutto tutti
+        quello quella ci ne già dopo prima durante solo tutto tutti sì primo volta
         """),
         .nl: set("""
         de het een en of van in op te ten ter tot aan bij met voor door uit over naar om is zijn was waren wordt worden werd werden heeft hebben had hadden hij zij ze wij we ik jij je u dat
-        die dit deze er niet geen ook nog al maar als dan wat wie waar wanneer hoe zich haar hun meer meest zeer ongeveer circa ruim tussen onder sinds na kan kunnen kon door zo
+        die dit deze er niet geen ook nog al maar als dan wat wie waar wanneer hoe zich haar hun meer meest zeer ongeveer circa ruim tussen onder sinds na kan kunnen kon door zo ja eerst eerste keer
         """),
         .pt: set("""
         o a os as um uma uns umas e ou de do da dos das em no na nos nas ao à aos às por pelo pela para com sem sobre é são era eram foi foram ser sido tem têm tinha há se seu sua seus suas
-        que quem qual cujo onde quando como mais menos muito mas não também entre desde até cerca aproximadamente este esta isto esse essa isso ele ela eles elas nós já todo todos
+        que quem qual cujo onde quando como mais menos muito mas não também entre desde até cerca aproximadamente este esta isto esse essa isso ele ela eles elas nós já todo todos sim primeiro primeira vez
         """),
         .ru: set("""
         и в во не что он на я с со как а то все она так его но да ты к у же вы за бы по только ее её мне было вот от меня еще ещё нет о из ему теперь когда даже ну ли если уже или ни быть был
@@ -112,7 +112,14 @@ enum MeaningWords: String, CaseIterable {
             ("city", "stadt ville ciudad città cidade город"),
             ("country", "land staat pays país paese страна"),
             ("moons", "moon mond monde lune lunes luna lunas lune maan manen"),
-            ("won", "win winner wins gewann gewonnen gagné remporté ganó vinse won gewonnen"),
+            ("won", "win winner wins gewann gewonnen gagné remporté ganó vinse won gewonnen received erhielt reçu recibió ricevette ontving"),
+            ("ascent", "climb climbs climbed climbing ascended bestiegen bestieg besteigung erstbesteigung gravi ascension ascensión escalado escalada scalato scalata beklommen beklimming"),
+            ("discovered", "discovery discover entdeckt entdeckte entdeckung découvert découverte descubierto descubierta descubrió scoperto scoperta ontdekt ontdekking"),
+            ("published", "publish publication released release veröffentlicht erschien erschienen publié publiée sorti sortie publicado publicada lanzado pubblicato pubblicata uscito gepubliceerd verschenen"),
+            ("married", "marriage marry wife husband verheiratet heiratete heirat épousé marié mariée casado casada sposato sposata sposò getrouwd trouwde"),
+            ("cost", "costs price prices priced kostet kosten preis prix coûte coûtent precio cuesta cuestan prezzo costa costano kost prijs"),
+            ("speed", "fast faster fastest geschwindigkeit schnell schnellste vitesse rapide velocidad rápido velocità veloce snelheid snel"),
+            ("visitors", "visit visits visited besucher besuchen besuchten visiteurs visitent visitantes visitatori bezoekers"),
         ]
         var out: [String: String] = [:]
         for (to, from) in all { for w in from.split(separator: " ") { let f = Quantity.fold(w); if out[f] == nil, f != to { out[f] = to } } }
@@ -127,7 +134,7 @@ enum MeaningWords: String, CaseIterable {
 public struct Meaning: Sendable {
     /// Its words that carry something: folded, once each, in order. Pairs of characters where
     /// a language is written without spaces.
-    public let words: [String]
+    public private(set) var words: [String]
     /// Names as they stand: "Marie Curie", "A20", "University of Oxford".
     public let names: [String]
     public let quantities: [Quantity]
@@ -136,10 +143,18 @@ public struct Meaning: Sendable {
     let tongue: MeaningWords
     /// Whether a capital at the start of the sentence may be a name's: "Paris is …".
     let opening: String?
-    private let set: Set<String>
-    private let bytes: [[UInt8]]
+    private var set: Set<String>
+    private var bytes: [[UInt8]]
 
     public init(_ text: String) { self.init(text, tongue: nil) }
+
+    /// The same with a word that isn't in it but is meant.
+    func meaning(_ word: String) -> Meaning {
+        guard !set.contains(word) else { return self }
+        var m = self
+        m.words.append(word); m.set.insert(word); m.bytes.append(Array(word.utf8))
+        return m
+    }
 
     init(_ text: String, tongue known: MeaningWords?) {
         quantities = Quantity.all(in: text)

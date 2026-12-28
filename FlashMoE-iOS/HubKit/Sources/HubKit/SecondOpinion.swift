@@ -116,8 +116,16 @@ public final class BookPage: @unchecked Sendable {
         let r = read
         sentences = r.ranges.indices.map { i in
             let s = r.sentence(i)
-            return s.hasPrefix("## ") ? Meaning("") : Meaning(s, tongue: t)
+            if s.hasPrefix("## ") { return Meaning("") }
+            let m = Meaning(s, tongue: t)
+            return i < 4 && Self.isLifespan(s) ? m.meaning("birth").meaning("death") : m
         }
+    }
+
+    /// "Albert Einstein (14 March 1879 – 18 April 1955) was …" says when he was born and died.
+    static func isLifespan(_ s: String) -> Bool {
+        guard s.contains("(") || s.contains("（") else { return false }
+        return s.contains(#/[(（][^()（）]*\d{3,4}[^()（）\d]{0,24}\s*[–—‑-]\s*[^()（）]{0,60}\d{3,4}/#) || s.contains(#/[(（][^()（）]*[*†]\s*[^()（）]*\d{3,4}/#)
     }
 
     /// Whether a name is the article's title, or a part of it.
@@ -154,7 +162,7 @@ public final class BookPage: @unchecked Sendable {
                 about = words >= 0.6 && count >= min(2, core.count) && names >= 0.5 && !core.isEmpty
             } else if exact == telling.count {
                 // the same figures about the same thing, in whatever words or language
-                about = names >= 0.5 && (words >= 0.25 || (telling.contains(where: \.isRare) && !subjects.isEmpty))
+                about = names >= 0.5 && (words >= 0.25 || (telling.contains(where: \.isRare) && !subjects.isEmpty)) || words >= 0.5 && subjects.contains(where: isNamed) && telling.contains(where: \.isRare)
             } else {
                 about = alike && names >= 0.5 && count >= min(2, core.count) && words >= (exact > 0 ? 0.34 : 0.45) && !core.isEmpty
             }
