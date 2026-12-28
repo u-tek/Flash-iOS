@@ -95,11 +95,10 @@ final class RecordingStore {
     /// A talk that's going to be made.
     func add(talk r: Recording) { items.insert(r, at: 0); save() }
 
-    /// `saves`: false when more changes come right after.
-    func update(_ id: UUID, saves: Bool = true, _ change: (inout Recording) -> Void) {
+    func update(_ id: UUID, _ change: (inout Recording) -> Void) {
         guard let i = items.firstIndex(where: { $0.id == id }) else { return }
         change(&items[i])
-        if saves { save() }
+        save()
     }
 
     func delete(_ id: UUID) {

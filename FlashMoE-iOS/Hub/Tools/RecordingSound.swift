@@ -123,16 +123,16 @@ final class RecordingPlayer {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
         try? AVAudioSession.sharedInstance().setActive(true)
         time = max(0, min(t ?? time, p.duration))
-        p.currentTime = time
         playing = true
-        sound(p)
+        sound(p, at: time)
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.tick() }
     }
 
-    /// Unless it stands at the end.
-    private func sound(_ p: AVAudioPlayer) {
-        guard p.currentTime < p.duration - 0.05 else { return }
+    /// Unless that's the end: a player that's set to it may stand at its start again, and play it all.
+    private func sound(_ p: AVAudioPlayer, at t: TimeInterval) {
+        p.currentTime = min(t, p.duration)
+        guard t < p.duration - 0.05 else { p.pause(); return }
         p.play(); p.rate = speed
     }
 
@@ -164,7 +164,7 @@ final class RecordingPlayer {
     func seek(_ t: TimeInterval) {
         if longer != nil, t > (player?.duration ?? 0) { takeLonger(at: t) } else { player?.currentTime = t }
         time = t
-        if playing, let p = player, !p.isPlaying { sound(p) }
+        if playing, let p = player, !p.isPlaying { sound(p, at: t) }
     }
 
     func nextSpeed() { speed = speed == 1 ? 1.5 : speed == 1.5 ? 2 : 1; player?.rate = speed }
@@ -192,9 +192,8 @@ final class RecordingPlayer {
         guard let url = longer, let p = try? AVAudioPlayer(contentsOf: url) else { return }
         longer = nil
         p.enableRate = true
-        p.currentTime = max(0, min(t, p.duration))
         player?.stop()
         player = p
-        if playing { sound(p) }
+        if playing { sound(p, at: max(0, t)) } else { p.currentTime = max(0, min(t, p.duration)) }
     }
 }

@@ -163,6 +163,7 @@ final class TalkMaker {
             async let spoken: Void = speak(turns, job, sound)
             do { try await write(job, to: out) } catch { problem = error }
             out.finish()
+            step = "Speaking"
             await spoken   // what's written is still said
             await sound.close()
             if let b = job.broken { job.broken = nil; problem = b }
@@ -283,7 +284,7 @@ final class TalkMaker {
                 let at = try await sound.add(samples)
                 guard let r = store.recording(job.id) else { return }
                 job.turns += 1
-                store.update(job.id, saves: job.turns % 6 == 1) { r in
+                store.update(job.id) { r in
                     r.segments = (r.segments ?? []) + [Transcriber.Segment(start: at.start, text: t.text)]
                     r.speakers?.add(t.who)
                     r.duration = at.end
