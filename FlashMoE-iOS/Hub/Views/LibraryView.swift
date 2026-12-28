@@ -267,6 +267,6 @@ struct NothingYet: View {
         Text(text).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
             .multilineTextAlignment(.center)
             .padding(.horizontal, Theme.Space.xxxl)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clearOfFold(.looks, at: .center)
     }
 }
