@@ -262,12 +262,20 @@ final class ConversationStore {
         guard let c = conversation(id), Seal.fits(c) else { return }
         if level > 0 { SentLog.shared.seal(id, true) }
         update(id, touch: false) { c in
+            let wasOpen = !c.isDark
             c.flirt = AfterDark.level(level)
-            guard c.flirt > 0 else { return }
+            guard c.flirt > 0 else {
+                // back again before anything was written
+                if !c.isDark, c.title == AfterDark.title, let t = named[id] { c.title = t }
+                return
+            }
             c.sealed = true
-            if c.isBlank || TitleMaker.isWords(c) { c.title = AfterDark.title }
+            // whoever named it: the name is on the Lock Screen and in widgets. One it's given from now on stays
+            if wasOpen { named[id] = c.title; c.title = AfterDark.title }
         }
     }
+    /// What chats were called before that.
+    @ObservationIgnored private var named: [UUID: String] = [:]
 
     /// It's made of what was said in such a chat.
     func darken(_ id: UUID) {

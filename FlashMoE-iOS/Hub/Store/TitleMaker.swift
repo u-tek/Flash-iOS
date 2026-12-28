@@ -70,11 +70,6 @@ enum TitleMaker {
     /// should be. Anything else you chose, or a model did.
     private static func isOurs(_ c: Conversation) -> Bool {
         guard c.widgetId == nil, c.profileId == nil, c.companionId == nil, !c.isPictureStudio, !c.isDark else { return false }
-        return isWords(c)
-    }
-
-    /// It goes by words that were said in it.
-    static func isWords(_ c: Conversation) -> Bool {
         let first = asked(c).prefix(3).flatMap { said($0) }
         guard !first.isEmpty else { return false }
         return first.contains { ChatTitle.plain($0) == c.title || ChatTitle.typed($0) == c.title } || (c.title.count > 20 && ChatTitle.isReply(c.title))
