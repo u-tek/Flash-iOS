@@ -497,15 +497,17 @@ struct SidePane: ViewModifier {
     @State private var held: CGFloat?
     @State private var from: CGFloat = 0
     @State private var folding = false
+    /// the Duo partly folded: it ends on the fold, and stays there
+    @Environment(\.foldPane) private var atFold
 
     func body(content: Content) -> some View {
-        let w = held ?? room.width, least = Theme.Size.sideListRange.lowerBound
+        let w = atFold ?? held ?? room.width, least = Theme.Size.sideListRange.lowerBound
         content
             .frame(width: max(w, least))
             .opacity(folding ? 0.35 : 1)
             .frame(width: w, alignment: .leading)
             .overlay(alignment: .trailing) { Theme.Palette.hairline.frame(width: 1).ignoresSafeArea() }
-            .overlay(alignment: .trailing) { edge }
+            .overlay(alignment: .trailing) { if atFold == nil { edge } }
     }
 
     private var edge: some View {

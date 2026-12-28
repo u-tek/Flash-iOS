@@ -270,7 +270,7 @@ struct WorkspaceView: View {
 
     var body: some View {
         ScrollView {
-            LazyVGrid(columns: FileTile.columns, spacing: Theme.Space.m) {
+            FoldGrid(columns: FileTile.columns, least: 106, gap: Theme.Space.m, spacing: Theme.Space.m) {
                 ForEach(things) { t in
                     Group {
                         if let url = t.file {

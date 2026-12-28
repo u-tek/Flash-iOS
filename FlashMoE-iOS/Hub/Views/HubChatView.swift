@@ -460,7 +460,7 @@ private struct EmptyChatView: View {
             .lineLimit(1).minimumScaleFactor(0.6)
             .padding(.horizontal, Theme.Space.page).padding(.bottom, Theme.Space.l)
             .frame(maxWidth: 680, alignment: .leading)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+            .clearOfFold(.looks, margin: Theme.Space.page)
             .roomForAskBox()
     }
 }

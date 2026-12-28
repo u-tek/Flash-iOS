@@ -363,6 +363,6 @@ private struct TouchSayView: View {
         .padding(Theme.Space.xl)
         .glassPane()
         .padding(Theme.Space.askBox)
-        .frame(maxWidth: 560)
+        .readableOffFold(560, margin: Theme.Space.askBox, near: t.at)
     }
 }
