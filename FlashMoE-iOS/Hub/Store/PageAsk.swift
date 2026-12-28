@@ -237,6 +237,16 @@ final class RecordingDesk {
         Task { asked = at }   // once the chapter is there
     }
 
+    /// Goes to a time without playing: a search led there, and the page is only on its way.
+    func show(_ t: Double, in r: Recording?) {
+        guard let r else { return }
+        let lines = r.lines, at = RecordingReading.line(at: t, in: lines) ?? 0
+        if let k = RecordingReading.lines(lines, in: r.chapters ?? []).firstIndex(where: { $0.contains(at) }) { open.insert(k) }
+        player.seek(t)
+        asked = nil
+        Task { try? await Task.sleep(for: .milliseconds(450)); asked = at }
+    }
+
     func turn(_ k: Int) {
         if open.contains(k) { open.remove(k) } else { open.insert(k) }
     }

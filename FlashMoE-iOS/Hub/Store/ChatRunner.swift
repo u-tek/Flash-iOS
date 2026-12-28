@@ -452,6 +452,8 @@ final class ChatRunner {
         // desk takes it out.
         let builds = conv.widgetId == nil && conv.profileId == nil && conv.companionId == nil && tools.isEnabled(SiteDesk.toolName)
         if !builds { agentTools.removeAll { $0.spec.name == SiteDesk.toolName } }
+        // private chats are only looked in by a model that stays private, in a chat that does
+        if JournalMind.isPrivate(ref), !conv.auto || conv.wentOut == false { agentTools = agentTools.map { $0 is FindTool ? FindTool(isPrivate: true) as AgentTool : $0 } }
         if !MemoryStore.enabled { agentTools.removeAll { ["remember", "forget"].contains($0.spec.name) } }
         var system = systemPrompt(conv, for: ref, withTime: !small, smallContext: small, spoken: spoken, tools: agentTools.map(\.spec.name))
         let asked = messages.last { $0.role == .user }?.text ?? ""

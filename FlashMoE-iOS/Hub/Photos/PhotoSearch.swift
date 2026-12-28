@@ -73,8 +73,8 @@ actor PhotoTextIndex {
         try? FileManager.default.removeItem(at: url)
     }
 
-    /// Photos whose text contains the query's words; all words first, then most words.
-    func search(_ query: String, limit: Int) -> [PhotoHit] {
+    /// Photos whose text contains the query's words; all words first, then most words. `all`: only those with every word.
+    func search(_ query: String, limit: Int, all: Bool = false) -> [PhotoHit] {
         load()
         let terms = Self.fold(query).split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init).filter { $0.count > 1 }
         guard !terms.isEmpty else { return [] }
@@ -84,7 +84,7 @@ actor PhotoTextIndex {
             let t = Self.fold(item.text)
             var s = 0.0
             for term in terms where t.contains(term) { s += 1 }
-            guard s > 0 else { continue }
+            guard s > 0, !all || s == Double(terms.count) else { continue }
             s /= Double(terms.count)
             if terms.count > 1, t.contains(phrase) { s += 0.5 }
             if item.screenshot { s += 0.05 }

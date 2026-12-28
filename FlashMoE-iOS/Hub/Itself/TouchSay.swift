@@ -49,7 +49,8 @@ final class TouchSay {
         guard Self.isOn, thing == nil, FirstLaunch.shared.phase != .showing, !(HubServices.shared.router.path.last?.isJournal ?? false) || !JournalLock.shared.isShut else { return }
         Feel.send()
         let picture = UIGraphicsImageRenderer(bounds: w.bounds).image { _ in w.drawHierarchy(in: w.bounds, afterScreenUpdates: false) }
-        thing = Thing(at: at, screen: w.bounds.size, frame: CGRect(x: at.x - 34, y: at.y - 34, width: 68, height: 68), picture: picture, page: HubServices.shared.router.path.last)
+        thing = Thing(at: at, screen: w.bounds.size, frame: CGRect(x: at.x - 34, y: at.y - 34, width: 68, height: 68), picture: picture,
+                      page: FindDesk.shared.showsJournal ? AppPage.journal : HubServices.shared.router.path.last)
         ask.text = ""; changes = nil
         AskStage.shared.takeCursorOut()
         show(over: w)

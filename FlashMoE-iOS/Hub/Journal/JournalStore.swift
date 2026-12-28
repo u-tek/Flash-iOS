@@ -235,6 +235,7 @@ final class JournalStore {
         } else {
             entries.removeAll { $0.id == id }
             try? FileManager.default.removeItem(at: Self.file(id))
+            Task { await FindShelf.journal.drop(FindThing.id(entry: id)) }
         }
         about.unread.removeAll { $0 == id }
         saveAbout()

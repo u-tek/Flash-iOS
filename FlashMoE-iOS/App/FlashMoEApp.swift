@@ -63,7 +63,7 @@ struct FlashMoEApp: App {
                 .task { LiveStatus.shared.start() }
                 .task { await ResearchCenter.shared.restore() }
                 .task { WidgetShelf.shared.start() }
-                .task { ProfileShelf.shared.greet() }
+                .task { ProfileShelf.shared.greet(); await FindKeeper.shared.run() }
                 .onOpenURL { url in
                     if url.pathExtension == "flashprofile" { ProfileShelf.shared.arrived(url) }
                     else if url.isFileURL { router.incoming = FileImport.receive(url) }
@@ -77,6 +77,7 @@ struct FlashMoEApp: App {
             if phase == .active { RoutineScheduler.catchUp(); SourceWatcher.checkDue(); WidgetShelf.shared.reload(); CompanionLife.shared.woke(); PCLink.shared.listen(); LeftOff.shared.pickUp(); NoticeDesk.hide(); LiveStatus.shared.woke(); AppDesk.shared.keepTime(); ProfileRules.shared.happened(.opens); Task { await PassKeeper.shared.sweep() } }
             if phase == .inactive { PCLink.shared.leave() }
             if phase == .background {
+                JournalLock.shared.shut(); FindDesk.shared.leave()   // it may have been opened in the search
                 NoticeDesk.show()
                 WidgetShelf.shared.leave()
                 RoutineScheduler.scheduleRefresh()

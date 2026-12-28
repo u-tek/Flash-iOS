@@ -44,6 +44,7 @@ final class WorkAhead {
     /// first. Does nothing when called from that work itself.
     func giveWay() async {
         guard !Self.isAhead else { return }
+        await FindKeeper.shared.giveWay()
         await Tonight.shared.giveWay()
         debounce?.cancel()
         guard let t = task else { return }

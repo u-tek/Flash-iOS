@@ -97,6 +97,7 @@ extension ToolRegistry {
             (["alarm_", "timer_"], ["alarm", "timer", "wake me", "wake up", "countdown", "count down", "snooze"]),
             (["scan_"], ["scan", "paper", "letter", "receipt", "document", "invoice", " bill", "camera"]),
             (["translate_"], ["translat", "language", "in english", "into english", "what does this say"]),
+            ([FindTool.name], ["find", "search my", "earlier", "last time", "recording", "my notes", "my files", "my chats", "which chat", "other chat", "we talked", "we said", "i said", "i wrote", "you said", "you told"]),
             (["search_photos"], ["photo", "screenshot", "picture", "receipt", "ticket", "password", "code", "find"]),
             (["forget"], ["forget", "remember", "memory", "no longer"]),
             (["app_"], ["the app", "this app", "setting", "turn on", "turn off", "switch on", "switch off", "dark mode", "light mode", "rename", "archive", "delete this chat", "undo", "go to", "take me to", "open my", "open the"]),

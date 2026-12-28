@@ -2,7 +2,8 @@
  * ChatRows.swift — your chats, in the panel under the page (Panel.swift) and down the left of
  * the unfolded Duo (SideChats in Navigation.swift): what's going on now on top, then by day,
  * the projects and what's been put away folded up. A row answers questions, shows how far its
- * work is, and swipes both ways. A search looks through chats, places and settings.
+ * work is, and swipes both ways. A search looks through chats, places and settings, and with
+ * Hub/Find through files, recordings, pictures and the journal, by words and by meaning.
  * What the list shows and does is in InboxState; what a chat is up to is in ChatsNow.
  */
 
@@ -28,6 +29,8 @@ struct ChatRows<Top: View>: View {
     @Environment(AppRouter.self) private var router
     @Environment(\.scenePhase) private var scenePhase
     @State private var adding: AddKind?
+    /// the search whose chats are all shown
+    @State private var allChats = ""
 
     var body: some View {
         let now = ChatsNow(runner), groups = list.groups(now), searches = !list.words.isEmpty
@@ -140,6 +143,7 @@ struct ChatRows<Top: View>: View {
             if let c = store.conversation(e.id) {
                 ChatRow(chat: c, entry: e, now: now, list: list, leading: leading, trailing: trailing, isCurrent: current == e.id, heading: heading) {
                     list.opening(e.id)
+                    list.goes(to: e.id)
                     if c.isPictureStudio { store.seen(e.id); router.open(.create) } else { open(e.id) }
                 }
             }
@@ -153,9 +157,14 @@ struct ChatRows<Top: View>: View {
         let q = list.words
         let places = NavItem.places.filter { $0.title.localizedStandardContains(q) }
         let settings = SettingsIndex.find(q, in: SettingsDesk.shared.entries, limit: 5)
-        if !groups.isEmpty {
+        let chats = groups.flatMap(\.entries)
+        if !chats.isEmpty {
             heading("Chats")
-            ForEach(groups.flatMap(\.entries)) { row($0, now) }
+            ForEach(allChats == q ? chats : Array(chats.prefix(8))) { row($0, now) }
+            if chats.count > 8, allChats != q {
+                Button("Show all \(chats.count)") { allChats = q }.buttonStyle(.wideQuiet)
+                    .padding(.leading, leading).padding(.trailing, trailing).padding(.top, Theme.Space.s)
+            }
         }
         if !places.isEmpty {
             heading("Go to")
@@ -165,7 +174,8 @@ struct ChatRows<Top: View>: View {
             heading("Settings")
             ForEach(settings) { e in result(e.name, e.page.name, e.page.symbol) { SettingsDesk.shared.show(e) } }
         }
-        if groups.isEmpty, places.isEmpty, settings.isEmpty {
+        FoundRows(words: q, leading: leading, trailing: trailing)
+        if chats.isEmpty, places.isEmpty, settings.isEmpty, list.isDone, !FindDesk.shared.shows(q) {
             Text("Nothing with “\(q)”").font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
                 .frame(maxWidth: .infinity).padding(.top, 60).padding(.horizontal, leading)
         }
@@ -190,12 +200,14 @@ struct ChatRows<Top: View>: View {
     }
 }
 
-/// The words that were searched for, marked where they stand.
+/// The words that were searched for, marked where they stand: all of them together, or each.
 enum Found {
     static func marked(_ text: String, _ words: String) -> Text {
-        guard !words.isEmpty, let r = text.range(of: words, options: [.caseInsensitive, .diacriticInsensitive]) else { return Text(text) }
+        let ranges = words.isEmpty ? [] : Finding.marks(in: text, words)
+        guard !ranges.isEmpty else { return Text(text) }
         var a = AttributedString(text)
-        if let lo = AttributedString.Index(r.lowerBound, within: a), let hi = AttributedString.Index(r.upperBound, within: a) {
+        for r in ranges {
+            guard let lo = AttributedString.Index(r.lowerBound, within: a), let hi = AttributedString.Index(r.upperBound, within: a) else { continue }
             a[lo..<hi].backgroundColor = Theme.Palette.selectedBorder.opacity(0.35)
             a[lo..<hi].foregroundColor = Theme.Palette.text
         }

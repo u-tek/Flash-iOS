@@ -97,7 +97,7 @@ struct FileThing: Identifiable {
         }
     }
 
-    private static func symbol(_ url: URL) -> String {
+    static func symbol(_ url: URL) -> String {
         guard let t = UTType(filenameExtension: url.pathExtension) else { return "doc" }
         if t.conforms(to: .image) { return "photo" }
         if t.conforms(to: .pdf) { return "doc.richtext" }
