@@ -500,6 +500,20 @@ final class FlashMoEEngine: @unchecked Sendable {
         return await withCheckedContinuation { done in engineQueue.async { done.resume(returning: work(c)) } }
     }
 
+    /// How often each expert was used while it wrote the last reply; nil when it wrote nothing.
+    func expertsUsed() async -> ExpertUse? {
+        guard let ctx = context, let info = modelInfo else { return nil }
+        nonisolated(unsafe) let c = ctx
+        let layers = info.numLayers, experts = info.numExperts
+        return await withCheckedContinuation { done in
+            engineQueue.async {
+                var counts = [UInt32](repeating: 0, count: layers * experts)
+                let words = flashmoe_experts_used(c, &counts, Int32(counts.count))
+                done.resume(returning: ExpertUse(layers: layers, experts: experts, words: Int(words), counts: counts))
+            }
+        }
+    }
+
     /// Whether the engine has conversation state that can be continued
     var canContinue: Bool {
         guard let ctx = context else { return false }

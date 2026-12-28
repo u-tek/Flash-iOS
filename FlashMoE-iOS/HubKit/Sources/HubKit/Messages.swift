@@ -197,6 +197,8 @@ public struct ChatRequest: Sendable {
     public var goesOn = false
     /// Stop a reply that says the same again and again (`Circles`): models on the phone.
     public var stopsCircles = false
+    /// The chat whose picture this reply adds to (`ExpertPicture`): models on the phone. Nil for all else that's asked.
+    public var draws: UUID?
 
     public init(model: String, system: String? = nil, messages: [Message], tools: [ToolSpec] = [],
                 maxTokens: Int? = nil, temperature: Double? = nil, reasoning: ReasoningEffort? = nil, nativeWebSearch: Bool = false) {
