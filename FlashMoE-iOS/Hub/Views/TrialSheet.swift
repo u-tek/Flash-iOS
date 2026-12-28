@@ -20,7 +20,10 @@ struct TrialSheet: View {
     @State private var shown: Int?
     @State private var opened: URL?
 
-    private var trial: Trial? { desk.trials[spot.id] }
+    /// it's to be run again: what it takes is shown first
+    @State private var isAsking = false
+
+    private var trial: Trial? { isAsking ? nil : desk.trials[spot.id] }
 
     var body: some View {
         ScrollView {
@@ -96,7 +99,7 @@ struct TrialSheet: View {
                     Text(offer.runs).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text)
                     Text(offer.line).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
                 }
-                Button("Start") { Feel.send(); withAnimation(Theme.Motion.quick) { desk.begin(spot, start) } }.buttonStyle(.wideMain)
+                Button("Start") { Feel.send(); withAnimation(Theme.Motion.quick) { desk.begin(spot, start); isAsking = false } }.buttonStyle(.wideMain)
             }
         }
         .padding(.horizontal, Theme.Space.page).padding(.vertical, Theme.Space.m)
@@ -104,13 +107,13 @@ struct TrialSheet: View {
         .background(Theme.Palette.background)
     }
 
-    /// Back to what it takes: nothing runs before that's been seen.
+    /// Back to what it takes: nothing runs before that's been seen, and what came of it stays until then.
     private func again(_ t: Trial) {
         offer = desk.offer(t.start)
         start = t.start
         picked = nil
         shown = nil
-        withAnimation(Theme.Motion.quick) { desk.remove(t.id) }
+        withAnimation(Theme.Motion.quick) { isAsking = true }
     }
 
     // MARK: the answer
@@ -304,7 +307,7 @@ struct ReplyCheckSheets: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .sheet(item: $trial) { TrialSheet(spot: $0) }
+            .sheet(item: $trial) { TrialSheet(spot: $0).environment(\.isSealed, HubServices.shared.store.conversation($0.chat)?.sealed == true) }
             .sheet(item: $opinion) { OpinionSheet(spot: $0) }
     }
 }

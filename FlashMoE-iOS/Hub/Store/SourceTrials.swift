@@ -147,13 +147,6 @@ final class TrialDesk {
         }
     }
 
-    /// Puts a trial away, to start over.
-    func remove(_ id: String) {
-        drop(id)
-        known.remove(id)
-        if !UIDemo.isOn { try? FileManager.default.removeItem(at: Self.file(Self.started, id)) }
-    }
-
     private func drop(_ id: String) {
         stop(id)
         trials[id] = nil
@@ -216,13 +209,14 @@ final class TrialDesk {
             }
             return (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(TrialStart.self, from: $0) }
         }.value
-        if let read { return read }
+        if let read { try check(spot.chat, read.model); return read }
 
         guard let conv = hub.store.conversation(spot.chat), let at = Self.place(of: spot, in: conv.messages),
               let asked = conv.messages[..<at].lastIndex(where: { $0.role == .user }) else { throw ProviderError("That answer isn’t there any more.") }
         let reply = conv.messages[at], question = conv.messages[asked]
         let name = ModelTitle.short(reply.modelLabel ?? "The model")
         guard let ref = model(of: reply, in: conv) else { throw ProviderError("\(name) isn’t there any more.") }
+        try check(spot.chat, ref)
 
         var sources = TrialMaterial.sources(of: Array(conv.messages[(asked + 1)..<at])) { hub.tools.doneText(for: $0) }
         let found = !sources.isEmpty, looks = hub.providers.takesImages(ref)
@@ -231,7 +225,7 @@ final class TrialDesk {
             if a.kind == .image, looks { sources.append(TrialSource(id: n, title: a.displayName, text: "", picture: a)); continue }
             var text = a.kind == .text ? AttachmentStore.data(a).map { String(decoding: $0.prefix(400_000), as: UTF8.self) } : AttachmentText.cached(a)
             if text == nil {
-                await AttachmentText.prepare(a)
+                await SentFrom.$now.withValue(Seal.from(spot.chat)) { await AttachmentText.prepare(a) }
                 text = AttachmentText.cached(a)
             }
             guard let text, text.contains(where: { !$0.isWhitespace }) else { continue }
@@ -263,6 +257,11 @@ final class TrialDesk {
         return TrialStart(model: ref, label: reply.modelLabel ?? "", question: question.text, answer: reply.text,
                           material: material.fitting(Self.room(material, context: context, reply: limit, pace: phone?.pace), question: question.text),
                           reply: reply.usage?.outputTokens, thinks: thinks, limit: limit)
+    }
+
+    /// A chat that was sealed since then doesn't go to the cloud model that wrote in it before.
+    private func check(_ chat: UUID, _ ref: ModelRef) throws {
+        if !Seal.may(hub.store.conversation(chat), ref) { throw ProviderError(Sealing.word) }
     }
 
     /// Tokens a run may be: what the model holds, and on the phone what it reads in half a minute.
@@ -320,7 +319,7 @@ final class TrialDesk {
 
     func begin(_ spot: TrialSpot, _ s: TrialStart) {
         let t = Trial(id: spot.id, chat: spot.chat, start: s, tried: s.material.tried(for: s.answer).map(\.id))
-        results[t.id] = nil
+        drop(t.id)   // the one before it, when it's run again
         trials[t.id] = t
         save(t)
         goOn(t.id)
@@ -338,6 +337,11 @@ final class TrialDesk {
     func stop(_ id: String) {
         line.removeAll { $0 == id }
         if current == id { task?.cancel() }
+    }
+
+    /// A chat was sealed: what a cloud model writes for it stops.
+    func sealed(_ chat: UUID) {
+        for t in Array(trials.values) where t.chat == chat && isRunning(t.id) && !Seal.may(hub.store.conversation(chat), t.start.model) { stop(t.id) }
     }
 
     func isRunning(_ id: String) -> Bool { current == id || line.contains(id) }
@@ -375,7 +379,7 @@ final class TrialDesk {
         guard task == nil, let id = line.first else { return }
         line.removeFirst()
         current = id
-        task = Task {
+        task = Seal.work(trials[id]?.chat) { [self] in
             await run(id)
             task = nil
             current = nil
@@ -400,6 +404,7 @@ final class TrialDesk {
             let resolved = try ProviderFactory.make(s.model, providers: hub.providers, engine: hub.engine)
             guard resolved.label == s.label else { throw ProviderError("\(ModelTitle.short(s.label)) isn’t there any more.") }
             while let t = trials[id], let n = t.next {
+                try check(t.chat, s.model)
                 if isHere { BackgroundWork.shared.progress(Double(t.runs.count) / Double(t.plan.count), subtitle: "Run \(t.runs.count + 1) of \(t.plan.count)") }
                 let said = try await version(of: id, without: n == 0 ? nil : n, with: resolved.provider, isHere: isHere, isPC: isPC)
                 guard var now = trials[id] else { break }
