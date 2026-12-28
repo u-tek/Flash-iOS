@@ -3,7 +3,7 @@
  * (Gradium's 31M text-to-speech model, Apache 2.0) on the phone through FluidAudio: it runs
  * on the Neural Engine, away from the GPU the chat model needs, and streams, so sound starts
  * with the first words. It downloads once (173 MB). Others to pick in Settings → Voice:
- * Kokoro on the phone, OpenAI's voices with the user's own key, and the iPhone's own, which
+ * ZONOS3-Mini, the lively one (LivelyVoice), and Kokoro on the phone, OpenAI's voices with the user's own key, and the iPhone's own, which
  * also stands in until Phonon is there, for other languages, and when a voice fails.
  * VoicePlayer plays them all.
  */
@@ -15,11 +15,13 @@ import HubKit
 import NaturalLanguage
 
 enum NaturalVoice {
-    static let sourceKey = "hub.voice.source"     // "phonon", "kokoro", "system" or an OpenAI provider's UUID
+    static let sourceKey = "hub.voice.source"     // "phonon", "lively", "kokoro", "system" or an OpenAI provider's UUID
     static let voiceKey = "hub.voice.name"
     static let kokoroVoiceKey = "hub.voice.kokoro"
     static let phononVoiceKey = "hub.voice.phonon"
+    static let livelyVoiceKey = "hub.voice.lively"
     static let phononSource = "phonon"
+    static let livelySource = "lively"
     static let kokoroSource = "kokoro"
     static let systemSource = "system"
     /// Until the user picks one.
@@ -34,13 +36,27 @@ enum NaturalVoice {
     enum Config: Sendable, Hashable {
         case phonon(String)
         case kokoro(String)
+        case lively(String, SpeakingManner)
         case openAI(URL, key: String, voice: String)
 
         var onDevice: Bool { if case .openAI = self { return false }; return true }
+        var isLively: Bool { if case .lively = self { return true }; return false }
+
+        /// Nil: English, or too short to tell.
+        func speaks(_ language: String?) -> Bool {
+            switch self {
+            case .phonon, .kokoro: language == nil
+            case .lively(let id, _): LivelyVoices.speaker(id, for: language) != nil
+            case .openAI: true
+            }
+        }
     }
 
     @MainActor
     static var source: String { UserDefaults.standard.string(forKey: sourceKey) ?? defaultSource }
+
+    /// The lively voice is picked and on the phone: replies are written for it (Prompts.chat).
+    static var isLively: Bool { UserDefaults.standard.string(forKey: sourceKey) == livelySource && LivelyModel.isHere }
 
     /// OpenAI accounts with a key (the only ones that offer this voice API).
     @MainActor
@@ -62,6 +78,8 @@ enum NaturalVoice {
         case kokoroSource:
             let id = saved.string(forKey: kokoroVoiceKey)
             return (KokoroVoice.voices.first { $0.id == id } ?? KokoroVoice.voices[0]).name
+        case livelySource:
+            return LivelyVoices.voice(saved.string(forKey: livelyVoiceKey)).name
         case systemSource:
             return "iPhone"
         default:
@@ -85,6 +103,10 @@ enum NaturalVoice {
         case phononSource:
             guard await VoicePack.shared.readySoon() else { return nil }
             return .phonon(defaults.string(forKey: phononVoiceKey) ?? PhononVoice.voices[0].id)
+        case livelySource:
+            if LivelyVoice.shared.canTalk { return .lively(defaults.string(forKey: livelyVoiceKey) ?? LivelyVoices.all[0].id, .reading) }
+            guard await VoicePack.shared.readySoon() else { return nil }
+            return .phonon(defaults.string(forKey: phononVoiceKey) ?? PhononVoice.voices[0].id)
         case kokoroSource:
             return .kokoro(defaults.string(forKey: kokoroVoiceKey) ?? KokoroVoice.voices[0].id)
         case systemSource:
@@ -101,13 +123,17 @@ enum NaturalVoice {
     @MainActor
     static func voice(of c: Companion) async -> Config? {
         guard let v = c.voice else { return await current() }
+        if let l = LivelyVoices.known(v) {
+            if LivelyVoice.shared.canTalk { return .lively(v, .talking("", after: "")) }
+            return await VoicePack.shared.readySoon() ? .phonon(l.isWoman ? "en_us_Zoey" : "en_us_Miles") : nil
+        }
         guard v.hasPrefix("en_") else { return .kokoro(v) }
         return await VoicePack.shared.readySoon() ? .phonon(v) : await current()
     }
 
-    /// The language of `text` when it's clearly not English, which is all the voices on the phone speak.
+    /// The language of `text` when it's clearly not English, which is all Phonon and Kokoro speak.
     static func otherLanguage(_ text: String) -> String? {
-        guard text.count >= 16 else { return nil }
+        guard LivelyVoices.tellsLanguage(text) else { return nil }
         let r = NLLanguageRecognizer()
         r.processString(text)
         guard let top = r.languageHypotheses(withMaximum: 1).first, top.key != .english, top.value > 0.85 else { return nil }
@@ -124,6 +150,18 @@ enum NaturalVoice {
                         for try await frame in try await PhononVoice.shared.stream(text, voice: voice) { c.yield(frame.samples) }
                     case .kokoro(let voice):
                         c.yield(try await KokoroVoice.shared.samples(text, voice: voice))
+                    case .lively(let voice, let manner):
+                        let language = otherLanguage(text), who = LivelyVoices.speaker(voice, for: language)?.id ?? voice
+                        do {
+                            for try await s in LivelyVoice.shared.samples(text, who, manner) { c.yield(s) }
+                        } catch {
+                            try Task.checkCancellation()
+                            // the app went to the background, or the chat's model needs the room: said again from the start
+                            await MainActor.run { DiagnosticsCenter.shared.log("[voice] \(LivelyModel.name) stopped: \(error.localizedDescription)") }
+                            guard language == nil, await VoicePack.shared.readySoon() else { throw error }
+                            let other = await MainActor.run { UserDefaults.standard.string(forKey: phononVoiceKey) ?? PhononVoice.voices[0].id }
+                            for try await frame in try await PhononVoice.shared.stream(text, voice: other) { c.yield(frame.samples) }
+                        }
                     case .openAI(let url, let key, let voice):
                         c.yield(try await openAI(text, url, key, voice))
                     }
@@ -214,7 +252,7 @@ actor PhononVoice {
 enum VoicePack {
     static let size = "173 MB"
     static let shared = ModelPack("Phonon", size: size,
-                                  wanted: { NaturalVoice.source == NaturalVoice.phononSource || !CompanionStore.shared.shown.isEmpty },
+                                  wanted: { [NaturalVoice.phononSource, NaturalVoice.livelySource].contains(NaturalVoice.source) || !CompanionStore.shared.shown.isEmpty },
                                   busy: { VoicePlayer.anySpeaking || TalkMaker.shared.making != nil },
                                   onPhone: { PhononVoice.isOnPhone },
                                   load: { try await PhononVoice.shared.load($0) },

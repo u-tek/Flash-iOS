@@ -14,9 +14,10 @@ final class Speech {
         player.onIdle = { [weak self] in self?.rest() }
     }
 
-    /// Reads a reply; again while it's reading stops it. `sealed`: its chat is.
-    func speak(_ text: String, sealed: Bool = false) {
+    /// Reads a reply; again while it's reading stops it. `sealed`: its chat is. `talking`: said as in a talk.
+    func speak(_ text: String, sealed: Bool = false, talking: Bool = false) {
         if player.isSpeaking { stop(); return }
+        player.answering = talking ? "" : nil
         player.choose = { await NaturalVoice.current(sealed: sealed) }
         var cutter = SpeechCutter()
         let pieces = cutter.take(text, final: true)

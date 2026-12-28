@@ -48,13 +48,15 @@ from. Everything was written and shipped from Linux, **without a Mac or Xcode**.
 - **Songs** in Create (`Hub/Music`, `ComfyEngine/…/Music`): ACE Music V1 Flash makes a song on the phone, up to ten minutes. Page, player and the chat
   tool `make_song` compile, and on a Mac the engine matches the original's own code on small random weights (`comfyengine-test.yml`). Nobody has heard a song from the real model yet
 
-**Merged since, for the build after 1078** (not compiled on a Mac yet):
+**Merged since, for the build after 1078** (the first four compile on a Mac, the rest hasn't been tried there):
 
 - **Search in Chats finds everything**, by meaning too: chats, files, recordings, pictures and the journal behind its lock (`Hub/Find`, `HubKit/Finding.swift`, `FindIndex.swift`)
 - **Quiz me**, with missed ones coming back, and **your exam** for new models, judged blind (`Hub/Learn`, `HubKit/Quiz.swift`, `Exam.swift`)
 - **Loose ends:** what you said you'd do in chats, recordings and the journal, with your own sentence; one message a day at most, off until switched on (`Hub/Store/LooseEndDesk.swift`, `HubKit/LooseEnds.swift`)
 - **Pages made in a profile** may see the owner's things, each page and kind asked for (`HubKit/PageData.swift`, `Hub/Profiles/ProfileData.swift`), and have no internet (`HubKit/PageWall.swift`, `Hub/Profiles/ProfileWall.swift`)
 - **The phone helps the PC, and the PC's screen on the phone** (`Hub/PC/PCHelp.swift`, `PCScreenDesk.swift`, `PCScreenPage.swift`, `HubKit/PCAsk.swift`, `PCScreen.swift`, `PCRisk.swift`): needs a new PC app; never tried on real Windows
+- **A voice that talks rather than reads:** ZONOS3-Mini, to pick in Settings → Voice and for companions (`Hub/Tools/LivelyVoice.swift`, `VoiceEngine`). It's set for every
+  sentence from what both sides say (`HubKit/SpeakingManner.swift`), and replies are written for it (`Prompts.livelyVoice`). Phonon stays the app's own choice
 
 What every earlier build brought is in [docs/BUILD_NOTES.md](docs/BUILD_NOTES.md).
 
@@ -158,6 +160,7 @@ A compile on GitHub costs 10 minutes and a place in the queue, so find what you 
 |---|---|---|
 | `hubkit_linux.sh [--filter Companion]` | HubKit's tests, all but those that need Apple's networking. 873 pass, 2 are skipped | 1 min, then 15 s |
 | `hubkit_types.sh` | type-checks all of HubKit. One line is always there: `URLSession` has no member `bytes` | 30 s |
+| `voice.sh <mlx-swift> <model> [golden]` | builds `VoiceEngine` here and compares it with the original on the real model (`tools/voice/golden.py`) | 30 min the first time, then 10 |
 | `all.sh [last good commit]` | eleven checks that read the app's code as text | 5 s |
 | `watch_run.sh <run> <job> <pattern>` | follows a run on GitHub | |
 | `map.py [folders]` | the file map | 1 s |
@@ -205,6 +208,7 @@ FlashMoE-iOS/          the app (project.yml is the project: XcodeGen makes the X
   FlashMoEEngine/      wraps metal_infer for the app; Bridge/ is its Swift side
   ComfyKit/            ComfyUI's server, in Swift
   ComfyEngine/         ComfyUI's model nodes on MLX: Z-Image, MOSS-Image, FLUX.2 klein; the music engine
+  VoiceEngine/         ZONOS3-Mini on MLX, the lively voice
   DiffusionKit/        Apple's Core ML Stable Diffusion
   ZimKit/              reads offline Wikipedia (.zim)
   Shared/ StatusWidget/  widgets, Live Activity, Dynamic Island
@@ -253,6 +257,7 @@ New files under the app's folders are picked up by themselves; a new top-level f
 | **llama.cpp** b13361 | any GGUF | Own build, for Dory's loops (`tools/llama/dory2-b13361.patch`). Guesses ahead from the chat itself |
 | **MLX** 0.33 | any MLX folder | Also learns the owner's way of writing (LoRA, `MLXTrainer.swift`) |
 | **ComfyEngine** | Z-Image Turbo, MOSS-Image, FLUX.2 klein | Checked against ComfyUI's own code. ComfyUI's real web app runs on the phone on top of it |
+| **VoiceEngine** | ZONOS3-Mini (1.12 GB, about 1.6 GB of memory) | A port of Zyphra's own MLX version. On the GPU, so not in the background; Phonon speaks then, when there's no room beside the chat's model, and for ten minutes when it's slower than 0.6 of what's heard |
 | **Apple** | Apple Intelligence, Core ML Stable Diffusion | |
 
 - **The recommended list** is `Models/SuggestedModels.swift`; the screens follow it. A pick names one exact file, its size and how it uses memory, so
@@ -310,7 +315,7 @@ in HubKit under a similar name.
 | Journal with charts and Face ID, a month on one page, asking an earlier you | `Hub/Journal`, `HubKit/Journal.swift`, `JournalMonth.swift`, `JournalEarlier.swift` |
 | Sleep and steps from Health in the journal | `Hub/Journal/HealthDays.swift`, `HubKit/JournalHealth.swift` |
 | Loose ends | `Hub/Store/LooseEndDesk.swift`, `Hub/Views/LooseEndsView.swift`, `HubKit/LooseEnds.swift`, `LooseReading.swift`, `NamedDay.swift` |
-| Voice mode, dictation, read aloud | `VoiceModeView.swift`, `Hub/Itself/VoiceStage.swift`, `Hub/Tools/Hearing.swift`, `SpeechModel.swift`, `NaturalVoice.swift` |
+| Voice mode, dictation, read aloud | `VoiceModeView.swift`, `Hub/Itself/VoiceStage.swift`, `Hub/Tools/Hearing.swift`, `SpeechModel.swift`, `NaturalVoice.swift`, `VoicePlayer.swift`, `LivelyVoice.swift`; `HubKit/LivelyVoices.swift`, `SpeakingManner.swift` |
 | Recordings with chapters and who says what | `RecorderPage.swift`, `RecordingPage.swift`, `Hub/Store/Recordings.swift`, `Hub/Tools/SpeakerModel.swift`, `HubKit/Chapters.swift`, `WhoSays.swift` |
 | Quiz me, with missed ones coming back | `Hub/Learn/QuizStore.swift`, `QuizViews.swift`, `QuizTool.swift`, `HubKit/Quiz.swift` |
 | Two voices talk a report, file or recording through | `Hub/Tools/TalkMaker.swift`, `RecordingSound.swift` (plays a file that's still growing), `HubKit/TwoVoices.swift` |
@@ -421,7 +426,8 @@ Don't loosen these without the owner asking for exactly that, and some not even 
 - **Licences:** Forge is MIT; Qwen4 35B, Z-Image Turbo, MOSS-Image and FLUX.2 klein 4B are Apache 2.0; ACE Music has a community licence of its own:
   fine for the owner's own use. Once anyone else gets the app, "ACE Music" has to be linked to https://acemusic.ai on the music page, the about page and
   here; an app mainly for making music needs their permission. No training other models on it, no copying a real singer's voice without consent. The speaker model (22 MB) is CC BY 4.0: pyannote, WeSpeaker, BUT Speech@FIT and Fluid Inference are named in Settings, Voice. Read a model's page before adding it. HerAndHim is AGPL: ideas only,
-  never its code. Liquid's lfm3-metal has no licence: don't copy it. The music engine's notices are in `ComfyEngine/MUSIC_NOTICES.md`.
+  never its code. Liquid's lfm3-metal has no licence: don't copy it. The music engine's notices are in `ComfyEngine/MUSIC_NOTICES.md`, the lively
+  voice's in `VoiceEngine/NOTICES.md` (model Apache 2.0, code MIT, both Zyphra).
 
 ## How the owner wants it done
 

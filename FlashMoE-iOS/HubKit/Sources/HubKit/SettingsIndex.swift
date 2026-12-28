@@ -227,7 +227,7 @@ public enum SettingsIndex {
           "my style your model learn how i write tone sounds personal train"),
         // Voice
         s("voice", "Voice", .voice, .page,
-          "speak speaker read aloud talk talking sound accent phonon kokoro siri tts sample"),
+          "speak speaker read aloud talk talking sound accent phonon zonos kokoro lively realistic real human natural emotion siri tts sample"),
         s("voice.dictation", "Dictation", .voice, .page,
           "speech to text microphone mic parakeet transcribe type by talking"),
         s("voice.speakers", "Speakers in recordings", .voice, .page,

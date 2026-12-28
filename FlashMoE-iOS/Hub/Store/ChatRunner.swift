@@ -681,7 +681,7 @@ final class ChatRunner {
         let df = DateFormatter()
         df.dateStyle = .full
         df.timeStyle = withTime ? .short : .none
-        parts.append(Prompts.chat(day: df.string(from: Date()), spoken: spoken))
+        parts.append(Prompts.chat(day: df.string(from: Date()), spoken: spoken, lively: spoken && NaturalVoice.isLively))
         if let mem = MemoryStore.shared.section(for: conv, model: ref, onPhone: smallContext) { parts.append(mem) }
         if let p = ProjectStore.shared.project(conv.projectId) {
             // on-device models have small contexts: list the files, don't paste them

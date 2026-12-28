@@ -27,6 +27,12 @@ final class VoicePlayer {
     /// Whose voice it is: the one from Settings, or a companion's.
     var choose: @MainActor () async -> NaturalVoice.Config? = { await NaturalVoice.current() }
 
+    /// What the person just said, when this is a talk: the lively voice answers in kind. Nil: a text is read out.
+    var answering: String?
+    /// The reply is still being written.
+    var isMoreComing = false
+    private var manner: SpeakingManner?
+
     var volume: Float = 1 { didSet { node.volume = volume } }
 
     private final class Piece {
@@ -279,6 +285,8 @@ final class VoicePlayer {
         ahead = 0
         saying = ""
         voiceChosen = false
+        manner = nil
+        isMoreComing = false
         volume = 1
         Self.anySpeaking = false
         SystemVoice.shared.stop()
@@ -293,7 +301,9 @@ final class VoicePlayer {
             while let self, mine == self.generation, !self.waiting.isEmpty {
                 // far enough ahead: a reply that's interrupted shouldn't have been made in full
                 if self.ahead > 8 || self.opening { try? await Task.sleep(for: .milliseconds(200)); continue }
-                await self.make(Piece(self.waiting.removeFirst()), mine)
+                await self.pickVoice(mine)
+                guard mine == self.generation, let text = await self.next(mine) else { return }
+                await self.make(Piece(text), mine)
             }
             guard let self, mine == self.generation else { return }
             self.worker = nil
@@ -301,19 +311,40 @@ final class VoicePlayer {
         }
     }
 
+    private func pickVoice(_ mine: Int) async {
+        guard !voiceChosen else { return }
+        let v = await choose()
+        guard mine == generation else { return }
+        voice = v
+        voiceChosen = true
+    }
+
+    /// What's said next. The lively voice gets a few words wrong when they come alone ("Oh, nice!"),
+    /// so there they wait a moment for the sentence after them. Nil: it was stopped meanwhile.
+    private func next(_ mine: Int) async -> String? {
+        guard let first = waiting.first else { return nil }
+        guard voice?.isLively ?? false else { waiting.removeFirst(); return first }
+        for _ in 0..<8 where isMoreComing && waiting.count == 1 && SpeakingManner.isShort(first) {
+            try? await Task.sleep(for: .milliseconds(100))
+            guard mine == generation else { return nil }
+        }
+        guard let (text, taken) = SpeakingManner.joined(waiting) else { return nil }
+        waiting.removeFirst(taken)
+        return text
+    }
+
     private func make(_ piece: Piece, _ mine: Int) async {
         pieces.append(piece)
         saying = String((saying + " " + piece.text).suffix(600))
-        if !voiceChosen {
-            let v = await choose()
-            guard mine == generation else { return }
-            voice = v
-            voiceChosen = true
-        }
         var trimmer = PauseTrimmer(sampleRate: NaturalVoice.sampleRate, pause: PauseTrimmer.pause(after: piece.text))
         var heard = false
         let language = NaturalVoice.otherLanguage(piece.text)
-        if let config = voice, !(config.onDevice && language != nil) {
+        if var config = voice, config.speaks(language) {
+            if case .lively(let id, _) = config {
+                let m = answering.map { SpeakingManner.talking(piece.text, after: $0, last: manner) } ?? .reading
+                manner = m
+                config = .lively(id, m)
+            }
             do {
                 for try await s in NaturalVoice.samples(piece.text, config) {
                     guard mine == generation else { return }

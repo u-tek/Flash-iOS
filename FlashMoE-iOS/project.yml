@@ -38,6 +38,8 @@ packages:
     path: ComfyKit
   ComfyEngine:
     path: ComfyEngine
+  VoiceEngine:
+    path: VoiceEngine
   ZIPFoundation:
     url: https://github.com/weichsel/ZIPFoundation
     from: 0.9.19
@@ -129,6 +131,7 @@ targets:
         product: StableDiffusion
       - package: ComfyKit
       - package: ComfyEngine
+      - package: VoiceEngine
       - package: ZIPFoundation
       - package: swift-nio-ssh
         product: NIOSSH

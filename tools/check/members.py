@@ -1,7 +1,7 @@
 # Members used on the app's own types, against what those types declare. One pass over every file.
 import re,glob,sys,collections
 app=[f for d in ('App','Bridge','Diagnostics','Hub','Models','Services','Views','Shared') for f in glob.glob(d+'/**/*.swift',recursive=True)]
-kit=[f for d in ('HubKit','LocalEngines','ComfyKit','ComfyEngine') for f in glob.glob(d+'/Sources/**/*.swift',recursive=True)]
+kit=[f for d in ('HubKit','LocalEngines','ComfyKit','ComfyEngine','VoiceEngine') for f in glob.glob(d+'/Sources/**/*.swift',recursive=True)]
 src={f:open(f).read() for f in app+kit}
 has=collections.defaultdict(set); types=set(); nested=collections.defaultdict(set)
 decl=re.compile(r"\b(class|struct|enum|extension|actor|protocol|var|let|func|case|typealias)\s+`?([\w.]+)`?([^\n]*)")

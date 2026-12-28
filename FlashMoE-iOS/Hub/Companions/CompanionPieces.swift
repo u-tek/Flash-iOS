@@ -266,18 +266,23 @@ enum CompanionVoices {
     private static let low: Set<String> = ["Easton", "Micah", "Trevor", "Russell", "Preston", "Miles", "Alfie", "Hugh", "Edwin", "Spencer", "Toby", "Teddy"]
     private static func short(_ v: NaturalVoice.Voice) -> String { v.name.components(separatedBy: " (")[0] }
 
-    static func name(_ id: String?) -> String { (PhononVoice.voices + KokoroVoice.voices).first { $0.id == id }.map(short) ?? short(PhononVoice.voices[0]) }
+    static func name(_ id: String?) -> String {
+        if let v = LivelyVoices.known(id) { return v.name }
+        return (PhononVoice.voices + KokoroVoice.voices).first { $0.id == id }.map(short) ?? short(PhononVoice.voices[0])
+    }
 
-    /// All of them, the likely ones for who it is first.
+    /// All of them, the likely ones for who it is first. The lively ones lead once they're on the phone.
     static func all(for kind: String) -> [(id: String, name: String)] {
         let man = kind.lowercased() == "man"
         let v = PhononVoice.voices.map { (id: $0.id, name: short($0)) }
-        return v.filter { low.contains($0.name) == man } + v.filter { low.contains($0.name) != man }
+        let lively = LivelyModel.isHere ? LivelyVoices.all.filter { $0.isWoman != man }.map { (id: $0.id, name: $0.title) } : []
+        return lively + v.filter { low.contains($0.name) == man } + v.filter { low.contains($0.name) != man }
     }
 
     /// The one whose name was typed, or one that speaks like that: "British", "lower".
     static func match(_ words: String, not now: String?) -> String? {
         let t = words.lowercased()
+        if LivelyModel.isHere, let v = LivelyVoices.all.first(where: { t.contains($0.name.lowercased()) }) { return v.id }
         if let v = PhononVoice.voices.first(where: { t.contains(short($0).lowercased()) }) { return v.id }
         let british = t.contains("british") || t.contains("english"), american = t.contains("american"), deep = t.contains("low") || t.contains("deep"), high = t.contains("high") || t.contains("light")
         guard british || american || deep || high else { return nil }

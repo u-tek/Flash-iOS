@@ -26,6 +26,9 @@ final class PromptsTests: XCTestCase {
         XCTAssertFalse(Prompts.tools(["web_search"], spoken: true)!.contains("```mermaid"))
         XCTAssertTrue(Prompts.chat(day: "Wednesday 23 December 2026").contains("12 words at most"))
         XCTAssertTrue(Prompts.chat(day: "Wednesday 23 December 2026 at 23:20", spoken: true).contains("read out loud"))
+        XCTAssertFalse(Prompts.chat(day: "Wednesday 23 December 2026 at 23:20", spoken: true).contains("stage directions"))
+        XCTAssertTrue(Prompts.chat(day: "Wednesday 23 December 2026 at 23:20", spoken: true, lively: true).contains("stage directions"))
+        XCTAssertFalse(Prompts.chat(day: "Wednesday 23 December 2026", lively: true).contains("stage directions"), "typed answers stay as they were")
     }
 
     func testKindsOfPages() {
