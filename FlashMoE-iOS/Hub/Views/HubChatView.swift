@@ -41,8 +41,9 @@ struct HubChatView: View {
     /// the profile this chat changes (ProfileChat)
     private var profile: UUID? { ProfileShelf.shared.profile(conversation?.profileId)?.id }
 
+    private var isSealed: Bool { conversation?.sealed == true }
     private var chatModel: Binding<ModelRef?> {
-        Binding(get: { conversation?.model ?? providers.resolvedDefault() },
+        Binding(get: { Seal.model(of: conversation) },
                 set: { ref in store.update(conversationId, touch: false) { $0.model = ref; $0.auto = false } })
     }
     /// Nil in chats that belong to something: those keep the model they have.
@@ -50,7 +51,7 @@ struct HubChatView: View {
         guard widget == nil, profile == nil, conversation?.companionId == nil else { return nil }
         return Binding(get: { conversation?.auto ?? false }, set: { on in store.update(conversationId, touch: false) { $0.auto = on } })
     }
-    private var modelLabel: String { providers.label(conversation?.model ?? providers.resolvedDefault()) }
+    private var modelLabel: String { providers.label(Seal.model(of: conversation)) }
 
     /// Words of the reply have started to arrive.
     private var isWriting: Bool {
@@ -86,6 +87,7 @@ struct HubChatView: View {
             }
         }
         .modifier(WidgetChatFrame(widget: widget, chat: conversationId))
+        .modifier(SealedPage(isSealed: isSealed, changed: fillAskBox))
         .environment(\.isProfileChat, conversation?.profileId != nil)
         .environment(\.askNext, { says in runner.submit(says, attachments: [], mode: .chat, in: conversationId) })
         .screenBackground()
@@ -97,6 +99,7 @@ struct HubChatView: View {
                     ModelName(selection: chatModel, color: light == .rest ? Theme.Glows.ready.a : light.glow(rest: Theme.Glows.ready).a,
                               actions: { chatActions }, auto: auto,
                               why: AutoPick.shared.why[conversationId] ?? conversation?.messages.last(where: { $0.role == .assistant })?.why) { showModelPicker = true }
+                    .environment(\.isSealed, isSealed)
                     .padding(.trailing, ask.column)   // over the text, not over the sources beside it
                 }
                 .sharedBackgroundVisibility(.hidden)   // the pill has its own glass
@@ -117,15 +120,15 @@ struct HubChatView: View {
             }
         }
         .sheet(isPresented: $showModelPicker) {
-            ModelsSheet(selection: chatModel)
+            ModelsSheet(selection: chatModel).environment(\.isSealed, isSealed)
         }
-        .sheet(isPresented: $showRegenPicker) { ModelsSheet(selection: $regenModel) }
+        .sheet(isPresented: $showRegenPicker) { ModelsSheet(selection: $regenModel).environment(\.isSealed, isSealed) }
         .onChange(of: regenModel) { _, ref in
             guard let ref else { return }
             regenModel = nil
             runner.regenerate(conversationId, with: ref)
         }
-        .sheet(item: $preview) { ArtifactPreviewView(artifact: $0) }
+        .sheet(item: $preview) { ArtifactPreviewView(artifact: $0, chat: conversationId) }
         .onChange(of: shelf.site(of: conversationId)?.at) { _, at in
             // made just now: it opens by itself where it doesn't cover the chat
             if room, isActive, at != nil, UIDemo.scene != "site-chat", let s = shelf.site(of: conversationId) { ask.site = s.id }
@@ -145,11 +148,18 @@ struct HubChatView: View {
         .onDisappear { store.closed(conversationId) }
     }
 
+    private var modes: [AskMode] {
+        guard widget == nil, profile == nil else { return [.chat] }
+        guard let c = conversation, c.sealed else { return [.chat, .research, .image] }
+        return Seal.mayDraw(c) ? [.chat, .image] : [.chat]
+    }
+
     /// What the ask box does on this page.
     private func fillAskBox() {
         ask.configure { a in
             if a.version == 0 { a.mode = .chat }
-            a.modes = widget == nil && profile == nil ? [.chat, .research, .image] : [.chat]
+            a.modes = modes
+            if !a.modes.contains(a.mode) { a.mode = .chat }
             a.placeholder = widget != nil || profile != nil ? "Change anything" : (conversation?.messages.isEmpty ?? true) ? nil : "Ask a follow-up"
             a.attachments += router.takeAttachments(for: conversationId)
             a.chat = conversationId
@@ -252,6 +262,7 @@ struct HubChatView: View {
 
     private func openFile(_ file: FileRef, _ place: FileReading.Place?) {
         stage.takeCursorOut()
+        FileDesk.on(file).chat = conversationId
         if let place { FileDesk.on(file).show(place) }
         router.openBeside(.file(file), room: room, closes: place == nil)
     }
@@ -368,6 +379,13 @@ struct HubChatView: View {
          }))]
     }
 
+    /// Nothing leaves a sealed chat but to the user's own PC. This switch is the only thing that opens it again.
+    private var sealing: [ComposerAction] {
+        guard let c = conversation, Seal.fits(c) else { return [] }
+        let on = Binding(get: { conversation?.sealed ?? false }, set: { v in if v { Seal.close(conversationId) } else { Seal.open(byHand: conversationId) } })
+        return [ComposerAction(title: "Sealed", symbol: "lock", kind: .toggle(on))]
+    }
+
     /// What can be done with the chat, under the model's name.
     private var chatActions: [ComposerAction] {
         var out: [ComposerAction] = [
@@ -378,6 +396,7 @@ struct HubChatView: View {
             ComposerAction(title: "Compare", symbol: "rectangle.split.2x1", kind: .button({ stage.takeCursorOut(); router.push(.compare(conversationId)) }),
                            disabled: runner.isRunning || conversation?.messages.isEmpty != false && ask.isEmpty),
         ]
+        out.insert(contentsOf: sealing, at: 1)
         if ExpertShelf.shared.chats[conversationId] != nil {
             out.append(ComposerAction(title: "Chat picture", symbol: "circle.circle", kind: .button({ stage.takeCursorOut(); router.push(.chatPicture(conversationId)) })))
         }
@@ -388,6 +407,20 @@ struct HubChatView: View {
         }
         return out
     }
+}
+
+/// What's in a sealed chat's page knows that it is, and the ask box offers only what may be done there.
+private struct SealedPage: ViewModifier {
+    let isSealed: Bool
+    let changed: () -> Void
+    func body(content: Content) -> some View {
+        content.environment(\.isSealed, isSealed).onChange(of: isSealed) { changed() }
+    }
+}
+
+extension EnvironmentValues {
+    /// The page belongs to a chat nothing may leave: no cloud models to pick, no icons fetched for its sources.
+    @Entry var isSealed = false
 }
 
 enum ChatExport {

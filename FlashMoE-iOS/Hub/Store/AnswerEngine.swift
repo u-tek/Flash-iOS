@@ -135,7 +135,9 @@ final class AnswerSession {
             var c = Conversation(title: TitleMaker.plainTitle(first.question), model: model ?? HubServices.shared.providers.resolvedDefault(),
                                  toolsEnabled: true, projectId: nil)
             c.messages = now
-            chat = store.add(c)
+            let wasSealed = store.conversation(chat)?.sealed == true, new = store.add(c)
+            chat = new
+            if wasSealed { Seal.close(new) }
         }
         kept = now.count
     }
@@ -213,7 +215,7 @@ final class AnswerSession {
         return Fix(word: "Answer without searching") { self.again(searches: false, with: isHere ? nil : phone) }
     }
 
-    private func modelAsked() -> ModelRef? { HubServices.shared.store.conversation(chat)?.model ?? HubServices.shared.providers.resolvedDefault() }
+    private func modelAsked() -> ModelRef? { Seal.model(of: HubServices.shared.store.conversation(chat)) }
 
     private func again(focus: AnswerFocus? = nil, searches: Bool = true, with model: ModelRef? = nil) {
         let hub = HubServices.shared
@@ -249,7 +251,7 @@ final class AnswerSession {
         if let chat { LeftOff.shared.began(chat, model: model, focus: focus.rawValue) }
         HubServices.shared.store.flush()
         let time = BackgroundRun.moreTime("search")
-        task = Task { [weak self] in
+        task = Seal.work(chat) { [weak self] in
             defer { time() }
             await WorkAhead.shared.sending(in: nil)
             for k in 0..<3 {
@@ -296,7 +298,7 @@ final class AnswerSession {
                 guard let self, !Task.isCancelled, self.readyAfter == self.turns.last?.id, NightRules.canWorkAhead(.now) else { return }
                 let turn = Turn(question: q, focus: focus)
                 self.ready.append(turn)
-                let t = Task { await self.run(turn.id, q, focus, history: history, model: model, providers: providers, engine: engine) }
+                let t = Seal.work(self.chat) { await self.run(turn.id, q, focus, history: history, model: model, providers: providers, engine: engine) }
                 self.aheadTask = t
                 await withTaskCancellationHandler { await t.value } onCancel: { t.cancel() }
                 self.aheadTask = nil
@@ -608,7 +610,7 @@ final class AnswerSession {
         r.timeoutInterval = 6
         r.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
                    forHTTPHeaderField: "User-Agent")
-        guard let (d, resp) = try? await URLSession.shared.data(for: r),
+        guard let (d, resp) = try? await URLSession.shared.data(for: r.leaving(.page)),
               let http = resp as? HTTPURLResponse, http.statusCode == 200,
               (http.value(forHTTPHeaderField: "Content-Type") ?? "text/html").contains("html") else { return nil }
         return htmlText(String(decoding: d.prefix(1_500_000), as: UTF8.self))

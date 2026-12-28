@@ -50,9 +50,15 @@ final class TouchSay {
     // MARK: held
 
     func held(_ at: CGPoint, in w: UIWindow) {
+        if HubServices.shared.router.path.last?.isOutbox == true { return }   // no model reads that
         guard Self.isOn, thing == nil, FirstLaunch.shared.phase != .showing, !(HubServices.shared.router.path.last?.isJournal ?? false) || !JournalLock.shared.isShut else { return }
         Feel.send()
-        let picture = UIGraphicsImageRenderer(bounds: w.bounds).image { _ in w.drawHierarchy(in: w.bounds, afterScreenUpdates: false) }
+        let sealed = SealedMark.frames(in: w, of: w)
+        let picture = UIGraphicsImageRenderer(bounds: w.bounds).image { c in
+            w.drawHierarchy(in: w.bounds, afterScreenUpdates: false)
+            UIColor.systemGray.setFill()
+            for f in sealed { c.fill(f) }
+        }
         let page = HubServices.shared.router.path.last
         thing = Thing(at: at, screen: w.bounds.size, frame: CGRect(x: at.x - 34, y: at.y - 34, width: 68, height: 68), picture: picture, page: page, stays: isOverPrivate || page?.staysHere ?? false)
         ask.text = ""; changes = nil
@@ -114,7 +120,7 @@ final class TouchSay {
             guard let t = thing, !ask.isEmpty else { return }
             let said = ask.text, change = isChange, hub = HubServices.shared
             // the picture shows what's open beside the page too
-            let stays = t.stays || AskStage.shared.model(for: t.page).beside?.staysHere ?? false
+            let beside = AskStage.shared.model(for: t.page).beside, stays = t.stays || beside?.staysHere ?? false
             @MainActor func words(_ model: ModelRef?) -> (String, [Attachment]) {
                 let isKept = stays && !(model.map { JournalMind.isPrivate($0) } ?? false)
                 let shown = isKept || !hub.providers.takesImages(model) ? nil
@@ -140,6 +146,7 @@ final class TouchSay {
                 if stays, model == nil { AskStage.shared.say("That needs a model on this phone"); return }
                 let (text, pictures) = words(model)
                 let chat = hub.store.create(model: model, toolsEnabled: !stays)
+                if t.page?.isSealed == true || beside?.isSealed == true { Seal.close(chat) }
                 hub.router.push(.chat(chat))
                 hub.runner.submit(text, attachments: pictures, mode: .chat, in: chat)
             }
@@ -196,20 +203,46 @@ final class TouchSay {
 
 extension AppPage {
     /// What's on it is only for a model on the phone or the PC: the journal, companions,
-    /// whatever a model there answered, and two voices talking such a thing through.
+    /// whatever a model there answered, two voices talking such a thing through, and a sealed chat.
     @MainActor var staysHere: Bool {
-        if isJournal || companion != nil { return true }
-        let hub = HubServices.shared, chat: UUID?
+        if isJournal || isOutbox || companion != nil || isSealed { return true }
+        let hub = HubServices.shared
         switch self {
         case .companions, .chatPicture: return true
         case .setting(.you): return true   // what's remembered, and the chats it's from
-        case .chat(let id), .compare(let id): chat = id
-        case .answer(let id): chat = hub.router.answers[id]?.chat
+        case .chat, .compare, .answer: break
         case .recording(let id): return RecordingStore.shared.recording(id)?.talk?.isPrivate ?? false
         default: return false
         }
-        guard let c = hub.store.conversation(chat) else { return false }
+        guard let c = hub.store.conversation(chatOn) else { return false }
         return c.companionId != nil || (c.model ?? hub.providers.resolvedDefault()).map { JournalMind.isPrivate($0) } ?? false
+    }
+
+    /// The chat that's on it, or that what's on it was opened from or made in.
+    @MainActor var chatOn: UUID? {
+        switch self {
+        case .chat(let id), .compare(let id): return id
+        case .answer(let id): return HubServices.shared.router.answers[id]?.chat
+        case .file(let f): return FileDesk.on(f).chat
+        case .site(let id): return SiteShelf.shared.site(id)?.chat
+        case .edit(let id): return PictureSessions.shared.session(id).flatMap { Seal.chat(with: $0.versions.map(\.id)) }
+        default: return nil
+        }
+    }
+    @MainActor var isSealed: Bool { HubServices.shared.store.conversation(chatOn)?.sealed == true }
+}
+
+/// Behind a row that shows a sealed chat's words, on a page with other things: what two fingers
+/// hold on to is seen without it.
+struct SealedMark: UIViewRepresentable {
+    final class Mark: UIView {}
+    func makeUIView(context: Context) -> Mark { Mark() }
+    func updateUIView(_ v: Mark, context: Context) { v.isUserInteractionEnabled = false }
+
+    @MainActor static func frames(in v: UIView, of w: UIWindow) -> [CGRect] {
+        if v.isHidden { return [] }
+        if v is Mark { return [v.convert(v.bounds, to: w)] }
+        return v.subviews.flatMap { frames(in: $0, of: w) }
     }
 }
 
