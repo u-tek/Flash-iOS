@@ -1,25 +1,15 @@
 Try first
-• Settings, Voice: ZONOS3-Mini is a new voice for talking (1.12 GB). It pauses, hesitates and changes its tone with what's said. Phonon stays until you switch
-• Ask for a drawing, a graph or a diagram: it appears right in the reply. Tap it to see it large, hold it to copy, save or share
-• Search in Chats finds everything by meaning: chats, files, recordings, pictures and the journal
-• Under a reply, a file or a recording: "Quiz me on this". The ones you miss come back
-• In a reply's menu: "What made it say that" and "Second opinion"
+• Open the phone in a chat that made a page: the page comes up on the right half. Shut it, and the chat is alone again. Files, sources and side questions do the same
+• Stand the phone half open like a laptop: voice mode, a song, the PC's screen and the picture editor have their controls on the lower half
+• Half open like a book: last year beside today in the journal, two models' answers side by side, a song beside its lines
+• Fully open, plus, Back screen: large words, a picture or a code for somebody opposite. A quiz can be asked there too
 
 New
-• Mood sliders for GGUF models, in the chat's menu: Blunt to Kind, Calm to Lively, Serious to Playful. The first time, a model needs some minutes
-• Models, Your exam: your own questions, two models, judged without knowing whose answer is whose
-• Settings, About you: loose ends, the things you said you'd do. One reminder a day if you switch it on
-• Pages in a profile can show your calendar, reminders, mood and songs. Each one asks first
-• Long chats with cloud models cost less, and the newest Claude models work
-
-With PC app 1.9 (download it again on the PC)
-• Say "I wish the app could ...": Claude Code on your PC makes the change, you look at it, and your yes builds it
-• Claude Code can ask your phone for a photo, a calendar entry, a contact or an answer
-• See and steer your PC's screen
-• Create makes short videos on your PC
+• Closing the phone over a song muffles it like a lid. In the picture editor it goes back through the versions
+• After dark: a switch in Settings, Answers, off at first. With it on, Mood has a slider from Reserved to Flirty, in words only
 
 Still to hear about
-• Songs, installing for Python, keeping clear of the fold, tapping a word, the Action button
-• ChatGPT sign-in, and a profile after closing and reopening the app
+• The new voice, drawings in replies, search by meaning, quizzes, mood sliders
+• Songs, installing for Python, ChatGPT sign-in, profiles after reopening the app
 
 Not tried on a phone yet.

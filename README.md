@@ -24,7 +24,7 @@ from. Everything was written and shipped from Linux, **without a Mac or Xcode**.
 | Newest build on TestFlight | **1079** (commit `215cb8c`), out since 28 December, from [u-tek/Flash-iOS](https://github.com/u-tek/Flash-iOS) |
 | Newest code | **`main` here**; finished features are gathered on a branch until they compile, then go to `main` |
 | Does `main` compile? | Yes: `793716f`, the code of build 1079, with Xcode 27 |
-| Logic tests | 1,083 pass on Linux, 2 are skipped |
+| Logic tests | 1,123 pass on Linux, 2 are skipped |
 | PC app | 1.9, on Flash-iOS's [pc-app release](https://github.com/u-tek/Flash-iOS/releases/tag/pc-app) |
 
 **In build 1076 to 1079, and nobody has reported back on it:**
@@ -65,6 +65,14 @@ from. Everything was written and shipped from Linux, **without a Mac or Xcode**.
   `ChangesPage.swift`, `VideosPage.swift`). Needs PC app 1.9; never tried with a real Claude Code or ComfyUI
 - **A voice that talks rather than reads:** ZONOS3-Mini, to pick in Settings → Voice and for companions (`Hub/Tools/LivelyVoice.swift`, `VoiceEngine`). It's set for every
   sentence from what both sides say (`HubKit/SpeakingManner.swift`), and replies are written for it (`Prompts.livelyVoice`). Phonon stays the app's own choice
+
+**Merged since, for the build after 1079:**
+
+- **The Duo opened and half open:** in a chat the page, file, sources or side question it goes with comes up on the other half; like a book, the journal has earlier years beside today, two models' answers have
+  a page each and a song its lines; standing like a laptop, voice mode, songs, the PC's screen and pictures have their controls on the lower half (`Hub/Views/SourceColumn.swift`, `HubKit/Beside.swift`)
+- **The Duo's back screen and its hinge:** large words, a picture, a code or a quiz for somebody opposite (needs iOS 27.1, a fully open phone and a running camera). Closing the phone muffles a song, and goes
+  through a picture's versions (`Hub/Duo/BackDesk.swift`, `BackPages.swift`)
+- **After dark** (`Hub/Mood/DarkDesk.swift`, `HubKit/AfterDark.swift`): a slider from Reserved to Flirty in normal chats, words only, for models on the phone and the owner's PC. Off at first
 
 What every earlier build brought is in [docs/BUILD_NOTES.md](docs/BUILD_NOTES.md).
 
@@ -286,6 +294,9 @@ New files under the app's folders are picked up by themselves; a new top-level f
   `t_layer_inp` and `build_cvec` in llama.cpp's `src/models` first. Change the sentences or the arithmetic: raise `MoodFile.version`.
 - **Which experts wrote a reply:** `ChatRequest.draws` names the chat it counts for. The counts are in Application Support/Hub/experts. ForgeCore differs from ANEMLL's only in the lines marked "expert use" and in `q4_expert_use.h`: put them back after an update of Forge.
 - **Partly folded, nothing you touch lies on the fold.** New pages use `TwoSides`, `clearOfFold`, `readableOffFold` and `FoldGrid`. Apple's interfaces for it came with Xcode 27.1, so **a compile check on `macos-26` only sees the half without a fold**; the other half needs the `xcode-27` runner.
+  `\.fold` is where the phone is folded now, `\.crease` where it would be, flat as well: only a border between two things stands on the crease. What stands beside a chat follows from the chat
+  (`BesideKind`, `BesideChat`); one thing at a time (`AskModel.alone`), and what came up by opening the phone goes when it's shut (`cameByOpening`).
+- **The line being sung** is worked out from the length of the lines (`SongWords`): the music model gives no times.
   Create opens on the side it was last on (`WidgetShelf.side`): code that means the pictures sets the side before it opens `.create`.
 - **Pictures:** MOSS-Image draws in 4 steps with its quick LoRA (28 without). Its edit LoRA is what keeps a companion's face alike.
 
@@ -330,6 +341,8 @@ in HubKit under a similar name.
 | Pictures: Create, editor, LoRAs, ComfyUI | `Hub/Diffusion`, `PictureEditor.swift`, `ComfyKit`, `ComfyEngine` |
 | Songs (the third side of Create) | `Hub/Music`: `SongsPage`, `SongPieces` (wave, card, download), `SongMaker`, `SongPlayer`, `SongModel`, `MakeSongTool`; `HubKit/Songs.swift`, `SongSound.swift`; `ComfyEngine/…/Music` |
 | The Duo's fold: what keeps clear of it, pages with two sides | `Hub/Duo/FoldEye.swift` (the only file that asks iOS), `FoldLayout.swift` (the pieces), `HubKit/Fold.swift` (the numbers) |
+| Half open: beside a chat, like a book, like a laptop | `SourceColumn.swift`, `HubKit/Beside.swift`; `Hub/Journal/JournalYearsSide.swift`; `CompareView.swift` (`book`); `VoiceModeView.swift` and `PictureEditor.swift` (`standing`); `Hub/Music/SongStand.swift`, `HubKit/SongWords.swift`; `Hub/PC/PCDeck.swift`, `HubKit/PCPointer.swift` |
+| The Duo's back screen, and the hinge as a control | `Hub/Duo/BackDesk.swift` (on, off, the camera), `BackPages.swift` (its pages), `HubKit/BackScreen.swift`, `HingeControl.swift` (the rules); `FoldEye.swift` asks iOS |
 | Companions | `Hub/Companions`, `HubKit/Companion*.swift`, `PhotoWords.swift`, `Intimacy.swift` |
 | Journal with charts and Face ID, a month on one page, asking an earlier you | `Hub/Journal`, `HubKit/Journal.swift`, `JournalMonth.swift`, `JournalEarlier.swift` |
 | Sleep and steps from Health in the journal | `Hub/Journal/HealthDays.swift`, `HubKit/JournalHealth.swift` |
@@ -430,6 +443,7 @@ Don't loosen these without the owner asking for exactly that, and some not even 
   the outbox's own page reads it: no model, no tool, not Diagnostics. Keys are struck out before anything is written.
 - **Sealed chats:** where one may go is decided by `Sealing.may` and nowhere else. Work done for a chat runs in `Seal.work(chat)`; a row or picture that shows a sealed chat's
   words gets a `SealedMark`; a new tool isn't given to sealed chats until it's on the list there. The app and its models can seal a chat, only the switch in its menu unseals it.
+  What an After dark chat may do is `Sealing.may(_:dark:_:)`, its tools are `darkTools`. Anything new that shows, keeps or hands on a chat's words asks `isDark`, and anything new that draws in a reply checks `isAfterDark`.
 - **"Memories used" never guesses:** a memory counts only for words nobody else in the chat had said, and nothing is claimed when the app can't read all the model read.
 - **Other people's voices aren't kept.** What tells speakers apart is thrown away with the answer; only names that were typed are offered again. A talk of two voices is
   never spoken by a voice that costs money.
@@ -442,6 +456,10 @@ Don't loosen these without the owner asking for exactly that, and some not even 
 - **Explicit talk** is words only: off by default, switched on per companion after a date of birth that makes the user 18, only with a private model,
   never in notifications, widgets or memories (`HubKit/Intimacy.swift`). It's in for the owner's own testing; **take it out before
   anyone else gets the app** or it goes to the App Store.
+- **After dark** is the same for normal chats: the same age check and bounds (`Intimacy.bounds`), a switch only a finger turns (`AppGuard`), and a chat that was used off Reserved stays sealed
+  for good (`Conversation.isDark`), with no pictures, drawings, pages, sharing or memories. Take it out together with explicit talk.
+- **The back screen** is off until its button is tapped and shows only what was picked by hand. Its camera has no output, so nothing can be kept, looked at or sent, and it stops when it's switched
+  off, the page or the app is left, or the phone is shut.
 - **Sending asks first:** messages, mail, deleting, pushing, running things on a computer. After a web page or file was read in a
   reply, changes to the app ask too: the idea may have come from there.
 - **Companions', widgets' and profiles' chats have no mood** (`MoodDesk.allows`): a slider can't be used on a companion's fixed rules.
@@ -520,6 +538,7 @@ dictation; the journal's Duo layout; everything listed above as never tried, amo
 - **The regular Qwen4 35B is slow** because words wait for storage. Fast is the answer on the Duo; more experts in memory is the
   other way, and Game Mode's extra room would pay for it.
 - **Muse Glimmer 1.5** (the 3-bit `oQ3h` format) needs an engine that reads that format; nothing in the app does.
+- **The Duo's poses and back screen** were never tried on the phone. Missing: a report as two pages with page numbers, and marking words for a question on the side on the opened phone.
 - **My month** can't be shared as a picture or PDF.
 - **Health** waits for Apple: HealthKit has to be switched on for the app's id, then `com.apple.developer.healthkit` goes into both files in `Config`. Until then its switch isn't shown.
 - **The search** only updates while the app is open and left alone for 20 seconds; until it has caught up, files are found by name only. How near counts as "about the same" was tuned on made-up numbers.

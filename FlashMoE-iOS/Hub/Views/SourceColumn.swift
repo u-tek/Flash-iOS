@@ -251,9 +251,9 @@ struct SourceColumnHost: View {
 
 /// A site, a file or a drawing beside a page: a sheet with round corners, with an edge to drag
 /// unless it lies on the fold.
-private struct SheetBeside<Edge: View>: ViewModifier {
+private struct SheetBeside<Handle: View>: ViewModifier {
     let width: CGFloat, start: CGFloat, top: CGFloat
-    let edge: Edge?
+    let edge: Handle?
 
     func body(content: Content) -> some View {
         content
