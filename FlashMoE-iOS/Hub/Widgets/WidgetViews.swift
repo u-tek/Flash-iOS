@@ -12,14 +12,17 @@ import HubKit
 /// Create: pictures, videos, songs or widgets.
 struct CreateView: View {
     @State private var shelf = WidgetShelf.shared
+    @State private var ask = AskStage.shared.model(for: .create)
 
     var body: some View {
         VStack(spacing: 0) {
-            SideSwitch(names: CreateSide.allCases.map(\.name), selected: Binding(get: { CreateSide.allCases.firstIndex(of: shelf.side) ?? 0 }, set: { shelf.side = CreateSide.allCases[$0] }))
-                .frame(maxWidth: 420)
-                .padding(.horizontal, Theme.Space.page)
-                .padding(.top, Theme.Space.xs)
-                .padding(.bottom, Theme.Space.l)
+            if !ask.isAway {   // a song on the standing Duo has all of it
+                SideSwitch(names: CreateSide.allCases.map(\.name), selected: Binding(get: { CreateSide.allCases.firstIndex(of: shelf.side) ?? 0 }, set: { shelf.side = CreateSide.allCases[$0] }))
+                    .frame(maxWidth: 420)
+                    .padding(.horizontal, Theme.Space.page)
+                    .padding(.top, Theme.Space.xs)
+                    .padding(.bottom, Theme.Space.l)
+            }
             switch shelf.side {
             case .pictures: ImageStudioView()
             case .videos: VideosPage()
