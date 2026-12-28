@@ -50,6 +50,7 @@ struct FindTool: AgentTool {
     @MainActor private static func open(_ isPrivate: Bool, but here: UUID) -> FindThing.Now {
         var now = FindThing.Now()
         now.chats.removeAll { $0.id == here || $0.companionId != nil || (!isPrivate && AppPage.chat($0.id).staysHere) }
+        now.recordings.removeAll { !isPrivate && AppPage.recording($0.id).staysHere }
         return now
     }
 

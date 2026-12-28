@@ -6,7 +6,7 @@ final class PromptsTests: XCTestCase {
         XCTAssertNil(Prompts.tools([String]()))
         let all = ["build_website", "web_search", "fetch_page", "offline_lookup", "run_python", "generate_image", "list_files", "read_file", "write_file", "edit_file", "find", "alarm_set", "timer_start",
                    "calendar_add", "calendar_events", "reminders_add", "message_draft", "email_draft", "weather", "places_search", "directions", "browser_open", "browser_click", "github_clone",
-                   "github_status", "github_push", "github_api", "ssh_run", "pc_agent_start", "remember", "widget_edit"]
+                   "github_status", "github_push", "github_api", "ssh_run", "pc_agent_start", "remember", "skill_save", "widget_edit"]
         let names = try! NSRegularExpression(pattern: #"\b[a-z]+(_[a-z]+)+\b"#)
         func told(_ s: String) -> Set<String> { Set(names.matches(in: s, range: NSRange(s.startIndex..., in: s)).map { String(s[Range($0.range, in: s)!]) }) }
         for short in [true, false] {
@@ -15,7 +15,7 @@ final class PromptsTests: XCTestCase {
             let s = Prompts.tools(all, short: short)!
             XCTAssertEqual(told(s).subtracting(all).subtracting(extra), [])
             for k in all.indices {   // and none that's switched off, for the ones that stand alone
-                guard ["build_website", "offline_lookup", "run_python", "generate_image", "github_clone", "ssh_run", "pc_agent_start", "remember"].contains(all[k]) else { continue }
+                guard ["build_website", "offline_lookup", "run_python", "generate_image", "github_clone", "ssh_run", "pc_agent_start", "remember", "skill_save"].contains(all[k]) else { continue }
                 let less = Prompts.tools(all.filter { $0 != all[k] }, short: short)!
                 XCTAssertFalse(less.contains(all[k] + ":") || less.contains(": " + all[k]), "\(all[k]) \(short)")
             }

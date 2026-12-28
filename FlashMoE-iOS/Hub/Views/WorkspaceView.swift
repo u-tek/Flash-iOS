@@ -91,7 +91,7 @@ struct FileThing: Identifiable {
         case .page: "doc.richtext"
         case .site: "globe"
         case .folder: "folder"
-        case .recording: "waveform"
+        case .recording(let r): r.talk == nil ? "waveform" : "person.2.wave.2"
         case .book: "book.closed"
         case .file(let u): Self.symbol(u)
         }
@@ -284,6 +284,9 @@ struct WorkspaceView: View {
                     .buttonStyle(.press)
                     .contextMenu {
                         if let url = t.file { ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") } }
+                        if inPages, let url = t.file, FileRef.reads(url) {
+                            Button("Talk it through", systemImage: "person.2.wave.2") { TalkMaker.shared.start(file: FileRef(url), room: room) }
+                        }
                         Button("Delete", systemImage: "trash", role: .destructive) { deleting = t }
                     }
                     .transition(.scale(scale: 0.86).combined(with: .opacity))

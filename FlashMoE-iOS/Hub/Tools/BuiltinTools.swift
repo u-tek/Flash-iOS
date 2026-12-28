@@ -117,5 +117,9 @@ enum BuiltinTools {
                           status: { _ in "Saving to memory…" })
         registry.register(ForgetTool(), title: "Memory: forget", detail: "Forget things you tell it to", symbol: "brain.head.profile",
                           status: { _ in "Forgetting…" })
+        registry.register(SkillSaveTool(), title: "Learn skills", detail: "Keep how you want something done", symbol: "graduationcap",
+                          status: { "Learning “\($0["name"]?.stringValue ?? "a skill")”…" })
+        registry.register(SkillReadTool(), title: "Use skills", detail: "Read a skill you taught before doing it", symbol: "graduationcap",
+                          status: { "Reading “\($0["name"]?.stringValue ?? "a skill")”…" })
     }
 }

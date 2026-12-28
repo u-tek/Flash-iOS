@@ -41,6 +41,7 @@ struct MessageView: View {
     var onSettled: (Int) -> Void = { _ in }
     @State private var openURL: URL?
     @State private var likeMe = false
+    @State private var showsMemories = false
     @Namespace private var space
     @Environment(\.briefReplies) private var brief
     @Environment(\.roomForSources) private var room
@@ -129,6 +130,7 @@ struct MessageView: View {
         })
         .linkSheet($openURL, from: space)
         .sheet(isPresented: $likeMe) { LikeMeSheet(text: message.text) }
+        .sheet(isPresented: $showsMemories) { MemoriesUsedSheet(ids: message.memories ?? []) }
         .contextMenu {
             Section(metaLine) {
                 Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }
@@ -138,9 +140,17 @@ struct MessageView: View {
                 if let onSide { Button("Ask on the side", systemImage: "text.bubble", action: onSide) }
                 if let onBranch { Button("Branch from here", systemImage: "arrow.triangle.branch", action: onBranch) }
                 if MyStyle.shared.trained != nil, (1...1500).contains(message.text.count) { Button("Say it my way", systemImage: "pencil.line") { likeMe = true } }
+                if usesMemories { Button("Memories used", systemImage: "brain.head.profile") { showsMemories = true } }
                 Button("Read aloud", systemImage: "speaker.wave.2") { Speech.shared.speak(message.text) }
+                if let report { Button("Talk it through", systemImage: "person.2.wave.2") { TalkMaker.shared.start(report: report, room: room) } }
             }
         }
+    }
+
+    /// It leans on something the app still remembers.
+    private var usesMemories: Bool {
+        guard let ids = message.memories else { return false }
+        return MemoryStore.shared.memories.all.contains { ids.contains($0.id) }
     }
 
     /// The research this is the report of, with every quote behind it.

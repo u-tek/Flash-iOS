@@ -125,7 +125,8 @@ enum FindLook {
             f = file(t, FileRef(a), a.kind == .pdf ? "doc.richtext" : "doc.text", true, chat, spot, line, sentence, isPDF: a.kind == .pdf)
         case .recording(let r):
             let at = spot.flatMap { second(q, r, from: $0, passage) }
-            f = FoundThing(id: t.id, group: .recordings, title: r.title, line: line, note: at.map { RecordingReading.clock($0) } ?? Inbox.when(r.date), symbol: "waveform",
+            f = FoundThing(id: t.id, group: .recordings, title: r.title, line: line, note: at.map { RecordingReading.clock($0) } ?? Inbox.when(r.date),
+                           symbol: r.talk == nil ? "waveform" : "person.2.wave.2",
                            opens: .recording(r.id, second: at))
         case .picture(let a, let words):
             f = FoundThing(id: t.id, group: .pictures, title: words.isEmpty ? (line ?? "Picture") : words, symbol: "photo", opens: .picture(a))

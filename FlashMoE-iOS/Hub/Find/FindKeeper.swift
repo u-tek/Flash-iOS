@@ -43,7 +43,7 @@ final class FindKeeper {
         guard -s.router.lastInteraction.timeIntervalSinceNow > 20, !s.runner.isRunning, !PhoneWork.isMaking else { return false }
         guard ModelActivity.shared.phase == nil, !Tonight.shared.isRunning, !WorkAhead.shared.isBusy, !VoiceStage.shared.isOn else { return false }
         let r = RecordingStore.shared
-        guard r.transcribing.isEmpty, r.writing.isEmpty, !PhotoIndexer.shared.running else { return false }
+        guard r.transcribing.isEmpty, r.writing.isEmpty, r.finding.isEmpty, TalkMaker.shared.making == nil, !PhotoIndexer.shared.running else { return false }
         return NightRules.canWorkAhead(.now)
     }
 

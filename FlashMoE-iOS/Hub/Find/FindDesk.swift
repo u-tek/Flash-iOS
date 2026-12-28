@@ -30,6 +30,7 @@ final class FindDesk {
         guard q != asked || q.isEmpty else { return }   // a space more
         asked = q
         work?.cancel()
+        HubServices.shared.router.lastInteraction = Date()   // the index is brought up to date later
         guard !q.isEmpty, !UIDemo.isOn else {
             words = UIDemo.isOn ? q : ""; found = [:]; isLooking = false; hasJournal = false; things = nil
             return
@@ -97,8 +98,18 @@ final class FindDesk {
     /// The journal has its lock switched on, open now or not.
     var isJournalLocked: Bool { hasJournal && JournalStore.shared.settings.locked }
 
-    /// Something of the journal is on the screen, wherever that is (TouchSay).
-    var showsJournal: Bool { found[.journal]?.isEmpty == false && !JournalLock.shared.isShut }
+    /// Something in the results is only for a model on the phone or the PC, whatever page they're beside (TouchSay).
+    var showsPrivate: Bool {
+        if found[.journal]?.isEmpty == false, !JournalLock.shared.isShut { return true }
+        return found.values.contains { $0.contains { f in
+            switch f.opens {
+            case .chat(let id, _, _): return AppPage.chat(id).staysHere
+            case .file(_, _, _, let chat): return chat.map { AppPage.chat($0).staysHere } ?? false
+            case .recording(let id, _): return AppPage.recording(id).staysHere
+            default: return false
+            }
+        } }
+    }
 
     /// The app is left: with the lock on, nothing of the journal stays behind.
     func leave() { if found[.journal]?.isEmpty == false, JournalStore.shared.settings.locked { found[.journal] = [] } }

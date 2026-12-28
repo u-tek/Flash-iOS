@@ -28,10 +28,14 @@ final class TouchSay {
         /// the words there, the nearest first
         var near: [String] = []
         let page: AppPage?
+        /// what's in the picture is only for a model on the phone or the PC
+        let stays: Bool
         var inText: Bool { switch page { case .chat, .answer, .file, .recording, .journalEntry, .companion, .compare: true; default: false } }
     }
 
     private(set) var thing: Thing?
+    /// A sheet with something private is over the page (MemoriesUsedSheet).
+    @ObservationIgnored var isOverPrivate = false
     /// it's the app that should change; nil: what's said decides
     var changes: Bool?
     let ask = AskModel()
@@ -49,8 +53,9 @@ final class TouchSay {
         guard Self.isOn, thing == nil, FirstLaunch.shared.phase != .showing, !(HubServices.shared.router.path.last?.isJournal ?? false) || !JournalLock.shared.isShut else { return }
         Feel.send()
         let picture = UIGraphicsImageRenderer(bounds: w.bounds).image { _ in w.drawHierarchy(in: w.bounds, afterScreenUpdates: false) }
-        thing = Thing(at: at, screen: w.bounds.size, frame: CGRect(x: at.x - 34, y: at.y - 34, width: 68, height: 68), picture: picture,
-                      page: FindDesk.shared.showsJournal ? AppPage.journal : HubServices.shared.router.path.last)
+        let page = HubServices.shared.router.path.last
+        thing = Thing(at: at, screen: w.bounds.size, frame: CGRect(x: at.x - 34, y: at.y - 34, width: 68, height: 68), picture: picture, page: page,
+                      stays: isOverPrivate || FindDesk.shared.showsPrivate || page?.staysHere ?? false)
         ask.text = ""; changes = nil
         AskStage.shared.takeCursorOut()
         show(over: w)
@@ -109,7 +114,8 @@ final class TouchSay {
             if Dictation.shared.isOn(ask) { await Dictation.shared.finish() }
             guard let t = thing, !ask.isEmpty else { return }
             let said = ask.text, change = isChange, hub = HubServices.shared
-            let stays = t.page?.staysHere ?? false
+            // the picture shows what's open beside the page too
+            let stays = t.stays || AskStage.shared.model(for: t.page).beside?.staysHere ?? false
             @MainActor func words(_ model: ModelRef?) -> (String, [Attachment]) {
                 let isKept = stays && !(model.map { JournalMind.isPrivate($0) } ?? false)
                 let shown = isKept || !hub.providers.takesImages(model) ? nil
@@ -174,7 +180,7 @@ final class TouchSay {
         case .file, .folder: return "a file"
         case .recording: return "a recording"
         case .companion: return "a companion’s chat"
-        case .journalEntry, .journalWrite, .journalAsk: return "the journal"
+        case .journalEntry, .journalWrite, .journalAsk, .journalMonth, .journalEarlier: return "the journal"
         case .profile, .profiles: return "Profiles"
         case .edit: return "the picture editor"
         case .site: return "a site"
@@ -189,15 +195,17 @@ final class TouchSay {
 }
 
 extension AppPage {
-    /// What's on it is only for a model on the phone or the PC: the journal, companions, and
-    /// whatever a model there answered.
+    /// What's on it is only for a model on the phone or the PC: the journal, companions,
+    /// whatever a model there answered, and two voices talking such a thing through.
     @MainActor var staysHere: Bool {
         if isJournal || companion != nil { return true }
         let hub = HubServices.shared, chat: UUID?
         switch self {
         case .companions: return true
+        case .setting(.you): return true   // what's remembered, and the chats it's from
         case .chat(let id), .compare(let id): chat = id
         case .answer(let id): chat = hub.router.answers[id]?.chat
+        case .recording(let id): return RecordingStore.shared.recording(id)?.talk?.isPrivate ?? false
         default: return false
         }
         guard let c = hub.store.conversation(chat) else { return false }
