@@ -13,6 +13,9 @@ import Foundation
 // MARK: - Sentences
 
 public enum Sentences {
+    /// Full stops and question marks of other scripts: Hindi, Arabic, Urdu, Amharic, Armenian, Burmese, Khmer, Tibetan.
+    private static let otherStops: Set<Character> = ["।", "॥", "؟", "۔", "።", "\u{589}", "။", "។", "།"]
+
     /// Splits text into sentences. Lines are kept apart; abbreviations, initials and
     /// decimals don't end a sentence. Very long ones are cut at a comma or a space.
     public static func split(_ text: String, maxLength: Int = 420) -> [String] {
@@ -22,11 +25,11 @@ public enum Sentences {
             var start = 0, i = 0
             while i < chars.count {
                 let c = chars[i]
-                if c == "." || c == "!" || c == "?" || c == "。" || c == "！" || c == "？" {
+                if c == "." || c == "!" || c == "?" || c == "。" || c == "！" || c == "？" || otherStops.contains(c) {
                     var end = i + 1
                     while end < chars.count, "\"'”’)]".contains(chars[end]) || chars[end] == "." { end += 1 }
                     end = afterCitations(chars, end)
-                    let cjk = c == "。" || c == "！" || c == "？"
+                    let cjk = c != "." && c != "!" && c != "?"
                     let atEnd = end >= chars.count
                     let spaced = !atEnd && chars[end].isWhitespace
                     if cjk || atEnd || (spaced && !(c == "." && isAbbreviation(chars, start, i)) && startsSentence(chars, end)) {
