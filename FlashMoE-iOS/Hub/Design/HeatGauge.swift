@@ -122,8 +122,8 @@ struct CoverThermometer: View {
 
     /// under a page's buttons when it has three, in the screen's own measure
     private static let top: CGFloat = 350
-    /// as wide as from the buttons' left side to the edge
-    private static let width: CGFloat = 74
+    /// as wide as the clock's column, less a hair
+    private static let width: CGFloat = 82
     private static let least: CGFloat = 120
     private static let most: CGFloat = 210
     /// what the tab adds over and under the scale: its padding, and the curves into the edge
@@ -137,7 +137,7 @@ struct CoverThermometer: View {
                 let shows = room >= Self.least && !watch.columnTaken
                 let tall = min(Self.most, max(Self.least, room))
                 BezelRail(attached: true, width: Self.width) {
-                    HeatScale(heat: watch.heat).frame(height: tall)
+                    HeatScale(heat: watch.heat).frame(height: tall).padding(.leading, Theme.Space.s)   // the words keep clear of the round corner
                 }
                 .fixedSize()
                 .accessibilityElement(children: .ignore)

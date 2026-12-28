@@ -49,7 +49,7 @@ enum Fixes {
         case .full:
             guard let n = m.trouble?.fits, let here = local(model) else { return nil }
             return Fix(word: "Use \(ContextWindow.label(n)) context") { ContextChoice.pick(n, for: here); go() }
-        case .limit, .lost, .other, nil:
+        case .limit, .circles, .lost, .other, nil:
             return again
         }
     }

@@ -37,6 +37,8 @@ struct TurnsScroll<Turn: Identifiable, Row: View>: View {
     @State private var pull: CGFloat = 0
     @State private var isHeld = false
     @State private var place = ReadingPlace()
+    /// counts up while the page moves, 0 once it has rested for a moment
+    @State private var moves = 0
 
     /// this far past the end
     private static var far: CGFloat { 96 }
@@ -67,7 +69,7 @@ struct TurnsScroll<Turn: Identifiable, Row: View>: View {
                 .padding(.horizontal, sizeClass == .regular ? Theme.Space.page + Theme.Space.xl : Theme.Space.page)
                 .readableWidth()
             }
-            .softTop()
+            .clearTop()
             .scrollDismissesKeyboard(.interactively)
             .onScrollTargetVisibilityChange(idType: Turn.ID.self, threshold: 0.01) { visible = Set($0) }
             .onChange(of: current) { _, id in if let id { onCurrent(id) } }
@@ -81,12 +83,18 @@ struct TurnsScroll<Turn: Identifiable, Row: View>: View {
             .onChange(of: sizeClass) { goBack(proxy, turn: current) }
             .overlay(alignment: .trailing) {
                 if turns.count > 2 {
-                    QuestionTicks(items: turns.map { ($0.id, question($0)) }, current: current, cover: cover) { proxy.scrollTo($0, anchor: .top) }
-                        // on the cover, in the clock's column under the buttons
-                        .padding(.top, cover ? 190 : Theme.Space.xxxl)
-                        .padding(.bottom, cover ? 120 : Theme.Space.xxxl)
-                        .padding(.trailing, cover ? 28 : Theme.Space.xs)
-                        .ignoresSafeArea(.container, edges: .trailing)
+                    // on the cover the clock, the buttons and the thermometer stand right beside
+                    // them: there they come while the page moves, like a scroll bar
+                    let shows = !cover || moves > 0
+                    QuestionTicks(items: turns.map { ($0.id, question($0)) }, current: current) { id in
+                        if cover { moved() }
+                        proxy.scrollTo(id, anchor: .top)
+                    }
+                    .padding(.vertical, Theme.Space.xxxl)
+                    .padding(.trailing, Theme.Space.xs)
+                    .opacity(shows ? 1 : 0)
+                    .allowsHitTesting(shows)
+                    .animation(Theme.Motion.quick, value: shows)
                 }
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewport = $0 }
@@ -109,6 +117,7 @@ struct TurnsScroll<Turn: Identifiable, Row: View>: View {
                 pull = isHeld ? new : min(pull, new)
             }
             .onScrollPhaseChange { old, new in
+                if cover { moved() }
                 if new == .interacting { isHeld = true; Feel.ready(); return }
                 guard old == .interacting else { return }
                 isHeld = false
@@ -133,6 +142,15 @@ struct TurnsScroll<Turn: Identifiable, Row: View>: View {
             }
         }
         .roomForAskBox()
+    }
+
+    private func moved() {
+        moves += 1
+        let mine = moves
+        Task {
+            try? await Task.sleep(for: .seconds(1.6))
+            if moves == mine { moves = 0 }
+        }
     }
 
     /// To what was at the top before the screen changed, and again once everything has its new height.

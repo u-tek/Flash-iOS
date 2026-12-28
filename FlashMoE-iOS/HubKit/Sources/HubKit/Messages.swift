@@ -195,6 +195,8 @@ public struct ChatRequest: Sendable {
     public var lively = false
     /// The last message is a reply that was cut off: write on from its last word (`GoesOnWriting`).
     public var goesOn = false
+    /// Stop a reply that says the same again and again (`Circles`): models on the phone.
+    public var stopsCircles = false
 
     public init(model: String, system: String? = nil, messages: [Message], tools: [ToolSpec] = [],
                 maxTokens: Int? = nil, temperature: Double? = nil, reasoning: ReasoningEffort? = nil, nativeWebSearch: Bool = false) {
