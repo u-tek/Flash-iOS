@@ -1305,6 +1305,8 @@ private struct BezelRailHost<R: View>: ViewModifier {
         .onGeometryChange(for: Bool.self) { $0.isDuoCover } action: { cover in
             slot.columnTop = cover ? 292 : nil
         }
+        .onChange(of: slot.columnTop != nil && slot.onScreen, initial: true) { _, taken in HeatWatch.shared.columnTaken = taken }
+        .onDisappear { HeatWatch.shared.columnTaken = false }
         .overlay {
             // below the top bar (it slides under it like the rows do), to the display edge
             // at the sides and bottom

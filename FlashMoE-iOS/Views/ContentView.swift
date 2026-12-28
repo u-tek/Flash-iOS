@@ -101,6 +101,7 @@ struct ContentView: View {
         .modifier(UnfoldedScale(on: wide))   // big screen, bigger type
         .overlay { IslandStatus(onOpen: { islandOpen = $0 }, enabled: !wide) }
         .overlay { CoverStatus(enabled: !wide) }
+        .overlay { CoverThermometer(enabled: !wide) }
         .onGeometryChange(for: CGSize.self) { CGSize(width: $0.safeAreaInsets.trailing, height: $0.safeAreaInsets.top) } action: { corner = $0 }
         .statusBarHidden(islandOpen)
         .tint(Theme.Palette.accent)

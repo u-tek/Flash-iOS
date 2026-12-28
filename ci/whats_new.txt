@@ -1,15 +1,9 @@
-Websites with Qwen4, and a shorter wait
+A thermometer on the Duo
 
-Fixed
-• Asking Qwen4 for a website or app ended with "Nothing to answer" and nothing was made. It happened whenever it said something before it started building
+New
+• A thermometer on the right edge of the Duo shows how warm the phone is: Cool, Warm, Hot or Too hot. Folded, it's in the column under the buttons. Unfolded, it runs down the rail beside the buttons
+• iOS only gives apps those four levels, so there are no degrees
 
-Qwen4 35B
-• It keeps what it has read of the instructions when the app is updated. Before, the first message after every update meant reading them again, about 25 seconds. The first message on this build still does, once
-• Fewer stops to wait for the GPU while it writes
-• It keeps up to 2 GB of experts in memory instead of 3. With 3, iOS ran short and took it back, and it was no faster
-• The log has a [speed] line after each reply: where the time for a word goes. That line is what to send me
+It's hidden while the keyboard is open, and on Diagnostics and Spending when folded: they have their own gauges there
 
-Also
-• The log no longer says the app died when iOS had only started it in the background
-
-Not tried on a phone yet: all of the above. How much faster Qwen4 writes isn't measured.
+Not tried on a phone yet: how it looks on either screen.

@@ -286,12 +286,13 @@ struct UnfoldedScale: ViewModifier {
 // MARK: - iPhone Duo rail
 
 /// The unfolded Duo's navigation: a black tab on the right edge of the screen, part of the
-/// bezel, with the model's status on top and the pages under it.
+/// bezel, with the model's status on top, the pages under it and a thermometer beside them.
 struct NavRail: View {
     @Environment(AppRouter.self) private var router
     @Environment(ConversationStore.self) private var store
     @Environment(ChatRunner.self) private var runner
     @State private var activity = ModelActivity.shared
+    @State private var watch = HeatWatch.shared
     let onNewChat: () -> Void
     /// there's room for the chat list on the left (else its button opens the panel)
     var hasSide = true
@@ -312,8 +313,10 @@ struct NavRail: View {
     }
 
     private var current: AppPage? { router.path.first }
-    private var side: CGFloat { clock == nil ? 48 : 46 }
+    private var side: CGFloat { clock == nil ? 48 : 44 }
 
+    /// the thermometer's tube and the gap to the buttons
+    private static let tubeRoom: CGFloat = 15
     private static let last: [NavItem] = [.create, .browser, .files, .tonight, .settings]
 
     private var items: [Item] {
@@ -367,6 +370,18 @@ struct NavRail: View {
                     .contentShape(Rectangle())
                     .highPriorityGesture(slide(items))
                     .overlay(alignment: .topLeading) { label(items) }
+                    .padding(.leading, Self.tubeRoom)
+                    .overlay(alignment: .leading) { HeatTube(heat: watch.heat) }   // as tall as the buttons
+
+                Text(watch.heat.word)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.75))
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                    .contentTransition(.opacity)
+                    .animation(Theme.Motion.quick, value: watch.heat)
+                    .frame(width: 60, height: 14)
+                    .accessibilityLabel("Phone temperature")
+                    .accessibilityValue(watch.heat.word)
             }
             Spacer(minLength: 0)
         }
@@ -418,7 +433,7 @@ struct NavRail: View {
                 .contentTransition(.opacity)
                 .fixedSize()
                 .frame(width: 0, alignment: .trailing)   // out to the left of the rail
-                .offset(x: -Theme.Space.xxl, y: f.midY - 20)
+                .offset(x: -Theme.Space.xxl - Self.tubeRoom / 2, y: f.midY - 20)
                 .transition(.scale(scale: 0.7, anchor: .trailing).combined(with: .opacity))
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
