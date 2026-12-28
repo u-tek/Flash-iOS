@@ -239,7 +239,7 @@ private struct ChatRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Button(action: tap) {
+            Button { tap(open) } label: {
                 label
                     .padding(.leading, leading).padding(.trailing, trailing)
                     .contentShape(Rectangle())
@@ -275,7 +275,6 @@ private struct ChatRow: View {
                     if strong, let c = entry.standing.dot {
                         Circle().fill(c).frame(width: 12, height: 12)
                             .overlay { Circle().stroke(Theme.Palette.background, lineWidth: 3) }
-                            .offset(x: 4, y: -4)
                     }
                 }
             VStack(alignment: .leading, spacing: Theme.Space.xxs) {
@@ -305,7 +304,7 @@ private struct ChatRow: View {
 
     /// Lies over the picture; the rest of the row opens the chat.
     private var toPicture: some View {
-        Button { if Date().timeIntervalSince(dragEnded) > 0.25 { showPicture() } } label: {
+        Button { tap(showPicture) } label: {
             Color.clear.frame(width: Theme.Size.tile, height: Theme.Size.tile).contentShape(Circle())
         }
         .buttonStyle(.press)
@@ -454,9 +453,10 @@ private struct ChatRow: View {
 
     // MARK: swiping
 
-    private func tap() {
+    /// While a row is swiped open, a tap only closes it.
+    private func tap(_ go: @MainActor () -> Void) {
         guard Date().timeIntervalSince(dragEnded) > 0.25 else { return }
-        if list.openRow != nil { list.openRow = nil } else { open() }
+        if list.openRow != nil { list.openRow = nil } else { go() }
     }
 
     private func act(_ a: InboxAct) {
