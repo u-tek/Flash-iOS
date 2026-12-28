@@ -74,6 +74,7 @@ public struct LanguageScript: Hashable, Sendable {
             out[code] = LanguageScript(code: code, ranges: ranges, hasSpaces: spaces, isRightToLeft: rtl, hasCharacters: characters)
         }
         add("Latn", latin)
+        add("Hani", han, spaces: false, characters: true)
         add("Hans", han, spaces: false, characters: true)
         add("Hant", han, spaces: false, characters: true)
         add("Jpan", han + [0x3041...0x3096, 0x309D...0x309F, 0x30A1...0x30FA, 0x30FC...0x30FF, 0x31F0...0x31FF, 0xFF66...0xFF9F], spaces: false, characters: true)
@@ -96,10 +97,25 @@ public struct LanguageScript: Hashable, Sendable {
         return out
     }()
 
-    public static func named(_ code: String) -> LanguageScript { all[code] ?? all["Latn"]! }
+    /// A script that isn't listed above is all letters no other one has, so a language in it works as well.
+    public static func named(_ code: String) -> LanguageScript { all[code] ?? LanguageScript(code: code, ranges: others) }
+    private static let others: [ClosedRange<UInt32>] = {
+        var out: [ClosedRange<UInt32>] = [], from: UInt32 = 0
+        for r in all.values.flatMap(\.ranges).sorted(by: { $0.lowerBound < $1.lowerBound }) { if r.lowerBound > from { out.append(from...(r.lowerBound - 1)) }; from = max(from, r.upperBound + 1) }
+        return out + [from...0x10FFFF]
+    }()
 
-    /// Whether this is one of its letters. Marks above and below count with their letter.
-    public func has(_ c: Character) -> Bool { c.unicodeScalars.first.map { s in ranges.contains { $0.contains(s.value) } } ?? false }
+    /// Whether this is one of its letters. Marks above and below count with their letter; its stops and digits aren't letters: ؟ । ١
+    public func has(_ c: Character) -> Bool {
+        guard let s = c.unicodeScalars.first, ranges.contains(where: { $0.contains(s.value) }) else { return false }
+        switch s.properties.generalCategory {
+        // the dot between two syllables of a Tibetan word belongs to it
+        case .otherPunctuation: return s.value == 0xF0B
+        case .dashPunctuation, .openPunctuation, .closePunctuation, .initialPunctuation, .finalPunctuation, .connectorPunctuation, .decimalNumber, .currencySymbol, .mathSymbol, .otherSymbol, .modifierSymbol,
+             .spaceSeparator, .lineSeparator, .paragraphSeparator, .control, .format, .unassigned: return false
+        default: return true
+        }
+    }
 
     /// Whether the two can be told apart by their letters alone.
     public func isApart(from other: LanguageScript) -> Bool { ranges != other.ranges && !ranges.contains { r in other.ranges.contains { $0.overlaps(r) } } }
@@ -271,6 +287,10 @@ public struct LanguagePack: Codable, Hashable, Sendable, Identifiable {
     public var always: [String]
     /// Words that carry grammar more than meaning: a sentence without one, or with one more, still says the same.
     public var small: [String]
+    /// What's written onto the front or the end of a word without being part of it: ال in Arabic, 에 and 를 in Korean. A word that isn't
+    /// in the dictionary is looked for without them.
+    public var starts: [String]
+    public var endings: [String]
     public var scenes: [LanguageScene]
     public var rules: [LanguageRule]
     /// Words that look real and aren't, for noticing guesses at the start.
@@ -291,7 +311,7 @@ public struct LanguagePack: Codable, Hashable, Sendable, Identifiable {
         if way.hasCharacters { has.insert(.characters) }
         aid = nil; tones = []; toneChanges = []
         voice = code; hears = code; translates = code
-        names = []; always = []; small = []; scenes = LanguageScene.usual; rules = []; madeUp = []; data = []
+        names = []; always = []; small = []; starts = []; endings = []; scenes = LanguageScene.usual; rules = []; madeUp = []; data = []
     }
 
     /// What a pack doesn't say is taken from the bare one, so `{"id": "ko"}` is a whole pack.
@@ -311,7 +331,7 @@ public struct LanguagePack: Codable, Hashable, Sendable, Identifiable {
         aid = try? c.decodeIfPresent(LanguageAid.self, forKey: .aid)
         tones = c.each(.tones); toneChanges = c.each(.toneChanges)
         voice = c.or(.voice, voice); hears = c.or(.hears, hears); translates = c.or(.translates, translates)
-        names = c.or(.names, []); always = c.or(.always, []); small = c.or(.small, []); rules = c.each(.rules); madeUp = c.or(.madeUp, []); data = c.each(.data)
+        names = c.or(.names, []); always = c.or(.always, []); small = c.or(.small, []); starts = c.or(.starts, []); endings = c.or(.endings, []); rules = c.each(.rules); madeUp = c.or(.madeUp, []); data = c.each(.data)
         // its own scenes first, then the usual ones it says nothing about
         let mine: [LanguageScene] = c.each(.scenes)
         scenes = mine + LanguageScene.usual.filter { u in !mine.contains { $0.id == u.id } }
@@ -357,8 +377,15 @@ public enum LanguagePacks {
 
     /// The pack of a language: "zh-Hans", "es", "Italian", "Deutsch". Nil: that isn't a language.
     public static func pack(_ language: String, among packs: [LanguagePack] = all) -> LanguagePack? {
-        guard let code = packs.contains(where: { $0.id == language }) ? language : LanguageNames.code(language) else { return nil }
+        guard let code = packs.contains(where: { $0.id == language }) ? language : LanguageNames.code(language) ?? rare(language) else { return nil }
         return packs.first { $0.id == code } ?? packs.first { LanguageNames.same($0.id, code) } ?? LanguagePack(code: code)
+    }
+
+    /// A language without a short code, by its long one or its English name: "haw", "Hawaiian".
+    private static func rare(_ s: String) -> String? {
+        let s = s.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), en = Locale(identifier: "en")
+        guard s.count >= 3 else { return nil }
+        return Locale.LanguageCode.isoLanguageCodes.lazy.map(\.identifier).first { c in c.count == 3 && en.localizedString(forLanguageCode: c).map { $0.lowercased() != c && (c == s || $0.lowercased() == s) } ?? false }
     }
 
     /// Nil: it can't be read. A part of it that can't is left out.

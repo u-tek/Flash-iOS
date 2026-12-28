@@ -79,7 +79,7 @@ public struct LanguageStudy: Sendable {
     /// A text cut into words. `with`: words that count as known whatever the learner knows (a scene's phrases, new ones).
     public func pieces(_ text: String, with: [String] = []) -> [LanguagePiece] {
         // where words have spaces, a phrase is its words: "por favor"
-        let more = pack.hasSpaces ? with.flatMap { $0.split { !$0.isLetter && $0 != "'" && $0 != "-" }.map(String.init) } : with
+        let more = pack.hasSpaces ? with + with.flatMap { $0.split { !$0.isLetter && $0 != "'" && $0 != "-" }.map(String.init) } : with
         return LanguageText.pieces(text, pack, words, names: pack.names + more, tokens: tokens)
     }
 

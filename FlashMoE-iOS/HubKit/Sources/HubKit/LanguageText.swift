@@ -40,23 +40,37 @@ public enum LanguageText {
     public static func pieces(_ text: String, _ pack: LanguagePack, _ words: any LanguageLexicon, names: [String] = [], tokens: ((String) -> [String])? = nil) -> [LanguagePiece] {
         let c = Array(text), way = pack.way
         var out: [LanguagePiece] = [], i = 0
-        func add(_ r: Range<Int>, word: Bool, name: Bool = false) {
+        let people = Set(names.map(fold)), longest = max(words.longest, people.map(\.count).max() ?? 0)
+        func add(_ r: Range<Int>, word: Bool, name: Bool = false, base: String? = nil) {
             guard !r.isEmpty else { return }
             let t = String(c[r])
             if !word, let last = out.last, !last.isWord { out[out.count - 1].text += t; out[out.count - 1].range = last.range.lowerBound..<r.upperBound; return }
-            out.append(LanguagePiece(text: t, range: r, isWord: word, base: word && !name ? words.entries(t).first?.text : nil, isName: name))
+            out.append(LanguagePiece(text: t, range: r, isWord: word, base: word && !name ? base ?? words.entries(t).first?.text : nil, isName: name))
         }
-        let people = Set(names.map(fold))
+        func isThere(_ t: String) -> Bool { people.contains(fold(t)) || words.has(t) }
+        /// Where the longest entry of several words that begins with this one ends: sinh viên, a pesar de.
+        func several(_ from: Int, _ end: Int) -> Int? {
+            var best: Int?, at = end
+            while at + 1 < c.count, c[at] == " " || c[at] == "\u{A0}", way.has(c[at + 1]) {
+                at += 1
+                while at < c.count, way.has(c[at]) || at + 1 < c.count && "'’-·".contains(c[at]) && way.has(c[at + 1]) { at += 1 }
+                guard at - from <= longest else { break }
+                if isThere(String(c[from..<at])) { best = at }
+            }
+            return best
+        }
         while i < c.count {
             let from = i
             if way.has(c[i]) {
                 if pack.hasSpaces {
                     while i < c.count, way.has(c[i]) || (i > from && i + 1 < c.count && "'’-·".contains(c[i]) && way.has(c[i + 1])) { i += 1 }
+                    if let end = several(from, i) { i = end; add(from..<i, word: true, name: people.contains(fold(String(c[from..<i])))); continue }
                     let t = fold(String(c[from..<i]))
                     // l'eau, dell'arte: what's before the apostrophe is a word of its own when the whole isn't one
                     if let cut = c[from..<i].lastIndex(where: { "'’".contains($0) }), !words.has(t), words.has(String(c[(cut + 1)..<i])) {
                         add(from..<(cut + 1), word: false); add((cut + 1)..<i, word: true)
-                    } else { add(from..<i, word: true, name: people.contains(t)) }
+                    } else if !isThere(t), let core = bared(t, pack, isThere) { add(from..<i, word: true, name: people.contains(core), base: words.entries(core).first?.text) }
+                    else { add(from..<i, word: true, name: people.contains(t)) }
                 } else {
                     while i < c.count, way.has(c[i]) { i += 1 }
                     for r in cut(Array(c[from..<i]), words, people, tokens) { add((from + r.lowerBound)..<(from + r.upperBound), word: true, name: people.contains(fold(String(c[(from + r.lowerBound)..<(from + r.upperBound)])))) }
@@ -70,28 +84,40 @@ public enum LanguageText {
         return out
     }
 
-    /// The way through a line without spaces that's likeliest when each word is as common as its place says.
+    /// A word without what's written onto it, as little of it taken off as will do: 학교 for 학교에. Nil: that's no word either.
+    private static func bared(_ t: String, _ pack: LanguagePack, _ isThere: (String) -> Bool) -> String? {
+        guard !pack.starts.isEmpty || !pack.endings.isEmpty else { return nil }
+        let starts = [0] + pack.starts.map(fold).filter { t.hasPrefix($0) }.map(\.count), endings = [0] + pack.endings.map(fold).filter { t.hasSuffix($0) }.map(\.count)
+        var all: [String] = []
+        for a in starts { for b in endings where a + b > 0 && a + b < t.count { all.append(String(t.dropFirst(a).dropLast(b))) } }
+        return all.sorted { ($1.count, $0) < ($0.count, $1) }.first(where: isThere)
+    }
+
+    /// The way through a line without spaces that's likeliest when each word is as common as its place says. What `tokens` makes of
+    /// it counts where the dictionary has nothing: a language may have no more than the few words somebody looked up.
     private static func cut(_ c: [Character], _ words: any LanguageLexicon, _ people: Set<String>, _ tokens: ((String) -> [String])?) -> [Range<Int>] {
         let longest = max(words.longest, people.map(\.count).max() ?? 0)
-        if longest == 0 {
-            var out: [Range<Int>] = [], at = 0
-            for t in tokens?(String(c)) ?? [] where !t.isEmpty && at + t.count <= c.count { out.append(at..<(at + t.count)); at += t.count }
-            return at == c.count ? out : c.indices.map { $0..<($0 + 1) }
-        }
+        var cuts: [Range<Int>] = [], at = 0
+        for t in tokens?(String(c)) ?? [] where !t.isEmpty && at + t.count <= c.count { cuts.append(at..<(at + t.count)); at += t.count }
+        if at != c.count { cuts = [] }
+        if longest == 0 { return cuts.isEmpty ? c.indices.map { $0..<($0 + 1) } : cuts }
+        let theirs = Dictionary(cuts.map { ($0.upperBound, $0.count) }, uniquingKeysWith: { a, _ in a })
         var best = [(cost: Double, from: Int)](repeating: (.infinity, 0), count: c.count + 1)
         best[0].cost = 0
         for end in 1...c.count {
-            for size in 1...min(longest, end) {
+            for size in 1...min(max(longest, theirs[end] ?? 1), end) {
                 let from = end - size, t = String(c[from..<end])
                 let cost: Double
                 if people.contains(t) { cost = 5 }
                 else if words.has(t) { cost = log(Double(words.rank(t) ?? 200_000)) + 2.3 }
+                else if size == theirs[end] { cost = 7 + 5 * Double(size) }
                 else if size == 1 { cost = 16 }
                 else { continue }
                 if best[from].cost + cost < best[end].cost { best[end] = (best[from].cost + cost, from) }
             }
         }
-        var out: [Range<Int>] = [], at = c.count
+        var out: [Range<Int>] = []
+        at = c.count
         while at > 0 { out.append(best[at].from..<at); at = best[at].from }
         return out.reversed()
     }
@@ -112,7 +138,7 @@ public enum LanguageText {
                     i += 1
                 }
                 // its own full stop belongs to it
-                if end < c.count, "。！？؟।".contains(c[end]) { end += 1 }
+                if end < c.count, "。！？؟।۔።".contains(c[end]) { end += 1 }
                 i = max(i, end)
                 out.append(from..<end)
             }
