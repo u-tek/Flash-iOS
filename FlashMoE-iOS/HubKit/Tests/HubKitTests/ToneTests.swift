@@ -128,6 +128,37 @@ final class ToneTests: XCTestCase {
         XCTAssertNil(ToneWord("hola", LanguagePacks.pack("es")!))
     }
 
+    func testOneKeepsItsToneWhereItCounts() {
+        func said(_ r: String, _ t: String) -> String? { ToneWord(r, of: t, zh)?.line(zh) }
+        XCTAssertEqual(said("dì yī cì", "第一次"), "dì yī cì")
+        XCTAssertEqual(said("yī yuè", "一月"), "yī yuè")
+        XCTAssertEqual(said("shí yī yuè", "十一月"), "shí yī yuè")
+        XCTAssertEqual(said("yī hào", "一号"), "yī hào")
+        XCTAssertEqual(said("yī nián jí", "一年级"), "yī nián jí")
+        XCTAssertEqual(said("yī nián", "一年"), "yì nián")
+        XCTAssertEqual(said("yī bǎi yī shí", "一百一十"), "yì bǎi yī shí")
+        XCTAssertEqual(said("tǒng yī zhàn xiàn", "统一战线"), "tǒng yī zhàn xiàn")
+        XCTAssertEqual(said("shǔ yī shǔ èr", "数一数二"), "shǔ yī shǔ èr")
+        XCTAssertEqual(ToneWord("dì yī cì", of: "第一次", zh)?.syllables[1].right, [1, 2])   // both are heard
+        XCTAssertEqual(said("yī tiān yī tiān", "一天一天"), "yì tiān yì tiān")
+    }
+
+    func testLightBetweenTheSameWordTwice() {
+        func said(_ r: String, _ t: String) -> String? { ToneWord(r, of: t, zh)?.line(zh) }
+        XCTAssertEqual(said("kàn yī kàn", "看一看"), "kàn yi kàn")
+        XCTAssertEqual(said("shì bù shì", "是不是"), "shì bu shì")
+        XCTAssertEqual(said("yī dòng bù dòng", "一动不动"), "yí dòng bú dòng")
+        XCTAssertEqual(Set(ToneWord("shì bù shì", of: "是不是", zh)!.syllables[1].right), [5, 2, 4])
+        XCTAssertEqual(Set(ToneWord("duì bu qǐ", of: "对不起", zh)!.syllables[1].right), [5, 4])
+        XCTAssertEqual(said("xiǎo jie", "小姐"), "xiáo jie"); XCTAssertEqual(said("jiě jie", "姐姐"), "jiě jie")
+    }
+
+    func testTheRAtTheEndIsNoSyllable() {
+        XCTAssertEqual(ToneWord("yi1 dian3 r5", of: "一点儿", zh)?.line(zh), "yì diǎnr")
+        XCTAssertEqual(ToneWord("yi1 dian3 r5", of: "一点儿", zh)?.syllables.last?.character, "点儿")
+        XCTAssertEqual(ToneWord("zhèr", of: "这儿", zh)?.tones, [4]); XCTAssertEqual(ToneWord("nü3 er2", of: "女儿", zh)?.tones, [3, 2])
+    }
+
     func testThirdTonesInARow() {
         let two = ToneWord("nǐ hǎo", of: "你好", zh)!.syllables
         XCTAssertEqual(two[0].right, [2]); XCTAssertEqual(two[1].right, [3]); XCTAssertFalse(two[1].isHalf)
@@ -138,7 +169,7 @@ final class ToneTests: XCTestCase {
         let half = ToneWord("lǎo shī", of: "老师", zh)!.syllables
         XCTAssertTrue(half[0].isHalf); XCTAssertEqual(half[0].right, [3])
         // counted, 一 keeps its own tone
-        XCTAssertEqual(Set(ToneWord("yī yuè", of: "一月", zh)!.syllables[0].right), [2, 1])
+        XCTAssertEqual(ToneWord("yī yuè", of: "一月", zh)!.syllables[0].right, [1, 2])
         XCTAssertEqual(ToneWord("bù shì", of: "不是", zh)!.syllables[0].isGapped, true)
         XCTAssertEqual(ToneWord("mā ma", of: "妈妈", zh)!.syllables[0].isGapped, false)
     }

@@ -44,16 +44,42 @@ public struct ToneWord: Hashable, Sendable {
             for ch in pack.toneChanges where ch.from == t && (ch.of.isEmpty || out[i].character.hasPrefix(ch.of)) {
                 if ch.before.isEmpty { out[i].also += ch.to; continue }   // said both ways
                 guard let after, ch.before.contains(after), let to = ch.to.first else { continue }
+                if ch.of == "一", isEven, Self.counts(c, i) { out[i].also.append(to); break }
                 out[i].said = to
                 // a word that's known for changing is also said as it's written, when counting; and in a row of
                 // three, only the last but one has to change
                 if !ch.of.isEmpty || out[i + 1].isChanged { out[i].also.append(t) }
                 break
             }
+            // 看一看, 好不好: light between the same word twice. 一动不动, 一天一天 and 数一数二 aren't that
+            if isEven, let silent, t != silent, i == 1, out.count > 2, "一不".contains(c[1]), c[0] == c[2], !"零〇一二三四五六七八九十百千万时時".contains(c[0]), out.count == 3 || c[3] != "二" {
+                out[1].also = out[1].right; out[1].said = silent
+            }
+            // 对不起: light, but nobody is wrong who says 不 with its tone
+            if isEven, t == silent, c[i] == "不" || c[i] == "一", let after {
+                let mine = pack.toneChanges.filter { $0.of == c[i] && !$0.before.isEmpty }
+                out[i].also += [mine.first { $0.before.contains(after) }?.to.first ?? mine.first?.from].compactMap { $0 }
+            }
+            // 小姐: the light one was a third tone too, and the one before it still changes
+            if isEven, let silent, after == silent, out[i].said == t, Self.lifts(c[i], c[i + 1]), let to = pack.toneChanges.first(where: { $0.of.isEmpty && $0.from == t && $0.before.contains(t) })?.to.first { out[i].said = to; out[i].also = [t] }
             // what's low and rises at the end, said alone, only stays low when something follows
             if out[i].said == t, i + 1 < out.count, let c = pack.tones.first(where: { $0.number == t })?.course, c.count > 2, let low = c.min(), c[0] > low, c[c.count - 1] > low { out[i].isHalf = true }
         }
         syllables = out
+    }
+
+    /// 一 keeps its own tone in a number, when it means the first, and at the end of a word that goes on: 十一月, 第一次, 一号, 统一战线.
+    private static func counts(_ c: [String], _ i: Int) -> Bool {
+        let before = i > 0 ? c[i - 1] : "", after = i + 1 < c.count ? c[i + 1] : ""
+        if before == "第" || before == "初" || i + 2 < c.count && ["数", "數"].contains(before) && c[i + 2] == "二" { return true }
+        if ["百", "千", "万", "亿", "萬", "億"].contains(after) { return false }
+        if !before.isEmpty, "零〇一二三四五六七八九十百千万亿萬億统統唯".contains(before) { return true }
+        return !after.isEmpty && "零〇一二三四五六七八九十月号號楼樓等".contains(after) || after == "年" && i + 2 < c.count && "级級".contains(c[i + 2])
+    }
+
+    /// Words whose light second half was a third tone, and still changes the one before it. 姐姐 and 奶奶 don't: theirs stays low.
+    private static func lifts(_ a: String, _ b: String) -> Bool {
+        a == b ? "想走等讲講洗写寫打躲找选選改管数數跑比考请請".contains(a) : ["小姐", "哪里", "哪裡", "晌午", "打手", "把手", "打点", "打點", "想起", "找补", "找補"].contains(a + b)
     }
 
     /// "ní hǎo": as it's said, for the ones that change.
@@ -85,7 +111,11 @@ public struct ToneWord: Hashable, Sendable {
             var pieces: [String] = []
             for ch in p { one.append(ch); if ch.isASCII && ch.isNumber { pieces.append(one); one = "" } }
             if !one.isEmpty { pieces.append(one) }
-            for q in pieces { out += split(q) }
+            for q in pieces {
+                // 点儿 is dian3 r5 in dictionaries: one syllable all the same
+                if q == "r" || q == "r5", let last = out.popLast() { out.append(last.last.map { $0.isASCII && $0.isNumber } == true ? last.dropLast() + "r" + String(last.last!) : last + "r"); continue }
+                out += split(q)
+            }
         }
         return out
     }
