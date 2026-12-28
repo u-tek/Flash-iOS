@@ -290,6 +290,7 @@ struct MadePage: View {
             if let p = shelf.current, let page = p.pages.first(where: { $0.id == id }), let bridge, bridge.profile == p.id {
                 ProfileWeb(profile: p.id, page: id, bridge: bridge)
                     .modifier(JournalCover(profile: p.id, page: id))
+                    .clearOfFold(least: CGSize(width: Fold.least.width, height: 240))
                     .ignoresSafeArea(.container, edges: .bottom)
                     .navigationTitle(page.title)
                     .toolbar {
@@ -421,13 +422,13 @@ enum ProfileDeeds {
                 do {
                     let out = try await ProfileScript.run(code, ["answer": .string(answer), "text": .string(text), "date": .string(ISO8601DateFormatter().string(from: Date()))], profile, who: PageUser.deed(title), staysHere: stays)
                     switch then {
-                    case .show: if !out.text.isEmpty { shelf.shown = .init(title: title, text: out.text) }
+                    case .show: if !out.text.isEmpty { shelf.shown = .init(title: title, text: out.text, staysHere: out.staysHere) }
                     case .copy: UIPasteboard.general.string = out.text; AskStage.shared.say("Copied")
                     case .chat:
                         if byItself, let chat {
                             // sent by itself, its answer would send the next one, for ever: it waits in the ask box
                             let box = AskStage.shared.model(for: .chat(chat))
-                            if out.staysHere, !AppPage.chat(chat).staysHere { shelf.shown = .init(title: title, text: out.text) } else if box.text.isEmpty { box.text = String(out.text.prefix(20_000)) }
+                            if out.staysHere, !AppPage.chat(chat).staysHere { shelf.shown = .init(title: title, text: out.text, staysHere: out.staysHere) } else if box.text.isEmpty { box.text = String(out.text.prefix(20_000)) }
                             return
                         }
                         // something private isn't put in a chat with a model in the cloud

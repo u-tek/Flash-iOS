@@ -41,7 +41,8 @@ final class ProfileShelf {
     /// When something else was last refused: a page that keeps trying doesn't keep asking.
     @ObservationIgnored private var refusedAt: [String: Date] = [:]
     /// What a button of its own came up with.
-    struct Shown: Identifiable { let id = UUID(); let title: String, text: String }
+    /// `staysHere`: something private may be in it.
+    struct Shown: Identifiable { let id = UUID(); let title: String, text: String, staysHere: Bool }
     var shown: Shown?
 
     private struct Saved: Codable {

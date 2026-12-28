@@ -73,7 +73,7 @@ public enum ProfileGuide {
         case .pages: return """
             pages: {id: {title, symbol, place: true (among the places), height: as a card on Home}}. A page is one HTML file, sent apart from the JSON. It already looks like the app: plain h1, p, button, input, ul, table are styled, \
             with the CSS variables --bg --card --text --quiet --accent --on-accent --line --fill --radius --gap --font, which follow the profile and dark mode. Use those, not colours of your own. A <section> is a card. As a card on Home the page has html.card and hub.isCard is true: show the short of it there. \
-            It's a phone screen, 390 wide, and has no internet at all: no libraries, web fonts, links, pictures by address or fetch. Draw with HTML, CSS, canvas and SVG; make sounds with AudioContext. \
+            It's 466 px wide on the folded phone, 455 on one half of it unfolded and up to 951 on both, less as a card: let it stretch, nothing at a fixed width. It has no internet at all: no libraries, web fonts, links, pictures by address or fetch. Draw with HTML, CSS, canvas and SVG; make sounds with AudioContext. \
             Keep what the user enters with hub.storage (await get(key), set(key, value)); pages and tools of the profile share it. \
             What it shows of the user's own, like their calendar or mood, comes from hub.data (part data). \
             Also: await hub.ask(prompt) for the AI (needs "ai" in allow), await hub.tool(name, args) for a tool of the app (needs its name in allow: weather (where the phone is), alarm_list, alarm_set {time, label}, timer_start {duration, label}, translate_text {text, to}), hub.say("open my journal"), hub.chat(text) puts text in the ask box, hub.toast(text). \

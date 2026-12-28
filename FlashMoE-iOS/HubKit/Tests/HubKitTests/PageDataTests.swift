@@ -136,7 +136,7 @@ final class PageDataTests: XCTestCase {
 
     func testWhatAPageMayHaveTheAppDo() {
         for s in [AppStep.open(.journal), .page("week"), .show("privacy"), .flip("look.compact", true), .pick("look.scheme", "dark"), .back] { XCTAssertTrue(s.isForPages, "\(s)") }
-        for s in [AppStep.find("the doctor"), .model("x"), .voice(true), .chat(.delete), .flip("privacy", true), .flip("memory", false), .own("x"), .undo, .watch(true)] { XCTAssertFalse(s.isForPages, "\(s)") }
+        for s in [AppStep.find("the doctor"), .model("x"), .voice(true), .chat(.delete), .flip("privacy", true), .flip("memory", false), .own("x"), .undo, .watch(true), .quiz] { XCTAssertFalse(s.isForPages, "\(s)") }
     }
 
     func testWhoAsksForWhat() {
