@@ -180,13 +180,14 @@ struct TeacherView: View {
                 .position(x: at.x, y: at.y)
                 .opacity(splash > 0 ? 0.5 * (1 - splash) : 0)
             TimelineView(.animation(minimumInterval: 1 / 60, paused: !desk.isThinking || still)) { t in
-                let w = desk.isThinking && !still ? t.date.timeIntervalSinceReferenceDate : 0
+                // she breathes while she thinks
+                let w: Double = desk.isThinking && !still ? t.date.timeIntervalSinceReferenceDate * 5 : 0
                 LearnInk(shape).fill(color)
                     .animation(still ? nil : .spring(response: 0.5, dampingFraction: 0.76), value: desk.aim)
                     .animation(still ? nil : .spring(response: 0.5, dampingFraction: 0.86), value: desk.isDown)
                     .animation(still ? nil : .spring(response: 0.4, dampingFraction: 0.9), value: seat)
-                    .offset(y: w == 0 ? 0 : 3 * sin(w * 5))
-                    .opacity(w == 0 ? 1 : 0.78 + 0.22 * cos(w * 5))
+                    .offset(y: CGFloat(3 * sin(w)))
+                    .opacity(0.78 + 0.22 * cos(w))
             }
         }
         .frame(width: size.width, height: size.height, alignment: .topLeading)

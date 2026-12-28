@@ -32,8 +32,12 @@ enum LearnMind {
         return (c.ref, c.what.isReady)
     }
     static var hasModel: Bool { model(for: .teacher) != nil }
-    /// It answers at once: one that's in memory, or not on this phone at all. Else her own plain words are there sooner.
-    static var isQuick: Bool { !isBusy && (model(for: .opening)?.isReady ?? false) }
+    /// It may word what she says by herself, and at once: one that's in memory or on the PC. Never one that could cost
+    /// something, which is only asked when the learner says something.
+    static var isQuick: Bool {
+        guard !isBusy, let m = model(for: .opening) else { return false }
+        return m.isReady && JournalMind.isPrivate(m.ref)
+    }
     /// The phone's model is in use by a chat, or it's making something.
     private static var isBusy: Bool { hub.runner.isRunning || PhoneWork.isMaking }
 
