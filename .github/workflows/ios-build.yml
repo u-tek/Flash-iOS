@@ -7,7 +7,7 @@ name: iOS build check
 
 on:
   push:
-    branches: ['**', '!claude/iphone-duo']
+    branches: ['**', '!claude/iphone-duo', '!main']
     paths: ['FlashMoE-iOS/**', 'metal_infer/**', 'tools/comfy/fetch_frontend.sh', '.github/workflows/ios-build.yml', '.github/actions/archive-app/**']
   pull_request:
   workflow_dispatch:

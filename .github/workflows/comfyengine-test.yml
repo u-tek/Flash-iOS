@@ -7,7 +7,7 @@ name: ComfyEngine test
 
 on:
   push:
-    branches: ['**', '!claude/iphone-duo']   # a release needs the Macs: test before it goes there
+    branches: ['**', '!claude/iphone-duo', '!main']   # a release needs the Macs: test before it goes there
     paths: ['FlashMoE-iOS/ComfyEngine/**', 'FlashMoE-iOS/ComfyKit/**', 'tools/comfy/**', '.github/workflows/comfyengine-test.yml']
   workflow_dispatch:
 
@@ -53,15 +53,28 @@ jobs:
       - name: Reference tensors (FLUX.2 klein)
         run: python tools/comfy/reference_flux2.py "$RUNNER_TEMP/ComfyUI" "$RUNNER_TEMP/tok" "$RUNNER_TEMP/flux2-ref"
       - name: Reference tensors (ACE Music, from mlx-audio's own code)
+        shell: bash
         run: |
-          python -m venv "$RUNNER_TEMP/music" && . "$RUNNER_TEMP/music/bin/activate"
-          pip install -q "mlx==0.33.0" "mlx-cpu==0.33.0" numpy pyyaml jinja2 "transformers==5.27.1"
-          pip install -q --no-deps "mlx-audio==0.6.13"
-          mkdir -p "$RUNNER_TEMP/tokmusic"
-          for f in tokenizer.json tokenizer_config.json; do
-            curl -sfL -o "$RUNNER_TEMP/tokmusic/$f" "https://huggingface.co/ACE-Music/ACE-Music-V1-Flash/resolve/main/dit/tokenizer/$f"
-          done
-          python tools/comfy/reference_music.py "$RUNNER_TEMP/tokmusic" "$RUNNER_TEMP/music-ref"
+          {
+            set -x
+            python -m venv "$RUNNER_TEMP/music"
+            . "$RUNNER_TEMP/music/bin/activate"
+            python -m pip install -q "pip==26.0"   # 25 stumbles over mlx-audio's extras
+            pip install -q "mlx==0.33.0" "mlx-cpu==0.33.0" numpy pyyaml jinja2 "transformers==5.27.1"
+            pip install -q --no-deps "mlx-audio==0.6.13"
+            mkdir -p "$RUNNER_TEMP/tokmusic"
+            for f in tokenizer.json tokenizer_config.json; do
+              curl -sfL -o "$RUNNER_TEMP/tokmusic/$f" "https://huggingface.co/ACE-Music/ACE-Music-V1-Flash/resolve/main/dit/tokenizer/$f"
+            done
+            python -X faulthandler tools/comfy/reference_music.py "$RUNNER_TEMP/tokmusic" "$RUNNER_TEMP/music-ref"
+          } 2>&1 | tee "$RUNNER_TEMP/music.log"
+      - name: What went wrong, on the run's page
+        if: failure()
+        run: |
+          [ -f "$RUNNER_TEMP/music.log" ] || exit 0
+          l=$(tail -25 "$RUNNER_TEMP/music.log" | cut -c1-300)
+          l="${l//'%'/%25}"; l="${l//$'\n'/%0A}"
+          echo "::error title=Music reference::$l"
       - uses: actions/upload-artifact@v4
         with:
           name: zimage-ref
