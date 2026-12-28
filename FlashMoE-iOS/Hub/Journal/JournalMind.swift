@@ -1,7 +1,8 @@
 /*
  * JournalMind.swift — the model that reads the journal: what an entry says about sleep, mood and
- * the rest, what to remember of it, what to ask, and answers about all of it. Only ever a model
- * on this phone or on the user's own computer. The log gets counts, never words.
+ * the rest, what to remember of it, what to ask, and answers about all of it; it finds what was
+ * written by an earlier day, and says what a month was about. Only ever a model on this phone or
+ * on the user's own computer. The log gets counts, never words.
  */
 
 import Foundation
@@ -227,6 +228,79 @@ final class JournalMind {
         s.name == JournalSeries.mood ? "\(JournalAsk.short((v * 10).rounded() / 10)) of 5" : s.shown(v)
     }
 
+    // MARK: an earlier you
+
+    /// A question to the journal as it was on a day, and the sentences in it that answer.
+    struct Earlier: Identifiable {
+        let id = UUID()
+        let question: String, day: Date
+        var lines: [JournalEarlier.Line] = []
+        var isDone = false
+    }
+    private(set) var earlier: [Earlier] = []
+    /// The day that's asked about; nil: a year ago, or as far back as the journal goes.
+    var earlierDay: Date?
+    @ObservationIgnored private var recalling: Task<Void, Never>?
+    var isRecalling: Bool { earlier.last.map { !$0.isDone } ?? false }
+
+    func recall(_ question: String, upTo day: Date) {
+        stopRecalling()
+        let new = Earlier(question: question, day: day)
+        earlier.append(new)
+        recalling = Task { [weak self] in await self?.recalled(new) }
+    }
+
+    func stopRecalling() {
+        recalling?.cancel()
+        earlier.removeAll { !$0.isDone }
+    }
+
+    /// The model only points at sentences; which ones are really there is for JournalEarlier to say.
+    private func recalled(_ new: Earlier) async {
+        let start = Date()
+        let found = await JournalEarlier.answer(new.question, upTo: new.day, in: store.entries,
+                                                date: { $0.formatted(.dateTime.weekday(.wide).day().month(.wide).year()) },
+                                                ask: { prompt, most in await self.ask(prompt, "You look things up in a journal. Reply with one line.", most, patient: true) })
+        guard !Task.isCancelled, let i = earlier.firstIndex(where: { $0.id == new.id }) else { return }
+        earlier[i].lines = found.lines
+        earlier[i].isDone = true
+        DiagnosticsCenter.shared.log("journal: \(found.lines.count) sentences from an earlier day in \(Int(Date().timeIntervalSince(start))) s, \(found.thrown) thrown out\(found.byWords ? ", by their words" : "")")
+    }
+
+    // MARK: a month
+
+    /// The month that's being put into words.
+    private(set) var telling: String?
+    /// The ones a model had nothing to say about that can be used.
+    @ObservationIgnored private var untold: Set<String> = []
+
+    /// A few words about a month, once for what's written in it. Without a model here there are none.
+    func tell(_ m: JournalMonth, made: [String]) async {
+        guard !UIDemo.isOn, m.isWorthTelling, store.words(about: m) == nil, !untold.contains(m.key + m.stamp) else { return }
+        if hub.providers.localModels.isEmpty { await hub.providers.refreshLocalModels() }
+        let s = PhoneState.now
+        guard model != nil, s.heat < .hot, !s.lowPower else { return }
+        // as work ahead, so a chat goes first
+        while WorkAhead.shared.isBusy || hub.runner.isRunning || PhoneWork.isMaking || Tonight.shared.isRunning {
+            try? await Task.sleep(for: .seconds(1))
+            if Task.isCancelled { return }
+        }
+        // the page was left and opened again while it was being written
+        guard !Task.isCancelled, store.words(about: m) == nil, !untold.contains(m.key + m.stamp) else { return }
+        telling = m.key
+        WorkAhead.shared.start { [weak self] in await self?.tells(m, made) }
+    }
+
+    private func tells(_ m: JournalMonth, _ made: [String]) async {
+        defer { telling = nil }
+        let start = Date()
+        let day: (Date) -> String = { JournalCounts.day($0).formatted(.dateTime.weekday(.wide).day().month(.wide)) }
+        guard let said = await ask(m.prompt(made: made, date: day), "You say in a few plain words what a month was about.", 160, patient: true), !Task.isCancelled else { return }
+        let words = m.read(said, made: made, date: day)
+        if let words { store.keep(words, about: m) } else { untold.insert(m.key + m.stamp) }
+        DiagnosticsCenter.shared.log("journal: a month of \(m.entries.count) entries in words in \(Int(Date().timeIntervalSince(start))) s\(words == nil ? ", not used" : "")")
+    }
+
     // MARK: companions
 
     /// What a companion may know from it, when that's switched on.
@@ -245,11 +319,14 @@ final class JournalMind {
         reading[id] = .done; questions[id] = question; kept[id] = k; asked = a
         abouts[id] = JournalStore.shared.entry(id).flatMap { JournalText.about(question, in: $0.text) }
     }
+
+    func demo(earlier e: [Earlier]) { earlier = e; earlierDay = e.last?.day }
 }
 
 extension JournalSeries {
     /// "7.1 h", "Good", "3".
     func shown(_ v: Double) -> String {
+        if name == JournalMonth.wordsName { return "\(Int(v.rounded()))" }
         if name == Self.mood { return JournalEntry.moods[min(4, max(0, Int(v.rounded()) - 1))] }
         return JournalAsk.short((v * 10).rounded() / 10) + (unit.isEmpty ? "" : " \(unit)")
     }
