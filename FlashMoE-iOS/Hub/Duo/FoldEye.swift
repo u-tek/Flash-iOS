@@ -26,18 +26,18 @@ extension EnvironmentValues {
 
 extension GeometryProxy {
     /// Where the phone is folded now, in the window's coordinates.
-    fileprivate var foldInWindow: Fold {
+    fileprivate func foldInWindow(isMirrored: Bool) -> Fold {
 #if compiler(>=6.4) && canImport(SwiftUI, _version: 8.0.85)
-        // flat, the region is still there but not active
-        if #available(iOS 27.1, *), let strip = reservedRegions(kind: .division).first(where: { $0.isActive }) {
+        // flat, the region is still there but not active. `.fixed`: where it is on the glass, like `.global`
+        if #available(iOS 27.1, *), let strip = reservedRegions(kind: .division, layoutDirectionBehavior: .fixed).first(where: { $0.isActive }) {
             let at = frame(in: .global)
-            return Fold(strip.frame.offsetBy(dx: at.minX, dy: at.minY), isActive: true)
+            return Fold(strip.frame.offsetBy(dx: at.minX, dy: at.minY), isActive: true, isMirrored: isMirrored)
         }
 #endif
         return .none
     }
 
-    /// The window's fold in this view's own coordinates.
+    /// The window's fold in this view's own coordinates, counted from its leading edge like a Layout's.
     func sees(_ fold: Fold, on stage: CGRect? = nil) -> Fold {
         fold.isOn ? fold.seen(from: frame(in: .global), on: stage) : .none
     }
@@ -48,6 +48,7 @@ extension GeometryProxy {
 
 /// Reads the fold for everything inside, once for a window (Themed has it).
 struct KnowsFold: ViewModifier {
+    @Environment(\.layoutDirection) private var direction
     @State private var fold = Fold.none
 
     func body(content: Content) -> some View {
@@ -55,7 +56,9 @@ struct KnowsFold: ViewModifier {
             .environment(\.fold, fold)
             .background {
                 Color.clear
-                    .onGeometryChange(for: Fold.self) { $0.foldInWindow } action: { fold = $0 }
+                    .onGeometryChange(for: Fold.self) { [isMirrored = direction == .rightToLeft] g in
+                        g.foldInWindow(isMirrored: isMirrored)
+                    } action: { fold = $0 }
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
@@ -88,7 +91,7 @@ struct FoldPane: ViewModifier {
         content
             .environment(\.foldPane, width)
             .onGeometryChange(for: CGFloat?.self) { [fold] g in
-                fold.way == .book ? fold.half(.first, of: g.frame(in: .global)) : nil
+                fold.way == .book ? g.sees(fold).half(.first, of: g.room) : nil
             } action: { width = $0 }
             .movesWithFold(width)
     }

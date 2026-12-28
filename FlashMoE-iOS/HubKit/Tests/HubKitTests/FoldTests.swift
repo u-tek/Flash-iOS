@@ -36,6 +36,23 @@ final class FoldTests: XCTestCase {
         XCTAssertEqual(book.seen(from: .zero), .none)   // not laid out yet
     }
 
+    func testFromRightToLeft() {
+        // the clock's column stays on the right, and the page begins there: 863 wide, 455.5 from the left is 367.5 from its right
+        let arabic = Fold(CGRect(x: 455.5, y: 0, width: 40, height: 669), isActive: true, isMirrored: true)
+        XCTAssertEqual(arabic.seen(from: page).frame, CGRect(x: 367.5, y: 0, width: 40, height: 669))
+        XCTAssertFalse(arabic.seen(from: page).isMirrored)
+        // the list is at the right then, and ends on the fold
+        XCTAssertEqual(arabic.seen(from: page).half(.first, of: page), 387.5)
+        // the page beside it stands at the left
+        XCTAssertEqual(arabic.seen(from: CGRect(x: 0, y: 0, width: 475.5, height: 635)).frame.minX, -20)
+        // sliding in from the left
+        XCTAssertEqual(arabic.seen(from: page.offsetBy(dx: -863, dy: 0), on: page), arabic.seen(from: page))
+        // lying, it's the same either way
+        let lying = Fold(CGRect(x: 0, y: 455.5, width: 669, height: 40), isActive: true, isMirrored: true)
+        XCTAssertEqual(lying.seen(from: tall), laptop.seen(from: tall))
+        XCTAssertFalse(Fold(nil, isActive: true, isMirrored: true).isMirrored)
+    }
+
     func testAPageOnItsWay() {
         // coming in from the right, and leaving a little to the left: as if it stood there already
         XCTAssertEqual(book.seen(from: page.offsetBy(dx: 863, dy: 0), on: page), book.seen(from: page))

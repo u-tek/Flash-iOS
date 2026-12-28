@@ -33,25 +33,28 @@ public struct Fold: Equatable, Sendable {
     public let way: Way
     /// The strip to keep free, the fold in the middle of it, in the coordinates of whoever asked.
     public let frame: CGRect
+    /// The window's own fold on a phone that reads from right to left: `frame` counts from the left,
+    /// but a view lays itself out from its right. `seen` turns it round, so nobody else has to know.
+    public let isMirrored: Bool
 
     /// Nothing smaller than this gets a page of its own on one side.
     public static let least = CGSize(width: 260, height: 200)
 
     public static let none = Fold(way: .none, frame: .zero)
 
-    private init(way: Way, frame: CGRect) { self.way = way; self.frame = frame }
+    private init(way: Way, frame: CGRect, isMirrored: Bool = false) { self.way = way; self.frame = frame; self.isMirrored = isMirrored }
 
     /// What the phone says: the strip, and whether it's folded there now (flat, the strip is still told).
-    public init(_ strip: CGRect?, isActive: Bool) {
+    public init(_ strip: CGRect?, isActive: Bool, isMirrored: Bool = false) {
         guard isActive, let s = strip, s.width > 0 || s.height > 0, s.width != s.height else { self = .none; return }
-        self.init(way: s.height > s.width ? .book : .laptop, frame: s)
+        self.init(way: s.height > s.width ? .book : .laptop, frame: s, isMirrored: isMirrored)
     }
 
     public var isOn: Bool { way != .none }
 
     /// The fold for a view that stands at `view` (in the coordinates this one is in), in that view's
-    /// own ones. Only its place across the fold counts, so neither scrolling along it nor the
-    /// keyboard changes anything.
+    /// own ones, from its leading edge. Only its place across the fold counts, so neither scrolling
+    /// along it nor the keyboard changes anything.
     ///
     /// `stage`: where the app's pages stand. A page on its way in or out hangs over the stage's side:
     /// it's taken to be where it stands when it's there, or it would be laid out anew on the way.
@@ -62,7 +65,8 @@ public struct Fold: Equatable, Sendable {
             var x = view.minX
             if let s = stage, view.width >= s.width * 0.8, view.width <= s.width + 1 { x = max(s.minX, min(x, s.maxX - view.width)) }
             guard view.width > 0, frame.maxX > x, frame.minX < x + view.width else { return .none }
-            return Fold(way: way, frame: CGRect(x: frame.minX - x, y: 0, width: frame.width, height: frame.height))
+            let at = isMirrored ? x + view.width - frame.maxX : frame.minX - x
+            return Fold(way: way, frame: CGRect(x: at, y: 0, width: frame.width, height: frame.height))
         case .laptop:
             guard view.height > 0, frame.maxY > view.minY, frame.minY < view.maxY else { return .none }
             return Fold(way: way, frame: CGRect(x: 0, y: frame.minY - view.minY, width: frame.width, height: frame.height))
@@ -74,7 +78,7 @@ public struct Fold: Equatable, Sendable {
     public func thinner(by margin: CGFloat) -> Fold {
         guard isOn, margin > 0 else { return self }
         let by = min(margin, (way == .book ? frame.width : frame.height) / 2)
-        return Fold(way: way, frame: way == .book ? frame.insetBy(dx: by, dy: 0) : frame.insetBy(dx: 0, dy: by))
+        return Fold(way: way, frame: way == .book ? frame.insetBy(dx: by, dy: 0) : frame.insetBy(dx: 0, dy: by), isMirrored: isMirrored)
     }
 
     // MARK: the halves
