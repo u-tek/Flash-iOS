@@ -255,6 +255,8 @@ struct CompareView: View {
     @Environment(ConversationStore.self) private var store
     @Environment(ProviderStore.self) private var providers
     @Environment(\.horizontalSizeClass) private var width
+    @Environment(\.fold) private var fold
+    @Environment(\.foldStage) private var pages
     @State private var session: CompareSession
     @State private var stage = AskStage.shared
     /// the answer that's being kept: the others leave
@@ -281,7 +283,7 @@ struct CompareView: View {
                             .id(q.id)
                             .transition(.opacity.combined(with: .offset(y: Theme.Space.turn)))
                     }
-                    cards(g.size.width)
+                    cards(g.size.width, g.sees(fold, on: pages))
                     if kept == nil, session.judging != .off {
                         VerdictCard(state: session.judging, columns: session.columns) { session.compareAnswers() }
                             .padding(.horizontal, Theme.Space.page).padding(.top, Theme.Space.l)
@@ -349,12 +351,15 @@ struct CompareView: View {
 
     // MARK: the answers
 
-    private func cards(_ page: CGFloat) -> some View {
+    private func cards(_ page: CGFloat, _ fold: Fold) -> some View {
         let n = max(1, session.columns.count + (needsOne ? 1 : 0)), gap = Theme.Space.m
         let edge = wide ? Theme.Space.page : Theme.Space.xl
+        // the Duo partly folded: two cards, one on each side
+        let halves = n == 2 && kept == nil && fold.way == .book ? fold.sides(of: CGRect(x: edge, y: 0, width: page - edge * 2, height: 1)) : nil
         let each = kept != nil ? page - edge * 2 : wide ? (page - edge * 2 - gap * CGFloat(n - 1)) / CGFloat(n) : min(312, (page * 0.86).rounded())
+        let first = halves?.first.width ?? max(200, each), other = halves?.second.width ?? max(200, each)
         return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(alignment: .top, spacing: gap) {
+            HStack(alignment: .top, spacing: halves == nil ? gap : fold.frame.width) {
                 ForEach(Array(session.columns.enumerated()), id: \.element.id) { i, c in
                     if kept == nil || kept == c.id {
                         CompareCard(column: c, asked: session.question?.asked.text, isKept: kept == c.id,
@@ -362,7 +367,7 @@ struct CompareView: View {
                                     onAgain: { session.again(c.id) },
                                     onPreview: { lang, code in preview = ArtifactContent(title: "Page", language: lang, code: code) },
                                     onKeep: { keep(c) })
-                            .frame(width: max(200, each))
+                            .frame(width: i == 0 ? first : other)
                             .modifier(Arrives(after: i, from: CGSize(width: 60, height: 0)))
                             .transition(.opacity.combined(with: .scale(scale: 0.94)).combined(with: .offset(x: 80)))
                     }
@@ -370,7 +375,7 @@ struct CompareView: View {
                 if needsOne, kept == nil {
                     VStack(alignment: .leading, spacing: 0) { list }
                         .padding(Theme.Space.s)
-                        .frame(width: max(200, each), alignment: .topLeading)
+                        .frame(width: other, alignment: .topLeading)
                         .card(Theme.Palette.surface, radius: Theme.Radius.group)
                         .transition(.opacity)
                 }
@@ -384,6 +389,7 @@ struct CompareView: View {
         .scrollClipDisabled()
         .slidesItself()
         .animation(Theme.Motion.page, value: session.columns.map(\.id))
+        .movesWithFold(halves)
     }
 
     /// Nobody to compare with was picked by itself: the ones to pick from stand in the second card's place.

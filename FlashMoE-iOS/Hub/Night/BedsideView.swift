@@ -46,9 +46,10 @@ struct BedsideView: View {
     @ViewBuilder private func layout(_ now: Date) -> some View {
         let list = jobs(now).opacity(awake ? 1 : 0).allowsHitTesting(awake).accessibilityHidden(!awake)
         if wide {
-            HStack(spacing: 0) {
+            TwoSides { _ in
                 clock(now, size: 148).frame(maxWidth: .infinity)
-                list.frame(maxWidth: 420, alignment: .leading).padding(.horizontal, 48).frame(maxWidth: .infinity)
+            } second: { way in
+                list.frame(maxWidth: 420, alignment: .leading).padding(.horizontal, way == .none ? 48 : Theme.Space.page).frame(maxWidth: .infinity)
             }
             .padding(.bottom, 40)
         } else {
