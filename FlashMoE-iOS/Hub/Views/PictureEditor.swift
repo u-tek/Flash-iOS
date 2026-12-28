@@ -2,7 +2,8 @@
  * PictureEditor.swift — the page a picture is changed on: say what to change in the ask box,
  * paint over a part, drag the frame in or out, slide through styles, cut out what's in front, or
  * sharpen it. The picture stays where it is; the tools change in their bar under it. Every change
- * is a version to go back to, with the one before under its left edge. The work itself is in
+ * is a version to go back to, with the one before under its left edge. On the Duo standing like a
+ * laptop the picture has the upper half and is there to be painted on. The work itself is in
  * PictureSession (PictureEditing.swift); getting FLUX.2 klein is one button when it isn't here.
  */
 
@@ -14,6 +15,8 @@ struct PictureEditorView: View {
     let session: PictureSession
     @Environment(ConversationStore.self) private var store
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.fold) private var fold
+    @Environment(\.dismiss) private var dismiss
     @State private var stage = AskStage.shared
     @State private var ask: AskModel
     @State private var downloads = DownloadManager.shared
@@ -33,6 +36,8 @@ struct PictureEditorView: View {
     @State private var gettingStyles = false
     @State private var strokes: [BrushStroke] = []
     @State private var brush: CGFloat = 0.1
+    /// the brush takes strokes away again
+    @State private var rubs = false
     @State private var frame = Self.whole
     @State private var shape: FrameShape?
     @State private var deleting: PictureVersion?
@@ -50,46 +55,23 @@ struct PictureEditorView: View {
     }
 
     private var wide: Bool { sizeClass == .regular }
+    private var standing: Bool { fold.way == .laptop }
+    /// a finger paints: always when standing, unless another tool is open
+    private var paints: Bool { tool == .paint || standing && tool == nil && hasKlein && !session.isBusy }
     private var current: PictureVersion { session.current }
     private var klein: ComfyPack? { ComfyPacks.klein }
     private var hasKlein: Bool { klein.map(ComfyPacks.isInstalled) ?? false || UIDemo.isOn }
 
     var body: some View {
-        Group {
-            if wide {
-                TwoSides(AnyLayout(HStackLayout(alignment: .top, spacing: Theme.Space.xxl)), at: .top) { _ in
-                    canvas.frame(maxWidth: .infinity, maxHeight: .infinity)
-                } second: { way in
-                    VStack(alignment: .leading, spacing: Theme.Space.l) {
-                        caption
-                        ScrollView { versionGrid }.scrollIndicators(.hidden)
-                        bar
-                    }
-                    .frame(width: way == .none ? 320 : nil)
-                    .frame(maxWidth: way == .none ? nil : .infinity, alignment: .leading)
-                }
-                .padding(.vertical, Theme.Space.m)
-            } else {
-                VStack(alignment: .leading, spacing: Theme.Space.m) {
-                    canvas.frame(maxWidth: .infinity, maxHeight: .infinity)
-                    caption
-                    // always as tall, so that the picture stays put
-                    VStack(spacing: Theme.Space.m) {
-                        if session.versions.count > 1, tool == nil { versionStrip.transition(.opacity) }
-                        bar
-                    }
-                    .frame(height: Self.barRoom, alignment: .bottom)
-                }
-                .padding(.bottom, Theme.Space.s)
-            }
-        }
+        ZStack { room }
         .padding(.horizontal, Theme.Space.page)
         .roomForAskBox()
+        .ignoresSafeArea(standing ? SafeAreaRegions.keyboard : [])   // it comes over the tools, the picture stays
         .screenBackground()
-        .navigationTitle("Edit")
+        .navigationTitle(standing ? "" : "Edit")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) { ShareLink(item: AttachmentStore.url(current.picture)) }
+            buttons
         }
         .alert("Delete this version?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { v in
             Button("Delete", role: .destructive) { withAnimation(Theme.Motion.quick) { PictureSessions.shared.delete(v, of: session, in: store) } }
@@ -108,6 +90,12 @@ struct PictureEditorView: View {
             }
         }
         .onChange(of: tool) { fillAskBox() }
+        .onChange(of: strokes.isEmpty) { fillAskBox() }
+        .onChange(of: standing) { _, on in   // what was painted stays
+            if on, tool == .paint { tool = nil } else if !on, tool == nil, !strokes.isEmpty { tool = .paint }
+            rubs = false
+            fillAskBox()
+        }
         .onChange(of: current.cutOut) { fillAskBox() }
         .onChange(of: downloads.activeDownload?.status) { fillAskBox() }
         .onAppear {
@@ -119,6 +107,52 @@ struct PictureEditorView: View {
             let session = session, store = store
             if session.isBusy { session.whenDone = { PictureSessions.shared.keep(session, in: store) } }
             else { PictureSessions.shared.keep(session, in: store) }
+        }
+    }
+
+    /// The picture and its tools, as the phone's held.
+    @ViewBuilder private var room: some View {
+        if standing {
+            TwoSides(AnyLayout(VStackLayout(spacing: Theme.Space.l)), laptop: true) { _ in
+                canvas.frame(maxWidth: .infinity, maxHeight: .infinity)
+            } second: { _ in desk }
+        } else if wide {
+            TwoSides(AnyLayout(HStackLayout(alignment: .top, spacing: Theme.Space.xxl)), at: .top) { _ in
+                canvas.frame(maxWidth: .infinity, maxHeight: .infinity)
+            } second: { way in
+                VStack(alignment: .leading, spacing: Theme.Space.l) {
+                    caption
+                    ScrollView { versionGrid }.scrollIndicators(.hidden)
+                    bar
+                }
+                .frame(width: way == .none ? 320 : nil)
+                .frame(maxWidth: way == .none ? nil : .infinity, alignment: .leading)
+            }
+            .padding(.vertical, Theme.Space.m)
+        } else {
+            VStack(alignment: .leading, spacing: Theme.Space.m) {
+                canvas.frame(maxWidth: .infinity, maxHeight: .infinity)
+                caption
+                // always as tall, so that the picture stays put
+                VStack(spacing: Theme.Space.m) {
+                    if session.versions.count > 1, tool == nil { versionStrip.transition(.opacity) }
+                    bar
+                }
+                .frame(height: Self.barRoom, alignment: .bottom)
+            }
+            .padding(.bottom, Theme.Space.s)
+        }
+    }
+
+    @ToolbarContentBuilder private var buttons: some ToolbarContent {
+        if standing {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Undo", systemImage: "arrow.uturn.backward", action: undo)
+                    .disabled(session.isBusy || strokes.isEmpty && earlier == nil)
+            }
+            ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+        } else {
+            ToolbarItem(placement: .topBarTrailing) { ShareLink(item: AttachmentStore.url(current.picture)) }
         }
     }
 
@@ -144,7 +178,7 @@ struct PictureEditorView: View {
             a.modes = [.image]
             a.mode = .image
             a.allowsAttachments = false
-            a.placeholder = tool == .paint ? "What goes here?" : tool == nil && current.cutOut ? "What’s behind it?" : "Change this picture"
+            a.placeholder = !strokes.isEmpty && standing ? "What should be there instead?" : tool == .paint ? "What goes here?" : tool == nil && current.cutOut ? "What’s behind it?" : "Change this picture"
             a.actions = { versionActions }
             a.light = {
                 guard let w = session.work else { return session.problem == nil ? .rest : .error }
@@ -163,7 +197,7 @@ struct PictureEditorView: View {
         ask.text = ""
         stage.takeCursorOut()
         stage.sent()
-        if tool == .paint {
+        if tool == .paint || !strokes.isEmpty {
             let s = strokes
             close()
             session.redraw(s, as: words)
@@ -210,8 +244,8 @@ struct PictureEditorView: View {
     @ViewBuilder private func picture(_ image: UIImage) -> some View {
         // it's made, and on its way from the file
         let arriving = session.work == nil && fresh == current.id && imageOf != current.id
-        if tool == .paint {
-            PaintCanvas(image: image, strokes: $strokes, brush: brush)
+        if paints, !arriving {
+            PaintCanvas(image: image, strokes: $strokes, brush: brush, rubs: rubs, isBright: standing)
                 .overlay {
                     GeometryReader { g in   // how thick, while that's being set
                         Circle().stroke(.white, lineWidth: 2).background(Circle().fill(.white.opacity(0.25)))
@@ -296,6 +330,85 @@ struct PictureEditorView: View {
         .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
     }
 
+    // MARK: standing
+
+    /// The lower half: the brush, and what can be done with what's painted or the whole picture.
+    private var desk: some View {
+        ScrollView {
+            VStack(spacing: Theme.Space.l) {
+                if session.isBusy || session.problem != nil || downloadProblem != nil || !hasKlein || tool == .frame { VStack(spacing: Theme.Space.m) { caption } }
+                switch tool {
+                case .frame: frameBar
+                case .style: styleBar
+                default: if hasKlein { brushes }
+                }
+                HStack(spacing: Theme.Space.m) {
+                    tile("Take out", "eraser", off: strokes.isEmpty) { let s = strokes; close(); session.redraw(s, as: nil) }
+                    tile("Fill in", "paintbrush.pointed", off: strokes.isEmpty) { stage.putCursorIn() }
+                    Menu {
+                        ForEach(PictureLight.allCases) { l in Button(l.rawValue) { close(); session.change(l.words, name: l.rawValue) } }
+                    } label: { tileFace("Light", "sun.max", off: session.isBusy || !hasKlein) }
+                        .buttonStyle(.press)
+                        .disabled(session.isBusy || !hasKlein)
+                    tile("Crop", "crop", off: false, needsKlein: false) { open(.frame) }
+                }
+                HStack(spacing: Theme.Space.m) {
+                    ForEach(tools.filter { !["Paint", "Frame"].contains($0.title) }) { t in
+                        Button(t.title) { Feel.tick(); t.run() }.disabled(off(t))
+                    }
+                }
+                .buttonStyle(.wideQuiet)
+                if session.versions.count > 1 { versionStrip }
+            }
+            .padding(.vertical, Theme.Space.s)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollIndicators(.hidden)
+        .animation(Theme.Motion.pane, value: tool)
+    }
+
+    private var brushes: some View {
+        HStack(spacing: Theme.Space.xl) {
+            Seg(all: [(value: false, name: "Brush"), (value: true, name: "Rub out")], picked: rubs) { rubs = $0 }
+                .frame(width: 300)
+            HStack(spacing: Theme.Space.m) {
+                let dot = 8 + (brush - 0.03) / 0.27 * 36
+                Circle().fill(Theme.Palette.text).frame(width: dot, height: dot).frame(width: 46, height: 46).accessibilityHidden(true)
+                Slider(value: $brush, in: 0.03...0.3) { sizing = $0 }
+                    .tint(Theme.Palette.text).accessibilityLabel("Brush size")
+                    .slidesItself()
+            }
+        }
+        .frame(minHeight: 46)
+        .disabled(session.isBusy)
+    }
+
+    private func tile(_ title: String, _ symbol: String, off: Bool, needsKlein: Bool = true, _ run: @escaping () -> Void) -> some View {
+        let no = off || session.isBusy || needsKlein && !hasKlein
+        return Button { Feel.tick(); run() } label: { tileFace(title, symbol, off: no) }.buttonStyle(.press).disabled(no)
+    }
+
+    private func tileFace(_ title: String, _ symbol: String, off: Bool) -> some View {
+        VStack(spacing: Theme.Space.s) {
+            Image(systemName: symbol).font(.system(size: 24)).frame(height: 30)
+            Text(title).font(Theme.Typography.rowDetail.weight(.medium)).lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .foregroundStyle(Theme.Palette.text)
+        .frame(maxWidth: .infinity).frame(height: 104)
+        .background(Theme.Palette.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .contentShape(Rectangle())
+        .opacity(off ? 0.35 : 1)
+    }
+
+    /// The version this one was made from.
+    private var earlier: PictureVersion? { session.versions.first { $0.id == current.from } }
+
+    /// The last stroke, or else the last change.
+    private func undo() {
+        Feel.tick()
+        if !strokes.isEmpty { strokes.removeLast() } else if let earlier { withAnimation(Theme.Motion.quick) { session.shown = earlier.id } }
+    }
+
     // MARK: Tools
 
     private struct ToolItem: Identifiable { var title: String, symbol: String, run: () -> Void; var needsKlein = false; var id: String { title } }
@@ -355,7 +468,7 @@ struct PictureEditorView: View {
     }
 
     private func close() {
-        guard tool != nil else { return }
+        guard tool != nil || !strokes.isEmpty else { return }
         withAnimation(Theme.Motion.pane) { tool = nil }
         strokes = []; frame = Self.whole; shape = nil; sizing = false
     }
@@ -496,6 +609,22 @@ struct PictureEditorView: View {
         case "edit-style": open(.style)
         default: break
         }
+    }
+}
+
+/// Another light on the whole picture.
+enum PictureLight: String, CaseIterable, Identifiable {
+    case day = "Daylight", evening = "Evening", studio = "Studio", night = "Night"
+    var id: String { rawValue }
+    /// what the picture model is told
+    var words: String {
+        let light = switch self {
+        case .day: "bright natural daylight"
+        case .evening: "warm low evening sunlight"
+        case .studio: "soft even studio light"
+        case .night: "dark blue night light"
+        }
+        return "Change the lighting to \(light). Keep everything else exactly the same."
     }
 }
 
@@ -741,13 +870,20 @@ private struct PaintCanvas: UIViewRepresentable {
     @Binding var strokes: [BrushStroke]
     /// how thick on screen, in parts of the picture's width
     let brush: CGFloat
+    /// takes away the strokes it touches
+    let rubs: Bool
+    /// not dimmed before anything's painted
+    let isBright: Bool
 
     func makeUIView(context: Context) -> PaintView { PaintView() }
 
     func updateUIView(_ v: PaintView, context: Context) {
         v.picture.image = image
         v.brush = brush
+        v.rubs = rubs
+        v.shade.isBright = isBright
         v.onStroke = { strokes.append($0) }
+        v.onRub = { strokes = $0 }
         if v.shade.strokes != strokes { v.shade.strokes = strokes }
     }
 }
@@ -757,6 +893,9 @@ final class PaintView: UIScrollView, UIScrollViewDelegate, UIGestureRecognizerDe
     let shade = ShadeView()
     var brush: CGFloat = 0.1
     var onStroke: (BrushStroke) -> Void = { _ in }
+    var rubs = false
+    /// what's left of the strokes
+    var onRub: ([BrushStroke]) -> Void = { _ in }
     private let holder = UIView()
     private var laidOut = CGSize.zero
 
@@ -805,6 +944,12 @@ final class PaintView: UIScrollView, UIScrollViewDelegate, UIGestureRecognizerDe
     @objc private func painted(_ g: UILongPressGestureRecognizer) {
         let at = g.location(in: holder), size = holder.bounds.size
         let p = CGPoint(x: at.x / max(1, size.width), y: at.y / max(1, size.height))
+        if rubs {
+            guard g.state == .began || g.state == .changed, g.numberOfTouches == 1 else { return }
+            let left = shade.strokes.filter { !$0.isTouched(at: p, wide: brush / zoomScale * size.width, on: size) }
+            if left.count < shade.strokes.count { shade.strokes = left; onRub(left) }
+            return
+        }
         switch g.state {
         case .began:
             shade.current = BrushStroke(points: [p], width: brush / zoomScale)
@@ -823,9 +968,10 @@ final class PaintView: UIScrollView, UIScrollViewDelegate, UIGestureRecognizerDe
 final class ShadeView: UIView {
     var strokes: [BrushStroke] = [] { didSet { setNeedsDisplay() } }
     var current: BrushStroke? { didSet { setNeedsDisplay() } }
+    var isBright = false { didSet { if isBright != oldValue { setNeedsDisplay() } } }
 
     override func draw(_ rect: CGRect) {
-        guard let c = UIGraphicsGetCurrentContext() else { return }
+        guard let c = UIGraphicsGetCurrentContext(), !isBright || current != nil || !strokes.isEmpty else { return }
         let w = bounds.width, h = bounds.height
         c.setFillColor(UIColor.black.withAlphaComponent(0.58).cgColor)
         c.fill(bounds)

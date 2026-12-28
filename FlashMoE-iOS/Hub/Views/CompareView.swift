@@ -134,6 +134,12 @@ final class CompareSession {
         go()
     }
 
+    /// The same question once more, for all of them.
+    func againAll() {
+        guard !isRunning else { return }
+        columns.map(\.id).forEach(again)
+    }
+
     func again(_ id: UUID) {
         unjudge()
         update(id) { $0.reply = nil; $0.error = nil; $0.seconds = nil; $0.cost = nil; $0.state = .waiting }
@@ -264,6 +270,8 @@ struct CompareView: View {
     @State private var stage = AskStage.shared
     /// the answer that's being kept: the others leave
     @State private var kept: UUID?
+    /// open like a book: the better one of the two, kept when the page is left
+    @State private var better: UUID?
     @State private var changing: UUID?
     @State private var picking = false
     @State private var picked: ModelRef?
@@ -273,8 +281,47 @@ struct CompareView: View {
 
     private var ask: AskModel { stage.model(for: .compare(chat)) }
     private var wide: Bool { width == .regular }
+    /// Two answers on two pages.
+    private var isBook: Bool { fold.way == .book && kept == nil && session.columns.count == 2 }
 
     var body: some View {
+        ZStack { if isBook { book } else { flat } }
+        .softTop()
+        .screenBackground()
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if isBook {
+                if let q = session.question?.asked.text {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Text(q).font(Theme.Typography.rowTitle.weight(.semibold)).foregroundStyle(Theme.Palette.text)
+                            .lineLimit(1).frame(maxWidth: 320, alignment: .leading)
+                    }
+                    .sharedBackgroundVisibility(.hidden)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Ask both again", systemImage: "arrow.clockwise") { better = nil; Feel.send(); session.againAll() }
+                        .disabled(session.isRunning)
+                }
+            }
+            if session.columns.count < CompareSession.most, kept == nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu { choices { session.add($0) } } label: { Image(systemName: "plus") }.accessibilityLabel("One more model")
+                }
+            }
+        }
+        .sheet(isPresented: $picking) { ModelsSheet(selection: $picked).environment(\.isSealed, store.conversation(chat)?.sealed == true) }
+        .sheet(item: $preview) { ArtifactPreviewView(artifact: $0, chat: chat) }
+        .onChange(of: picked) { _, ref in
+            guard let ref else { return }
+            withAnimation(Theme.Motion.page) { if let id = changing { session.change(id, to: ref) } else { session.add(ref) } }
+            changing = nil; picked = nil
+        }
+        .onChange(of: session.columns.count) { fillAskBox() }
+        .onAppear(perform: begin)
+        .onDisappear(perform: leave)
+    }
+
+    private var flat: some View {
         GeometryReader { g in
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Space.xl) {
@@ -299,26 +346,45 @@ struct CompareView: View {
             }
             .roomForAskBox()
         }
-        .softTop()
-        .screenBackground()
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if session.columns.count < CompareSession.most, kept == nil {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu { choices { session.add($0) } } label: { Image(systemName: "plus") }.accessibilityLabel("One more model")
-                }
+    }
+
+    /// An answer on each page, under what was asked.
+    private var book: some View {
+        TwoSides(AnyLayout(HStackLayout(alignment: .top, spacing: Theme.Space.xxl)), at: .top) { _ in
+            if let c = session.columns.first { card(c, isPage: true) }
+        } second: { _ in
+            if let c = session.columns.last { card(c, isPage: true) }
+        }
+        .padding(.horizontal, Theme.Space.page)
+        .padding(.top, Theme.Space.s)
+        .roomForAskBox()
+    }
+
+    private func card(_ c: CompareSession.Column, isPage: Bool = false) -> some View {
+        CompareCard(column: c, asked: session.question?.asked.text, isKept: kept == c.id,
+                    isBetter: isPage ? better == c.id : nil,
+                    choices: { choices { session.change(c.id, to: $0) } onAll: { changing = c.id } },
+                    onAgain: { session.again(c.id) },
+                    onPreview: { lang, code in preview = ArtifactContent(title: "Page", language: lang, code: code) },
+                    onKeep: {
+                        guard isPage else { return keep(c) }
+                        Feel.tick()
+                        withAnimation(Theme.Motion.quick) { better = better == c.id ? nil : c.id }
+                    }) {
+            if isPage, c.id == session.columns.last?.id, session.judging != .off {
+                VerdictCard(state: session.judging, columns: session.columns) { session.compareAnswers() }.padding(.top, Theme.Space.l)
             }
         }
-        .sheet(isPresented: $picking) { ModelsSheet(selection: $picked).environment(\.isSealed, store.conversation(chat)?.sealed == true) }
-        .sheet(item: $preview) { ArtifactPreviewView(artifact: $0, chat: chat) }
-        .onChange(of: picked) { _, ref in
-            guard let ref else { return }
-            withAnimation(Theme.Motion.page) { if let id = changing { session.change(id, to: ref) } else { session.add(ref) } }
-            changing = nil; picked = nil
+    }
+
+    /// Going back with a better one marked: that's the one the chat goes on with.
+    private func leave() {
+        guard !router.path.contains(.compare(chat)) else { return }
+        if kept == nil, let c = session.columns.first(where: { $0.id == better && $0.state == .done }), let back = session.keep(c) {
+            store.update(chat, touch: false) { $0.model = c.ref }
+            stage.say("Kept", undo: back)
         }
-        .onChange(of: session.columns.count) { fillAskBox() }
-        .onAppear(perform: begin)
-        .onDisappear { if !router.path.contains(.compare(chat)) { CompareSession.close(chat) } }
+        CompareSession.close(chat)
     }
 
     private func begin() {
@@ -341,6 +407,7 @@ struct CompareView: View {
             a.onSend = {
                 let text = a.text.trimmingCharacters(in: .whitespacesAndNewlines), files = a.attachments
                 a.text = ""; a.attachments = []
+                better = nil
                 stage.takeCursorOut(); stage.sent()
                 withAnimation(Theme.Motion.page) { session.ask(text, files) }
             }
@@ -365,11 +432,7 @@ struct CompareView: View {
             HStack(alignment: .top, spacing: halves == nil ? gap : fold.frame.width) {
                 ForEach(Array(session.columns.enumerated()), id: \.element.id) { i, c in
                     if kept == nil || kept == c.id {
-                        CompareCard(column: c, asked: session.question?.asked.text, isKept: kept == c.id,
-                                    choices: { choices { session.change(c.id, to: $0) } onAll: { changing = c.id } },
-                                    onAgain: { session.again(c.id) },
-                                    onPreview: { lang, code in preview = ArtifactContent(title: "Page", language: lang, code: code) },
-                                    onKeep: { keep(c) })
+                        card(c)
                             .frame(width: i == 0 ? first : other)
                             .modifier(Arrives(after: i, from: CGSize(width: 60, height: 0)))
                             .transition(.opacity.combined(with: .scale(scale: 0.94)).combined(with: .offset(x: 80)))
@@ -437,14 +500,18 @@ struct CompareView: View {
 }
 
 /// One model's answer.
-private struct CompareCard<Choices: View>: View {
+private struct CompareCard<Choices: View, More: View>: View {
     let column: CompareSession.Column
     let asked: String?
     let isKept: Bool
+    /// it's a page of the open book and marked or not; nil for a card
+    let isBetter: Bool?
     @ViewBuilder let choices: () -> Choices
     let onAgain: () -> Void
     let onPreview: (String, String) -> Void
     let onKeep: () -> Void
+    /// under the answer
+    @ViewBuilder let more: () -> More
     @Environment(ProviderStore.self) private var providers
 
     var body: some View {
@@ -463,28 +530,46 @@ private struct CompareCard<Choices: View>: View {
                 Spacer(minLength: Theme.Space.s)
                 time
             }
-            if let m = column.reply {
-                MessageView(message: m, asked: asked, isStreaming: column.state == .running, onPreview: onPreview)
-            }
-            if let e = column.error {
-                TroubleLine(text: e, trouble: nil, fix: nil)
-                Button("Again", action: onAgain).buttonStyle(.pillQuiet)
-            }
-            Spacer(minLength: 0)
-            if column.state == .done, column.reply?.saysNothing == false, column.error == nil, !isKept {
-                HStack(spacing: Theme.Space.m) {
-                    Button("Keep", action: onKeep).buttonStyle(.pillMain)
-                    if let c = column.cost {
-                        Text(SendPlan.money(c)).font(Theme.Typography.line).monospacedDigit().foregroundStyle(Theme.Palette.textSecondary)
-                    }
+            if isBetter == nil {
+                answer
+                Spacer(minLength: 0)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Theme.Space.m) { answer }.frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .transition(.opacity.combined(with: .offset(y: Theme.Space.m)))
+                .scrollIndicators(.hidden)
+            }
+            if column.state == .done, column.reply?.saysNothing == false, column.error == nil, !isKept {
+                if let isBetter {
+                    Button(isBetter ? "Better" : "This one", action: onKeep)
+                        .buttonStyle(WideButtonStyle(main: isBetter))
+                        .accessibilityAddTraits(isBetter ? .isSelected : [])
+                } else {
+                    HStack(spacing: Theme.Space.m) {
+                        Button("Keep", action: onKeep).buttonStyle(.pillMain)
+                        if let c = column.cost {
+                            Text(SendPlan.money(c)).font(Theme.Typography.line).monospacedDigit().foregroundStyle(Theme.Palette.textSecondary)
+                        }
+                    }
+                    .transition(.opacity.combined(with: .offset(y: Theme.Space.m)))
+                }
             }
         }
-        .padding(.horizontal, Theme.Space.xl + 2).padding(.top, Theme.Space.m).padding(.bottom, Theme.Space.l)
-        .frame(minHeight: 340, maxHeight: .infinity, alignment: .topLeading)
-        .background(Theme.Palette.surface.opacity(isKept ? 0 : 1), in: RoundedRectangle(cornerRadius: Theme.Radius.group + 2, style: .continuous))
+        .padding(.horizontal, isBetter == nil ? Theme.Space.xl + 2 : 0).padding(.top, isBetter == nil ? Theme.Space.m : 0).padding(.bottom, isBetter == nil ? Theme.Space.l : Theme.Space.s)
+        .frame(minHeight: isBetter == nil ? 340 : nil, maxHeight: .infinity, alignment: .topLeading)
+        .background(Theme.Palette.surface.opacity(isKept || isBetter != nil ? 0 : 1), in: RoundedRectangle(cornerRadius: Theme.Radius.group + 2, style: .continuous))
         .animation(Theme.Motion.quick, value: column.state)
+    }
+
+    @ViewBuilder private var answer: some View {
+        if let m = column.reply {
+            MessageView(message: m, asked: asked, isStreaming: column.state == .running, onPreview: onPreview)
+        }
+        if let e = column.error {
+            TroubleLine(text: e, trouble: nil, fix: nil)
+            Button("Again", action: onAgain).buttonStyle(.pillQuiet)
+        }
+        more()
     }
 
     private var isCloud: Bool {
