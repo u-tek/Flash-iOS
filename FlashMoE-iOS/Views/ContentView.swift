@@ -28,18 +28,12 @@ struct ContentView: View {
 
     private var wide: Bool { sizeClass == .regular }
     private var roomForSide: Bool { width >= Theme.Size.sideNeeds }
-    /// two people and two languages: all of the screen, over the rail and the list too
-    private var interprets: Bool { router.path.last == .interpreter }
-    private var interpreter: some View {
-        ZStack { if interprets { InterpreterView().transition(.opacity) } }.animation(Theme.Motion.plain, value: interprets)
-    }
 
     var body: some View {
         pages
             // the simulator has no clock column when unfolded, the phone does
             .safeAreaPadding(.trailing, UIDemo.isOn && wide ? Theme.Size.clockWidth : 0)
-            .accessibilityHidden(start.phase == .showing || interprets)
-            .overlay { interpreter }
+            .accessibilityHidden(start.phase == .showing)
             .overlay { if start.isUp { StartView().transition(.opacity) } }
             .background(ArrivalWatcher())
             .fullScreenCover(isPresented: $voice.isFull) { if let id = voice.chat { VoiceModeView(conversationId: id) } }

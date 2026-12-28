@@ -64,7 +64,6 @@ struct PageView: View {
         case .style:
             StyleView()
         case .offline: OfflineLibraryView()
-        case .interpreter: Theme.Palette.background.ignoresSafeArea()   // it's over everything (ContentView)
         case .companions: CompanionsView()
         case .companion(let id): CompanionTalkView(id: id).id(id).modifier(GrownPage(page: page, grew: router.growing == page))
         case .companionAbout(let id): CompanionAboutView(id: id).id(id)

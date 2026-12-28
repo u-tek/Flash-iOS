@@ -252,7 +252,6 @@ final class AppDesk {
         case .files: r.open(.files)
         case .recordings: r.librarySection = .recordings; r.open(.files)
         case .offline: r.open(.offline, in: .files)
-        case .interpreter: if r.path.last != .interpreter { r.push(.interpreter) }   // closed, it's where it was
         case .settings: r.open(.settings)
         }
     }
@@ -550,7 +549,6 @@ extension AppPage {
         case .browser: .browser
         case .files: .files
         case .offline: .offline
-        case .interpreter: .interpreter
         case .settings: .settings
         default: nil
         }

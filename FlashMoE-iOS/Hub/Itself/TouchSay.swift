@@ -207,7 +207,7 @@ extension AppPage {
         if isJournal || isOutbox || companion != nil || isSealed { return true }
         let hub = HubServices.shared
         switch self {
-        case .companions, .interpreter: return true
+        case .companions: return true
         case .setting(.you): return true   // what's remembered, and the chats it's from
         case .chat, .compare, .answer: break
         case .recording(let id): return RecordingStore.shared.recording(id)?.talk?.isPrivate ?? false
@@ -277,8 +277,7 @@ struct TouchSayCatcher: UIViewRepresentable {
 
         // scrolling and the like go on until it's a hold
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
-        // two people holding their microphones are two fingers too
-        override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool { TouchSay.isOn && HubServices.shared.router.path.last != .interpreter }
+        override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool { TouchSay.isOn }
     }
 }
 

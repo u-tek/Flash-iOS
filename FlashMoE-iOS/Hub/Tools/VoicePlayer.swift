@@ -27,9 +27,6 @@ final class VoicePlayer {
     /// Whose voice it is: the one from Settings, or a companion's.
     var choose: @MainActor () async -> NaturalVoice.Config? = { await NaturalVoice.current() }
 
-    /// What it's all in, where that's known ("pt-BR"); else it's told from the words.
-    var language: String?
-
     var volume: Float = 1 { didSet { node.volume = volume } }
 
     private final class Piece {
@@ -315,9 +312,8 @@ final class VoicePlayer {
         }
         var trimmer = PauseTrimmer(sampleRate: NaturalVoice.sampleRate, pause: PauseTrimmer.pause(after: piece.text))
         var heard = false
-        let language = self.language ?? NaturalVoice.otherLanguage(piece.text)
-        let isEnglish = language.map { LanguageNames.same($0, "en") } ?? true
-        if let config = voice, !(config.onDevice && !isEnglish) {
+        let language = NaturalVoice.otherLanguage(piece.text)
+        if let config = voice, !(config.onDevice && language != nil) {
             do {
                 for try await s in NaturalVoice.samples(piece.text, config) {
                     guard mine == generation else { return }

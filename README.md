@@ -24,7 +24,7 @@ from. Everything was written and shipped from Linux, **without a Mac or Xcode**.
 | Newest build on TestFlight | **1076** (commit `1d46bd4`), out since 28 December, from [u-tek/Flash-iOS](https://github.com/u-tek/Flash-iOS) |
 | Newest code | **`main` here**; finished features are gathered on a branch until they compile, then go to `main` |
 | Does `main` compile? | `1d46bd4` did, it's the code of build 1076. **What came after it hasn't been compiled yet** |
-| Logic tests | 689 pass on Linux, 2 are skipped |
+| Logic tests | 661 pass on Linux, 2 are skipped |
 | PC app | 1.8, on Flash-iOS's [pc-app release](https://github.com/u-tek/Flash-iOS/releases/tag/pc-app) |
 
 **In build 1076, and nobody has reported back on it:**
@@ -45,7 +45,6 @@ from. Everything was written and shipped from Linux, **without a Mac or Xcode**.
 - **Recordings know who says what**, and two voices talk a report or file through (`HubKit/WhoSays.swift`, `TwoVoices.swift`)
 - **Journal:** a month on one page, and asking an earlier you (`HubKit/JournalMonth.swift`, `JournalEarlier.swift`)
 - **Routines that start when something happens**, more for Siri and Shortcuts, and Speak for the Action button (`Hub/Routines/RoutineWatch.swift`, `Hub/Intents`)
-- **Interpreter** (`Hub/Interpreter`): two people and two languages, half of the screen each, the far half turned round. From the + on Home, or "translate between us"
 - **Music engine** (`ComfyEngine/…/Music`): ACE Music V1 Flash. The download, the maker and the shelf songs are kept on are
   written (`Hub/Music`), but **no page or tool uses them yet**, they've never been compiled, and the engine's **sound model doesn't match the original yet** (see [What's open](#whats-open))
 
@@ -149,7 +148,7 @@ A compile on GitHub costs 10 minutes and a place in the queue, so find what you 
 
 | | What it does | Takes |
 |---|---|---|
-| `hubkit_linux.sh [--filter Companion]` | HubKit's tests, all but those that need Apple's networking. 689 pass, 2 are skipped | 1 min, then 15 s |
+| `hubkit_linux.sh [--filter Companion]` | HubKit's tests, all but those that need Apple's networking. 661 pass, 2 are skipped | 1 min, then 15 s |
 | `hubkit_types.sh` | type-checks all of HubKit. One line is always there: `URLSession` has no member `bytes` | 30 s |
 | `all.sh [last good commit]` | eleven checks that read the app's code as text | 5 s |
 | `watch_run.sh <run> <job> <pattern>` | follows a run on GitHub | |
@@ -224,7 +223,7 @@ New files under the app's folders are picked up by themselves; a new top-level f
   that repeats itself; `Fixes.swift` is the one button next to an error; `LeftOff.swift` picks up what was cut off when the app closed.
 - **Pages:** `AppPage` (`HubServices.swift`) lists them, `PageView` (`Navigation.swift`) draws them, `AppRouter` moves between
   them. Home is the root, no tab bar. **There's one ask box for the whole app** (`AskBar.swift`); a page fills it in through
-  `AskStage`, and `AppPage.hasAskBox` says which have it. The interpreter is the one page drawn over the whole app (`ContentView`).
+  `AskStage`, and `AppPage.hasAskBox` says which have it.
 - **Settings:** every setting is one line in `HubKit/SettingsIndex.swift`, which also feeds the search; rows are drawn from
   `SettingsPieces.swift`; what only the app knows is in `SettingsDesk.swift`.
 - **Routines** start at a time or when something happens. What the app sees itself goes through `RoutineWatch.shared.ready(…)`, `.file` or `.pc`; `RoutineLog` decides which routine that
@@ -292,7 +291,6 @@ in HubKit under a similar name.
 | Companions | `Hub/Companions`, `HubKit/Companion*.swift`, `PhotoWords.swift`, `Intimacy.swift` |
 | Journal with charts and Face ID, a month on one page, asking an earlier you | `Hub/Journal`, `HubKit/Journal.swift`, `JournalMonth.swift`, `JournalEarlier.swift` |
 | Voice mode, dictation, read aloud | `VoiceModeView.swift`, `Hub/Itself/VoiceStage.swift`, `Hub/Tools/Hearing.swift`, `SpeechModel.swift`, `NaturalVoice.swift` |
-| Interpreter: two people, half of the screen each | `Hub/Interpreter`, `HubKit/Interpreter.swift` (whose turn it is, which languages, where the halves lie) |
 | Recordings with chapters and who says what | `RecorderPage.swift`, `RecordingPage.swift`, `Hub/Store/Recordings.swift`, `Hub/Tools/SpeakerModel.swift`, `HubKit/Chapters.swift`, `WhoSays.swift` |
 | Two voices talk a report, file or recording through | `Hub/Tools/TalkMaker.swift`, `RecordingSound.swift` (plays a file that's still growing), `HubKit/TwoVoices.swift` |
 | Widgets the AI makes and edits | `Hub/Widgets`, `HubKit/Widgets.swift`, `Shared`, `StatusWidget` |
@@ -361,7 +359,6 @@ Don't loosen these without the owner asking for exactly that, and some not even 
 - **Pages that stay here** (`AppPage.staysHere`, in `TouchSay.swift`): the journal, companions, Settings, About you, sealed chats, chats a model on the phone or the PC
   answered, and talks two voices had about something private. What stands beside the page counts too.
   Whatever takes something from the screen or from an answer and asks a model asks there first. `resolvedDefault()` is a cloud model as soon as there's an account.
-- **The interpreter** hears, translates and speaks on the phone only, also when a cloud voice is picked. A talk is gone when it's closed; one that's kept becomes a sealed chat.
 - **Somebody else's words never act.** A routine started by a message, a mail, a file, an event's title or what a report found always asks first, whatever its switch says, and nothing is
   learned about the user from it (`RoutineLog.isRun`). A cloud model is only told that a picture, a song or a private report is ready.
 - **A locked phone:** the journal can only be added to, "Remember" asks to unlock, and a question through Siri gets no memories, files, photos, contacts or computers (`PhoneLock`, `SiriWords.isKept`).
@@ -435,7 +432,7 @@ And these compile, but don't do what they look like:
 
 **Built, never confirmed on a phone:** the smoother text and live window (1074); Dory, ZAYA and Web Coder (1073); Game Mode and the thermometer (1071); most of
 design round 12; replies that go on after the app closes, and companions writing first; the picture editor on the Duo; the MOSS-Image fix;
-dictation; the journal's Duo layout; everything listed above as never tried, among it the interpreter (hearing while someone speaks, two people on both buttons, which half is the near one), and how well speakers are told apart and how much memory that takes in a long recording.
+dictation; the journal's Duo layout; everything listed above as never tried, among it how well speakers are told apart and how much memory that takes in a long recording.
 
 **Unfinished**
 
