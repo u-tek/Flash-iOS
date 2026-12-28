@@ -219,7 +219,7 @@ struct JournalCalendar: View {
             }
             .monospacedDigit()
             .padding(.top, Theme.Space.xs)
-            if store.settings.health {
+            if store.settings.health, HealthDays.isThere {
                 Text(picked.flatMap { HealthDays.shared.line($0) } ?? " ").font(Theme.Typography.line).monospacedDigit().foregroundStyle(Theme.Palette.textSecondary)
             }
         }

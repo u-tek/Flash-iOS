@@ -2,8 +2,8 @@
  * HealthDays.swift — sleep and steps from the Health app, for the journal. Only read, only after
  * it was switched on in the journal's settings, and only held in memory: what's here is read again
  * the next time and never written, exported, logged or shown to a cloud model (JournalHealth in
- * HubKit can't even be encoded). Without the entitlement, or when the phone says no, there's
- * simply nothing.
+ * HubKit can't even be encoded). A build that Apple didn't sign for HealthKit doesn't offer it and
+ * never asks; when the phone says no, there's simply nothing.
  */
 
 import Foundation
@@ -15,8 +15,8 @@ import Observation
 @Observable
 final class HealthDays {
     static let shared = HealthDays()
-    /// This device has Health at all.
-    static var isThere: Bool { HKHealthStore.isHealthDataAvailable() }
+    /// This device has Health, and this build is signed to read it: without that iOS isn't asked at all.
+    static var isThere: Bool { DiagnosticsCenter.shared.signing.has("com.apple.developer.healthkit") && HKHealthStore.isHealthDataAvailable() }
 
     private(set) var days = JournalHealth()
     @ObservationIgnored private let health = HKHealthStore()
@@ -48,7 +48,7 @@ final class HealthDays {
         }
     }
 
-    /// False when it can't be asked, as without the entitlement.
+    /// False when it can't be asked.
     private nonisolated static func asked(_ health: HKHealthStore) async -> Bool {
         let types: Set<HKObjectType> = [HKCategoryType(.sleepAnalysis), HKQuantityType(.stepCount)]
         return await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
