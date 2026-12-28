@@ -2,7 +2,9 @@
  * PictureEditor.swift — the page a picture is changed on: say what to change in the ask box,
  * paint over a part, drag the frame in or out, slide through styles, cut out what's in front, or
  * sharpen it. The picture stays where it is; the tools change in their bar under it. Every change
- * is a version to go back to, with the one before under its left edge. The work itself is in
+ * is a version to go back to, with the one before under its left edge. With the Duo open like a
+ * book they are a list, and closing it further goes through them (HingeVersions): that only looks,
+ * until "Use this one". The work itself is in
  * PictureSession (PictureEditing.swift); getting FLUX.2 klein is one button when it isn't here.
  */
 
@@ -14,6 +16,7 @@ struct PictureEditorView: View {
     let session: PictureSession
     @Environment(ConversationStore.self) private var store
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.fold) private var fold
     @State private var stage = AskStage.shared
     @State private var ask: AskModel
     @State private var downloads = DownloadManager.shared
@@ -37,6 +40,10 @@ struct PictureEditorView: View {
     @State private var shape: FrameShape?
     @State private var deleting: PictureVersion?
     @State private var downloadProblem: String?
+    /// The earlier version the hinge stands at, seen but not chosen.
+    @State private var peek: Int?
+    @State private var hinge = HingeHold()
+    @State private var isHere = false
 
     private static let whole = CGRect(x: 0, y: 0, width: 1, height: 1)
     private static let barHeight: CGFloat = 64
@@ -51,10 +58,19 @@ struct PictureEditorView: View {
 
     private var wide: Bool { sizeClass == .regular }
     private var current: PictureVersion { session.current }
+    /// What's on screen: the chosen version, or the one the hinge stands at.
+    private var seen: PictureVersion { peek.flatMap { session.versions.indices.contains($0) ? session.versions[$0] : nil } ?? current }
+    private var canPeek: Bool { isHere && wide && fold.way == .book && session.versions.count > 1 && tool == nil && !session.isBusy }
     private var klein: ComfyPack? { ComfyPacks.klein }
     private var hasKlein: Bool { klein.map(ComfyPacks.isInstalled) ?? false || UIDemo.isOn }
 
     var body: some View {
+        page
+            .onHinge(canPeek) { folds($0) }
+            .task(id: canPeek) { if canPeek { await getReady() } }
+    }
+
+    private var page: some View {
         Group {
             if wide {
                 TwoSides(AnyLayout(HStackLayout(alignment: .top, spacing: Theme.Space.xxl)), at: .top) { _ in
@@ -62,7 +78,7 @@ struct PictureEditorView: View {
                 } second: { way in
                     VStack(alignment: .leading, spacing: Theme.Space.l) {
                         caption
-                        ScrollView { versionGrid }.scrollIndicators(.hidden)
+                        ScrollView { if way == .book { versionList } else { versionGrid } }.scrollIndicators(.hidden)
                         bar
                     }
                     .frame(width: way == .none ? 320 : nil)
@@ -89,7 +105,7 @@ struct PictureEditorView: View {
         .navigationTitle("Edit")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) { ShareLink(item: AttachmentStore.url(current.picture)) }
+            ToolbarItem(placement: .topBarTrailing) { ShareLink(item: AttachmentStore.url(seen.picture)) }
         }
         .alert("Delete this version?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { v in
             Button("Delete", role: .destructive) { withAnimation(Theme.Motion.quick) { PictureSessions.shared.delete(v, of: session, in: store) } }
@@ -111,11 +127,13 @@ struct PictureEditorView: View {
         .onChange(of: current.cutOut) { fillAskBox() }
         .onChange(of: downloads.activeDownload?.status) { fillAskBox() }
         .onAppear {
+            isHere = true
             session.whenDone = nil
             fillAskBox()
             demo()
         }
         .onDisappear {   // what it ended up as goes to Create
+            isHere = false
             let session = session, store = store
             if session.isBusy { session.whenDone = { PictureSessions.shared.keep(session, in: store) } }
             else { PictureSessions.shared.keep(session, in: store) }
@@ -163,6 +181,7 @@ struct PictureEditorView: View {
         ask.text = ""
         stage.takeCursorOut()
         stage.sent()
+        if peek != nil { use(seen) }   // it's about the one that's seen
         if tool == .paint {
             let s = strokes
             close()
@@ -176,7 +195,7 @@ struct PictureEditorView: View {
     }
 
     private var versionActions: [ComposerAction] {
-        let v = current
+        let v = seen
         guard !session.isBusy else { return [] }
         var out = [ComposerAction(title: "Save to Photos", symbol: "square.and.arrow.down", kind: .button({ PictureFiles.saveToPhotos(v.picture) }))]
         if session.versions.count > 1 { out.append(ComposerAction(title: "Delete", symbol: "trash", kind: .button({ deleting = v }))) }
@@ -186,7 +205,7 @@ struct PictureEditorView: View {
     // MARK: The picture
 
     private var canvas: some View {
-        let ratio = tool == nil ? session.work?.ratio ?? current.ratio : current.ratio
+        let ratio = tool == nil ? session.work?.ratio ?? seen.ratio : current.ratio
         return Group {
             if tool == .frame, let image {
                 FrameCanvas(image: image, ratio: current.ratio, frame: $frame, shape: shape, canGrow: hasKlein)
@@ -203,7 +222,7 @@ struct PictureEditorView: View {
         }
         .layoutPriority(-1)   // gives way to what's under it
         .accessibilityElement(children: tool == nil ? .ignore : .contain)
-        .accessibilityLabel("Picture: \(current.said)")
+        .accessibilityLabel("Picture: \(seen.said)")
         .accessibilityAddTraits(.isImage)
     }
 
@@ -223,6 +242,8 @@ struct PictureEditorView: View {
                     .animation(Theme.Motion.quick, value: sizing)
                 }
                 .slidesItself()
+        } else if peek != nil {
+            FilePicture(file: AttachmentStore.url(seen.picture), side: Self.peekSide).id(seen.id).transition(.opacity)
         } else if let before, session.work == nil, !arriving, let id = imageOf {
             CompareCanvas(before: before, after: image, comes: fresh != id ? .there : formed ? .formed : .new) { fresh = nil }
                 .id(id)
@@ -261,7 +282,7 @@ struct PictureEditorView: View {
             let h = Double(current.height) * frame.height, wd = Double(current.width) * frame.width
             line("", PictureSize(Int(wd.rounded()), Int(h.rounded())).text)
         } else {
-            line(tool == nil ? current.said : "", PictureSize(current.width, current.height).text)
+            line(tool == nil ? seen.said : "", PictureSize(seen.width, seen.height).text)
         }
         if !hasKlein, let klein { getKlein(klein) }
     }
@@ -314,7 +335,12 @@ struct PictureEditorView: View {
     private var bar: some View {
         ZStack(alignment: .bottom) {
             switch tool {
-            case nil: toolRow.transition(.opacity.combined(with: .scale(scale: 0.96)))
+            case nil:
+                if peek != nil {
+                    Button("Use this one") { Feel.send(); use(seen) }.buttonStyle(.wideMain).transition(.opacity.combined(with: .scale(scale: 0.96)))
+                } else {
+                    toolRow.transition(.opacity.combined(with: .scale(scale: 0.96)))
+                }
             case .paint: paintBar.transition(.opacity.combined(with: .scale(scale: 0.96)))
             case .frame: frameBar.transition(.opacity.combined(with: .scale(scale: 0.96)))
             case .style: styleBar.transition(.opacity.combined(with: .offset(y: Theme.Space.xl)))
@@ -468,7 +494,7 @@ struct PictureEditorView: View {
 
     private func thumb(_ v: PictureVersion) -> some View {
         let shape = RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous), on = v.id == current.id
-        return Button { withAnimation(Theme.Motion.quick) { session.shown = v.id } } label: {
+        return Button { use(v) } label: {
             AttachmentThumb(attachment: v.picture, side: 80)
                 .aspectRatio(1, contentMode: .fit)
                 .clipShape(shape)
@@ -477,13 +503,80 @@ struct PictureEditorView: View {
         }
         .buttonStyle(.press)
         .disabled(session.isBusy)
-        .contextMenu {
-            Button("Save to Photos", systemImage: "square.and.arrow.down") { PictureFiles.saveToPhotos(v.picture) }
-            ShareLink(item: AttachmentStore.url(v.picture)) { Label("Share", systemImage: "square.and.arrow.up") }
-            Button("Delete", systemImage: "trash", role: .destructive) { deleting = v }
-        }
+        .contextMenu { choices(v) }
         .accessibilityLabel(v.said)
         .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    @ViewBuilder private func choices(_ v: PictureVersion) -> some View {
+        Button("Save to Photos", systemImage: "square.and.arrow.down") { PictureFiles.saveToPhotos(v.picture) }
+        ShareLink(item: AttachmentStore.url(v.picture)) { Label("Share", systemImage: "square.and.arrow.up") }
+        Button("Delete", systemImage: "trash", role: .destructive) { deleting = v }
+    }
+
+    /// On its own side of the fold, by name: the one that's seen stands out.
+    private var versionList: some View {
+        VStack(spacing: 0) {
+            if session.versions.count > 1 { ForEach(session.versions) { named($0) } }
+        }
+    }
+
+    private func named(_ v: PictureVersion) -> some View {
+        let on = v.id == seen.id
+        return Button { use(v) } label: {
+            VStack(spacing: 0) {
+                HStack(spacing: Theme.Space.m) {
+                    Text(v.said).font(Theme.Typography.body.weight(on ? .semibold : .regular))
+                        .foregroundStyle(on ? Theme.Palette.text : Theme.Palette.textSecondary)
+                    Spacer(minLength: 0)
+                    if let made = v.made {
+                        Text(made.formatted(date: Calendar.current.isDateInToday(made) ? .omitted : .abbreviated, time: .shortened))
+                            .font(Theme.Typography.line).monospacedDigit().foregroundStyle(Theme.Palette.textSecondary).layoutPriority(1)
+                    }
+                }
+                .lineLimit(1)
+                .frame(minHeight: 59)
+                Hairline()
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.press)
+        .disabled(session.isBusy)
+        .contextMenu { choices(v) }
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    // MARK: The hinge
+
+    private static let peekSide: CGFloat = 400
+    private func peekKey(_ v: PictureVersion) -> String { PictureFiles.key(AttachmentStore.url(v.picture), Self.peekSide, "") }
+
+    /// The phone is closed a little, or opened: it stands at another version.
+    private func folds(_ h: Hinge) {
+        hinge.moves(h)
+        var new: Int?
+        if hinge.leads, let start = hinge.start, let last = session.versions.firstIndex(where: { $0.id == session.shown }) {
+            let i = HingeVersions.at(h.degrees, from: start, last: last, now: peek ?? last)
+            new = i == last ? nil : i
+        }
+        guard new != peek else { return }
+        if h.isPartly { Feel.tick() }
+        withAnimation(Theme.Motion.quick) { peek = new }
+    }
+
+    /// The earlier ones are read before they're needed.
+    private func getReady() async {
+        for v in session.versions where v.id != session.shown && PictureFiles.kept(peekKey(v)) == nil {
+            guard !Task.isCancelled else { return }
+            _ = await PictureFiles.small(AttachmentStore.url(v.picture), side: Self.peekSide, key: peekKey(v))
+        }
+    }
+
+    /// This one it is, and the hinge has no say until it's moved again.
+    private func use(_ v: PictureVersion) {
+        hinge.touched()
+        if peek != nil, v.id != current.id, let i = PictureFiles.kept(peekKey(v)) { image = i; imageOf = v.id; before = nil }   // until its file is read
+        withAnimation(Theme.Motion.quick) { peek = nil; session.shown = v.id }
     }
 
     /// For screenshots.

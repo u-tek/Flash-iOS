@@ -25,6 +25,8 @@ struct PictureVersion: Codable, Identifiable, Equatable {
     var height: Int
     /// only what's in front is left
     var cutOut = false
+    /// nil: from before this was kept
+    var made: Date?
 
     var id: UUID { picture.id }
     var ratio: CGFloat { CGFloat(width) / CGFloat(max(1, height)) }
@@ -216,7 +218,7 @@ final class PictureSession: Identifiable {
                 try Task.checkCancellation()
                 guard let size = UIImage(data: data).map({ CGSize(width: $0.size.width * $0.scale, height: $0.size.height * $0.scale) }),
                       let a = AttachmentStore.save(data, mimeType: "image/png", displayName: "Picture") else { throw DiffusionError("The picture couldn't be saved.") }
-                let v = PictureVersion(picture: a, said: said, from: from.id, width: Int(size.width), height: Int(size.height), cutOut: cutOut)
+                let v = PictureVersion(picture: a, said: said, from: from.id, width: Int(size.width), height: Int(size.height), cutOut: cutOut, made: Date())
                 withAnimation(Theme.Motion.page) {
                     versions.append(v)
                     shown = v.id

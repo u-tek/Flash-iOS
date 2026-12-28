@@ -122,12 +122,13 @@ private struct FromFold<T: Equatable & Sendable>: ViewModifier {
 
 private struct HingeWatch: ViewModifier {
     let isOn: Bool
+    let always: Bool
     let act: (Hinge) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var activity = ModelActivity.shared
 
     func body(content: Content) -> some View {
-        content.hinge(isOn: isOn && !reduceMotion && !activity.isBusy, act)
+        content.hinge(isOn: isOn && (always || !reduceMotion && !activity.isBusy), act)
     }
 }
 
@@ -143,7 +144,26 @@ extension View {
     /// How far the phone is open, for effects only: where things go follows from `\.fold`. It isn't
     /// asked for while `isOn` is false, with Reduce Motion, or while a model needs the graphics
     /// chip; then, and on a phone without a hinge, it's flat.
-    func onHinge(_ isOn: Bool = true, _ act: @escaping (Hinge) -> Void) -> some View { modifier(HingeWatch(isOn: isOn, act: act)) }
+    /// - always: for what isn't drawn, like a sound: neither of the two matters to it.
+    func onHinge(_ isOn: Bool = true, always: Bool = false, _ act: @escaping (Hinge) -> Void) -> some View {
+        modifier(HingeWatch(isOn: isOn, always: always, act: act))
+    }
+
+    /// Whether the phone is shut, partly or all the way open, for what only works in one of these.
+    @ViewBuilder func onPose(_ act: @escaping (Hinge.Pose) -> Void) -> some View {
+#if compiler(>=6.4) && canImport(SwiftUI, _version: 8.0.85)
+        if #available(iOS 27.1, *) {
+            onHingeChange { _, now in
+                guard let h = now.hinge else { act(.none); return }
+                act(h.status == .closed ? .shut : h.status == .fullyOpen ? .open : .partly)
+            }
+        } else {
+            self
+        }
+#else
+        self
+#endif
+    }
 
     @ViewBuilder fileprivate func hinge(isOn: Bool, _ act: @escaping (Hinge) -> Void) -> some View {
 #if compiler(>=6.4) && canImport(SwiftUI, _version: 8.0.85)
