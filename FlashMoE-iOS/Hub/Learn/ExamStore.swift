@@ -245,13 +245,10 @@ final class ExamStore {
         var request = ChatRequest(model: a.ref.model, system: Exam.system, messages: [.user(a.question.text)],
                                   maxTokens: UserDefaults.standard.object(forKey: HubSettings.maxTokensKey) as? Int, reasoning: HubSettings.reasoning)
         request.stopsCircles = PhoneModel(made.provider) != nil
-        let stream = SentFrom.$now.withValue(SentFrom(chat: a.question.chat, page: "Exam")) {
-            Agent.run(provider: made.provider, request: request, tools: [], modelLabel: made.label,
-                      context: ToolContext(conversationId: UUID()), maxSteps: 1, saveImage: { _, _ in nil }, approve: { _ in false })
-        }
+        let answers = stream(request, of: made, from: a.question.chat)
         let began = Date()
         var reply: Message?
-        for try await ev in stream { if case .messages(let all) = ev { reply = all.last } }
+        for try await ev in answers { if case .messages(let all) = ev { reply = all.last } }
         try Task.checkCancellation()
         let took = Date().timeIntervalSince(began)
         var text = reply?.text ?? ""
@@ -260,6 +257,14 @@ final class ExamStore {
         if speed == nil, let n = reply?.usage?.outputTokens, n > 20, took > 0.5 { speed = Double(n) / took }
         let answer = ExamAnswer(text: text.trimmingCharacters(in: .whitespacesAndNewlines), speed: speed)
         book.change(id) { $0.put(answer, a.who, to: a.question.id) }
+    }
+
+    /// What goes out is in the outbox, and stops there when the question's chat was sealed.
+    private func stream(_ request: ChatRequest, of made: ProviderFactory.Resolved, from chat: UUID?) -> AsyncThrowingStream<AgentEvent, Error> {
+        SentFrom.$now.withValue(SentFrom(chat: chat, page: "Exam")) {
+            Agent.run(provider: made.provider, request: request, tools: [], modelLabel: made.label,
+                      context: ToolContext(conversationId: UUID()), maxSteps: 1, saveImage: { _, _ in nil }, approve: { _ in false })
+        }
     }
 
     /// Said once it can be judged, if nobody's looking.

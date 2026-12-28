@@ -34,8 +34,9 @@ struct QuizTool: AgentTool {
             made = store.about(chat: chat)
         }
         guard let made else { return .error("Nothing in this chat to ask about yet. Send text: 10 to 20 sentences with one fact in each.") }
-        let router = hub.router
-        if router.openChat == chat { router.push(.quiz(made)) }
+        guard hub.router.openChat == chat else { return ToolOutput("The quiz is being written and will be in Files, under Quizzes. Say so in a few words, without questions.") }
+        VoiceStage.shared.shrink()
+        hub.router.push(.quiz(made))
         return ToolOutput("The quiz is being written and opens by itself. Say so in a few words, without questions.")
     }
 }
