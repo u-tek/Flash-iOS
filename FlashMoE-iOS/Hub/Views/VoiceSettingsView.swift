@@ -1,7 +1,7 @@
 /*
  * VoiceSettingsView.swift — Settings → Voice: who speaks in voice mode and Read aloud.
  * Phonon or Kokoro on the phone, the iPhone's own voices, or OpenAI's with the user's key. And
- * dictation's model.
+ * the models of dictation and of who says what in a recording.
  * Styling comes from Theme / Components.
  */
 
@@ -17,6 +17,7 @@ struct VoiceSettingsView: View {
     @AppStorage(NaturalVoice.phononVoiceKey) private var phononVoice = PhononVoice.voices[0].id
     @State private var pack = VoicePack.shared
     @State private var dictation = DictationPack.shared
+    @State private var speakers = SpeakerPack.shared
     @State private var sampleError: String?
     @State private var kokoroLoading = false
 
@@ -43,6 +44,13 @@ struct VoiceSettingsView: View {
                     }
                     .buttonStyle(RowStyle())
                 }
+            }
+            RowGroup(title: SettingsDesk.name("voice.speakers")) {
+                PackRow(pack: speakers) { RowLine(title: "Community-1", value: speakers.size) }.setting("voice.speakers")
+                Link(destination: SpeakerModel.page) {
+                    RowLine(title: "pyannote, WeSpeaker, BUT Speech@FIT and Fluid Inference, CC BY 4.0") { Image(systemName: "arrow.up.right").foregroundStyle(Theme.Palette.textSecondary) }
+                }
+                .buttonStyle(RowStyle())
             }
         }
         .animation(Theme.Motion.pane, value: source)

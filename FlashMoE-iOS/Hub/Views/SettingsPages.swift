@@ -239,7 +239,7 @@ struct AboutYouPage: View {
     @State private var memory = MemoryStore.shared
     @State private var showsAll = false
     @State private var kinds = PrivacyShieldSettings.kinds
-    @State private var forgotten: (fact: String, before: Memories)?
+    @State private var forgotten: (fact: Remembered, before: Memories)?
     @State private var showsPhotos = false
     @State private var reveals = false
     @State private var photos = PhotoIndexer.shared
@@ -250,20 +250,12 @@ struct AboutYouPage: View {
             RowGroup {
                 SwitchRow(id: "memory")
                 ForEach(showsAll ? facts : Array(facts.prefix(6))) { f in
-                    HStack(spacing: Theme.Space.m) {
-                        Text(f.text).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text).frame(maxWidth: .infinity, alignment: .leading)
-                        Button { forget(f) } label: {
-                            Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.Palette.textTertiary)
-                                .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton).contentShape(Rectangle())
-                        }
-                        .buttonStyle(.press)
-                        .accessibilityLabel("Forget")
-                    }
-                    .padding(.leading, RowSpace.side).padding(.trailing, Theme.Space.xs).padding(.vertical, Theme.Space.xs)
+                    KnownRow(memory: f, open: { router.push(.chat($0)) }, forget: { forget(f) })
                 }
                 if !showsAll, facts.count > 6 { ActRow(title: "Show all \(facts.count)") { withAnimation(Theme.Motion.pane) { showsAll = true } } }
-                if let f = forgotten { ActRow(title: "Bring back “\(f.fact)”", symbol: "arrow.uturn.backward") { bringBack() } }
+                if let f = forgotten { ActRow(title: "Bring back “\(f.fact.text)”", symbol: "arrow.uturn.backward") { bringBack() } }
             }
+            SkillRows()
             RowGroup {
                 GoRow(title: SettingsDesk.name("style"), value: MyStyle.shared.trained == nil ? nil : "Learned") { router.push(.style) }.setting("style")
                 GoRow(title: SettingsDesk.name("photos.search"), value: photos.total > 0 ? "\(photos.done.formatted()) of \(photos.total.formatted())" : nil) { showsPhotos = true }.setting("photos.search")
@@ -297,11 +289,11 @@ struct AboutYouPage: View {
 
     private func forget(_ f: Remembered) {
         let before = memory.memories
-        withAnimation(Theme.Motion.pane) { memory.change { $0.remove(f.id) }; forgotten = (f.text, before) }
+        withAnimation(Theme.Motion.pane) { memory.change { $0.remove(f.id) }; forgotten = (f, before) }
     }
 
     private func bringBack() {
         guard let f = forgotten else { return }
-        withAnimation(Theme.Motion.pane) { memory.change { $0 = f.before }; forgotten = nil }
+        withAnimation(Theme.Motion.pane) { memory.change { $0.putBack(f.fact.id, from: f.before) }; forgotten = nil }
     }
 }

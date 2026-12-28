@@ -11,7 +11,15 @@ public enum RecordingReading {
         /// Seconds from the start.
         public var start: Double
         public var text: String
-        public init(start: Double, text: String) { self.start = start; self.text = text }
+        /// who says it (WhoSays.swift); nil when there's only one voice
+        public var who: String?
+        public init(start: Double, text: String, who: String? = nil) { self.start = start; self.text = text; self.who = who }
+
+        /// "Anna: We'll let you know."
+        var said: String {
+            let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return who.map { "\($0): \(t)" } ?? t
+        }
     }
 
     public struct Chapter: Codable, Hashable, Sendable {
@@ -36,7 +44,7 @@ public enum RecordingReading {
     public static func outline(_ lines: [Line], most: Int) -> String {
         let all = lines.filter { !$0.text.allSatisfy(\.isWhitespace) }
         func out(_ l: [Line], _ n: Int) -> String {
-            l.map { "[\(clock($0.start))] \($0.text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(n))" }.joined(separator: "\n")
+            l.map { "[\(clock($0.start))] \($0.said.prefix(n))" }.joined(separator: "\n")
         }
         let whole = out(all, .max)
         guard whole.count > most, !all.isEmpty else { return whole }
