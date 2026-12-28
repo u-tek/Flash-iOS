@@ -86,7 +86,8 @@ private struct HitRow: View {
     }
 }
 
-private struct PhotoViewer: View {
+/// One of them, large.
+struct PhotoViewer: View {
     let hit: PhotoHit
     @Environment(\.dismiss) private var dismiss
     @State private var image: UIImage?

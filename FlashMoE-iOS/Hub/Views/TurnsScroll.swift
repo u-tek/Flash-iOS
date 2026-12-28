@@ -12,11 +12,21 @@
 import SwiftUI
 import HubKit
 
+/// Where a search leads to: a turn, and the paragraph in it. Another `id` each time.
+struct TurnStop<ID: Hashable>: Equatable {
+    let id: UUID
+    var turn: ID
+    var spot: ReadingPlace.Spot?
+}
+
 struct TurnsScroll<Turn: Identifiable, Row: View>: View {
     let turns: [Turn]
     /// the last turn is being answered
     let running: Bool
     let question: (Turn) -> String
+    /// goes there, instead of to the last question; and when it has
+    var stop: TurnStop<Turn.ID>?
+    var onStop: () -> Void = {}
     /// the turn being read changed
     var onCurrent: (Turn.ID) -> Void = { _ in }
     /// pulled past the end and let go
@@ -72,6 +82,7 @@ struct TurnsScroll<Turn: Identifiable, Row: View>: View {
                 .scrollTargetLayout()
                 .padding(.horizontal, sizeClass == .regular ? Theme.Space.page + Theme.Space.xl : Theme.Space.page)
                 .readableWidth()
+                .onChange(of: stop, initial: true) { _, s in if let s { go(to: s, proxy) } }
                 .offset(y: -lift)
             }
             .clearTop()
@@ -135,7 +146,7 @@ struct TurnsScroll<Turn: Identifiable, Row: View>: View {
             .onAppear {
                 guard !opened else { return }   // back from a page opened over this one
                 opened = true
-                guard !running, turns.count > 1, let last = turns.last?.id else { return }
+                guard !running, stop == nil, turns.count > 1, let last = turns.last?.id else { return }
                 proxy.scrollTo(last, anchor: .top)
                 Task { if pinned == nil { proxy.scrollTo(last, anchor: .top) } }   // again with its real height
             }
@@ -156,6 +167,21 @@ struct TurnsScroll<Turn: Identifiable, Row: View>: View {
         Task {
             try? await Task.sleep(for: .seconds(1.6))
             if moves == mine { moves = 0 }
+        }
+    }
+
+    /// To the turn first, and to the paragraph once that's there with its real height.
+    private func go(to s: TurnStop<Turn.ID>, _ proxy: ScrollViewProxy) {
+        if s.spot != nil, cover { brief = false }
+        Task {
+            try? await Task.sleep(for: .milliseconds(60))
+            proxy.scrollTo(s.turn, anchor: .top)
+            for _ in 0..<2 {
+                try? await Task.sleep(for: .milliseconds(220))
+                guard !isHeld else { break }
+                if let spot = s.spot { proxy.scrollTo(spot, anchor: UnitPoint(x: 0.5, y: 0.15)) } else { proxy.scrollTo(s.turn, anchor: .top) }
+            }
+            onStop()
         }
     }
 

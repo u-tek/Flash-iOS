@@ -70,7 +70,7 @@ struct HubChatView: View {
     private var fallbackStatus: String { ChatsNow.doing(runner, writing: isWriting) }
 
     var body: some View {
-        let msgs = conversation?.messages ?? []
+        let msgs = conversation?.messages ?? [], stop = foundStop(msgs)
         Group {
             if msgs.isEmpty, widget != nil || conversation?.waiting.isEmpty == false {
                 Color.clear
@@ -78,6 +78,7 @@ struct HubChatView: View {
                 EmptyChatView()
             } else {
                 TurnsScroll(turns: ChatTurn.split(msgs), running: isActive, question: { msgs[$0.range.lowerBound].text },
+                            stop: stop, onStop: { ChatStop.shared.arrived(stop?.id) },
                             onCurrent: { reading = $0 },
                             onPastEnd: widget == nil && !isActive && router.path.count == 1 ? { router.newChat() } : nil) { turn in
                     turnView(turn, msgs)
@@ -194,6 +195,15 @@ struct HubChatView: View {
     }
 
     // MARK: messages
+
+    /// Where a search led to in this chat (ChatRows).
+    private func foundStop(_ msgs: [Message]) -> TurnStop<UUID>? {
+        guard let s = ChatStop.shared.waits(in: conversationId), let m = msgs.first(where: { $0.id == s.message }),
+              let turn = ChatTurn.split(msgs).first(where: { t in msgs[t.range].contains { $0.id == s.message } }) else { return nil }
+        let first = msgs[turn.range.lowerBound]
+        let block = ChatStop.block(of: m, asked: first.role == .user ? first.text : nil, words: s.words)
+        return TurnStop(id: s.id, turn: turn.id, spot: block.map { ReadingPlace.Spot(reply: m.id, block: $0) })
+    }
 
     /// "Quiz me on this", for a reply that says something.
     private func quiz(about m: Message) -> (() -> Void)? {

@@ -65,7 +65,7 @@ public enum SiriWords {
     public static func isKept(_ tool: String) -> Bool {
         ["app_", "my_", "profile_", "skill_", "companion_", "ssh_", "pc_agent_", "browser_", "github_"].contains { tool.hasPrefix($0) }
             || tool.contains("__")   // an MCP server's
-            || ["remember", "forget", "run_shortcut", "search_photos", "contacts_search",
+            || ["remember", "forget", "run_shortcut", "find", "search_photos", "contacts_search",
                 "quiz_me", "list_files", "read_file", "write_file", "edit_file", "delete_file"].contains(tool)
     }
 

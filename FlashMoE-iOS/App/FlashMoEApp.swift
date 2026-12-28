@@ -63,7 +63,7 @@ struct FlashMoEApp: App {
                 .task { LiveStatus.shared.start() }
                 .task { await ResearchCenter.shared.restore() }
                 .task { WidgetShelf.shared.start() }
-                .task { ProfileShelf.shared.greet(); RoutineWatch.shared.start(); HubShortcuts.updateAppShortcutParameters() }
+                .task { ProfileShelf.shared.greet(); RoutineWatch.shared.start(); HubShortcuts.updateAppShortcutParameters(); await FindKeeper.shared.run() }
                 .onOpenURL { url in
                     if url.pathExtension == "flashprofile" { ProfileShelf.shared.arrived(url) }
                     else if url.isFileURL { router.incoming = FileImport.receive(url); if let f = router.incoming { RoutineWatch.shared.file(f) } }
@@ -78,7 +78,7 @@ struct FlashMoEApp: App {
             if phase == .active { RoutineScheduler.catchUp(); RoutineWatch.shared.opened(); SourceWatcher.checkDue(); WidgetShelf.shared.reload(); CompanionLife.shared.woke(); PCLink.shared.listen(); LeftOff.shared.pickUp(); NoticeDesk.hide(); LiveStatus.shared.woke(); AppDesk.shared.keepTime(); ProfileRules.shared.happened(.opens); Task { await PassKeeper.shared.sweep() } }
             if phase == .inactive { PCLink.shared.leave() }
             if phase == .background {
-                JournalLock.shared.shut()   // also when no page of it is open: a profile's page may show its numbers
+                JournalLock.shared.shut(); FindDesk.shared.leave()   // also when no page of the journal is open: the search or a profile's page may show it
                 NoticeDesk.show()
                 WidgetShelf.shared.leave()
                 RoutineScheduler.scheduleRefresh()

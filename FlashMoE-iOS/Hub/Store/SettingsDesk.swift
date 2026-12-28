@@ -259,6 +259,7 @@ struct ToolKind: Identifiable {
         ToolKind(name: "Pictures", symbol: "paintbrush.pointed", tools: ["generate_image"]),
         ToolKind(name: "Songs", symbol: "music.note", tools: ["make_song"]),
         ToolKind(name: "Files", symbol: "folder", tools: ["list_files", "read_file", "write_file", "edit_file", "delete_file"]),
+        ToolKind(name: "Find", symbol: "text.magnifyingglass", tools: ["find"]),
         ToolKind(name: "Calendar", symbol: "calendar", tools: ["calendar_events", "calendar_add"]),
         ToolKind(name: "Reminders", symbol: "checklist", tools: ["reminders_list", "reminders_add"]),
         ToolKind(name: "People", symbol: "person.crop.circle", tools: ["contacts_search", "message_draft", "email_draft"]),
