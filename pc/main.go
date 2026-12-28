@@ -58,6 +58,8 @@ type App struct {
 	bound    map[string]bool
 	quit     chan struct{}
 	quitOnce sync.Once
+
+	videos *Videos
 }
 
 func newApp(dir string) (*App, error) {
@@ -75,6 +77,7 @@ func newApp(dir string) (*App, error) {
 	if a.set.Port == 0 {
 		a.set.Port = defaultPort
 	}
+	a.videos = newVideos(a)
 	a.brain = newBrain(a)
 	a.comfy = newComfy(a)
 	a.outbox = openOutbox(filepath.Join(dir, "outbox.json"))
@@ -175,6 +178,7 @@ func (a *App) handler() http.Handler {
 	m.HandleFunc("GET /{$}", a.here(a.page))
 	m.HandleFunc("GET /state", a.here(a.state))
 	m.HandleFunc("POST /do/{what}", a.here(a.do))
+	a.videos.routes(m)
 	return m
 }
 

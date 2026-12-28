@@ -113,24 +113,31 @@ func (c *Comfy) look(ctx context.Context) ComfyState {
 		}
 		s := ComfyState{At: at, Missing: []string{}}
 		s.Old = !slices.Contains(c.options(ctx, at, "CLIPLoader", "type"), "moss_image")
-		for _, p := range parts {
-			have := c.options(ctx, at, p.node, p.input)
-			want := filepath.Base(p.remote)
-			i := slices.IndexFunc(have, func(f string) bool { return base(f) == want })
-			if i < 0 {
-				i = slices.IndexFunc(have, func(f string) bool { return strings.HasPrefix(base(f), p.name) })
-			}
-			if i < 0 {
-				s.Missing = append(s.Missing, want)
-				s.GB += p.gb
-				s.files = append(s.files, "")
-				continue
-			}
-			s.files = append(s.files, have[i])
-		}
+		s.files, s.Missing, s.GB = c.find(ctx, at, parts)
 		return s
 	}
 	return ComfyState{Missing: []string{}}
+}
+
+// find says how ComfyUI calls each of these files ("" when it isn't there), and what's missing.
+func (c *Comfy) find(ctx context.Context, at string, parts []Part) (files, missing []string, gb float64) {
+	missing = []string{}
+	for _, p := range parts {
+		have := c.options(ctx, at, p.node, p.input)
+		want := filepath.Base(p.remote)
+		i := slices.IndexFunc(have, func(f string) bool { return base(f) == want })
+		if i < 0 {
+			i = slices.IndexFunc(have, func(f string) bool { return strings.HasPrefix(base(f), p.name) })
+		}
+		if i < 0 {
+			missing = append(missing, want)
+			gb += p.gb
+			files = append(files, "")
+			continue
+		}
+		files = append(files, have[i])
+	}
+	return files, missing, gb
 }
 
 func base(f string) string { return f[strings.LastIndexAny(f, `/\`)+1:] }
@@ -175,12 +182,17 @@ func (c *Comfy) fetch(ctx context.Context) error {
 	if s.Old {
 		return errors.New("Update ComfyUI first.")
 	}
+	return c.place(ctx, s.At, parts, s.files)
+}
+
+// place downloads those of these files that ComfyUI doesn't have into its own folders.
+func (c *Comfy) place(ctx context.Context, at string, parts []Part, files []string) error {
 	var folders map[string][]string
-	if err := getJSON(ctx, c.web, s.At+"/internal/folder_paths", &folders); err != nil {
+	if err := getJSON(ctx, c.web, at+"/internal/folder_paths", &folders); err != nil {
 		return errors.New("ComfyUI didn't say where its models are.")
 	}
 	for i, p := range parts {
-		if s.files[i] != "" {
+		if files[i] != "" {
 			continue
 		}
 		dirs := folders[p.folder]

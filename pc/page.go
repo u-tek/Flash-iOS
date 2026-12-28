@@ -57,6 +57,7 @@ func (a *App) state(w http.ResponseWriter, r *http.Request) {
 		ago = int(time.Since(seen).Seconds())
 	}
 	reply(w, map[string]any{
+		"videos":  a.videos.look(r.Context(), false),
 		"version": version, "link": link, "qr": code, "paired": s.Paired, "seen": ago,
 		"model": s.Model, "speed": s.Speeds[s.Model], "ready": a.brain.ready(r.Context()), "problem": problem, "models": list, "downloads": append(a.brain.get.list(), a.comfy.get.list()...),
 		"comfy": a.comfy.state(r.Context()), "comfyAt": s.Comfy, "awake": s.Awake, "startup": startsWithComputer(), "firewall": firewallOpen(),
@@ -96,6 +97,8 @@ func (a *App) do(w http.ResponseWriter, r *http.Request) {
 		a.change(func(s *Settings) { s.Comfy = at })
 	case "pictures":
 		err = a.comfy.fetch(r.Context())
+	case "videos":
+		err = a.videos.fetch(r.Context())
 	case "awake":
 		a.change(func(s *Settings) { s.Awake = q.On })
 		stayAwake(q.On)
