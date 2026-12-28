@@ -22,6 +22,7 @@ enum OnDeviceRuntimes {
     static func unloadAll() async {
         await WorkAhead.shared.giveWay()
         await CompanionPictures.shared.giveWay()
+        await SongMaker.shared.giveWay()
         LocalDiffusion.shared.unload()
         EngineModels.shared.unloadAll()   // Z-Image / MOSS-Image
         await ForgeRunner.shared.unload()
@@ -34,6 +35,7 @@ enum OnDeviceRuntimes {
     static func unloadAll(except keep: ModelRuntime, engine: FlashMoEEngine) async {
         await WorkAhead.shared.giveWay()
         await CompanionPictures.shared.giveWay()
+        await SongMaker.shared.giveWay()
         LocalDiffusion.shared.unload()   // an image model and a language model won't both fit
         EngineModels.shared.unloadAll()
         if keep != .flashMoE, engine.state == .ready || engine.modelInfo != nil { engine.unloadModel() }

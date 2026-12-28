@@ -206,7 +206,7 @@ final class CompanionPictures {
     }
 
     private var quiet: Bool {
-        UIApplication.shared.applicationState == .active && !HubServices.shared.runner.isRunning && !LocalDiffusion.shared.isBusy && !Tonight.shared.isRunning
+        UIApplication.shared.applicationState == .active && !HubServices.shared.runner.isRunning && !PhoneWork.isMaking && !Tonight.shared.isRunning
     }
 
     private func draw(_ job: Job) async {

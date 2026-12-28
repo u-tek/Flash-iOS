@@ -95,7 +95,7 @@ final class MemoryStore {
     private var isFree: Bool {
         let s = PhoneState.now
         return s.heat < .hot && !s.lowPower && !HubServices.shared.runner.isRunning && !WorkAhead.shared.isBusy
-            && !LocalDiffusion.shared.isBusy && !Tonight.shared.isRunning
+            && !PhoneWork.isMaking && !Tonight.shared.isRunning
     }
 
     private func read(_ id: UUID, _ w: Waiting) async {

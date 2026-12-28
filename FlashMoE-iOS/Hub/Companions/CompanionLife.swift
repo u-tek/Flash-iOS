@@ -177,7 +177,7 @@ final class CompanionLife {
             try? await Task.sleep(for: .seconds(4))
             let s = PhoneState.now
             guard !Task.isCancelled, s.heat < .hot, !s.lowPower, !HubServices.shared.runner.isRunning, !WorkAhead.shared.isBusy,
-                  !LocalDiffusion.shared.isBusy, !Tonight.shared.isRunning else { return }
+                  !PhoneWork.isMaking, !Tonight.shared.isRunning else { return }
             WorkAhead.shared.start { for id in ids where !Task.isCancelled { await self?.think(id) } }
         }
     }

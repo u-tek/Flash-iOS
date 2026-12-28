@@ -24,7 +24,7 @@ from. Everything was written and shipped from Linux, **without a Mac or Xcode**.
 | Newest build on TestFlight | **1075** (commit `4e6fa1a`), from [u-tek/Flash-iOS](https://github.com/u-tek/Flash-iOS) |
 | Newest code | **`main` here**: all of 1075, plus the work below that has never shipped |
 | Does `main` compile? | `755850e` passed the compile check. The privacy fix for "hold two fingers" came after it and **hasn't been compiled yet** |
-| Logic tests | 494 pass on Linux, 2 are skipped; the full set passed on a Mac before that fix |
+| Logic tests | 500 pass on Linux, 2 are skipped; the full set passed on a Mac before that fix |
 | PC app | 1.8, on Flash-iOS's [pc-app release](https://github.com/u-tek/Flash-iOS/releases/tag/pc-app) |
 
 Two sessions worked side by side and `main` joins them. **In `main`, but in no build yet and never
@@ -38,8 +38,8 @@ tried on a phone:**
 - **Answers you can touch** (`HubKit/TouchCard.swift`): sliders, results, charts, timers and lists inside a reply.
   Also side questions, split chats, a verdict after Compare, and **Auto**, which picks the smallest model that will do
 - **Prompt builder** in Create (`PromptBuilderView.swift`)
-- **Music engine** (`ComfyEngine/…/Music`): ACE Music V1 Flash. The **engine only**: no page, download or tool uses
-  it yet, and its comparison with the original code has never finished (see [What's open](#whats-open))
+- **Music engine** (`ComfyEngine/…/Music`): ACE Music V1 Flash. The download, the maker and the shelf songs are kept on are
+  written (`Hub/Music`), but **no page or tool uses them yet**, they've never been compiled, and the engine's comparison with the original code has never finished (see [What's open](#whats-open))
 
 What every earlier build brought is in [docs/BUILD_NOTES.md](docs/BUILD_NOTES.md).
 
@@ -137,7 +137,7 @@ A compile on GitHub costs 10 minutes and a place in the queue, so find what you 
 
 | | What it does | Takes |
 |---|---|---|
-| `hubkit_linux.sh [--filter Companion]` | HubKit's tests, all but those that need Apple's networking. 494 pass, 2 are skipped | 1 min, then 15 s |
+| `hubkit_linux.sh [--filter Companion]` | HubKit's tests, all but those that need Apple's networking. 500 pass, 2 are skipped | 1 min, then 15 s |
 | `hubkit_types.sh` | type-checks all of HubKit. One line is always there: `URLSession` has no member `bytes` | 30 s |
 | `all.sh [last good commit]` | ten checks that read the app's code as text | 5 s |
 | `watch_run.sh <run> <job> <pattern>` | follows a run on GitHub | |
@@ -273,6 +273,7 @@ in HubKit under a similar name.
 | Overnight work, reading books, a model that writes like you | `Hub/Night` |
 | Websites, apps and games made in a chat | `Hub/Make`, `HubKit/Building.swift`, `SiteDesk.swift`, `PageWriting.swift` |
 | Pictures: Create, editor, LoRAs, ComfyUI | `Hub/Diffusion`, `PictureEditor.swift`, `ComfyKit`, `ComfyEngine` |
+| Songs (no page yet) | `Hub/Music`, `HubKit/Songs.swift`, `ComfyEngine/…/Music` |
 | Companions | `Hub/Companions`, `HubKit/Companion*.swift`, `PhotoWords.swift`, `Intimacy.swift` |
 | Journal with charts and Face ID | `Hub/Journal`, `HubKit/Journal.swift` |
 | Voice mode, dictation, read aloud | `VoiceModeView.swift`, `Hub/Itself/VoiceStage.swift`, `Hub/Tools/Hearing.swift`, `SpeechModel.swift`, `NaturalVoice.swift` |
@@ -403,10 +404,10 @@ dictation; the journal's Duo layout.
 
 **Unfinished**
 
-- **Music:** the engine ([ACE Music](https://acemusic.ai) V1 Flash) needs a page (a sketch first), a download and a tool. `MusicMaker.make` makes a song, `MusicFiles.pack` shrinks
-  the model on the phone. The download is about 7.75 GB; by the sums it needs 11 GB free while it's shrunk and 5 GB after. The engine looks for folders
-  called `lm`, `dit` and `decoder`; on Hugging Face the first is `lm-mlx-4bit`. In its check (`comfyengine-test.yml`) the reference part passes; no Mac
-  came for the comparison with the original yet. That's the one Mac test worth running.
+- **Music** ([ACE Music](https://acemusic.ai) V1 Flash): needs its page (sketched as "Songs" in Create, waiting for the owner's yes) and a tool for chats.
+  `Hub/Music/SongModel.swift` downloads it (7.75 GB; by the sums 11 GB free while it's shrunk, 5 GB after), `SongMaker.swift` makes and keeps songs. When
+  another model is wanted while a song is made, the song ends there and what there is of it is kept. In the engine's check (`comfyengine-test.yml`) the
+  reference part passes; the comparison with the original has yet to get a Mac. That's the one Mac test worth running.
 - **Qwen-Image 2.1 Turbo:** the image model is written, never compiled: `docs/wip/QwenImageDiT.swift.txt` on Flash-iOS's branch
   `wip/qwen-image`. Its encoder, decoder, wiring and files are still to do. Its licence is for research, not for selling.
 - **The regular Qwen4 35B is slow** because words wait for storage. Fast is the answer on the Duo; more experts in memory is the

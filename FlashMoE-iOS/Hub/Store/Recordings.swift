@@ -116,7 +116,7 @@ final class RecordingStore {
         Task {
             defer { naming.remove(id) }
             if hub.providers.localModels.isEmpty { await hub.providers.refreshLocalModels() }
-            while hub.runner.isRunning || LocalDiffusion.shared.isBusy { try? await Task.sleep(for: .seconds(1)) }
+            while hub.runner.isRunning || PhoneWork.isMaking { try? await Task.sleep(for: .seconds(1)) }
             guard let m = try? ProviderFactory.make(ref, providers: hub.providers, engine: hub.engine) else { return }
             let words = RecordingReading.outline(r.lines, most: 9_000)
             guard let said = try? await OneShot(provider: m.provider, model: ref.model).ask(words, system: RecordingReading.system, maxTokens: 260) else { return }

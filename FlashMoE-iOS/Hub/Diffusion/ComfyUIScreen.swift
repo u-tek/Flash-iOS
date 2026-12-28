@@ -286,6 +286,7 @@ extension OnDeviceRuntimes {
     /// to the next, and swap among themselves.
     static func makeRoomForPictures() async {
         await WorkAhead.shared.giveWay()
+        await SongMaker.shared.giveWay()
         LocalDiffusion.shared.unload()
         await MLXRunner.shared.unload()
         await LlamaRunner.shared.unload()

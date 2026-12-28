@@ -66,7 +66,7 @@ final class JournalMind {
     private func ask(_ prompt: String, _ system: String, _ most: Int, patient: Bool) async -> String? {
         if hub.providers.localModels.isEmpty { await hub.providers.refreshLocalModels() }
         guard let ref = model, let r = try? ProviderFactory.make(ref, providers: hub.providers, engine: hub.engine) else { return nil }
-        if patient { while hub.runner.isRunning || LocalDiffusion.shared.isBusy { try? await Task.sleep(for: .seconds(1)); if Task.isCancelled { return nil } } }
+        if patient { while hub.runner.isRunning || PhoneWork.isMaking { try? await Task.sleep(for: .seconds(1)); if Task.isCancelled { return nil } } }
         do { return try await OneShot(provider: r.provider, model: ref.model).ask(prompt, system: system, maxTokens: most) }
         catch {
             if !Task.isCancelled { DiagnosticsCenter.shared.log("journal: the model didn't answer (\((error as NSError).code))") }
@@ -100,7 +100,7 @@ final class JournalMind {
         let due = store.hasQuestion || store.counts.wroteToday ? nil : JournalQuestions.prompt(store.known, last: store.entries.first)
         guard !left.isEmpty || due != nil else { return }
         let s = PhoneState.now
-        guard s.heat < .hot, !s.lowPower, !hub.runner.isRunning, !WorkAhead.shared.isBusy, !LocalDiffusion.shared.isBusy, !Tonight.shared.isRunning else { return }
+        guard s.heat < .hot, !s.lowPower, !hub.runner.isRunning, !WorkAhead.shared.isBusy, !PhoneWork.isMaking, !Tonight.shared.isRunning else { return }
         WorkAhead.shared.start { [weak self] in
             guard let self else { return }
             if let due, let q = await self.ask(due, "Reply with the question only.", 40, patient: false).flatMap(JournalQuestions.read), !Task.isCancelled { self.store.ask(q) }

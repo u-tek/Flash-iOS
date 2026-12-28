@@ -100,6 +100,7 @@ final class LocalEngineProvider: ChatProvider, GoesOnWriting, @unchecked Sendabl
     private func run(_ request: ChatRequest, _ continuation: AsyncThrowingStream<ChatEvent, Error>.Continuation) async throws {
         await WorkAhead.shared.giveWay()
         await CompanionPictures.shared.giveWay()
+        await SongMaker.shared.giveWay()
         try await ensureLoaded()
         let half = request.goesOn ? request.messages.last?.text ?? "" : nil   // a reply to write on
         guard let last = request.messages.last, last.role == .user || last.role == .tool || half != nil else { throw ProviderError("Nothing to answer.") }

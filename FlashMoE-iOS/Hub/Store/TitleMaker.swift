@@ -44,7 +44,7 @@ enum TitleMaker {
         var tried = UserDefaults.standard.stringArray(forKey: triedKey) ?? []
         let unnamed = store.conversations.filter { isOurs($0) && !tried.contains($0.id.uuidString) }.sorted { $0.updatedAt > $1.updatedAt }
         for c in unnamed.prefix(8) {
-            guard !Task.isCancelled, !hub.runner.isRunning, !LocalDiffusion.shared.isBusy, !WorkAhead.shared.isBusy else { return }
+            guard !Task.isCancelled, !hub.runner.isRunning, !PhoneWork.isMaking, !WorkAhead.shared.isBusy else { return }
             guard let about = excerpt(c) else { continue }
             tried.append(c.id.uuidString)
             UserDefaults.standard.set(Array(tried.suffix(400)), forKey: triedKey)
