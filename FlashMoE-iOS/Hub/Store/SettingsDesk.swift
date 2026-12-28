@@ -150,6 +150,7 @@ final class SettingsDesk {
         query = ""
         if let f = Self.folds[e.id] { open.insert(f) }
         if Self.unfolds.contains(e.id) || e.id.hasPrefix("local.") || e.id.hasPrefix("account.") && e.id != "account.add" { open.insert(e.id) }
+        if e.page == .create { WidgetShelf.shared.side = .pictures }
         let to = way(to: e), router = HubServices.shared.router
         if router.path != to || PanelState.shared.isOpen {
             if to.count > 1 { router.open(to[1], in: to[0]) } else { router.open(to[0]) }

@@ -424,7 +424,10 @@ struct ComingRow: View {
             HomeRow(symbol: "arrow.down", title: downloads.activeName.map(ModelTitle.short) ?? "Download", line: c.line,
                     dot: c.status == .failed ? Theme.Palette.danger : nil, progress: c.share,
                     act: c.isHeld ? HomeRow.Act(word: "Go on", main: true) { downloads.resumeDownload() } : nil) {
-                if isModel { router.open(.setting(.models), in: .settings) } else { router.open(.create) }
+                if isModel { router.open(.setting(.models), in: .settings) } else {
+                    WidgetShelf.shared.side = .pictures
+                    router.open(.create)
+                }
             }
             .transition(.opacity)
         }

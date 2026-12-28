@@ -48,9 +48,12 @@ struct LibraryView: View {
     @State private var stage = AskStage.shared
     @State private var library = OfflineLibrary.shared
     @State private var shelf = SiteShelf.shared
+    @State private var videos = VideoMaker.shared
     @State private var downloader = KiwixDownloader.shared
 
     @State private var show: PictureShow?
+    @State private var film: KeptVideo?
+    @State private var deletingVideo: KeptVideo?
     @State private var preview: ArtifactContent?
     @State private var look: URL?
     @State private var reading: ReaderTarget?
@@ -65,7 +68,7 @@ struct LibraryView: View {
     private struct Stamp: Equatable { let chats: [[Int]]; let isLooking: Bool }
 
     private var things: [FileThing] {
-        let all = made + files + shelf.sites.map(FileThing.init(site:)) + recordings.items.map(FileThing.init(recording:)) + library.books.map(FileThing.init(book:))
+        let all = made + videos.videos.map(FileThing.init(video:)) + files + shelf.sites.map(FileThing.init(site:)) + recordings.items.map(FileThing.init(recording:)) + library.books.map(FileThing.init(book:))
         return (kind == .all ? all : all.filter { $0.kind == kind }).sorted { $0.date > $1.date }
     }
 
@@ -112,6 +115,8 @@ struct LibraryView: View {
             }
             .modifier(AddsFiles(dir: Workspace.root, importing: $importing, naming: $naming, done: list))
             .pictureViewer($show, from: space)
+            .fullScreenCover(item: $film) { v in VideoViewer(video: v, space: space) }
+            .deletesVideo($deletingVideo) { v in videos.delete(v) }
             .sheet(item: $preview) { ArtifactPreviewView(artifact: $0) }
             .sheet(item: $reading) { ZimReaderView(start: $0.url) }
             .fullScreenCover(isPresented: $recording) {
@@ -142,6 +147,7 @@ struct LibraryView: View {
     private func isSealed(_ t: FileThing) -> Bool {
         switch t.what {
         case .picture(_, let chat), .page(_, _, let chat): store.conversation(chat)?.sealed == true
+        case .video(let v): videos.isSealed(v)
         case .site(let s): store.conversation(s.chat)?.sealed == true
         default: false
         }
@@ -157,9 +163,20 @@ struct LibraryView: View {
             .contextMenu {
                 ShareLink(item: AttachmentStore.url(a)) { Label("Share", systemImage: "square.and.arrow.up") }
                 Button("Save to Photos", systemImage: "square.and.arrow.down") { PictureFiles.saveToPhotos(a) }
+                if PCLink.shared.pc != nil { Button("Make a video", systemImage: "film") { router.film(a) } }
                 Button("Open chat", systemImage: "bubble.left") { onOpenChat(chat) }
                 Button("Delete", systemImage: "trash", role: .destructive) { deletingPicture = a }
             }
+        case .video(let v):
+            Button { film = v } label: {
+                FileTile(thing: t)
+                    .overlay(alignment: .bottomLeading) {
+                        Image(systemName: "play.fill").font(.system(size: 14)).foregroundStyle(.white).shadow(radius: 3).padding(Theme.Space.l).accessibilityHidden(true)
+                    }
+                    .modifier(GrowsFrom(id: v.id, space: space, radius: FileTile.radius))
+            }
+            .buttonStyle(.press)
+            .contextMenu { VideoChoices(video: v) { deletingVideo = v } }
         case .page(let language, let code, let chat):
             Button { preview = ArtifactContent(title: t.title, language: language, code: code, chat: chat) } label: { FileTile(thing: t) }
                 .buttonStyle(.press)
@@ -224,7 +241,7 @@ struct LibraryView: View {
         case .file(let u), .folder(let u): try? FileManager.default.removeItem(at: u); list()
         case .recording(let r): recordings.delete(r.id)
         case .book(let b): library.delete(b)
-        case .picture, .page, .site: break
+        case .picture, .video, .page, .site: break
         }
     }
 

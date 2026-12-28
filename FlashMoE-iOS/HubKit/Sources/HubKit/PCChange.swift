@@ -208,7 +208,7 @@ public enum AppWish {
     /// "I wish the app could play chess": what's wished for, as it was said. Nil when it isn't that.
     public static func read(_ text: String) -> String? {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard t.count <= 4000, t.range(of: #"(?i)^(oh[, ]+)?(i|we) (really |just )?wish (the|this|that|your|my) app (could|can|would|will|had|has|was|were|did|didn['’]?t|wouldn['’]?t|couldn['’]?t|wasn['’]?t|weren['’]?t|showed|let|also|always|never)\s+\S{2,}"#,
+        guard t.count <= 4000, t.range(of: #"(?i)^(oh[, ]+)?(i|we) (really |just )?wish (the|this|that|your|my) app (could|can|would|will|had|has|was|were|did|didn['’]?t|wouldn['’]?t|couldn['’]?t|wasn['’]?t|weren['’]?t|showed|let|also|always|never)\s+\S+\s*\S"#,
                                    options: .regularExpression) != nil else { return nil }
         return t
     }

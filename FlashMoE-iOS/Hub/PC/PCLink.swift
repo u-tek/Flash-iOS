@@ -209,6 +209,8 @@ final class PCLink {
         box = Box()
         problem = nil
         save()
+        VideoMaker.shared.left()
+        ChangeDesk.shared.left()
         HubServices.shared.providers.remove(old.provider)
         companions(use: HubServices.shared.providers.resolvedDefault())
     }
@@ -411,6 +413,7 @@ final class PCLink {
     func listen() {
         guard use, box.pc != nil, listening == nil, !UIDemo.isOn else { return }
         PCPost.shared.disarm()
+        VideoMaker.shared.follow()
         listening = Task { [weak self] in
             var pause = 3.0
             if self?.answers == false { self?.answers = nil }   // it may be on again since the app was last open

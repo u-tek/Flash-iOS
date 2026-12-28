@@ -430,6 +430,7 @@ struct GeneratedImageView: View {
                     ShareLink(item: file)
                     Button("Save to Photos", systemImage: "square.and.arrow.down") { PictureFiles.saveToPhotos(attachment) }
                     Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.image = PictureFiles.image(attachment) }
+                    if PCLink.shared.pc != nil { Button("Make a video", systemImage: "film") { HubServices.shared.router.film(attachment) } }
                     Button("Delete", systemImage: "trash", role: .destructive) { deleting = attachment }
                 }
                 .deletesPicture($deleting) { store.deletePicture($0) }

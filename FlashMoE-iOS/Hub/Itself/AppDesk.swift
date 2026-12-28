@@ -246,7 +246,8 @@ final class AppDesk {
         case .chats: r.chats()
         case .journal: r.open(.journal)
         case .companions: r.open(.companions)
-        case .create: r.open(.create)
+        case .create: WidgetShelf.shared.side = .pictures; r.open(.create)
+        case .videos: WidgetShelf.shared.side = .videos; r.open(.create)
         case .tonight: r.open(.tonight)
         case .browser: r.open(.browser)
         case .files: r.open(.files)
@@ -540,11 +541,11 @@ extension AppStep {
 
 extension AppPage {
     /// The place it is, when it has a name of its own.
-    var place: AppPlace? {
+    @MainActor var place: AppPlace? {
         switch self {
         case .journal: .journal
         case .companions: .companions
-        case .create: .create
+        case .create: WidgetShelf.shared.side == .videos ? .videos : .create
         case .tonight: .tonight
         case .browser: .browser
         case .files: .files

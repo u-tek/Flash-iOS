@@ -14,6 +14,7 @@ import HubKit
 struct FileThing: Identifiable {
     enum What {
         case picture(Attachment, chat: UUID)
+        case video(KeptVideo)
         case page(language: String, code: String, chat: UUID)
         case site(Site)
         case file(URL), folder(URL)
@@ -29,6 +30,10 @@ struct FileThing: Identifiable {
 
     init(picture a: Attachment, chat: UUID, at date: Date) {
         id = a.id.uuidString; what = .picture(a, chat: chat); title = a.displayName; self.date = date
+    }
+
+    init(video v: KeptVideo) {
+        id = v.id.uuidString; what = .video(v); title = v.title; date = v.at
     }
 
     init(id: String, page code: String, language: String, title: String, chat: UUID, at date: Date) {
@@ -68,7 +73,7 @@ struct FileThing: Identifiable {
 
     var kind: LibraryView.Kind {
         switch what {
-        case .picture: .pictures
+        case .picture, .video: .pictures
         case .page, .site: .pages
         case .file, .folder: .files
         case .recording: .recordings
@@ -79,15 +84,19 @@ struct FileThing: Identifiable {
     var file: URL? { if case .file(let u) = what { u } else { nil } }
     var picture: Attachment? { if case .picture(let a, _) = what { a } else { nil } }
 
+    var video: KeptVideo? { if case .video(let v) = what { v } else { nil } }
+
     /// Shown instead of a symbol.
     var image: URL? {
         if let a = picture { return AttachmentStore.url(a) }
+        if let v = video { return HubPaths.dir("videos").appendingPathComponent(v.still) }
         return file.flatMap { UTType(filenameExtension: $0.pathExtension)?.conforms(to: .image) == true ? $0 : nil }
     }
 
     var symbol: String {
         switch what {
         case .picture: "photo"
+        case .video: "film"
         case .page: "doc.richtext"
         case .site: "globe"
         case .folder: "folder"
