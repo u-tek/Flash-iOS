@@ -1,9 +1,9 @@
 /*
  * NextThings.swift — what Home offers to do next, from what the phone has right now: a
  * screenshot that was just taken, an event that's about to start, a link that was copied, a
- * picture left half edited, today's journal, tonight's jobs. Never a made-up question. The app
- * says what there is; this picks and orders, and leaves out what was put away until its thing
- * is another one.
+ * picture left half edited, today's journal, quiz questions that are back, tonight's jobs.
+ * Never a made-up question. The app says what there is; this picks and orders, and leaves out
+ * what was put away until its thing is another one.
  */
 
 import Foundation
@@ -45,6 +45,8 @@ public struct PhoneNow: Equatable, Sendable {
     public var loose: Loose?
     /// jobs planned for tonight
     public var tonight = 0
+    /// quiz questions that have come back
+    public var quiz = 0
     /// nothing has been asked yet
     public var isNew = false
     public init() {}
@@ -53,7 +55,7 @@ public struct PhoneNow: Equatable, Sendable {
 /// One tile: what tapping it does, and what it's about.
 public struct NextThing: Identifiable, Equatable, Sendable {
     public enum Kind: Equatable, Sendable {
-        case shot(String), event(title: String, starts: Date), link, picture(UUID), journal, loose(UUID), tonight
+        case shot(String), event(title: String, starts: Date), link, picture(UUID), journal, loose(UUID), tonight, quiz
         /// what there is to do while there's nothing here yet
         case askPhoto, makePicture, companion, importChats
     }
@@ -91,6 +93,7 @@ public enum NextThings {
             // from the evening on, for who keeps one; a night owl's day isn't over at midnight
             else if j.days > 0, !j.wroteToday, hour >= 17 || hour < 4 { add(hour >= 20 || hour < 4 ? 3 : 5, "write \(day)", .journal, "Write today", j.days == 1 ? "1 day so far" : "\(j.days) days so far") }
         }
+        if phone.quiz > 0 { add(4, "quiz \(day)", .quiz, "Quiz", "\(phone.quiz) to go over") }
         if phone.tonight > 0, hour >= 18 || hour < 4 {
             add(6, "tonight \(day) \(phone.tonight)", .tonight, "Tonight", phone.tonight == 1 ? "1 job" : "\(phone.tonight) jobs")
         }

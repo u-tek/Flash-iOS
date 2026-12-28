@@ -58,6 +58,12 @@ final class ToolRegistry {
         entries.first { $0.id == call.name }?.status(call.arguments) ?? "Using \(call.name)…"
     }
 
+    /// The question it waits on: "Send an email?", "Install pypdf for Python?". nil when there are no words for it.
+    func question(for call: ToolCall) -> String? {
+        let wants = call.name == "run_python" ? PythonShelf.wants(call.arguments) : []
+        return wants.isEmpty ? Inbox.question(statusText(for: call)) : "Install \(wants.joined(separator: ", ")) for Python?"
+    }
+
     /// The same line once the tool has run: "Searched for “tides”".
     func doneText(for call: ToolCall) -> String {
         var s = statusText(for: call)
@@ -99,6 +105,7 @@ extension ToolRegistry {
             (["translate_"], ["translat", "language", "in english", "into english", "what does this say"]),
             (["search_photos"], ["photo", "screenshot", "picture", "receipt", "ticket", "password", "code", "find"]),
             (["forget"], ["forget", "remember", "memory", "no longer"]),
+            (["quiz_"], ["quiz", "test me", "flash card", "flashcard"]),
             (["app_"], ["the app", "this app", "setting", "turn on", "turn off", "switch on", "switch off", "dark mode", "light mode", "rename", "archive", "delete this chat", "undo", "go to", "take me to", "open my", "open the"]),
             (["profile_"], ["profile", "the app", "this app", "home page", "make it look", "look like", "theme", "redesign", "add a page", "add a button", "colours", "colors"]),
             (["widget_"], ["widget", "home screen", "lock screen"]),

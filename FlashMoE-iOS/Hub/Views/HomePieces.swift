@@ -156,6 +156,7 @@ private struct NextTile: View {
         case .link: symbol("link")
         case .tonight: symbol("moon")
         case .loose: symbol("checklist")
+        case .quiz: symbol("questionmark.square")
         case .askPhoto: symbol("photo")
         case .makePicture: symbol("paintbrush.pointed")
         case .companion: symbol("person")

@@ -74,6 +74,7 @@ final class SettingsDesk {
         case "answers.ahead": return WorkAhead.readsWhileTyping || WorkAhead.answersFollowUps
         case "look.glow": return Appearance.shared.glows
         case "look.compact": return Appearance.shared.compact
+        case QuizStore.remindKey: return QuizStore.shared.reminds
         case "journal.asks": return JournalStore.shared.settings.asksAt != nil
         case "journal.lock": return JournalStore.shared.settings.locked
         case "journal.companions": return JournalStore.shared.settings.companions
@@ -106,6 +107,7 @@ final class SettingsDesk {
             saved.set(on, forKey: WorkAhead.answerKey)
         case "look.glow": Appearance.shared.glows = on
         case "look.compact": Appearance.shared.compact = on
+        case QuizStore.remindKey: QuizStore.shared.reminds = on
         case "journal.asks":
             JournalStore.shared.settings.asksAt = on ? 21 * 60 + 30 : nil
             if on { BackgroundRun.requestNotifications() }
@@ -269,6 +271,7 @@ struct ToolKind: Identifiable {
         ToolKind(name: "Computers", symbol: "desktopcomputer", tools: ["ssh_run", "ssh_upload", "ssh_download", "pc_agent_start", "pc_agent_status"]),
         ToolKind(name: "Shortcuts", symbol: "square.2.layers.3d", tools: ["run_shortcut"]),
         ToolKind(name: "Widgets", symbol: "square.grid.2x2", tools: ["widget_edit"]),
+        ToolKind(name: "Quiz", symbol: "questionmark.square", tools: ["quiz_me"]),
     ]
 
     /// One in the app that no tile has (a new tool): it gets its place under Other.

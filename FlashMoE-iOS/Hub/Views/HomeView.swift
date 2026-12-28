@@ -46,6 +46,7 @@ struct HomeView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.roomForSources) private var roomForSide
     @Environment(\.isCover) private var isCover
+    @Environment(\.fold) private var fold
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(SideListButton.key) private var sideOpen = true
     @State private var stage = AskStage.shared
@@ -90,7 +91,7 @@ struct HomeView: View {
                         }
                         content(rows: [], tiles: false, found: [])
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    .clearOfFold(.looks, margin: Theme.Space.page, least: CGSize(width: Fold.least.width, height: 240))   // or less, over a lying fold
                 }
             }
             .roomForAskBox()
@@ -202,6 +203,7 @@ struct HomeView: View {
                 .padding(.horizontal, Theme.Space.page).padding(.vertical, Theme.Space.l)
                 .frame(maxWidth: 680, alignment: isMiddle ? .center : .leading)
                 .frame(maxWidth: .infinity, minHeight: g.size.height, alignment: where_)
+                .padding(.leading, g.pastFold(fold, margin: Theme.Space.page))
             }
             .scrollIndicators(.hidden)
             .scrollBounceBehavior(.basedOnSize)
@@ -209,6 +211,7 @@ struct HomeView: View {
             .scrollDismissesKeyboard(.interactively)
         }
         .animation(reduceMotion ? nil : Theme.Motion.page, value: all.map(\.name))
+        .movesWithFold(fold)
     }
 
     @ViewBuilder private func ownPart(_ b: AppProfile.Block, _ p: AppProfile, rows: [Waiting], tiles: Bool) -> some View {
@@ -349,6 +352,7 @@ struct HomeView: View {
         case .picture(let id): router.push(.edit(id))
         case .tonight: router.push(.tonight)
         case .loose: router.push(.looseEnds)
+        case .quiz: router.push(.quiz(nil))
         case .journal: router.path = [.journal, .journalWrite(JournalStore.shared.page())]
         case .event(let title, let starts):
             begin(.init(text: "Help me get ready for “\(title)” at \(starts.formatted(date: .omitted, time: .shortened))"), t)
@@ -439,6 +443,7 @@ struct HomeView: View {
         case .chat(let id): router.push(.chat(id))
         case .tonight: router.push(.tonight)
         case .style: router.push(.style)
+        case .exam(let id): router.push(.examRound(id))
         case .research:
             guard let chat = ResearchCenter.shared.run?.chat else { return }
             runner.resumeResearch()

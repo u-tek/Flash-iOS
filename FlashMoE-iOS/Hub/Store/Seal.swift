@@ -122,6 +122,8 @@ enum Seal {
         let to = stays ? answers : own
         hub.store.seal(chat, model: to)
         LooseEndDesk.shared.tidy()
+        QuizStore.shared.keepHere(from: chat)
+        ExamStore.shared.keepHere(from: chat)
         if to != nil { if !stays { say(to) }; return }
         // right after the app was opened, the ones on this phone aren't known yet
         Task {

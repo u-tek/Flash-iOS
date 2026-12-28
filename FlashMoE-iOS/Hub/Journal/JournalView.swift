@@ -45,6 +45,7 @@ struct JournalView: View {
             ZStack { if let g = store.gone { Toast(word: "Deleted") { withAnimation(Theme.Motion.page) { store.bringBack() } }.id(g.id) } }
                 .padding(.bottom, AskStage.shared.height + Theme.Space.m)
                 .animation(Theme.Motion.pop, value: store.gone?.id)
+                .clearOfFold()
         }
         .screenBackground()
         .navigationTitle(beside ? "" : NavItem.journal.title)   // the list beside it says so

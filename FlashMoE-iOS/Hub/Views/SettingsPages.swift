@@ -69,6 +69,7 @@ struct ToolsPage: View {
                 .padding(.leading, RowSpace.side).padding(.trailing, Theme.Space.s)
                 .frame(minHeight: RowSpace.height)
             }
+            PythonRows()
             RowGroup(title: "Ask first") {
                 SwitchRow(id: "tools.ask.browser")
                 SwitchRow(id: "tools.ask.computer")

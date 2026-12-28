@@ -135,7 +135,7 @@ struct StyleView: View {
             }
         }
         .padding(.horizontal, Theme.Space.askBox).padding(.top, Theme.Space.xxl)
-        .readableWidth()
+        .readableOffFold(margin: Theme.Space.askBox)
         .background(alignment: .bottom) {
             LinearGradient(colors: [Theme.Palette.background.opacity(0), Theme.Palette.background, Theme.Palette.background], startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea().allowsHitTesting(false)

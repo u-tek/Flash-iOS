@@ -665,7 +665,7 @@ struct JournalCareView: View {
                 .buttonStyle(.wideMain)
             }
             .padding(.horizontal, margin)
-            .readableWidth()
+            .readableOffFold(margin: margin)
         }
         .screenBackground()
         .navigationTitle("")

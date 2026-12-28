@@ -1,18 +1,20 @@
 Try first
-• Hold a reply: "Memories used" shows what it remembered about you, and from which chat
-• Record two people talking: each line should say who. Tap "Speaker 1" to type a name
-• Hold a PDF, a report or a recording and pick "Talk it through": two voices discuss it
-• Seal a chat in its menu. Nothing from it leaves the phone any more, except to your own PC
+• Create, Songs: download it (7.75 GB, 11 GB free while it unpacks), describe a song and press play while it's still being made
+• Ask for a QR code or a Word file: it asks "Install qrcode for Python?" once and keeps it. The list is in Settings, Tools
+• Fold the phone halfway in a chat, in Files and in Create: nothing you tap should lie on the fold
+• Tap a word with a dotted line in a reply written on the phone, pick another one, and it goes on that way
+• Settings, Action Button, Controls: put Speak on it. Press it from another app
 
 New
-• Teach it once: "remember how to do this: ..." or "learn this". Skills are in Settings, About you
-• Journal: My month puts a month on one page. Ask an earlier me answers only in your own sentences, from up to the day you pick
-• Outbox: Settings, About you. Everything that left the phone, word for word
+• Songs: up to ten minutes, with singing or without. Ask for one in a chat too
+• Python works without the internet after the first time, and starts again by itself when iOS closed it
+• Routines start when something happens: "when I plug in", "when my PC is on", "10 minutes before every meeting"
+• Siri can ask a model you pick, open pages, add to your journal, record and draw
+• Chats that Qwen4 writes on the phone get a picture of their own. Tap it to see it large
 
-Still to hear about from 1076
+Still to hear about
 • Accounts: sign in to ChatGPT. The page has to come back to the app by itself
-• Profiles: make one by saying how the app should be, then close and reopen the app
-• Hold two fingers on something and say what about it. Does it get in the way of pinching?
-• Sliders in a reply about a loan, a chat split from an earlier question, Auto under the model's name
+• Profiles: make one, then close and reopen the app
+• Record two people talking: does each line say who?
 
 Not tried on a phone yet.
