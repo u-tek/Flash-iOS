@@ -117,11 +117,29 @@ public protocol LanguageLexicon: Sendable {
     var ranked: Int { get }
     /// The longest entry, in characters.
     var longest: Int { get }
+    /// Words that mean something: "umbrella" finds 雨伞. The most common first.
+    func meaning(_ said: String, most: Int) -> [LanguageWord]
 }
 
 public extension LanguageLexicon {
     func has(_ text: String) -> Bool { !entries(text).isEmpty }
     func rank(_ text: String) -> Int? { entries(text).first?.rank }
+    /// Goes through the common words one by one. A list with an index of its own does it better.
+    func meaning(_ said: String, most: Int = 3) -> [LanguageWord] {
+        let want = LanguageTasks.tokens(said)
+        guard !want.isEmpty else { return [] }
+        var exact: [LanguageWord] = [], near: [LanguageWord] = [], from = 1
+        while from <= ranked, from < 20_000, exact.count < most {
+            let some = common(from: from, count: 1_000)
+            guard !some.isEmpty else { break }
+            for w in some {
+                let all = w.meanings.map(LanguageTasks.tokens)
+                if all.contains(want) { exact.append(w) } else if near.count < most, all.contains(where: { $0.count <= want.count + 1 && Set(want).isSubset(of: $0) }) { near.append(w) }
+            }
+            from += some.count
+        }
+        return Array((exact + near).prefix(most))
+    }
     func entry(_ item: LanguageItem) -> LanguageWord? { let all = entries(item.text); return all.first { $0.sense == item.of } ?? all.first }
 }
 

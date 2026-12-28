@@ -267,6 +267,8 @@ public struct LanguagePack: Codable, Hashable, Sendable, Identifiable {
     public var names: [String]
     /// Set phrases that may be used from the first day: hello, thank you, no problem.
     public var always: [String]
+    /// Words that carry grammar more than meaning: a sentence without one, or with one more, still says the same.
+    public var small: [String]
     public var scenes: [LanguageScene]
     public var rules: [LanguageRule]
     /// Words that look real and aren't, for noticing guesses at the start.
@@ -287,7 +289,7 @@ public struct LanguagePack: Codable, Hashable, Sendable, Identifiable {
         if way.hasCharacters { has.insert(.characters) }
         aid = nil; tones = []; toneChanges = []
         voice = code; hears = code; translates = code
-        names = []; always = []; scenes = LanguageScene.usual; rules = []; madeUp = []; data = []
+        names = []; always = []; small = []; scenes = LanguageScene.usual; rules = []; madeUp = []; data = []
     }
 
     /// What a pack doesn't say is taken from the bare one, so `{"id": "ko"}` is a whole pack.
@@ -307,7 +309,7 @@ public struct LanguagePack: Codable, Hashable, Sendable, Identifiable {
         aid = try? c.decodeIfPresent(LanguageAid.self, forKey: .aid)
         tones = c.each(.tones); toneChanges = c.each(.toneChanges)
         voice = c.or(.voice, voice); hears = c.or(.hears, hears); translates = c.or(.translates, translates)
-        names = c.or(.names, []); always = c.or(.always, []); rules = c.each(.rules); madeUp = c.or(.madeUp, []); data = c.each(.data)
+        names = c.or(.names, []); always = c.or(.always, []); small = c.or(.small, []); rules = c.each(.rules); madeUp = c.or(.madeUp, []); data = c.each(.data)
         // its own scenes first, then the usual ones it says nothing about
         let mine: [LanguageScene] = c.each(.scenes)
         scenes = mine + LanguageScene.usual.filter { u in !mine.contains { $0.id == u.id } }

@@ -10,6 +10,7 @@ extension LanguagePacks {
       "voice": "es-ES", "hears": "es-ES", "translates": "es",
       "names": ["Ana", "Luis", "Marta", "Pablo", "Lucía", "Carlos"],
       "always": ["hola", "gracias", "por favor", "de nada", "adiós", "buenos días", "buenas tardes", "sí", "no", "vale", "perdón", "hasta luego"],
+      "small": ["el", "la", "los", "las", "un", "una", "unos", "unas", "de", "del", "a", "al", "en", "que", "yo", "me", "te", "se", "le", "les", "lo", "nos"],
       "madeUp": ["morviera", "pelestos", "pueraña", "hijarada", "lameancia", "cabagino", "golestos", "votuno", "profones", "ponales", "jerele", "gririllos", "monsión", "tritadora"],
       "scenes": [
         { "id": "restaurant", "phrases": ["la carta", "la cuenta", "para beber", "para comer", "euros", "camarero", "camarera", "bocadillo", "café"] },

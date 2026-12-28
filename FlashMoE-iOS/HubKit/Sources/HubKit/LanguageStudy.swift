@@ -76,7 +76,22 @@ public struct LanguageStudy: Sendable {
     }
 
     /// A text cut into words. `with`: words that count as known whatever the learner knows (a scene's phrases, new ones).
-    public func pieces(_ text: String, with: [String] = []) -> [LanguagePiece] { LanguageText.pieces(text, pack, words, names: pack.names + with, tokens: tokens) }
+    public func pieces(_ text: String, with: [String] = []) -> [LanguagePiece] {
+        // where words have spaces, a phrase is its words: "por favor"
+        let more = pack.hasSpaces ? with.flatMap { $0.split { !$0.isLetter && $0 != "'" && $0 != "-" }.map(String.init) } : with
+        return LanguageText.pieces(text, pack, words, names: pack.names + more, tokens: tokens)
+    }
+
+    /// Whether a text is in the language, more or less.
+    public func isInLanguage(_ text: String) -> Bool {
+        let letters = text.filter(\.isLetter)
+        guard !letters.isEmpty else { return false }
+        guard letters.filter(pack.way.has).count * 10 >= letters.count * 6 else { return false }
+        // two languages with the same letters: by the words, where there's a list of them
+        guard hasList, pack.way.has("a") else { return true }
+        let all = pieces(text, with: pack.always).filter { $0.isWord && !$0.isName }
+        return all.isEmpty || all.filter { $0.base != nil }.count * 10 >= all.count * 4
+    }
 
     /// How a text fits: which of its words aren't known yet.
     public func fit(_ text: String, with: [String] = [], at now: Date = Date()) -> LanguageFit {
@@ -147,6 +162,24 @@ public struct LanguageStudy: Sendable {
     public func activity(_ name: String) -> LanguageActivity? {
         let n = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return activities.first { $0.id == n } ?? activities.first { $0.name.lowercased() == n || $0.called.contains(n) || $0.family == n }
+    }
+
+    /// "Recall 8 words"
+    public func line(_ step: LanguageStep) -> String { activity(step.activity)?.line(step) ?? step.activity }
+
+    /// An activity with words somebody chose. Of those only what can be asked this way; nil: it can't be done here, or with none of them.
+    public func step(_ name: String, words chosen: [String], about: String? = nil) -> LanguageStep? {
+        guard let a = activity(name), a.missing(there).isEmpty else { return nil }
+        var items: [LanguageItem] = []
+        for t in chosen {
+            var mine: [LanguageItem] = []
+            if a.takes.contains(.word) { if let w = words.entries(t).first { mine = [w.item] } else if a.isWhole { mine = [.word(t)] } }
+            if mine.isEmpty, a.takes.contains(.character) { mine = t.filter(pack.way.has).map { LanguageItem(.character, String($0)) } }
+            if mine.isEmpty, a.takes.contains(.tone), LanguageReading.looksLikeOne(t, pack) { mine = [LanguageItem(.tone, t)] }
+            for i in mine where !items.contains(i) && (a.isWhole || a.task(i, self) != nil) { items.append(i) }
+        }
+        guard !items.isEmpty || a.isWhole else { return nil }
+        return LanguageStep(a.id, items, minutes: max(1, Int((max(a.isWhole ? a.least : 0, Double(items.count) * a.seconds) / 60).rounded())), about: about)
     }
 
     /// The items of a step as tasks, without those that can't be asked this way.
