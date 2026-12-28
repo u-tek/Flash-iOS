@@ -107,6 +107,7 @@ final class SongPlayer {
         if isPlaying { return }
         Speech.shared.stop()
         if VoiceStage.shared.isOn { VoiceStage.shared.end() }
+        RecordingDesk.hush()
         interrupted = false
         restarts = []
         do { try start() } catch { failed(error) }
