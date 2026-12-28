@@ -54,7 +54,7 @@ struct ChatsNow {
         if let j = jobs[c.id], j.running || (c.isNew && (j.finished ?? .distantPast) > (c.messages.last?.createdAt ?? .distantPast)) {
             return j.lastLine ?? "\(j.agent.name) on \(j.hostName)"
         }
-        if let next = c.waiting.first { return next.line }
+        if let next = c.waiting.first { return c.isDark ? nil : next.line }   // widgets show this too
         return c.messages.last?.problem
     }
 
@@ -69,7 +69,7 @@ struct ChatsNow {
 
     /// The reply's own words while it's being written.
     func said(_ c: Conversation) -> String? {
-        guard UIDemo.rows[c.id] == nil, runner.activeConversation == c.id, runner.approvalRequest == nil, !LocalDiffusion.shared.isBusy,
+        guard UIDemo.rows[c.id] == nil, !c.isDark, runner.activeConversation == c.id, runner.approvalRequest == nil, !LocalDiffusion.shared.isBusy,
               ResearchCenter.shared.progressLine(of: c.id) == nil, ModelActivity.shared.phase == .writing || ModelActivity.shared.phase == nil,
               let m = c.messages.last, m.role == .assistant, !m.text.isEmpty else { return nil }
         return String(m.text.suffix(160))

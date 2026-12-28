@@ -27,7 +27,7 @@ enum Seal {
 
     static func may(_ c: Conversation?, _ ref: ModelRef?) -> Bool {
         guard let c, c.sealed || c.isDark, let ref else { return true }
-        return Sealing.may(true, dark: c.isDark, .model(place(of: ref))) && (c.flirt == 0 || DarkDesk.can(ref))
+        return Sealing.may(true, dark: c.isDark, .model(place(of: ref)))
     }
 
     /// May its model have this tool?

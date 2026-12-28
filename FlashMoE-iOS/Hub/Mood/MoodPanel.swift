@@ -159,7 +159,8 @@ private struct FlirtSlider: View {
 
 /// A slider's words, line and knob. -1 is the line's left end, 1 its right.
 private struct MoodTrack: View {
-    let low: String, high: String
+    let low: String
+    let high: String
     /// the word that's said: -1 the left one, 1 the right one
     let lit: Int
     let value: Double

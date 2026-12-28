@@ -326,7 +326,9 @@ final class ChatRunner {
             return
         }
 
-        if DarkDesk.turn(conv, ref) == .no {   // the model isn't asked
+        let night = DarkDesk.turn(conv, ref)
+        if let night { DiagnosticsCenter.shared.log("after dark: \(night)") }
+        if night == .no {   // the model isn't asked
             store.update(convId) { $0.messages.append(Message(role: .assistant, parts: [.text(AfterDark.no)])) }
             activeConversation = convId
             ended(well: true)

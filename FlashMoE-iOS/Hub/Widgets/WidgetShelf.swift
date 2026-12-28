@@ -271,7 +271,7 @@ final class WidgetShelf {
                 let n = ApprovalNotice(chat: c.title, status: runner.tools.statusText(for: call), arguments: call.argumentsJSON, room: 60)
                 return WidgetRow(id: ask.id, text: n.question, detail: n.verb == nil || n.body.isEmpty ? c.title : n.body, symbol: symbol, open: link, button: n.verb)
             }
-            return WidgetRow(id: c.id.uuidString, text: c.shownTitle, detail: now.line(c, at: time) ?? Inbox.plain(String(c.lastWords.prefix(300))), symbol: symbol, open: link)
+            return WidgetRow(id: c.id.uuidString, text: c.shownTitle, detail: now.line(c, at: time) ?? (c.isDark ? AfterDark.banner : Inbox.plain(String(c.lastWords.prefix(300)))), symbol: symbol, open: link)
         }
         if rows.count < 2, let l = Resume.line(store) {
             let open = Self.link(l.opens)

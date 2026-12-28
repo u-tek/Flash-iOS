@@ -70,7 +70,7 @@ final class AutoPick {
     }
 
     private func pick(_ need: AutoModel.Need, last: SendPlan.Place?, for c: Conversation? = nil) -> Pick? {
-        let all = candidates().filter { Seal.may(c, $0.ref) }
+        let all = candidates().filter { Seal.may(c, $0.ref) && (c?.isDark != true || DarkDesk.can($0.ref)) }
         guard let p = AutoModel.pick(need, from: all.map(\.what), last: last, mayCloud: mayCloud), let ref = all.first(where: { $0.what.id == p.id })?.ref else { return nil }
         return Pick(ref: ref, why: p.why)
     }
