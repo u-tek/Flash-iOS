@@ -20,6 +20,8 @@ final class ToolWordsTests: XCTestCase {
     }
 
     func testWordsBringTheirTools() {
+        XCTAssertEqual(ToolWords.fitting(["find"], said: ["Which chats were about Rome?"]), ["find"])
+        XCTAssertEqual(ToolWords.fitting(["find"], said: ["the findings of the study"]), [])
         XCTAssertEqual(more("draw me a fox"), ["generate_image"])
         XCTAssertEqual(more("Two photos of my dog"), ["generate_image", "search_photos"])
         XCTAssertEqual(more("Where can I get a coffee nearby?"), ["places_search", "directions"])

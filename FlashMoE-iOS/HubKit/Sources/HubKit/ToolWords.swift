@@ -22,6 +22,7 @@ public enum ToolWords {
         (["scan_"], ["scan", "scanned", "scanning", "paper", "letter", "receipt", "document", "invoice", "bill", "camera"]),
         (["translate_"], ["translat*", "language", "in english", "into english", "what does this say"]),
         (["search_photos"], ["photo", "photograph", "screenshot", "picture", "receipt", "ticket", "password", "code", "find"]),
+        (["find"], ["find", "search my", "earlier", "last time", "recording", "my notes", "my files", "my chats", "which chat", "other chat", "we talked", "we said", "i said", "i wrote", "you said", "you told"]),
         (["forget"], ["forget*", "forgot", "remember*", "memory", "no longer"]),
         (["quiz_"], ["quiz", "quizzes", "test me", "flash card", "flashcard"]),
         (["app_"], ["the app", "this app", "setting", "turn on", "turn off", "switch on", "switch off", "dark mode", "light mode", "rename*", "archive*", "delete this chat", "undo", "go to", "take me to", "open my", "open the"]),
