@@ -96,6 +96,7 @@ final class SongPlayer {
     func toggle(_ id: UUID) { if plays(id) { pause() } else { play(id) } }
 
     func play(_ id: UUID) {
+        guard !RecordingNow.isOn else { return }   // it would cut the recording off
         if Dictation.shared.phase == .listening {   // what was said stays in the box
             Task { await Dictation.shared.finish(); play(id) }
             return
