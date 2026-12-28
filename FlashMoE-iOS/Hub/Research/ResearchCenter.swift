@@ -257,7 +257,7 @@ extension HubServices {
     func nightModel(hours: Double = 6.5, budgets: [ResearchBudget] = [.night, .slowNight]) -> (ref: ModelRef, plan: NightPlan.Choice)? {
         let device = DeviceProfile.current
         let list = providers.localModels.map { m -> NightPlan.Candidate in
-            let tps = ModelSpeeds.measured(m.key) ?? ModelFit.tokensPerSecond(m.spec, on: device) ?? 0
+            let tps = ModelSpeeds.measured(m.speedKey) ?? ModelFit.tokensPerSecond(m.spec, on: device) ?? 0
             return .init(name: m.name, pace: ModelPace(writes: tps, streamed: m.engine == .flashMoE),
                          size: (m.spec.totalParams ?? 0) / 1e9, fits: m.fit.runs)
         }

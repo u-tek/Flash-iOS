@@ -439,6 +439,7 @@ final class ChatRunner {
         let desk = !builds ? nil : SiteShelf.shared.desk(chat: conv.id, asked: asked, messages: messages, way: writes ? .tools : .reply,
                                                                       context: PhoneModel(resolved.provider)?.context,
                                                                       sees: resolved.supportsAttachments && HubServices.shared.providers.takesImages(ref),
+                                                                      designer: Building.isDesigner(ref.model),
                                                                       system: small ? alone : system, output: limit)
         if let desk { agentTools = agentTools.map { $0.spec.name == SiteDesk.toolName ? desk.tool : $0 } }
         let maxTokens = UserDefaults.standard.object(forKey: HubSettings.maxTokensKey) as? Int

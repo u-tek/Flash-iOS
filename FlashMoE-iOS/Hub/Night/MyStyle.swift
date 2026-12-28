@@ -105,7 +105,7 @@ final class MyStyle {
     func seconds() -> Double? {
         let n = samples().count
         guard n >= WritingSamples.fewest, let m = model() else { return nil }
-        let tps = ModelSpeeds.measured(m.key) ?? ModelFit.tokensPerSecond(m.spec, on: DeviceProfile.current) ?? 0
+        let tps = ModelSpeeds.measured(m.speedKey) ?? ModelFit.tokensPerSecond(m.spec, on: DeviceProfile.current) ?? 0
         return WritingSamples.seconds(messages: n, tokensPerSecond: tps)
     }
 

@@ -42,8 +42,12 @@ public actor LlamaRunner {
     private var nCtx = 4096
     /// The context asked for when it was loaded (nCtx is what there was memory for).
     private var wantedCtx = 0
+    /// What of the file's own settings was changed when it was loaded.
+    private var settings: [String: Int] = [:]
     /// The special tokens this model writes tool calls with; found on first use.
     private var callMarks: Set<llama_token>?
+    /// Tokens written as something else; found on first use.
+    private var calledOtherwise: [llama_token: [UInt8]]?
     /// Tokens the KV cache holds, in order (chats without photos).
     private var cached: [llama_token] = []
     /// The vision encoder, when the download has an mmproj file.
@@ -98,19 +102,26 @@ public actor LlamaRunner {
 
     /// `vision`: the mmproj GGUF next to the model, if the download has one.
     /// `helper`: a DFlash2 GGUF made for this model; without room for it, the model runs alone.
-    public func load(_ path: String, contextTokens: Int = 4096, vision: String? = nil, helper: String? = nil) throws {
-        if self.path == path, ctx != nil, visionPath == vision, wantedCtx == contextTokens,
+    /// `settings`: numbers to use instead of the file's own ("dory2.num_loops": 2).
+    public func load(_ path: String, contextTokens: Int = 4096, vision: String? = nil, helper: String? = nil,
+                     settings: [String: Int] = [:]) throws {
+        if self.path == path, ctx != nil, visionPath == vision, wantedCtx == contextTokens, self.settings == settings,
            helperPath == helper || helperRefused { return }
         unload()
         _ = Self.backend
         Self.complaints = 0
         let began = Date()
         let bytes = ((try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? NSNumber)?.int64Value ?? 0
-        LocalEngineHooks.log("GGUF load \((path as NSString).lastPathComponent), \(bytes >> 20) MB, context \(contextTokens)\(vision == nil ? "" : ", with vision")")
+        LocalEngineHooks.log("GGUF load \((path as NSString).lastPathComponent), \(bytes >> 20) MB, context \(contextTokens)\(vision == nil ? "" : ", with vision")\(Self.words(settings))")
         var mp = llama_model_default_params()
         mp.n_gpu_layers = 999
         mp.progress_callback = { share, _ in LocalEngineHooks.loading(Double(share)); return true }
-        guard let m = llama_model_load_from_file(path, mp) else {
+        let changes = settings.map(Self.change) + [llama_model_kv_override()]   // the empty one ends the list
+        let opened = changes.withUnsafeBufferPointer { list in
+            mp.kv_overrides = settings.isEmpty ? nil : list.baseAddress
+            return llama_model_load_from_file(path, mp)
+        }
+        guard let m = opened else {
             LocalEngineHooks.log("GGUF load failed")
             throw LocalEngineError("llama.cpp couldn't open this GGUF file (it may be an architecture this llama.cpp build doesn't know, or too big for memory).")
         }
@@ -154,6 +165,7 @@ public actor LlamaRunner {
         }
         model = m
         wantedCtx = contextTokens
+        self.settings = settings
         ctx = c
         vocab = llama_model_get_vocab(m)
         self.path = path
@@ -163,7 +175,7 @@ public actor LlamaRunner {
         cachedChunks = []
         marks = []
         // how far back a model can go is part of what's saved
-        starts = SavedStarts(file: path, engine: "b13361-\(llama_n_rs_seq(c))", ending: "start")
+        starts = SavedStarts(file: path, engine: "b13361-\(llama_n_rs_seq(c))\(Self.words(settings))", ending: "start")
         repeats = canTakeBack ? Self.mostRepeats : min(Self.mostRepeats, Int(llama_n_rs_seq(c)))
         if let guesser, guesser.start(with: c) {
             ahead = guesser
@@ -200,8 +212,24 @@ public actor LlamaRunner {
         helperRefused = false
         if let ctx { llama_free(ctx) }
         if let model { llama_model_free(model) }
-        ctx = nil; model = nil; vocab = nil; path = nil; template = nil; cached = []; callMarks = nil
+        ctx = nil; model = nil; vocab = nil; path = nil; template = nil; cached = []; callMarks = nil; calledOtherwise = nil
+        settings = [:]
         mtmd = nil; visionPath = nil; cachedChunks = []; marks = []; starts = nil
+    }
+
+    /// ", dory2.num_loops 2"
+    private static func words(_ settings: [String: Int]) -> String {
+        settings.sorted { $0.key < $1.key }.map { ", \($0.key) \($0.value)" }.joined()
+    }
+
+    private static func change(_ setting: (key: String, value: Int)) -> llama_model_kv_override {
+        var o = llama_model_kv_override()
+        o.tag = LLAMA_KV_OVERRIDE_TYPE_INT
+        withUnsafeMutableBytes(of: &o.key) { room in
+            room.copyBytes(from: setting.key.utf8.prefix(room.count - 1))
+        }
+        o.val_i64 = Int64(setting.value)
+        return o
     }
 
     /// Whether the helper fits beside the model just opened, with enough left to write with.
@@ -347,7 +375,9 @@ public actor LlamaRunner {
             text += options.goesOn
         }
         if told, !inkling {
-            let fmt = template.flatMap { ToolCallFormat.inferred(fromChatTemplate: $0) } ?? .json
+            let fmt = template.flatMap { t in
+                Self.sameCalls.contains { t.contains($0.key) } ? .xmlFunction : ToolCallFormat.inferred(fromChatTemplate: t)
+            } ?? .json
             calls = ToolCallProcessor(format: fmt, tools: tools)
         }
         let out = Output(calls: calls, inkling: inkling ? InklingChat.Reader(onEvent: onEvent) : nil, onEvent: onEvent)
@@ -595,7 +625,30 @@ public actor LlamaRunner {
             buf = [CChar](repeating: 0, count: Int(-n))
             n = llama_token_to_piece(vocab, tok, &buf, Int32(buf.count), 0, special)
         }
-        return buf.prefix(Int(max(0, n))).map { UInt8(bitPattern: $0) }
+        let bytes = buf.prefix(Int(max(0, n))).map { UInt8(bitPattern: $0) }
+        // indentation: a run of spaces is one token, which some files write as it is stored
+        if n >= 3, n % 3 == 0, bytes.starts(with: space), llama_vocab_get_attr(vocab, tok).rawValue & LLAMA_TOKEN_ATTR_USER_DEFINED.rawValue != 0,
+           stride(from: 0, to: bytes.count, by: 3).allSatisfy({ bytes[$0..<($0 + 3)].elementsEqual(space) }) {
+            return [UInt8](repeating: 0x20, count: bytes.count / 3)
+        }
+        return bytes
+    }
+    /// "▁", how a tokenizer stores a space.
+    private static let space: [UInt8] = [0xE2, 0x96, 0x81]
+
+    /// Tool calls that read like Qwen's but for what's around them: ZAYA's.
+    private static let sameCalls = ["<zyphra_tool_call>": "<tool_call>", "</zyphra_tool_call>": "</tool_call>"]
+
+    /// Tokens of this model's tool calls, and what the reader of the calls knows them as.
+    private func otherwise(_ vocab: OpaquePointer) -> [llama_token: [UInt8]] {
+        if let calledOtherwise { return calledOtherwise }
+        var found: [llama_token: [UInt8]] = [:]
+        for (theirs, ours) in Self.sameCalls where template?.contains(theirs) == true {
+            let t = tokenize(theirs).filter { $0 != llama_vocab_bos(vocab) }
+            if t.count == 1 { found[t[0]] = Array(ours.utf8) }
+        }
+        calledOtherwise = found
+        return found
     }
 
     private func marks(_ vocab: OpaquePointer) -> Set<llama_token> {
@@ -621,7 +674,11 @@ public actor LlamaRunner {
             reader.mark(Self.tokenText(vocab, tok))
             return
         }
-        pending += Self.piece(tok, vocab: vocab, special: out.calls != nil && marks(vocab).contains(tok))
+        if out.calls != nil, let name = otherwise(vocab)[tok] {
+            pending += name
+        } else {
+            pending += Self.piece(tok, vocab: vocab, special: out.calls != nil && marks(vocab).contains(tok))
+        }
         let text = Self.takeCompleteUTF8(&pending)
         if !text.isEmpty { out.text(text) }
     }
@@ -716,6 +773,10 @@ public actor LlamaRunner {
         }
         var p = NextToken.Settings(temperature: options.temperature ?? 0.7, topP: options.topP ?? 0.95)
         guard options.temperature == nil else { return p }
+        if ["temp", "top_p", "top_k", "min_p"].allSatisfy({ recommended($0) == nil }) {   // its makers say nothing: llama.cpp's own
+            p.topK = 40
+            p.minP = 0.05
+        }
         if let t = recommended("temp") { p.temperature = t }
         if options.topP == nil, let v = recommended("top_p") { p.topP = v }
         if let r = recommended("penalty_repeat"), r > 0, r != 1 {

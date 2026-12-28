@@ -33,6 +33,8 @@ struct ModelMenu: View {
     @Environment(ProviderStore.self) private var providers
     @Environment(\.dismiss) private var dismiss
     @State private var thinking = Thinking.now
+    /// Of the model that answers now, when it has loops.
+    @State private var loops = 0
     @State private var height: CGFloat = 300
     private let pc = PCLink.shared
 
@@ -61,11 +63,20 @@ struct ModelMenu: View {
                         Seg(all: Thinking.allCases.map { (value: $0, name: $0.name) }, picked: thinking) { thinking = $0; Thinking.now = $0 }
                     }
                     .frame(minHeight: Theme.Size.choiceRow)
+                    if let m = onPhone, m.loops != nil {
+                        HStack(spacing: Theme.Space.m) {
+                            name("Effort")
+                            EffortSlider(model: m, loops: $loops)
+                            Text("\(loops)").font(Theme.Typography.line).monospacedDigit().foregroundStyle(Theme.Palette.textSecondary).rolling(loops)
+                        }
+                        .frame(minHeight: Theme.Size.choiceRow)
+                        .onAppear { loops = m.loops ?? 1 }
+                    }
                     if let m = onPhone {
                         HStack(spacing: Theme.Space.m) {
                             name("Context")
                             Spacer(minLength: 0)
-                            ContextPicker(model: m) { Text("Context") }.labelsHidden().id(m.path)
+                            ContextPicker(model: m) { Text("Context") }.labelsHidden().id("\(m.path) \(loops)")
                         }
                         .frame(minHeight: Theme.Size.paneRow)
                     }

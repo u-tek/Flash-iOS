@@ -4,10 +4,11 @@
  * Edit the list here; the screens follow. Within a group the best comes first, and each phone
  * sees the ones that fit in the memory iOS gives the app (6.0 GB on an iPhone Duo).
  *
- * Every pick answers, follows up and calls a tool (and names a colour, if it takes photos)
- * from the very file named here: through the app's own engines on a Mac in CI
- * (tools/ci/test_picks.sh; keep the list in .github/workflows/local-engines-test.yml the
- * same). The big one is the app's own Flash-MoE model, tested by qwen4-engine-test.yml.
+ * The picks up to December 2026 answered, followed up and called a tool (and named a colour,
+ * if they take photos) from the very file named here, through the app's own engines on a Mac
+ * in CI (tools/ci/test_picks.sh, .github/workflows/local-engines-test.yml). ZAYA and Dory did
+ * so on Linux, with the same llama.cpp on a CPU; Web Coder is the Qwen3.5 the others are.
+ * The big one is the app's own Flash-MoE model, tested by qwen4-engine-test.yml.
  * Their published results are in HubKit's ModelScores.swift.
  */
 
@@ -115,6 +116,10 @@ private extension AttentionLayout {
 }
 
 enum SuggestedModels {
+    /// Dory 2.0: 28 layers, and 24 it can run up to four times over.
+    private static let dory = Looping(key: "dory2.num_loops", most: 4, layers: 28, looped: 24, attention: 3, loopedAttention: 3,
+                                      kvHeads: 8, headDim: 128, stateBytes: 9_437_184, loopedStateBytes: 8_650_752)
+
     static let all: [SuggestedModel] = [
         // quick
         SuggestedModel(purpose: .quick, goodFor: ["Everyday chats", "Photos"], repo: "prism-ml/Ternary-Bonsai-2-9B-gguf", title: "Bonsai 2 9B",
@@ -149,6 +154,16 @@ enum SuggestedModels {
                        // 18 of its 42 layers share the caches of the others
                        vision: true, attention: AttentionLayout(fullLayers: 4, windowLayers: 20, window: 512, kvHeads: 2, headDim: 512)),
         // code
+        SuggestedModel(purpose: .code, goodFor: ["Code", "Fixing code", "Maths"], repo: "maternion/Nemotron-Labs-Dory2.0-4B-GGUF", title: "Dory 2.0 4B",
+                       runtime: .gguf, quant: "Q4_K_M", params: 4.12e9, weightBytes: 2_763_124_960, lookedUpBytes: 276_824_064, bits: 4.85,
+                       // going round its loop twice, as its makers advise; the phone's own setting comes with the file (LoopChoice)
+                       passes: dory.passes(2), attention: dory.attention(2)),
+        SuggestedModel(purpose: .code, goodFor: ["Fixing code", "Tools"], repo: "mradermacher/ZAYA1.5-8B-Diffusion-i1-GGUF", title: "ZAYA1.5 8B",
+                       runtime: .gguf, quant: "IQ4_XS", params: 8.84e9, activeParams: 1.29e9, weightBytes: 5_010_813_088, bits: 4.3,
+                       attention: AttentionLayout(fullLayers: 40, kvHeads: 2, headDim: 128)),
+        SuggestedModel(purpose: .code, goodFor: ["Websites", "Slides"], repo: "ccore/CCORE-Web-Coder-4B", title: "Web Coder 4B",
+                       runtime: .gguf, quant: "Q4_K_M", params: 4.21e9, weightBytes: 2_708_804_160, bits: 4.85,
+                       textOnly: true, attention: .qwen9B),
         SuggestedModel(purpose: .code, goodFor: ["Code"], repo: "JetBrains/Mellum2.1-12B-A2.5B-Instruct-GGUF", title: "Mellum 2.1 12B",
                        runtime: .gguf, quant: "MXFP4", params: 12.0e9, activeParams: 2.5e9, weightBytes: 7_030_000_000, bits: 4.25,
                        attention: AttentionLayout(fullLayers: 7, windowLayers: 21, window: 1024, kvHeads: 4, headDim: 128)),

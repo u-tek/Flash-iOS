@@ -87,6 +87,14 @@ public enum PageWriting {
                 i = k + 1
                 continue
             }
+            // the whole page with no fence around it, as models made for web pages write it
+            if lines[i].range(of: #"^\s*<!doctype html"#, options: [.regularExpression, .caseInsensitive]) != nil {
+                let end = lines[i...].firstIndex { $0.range(of: "</html>", options: .caseInsensitive) != nil }
+                flush()
+                out.append(.file(name: "index.html", language: "html", code: lines[i...(end ?? lines.count - 1)].joined(separator: "\n"), closed: end != nil))
+                i = (end ?? lines.count - 1) + 1
+                continue
+            }
             words.append(lines[i])
             i += 1
         }

@@ -75,6 +75,29 @@ final class SiteDeskTests: XCTestCase {
 
     private let page = "<!DOCTYPE html>\n<html><head><title>Crumb | Bread</title><link rel=\"stylesheet\" href=\"style.css\"></head>\n<body>\n<h1>Crumb</h1>\n<img src=\"images/sourdough-loaf.jpg\" alt=\"Loaf\">\n<button onclick=\"order()\">Order</button>\n<script src=\"app.js\"></script>\n</body></html>"
 
+    /// A model made for web pages: its own brief, time to think, and a page with no fence around it.
+    func testAPageFromAModelMadeForPages() async throws {
+        let dir = folder(), log = Log(), fine = self.fine
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let desk = SiteDesk(id: UUID(), folder: dir, name: "Sites/bakery", way: .reply, context: 32_768, building: true, designer: true, doors: .init(
+            open: { _ in (fine, nil) }, made: { t, _ in log.made.append(t) }))
+        XCTAssertTrue(desk.guidance()!.contains("polished HTML experiences in React") && desk.guidance()!.contains("images/sourdough-loaf.jpg"))
+        let whole = "<!doctype html>\n<html lang=\"en\"><head><title>Crumb | Bread</title></head>\n<body><div id=\"root\"></div>\n<script type=\"text/babel\" data-presets=\"react\">\nconst App = () => <h1>Crumb</h1>;\n</script>\n</body>\n</html>"
+        // cut off on the way, and gone on with
+        let p = Script([(String(whole.prefix(200)), [], .maxTokens), (String(whole.dropFirst(200)), [], .endTurn)])
+        let m = try await answer(p, desk, "make a website for my bakery")
+        XCTAssertEqual(SiteDesk.read(dir)["index.html"], whole)
+        XCTAssertEqual(log.made, ["Crumb"])
+        XCTAssertNil(p.asked[0].reasoning)
+        XCTAssertFalse(m.contains { $0.text.contains("doctype") })
+        // changes go as with every other model
+        let again = SiteDesk(id: desk.id, folder: dir, name: "Sites/bakery", way: .reply, context: 32_768, building: false, designer: true, doors: .init(open: { _ in (fine, nil) }))
+        XCTAssertTrue(again.guidance()!.contains("SEARCH"))
+        let q = Script([("<<<<<<< SEARCH\n<h1>Crumb</h1>\n=======\n<h1>Crumbs</h1>\n>>>>>>> REPLACE\nDone.", [], .endTurn)])
+        _ = try await answer(q, again, "call it Crumbs")
+        XCTAssertEqual(q.asked[0].reasoning, .off)
+    }
+
     func testAWebsiteFromAReply() async throws {
         let dir = folder(), log = Log()
         let broken: JSONValue = ["title": "T", "text": "Hi", "pressed": 1, "width": 390,

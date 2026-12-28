@@ -207,7 +207,8 @@ final class LocalModelProvider: ChatProvider, GoesOnWriting, @unchecked Sendable
             let path = (model.path as NSString).appendingPathComponent(file)
             let free = await LlamaRunner.shared.loadedPath == nil ? MemoryRoom.free : nil
             do {
-                try await LlamaRunner.shared.load(path, contextTokens: contextTokens, vision: vision, helper: SpeedHelpers.path(for: model))
+                try await LlamaRunner.shared.load(path, contextTokens: contextTokens, vision: vision,
+                                                  helper: SpeedHelpers.path(for: model), settings: LoopChoice.settings(model))
             } catch { throw free.flatMap { MemoryRoom.short(model, context: contextTokens, free: $0) } ?? error }
             ModelActivity.post(.reading, "Reading the conversation")
             let tools = request.tools.isEmpty ? nil : request.tools.map(Self.toolSpec)
@@ -222,7 +223,7 @@ final class LocalModelProvider: ChatProvider, GoesOnWriting, @unchecked Sendable
         continuation.yield(.usage(Usage(inputTokens: collector.prompt, outputTokens: collector.generated)))
         if !cancelled, collector.generated >= 16 {
             let estimate = ModelFit.tokensPerSecond(model.spec, on: DeviceProfile.current)
-            ModelSpeeds.record(model.key, runtime: model.engine, tps: collector.tps, estimate: estimate)
+            ModelSpeeds.record(model.speedKey, runtime: model.engine, tps: collector.tps, estimate: estimate)
         }
         continuation.yield(.done(cancelled ? .cancelled
                                  : collector.calledTools ? .toolUse
@@ -247,7 +248,7 @@ final class LocalModelProvider: ChatProvider, GoesOnWriting, @unchecked Sendable
             guard let file = model.mainFile else { return }
             let vision = model.visionFile.map { (model.path as NSString).appendingPathComponent($0) }
             try? await LlamaRunner.shared.load((model.path as NSString).appendingPathComponent(file), contextTokens: contextTokens,
-                                               vision: vision, helper: SpeedHelpers.path(for: model))
+                                               vision: vision, helper: SpeedHelpers.path(for: model), settings: LoopChoice.settings(model))
             ModelActivity.post(nil)
             guard !Task.isCancelled else { return }
             var messages = localMessages(request)

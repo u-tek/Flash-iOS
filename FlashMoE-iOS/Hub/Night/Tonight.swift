@@ -216,7 +216,7 @@ final class Tonight {
     /// Reading is mostly prompt, so the pace matters more than the size.
     private func readingModel() -> (model: LocalModel, pace: ModelPace)? {
         let all = HubServices.shared.providers.localModels.filter { $0.fit.runs }.map { m -> (model: LocalModel, pace: ModelPace) in
-            let tps = ModelSpeeds.measured(m.key) ?? ModelFit.tokensPerSecond(m.spec, on: DeviceProfile.current) ?? 0
+            let tps = ModelSpeeds.measured(m.speedKey) ?? ModelFit.tokensPerSecond(m.spec, on: DeviceProfile.current) ?? 0
             return (m, ModelPace(writes: tps, streamed: m.engine == .flashMoE))
         }.filter { $0.pace.writes > 0 }
         // the largest that reads at least 60 tokens a second (100 pages in about half an hour)

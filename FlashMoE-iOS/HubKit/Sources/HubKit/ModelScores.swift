@@ -100,6 +100,7 @@ public enum ModelScores {
     private static let nanbeige = "Nanbeige/Nanbeige4.3-3B-GGUF", ornith = "bartowski/Ornith-1.5-9B-GGUF"
     private static let mellum = "JetBrains/Mellum2.1-12B-A2.5B-Instruct-GGUF"
     private static let nemotron = "nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-4GB"
+    private static let dory = "maternion/Nemotron-Labs-Dory2.0-4B-GGUF", zaya = "mradermacher/ZAYA1.5-8B-Diffusion-i1-GGUF"
     private static let inkling = "ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF"
 
     public static let tables: [ScoreTable] = [
@@ -159,6 +160,18 @@ public enum ModelScores {
                    tests: [T("Code", "LiveCodeBench v6"), T("Short programs", "HumanEval+"), T("Fixing code", "SWE-bench Verified"),
                            T("Tools", "BFCL v4"), T("Instructions", "IFEval")],
                    lines: [L(mellum, "Mellum 2.1 12B", own: true, [82.0, 91.5, 47.0, 62.3, 90.6])]),
+        // going round its loop twice, the app's setting to start with
+        ScoreTable(id: "dory", by: "NVIDIA", tested: .fullSize, thinking: true, page: card("nvidia/NVIDIA-Nemotron-Labs-Dory2.0-4B-BF16"),
+                   tests: [T("Code", "LiveCodeBench v6"), T("Fixing code", "SWE-bench Verified"), T("Using a terminal", "Terminal-Bench 2.1"),
+                           T("Maths", "AIME 2025"), T("Science", "GPQA"), T("Instructions", "IFBench")],
+                   lines: [L(dory, "Dory 2.0 4B", own: true, [72.8, 61.5, 25.8, 91.4, 72.5, 72.7]),
+                           L(qwen4, "Qwen3.5 4B", [56.7, 54.7, 14.9, 78.3, 77.7, 53.8]),
+                           L(qwen9, "Qwen3.5 9B", [66.5, 61.0, 24.2, 86.4, 80.9, 58.9])]),
+        ScoreTable(id: "zyphra", by: "Zyphra", tested: .fullSize, thinking: true, page: card("Zyphra/ZAYA1.5-8B-Diffusion"),
+                   tests: [T("Code", "LiveCodeBench v6"), T("Fixing code", "SWE-bench Verified"), T("Using a terminal", "Terminal-Bench 2.1"),
+                           T("Instructions", "IFBench"), T("Long documents", "AA-LCR")],
+                   lines: [L(zaya, "ZAYA1.5 8B", own: true, [77.3, 61.1, 27.7, 68.5, 57.7]),
+                           L(qwen4, "Qwen3.5 4B", [60.0, 51.1, 17.5, 58.6, 64.0])]),
         ScoreTable(id: "ornith", by: "Ornith", tested: .fullSize, thinking: false, page: card("ornith-ai/Ornith-1.5-9B"),
                    tests: [T("Science", "GPQA Diamond"), T("Fixing code", "SWE-bench Verified"), T("Using a terminal", "Terminal-Bench 2.1"),
                            T("Tools", "MCP-Atlas")],

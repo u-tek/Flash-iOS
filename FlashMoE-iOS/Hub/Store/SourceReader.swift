@@ -45,14 +45,14 @@ struct PhoneModel: Sendable {
     }
 
     static func pace(_ m: LocalModel) -> ModelPace {
-        ModelPace(writes: ModelSpeeds.measured(m.key) ?? ModelFit.tokensPerSecond(m.spec, on: DeviceProfile.current) ?? 10,
+        ModelPace(writes: ModelSpeeds.measured(m.speedKey) ?? ModelFit.tokensPerSecond(m.spec, on: DeviceProfile.current) ?? 10,
                   streamed: m.engine == .flashMoE)
     }
 }
 
 /// Reads long pages for one question.
 actor LightReader {
-    private enum Kind { case apple, gguf(String) }
+    private enum Kind { case apple, gguf(String, [String: Int]) }
     private let kind: Kind
     private let pace: ModelPace
     /// What's left of the time it may take.
@@ -85,7 +85,7 @@ actor LightReader {
               let file = small[k].mainFile, let need = ModelFit.ramNeeded(specs[k]),
               // what's free at this moment has the last word
               MemoryRoom.free > need + 500_000_000 else { return nil }
-        return LightReader(.gguf((small[k].path as NSString).appendingPathComponent(file)), PhoneModel.pace(small[k]),
+        return LightReader(.gguf((small[k].path as NSString).appendingPathComponent(file), LoopChoice.settings(small[k], loops: 1)), PhoneModel.pace(small[k]),
                            seconds: seconds - 1)   // about a second to load
     }
 
@@ -120,8 +120,8 @@ actor LightReader {
 #else
             throw ProviderError("Needs iOS 26.")
 #endif
-        case .gguf(let path):
-            try await LlamaRunner.reader.load(path, contextTokens: 4096)
+        case .gguf(let path, let settings):
+            try await LlamaRunner.reader.load(path, contextTokens: 4096, settings: settings)
             let out = Said()
             try await LlamaRunner.reader.generate(
                 [LocalMessage(role: "system", content: LightReading.system), LocalMessage(role: "user", content: prompt)],

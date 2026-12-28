@@ -15,8 +15,14 @@ public enum Building {
     // MARK: What was asked
 
     /// Whether a message asks for something that runs in a page: a website, an app, a game.
-    public static func isAsked(_ text: String) -> Bool {
-        text.lowercased().split(whereSeparator: { ".!?\n;".contains($0) }).contains { asks(String($0)) }
+    /// `designer`: it's for a model that makes slides and infographics as pages too.
+    public static func isAsked(_ text: String, designer: Bool = false) -> Bool {
+        text.lowercased().split(whereSeparator: { ".!?\n;".contains($0) }).contains { asks(String($0), designer) }
+    }
+
+    /// Whether a model was made for web pages and nothing else (CCORE's Web Coder).
+    public static func isDesigner(_ model: String) -> Bool {
+        model.lowercased().replacingOccurrences(of: " ", with: "-").contains("web-coder")
     }
 
     /// Whether it asks for one more, not for changes to the one there is ("make another website").
@@ -42,7 +48,9 @@ public enum Building {
     private static let after: Set<String> = ["plan", "icon", "icons", "logo", "name", "names", "idea", "ideas", "review", "reviews", "description", "store", "recommendation",
                                              "recommendations", "night", "day", "show", "list", "theory", "pass", "widget"]
 
-    private static func asks(_ sentence: String) -> Bool {
+    private static let decks: Set<String> = ["presentation", "presentations", "slides", "slideshow", "deck", "infographic", "infographics", "page", "interface"]
+
+    private static func asks(_ sentence: String, _ designer: Bool) -> Bool {
         let w = sentence.split(whereSeparator: { !($0.isLetter || $0.isNumber || $0 == "-" || $0 == "'" || $0 == "’") }).map(String.init)
         // "how do I make a website?" wants to be told
         if let first = w.first, ["how", "what", "why", "which", "who", "when", "where", "is", "are", "does", "did", "should"].contains(first), !w.contains("me") { return false }
@@ -51,7 +59,7 @@ public enum Building {
             var k = i + 1
             while k < w.count, k <= i + 12 {
                 if k + 1 < w.count, pairs.contains(w[k] + " " + w[k + 1]) { return true }
-                if pages.contains(w[k]), !(k + 1 < w.count && after.contains(w[k + 1])) { return true }
+                if pages.contains(w[k]) || (designer && decks.contains(w[k])), !(k + 1 < w.count && after.contains(w[k + 1])) { return true }
                 if w[k] == "of", !same.contains(w[k - 1]) { break }
                 if turns.contains(w[k]) || (w[k] == "with" && ["want", "need"].contains(v)) { break }
                 k += 1
@@ -212,6 +220,32 @@ public enum Building {
         \(look)
         \(about(kind, short: true))
         After the files, say in one short sentence what you made.
+        """
+    }
+
+    /// For a model made for web pages: the brief it was trained with, by its makers (CCORE Web
+    /// Coder's page on Hugging Face, Apache 2.0), but for where the photos come from.
+    public static func designerGuidance() -> String {
+        """
+        You design and build polished HTML experiences in React. Turn each brief into the format that best serves its audience and goal: a website or interface, a slide presentation, or an informational page. Follow the requested format when the brief specifies one.
+
+        Return only one complete HTML document, from <!doctype html> through </html>. Write all visible text in natural English and set the document language to en. The page must render when opened directly in a browser, without a build step.
+
+        Load these scripts in this order:
+        https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js
+        https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js
+        https://cdn.jsdelivr.net/npm/@babel/standalone@7.26.10/babel.min.js
+
+        Put all CSS in one <style> block. Put all JSX in one <script type="text/babel" data-presets="react"> block after <div id="root"></div>. Mount with ReactDOM.createRoot(document.getElementById("root")).render(<App />). Use named function components for major sections or slides and descriptive class names so the work can later be moved into Vite.
+
+        For websites and interfaces, organize the page around the main visitor task. Make navigation and the interactions requested in the brief work.
+
+        For presentations, give each slide one main point and arrange the slides around the takeaway or decision. Provide on-screen navigation and a Save as PDF button that opens the browser print dialog. In print, show all slides in order, with one complete slide per A4 landscape page. Hide on-screen controls and avoid clipped content or blank pages.
+
+        For informational pages, make the main takeaway easy to find. Use headings, diagrams, tables, or examples when they help explain the subject. Preserve figures and claims supplied in the brief. Label fictional data as illustrative when needed.
+
+        Use semantic markup, visible keyboard focus, and responsive layouts that work at 390px and 1440px.
+        \(photos)
         """
     }
 

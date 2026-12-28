@@ -53,6 +53,8 @@ public final class SiteDesk: @unchecked Sendable {
     /// The model's context, when it's small enough to matter.
     public let context: Int?
     public let seesPictures: Bool
+    /// The model was made for web pages: it gets the brief it knows, and time to think.
+    private let designer: Bool
     /// Its instructions when the model starts building in the middle of an answer.
     private let system: String
     /// Room for a reply with files in it, for services that want a limit and default to a short one.
@@ -83,8 +85,8 @@ public final class SiteDesk: @unchecked Sendable {
     private var written: [String: String] = [:]   // files the model is writing with its tools
 
     public init(id: UUID, folder: URL, name: String, way: Way, context: Int? = nil, seesPictures: Bool = false, building: Bool,
-                kind: Building.Kind = .website, system: String = "", output: Int? = nil, part: SitePart? = nil, doors: Doors) {
-        self.kind = kind; self.system = system; self.output = output; self.part = part
+                kind: Building.Kind = .website, designer: Bool = false, system: String = "", output: Int? = nil, part: SitePart? = nil, doors: Doors) {
+        self.kind = kind; self.designer = designer; self.system = system; self.output = output; self.part = part
         self.id = id; self.folder = folder; self.name = name; self.way = way; self.context = context
         self.seesPictures = seesPictures; self.doors = doors
         let there = Self.read(folder)
@@ -159,7 +161,8 @@ public final class SiteDesk: @unchecked Sendable {
         case .tools:
             return Building.toolGuidance(files.isEmpty ? nil : .init(folder: name, files: Self.ordered(files).map { ($0.name, $0.code.utf8.count) }), folder: name, kind: kind)
         case .reply:
-            return Building.replyGuidance(changing: Self.page(files.keys) != nil, kind: kind)
+            let there = Self.page(files.keys) != nil
+            return designer && !there ? Building.designerGuidance() : Building.replyGuidance(changing: there, kind: kind)
         }
     }
 
@@ -249,7 +252,7 @@ public final class SiteDesk: @unchecked Sendable {
             r.messages[i].parts.insert(.text(Building.shown(files) + "\n\n"), at: 0)
         }
         r.messages += extra
-        r.reasoning = .off
+        if !designer || Self.page(files.map(\.name)) != nil { r.reasoning = .off }
         if let context {
             func used() -> Int { TokenCount.estimate(r.system ?? "") + r.messages.reduce(0) { $0 + TokenCount.estimate($1.text) + 8 } }
             // no room to write: only the site as it is, and what has to change

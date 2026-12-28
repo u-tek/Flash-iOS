@@ -2,6 +2,17 @@ import XCTest
 @testable import HubKit
 
 final class BuildingTests: XCTestCase {
+    func testAModelMadeForPages() {
+        XCTAssertTrue(Building.isDesigner("CCORE-Web-Coder-4B"))
+        XCTAssertTrue(Building.isDesigner("ccore-web-coder-Q4_K_M"))
+        XCTAssertFalse(Building.isDesigner("Qwen3.5 4B"))
+        for deck in ["make a slide deck about whales", "create an infographic on sleep", "make a presentation for my team"] {
+            XCTAssertTrue(Building.isAsked(deck, designer: true), deck)
+            XCTAssertFalse(Building.isAsked(deck), deck)
+        }
+        XCTAssertFalse(Building.isAsked("what do you think of my slides?", designer: true))
+    }
+
     func testWhatIsAskedFor() {
         for yes in ["hey, can you make a website?", "Can you make me a website for my bakery", "build a snake game", "I want a landing page for my band", "make an app that tracks my water",
                     "create a simple calculator", "code me a to-do list", "Design a portfolio site for a photographer", "could you build me a tic tac toe", "I need a dashboard with my sales",

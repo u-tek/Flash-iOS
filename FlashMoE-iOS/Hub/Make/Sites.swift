@@ -116,8 +116,8 @@ final class SiteShelf {
 
     /// Where this answer's site is made: the one the chat is about, or a new one.
     func desk(chat: UUID, asked: String, messages: [Message], way: SiteDesk.Way, context: Int?, sees: Bool,
-              system: String = "", output: Int? = nil) -> SiteDesk {
-        let wants = Building.isAsked(asked), told = said[chat]?[asked]
+              designer: Bool = false, system: String = "", output: Int? = nil) -> SiteDesk {
+        let wants = Building.isAsked(asked, designer: designer), told = said[chat]?[asked]
         var had = site(told?.site) ?? site(of: chat)
         if let s = had, told == nil || !FileManager.default.fileExists(atPath: s.url.path) {
             // models on the phone read the whole site with each message, so only while it's what the chat is about
@@ -127,7 +127,7 @@ final class SiteShelf {
         let id = had?.id ?? UUID(), folder = had?.folder ?? free(Building.slug(asked)), run = UUID()
         return SiteDesk(id: id, folder: Workspace.root.appendingPathComponent(folder, isDirectory: true), name: folder, way: way, context: context,
                         seesPictures: sees, building: wants, kind: Building.kind(had == nil ? asked : had!.title + " " + folder.replacingOccurrences(of: "-", with: " ")),
-                        system: system, output: output, part: told?.part, doors: .init(
+                        designer: designer, system: system, output: output, part: told?.part, doors: .init(
             open: { await SiteTester.look($0, id: id) },
             pictures: { await SitePictures.get($0, shrink: { Self.shrink($0) }, note: { DiagnosticsCenter.shared.log("[site] \($0)") }) },
             made: { title, problems in onMain { Self.shared.made(id, chat, folder, title, problems, run, asked) } },

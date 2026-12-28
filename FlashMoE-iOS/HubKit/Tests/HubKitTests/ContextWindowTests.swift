@@ -105,6 +105,28 @@ final class ContextWindowTests: XCTestCase {
         XCTAssertEqual(AttentionLayout(gguf: try XCTUnwrap(GGUFHeader(f.data))), AttentionLayout(fullLayers: 44, kvHeads: 8, headDim: 128))
     }
 
+    /// Dory 2.0's own settings: attention in 6 of its 52 layers, half of them in the loop.
+    func testReadsAModelThatLoopsAsToldTo() throws {
+        var f = File()
+        f.text("general.architecture", "dory2")
+        for (k, v) in [("block_count", 52), ("attention.head_count", 24), ("attention.head_count_kv", 8), ("attention.key_length", 128),
+                       ("input_layer_count", 14), ("recurrent_layer_count", 24), ("output_layer_count", 14), ("num_loops", 4),
+                       ("loop_conditioning.max_loops", 4), ("ssm.inner_size", 3072), ("ssm.state_size", 64)] as [(String, UInt32)] {
+            f.int("dory2." + k, v)
+        }
+        f.text("dory2.layer_pattern", "M-M-M*-M-M-M*-M-M-M*-M-M-M*-M-M-M*-M-M-M-M*-M-M-M-M-")
+        let h = try XCTUnwrap(GGUFHeader(f.data)), l = try XCTUnwrap(h.looping)
+        XCTAssertEqual(l, Looping(key: "dory2.num_loops", most: 4, layers: 28, looped: 24, attention: 3, loopedAttention: 3, kvHeads: 8, headDim: 128,
+                                  stateBytes: 9_437_184, loopedStateBytes: 8_650_752))
+        XCTAssertEqual(l.usual, 2)
+        XCTAssertEqual(l.passes(1), 1)
+        XCTAssertEqual(l.passes(4), 124.0 / 52, accuracy: 1e-9)
+        // two and a half times the cache at four loops, as its makers say
+        XCTAssertEqual(l.attention(1).fullLayers, 6)
+        XCTAssertEqual(l.attention(4).fullLayers, 15)
+        XCTAssertEqual(AttentionLayout(gguf: h), l.attention(2))
+    }
+
     func testNotGGUF() {
         XCTAssertNil(GGUFHeader(Data("not a model".utf8)))
         XCTAssertNil(GGUFHeader(Data()))

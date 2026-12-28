@@ -193,6 +193,8 @@ private struct ModelInside: View {
     let choose: () -> Void
     let get: () -> Void
     let delete: () -> Void
+    /// How many times over it runs its loop, when it has one.
+    @State private var loops = 0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -211,9 +213,16 @@ private struct ModelInside: View {
             if !item.listing.goodFor.isEmpty { RowLine(title: "Good for", value: item.listing.goodFor.joined(separator: ", ")) }
             RowLine(title: "Format", value: item.format)
             if let r = item.fit?.ramBytes { RowLine(title: "Memory", value: Bytes.text(UInt64(r))) }
+            if let m = item.local, m.loops != nil {
+                RowLine(title: "Effort") {
+                    EffortSlider(model: m, loops: $loops).frame(maxWidth: 170)
+                    Text("\(loops)").foregroundStyle(Theme.Palette.textSecondary).rolling(loops)
+                }
+                .onAppear { loops = m.loops ?? 1 }
+            }
             if let m = item.local {
                 RowLine(title: SettingsDesk.name("model.context")) {
-                    ContextPicker(model: m) { Text(SettingsDesk.name("model.context")) }.labelsHidden().padding(.trailing, -Theme.Space.m)
+                    ContextPicker(model: m) { Text(SettingsDesk.name("model.context")) }.labelsHidden().id(loops).padding(.trailing, -Theme.Space.m)
                 }
                 .setting("model.context")
             }

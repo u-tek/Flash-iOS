@@ -26,6 +26,12 @@ struct LocalModel: Identifiable {
     /// The folder's name: the key for measured speeds.
     var key: String { (path as NSString).lastPathComponent }
 
+    /// How many times over it runs its loop, if it has one.
+    var loops: Int? { LoopChoice.count(self) }
+
+    /// The key for its measured speeds: apart for each number of loops.
+    var speedKey: String { loops.map { "\(key) \($0)" } ?? key }
+
     /// With the context it's loaded with.
     var spec: ModelSpec {
         var s = plainSpec
@@ -43,18 +49,26 @@ struct LocalModel: Identifiable {
         if let pick = SuggestedModels.of(repo: repo, file: mainFile), pick.runtime == engine {
             var s = pick.spec
             s.weightBytes = weights
-            return s
+            return looped(s)
         }
-        return ModelSpec(runtime: engine, totalParams: named.total, activeParams: named.active,
-                         weightBytes: weights, residentBytes: resident,
-                         attention: facts.attention)
+        return looped(ModelSpec(runtime: engine, totalParams: named.total, activeParams: named.active,
+                                weightBytes: weights, residentBytes: resident,
+                                attention: facts.attention))
+    }
+
+    private func looped(_ s: ModelSpec) -> ModelSpec {
+        guard let l = ModelFacts.of(self).looping, let n = loops else { return s }
+        var s = s
+        s.passes = l.passes(n)
+        s.attention = l.attention(n)
+        return s
     }
 
     /// This model's badge on this phone.
     var fit: FitEstimate {
         let spec = spec
         return ModelFit.estimate(spec, on: DeviceProfile.current, calibration: ModelSpeeds.calibration(engine),
-                                 measuredTPS: ModelSpeeds.measured(key), checkDisk: false)
+                                 measuredTPS: ModelSpeeds.measured(speedKey), checkDisk: false)
     }
 
     var sizeMB: Double { Double(sizeBytes) / 1_048_576 }

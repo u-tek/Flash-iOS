@@ -14,6 +14,7 @@ struct ModelFacts {
     var longest: Int?
     /// the file its engine loads: the GGUF, or what the big model keeps in memory
     var fileBytes: UInt64?
+    var looping: Looping?
 
     private static let lock = NSLock()
     nonisolated(unsafe) private static var known: [String: ModelFacts] = [:]
@@ -26,7 +27,7 @@ struct ModelFacts {
         var f = ModelFacts()
         if m.engine == .gguf, let file = m.mainFile {
             if let h = GGUFHeader(file: folder.appendingPathComponent(file)) {
-                f = ModelFacts(attention: AttentionLayout(gguf: h), longest: h.contextLength)
+                f = ModelFacts(attention: AttentionLayout(gguf: h), longest: h.contextLength, looping: h.looping)
             }
         } else if m.engine == .forge {
             f.longest = 65_536   // what its engine takes on a 12 GB phone
@@ -62,10 +63,11 @@ enum ContextChoice {
     /// The automatic size. Worked out once per launch: a model is loaded again when its
     /// size changes, so it mustn't move with the memory of the moment.
     static func automatic(_ m: LocalModel) -> Int {
+        let key = "\(m.path) \(m.loops ?? 0)"
         lock.lock(); defer { lock.unlock() }
-        if let a = automatics[m.path] { return a }
+        if let a = automatics[key] { return a }
         let a = ContextWindow.automatic(m.plainSpec, longest: ModelFacts.of(m).longest, on: DeviceProfile.current)
-        automatics[m.path] = a
+        automatics[key] = a
         return a
     }
 
@@ -82,6 +84,44 @@ enum ContextChoice {
 
     static func full(_ tokens: Int) -> String {
         "This chat is longer than the model’s \(ContextWindow.label(tokens)) context window. Pick a bigger one in Settings, or start a new chat."
+    }
+}
+
+/// How many times over a model runs the layers it can run again: more is smarter and slower.
+enum LoopChoice {
+    private static func key(_ m: LocalModel) -> String { "loops." + m.key }
+
+    static func count(_ m: LocalModel) -> Int? {
+        guard let l = ModelFacts.of(m).looping else { return nil }
+        let p = UserDefaults.standard.integer(forKey: key(m))
+        return p > 0 ? min(p, l.most) : l.usual
+    }
+
+    static func pick(_ n: Int, for m: LocalModel) { UserDefaults.standard.set(n, forKey: key(m)) }
+
+    /// What its engine is told, going round `loops` times (nil: as often as picked).
+    static func settings(_ m: LocalModel, loops: Int? = nil) -> [String: Int] {
+        guard let l = ModelFacts.of(m).looping, let n = loops ?? count(m) else { return [:] }
+        return [l.key: min(n, l.most)]
+    }
+}
+
+/// How hard a model with loops works, on models that have them.
+struct EffortSlider: View {
+    let model: LocalModel
+    @Binding var loops: Int
+    private var most: Int { max(2, ModelFacts.of(model).looping?.most ?? 2) }
+
+    var body: some View {
+        Slider(value: Binding(get: { Double(min(max(loops, 1), most)) }, set: { new in
+            let n = Int(new.rounded())
+            guard n != loops else { return }
+            loops = n
+            LoopChoice.pick(n, for: model)
+            Feel.notch()
+        }), in: 1...Double(most), step: 1) { Text("Effort") }
+            .tint(Theme.Palette.text)
+            .accessibilityValue("\(loops) of \(most)")
     }
 }
 

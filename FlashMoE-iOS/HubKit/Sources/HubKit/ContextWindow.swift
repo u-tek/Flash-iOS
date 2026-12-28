@@ -99,6 +99,24 @@ public struct GGUFHeader: Sendable, Equatable {
     /// The longest context the model was made for.
     public var contextLength: Int? { own("context_length")?.intValue }
 
+    /// Set when the model's middle layers can be run as many times over as it's told.
+    public var looping: Looping? {
+        guard let first = own("input_layer_count")?.intValue, let again = own("recurrent_layer_count")?.intValue, again > 0,
+              let last = own("output_layer_count")?.intValue, let pattern = own("layer_pattern")?.stringValue.map(Array.init),
+              first >= 0, last >= 0, pattern.count == first + again + last,
+              let most = own("loop_conditioning.max_loops")?.intValue, most > 1, most < 100,
+              let heads = own("attention.head_count_kv")?.intValue, let dim = own("attention.key_length")?.intValue,
+              let arch = values["general.architecture"]?.stringValue
+        else { return nil }
+        // "*" is an attention layer, "M" one with running state
+        let inner = pattern[first..<(first + again)], outer = pattern[..<first] + pattern[(first + again)...]
+        func count(_ c: Character, _ l: ArraySlice<Character>) -> Int { l.filter { $0 == c }.count }
+        let state = (own("ssm.state_size")?.intValue ?? 0) * (own("ssm.inner_size")?.intValue ?? 0) * 4
+        return Looping(key: arch + ".num_loops", most: most, layers: outer.count, looped: inner.count,
+                       attention: count("*", outer), loopedAttention: count("*", inner), kvHeads: heads, headDim: dim,
+                       stateBytes: count("M", outer) * state, loopedStateBytes: count("M", inner) * state)
+    }
+
     private struct Reader {
         let bytes: [UInt8]
         var at = 0
@@ -146,9 +164,41 @@ public struct GGUFHeader: Sendable, Equatable {
     }
 }
 
+/// A model whose middle layers run as many times over as it's told: more is smarter and
+/// slower (NVIDIA's Dory 2.0). Every time round keeps a cache and a state of its own.
+public struct Looping: Sendable, Equatable {
+    /// The setting in its file that says how often.
+    public var key: String
+    public var most: Int
+    /// Layers outside the loop and in it, and how many of them are attention layers.
+    public var layers: Int, looped: Int
+    public var attention: Int, loopedAttention: Int
+    public var kvHeads: Int, headDim: Int
+    public var stateBytes: Int, loopedStateBytes: Int
+
+    /// What its makers recommend.
+    public var usual: Int { min(2, most) }
+
+    public init(key: String, most: Int, layers: Int, looped: Int, attention: Int, loopedAttention: Int, kvHeads: Int, headDim: Int,
+                stateBytes: Int = 0, loopedStateBytes: Int = 0) {
+        self.key = key; self.most = most; self.layers = layers; self.looped = looped
+        self.attention = attention; self.loopedAttention = loopedAttention; self.kvHeads = kvHeads; self.headDim = headDim
+        self.stateBytes = stateBytes; self.loopedStateBytes = loopedStateBytes
+    }
+
+    /// How often a token runs through the weights, going round `loops` times.
+    public func passes(_ loops: Int) -> Double { Double(layers + looped * loops) / Double(max(1, layers + looped)) }
+
+    public func attention(_ loops: Int) -> AttentionLayout {
+        AttentionLayout(fullLayers: attention + loopedAttention * loops, kvHeads: kvHeads, headDim: headDim,
+                        stateBytes: Double(stateBytes + loopedStateBytes * loops))
+    }
+}
+
 public extension AttentionLayout {
     /// The layout a GGUF file describes; nil when it doesn't say enough.
     init?(gguf h: GGUFHeader) {
+        if let l = h.looping { self = l.attention(l.usual); return }
         guard let layers = h.own("block_count")?.intValue, layers > 0, layers < 1000,
               let heads = h.own("attention.head_count")?.intValue ?? h.own("attention.head_count")?.arrayValue?.compactMap(\.intValue).max(),
               heads > 0, h.own("attention.kv_lora_rank") == nil, h.own("attention.key_length_mla") == nil,
