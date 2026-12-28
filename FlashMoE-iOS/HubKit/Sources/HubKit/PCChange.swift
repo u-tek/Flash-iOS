@@ -80,7 +80,7 @@ public struct PCChange: Decodable, Equatable, Identifiable, Sendable {
         case push, compile, release
         public var words: String {
             switch self {
-            case .push: return "Push it to main on GitHub"
+            case .push: return "Push it to main on GitHub, and to Flash-iOS, where it’s built"
             case .compile: return "Start a compile check"
             case .release: return "Then a TestFlight build, if that passes"
             }
@@ -88,7 +88,18 @@ public struct PCChange: Decodable, Equatable, Identifiable, Sendable {
     }
     public var acts: [Act] { Act.allCases.filter { $0 == .push ? !isPushed : $0 == .compile ? !isCompiled : true } }
     /// Everything a yes does, for the question that asks for it.
-    public var question: String { acts.map(\.words).joined(separator: "\n") }
+    public var question: String { (acts.map(\.words) + [warning].compactMap { $0 }).joined(separator: "\n") }
+
+    /// What's worth another look before a yes. Nil once it's pushed: then it's in.
+    public var warning: String? {
+        guard !isPushed else { return nil }
+        let found = checks.filter { !$0.isGood && !$0.isSkipped }.map(\.name), close = files.filter { $0.care == true }.map(\.name)
+        var out: [String] = []
+        if !found.isEmpty { out.append("Something was found by: \(found.joined(separator: ", "))") }
+        if !checks.contains(where: \.isGood), found.isEmpty { out.append("Nothing was checked") }
+        if !close.isEmpty { out.append("Look closely at: \(close.prefix(6).joined(separator: ", "))\(close.count > 6 ? "…" : "")") }
+        return out.isEmpty ? nil : out.joined(separator: "\n")
+    }
 
     /// One word where it's in a list.
     public var line: String {

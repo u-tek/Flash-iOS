@@ -43,7 +43,7 @@ final class SettingsDesk {
 
     private func isThere(_ id: String) -> Bool {
         switch id {
-        case "model.pc", "model.pc.new", "model.pc.off": PCLink.shared.pc != nil
+        case "model.pc", "model.pc.new", "model.pc.off", "app.changes": PCLink.shared.pc != nil
         case "model.memory": MemoryRoom.canGrow
         case "voice.dictation": SpeechModel.knowsLanguage
         default: true

@@ -209,6 +209,9 @@ enum AppPage: Hashable {
     /// your versions of the app, and one of them
     case profiles
     case profile(UUID)
+    /// wishes for the app itself that Claude Code on the PC works on, and one of them
+    case changes
+    case change(String)
     /// a page that was made for the profile that's on
     case made(String)
 

@@ -18,7 +18,7 @@ final class PCChangeTests: XCTestCase {
         XCTAssertEqual(c.files[0].name, "HomeView.swift")
         XCTAssertEqual(c.files[0].folder, "FlashMoE-iOS/Hub/Views")
         XCTAssertEqual(c.acts, [.push, .compile, .release])
-        XCTAssertEqual(c.question, "Push it to main on GitHub\nStart a compile check\nThen a TestFlight build, if that passes")
+        XCTAssertEqual(c.question, "Push it to main on GitHub, and to Flash-iOS, where it’s built\nStart a compile check\nThen a TestFlight build, if that passes\nLook closely at: project.yml")
     }
 
     func testWhatCannotBeBuilt() throws {
@@ -38,8 +38,23 @@ final class PCChangeTests: XCTestCase {
         let c = try change(#"{"id":"a","state":"ready","tree":"t","pushed":"0123","compiled":true,"problem":"The TestFlight build failed."}"#)
         XCTAssertTrue(c.canBuild)
         XCTAssertEqual(c.acts, [.release])
+        XCTAssertEqual(c.question, "Then a TestFlight build, if that passes")
         XCTAssertEqual(c.line, "The TestFlight build failed.")
         XCTAssertEqual(try change(#"{"id":"a","state":"done","build":"1077"}"#).line, "Build 1077 is on TestFlight")
+    }
+
+    func testWhatAYesIsToldFirst() throws {
+        func warning(_ checks: String, _ more: String = "") throws -> String? {
+            try change(#"{"id":"a","state":"ready","tree":"t","files":[{"path":"a/x.swift","added":1,"removed":0}],"checks":[\#(checks)]\#(more)}"#).warning
+        }
+        let good = #"{"name":"App code","state":"good"}"#, look = #"{"name":"The PC app","state":"look","text":"FAIL"}"#, skipped = #"{"name":"HubKit's tests","state":"skipped"}"#
+        XCTAssertNil(try warning(good))
+        XCTAssertNil(try warning(good + "," + skipped))
+        XCTAssertEqual(try warning(good + "," + look), "Something was found by: The PC app")
+        XCTAssertEqual(try warning(skipped), "Nothing was checked")
+        XCTAssertEqual(try warning(""), "Nothing was checked")
+        // it's in already: only the build is left
+        XCTAssertNil(try warning(look, #","pushed":"0123""#))
     }
 
     func testWhatIsMissingThere() throws {

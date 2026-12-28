@@ -91,6 +91,10 @@ final class AppDesk {
                 // "learn this" in a chat is about what was done there (SkillStore)
                 if on, Teaching(text) != nil, conv?.messages.contains(where: { $0.role == .assistant }) == true { return nil }
             case .quiz: if !QuizStore.shared.canAsk(in: chat) { return nil }
+            case .wish:
+                // it goes on to Claude Code: nothing from a sealed chat does. In a chat about a profile, a widget or a site it's meant for that.
+                if conv?.sealed == true || conv?.profileId != nil || conv?.widgetId != nil || chat.map({ SiteShelf.shared.site(of: $0) != nil }) == true { return nil }
+                if PCLink.shared.pc == nil || !PCLink.shared.use { return nil }   // then the chat's model does what it can
             default: break
             }
         }
@@ -226,6 +230,10 @@ final class AppDesk {
             guard new != nil || quizzes.due > 0 else { return Outcome(said: "There’s nothing to ask about yet", worked: false) }
             stepAside(); router.push(.quiz(new))
             return Outcome(said: "", moved: true)
+        case .wish(let words):
+            guard !byModel else { return Outcome(said: "Only the user can wish for that", worked: false) }
+            stepAside(); ChangeDesk.shared.write(words)
+            return Outcome(said: "", moved: true)
         }
     }
 
@@ -262,6 +270,7 @@ final class AppDesk {
         case .quizzes: r.librarySection = .quizzes; r.open(.files)
         case .offline: r.open(.offline, in: .files)
         case .exam: r.open(.exam)
+        case .changes: r.open(.changes)
         case .settings: r.open(.settings)
         case .chatPictures:
             // the open chat's, when it has one
@@ -568,6 +577,7 @@ extension AppPage {
         case .files: .files
         case .offline: .offline
         case .exam: .exam
+        case .changes: .changes
         case .settings: .settings
         case .chatPicture: .chatPictures
         default: nil

@@ -29,6 +29,8 @@ struct VideosPage: View {
     @State private var deleting: KeptVideo?
     @State private var asking = false
     @State private var room = CGSize.zero
+    /// the Duo partly folded: the canvas has the left side
+    @State private var fold = Fold.none
     @Namespace private var space
 
     private var wide: Bool { sizeClass == .regular }
@@ -39,8 +41,9 @@ struct VideosPage: View {
         let now = current
         Group {
             if wide {
-                HStack(alignment: .top, spacing: Theme.Space.xxl) {
+                TwoSides(AnyLayout(HStackLayout(alignment: .top, spacing: Theme.Space.xxl)), at: .top) { _ in
                     canvas(now)
+                } second: { _ in
                     VStack(alignment: .leading, spacing: Theme.Space.m) {
                         under(now)
                         ScrollView {
@@ -73,6 +76,7 @@ struct VideosPage: View {
             }
         }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { room = $0 }
+        .seesFold { fold = $0 }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if maker.isReady, !maker.isBusy {
                 VideoChips(shape: $shape, seconds: $seconds, onHelp: help).transition(.opacity.combined(with: .offset(y: 16)))
@@ -131,7 +135,8 @@ struct VideosPage: View {
     /// As big as fits, like Create's pictures.
     private func size(_ ratio: CGFloat) -> CGSize {
         let across = max(1, room.width - 2 * Theme.Space.page)
-        let most = wide ? CGSize(width: (across - Theme.Space.xxl) * 0.62, height: max(1, room.height - Theme.Space.xxl))
+        let side = fold.way == .book ? fold.sides(of: CGRect(origin: .zero, size: room)).map { $0.first.width - Theme.Space.page } : nil
+        let most = wide ? CGSize(width: side ?? (across - Theme.Space.xxl) * 0.62, height: max(1, room.height - Theme.Space.xxl))
                         : CGSize(width: across, height: min(max(across, room.height * 0.62), max(220, room.height - 156)))
         let w = min(most.width, most.height * ratio)
         return CGSize(width: w, height: w / ratio)

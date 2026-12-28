@@ -75,7 +75,8 @@ struct ProfilesView: View {
                 guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !atts.isEmpty else { return }
                 a.text = ""; a.attachments = []
                 stage.takeCursorOut(); stage.sent()
-                if atts.isEmpty, AppDesk.shared.obey(text) != nil { return }
+                // "I wish the app was calmer" is for a profile here
+                if atts.isEmpty, AppWish.read(text) == nil, AppDesk.shared.obey(text) != nil { return }
                 ProfileChat.begin(text.isEmpty ? "Make the app look like this picture" : text, atts)
             }
             a.onVoice = {
@@ -212,6 +213,7 @@ struct ProfilePage: View {
     let id: UUID
     @State private var shelf = ProfileShelf.shared
     @State private var stage = AskStage.shared
+    @State private var desk = ChangeDesk.shared
     @State private var deleting = false
     @State private var showsEarlier = false
     @Environment(AppRouter.self) private var router
@@ -267,10 +269,10 @@ struct ProfilePage: View {
             if !p.wishes.isEmpty {
                 RowGroup(title: "Needs a new version of the app") {
                     ForEach(p.wishes, id: \.self) { w in
-                        Text(w).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text).frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, RowSpace.side).padding(.vertical, Theme.Space.m)
+                        Button { desk.write(w) } label: { WishLine(words: w, change: desk.changes.first { $0.wish == w }) }.buttonStyle(RowStyle())
                     }
                 }
+                .task { await desk.look() }
             }
             let had = shelf.earlier(id)
             RowGroup {

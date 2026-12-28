@@ -298,6 +298,8 @@ public enum SettingsIndex {
           "intro first launch welcome animation onboarding"),
         s("app.profiles", "Profiles", .app, .page,
           "customize customise change the app theme skin version personal design layout home redesign make your own"),
+        s("app.changes", "Changes to the app", .app, .page,
+          "wish claude code feature next testflight build ask for a change"),
         s("app.itself", "Do what I say", .app, .saved("hub.app.itself", true),
           "runs itself voice commands control app by talking say open change"),
         s("app.touch", "Hold two fingers to say something", .app, .saved("hub.app.touch", true),

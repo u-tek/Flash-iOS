@@ -191,6 +191,7 @@ final class TouchSay {
         case .companion: return "a companion’s chat"
         case .journalEntry, .journalWrite, .journalAsk, .journalMonth, .journalEarlier: return "the journal"
         case .profile, .profiles: return "Profiles"
+        case .change: return "a change to the app"
         case .edit: return "the picture editor"
         case .site: return "a site"
         default: return p?.place?.name ?? "a page"
