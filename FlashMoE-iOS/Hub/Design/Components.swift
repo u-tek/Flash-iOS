@@ -56,6 +56,25 @@ extension View {
     /// Text scrolling under the top bar fades out instead of meeting a hard line.
     func softTop() -> some View { scrollEdgeEffectStyle(.soft, for: .top) }
 
+    /// For a page of text under a model's name: it's gone before it gets to the name, so
+    /// nothing shows through the glass. It needs no blur, which leaves the graphics chip to the model.
+    func clearTop() -> some View {
+        self.scrollEdgeEffectHidden(true, for: .top)
+            .overlay(alignment: .top) {
+                GeometryReader { g in
+                    let bar = g.safeAreaInsets.top, whole = bar + Theme.Space.s
+                    LinearGradient(stops: [.init(color: Theme.Palette.background, location: 0),
+                                           .init(color: Theme.Palette.background, location: max(0, bar - Theme.Space.l) / whole),
+                                           .init(color: Theme.Palette.background.opacity(0), location: 1)],
+                                   startPoint: .top, endPoint: .bottom)
+                        .frame(height: whole)
+                        .offset(y: -bar)
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+    }
+
     /// A number that rolls to its new value.
     func rolling<V: Equatable>(_ value: V) -> some View {
         self.monospacedDigit().contentTransition(.numericText()).animation(Theme.Motion.roll, value: value)
@@ -730,7 +749,7 @@ struct TroubleLine: View {
     private var color: Color {
         if done != nil { return Theme.Palette.good }
         switch trouble?.kind {
-        case .limit, .pcOff, .noInternet, .lost, .noModel, .full: return Theme.Palette.doubt
+        case .limit, .circles, .pcOff, .noInternet, .lost, .noModel, .full: return Theme.Palette.doubt
         case .memory, .other, nil: return Theme.Palette.danger
         }
     }

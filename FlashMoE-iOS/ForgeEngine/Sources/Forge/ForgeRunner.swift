@@ -34,6 +34,8 @@ public struct ForgeResult: Sendable {
     public var written = 0
     public var tokensPerSecond = 0.0
     public var full = false
+    /// It said the same again and again, and was stopped.
+    public var circled = false
     /// For the log: numbers only.
     public var note = ""
 }
@@ -227,7 +229,9 @@ public actor ForgeRunner {
         do {
             let r = try await withTaskCancellationHandler {
                 try await s.generateServerTurn(
-                    promptText: prompt, images: images, maxNewTokens: maxTokens, snapshotTrimSuffix: opening, sampling: settings,
+                    promptText: prompt, images: images, maxNewTokens: maxTokens,
+                    loopGuardReps: 40,   // the app has its own (HubKit's Circles), which knows code from talk
+                    snapshotTrimSuffix: opening, sampling: settings,
                     shouldStop: {
                         ForgeHooks.pausePoint()
                         return cancelled.withLock { $0 } || stop.withLock { $0 }
@@ -253,7 +257,8 @@ public actor ForgeRunner {
                 out.note += String(format: "; a step %.0f ms: gpu %.0f, experts %.0f, storage %.0f, guesses %.0f, neural engine %.0f",
                                    c.cycleMs, c.trunkGpuMs, c.moeGpuMs, c.moeIoMs, c.mtpMs, c.aneMs)
             }
-            if r.loopStoppedPeriod > 0 { out.note += "; stopped repeating itself" }
+            out.circled = r.loopStoppedPeriod > 0
+            if out.circled { out.note += "; stopped repeating itself" }
             ForgeHooks.log("forge: \(out.note)")
             return out
         } catch is Qwen4HybridSession.ServerContextLengthExceededError {

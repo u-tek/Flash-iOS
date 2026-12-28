@@ -24,6 +24,8 @@ final class ModelActivity {
     /// Tokens a second while writing.
     private(set) var speed: Double?
     private(set) var since = Date()
+    /// The status line in the chat can be seen: the cover's corner needn't say it too.
+    var isInView = false
 
     func set(_ phase: Phase?, _ title: String = "", progress: Double? = nil, detail: String? = nil, readout: String? = nil,
              speed: Double? = nil) {
@@ -163,6 +165,8 @@ struct LiveStatusLine: View {
             }
         }
         .transition(.opacity)
+        .onScrollVisibilityChange(threshold: 0.5) { activity.isInView = $0 }
+        .onDisappear { activity.isInView = false }
         .accessibilityElement(children: .combine)
     }
 }

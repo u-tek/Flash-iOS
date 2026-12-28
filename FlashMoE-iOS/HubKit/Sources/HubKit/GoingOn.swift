@@ -9,6 +9,8 @@ public struct Trouble: Codable, Hashable, Sendable {
     public enum Kind: String, Codable, Sendable {
         /// the reply got as long as it may
         case limit
+        /// it said the same again and again, and was stopped
+        case circles
         /// the computer that wrote it went away
         case pcOff
         case noInternet
@@ -41,6 +43,7 @@ public struct Trouble: Codable, Hashable, Sendable {
     public var line: String? {
         switch kind {
         case .limit: return "Length limit reached"
+        case .circles: return "Stopped, it was repeating itself"
         case .pcOff: return "\(name ?? "Your PC") is off"
         case .noInternet: return "No internet"
         case .lost: return "Connection lost"
@@ -54,7 +57,7 @@ public struct Trouble: Codable, Hashable, Sendable {
     }
 
     /// A reply that's fine as far as it goes.
-    public var isHalf: Bool { kind == .limit }
+    public var isHalf: Bool { kind == .limit || kind == .circles }
 
     static func gb(_ bytes: Double) -> String { String(format: "%.1f GB", locale: Locale(identifier: "en_US_POSIX"), bytes / 1e9) }
 

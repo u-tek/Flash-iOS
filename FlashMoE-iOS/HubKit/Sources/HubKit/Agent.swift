@@ -129,6 +129,13 @@ public enum Agent {
                         var stop: StopReason = .endTurn
                         var lastYield = Date.distantPast
                         var asItIs = true   // no site was made of it
+                        var circles = Circles()
+                        /// A reply that goes round in circles ends there, like one that got too long.
+                        func isCircling(_ ev: ChatEvent) -> Bool {
+                            guard request.stopsCircles, circles.goes(ev) else { return false }
+                            stop = .maxTokens
+                            return true
+                        }
                         if let half {
                             var sent = half, seam: Seam?
                             sent.error = nil; sent.trouble = nil
@@ -164,10 +171,12 @@ public enum Agent {
                                     Agent.apply(ev, to: &produced[idx], saveImage: saveImage)
                                 default: Agent.apply(ev, to: &produced[idx], saveImage: saveImage)
                                 }
+                                if isCircling(ev) { break }
                                 let now = Date()
                                 if now.timeIntervalSince(lastYield) > 0.033 { continuation.yield(.messages(produced)); lastYield = now }
                             }
                             write(seam?.finish() ?? "")
+                            if circles.found { produced[idx].cutBack(to: circles.kept(of: produced[idx].text)) }
                             try Task.checkCancellation()
                             continuation.yield(.messages(produced))
                         } else if let workshop {
@@ -187,6 +196,7 @@ public enum Agent {
                                 }
                                 for again in [false, true] {
                                     if again { req.reasoning = .off }
+                                    circles = Circles()
                                     watch?(nil)
                                     do {
                                         for try await ev in provider.stream(req) {
@@ -194,6 +204,7 @@ public enum Agent {
                                             if case .done(let r) = ev { stop = r; continue }
                                             if case .toolDraft(let name, let json) = ev { workshop.draft(name, json) }
                                             Agent.apply(ev, to: &raw, saveImage: saveImage)
+                                            if isCircling(ev) { raw.cutBack(to: circles.kept(of: raw.text)); break }
                                             let now = Date()
                                             if now.timeIntervalSince(lastYield) > 0.05 { show(); continuation.yield(.messages(produced)); lastYield = now }
                                         }
@@ -230,12 +241,14 @@ public enum Agent {
                         } else {
                         for again in [false, true] {
                             if again { req.reasoning = .off }
+                            circles = Circles()
                             watch?(nil)
                             do {
                                 for try await ev in provider.stream(req) {
                                     watch?(ev)
                                     if case .done(let r) = ev { stop = r; continue }
                                     Agent.apply(ev, to: &produced[idx], saveImage: saveImage)
+                                    if isCircling(ev) { produced[idx].cutBack(to: circles.kept(of: produced[idx].text)); break }
                                     // ~30 updates a second is plenty for the UI
                                     let now = Date()
                                     if now.timeIntervalSince(lastYield) > 0.033 { continuation.yield(.messages(produced)); lastYield = now }
@@ -267,7 +280,7 @@ public enum Agent {
                             produced[idx].parts = produced[idx].parts.filter { if case .toolCall = $0 { return false }; return true } + calls.map { .toolCall($0) }
                         }
                         if calls.isEmpty, stop == .maxTokens, asItIs, produced[idx].canGoOn {
-                            produced[idx].trouble = Trouble(.limit)
+                            produced[idx].trouble = Trouble(circles.found ? .circles : .limit)
                             continuation.yield(.messages(produced))
                         }
                         guard !calls.isEmpty, cut != nil || stop == .toolUse || stop == .endTurn, !byName.isEmpty else { break }

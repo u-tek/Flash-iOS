@@ -1,22 +1,11 @@
-Smoother while a big model runs
-• Words now flow in at the model's own pace, in the thinking and in the answer, instead of jumping in one by one.
-• The thinking's lines stay put. They used to break differently with every word.
-• The light behind the ask box takes about a fifth of the work while the model thinks, so more of the graphics chip is left for the model.
-• The log has a new "screen:" line after each reply. If it still stutters, copy the log: it shows whether the app or the graphics chip was late.
+Folded Duo
+• Nothing shows through the model's name any more: the chat fades out before it gets there
+• The marks for jumping between questions moved out of the clock's column, and only show while you scroll
+• The number in the corner only shows when the chat's own status line isn't on screen
+• The thermometer has more room around its words
 
-See what the model is doing
-• Tap "Thinking" or "Writing" in a chat to open a window on it, live. For a site, tap "Writing index.html" on its card to watch the code come in. Files show up the same way.
-• It stays open or closed the way you left it. Scroll up to read back; go to the end and it follows again.
-• The thinking stays with a finished site, behind "Thought for 40 s".
-• A finished "Wrote notes.md" step opens to the file's text instead of raw data.
+Models that go round in circles
+• Qwen4 35B Fast no longer always picks the likeliest word, which is what sent it in circles
+• Every model on the phone or PC is stopped when it only says the same again. In circles while thinking: it answers without thinking. In the answer: the repeats are taken off, and Go on carries on. A site carries on by itself
 
-Three new models, under Code in the recommended list
-• Dory 2.0 4B (2.8 GB), by NVIDIA: has an Effort slider from 1 to 4. Low is faster, high is smarter. It starts at 2. The slider is in the model menu at the top of a chat and in the model's details.
-• ZAYA1.5 8B (5.0 GB), by Zyphra: quick for its size, good at fixing code and using tools.
-• Web Coder 4B (2.7 GB), by CCORE: made for websites, slides and infographics. It writes a page its own way and thinks first, so give it time.
-
-Fixes
-• ZAYA's tools work and its code is indented properly.
-• A web page sent without a code block now opens as a site.
-
-Not tried on a phone yet: the smoother text, the live window and all three models.
+Not tried on a phone yet.

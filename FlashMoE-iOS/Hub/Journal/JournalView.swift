@@ -254,7 +254,7 @@ struct JournalAskView: View {
             .readableWidth()
         }
         .defaultScrollAnchor(.bottom, for: .sizeChanges)
-        .softTop()
+        .clearTop()
         .scrollDismissesKeyboard(.interactively)
         .roomForAskBox()
         .screenBackground()

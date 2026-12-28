@@ -208,13 +208,11 @@ struct DoubtSlot: View {
 struct QuestionTicks<ID: Hashable>: View {
     let items: [(id: ID, text: String)]
     let current: ID?
-    /// the Duo's cover: in the clock's column, a little larger
-    var cover = false
     let onPick: (ID) -> Void
     @State private var held: Int?
 
     private var gap: CGFloat { 22 }
-    private var width: CGFloat { cover ? 44 : 34 }
+    private var width: CGFloat { 34 }
 
     var body: some View {
         GeometryReader { g in
@@ -227,7 +225,7 @@ struct QuestionTicks<ID: Hashable>: View {
                         let on = held.map { $0 == i } ?? (item.id == current)
                         Capsule()
                             .fill(on ? Theme.Palette.text : Theme.Palette.tick)
-                            .frame(width: (cover ? 12 : 8) * (on ? 2 : 1), height: 2)
+                            .frame(width: on ? 16 : 8, height: 2)
                             .frame(width: width, height: step, alignment: .trailing)
                     }
                 }

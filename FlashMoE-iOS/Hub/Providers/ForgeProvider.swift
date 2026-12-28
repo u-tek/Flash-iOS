@@ -135,9 +135,10 @@ final class ForgeProvider: ChatProvider, GoesOnWriting, @unchecked Sendable {
         }
         let room = ContextWindow.replyTokens(contextTokens)
         let most = request.maxTokens ?? (format.thinkingOff ? room / 2 : room)
-        // always the likeliest word is quickest; asked the very same again, something else is wanted
+        // Always the likeliest word would be a little quicker, but Qwen goes round in circles that way.
+        // Asked the very same again, something else is wanted.
         let again = Self.asked.withLock { old in defer { old = prompt.hashValue }; return old == prompt.hashValue }
-        let temperature = request.temperature ?? (request.lively || again ? 0.8 : 0)
+        let temperature = request.temperature ?? (request.lively || again ? 0.8 : 0.6)
 
         ModelActivity.post(.reading, "Reading the conversation")
         let reply = Reply(continuation, thinks: format.startsInsideThink && half == nil, tools: request.tools)
@@ -160,7 +161,7 @@ final class ForgeProvider: ChatProvider, GoesOnWriting, @unchecked Sendable {
             let estimate = ModelFit.tokensPerSecond(model.spec, on: DeviceProfile.current)
             ModelSpeeds.record(model.key, runtime: .forge, tps: done.tokensPerSecond, estimate: estimate)
         }
-        continuation.yield(.done(cancelled ? .cancelled : reply.calledTools ? .toolUse : done.full || done.written >= most ? .maxTokens : .endTurn))
+        continuation.yield(.done(cancelled ? .cancelled : reply.calledTools ? .toolUse : done.full || done.circled || done.written >= most ? .maxTokens : .endTurn))
     }
 
     /// The pictures the model is shown: the newest few of the chat, in its order.

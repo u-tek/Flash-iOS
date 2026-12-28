@@ -584,7 +584,8 @@ struct SideChats: View {
 // MARK: - Duo cover
 
 /// While a model works, its dot and number at the foot of the cover's right-hand column, level
-/// with the ask box (there is no island there, and the page's buttons are at the top).
+/// with the ask box (there is no island there, and the page's buttons are at the top). Not
+/// while the chat's own status line can be seen.
 struct CoverStatus: View {
     var enabled = true
     @Environment(ChatRunner.self) private var runner
@@ -594,7 +595,7 @@ struct CoverStatus: View {
         GeometryReader { g in
             let column = g.safeAreaInsets.trailing
             if enabled, g.isDuoCover {
-                let on = activity.isBusy || runner.isRunning
+                let on = (activity.isBusy || runner.isRunning) && !activity.isInView
                 VStack(spacing: Theme.Space.xs) {
                     GlowDot(color: runner.isRunning && !activity.isBusy ? Theme.Glows.thinking.a : activity.color, size: 8)
                     Text(activity.shortReadout ?? "").font(.system(size: 13, weight: .medium))
