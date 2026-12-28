@@ -142,8 +142,9 @@ public enum Skills {
 
     // MARK: writing down what was taught
 
-    /// Asks a model to write down what a chat teaches.
-    public static func prompt(_ talk: String) -> String {
+    /// Asks a model to write down what a chat teaches. `known`: how it was taught before, so that
+    /// "invoices get 30 days now" keeps the other steps.
+    public static func prompt(_ talk: String, known: Skill? = nil) -> String {
         """
         In the chat below the user teaches how something is to be done. Write it down for the next time it comes up.
         Use only what's in the chat, in the user's language, and leave out what was only about this one time. No greeting, no comment. In this form:
@@ -151,11 +152,14 @@ public enum Skills {
         WHEN: what the user would ask for when it applies, 10 words at most
         STEPS:
         - one line for each step or rule
-
+        \(known.map { "\nThey taught this before. If the chat is about the same thing, use this name and write down all of its steps, with what the chat changes or adds:\n\(form($0))\n" } ?? "")
         The chat:
         \(talk)
         """
     }
+
+    /// A skill in the form that's asked for above.
+    public static func form(_ s: Skill) -> String { "NAME: \(s.name)\nWHEN: \(s.when)\nSTEPS:\n\(s.steps)" }
 
     /// The part of a chat a skill is made from: the message that teaches it, or, when that points
     /// at what came before, the talk up to there.
@@ -202,7 +206,7 @@ public enum Skills {
     /// Without a model: the user's own words as they are.
     public static func plain(_ t: Teaching) -> Skill? {
         let said = t.rest
-        guard WordForms.telling(said).count >= 3 else { return nil }
+        guard !t.pointsBack, t.saysHow else { return nil }
         var name = "", steps = said
         if let c = said.firstIndex(where: { $0 == ":" || $0 == "\n" }), said[..<c].split(separator: " ").count <= 6, said.distance(from: c, to: said.endIndex) > 12 {
             name = said[..<c].trimmingCharacters(in: .whitespaces)
@@ -217,19 +221,21 @@ public enum Skills {
 public struct Teaching: Equatable, Sendable {
     /// The message without the words that say so.
     public var rest: String
-    /// It's about what was done in the chat before it.
+    /// The steps don't come after it: they're in the chat before it.
     public var pointsBack: Bool
+    /// There's something to write down: "let me teach you how I pack" alone only announces it.
+    public var saysHow: Bool
 
     private static let polite = #"^(?:(?:hey|hi|ok|okay|so|now|and|also|please|bitte|just|then|great|good|perfect|thanks|can you|could you|would you|will you|i want you to|i'd like you to|i need you to)[ ,]+)*"#
     /// What it says, and whether it can point at something said before.
     private static let ways: [(String, Bool)] = [
         (#"(?:remember|memorize|memorise|learn|note|save|keep) how (?:to do (?:this|that|it)|(?:this|that|it)(?:'s| is| was) done|(?:we|you) (?:did|do|made|wrote) (?:this|that|it))\b"#, true),
         (#"(?:learn|memorize|memorise) (?:this|that|it)(?= *(?:$|[:,;–-]))"#, true),
-        (#"(?:learn|remember|save|keep|memorize|memorise) (?:this|that|it) (?:skill|way of doing (?:it|this|that)|for next time|for the next time|for later|for the future|from now on|as (?:a|my) (?:new )?skill)\b"#, true),
+        (#"(?:learn|remember|save|keep|memorize|memorise) (?:this|that|it) (?:skill|way of doing (?:it|this|that)|as (?:a|my) (?:new )?skill)\b"#, true),
+        (#"(?:learn|remember|memorize|memorise) (?:this|that|it) (?:for (?:the )?next time|for later|for the future|from now on)\b"#, true),
         (#"(?:make|turn|save) (?:this|that|it) (?:into )?a (?:new )?skill\b"#, true),
-        (#"(?:remember|learn|note) how i (?:want|like|do|write|make|format|need|prefer|name|file|structure|word|sign)\b(?: you to)?"#, false),
-        (#"(?:here is|here's|this is) how i (?:want|like|do|write|make|format|need|prefer) "#, false),
-        (#"(?:make|add|create|save|write|start|new)(?: me)?(?: a| the| my)?(?: new)? skill\b(?! ?(?:tree|test|set|check|list|level|assessment|matrix|game))(?: (?:for|called|named|about|that))?"#, false),
+        (#"(?:remember|learn|note) how i (?:want|like|do|write|make|format|need|prefer|name|file|structure|word|sign)\b(?: you to)?"#, true),
+        (#"(?:make|add|create|save|write|start|new)(?: me)?(?: a| the| my)?(?: new)? skill(?= *(?:$|[:,;–-])| (?:for|called|named|about|that|which|to|from|of|out of)\b)(?: (?:for|called|named|about|that))?"#, true),
         (#"(?:let me|i'll|i will|i want to|i'm going to|i am going to) teach you\b(?: how to| how i| something| a skill| to)?"#, false),
         (#"(?:merk|merke) dir,? (?:wie (?:man das macht|das geht|ich|wir)|das als|diese)\b"#, true),
         (#"(?:lern|lerne) (?:das|dies|wie (?:man das macht|das geht|ich))\b"#, true),
@@ -238,29 +244,58 @@ public struct Teaching: Equatable, Sendable {
     /// One of these is in all of them, and quicker to look for: a whole chat is gone through.
     private static let hints = ["learn", "remember", "memori", "skill", "save ", "keep ", "note how", "how i ", "teach you", "merk", "lern"]
 
-    public init(rest: String, pointsBack: Bool) { self.rest = rest; self.pointsBack = pointsBack }
+    public init(rest: String, pointsBack: Bool) { self.rest = rest; self.pointsBack = pointsBack; saysHow = pointsBack || Self.isEnough(rest) }
 
-    /// Nil when the message doesn't teach anything, or only asks.
+    /// The same in a chat that has nothing before it: then its own words are all there is.
+    public var alone: Teaching? {
+        var t = self
+        t.pointsBack = false
+        return !saysHow || pointsBack && !Self.isEnough(rest) ? nil : t
+    }
+
+    /// Enough words to be steps.
+    private static func isEnough(_ s: String) -> Bool { WordForms.telling(s).count >= 3 || WordForms.words(s[...]).count >= 8 }
+
+    /// Nil when the message doesn't teach anything, or only asks. It says so at its start or at its
+    /// end: a mail or a page pasted into it, with "Learn how to do this" halfway, doesn't.
     public init?(_ message: String) {
         let said = message.replacingOccurrences(of: "’", with: "'")
-        var from = said.startIndex, tries = 0
-        while from < said.endIndex, tries < 12 {
-            let end = said[from...].firstIndex { ".!?\n".contains($0) } ?? said.endIndex
-            let next = end < said.endIndex ? said.index(after: end) : end
-            defer { from = next; tries += 1 }
+        for from in Self.places(said) {
+            let end = said[from...].firstIndex(where: Self.ends) ?? said.endIndex
             let asks = end < said.endIndex && said[end] == "?"
             var s = String(said[from..<end]).trimmingCharacters(in: .whitespaces)
             guard !s.isEmpty, !asks, case let low = s.lowercased(), Self.hints.contains(where: low.contains) else { continue }
             if let p = s.range(of: Self.polite, options: [.regularExpression, .caseInsensitive]) { s.removeSubrange(p) }
             for (way, back) in Self.ways {
                 guard let r = s.range(of: "^(?:" + way + ")", options: [.regularExpression, .caseInsensitive]) else { continue }
-                let around = [String(said[..<from]), String(s[r.upperBound...]) + String(said[end...])]
+                let after = String(s[r.upperBound...]) + String(said[end...])
+                let around = [String(said[..<from]), after]
                 rest = around.map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " \n:,;.!–-")) }.filter { !$0.isEmpty }.joined(separator: "\n")
-                // with the steps in the message itself, those are what it's about
-                pointsBack = back && WordForms.telling(rest).count < 3
+                // steps that come after it are what it's about. Words before it can be steps too, or
+                // only praise for what was done ("That invoice is just right. Learn this.")
+                let has = Self.isEnough(after) || after.firstIndex(of: ":").map { WordForms.words(after[$0...]).count >= 2 } ?? false
+                pointsBack = back && !has
+                saysHow = back || has || Self.isEnough(rest)
                 return
             }
         }
         return nil
+    }
+
+    private static func ends(_ c: Character) -> Bool { c.isNewline || ".!?".contains(c) }
+
+    /// Where its first three sentences start, and its last.
+    private static func places(_ s: String) -> [String.Index] {
+        var out: [String.Index] = [], from = s.startIndex
+        func words(_ i: String.Index) -> String.Index? { s[i...].firstIndex { !$0.isWhitespace && !ends($0) } }
+        while out.count < 3, let i = words(from) {
+            out.append(i)
+            guard let e = s[i...].firstIndex(where: ends) else { return out }
+            from = e
+        }
+        guard let last = s.lastIndex(where: { !$0.isWhitespace && !ends($0) }) else { return out }
+        let before = s[...last].lastIndex(where: ends).map { s.index(after: $0) } ?? s.startIndex
+        if let i = words(before), let o = out.last, i > o { out.append(i) }
+        return out
     }
 }

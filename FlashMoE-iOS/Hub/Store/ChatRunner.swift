@@ -422,6 +422,8 @@ final class ChatRunner {
                 CompanionLife.shared.replied(c, well: !Task.isCancelled)
             } else if !Task.isCancelled {
                 if let t = SkillStore.shared.untaught(convId) {
+                    self.store.flush()
+                    LeftOff.shared.ended(convId)   // the reply is whole: closed now, the app doesn't write on it
                     self.status = "Learning…"
                     await SkillStore.shared.learn(t, from: convId, model: ref) { await self.requestApproval($0) }
                     self.status = nil
@@ -508,12 +510,12 @@ final class ChatRunner {
     func typing(_ text: String, in chat: UUID?, model: ModelRef? = nil, attachments: [Attachment] = [], cursor: Bool = false) {
         WorkAhead.shared.typed(text, in: chat, cursor: cursor) { [weak self] in
             guard let self, attachments.isEmpty else { return nil }
-            let conv = self.store.conversation(chat) ?? Conversation(model: model, toolsEnabled: HubServices.shared.newChatTools)
+            var conv = self.store.conversation(chat) ?? Conversation(model: model, toolsEnabled: HubServices.shared.newChatTools)
             guard let ref = PCLink.shared.now(conv.model ?? model ?? self.providers.resolvedDefault()),
                   self.providers.provider(ref.providerId)?.kind == .onDevice,
                   let resolved = try? ProviderFactory.make(ref, providers: self.providers, engine: self.engine) else { return nil }
-            let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            return (resolved.provider, Self.request(conv, conv.messages + [.user(t)], ref, resolved, self.tools).0)
+            conv.messages.append(.user(text.trimmingCharacters(in: .whitespacesAndNewlines)))   // the skill it's about goes along
+            return (resolved.provider, Self.request(conv, conv.messages, ref, resolved, self.tools).0)
         }
     }
 

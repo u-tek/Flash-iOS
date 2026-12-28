@@ -14,18 +14,53 @@ final class SkillsTests: XCTestCase {
             ("Perfect. Can you learn this?", "", true),
             ("Great, remember how we did this for next time.", "for next time", true),
             ("Remember how I want invoices written: number first, then the date, then the hours", "invoices written: number first, then the date, then the hours", false),
-            ("Here’s how I write invoices:\nnumber first\nthen the date", "invoices:\nnumber first\nthen the date", false),
             ("Make a skill for packing: passport, charger, plugs, socks", "packing: passport, charger, plugs, socks", false),
             ("Save this as a skill", "", true),
-            ("Subject in capitals, two paragraphs, signed Sam. Learn this.", "Subject in capitals, two paragraphs, signed Sam", false),
+            ("Now make a skill out of this", "out of this", true),
+            ("Make a skill for packing", "packing", true),
+            ("New skill: greet people by name, ask one question, keep it short", "greet people by name, ask one question, keep it short", false),
+            ("Subject in capitals, two paragraphs, signed Sam. Learn this.", "Subject in capitals, two paragraphs, signed Sam", true),
+            ("That invoice looks exactly right now. Learn this.", "That invoice looks exactly right now", true),
+            ("Learn this: answer in short sentences", "answer in short sentences", false),
+            ("Remember how I like my invoices", "my invoices", true),
             ("Merk dir, wie ich Rechnungen schreibe: Nummer, Datum, Stunden, Summe", "Rechnungen schreibe: Nummer, Datum, Stunden, Summe", false),
         ]
         for (said, rest, back) in taught {
             guard said != "Perfect. Can you learn this?" else { XCTAssertNil(Teaching(said)); continue }   // asked, not said
-            XCTAssertEqual(Teaching(said), Teaching(rest: rest, pointsBack: back), said)
+            XCTAssertEqual(Teaching(said)?.rest, rest, said)
+            XCTAssertEqual(Teaching(said)?.pointsBack, back, said)
         }
-        for s in ["Do you remember how to do this?", "How do I learn this song?", "learn how to juggle", "Remember that I live in Leeds", "What's in this skill tree?", "make a skill tree for my game", "I want to learn this language", "learn this song for me",
-                  "Remember to buy milk", "teach me chess", "write a poem", ""] { XCTAssertNil(Teaching(s), s) }
+        for s in ["Do you remember how to do this?", "How do I learn this song?", "learn how to juggle", "Remember that I live in Leeds", "What's in this skill tree?", "make a skill tree for my game", "Write me a skill description for my CV", "Save this for later", "Keep it for next time", "I want to learn this language", "learn this song for me",
+                  "Here’s how I want the table: three columns", "This is how I like my eggs. What wine goes with it?", "Remember to buy milk", "teach me chess", "write a poem", ""] { XCTAssertNil(Teaching(s), s) }
+    }
+
+    func testOnlyItsStartOrItsEndTeaches() {
+        let mail = "What does this mail want?\n\nHi Sam,\nOur course is open. Bring your own bread.\nLearn how to do this in five minutes!\nSave this for later. We start at nine. See you there.\nThe bakers"
+        XCTAssertNil(Teaching(mail))
+        XCTAssertEqual(Teaching("Knead for ten minutes. Rest for an hour. Fold it twice. Rest again. Bake it hot. Learn this!")?.rest, "Knead for ten minutes. Rest for an hour. Fold it twice. Rest again. Bake it hot")
+        XCTAssertEqual(Teaching("Great. Thanks. Learn this:\r\nFold it twice\r\nBake it hot")?.pointsBack, false)
+        for s in ["", "?", "...", "\n\n", "a"] { XCTAssertNil(Teaching(s)) }
+    }
+
+    func testSomethingToWriteDown() {
+        XCTAssertTrue(Teaching("Learn this")!.saysHow)
+        XCTAssertFalse(Teaching("Let me teach you how I pack")!.saysHow)   // the next message does
+        XCTAssertTrue(Teaching("Let me teach you how I pack: passport first, then the charger")!.saysHow)
+        XCTAssertTrue(Teaching("Learn this: be brief")!.saysHow)
+        // in a chat with nothing before it
+        XCTAssertNil(Teaching("Learn this")!.alone)
+        XCTAssertNil(Teaching("Let me teach you how I pack")!.alone)
+        XCTAssertEqual(Teaching("Subject in capitals, two paragraphs, signed Sam. Learn this.")!.alone.flatMap(Skills.plain)?.steps, "Subject in capitals, two paragraphs, signed Sam")
+        XCTAssertEqual(Teaching("Learn this: be brief")!.alone?.pointsBack, false)
+    }
+
+    func testTaughtAgainKeepsTheRest() {
+        let talk = "User: remember how I want invoices written: they get 30 days to pay now"
+        let p = Skills.prompt(talk, known: invoice)
+        XCTAssertTrue(p.contains("NAME: Invoices\nWHEN: writing an invoice for a customer\nSTEPS:\n- Number them 2026-001\n- 14 days to pay\n"))
+        XCTAssertFalse(Skills.prompt(talk).contains("before"))
+        let s = Skills.read("NAME: Invoices\nWHEN: writing an invoice\nSTEPS:\n- Number them 2026-001\n- 30 days to pay", from: talk + "\n" + Skills.form(invoice))
+        XCTAssertEqual(s?.steps, "- Number them 2026-001\n- 30 days to pay")
     }
 
     func testTeachingIsForTheChat() {
