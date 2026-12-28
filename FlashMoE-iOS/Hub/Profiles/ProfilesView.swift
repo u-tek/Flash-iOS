@@ -256,8 +256,8 @@ struct ProfilePage: View {
                     }
                 }
             }
-            // those that change something ask every time
-            let uses = p.allow.subtracting(PageData.changes).sorted()
+            // those that change something ask every time; a rule can have been let ask the AI without it being written there
+            let uses: [String] = p.allow.subtracting(PageData.changes).union(["ai"].filter { shelf.isAllowed($0, id) }).sorted()
             if !uses.isEmpty {
                 RowGroup(title: "What it may use") {
                     ForEach(uses, id: \.self) { w in
