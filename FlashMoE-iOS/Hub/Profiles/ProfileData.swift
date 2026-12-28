@@ -33,7 +33,14 @@ enum ProfileData {
                 PageData.Recording(id: r.id.uuidString, title: r.title, at: r.date, seconds: r.duration, text: (r.segments ?? []).map(\.text).joined(separator: " "), notes: r.notes)
             }, w)
         case .pictures: return PageData.pictures(await pictures(w.most, for: page))
-        case .songs: return PageData.songs(SongShelf.shared.songs, w)
+        case .songs:
+            var kept: Set<UUID> = []   // from a sealed chat: not even its name is handed on
+            for c in hub.store.conversations where !Sealing.may(c.sealed, .share) {
+                for m in c.messages { for r in m.toolResults { if let id = SongNote.id(in: r.content) { kept.insert(id) } } }
+            }
+            let songs = Array(SongShelf.shared.songs.filter { !kept.contains($0.id) }.sorted { $0.date > $1.date }.prefix(w.most))
+            if songs.contains(where: { $0.isPrivate == true }) { page.hasPrivate() }
+            return PageData.songs(songs, w)
         case .spending:
             let ledger = SpendLedger.shared
             return PageData.spending(ledger.entries.map { PageData.Cost(at: $0.date, account: $0.provider, usd: $0.usd ?? 0) }, budget: ledger.monthlyBudget, w)

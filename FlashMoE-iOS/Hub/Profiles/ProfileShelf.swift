@@ -428,8 +428,8 @@ final class ProfileShelf {
     /// Something private may be on this page of it: only for a model on the phone or the PC.
     func isPrivate(_ page: String, of id: UUID? = nil) -> Bool {
         guard let id = id ?? active else { return false }
-        // titles and pictures can be from a chat that stays here
-        return PageData.Kind.allCases.contains { ($0.isPrivate || $0 == .chats || $0 == .pictures) && isAllowed($0.rawValue, id, who: page) } || !keptPrivate(id).isEmpty
+        // titles, pictures and songs can be from a chat that stays here
+        return PageData.Kind.allCases.contains { ($0.isPrivate || [.chats, .pictures, .songs].contains($0)) && isAllowed($0.rawValue, id, who: page) } || !keptPrivate(id).isEmpty
     }
     /// The same for Home, by the pages that are on it as cards.
     var isHomePrivate: Bool { current?.home.show?.contains { if case .page(let x) = $0 { return isPrivate(x) }; return false } ?? false }
