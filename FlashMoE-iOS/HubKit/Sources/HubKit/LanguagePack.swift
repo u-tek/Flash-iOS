@@ -139,10 +139,12 @@ public struct LanguageToneChange: Codable, Hashable, Sendable {
     public var of: String
     public var from: Int
     public var to: [Int]
-    public init(of: String = "", from: Int, to: [Int]) { self.of = of; self.from = from; self.to = to }
+    /// The tones it happens before; empty: any.
+    public var before: [Int]
+    public init(of: String = "", from: Int, to: [Int], before: [Int] = []) { self.of = of; self.from = from; self.to = to; self.before = before }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
-        self.init(of: c.or(.of, ""), from: c.or(.from, 0), to: c.or(.to, []))
+        self.init(of: c.or(.of, ""), from: c.or(.from, 0), to: c.or(.to, []), before: c.or(.before, []))
     }
 }
 
@@ -325,7 +327,8 @@ public struct LanguagePack: Codable, Hashable, Sendable, Identifiable {
 
     /// The rules a question is about, the closest first. `focus`: the word it's asked at; `near`: the sentence around it.
     public func rules(for question: String, focus: String = "", near: String = "", most: Int = 2) -> [LanguageRule] {
-        let q = question.lowercased(), isWhy = LanguageRule.asksWhy(q)
+        // "两 and not 二" isn't about not
+        let q = question.lowercased().replacingOccurrences(of: "\\b(and|but) not\\b", with: "and", options: .regularExpression), isWhy = LanguageRule.asksWhy(q)
         return rules.enumerated().map { i, r -> (Int, Int, LanguageRule) in
             var s = 0
             for w in r.asks where LanguageText.holds(q, w.lowercased(), spaced: true) { s += 3 + w.split(separator: " ").count }

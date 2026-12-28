@@ -65,13 +65,16 @@ public struct LanguageWish: Codable, Hashable, Sendable {
         if has("harder", "too easy", "more difficult", "challenge me", "something hard") { w.ease = 1 }
         if has("no new", "nothing new", "not new words", "without new") { w.new = false }
         else if has("new words", "something new", "more words", "teach me") { w.new = true }
+        // "new words" isn't the kind called words
+        let u = t.replacingOccurrences(of: "\\b(new|more) words?\\b", with: "", options: .regularExpression)
+        func named(_ p: String...) -> Bool { p.contains { " \(u) ".contains(" \($0) ") } }
         // an activity by one of its names, with what's said about it
         func names(_ a: LanguageActivity) -> [String] { [a.id, a.name.lowercased(), a.family] + a.called }
         let offs = ["no", "not", "without", "don't want to", "dont want to", "don't like", "except", "hate", "skip the", "skip", "no more", "enough", "stop"]
         let ons = ["only", "just", "let's", "lets", "i want to", "i'd like to", "id like to", "can we", "could we", "more", "do some", "want", "practise", "practice", "let me", "give me a", "give me some"]
         let isBare = words.count <= 3
         for a in activities {
-            for n in names(a) where !a.isMeeting && has(n, n + "ing", n + "s") {
+            for n in names(a) where !a.isMeeting && named(n, n + "ing", n + "s") {
                 let forms = [n, n + "ing", n + "s"]
                 if offs.contains(where: { o in forms.contains { has("\(o) \($0)", "\(o) any \($0)", "\(o) more \($0)", "\(o) the \($0)") } }) { w.without.insert(a.id) }
                 else if isBare || ons.contains(where: { o in forms.contains { has("\(o) \($0)", "\(o) some \($0)", "\(o) a \($0)", "\(o) do \($0)", "\(o) a little \($0)", "\(o) a short \($0)", "\(o) the \($0)", "\(o) go \($0)") } }) { w.only.insert(a.id) }

@@ -172,9 +172,9 @@ public enum LanguageAction: Hashable, Sendable {
     private static func parse(_ inside: String, _ activities: [LanguageActivity]) -> LanguageAction? {
         let t = inside.trimmingCharacters(in: CharacterSet(charactersIn: " \t*`"))
         var head = t, rest = ""
-        if let c = t.firstIndex(where: { ":：=".contains($0) }) { head = String(t[..<c]); rest = String(t[t.index(after: c)...]) }
+        if let c = t.firstIndex(where: { ":：=(（".contains($0) }) { head = String(t[..<c]); rest = String(t[t.index(after: c)...]) }
         else if verb(t) == nil, let s = t.firstIndex(of: " ") { head = String(t[..<s]); rest = String(t[t.index(after: s)...]) }
-        if rest.hasPrefix("(") || head.hasSuffix("(") { rest = rest.trimmingCharacters(in: CharacterSet(charactersIn: "()")) }
+        if t.hasSuffix(")") || t.hasSuffix("）"), !rest.contains(where: { "(（".contains($0) }) { rest.removeLast() }
         rest = rest.trimmingCharacters(in: CharacterSet(charactersIn: " \t\"“”*`"))
         guard let v = verb(head) else { return nil }
         switch v {

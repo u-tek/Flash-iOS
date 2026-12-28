@@ -19,10 +19,11 @@ extension LanguagePacks {
         { "number": 5, "name": "neutral tone" }
       ],
       "toneChanges": [
-        { "of": "不", "from": 4, "to": [2] },
-        { "of": "一", "from": 1, "to": [2, 4] },
+        { "of": "不", "from": 4, "to": [2], "before": [4] },
+        { "of": "一", "from": 1, "to": [2], "before": [4, 5] },
+        { "of": "一", "from": 1, "to": [4], "before": [1, 2, 3] },
         { "of": "个", "from": 4, "to": [5] },
-        { "from": 3, "to": [2] }
+        { "from": 3, "to": [2], "before": [3] }
       ],
       "names": ["小明", "小红", "小王", "小李", "李明", "王芳"],
       "always": ["你好", "您好", "谢谢", "不客气", "没关系", "对不起", "再见", "请", "好的", "对", "是的", "太好了", "请问"],

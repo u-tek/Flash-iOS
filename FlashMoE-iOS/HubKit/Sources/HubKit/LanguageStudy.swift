@@ -11,7 +11,7 @@ public struct LanguageStudy: Sendable {
     public private(set) var words: any LanguageLexicon
     public private(set) var learner: LanguageLearner
     /// What's there: of the language, of its data, of the phone.
-    public let there: Set<LanguageNeed>
+    public private(set) var there: Set<LanguageNeed>
     public let activities: [LanguageActivity]
     /// The learner's own language: "en"
     public let own: String
@@ -57,7 +57,7 @@ public struct LanguageStudy: Sendable {
     public mutating func change(at now: Date = Date(), _ f: (inout LanguageLearner) -> Void) {
         let found = learner.found
         f(&learner)
-        if learner.found != found { words = LanguageBoth(first: lexicon, second: LanguageWordList(learner.found)) }
+        if learner.found != found { words = LanguageBoth(first: lexicon, second: LanguageWordList(learner.found)); if !learner.found.isEmpty { there.insert(.words) } }
         recount(now)
     }
 
@@ -143,6 +143,8 @@ public struct LanguageStudy: Sendable {
             return (item, m)
         }.sorted { ($1.1.looked, $1.1.at, $0.0.id) < ($0.1.looked, $0.1.at, $1.0.id) }
         out += looked.prefix(count - out.count).map(\.0)
+        // what a model or a translator gave to begin with, where no list has anything
+        for w in learner.found where out.count < count && w.rank == nil && !w.meanings.isEmpty && learner.marks[w.item] == nil && !out.contains(w.item) { out.append(w.item) }
         var from = 1
         while out.count < count, from <= words.ranked, from < 12_000 {
             let some = words.common(from: from, count: 200)

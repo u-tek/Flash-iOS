@@ -222,8 +222,8 @@ public enum LanguageAsking {
         guard !text.isEmpty else { return only(.empty) }
         switch r.kind {
         case .story, .reply:
-            var body = r.kind == .story ? own(text, s) : text
-            body = withoutReadings(body, s)
+            var body = withoutReadings(text, s)
+            if r.kind == .story { body = own(body, s) }
             // a partner may say in the learner's own language what a word means; a story may not
             guard s.isInLanguage(body) || r.kind == .reply && body.contains(where: s.pack.way.has) else { return only(.otherLanguage, body) }
             var lines = Sentences.split(body), troubles: [LanguageAnswer.Trouble] = []
@@ -238,7 +238,7 @@ public enum LanguageAsking {
             if fit.isMeasured, !fit.unknown.isEmpty, fit.share < 0.92 { troubles.append(.unknown(fit.unknown)) }
             return LanguageAnswer(text: body, troubles: troubles, fit: fit)
         case .repair:
-            let line = unquoted(own(text, s).split(whereSeparator: \.isNewline).first.map(String.init) ?? "")
+            let line = unquoted(own(withoutReadings(text, s), s).split(whereSeparator: \.isNewline).first.map(String.init) ?? "")
             guard !line.isEmpty, s.pack.way.has("a") || s.isInLanguage(line) else { return only(.otherLanguage, line) }
             let x = compare(r.source, line, s)
             // hardly a word of theirs is left: it answered the sentence, or said something about it
@@ -252,9 +252,9 @@ public enum LanguageAsking {
             if n > r.sentences.upperBound + 2 { a.troubles.append(.tooLong(n)) }
             return a
         case .examples:
-            let all = rows(text).compactMap { p -> LanguageRule.Example? in
+            let all = rows(withoutReadings(text, s)).compactMap { p -> LanguageRule.Example? in
                 guard p.count > 1, s.isInLanguage(p[0]) else { return nil }
-                return .init(withoutReadings(p[0], s), p.last!)
+                return .init(p[0], p.last!)
             }.filter { x in s.pieces(x.text).contains { $0.isWord && (LanguageText.fold($0.text) == LanguageText.fold(r.source) || $0.base.map(LanguageText.fold) == LanguageText.fold(r.source)) } || LanguageText.fold(x.text).contains(LanguageText.fold(r.source)) }
             guard !all.isEmpty else { return only(.unreadable, text) }
             let kept = Array(all.prefix(r.sentences.upperBound))
@@ -345,12 +345,26 @@ public enum LanguageAsking {
         func isAlike(_ g: String, _ n: String) -> Bool {
             if let e = s.words.entries(g).first, let f = s.words.entries(n).first, e.text == f.text { return true }
             if s.pack.rules.contains(where: { r in let w = Set(r.words.map(LanguageText.bare)); return w.contains(g) && w.contains(n) }) { return true }
+            // just what a rule is about: soy hambre, tengo hambre
+            if s.pack.rules.contains(where: { r in
+                func all(_ t: [String]) -> Set<String> { Set(t.flatMap { s.pieces($0) }.map { LanguageText.bare($0.text) }) }
+                let wrong = all(r.wrong), right = all(r.right.map(\.text))
+                return wrong.subtracting(right).contains(g) && right.subtracting(wrong).contains(n)
+            }) { return true }
             if !s.pack.hasSpaces { return g.contains(where: { n.contains($0) }) }
-            let u = LanguageTasks.plain(g), v = LanguageTasks.plain(n)
-            return u.commonPrefix(with: v).count * 10 >= max(u.count, v.count) * 5 || LanguageTasks.distance(u, v) <= max(1, max(u.count, v.count) / 4)
+            // another form of the same word: vienes, vengas
+            let u = LanguageTasks.plain(g), v = LanguageTasks.plain(n), most = max(u.count, v.count)
+            return u.first == v.first && (most - LanguageTasks.distance(u, v)) * 10 >= most * 5 || u.first == v.first && most >= 4 && shared(Array(u), Array(v)) * 10 >= most * 6
         }
         let lost = gone.contains { g in !small.contains(g) && !new.contains { isAlike(g, $0) } }
         return LanguageRepair(said: said, better: better, parts: parts, mayMeanOther: lost && LanguageText.bare(said) != LanguageText.bare(better))
+    }
+
+    /// How many letters two words have in common, in order.
+    private static func shared(_ a: [Character], _ b: [Character]) -> Int {
+        var row = Array(repeating: 0, count: b.count + 1)
+        for x in a { var last = 0; for j in b.indices { let up = row[j + 1]; row[j + 1] = x == b[j] ? last + 1 : max(up, row[j]); last = up } }
+        return row[b.count]
     }
 
     // MARK: - tidying
@@ -372,19 +386,20 @@ public enum LanguageAsking {
     /// The lines that are in the language: without "Here is your story:", a title in stars or a translation below.
     private static func own(_ text: String, _ s: LanguageStudy) -> String {
         let lines = text.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
-        let isApart = !s.pack.way.has("a")
+        let isApart = !s.pack.way.has("a"), last = lines.lastIndex { !$0.isEmpty }
         var out: [String] = []
-        for l in lines where !l.isEmpty {
+        for (i, l) in lines.enumerated() where !l.isEmpty {
             let low = l.lowercased()
             if ["translation", "english:", "here is", "here's", "note:", "sure"].contains(where: { low.hasPrefix($0) || low.hasPrefix("**\($0)") }) { if out.isEmpty { continue } else { break } }
-            if l.hasPrefix("#") { continue }
-            if isApart {
-                let letters = l.filter(\.isLetter)
-                guard letters.filter(s.pack.way.has).count * 2 > letters.count else { continue }
-            }
+            // a title
+            if l.hasPrefix("#") || out.isEmpty && i != last && [("**", "**"), ("《", "》")].contains(where: { l.hasPrefix($0.0) && l.hasSuffix($0.1) }) { continue }
             var x = unquoted(l)
             // "Story: …"
             if let c = x.firstIndex(where: { ":：".contains($0) }), x.distance(from: x.startIndex, to: c) < 16, ["story", "sentence", "answer", "corrected", "repaired", "故事"].contains(where: { x[..<c].lowercased().contains($0) }) { x = unquoted(String(x[x.index(after: c)...])) }
+            if isApart {
+                let letters = x.filter(\.isLetter)
+                guard letters.filter(s.pack.way.has).count * 2 > letters.count else { continue }
+            }
             out.append(x)
         }
         return out.joined(separator: "\n")
