@@ -15,7 +15,7 @@ for n in 1 2 3 4 5 6 7 8; do
     exit
   fi
   echo "$(date -u +%H:%M:%S) GitHub dropped it, again"
-  for k in 1 2 3 4 5; do gh run rerun $R --failed --repo $repo >/dev/null 2>&1 && break; sleep 30; done
+  for k in 1 2 3 4 5; do gh api -X POST $A/runs/$R/rerun-failed-jobs >/dev/null 2>&1 && break; sleep 30; done
   sleep 25
 done
 echo "dropped 8 times"; exit 1
