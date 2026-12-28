@@ -185,7 +185,7 @@ final class SongMaker {
     }
 
     @discardableResult
-    func make(style: String, lyrics: String = "", seconds asked: Int, title: String? = nil, seed: UInt64? = nil) async throws -> Song {
+    func make(style: String, lyrics: String = "", seconds asked: Int, title: String? = nil, seed: UInt64? = nil, isPrivate: Bool = false) async throws -> Song {
         try Task.checkCancellation()
         if isPreparing {   // it goes on where that stopped
             stop.set(true)
@@ -219,7 +219,7 @@ final class SongMaker {
             if stop.get() || Task.isCancelled { throw CancellationError() }
             running = true
             if !SongModel.isPacked { try await unpack() }
-            let song = try await run(order, id)
+            let song = try await run(order, id, isPrivate)
             SongPlayer.shared.changed(id)
             worked = true
             return song
@@ -249,7 +249,7 @@ final class SongMaker {
         if !isPreparing { phase = .loading }
     }
 
-    private func run(_ order: MusicMaker.Order, _ id: UUID) async throws -> Song {
+    private func run(_ order: MusicMaker.Order, _ id: UUID, _ isPrivate: Bool) async throws -> Song {
         let folder = SongModel.folder, stop = stop, title = title
         let pcm = try? SongPCM(rate: MusicText.sampleRate)   // (without it the song is only heard once it's done)
         live = pcm
@@ -276,7 +276,8 @@ final class SongMaker {
                 // stopped, with enough of it to keep
             }
             tape.close()
-            return Song(id: id, date: Date(), title: title, style: order.style, lyrics: order.lyrics, seconds: tape.seconds, bpm: bpm, key: key, seed: order.seed, bars: tape.bars)
+            return Song(id: id, date: Date(), title: title, style: order.style, lyrics: order.lyrics, seconds: tape.seconds, bpm: bpm, key: key, seed: order.seed, bars: tape.bars,
+                        isPrivate: isPrivate ? true : nil)
         }.value
         try SongShelf.shared.add(song, from: file)
         return song

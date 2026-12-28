@@ -36,9 +36,10 @@ struct MakeSongTool: AgentTool {
             return .error("Songs aren’t made in a real person’s voice. Describe the voice itself without a name (how high, how rough, how close) and try again, and tell the user so in a few words.")
         }
         let seconds = Int(min(Double(Songs.longest), max(10, arguments["seconds"]?.doubleValue ?? Double(Songs.usual(for: lyrics)))))
+        let chat = context.conversationId, isPrivate = await MainActor.run { AppPage.chat(chat).staysHere }
         do {
             let song = try await withTaskCancellationHandler {
-                try await SongMaker.shared.make(style: style, lyrics: lyrics, seconds: seconds, title: title)
+                try await SongMaker.shared.make(style: style, lyrics: lyrics, seconds: seconds, title: title, isPrivate: isPrivate)
             } onCancel: {
                 Task { @MainActor in SongMaker.shared.cancel() }
             }

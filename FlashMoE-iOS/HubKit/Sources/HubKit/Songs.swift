@@ -15,10 +15,13 @@ public struct Song: Codable, Identifiable, Hashable, Sendable {
     public var seed: UInt64
     /// 0 to 1, evenly along the song
     public var bars: [Float]
+    /// Its words come from a chat that stays on the phone or the PC, and so do they.
+    public var isPrivate: Bool?
 
-    public init(id: UUID = UUID(), date: Date, title: String, style: String, lyrics: String, seconds: Double, bpm: String? = nil, key: String? = nil, seed: UInt64, bars: [Float]) {
+    public init(id: UUID = UUID(), date: Date, title: String, style: String, lyrics: String, seconds: Double, bpm: String? = nil, key: String? = nil, seed: UInt64, bars: [Float],
+                isPrivate: Bool? = nil) {
         self.id = id; self.date = date; self.title = title; self.style = style; self.lyrics = lyrics; self.seconds = seconds
-        self.bpm = bpm; self.key = key; self.seed = seed; self.bars = bars
+        self.bpm = bpm; self.key = key; self.seed = seed; self.bars = bars; self.isPrivate = isPrivate
     }
 
     public var file: String { id.uuidString + ".m4a" }

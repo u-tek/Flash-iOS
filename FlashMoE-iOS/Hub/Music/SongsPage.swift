@@ -22,6 +22,10 @@ struct SongsPage: View {
     /// for the next song
     @AppStorage("songs.length") private var length = 120
     @AppStorage("songs.lyrics") private var lyrics = ""
+    /// They, or what's in the ask box, come from a song that's private (Song.isPrivate).
+    @AppStorage("songs.private") private var isPrivate = false
+    /// what the song that's being made was asked with, until it's there
+    @AppStorage("songs.asked") private var asked = ""
 
     /// the one on the wave; nil: the one that's being made, or the newest
     @State private var picked: UUID?
@@ -44,7 +48,7 @@ struct SongsPage: View {
 
     var body: some View {
         page
-            .sheet(isPresented: $writing) { LyricsSheet(lyrics: $lyrics, style: ask.text, seconds: length) }
+            .sheet(isPresented: $writing) { LyricsSheet(lyrics: $lyrics, style: ask.text, seconds: length, isPrivate: isPrivate) }
             .sheet(item: $talk) { t in PromptBuilderView(talk: t, uses: "Use it", onUse: use) }
             .deletesSongModel($dropping)
             .alert("Rename song", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { s in
@@ -59,6 +63,11 @@ struct SongsPage: View {
             .onAppear(perform: begin)
             .onChange(of: downloads.activeDownload?.status) { maker.prepare() }
             .onChange(of: maker.problem) { _, p in problem = p }
+            .onChange(of: lyrics.isEmpty) { forget() }
+            .onDisappear {
+                // Pictures has the same ask box, and a "Help me" that any model may answer
+                if isPrivate, !maker.isBusy, !ask.text.isEmpty { asked = ask.text; ask.text = "" }
+            }
     }
 
     private var page: some View {
@@ -216,7 +225,7 @@ struct SongsPage: View {
 
     private func help() {
         stage.takeCursorOut()
-        talk = PromptTalk(.song, idea: ask.text.trimmingCharacters(in: .whitespacesAndNewlines))
+        talk = PromptTalk(.song, idea: ask.text.trimmingCharacters(in: .whitespacesAndNewlines), isPrivate: isPrivate)
     }
 
     /// What the questions led to.
@@ -234,30 +243,47 @@ struct SongsPage: View {
         ask.text = s.style
         lyrics = s.lyrics
         length = Songs.nearest(Int(s.seconds))
+        isPrivate = s.isPrivate == true
+    }
+
+    /// Nothing is left of a private song's words.
+    private func forget() {
+        if isPrivate, ask.text.isEmpty, lyrics.isEmpty, asked.isEmpty { isPrivate = false }
     }
 
     private func make() {
         let style = ask.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !style.isEmpty, maker.isReady, !PhoneWork.isMaking else { return }
+        asked = style
         ask.text = ""
         stage.takeCursorOut()
         stage.sent()
         picked = nil
         problem = nil
-        let words = lyrics, long = length
+        let words = lyrics, long = length, own = isPrivate
         Task {
             do {
-                try await maker.make(style: style, lyrics: words, seconds: long)
+                try await maker.make(style: style, lyrics: words, seconds: long, isPrivate: own)
+                asked = ""
+                forget()
                 Feel.done()
             } catch {
                 if !(error is CancellationError) { problem = error.localizedDescription }
-                // nothing came of it: it can be asked for again
-                if ask.text.isEmpty, WidgetShelf.shared.side == .songs { ask.text = style }
+                putBack()
             }
         }
     }
 
+    /// Nothing came of the last one, or the app was closed while it was made: it can be asked for
+    /// again.
+    private func putBack() {
+        guard !asked.isEmpty, !maker.isBusy, WidgetShelf.shared.side == .songs else { return }
+        if ask.text.isEmpty { ask.text = asked }
+        asked = ""
+    }
+
     private func begin() {
+        putBack()
         maker.prepare()
         fillAskBox()
         if picked == nil, player.isPlaying { picked = player.current }
@@ -280,7 +306,7 @@ struct SongsPage: View {
             a.canSend = { !PhoneWork.isMaking }
             a.onSend = make
             a.onStop = { SongMaker.shared.cancel() }
-            a.onTyping = { _ in }
+            a.onTyping = { if $0.isEmpty { forget() } }
             a.onVoice = nil
         }
     }
@@ -411,6 +437,8 @@ struct LyricsSheet: View {
     /// what the song is like, as far as it's been said
     let style: String
     let seconds: Int
+    /// only a model on the phone or the PC may read them
+    let isPrivate: Bool
     @Environment(\.dismiss) private var dismiss
     @State private var writing: Task<Void, Never>?
     @State private var problem: String?
@@ -470,10 +498,10 @@ struct LyricsSheet: View {
     private func write() {
         typing = false
         problem = nil
-        let had = lyrics, about = style, long = seconds
+        let had = lyrics, about = style, long = seconds, own = isPrivate
         writing = Task {
             do {
-                let said = try await PromptTalk.model().ask(PromptBuilder.wordsAsked(style: about, have: had), system: PromptBuilder.wording(seconds: long), maxTokens: 900, lively: true)
+                let said = try await PromptTalk.model(isPrivate: own).ask(PromptBuilder.wordsAsked(style: about, have: had), system: PromptBuilder.wording(seconds: long), maxTokens: 900, lively: true)
                 guard !Task.isCancelled else { return }
                 if let words = PromptBuilder.words(in: said) { lyrics = words; Feel.done() } else { problem = "No words came back. Try again." }
             } catch {

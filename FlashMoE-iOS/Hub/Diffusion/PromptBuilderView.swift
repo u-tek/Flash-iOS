@@ -15,6 +15,8 @@ final class PromptTalk: Identifiable {
 
     nonisolated let id = UUID()
     let making: PromptBuilder.Making
+    /// Only a model on the phone or the PC may read it.
+    let isPrivate: Bool
     var idea = ""
     private(set) var step = Step.idea
     private(set) var questions: [PromptBuilder.Question] = []
@@ -24,14 +26,14 @@ final class PromptTalk: Identifiable {
     private(set) var isPlain = false
     @ObservationIgnored private var task: Task<Void, Never>?
 
-    init(_ making: PromptBuilder.Making, idea: String = "") { self.making = making; self.idea = idea }
+    init(_ making: PromptBuilder.Making, idea: String = "", isPrivate: Bool = false) { self.making = making; self.idea = idea; self.isPrivate = isPrivate }
 
     func begin() {
         guard !idea.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         go(.thinking)
-        let idea = idea, making = making
+        let idea = idea, making = making, isPrivate = isPrivate
         run { [weak self] in
-            let said = try? await Self.model().ask("What they want: \(idea)", system: PromptBuilder.asking(making), maxTokens: 420, lively: true)
+            let said = try? await Self.model(isPrivate: isPrivate).ask("What they want: \(idea)", system: PromptBuilder.asking(making), maxTokens: 420, lively: true)
             guard !Task.isCancelled, let self else { return }
             let q = said.map(PromptBuilder.questions) ?? []
             self.questions = q.count >= 2 ? q : PromptBuilder.usual(making)
@@ -58,10 +60,10 @@ final class PromptTalk: Identifiable {
 
     /// Enough was said: the rest is up to the model.
     func write(change: String? = nil) {
-        let idea = idea, making = making, answers = answers, before = change == nil ? nil : built
+        let idea = idea, making = making, answers = answers, before = change == nil ? nil : built, isPrivate = isPrivate
         go(.writing)
         run { [weak self] in
-            let said = try? await Self.model().ask(PromptBuilder.brief(idea, answers, change: change, before: before), system: PromptBuilder.writing(making), maxTokens: making == .song ? 900 : 420)
+            let said = try? await Self.model(isPrivate: isPrivate).ask(PromptBuilder.brief(idea, answers, change: change, before: before), system: PromptBuilder.writing(making), maxTokens: making == .song ? 900 : 420)
             guard !Task.isCancelled, let self else { return }
             if let b = said.flatMap({ PromptBuilder.read($0, for: making) }) { self.built = b; self.isPlain = false }
             else if let before { self.built = before; self.built.prompt += ", " + (change ?? "") }
@@ -76,11 +78,14 @@ final class PromptTalk: Identifiable {
     private func go(_ s: Step) { withAnimation(Theme.Motion.page) { step = s } }
     private func run(_ work: @escaping @MainActor () async -> Void) { task?.cancel(); task = Task { await work() } }
 
-    /// The one that answers chats; with Auto, one for an everyday question.
-    static func model() throws -> OneShot {
+    /// The one that answers chats; with Auto, one for an everyday question. What's private goes to
+    /// one on the phone or the PC.
+    static func model(isPrivate: Bool = false) throws -> OneShot {
         let hub = HubServices.shared
         let auto = AutoPick.shared.isOn ? AutoPick.shared.now("Help me describe something I want to have made", [], tools: false)?.ref : nil
-        guard let ref = auto ?? hub.providers.resolvedDefault() else { throw ProviderError("Pick a model first.") }
+        var picked = auto ?? hub.providers.resolvedDefault()
+        if isPrivate, !(picked.map { JournalMind.isPrivate($0) } ?? false) { picked = JournalMind.shared.model }
+        guard let ref = picked else { throw ProviderError(isPrivate ? "Needs a model on this phone or your PC" : "Pick a model first.") }
         if ref.providerId == ProviderStore.onDeviceId, hub.runner.isRunning { throw ProviderError("The model is busy with a chat.") }
         return OneShot(provider: try ProviderFactory.make(ref, providers: hub.providers, engine: hub.engine).provider, model: ref.model)
     }
