@@ -54,7 +54,12 @@ struct MakeSongTool: AgentTool {
 
     /// The song this call made, or the one it's making right now.
     @MainActor static func song(_ call: ToolCall, _ result: ToolResult?) -> UUID? {
-        if let result { return SongNote.id(in: result.content) }
+        if let result {
+            guard result.content == Message.stopped else { return SongNote.id(in: result.content) }
+            // the reply was stopped, and what there was of its song is kept
+            let asked = Self.style(call.arguments)
+            return SongShelf.shared.songs.last { $0.style == asked }?.id
+        }
         guard let id = SongMaker.shared.id, style(call.arguments) == SongMaker.shared.style else { return nil }
         return id
     }
