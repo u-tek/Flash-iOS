@@ -207,7 +207,7 @@ enum VoicePack {
     static let size = "173 MB"
     static let shared = ModelPack("Phonon", size: size,
                                   wanted: { NaturalVoice.source == NaturalVoice.phononSource || !CompanionStore.shared.shown.isEmpty },
-                                  busy: { VoicePlayer.anySpeaking },
+                                  busy: { VoicePlayer.anySpeaking || TalkMaker.shared.making != nil },
                                   onPhone: { PhononVoice.isOnPhone },
                                   load: { try await PhononVoice.shared.load($0) },
                                   unload: {

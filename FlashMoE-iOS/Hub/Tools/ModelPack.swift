@@ -72,6 +72,24 @@ final class ModelPack {
         return state == .ready
     }
 
+    /// True once it's loaded, however long its download takes. `asked`: on any network; else only on Wi-Fi.
+    func ready(asked: Bool) async -> Bool {
+        for _ in 0..<3 where state != .ready {
+            if asked { get() } else { warmUp() }
+            try? await Task.sleep(for: .milliseconds(400))   // it looks which network this is first
+            while isComing, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
+            if Task.isCancelled { return false }
+        }
+        return state == .ready
+    }
+
+    private var isComing: Bool {
+        switch state {
+        case .downloading, .loading: return true
+        case .missing, .stored, .ready, .failed: return false
+        }
+    }
+
     /// `watching`: the download stops if the phone leaves Wi-Fi.
     private func start(watching: Bool = false) {
         state = onPhone() ? .loading : .downloading(0)
