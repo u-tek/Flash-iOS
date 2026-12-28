@@ -181,7 +181,6 @@ struct HubChatView: View {
                 runner.typing(t, in: conversationId, attachments: a.attachments)
             }
             a.onCursor = {
-                MoodDesk.shared.hide()   // the keyboard needs the room
                 guard a.mode == .chat, editing == nil else { return }
                 runner.typing("", in: conversationId, attachments: a.attachments, cursor: true)
             }
