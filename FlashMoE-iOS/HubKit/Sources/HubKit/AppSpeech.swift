@@ -17,6 +17,8 @@ public enum AppPlace: String, Codable, CaseIterable, Sendable {
     case chatPictures = "chat pictures"
     /// the paired PC's screen
     case screen
+    /// the side of Create that makes videos, and changes to the app itself on their way to a build
+    case videos, changes
 
     public var name: String {
         self == .offline ? "Offline library" : self == .chatPictures ? "Chat pictures" : self == .loose ? "Loose ends" : self == .screen ? "PC screen" : rawValue.capitalized
@@ -40,6 +42,8 @@ public enum AppPlace: String, Codable, CaseIterable, Sendable {
         case .exam: ["exam", "model exam", "exam for models", "exam questions"]
         case .settings: ["settings", "preferences", "options"]
         case .screen: ["pc screen", "pc", "pcs", "pcs s", "pc s", "screen of my pc", "remote desktop"]   // "screen" at the end is left out, like "page"
+        case .videos: ["videos", "videos page", "video maker", "video studio"]
+        case .changes: ["changes", "changes to app", "changes to the app", "app changes", "wishes", "next build"]
         case .loose: ["loose ends", "loose end", "promises", "list of loose ends", "loose ends list", "things i said id do"]
         case .chatPictures: ["chat pictures", "chat picture", "picture of this chat", "picture of the chat", "chat's picture"]
         }
@@ -79,6 +83,8 @@ public enum AppStep: Codable, Equatable, Hashable, Sendable {
     case own(String)
     /// "watch this", and when it's been shown
     case watch(Bool)
+    /// "I wish the app could …": what Claude Code on the PC is asked for, once the user sends it
+    case wish(String)
     /// "quiz me on this": the chat's last answer; without a chat, what's come back
     case quiz
 }
@@ -145,6 +151,7 @@ public struct AppSpeech: Sendable {
     /// What's asked of the app, or nil when it isn't, or isn't clear.
     public func read(_ text: String) -> AppOrder? {
         let said = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let w = AppWish.read(said) { return AppOrder([.wish(w)]) }
         guard !said.isEmpty, !said.contains("?"), !said.contains("\n") else { return nil }
         // own commands are whole sentences, whatever they say
         let whole = Self.words(said)
@@ -442,13 +449,13 @@ extension AppStep {
         switch self {
         case .open, .page, .show, .back, .newChat, .wear: true
         case .flip, .pick, .nudge: isLook
-        case .model, .find, .chat, .voice, .undo, .own, .watch, .quiz: false
+        case .model, .find, .chat, .voice, .undo, .own, .watch, .quiz, .wish: false
         }
     }
     /// Worth keeping in a command of one's own.
     public var repeats: Bool {
         switch self {
-        case .undo, .watch, .own, .back, .chat, .quiz: false
+        case .undo, .watch, .own, .back, .chat, .quiz, .wish: false
         default: true
         }
     }

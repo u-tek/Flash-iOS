@@ -80,7 +80,9 @@ final class VoiceEngineTests: XCTestCase {
     func testSound() throws {
         let (talk, g) = try real(), m = talk.model
         for (name, c) in try cases(g) {
-            let rows = try numbers(g, name + ".rows", Int32.self), want = try numbers(g, name + ".pcm", Float.self), wide = m.books + 1
+            let rows = try numbers(g, name + ".rows", Int32.self), wide = m.books + 1
+            // the original's sound begins with the silence, which is left out here so that it starts sooner
+            let want = Array(try numbers(g, name + ".pcm", Float.self).dropFirst(VoiceTalk.quiet * talk.drawer.hop))
             var made = VoiceTalk.Rows(m, quiet: (0..<VoiceTalk.quiet).map { row in (0..<m.books).map { $0 <= row ? Int32(m.silence[$0]) : Int32(m.padCode) } })
             let sound = VoiceSound(talk.drawer)
             var out: [Float] = [], sent = 0

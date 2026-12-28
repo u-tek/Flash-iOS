@@ -4,6 +4,32 @@ The notes testers saw with every build that went out from u-tek/Flash-iOS, newes
 `ci/whats_new.txt` as it was at each build's commit). Builds that only repeated the notes of the
 one before are left out. "Not tried on a phone" means just that: nobody has reported back on it.
 
+## Build 1078 (2026-12-28, `5ba5cf7`)
+
+Try first
+
+- Create, Songs: download it (7.75 GB, 11 GB free while it unpacks), describe a song and press play while it's still being made
+- Ask for a QR code or a Word file: it asks "Install qrcode for Python?" once and keeps it. The list is in Settings, Tools
+- Fold the phone halfway in a chat, in Files and in Create: nothing you tap should lie on the fold
+- Tap a word with a dotted line in a reply written on the phone, pick another one, and it goes on that way
+- Settings, Action Button, Controls: put Speak on it. Press it from another app
+
+New
+
+- Songs: up to ten minutes, with singing or without. Ask for one in a chat too
+- Python works without the internet after the first time, and starts again by itself when iOS closed it
+- Routines start when something happens: "when I plug in", "when my PC is on", "10 minutes before every meeting"
+- Siri can ask a model you pick, open pages, add to your journal, record and draw
+- Chats that Qwen4 writes on the phone get a picture of their own. Tap it to see it large
+
+Still to hear about
+
+- Accounts: sign in to ChatGPT. The page has to come back to the app by itself
+- Profiles: make one, then close and reopen the app
+- Record two people talking: does each line say who?
+
+Not tried on a phone yet.
+
 ## Build 1077 (2026-12-28, `6f5fab0`)
 
 Try first

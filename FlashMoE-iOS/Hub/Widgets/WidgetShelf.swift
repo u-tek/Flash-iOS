@@ -13,7 +13,7 @@ import WidgetKit
 
 /// What Create shows.
 enum CreateSide: String, CaseIterable {
-    case pictures, songs, widgets
+    case pictures, videos, songs, widgets
     var name: String { rawValue.capitalized }
 }
 

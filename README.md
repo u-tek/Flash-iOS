@@ -21,13 +21,13 @@ from. Everything was written and shipped from Linux, **without a Mac or Xcode**.
 
 | | |
 |---|---|
-| Newest build on TestFlight | **1077** (commit `6f5fab0`), out since 28 December; 1078 (Songs, Python packages, the fold) is on its way, from [u-tek/Flash-iOS](https://github.com/u-tek/Flash-iOS) |
+| Newest build on TestFlight | **1078** (commit `5ba5cf7`), out since 28 December, from [u-tek/Flash-iOS](https://github.com/u-tek/Flash-iOS) |
 | Newest code | **`main` here**; finished features are gathered on a branch until they compile, then go to `main` |
 | Does `main` compile? | Yes: `fd407cb`, the code of build 1078, with Xcode 27 |
-| Logic tests | 873 pass on Linux, 2 are skipped |
+| Logic tests | 1,019 pass on Linux, 2 are skipped |
 | PC app | 1.8, on Flash-iOS's [pc-app release](https://github.com/u-tek/Flash-iOS/releases/tag/pc-app) |
 
-**In build 1076 or 1077, and nobody has reported back on it:**
+**In build 1076, 1077 or 1078, and nobody has reported back on it:**
 
 - **Profiles** (`Hub/Profiles`, `HubKit/AppProfile.swift`): ask for a change in plain words and the app changes:
   colours, type, shapes, background, Home, places, buttons, rules, whole new pages and tools
@@ -38,7 +38,7 @@ from. Everything was written and shipped from Linux, **without a Mac or Xcode**.
   Also side questions, split chats, a verdict after Compare, and **Auto**, which picks the smallest model that will do
 - **Prompt builder** in Create (`PromptBuilderView.swift`)
 
-**Also never tried on a phone** (the first four are in 1077, the rest comes with 1078):
+**Also never tried on a phone** (the first four came with 1077, the rest with 1078):
 
 - **Everything that left the phone** (`HubKit/SentLog.swift`): the outbox shows it word for word, and a chat can be **sealed**, so nothing of it leaves except to the owner's PC
 - **Memories say which chat they're from**, a reply says which it used, and **skills** are taught once (`HubKit/MemoryUse.swift`, `Skills.swift`)
@@ -55,6 +55,11 @@ from. Everything was written and shipped from Linux, **without a Mac or Xcode**.
 - **Loose ends:** what you said you'd do in chats, recordings and the journal, with your own sentence; one message a day at most, off until switched on (`Hub/Store/LooseEndDesk.swift`, `HubKit/LooseEnds.swift`)
 - **Pages made in a profile** may see the owner's things, each page and kind asked for (`HubKit/PageData.swift`, `Hub/Profiles/ProfileData.swift`), and have no internet (`HubKit/PageWall.swift`, `Hub/Profiles/ProfileWall.swift`)
 - **The phone helps the PC, and the PC's screen on the phone** (`Hub/PC/PCHelp.swift`, `PCScreenDesk.swift`, `PCScreenPage.swift`, `HubKit/PCAsk.swift`, `PCScreen.swift`, `PCRisk.swift`): needs a new PC app; never tried on real Windows
+- **Long cloud chats cost less:** what changes (time, memories, skills, a site's files) goes with the message it belongs to and stays there, so a service can reuse what it
+  has read. And the newest Claude models (`Hub/Store/CloudTalk.swift`, `HubKit/Asides.swift`, `ClaudeModels.swift`, `Seals.swift`). Never tried with a real key
+- **What made it say that**, which writes a reply again without each source, and a **second opinion** from the offline books (`Hub/Store/SourceTrials.swift`, `BookOpinion.swift`)
+- **A wish becomes a build:** Claude Code on the PC makes the change, the phone shows every line, a yes builds it; and **videos** made on the PC (`Hub/PC/ChangeDesk.swift`,
+  `ChangesPage.swift`, `VideosPage.swift`). Needs a new PC app; never tried with a real Claude Code or ComfyUI
 - **A voice that talks rather than reads:** ZONOS3-Mini, to pick in Settings → Voice and for companions (`Hub/Tools/LivelyVoice.swift`, `VoiceEngine`). It's set for every
   sentence from what both sides say (`HubKit/SpeakingManner.swift`), and replies are written for it (`Prompts.livelyVoice`). Phonon stays the app's own choice
 
@@ -158,7 +163,7 @@ A compile on GitHub costs 10 minutes and a place in the queue, so find what you 
 
 | | What it does | Takes |
 |---|---|---|
-| `hubkit_linux.sh [--filter Companion]` | HubKit's tests, all but those that need Apple's networking. 873 pass, 2 are skipped | 1 min, then 15 s |
+| `hubkit_linux.sh [--filter Companion]` | HubKit's tests, all but those that need Apple's networking. 1,019 pass, 2 are skipped | 1 min, then 15 s |
 | `hubkit_types.sh` | type-checks all of HubKit. One line is always there: `URLSession` has no member `bytes` | 30 s |
 | `voice.sh <mlx-swift> <model> [golden]` | builds `VoiceEngine` here and compares it with the original on the real model (`tools/voice/golden.py`) | 30 min the first time, then 10 |
 | `all.sh [last good commit]` | eleven checks that read the app's code as text | 5 s |
@@ -245,6 +250,11 @@ New files under the app's folders are picked up by themselves; a new top-level f
   backups. Models, LoRAs and the workspace are in Documents, visible in Files. Keys are in the Keychain. Quizzes are in `quizzes.json` and the exam in `exam.json`, in the same folder.
 - **Only one big model is in memory at a time.** `MemoryRoom` (`Fixes.swift`) and `HubKit/ModelFit.swift` decide what fits; pictures
   unload the language model first.
+- **What waits for what:** `PhoneWork.isTaken` is a picture or a song, everything waits for those; `PhoneWork.isMaking` adds an answer that's being written again (`TrialDesk`),
+  only what the app does by itself waits for that.
+- **A cloud chat's instructions never hold anything that changes.** Time, memories, skills and a site's files go with the message they belong to and stay there
+  (`Hub/Store/CloudTalk.swift`, `HubKit/Asides.swift`), or the service charges for reading the whole chat again. `ClaudeModels.swift` decides by name how a Claude model is asked;
+  `Seals.swift` leaves out signed thoughts whose conversation has changed.
 - **In the background** iOS gives half a minute; `BackgroundWork` and `BackgroundRun` ask for more, a Live Activity shows it, and a reply on
   the PC goes on without the phone.
 
@@ -304,6 +314,8 @@ in HubKit under a similar name.
 | A picture for every chat | `HubKit/ExpertPicture.swift` (the maths), `Hub/Store/ExpertShelf.swift` (the counts), `Hub/Views/ChatPicture.swift`; counted in `FlashMoEEngine.m` and `ForgeCore/q4_expert_use.h` |
 | Watching the model think and write | `LiveWindow.swift`, `Hub/Store/LiveWork.swift`, `HubKit/LiveDraft.swift`, `LetterPace.swift` |
 | Answers with sources, doubted words | `AnswersView.swift`, `Hub/Store/AnswerEngine.swift`, `HubKit/Doubt.swift` |
+| What made it say that; a second opinion from the offline books | `TrialSheet.swift`, `Hub/Store/SourceTrials.swift`, `HubKit/SourceTrial.swift`; `OpinionSheet.swift`, `Hub/Store/BookOpinion.swift`, `HubKit/SecondOpinion.swift`; both compare with `Meaning.swift` and `Quantities.swift` |
+| Changes to the app; videos made on the PC | `Hub/PC/ChangeDesk.swift`, `ChangesPage.swift`, `HubKit/PCChange.swift`, `pc/wish.go`; `Hub/PC/VideosPage.swift`, `PCVideos.swift`, `pc/video.go` |
 | Tap a word, another way | `WordPanel.swift`, `Hub/Store/WordDesk.swift`, `WordBook.swift`, `Hub/Providers/WordEnds.swift`, `HubKit/OtherWords.swift`, `Ways.swift` |
 | Deep research with quotes that are checked | `Hub/Research`, `HubKit/Research.swift`, `Receipts.swift` |
 | Overnight work, reading books, a model that writes like you, an exam's answers | `Hub/Night` |
@@ -359,6 +371,8 @@ with the phone asleep.
   computer only, a key of its own, five minutes for an answer
 - **The screen** (`pc/screen.go`, `screenrisk.go`, `screen_windows.go`): off until it's switched on at the PC, a sign while it's on, Ctrl+Alt+Esc or the
   PC's mouse stops it. The risky words are kept twice, there and in `HubKit/PCRisk.swift`: change both, a test compares them
+- **A wish** (`pc/wish.go`) gets a copy of this repository of its own, and only what's in its list `commands` is started. It needs Git, GitHub CLI and Claude Code on the PC, signed in;
+  for Claude and the tests git and gh aren't. The tests do run what Claude wrote before anyone has looked. **Videos** (`pc/video.go`): Wan 2.2 5B in ComfyUI, 18.8 GB, downloaded only after a tap
 - Tailscale was tested on Windows with a real client, and the phone's network rules in the simulator (`tailnet-test.yml`).
 
 ## Design
@@ -420,6 +434,10 @@ Don't loosen these without the owner asking for exactly that, and some not even 
   anyone else gets the app** or it goes to the App Store.
 - **Sending asks first:** messages, mail, deleting, pushing, running things on a computer. After a web page or file was read in a
   reply, changes to the app ask too: the idea may have come from there.
+- **A wish is sent by hand.** No model, page or phrase can send one, nothing from a sealed chat becomes one, and a yes counts only for the lines that were shown: if they come out
+  differently on the newest main, it asks again. Videos go through `VideoRules` on the phone and `mayFilm` in `pc/video.go`; both lists stay the same.
+- **A second opinion never says wrong:** found, with the book's own words, or not found, also when the figures differ. "What made it say that" only uses the model that wrote the
+  reply, shows the runs and the cost first, and starts at a tap.
 - **Nothing goes to a program on the PC without a yes on the phone**; only reading the calendar can be allowed for good. Which steps on the PC's screen
   ask is decided by code on both sides, never by a model, and only the PC's own page turns the screen on
 - LoRA search leaves out adult and face-swap ones. Companions' faces are drawn with MOSS-Image or Z-Image, not FLUX.
@@ -497,6 +515,9 @@ dictation; the journal's Duo layout; everything listed above as never tried, amo
 - **A quiz** that's still being written is lost when iOS closes the app; an exam can't be started from a chat.
 - **Speak on a phone that stays locked** needs `AudioRecordingIntent` with a Live Activity; for now iOS unlocks the phone first.
 - **The PC app** needs a new release for routines that start when the PC comes on (`/pc/hello` says `since`, `pc/since.go`). Until then the phone goes by whether the PC answered before.
+  Also for its screen, for Claude Code asking the phone, for videos and for changes to the app.
+- **Prompt caching** and the newest Claude models were never tried with a real key. Gemini 4 charges 1.25x for kept input from 12 January 2027 and doesn't report how much, so Spending
+  may show a little too little.
 - **Python's page** is served by the app since the packages came. That was tried in Chromium, never in WebKit; if it doesn't start, the log says `python: didn't start from the phone` and the page from the web takes over, without packages.
 - **The outbox** doesn't see what web pages load by themselves, or what a widget fetches. Widgets and notifications show a sealed chat's title like any other's.
 - A companion's face stays alike only roughly.
@@ -512,7 +533,7 @@ look before deleting any, `wip/qwen-image` isn't merged.
 
 | | |
 |---|---|
-| [docs/BUILD_NOTES.md](docs/BUILD_NOTES.md) | What every build brought, 1029 to 1077 |
+| [docs/BUILD_NOTES.md](docs/BUILD_NOTES.md) | What every build brought, 1029 to 1078 |
 | [docs/IPHONE_DUO.md](docs/IPHONE_DUO.md) | One-time Apple and GitHub setup. Its section on using the app is from the first builds |
 | [docs/design/round12](docs/design/round12) | The last design round: a playable sketch, its plan, where every setting went |
 | [tools/qwen4/README.md](tools/qwen4/README.md) | How Qwen4 was converted and checked |

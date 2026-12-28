@@ -354,7 +354,8 @@ final class VoicePlayer {
                 }
             } catch {
                 guard mine == generation else { return }
-                voice = nil   // the iPhone's voice finishes this reply
+                // the iPhone's voice finishes this reply; the lively one only sits out this sentence, its reasons pass
+                if !config.isLively { voice = nil }
                 DiagnosticsCenter.shared.log("[voice] \(error.localizedDescription)")
                 if !config.onDevice { onError?(error.localizedDescription) }
             }

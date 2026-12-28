@@ -425,6 +425,7 @@ struct ImageStudioView: View {
         if model?.canEdit == true {
             Button("Start from this picture", systemImage: "photo") { startFrom(item) }
         }
+        if PCLink.shared.pc != nil { Button("Make a video", systemImage: "film") { router.film(item.attachment) } }
         Button("Save to Photos", systemImage: "square.and.arrow.down") { save(item) }
         ShareLink(item: AttachmentStore.url(item.attachment)) { Label("Share", systemImage: "square.and.arrow.up") }
         Button("Delete", systemImage: "trash", role: .destructive) { deleting = item.attachment }
@@ -440,6 +441,7 @@ struct ImageStudioView: View {
         if model?.canEdit == true {
             out.append(ComposerAction(title: "Start from this", symbol: "photo", kind: .button({ startFrom(item) })))
         }
+        if PCLink.shared.pc != nil { out.append(ComposerAction(title: "Make a video", symbol: "film", kind: .button({ router.film(item.attachment) }))) }
         out.append(ComposerAction(title: "Delete", symbol: "trash", kind: .button({ deleting = item.attachment })))
         return out
     }

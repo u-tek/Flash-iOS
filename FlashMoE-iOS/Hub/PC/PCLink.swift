@@ -212,6 +212,8 @@ final class PCLink {
         box = Box()
         problem = nil
         save()
+        VideoMaker.shared.left()
+        ChangeDesk.shared.left()
         HubServices.shared.providers.remove(old.provider)
         companions(use: HubServices.shared.providers.resolvedDefault())
     }
@@ -416,6 +418,7 @@ final class PCLink {
     func listen() {
         guard use, box.pc != nil, listening == nil, !UIDemo.isOn else { return }
         PCPost.shared.disarm()
+        VideoMaker.shared.follow()
         listening = Task { [weak self] in
             var pause = 3.0
             if self?.answers == false { self?.answers = nil }   // it may be on again since the app was last open
@@ -447,7 +450,7 @@ final class PCLink {
         listening?.cancel(); listening = nil
         guard use, box.pc != nil else { return }
         let life = CompanionStore.shared.shown.contains { c in c.textsFirst && c.writes != .never }
-        guard !box.waiting.isEmpty || !box.photos.isEmpty || life || box.pc?.asks == true else { return }
+        guard !box.waiting.isEmpty || !box.photos.isEmpty || life || box.pc?.asks == true || VideoMaker.shared.waits || ChangeDesk.shared.waits else { return }
         PCPost.shared.arm((1...6).compactMap { outbox(count: $0, wait: 40 * 3600) })
     }
 
@@ -469,6 +472,8 @@ final class PCLink {
             case "reply": await reply(i)
             case "photo": photo(i)
             case "ahead": if let slot = UUID(uuidString: i.job) { CompanionLife.shared.written(slot, i.text ?? "") }
+            case "video": await VideoMaker.shared.arrived(i.job)
+            case "change": ChangeDesk.shared.arrived(i.job, i.text ?? "")
             // its tools are here: the app was woken to run them
             case "calls": if box.waiting[i.job] != nil, !live.contains(i.job) { LeftOff.shared.pickUp() }
             case "ask", "unask": await PCHelp.shared.arrived(i)

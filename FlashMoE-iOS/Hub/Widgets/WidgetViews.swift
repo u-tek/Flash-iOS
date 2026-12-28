@@ -9,7 +9,7 @@ import HubKit
 
 // MARK: - Create
 
-/// Create: pictures, songs or widgets.
+/// Create: pictures, videos, songs or widgets.
 struct CreateView: View {
     @State private var shelf = WidgetShelf.shared
 
@@ -22,6 +22,7 @@ struct CreateView: View {
                 .padding(.bottom, Theme.Space.l)
             switch shelf.side {
             case .pictures: ImageStudioView()
+            case .videos: VideosPage()
             case .songs: SongsPage()
             case .widgets: WidgetsPage()
             }

@@ -272,6 +272,7 @@ extension AppPage {
         case .companion, .companionAbout, .companionSetup: "Companions"
         case .journalWrite, .journalCare, .journalEntry, .journalAsk, .journalMonth, .journalEarlier: "Journal"
         case .profiles, .profile: "Profiles"
+        case .change: "Changes"
         case .made(let id): ProfileShelf.shared.current?.title(of: id) ?? "Profiles"
         case .setting(let s): s.name
         case .outbox, .sent, .style: "Settings"

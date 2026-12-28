@@ -150,6 +150,7 @@ struct SettingsList: View {
     private var app: some View {
         RowGroup(title: "App") {
             GoRow(title: SettingsDesk.name("app.profiles"), value: Skin.shared.profile?.name ?? "Standard") { router.push(.profiles) }.setting("app.profiles")
+            if PCLink.shared.pc != nil { GoRow(title: SettingsDesk.name("app.changes")) { router.push(.changes) }.setting("app.changes") }
             SegRow(id: "look.scheme", beside: 210, all: [(.system, "Auto"), (.light, "Light"), (.dark, "Dark")], picked: look.scheme) { look.scheme = $0 }
             VStack(alignment: .leading, spacing: Theme.Space.m) {
                 Text(SettingsDesk.name("look.colour")).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text)
