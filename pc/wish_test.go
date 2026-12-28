@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -26,6 +27,7 @@ type plan struct {
 	Files     map[string]string // what claude writes
 	Say       string
 	Wrong     bool // claude ends with an error
+	Paid      bool // it's signed in with a key
 	Slow      bool
 	SignedOut bool
 	Compile   string // "success", "failure" or "dropped" (once)
@@ -50,12 +52,16 @@ func standIn(dir string, args []string) int {
 	case all == "--version", strings.HasPrefix(all, "auth status --hostname"):
 		return 0
 	case all == "auth status":
-		fmt.Printf(`{"loggedIn": %v, "authMethod": "claude.ai", "apiProvider": "firstParty"}`, !p.SignedOut)
+		how := "claude.ai"
+		if p.Paid {
+			how = "api_key"
+		}
+		fmt.Printf(`{"loggedIn": %v, "authMethod": %q, "apiProvider": "firstParty"}`, !p.SignedOut, how)
 	case slices.Contains(args, "-p"):
 		words, _ := io.ReadAll(os.Stdin)
 		note("prompts", string(words))
 		for _, e := range os.Environ() {
-			if strings.HasPrefix(e, "ANTHROPIC_") || strings.HasPrefix(e, "GH_TOKEN") {
+			if strings.HasPrefix(e, "ANTHROPIC_") || strings.HasPrefix(e, "GH_TOKEN") && e != "GH_TOKEN=none" {
 				note("prompts", "SAW "+e)
 			}
 		}
@@ -222,6 +228,58 @@ func (x *workshop) main() string { return x.git(x.source, "rev-parse", "main") }
 
 const wish = "I wish the app could count to ten; $(touch /tmp/no) --force"
 
+func TestNothingIsBilledUnasked(t *testing.T) {
+	x := startWorkshop(t)
+	x.plan(plan{Paid: true, Files: map[string]string{"new.txt": "x\n"}, Say: "New"})
+	send := func(path string, body map[string]string, want int) {
+		t.Helper()
+		if code, b := x.fakes.ask(t, "POST", path, body); code != want || want == 409 && !strings.Contains(string(b), "billed by use") {
+			t.Error(code, string(b))
+		}
+	}
+	send("/pc/changes", map[string]string{"id": "wish-0014", "wish": "x"}, 409)
+	send("/pc/changes", map[string]string{"id": "wish-0014", "wish": "x", "paid": ""}, 409)
+	if x.did("change") >= 0 || len(x.app.changes.all) != 0 {
+		t.Fatal("started anyway")
+	}
+	send("/pc/changes", map[string]string{"id": "wish-0014", "wish": "x", "paid": "yes"}, 200)
+	x.until("wish-0014")
+	send("/pc/changes/wish-0014/ask", map[string]string{"words": "more"}, 409)
+	if x.did("go on") >= 0 {
+		t.Error("went on anyway")
+	}
+}
+
+// What Claude and the tests start isn't signed in anywhere, and Claude's leave ends at its folder.
+func TestNobodyPushesForClaude(t *testing.T) {
+	t.Setenv("GH_TOKEN", "real")
+	t.Setenv("GITHUB_TOKEN", "real")
+	t.Setenv("SSH_AUTH_SOCK", "/real")
+	for _, tool := range []string{"claude", "bash", "go", "python3"} {
+		all := "\n" + strings.Join(environment(tool), "\n") + "\n"
+		if strings.Contains(all, "=real") || strings.Contains(all, "=/real") || !strings.Contains(all, "\nGH_TOKEN=none\n") || !strings.Contains(all, "\nGIT_CONFIG_KEY_0=credential.helper\nGIT_CONFIG_VALUE_0=\n") || !strings.Contains(all, "\nGIT_SSH_COMMAND=false\n") {
+			t.Error(tool, all)
+		}
+	}
+	for _, tool := range []string{"git", "gh"} {
+		if all := strings.Join(environment(tool), "\n"); !strings.Contains(all, "GH_TOKEN=real") || strings.Contains(all, "GIT_CONFIG_COUNT") {
+			t.Error(tool, all)
+		}
+	}
+	// git asks no helper then
+	c := exec.Command("git", "-c", "credential.helper=", "config", "--get-all", "credential.helper")
+	c.Env = append(environment("claude"), "GIT_CONFIG_GLOBAL="+filepath.Join(t.TempDir(), "none"))
+	if out, _ := c.CombinedOutput(); strings.TrimSpace(string(out)) != "" {
+		t.Error(string(out))
+	}
+	for _, r := range claudeRules["permissions"].(map[string]any)["allow"].([]string) {
+		switch name, _, _ := strings.Cut(r, "("); {
+		case (name == "Read" || name == "Edit") && r != name+"(./**)", name == "Write", name == "Glob", name == "Grep", r == "Bash", strings.HasPrefix(r, "Bash(git push"), strings.HasPrefix(r, "Bash(gh"):
+			t.Error("too much: ", r)
+		}
+	}
+}
+
 func TestAWishBecomesABuildAfterAYes(t *testing.T) {
 	x := startWorkshop(t)
 	before := x.main()
@@ -335,6 +393,25 @@ func TestSomebodyElseChangesTheApp(t *testing.T) {
 		t.Error(got)
 	}
 	_ = os.Remove(filepath.Join(x.dir, "started"))
+	// half of it is on main by now: what's left isn't what was looked at
+	x.plan(plan{Files: map[string]string{"FlashMoE-iOS/Hub/Home.swift": "Uno\ntwo\nthree\nfour\nfive\nsix\nSiete\n"}, Say: "Both ends"})
+	x.ok("POST", "/pc/changes", map[string]string{"id": "wish-0015", "wish": "Spanish"})
+	c = x.until("wish-0015")
+	shown := c.Tree
+	other("ONE\ntwo\nthree\nFOUR\nfive\nsix\nSiete\n")
+	half := x.main()
+	x.ok("POST", "/pc/changes/wish-0015/build", map[string]string{"tree": shown})
+	if c = x.until("wish-0015"); c.State != "ready" || !strings.Contains(c.Problem, "Look at it again") || x.main() != half || c.Tree == shown || len(c.Checks) == 0 {
+		t.Fatalf("%+v", c)
+	}
+	if code, _ := x.fakes.ask(t, "POST", "/pc/changes/wish-0015/build", map[string]string{"tree": shown}); code != 409 {
+		t.Error("the old yes still counts")
+	}
+	x.ok("POST", "/pc/changes/wish-0015/build", map[string]string{"tree": c.Tree})
+	if c = x.until("wish-0015"); c.State != "done" {
+		t.Fatalf("%+v", c)
+	}
+	_ = os.Remove(filepath.Join(x.dir, "started"))
 	x.plan(plan{Files: map[string]string{"FlashMoE-iOS/Hub/Home.swift": "1\ntwo\n"}, Say: "One is a number"})
 	x.ok("POST", "/pc/changes", map[string]string{"id": "wish-0004", "wish": "Numbers"})
 	c = x.until("wish-0004")
@@ -378,6 +455,9 @@ func TestWhatIsNeverPushed(t *testing.T) {
 			t.Error("built: ", bad.file)
 		}
 		x.ok("DELETE", "/pc/changes/"+id, nil)
+	}
+	if got := x.app.changes.inPatch("+++ b/for/somebody@gmail.com.txt\n+fine\n"); !strings.Contains(got, "an e-mail address") {
+		t.Error("a file's name: ", got)
 	}
 	for _, fine := range []string{"mail to noreply@anthropic.com or a@example.com", "icon@2x.png", "let s = \"\\(a)@\\(b)\"", "sha 0123456789abcdef0123456789abcdef01234567"} {
 		if got := x.app.changes.reveals(fine); got != "" {
@@ -449,7 +529,16 @@ func TestClaudeFails(t *testing.T) {
 	x := startWorkshop(t)
 	x.plan(plan{Files: map[string]string{"half.txt": "x\n"}, Say: "You've hit your limit", Wrong: true})
 	x.ok("POST", "/pc/changes", map[string]string{"id": "wish-0009", "wish": "x"})
-	if c := x.until("wish-0009"); c.Problem != "Claude Code: You've hit your limit" || len(c.Files) != 1 {
+	var logged strings.Builder
+	log.SetOutput(&logged)
+	c := x.until("wish-0009")
+	log.SetOutput(os.Stderr)
+	if c.Problem != "Claude Code: You've hit your limit" || len(c.Files) != 1 || strings.Contains(logged.String(), "limit") {
+		t.Errorf("%+v %s", c, logged.String())
+	}
+	// what's there can be built all the same, and has a title then
+	x.ok("POST", "/pc/changes/wish-0009/build", map[string]string{"tree": c.Tree})
+	if c = x.until("wish-0009"); c.State != "done" || x.git(x.source, "log", "-1", "--format=%s", "main") != untitled+" [skip ci]" {
 		t.Errorf("%+v", c)
 	}
 	x.plan(plan{Say: "Which one do you mean?"})
@@ -547,6 +636,30 @@ func TestOnlyTheseCommands(t *testing.T) {
 		if !strings.Contains(string(b), want) {
 			t.Error("README has other steps: ", want)
 		}
+	}
+}
+
+func TestOnlyWhatCompiledIsReleased(t *testing.T) {
+	x := startWorkshop(t)
+	x.plan(plan{Files: map[string]string{"new.txt": "x\n"}, Say: "New for @somebody"})
+	x.ok("POST", "/pc/changes", map[string]string{"id": "wish-0016", "wish": "x"})
+	c := x.until("wish-0016")
+	was := x.app.changes.ran
+	x.app.changes.ran = func(name string, args []string) {
+		was(name, args)
+		if name == "compile" { // while it compiles, something else is pushed there
+			d := filepath.Join(t.TempDir(), "o")
+			x.git(x.dir, "clone", "-q", "-b", "claude/iphone-duo", x.build, d)
+			x.git(d, "commit", "-q", "--allow-empty", "-m", "other")
+			x.git(d, "push", "-q", "origin", "HEAD:claude/iphone-duo")
+		}
+	}
+	x.ok("POST", "/pc/changes/wish-0016/build", map[string]string{"tree": c.Tree})
+	if c = x.until("wish-0016"); c.State != "ready" || !c.Compiled || !strings.Contains(c.Problem, "Something newer") || x.did("release") >= 0 {
+		t.Fatalf("%+v", c)
+	}
+	if title := x.git(x.source, "log", "-1", "--format=%s", "main"); title != "New for somebody [skip ci]" {
+		t.Error(title)
 	}
 }
 

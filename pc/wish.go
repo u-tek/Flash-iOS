@@ -65,6 +65,7 @@ var commands = map[string][]string{
 	"gh signed in":   {"gh", "auth", "status", "--hostname", "github.com"},
 	"compile":        {"gh", "workflow", "run", "ios-build.yml", "--repo", "u-tek/flash-ios", "--ref", "claude/comfykit", "-f", "runner=macos-26"},
 	"release":        {"gh", "workflow", "run", "ios-release.yml", "--repo", "u-tek/flash-ios", "--ref", "claude/iphone-duo", "-f", "channel=testflight"},
+	"build branch":   {"git", "ls-remote", "{build}", "refs/heads/claude/iphone-duo"},
 	"compile runs":   {"gh", "api", "repos/u-tek/flash-ios/actions/workflows/ios-build.yml/runs?event=workflow_dispatch&per_page=10&head_sha={sha}"},
 	"release runs":   {"gh", "api", "repos/u-tek/flash-ios/actions/workflows/ios-release.yml/runs?event=workflow_dispatch&per_page=10&head_sha={sha}"},
 	"run":            {"gh", "api", "repos/u-tek/flash-ios/actions/runs/{run}"},
@@ -91,10 +92,11 @@ var claudeAlways = []string{"-p", "--output-format", "stream-json", "--verbose",
 // commit carries no name from this computer, because the repository is public.
 var gitAlways = []string{"-c", "core.hooksPath={none}", "-c", "core.fsmonitor=false", "-c", "core.autocrlf=false", "-c", "core.longpaths=true", "-c", "commit.gpgsign=false", "-c", "user.name=Claude", "-c", "user.email=noreply@anthropic.com"}
 
-// What Claude may do in its copy. Whatever isn't here is refused, as nobody is there to ask.
+// What Claude may do in its copy, and only there: a rule without a folder would hold for the whole
+// computer. Whatever isn't here is refused, as nobody is there to ask.
 var claudeRules = map[string]any{
 	"permissions": map[string]any{
-		"allow": []string{"Read", "Glob", "Grep", "Edit", "Write", "NotebookEdit", "TodoWrite",
+		"allow": []string{"Read(./**)", "Edit(./**)", "TodoWrite",
 			"Bash(tools/check/all.sh:*)", "Bash(bash tools/check/all.sh:*)", "Bash(tools/check/hubkit_linux.sh:*)", "Bash(bash tools/check/hubkit_linux.sh:*)",
 			"Bash(python3 tools/check/map.py:*)", "Bash(git status)", "Bash(git diff)", "Bash(git diff --stat)", "Bash(git log --oneline -20)",
 			"Bash(ls:*)", "Bash(go vet ./...)", "Bash(go test ./...)"},
@@ -330,7 +332,11 @@ func (s *Changes) take(c *Change, f func(context.Context) error) {
 		case ctx.Err() != nil:
 			c.State, c.Problem, said = "ready", "It took too long.", "It took too long"
 		default:
-			log.Print("change: ", err)
+			if words := err.Error(); strings.HasPrefix(words, saidByClaude) { // may say what was wished for
+				log.Print("change: Claude Code ended with an error")
+			} else {
+				log.Print("change: ", words)
+			}
 			c.State, c.Problem, said = "ready", err.Error(), strings.TrimSuffix(err.Error(), ".")
 		}
 		c.Step, c.StepAt = "", time.Now().Unix()
@@ -448,8 +454,22 @@ func wholeWords(s string, most int) string {
 	return s
 }
 
+// mayStart answers why Claude Code can't be started now. When it's billed by use, its owner has to
+// have said so to that (`paid`): the phone may have asked before that was known.
+func (s *Changes) mayStart(w http.ResponseWriter, r *http.Request, paid string) bool {
+	t := s.look(r.Context(), true)
+	p := t.problem()
+	if p == "" && t.Paid && paid != "yes" {
+		p = "Claude Code on your PC is billed by use. Send it again if that's all right."
+	}
+	if p != "" {
+		http.Error(w, p, http.StatusConflict)
+	}
+	return p == ""
+}
+
 func (s *Changes) start(w http.ResponseWriter, r *http.Request) {
-	q, ok := read[struct{ ID, Wish string }](w, r)
+	q, ok := read[struct{ ID, Wish, Paid string }](w, r)
 	if !ok {
 		return
 	}
@@ -458,8 +478,7 @@ func (s *Changes) start(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	if p := s.look(r.Context(), true).problem(); p != "" {
-		http.Error(w, p, http.StatusConflict)
+	if !s.mayStart(w, r, q.Paid) {
 		return
 	}
 	s.mu.Lock()
@@ -501,13 +520,16 @@ func (s *Changes) ready(w http.ResponseWriter, r *http.Request) *Change {
 }
 
 func (s *Changes) ask(w http.ResponseWriter, r *http.Request) {
-	q, ok := read[struct{ Words string }](w, r)
+	q, ok := read[struct{ Words, Paid string }](w, r)
 	if !ok {
 		return
 	}
 	said := wholeWords(q.Words, 6000)
 	if said == "" {
 		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	if !s.mayStart(w, r, q.Paid) {
 		return
 	}
 	c := s.ready(w, r)
@@ -610,7 +632,7 @@ func environment(tool string, extra ...string) []string {
 		name := strings.ToUpper(e[:max(0, strings.Index(e, "="))])
 		drop := strings.HasPrefix(name, "GIT_")
 		if tool != "gh" && tool != "git" {
-			drop = drop || strings.HasPrefix(name, "GH_") || strings.HasPrefix(name, "GITHUB_")
+			drop = drop || strings.HasPrefix(name, "GH_") || strings.HasPrefix(name, "GITHUB_") || name == "SSH_AUTH_SOCK"
 		}
 		if tool == "claude" {
 			drop = drop || strings.HasPrefix(name, "ANTHROPIC_") || strings.HasPrefix(name, "CLAUDE")
@@ -619,7 +641,12 @@ func environment(tool string, extra ...string) []string {
 			out = append(out, e)
 		}
 	}
-	return append(append(out, "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never", "GH_PROMPT_DISABLED=1", "NO_COLOR=1"), extra...)
+	out = append(out, "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never", "GH_PROMPT_DISABLED=1", "NO_COLOR=1")
+	if tool != "gh" && tool != "git" {
+		// Claude and the tests run code nobody has looked at yet: git and gh aren't signed in for them
+		out = append(out, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=credential.helper", "GIT_CONFIG_VALUE_0=", "GIT_SSH_COMMAND=false", "GH_TOKEN=none")
+	}
+	return append(out, extra...)
 }
 
 // where they are when Windows doesn't say
@@ -909,6 +936,8 @@ func sameFile(a, b string) bool {
 	return err == nil && err2 == nil && os.SameFile(x, y)
 }
 
+const saidByClaude = "Claude Code: "
+
 // claude runs Claude Code and returns the last thing it says.
 func (s *Changes) claude(ctx context.Context, c *Change, prompt string) (string, error) {
 	s.step(c, "Claude is reading")
@@ -967,7 +996,7 @@ func (s *Changes) claude(ctx context.Context, c *Change, prompt string) (string,
 	if !ended || wrong || strings.TrimSpace(said) == "" {
 		log.Print("claude: ", err, " ", tail(bad.String(), 600))
 		if t := tail(said, 300); t != "" {
-			return "", errors.New("Claude Code: " + t)
+			return "", errors.New(saidByClaude + t)
 		}
 		return "", errors.New("Claude Code stopped before it was done.")
 	}
@@ -1003,6 +1032,8 @@ func doing(content json.RawMessage) string {
 	return ""
 }
 
+const untitled = "A change asked for on the phone"
+
 var decoration = regexp.MustCompile("^[#*_`\\s]+|[*_`\\s]+$|(?i)\\s*\\[(skip ci|ci skip|no ci|skip actions|actions skip)\\]")
 
 // heading splits what Claude said last into a title and the rest. Neither can call anybody on GitHub.
@@ -1017,7 +1048,7 @@ func heading(said string) (title, summary string) {
 		title = strings.TrimSpace(string(r[:99])) + "…"
 	}
 	if title == "" {
-		title = "A change asked for on the phone"
+		title = untitled
 	}
 	if r := []rune(strings.TrimSpace(summary)); len(r) > 4000 {
 		summary = string(r[:4000]) + "…"
@@ -1109,6 +1140,9 @@ func (s *Changes) inPatch(patch string) string {
 		l = strings.TrimRight(l, "\r\n")
 		if name, ok := strings.CutPrefix(l, "+++ b/"); ok {
 			file = name
+			if what := s.reveals(name); what != "" {
+				return "A file's name has " + what + " in it, and the code is public."
+			}
 			continue
 		}
 		new, ok := strings.CutPrefix(l, "+")
@@ -1299,6 +1333,17 @@ func (s *Changes) ship(ctx context.Context, c *Change) error {
 
 var buildNumber = regexp.MustCompile(`\bchannel=testflight\b.*\bbuild=(\d+)`)
 
+// changedLines is a diff without where its lines are and what's around them.
+func changedLines(patch string) string {
+	var out strings.Builder
+	for l := range strings.Lines(patch) {
+		if l[0] != ' ' && l[0] != '\\' && !strings.HasPrefix(l, "@@ ") && !strings.HasPrefix(l, "index ") {
+			out.WriteString(l)
+		}
+	}
+	return out.String()
+}
+
 const signature = "\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n"
 
 func (s *Changes) push(ctx context.Context, c *Change) error {
@@ -1309,6 +1354,11 @@ func (s *Changes) push(ctx context.Context, c *Change) error {
 	} else if now != shown {
 		return errors.New("It changed since you looked at it.")
 	}
+	b, err := os.ReadFile(s.patch(c.ID))
+	if err != nil {
+		return errors.New("Your computer couldn't read what changed.")
+	}
+	lines, checks := changedLines(string(b)), c.Checks
 	for try := 0; ; try++ {
 		if err := s.freshen(ctx, c); err != nil {
 			return err
@@ -1322,12 +1372,22 @@ func (s *Changes) push(ctx context.Context, c *Change) error {
 		if len(c.Files) == 0 {
 			return errors.New("It's in the app already.")
 		}
-		s.step(c, "Pushing")
-		text := c.Title + " [skip ci]"
-		if c.Summary != "" {
-			text += "\n\n" + strings.ReplaceAll(c.Summary, "@", "")
+		// the yes was for these lines: put on top of what's new on main, they have to be the same ones
+		if b, err := os.ReadFile(s.patch(c.ID)); err != nil || changedLines(string(b)) != lines {
+			s.check(ctx, c)
+			return errors.New("The app changed meanwhile, and this with it. Look at it again.")
 		}
-		if _, err := s.run(ctx, "write down", nil, work, strings.ReplaceAll(text, "\x00", "")+signature); err != nil {
+		s.edit(c, func() { c.Checks = checks })
+		s.step(c, "Pushing")
+		text := c.Title
+		if text == "" { // Claude ended before it said one
+			text = untitled
+		}
+		text += " [skip ci]"
+		if c.Summary != "" {
+			text += "\n\n" + c.Summary
+		}
+		if _, err := s.run(ctx, "write down", nil, work, strings.NewReplacer("@", "", "\x00", "").Replace(text)+signature); err != nil {
 			return errors.New("Your computer couldn't keep the change.")
 		}
 		commit, err := s.sha(ctx, "head", nil, work)
@@ -1369,6 +1429,13 @@ func (s *Changes) follow(ctx context.Context, c *Change, which string, run *int6
 		if id == 0 {
 			if err := ctx.Err(); err != nil {
 				return false, nil, err
+			}
+			if which == "release" { // GitHub builds what's there now: only what the yes was for, and what compiled
+				if at, err := s.run(ctx, "build branch", nil, "", ""); err != nil {
+					return false, nil, errors.New("GitHub isn't answering on your computer.")
+				} else if !strings.HasPrefix(at, c.Pushed+"\t") {
+					return false, nil, errors.New("Something newer is already where the app is built.")
+				}
 			}
 			if _, err := s.run(ctx, which, nil, "", ""); err != nil {
 				return false, nil, errors.New("GitHub didn't start it.")
