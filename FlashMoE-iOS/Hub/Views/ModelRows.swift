@@ -177,6 +177,7 @@ private struct ModelLine: View {
         if let loading { return loading }
         let size = item.listing.bytes.map { Bytes.text(UInt64($0)) }
         if onPC { return [size, item.listing.format].compactMap { $0 }.joined(separator: ", ") }
+        if let r = ExamStore.shared.won(ExamStore.shared.ref(of: item)) { return [r, size].compactMap { $0 }.joined(separator: ", ") }
         return [item.fit?.title, size].compactMap { $0 }.joined(separator: ", ")
     }
 }
@@ -195,6 +196,8 @@ private struct ModelInside: View {
     let delete: () -> Void
     /// How many times over it runs its loop, when it has one.
     @State private var loops = 0
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.isModelsSheet) private var isSheet
 
     var body: some View {
         VStack(spacing: 0) {
@@ -213,6 +216,12 @@ private struct ModelInside: View {
             if !item.listing.goodFor.isEmpty { RowLine(title: "Good for", value: item.listing.goodFor.joined(separator: ", ")) }
             RowLine(title: "Format", value: item.format)
             if let r = item.fit?.ramBytes { RowLine(title: "Memory", value: Bytes.text(UInt64(r))) }
+            if let ref = ExamStore.shared.ref(of: item) {
+                GoRow(title: SettingsDesk.name("model.exam"), value: ExamStore.shared.round(of: ref)?.line) {
+                    if isSheet { dismiss() }
+                    ExamStore.shared.open(ref)
+                }
+            }
             if let m = item.local, m.loops != nil {
                 RowLine(title: "Effort") {
                     EffortSlider(model: m, loops: $loops).frame(maxWidth: 170)

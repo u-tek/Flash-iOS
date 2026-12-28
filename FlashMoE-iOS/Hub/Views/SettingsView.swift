@@ -172,6 +172,7 @@ struct SettingsList: View {
                 UnfoldRow(id: "app.own", value: "\(AppDesk.shared.commands.count)") { OwnCommands() }
             }
             SwitchRow(id: "app.lock")
+            SwitchRow(id: QuizStore.remindKey)
             UnfoldRow(id: "app.chats", title: "Chats", value: "\(store.conversations.count)") {
                 SwitchRow(id: "answers.names")
                 GoRow(title: SettingsDesk.name("app.import")) { adding = .chats }.setting("app.import")

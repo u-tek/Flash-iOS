@@ -65,6 +65,9 @@ struct PageView: View {
         case .style:
             StyleView()
         case .offline: OfflineLibraryView()
+        case .quiz(let id): QuizPage(id: id).id(page)
+        case .exam: ExamView()
+        case .examRound(let id): ExamRoundView(id: id).id(id)
         case .companions: CompanionsView()
         case .companion(let id): CompanionTalkView(id: id).id(id).modifier(GrownPage(page: page, grew: router.growing == page))
         case .companionAbout(let id): CompanionAboutView(id: id).id(id)

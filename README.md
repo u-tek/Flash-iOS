@@ -21,13 +21,13 @@ from. Everything was written and shipped from Linux, **without a Mac or Xcode**.
 
 | | |
 |---|---|
-| Newest build on TestFlight | **1076** (commit `1d46bd4`), out since 28 December, from [u-tek/Flash-iOS](https://github.com/u-tek/Flash-iOS) |
+| Newest build on TestFlight | **1077** (commit `6f5fab0`), out since 28 December; 1078 (Songs, Python packages, the fold) is on its way, from [u-tek/Flash-iOS](https://github.com/u-tek/Flash-iOS) |
 | Newest code | **`main` here**; finished features are gathered on a branch until they compile, then go to `main` |
-| Does `main` compile? | `1d46bd4` did, it's the code of build 1076. **What came after it hasn't been compiled yet** |
-| Logic tests | 678 pass on Linux, 2 are skipped |
+| Does `main` compile? | Yes: `fd407cb`, the code of build 1078, with Xcode 27 |
+| Logic tests | 733 pass on Linux, 2 are skipped |
 | PC app | 1.8, on Flash-iOS's [pc-app release](https://github.com/u-tek/Flash-iOS/releases/tag/pc-app) |
 
-**In build 1076, and nobody has reported back on it:**
+**In build 1076 or 1077, and nobody has reported back on it:**
 
 - **Profiles** (`Hub/Profiles`, `HubKit/AppProfile.swift`): ask for a change in plain words and the app changes:
   colours, type, shapes, background, Home, places, buttons, rules, whole new pages and tools
@@ -38,7 +38,7 @@ from. Everything was written and shipped from Linux, **without a Mac or Xcode**.
   Also side questions, split chats, a verdict after Compare, and **Auto**, which picks the smallest model that will do
 - **Prompt builder** in Create (`PromptBuilderView.swift`)
 
-**Finished, but in no build yet and never tried on a phone:**
+**Also never tried on a phone** (the first four are in 1077, the rest comes with 1078):
 
 - **Everything that left the phone** (`HubKit/SentLog.swift`): the outbox shows it word for word, and a chat can be **sealed**, so nothing of it leaves except to the owner's PC
 - **Memories say which chat they're from**, a reply says which it used, and **skills** are taught once (`HubKit/MemoryUse.swift`, `Skills.swift`)
@@ -46,7 +46,7 @@ from. Everything was written and shipped from Linux, **without a Mac or Xcode**.
 - **Journal:** a month on one page, and asking an earlier you (`HubKit/JournalMonth.swift`, `JournalEarlier.swift`)
 - **Routines that start when something happens**, more for Siri and Shortcuts, and Speak for the Action button (`Hub/Routines/RoutineWatch.swift`, `Hub/Intents`)
 - **Songs** in Create (`Hub/Music`, `ComfyEngine/…/Music`): ACE Music V1 Flash makes a song on the phone, up to ten minutes. Page, player and the chat
-  tool `make_song` are written, never compiled. **Not in a build before the engine's sound model matches the original** (see [What's open](#whats-open))
+  tool `make_song` compile, and on a Mac the engine matches the original's own code on small random weights (`comfyengine-test.yml`). Nobody has heard a song from the real model yet
 
 What every earlier build brought is in [docs/BUILD_NOTES.md](docs/BUILD_NOTES.md).
 
@@ -99,7 +99,7 @@ REPO=u-tek/flash-ios tools/check/watch_run.sh <run id> release "error: |ARCHIVE 
    `ASC_ISSUER_ID`, `ASC_KEY_P8`, `APPLE_TEAM_ID`. `DEVICE_UDID` is only for ad hoc builds, `HF_TOKEN` only for
    converting models. How they're made: [docs/IPHONE_DUO.md](docs/IPHONE_DUO.md).
 2. **The build number.** It's the run's number + 1000, and runs start again at 1 here, so the first build would be
-   1001. TestFlight wants one above 1076: in `.github/workflows/ios-release.yml`, raise the `1000` in
+   1001. TestFlight wants one above 1078: in `.github/workflows/ios-release.yml`, raise the `1000` in
    `build="$((GITHUB_RUN_NUMBER + 1000))…"` to `2000`.
 3. **The branch.** Run it with `--ref main`; the automatic release on a push listens to `claude/iphone-duo` only.
 
@@ -148,7 +148,7 @@ A compile on GitHub costs 10 minutes and a place in the queue, so find what you 
 
 | | What it does | Takes |
 |---|---|---|
-| `hubkit_linux.sh [--filter Companion]` | HubKit's tests, all but those that need Apple's networking. 678 pass, 2 are skipped | 1 min, then 15 s |
+| `hubkit_linux.sh [--filter Companion]` | HubKit's tests, all but those that need Apple's networking. 733 pass, 2 are skipped | 1 min, then 15 s |
 | `hubkit_types.sh` | type-checks all of HubKit. One line is always there: `URLSession` has no member `bytes` | 30 s |
 | `all.sh [last good commit]` | eleven checks that read the app's code as text | 5 s |
 | `watch_run.sh <run> <job> <pattern>` | follows a run on GitHub | |
@@ -448,11 +448,11 @@ dictation; the journal's Duo layout; everything listed above as never tried, amo
 
 **Unfinished**
 
-- **Music** ([ACE Music](https://acemusic.ai) V1 Flash): the Songs page and `make_song` are written, not compiled or tried.
+- **Music** ([ACE Music](https://acemusic.ai) V1 Flash): the Songs page and `make_song` are in build 1078, not tried on a phone.
   `Hub/Music/SongModel.swift` downloads it (7.75 GB; by the sums 11 GB free while it's shrunk, 5 GB after), `SongMaker.swift` makes and keeps songs. When
   another model is wanted while a song is made, the song ends there and what there is of it is kept. The engine's check (`comfyengine-test.yml`)
-  ran on a Mac on 28 December: the language model, the text readers, the decoder and the seams match the original, **the sound model doesn't**, and packing to 8 bits costs more than
-  the test allows. Until that's repaired and the check passes, songs would sound wrong.
+  passed on a Mac on 28 December: language model, text readers, sound model, decoder, seams, a whole song and the packing to 8 bits match the original,
+  on small random weights. Still to hear: a song from the real model, how long one takes on the phone, and whether 11 GB is right.
 - **Qwen-Image 2.1 Turbo:** the image model is written, never compiled: `docs/wip/QwenImageDiT.swift.txt` on Flash-iOS's branch
   `wip/qwen-image`. Its encoder, decoder, wiring and files are still to do. Its licence is for research, not for selling.
 - **The regular Qwen4 35B is slow** because words wait for storage. Fast is the answer on the Duo; more experts in memory is the
@@ -476,7 +476,7 @@ look before deleting any, `wip/qwen-image` isn't merged.
 
 | | |
 |---|---|
-| [docs/BUILD_NOTES.md](docs/BUILD_NOTES.md) | What every build brought, 1029 to 1076 |
+| [docs/BUILD_NOTES.md](docs/BUILD_NOTES.md) | What every build brought, 1029 to 1077 |
 | [docs/IPHONE_DUO.md](docs/IPHONE_DUO.md) | One-time Apple and GitHub setup. Its section on using the app is from the first builds |
 | [docs/design/round12](docs/design/round12) | The last design round: a playable sketch, its plan, where every setting went |
 | [tools/qwen4/README.md](tools/qwen4/README.md) | How Qwen4 was converted and checked |

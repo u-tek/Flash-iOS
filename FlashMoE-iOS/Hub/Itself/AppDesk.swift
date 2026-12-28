@@ -90,6 +90,7 @@ final class AppDesk {
                 if on == isWatching { return nil }
                 // "learn this" in a chat is about what was done there (SkillStore)
                 if on, Teaching(text) != nil, conv?.messages.contains(where: { $0.role == .assistant }) == true { return nil }
+            case .quiz: if !QuizStore.shared.canAsk(in: chat) { return nil }
             default: break
             }
         }
@@ -220,6 +221,11 @@ final class AppDesk {
         case .watch(let on):
             if on { watch() } else { stopWatching() }
             return Outcome(said: "", moved: true)
+        case .quiz:
+            let quizzes = QuizStore.shared, new = chat.flatMap { id in quizzes.about(chat: id) }
+            guard new != nil || quizzes.due > 0 else { return Outcome(said: "There’s nothing to ask about yet", worked: false) }
+            stepAside(); router.push(.quiz(new))
+            return Outcome(said: "", moved: true)
         }
     }
 
@@ -252,7 +258,9 @@ final class AppDesk {
         case .browser: r.open(.browser)
         case .files: r.open(.files)
         case .recordings: r.librarySection = .recordings; r.open(.files)
+        case .quizzes: r.librarySection = .quizzes; r.open(.files)
         case .offline: r.open(.offline, in: .files)
+        case .exam: r.open(.exam)
         case .settings: r.open(.settings)
         case .chatPictures:
             // the open chat's, when it has one
@@ -553,6 +561,7 @@ extension AppPage {
         case .browser: .browser
         case .files: .files
         case .offline: .offline
+        case .exam: .exam
         case .settings: .settings
         case .chatPicture: .chatPictures
         default: nil

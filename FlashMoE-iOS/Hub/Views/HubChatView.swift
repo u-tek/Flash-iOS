@@ -205,6 +205,12 @@ struct HubChatView: View {
         return TurnStop(id: s.id, turn: turn.id, spot: block.map { ReadingPlace.Spot(reply: m.id, block: $0) })
     }
 
+    /// "Quiz me on this", for a reply that says something.
+    private func quiz(about m: Message) -> (() -> Void)? {
+        guard m.role == .assistant, !m.text.isEmpty, conversation?.widgetId == nil, conversation?.profileId == nil else { return nil }
+        return { router.push(.quiz(QuizStore.shared.about(m, in: conversationId))) }
+    }
+
     /// A question, what the model is doing about it, and the reply.
     private func turnView(_ turn: ChatTurn, _ msgs: [Message]) -> some View {
         let isLast = turn.range.upperBound == msgs.count, fix = isLast ? conversation.flatMap { Fixes.fix(for: $0) } : nil
@@ -237,6 +243,7 @@ struct HubChatView: View {
                             onEdit: running ? nil : { editing = m.id; ask.text = m.text; stage.putCursorIn() },
                             onBranch: running || widget != nil || profile != nil ? nil : m.role == .assistant ? { branch(at: i) } : m.role == .user ? { anotherWay(m) } : nil,
                             onSide: m.role == .assistant && !(isActive && last) && !m.text.isEmpty && widget == nil && profile == nil ? { side = SideSpot(chat: conversationId, message: m.id) } : nil,
+                            onQuiz: isActive && last ? nil : quiz(about: m),
                             onOpenArtifact: { id in
                                 stage.takeCursorOut()
                                 router.openSite(id, room: room, grows: newest[id] == m.id)
