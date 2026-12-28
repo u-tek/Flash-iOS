@@ -121,14 +121,16 @@ public final class ShieldVault: @unchecked Sendable {
     public func restoreJSON(_ json: String) -> String {
         guard !isEmpty else { return json }
         guard let v = JSONValue.parse(json) else { return restore(json) }
-        return Self.map(v) { restore($0) }.jsonString
+        let out = Self.map(v) { restore($0) }
+        return out == v ? json : out.jsonString
     }
 
     /// Shield every string inside a JSON document.
     public func shieldJSON(_ json: String) -> String {
         guard !isEmpty else { return json }      // keep the exact bytes (prompt caching)
         guard let v = JSONValue.parse(json) else { return shield(json, find: false) }
-        return Self.map(v) { shield($0, find: false) }.jsonString
+        let out = Self.map(v) { shield($0, find: false) }
+        return out == v ? json : out.jsonString   // the first name in a chat changes nothing in the calls without it
     }
 
     private static func map(_ v: JSONValue, _ f: (String) -> String) -> JSONValue {

@@ -34,6 +34,16 @@ public struct Aside: Codable, Hashable, Sendable {
 
     /// It holds until something else is said of it: saying it again would only cost.
     var lasts: Bool { [.skill, .site, .files, .state].contains(kind) }
+
+    /// The same as when it was told, but `since` then something can have changed it and the user taken that back:
+    /// what the model did last isn't how it is.
+    func mayHaveMoved(_ since: ArraySlice<Message>) -> Bool {
+        switch kind {
+        case .state: return since.contains { $0.role == .assistant }   // a change can be in the words of a reply
+        case .files: return since.contains { !$0.toolCalls.isEmpty }
+        default: return false
+        }
+    }
 }
 
 public extension Message {
@@ -57,7 +67,8 @@ public extension [Message] {
         if a.lasts {
             func said(_ m: Message) -> Aside? { m.aside?.last { $0.kind == a.kind } }
             // a reply that's written on goes with what its question had
-            if said(self[k]) != nil || self[..<k].last(where: { said($0) != nil }).flatMap(said) == a { return }
+            if said(self[k]) != nil { return }
+            if let j = self[..<k].lastIndex(where: { said($0) != nil }), said(self[j]) == a, !a.mayHaveMoved(self[j..<k]) { return }
         }
         self[k].aside = (self[k].aside ?? []) + [a]
     }

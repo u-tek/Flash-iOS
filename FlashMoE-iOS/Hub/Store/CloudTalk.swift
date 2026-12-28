@@ -25,9 +25,9 @@ enum CloudTalk {
         // locked phone hears nothing of what it knows
         let shut = PhoneLock.isShut(conv.id), remembers = MemoryStore.enabled && !shut, known = MemoryStore.shared.memories
         out.asides { (was: Aside) -> Aside? in
-            guard remembers || was.kind != .memory, !shut || was.kind != .skill, let kept = known.still(was, isPrivate: isPrivate), var now = skills.still(kept, model: ref) else { return nil }
-            if !sees { now.picture = nil }
-            return now
+            guard remembers || was.kind != .memory, !shut || was.kind != .skill, let kept = known.still(was, isPrivate: isPrivate),
+                  let now = skills.still(kept, model: ref) else { return nil }
+            return sees || now.picture == nil ? now : nil   // "this is how it looks" says nothing without the picture
         }
         // a reply that's written on goes with what its question had
         guard !goesOn, let k = out.lastIndex(where: { $0.role == .user }) else { return out }

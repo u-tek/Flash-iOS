@@ -32,6 +32,23 @@ final class AsidesTests: XCTestCase {
         XCTAssertEqual(c, was)
     }
 
+    /// It was changed and the change taken back: it's as it was told, but not as the model left it.
+    func testSaidAgainAfterAChange() {
+        func chat(_ kind: Aside.Kind, _ reply: ContentPart) -> [Aside.Kind]? {
+            var c = [Message.user("a")]
+            c.tell(Aside(kind, "one"))
+            c += [Message(role: .assistant, parts: [reply]), .user("b")]
+            c.tell(Aside(kind, "one"))
+            return c[2].aside?.map(\.kind)
+        }
+        let call = ContentPart.toolCall(ToolCall(id: "1", name: "edit", argumentsJSON: "{}"))
+        XCTAssertEqual(chat(.files, call), [.files])
+        XCTAssertNil(chat(.files, .text("Fine.")))
+        XCTAssertEqual(chat(.state, call), [.state])
+        XCTAssertEqual(chat(.state, .text("Changed")), [.state])
+        XCTAssertNil(chat(.skill, call))
+    }
+
     func testKeptWithTheChat() throws {
         var m = Message.user("a")
         m.aside = [Aside(.time, "noon")]
