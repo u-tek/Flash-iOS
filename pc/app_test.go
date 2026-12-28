@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -85,7 +86,7 @@ func start(t *testing.T, says func(map[string]any) string) *fakes {
 			_ = png.Encode(w, image.NewRGBA(image.Rect(0, 0, 8, 8)))
 		}
 	}))
-	ollama, lmStudio, comfyPlaces = model.URL+"/v1", "http://127.0.0.1:1/v1", []string{comfy.URL}
+	ollama, lmStudio, strata, comfyPlaces = model.URL+"/v1", "http://127.0.0.1:1/v1", "http://127.0.0.1:1/v1", []string{comfy.URL}
 	a, err := newApp(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -282,5 +283,58 @@ func TestDownloadGoesOnAndIsChecked(t *testing.T) {
 	g := newGetter()
 	if g.fetch(context.Background(), "m", s.URL, to+"2", strings.Repeat("0", 64)) == nil || g.list()[0].Problem == "" {
 		t.Error("a damaged file was taken")
+	}
+}
+
+func TestStrataIsFoundUsedAndMakesRoom(t *testing.T) {
+	f := start(t, func(map[string]any) string { return "from Ollama" })
+	var mu sync.Mutex
+	is, unloaded := "something else", ""
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch r.URL.Path {
+		case "/health":
+			fmt.Fprintf(w, `{"status":"ok","loaded":true,"service":%q}`, is)
+		case "/v1/models":
+			_, _ = io.WriteString(w, `{"data":[{"id":"qwen4","architecture":{"output_modalities":["text"]}},{"id":"other-name","alias_of":"qwen4"},{"id":"pictures","architecture":{"output_modalities":["image"]}}]}`)
+		case "/unload":
+			unloaded = r.Method + " " + r.Header.Get("Content-Type")
+			_, _ = io.WriteString(w, `{"status":"unloaded"}`)
+		case "/v1/chat/completions":
+			_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"from Strata\"}}]}\n\ndata: [DONE]\n\n")
+		}
+	}))
+	defer srv.Close()
+	strata = srv.URL + "/v1"
+	b, ctx := f.app.brain, context.Background()
+	names := func() (out []string) {
+		for _, c := range b.look(ctx) {
+			out = append(out, c.ID)
+		}
+		return
+	}
+	if got := names(); !slices.Equal(got, []string{"ollama:small"}) {
+		t.Fatal("another program on Strata's port was taken for it: ", got)
+	}
+	mu.Lock()
+	is = "strata"
+	mu.Unlock()
+	if got := names(); !slices.Equal(got, []string{"ollama:small", "strata:qwen4"}) {
+		t.Fatal(got)
+	}
+	b.use("strata:qwen4")
+	if !b.ready(ctx) {
+		t.Fatal("not ready")
+	}
+	said := ""
+	if _, err := b.stream(ctx, Ask{Messages: []json.RawMessage{json.RawMessage(`{"role":"user","content":"hi"}`)}}, func(s string) { said += s }); err != nil || said != "from Strata" {
+		t.Fatal(said, err)
+	}
+	b.makeRoom(ctx)()
+	mu.Lock()
+	defer mu.Unlock()
+	if unloaded != "POST application/json" {
+		t.Fatal("the graphics card wasn't freed: ", unloaded)
 	}
 }

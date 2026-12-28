@@ -80,7 +80,7 @@ func newBrain(a *App) *Brain {
 
 func (b *Brain) folder() string { return filepath.Join(b.app.dir, "models") }
 
-// others are the models of Ollama and LM Studio, when they run here.
+// others are the models of Ollama, LM Studio and Strata, when they run here.
 func (b *Brain) others(ctx context.Context) []Choice {
 	b.mu.Lock()
 	known, old := !b.foundAt.IsZero(), time.Since(b.foundAt) > 5*time.Second && !b.looking
@@ -102,11 +102,18 @@ func (b *Brain) others(ctx context.Context) []Choice {
 
 func (b *Brain) look(ctx context.Context) []Choice {
 	out := []Choice{}
-	for _, s := range []struct{ id, name, base string }{{"ollama", "Ollama", ollama}, {"lmstudio", "LM Studio", lmStudio}} {
+	for _, s := range []struct{ id, name, base string }{{"ollama", "Ollama", ollama}, {"lmstudio", "LM Studio", lmStudio}, {"strata", "Strata", strata}} {
+		if s.id == "strata" && !b.isStrata(ctx) {
+			continue
+		}
 		c, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
 		var list struct {
 			Data []struct {
-				ID string `json:"id"`
+				ID    string `json:"id"`
+				Alias string `json:"alias_of"` // Strata lists a model again under each of its other names
+				Made  struct {
+					Kinds []string `json:"output_modalities"`
+				} `json:"architecture"`
 			} `json:"data"`
 		}
 		err := getJSON(c, b.http, s.base+"/models", &list)
@@ -116,6 +123,9 @@ func (b *Brain) look(ctx context.Context) []Choice {
 		}
 		for _, m := range list.Data {
 			id := strings.ToLower(m.ID)
+			if m.Alias != "" || len(m.Made.Kinds) > 0 && !slices.Contains(m.Made.Kinds, "text") {
+				continue
+			}
 			// Ollama also lists models that run on its own servers: those aren't on this computer
 			if !strings.Contains(id, "embed") && !strings.HasSuffix(id, "-cloud") && !strings.HasSuffix(id, ":cloud") {
 				out = append(out, Choice{s.id + ":" + m.ID, m.ID, s.name})
@@ -128,7 +138,17 @@ func (b *Brain) look(ctx context.Context) []Choice {
 	return out
 }
 
-var ollama, lmStudio = "http://127.0.0.1:11434/v1", "http://127.0.0.1:1234/v1"
+var ollama, lmStudio, strata = "http://127.0.0.1:11434/v1", "http://127.0.0.1:1234/v1", "http://127.0.0.1:8080/v1"
+
+// isStrata: many programs use Strata's port, so the one that's there has to say it's Strata.
+func (b *Brain) isStrata(ctx context.Context) bool {
+	c, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+	defer cancel()
+	var is struct {
+		Service string `json:"service"`
+	}
+	return getJSON(c, b.http, strings.TrimSuffix(strata, "/v1")+"/health", &is) == nil && is.Service == "strata"
+}
 
 // own are the model files that are here.
 func (b *Brain) own() []string {
@@ -167,6 +187,8 @@ func (b *Brain) where(ctx context.Context) (base, model string, err error) {
 		return ollama, name, nil
 	case "lmstudio":
 		return lmStudio, name, nil
+	case "strata":
+		return strata, name, nil
 	case "own":
 		for i := 0; ; i++ {
 			b.mu.Lock()
@@ -337,6 +359,15 @@ func (b *Brain) makeRoom(ctx context.Context) func() {
 	case "ollama":
 		body, _ := json.Marshal(map[string]any{"model": name, "keep_alive": 0})
 		if r, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(ollama, "/v1")+"/api/generate", bytes.NewReader(body)); err == nil {
+			if resp, err := b.http.Do(r); err == nil {
+				resp.Body.Close()
+			}
+		}
+	case "strata": // it loads the model again by itself with the next reply
+		c, cancel := context.WithTimeout(ctx, time.Minute)
+		defer cancel()
+		if r, err := http.NewRequestWithContext(c, http.MethodPost, strings.TrimSuffix(strata, "/v1")+"/unload?wait=50", strings.NewReader("{}")); err == nil {
+			r.Header.Set("Content-Type", "application/json")
 			if resp, err := b.http.Do(r); err == nil {
 				resp.Body.Close()
 			}

@@ -36,7 +36,7 @@ const defaultPort = 8799
 type Settings struct {
 	Key    string `json:"key"`
 	Port   int    `json:"port"`
-	Model  string `json:"model"` // "own:<file>", "ollama:<name>" or "lmstudio:<name>"
+	Model  string `json:"model"` // "own:<file>", "ollama:<name>", "lmstudio:<name>" or "strata:<name>"
 	Comfy  string `json:"comfy"` // where ComfyUI answers, when it isn't found by itself
 	Awake  bool   `json:"awake"`
 	Paired bool   `json:"paired"`
