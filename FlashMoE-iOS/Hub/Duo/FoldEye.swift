@@ -16,6 +16,9 @@ extension EnvironmentValues {
     /// Where the phone is folded now, in the window's coordinates. A view gets it in its own with
     /// `seesFold`, or in a GeometryReader with `sees`.
     @Entry var fold: Fold = .none
+    /// Where it would be folded, flat as well: a border between two things stands there once the
+    /// phone is open. None on a phone without a fold.
+    @Entry var crease: Fold = .none
     /// Where the pages stand across the window, while it's folded.
     @Entry var foldStage: CGRect? = nil
     /// How wide the list down the left is to end on the fold.
@@ -25,16 +28,19 @@ extension EnvironmentValues {
 // MARK: - the fold
 
 extension GeometryProxy {
-    /// Where the phone is folded now, in the window's coordinates.
-    fileprivate func foldInWindow(isMirrored: Bool) -> Fold {
+    /// Where the phone is folded now, and where it would be, in the window's coordinates.
+    fileprivate func foldInWindow(isMirrored: Bool) -> Creased {
 #if compiler(>=6.4) && canImport(SwiftUI, _version: 8.0.85)
-        // flat, the region is still there but not active. `.fixed`: where it is on the glass, like `.global`
-        if #available(iOS 27.1, *), let strip = reservedRegions(kind: .division, layoutDirectionBehavior: .fixed).first(where: { $0.isActive }) {
-            let at = frame(in: .global)
-            return Fold(strip.frame.offsetBy(dx: at.minX, dy: at.minY), isActive: true, isMirrored: isMirrored)
+        // flat, the region is only told when it's asked for. `.fixed`: where it is on the glass, like `.global`
+        if #available(iOS 27.1, *) {
+            let all = reservedRegions(kind: .division, options: .includeInactive, layoutDirectionBehavior: .fixed)
+            if let strip = all.first(where: { $0.isActive }) ?? all.first {
+                let at = frame(in: .global), here = strip.frame.offsetBy(dx: at.minX, dy: at.minY)
+                return Creased(fold: Fold(here, isActive: strip.isActive, isMirrored: isMirrored), crease: Fold(here, isActive: true, isMirrored: isMirrored))
+            }
         }
 #endif
-        return .none
+        return Creased()
     }
 
     /// The window's fold in this view's own coordinates, counted from its leading edge like a Layout's.
@@ -46,19 +52,25 @@ extension GeometryProxy {
     var room: CGRect { CGRect(origin: .zero, size: size) }
 }
 
+private struct Creased: Equatable, Sendable {
+    var fold = Fold.none
+    var crease = Fold.none
+}
+
 /// Reads the fold for everything inside, once for a window (Themed has it).
 struct KnowsFold: ViewModifier {
     @Environment(\.layoutDirection) private var direction
-    @State private var fold = Fold.none
+    @State private var at = Creased()
 
     func body(content: Content) -> some View {
         content
-            .environment(\.fold, fold)
+            .environment(\.fold, at.fold)
+            .environment(\.crease, at.crease)
             .background {
                 Color.clear
-                    .onGeometryChange(for: Fold.self) { [isMirrored = direction == .rightToLeft] g in
+                    .onGeometryChange(for: Creased.self) { [isMirrored = direction == .rightToLeft] g in
                         g.foldInWindow(isMirrored: isMirrored)
-                    } action: { fold = $0 }
+                    } action: { at = $0 }
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)

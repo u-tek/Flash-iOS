@@ -31,6 +31,19 @@ final class AskModel {
     var site: UUID?
     /// The file or recording that's open beside the page.
     var beside: AppPage?
+    /// What's asked on the side, beside the chat.
+    var aside: SideSpot?
+    /// What there is to choose from beside a chat, and whether the choice stands over it.
+    var goesWith: [BesideKind] = []
+    var hasTabs = false
+    /// The file that was open last, for the way back to it.
+    @ObservationIgnored var lastFile: AppPage?
+    /// It came up because the phone was opened, not because it was asked for: closed, the chat is alone again.
+    @ObservationIgnored var cameByOpening = false
+    /// What it was then, for the next time.
+    @ObservationIgnored var was: BesideKind?
+    /// A report in the chat, to share.
+    var report: String?
     /// The site what's typed is about, and the part of it that was tapped.
     var look: SiteLook?
     var column: CGFloat = 0
@@ -79,6 +92,9 @@ final class AskModel {
     /// goes up when a page fills the model in, so the box redraws with its closures
     private(set) var version = 0
     func configure(_ fill: (AskModel) -> Void) { fill(self); version += 1 }
+
+    /// Something is open beside the page that needs the room of the list down the left.
+    var isSplit: Bool { !sources.isEmpty || site != nil || beside != nil || aside != nil }
 
     var baseMode: AskMode { modes.first ?? .chat }
     var isEmpty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachments.isEmpty }

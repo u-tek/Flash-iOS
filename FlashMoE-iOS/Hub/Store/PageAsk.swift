@@ -82,7 +82,7 @@ extension AppRouter {
         guard room, let here = path.last, AppPage.hasRoomBeside(here) else { push(page); return }
         let ask = AskStage.shared.model(for: here)
         withAnimation(Theme.Motion.page) {
-            ask.site = nil; ask.stop = nil
+            ask.site = nil; ask.stop = nil; ask.aside = nil; ask.cameByOpening = false
             ask.beside = closes && ask.beside == page ? nil : page
         }
     }

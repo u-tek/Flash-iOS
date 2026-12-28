@@ -45,6 +45,17 @@ struct SideSpot: Identifiable, Equatable {
 
 struct SideSheet: View {
     let spot: SideSpot
+    var body: some View {
+        SideTalkView(spot: spot)
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+    }
+}
+
+struct SideTalkView: View {
+    let spot: SideSpot
+    /// It stands beside the chat, which has the reply: only what was asked, about any of its replies.
+    var isBeside = false
     @Environment(ConversationStore.self) private var store
     @Environment(AppRouter.self) private var router
     @Environment(\.dismiss) private var dismiss
@@ -55,6 +66,8 @@ struct SideSheet: View {
     @FocusState private var typing: Bool
 
     private var chat: Conversation? { store.conversation(spot.chat) }
+    /// The replies something was asked about.
+    private var spots: [UUID] { isBeside ? (chat?.messages.map(\.id) ?? []).filter { !notes.notes($0).isEmpty } : [spot.message] }
     private var reply: Message? { chat?.messages.first { $0.id == spot.message } }
     /// The reply without its marks, as it can be marked: code and tables stay as they are.
     private var plain: String {
@@ -79,8 +92,8 @@ struct SideSheet: View {
         ScrollViewReader { reader in
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Space.xl) {
-                    MarkableText(text: plain, marked: $words)
-                    ForEach(notes.notes(spot.message)) { n in note(n) }
+                    if !isBeside { MarkableText(text: plain, marked: $words) }
+                    ForEach(spots, id: \.self) { m in ForEach(notes.notes(m)) { n in note(n, m) } }
                     if let asked, !asked.isDone || asked.error != nil { running(asked) }
                     Color.clear.frame(height: 1).id("end")
                 }
@@ -89,21 +102,19 @@ struct SideSheet: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: asked?.text) { withAnimation(Theme.Motion.quick) { reader.scrollTo("end", anchor: .bottom) } }
-            .onAppear { if !notes.notes(spot.message).isEmpty { reader.scrollTo("end", anchor: .bottom) } }
+            .onAppear { if !spots.isEmpty, isBeside || !notes.notes(spot.message).isEmpty { reader.scrollTo("end", anchor: .bottom) } }
         }
         .safeAreaInset(edge: .bottom) { box }
-        .background(Theme.Palette.background)
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .background { if !isBeside { Theme.Palette.background.ignoresSafeArea() } }
         .onAppear { if UIDemo.scene == "side" { words = UIDemo.sideWords } }
-        .onDisappear { asked?.stop() }
+        .onDisappear { if !isBeside { asked?.stop() } }   // beside the chat it's kept when it's done
     }
 
     // MARK: what was asked
 
-    private func note(_ n: SideNote) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Space.s) {
-            Hairline().padding(.bottom, Theme.Space.s)
+    private func note(_ n: SideNote, _ message: UUID) -> some View {
+        VStack(alignment: .leading, spacing: isBeside ? Theme.Space.l : Theme.Space.s) {
+            line
             head(n.question, n.words)
             Text(InlineMarkdown.attributed(n.answer)).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text)
                 .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
@@ -111,14 +122,14 @@ struct SideSheet: View {
         .contentShape(Rectangle())
         .contextMenu {
             Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = n.answer }
-            Button("Make it a chat", systemImage: "bubble.left.and.text.bubble.right") { makeChat(from: n) }
-            Button("Delete", systemImage: "trash", role: .destructive) { withAnimation(Theme.Motion.quick) { notes.remove(n.id, from: spot.message) } }
+            Button("Make it a chat", systemImage: "bubble.left.and.text.bubble.right") { makeChat(from: n, message) }
+            Button("Delete", systemImage: "trash", role: .destructive) { withAnimation(Theme.Motion.quick) { notes.remove(n.id, from: message) } }
         }
     }
 
     private func running(_ a: PageAsk) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Space.s) {
-            Hairline().padding(.bottom, Theme.Space.s)
+        VStack(alignment: .leading, spacing: isBeside ? Theme.Space.l : Theme.Space.s) {
+            line
             head(a.question, "")
             if let e = a.error { TroubleLine(text: e, trouble: nil, fix: nil) }
             else if a.text.isEmpty { ProgressRow(text: "Thinking") }
@@ -126,11 +137,15 @@ struct SideSheet: View {
         }
     }
 
+    @ViewBuilder private var line: some View { if !isBeside { Hairline().padding(.bottom, Theme.Space.s) } }
+
     private func head(_ q: String, _ words: String) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+        VStack(alignment: isBeside ? .trailing : .leading, spacing: Theme.Space.xxs) {
             if !words.isEmpty { Text("“\(words)”").font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary).lineLimit(2) }
-            Text(q).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text)
+            if isBeside { Text(q).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text).userBubble().padding(.leading, 40) }
+            else { Text(q).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text) }
         }
+        .frame(maxWidth: isBeside ? .infinity : nil, alignment: isBeside ? .trailing : .leading)
     }
 
     // MARK: asking
@@ -142,7 +157,7 @@ struct SideSheet: View {
                 Text("“\(words)”").font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary).lineLimit(1)
                     .padding(.horizontal, Theme.Space.l).transition(.opacity)
             }
-            if text.isEmpty, !busy {
+            if text.isEmpty, !busy, !isBeside {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: Theme.Space.s) {
                         ForEach(SideTalk.questions(marked: !words.isEmpty), id: \.self) { q in Button(q) { ask(q) }.buttonStyle(PillButtonStyle()) }
@@ -185,13 +200,13 @@ struct SideSheet: View {
     }
 
     /// The chat up to the reply, with this question and its answer after it.
-    private func makeChat(from n: SideNote) {
-        guard let chat, let at = chat.messages.firstIndex(where: { $0.id == spot.message }), let id = store.branch(chat.id, at: at) else { return }
+    private func makeChat(from n: SideNote, _ message: UUID) {
+        guard let chat, let at = chat.messages.firstIndex(where: { $0.id == message }), let id = store.branch(chat.id, at: at) else { return }
         store.update(id) { c in
             c.title = TitleMaker.plainTitle(n.question)
             c.messages += [.user(n.words.isEmpty ? n.question : "“\(n.words)”\n\n\(n.question)"), Message(role: .assistant, parts: [.text(n.answer)], modelLabel: n.model)]
         }
-        dismiss()
+        if !isBeside { dismiss() }
         router.pending = .chat(id)
     }
 }
