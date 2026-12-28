@@ -106,6 +106,12 @@ enum MemoryRoom {
         return max(0, limit - (UserDefaults.standard.bool(forKey: moreKey) ? ram * 0.66 : usual))
     }
 
+    /// With the switch on, what a GGUF may take: 7.1 GB of 11.3. Its file doesn't count towards
+    /// the app's limit (a 3.6 GB one added 4 MB), so the phone's own memory is what ends it.
+    static var inPlace: UInt64? {
+        canGrow && UserDefaults.standard.bool(forKey: moreKey) ? UInt64(ram * 0.63) : nil
+    }
+
     /// Weights, the chat and what the engine takes on top.
     static func needs(_ m: LocalModel, context: Int) -> Double? {
         var s = m.plainSpec

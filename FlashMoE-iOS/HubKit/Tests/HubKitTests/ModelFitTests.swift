@@ -176,6 +176,25 @@ final class ModelFitTests: XCTestCase {
         XCTAssertEqual(ModelFit.estimate(ModelSpec(runtime: .gguf, totalParams: 30e9, weightBytes: 7_960_000_000), on: duo).verdict, .tooBig)
     }
 
+    /// A GGUF is read in place: with room for that, mixtures of experts over the app's limit fit.
+    func testReadInPlace() {
+        let ram = 11_570.0 * 1_048_576
+        let six = DeviceSpec(name: "duo", ramBytes: UInt64(ram), appMemoryLimitBytes: 6_442_450_944, bandwidthGBps: 96, freeDiskBytes: 100 << 30)
+        var more = six
+        more.appMemoryLimitBytes = UInt64(ram * 0.66); more.inPlaceLimitBytes = UInt64(ram * 0.63)
+        let mini = ModelSpec(runtime: .gguf, totalParams: 15e9, activeParams: 2.5e9, weightBytes: 6_850_000_000,
+                             attention: AttentionLayout(fullLayers: 28, kvHeads: 2, headDim: 128))
+        XCTAssertEqual(ModelFit.estimate(mini, on: six).verdict, .tooBig)
+        XCTAssertEqual(ModelFit.estimate(mini, on: more).verdict, .tight)
+        XCTAssertEqual(ContextWindow.options(mini, longest: 131_072, on: more).map(\.tokens), [4096, 8192])
+        XCTAssertEqual(ContextWindow.automatic(mini, longest: 131_072, on: more), 4096)
+        // MLX copies its weights into the app's own memory
+        var copied = mini; copied.runtime = .mlx
+        XCTAssertEqual(ModelFit.estimate(copied, on: more).verdict, .tooBig)
+        var bigger = mini; bigger.weightBytes = 7_673_194_848
+        XCTAssertEqual(ModelFit.estimate(bigger, on: more).verdict, .tooBig)
+    }
+
     /// Hybrid linear-attention models (Qwen3.5) keep KV only in their full layers.
     func testHybridLinearLayout() throws {
         let types = (0..<40).map { $0 % 4 == 3 ? "\"full_attention\"" : "\"linear_attention\"" }.joined(separator: ",")

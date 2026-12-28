@@ -114,7 +114,8 @@ enum DeviceProfile {
         return DeviceSpec(name: chip?.device ?? id, chip: chip?.chip, ramBytes: ram,
                           appMemoryLimitBytes: limit > 0 ? limit : ram / 2,
                           bandwidthGBps: bandwidth,
-                          freeDiskBytes: UInt64(max(0, DiagnosticsCenter.diskFree().important)))
+                          freeDiskBytes: UInt64(max(0, DiagnosticsCenter.diskFree().important)),
+                          inPlaceLimitBytes: MemoryRoom.inPlace)
     }
 
     /// One line for the diagnostics report and the model browser.

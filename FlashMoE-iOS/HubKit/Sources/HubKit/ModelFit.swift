@@ -34,6 +34,9 @@ public struct DeviceSpec: Codable, Sendable, Equatable {
     public var ramBytes: UInt64
     /// What this app may use before iOS stops it (the memory limit with the app's entitlements).
     public var appMemoryLimitBytes: UInt64
+    /// What a GGUF may take with its chat, when that's more: its file is read in place, which
+    /// takes the phone's memory and hardly any of the app's.
+    public var inPlaceLimitBytes: UInt64?
     /// Memory bandwidth used for the speed estimate, GB/s.
     public var bandwidthGBps: Double
     public var freeDiskBytes: UInt64
@@ -41,10 +44,15 @@ public struct DeviceSpec: Codable, Sendable, Equatable {
     public var ssdGBps: Double
 
     public init(name: String, chip: String? = nil, ramBytes: UInt64, appMemoryLimitBytes: UInt64,
-                bandwidthGBps: Double, freeDiskBytes: UInt64, ssdGBps: Double = 2.0) {
+                bandwidthGBps: Double, freeDiskBytes: UInt64, ssdGBps: Double = 2.0, inPlaceLimitBytes: UInt64? = nil) {
         self.name = name; self.chip = chip; self.ramBytes = ramBytes
         self.appMemoryLimitBytes = appMemoryLimitBytes; self.bandwidthGBps = bandwidthGBps
-        self.freeDiskBytes = freeDiskBytes; self.ssdGBps = ssdGBps
+        self.freeDiskBytes = freeDiskBytes; self.ssdGBps = ssdGBps; self.inPlaceLimitBytes = inPlaceLimitBytes
+    }
+
+    /// The most a model may need: this share of the app's limit, or what a GGUF may take.
+    func most(_ runtime: ModelRuntime, share: Double) -> Double {
+        max(Double(appMemoryLimitBytes) * share, runtime == .gguf ? Double(inPlaceLimitBytes ?? 0) : 0)
     }
 }
 
@@ -197,7 +205,7 @@ public enum ModelFit {
             return FitEstimate(verdict: .noDisk, ramBytes: ram, tokensPerSecond: nil, measured: false)
         }
         let limit = Double(d.appMemoryLimitBytes)
-        if need > limit * 0.92 {
+        if need > d.most(m.runtime, share: 0.92) {
             return FitEstimate(verdict: .tooBig, ramBytes: ram, tokensPerSecond: nil, measured: false)
         }
         let speed = measuredTPS ?? tokensPerSecond(m, on: d).map { $0 * min(3, max(0.3, calibration)) }

@@ -1,16 +1,8 @@
-Qwen4 35B Fast
-• A second way to run Qwen4 35B, built on Anemll's open engine. The graphics chip and the Neural Engine share the work, most of the model stays in memory, and a small helper guesses the next words.
-• Its makers measured 29 to 46 tokens a second on an iPhone Duo. It can also read photos.
-• Get it under Models. It's a 28.8 GB download. The first start prepares it for your phone and takes a few minutes.
-• The model is packed smaller than the one you have (2.75 bits instead of 4), so its answers can be a little weaker. Both can stay on the phone.
+More from "Let models use more than 6 GB"
+• With the switch on (under Models), MiniCPM5 15B and Mellum 2.1 12B are now offered. Both are about 7 GB and quick for their size: only a small part of the model works on each word.
+• They fill most of the phone's memory, so other apps will close sooner. If the app closes while one loads, turn the switch off again.
 
-A thermometer on the Duo
-• On the right edge, folded and unfolded: Cool, Warm, Hot, Too hot. iPhones don't tell apps the degrees.
+Logs
+• Fewer repeated memory lines, so a copied log covers more.
 
-Game Mode
-• iOS now treats the app as a game, which raises its memory limit from 6 to 8 GB. iOS turns Game Mode on by itself. To turn it off, open Control Center while the app is open.
-• New switch under Models: "Let models use more than 6 GB". It's off to start with. Bigger models and longer chats then fit.
-• The line under it shows whether Game Mode is on and the limit you have now.
-• The phone may get hotter and slow down sooner in Game Mode, and iPhone Mirroring may not work.
-
-Not tried on a phone yet: all three.
+Not tried on a phone yet: both models with the switch on.

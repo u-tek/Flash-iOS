@@ -26,7 +26,7 @@ public enum ContextWindow {
         let top = max(1024, longest ?? 32_768)   // nothing says how far it goes: stay modest
         var out = sizes.filter { $0 <= top && (model.runtime != .forge || $0 >= 8192) }
         if out.isEmpty { out = [top] }
-        let limit = Double(device.appMemoryLimitBytes) * 0.9
+        let limit = device.most(model.runtime, share: 0.9)
         return out.enumerated().filter { $0.offset == 0 || need(model, $0.element) <= limit }.map { cost(model, $0.element) }
     }
 

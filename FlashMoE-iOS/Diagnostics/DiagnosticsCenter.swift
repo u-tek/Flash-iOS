@@ -476,7 +476,10 @@ final class DiagnosticsCenter: @unchecked Sendable {
             // a picture's memory goes up and down all the time: only new heights right away
             if !busy { high = 0 }
             let higher = moved >= (busy ? 100 : 200) && m.footprintMB >= high + 100
-            if higher || (m.availableMB < 1200 && moved >= 50) || (moved >= 200 && since >= 5) || (busy && since >= 10) {
+            // the same figures again say nothing: while busy, a line when they move, else one a minute
+            let phone = abs(m.phoneFreeMB + m.phoneReclaimableMB - last.phoneFreeMB - last.phoneReclaimableMB)
+            let news = busy && since >= 10 && (moved >= 50 || phone >= 300 || since >= 60)
+            if higher || (m.availableMB < 1200 && moved >= 50) || (moved >= 200 && since >= 5) || news {
                 last = m
                 high = max(high, m.footprintMB)
                 self.trace("memory")
