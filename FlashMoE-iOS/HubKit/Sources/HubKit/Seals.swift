@@ -9,7 +9,7 @@
 
 import Foundation
 
-/// A running sum over what a request says, in the order it's said (FNV-1a; about a billionth of a second a byte).
+/// A running sum over what a request says, in the order it's said (FNV-1a).
 struct Sum: Equatable {
     private var h: UInt64 = 0xcbf2_9ce4_8422_2325
     /// Who spoke last: two messages of the same side in a row are one to the service.
