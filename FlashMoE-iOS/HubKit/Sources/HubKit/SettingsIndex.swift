@@ -242,6 +242,8 @@ public enum SettingsIndex {
         // About you
         s("memory", "Memory", .you, .saved("hub.memoryEnabled", true),
           "remember remembers forget facts about me knows learned"),
+        s("skills", "Skills", .you, .page,
+          "teach taught learn how to do steps instructions procedure"),
         s("photos.search", "Photo search", .you, .page,
           "read my photos screenshots index words in pictures ocr find"),
         s("photos.screens", "Screenshots only", .you, .saved("hub.photos.screenshotsOnly", false),
