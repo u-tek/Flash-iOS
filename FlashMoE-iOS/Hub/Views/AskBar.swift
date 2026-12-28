@@ -58,7 +58,8 @@ struct AskBar: View {
         let writes = page?.writes
         let chips = shown && asking == nil && !stage.menuOpen && !dictation.isOn(ask) ? ask.chips(typing) : []
         let over = shown && !stage.menuOpen ? ask.over() : nil
-        ZStack(alignment: .bottom) {
+        // in pieces: as one expression it's more than the compiler can take
+        let layers = ZStack(alignment: .bottom) {
             CameraCover(ask: ask)
             backdrop
                 .ignoresSafeArea(.container, edges: [.horizontal, .bottom])
@@ -124,20 +125,15 @@ struct AskBar: View {
         }
         .allowsHitTesting(shown || writes != nil || stage.toast != nil)
         .accessibilityHidden(!shown && writes == nil && stage.toast == nil)
-        .animation(Theme.Motion.page, value: shown)
+
+        let taken = boxHeight + gap + (chips.isEmpty ? 0 : Theme.Size.iconButton + Theme.Space.m)
+        let moving = moves(layers, over: chips.map(\.id) + (over == nil ? [] : ["answer"]))
         .onChange(of: typing) { _, on in
             stage.isTyping = on
             if on, ask.text.isEmpty { ask.onCursor() }
             if !on, ask.isEmpty, !stage.menuOpen, !dictation.isOn(ask) { ask.onCursorOut() }
         }
-        .animation(Theme.Motion.page, value: ask.column)
-        .animation(Theme.Motion.pane, value: stage.menuOpen)
-        .animation(Theme.Motion.pane, value: stage.toast)
-        .animation(Theme.Motion.pop, value: asking?.id)
-        .animation(Theme.Motion.pop, value: chips.map(\.id) + (over == nil ? [] : ["answer"]))
-        .animation(Theme.Motion.quick, value: ask.attachments.count)
-        .animation(Theme.Motion.quick, value: ask.waiting().map(\.id))
-        .onChange(of: boxHeight + gap + (chips.isEmpty ? 0 : Theme.Size.iconButton + Theme.Space.m), initial: true) { _, h in stage.height = h + Theme.Space.m }
+        .onChange(of: taken, initial: true) { _, h in stage.height = h + Theme.Space.m }
         .onChange(of: scenePhase) { _, p in if p == .background { Task { await dictation.finish() } } }
         .onChange(of: router.path) { _, path in
             Task { await dictation.finish() }   // it stays in the box it was said into
@@ -145,6 +141,8 @@ struct AskBar: View {
             stage.menuOpen = false
             stage.keep(path)
         }
+
+        moving
         .onChange(of: stage.focusTick) { typing = true }
         .onChange(of: stage.blurTick) { typing = false }
         .onChange(of: ask.light()) { old, new in
@@ -157,6 +155,18 @@ struct AskBar: View {
         }
         .onChange(of: ask.mode) { if page == lastPage { pours += 1 } }
         .onChange(of: page, initial: true) { _, p in lastPage = p }   // last: the ones above compare with the page before
+    }
+
+    private func moves(_ layers: some View, over ids: [String]) -> some View {
+        layers
+            .animation(Theme.Motion.page, value: shown)
+            .animation(Theme.Motion.page, value: ask.column)
+            .animation(Theme.Motion.pane, value: stage.menuOpen)
+            .animation(Theme.Motion.pane, value: stage.toast)
+            .animation(Theme.Motion.pop, value: asking?.id)
+            .animation(Theme.Motion.pop, value: ids)
+            .animation(Theme.Motion.quick, value: ask.attachments.count)
+            .animation(Theme.Motion.quick, value: ask.waiting().map(\.id))
     }
 
     /// Between Home and the chats, with nothing in the box that would be left behind.
