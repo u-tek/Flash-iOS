@@ -47,6 +47,8 @@ public enum PCMail {
         public var job: String
         public var text: String?
         public var picture: Data?
+        /// What Claude Code wants from this phone, for "ask".
+        public var ask: PCAsk?
     }
     public struct Delivery: Codable, Sendable { public var items: [Item] }
 
