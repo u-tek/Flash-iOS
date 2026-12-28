@@ -86,7 +86,10 @@ final class AppDesk {
             case .voice(let on): if on == spoken { return nil }
             case .chat: if chat == nil { return nil }
             case .find(let words): if find(words) == nil { return nil }
-            case .watch(let on): if on == isWatching { return nil }
+            case .watch(let on):
+                if on == isWatching { return nil }
+                // "learn this" in a chat is about what was done there (SkillStore)
+                if on, Teaching(text) != nil, conv?.messages.contains(where: { $0.role == .assistant }) == true { return nil }
             default: break
             }
         }

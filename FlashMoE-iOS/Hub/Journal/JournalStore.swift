@@ -43,6 +43,9 @@ final class JournalStore {
         /// The question a model wrote for one day.
         var question: String?
         var asked: Date?
+        /// What a model on this phone said about a month ("2026-12"), and what was written when it did.
+        var months: [String: Told] = [:]
+        struct Told: Codable { var stamp: String, text: String }
 
         init() {}
         init(from d: Decoder) throws {
@@ -52,6 +55,7 @@ final class JournalStore {
             unread = (try? c.decodeIfPresent([UUID].self, forKey: .unread)) ?? []
             question = try? c.decodeIfPresent(String.self, forKey: .question)
             asked = try? c.decodeIfPresent(Date.self, forKey: .asked)
+            months = (try? c.decodeIfPresent([String: Told].self, forKey: .months)) ?? [:]
         }
     }
 
@@ -186,6 +190,7 @@ final class JournalStore {
         for i in about.known.indices where !about.known[i].isYearly && (-1...0).contains(Remembering.days(until: about.known[i], from: Date()) ?? 99) {
             about.known[i].followedUp = true
         }
+        about.months[JournalMonth.key(of: e.at)] = nil
         saveAbout()
         count()
         schedule()
@@ -233,6 +238,8 @@ final class JournalStore {
             draft = nil
             try? FileManager.default.removeItem(at: Self.draftFile)
         } else {
+            // the words about its month may be about it
+            if let e = entry(id) { about.months[JournalMonth.key(of: e.at)] = nil }
             entries.removeAll { $0.id == id }
             try? FileManager.default.removeItem(at: Self.file(id))
         }
@@ -274,6 +281,18 @@ final class JournalStore {
     }
 
     func skip(_ id: UUID) { about.unread.removeAll { $0 == id }; saveAbout() }
+
+    // MARK: what was said about a month
+
+    /// Only while the month says what it said then.
+    func words(about m: JournalMonth) -> String? { about.months[m.key].flatMap { $0.stamp == m.stamp ? $0.text : nil } }
+
+    func keep(_ words: String, about m: JournalMonth) {
+        // an entry was changed or deleted in the meantime
+        guard JournalMonth(m.first, of: entries).stamp == m.stamp else { return }
+        about.months[m.key] = About.Told(stamp: m.stamp, text: words)
+        saveAbout()
+    }
 
     private func saveAbout() { write(about, to: Self.aboutFile) }
 

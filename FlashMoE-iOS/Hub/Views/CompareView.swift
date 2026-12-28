@@ -176,6 +176,7 @@ final class CompareSession {
     private func start(_ i: Int) {
         guard let q = question, var plain = hub.store.conversation(chat) else { return }
         plain.toolsEnabled = false
+        plain.messages = q.messages   // what's remembered and taught is picked by what's asked
         let id = columns[i].id, ref = columns[i].ref
         let resolved: ProviderFactory.Resolved
         do { resolved = try ProviderFactory.make(ref, providers: hub.providers, engine: hub.engine) }
@@ -215,6 +216,9 @@ final class CompareSession {
             Feel.done()
             self.go()
             self.compareAnswers()
+            guard let r = self.columns.first(where: { $0.id == id })?.reply else { return }
+            let leans = await MemoryStore.shared.leans(q.messages + [r], on: request)
+            self.update(id) { $0.reply?.memories = leans }
         }
     }
 

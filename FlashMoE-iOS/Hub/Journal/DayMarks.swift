@@ -24,6 +24,8 @@ struct DayMarks: View {
 
     let show: Show
     var days = 30
+    /// The first of them. Nil: the last one is today.
+    var from: Date? = nil
     @State private var at: Date?
     @State private var width: CGFloat = 330
     /// They rise once they're on the screen.
@@ -52,13 +54,12 @@ struct DayMarks: View {
     }
 
     var body: some View {
-        let c = Calendar.current, today = JournalCounts.day(Date())
-        let first = c.date(byAdding: .day, value: 1 - days, to: today) ?? today
+        let c = Calendar.current, (first, last) = span
         let shown = isUp ? show : .rest, all = marks(shown, first, c), pick = all.first { $0.day == at }
         VStack(alignment: .leading, spacing: Theme.Space.s) {
             head(pick)
             plot(shown, all, pick)
-            foot(shown, first, today)
+            foot(shown, first, last)
         }
         .animation(Theme.Motion.page, value: shown)
         .onAppear { isUp = true }
@@ -71,6 +72,12 @@ struct DayMarks: View {
             let n = i + (d == .increment ? 1 : -1)
             at = has.indices.contains(n) ? has[n] : nil
         }
+    }
+
+    private var span: (first: Date, last: Date) {
+        let c = Calendar.current, today = JournalCounts.day(Date())
+        if let from { return (from, c.date(byAdding: .day, value: days - 1, to: from) ?? from) }
+        return (c.date(byAdding: .day, value: 1 - days, to: today) ?? today, today)
     }
 
     private func plot(_ shown: Show, _ all: [Mark], _ pick: Mark?) -> some View {
@@ -109,7 +116,7 @@ struct DayMarks: View {
             if let s = show.series {
                 if let p = pick, let v = p.value {
                     Text(value(v, s)).font(Theme.Typography.statement(28)).contentTransition(.numericText(value: v))
-                    Text(p.day.journalDay).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
+                    Text(p.day.journalDayName).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
                 } else if case .over = show {
                     let w = whole(s)
                     Text(w.0).font(Theme.Typography.statement(28)).contentTransition(.numericText())
@@ -134,19 +141,19 @@ struct DayMarks: View {
         guard !v.isEmpty else { return ("Nothing yet", "") }
         if s.chart == .dots {
             let n = v.filter { $0 > 0 }.count
-            return (n == 1 ? "1 day" : "\(n) days", "of the last \(days)")
+            return (n == 1 ? "1 day" : "\(n) days", from == nil ? "of the last \(days)" : "of \(days)")
         }
-        return (s.shown(v.reduce(0, +) / Double(v.count)), "average, \(days) days")
+        return (s.shown(v.reduce(0, +) / Double(v.count)), from == nil ? "average, \(days) days" : "average")
     }
 
     private func values(_ s: JournalSeries) -> [Double] {
-        let c = Calendar.current, today = JournalCounts.day(Date()), first = c.date(byAdding: .day, value: 1 - days, to: today) ?? today
-        return s.days.filter { $0.day >= first && $0.day <= today }.map(\.value)
+        let (first, last) = span
+        return s.days.filter { $0.day >= first && $0.day <= last }.map(\.value)
     }
 
     private func spoken(_ pick: Mark?) -> String {
         guard let s = show.series else { return "" }
-        if let p = pick, let v = p.value { return "\(p.day.journalDay): \(value(v, s))" }
+        if let p = pick, let v = p.value { return "\(p.day.journalDayName): \(value(v, s))" }
         if case .apart(_, let g) = show { return g.map { "\($0.label): \(mean($0.average, s)), \($0.days) days" }.joined(separator: ". ") }
         let w = whole(s)
         return "\(w.0) \(w.1)"
@@ -157,7 +164,7 @@ struct DayMarks: View {
         JournalAsk.short((v * 10).rounded() / 10) + (s.name == JournalSeries.mood ? " of 5" : s.unit.isEmpty ? "" : " \(s.unit)")
     }
 
-    @ViewBuilder private func foot(_ shown: Show, _ first: Date, _ today: Date) -> some View {
+    @ViewBuilder private func foot(_ shown: Show, _ first: Date, _ last: Date) -> some View {
         if case .apart(let s, let g) = shown {
             HStack(alignment: .top, spacing: Theme.Space.m) {
                 ForEach(g.indices, id: \.self) { i in
@@ -173,9 +180,9 @@ struct DayMarks: View {
             .transition(.opacity.combined(with: .offset(y: Theme.Space.m)))
         } else {
             HStack {
-                Text(first.journalDay)
+                Text(first.journalDayName)
                 Spacer()
-                Text("Today")
+                Text(last.journalDayName)
             }
             .font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary)
             .padding(.trailing, words + 6)

@@ -73,6 +73,8 @@ struct PageView: View {
         case .journalCare: JournalCareView()
         case .journalEntry(let id): JournalEntryView(id: id).id(id).modifier(JournalDoor())
         case .journalAsk: JournalAskView().modifier(JournalDoor())
+        case .journalMonth: JournalMonthView().modifier(JournalDoor())
+        case .journalEarlier: JournalEarlierView().modifier(JournalDoor())
         case .profiles: ProfilesView()
         case .profile(let id): ProfilePage(id: id).id(id)
         case .made(let id): MadePage(id: id).id(id)
