@@ -279,6 +279,13 @@ final class OtherWordsTests: XCTestCase {
         XCTAssertEqual(c.versions, [id, second, c.version])
         XCTAssertEqual(m.versions, [id])
         XCTAssertNil(c.version(from: "It went"))
+        // "be…" may become "began"; the word "be" is another one
+        XCTAssertEqual(c.version(from: "It be"), second)
+        XCTAssertNil(c.version(from: "It be", isWhole: true))
+        XCTAssertEqual(c.version(from: "It began", isWhole: true), second)
+        XCTAssertNil(c.version(from: "It began in 19", isWhole: true))
+        XCTAssertEqual(c.version(from: "It began in 1948", isWhole: true), second)
+        XCTAssertEqual(c.version(from: "It began in 1948.", isWhole: true), second)
         c.turn(to: id)
         XCTAssertEqual(c.text, "It opened in 1956.")
         XCTAssertEqual(c.ways?.place, 1)

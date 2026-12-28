@@ -52,10 +52,16 @@ public extension Message {
         while let at = ways?.place, at != n + 1 { turn(back: at > n + 1) }
     }
 
-    /// The version that begins with these words already, if there's another one.
-    func version(from start: String) -> UUID? {
+    /// The version that begins with these words already, if there's another one. `isWhole`: the
+    /// last word is over there, "a" isn't the start of "about".
+    func version(from start: String, isWhole: Bool = false) -> UUID? {
         guard let w = ways else { return nil }
-        return (w.earlier + w.later).last { $0.text.hasPrefix(start) }?.id
+        let n = start.count
+        return (w.earlier + w.later).last { m in
+            guard m.text.hasPrefix(start) else { return false }
+            guard isWhole, let end = start.last, ReplyWords.isLetter(end), !ReplyWords.isUnspaced(end) else { return true }
+            return WordEnd.end(of: Array(m.text)[(n - 1)...]) == n
+        }?.id
     }
 
     /// A new version after all the others, with only the beginning of this one.

@@ -132,7 +132,7 @@ final class WordDesk {
               conv.messages[i].version == open.version else { return }
         close()
         let start = open.other.before + o.piece
-        if let there = conv.messages[i].version(from: start) {   // it went that way before
+        if let there = conv.messages[i].version(from: start, isWhole: o.isWhole) {   // it went that way before
             store.update(open.chat, touch: false) { $0.messages[i].turn(to: there) }
             return
         }
