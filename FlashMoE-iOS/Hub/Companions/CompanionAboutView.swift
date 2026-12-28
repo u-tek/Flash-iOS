@@ -68,6 +68,7 @@ struct CompanionAboutView: View {
             ZStack { if let g = gone { Toast(word: "Forgotten") { undo(g) }.id(g.memory.id) } }
                 .padding(.bottom, stage.height + Theme.Space.m)
                 .animation(Theme.Motion.pop, value: gone)
+                .clearOfFold()
         }
         .task(id: gone) {
             guard gone != nil else { return }

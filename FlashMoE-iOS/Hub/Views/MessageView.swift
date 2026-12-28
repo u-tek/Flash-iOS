@@ -112,6 +112,7 @@ struct MessageView: View {
                     TroubleLine(text: what, trouble: message.trouble, fix: fix).padding(.vertical, Theme.Space.s).transition(TroubleLine.comes)
                 }
             }
+            if message.ways != nil, !isStreaming { WaysLine(message: message) }
             if !isStreaming, report != nil || !ReplyText.isCut(message.text, asked: lead, brief: brief) {
                 if !sources.isEmpty, !room, report == nil { SourcesSection(sources: sources, of: message.id, space: space) { openURL = $0 } }
                 if isLatest, !widgetChat {
@@ -205,7 +206,8 @@ struct MessageView: View {
             ReplyText(id: message.id, text: t, asked: lead, sources: sources,
                       doubts: t == message.text ? message.doubts ?? [] : [],   // they're counted over the whole text
                       streaming: isStreaming && isLast, openStop: openStop, onPreview: onPreview,
-                      onCite: { s in if let onCite { onCite(s) } else { openURL = s.link } }, onSettled: onSettled)
+                      onCite: { s in if let onCite { onCite(s) } else { openURL = s.link } }, onSettled: onSettled,
+                      version: t == message.text && message.toolCalls.isEmpty ? message.version : nil)
         case .reasoning(let r):
             ReasoningView(id: message.id, text: r, isStreaming: isStreaming && isLast)
         case .tool(let call):

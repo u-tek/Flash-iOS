@@ -17,7 +17,7 @@ struct LeadText: View {
 
     var body: some View {
         let size = AnswerShape.plain(source).count > 64 ? long : large
-        InlineText(source: source.replacingOccurrences(of: "**", with: ""), fading: fading, part: part)
+        InlineText(source: Self.words(source), fading: fading, part: part)
             .font(.system(size: size, weight: .semibold))
             .tracking(-size * 0.025)
             .foregroundStyle(Theme.Palette.text)
@@ -25,6 +25,9 @@ struct LeadText: View {
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityAddTraits(.isHeader)
     }
+
+    /// It's in bold as it is.
+    nonisolated static func words(_ source: String) -> String { source.replacingOccurrences(of: "**", with: "") }
 }
 
 // MARK: - Tables and bars
@@ -54,6 +57,7 @@ struct FactTable: View {
                         cell(header.indices.contains(i) ? header[i] : "", amount: amounts[i], at: i, fill: fill)
                             .font(Theme.Typography.line)
                             .foregroundStyle(Theme.Palette.textSecondary)
+                            .tapWords(ink: Theme.Palette.textSecondary)
                     }
                 }
                 .padding(.bottom, Theme.Space.m)
@@ -93,7 +97,7 @@ struct BarChart: View {
                     HStack(alignment: .firstTextBaseline, spacing: Theme.Space.m) {
                         InlineText(source: b.name)
                         Spacer(minLength: 0)
-                        InlineText(source: b.label).foregroundStyle(Theme.Palette.textSecondary).monospacedDigit()
+                        InlineText(source: b.label).foregroundStyle(Theme.Palette.textSecondary).monospacedDigit().tapWords(ink: Theme.Palette.textSecondary)
                     }
                     .font(Theme.Typography.aside)
                     GeometryReader { g in
@@ -193,6 +197,7 @@ struct DoubtSlot: View {
                     .buttonStyle(.press)
                     .padding(.bottom, -Theme.Space.s)
                 }
+                if desk.doubts.indices.contains(k) { OtherWordsButton(doubt: desk.doubts[k]) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, Theme.Space.xl).padding(.vertical, Theme.Space.l)

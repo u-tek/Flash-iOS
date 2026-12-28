@@ -1,9 +1,9 @@
 /*
  * CodeTools.swift — run_javascript and run_python.
  *
- * Both run inside WebKit's sandboxed web process. Python is Pyodide (CPython
- * compiled to WebAssembly) with numpy, pandas, matplotlib etc. loaded on demand
- * from the jsDelivr CDN; its state persists between calls like a notebook.
+ * Both run inside WebKit's sandboxed web process. Python is Pyodide (CPython compiled to
+ * WebAssembly). It and its packages are kept on the phone (PythonShelf), and its state persists
+ * between calls like a notebook. A package it doesn't have is installed once the user says yes.
  */
 
 import Foundation
@@ -13,25 +13,37 @@ import HubKit
 @MainActor
 final class PythonRuntime: NSObject, WKNavigationDelegate {
     static let shared = PythonRuntime()
-    static let pyodideVersion = "v0.27.7"
     private var webView: WKWebView?
-
-    private var indexURL: String { "https://cdn.jsdelivr.net/pyodide/\(Self.pyodideVersion)/full/" }
+    /// Packages came or went: the next run starts Python again.
+    var isStale = false
+    private var running = 0
+    /// Handing Python over from the phone didn't work: straight from the web, without packages
+    /// from PyPI, until the app is started again.
+    private var fromWeb = false
 
     private func ensureWebView() -> WKWebView {
         if let v = webView { return v }
-        let v = HeadlessWeb.makeWebView()
-        let html = """
-        <!doctype html><html><head><meta charset="utf-8"><script src="\(indexURL)pyodide.js"></script></head><body><script>
-        window.pyReady = (async () => {
-          const py = await loadPyodide({ indexURL: "\(indexURL)" });
-          py.runPython("import os; os.environ['MPLBACKEND'] = 'AGG'; os.makedirs('/workspace', exist_ok=True); os.chdir('/workspace')");
-          window.pyodide = py;
-          return true;
-        })();
-        </script></body></html>
-        """
-        v.loadHTMLString(html, baseURL: URL(string: indexURL))
+        isStale = false
+        let v: WKWebView
+        if fromWeb {
+            v = HeadlessWeb.makeWebView()
+            v.navigationDelegate = self
+            let html = """
+            <!doctype html><html><head><meta charset="utf-8"><script src="\(PythonPage.cdn)pyodide.js"></script></head><body><script>
+            window.pyReady = (async () => {
+              const py = await loadPyodide({ indexURL: "\(PythonPage.cdn)" });
+              py.runPython("import os; os.environ['MPLBACKEND'] = 'AGG'; os.makedirs('/workspace', exist_ok=True); os.chdir('/workspace')");
+              window.pyodide = py;
+              return true;
+            })();
+            </script></body></html>
+            """
+            v.loadHTMLString(html, baseURL: URL(string: PythonPage.cdn))
+        } else {
+            let files = PythonFiles(PythonShelf.shared.packages)
+            files.gone = { [weak self] in self?.closed($0) }
+            v = files.page()
+        }
         webView = v
         return v
     }
@@ -44,6 +56,53 @@ final class PythonRuntime: NSObject, WKNavigationDelegate {
         webView?.stopLoading()
         webView = nil
         synced = [:]
+    }
+
+    /// iOS closes the page Python lives in when memory is short. A page that's gone answers nothing
+    /// any more, not even print("hello"): the next run gets a new one.
+    func webViewWebContentProcessDidTerminate(_ v: WKWebView) { closed(v) }
+    private func closed(_ v: WKWebView) {
+        guard v === webView else { return }
+        DiagnosticsCenter.shared.log("python: iOS closed its page")
+        reset()
+    }
+
+    /// The page is gone. WebKit has a name for that, but a script sent to such a page fails with
+    /// "a result of an unsupported type" (nsErrorFromExceptionDetails without details, WKWebView.mm).
+    private static func isGone(_ e: Error) -> Bool {
+        let e = e as NSError
+        let codes: [WKError.Code] = [.javaScriptResultTypeIsUnsupported, .webContentProcessTerminated, .webViewInvalidated]
+        return e.domain == WKError.errorDomain && codes.contains { $0.rawValue == e.code }
+    }
+    private static func words(_ e: Error) -> String {
+        let e = e as NSError
+        return String("\(e.userInfo["WKJavaScriptExceptionMessage"] as? String ?? e.localizedDescription)".prefix(300))
+    }
+
+    /// The page with the interpreter in it, started again when the last one is gone.
+    private func ready() async throws -> WKWebView {
+        if isStale, running == 1 { reset() }
+        var again = false
+        while true {
+            let v = ensureWebView()
+            do {
+                try await PythonFiles.started(v)
+                return v
+            } catch {
+                try Task.checkCancellation()
+                if webView === v { reset() }
+                if Self.isGone(error), !again {
+                    again = true
+                    DiagnosticsCenter.shared.log("python: its page was gone, a new one")
+                } else if !fromWeb {
+                    DiagnosticsCenter.shared.log("python: didn't start from the phone: \(error is TimeoutError ? "too slow" : Self.words(error))")
+                    fromWeb = true
+                } else {
+                    fromWeb = false
+                    throw ProviderError("Python didn’t start (\(error is TimeoutError ? "too slow" : Self.words(error))). It needs the internet the first time.")
+                }
+            }
+        }
     }
 
     /// Workspace files the interpreter lacks or has an old copy of, and ones it should drop.
@@ -63,16 +122,11 @@ final class PythonRuntime: NSObject, WKNavigationDelegate {
     }
 
     func run(_ code: String, timeout: Double = 90) async throws -> (output: String, images: [Data]) {
-        let v = ensureWebView()
-        // the page script may not have started yet right after load
-        for _ in 0..<100 {
-            let ready = (try? await v.evaluateJavaScript("typeof window.pyReady !== 'undefined'")) as? Bool ?? false
-            if ready { break }
-            try await Task.sleep(for: .milliseconds(100))
-        }
+        running += 1
+        defer { running -= 1 }
+        let v = try await ready()
         let sync = await pendingSync()
         let script = """
-        await window.pyReady;
         const py = window.pyodide;
         const FS = py.FS, W = '/workspace';
         const toBytes = b => Uint8Array.from(atob(b), c => c.charCodeAt(0));
@@ -146,6 +200,10 @@ final class PythonRuntime: NSObject, WKNavigationDelegate {
         } catch is TimeoutError {
             reset()
             throw ProviderError("Python timed out after \(Int(timeout)) s (the interpreter was restarted).")
+        } catch where Self.isGone(error) {
+            reset()
+            DiagnosticsCenter.shared.log("python: its page went away while code ran")
+            throw ProviderError("Python ran out of memory while this ran and was restarted. It works again, but variables are gone and files this code wrote weren't saved. Do it in smaller steps, with fewer packages at once.")
         }
         let j = JSONValue.parse(raw) ?? .object([:])
         // save what the code wrote back to the workspace
@@ -186,17 +244,37 @@ struct RunPythonTool: AgentTool {
     var spec: ToolSpec {
         ToolSpec(name: "run_python", description: """
         Run Python 3 (Pyodide, in a sandbox on the phone) and return printed output and the value of the last line. \
-        numpy, pandas, matplotlib, scipy, sympy and other pure-Python packages load automatically from imports. \
+        numpy, pandas, matplotlib, scipy, sympy, Pillow and many more are there: just import them. Import any other package from PyPI the same \
+        way: the user is asked whether to install it, and it stays for every chat. None that needs a system library, like cairo. \
         matplotlib figures are returned as images. Variables persist between calls. The current directory is /workspace, \
         the user's workspace folder: files there can be read, and files written there are saved for the user. No network access.
         """, parameters: ["type": "object",
-                          "properties": ["code": ["type": "string", "description": "Python source"]],
+                          "properties": ["code": ["type": "string", "description": "Python source"],
+                                         "packages": ["type": "array", "items": ["type": "string"], "description": "names on PyPI, only where they aren't the import's: python-docx for docx"]],
                           "required": ["code"]])
     }
 
+    /// Only before something is installed.
+    func asksFirst(_ arguments: JSONValue, after: [String]) -> Bool { !PythonShelf.wants(arguments).isEmpty }
+
     func run(_ arguments: JSONValue, context: ToolContext) async throws -> ToolOutput {
         guard let code = arguments["code"]?.stringValue else { return .error("Missing code") }
-        let (out, images) = try await PythonRuntime.shared.run(code)
+        // the user has said yes to these (asksFirst)
+        let wants = PythonShelf.wants(arguments)
+        if !wants.isEmpty {
+            let failed = await PythonShelf.shared.install(wants)
+            try Task.checkCancellation()
+            if !failed.isEmpty {
+                let why = failed.sorted { $0.key < $1.key }.map { "\($0.key) can't be installed on the phone: \($0.value)" }
+                return .error((why + ["The code wasn't run. Do it with what's there, or with another package."]).joined(separator: "\n"))
+            }
+        }
+        let (said, images) = try await PythonRuntime.shared.run(code)
+        var out = said
+        if !wants.isEmpty { out = "[installed for good: \(wants.joined(separator: ", ")). Python was restarted: variables from before are gone]\n" + out }
+        else if let m = out.firstMatch(of: #/No module named '([A-Za-z0-9_]+)/#)?.output.1, !PythonCode.isBuiltIn(String(m)) {
+            out += "\n[\(m) isn't installed. Import it at the top, outside try, and the user is asked whether to install it.]"
+        }
         let atts = images.compactMap { AttachmentStore.save($0, mimeType: "image/png", displayName: "Plot.png") }
         var text = out.isEmpty ? "(no output)" : out
         if text.count > 20_000 { text = String(text.prefix(20_000)) + "\n…[truncated]" }

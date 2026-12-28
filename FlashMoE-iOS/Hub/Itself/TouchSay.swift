@@ -182,6 +182,7 @@ final class TouchSay {
         case nil: return "Home"
         case .chat: return "a chat"
         case .answer: return "an answer with sources"
+        case .chatPicture: return "a chat’s picture"
         case .made(let id): return "the profile’s own page “\(id)”"
         case .setting(let s): return "Settings, \(s.name)"
         case .file, .folder: return "a file"
@@ -208,7 +209,7 @@ extension AppPage {
         if isJournal || isOutbox || companion != nil || isSealed { return true }
         let hub = HubServices.shared
         switch self {
-        case .companions: return true
+        case .companions, .chatPicture: return true
         case .create: return WidgetShelf.shared.side == .songs && SongsPage.holdsPrivate
         case .setting(.you): return true   // what's remembered, and the chats it's from
         case .chat, .compare, .answer: break
@@ -364,6 +365,6 @@ private struct TouchSayView: View {
         .padding(Theme.Space.xl)
         .glassPane()
         .padding(Theme.Space.askBox)
-        .frame(maxWidth: 560)
+        .readableOffFold(560, margin: Theme.Space.askBox, near: t.at)
     }
 }

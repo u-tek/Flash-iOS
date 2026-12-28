@@ -71,7 +71,8 @@ private struct CompanionGrid: View {
 
     var body: some View {
         TimelineView(.everyMinute) { t in
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 144, maximum: 240), spacing: Theme.Space.m + 2)], spacing: Theme.Space.m + 2) {
+            FoldGrid(columns: [GridItem(.adaptive(minimum: 144, maximum: 240), spacing: Theme.Space.m + 2)], least: 144, gap: Theme.Space.m + 2,
+                     spacing: Theme.Space.m + 2) {
                 ForEach(store.shown) { c in
                     Button { open(.companion(c.id)) } label: { card(c, at: t.date) }
                         .buttonStyle(.press)

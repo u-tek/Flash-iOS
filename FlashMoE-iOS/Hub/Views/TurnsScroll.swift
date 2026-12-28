@@ -10,6 +10,7 @@
  */
 
 import SwiftUI
+import HubKit
 
 /// Where a search leads to: a turn, and the paragraph in it. Another `id` each time.
 struct TurnStop<ID: Hashable>: Equatable {
@@ -34,6 +35,8 @@ struct TurnsScroll<Turn: Identifiable, Row: View>: View {
 
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.isCover) private var cover
+    @Environment(\.fold) private var fold
+    @Environment(\.pageLift) private var lift
     /// short replies: nil follows the screen (the cover)
     @State private var brief: Bool?
     @State private var visible: Set<Turn.ID> = []
@@ -54,6 +57,7 @@ struct TurnsScroll<Turn: Identifiable, Row: View>: View {
     private static var far: CGFloat { 96 }
 
     private struct Edge: Equatable { var inset: CGFloat; var atEnd: Bool }
+    private struct Pose: Equatable { let size: UserInterfaceSizeClass?; let fold: Fold }
 
     /// The turn being read.
     private var current: Turn.ID? {
@@ -79,6 +83,7 @@ struct TurnsScroll<Turn: Identifiable, Row: View>: View {
                 .padding(.horizontal, sizeClass == .regular ? Theme.Space.page + Theme.Space.xl : Theme.Space.page)
                 .readableWidth()
                 .onChange(of: stop, initial: true) { _, s in if let s { go(to: s, proxy) } }
+                .offset(y: -lift)
             }
             .clearTop()
             .scrollDismissesKeyboard(.interactively)
@@ -91,7 +96,8 @@ struct TurnsScroll<Turn: Identifiable, Row: View>: View {
             })
             // folded or unfolded: that screen's own way, but what's being read isn't cut short
             .onChange(of: cover) { _, c in brief = c && (place.kept?.block ?? 0) > 0 ? false : nil }
-            .onChange(of: sizeClass) { goBack(proxy, turn: current) }
+            // partly folded, only what's beside the page may give it another width
+            .onChange(of: Pose(size: sizeClass, fold: fold)) { old, new in goBack(proxy, turn: current, ifTurned: old.size == new.size) }
             .overlay(alignment: .trailing) {
                 if turns.count > 2 {
                     // on the cover the clock, the buttons and the thermometer stand right beside
@@ -136,7 +142,7 @@ struct TurnsScroll<Turn: Identifiable, Row: View>: View {
                 withAnimation(Theme.Motion.quick) { pull = 0 }
                 if goes { onPastEnd?() }
             }
-            .overlay(alignment: .bottom) { if pull > 0 { NewChatPull(part: pull) } }
+            .overlay(alignment: .bottom) { if pull > 0 { NewChatPull(part: pull).clearOfFold() } }
             .onAppear {
                 guard !opened else { return }   // back from a page opened over this one
                 opened = true
@@ -180,14 +186,17 @@ struct TurnsScroll<Turn: Identifiable, Row: View>: View {
     }
 
     /// To what was at the top before the screen changed, and again once everything has its new height.
-    private func goBack(_ proxy: ScrollViewProxy, turn: Turn.ID?) {
+    /// `ifTurned`: only when the page got another width, or it would move for nothing.
+    private func goBack(_ proxy: ScrollViewProxy, turn: Turn.ID?, ifTurned: Bool = false) {
         let was = place.kept
         Task {
             try? await Task.sleep(for: .milliseconds(80))
             let spot = place.kept ?? was
             for _ in 0..<2 {
                 guard !isHeld else { return }
-                if let spot { proxy.scrollTo(spot, anchor: .top) } else if let turn { proxy.scrollTo(turn, anchor: .top) }
+                if !ifTurned || place.isTurned {
+                    if let spot { proxy.scrollTo(spot, anchor: .top) } else if let turn { proxy.scrollTo(turn, anchor: .top) }
+                }
                 try? await Task.sleep(for: .milliseconds(320))
             }
         }

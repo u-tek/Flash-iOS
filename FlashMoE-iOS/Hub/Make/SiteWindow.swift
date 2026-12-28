@@ -262,7 +262,7 @@ struct SiteBody: View {
                 }
             }
         }
-        .overlay(alignment: .top) { status }
+        .overlay(alignment: .top) { status.clearOfFold(.looks, at: .top) }
         .overlay(alignment: .bottom) {
             VStack(spacing: Theme.Space.m) {
                 asking
@@ -276,6 +276,7 @@ struct SiteBody: View {
             }
             .padding(.bottom, Theme.Space.l)
             .animation(Theme.Motion.pop, value: word)
+            .clearOfFold()
         }
         .onChange(of: SeenPage(at: site?.at, turn: shelf.drafts[id]?.turn), initial: true) { _, _ in
             hasPage = hasPage || shelf.drafts[id].map { !$0.files.isEmpty } ?? false || shelf.site(id).map { SiteDesk.page(SiteDesk.names($0.url)) != nil } ?? false

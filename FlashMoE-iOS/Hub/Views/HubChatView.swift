@@ -87,6 +87,7 @@ struct HubChatView: View {
                 .onChange(of: shownSources(msgs), initial: true) { _, s in ask.sources = s }
             }
         }
+        .modifier(WordPlace(chat: conversationId, isOn: widget == nil && profile == nil && conversation?.companionId == nil))
         .modifier(WidgetChatFrame(widget: widget, chat: conversationId))
         .modifier(SealedPage(isSealed: isSealed, changed: fillAskBox))
         .environment(\.isProfileChat, conversation?.profileId != nil)
@@ -183,6 +184,7 @@ struct HubChatView: View {
                 guard a.mode == .chat, editing == nil else { return }
                 runner.typing("", in: conversationId, attachments: a.attachments, cursor: true)
             }
+            a.over = { WordPanel.over(conversationId) }
             a.onStop = { runner.stop() }
             a.onVoice = { stage.takeCursorOut(); VoiceStage.shared.start(conversationId) }
             a.chips = { [weak a] typing in
@@ -407,6 +409,9 @@ struct HubChatView: View {
                            disabled: runner.isRunning || conversation?.messages.isEmpty != false && ask.isEmpty),
         ]
         out.insert(contentsOf: sealing, at: 1)
+        if ExpertShelf.shared.chats[conversationId] != nil {
+            out.append(ComposerAction(title: "Chat picture", symbol: "circle.circle", kind: .button({ stage.takeCursorOut(); router.push(.chatPicture(conversationId)) })))
+        }
         // not while it streams: the export is the whole chat
         if let conv = conversation, !conv.messages.isEmpty, !isActive {
             out.append(ComposerAction(title: "Share", symbol: "square.and.arrow.up", kind: .share(ChatExport.markdown(conv))))
@@ -470,7 +475,7 @@ private struct EmptyChatView: View {
             .lineLimit(1).minimumScaleFactor(0.6)
             .padding(.horizontal, Theme.Space.page).padding(.bottom, Theme.Space.l)
             .frame(maxWidth: 680, alignment: .leading)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+            .clearOfFold(.looks, margin: Theme.Space.page)
             .roomForAskBox()
     }
 }
