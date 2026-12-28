@@ -165,7 +165,7 @@ private struct BesidePage: View {
                 Text(name).font(Theme.Typography.rowTitle).lineLimit(1).truncationMode(.middle).frame(maxWidth: .infinity)
                 Group {
                     switch page {
-                    case .file(let f): ShareFile(file: f)
+                    case .file(let f): ShareFile(file: f, chat: chat)
                     case .recording(let id): if let r = recordings.recording(id) { ShareRecording(recording: r) }
                     default: EmptyView()
                     }
@@ -184,7 +184,8 @@ private struct BesidePage: View {
         .background(Theme.Palette.card)
     }
 
-    private var isChat: Bool { if case .chat = over { return true }; return false }
+    private var isChat: Bool { chat != nil }
+    private var chat: UUID? { if case .chat(let id) = over { return id }; return nil }
     private var name: String { if case .file(let f) = page { return f.name }; return "" }
 }
 

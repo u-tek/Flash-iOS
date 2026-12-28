@@ -186,6 +186,8 @@ final class TouchSay {
         case .setting(let s): return "Settings, \(s.name)"
         case .file, .folder: return "a file"
         case .recording: return "a recording"
+        case .quiz: return "a quiz"
+        case .examRound: return "the exam"
         case .companion: return "a companion’s chat"
         case .journalEntry, .journalWrite, .journalAsk, .journalMonth, .journalEarlier: return "the journal"
         case .profile, .profiles: return "Profiles"
@@ -208,7 +210,8 @@ extension AppPage {
         if isJournal || isOutbox || companion != nil || isSealed { return true }
         let hub = HubServices.shared
         switch self {
-        case .companions, .chatPicture: return true
+        case .companions, .exam, .examRound, .chatPicture: return true
+        case .quiz(let id): return QuizStore.shared.stays(id)
         case .create: return WidgetShelf.shared.side == .songs && SongsPage.holdsPrivate
         case .setting(.you): return true   // what's remembered, and the chats it's from
         case .chat, .compare, .answer: break
@@ -227,6 +230,7 @@ extension AppPage {
         case .file(let f): return FileDesk.on(f).chat
         case .site(let id): return SiteShelf.shared.site(id)?.chat
         case .edit(let id): return PictureSessions.shared.session(id).flatMap { Seal.chat(with: $0.versions.map(\.id)) }
+        case .quiz(let id): return QuizStore.shared.chat(of: id)
         default: return nil
         }
     }

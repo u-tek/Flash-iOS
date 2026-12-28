@@ -49,6 +49,8 @@ public enum Errand {
             guard let next = rest.first else { return false }
             if verb == "send" { return true }
             return people.contains(next) || (names.count > 1 && names[1].first?.isUppercase == true && names[1].dropFirst().contains { $0.isLowercase } && names.count > 2)
+        case "quiz", "test":
+            return rest.first == "me"
         case "remember", "forget":
             return ["that", "my", "i", "i'm", "to"].contains(rest.first ?? "")
         case "run", "code", "program", "debug":

@@ -173,6 +173,7 @@ struct BedsideView: View {
         case .research: return "Read the report"
         case .read: return "Ask about it"
         case .learn: return "Try it"
+        case .exam: return "Judge it"
         }
     }
 
