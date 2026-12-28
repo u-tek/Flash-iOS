@@ -13,7 +13,7 @@ To set up a new experiment run, work with the user to:
 1. **Agree on a run tag**: propose a tag based on today's date (e.g. `mar21`). The branch `autoresearch/<tag>` must not already exist.
 2. **Create the branch**: `git checkout -b autoresearch/<tag>` from the current branch.
 3. **Read the in-scope files** for full context:
-   - `CLAUDE.md` — architecture overview, what worked, what failed.
+   - `docs/FLASH_MOE_ENGINE.md` — architecture overview, what worked, what failed.
    - `metal_infer/infer.m` — the inference engine (~7500 lines, Objective-C). This is your primary target.
    - `metal_infer/shaders.metal` — Metal compute kernels (~1300 lines). Secondary target.
    - `autoresearch/benchmark.sh` — the fixed benchmark harness. Do not modify.
@@ -33,7 +33,7 @@ To set up a new experiment run, work with the user to:
 - `metal_infer/Makefile`
 - `metal_infer/chat.m`, `main.m`, `tokenizer.h`
 - Any Python files (`*.py`)
-- `CLAUDE.md`
+- `docs/FLASH_MOE_ENGINE.md`
 
 ## The Experiment Loop
 

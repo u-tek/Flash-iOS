@@ -1,32 +1,432 @@
-# Flash-iOS
+# Flash-MoE: an all-in-one AI app for iPhone
 
-Few tweaks for [@alexintosh](https://github.com/Alexintosh) (macOS, iOS memory and Fanout)
+One app for language models that run on the phone, on your own PC or in the cloud, with
+pictures, websites, research, companions, a journal and a lot more. It's built for the
+**iPhone Duo** (A20 Pro, 12 GB) and works on any iPhone with iOS 26. It started as a way to run
+**Qwen4-35B-A3B**, a 35-billion-parameter model, entirely on the phone by reading its experts from
+storage as each word needs them.
 
-Based on: https://github.com/Alexintosh/flash-moe/tree/feature/ios-app/FlashMoE-iOS
+This page is the handover: read it once and you can carry on without the conversations it came
+from. Everything was written and shipped from Linux, **without a Mac or Xcode**.
 
-## Changes from upstream
+- [Where things stand](#where-things-stand) · [Start here](#start-here) · [Building and shipping](#building-and-shipping)
+- [Checking without a Mac](#checking-without-a-mac) · [What's where](#whats-where) · [How the app works](#how-the-app-works)
+- [Models and engines](#models-and-engines) · [What's known about the phone](#whats-known-about-the-phone) · [The features and their files](#the-features-and-their-files)
+- [The PC app](#the-pc-app) · [Design](#design) · [Rules the app keeps](#rules-the-app-keeps) · [How the owner wants it done](#how-the-owner-wants-it-done)
+- [Swift that won't compile](#swift-that-wont-compile) · [What's open](#whats-open) · [Older documents](#older-documents)
 
-- **macOS compatibility** — `#if os(iOS)` / `#if os(macOS)` guards for platform-specific APIs (UIKit colors, toolbar placement, memory queries, `os_proc_available_memory`)
-- **iOS memory entitlements** — `extended-virtual-addressing` + `increased-memory-limit` for running large MoE models on iPhone
-- **Fanout I/O** — Ported chunked pread from desktop engine: split each expert read into N page-aligned chunks for parallel SSD reads. Configurable via UI (Off / 2 / 4 / 8 chunks)
-- **Race condition fix** — Async pread uses GCD `dispatch_group` (not pthread pool) to eliminate generation counter conflicts
-- **Tiered validation fix** — `async_pread_wait` validates each chunk against its own size (not uniform 4-bit size), fixing silent cold expert skipping
-- **No mmap on iOS** — Expert layer files use pread-only path, saving virtual address space
-- **Model reload fix** — Full cleanup on unload (weight file, layer cache, tracking arrays, tensor hash table) so switching models doesn't crash
-- **iOS storage protection** — Model files marked `isExcludedFromBackup` to prevent iOS from purging them
-- **Models & Settings** — Menu button to return to model list / I/O settings from chat
-- **Copy script** — `copy_model_to_iphone.sh` to push models to device over USB cable with auto-detect, ETA, and per-file progress
+## Where things stand
 
-## Copy model to iPhone
+*28 December 2026*
 
-Connect your iPhone via USB cable, then:
+| | |
+|---|---|
+| Newest build on TestFlight | **1075** (commit `4e6fa1a`), from [u-tek/Flash-iOS](https://github.com/u-tek/Flash-iOS) |
+| Newest code | **`main` here**: all of 1075, plus the work below that has never shipped |
+| Does `main` compile? | Yes: the compile check passed on `755850e`. Since then only docs and `tools/check` changed |
+| Logic tests | 495 pass on Linux; the full set passes on a Mac |
+| PC app | 1.8, on Flash-iOS's [pc-app release](https://github.com/u-tek/Flash-iOS/releases/tag/pc-app) |
+
+Two sessions worked side by side and `main` joins them. **In `main`, but in no build yet and never
+tried on a phone:**
+
+- **Profiles** (`Hub/Profiles`, `HubKit/AppProfile.swift`): ask for a change in plain words and the app changes:
+  colours, type, shapes, background, Home, places, buttons, rules, whole new pages and tools
+- **The app runs itself** (`Hub/Itself`, `HubKit/AppSpeech.swift`): "turn on dark mode", "open my journal", typed
+  or said, done without a model when it's simple. Hold two fingers on anything and say something about it
+- **Accounts** (`Hub/Accounts`): one page for every service, with ChatGPT and OpenRouter by signing in
+- **Answers you can touch** (`HubKit/TouchCard.swift`): sliders, results, charts, timers and lists inside a reply.
+  Also side questions, split chats, a verdict after Compare, and **Auto**, which picks the smallest model that will do
+- **Prompt builder** in Create (`PromptBuilderView.swift`)
+- **Music engine** (`ComfyEngine/…/Music`): ACE Music V1 Flash. The **engine only**: no page, download or tool uses
+  it yet, and its comparison with the original code has never finished (see [What's open](#whats-open))
+
+What every earlier build brought is in [docs/BUILD_NOTES.md](docs/BUILD_NOTES.md).
+
+## Start here
+
+1. Read this page, then `git log --oneline -40`. Commit messages say why, not only what.
+2. `python3 tools/check/map.py` prints every app file with what it says about itself. Nearly all open with
+   a few lines on what they're for: read those before the code, and keep them true.
+3. `FlashMoE-iOS/Hub/Design/README.md` before touching how anything looks.
+4. Fetch before you start and before you push. The branch `claude/optimistic-cray-u7lz5f` is the other
+   session's; it's three small commits to the checks ahead of `main` (`2b36d88`), worth merging: they stop
+   `main` from being tested twice and fix the music check's setup.
+
+**The two repositories.** This one has the newest code. **Flash-iOS is still needed**: the app downloads from
+its releases, so don't rename, empty or delete it.
+
+| What | Where it's fetched from | Named in |
+|---|---|---|
+| Qwen4 35B, converted | release `model-qwen4-35b-a3b` | `Models/ModelCatalog.swift` |
+| Z-Image, MOSS-Image, FLUX.2 klein in 4 bits | release `models-comfy-4bit` | `Hub/Diffusion/ComfyUIScreen.swift` |
+| llama.cpp with Dory's patch | release `llama-b13361-dory2` | `LocalEngines/Package.swift` (with its checksum) |
+| The PC app | release `pc-app` | `Hub/PC/PCViews.swift` |
+| Updates for sideloaded copies | the repo's `ota-N` releases | `Hub/Store/AppUpdater.swift` |
+
+## Building and shipping
+
+Everything runs on GitHub's Macs, free because the repositories are public. `gh`'s REST calls work
+(`gh api …`); its GraphQL ones may be refused where you are.
+
+### A TestFlight build
+
+Write what's new in `ci/whats_new.txt` (testers see it), then:
+
+**The way that works today, through Flash-iOS.** `main` here continues Flash-iOS's `claude/iphone-duo`, so it
+goes in without a merge. Signing and build numbers are set up there.
 
 ```bash
-# Auto-detects connected device
-./copy_model_to_iphone.sh /path/to/model-directory
+git commit -am "What changed [skip ci]" && git push origin HEAD:main
+git push https://github.com/u-tek/Flash-iOS.git HEAD:claude/iphone-duo HEAD:claude/comfykit   # never with force
 
-# Or specify device UDID
-./copy_model_to_iphone.sh /path/to/model-directory <device-udid>
+# 1. does it compile? about 10 minutes, once it has a Mac
+gh workflow run ios-build.yml --repo u-tek/flash-ios --ref claude/comfykit -f runner=macos-26
+# 2. build, sign, upload: 20 to 30 minutes, and Apple takes a few more
+gh workflow run ios-release.yml --repo u-tek/flash-ios --ref claude/iphone-duo -f channel=testflight
+
+REPO=u-tek/flash-ios tools/check/watch_run.sh <run id> release "error: |ARCHIVE FAILED|VALID|build-1"
 ```
 
-The script copies all model files (config, weights, vocab, expert layers) file-by-file to the app's Documents container, with transfer speed and ETA display.
+**From this repository.** Three things first, or it fails:
+
+1. **Secrets** (Settings → Secrets and variables → Actions; only the owner can add them): `ASC_KEY_ID`,
+   `ASC_ISSUER_ID`, `ASC_KEY_P8`, `APPLE_TEAM_ID`. `DEVICE_UDID` is only for ad hoc builds, `HF_TOKEN` only for
+   converting models. How they're made: [docs/IPHONE_DUO.md](docs/IPHONE_DUO.md).
+2. **The build number.** It's the run's number + 1000, and runs start again at 1 here, so the first build would be
+   1001. TestFlight wants one above 1075: in `.github/workflows/ios-release.yml`, raise the `1000` in
+   `build="$((GITHUB_RUN_NUMBER + 1000))…"` to `2000`.
+3. **The branch.** Run it with `--ref main`; the automatic release on a push listens to `claude/iphone-duo` only.
+
+Things to know about releases:
+
+- `VALID` in the log means testers can install it. The build also becomes the release `build-<number>` with an
+  IPA for sideloading; the newest is always `releases/latest/download/FlashMoE.ipa`.
+- Release runs wait for each other, and a third one replaces the second.
+- **GitHub is short of Macs with Xcode 27.** After about 15 minutes without one it drops the job: *cancelled, 0
+  steps*. That isn't a build failure; `watch_run.sh` starts it again by itself. (So stop that script before you
+  cancel a run on purpose.)
+- `409` and `422` lines about encryption and notes in a good release's log are normal.
+- Other switches of `ios-release.yml`: `status=true` (which builds testers have, and the crashes they sent; under
+  a minute, no Mac), `hold=true` (only build) and later `archive_from=<run id>` (sign and send that one),
+  `signing_check=true`, `channel=adhoc`, `entitlements=debug-memory`.
+- **Always put `[skip ci]` in the commit's title.** Without it a push starts every check whose files changed, and on
+  `claude/iphone-duo` a release.
+
+### The other things that are built
+
+| What | How | Then |
+|---|---|---|
+| llama.cpp for the phone | `llama-engine.yml` (`build=false` only checks that its GPU code compiles) | put the new address, size and checksum in `LocalEngines/Package.swift` |
+| The PC app | `pc-app.yml` | replaces the `.exe` on the `pc-app` release; version 1.<run number> |
+| Qwen4's files | `qwen4-convert.yml`, `tools/qwen4/README.md` | sizes go in `ModelCatalog.swift` |
+| The picture models' files | `comfy-models.yml`, `tools/comfy/convert_dit_4bit.py` | sizes go in `ComfyUIScreen.swift` |
+
+The rest of `.github/workflows` are tests: each says at its top what it compares. They need Macs and time; run
+one only when you changed the engine it's about (`qwen4-engine-test`, `comfyengine-test`, `local-engines-test`, …).
+
+### When it crashes on the phone
+
+In the app: Settings → Developer → Logs → Previous run → Copy. The log survives a crash and holds memory, pages and
+what the engines did, never what was written. For a crash report: `tools/ci/crash_summary.py <report.ips>`. Names
+for its addresses: `FlashMoE-dSYMs.zip` from that build's release, then
+`llvm-symbolizer --obj=<the dSYM's binary> --demangle --inlines 0x1000<offset>`.
+
+## Checking without a Mac
+
+A compile on GitHub costs 10 minutes and a place in the queue, so find what you can first. All of these are in
+`tools/check` and run on Linux.
+
+| | What it does | Takes |
+|---|---|---|
+| `hubkit_linux.sh [--filter Companion]` | HubKit's tests, all but those that need Apple's networking. 495 pass, 2 are skipped | 1 min, then 15 s |
+| `hubkit_types.sh` | type-checks all of HubKit. One line is always there: `URLSession` has no member `bytes` | 30 s |
+| `all.sh [last good commit]` | ten checks that read the app's code as text | 5 s |
+| `watch_run.sh <run> <job> <pattern>` | follows a run on GitHub | |
+| `map.py [folders]` | the file map | 1 s |
+
+The first two need Swift 6.2: the `swift:6.2` Docker image, or `SWIFT_BIN=/path/to/usr/bin`. (Without Docker, the
+image's layers can be fetched with `curl` from `registry-1.docker.io` and unpacked.)
+
+`all.sh` guesses, so it also names things that are fine. **Look at what's new compared with before your change.** What
+it says when all is well: `observed: 0`, `empties: 0`, eight `twice in` lines, no `type twice`, no `no SwiftUI
+import`. `members`, `names`, `enums`, `once` and `assigned` always have a list.
+
+| Check | Finds |
+|---|---|
+| `enums` | a `case` that doesn't exist, or a `switch` that leaves one out |
+| `members`, `names` | a member a type doesn't have; an initialiser called with the wrong labels |
+| `bindings`, `scope`, `assigned` | a `$name` or `name =` without its `@State` |
+| `dups` | two types or functions with one name; SwiftUI used without its import |
+| `observed` | two variables on one line in an `@Observable` class |
+| `empties` | `.task` or `.onAppear` on something that can be empty: it never runs |
+| `once` | a `static let` whose setup comes back to itself: it hangs |
+| `removed` | names that are gone since that commit but still used |
+
+ComfyKit and ComfyEngine can be type-checked on Linux too, against MLX built from source; that setup isn't in the
+repository. For the PC app: `cd pc && go vet ./... && go test ./...`.
+
+## What's where
+
+```
+FlashMoE-iOS/          the app (project.yml is the project: XcodeGen makes the Xcode one in CI)
+  App/  Views/         start, root view
+  Hub/                 nearly all of the app, by feature (see the table further down)
+    Store/             state and services: chats, models, settings, what's running
+    Views/             pages and what they're made of
+    Design/            the look: Theme, Components, the light, the thermometer
+    Providers/         one file for each way to get a reply on the phone
+    Tools/             what models can do: web, files, SSH, calendar, alarms, voice …
+  HubKit/              the logic without UI, with its tests: agent loop, the cloud APIs' formats, prompts,
+                       Markdown, memory sums, companions, journal, profiles … Put new logic here
+  Models/  Services/   the lists of models, downloads, Hugging Face
+  Diagnostics/         memory, log, the report you can copy
+  LocalEngines/        llama.cpp (GGUF) and MLX
+  ForgeEngine/         Qwen4 35B "Fast": ANEMLL Forge's engine, Neural Engine and GPU together
+  FlashMoEEngine/      wraps metal_infer for the app; Bridge/ is its Swift side
+  ComfyKit/            ComfyUI's server, in Swift
+  ComfyEngine/         ComfyUI's model nodes on MLX: Z-Image, MOSS-Image, FLUX.2 klein; the music engine
+  DiffusionKit/        Apple's Core ML Stable Diffusion
+  ZimKit/              reads offline Wikipedia (.zim)
+  Shared/ StatusWidget/  widgets, Live Activity, Dynamic Island
+metal_infer/           the app's own engine: Metal, experts from storage (infer.m, shaders.metal, qwen4_*.inc)
+pc/                    the Windows app (Go)
+tools/                 check/ (above), ci/, qwen4/, comfy/, llama/ …
+ci/                    signing, App Store Connect, whats_new.txt
+docs/                  build notes, setup, design round 12, the engine's history
+```
+
+New files under the app's folders are picked up by themselves; a new top-level folder or package goes in
+`project.yml`.
+
+## How the app works
+
+- **`HubServices.shared`** (`Hub/Store/HubServices.swift`) owns everything that lives as long as the app: `engine`, `store`
+  (chats), `providers`, `tools`, `runner`, `mcp`, `projects`, `router`. Siri and Shortcuts use the same one.
+- **A reply:** the ask box → `ChatRunner` (`Hub/Store/ChatRunner.swift`) builds a `ChatRequest` with the system prompt for
+  the mode (`HubKit/Prompts.swift`) and the tools → `ProviderFactory` turns the `ModelRef` into a provider → `HubKit/Agent.swift` runs
+  the loop: stream, run tools, again. One reply is written at a time, for the whole app; more wait in line.
+- **Providers:** the cloud formats are in HubKit (`OpenAIWire`, `AnthropicWire`, `GeminiWire`, `ResponsesWire`); on the phone
+  `LocalEngineProvider` (own engine), `LocalModelProvider` (GGUF, MLX), `ForgeProvider`, `AppleIntelligenceProvider`; the PC is
+  `Hub/PC/PCProvider.swift`. A single question outside a chat: `OneShot(provider:model:).ask(…)`.
+- **When a reply goes wrong:** `GoingOn.swift` says what stopped it and goes on from the same word; `Circles.swift` notices a model
+  that repeats itself; `Fixes.swift` is the one button next to an error; `LeftOff.swift` picks up what was cut off when the app closed.
+- **Pages:** `AppPage` (`HubServices.swift`) lists them, `PageView` (`Navigation.swift`) draws them, `AppRouter` moves between
+  them. Home is the root, no tab bar. **There's one ask box for the whole app** (`AskBar.swift`); a page fills it in through
+  `AskStage`, and `AppPage.hasAskBox` says which have it.
+- **Settings:** every setting is one line in `HubKit/SettingsIndex.swift`, which also feeds the search; rows are drawn from
+  `SettingsPieces.swift`; what only the app knows is in `SettingsDesk.swift`.
+- **Kept on the phone:** chats, attachments, companions and the journal are JSON files in Application Support/Hub (`HubPaths`), out of
+  backups. Models, LoRAs and the workspace are in Documents, visible in Files. Keys are in the Keychain.
+- **Only one big model is in memory at a time.** `MemoryRoom` (`Fixes.swift`) and `HubKit/ModelFit.swift` decide what fits; pictures
+  unload the language model first.
+- **In the background** iOS gives half a minute; `BackgroundWork` and `BackgroundRun` ask for more, a Live Activity shows it, and a reply on
+  the PC goes on without the phone.
+
+## Models and engines
+
+| Engine | Runs | Notes |
+|---|---|---|
+| **Own engine** (`metal_infer`) | Qwen4 35B, Qwen3.5 35B | Core in memory, experts from storage; keeps the most used ones, up to 2 GB (`expert_ram.inc`). Qwen4's 11.5 GB n-gram table is only looked up in its file |
+| **Forge** (`ForgeEngine`) | Qwen4 35B **Fast**, 28.8 GB, 2.75 bits | iOS 27 and A20 Pro. Neural Engine and GPU share the work, and a small model guesses ahead. Takes photos, which the regular one doesn't. Pinned to one commit of `anemll/Qwen4-35B-A3B-CoreAI-ANE` |
+| **llama.cpp** b13361 | any GGUF | Own build, for Dory's loops (`tools/llama/dory2-b13361.patch`). Guesses ahead from the chat itself |
+| **MLX** 0.33 | any MLX folder | Also learns the owner's way of writing (LoRA, `MLXTrainer.swift`) |
+| **ComfyEngine** | Z-Image Turbo, MOSS-Image, FLUX.2 klein | Checked against ComfyUI's own code. ComfyUI's real web app runs on the phone on top of it |
+| **Apple** | Apple Intelligence, Core ML Stable Diffusion | |
+
+- **The recommended list** is `Models/SuggestedModels.swift`; the screens follow it. A pick names one exact file, its size and how it uses memory, so
+  the fit badges are right. Published scores are in `HubKit/ModelScores.swift`.
+- Everything downloads from Hugging Face or GitHub **without a token**, resumes, and survives the app closing (`DownloadManager.swift`).
+- **Context:** automatic up to 32K for GGUF and MLX (`ContextChoice`, `ContextWindow`), 8K for the 35B models. A reply gets up to a
+  quarter of it, at most 8192 tokens; a website gets all that's left.
+- **Pictures:** MOSS-Image draws in 4 steps with its quick LoRA (28 without). Its edit LoRA is what keeps a companion's face alike.
+
+## What's known about the phone
+
+Measured on the owner's iPhone Duo with builds up to 1067, unless it says otherwise.
+
+| | |
+|---|---|
+| Memory | 11.3 GB, and **the app may use 6.0 GB** under TestFlight, with both memory entitlements in place |
+| Game Mode | iOS then allows 8 GB. The switch is in the app since 1071; **nobody has reported back on it** |
+| GGUF files | mapped, so they hardly count towards the limit; what ends it is the phone's own memory. **MLX copies its weights** into the app's |
+| Memory speed | 96 GB/s |
+| Qwen4 35B, regular | 6.6 to 7.6 tokens a second in build 1067; the owner later saw about 4. 53 to 59% of the experts were found in memory, and waiting for storage took 44 to 55 ms a word |
+| Bonsai 27B, 1 bit | 5.9 to 12.1 tokens a second |
+| Qwen3.5 0.8B | 58 to 62 tokens a second |
+| MOSS-Image, 1024 × 1024, 28 steps | 808 seconds, before the 4-step way |
+
+**The screens.** Folded (the cover): 466 × 678 points, with the clock and battery in a column on the right (`\.isCover`). Unfolded:
+about 951 × 669, `horizontalSizeClass == .regular`, 84 points kept free on the right. Type steps up two sizes there. An app only
+fills the inner screen when it's built with Xcode 27.
+
+## The features and their files
+
+All under `FlashMoE-iOS/`; `HubKit/X.swift` is short for `HubKit/Sources/HubKit/X.swift`, and a name alone is in `Hub/Views`. The logic of most is
+in HubKit under a similar name.
+
+| Feature | Files |
+|---|---|
+| Home, what to do next | `Hub/Views/HomeView.swift`, `Hub/Store/HomeShelf.swift`, `WhereItGoes.swift`, `Resume.swift` |
+| Chats, queue, projects, the list | `HubChatView.swift`, `MessageView.swift`, `ChatRows.swift`, `Hub/Store/ConversationStore.swift`, `InboxState.swift`, `ProjectStore.swift` |
+| Watching the model think and write | `LiveWindow.swift`, `Hub/Store/LiveWork.swift`, `HubKit/LiveDraft.swift`, `LetterPace.swift` |
+| Answers with sources, doubted words | `AnswersView.swift`, `Hub/Store/AnswerEngine.swift`, `HubKit/Doubt.swift` |
+| Deep research with quotes that are checked | `Hub/Research`, `HubKit/Research.swift`, `Receipts.swift` |
+| Overnight work, reading books, a model that writes like you | `Hub/Night` |
+| Websites, apps and games made in a chat | `Hub/Make`, `HubKit/Building.swift`, `SiteDesk.swift`, `PageWriting.swift` |
+| Pictures: Create, editor, LoRAs, ComfyUI | `Hub/Diffusion`, `PictureEditor.swift`, `ComfyKit`, `ComfyEngine` |
+| Companions | `Hub/Companions`, `HubKit/Companion*.swift`, `PhotoWords.swift`, `Intimacy.swift` |
+| Journal with charts and Face ID | `Hub/Journal`, `HubKit/Journal.swift` |
+| Voice mode, dictation, read aloud | `VoiceModeView.swift`, `Hub/Itself/VoiceStage.swift`, `Hub/Tools/Hearing.swift`, `SpeechModel.swift`, `NaturalVoice.swift` |
+| Recordings with chapters | `RecorderPage.swift`, `RecordingPage.swift`, `HubKit/Chapters.swift` |
+| Widgets the AI makes and edits | `Hub/Widgets`, `HubKit/Widgets.swift`, `Shared`, `StatusWidget` |
+| Browser the agent can drive | `Hub/Browser` |
+| Offline Wikipedia and survival kit | `Hub/Offline`, `ZimKit` |
+| Your computers: SSH, coding agents, console | `Hub/Tools/SSH.swift`, `PCAgents.swift`, `ConsolePage.swift` |
+| Routines, notifications you can answer | `Hub/Routines`, `Hub/Store/NoticeDesk.swift` |
+| Models page, speeds, PC against phone | `ModelsPage.swift`, `ModelRows.swift`, `Hub/Store/ModelShelf.swift` |
+| Compare | `CompareView.swift`, `HubKit/Comparing.swift`, `VerdictCard.swift` |
+| Memory of what you've told it | `Hub/Store/MemoryStore.swift`, `HubKit/Memories.swift` |
+| Spending, privacy shield | `Hub/Store/Spending.swift`, `HubKit/PrivacyShield.swift` |
+| Adding anything (key, server, PC, old chats) | `Hub/Add` |
+| Thermometer on the Duo's edge | `Hub/Design/HeatGauge.swift` |
+| Shortcuts, Siri, Focus | `Hub/Intents` |
+
+**The tools models have** are registered in `Hub/Tools/BuiltinTools.swift`: web search and pages, the workspace's files, JavaScript and Python,
+GitHub, SSH, calendar and reminders, alarms and timers, weather, places, contacts, messages and mail (only you can send), scanning,
+translation, photo search, offline books, the browser, pictures, widgets, your Shortcuts, MCP servers, and the app itself.
+Small models get a smaller set (`compactSet`).
+
+**Websites** come two ways: a model on the phone writes the files in its reply and the app takes them out (`.reply`); a cloud model uses
+the file tools (`.tools`). Either way the app opens the page unseen, presses its buttons and has the model fix what broke (`SiteTester`).
+
+## The PC app
+
+`pc/` is one Windows program, Go without a framework. It runs a language model and ComfyUI for the phone, so replies go on
+with the phone asleep.
+
+- **Language:** its own llama.cpp (b13361, Vulkan) with Qwen3.5 4B, 9B or 35B or any GGUF, or what it finds running: Ollama, LM Studio, or
+  [Strata](https://github.com/Niko1221/Strata) on port 8080. Strata is the likely way to run Qwen4 35B well on an 8 GB card; the PC app asks it to
+  let go of the graphics card before a picture. That was tested with a stand-in, never with Strata itself.
+- **Safety:** it listens on the computer itself and its Tailscale address only (port 8799), and every request needs the key from pairing.
+- **The phone's side** is `Hub/PC`. The PC is used whenever it answers; otherwise a model on the phone stands in. A reply is a *job* there, so it's
+  still being written when the phone comes back. What arrives while the app is closed waits in an outbox.
+- Tailscale was tested on Windows with a real client, and the phone's network rules in the simulator (`tailnet-test.yml`).
+
+## Design
+
+The how is in [`Hub/Design/README.md`](FlashMoE-iOS/Hub/Design/README.md). Values live in `Theme.swift` (`Palette`, `Typography`, `Space`,
+`Radius`, `Size`, `Motion`), pieces in `Components.swift` and `SettingsPieces.swift`. Use them; a screen shouldn't have colours or
+sizes of its own. Since profiles, `Theme` reads `Skin.swift`, so a hard-coded value also breaks those.
+
+What was settled over twelve rounds of sketches (the last is playable: `docs/design/round12`):
+
+- **Monochrome.** Colour only in status dots, gauges, the light behind the ask box and the services' own logos. **No purple**, no
+  rainbow, no orbs, no serif display type.
+- **No flavour text.** No one-liners, no captions that repeat what's visible. Words are for errors, costs, live status and labels.
+- Liquid Glass only on what floats: the ask box, menus, the model's name.
+- No tab bar, no thumbs, no model name under replies, the same menu and the same ask box everywhere.
+- It should feel like an app, not a list of taps: things open where they are, and moving parts carry over from one page to the next.
+- The light and animations rest when nothing happens and step back while a model needs the GPU. Reduce Motion is honoured.
+- On the unfolded Duo, navigation is on the right edge, attached to the bezel, with even padding. Side panes can be put away.
+- Clipped, overlapping or badly padded things are noticed at once. Check both Duo screens in your head for every layout change.
+
+## Rules the app keeps
+
+Don't loosen these without the owner asking for exactly that, and some not even then.
+
+- **Private stays private.** Nothing typed or said leaves the phone before it's sent. A chat with a model on the phone or the PC never goes to a cloud
+  model by itself, not in Compare, not through Auto, not through memory. The journal is only ever read by a model on the phone or the PC.
+- **Logs** hold no messages, prompts, searches or device names. Browser history, the photo index and training data stay on the phone.
+- **Pictures are never sexual or suggestive**, on the phone or the PC, whatever a prompt or a setting says. Every way to a companion's
+  picture goes through `CompanionPhoto.allows` / `checked`, and `mayDraw` in `pc/safety.go`. That stays as it is.
+- **Companions are adults**, never real people, say they're an AI when someone sincerely asks, and never make the user feel guilty for being away.
+- **Explicit talk** is words only: off by default, switched on per companion after a date of birth that makes the user 18, only with a private model,
+  never in notifications, widgets or memories (`HubKit/Intimacy.swift`). It's in for the owner's own testing; **take it out before
+  anyone else gets the app** or it goes to the App Store.
+- **Sending asks first:** messages, mail, deleting, pushing, running things on a computer. After a web page or file was read in a
+  reply, changes to the app ask too: the idea may have come from there.
+- LoRA search leaves out adult and face-swap ones. Companions' faces are drawn with MOSS-Image or Z-Image, not FLUX.
+- **Licences:** Forge is MIT; Qwen4 35B, Z-Image Turbo, MOSS-Image and FLUX.2 klein 4B are Apache 2.0; ACE Music has a community licence of its own that
+  nobody has gone through yet. Read a model's page before adding it. HerAndHim is AGPL: ideas only,
+  never its code. Liquid's lfm3-metal has no licence: don't copy it. The music engine's notices are in `ComfyEngine/MUSIC_NOTICES.md`.
+
+## How the owner wants it done
+
+- **Ship first.** A compile check and the quick checks above are all that hold a build back. No Mac tests, no screenshots of the app.
+- **Work on your own.** Ask only for what nobody else can do, and before anything costs money. Free so far.
+- Small fixes, features and tools: just build them. A visible change to the design: a sketch first, then the code once it's approved.
+- Short, plain answers: what's in the build, what isn't tested, what to try. Say so when something didn't work.
+- Things should happen by themselves: the app picks the mode, the tools and the model rather than asking.
+- Nobody working on this can see the phone. The log and the diagnostics report are how you find out, so log what would explain a problem.
+
+## Swift that won't compile
+
+Swift 5 mode, minimal concurrency checks, iOS 26, XcodeGen. Each of these cost a round on a Mac:
+
+- A long chain of modifiers or a big view body: "unable to type-check in reasonable time". Split it.
+- Two variables on one `var` line in an `@Observable` class. It also needs `import Observation`.
+- A local `func` in a closure that touches the main actor: write `@MainActor func`. None at all in a `@ViewBuilder`.
+- Passing a main-actor function to `map` directly: wrap it in a closure.
+- `withAnimation { if … { set.remove(x) } else { set.insert(x) } }`: the two return different things. Give closures like
+  `let f = { if … }` a type.
+- `guard var x` when there's an `x` already; `$0` in a closure with named parameters; a captured `var` in a `Task`.
+- `@ObservationIgnored` on a `static var`; `@available` on a stored property; a regex literal without `#/…/#`.
+- Two types with the same name in the app: "ambiguous".
+- `Seg(all:picked:pick:)` wants tuples with labels. `.card()` brings its own padding.
+
+And these compile, but don't do what they look like:
+
+- `.task` or `.onAppear` on a `Group` that's empty never runs: use a `ZStack`.
+- A modifier on a `Group` or `ForEach` goes to every child. A sheet closes when the view it hangs on goes away.
+- `if`/`else` around the same view builds it anew and loses its state: use `AnyLayout`.
+- A `GeometryReader` in a `.fixedSize()` stack collapses: put it in an `.overlay`.
+- `Binding($optional)` crashes while the thing animates out.
+
+`#if canImport(CoreAI)` code is only compiled with Xcode 27, so by the release and not by the `macos-26` check.
+
+## What's open
+
+**First**
+
+1. **Ship what's in `main`.** Profiles, accounts, touch cards, Auto and the prompt builder compile but have never been on a phone. If the app doesn't last
+   six seconds with a profile on, it starts without it the next time (`ProfileShelf.swift`).
+2. **Waiting to hear back on 1075:** does the folded chat still overlap, and does Qwen4 35B Fast still go in circles? The guard was never
+   run with the real Fast model. Ask for the log: `forge:` lines for Fast, the `screen:` line if text still stutters.
+3. **"All models" at first launch crashed.** The likeliest cause was fixed in 1059; it's not proven.
+
+**Built, never confirmed on a phone:** the smoother text and live window (1074); Dory, ZAYA and Web Coder (1073); Game Mode and the thermometer (1071); most of
+design round 12; replies that go on after the app closes, and companions writing first; the picture editor on the Duo; the MOSS-Image fix;
+dictation; the journal's Duo layout.
+
+**Unfinished**
+
+- **Music:** the engine needs a page, a download and a tool, and someone to read the weights' licence first. Its check (`comfyengine-test.yml`) stopped twice
+  while making the reference; that part passed at `fd40763` (not in `main`), but then no Mac came for the comparison itself.
+- **Qwen-Image 2.1 Turbo:** the image model is written, never compiled: `docs/wip/QwenImageDiT.swift.txt` on Flash-iOS's branch
+  `wip/qwen-image`. Its encoder, decoder, wiring and files are still to do. Its licence is for research, not for selling.
+- **The regular Qwen4 35B is slow** because words wait for storage. Fast is the answer on the Duo; more experts in memory is the
+  other way, and Game Mode's extra room would pay for it.
+- **Muse Glimmer 1.5** (the 3-bit `oQ3h` format) needs an engine that reads that format; nothing in the app does.
+- A companion's face stays alike only roughly.
+- Widget pictures on the Duo's cover; dragging files onto the ask box.
+- `hub.toolsDefault` and `hub.maxTokens` are read but no setting changes them.
+
+**Branches on Flash-iOS:** `wip/round12` is what 1075 was built from. The other `wip/*` and `claude/*` ones are finished or abandoned tries;
+look before deleting any, `wip/qwen-image` isn't merged.
+
+## Older documents
+
+| | |
+|---|---|
+| [docs/BUILD_NOTES.md](docs/BUILD_NOTES.md) | What every build brought, 1029 to 1075 |
+| [docs/IPHONE_DUO.md](docs/IPHONE_DUO.md) | One-time Apple and GitHub setup. Its section on using the app is from the first builds |
+| [docs/design/round12](docs/design/round12) | The last design round: a playable sketch, its plan, where every setting went |
+| [tools/qwen4/README.md](tools/qwen4/README.md) | How Qwen4 was converted and checked |
+| [docs/FLASH_MOE_ENGINE.md](docs/FLASH_MOE_ENGINE.md) | The engine this grew out of: a 397B model on a MacBook, and 58 experiments on what's fast |
+| [docs/FLASH_IOS_UPSTREAM.md](docs/FLASH_IOS_UPSTREAM.md) | The first iOS app, by Anemll and Alexintosh |
+
+Built on [Flash-iOS](https://github.com/Anemll/Flash-iOS) and [flash-moe](https://github.com/Alexintosh/flash-moe),
+[ANEMLL Forge](https://github.com/Anemll/anemll-forge), [llama.cpp](https://github.com/ggml-org/llama.cpp),
+[MLX](https://github.com/ml-explore/mlx-swift), [ComfyUI](https://github.com/comfyanonymous/ComfyUI) and
+[FluidAudio](https://github.com/FluidInference/FluidAudio).

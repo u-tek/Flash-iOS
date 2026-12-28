@@ -7,7 +7,7 @@ metal_infer/bench_pread
 *.air
 *.metallib
 
-# Generated model files (recreate with scripts — see CLAUDE.md Quick Start)
+# Generated model files (recreate with scripts — see docs/FLASH_MOE_ENGINE.md)
 metal_infer/model_weights.bin
 metal_infer/model_weights.json
 metal_infer/vocab.bin
