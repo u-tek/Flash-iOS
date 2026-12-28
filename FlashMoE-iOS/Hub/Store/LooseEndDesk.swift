@@ -255,9 +255,11 @@ final class LooseEndDesk {
     }
 
     /// Whether what's said in a chat may stand on a page of its own and come up in a message. A sealed
-    /// chat's words stay in it; a companion's, a widget's and a profile's chat isn't the user's own list.
+    /// chat's words stay in it; a companion's, a widget's and a profile's chat isn't the user's own list,
+    /// and in a routine's the app asks, with what someone else may have written.
     private static func mayRead(_ c: Conversation) -> Bool {
         c.companionId == nil && c.widgetId == nil && c.profileId == nil && !c.isPictureStudio && Sealing.may(c.sealed, .share)
+            && !c.title.hasPrefix("⏰ ") && !RoutineStore.shared.routines.contains { $0.conversationId == c.id }
     }
 
     /// What was said in a chat or a recording that's gone goes, and so does what's in a chat that was
