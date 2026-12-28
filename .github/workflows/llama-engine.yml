@@ -9,6 +9,7 @@ on:
     inputs:
       base: { description: "llama.cpp release", default: "b13361" }
       name: { description: "name of the result", default: "b13361-dory2" }
+      build: { description: "false: only check that its GPU code compiles", type: boolean, default: true }
 permissions:
   contents: write
 jobs:
@@ -23,13 +24,26 @@ jobs:
           mkdir -p "$RUNNER_TEMP/llama" && cd "$RUNNER_TEMP/llama"
           curl -fsSL "https://codeload.github.com/ggml-org/llama.cpp/tar.gz/refs/tags/${{ inputs.base }}" | tar xz --strip-components=1
           for p in "$GITHUB_WORKSPACE"/tools/llama/*-${{ inputs.base }}.patch; do echo "$p"; patch -p1 < "$p"; done
+      # the framework carries the GPU code as text, compiled on the phone when a model is opened:
+      # a mistake in it would only show there, and with every model
+      - name: GPU code compiles
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/llama/ggml/src/ggml-metal"
+          xcrun -sdk iphoneos metal -v 2>&1 | head -2
+          for std in metal3.2 metal4.0; do
+            xcrun -sdk iphoneos metal -std=$std -mios-version-min=26.0 -O2 -fno-fast-math -I. -I.. -c ggml-metal.metal -o /tmp/$std.air 2> /tmp/$std.txt || { grep -E "error" -A4 /tmp/$std.txt | head -60; exit 1; }
+            echo "GPUOK $std $(stat -f %z /tmp/$std.air) bytes, $(grep -c warning /tmp/$std.txt || true) warnings"
+          done
       - name: Build
+        if: inputs.build
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/llama"
           ./build-xcframework.sh ios-device ios-sim macos > build.log 2>&1 || { grep -E "error|Error" build.log | head -40; tail -40 build.log; exit 1; }
           ls build-apple/llama.xcframework
       - name: Package
+        if: inputs.build
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           set -euo pipefail

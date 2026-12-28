@@ -1,11 +1,11 @@
 #!/bin/bash
-# Screenshots only: llama.cpp's release framework has no iOS Simulator build, so
+# Screenshots only: the llama.cpp framework is pinned for the phone, so
 # the simulator gets a stand-in that exports the same symbols as empty functions.
 # The app links and runs; nothing in screenshot mode calls a model. Never shipped.
 # Usage: tools/ci/llama_sim_stub.sh FlashMoE-iOS/LocalEngines
 set -euo pipefail
 PKG="$1"
-URL=$(grep -o 'https://github.com/ggml-org/llama.cpp/releases/download/[^"]*xcframework.zip' "$PKG/Package.swift")
+URL=$(grep -o 'https://github.com/u-tek/Flash-iOS/releases/download/llama-[^"]*xcframework.zip' "$PKG/Package.swift")
 W="${RUNNER_TEMP:-/tmp}/llama-sim"
 rm -rf "$W" && mkdir -p "$W" && cd "$W"
 curl -sfL -o x.zip "$URL"

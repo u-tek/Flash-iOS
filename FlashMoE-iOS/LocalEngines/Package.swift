@@ -21,11 +21,12 @@ let package = Package(
         .package(url: "https://github.com/apple/swift-collections.git", from: "1.0.0"),
     ],
     targets: [
-        // llama.cpp's own Apple build (iOS, macOS slices), pinned to release b13361
+        // llama.cpp b13361 with tools/llama/*.patch (Dory 2.0), built and kept in this
+        // repository's releases by .github/workflows/llama-engine.yml
         .binaryTarget(
             name: "llama",
-            url: "https://github.com/ggml-org/llama.cpp/releases/download/b13361/llama-b13361-xcframework.zip",
-            checksum: "25f52a04b364275170e82d1ed4972f087e010fb411bfec1b8465659270de33f8"),
+            url: "https://github.com/u-tek/Flash-iOS/releases/download/llama-b13361-dory2/llama-b13361-dory2-xcframework.zip",
+            checksum: "bce07960299e10423b3a2e9862730dd6a0a6bb6019ac548e57746239330be4cd"),
         .target(
             name: "LocalEngines",
             dependencies: [
