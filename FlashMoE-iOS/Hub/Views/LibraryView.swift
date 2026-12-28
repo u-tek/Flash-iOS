@@ -274,6 +274,7 @@ struct LibraryView: View {
                         for (n, b) in Markdown.parse(m.text).enumerated() {
                             if case .code(let language, let code, true) = b, Markdown.isPreviewable(language: language) {
                                 if let d = SVGDrawing.isDrawing(language, code) ? SVGDrawing(code) : nil, !InReply.mayShow(d, asked: asked) { continue }
+                                if InReply.form(language, code) == .page, let p = SmallPage(code), !InReply.mayShow(p, asked: asked) { continue }
                                 out.append(FileThing(id: "\(m.id)-\(n)", page: code, language: language, title: InReply.name(language, code) ?? c.title, chat: c.id, at: m.createdAt))
                             }
                         }

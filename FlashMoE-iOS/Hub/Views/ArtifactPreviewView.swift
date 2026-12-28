@@ -102,6 +102,30 @@ struct ArtifactContent: Identifiable, Equatable {
     }
 }
 
+/// Something from a reply, opened large: beside its chat when there's room for both, else in a sheet.
+struct OpenedLarge: ViewModifier {
+    @Binding var content: ArtifactContent?
+    let chat: UUID
+    let ask: AskModel
+    let hasRoom: Bool
+
+    func body(content page: Content) -> some View {
+        page
+            .sheet(item: Binding(get: { hasRoom ? nil : content }, set: { content = $0 })) { ArtifactPreviewView(artifact: $0, chat: chat) }
+            .onChange(of: content) { _, new in
+                guard hasRoom, let new else { return }
+                content = nil
+                // the same once more puts it away
+                let isOpen = ask.drawn.map { $0.language == new.language && $0.code == new.code } ?? false
+                withAnimation(Theme.Motion.page) { ask.site = nil; ask.beside = nil; ask.stop = nil; ask.drawn = isOpen ? nil : new }
+            }
+            .onChange(of: hasRoom) { _, wide in
+                // folded and unfolded: it stays open
+                if wide, let c = content { content = nil; ask.drawn = c } else if !wide, let d = ask.drawn { ask.drawn = nil; content = d }
+            }
+    }
+}
+
 struct HTMLWebView: UIViewRepresentable {
     let html: String
     /// Gives the page window.hub (AI, storage, fetch); nil for a plain page.
@@ -145,15 +169,18 @@ struct HTMLWebView: UIViewRepresentable {
 struct ArtifactPreviewView: View {
     let artifact: ArtifactContent
     private let isSealed: Bool
+    /// it stands beside the chat and this puts it away; nil in a sheet
+    private let close: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
     @State private var showCode = false
     @State private var activity: ArtifactActivity
     @State private var bridge: ArtifactBridge
 
     /// `chat`: the one it was written in.
-    init(artifact: ArtifactContent, chat: UUID? = nil) {
+    init(artifact: ArtifactContent, chat: UUID? = nil, close: (() -> Void)? = nil) {
         let chat = chat ?? artifact.chat
         self.artifact = artifact
+        self.close = close
         isSealed = HubServices.shared.store.conversation(chat)?.sealed == true
         // these are drawn by code from the web
         if isSealed, ["jsx", "tsx", "react"].contains(artifact.language.lowercased()) { _showCode = State(initialValue: true) }
@@ -178,7 +205,7 @@ struct ArtifactPreviewView: View {
             .navigationTitle(artifact.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .topBarLeading) { Button("Done") { if let close { close() } else { dismiss() } } }
                 ToolbarItem(placement: .topBarTrailing) {
                     Picker("View", selection: $showCode) {
                         Image(systemName: "eye").tag(false)

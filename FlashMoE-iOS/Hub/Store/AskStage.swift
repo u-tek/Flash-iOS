@@ -31,6 +31,8 @@ final class AskModel {
     var site: UUID?
     /// The file or recording that's open beside the page.
     var beside: AppPage?
+    /// The drawing, diagram or small page from a reply that's open large beside the chat.
+    var drawn: ArtifactContent?
     /// The site what's typed is about, and the part of it that was tapped.
     var look: SiteLook?
     var column: CGFloat = 0

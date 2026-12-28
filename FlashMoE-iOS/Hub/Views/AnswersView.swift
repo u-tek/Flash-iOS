@@ -227,6 +227,7 @@ private struct TurnView: View {
             if !turn.answer.isEmpty {
                 ReplyText(id: turn.id, text: turn.answer, asked: turn.question, sources: turn.sources, doubts: turn.doubts,
                           streaming: turn.phase == .writing, openStop: openStop, onCite: onCite, onSettled: onSettled)
+                    .environment(\.askedFor, turn.question)
                     .environment(\.openURL, OpenURLAction { url in onOpen(url); return .handled })
             }
             if let e = turn.trouble?.line ?? turn.error { TroubleLine(text: e, trouble: turn.trouble, fix: fix).transition(TroubleLine.comes) }

@@ -57,6 +57,11 @@ struct SideSheet: View {
 
     private var chat: Conversation? { store.conversation(spot.chat) }
     private var reply: Message? { chat?.messages.first { $0.id == spot.message } }
+    /// What the reply answers.
+    private var answered: String? {
+        guard let all = chat?.messages, let i = all.firstIndex(where: { $0.id == spot.message }) else { return nil }
+        return all[..<i].last { $0.role == .user }?.text
+    }
     /// The reply without its marks, as it can be marked: code and tables stay as they are.
     private func plain(_ reply: String) -> String {
         var fenced = false, hidden = false, out: [String] = []
@@ -82,7 +87,7 @@ struct SideSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Space.xl) {
                     MarkableText(text: plain(said.words), marked: $words)
-                    ForEach(said.shown, id: \.self) { drawn($0) }
+                    ForEach(said.shown, id: \.self) { drawn($0).environment(\.askedFor, answered) }
                     ForEach(notes.notes(spot.message)) { n in note(n) }
                     if let asked, !asked.isDone || asked.error != nil { running(asked) }
                     Color.clear.frame(height: 1).id("end")
@@ -116,7 +121,7 @@ struct SideSheet: View {
             let said = InReply.apart(n.answer)
             Text(InlineMarkdown.attributed(said.words)).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text)
                 .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-            ForEach(said.shown, id: \.self) { drawn($0) }
+            ForEach(said.shown, id: \.self) { drawn($0).environment(\.askedFor, n.question) }
         }
         .contentShape(Rectangle())
         .contextMenu {

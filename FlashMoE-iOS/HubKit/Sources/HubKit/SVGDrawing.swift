@@ -26,7 +26,7 @@ public struct SVGDrawing: Equatable, Sendable {
 
     public enum Ground: String, Sendable { case any, light, dark }
 
-    public var aspect: Double { width / height }
+    public var aspect: Double { min(20, max(0.05, width / height)) }
 
     /// Nil until the `<svg>` tag itself is there, and for what isn't a drawing.
     public init?(_ source: String) {
@@ -77,7 +77,13 @@ struct SVGReader {
     private(set) var words: [String] = [], names: [String] = []
     private(set) var ground = SVGDrawing.Ground.any
     private var open: [Open] = []
-    private struct Open { let name: String; var fill: String?; var stroke: String?; let hidden: Bool }
+    private struct Open { let name: String; var fill: String?; var stroke: String?; let hidden: Bool; var id: String? = nil; var load = Load() }
+    /// How much there is to draw: the shapes in it, and the parts it shows again.
+    private struct Load { var shapes = 0, again: [String] = [] }
+    private var loads: [String: Load] = [:]
+    private var all = Load()
+    /// More than this keeps a phone busy for good: ten lines are enough for a billion shapes.
+    private static let most = 50_000
 
     init(_ s: [UInt8]) { self.s = s; out.reserveCapacity(s.count + 200) }
 
@@ -164,7 +170,8 @@ struct SVGReader {
             } else if i + 1 >= s.count { i = s.count } else { put("&lt;"); i += 1 }   // "a < b"
         }
         isWhole = open.isEmpty
-        while let last = open.popLast() { put("</\(last.name)>") }
+        while !open.isEmpty { end() }
+        guard isLight() else { return false }
         words.append(contentsOf: [title].compactMap { $0 })
         settleGround()
         return true
@@ -350,17 +357,64 @@ struct SVGReader {
         attributes(t.attributes, name)
         let look = Self.look(t.attributes)
         let hidden = open.last?.hidden == true || ["defs", "symbol", "clipPath", "mask", "pattern", "marker"].contains(name)
-        let o = Open(name: name, fill: look["fill"] ?? open.last?.fill, stroke: look["stroke"] ?? open.last?.stroke, hidden: hidden)
+        var o = Open(name: name, fill: look["fill"] ?? open.last?.fill, stroke: look["stroke"] ?? open.last?.stroke, hidden: hidden)
+        for (n, v) in t.attributes {
+            let l = n.lowercased()
+            if l == "id" { o.id = v } else if l == "href" || l == "xlink:href" { if let id = Self.named(v[...]) { o.load.again.append(id) } } else if v.contains("#"), let u = v.range(of: "url(") { if let id = Self.named(v[u.upperBound...]) { o.load.again.append(id) } }
+        }
+        if Self.shapesNames.contains(t.name) { o.load.shapes = 1 }
         if Self.shapesNames.contains(t.name), !hidden {
             shapes += 1
             note(name, t, o)
         }
-        if t.ends { put("/>") } else { put(">"); open.append(o) }
+        if t.ends { put("/>"); add(o) } else { put(">"); open.append(o) }
+    }
+
+    /// "#cat" and "'#cat')" are cat.
+    private static func named(_ v: Substring) -> String? {
+        let t = v.drop { $0.isWhitespace || $0 == "\"" || $0 == "'" }
+        guard t.first == "#" else { return nil }
+        let id = t.dropFirst().prefix { !$0.isWhitespace && !"\"')".contains($0) }
+        return id.isEmpty ? nil : String(id)
     }
 
     private mutating func close(_ name: String) {
         guard let k = open.lastIndex(where: { $0.name.lowercased() == name }) else { return }
-        while open.count > k { put("</\(open.removeLast().name)>") }
+        while open.count > k { end() }
+    }
+
+    /// Closes the innermost one.
+    private mutating func end() {
+        let last = open.removeLast()
+        put("</\(last.name)>")
+        add(last)
+    }
+
+    /// What's in `o` counts for what it's in, and wherever its name is used.
+    private mutating func add(_ o: Open) {
+        if let id = o.id { loads[id] = o.load }
+        if open.isEmpty { all = o.load } else {
+            open[open.count - 1].load.shapes += o.load.shapes
+            open[open.count - 1].load.again += o.load.again
+        }
+    }
+
+    private func isLight() -> Bool {
+        guard !all.again.isEmpty else { return true }
+        var known: [String: Int] = [:], on: Set<String> = []
+        func count(_ l: Load) -> Int {
+            guard on.count < 100 else { return Self.most + 1 }   // nor one inside the other without end
+            var n = l.shapes
+            for id in l.again {
+                if let k = known[id] { n += k } else if on.insert(id).inserted, let to = loads[id] {   // one that shows itself isn't shown
+                    let k = count(to)
+                    on.remove(id); known[id] = k; n += k
+                }
+                if n > Self.most { return Self.most + 1 }
+            }
+            return n
+        }
+        return count(all) <= Self.most
     }
 
     static func isPicture(_ v: String) -> Bool {

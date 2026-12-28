@@ -208,7 +208,7 @@ extension AppRouter {
         if room, HubServices.shared.store.conversation(s.chat) != nil {
             if path.last != .chat(s.chat) { push(.chat(s.chat)) }
             let ask = AskStage.shared.model(for: .chat(s.chat))
-            withAnimation(Theme.Motion.page) { ask.beside = nil; ask.site = ask.site == id ? nil : id }
+            withAnimation(Theme.Motion.page) { ask.beside = nil; ask.drawn = nil; ask.site = ask.site == id ? nil : id }
         } else if grows, SiteShelf.shared.look(id).kind != .game {   // a swipe down in a game isn't one to put the page away
             grow(.site(id))
         } else { push(.site(id)) }

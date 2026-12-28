@@ -160,6 +160,19 @@ final class SVGDrawingTests: XCTestCase {
         XCTAssertEqual(SVGDrawing.titled("", "x"), "")
     }
 
+    /// A few lines that show each other again and again are billions of shapes.
+    func testTooMuchToDraw() {
+        func nested(_ n: Int) -> String {
+            "<svg viewBox='0 0 9 9'><use href='#a\(n)'/><defs><g id='a0'><rect/></g>" + (1...n).map { i in "<g id='a\(i)'>" + String(repeating: "<use xlink:href='#a\(i - 1)'/>", count: 10) + "</g>" }.joined() + "</defs></svg>"
+        }
+        XCTAssertNotNil(SVGDrawing(nested(3)))
+        XCTAssertNil(SVGDrawing(nested(9)))
+        XCTAssertNil(SVGDrawing("<svg viewBox='0 0 9 9'>" + (1...9).map { i in "<pattern id='p\(i)'>" + String(repeating: "<rect fill='url(#p\(i - 1))'/>", count: 10) + "</pattern>" }.joined() + "<rect fill='url(#p9)'/></svg>"))
+        XCTAssertNotNil(SVGDrawing("<svg viewBox='0 0 9 9'><g id='a'><use href='#b'/></g><g id='b'><use href='#a'/></g><use href='#gone'/></svg>"), "in a circle is nothing at all")
+        XCTAssertNil(SVGDrawing("<svg viewBox='0 0 9 9'><use href='#a9000'/>" + (1...9000).map { "<g id='a\($0)'><use href='#a\($0 - 1)'/></g>" }.joined() + "</svg>"))
+        XCTAssertEqual(SVGDrawing("<svg viewBox='0 0 1 100000'><rect/></svg>")?.aspect, 0.05)
+    }
+
     func testALongOneIsQuick() {
         let many = "<svg viewBox='0 0 100 100'>" + (0..<4000).map { "<circle cx=\"\($0)\" cy=\"5\" r=\"1\" fill=\"#abc\"/>" }.joined() + "</svg>"
         let from = Date()
