@@ -1,0 +1,43 @@
+# The app's own build of llama.cpp: a release of it plus tools/llama/*.patch, packaged for
+# iPhone, the simulator and the Mac, and kept as a release of this repository that
+# FlashMoE-iOS/LocalEngines/Package.swift points at (address and checksum are in the summary).
+#
+# dory2-b13361.patch: ggml-org/llama.cpp#32766 (NVIDIA's Dory 2.0), fitted to b13361.
+name: llama.cpp engine
+on:
+  workflow_dispatch:
+    inputs:
+      base: { description: "llama.cpp release", default: "b13361" }
+      name: { description: "name of the result", default: "b13361-dory2" }
+permissions:
+  contents: write
+jobs:
+  engine:
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Source and patches
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/llama" && cd "$RUNNER_TEMP/llama"
+          curl -fsSL "https://codeload.github.com/ggml-org/llama.cpp/tar.gz/refs/tags/${{ inputs.base }}" | tar xz --strip-components=1
+          for p in "$GITHUB_WORKSPACE"/tools/llama/*-${{ inputs.base }}.patch; do echo "$p"; patch -p1 < "$p"; done
+      - name: Build
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/llama"
+          ./build-xcframework.sh ios-device ios-sim macos > build.log 2>&1 || { grep -E "error|Error" build.log | head -40; tail -40 build.log; exit 1; }
+          ls build-apple/llama.xcframework
+      - name: Package
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/llama"
+          zip="llama-${{ inputs.name }}-xcframework.zip"
+          zip -q -y -r "$zip" build-apple/llama.xcframework
+          sum=$(swift package compute-checksum "$zip")
+          tag="llama-${{ inputs.name }}"
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 || gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false --title "llama.cpp ${{ inputs.name }}" --notes "llama.cpp ${{ inputs.base }} with this repository's patches (tools/llama). MIT licence, see llama.cpp."
+          gh release upload "$tag" "$zip" --repo "$GITHUB_REPOSITORY" --clobber
+          echo "CHECKSUM $sum $(stat -f %z "$zip") https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$zip" | tee -a "$GITHUB_STEP_SUMMARY"
