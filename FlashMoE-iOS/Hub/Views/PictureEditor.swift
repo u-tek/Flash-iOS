@@ -108,7 +108,10 @@ struct PictureEditorView: View {
             ToolbarItem(placement: .topBarTrailing) { ShareLink(item: AttachmentStore.url(seen.picture)) }
         }
         .alert("Delete this version?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { v in
-            Button("Delete", role: .destructive) { withAnimation(Theme.Motion.quick) { PictureSessions.shared.delete(v, of: session, in: store) } }
+            Button("Delete", role: .destructive) {
+                hinge.touched()   // the others have moved up: it doesn't stand at any of them
+                withAnimation(Theme.Motion.quick) { peek = nil; PictureSessions.shared.delete(v, of: session, in: store) }
+            }
             Button("Cancel", role: .cancel) {}
         }
         .task(id: current.id) { await load() }
