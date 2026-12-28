@@ -38,6 +38,16 @@ public struct Memories: Codable, Hashable, Sendable {
         return gone
     }
 
+    /// The user put it right. It stays with the models it was for.
+    public mutating func correct(_ id: UUID, to text: String) {
+        for k in [\Memories.open, \Memories.closed] {
+            guard let i = self[keyPath: k].firstIndex(where: { $0.id == id }) else { continue }
+            // another number in it may be another date
+            if self[keyPath: k][i].text.filter(\.isNumber) != text.filter(\.isNumber) { self[keyPath: k][i].day = nil }
+            self[keyPath: k][i].text = text
+        }
+    }
+
     public mutating func remove(_ id: UUID) {
         open.removeAll { $0.id == id }
         closed.removeAll { $0.id == id }
@@ -50,7 +60,15 @@ public struct Memories: Codable, Hashable, Sendable {
         let picked = Remembering.fitting(known, to: text, today: at, most: most, calendar: calendar).sorted { ($0.learned, $0.text) < ($1.learned, $1.text) }
         guard !picked.isEmpty else { return nil }
         return "What you know about the user, oldest first. Use it where it helps, and don't bring it up otherwise.\n"
-            + picked.map { m in "- \(m.text)" + (m.day.map { " (\($0))" } ?? "") }.joined(separator: "\n")
+            + picked.map(Self.line).joined(separator: "\n")
+    }
+
+    static func line(_ m: Remembered) -> String { "- \(m.text)" + (m.day.map { " (\($0))" } ?? "") }
+
+    /// The memories that are in this prompt.
+    public func given(in prompt: String) -> [Remembered] {
+        let lines = Set(prompt.split(separator: "\n"))
+        return all.filter { lines.contains(Self.line($0)[...]) }
     }
 
     // MARK: picking up
@@ -86,9 +104,9 @@ public struct Memories: Codable, Hashable, Sendable {
         """
     }
 
-    /// The model's list, without what nobody said.
-    public static func found(_ reply: String, in said: String, now: Date = Date()) -> [Remembered] {
-        Remembering.read(reply, now: now).filter { isSaid($0.text, in: said) }.prefix(8).map { $0 }
+    /// The model's list, without what nobody said. `chat`: where it was said.
+    public static func found(_ reply: String, in said: String, chat: UUID? = nil, now: Date = Date()) -> [Remembered] {
+        Remembering.read(reply, now: now).filter { isSaid($0.text, in: said) }.prefix(8).map { var m = $0; m.chat = chat; return m }
     }
 
     /// A word of it, or how that word starts, was in the messages.

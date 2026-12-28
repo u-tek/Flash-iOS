@@ -110,5 +110,8 @@ public enum Prompts {
         Use(needs: ["remember"],
             long: "When the user asks you to remember something: remember; to forget it: forget.",
             short: nil),
+        Use(needs: ["skill_save"],
+            long: "When the user teaches you how they want something done, or asks you to learn how it was done here: skill_save, with every step they gave and nothing they didn't.",
+            short: "When the user teaches you how something is done: skill_save."),
     ]
 }

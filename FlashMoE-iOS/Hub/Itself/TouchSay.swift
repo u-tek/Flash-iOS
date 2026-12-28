@@ -195,6 +195,7 @@ extension AppPage {
         let hub = HubServices.shared, chat: UUID?
         switch self {
         case .companions: return true
+        case .setting(.you): return true   // what's remembered, and the chats it's from
         case .chat(let id), .compare(let id): chat = id
         case .answer(let id): chat = hub.router.answers[id]?.chat
         default: return false

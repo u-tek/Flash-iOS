@@ -411,6 +411,8 @@ final class ChatRunner {
                 if cut { c.messages = Message.closingCalls(c.messages, finished: self.finished) }
                 if c.auto, let i = c.messages.indices.last, c.messages[i].role == .assistant { c.messages[i].why = AutoPick.shared.why[convId] }
             }
+            // a PC may have had it from before the app was closed: what was learned since wasn't in it
+            MemoryStore.shared.leaned(convId, on: request, before: going?.job == nil ? nil : base.last { $0.role == .user }?.createdAt)
             if conv.widgetId != nil {
                 if !Task.isCancelled { await WidgetChat.replied(convId, self.store) }
             } else if conv.profileId != nil {
@@ -419,6 +421,11 @@ final class ChatRunner {
                 if !Task.isCancelled { CompanionChat.finish(convId, c) }
                 CompanionLife.shared.replied(c, well: !Task.isCancelled)
             } else if !Task.isCancelled {
+                if let t = SkillStore.shared.untaught(convId) {
+                    self.status = "Learning…"
+                    await SkillStore.shared.learn(t, from: convId, model: ref) { await self.requestApproval($0) }
+                    self.status = nil
+                }
                 TitleMaker.titleIfNeeded(convId, store: self.store, provider: resolved.provider, model: ref.model)
                 MemoryStore.shared.replied(convId, model: ref)
             }
@@ -453,6 +460,7 @@ final class ChatRunner {
         let builds = conv.widgetId == nil && conv.profileId == nil && conv.companionId == nil && tools.isEnabled(SiteDesk.toolName)
         if !builds { agentTools.removeAll { $0.spec.name == SiteDesk.toolName } }
         if !MemoryStore.enabled { agentTools.removeAll { ["remember", "forget"].contains($0.spec.name) } }
+        agentTools = SkillStore.shared.fitting(agentTools, for: conv, messages, model: ref, small: small)
         var system = systemPrompt(conv, for: ref, withTime: !small, smallContext: small, spoken: spoken, tools: agentTools.map(\.spec.name))
         let asked = messages.last { $0.role == .user }?.text ?? ""
         let writes = !small && agentTools.contains { $0.spec.name == "write_file" }
@@ -645,6 +653,7 @@ final class ChatRunner {
         if !spoken, HubSettings.touchCards, conv.widgetId == nil, conv.profileId == nil, conv.companionId == nil, !smallContext || TouchCard.fits(conv.messages.filter { $0.role == .user }.map(\.text)) {
             parts.append(TouchCard.guide(short: smallContext))
         }
+        if let s = SkillStore.shared.section(for: conv, model: ref, tools: tools, small: smallContext) { parts.append(s) }
         return parts.joined(separator: "\n\n")
     }
 }
