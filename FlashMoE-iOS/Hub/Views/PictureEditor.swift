@@ -683,7 +683,7 @@ private struct CompareCanvas: View {
 }
 
 /// A round button of glass.
-private struct GlassButton: View {
+struct GlassButton: View {
     let symbol: String, label: String
     var isOff = false
     let action: () -> Void

@@ -29,6 +29,9 @@ struct PictureViewer: View {
     @State private var bare = false
     @State private var saved: UUID?
     @State private var deleting: Attachment?
+    /// for somebody opposite, on the Duo's back screen
+    @State private var opposite: Attachment?
+    @Environment(\.hasHinge) private var hasHinge
     /// where the small ones are, and who wants to know which one is showing
     private let space: Namespace.ID?
     private let onTurn: (UUID) -> Void
@@ -72,6 +75,7 @@ struct PictureViewer: View {
                     if let a = picture {
                         Button("Edit") { dismiss(); router.edit(a) }
                         ShareLink(item: AttachmentStore.url(a))
+                        if hasHinge { Button { opposite = a } label: { Image(systemName: "person.wave.2") }.accessibilityLabel("Back screen") }
                         Button { PictureFiles.saveToPhotos(a); saved = a.id } label: {
                             Image(systemName: saved == a.id ? "checkmark" : "square.and.arrow.down")
                         }
@@ -83,6 +87,7 @@ struct PictureViewer: View {
             .toolbar(bare ? .hidden : .visible, for: .navigationBar)
             .deletesPicture($deleting, delete: remove)
         }
+        .fullScreenCover(item: $opposite) { a in BackPage(picture: PictureFiles.image(a)) }
         .statusBarHidden(bare)
         .preferredColorScheme(.dark)
         .interactiveDismissDisabled(zoomed)

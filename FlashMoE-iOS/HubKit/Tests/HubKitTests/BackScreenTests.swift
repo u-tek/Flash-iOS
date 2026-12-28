@@ -62,6 +62,18 @@ final class BackScreenTests: XCTestCase {
         XCTAssertTrue(b.isOn)
     }
 
+    func testAskingForTheCameraTakesTime() {
+        var b = open()
+        b.flip(true, at: t)
+        b.runs(t + 60)
+        b.passes(t + 61)
+        XCTAssertTrue(b.isOn)
+        b.passes(t + 60 + BackScreen.patience)
+        XCTAssertFalse(b.isOn)
+        b.runs(t + 100)
+        XCTAssertFalse(b.isOn)
+    }
+
     func testShutItsOverAtOnce() {
         var b = open()
         b.flip(true, at: t)
@@ -112,6 +124,15 @@ final class BackScreenTests: XCTestCase {
         XCTAssertEqual(BackWords.size("Back in five minutes"), 72)
         XCTAssertEqual(BackWords.size("Two of the dark loaves, please."), 56)
         XCTAssertEqual(BackWords.size(String(repeating: "words ", count: 20)), 44)
+    }
+
+    func testAPictureIsntCutToPieces() {
+        let back = CGSize(width: 466, height: 678)
+        XCTAssertTrue(BackWords.fills(CGSize(width: 3024, height: 4032), back))
+        XCTAssertTrue(BackWords.fills(CGSize(width: 1024, height: 1024), back))
+        XCTAssertFalse(BackWords.fills(CGSize(width: 4032, height: 3024), back))
+        XCTAssertFalse(BackWords.fills(CGSize(width: 1290, height: 2796 * 2), back))
+        XCTAssertFalse(BackWords.fills(.zero, back))
     }
 
     // MARK: a friend

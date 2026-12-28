@@ -57,6 +57,9 @@ public struct BackScreen: Equatable, Sendable {
         waits = isThere ? nil : now
     }
 
+    /// The camera has started, which took a moment, or a question from iOS: only now it waits.
+    public mutating func runs(_ now: Date = Date()) { if waits != nil { waits = now } }
+
     /// The phone was opened or folded. Shut, it's over at once.
     public mutating func turns(_ new: Hinge.Pose) {
         let was = pose
@@ -91,6 +94,7 @@ public struct BackScreen: Equatable, Sendable {
     /// The page was left, or the app: nothing goes on, and nothing is left to say.
     public mutating func leaves() {
         off()
+        isThere = false
         trouble = nil
     }
 
@@ -100,7 +104,7 @@ public struct BackScreen: Equatable, Sendable {
     }
 }
 
-/// Words for someone who stands opposite.
+/// Words, and a picture, for someone who stands opposite.
 public enum BackWords {
     /// As large as they still fit in a few lines, in points. What's longer gets smaller by itself.
     public static func size(_ text: String) -> Double {
@@ -109,6 +113,13 @@ public enum BackWords {
         case ...40: 56
         default: 44
         }
+    }
+
+    /// Whether a picture fills the screen, a little of it cut off, or stands on it whole.
+    public static func fills(_ picture: CGSize, _ screen: CGSize) -> Bool {
+        guard picture.width > 0, picture.height > 0, screen.width > 0, screen.height > 0 else { return false }
+        let a = picture.width / picture.height, b = screen.width / screen.height
+        return min(a, b) / max(a, b) > 0.65
     }
 
     /// The most a code holds that a phone still reads from another's screen.

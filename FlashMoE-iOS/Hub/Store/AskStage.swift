@@ -107,6 +107,8 @@ final class AskStage {
     var menuOpen = false
     /// the camera is open, for a photo that goes in the box
     var camera = false
+    /// the page for the Duo's back screen is open
+    var back = false
     /// the cursor is in the box
     @ObservationIgnored var isTyping = false
     /// a few words over the box that go away by themselves ("Added to tonight")
