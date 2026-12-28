@@ -122,8 +122,10 @@ final class TouchSay {
             let said = ask.text, change = isChange, hub = HubServices.shared
             // the picture shows what's open beside the page too
             let beside = AskStage.shared.model(for: t.page).beside, stays = t.stays || beside?.staysHere ?? false
+            // a profile's chat isn't sealed: what's said in one that's After dark doesn't go into it, whatever model it has
+            let isDark = [t.page?.chatOn, beside?.chatOn].contains { hub.store.conversation($0)?.isDark == true }
             @MainActor func words(_ model: ModelRef?) -> (String, [Attachment]) {
-                let isKept = stays && !(model.map { JournalMind.isPrivate($0) } ?? false)
+                let isKept = stays && !(model.map { JournalMind.isPrivate($0) } ?? false) || change && isDark
                 let shown = isKept || !hub.providers.takesImages(model) ? nil
                     : ringed(t).jpegData(compressionQuality: 0.8).flatMap { AttachmentStore.save($0, mimeType: "image/jpeg", displayName: "Screen.jpg") }
                 return (Touched.say(said, near: t.near, page: Self.name(t.page), side: Touched.side(x: t.at.x / t.screen.width, y: t.at.y / t.screen.height), hasPicture: shown != nil, isKept: isKept),

@@ -254,8 +254,9 @@ extension QuizStore {
     }
 
     /// "This", said in a chat: the last answer; when that says little, the file it's about.
+    /// Not in a chat that's After dark: a quiz is kept outside of it.
     func about(chat: UUID) -> UUID? {
-        guard let c = hub.store.conversation(chat) else { return nil }
+        guard let c = hub.store.conversation(chat), !c.isDark else { return nil }
         let last = c.messages.last { $0.role == .assistant && !$0.text.isEmpty }
         if let last, QuizText.sentences(QuizText.plain(last.text), limit: 40_000).count > 3 { return about(last, in: chat) }
         if let file = c.messages.flatMap(\.attachments).last(where: { FileRef.reads($0) }) { return about(FileRef(file), chat: chat) }
@@ -264,7 +265,7 @@ extension QuizStore {
 
     /// Whether "quiz me" means something here.
     func canAsk(in chat: UUID?) -> Bool {
-        guard let c = hub.store.conversation(chat) else { return due > 0 }
+        guard let c = hub.store.conversation(chat), !c.isDark else { return due > 0 }
         return c.messages.contains { $0.role == .assistant && !$0.text.isEmpty || $0.attachments.contains { FileRef.reads($0) } } || due > 0
     }
 }

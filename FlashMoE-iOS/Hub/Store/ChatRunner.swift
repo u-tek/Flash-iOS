@@ -327,9 +327,9 @@ final class ChatRunner {
         }
 
         let night = DarkDesk.turn(conv, ref)
-        if let night { DiagnosticsCenter.shared.log("after dark: \(night)") }
         if night == .no {   // the model isn't asked
-            store.update(convId) { $0.messages.append(Message(role: .assistant, parts: [.text(AfterDark.no)])) }
+            if let w = going?.way { w.back(in: convId, store, saying: AfterDark.no) }   // the reply there was stays
+            else { store.update(convId) { $0.messages.append(Message(role: .assistant, parts: [.text(AfterDark.no)])) } }
             activeConversation = convId
             ended(well: true)
             return
@@ -400,7 +400,8 @@ final class ChatRunner {
                     case .toolStarted(let call):
                         DiagnosticsCenter.shared.doing("tool", call.name)
                         self.status = self.tools.statusText(for: call)
-                        BackgroundRun.step(self.status)
+                        // iOS shows it on the Lock Screen, and it can have the chat's words: "Looking for “…”"
+                        BackgroundRun.step(self.store.conversation(convId)?.isDark == true ? nil : self.status)
                     case .toolFinished(_, let result):
                         DiagnosticsCenter.shared.doing("tool", nil)
                         DiagnosticsCenter.shared.log("tool gave \(result.content.count) characters\(result.isError ? ", an error" : "")")

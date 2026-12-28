@@ -49,7 +49,8 @@ struct ChatsNow {
             if let call = runner.approvalRequest { return runner.tools.question(for: call) ?? "Allow this action?" }
             if let s = ResearchCenter.shared.progressLine(of: c.id) { return s }
             return ModelActivity.shared.words(at: now)
-                ?? Self.doing(runner, writing: c.messages.last.map { $0.role == .assistant && !$0.text.isEmpty } ?? false)
+                // what a tool looks for has the chat's words, and the Lock Screen shows this
+                ?? (c.isDark && runner.status != nil ? "Working" : Self.doing(runner, writing: c.messages.last.map { $0.role == .assistant && !$0.text.isEmpty } ?? false))
         }
         if let j = jobs[c.id], j.running || (c.isNew && (j.finished ?? .distantPast) > (c.messages.last?.createdAt ?? .distantPast)) {
             return j.lastLine ?? "\(j.agent.name) on \(j.hostName)"

@@ -241,9 +241,9 @@ final class ConversationStore {
     func update(_ id: UUID, touch: Bool = true, _ change: (inout Conversation) -> Void) {
         guard let b = byId[id] else { return }
         b.change { c in
-            let was = c.model, count = c.messages.count
+            let was = c.model, count = c.messages.count, waits = c.waiting.count
             change(&c)
-            if c.flirt > 0, c.messages.count != count { c.dark = true }
+            if c.flirt > 0, c.messages.count != count || c.waiting.count > waits { c.dark = true }
             if c.model != was, !Seal.may(c, c.model) { c.model = was }   // whoever asked for it
             if touch { c.updatedAt = Date() }
         }
