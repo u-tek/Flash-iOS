@@ -59,6 +59,7 @@ struct PageView: View {
             ComfyUIScreen()
         case .tonight:
             TonightView()
+        case .looseEnds: LooseEndsView()
         case .style:
             StyleView()
         case .offline: OfflineLibraryView()

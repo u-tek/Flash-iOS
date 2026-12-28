@@ -33,7 +33,8 @@ struct MoodDots: View {
 extension Date {
     /// "Today", "Yesterday", "Tue 22 Dec". A journal's day ends at four in the morning.
     var journalDay: String {
-        let c = Calendar.current, d = JournalCounts.day(self), today = JournalCounts.day(Date())
+        // midnight itself is a day of the charts already, not the end of the one before
+        let c = Calendar.current, d = self == c.startOfDay(for: self) ? self : JournalCounts.day(self), today = JournalCounts.day(Date())
         let n = c.dateComponents([.day], from: d, to: today).day ?? 99
         if n == 0 { return "Today" }
         if n == 1 { return "Yesterday" }
@@ -216,6 +217,9 @@ struct JournalCalendar: View {
             }
             .monospacedDigit()
             .padding(.top, Theme.Space.xs)
+            if store.settings.health {
+                Text(picked.flatMap { HealthDays.shared.line($0) } ?? " ").font(Theme.Typography.line).monospacedDigit().foregroundStyle(Theme.Palette.textSecondary)
+            }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
@@ -432,6 +436,9 @@ struct JournalEntries: View {
             HStack {
                 Text(e.at.journalDay).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
                 Spacer(minLength: Theme.Space.m)
+                if let h = HealthDays.shared.line(JournalCounts.day(e.at)) {
+                    Text(h).font(Theme.Typography.meta).monospacedDigit().foregroundStyle(Theme.Palette.textTertiary).lineLimit(1).minimumScaleFactor(0.75)
+                }
                 if let m = e.mood { MoodDots(mood: m) }
             }
             HStack(alignment: .top, spacing: Theme.Space.m) {

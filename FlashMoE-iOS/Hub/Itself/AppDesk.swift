@@ -246,6 +246,7 @@ final class AppDesk {
         case .recordings: r.librarySection = .recordings; r.open(.files)
         case .offline: r.open(.offline, in: .files)
         case .settings: r.open(.settings)
+        case .loose: r.open(.looseEnds)
         }
     }
 
@@ -532,6 +533,7 @@ extension AppPage {
         case .files: .files
         case .offline: .offline
         case .settings: .settings
+        case .looseEnds: .loose
         default: nil
         }
     }

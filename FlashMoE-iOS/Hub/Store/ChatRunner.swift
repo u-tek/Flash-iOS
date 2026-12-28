@@ -421,6 +421,7 @@ final class ChatRunner {
             } else if !Task.isCancelled {
                 TitleMaker.titleIfNeeded(convId, store: self.store, provider: resolved.provider, model: ref.model)
                 MemoryStore.shared.replied(convId, model: ref)
+                LooseEndDesk.shared.replied(model: ref)
             }
             if !Task.isCancelled, conv.companionId == nil, conv.profileId == nil, conv.widgetId == nil,
                let m = self.store.conversation(convId)?.messages.last, m.role == .assistant, m.error == nil, !m.text.isEmpty {

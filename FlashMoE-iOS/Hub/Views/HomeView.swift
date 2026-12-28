@@ -347,6 +347,7 @@ struct HomeView: View {
         switch t.kind {
         case .picture(let id): router.push(.edit(id))
         case .tonight: router.push(.tonight)
+        case .loose: router.push(.looseEnds)
         case .journal: router.path = [.journal, .journalWrite(JournalStore.shared.page())]
         case .event(let title, let starts):
             begin(.init(text: "Help me get ready for “\(title)” at \(starts.formatted(date: .omitted, time: .shortened))"), t)

@@ -61,7 +61,9 @@ struct JournalDoor: ViewModifier {
         .onChange(of: phase, initial: true) { _, p in
             if p == .background { lock.shut() }
             if p == .active { store.open(); lock.offer() }
+            if p == .active, !lock.isShut { HealthDays.shared.read() }
         }
+        .onChange(of: lock.isShut) { _, shut in if !shut { HealthDays.shared.read() } }
     }
 
     private var shut: some View {

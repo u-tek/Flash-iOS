@@ -13,8 +13,9 @@ import Foundation
 /// A place in the app that's asked for by name.
 public enum AppPlace: String, Codable, CaseIterable, Sendable {
     case home, chats, journal, companions, create, tonight, browser, files, recordings, offline, settings
+    case loose
 
-    public var name: String { self == .offline ? "Offline library" : rawValue.capitalized }
+    public var name: String { self == .offline ? "Offline library" : self == .loose ? "Loose ends" : rawValue.capitalized }
 
     /// What people call it, without "my" and "the".
     public var names: [String] {
@@ -30,6 +31,7 @@ public enum AppPlace: String, Codable, CaseIterable, Sendable {
         case .recordings: ["recordings", "voice memos"]
         case .offline: ["offline library", "offline books", "offline wikipedia"]
         case .settings: ["settings", "preferences", "options"]
+        case .loose: ["loose ends", "loose end", "promises", "list of loose ends", "loose ends list", "things i said id do"]
         }
     }
 }
@@ -427,7 +429,7 @@ extension AppStep {
 /// What the app may not do by itself, whoever asks: these are opened for the user to tap.
 public enum AppGuard {
     private static let keepOn: Set<String> = ["tools.ask.browser", "tools.ask.shortcuts", "tools.ask.computer", "privacy", "journal.lock"]
-    private static let keepOff: Set<String> = ["tools.shortcuts.any", "journal.companions", "tools.paid", "model.autoCloud"]
+    private static let keepOff: Set<String> = ["tools.shortcuts.any", "journal.companions", "journal.health", "tools.paid", "model.autoCloud"]
 
     public static func needsTap(_ step: AppStep) -> Bool {
         switch step {

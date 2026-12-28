@@ -22,6 +22,10 @@ public struct PhoneNow: Equatable, Sendable {
         public var id: UUID, versions: Int, changed: Date
         public init(id: UUID, versions: Int, changed: Date) { self.id = id; self.versions = versions; self.changed = changed }
     }
+    public struct Loose: Equatable, Sendable {
+        public var id: UUID, text: String
+        public init(id: UUID, text: String) { self.id = id; self.text = text }
+    }
     public struct Journal: Equatable, Sendable {
         /// how many days have something written
         public var days: Int
@@ -37,6 +41,8 @@ public struct PhoneNow: Equatable, Sendable {
     public var link: Int?
     public var picture: Picture?
     public var journal: Journal?
+    /// something they said they'd do that's due; never one from the journal
+    public var loose: Loose?
     /// jobs planned for tonight
     public var tonight = 0
     /// nothing has been asked yet
@@ -47,7 +53,7 @@ public struct PhoneNow: Equatable, Sendable {
 /// One tile: what tapping it does, and what it's about.
 public struct NextThing: Identifiable, Equatable, Sendable {
     public enum Kind: Equatable, Sendable {
-        case shot(String), event(title: String, starts: Date), link, picture(UUID), journal, tonight
+        case shot(String), event(title: String, starts: Date), link, picture(UUID), journal, loose, tonight
         /// what there is to do while there's nothing here yet
         case askPhoto, makePicture, companion, importChats
     }
@@ -76,6 +82,7 @@ public enum NextThings {
             if ago > -60, ago < 3600 { add(1, "shot \(s.id)", .shot(s.id), "Explain", "Screenshot, \(time(s.taken))") }
         }
         if let l = phone.link { add(2, "link \(l)", .link, "Sum up", "Copied link") }
+        if let l = phone.loose { add(4, "loose \(l.id) \(day)", .loose, "Loose end", l.text) }
         if let p = phone.picture, now.timeIntervalSince(p.changed) < 3 * 86400 {
             add(4, "picture \(p.id) \(p.versions)", .picture(p.id), "Keep editing", p.versions == 2 ? "1 change" : "\(p.versions - 1) changes")
         }

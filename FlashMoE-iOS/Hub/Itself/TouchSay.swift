@@ -108,7 +108,7 @@ final class TouchSay {
             if Dictation.shared.isOn(ask) { await Dictation.shared.finish() }
             guard let t = thing, !ask.isEmpty else { return }
             let said = ask.text, change = isChange, hub = HubServices.shared
-            let stays = t.page?.staysHere ?? false
+            let stays = t.page?.staysHere ?? LooseEndDesk.shared.staysHere
             @MainActor func words(_ model: ModelRef?) -> (String, [Attachment]) {
                 let isKept = stays && !(model.map { JournalMind.isPrivate($0) } ?? false)
                 let shown = isKept || !hub.providers.takesImages(model) ? nil
@@ -194,7 +194,7 @@ extension AppPage {
         if isJournal || companion != nil { return true }
         let hub = HubServices.shared, chat: UUID?
         switch self {
-        case .companions: return true
+        case .companions, .looseEnds: return true   // what's said to a private model can stand there
         case .chat(let id), .compare(let id): chat = id
         case .answer(let id): chat = hub.router.answers[id]?.chat
         default: return false

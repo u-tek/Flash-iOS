@@ -180,7 +180,7 @@ final class JournalMind {
         switch plan {
         case .compare(let what, let by):
             guard let s = store.series.first(where: { $0.name == what }) else { break }
-            if let g = JournalAsk.compare(what, by: by, in: all) {
+            if let g = JournalAsk.compare(what, by: by, in: all, health: HealthDays.shared.days) {
                 let lines = g.map { "\($0.label): \(value($0.average, s)) on average over \($0.days) days" }
                 figures = "\(what), by \(by). " + lines.joined(separator: ". ")
                 spoken = "\(what): \(value(g[0].average, s)) (\(g[0].label.lowercased())), \(value(g[1].average, s)) (\(g[1].label.lowercased()))."
@@ -213,7 +213,7 @@ final class JournalMind {
         let read = from.isEmpty ? JournalAsk.fitting(all, to: question) : Array(from.prefix(6))
         change(id) { $0.entries = read.map(\.id) }
         let prompt = JournalAsk.answering(question, figures: figures, entries: read, known: Remembering.fitting(store.known, to: question, today: Date(), most: 8)) {
-            $0.formatted(.dateTime.weekday(.wide).day().month(.wide).year())
+            $0.formatted(.dateTime.weekday(.wide).day().month(.wide).year()) + (HealthDays.shared.line(JournalCounts.day($0)).map { " (\($0))" } ?? "")
         }
         let said = await ask(prompt, "You answer from the journal.", 120, patient: true)
         guard !Task.isCancelled else { return }
