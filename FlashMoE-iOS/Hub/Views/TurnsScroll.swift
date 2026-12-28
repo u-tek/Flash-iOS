@@ -26,6 +26,7 @@ struct TurnsScroll<Turn: Identifiable, Row: View>: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.isCover) private var cover
     @Environment(\.fold) private var fold
+    @Environment(\.pageLift) private var lift
     /// short replies: nil follows the screen (the cover)
     @State private var brief: Bool?
     @State private var visible: Set<Turn.ID> = []
@@ -71,6 +72,7 @@ struct TurnsScroll<Turn: Identifiable, Row: View>: View {
                 .scrollTargetLayout()
                 .padding(.horizontal, sizeClass == .regular ? Theme.Space.page + Theme.Space.xl : Theme.Space.page)
                 .readableWidth()
+                .offset(y: -lift)
             }
             .clearTop()
             .scrollDismissesKeyboard(.interactively)

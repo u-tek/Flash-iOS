@@ -128,6 +128,7 @@ struct SettingsList: View {
             }
             page(.voice, value: NaturalVoice.speaker(providers))
             SwitchRow(id: "answers.doubt")
+            SwitchRow(id: "answers.words")
             SwitchRow(id: "answers.touch")
             SwitchRow(id: "answers.ahead")
         }

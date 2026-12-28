@@ -203,6 +203,7 @@ final class ConversationStore {
         c.systemPrompt = src.systemPrompt; c.auto = src.auto; c.wentOut = src.wentOut; c.sealed = src.sealed
         c.messages = Array(src.messages[..<end])
         if let m = c.messages.last { c.splitFrom = .init(chat: src.id, message: m.id) }
+        WordBook.shared.copy(from: src.id, to: c.id, Set(c.messages.filter { $0.role == .assistant }.flatMap(\.versions)))
         return add(c)
     }
 
@@ -311,7 +312,7 @@ final class ConversationStore {
     /// Undoes one of these with the chat as it was before (only where it's kept: its messages
     /// may have grown since). A deleted one is added again.
     func restore(_ was: Conversation) {
-        guard conversation(was.id) != nil else { add(was); ExpertShelf.shared.back(was.id); return }
+        guard conversation(was.id) != nil else { add(was); ExpertShelf.shared.back(was.id); WordBook.shared.putBack(was.id); return }
         update(was.id, touch: false) {
             $0.isNew = was.isNew; $0.snoozedUntil = was.snoozedUntil; $0.doneAt = was.doneAt
             if $0.messages.count == was.messages.count { $0.updatedAt = was.updatedAt }
@@ -437,7 +438,32 @@ enum ChatFiles {
     }
 
     static func remove(_ ids: [UUID]) {
-        queue.async { for id in ids { try? FileManager.default.removeItem(at: file(id)) } }
+        queue.async {
+            gone = [:]
+            var left = 4 << 20
+            for id in ids {
+                if let d = try? Data(contentsOf: words(id)), d.count <= left { gone[id] = d; left -= d.count }
+                for f in [file(id), words(id)] { try? FileManager.default.removeItem(at: f) }
+            }
+        }
+    }
+
+    /// What else was likely in a chat's newest replies (WordBook).
+    private static func words(_ id: UUID) -> URL { file(id).deletingPathExtension().appendingPathExtension("words") }
+
+    static func keep(_ s: WordShelf, for id: UUID) {
+        queue.async { try? JSONEncoder().encode(s).write(to: words(id), options: .atomic) }
+    }
+
+    /// What was deleted with the chats that went last, in case one comes back.
+    nonisolated(unsafe) private static var gone: [UUID: Data] = [:]
+    static func putBack(_ id: UUID) {
+        queue.async { if let d = gone.removeValue(forKey: id) { try? d.write(to: words(id), options: .atomic) } }
+    }
+
+    /// Not from the main thread: it waits its turn.
+    static func shelf(of id: UUID) -> WordShelf? {
+        queue.sync { (try? Data(contentsOf: words(id))).flatMap { try? JSONDecoder().decode(WordShelf.self, from: $0) } }
     }
 
     /// Waits until everything asked for so far is in its file.

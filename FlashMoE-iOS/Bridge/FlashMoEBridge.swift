@@ -361,11 +361,12 @@ final class FlashMoEEngine: @unchecked Sendable {
 
     /// Continue the cached context with text written by the caller (see
     /// flashmoe_generate_continuation_raw). An empty stream means the context is full.
-    func generateContinuation(rawText: String, maxTokens: Int = 200) -> AsyncStream<GenerationToken> {
-        generateContinuation(text: rawText, raw: true, maxTokens: maxTokens)
+    /// `aside`: a few words beside a chat, not a reply. iOS isn't told of them.
+    func generateContinuation(rawText: String, maxTokens: Int = 200, aside: Bool = false) -> AsyncStream<GenerationToken> {
+        generateContinuation(text: rawText, raw: true, maxTokens: maxTokens, aside: aside)
     }
 
-    private func generateContinuation(text userMessage: String, raw: Bool, maxTokens: Int) -> AsyncStream<GenerationToken> {
+    private func generateContinuation(text userMessage: String, raw: Bool, maxTokens: Int, aside: Bool = false) -> AsyncStream<GenerationToken> {
         AsyncStream { continuation in
             guard let ctx = context, state == .ready else {
                 continuation.finish()
@@ -378,7 +379,7 @@ final class FlashMoEEngine: @unchecked Sendable {
                 self.tokensGenerated = 0
                 self.tokensPerSecond = 0
                 self.isGenerating = true
-                BackgroundWork.shared.begin("chat", title: "Writing a reply")
+                if !aside { BackgroundWork.shared.begin("chat", title: "Writing a reply") }
             }
 
             nonisolated(unsafe) let ctxForCancel = ctx
@@ -429,7 +430,7 @@ final class FlashMoEEngine: @unchecked Sendable {
                     DispatchQueue.main.async {
                         self?.state = .ready
                         self?.isGenerating = false
-                    BackgroundWork.shared.end("chat")
+                    if !aside { BackgroundWork.shared.end("chat") }
                     }
                     continuation.finish()
                     return
@@ -446,7 +447,7 @@ final class FlashMoEEngine: @unchecked Sendable {
                     self?.tokensGenerated = Int(stats.tokens_generated)
                     self?.state = .ready
                     self?.isGenerating = false
-                    BackgroundWork.shared.end("chat")
+                    if !aside { BackgroundWork.shared.end("chat") }
                 }
                 if result < 0 {
                     DiagnosticsCenter.shared.recordError("engine.generate", "generate returned \(result): \(String(cString: flashmoe_last_error(ctx)))")
