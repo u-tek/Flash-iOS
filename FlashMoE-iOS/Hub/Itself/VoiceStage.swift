@@ -31,7 +31,7 @@ final class VoiceStage {
         self.chat = chat
         store.opened(chat)
         let s = VoiceSession(runner: hub.runner, store: store, convId: chat, takesImages: {
-            accounts.takesImages(store.conversation(chat)?.model ?? accounts.resolvedDefault())
+            accounts.takesImages(Seal.model(of: store.conversation(chat)))
         })
         session = s
         isFull = true

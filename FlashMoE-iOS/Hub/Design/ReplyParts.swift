@@ -144,7 +144,7 @@ final class DoubtDesk {
         guard doubts.indices.contains(k), checks[k] == nil else { return }
         let d = doubts[k]
         withAnimation(Theme.Motion.quick) { checks[k] = .asking }
-        Task {
+        _ = Seal.work(HubServices.shared.router.path.last?.chatOn) { [self] in
             let found = await Self.look(up: d)
             withAnimation(Theme.Motion.quick) { checks[k] = found }
             if case .right = found { onSettled(k) }
@@ -170,6 +170,7 @@ final class DoubtDesk {
 struct DoubtSlot: View {
     let desk: DoubtDesk?
     let text: [String]
+    @Environment(\.isSealed) private var isSealed
 
     var body: some View {
         if let desk, let k = desk.open, text.contains(where: { $0.contains("](doubt:\(k))") }) {
@@ -178,7 +179,7 @@ struct DoubtSlot: View {
                     .font(Theme.Typography.aside)
                     .foregroundStyle(Theme.Palette.text)
                     .contentTransition(.opacity)
-                if desk.checks[k] == nil {
+                if desk.checks[k] == nil, !isSealed {
                     Button { desk.check(k) } label: {
                         HStack(spacing: Theme.Space.s + 2) {
                             Image(systemName: "globe").font(.system(size: 16))

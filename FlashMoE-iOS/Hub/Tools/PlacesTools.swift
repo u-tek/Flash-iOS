@@ -98,6 +98,7 @@ private enum AppleMaps {
     }
 
     private static func time(from: MKMapItem, to: MKMapItem, by way: GettingAround.Way) async throws -> String {
+        try left("\(way.rawValue): \(point(from.location)) to \(point(to.location))")
         let r = MKDirections.Request()
         r.source = from
         r.destination = to
@@ -142,6 +143,7 @@ private enum AppleMaps {
     }
 
     private static func search(_ query: String, around center: CLLocation?) async throws -> [MKMapItem] {
+        try left(query + (center.map { ", near \(point($0))" } ?? ""))
         let r = MKLocalSearch.Request()
         r.naturalLanguageQuery = query
         if let center { r.region = MKCoordinateRegion(center: center.coordinate, latitudinalMeters: 8000, longitudinalMeters: 8000) }
@@ -151,6 +153,10 @@ private enum AppleMaps {
             return []
         }
     }
+
+    /// What Apple Maps is asked, for the outbox.
+    private static func left(_ words: String) throws { try SentLog.shared.leaves(.map, to: "maps.apple.com", name: "Apple Maps") { [SentPart(.you, words)] } }
+    private static func point(_ l: CLLocation) -> String { String(format: "%.5f, %.5f", l.coordinate.latitude, l.coordinate.longitude) }
 
     // MARK: Words
 

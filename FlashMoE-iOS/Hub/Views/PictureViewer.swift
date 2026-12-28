@@ -88,6 +88,7 @@ struct PictureViewer: View {
         .interactiveDismissDisabled(zoomed)
         .onChange(of: current) { _, id in if let id { onTurn(id) } }
         .modifier(GrownFrom(id: picture?.id ?? UUID(), space: space))
+        .background { if let picture, Seal.chat(with: [picture.id]) != nil { SealedMark().ignoresSafeArea() } }
     }
 
     /// Shows the next picture, or closes after the last one.

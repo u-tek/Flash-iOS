@@ -1,7 +1,8 @@
 /*
  * MemoryStore.swift — what chats remember about the user. Once a chat has been quiet for a
  * moment, what was written in it is read for what's worth keeping, by Apple's model on the
- * phone, or else by the chat's own model if that's a private one. Never by a cloud model.
+ * phone, or else by the chat's own model if that's a private one. Never by a cloud model. What's
+ * kept from a sealed chat is never told to one either.
  */
 
 import Foundation
@@ -69,12 +70,67 @@ final class MemoryStore {
         return memories.section(isPrivate: own, about: conv.messages.last { $0.role == .user }?.text ?? "", at: Date(), most: 40)
     }
 
+    /// Put right by hand. A password or the number of a card isn't taken.
+    func correct(_ id: UUID, to text: String) {
+        guard let m = Remembering.told(text) else { return }
+        change { $0.correct(id, to: m.text) }
+    }
+
+    /// The chat something was said in, to show its name and to open it. Nil when it's gone, and
+    /// for a companion's, a widget's or a profile's: those aren't listed anywhere either.
+    static func chat(_ id: UUID?) -> Conversation? {
+        guard let c = HubServices.shared.store.conversation(id), c.companionId == nil, c.widgetId == nil, c.profileId == nil else { return nil }
+        return c
+    }
+
+    // MARK: what replies lean on
+
+    /// A reply ended. `before`: what was learned after that it can't have had. It's waited for: the
+    /// next reply in the chat is written over the messages as they are when that begins.
+    func leaned(_ chat: UUID, on request: ChatRequest, before: Date? = nil) async {
+        guard let c = Self.chat(chat), let reply = c.messages.last, reply.role == .assistant,
+              let ids = await leans(c.messages, on: request, before: before) else { return }
+        HubServices.shared.store.update(chat, touch: false) { c in
+            if let i = c.messages.firstIndex(where: { $0.id == reply.id }) { c.messages[i].memories = ids }
+        }
+    }
+
+    /// The memories the last reply leans on, of those in the prompt. Nil: none that it shows.
+    func leans(_ messages: [Message], on request: ChatRequest, before: Date? = nil) async -> [UUID]? {
+        // what its provider's own search found isn't there to compare with
+        guard let prompt = request.system, !request.nativeWebSearch else { return nil }
+        let given = memories.given(in: prompt).filter { m in before.map { m.learned < $0 } ?? true }
+        guard !given.isEmpty else { return nil }
+        return await Task.detached(priority: .utility) { () -> [UUID]? in
+            guard let files = MemoryStore.files(messages) else { return nil }
+            let ids = Memories.used(given, in: messages, prompt: prompt, also: files)
+            return ids.isEmpty ? nil : ids
+        }.value
+    }
+
+    /// The words in the files of a chat. Nil when there's one, like a photo a model looked at
+    /// itself, that the app hasn't the words of: what a reply says may be from there.
+    private nonisolated static func files(_ messages: [Message]) -> [String]? {
+        var out: [String] = []
+        for m in messages where m.role == .user || m.role == .tool {
+            // a page or a photo a tool showed it (one it had made shows what was asked for)
+            let shown = m.parts.contains { if case .generatedImage = $0 { return true }; return false }
+            if shown, m.toolResults.contains(where: { $0.name != "generate_image" }) { return nil }
+            for a in m.attachments {
+                if a.kind == .text, let d = AttachmentStore.data(a) { out.append(String(decoding: d, as: UTF8.self)) }
+                else if let t = AttachmentText.cached(a) { out.append(t) } else { return nil }
+            }
+        }
+        return out
+    }
+
     // MARK: picking up
 
     /// A reply ended.
     func replied(_ chat: UUID, model: ModelRef) {
         guard Self.enabled, !UIDemo.isOn, !isShut else { return }
-        let hasApple = AppleIntelligence.unavailableReason == nil, isPrivate = JournalMind.isPrivate(model)
+        let hasApple = AppleIntelligence.unavailableReason == nil
+        let isPrivate = JournalMind.isPrivate(model) || Self.keepsClosed(chat)
         guard hasApple || isPrivate else { return }
         waiting[chat] = Waiting(model: model, isPrivate: isPrivate || waiting[chat]?.isPrivate == true)
         pause?.cancel()
@@ -92,6 +148,24 @@ final class MemoryStore {
         }
     }
 
+    /// What's kept from this chat is for private models only.
+    fileprivate static func keepsClosed(_ chat: UUID) -> Bool {
+        !Sealing.may(HubServices.shared.store.conversation(chat)?.sealed ?? false, .remember(open: true))
+    }
+
+    /// The user's own words at the user's own wish: kept, for private models only when the chat is sealed.
+    func told(_ m: Remembered) {
+        let closed = m.chat.map { Self.keepsClosed($0) } ?? false
+        change { if closed { $0.learn([m], isPrivate: true) } else { $0.tell(m) } }
+    }
+
+    /// A chat was sealed until now: what's in it isn't read for more.
+    func passOver(_ chat: UUID) {
+        waiting[chat] = nil
+        readTo[chat.uuidString] = Date()
+        save()
+    }
+
     private var isFree: Bool {
         let s = PhoneState.now
         return s.heat < .hot && !s.lowPower && !HubServices.shared.runner.isRunning && !WorkAhead.shared.isBusy
@@ -106,20 +180,21 @@ final class MemoryStore {
         }
         let from = readTo[key], said = Memories.said(CompanionVoice.calm(chat.messages), after: from)
         guard said.count > 40 else { waiting[id] = nil; return }
+        let isPrivate = w.isPrivate || Self.keepsClosed(id)
         let ref = (AppleIntelligence.unavailableReason == nil ? hub.providers.appleModel : nil) ?? w.model
         guard JournalMind.isPrivate(ref), let r = try? ProviderFactory.make(ref, providers: hub.providers, engine: hub.engine) else { waiting[id] = nil; return }
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "EEEE yyyy-MM-dd"
-        let reply = try? await OneShot(provider: r.provider, model: ref.model)
-            .ask(memories.prompt(today: f.string(from: Date()), said: said, isPrivate: w.isPrivate), system: "You keep notes. Reply with the list only.", maxTokens: 300)
+        let reply = try? await OneShot(provider: Seal.asked(by: id, r.provider), model: ref.model)
+            .ask(memories.prompt(today: f.string(from: Date()), said: said, isPrivate: isPrivate), system: "You keep notes. Reply with the list only.", maxTokens: 300)
         // something of the user's came first: next time. Asked to forget meanwhile: not this.
         guard !Task.isCancelled else { return }
         waiting[id] = nil
         guard readTo[key] == from, Self.enabled else { return }
-        let new = Memories.found(reply ?? "", in: said)
+        let new = Memories.found(reply ?? "", in: said, chat: id)
         readTo[key] = last
-        if !new.isEmpty { memories.learn(new, isPrivate: w.isPrivate) }
+        if !new.isEmpty { memories.learn(new, isPrivate: isPrivate) }
         save()
         DiagnosticsCenter.shared.log("memory: \(reply == nil ? "the model didn't answer" : "\(new.count) found"), \(memories.all.count) kept")
     }
@@ -135,10 +210,14 @@ struct RememberTool: AgentTool {
                               "required": ["fact"]])
     }
 
+    func asksFirst(_ arguments: JSONValue, after: [String]) -> Bool { AppTools.hasReadOutside(after) }
+
     func run(_ arguments: JSONValue, context: ToolContext) async throws -> ToolOutput {
         guard let f = arguments["fact"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !f.isEmpty else { return .error("Missing fact") }
-        guard let m = Remembering.told(f, day: nil) else { return .error("Not kept: no passwords or numbers of cards or IDs.") }
-        await MainActor.run { MemoryStore.shared.change { $0.tell(m) } }
+        guard var m = Remembering.told(f, day: nil) else { return .error("Not kept: no passwords or numbers of cards or IDs.") }
+        m.chat = context.conversationId
+        let new = m
+        await MainActor.run { MemoryStore.shared.told(new) }
         return ToolOutput("Saved to memory.")
     }
 }
@@ -150,6 +229,8 @@ struct ForgetTool: AgentTool {
                               "properties": ["what": ["type": "string", "description": "What to forget, in a few words"]],
                               "required": ["what"]])
     }
+
+    func asksFirst(_ arguments: JSONValue, after: [String]) -> Bool { AppTools.hasReadOutside(after) }
 
     func run(_ arguments: JSONValue, context: ToolContext) async throws -> ToolOutput {
         guard let w = arguments["what"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !w.isEmpty else { return .error("Missing what") }

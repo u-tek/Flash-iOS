@@ -194,6 +194,10 @@ enum RoutineRunner {
         guard var ref = r.model ?? s.providers.resolvedDefault() else {
             return finish(id, Outcome(error: "Add an API key or a model first."), notify: notify)
         }
+        if let c = s.store.conversation(r.conversationId), c.sealed {
+            guard let own = Seal.model(of: c, asked: ref) else { return finish(id, Outcome(error: Sealing.word), notify: notify) }
+            ref = own
+        }
         let inBackground = UIApplication.shared.applicationState != .active
         if ref.providerId == ProviderStore.onDeviceId && inBackground {
             // the on-device engine needs the app in front (memory, load time)

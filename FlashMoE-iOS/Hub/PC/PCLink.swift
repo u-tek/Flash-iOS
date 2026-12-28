@@ -76,6 +76,13 @@ final class PCLink {
             return
         }
         if let d = try? Data(contentsOf: Self.file), let b = try? PropertyListDecoder().decode(Box.self, from: d) { box = b }
+        told()
+    }
+
+    /// The outbox and sealed chats know the PC by its address.
+    private func told() {
+        SentLog.shared.own([box.pc?.base.host()].compactMap { $0 })
+        if let pc = box.pc { SentLog.shared.call(pc.base.host() ?? "", pc.name) }
     }
 
     /// Right after the app opens, the connection may still be coming up.
@@ -90,7 +97,10 @@ final class PCLink {
         return isOn
     }
 
-    private func save() { try? PropertyListEncoder().encode(box).write(to: Self.file, options: .atomic) }
+    private func save() {
+        told()
+        try? PropertyListEncoder().encode(box).write(to: Self.file, options: .atomic)
+    }
     private var key: String? { box.pc.flatMap { HubServices.shared.providers.apiKey($0.provider) } }
 
     func runs(_ ref: ModelRef?) -> Bool { ref != nil && ref?.providerId == box.pc?.provider }
@@ -298,10 +308,11 @@ final class PCLink {
     func makePhoto(_ id: UUID, prompt: String, ask: PhotoAsk, said: String, here: @escaping @MainActor () -> Void) {
         guard let c = CompanionStore.shared.companion(id) else { return }
         let job = UUID().uuidString
-        var p = PCMail.Photo(prompt: prompt, fallback: said, width: ask.isTall ? 832 : 768, height: ask.isTall ? 1216 : 960)
+        let plain = PCMail.Photo(prompt: prompt, fallback: said, width: ask.isTall ? 832 : 768, height: ask.isTall ? 1216 : 960)
         box.photos[job] = Coming(companion: id, sure: true, since: Date(), said: said, takenAs: ask.takenAs, outfit: ask.outfit(for: c))
         save()
-        Task {
+        _ = Seal.work(HubServices.shared.store.chat(with: id)?.id) { [self] in
+            var p = plain
             p.face = await CompanionPictures.head(of: id)
             struct Ask: Encodable { var id: String, companion: String, photo: PCMail.Photo }
             do { try await post("pc/photo", JSONEncoder().encode(Ask(id: job, companion: id.uuidString, photo: p))) }
@@ -317,7 +328,8 @@ final class PCLink {
     /// Messages for later, without a reply before them.
     func write(_ a: PCMail.Ahead) {
         guard a.isWorthwhile else { return }
-        Task { do { try await post("pc/ahead", JSONEncoder().encode(a)) } catch { DiagnosticsCenter.shared.log("pc: nothing written ahead, it isn't answering") } }
+        let chat = UUID(uuidString: a.companion).flatMap { HubServices.shared.store.chat(with: $0)?.id }
+        _ = Seal.work(chat) { [self] in do { try await post("pc/ahead", JSONEncoder().encode(a)) } catch { DiagnosticsCenter.shared.log("pc: nothing written ahead, it isn't answering") } }
     }
 
     func post(_ path: String, _ body: Data) async throws {
@@ -327,8 +339,8 @@ final class PCLink {
         r.httpBody = body
         r.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let resp: URLResponse
-        do { (_, resp) = try await web.data(for: r) } catch is CancellationError { throw CancellationError() } catch let e as URLError where e.code == .cancelled { throw CancellationError() } catch {
+        let out = try r.leaving(path == "pc/photo" ? .picture : .model, to: pc.name), resp: URLResponse
+        do { (_, resp) = try await web.data(for: out) } catch is CancellationError { throw CancellationError() } catch let e as URLError where e.code == .cancelled { throw CancellationError() } catch {
             answers = false; heard = Date()
             throw ProviderError(Self.away)
         }

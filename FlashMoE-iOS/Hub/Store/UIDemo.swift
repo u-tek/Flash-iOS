@@ -223,6 +223,15 @@ enum UIDemo {
         case "journal-care": router.path = [.journal, .journalCare(journal(written: true))]
         case "journal-entry": router.path = [.journal, .journalEntry(journal(written: true))]
         case "journal-ask": journal(); router.path = [.journal, .journalAsk]
+        case "journal-month": journal(written: true); router.path = [.journal, .journalMonth]
+        case "journal-earlier":
+            journal()
+            let old: [JournalEntry] = JournalStore.shared.entries.filter { $0.topics.contains("Ana") }.suffix(2).sorted { $0.at < $1.at }
+            var asked = JournalMind.Earlier(question: "What did I say about Ana?", day: old.last.map { JournalCounts.day($0.at) } ?? Date())
+            asked.lines = old.compactMap { JournalEarlier.lines(of: $0).first }
+            asked.isDone = true
+            JournalMind.shared.demo(earlier: [asked])
+            router.path = [.journal, .journalEarlier]
         case "companions": companions(); router.open(.companions)
         case "companion-talk", "companion-photo": router.path = [.companions, .companion(companions())]
         case "companion-about", "companion-age": router.path = [.companions, .companionAbout(companions())]

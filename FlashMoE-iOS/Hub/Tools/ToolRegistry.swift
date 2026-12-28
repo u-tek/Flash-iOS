@@ -71,7 +71,7 @@ final class ToolRegistry {
         "Looking": "Looked", "Writing": "Wrote", "Editing": "Edited", "Deleting": "Deleted", "Downloading": "Downloaded",
         "Checking": "Checked", "Pushing": "Pushed", "Sending": "Sent", "Fetching": "Fetched", "Starting": "Started",
         "Adding": "Added", "Saving": "Saved", "Using": "Used",
-        "Drafting": "Drafted", "Making": "Made",
+        "Drafting": "Drafted", "Learning": "Learned", "Forgetting": "Forgot", "Making": "Made",
         "Setting": "Set", "Cancelling": "Cancelled", "Translating": "Translated",
     ]
 }

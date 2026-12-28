@@ -96,7 +96,7 @@ public struct HTTPChatProvider: ChatProvider {
                 do {
                     var endpoint = endpoint
                     if let freshKey { endpoint.apiKey = try await freshKey() }
-                    let urlRequest = try wire.makeRequest(request, endpoint: endpoint, loader: loader)
+                    let urlRequest = try wire.makeRequest(request, endpoint: endpoint, loader: loader).leaving(.model, files: request.filesBySize)
                     let (bytes, response) = try await session.bytes(for: urlRequest)
                     let status = (response as? HTTPURLResponse)?.statusCode ?? 0
                     if !(200..<300).contains(status) {
