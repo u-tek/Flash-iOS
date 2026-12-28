@@ -87,6 +87,8 @@ public struct Message: Codable, Hashable, Sendable, Identifiable {
     public var why: String?
     /// The research job behind this report, which holds the quote for every claim.
     public var research: UUID?
+    /// The other versions of this reply, when it went another way (`Ways`).
+    public var ways: Ways?
 
     public init(id: UUID = UUID(), role: Role, parts: [ContentPart], createdAt: Date = Date(),
                 modelLabel: String? = nil, usage: Usage? = nil, error: String? = nil, tokensPerSecond: Double? = nil) {
@@ -197,6 +199,9 @@ public struct ChatRequest: Sendable {
     public var goesOn = false
     /// Stop a reply that says the same again and again (`Circles`): models on the phone.
     public var stopsCircles = false
+    /// Told once, at the end, how likely each piece of the answer was and what else was (models
+    /// on the phone that know). Not told when it was stopped before the engine could say.
+    public var onScores: (@Sendable ([TokenScore]) -> Void)?
 
     public init(model: String, system: String? = nil, messages: [Message], tools: [ToolSpec] = [],
                 maxTokens: Int? = nil, temperature: Double? = nil, reasoning: ReasoningEffort? = nil, nativeWebSearch: Bool = false) {

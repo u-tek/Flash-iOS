@@ -186,6 +186,10 @@ enum HubSettings {
         UserDefaults.standard.object(forKey: showDoubtKey) as? Bool ?? true
     }
 
+    /// A tapped word shows what else the model on the phone nearly wrote there (WordDesk).
+    static let tapWordsKey = "hub.tapWords"
+    static var tapWords: Bool { UserDefaults.standard.object(forKey: tapWordsKey) as? Bool ?? true }
+
     /// Whether on-device models get the tools too (costs context and prefill time).
     static var localTools: Bool {
         UserDefaults.standard.object(forKey: localToolsKey) as? Bool ?? true

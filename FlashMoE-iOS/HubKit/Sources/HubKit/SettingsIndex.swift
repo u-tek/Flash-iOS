@@ -208,6 +208,8 @@ public enum SettingsIndex {
           "custom system prompt about me personality tone always every chat how to answer style rules"),
         s("answers.doubt", "Mark unsure words", .answers, .saved("hub.showDoubt", true),
           "not sure doubt confidence dotted line underline hallucination made up wrong uncertain"),
+        s("answers.words", "Tap a word to change it", .answers, .saved("hub.tapWords", true),
+          "other words nearly wrote alternatives likely token probability another way versions of a reply"),
         s("answers.touch", "Answers you can touch", .answers, .saved("hub.touchCards", true),
           "interactive sliders chart timer checklist calculator widget in reply"),
         s("answers.ahead", "Work ahead", .answers, .looked,

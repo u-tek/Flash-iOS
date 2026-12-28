@@ -85,6 +85,7 @@ struct HubChatView: View {
                 .onChange(of: shownSources(msgs), initial: true) { _, s in ask.sources = s }
             }
         }
+        .modifier(WordPlace(chat: conversationId, isOn: widget == nil && profile == nil && conversation?.companionId == nil))
         .modifier(WidgetChatFrame(widget: widget, chat: conversationId))
         .environment(\.isProfileChat, conversation?.profileId != nil)
         .environment(\.askNext, { says in runner.submit(says, attachments: [], mode: .chat, in: conversationId) })
@@ -172,6 +173,7 @@ struct HubChatView: View {
                 guard a.mode == .chat, editing == nil else { return }
                 runner.typing("", in: conversationId, attachments: a.attachments, cursor: true)
             }
+            a.over = { WordPanel.over(conversationId) }
             a.onStop = { runner.stop() }
             a.onVoice = { stage.takeCursorOut(); VoiceStage.shared.start(conversationId) }
             a.chips = { [weak a] typing in

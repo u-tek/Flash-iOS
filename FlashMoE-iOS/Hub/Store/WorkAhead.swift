@@ -85,7 +85,8 @@ final class WorkAhead {
         }
     }
 
-    private var mayRead: Bool {
+    /// The phone has time for it.
+    var mayRead: Bool {
         let s = PhoneState.now
         return s.heat < .hot && !s.lowPower && !HubServices.shared.runner.isRunning && !PhoneWork.isMaking && !Tonight.shared.isRunning
     }

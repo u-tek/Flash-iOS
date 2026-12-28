@@ -134,7 +134,7 @@ final class LocalEngineProvider: ChatProvider, GoesOnWriting, @unchecked Sendabl
         var count = 0
         var scores: [TokenScore] = []
         var thinking = false
-        engine.setScores(HubSettings.showDoubt)
+        engine.setScores(HubSettings.showDoubt || request.onScores != nil)
         engine.setLively(request.lively)
         func generate(_ stream: AsyncStream<GenerationToken>) async {
             var splitter = ThinkSplitter(startInside: format.startsInsideThink && half == nil)
@@ -185,9 +185,10 @@ final class LocalEngineProvider: ChatProvider, GoesOnWriting, @unchecked Sendabl
         // The KV cache now holds the conversation plus this reply.
         var reply = Message(role: .assistant, parts: half.map { [.text($0)] } ?? [])
         for ev in events { Agent.apply(ev, to: &reply, saveImage: { _, _ in nil }) }
-        if !scores.isEmpty, half == nil {
-            let answer = DoubtFinder.afterThinking(scores, startsInside: format.startsInsideThink)
-            continuation.yield(.doubts(DoubtFinder.find(in: reply.text, tokens: answer)))
+        if !scores.isEmpty {
+            let answer = half == nil ? DoubtFinder.afterThinking(scores, startsInside: format.startsInsideThink) : scores
+            if half == nil, HubSettings.showDoubt { continuation.yield(.doubts(DoubtFinder.find(in: reply.text, tokens: answer))) }
+            request.onScores?(answer)
         }
         let calledTools = events.contains { if case .toolCall = $0 { return true }; return false }
         // a stopped reply is kept too, so what comes next doesn't mean reading it all again
@@ -202,7 +203,7 @@ final class LocalEngineProvider: ChatProvider, GoesOnWriting, @unchecked Sendabl
 
     /// How this request is written out for the model.
     @MainActor
-    private func chatFormat(_ request: ChatRequest, typing: Bool = false) -> QwenChatFormat {
+    func chatFormat(_ request: ChatRequest, typing: Bool = false) -> QwenChatFormat {
         let isQwen4 = engine.modelInfo?.isQwen4 ?? false
         let e = request.reasoning == .off ? "off" : QwenPrompt.normalizedEffort(effort)
         if isQwen4 { flashmoe_set_reasoning_off(e == "off" ? 1 : 0) }
