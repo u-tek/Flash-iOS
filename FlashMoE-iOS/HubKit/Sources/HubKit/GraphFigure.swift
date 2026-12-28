@@ -157,15 +157,17 @@ public struct GraphFigure: Equatable, Sendable {
         guard !read.isEmpty else { return nil }
         if unit == nil { unit = read.lazy.flatMap(\.1).compactMap(\.unit).first }
 
-        // where they stand: their own numbers, the labels' places, or labels that are numbers
-        let own = read.allSatisfy { $0.1.allSatisfy { $0.x != nil || $0.y == nil } }
+        // where they stand: their own numbers, the labels' places, or labels that are numbers. Bars
+        // and parts stand side by side, whatever they're called
+        let isRow = said == .bars || said == .parts || said == nil && ["bars", "parts", "slices"].contains(key)
+        let own = !isRow && read.allSatisfy { $0.1.allSatisfy { r in r.y == nil || r.x.map { abs($0) < 1e15 } == true } }
         if names == nil, !own { names = read.max { $0.1.count < $1.1.count }?.1.map { $0.label ?? "" } }
         let most = read.map(\.1.count).max() ?? 0
         var places: [Double]?
         if let n = names, !own {
             let v = n.compactMap { Double($0) }
             // 2010, 2015, 2022: not the same distance
-            if v.count == n.count, v.count > 1, said != .bars, said != .parts, zip(v, v.dropFirst()).allSatisfy({ $0 < $1 }), Self.uneven(v) || said == .points { places = v }
+            if v.count == n.count, v.count > 1, !isRow, said != nil || most > 8, v.allSatisfy({ abs($0) < 1e15 }), zip(v, v.dropFirst()).allSatisfy({ $0 < $1 }), Self.uneven(v) || said == .points { places = v }
         }
         series = read.prefix(Self.mostSeries).map { name, row in
             var dots = row.enumerated().compactMap { k, r -> Dot? in

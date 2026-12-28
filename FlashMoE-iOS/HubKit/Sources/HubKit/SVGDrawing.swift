@@ -392,7 +392,8 @@ struct SVGReader {
 
     /// What's in `o` counts for what it's in, and wherever its name is used.
     private mutating func add(_ o: Open) {
-        if let id = o.id { loads[id] = o.load }
+        // two with one name count together: which of them is shown again is the browser's choice
+        if let id = o.id { loads[id, default: Load()].shapes += o.load.shapes; loads[id]!.again += o.load.again }
         if open.isEmpty { all = o.load } else {
             open[open.count - 1].load.shapes += o.load.shapes
             open[open.count - 1].load.again += o.load.again

@@ -168,6 +168,8 @@ final class SVGDrawingTests: XCTestCase {
         XCTAssertNotNil(SVGDrawing(nested(3)))
         XCTAssertNil(SVGDrawing(nested(9)))
         XCTAssertNil(SVGDrawing("<svg viewBox='0 0 9 9'>" + (1...9).map { i in "<pattern id='p\(i)'>" + String(repeating: "<rect fill='url(#p\(i - 1))'/>", count: 10) + "</pattern>" }.joined() + "<rect fill='url(#p9)'/></svg>"))
+        let tens = String(repeating: "<use href='#a'/>", count: 300)
+        XCTAssertNil(SVGDrawing("<svg viewBox='0 0 9 9'><defs><g id='a'>" + String(repeating: "<rect/>", count: 300) + "</g><g id='a'><rect/></g></defs>\(tens)</svg>"), "the browser shows the first of two with one name")
         XCTAssertNotNil(SVGDrawing("<svg viewBox='0 0 9 9'><g id='a'><use href='#b'/></g><g id='b'><use href='#a'/></g><use href='#gone'/></svg>"), "in a circle is nothing at all")
         XCTAssertNil(SVGDrawing("<svg viewBox='0 0 9 9'><use href='#a9000'/>" + (1...9000).map { "<g id='a\($0)'><use href='#a\($0 - 1)'/></g>" }.joined() + "</svg>"))
         XCTAssertEqual(SVGDrawing("<svg viewBox='0 0 1 100000'><rect/></svg>")?.aspect, 0.05)

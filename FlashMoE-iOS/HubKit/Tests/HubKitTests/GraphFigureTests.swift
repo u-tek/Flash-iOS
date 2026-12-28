@@ -128,6 +128,19 @@ final class GraphFigureTests: XCTestCase {
         XCTAssertEqual(line.title, "Cost"); XCTAssertEqual(pie.kind, .parts)
     }
 
+    /// The app turns a bar's place into a whole number: one from a model that has lost its way would end it.
+    func testPlacesStayWithinReason() throws {
+        let bars = try XCTUnwrap(GraphFigure(#"{"kind":"bars","series":[{"name":"A","values":[[2010,5],[1e300,7]]},{"name":"B","values":[[2010,1],[1e300,2]]}]}"#))
+        XCTAssertEqual(bars.series.flatMap(\.dots).map(\.x), [0, 1, 0, 1])
+        XCTAssertEqual(bars.labels.first, "2010")
+        for t in [#"{"labels":["1","1e300"],"series":[{"name":"A","values":[1,2]},{"name":"B","values":[1,2]}]}"#,
+                  #"{"kind":"line","values":[[1,2],[1e300,3]]}"#, #"{"kind":"points","labels":["1","1e300"],"values":[1,2]}"#, #"{"bars":[{"x":0.5,"y":1},{"x":0.7,"y":2}]}"#] {
+            let g = try XCTUnwrap(GraphFigure(t), t)
+            XCTAssertTrue(g.series.flatMap(\.dots).allSatisfy { abs($0.x) < 1e15 }, t)
+            if g.kind == .bars { XCTAssertEqual(g.series[0].dots.map(\.x), [0, 1], t) }
+        }
+    }
+
     /// The bars and curves that follow a slider stay what they are.
     func testSumsStaySums() throws {
         let card = try XCTUnwrap(TouchCard(#"{"items":[{"slider":"litres","min":1,"max":20},{"chart":"bars","bars":[{"label":"A","value":"litres*9"},{"label":"B","value":12}]},{"chart":"litres*2","over":"litres"}]}"#))
