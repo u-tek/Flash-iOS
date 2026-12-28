@@ -151,18 +151,18 @@ public enum InReply {
     }
 
     /// The tools that stay away for this turn, so it's written into the reply: the builder, and for
-    /// a graph, a diagram or an SVG the maker of photos and paintings, which can't do any of them.
+    /// a graph, a diagram, a logo or an SVG the maker of photos and paintings, which can't do any of them.
     ///
     /// `small`: a small model says to itself that it can draw a fox without any tool and calls Python
-    /// all the same, so it has none that it could take for drawing, nor the web for a mere drawing,
-    /// as long as it's about what was drawn. `hasFiles`: there may be figures to read first.
+    /// all the same, and looks photosynthesis up for a diagram of it. So it has none of that as long
+    /// as it's about what was drawn, but for a graph that needs figures. `hasFiles`: they may be in one.
     public static func aside(_ said: [String], hasSite: Bool, small: Bool = false, hasFiles: Bool = false) -> Set<String> {
         var out: Set<String> = offersBuilder(said, hasSite: hasSite) ? [] : [SiteDesk.toolName]
         for m in said.reversed() {
             let asks = isAsked(m), named = asks && has(m, #"\b(svgs?|mermaid)\b"#)
             if !named, has(m, #"\b(photos?|pictures?|images?|paint(ing|ed)?|wallpaper|realistic|fotos?|bild(er)?|gemälde|gemalt\w*)\b"#) { break }
             guard asks else { continue }
-            if named || isFigure(m) { out.insert("generate_image") }
+            if named || isFigure(m) || has(m, #"\b(logos?|icons?|pictograms?|piktogramme?|symbole?|icône|icono|icona)\b"#) { out.insert("generate_image") }
             break
         }
         guard small, !hasSite else { return out }
@@ -170,7 +170,7 @@ public enum InReply {
             let sums = needsSums(m), looks = needsLooking(m)
             if isAsked(m) || isToTry(m) {
                 if !sums, !hasFiles { out.insert("run_python") }
-                if !looks, !isFigure(m) { out.formUnion(["web_search", "fetch_page"]) }
+                if !looks, !lacksFigures(m) { out.formUnion(["web_search", "fetch_page"]) }
                 break
             }
             // "make it blue", "thanks", "now with a hat": still about it
@@ -184,6 +184,11 @@ public enum InReply {
 
     private static func isFigure(_ m: String) -> Bool {
         has(m, #"\b(charts?|graphs?|plot|flow ?charts?|mind ?map|time ?line|histogram|infographic|diagramm?e?s?|graph(ique|en)|schaubild|zeitstrahl|kurve|diagrama|gráfic[oa]|grafico)\b|diagramme?\b"#)
+    }
+    /// A graph of something the message gives no figures for: better looked up than made up.
+    private static func lacksFigures(_ m: String) -> Bool {
+        has(m, #"\b(charts?|graphs?|plot|histogram|infographic|\w*(balken|kreis|linien|torten|säulen)diagramm\w*|kurve|graphique|gráfic[oa]|grafico)\b"#)
+            && m.split(whereSeparator: { !($0.isNumber || $0 == "." || $0 == ",") }).filter { $0.contains(where: \.isNumber) }.count < 3
     }
     private static func needsSums(_ m: String) -> Bool {
         has(m, #"\b(python|script|csv|json|xlsx?|excel|spreadsheet|files?|datei(en)?|data ?set|calculat\w*|comput\w*|statistic\w*|average|median|deviation|regression|simulat\w*|solve|percent|berechne\w*|prozent|rechne\w*|how (many|much)|wie ?viele?)\b|\d\s*%|\d\s*[*×÷^+]\s*\d"#)
