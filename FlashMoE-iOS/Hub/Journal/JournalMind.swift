@@ -285,7 +285,8 @@ final class JournalMind {
             try? await Task.sleep(for: .seconds(1))
             if Task.isCancelled { return }
         }
-        guard !Task.isCancelled else { return }
+        // the page was left and opened again while it was being written
+        guard !Task.isCancelled, store.words(about: m) == nil, !untold.contains(m.key + m.stamp) else { return }
         telling = m.key
         WorkAhead.shared.start { [weak self] in await self?.tells(m, made) }
     }

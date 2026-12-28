@@ -274,12 +274,21 @@ struct JournalMade: Equatable {
         let near = chats.filter { $0.companionId == nil && $0.updatedAt >= month }, until = end.addingTimeInterval(4 * 3600)
         let found = await Task.detached(priority: .userInitiated) { () -> ([Thing], [(at: Date, picture: Attachment)]) in
             var reports: [Thing] = [], pictures: [(at: Date, picture: Attachment)] = []
+            var seen = Set<UUID>()   // a chat that was split off holds the same messages again
             for chat in near {
-                for m in chat.messages where m.role == .assistant && m.createdAt >= month && m.createdAt < until {
+                for m in chat.messages where (m.role == .assistant || m.role == .tool) && m.createdAt >= month && m.createdAt < until {
                     let day = JournalCounts.day(m.createdAt)
-                    guard day >= month, day < end else { continue }
+                    guard day >= month, day < end, seen.insert(m.id).inserted else { continue }
                     if m.research != nil { reports.append(Thing(id: m.id, kind: .report, title: chat.title, at: m.createdAt, page: .chat(chat.id))) }
-                    for p in m.parts { if case .generatedImage(let a) = p { pictures.append((m.createdAt, a)) } }
+                    // among what tools brought back are photos that were found and pictures of web pages: those weren't made
+                    var made = m.role == .assistant
+                    for p in m.parts {
+                        switch p {
+                        case .toolResult(let r): made = r.name == "generate_image"
+                        case .generatedImage(let a): if made { pictures.append((m.createdAt, a)) }
+                        default: break
+                        }
+                    }
                 }
             }
             return (reports, pictures.sorted { $0.at < $1.at })
