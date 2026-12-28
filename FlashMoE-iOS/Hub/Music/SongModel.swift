@@ -55,5 +55,6 @@ enum SongModel {
     @MainActor static func delete() async {
         await SongMaker.shared.giveWay()
         DownloadManager.shared.deleteModel(catalogId: id)
+        SongMaker.shared.refresh()
     }
 }

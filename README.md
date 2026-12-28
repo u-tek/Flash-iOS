@@ -21,14 +21,13 @@ from. Everything was written and shipped from Linux, **without a Mac or Xcode**.
 
 | | |
 |---|---|
-| Newest build on TestFlight | **1075** (commit `4e6fa1a`), from [u-tek/Flash-iOS](https://github.com/u-tek/Flash-iOS) |
-| Newest code | **`main` here**: all of 1075, plus the work below that has never shipped |
-| Does `main` compile? | `1d46bd4` passed the compile check and is the code of build 1076, whose release was still running when this was written. **What came after it hasn't been compiled yet** |
+| Newest build on TestFlight | **1076** (commit `1d46bd4`), out since 28 December, from [u-tek/Flash-iOS](https://github.com/u-tek/Flash-iOS) |
+| Newest code | **`main` here**; finished features are gathered on a branch until they compile, then go to `main` |
+| Does `main` compile? | `1d46bd4` did, it's the code of build 1076. **What came after it hasn't been compiled yet** |
 | Logic tests | 661 pass on Linux, 2 are skipped |
 | PC app | 1.8, on Flash-iOS's [pc-app release](https://github.com/u-tek/Flash-iOS/releases/tag/pc-app) |
 
-Two sessions worked side by side and `main` joins them. **In `main`, but in no build yet and never
-tried on a phone:**
+**In build 1076, and nobody has reported back on it:**
 
 - **Profiles** (`Hub/Profiles`, `HubKit/AppProfile.swift`): ask for a change in plain words and the app changes:
   colours, type, shapes, background, Home, places, buttons, rules, whole new pages and tools
@@ -38,13 +37,16 @@ tried on a phone:**
 - **Answers you can touch** (`HubKit/TouchCard.swift`): sliders, results, charts, timers and lists inside a reply.
   Also side questions, split chats, a verdict after Compare, and **Auto**, which picks the smallest model that will do
 - **Prompt builder** in Create (`PromptBuilderView.swift`)
+
+**Finished, but in no build yet and never tried on a phone:**
+
 - **Everything that left the phone** (`HubKit/SentLog.swift`): the outbox shows it word for word, and a chat can be **sealed**, so nothing of it leaves except to the owner's PC
 - **Memories say which chat they're from**, a reply says which it used, and **skills** are taught once (`HubKit/MemoryUse.swift`, `Skills.swift`)
 - **Recordings know who says what**, and two voices talk a report or file through (`HubKit/WhoSays.swift`, `TwoVoices.swift`)
 - **Journal:** a month on one page, and asking an earlier you (`HubKit/JournalMonth.swift`, `JournalEarlier.swift`)
 - **Routines that start when something happens**, more for Siri and Shortcuts, and Speak for the Action button (`Hub/Routines/RoutineWatch.swift`, `Hub/Intents`)
-- **Music engine** (`ComfyEngine/…/Music`): ACE Music V1 Flash. The download, the maker and the shelf songs are kept on are
-  written (`Hub/Music`), but **no page or tool uses them yet**, they've never been compiled, and the engine's **sound model doesn't match the original yet** (see [What's open](#whats-open))
+- **Songs** in Create (`Hub/Music`, `ComfyEngine/…/Music`): ACE Music V1 Flash makes a song on the phone, up to ten minutes. Page, player and the chat
+  tool `make_song` are written, never compiled. **Not in a build before the engine's sound model matches the original** (see [What's open](#whats-open))
 
 What every earlier build brought is in [docs/BUILD_NOTES.md](docs/BUILD_NOTES.md).
 
@@ -97,7 +99,7 @@ REPO=u-tek/flash-ios tools/check/watch_run.sh <run id> release "error: |ARCHIVE 
    `ASC_ISSUER_ID`, `ASC_KEY_P8`, `APPLE_TEAM_ID`. `DEVICE_UDID` is only for ad hoc builds, `HF_TOKEN` only for
    converting models. How they're made: [docs/IPHONE_DUO.md](docs/IPHONE_DUO.md).
 2. **The build number.** It's the run's number + 1000, and runs start again at 1 here, so the first build would be
-   1001. TestFlight wants one above 1075: in `.github/workflows/ios-release.yml`, raise the `1000` in
+   1001. TestFlight wants one above 1076: in `.github/workflows/ios-release.yml`, raise the `1000` in
    `build="$((GITHUB_RUN_NUMBER + 1000))…"` to `2000`.
 3. **The branch.** Run it with `--ref main`; the automatic release on a push listens to `claude/iphone-duo` only.
 
@@ -249,6 +251,8 @@ New files under the app's folders are picked up by themselves; a new top-level f
 - Everything downloads from Hugging Face or GitHub **without a token**, resumes, and survives the app closing (`DownloadManager.swift`).
 - **Context:** automatic up to 32K for GGUF and MLX (`ContextChoice`, `ContextWindow`), 8K for the 35B models. A reply gets up to a
   quarter of it, at most 8192 tokens; a website gets all that's left.
+- **Songs:** `SongPlayer` plays for the whole app, one song at a time, also with the phone locked. Whatever else makes or takes sound calls `SongPlayer.makeWay()` first.
+  Create opens on the side it was last on (`WidgetShelf.side`): code that means the pictures sets the side before it opens `.create`.
 - **Pictures:** MOSS-Image draws in 4 steps with its quick LoRA (28 without). Its edit LoRA is what keeps a companion's face alike.
 
 ## What's known about the phone
@@ -285,7 +289,7 @@ in HubKit under a similar name.
 | Overnight work, reading books, a model that writes like you | `Hub/Night` |
 | Websites, apps and games made in a chat | `Hub/Make`, `HubKit/Building.swift`, `SiteDesk.swift`, `PageWriting.swift` |
 | Pictures: Create, editor, LoRAs, ComfyUI | `Hub/Diffusion`, `PictureEditor.swift`, `ComfyKit`, `ComfyEngine` |
-| Songs (no page yet) | `Hub/Music`, `HubKit/Songs.swift`, `ComfyEngine/…/Music` |
+| Songs (the third side of Create) | `Hub/Music`: `SongsPage`, `SongPieces` (wave, card, download), `SongMaker`, `SongPlayer`, `SongModel`, `MakeSongTool`; `HubKit/Songs.swift`, `SongSound.swift`; `ComfyEngine/…/Music` |
 | Companions | `Hub/Companions`, `HubKit/Companion*.swift`, `PhotoWords.swift`, `Intimacy.swift` |
 | Journal with charts and Face ID, a month on one page, asking an earlier you | `Hub/Journal`, `HubKit/Journal.swift`, `JournalMonth.swift`, `JournalEarlier.swift` |
 | Voice mode, dictation, read aloud | `VoiceModeView.swift`, `Hub/Itself/VoiceStage.swift`, `Hub/Tools/Hearing.swift`, `SpeechModel.swift`, `NaturalVoice.swift` |
@@ -357,6 +361,7 @@ Don't loosen these without the owner asking for exactly that, and some not even 
 - **Pages that stay here** (`AppPage.staysHere`, in `TouchSay.swift`): the journal, companions, Settings, About you, sealed chats, chats a model on the phone or the PC
   answered, and talks two voices had about something private. What stands beside the page counts too.
   Whatever takes something from the screen or from an answer and asks a model asks there first. `resolvedDefault()` is a cloud model as soon as there's an account.
+- **`make_song`** never makes a song in a named person's voice (`Songs.asksForSomeonesVoice`), and a song from a private chat keeps its words away from cloud models.
 - **Somebody else's words never act.** A routine started by a message, a mail, a file, an event's title or what a report found always asks first, whatever its switch says, and nothing is
   learned about the user from it (`RoutineLog.isRun`). A cloud model is only told that a picture, a song or a private report is ready.
 - **A locked phone:** the journal can only be added to, "Remember" asks to unlock, and a question through Siri gets no memories, files, photos, contacts or computers (`PhoneLock`, `SiriWords.isKept`).
@@ -387,6 +392,7 @@ Don't loosen these without the owner asking for exactly that, and some not even 
 - **Ship first.** A compile check and the quick checks above are all that hold a build back. No Mac tests, no screenshots of the app.
 - **Work on your own.** Ask only for what nobody else can do, and before anything costs money. Free so far.
 - Small fixes, features and tools: just build them. A visible change to the design: a sketch first, then the code once it's approved.
+- **Sketches show the iPhone Duo**, the owner's phone: folded (466 x 678 points) and unfolded (951 x 669), not another iPhone.
 - Short, plain answers: what's in the build, what isn't tested, what to try. Say so when something didn't work.
 - Things should happen by themselves: the app picks the mode, the tools and the model rather than asking.
 - Nobody working on this can see the phone. The log and the diagnostics report are how you find out, so log what would explain a problem.
@@ -423,7 +429,7 @@ And these compile, but don't do what they look like:
 1. **Hear how 1076 does.** Never been on a phone before it: profiles, accounts (signing in to ChatGPT is the least certain: the page has to come back to an address on the
    phone itself), holding two fingers and whether it gets in the way of pinching, touch cards, split chats, Auto, the prompt builder. If the app doesn't last
    six seconds with a profile on, it starts without it the next time (`ProfileShelf.swift`).
-2. **Waiting to hear back on 1075:** does the folded chat still overlap, and does Qwen4 35B Fast still go in circles? The guard was never
+2. **Waiting to hear back on what 1075 fixed:** does the folded chat still overlap, and does Qwen4 35B Fast still go in circles? The guard was never
    run with the real Fast model. Ask for the log: `forge:` lines for Fast, the `screen:` line if text still stutters.
 3. **"All models" at first launch crashed.** The likeliest cause was fixed in 1059; it's not proven.
 
@@ -433,7 +439,7 @@ dictation; the journal's Duo layout; everything listed above as never tried, amo
 
 **Unfinished**
 
-- **Music** ([ACE Music](https://acemusic.ai) V1 Flash): needs its page (sketched as "Songs" in Create, waiting for the owner's yes) and a tool for chats.
+- **Music** ([ACE Music](https://acemusic.ai) V1 Flash): the Songs page and `make_song` are written, not compiled or tried.
   `Hub/Music/SongModel.swift` downloads it (7.75 GB; by the sums 11 GB free while it's shrunk, 5 GB after), `SongMaker.swift` makes and keeps songs. When
   another model is wanted while a song is made, the song ends there and what there is of it is kept. The engine's check (`comfyengine-test.yml`)
   ran on a Mac on 28 December: the language model, the text readers, the decoder and the seams match the original, **the sound model doesn't**, and packing to 8 bits costs more than
@@ -443,7 +449,7 @@ dictation; the journal's Duo layout; everything listed above as never tried, amo
 - **The regular Qwen4 35B is slow** because words wait for storage. Fast is the answer on the Duo; more experts in memory is the
   other way, and Game Mode's extra room would pay for it.
 - **Muse Glimmer 1.5** (the 3-bit `oQ3h` format) needs an engine that reads that format; nothing in the app does.
-- **My month** can't be shared as a picture or PDF, and its songs open nothing until there's a songs page (`JournalMade.of` in `JournalMonthView.swift`).
+- **My month** can't be shared as a picture or PDF.
 - **Speak on a phone that stays locked** needs `AudioRecordingIntent` with a Live Activity; for now iOS unlocks the phone first.
 - **The PC app** needs a new release for routines that start when the PC comes on (`/pc/hello` says `since`, `pc/since.go`). Until then the phone goes by whether the PC answered before.
 - **The outbox** doesn't see what web pages load by themselves, or what a widget fetches. Widgets and notifications show a sealed chat's title like any other's.
@@ -454,11 +460,13 @@ dictation; the journal's Duo layout; everything listed above as never tried, amo
 **Branches on Flash-iOS:** `wip/round12` is what 1075 was built from. The other `wip/*` and `claude/*` ones are finished or abandoned tries;
 look before deleting any, `wip/qwen-image` isn't merged.
 
+**Dropped by the owner** (28 December), don't build them: face to face translation, companions in one room.
+
 ## Older documents
 
 | | |
 |---|---|
-| [docs/BUILD_NOTES.md](docs/BUILD_NOTES.md) | What every build brought, 1029 to 1075 |
+| [docs/BUILD_NOTES.md](docs/BUILD_NOTES.md) | What every build brought, 1029 to 1076 |
 | [docs/IPHONE_DUO.md](docs/IPHONE_DUO.md) | One-time Apple and GitHub setup. Its section on using the app is from the first builds |
 | [docs/design/round12](docs/design/round12) | The last design round: a playable sketch, its plan, where every setting went |
 | [tools/qwen4/README.md](tools/qwen4/README.md) | How Qwen4 was converted and checked |
