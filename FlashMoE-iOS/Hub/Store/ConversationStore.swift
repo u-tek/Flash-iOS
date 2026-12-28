@@ -65,6 +65,12 @@ struct Conversation: Codable, Identifiable, Hashable {
     /// Nothing leaves it but to the user's own PC (Seal). Only the store can write this: the
     /// switch in the chat's menu is the one thing that opens a chat again.
     fileprivate(set) var sealed = false
+    /// where its slider from Reserved to Flirty stands (AfterDark), 0 at Reserved
+    fileprivate(set) var flirt = 0.0
+    /// something was written in it off Reserved, or it came out of such a chat
+    fileprivate(set) var dark = false
+    /// Sealed for good, and nothing in it shows, is kept or goes anywhere else.
+    var isDark: Bool { dark || flirt > 0 }
     /// a random number by which a cloud service finds what it has read of the chat already
     var reuseKey: String?
 
@@ -79,7 +85,7 @@ struct Conversation: Codable, Identifiable, Hashable {
         self.projectId = projectId
     }
 
-    enum CodingKeys: String, CodingKey { case id, title, createdAt, updatedAt, messages, model, systemPrompt, toolsEnabled, pinned, projectId, widgetId, profileId, companionId, auto, wentOut, splitFrom, waiting, isNew, snoozedUntil, doneAt, sealed, reuseKey, mood }
+    enum CodingKeys: String, CodingKey { case id, title, createdAt, updatedAt, messages, model, systemPrompt, toolsEnabled, pinned, projectId, widgetId, profileId, companionId, auto, wentOut, splitFrom, waiting, isNew, snoozedUntil, doneAt, sealed, flirt, dark, reuseKey, mood }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -103,7 +109,9 @@ struct Conversation: Codable, Identifiable, Hashable {
         isNew = try c.decodeIfPresent(Bool.self, forKey: .isNew) ?? false
         snoozedUntil = try c.decodeIfPresent(Date.self, forKey: .snoozedUntil)
         doneAt = try c.decodeIfPresent(Date.self, forKey: .doneAt)
-        sealed = try c.decodeIfPresent(Bool.self, forKey: .sealed) ?? false
+        flirt = AfterDark.level(try c.decodeIfPresent(Double.self, forKey: .flirt) ?? 0)
+        dark = try c.decodeIfPresent(Bool.self, forKey: .dark) ?? false
+        sealed = (try c.decodeIfPresent(Bool.self, forKey: .sealed) ?? false) || dark || flirt > 0
         reuseKey = try c.decodeIfPresent(String.self, forKey: .reuseKey)
         mood = try? c.decodeIfPresent(MoodLevels.self, forKey: .mood)
     }
@@ -206,7 +214,7 @@ final class ConversationStore {
 
     private func split(_ src: Conversation, before end: Int) -> UUID {
         var c = Conversation(title: src.title, model: src.model, toolsEnabled: src.toolsEnabled, projectId: src.projectId)
-        c.systemPrompt = src.systemPrompt; c.auto = src.auto; c.wentOut = src.wentOut; c.sealed = src.sealed; c.mood = src.mood
+        c.systemPrompt = src.systemPrompt; c.auto = src.auto; c.wentOut = src.wentOut; c.sealed = src.sealed; c.mood = src.mood; c.flirt = src.flirt; c.dark = src.dark
         c.messages = Array(src.messages[..<end])
         if let m = c.messages.last { c.splitFrom = .init(chat: src.id, message: m.id) }
         WordBook.shared.copy(from: src.id, to: c.id, Set(c.messages.filter { $0.role == .assistant }.flatMap(\.versions)))
@@ -233,8 +241,9 @@ final class ConversationStore {
     func update(_ id: UUID, touch: Bool = true, _ change: (inout Conversation) -> Void) {
         guard let b = byId[id] else { return }
         b.change { c in
-            let was = c.model
+            let was = c.model, count = c.messages.count
             change(&c)
+            if c.flirt > 0, c.messages.count != count { c.dark = true }
             if c.model != was, !Seal.may(c, c.model) { c.model = was }   // whoever asked for it
             if touch { c.updatedAt = Date() }
         }
@@ -248,8 +257,26 @@ final class ConversationStore {
         update(id, touch: false) { $0.sealed = true; $0.model = model }
     }
 
+    /// Its slider from Reserved to Flirty was moved (DarkDesk). Off Reserved it's sealed, and has a plain name.
+    func flirt(_ id: UUID, _ level: Double) {
+        guard let c = conversation(id), Seal.fits(c) else { return }
+        if level > 0 { SentLog.shared.seal(id, true) }
+        update(id, touch: false) { c in
+            c.flirt = AfterDark.level(level)
+            guard c.flirt > 0 else { return }
+            c.sealed = true
+            if c.isBlank || TitleMaker.isWords(c) { c.title = AfterDark.title }
+        }
+    }
+
+    /// It's made of what was said in such a chat.
+    func darken(_ id: UUID) {
+        update(id, touch: false) { $0.dark = true; $0.title = AfterDark.title }
+    }
+
     /// Only ever from that switch.
     func openAgain(_ id: UUID) {
+        guard conversation(id)?.isDark != true else { return }
         update(id, touch: false) { $0.sealed = false }
         SentLog.shared.seal(id, false)
     }
@@ -260,6 +287,7 @@ final class ConversationStore {
         guard let b = byId[id] else { return }
         b.change { c in
             change(&c)
+            if c.flirt > 0 { c.dark = true }
             c.updatedAt = Date()
         }
         // away from the screen, iOS can end the app at any moment

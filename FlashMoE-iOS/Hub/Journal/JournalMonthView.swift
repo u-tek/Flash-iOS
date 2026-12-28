@@ -275,7 +275,7 @@ struct JournalMade: Equatable {
         }
         let photos = entries.filter { isIn($0.at) }.flatMap(\.photos)
         // a chat's last change is after everything in it; four hours: the last night of the month
-        let near = chats.filter { $0.companionId == nil && $0.updatedAt >= month }, until = end.addingTimeInterval(4 * 3600)
+        let near = chats.filter { $0.companionId == nil && !$0.isDark && $0.updatedAt >= month }, until = end.addingTimeInterval(4 * 3600)
         let found = await Task.detached(priority: .userInitiated) { () -> ([Thing], [(at: Date, picture: Attachment)]) in
             var reports: [Thing] = [], pictures: [(at: Date, picture: Attachment)] = []
             var seen = Set<UUID>()   // a chat that was split off holds the same messages again

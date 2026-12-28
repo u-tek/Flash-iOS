@@ -265,6 +265,7 @@ private struct BlockView: View {
     let block: MarkdownBlock
     var fading = false
     let onPreview: ((String, String) -> Void)?
+    @Environment(\.isAfterDark) private var isAfterDark   // words only: what draws stays code
 
     var body: some View {
         switch block {
@@ -277,11 +278,11 @@ private struct BlockView: View {
                 .lineSpacing(Theme.Space.line)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
-        case .code(let lang, let code, let closed) where TouchCard.isCard(lang) && (!closed || TouchCard(code) != nil):
+        case .code(let lang, let code, let closed) where !isAfterDark && TouchCard.isCard(lang) && (!closed || TouchCard(code) != nil):
             if closed, let card = TouchCard(code) { TouchCardView(card: card, code: code).transition(.opacity) }
             else { StatusLine(text: "Making something to touch", color: Theme.Glows.writing.a) }
         case .code(let lang, let code, let closed):
-            CodeBlockView(language: lang, code: code, closed: closed, onPreview: onPreview)
+            CodeBlockView(language: lang, code: code, closed: closed, onPreview: isAfterDark ? nil : onPreview)
         case .list(let items):
             VStack(alignment: .leading, spacing: Theme.Space.s + 2) {
                 ForEach(Array(items.enumerated()), id: \.offset) { i, item in

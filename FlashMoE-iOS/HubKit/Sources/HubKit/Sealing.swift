@@ -37,6 +37,17 @@ public enum Sealing {
         }
     }
 
+    /// The same for any chat. `dark`: it has been off Reserved (AfterDark). That one is sealed whatever its
+    /// switch says, and nothing of it is drawn, remembered or told anywhere else, not even for private models.
+    public static func may(_ sealed: Bool, dark: Bool, _ act: Act) -> Bool {
+        guard dark else { return may(sealed, act) }
+        switch act {
+        case .model, .voice, .send: return may(true, act)
+        case .tool(let name): return darkTools.contains(name)
+        case .picture, .remember, .share: return false
+        }
+    }
+
     /// A page a sealed chat's model wrote, so that nothing in it can be fetched or sent.
     public static func closed(_ html: String) -> String {
         let rule = #"<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; form-action 'none'; frame-src 'none'; connect-src 'none'">"#
@@ -71,4 +82,8 @@ public enum Sealing {
         // what's learned from a private model is only ever read by one (SkillStore)
         "skill_save", "skill_read",
     ]
+
+    /// The tools of a chat that's After dark: they look something up, and can't take its words along. None draws,
+    /// films, builds, shares or keeps anything, and an alarm's name would be on the Lock Screen.
+    static let darkTools: Set<String> = ["calendar_events", "reminders_list", "offline_lookup", "find", "app_find", "app_open"]
 }

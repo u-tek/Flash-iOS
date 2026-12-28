@@ -77,9 +77,10 @@ final class MemoryStore {
     }
 
     /// The chat something was said in, to show its name and to open it. Nil when it's gone, and
-    /// for a companion's, a widget's or a profile's: those aren't listed anywhere either.
+    /// for a companion's, a widget's or a profile's: those aren't listed anywhere either. Nor for one that's
+    /// After dark: nothing is remembered or learned from it.
     static func chat(_ id: UUID?) -> Conversation? {
-        guard let c = HubServices.shared.store.conversation(id), c.companionId == nil, c.widgetId == nil, c.profileId == nil else { return nil }
+        guard let c = HubServices.shared.store.conversation(id), c.companionId == nil, c.widgetId == nil, c.profileId == nil, !c.isDark else { return nil }
         return c
     }
 
@@ -129,7 +130,7 @@ final class MemoryStore {
 
     /// A reply ended.
     func replied(_ chat: UUID, model: ModelRef) {
-        guard Self.enabled, !UIDemo.isOn, !isShut else { return }
+        guard Self.enabled, !UIDemo.isOn, !isShut, Self.chat(chat) != nil else { return }
         let hasApple = AppleIntelligence.unavailableReason == nil
         let isPrivate = JournalMind.isPrivate(model) || Self.keepsClosed(chat)
         guard hasApple || isPrivate else { return }
@@ -175,7 +176,7 @@ final class MemoryStore {
 
     private func read(_ id: UUID, _ w: Waiting) async {
         let hub = HubServices.shared, key = id.uuidString
-        guard let chat = hub.store.conversation(id), chat.companionId == nil, chat.widgetId == nil, chat.profileId == nil, let last = chat.messages.last?.createdAt else {
+        guard let chat = Self.chat(id), let last = chat.messages.last?.createdAt else {
             waiting[id] = nil
             return
         }

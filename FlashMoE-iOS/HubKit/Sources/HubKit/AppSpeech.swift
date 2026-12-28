@@ -465,10 +465,12 @@ extension AppStep {
 public enum AppGuard {
     private static let keepOn: Set<String> = ["tools.ask.browser", "tools.ask.shortcuts", "tools.ask.computer", "privacy", "journal.lock"]
     private static let keepOff: Set<String> = ["tools.shortcuts.any", "journal.companions", "journal.health", "tools.paid", "model.autoCloud"]
+    /// Only ever turned by hand, either way: what's switched off by the app could be switched on again as "undo".
+    private static let byHand: Set<String> = [AfterDark.setting]
 
     public static func needsTap(_ step: AppStep) -> Bool {
         switch step {
-        case .flip(let id, let on): on ? keepOff.contains(id) : keepOn.contains(id)
+        case .flip(let id, let on): byHand.contains(id) || (on ? keepOff.contains(id) : keepOn.contains(id))
         case .chat(.unseal): true
         default: false
         }

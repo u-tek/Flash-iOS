@@ -54,7 +54,7 @@ final class ChatRunner {
         store.wake(chat)
         guard isRunning else { go(m, in: chat); return }
         store.update(chat) { c in
-            if c.messages.isEmpty, c.waiting.isEmpty, c.widgetId == nil, c.profileId == nil, c.companionId == nil { c.title = TitleMaker.plainTitle(m.line) }
+            if c.messages.isEmpty, c.waiting.isEmpty, c.widgetId == nil, c.profileId == nil, c.companionId == nil, !c.isDark { c.title = TitleMaker.plainTitle(m.line) }
             c.waiting.append(m)
         }
     }
@@ -129,7 +129,7 @@ final class ChatRunner {
         guard !trimmed.isEmpty || !attachments.isEmpty else { return }
         store.update(convId) { c in
             c.messages.append(.user(trimmed, attachments: attachments))
-            if c.messages.count == 1, c.widgetId == nil, c.profileId == nil, c.companionId == nil {
+            if c.messages.count == 1, c.widgetId == nil, c.profileId == nil, c.companionId == nil, !c.isDark {
                 let t = trimmed.isEmpty ? (attachments.first?.displayName ?? "Attachment") : trimmed
                 c.title = TitleMaker.plainTitle(t)
             }
@@ -148,7 +148,7 @@ final class ChatRunner {
         let inputs = ImageGen.inputs(from: source)
         store.update(convId) { c in
             c.messages.append(.user(p, attachments: attachments))
-            if c.messages.count == 1 { c.title = TitleMaker.plainTitle(p) }
+            if c.messages.count == 1, !c.isDark { c.title = TitleMaker.plainTitle(p) }
         }
         activeConversation = convId
         LeftOff.shared.began(convId, model: nil, picture: true)
@@ -158,7 +158,7 @@ final class ChatRunner {
             guard let self else { return }
             var well = false
             do {
-                if !Seal.mayDraw(self.store.conversation(convId)) { throw ProviderError(Sealing.word) }
+                if !Seal.mayDraw(self.store.conversation(convId)) { throw ProviderError(self.store.conversation(convId)?.isDark == true ? AfterDark.noPicture : Sealing.word) }
                 let (data, mime) = try await ImageGen.generate(prompt: p, size: nil, providers: self.providers, inputs: inputs)
                 try Task.checkCancellation()
                 let a = AttachmentStore.save(data, mimeType: mime, displayName: "Generated image")
@@ -326,6 +326,12 @@ final class ChatRunner {
             return
         }
 
+        if DarkDesk.turn(conv, ref) == .no {   // the model isn't asked
+            store.update(convId) { $0.messages.append(Message(role: .assistant, parts: [.text(AfterDark.no)])) }
+            activeConversation = convId
+            ended(well: true)
+            return
+        }
         if conv.model == nil { store.update(convId, touch: false) { $0.model = picked } }
         if research {
             startResearch(convId, model: ref, with: resolved)
@@ -468,7 +474,8 @@ final class ChatRunner {
             let last = self.store.conversation(convId)?.messages.last
             if let w = going?.way { w.settle(in: convId, self.store, cut: Task.isCancelled) }
             scores?.wrote(in: convId, self.store)
-            let says = CompanionStore.shared.companion(conv.companionId).map { c in last.map { CompanionChat.banner(c, $0.text) } } ?? last?.text
+            let says = CompanionStore.shared.companion(conv.companionId).map { c in last.map { CompanionChat.banner(c, $0.text) } }
+                ?? (self.store.conversation(convId)?.isDark == true ? AfterDark.banner : last?.text)
             self.ended(well: !Task.isCancelled && last?.error == nil,
                        notify: Task.isCancelled ? nil : (last?.error ?? says).flatMap { $0.isEmpty ? nil : $0 })
         }
@@ -524,10 +531,11 @@ final class ChatRunner {
         if !stays, let k = sent.lastIndex(where: { $0.role == .user }), let before = sent[..<k].last(where: { $0.role == .assistant })?.text, let note = TouchBook.shared.note(before) {
             sent[k].parts.append(.text("\n\n" + note))
         }
+        if let night = DarkDesk.turn(conv, ref) { sent = AfterDark.sent(sent, night) }
         var request = ChatRequest(model: ref.model, system: system, messages: sent, tools: agentTools.map(\.spec),
                                   maxTokens: maxTokens, reasoning: HubSettings.reasoning)
         request.stopsCircles = PhoneModel(resolved.provider) != nil
-        if conv.companionId == nil { request.draws = conv.id }
+        if conv.companionId == nil, !conv.isDark { request.draws = conv.id }
         request.messages = ToolRoom.fitting(request, provider: resolved.provider)
         request.nativeWebSearch = conv.toolsEnabled && !conv.sealed && agentTools.isEmpty && resolved.supportsTools
             && UserDefaults.standard.bool(forKey: "hub.nativeSearch")
@@ -557,6 +565,7 @@ final class ChatRunner {
                   self.providers.provider(ref.providerId)?.kind == .onDevice,
                   let resolved = try? ProviderFactory.make(ref, providers: self.providers, engine: self.engine) else { return nil }
             conv.messages.append(.user(text.trimmingCharacters(in: .whitespacesAndNewlines)))   // the skill it's about goes along
+            if DarkDesk.turn(conv, ref) == .no { return nil }
             return (resolved.provider, Self.request(conv, conv.messages, ref, resolved, self.tools).0)
         }
     }
@@ -683,24 +692,27 @@ final class ChatRunner {
                              stays: Bool = false) -> String {
         var parts: [String] = []
         let custom = (conv.systemPrompt ?? "").isEmpty ? HubSettings.systemPrompt : conv.systemPrompt!
-        if !custom.isEmpty { parts.append(custom) }
-        if !building, let own = Skin.shared.profile?.chat.instructions { parts.append(own) }
+        // After dark a chat has its own instructions and the day, and nobody real in it: no memories, no project
+        let night = DarkDesk.turn(conv, ref)
+        if !custom.isEmpty, night == nil || !AfterDark.isYoung(custom) { parts.append(custom) }
+        if !building, night == nil, let own = Skin.shared.profile?.chat.instructions { parts.append(own) }
         if building { return parts.joined(separator: "\n\n") }
         let df = DateFormatter()
         df.dateStyle = .full
         df.timeStyle = withTime ? .short : .none
         parts.append(Prompts.chat(day: stays ? nil : df.string(from: Date()), spoken: spoken, lively: spoken && NaturalVoice.isLively))
-        if let mem = MemoryStore.shared.section(for: conv, model: ref, onPhone: smallContext, stays: stays) { parts.append(mem) }
-        if let p = ProjectStore.shared.project(conv.projectId) {
+        if let night { parts.append(AfterDark.prompt(night)) }
+        if night == nil, let mem = MemoryStore.shared.section(for: conv, model: ref, onPhone: smallContext, stays: stays) { parts.append(mem) }
+        if night == nil, let p = ProjectStore.shared.project(conv.projectId) {
             // on-device models have small contexts: list the files, don't paste them
             parts.append(ProjectStore.shared.promptSection(p, inlineBudget: smallContext ? 0 : 60_000))
         }
         if let t = Prompts.tools(tools, short: smallContext, spoken: spoken) { parts.append(t) }
         // a small model hears of it once the chat has something to work out
-        if !spoken, HubSettings.touchCards, conv.widgetId == nil, conv.profileId == nil, conv.companionId == nil, !smallContext || TouchCard.fits(conv.messages.filter { $0.role == .user }.map(\.text)) {
+        if !spoken, night == nil, HubSettings.touchCards, conv.widgetId == nil, conv.profileId == nil, conv.companionId == nil, !smallContext || TouchCard.fits(conv.messages.filter { $0.role == .user }.map(\.text)) {
             parts.append(TouchCard.guide(short: smallContext))
         }
-        if let s = SkillStore.shared.section(for: conv, model: ref, tools: tools, small: smallContext, stays: stays) { parts.append(s) }
+        if night == nil, let s = SkillStore.shared.section(for: conv, model: ref, tools: tools, small: smallContext, stays: stays) { parts.append(s) }
         return parts.joined(separator: "\n\n")
     }
 }

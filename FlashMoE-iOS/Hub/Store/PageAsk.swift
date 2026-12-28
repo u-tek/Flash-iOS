@@ -207,7 +207,7 @@ final class FileDesk {
         let from = hub.store.conversation(self.chat)
         let chat = hub.store.create(model: Seal.model(of: from), toolsEnabled: true)
         hub.store.update(chat) { $0.title = TitleMaker.plainTitle(a.question) }
-        if from?.sealed == true { Seal.close(chat) }
+        if from?.sealed == true { Seal.close(chat, like: from) }
         a.toChat(chat, files: [file], router: router)
     }
 

@@ -103,7 +103,7 @@ final class ExamStore {
 
     /// The first thing asked in a chat. Nil: it isn't a chat about something.
     private func asked(_ c: Conversation) -> Exam.Asked? {
-        guard c.companionId == nil, c.widgetId == nil, c.profileId == nil, c.projectId == nil, !c.isPictureStudio,
+        guard c.companionId == nil, c.widgetId == nil, c.profileId == nil, c.projectId == nil, !c.isPictureStudio, !c.isDark,
               let i = c.messages.firstIndex(where: { $0.role == .user }) else { return nil }
         let first = c.messages[i], after = c.messages[(i + 1)...].prefix { $0.role != .user }
         let replies = after.filter { $0.role == .assistant }

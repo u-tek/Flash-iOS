@@ -181,7 +181,7 @@ final class CompareSession {
         let id = columns[i].id, ref = columns[i].ref
         let resolved: ProviderFactory.Resolved
         do {
-            guard mayAsk(ref) else { throw ProviderError(Sealing.word) }
+            guard mayAsk(ref), !plain.isDark else { throw ProviderError(Sealing.word) }
             resolved = try ProviderFactory.make(ref, providers: hub.providers, engine: hub.engine)
         } catch {
             columns[i].error = error.localizedDescription

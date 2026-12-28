@@ -147,7 +147,8 @@ final class TouchSay {
                 if stays, model == nil { AskStage.shared.say("That needs a model on this phone"); return }
                 let (text, pictures) = words(model)
                 let chat = hub.store.create(model: model, toolsEnabled: !stays)
-                if t.page?.isSealed == true || beside?.isSealed == true { Seal.close(chat) }
+                let from = [t.page?.chatOn, beside?.chatOn].compactMap { hub.store.conversation($0) }.filter(\.sealed)
+                if let one = from.first(where: \.isDark) ?? from.first { Seal.close(chat, like: one) }
                 hub.router.push(.chat(chat))
                 hub.runner.submit(text, attachments: pictures, mode: .chat, in: chat)
             }

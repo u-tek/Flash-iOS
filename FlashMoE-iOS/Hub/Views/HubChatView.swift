@@ -44,6 +44,7 @@ struct HubChatView: View {
     private var profile: UUID? { ProfileShelf.shared.profile(conversation?.profileId)?.id }
 
     private var isSealed: Bool { conversation?.sealed == true }
+    private var isDark: Bool { conversation?.isDark == true }
     private var chatModel: Binding<ModelRef?> {
         Binding(get: { Seal.model(of: conversation) },
                 set: { ref in store.update(conversationId, touch: false) { $0.model = ref; $0.auto = false } })
@@ -92,7 +93,7 @@ struct HubChatView: View {
         .modifier(RoomForMood(chat: conversation))
         .modifier(WordPlace(chat: conversationId, isOn: widget == nil && profile == nil && conversation?.companionId == nil))
         .modifier(WidgetChatFrame(widget: widget, chat: conversationId))
-        .modifier(SealedPage(isSealed: isSealed, changed: fillAskBox))
+        .modifier(SealedPage(isSealed: isSealed, isDark: isDark, changed: fillAskBox))
         .environment(\.isProfileChat, conversation?.profileId != nil)
         .environment(\.askNext, { says in runner.submit(says, attachments: [], mode: .chat, in: conversationId) })
         .screenBackground()
@@ -104,7 +105,7 @@ struct HubChatView: View {
                     ModelName(selection: chatModel, color: light == .rest ? Theme.Glows.ready.a : light.glow(rest: Theme.Glows.ready).a,
                               actions: { chatActions }, auto: auto,
                               why: AutoPick.shared.why[conversationId] ?? conversation?.messages.last(where: { $0.role == .assistant })?.why) { showModelPicker = true }
-                    .environment(\.isSealed, isSealed)
+                    .environment(\.isSealed, isSealed).environment(\.isAfterDark, isDark)
                     .padding(.trailing, ask.column)   // over the text, not over the sources beside it
                 }
                 .sharedBackgroundVisibility(.hidden)   // the pill has its own glass
@@ -117,7 +118,7 @@ struct HubChatView: View {
                     Button { router.newChat() } label: { Image(systemName: "square.and.pencil") }.accessibilityLabel("New chat")
                 }
             }
-            if !isActive, let r = msgs.last(where: { $0.research != nil }) {
+            if !isActive, !isDark, let r = msgs.last(where: { $0.research != nil }) {
                 ToolbarItem(placement: .topBarTrailing) {
                     ShareLink(item: r.text, subject: Text(conversation?.title ?? "Report")) { Image(systemName: "square.and.arrow.up") }
                         .accessibilityLabel("Share the report")
@@ -188,14 +189,13 @@ struct HubChatView: View {
                 guard a.mode == .chat, editing == nil else { return }
                 runner.typing("", in: conversationId, attachments: a.attachments, cursor: true)
             }
-            a.over = { WordPanel.over(conversationId) }
             a.onStop = { runner.stop() }
             a.onVoice = { stage.takeCursorOut(); VoiceStage.shared.start(conversationId) }
             a.chips = { [weak a] typing in
                 if let p = conversation?.profileId { return ProfileChat.chips(p, conversationId, typing) }
                 return a.flatMap { m in m.site.map { SiteTalk.chips(m, site: $0, typing) } } ?? MoodDesk.shared.chip(conversation)
             }
-            a.over = { MoodDesk.shared.panel(conversation) }
+            a.over = { WordPanel.over(conversationId) ?? MoodDesk.shared.panel(conversation) }
         }
     }
 
@@ -433,11 +433,13 @@ struct HubChatView: View {
                            kind: .toggle(Binding(get: { conversation?.toolsEnabled ?? true },
                                                  set: { v in store.update(conversationId, touch: false) { $0.toolsEnabled = v } }))),
             ComposerAction(title: "Instructions", symbol: "text.quote", kind: .button({ showSystemPrompt = true })),
-            ComposerAction(title: "Compare", symbol: "rectangle.split.2x1", kind: .button({ stage.takeCursorOut(); router.push(.compare(conversationId)) }),
-                           disabled: runner.isRunning || conversation?.messages.isEmpty != false && ask.isEmpty),
         ]
+        if !isDark {
+            out.append(ComposerAction(title: "Compare", symbol: "rectangle.split.2x1", kind: .button({ stage.takeCursorOut(); router.push(.compare(conversationId)) }),
+                                      disabled: runner.isRunning || conversation?.messages.isEmpty != false && ask.isEmpty))
+        }
         out.insert(contentsOf: sealing, at: 1)
-        if MoodDesk.model(conversation) != nil {
+        if MoodDesk.shared.has(conversation) {
             out.append(ComposerAction(title: "Mood", symbol: "slider.horizontal.3", kind: .button({ stage.takeCursorOut(); MoodDesk.shared.show(conversationId) })))
         }
         if ExpertShelf.shared.chats[conversationId] != nil {
@@ -445,7 +447,7 @@ struct HubChatView: View {
         }
         // not while it streams: the export is the whole chat
         if let conv = conversation, !conv.messages.isEmpty, !isActive {
-            out.append(ComposerAction(title: "Share", symbol: "square.and.arrow.up", kind: .share(ChatExport.markdown(conv))))
+            if !isDark { out.append(ComposerAction(title: "Share", symbol: "square.and.arrow.up", kind: .share(ChatExport.markdown(conv)))) }
             out.append(ComposerAction(title: "Copy", symbol: "doc.on.doc", kind: .button({ UIPasteboard.general.string = ChatExport.markdown(conv); stage.say("Copied") })))
         }
         return out
@@ -455,9 +457,12 @@ struct HubChatView: View {
 /// What's in a sealed chat's page knows that it is, and the ask box offers only what may be done there.
 private struct SealedPage: ViewModifier {
     let isSealed: Bool
+    let isDark: Bool
     let changed: () -> Void
     func body(content: Content) -> some View {
-        content.environment(\.isSealed, isSealed).onChange(of: isSealed) { changed() }
+        content.environment(\.isSealed, isSealed).environment(\.isAfterDark, isDark)
+            .onChange(of: isSealed) { changed() }
+            .onChange(of: isDark) { changed() }
     }
 }
 

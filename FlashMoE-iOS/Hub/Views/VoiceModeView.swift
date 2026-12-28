@@ -520,6 +520,7 @@ struct VoiceModeView: View {
                 get: { model },
                 set: { ref in store.update(conversationId, touch: false) { $0.model = ref } }))
                 .environment(\.isSealed, store.conversation(conversationId)?.sealed == true)
+                .environment(\.isAfterDark, store.conversation(conversationId)?.isDark == true)
         }
         .onChange(of: picking) { _, on in session?.hold(on) }
         .onChange(of: takesImages) { _, can in if !can { session?.cameraOff() } }

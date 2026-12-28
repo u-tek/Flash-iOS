@@ -283,7 +283,8 @@ final class TrialDesk {
 
     /// A chat that was sealed since then doesn't go to the cloud model that wrote in it before.
     private func check(_ chat: UUID, _ ref: ModelRef) throws {
-        if !Seal.may(hub.store.conversation(chat), ref) { throw ProviderError(Sealing.word) }
+        let c = hub.store.conversation(chat)
+        if !Seal.may(c, ref) || c?.isDark == true { throw ProviderError(Sealing.word) }
     }
 
     /// Tokens a run may be: what the model holds, and on the phone what it reads in half a minute.
