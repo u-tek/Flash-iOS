@@ -150,4 +150,19 @@ final class QuantitiesTests: XCTestCase {
             _ = ReadText(s).ranges
         }
     }
+
+    /// Figures, dates and units thrown together in any order are read without a crash.
+    func testAnyText() {
+        let bits = ["1", "20", "330", "1889", "007", "99999999999999999999", "1.200,5", "1,200.50", "8 849", "3/4/1999", "1969-07-20", "10:30", "25:99", ".", ",", "-", "–", "/", ":", "(", ")", "%", "°", "€", "$", " ", " ", " ", "\n",
+                    "km", "m", "ft", "°C", "million", "Mio.", "Millionen", "BC", "v. Chr.", "AD", "July", "20. Juli", "May", "March", "März", "du 3 au", "between", "and", "to", "the", "th", "st", "1st", "s", "'s", "1990s", "年", "7月", "20日", "1400万", "人", "¥", "half", "a", "one", "twenty", "Apollo", "Dr.", "not", "| ", "é", "👩‍🚀", "½", "٣", "**", "[1]", "#", "- "]
+        var seed: UInt64 = 7
+        func next(_ n: Int) -> Int { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Int(seed >> 33) % n }
+        for _ in 0..<600 {
+            let text = (0..<(1 + next(9))).map { _ in bits[next(bits.count)] + (next(3) == 0 ? "" : " ") }.joined()
+            let other = (0..<(1 + next(9))).map { _ in bits[next(bits.count)] + (next(3) == 0 ? "" : " ") }.joined()
+            _ = SourceTrial.compare(AnswerLine.all(in: text), with: other)
+            let page = BookPage(title: "Apollo", text: other)
+            for s in SecondOpinion.statements(in: text) { _ = page.passage(for: s) }
+        }
+    }
 }

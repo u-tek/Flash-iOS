@@ -79,6 +79,8 @@ final class TrialDesk {
     @ObservationIgnored private var usesPhone = false
     /// When the phone's model was last wanted for something else.
     @ObservationIgnored private var wanted = Date.distantPast
+    /// What there was about the chat that was deleted last, for its undo.
+    @ObservationIgnored private var gone: (chat: UUID, files: Task<[URL: Data], Never>)?
     private var hub: HubServices { .shared }
 
     private init() {
@@ -134,16 +136,35 @@ final class TrialDesk {
         trials[id] = read.trial
     }
 
-    /// Chats were deleted: what belongs to them goes too.
-    func forget(_ chats: [UUID]) {
-        let gone = Set(chats.map(\.uuidString))
-        for id in Array(trials.keys) where gone.contains(String(id.prefix(36))) { drop(id) }
-        known = known.filter { !gone.contains(String($0.prefix(36))) }
+    /// Chats were deleted: what belongs to them goes too. With `undo` it can come back.
+    func forget(_ chats: [UUID], undo: Bool = false) {
+        let ids = Set(chats.map(\.uuidString))
+        for id in Array(trials.keys) where ids.contains(String(id.prefix(36))) { drop(id) }
+        known = known.filter { !ids.contains(String($0.prefix(36))) }
         guard !UIDemo.isOn else { return }
-        Task.detached(priority: .utility) {
+        let files = Task.detached(priority: .utility) { () -> [URL: Data] in
+            var had: [URL: Data] = [:]
             for folder in [Self.started, Self.kept] {
-                for f in Self.files(folder) where gone.contains(String(f.prefix(36))) { try? FileManager.default.removeItem(at: HubPaths.dir(folder).appendingPathComponent(f)) }
+                for f in Self.files(folder) where ids.contains(String(f.prefix(36))) {
+                    let url = HubPaths.dir(folder).appendingPathComponent(f)
+                    if undo { had[url] = try? Data(contentsOf: url) }
+                    try? FileManager.default.removeItem(at: url)
+                }
             }
+            return had
+        }
+        gone = undo ? chats.first.map { (chat: $0, files: files) } : nil
+    }
+
+    /// A deleted chat is back.
+    func back(_ chat: UUID) {
+        guard let was = gone, was.chat == chat else { return }
+        gone = nil
+        Task {
+            let had = await was.files.value
+            guard !had.isEmpty, hub.store.conversation(chat) != nil else { return }
+            await Task.detached(priority: .utility) { for (url, d) in had { try? d.write(to: url, options: .atomic) } }.value
+            for url in had.keys where url.deletingLastPathComponent().lastPathComponent == Self.started { known.insert(url.deletingPathExtension().lastPathComponent) }
         }
     }
 
@@ -215,6 +236,7 @@ final class TrialDesk {
               let asked = conv.messages[..<at].lastIndex(where: { $0.role == .user }) else { throw ProviderError("That answer isn’t there any more.") }
         let reply = conv.messages[at], question = conv.messages[asked]
         let name = ModelTitle.short(reply.modelLabel ?? "The model")
+        if hub.providers.localModels.isEmpty { await hub.providers.refreshLocalModels() }   // right after the app was opened
         guard let ref = model(of: reply, in: conv) else { throw ProviderError("\(name) isn’t there any more.") }
         try check(spot.chat, ref)
 
@@ -274,15 +296,15 @@ final class TrialDesk {
         return min(whole, used + max(1_500, min(6_000, Int(min(pace.reads, 10_000) * 30))))
     }
 
-    /// The model that wrote a reply, while the app still has it. Never another one.
+    /// The model that wrote a reply, while the app still has it. Never another one. The phone's and
+    /// the PC's come first: what they were asked doesn't go to an account with a model of that name.
     private func model(of reply: Message, in conv: Conversation) -> ModelRef? {
         guard let label = reply.modelLabel, !label.isEmpty else { return nil }
         let p = hub.providers
-        if let m = conv.model, m.model == label { return m }
-        if let m = PCLink.shared.now(conv.model), m.model == label { return m }
         if label == "Apple Intelligence" { return p.appleModel }
         if p.localModels.contains(where: { $0.name == label }) { return ModelRef(providerId: ProviderStore.onDeviceId, model: label) }
         if let pc = PCLink.shared.ref, pc.model == label { return pc }
+        if let m = conv.model, m.model == label { return m }
         // the same name with two accounts: it isn't known which of them it was
         let accounts = p.cloudProviders.filter { $0.enabled && $0.models.contains(label) }
         return accounts.count == 1 ? ModelRef(providerId: accounts[0].id, model: label) : nil
@@ -427,7 +449,7 @@ final class TrialDesk {
         if isHere { BackgroundWork.shared.end("trial", success: well) }
         time?()
         if !Task.isCancelled, let t = trials[id], let said = troubles[id] ?? summary(id), UIApplication.shared.applicationState != .active {
-            BackgroundRun.notifyDone(said, chat: t.chat, well: well)
+            BackgroundRun.notifyDone(said, chat: t.chat, well: well, onCard: false)   // the card may be following a reply
         }
     }
 
@@ -497,16 +519,21 @@ final class TrialDesk {
     var isOnPhone: Bool { usesPhone && holding == nil }
 
     private var isWanted: Bool {
-        if hub.runner.isRunning || LocalDiffusion.shared.isBusy || SongMaker.shared.isBusy { return true }
+        if hub.runner.isRunning || PhoneWork.isTaken || TalkMaker.shared.making != nil { return true }
+        if QuizStore.shared.making.values.contains(where: { $0.problem == nil }) { return true }
         return hub.router.answers.values.contains { $0.isRunning }
     }
+
+    /// A model on the phone is at work, and it isn't this: a comparison, a page that was asked about.
+    /// Not believed for ever, should one have ended without saying so.
+    private var isWriting: Bool { ModelActivity.shared.phase != nil && Date().timeIntervalSince(ModelActivity.shared.since) < 180 }
 
     /// Waits until nothing else wants the model and the phone isn't hot.
     private func turn(_ isHere: Bool) async throws {
         while true {
             try Task.checkCancellation()
             let waits: String?
-            if isWanted || Date().timeIntervalSince(wanted) < 4 { waits = "Waiting for its turn" }
+            if isWanted || isHere && isWriting || Date().timeIntervalSince(wanted) < 4 { waits = "Waiting for its turn" }
             else if isHere, PhoneState.now.heat >= .hot { waits = "Letting the phone cool down" }
             else { waits = nil }
             if holding != waits { holding = waits }

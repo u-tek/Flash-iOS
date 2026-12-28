@@ -16,10 +16,13 @@ import ComfyEngine
 import HubKit
 import UIKit
 
-/// Whether the phone is making a picture or a song, or writing an answer again to see what
-/// made it: what can wait, waits.
+/// What the phone is making, besides a reply.
 @MainActor enum PhoneWork {
-    static var isMaking: Bool { LocalDiffusion.shared.isBusy || SongMaker.shared.isBusy || TrialDesk.shared.isOnPhone }
+    /// A picture or a song: what the user asks for waits for that too.
+    static var isTaken: Bool { LocalDiffusion.shared.isBusy || SongMaker.shared.isBusy }
+    /// That, or an answer that's written again to see what made it: what can wait, waits. For
+    /// what the user asks for, those runs give way.
+    static var isMaking: Bool { isTaken || TrialDesk.shared.isOnPhone }
 }
 
 @MainActor @Observable

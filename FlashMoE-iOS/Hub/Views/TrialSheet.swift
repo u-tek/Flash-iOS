@@ -103,7 +103,7 @@ struct TrialSheet: View {
             }
         }
         .padding(.horizontal, Theme.Space.page).padding(.vertical, Theme.Space.m)
-        .frame(maxWidth: 680, alignment: .leading).frame(maxWidth: .infinity)
+        .readableOffFold(680, margin: Theme.Space.page)
         .background(Theme.Palette.background)
     }
 

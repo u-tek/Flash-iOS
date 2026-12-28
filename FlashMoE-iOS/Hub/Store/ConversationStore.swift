@@ -312,7 +312,7 @@ final class ConversationStore {
     /// Undoes one of these with the chat as it was before (only where it's kept: its messages
     /// may have grown since). A deleted one is added again.
     func restore(_ was: Conversation) {
-        guard conversation(was.id) != nil else { add(was); ExpertShelf.shared.back(was.id); WordBook.shared.putBack(was.id); return }
+        guard conversation(was.id) != nil else { add(was); ExpertShelf.shared.back(was.id); TrialDesk.shared.back(was.id); WordBook.shared.putBack(was.id); return }
         update(was.id, touch: false) {
             $0.isNew = was.isNew; $0.snoozedUntil = was.snoozedUntil; $0.doneAt = was.doneAt
             if $0.messages.count == was.messages.count { $0.updatedAt = was.updatedAt }
@@ -325,7 +325,7 @@ final class ConversationStore {
         conversations.removeAll { $0.id == id }
         noteSplits()
         ChatFiles.remove([id])
-        TrialDesk.shared.forget([id])
+        TrialDesk.shared.forget([id], undo: true)
         ExpertShelf.shared.deleted([id], undo: true)
     }
 
