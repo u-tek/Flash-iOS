@@ -22,6 +22,8 @@ final class LeftOff {
         /// A search from Home, and where it looked.
         var focus: String?
         var picture = false
+        /// Someone else's words started it (a routine that got a message): it still asks before it acts.
+        var outside: Bool?
     }
 
     private var entries: [UUID: Entry] = [:]
@@ -43,7 +45,7 @@ final class LeftOff {
 
     func began(_ chat: UUID, model: ModelRef?, focus: String? = nil, picture: Bool = false) {
         guard !UIDemo.isOn else { return }
-        entries[chat] = Entry(model: model, left: !isHere, tries: live.contains(chat) ? entries[chat]?.tries ?? 0 : 0, focus: focus, picture: picture)
+        entries[chat] = Entry(model: model, left: !isHere, tries: live.contains(chat) ? entries[chat]?.tries ?? 0 : 0, focus: focus, picture: picture, outside: AppTools.startedOutside ? true : nil)
         live.insert(chat)
         save()
     }
@@ -115,7 +117,7 @@ final class LeftOff {
                 if !first || !hub.router.path.isEmpty { hub.router.push(page); continue }
             } else {
                 if let job { link.follows(job) }
-                hub.runner.goOn(chat, model: e.model ?? conv.model, job: job)
+                AppTools.$startedOutside.withValue(e.outside == true) { hub.runner.goOn(chat, model: e.model ?? conv.model, job: job) }
             }
             // the app starts where it was
             if first, isHere, hub.router.path.isEmpty, hub.router.pending == nil { hub.router.open(page) }

@@ -22,6 +22,7 @@ final class HubServices {
     let router = AppRouter()
 
     private init() {
+        if !UIDemo.isOn { SentLog.shared.open(HubPaths.dir("sent")) }
         engine = FlashMoEEngine()
         store = ConversationStore()
         providers = ProviderStore()
@@ -43,6 +44,7 @@ final class AppRouter {
         case newChat(prompt: String?)
         case voice
         case chat(UUID)
+        case record
     }
     var pending: Route?
     /// A file shared to the app, waiting for the user to say what to do with it.
@@ -51,6 +53,8 @@ final class AppRouter {
     var attachmentsForChat: [UUID: [Attachment]] = [:]
     /// What Files should be narrowed down to when it opens.
     var librarySection: LibraryView.Kind?
+    /// It opens with the recorder running.
+    var records = false
     /// Screenshot mode's sample chat (UIDemo).
     var demoChat: UUID?
     /// Last time the user typed or sent in a chat (watchers wait for a quiet moment).
@@ -70,6 +74,7 @@ final class AppRouter {
                 if path.count > oldValue.count || path.first != oldValue.first, let p = path.last {
                     if let own = p.place { AppDesk.shared.noticed(.open(own)) } else if case .made(let id) = p { AppDesk.shared.noticed(.page(id)) }
                 }
+                SentLog.shared.show(AppPage.called(path.last))
                 DiagnosticsCenter.shared.log("page: \(path.last.map { String("\($0)".prefix { $0 != "(" }) } ?? "home")")
             }
             // drop answer threads nobody can go back to
@@ -169,6 +174,9 @@ enum AppPage: Hashable {
     case settings
     /// a page of Settings
     case setting(SettingEntry.Page)
+    /// everything that left the phone, and one of them word for word
+    case outbox
+    case sent(SentEntry)
     case comfy
     /// what the phone does overnight
     case tonight
@@ -193,6 +201,9 @@ enum AppPage: Hashable {
     case journalCare(UUID)
     case journalEntry(UUID)
     case journalAsk
+    /// a month of it on one page, and asking the journal as it was on an earlier day
+    case journalMonth
+    case journalEarlier
     /// your versions of the app, and one of them
     case profiles
     case profile(UUID)

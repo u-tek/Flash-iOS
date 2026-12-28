@@ -310,11 +310,12 @@ struct HomeView: View {
 
     @ViewBuilder private func row(_ w: Waiting) -> some View {
         switch w {
-        case .chat(let c, let standing): chatRow(c, standing)
+        case .chat(let c, let standing): chatRow(c, standing).background { if c.sealed { SealedMark() } }
         case .coming: ComingRow()
         case .left(let l):
             HomeRow(symbol: l.symbol, title: l.text, line: l.note ?? "", dot: l.job == nil ? nil : Theme.Palette.newReply, progress: l.progress,
                     act: l.progress == nil && l.job == nil ? HomeRow.Act(word: "Carry on") { open(l) } : nil) { open(l) }
+                .background { if case .chat(let id) = l.opens, store.conversation(id)?.sealed == true { SealedMark() } }
         }
     }
 

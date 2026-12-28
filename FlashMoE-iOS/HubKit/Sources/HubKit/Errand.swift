@@ -5,7 +5,7 @@ import Foundation
 /// its tools instead.
 public enum Errand {
     public static func isAsked(_ message: String) -> Bool {
-        if Building.isAsked(message) { return true }
+        if Building.isAsked(message) || Teaching(message) != nil { return true }
         let said = message.replacingOccurrences(of: "’", with: "'")
         return said.split(whereSeparator: { ".!?\n;".contains($0) }).prefix(4).contains { asks(String($0)) }
     }

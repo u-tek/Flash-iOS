@@ -125,7 +125,9 @@ enum SSH {
     }
 
     /// Run one command. Pins the host key on first use (the caller saves `hostKey`).
-    static func run(_ host: SSHHost, _ command: String, input: Data? = nil, timeout: TimeInterval = 60, maxBytes: Int = 2_000_000) async throws -> Output {
+    /// `isNews`: false when it only looks how something is getting on, again and again: not for the outbox.
+    static func run(_ host: SSHHost, _ command: String, input: Data? = nil, timeout: TimeInterval = 60, maxBytes: Int = 2_000_000, isNews: Bool = true) async throws -> Output {
+        if isNews { try SentLog.shared.leaves(.computer, to: host.host, name: host.name) { SentWords.command(command, input: input) } }
         let password = Keychain.get(host.passwordAccount)
         let key = host.useKey ? NIOSSHPrivateKey(ed25519Key: deviceKey()) : nil
         guard key != nil || !(password ?? "").isEmpty else {
@@ -380,7 +382,7 @@ struct SSHRunTool: AgentTool {
             ]])
     }
 
-    var needsApproval: Bool { SSHHosts.askFirst }
+    var needsApproval: Bool { SSHHosts.askFirst || AppTools.startedOutside }
 
     func run(_ arguments: JSONValue, context: ToolContext) async throws -> ToolOutput {
         guard var host = SSHHosts.find(arguments["host"]?.stringValue ?? "") else {
@@ -438,7 +440,8 @@ enum SSHTransfer {
         SSHHosts.update(host)
     }
 
-    static func upload(_ data: Data, to remote: String, on host: SSHHost) async throws {
+    /// `isWords`: something that was written to be sent, not a file: the outbox has it word for word.
+    static func upload(_ data: Data, to remote: String, on host: SSHHost, isWords: Bool = false) async throws {
         let cmd: String
         if isWindows(host) {
             let script = "$p=\(psQuote(remote)); $d=Split-Path -Parent $p; if ($d) { New-Item -ItemType Directory -Force -Path $d | Out-Null }; "
@@ -447,7 +450,9 @@ enum SSHTransfer {
         } else {
             cmd = "mkdir -p \"$(dirname \(shQuote(remote)))\" && cat > \(shQuote(remote))"
         }
-        let out = try await SSH.run(host, cmd, input: data, timeout: 600)
+        let file = isWords ? nil : (remote.split { "/\\".contains($0) }.last.map(String.init) ?? remote)
+        try SentLog.shared.leaves(.computer, to: host.host, name: host.name) { SentWords.command(cmd, input: data, file: file) }
+        let out = try await SSH.run(host, cmd, input: data, timeout: 600, isNews: false)
         if out.timedOut { throw SSHError.connect("Sending the file took too long.") }
         if let s = out.exitStatus, s != 0 {
             throw SSHError.connect("Couldn't write \(remote): \(out.errorText.isEmpty ? "exit status \(s)" : out.errorText.trimmingCharacters(in: .whitespacesAndNewlines))")
@@ -481,7 +486,7 @@ struct SSHUploadTool: AgentTool {
                     "remote_path": ["type": "string", "description": "Where to put it on the computer"],
                  ]])
     }
-    var needsApproval: Bool { SSHHosts.askFirst }
+    var needsApproval: Bool { SSHHosts.askFirst || AppTools.startedOutside }
 
     func run(_ arguments: JSONValue, context: ToolContext) async throws -> ToolOutput {
         guard var host = SSHHosts.find(arguments["host"]?.stringValue ?? "") else { return .error("No computer called \(arguments["host"]?.stringValue ?? "").") }
@@ -504,7 +509,7 @@ struct SSHDownloadTool: AgentTool {
                     "path": ["type": "string", "description": "Where to save it in the workspace; defaults to the file's name"],
                  ]])
     }
-    var needsApproval: Bool { SSHHosts.askFirst }
+    var needsApproval: Bool { SSHHosts.askFirst || AppTools.startedOutside }
 
     func run(_ arguments: JSONValue, context: ToolContext) async throws -> ToolOutput {
         guard var host = SSHHosts.find(arguments["host"]?.stringValue ?? "") else { return .error("No computer called \(arguments["host"]?.stringValue ?? "").") }

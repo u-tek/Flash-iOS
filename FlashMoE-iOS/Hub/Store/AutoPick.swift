@@ -55,7 +55,7 @@ final class AutoPick {
         let tokens = c.messages.reduce(0) { $0 + $1.text.count } / 3
         let answered = c.messages.contains { $0.role == .assistant && $0.error == nil }
         let was: SendPlan.Place? = !answered ? nil : c.wentOut == true ? .cloud("") : c.model.map { WhereItGoes.place(of: $0, hub.providers) }
-        return pick(need(q.text, q.attachments, tokens: tokens, tools: c.toolsEnabled && Self.looksUp(q.text)), last: was)
+        return pick(need(q.text, q.attachments, tokens: tokens, tools: c.toolsEnabled && Self.looksUp(q.text)), last: was, for: c)
     }
 
     func chose(_ p: Pick, for chat: UUID) { why[chat] = p.why }
@@ -69,8 +69,8 @@ final class AutoPick {
         t.range(of: #"(?i)\b(today|tonight|tomorrow|now|latest|news|weather|price|search|look up|remind|calendar|timer|alarm|open|send|find)\b"#, options: .regularExpression) != nil
     }
 
-    private func pick(_ need: AutoModel.Need, last: SendPlan.Place?) -> Pick? {
-        let all = candidates()
+    private func pick(_ need: AutoModel.Need, last: SendPlan.Place?, for c: Conversation? = nil) -> Pick? {
+        let all = candidates().filter { Seal.may(c, $0.ref) }
         guard let p = AutoModel.pick(need, from: all.map(\.what), last: last, mayCloud: mayCloud), let ref = all.first(where: { $0.what.id == p.id })?.ref else { return nil }
         return Pick(ref: ref, why: p.why)
     }

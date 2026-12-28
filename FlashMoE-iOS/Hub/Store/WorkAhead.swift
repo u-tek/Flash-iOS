@@ -87,6 +87,6 @@ final class WorkAhead {
 
     private var mayRead: Bool {
         let s = PhoneState.now
-        return s.heat < .hot && !s.lowPower && !HubServices.shared.runner.isRunning && !PhoneWork.isMaking && !Tonight.shared.isRunning
+        return s.heat < .hot && !s.lowPower && !HubServices.shared.runner.isRunning && !PhoneWork.isMaking && !Tonight.shared.isRunning && TalkMaker.shared.making == nil
     }
 }

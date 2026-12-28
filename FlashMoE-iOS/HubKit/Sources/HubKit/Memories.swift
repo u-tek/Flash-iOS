@@ -38,9 +38,28 @@ public struct Memories: Codable, Hashable, Sendable {
         return gone
     }
 
+    /// The user put it right. It stays with the models it was for.
+    public mutating func correct(_ id: UUID, to text: String) {
+        for k in [\Memories.open, \Memories.closed] {
+            guard let i = self[keyPath: k].firstIndex(where: { $0.id == id }) else { continue }
+            // another number in it may be another date
+            if self[keyPath: k][i].text.filter(\.isNumber) != text.filter(\.isNumber) { self[keyPath: k][i].day = nil }
+            self[keyPath: k][i].text = text
+        }
+    }
+
     public mutating func remove(_ id: UUID) {
         open.removeAll { $0.id == id }
         closed.removeAll { $0.id == id }
+    }
+
+    /// One that was taken out goes back as it was `before`. What changed since then stays changed.
+    public mutating func putBack(_ id: UUID, from before: Memories) {
+        guard !(open + closed).contains(where: { $0.id == id }) else { return }
+        for k in [\Memories.open, \Memories.closed] {
+            guard let i = before[keyPath: k].firstIndex(where: { $0.id == id }) else { continue }
+            self[keyPath: k].insert(before[keyPath: k][i], at: min(i, self[keyPath: k].count))
+        }
     }
 
     /// What a model is told. A model on the phone keeps the start of a chat in its cache, so there
@@ -50,7 +69,15 @@ public struct Memories: Codable, Hashable, Sendable {
         let picked = Remembering.fitting(known, to: text, today: at, most: most, calendar: calendar).sorted { ($0.learned, $0.text) < ($1.learned, $1.text) }
         guard !picked.isEmpty else { return nil }
         return "What you know about the user, oldest first. Use it where it helps, and don't bring it up otherwise.\n"
-            + picked.map { m in "- \(m.text)" + (m.day.map { " (\($0))" } ?? "") }.joined(separator: "\n")
+            + picked.map(Self.line).joined(separator: "\n")
+    }
+
+    static func line(_ m: Remembered) -> String { "- \(m.text)" + (m.day.map { " (\($0))" } ?? "") }
+
+    /// The memories that are in this prompt.
+    public func given(in prompt: String) -> [Remembered] {
+        let lines = Set(prompt.split(separator: "\n"))
+        return all.filter { lines.contains(Self.line($0)[...]) }
     }
 
     // MARK: picking up
@@ -58,7 +85,7 @@ public struct Memories: Codable, Hashable, Sendable {
     /// What the user wrote since then, the newest that fit. Replies aren't in it: they can hold anything from the web.
     public static func said(_ messages: [Message], after: Date?, letters: Int = 3000) -> String {
         var out: [String] = [], room = letters
-        for m in messages.reversed() where m.role == .user && !m.text.isEmpty {
+        for m in messages.reversed() where m.role == .user && !m.text.isEmpty && !RoutineLog.isRun(m.text) {
             if let after, m.createdAt <= after { break }
             let t = m.text.prefix(500).split(whereSeparator: \.isNewline).joined(separator: " ")
             guard t.count <= room else { break }
@@ -86,9 +113,9 @@ public struct Memories: Codable, Hashable, Sendable {
         """
     }
 
-    /// The model's list, without what nobody said.
-    public static func found(_ reply: String, in said: String, now: Date = Date()) -> [Remembered] {
-        Remembering.read(reply, now: now).filter { isSaid($0.text, in: said) }.prefix(8).map { $0 }
+    /// The model's list, without what nobody said. `chat`: where it was said.
+    public static func found(_ reply: String, in said: String, chat: UUID? = nil, now: Date = Date()) -> [Remembered] {
+        Remembering.read(reply, now: now).filter { isSaid($0.text, in: said) }.prefix(8).map { var m = $0; m.chat = chat; return m }
     }
 
     /// A word of it, or how that word starts, was in the messages.

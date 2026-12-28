@@ -1,6 +1,6 @@
 /*
  * JournalPieces.swift — the parts the journal's pages are made of: today's question, the numbers,
- * a square for every day, the charts, what it's about, the entries.
+ * a square for every day, the charts, what it's about, the entries, a question and its cards.
  */
 
 import Charts
@@ -10,7 +10,7 @@ import SwiftUI
 extension AppPage {
     var isJournal: Bool {
         switch self {
-        case .journal, .journalWrite, .journalCare, .journalEntry, .journalAsk: true
+        case .journal, .journalWrite, .journalCare, .journalEntry, .journalAsk, .journalMonth, .journalEarlier: true
         default: false
         }
     }
@@ -32,8 +32,11 @@ struct MoodDots: View {
 
 extension Date {
     /// "Today", "Yesterday", "Tue 22 Dec". A journal's day ends at four in the morning.
-    var journalDay: String {
-        let c = Calendar.current, d = JournalCounts.day(self), today = JournalCounts.day(Date())
+    var journalDay: String { JournalCounts.day(self).journalDayName }
+
+    /// The same for what's a day already: `journalDay` would make the one before of its midnight.
+    var journalDayName: String {
+        let c = Calendar.current, d = c.startOfDay(for: self), today = JournalCounts.day(Date())
         let n = c.dateComponents([.day], from: d, to: today).day ?? 99
         if n == 0 { return "Today" }
         if n == 1 { return "Yesterday" }
@@ -210,7 +213,7 @@ struct JournalCalendar: View {
             .accessibilityValue("\(store.days.keys.filter { $0 >= first }.count) in the last \(weeks) weeks")
             HStack {
                 let words = picked.map { store.days[$0] ?? 0 }
-                Text(picked?.journalDay ?? (store.counts.longest == 1 ? "1 day" : "\(store.counts.longest) days")).font(Theme.Typography.body.weight(.semibold)).foregroundStyle(Theme.Palette.text)
+                Text(picked?.journalDayName ?? (store.counts.longest == 1 ? "1 day" : "\(store.counts.longest) days")).font(Theme.Typography.body.weight(.semibold)).foregroundStyle(Theme.Palette.text)
                 Spacer(minLength: Theme.Space.m)
                 Text(words.map { $0 == 0 ? "Nothing written" : $0 == 1 ? "1 word" : "\($0) words" } ?? "Longest run").font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
             }
@@ -366,13 +369,16 @@ private struct HoursChart: View {
 
 /// The subjects, by how many entries they're in. A tap shows only those entries.
 struct JournalTopics: View {
+    var title = "You write about"
+    /// These instead of the whole journal's.
+    var only: [JournalCounts.Topic]? = nil
     @Binding var topic: String?
     @State private var store = JournalStore.shared
 
     var body: some View {
-        let all = Array(store.counts.topics.prefix(6)), most = max(1, all.first?.count ?? 1)
+        let all = Array((only ?? store.counts.topics).prefix(6)), most = max(1, all.first?.count ?? 1)
         VStack(alignment: .leading, spacing: Theme.Space.m) {
-            Text("You write about").font(Theme.Typography.groupTitle).foregroundStyle(Theme.Palette.text).accessibilityAddTraits(.isHeader)
+            Text(title).font(Theme.Typography.groupTitle).foregroundStyle(Theme.Palette.text).accessibilityAddTraits(.isHeader)
             ForEach(all, id: \.name) { t in
                 Button { withAnimation(Theme.Motion.quick) { topic = topic == t.name ? nil : t.name } } label: {
                     HStack(spacing: Theme.Space.m) {
@@ -390,7 +396,7 @@ struct JournalTopics: View {
                 }
                 .buttonStyle(.press)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(t.name), \(t.count) entries")
+                .accessibilityLabel(t.count == 1 ? "\(t.name), 1 entry" : "\(t.name), \(t.count) entries")
                 .accessibilityAddTraits(topic == t.name ? [.isButton, .isSelected] : .isButton)
             }
         }
@@ -400,12 +406,14 @@ struct JournalTopics: View {
 /// Everything written, newest first.
 struct JournalEntries: View {
     @Binding var topic: String?
+    /// These instead of the whole journal.
+    var only: [JournalEntry]? = nil
     let open: (UUID) -> Void
     @State private var store = JournalStore.shared
     @State private var all = false
 
     var body: some View {
-        let entries = topic.map { t in store.entries.filter { $0.topics.contains(t) } } ?? store.entries
+        let entries = only ?? topic.map { t in store.entries.filter { $0.topics.contains(t) } } ?? store.entries
         LazyVStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text("Entries").font(Theme.Typography.groupTitle).foregroundStyle(Theme.Palette.text).accessibilityAddTraits(.isHeader)
@@ -442,6 +450,62 @@ struct JournalEntries: View {
         }
         .padding(.vertical, Theme.Space.l)
         .contentShape(Rectangle())
+    }
+}
+
+/// What was asked, at the right, like in a chat.
+struct JournalQuestion: View {
+    let text: String, id: UUID
+    var body: some View {
+        Text(text).font(Theme.Typography.body).foregroundStyle(Theme.Palette.onProminent)
+            .padding(.horizontal, Theme.Space.xl).padding(.vertical, Theme.Space.m)
+            .background(Theme.Palette.prominent, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .padding(.leading, 48)
+            .modifier(Arrives(from: CGSize(width: 0, height: 90), scale: 0.94, once: id.uuidString))
+    }
+}
+
+/// A day and what was written on it. Opens the entry.
+struct JournalCard: View {
+    let entry: UUID, at: Date, text: String
+    var lines: Int? = nil
+    @Environment(AppRouter.self) private var router
+
+    var body: some View {
+        Button { router.push(.journalEntry(entry)) } label: {
+            VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                Text(at.journalDay).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
+                Text(text).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text).lineLimit(lines).multilineTextAlignment(.leading)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(Theme.Space.xl)
+            .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous))
+        }
+        .buttonStyle(.press)
+    }
+}
+
+/// What could be asked next, a row each.
+struct JournalIdeas: View {
+    let all: [String]
+    let ask: (String) -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(all, id: \.self) { q in
+                Hairline()
+                Button { ask(q) } label: {
+                    HStack(spacing: Theme.Space.m) {
+                        Text(q).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+                        Image(systemName: "plus").font(.system(size: 16)).foregroundStyle(Theme.Palette.textTertiary)
+                    }
+                    .frame(minHeight: 52).contentShape(Rectangle())
+                }
+                .buttonStyle(.press)
+            }
+        }
     }
 }
 
