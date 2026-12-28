@@ -44,8 +44,11 @@ struct SongsPage: View {
     @State private var isBack = false
     @State private var showsLyrics = false
 
-    /// The Duo stands like a laptop with a song on it.
-    private var standing: SongFace? { fold.way == .laptop && !isBack ? shown.flatMap { SongFace.of($0) } : nil }
+    /// The Duo stands like a laptop with a song on it. One that's being made has the page as it is, where it can be stopped.
+    private var standing: SongFace? {
+        guard fold.way == .laptop, !isBack, problem == nil, let id = shown, shelf.song(id) != nil else { return nil }
+        return SongFace.of(id)
+    }
     private func sung(_ face: SongFace) -> SongWords { SongWords(shelf.song(face.id)?.lyrics ?? "") }
 
     private var wide: Bool { sizeClass == .regular }
@@ -77,6 +80,7 @@ struct SongsPage: View {
                 if on { stage.takeCursorOut() }
                 withAnimation(Theme.Motion.page) { ask.isAway = on }
             }
+            .onAppear { ask.isAway = standing != nil }   // back from a page over it
             .onChange(of: fold.way) { isBack = false }
             .onDisappear {
                 ask.isAway = false

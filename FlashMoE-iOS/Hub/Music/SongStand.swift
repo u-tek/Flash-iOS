@@ -161,7 +161,7 @@ private struct SongSlider: View {
                 .disabled(face.made <= 0)
                 .accessibilityLabel("Position")
                 .accessibilityValue("\(Songs.clock(now)) of \(Songs.clock(face.long))")
-            Text(face.isMaking ? SongMaker.shared.status : Songs.clock(now) + " / " + Songs.clock(face.long))
+            Text(Songs.clock(now) + " / " + Songs.clock(face.long))
                 .font(Theme.Typography.line).monospacedDigit().foregroundStyle(Theme.Palette.textSecondary)
         }
     }
