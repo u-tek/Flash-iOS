@@ -32,7 +32,7 @@ CLOSED = {"pron", "prep", "conj", "article", "det", "num", "contraction"}
 FIRST = ["article", "prep", "conj", "pron", "det", "num", "contraction", "verb", "adv", "adj", "noun", "intj", "phrase", "prep_phrase", "name"]
 RARE = {"obsolete", "archaic", "dated", "Mexico", "Argentina", "Chile", "Colombia", "Peru", "Venezuela", "Cuba", "Guatemala", "Honduras", "Costa-Rica", "Ecuador", "Bolivia", "Uruguay", "Paraguay", "Panama", "Nicaragua", "El-Salvador", "Puerto-Rico",
         "Dominican-Republic", "Philippines", "Central-America", "Latin-America", "South-America", "Rioplatense", "slang", "vulgar", "historical", "heraldry", "rare", "literary", "poetic", "regional", "Caribbean", "Andalusia", "Aragon", "lunfardo", "derogatory", "offensive", "alternative", "misspelling", "Internet"}
-RUDE = re.compile(r"vulgar|\bpenis|vagina|\bto fuck|\bfuck|\bshit|\bcunt|\bwhore|\bslut|prostitut|masturbat|\bto rape|ejaculat|\bsemen\b|porn", re.I)
+RUDE = re.compile(r"vulgar|\bpenis|vagina|\bto fuck|\bfuck|\bshit|\bcunt|\bwhore|\bslut|prostitut|masturbat|\bto rape|ejaculat|\bsemen\b|porn|blowjob|\bpenis|\bdick\b|\bprick\b|\bpussy|\btits?\b|testicle|butthole|\banus\b|\btwat|hooker|\bto have sex|handjob|\bto screw\b", re.I)
 # a form that's nearly always this word, whatever else it could be
 SURE = dict(era="ser", eran="ser", fue="ser", fui="ser", fueron="ser", vino="venir", sé="saber", mira="mirar", oye="oír", sea="ser", haya="haber", espera="esperar", busca="buscar", hecho="hacer", dicho="decir", creo="creer", crees="creer", cree="creer",
             siento="sentir", siente="sentir", sientes="sentir", llama="llamar", ayuda="ayuda", deja="dejar", toma="tomar", pasa="pasar", trata="tratar", queda="quedar", habla="hablar", venga="venir", ha="haber", he="haber", has="haber", hay="haber", han="haber", hemos="haber", di="decir", ve="ver",
@@ -43,24 +43,50 @@ SURE = dict(era="ser", eran="ser", fue="ser", fui="ser", fueron="ser", vino="ven
             hijo="hijo", abuela="abuela", hermana="hermana", amiga="amiga", chica="chica", niña="niña", tía="tía", esposa="esposa", novia="novia", marcha="marcha", camino="camino", ropa="ropa", copa="copa", compañía="compañía", cara="cara", caro="caro", vista="vista", libre="libre", sola="solo", papá="papá", mamá="mamá",
             regreso="regreso", baño="baño", disculpe="disculpar", disculpa="disculpar", perdona="perdonar", perdone="perdonar", listo="listo", muerto="morir", duda="duda", seguro="seguro", cambio="cambio", culpa="culpa", minutos="minuto", minuto="minuto", hacia="hacia", cocina="cocina", camisa="camisa", cena="cena", vestido="vestido")
 SURE |= {"sabes": "saber", "digo": "decir", "había": "haber", "vaya": "ir", "primera": "primero", "veces": "vez", "basta": "bastar", "padre": "padre", "oh": "oh", "llamado": "llamar", "pasado": "pasado", "al": "al", "del": "del"}
+# mala is bad and not a suitcase, juro is I swear and not ownership: what people mean, not what a dictionary also has
+SURE |= {"mala": "malo", "loca": "loco", "baja": "bajo", "alta": "alto", "segunda": "segundo", "tercera": "tercero", "fría": "frío", "extraña": "extraño", "abierta": "abierto", "negra": "negro", "corta": "corto", "pasada": "pasado", "rara": "raro", "rica": "rico",
+         "cómoda": "cómodo", "directa": "directo", "borracha": "borracho", "máxima": "máximo", "eléctrica": "eléctrico", "plena": "pleno", "mágica": "mágico", "ciega": "ciego", "alemana": "alemán", "magnífica": "magnífico", "redonda": "redondo", "pálida": "pálido", "ingenua": "ingenuo",
+         "romana": "romano", "mexicana": "mexicano", "americana": "americano", "judía": "judío", "gruesa": "grueso", "ancha": "ancho", "cruda": "crudo", "ruda": "rudo", "lisa": "liso", "automática": "automático", "deportiva": "deportivo", "sexta": "sexto", "octava": "octavo",
+         "escucha": "escuchar", "acabo": "acabar", "toca": "tocar", "detente": "detener", "juro": "jurar", "quita": "quitar", "manda": "mandar", "grita": "gritar", "guarda": "guardar", "tira": "tirar", "suelta": "soltar", "invito": "invitar", "logro": "lograr", "pete": "petar",
+         "nueva": "nuevo", "ido": "ir", "diga": "decir", "pienso": "pensar", "encontrado": "encontrar", "lamento": "lamentar", "partes": "parte", "socia": "socio", "pelotas": "pelota", "piernas": "pierna", "huevos": "huevo", "rayos": "rayo", "damas": "dama", "notas": "nota"}
+# these are words of their own and not only the plural of another
+PLURAL = set("gracias ambos varios vacaciones celos modales medias lentes gafas pantalones felicidades matemáticas bragas anteojos auriculares salvavidas microondas guardabosques escondidas veras jeans".split())
 WHO = [("first-person", "singular", "I"), ("second-person", "singular", "you"), ("third-person", "singular", "he or she"), ("first-person", "plural", "we"), ("second-person", "plural", "you, several"), ("third-person", "plural", "they")]
 WHEN = [(("present", "subjunctive"), "present, after que"), (("imperfect", "subjunctive"), "past, after que"), (("imperative",), "asking or telling someone"), (("preterite",), "past, it happened"), (("imperfect",), "past, how it was"), (("conditional",), "would"), (("future",), "future"), (("present",), "present")]
 
 
 def form(tags):
-    """"I, present" for hablo."""
+    """(who, when) for hablo: (("I",), "present"). A form that isn't a person's has nobody."""
     t = set(tags)
     when = next((w for need, w in WHEN if t >= set(need)), "")
-    who = next((w for p, n, w in WHO if p in t and n in t), "")
+    who = [w for p, n, w in WHO if p in t and n in t]
     if "gerund" in t:
-        return "-ing"
+        return (), "-ing"
     if "participle" in t:
-        return "done"
+        return (), "done"
     if "infinitive" in t:
-        return ""
+        return (), ""
+    if "imperative" in t:
+        # nobody tells him or her: the form for the third person is for usted and ustedes
+        who = [{"he or she": "you (polite)", "they": "you, several", "we": "let's"}.get(w, w) for w in who]
     if who or when:
-        return ", ".join(x for x in (who, when) if x)
-    return ", ".join(x for x in ("feminine", "plural") if x in t)
+        return tuple(who), when
+    # mejores is the plural of both
+    return (), ", ".join(x for x in ("feminine", "plural") if x in t and not (x == "feminine" and "masculine" in t))
+
+
+def told(forms):
+    """All a form can be of its word: "I or he or she, past, how it was", "he or she, present; you, asking or telling someone"."""
+    by = collections.OrderedDict()
+    for who, when in forms:
+        by.setdefault(when, [])
+        by[when] += [w for w in who if w not in by[when]]
+    said = []
+    for when, who in by.items():
+        x = ", ".join(x for x in (" or ".join(who), when) if x)
+        if x and x not in said:
+            said.append(x)
+    return "; ".join(said[:2])
 
 
 def shorter(gloss):
@@ -96,8 +122,8 @@ def main():
             if of and of[0] and ("form-of" in tags or "alt-of" in tags) and not (kind in ("pron", "article", "det") and w in ("lo", "la", "los", "las", "le", "les", "me", "te", "se", "nos")):
                 if of[0] != w and " and " not in of[0]:
                     f = form(tags)
-                    if f or kind != "verb":
-                        forms[pack.fold(w)].setdefault(of[0], f)
+                    if any(f) or kind != "verb":
+                        forms[pack.fold(w)].setdefault(of[0], []).append(f)
             else:
                 g = shorter(gloss)
                 if g and len(g) < 140:
@@ -106,7 +132,7 @@ def main():
             words.setdefault(w, {}).setdefault(kind, []).extend(real)
             for f, tags in d.get("f", []):
                 if not RARE & set(tags) and " " not in f.strip() and f != w and not {"diminutive", "augmentative", "superlative", "comparative", "canonical", "table-tags", "inflection-template", "abbreviation", "alternative"} & set(tags) and not (kind == "noun" and {"masculine", "feminine"} & set(tags)):
-                    forms[pack.fold(f)].setdefault(w, form(tags))
+                    forms[pack.fold(f)].setdefault(w, []).append(form(tags))
             if kind == "noun":
                 m = re.search(r" (m or f|m|f)\b", d["h"][0]) if d["h"] else None
                 said.setdefault(w, m[1] if m else "")
@@ -118,6 +144,27 @@ def main():
             words[w] = {kinds_of[mine[2]]: [(False, m) for m in mine[1]]}
             low_forms = forms.get(pack.fold(w), {})
             low_forms.clear()
+
+    # hacerlo, dímelo, haciéndolo: what's written onto a verb comes off again
+    def bare(s):
+        return s.translate(str.maketrans("áéíóú", "aeiou"))
+    infinitive = {pack.fold(w): w for w in words if "verb" in words[w] and re.search("[aeií]r$", w)}
+    for f, n in film.items():
+        if n < 3 or f in forms or f in words or len(f) < 5:
+            continue
+        for on in re.findall(r"^.+?(?=((?:me|te|se|nos|os)?(?:l[oa]s?|les?)?)$)", f)[:1]:
+            for tail in ([on] if on else []):
+                stem = f[:-len(tail)]
+                for s in dict.fromkeys([stem, bare(stem), bare(stem) + "s" if tail.startswith("nos") else stem]):
+                    if s in infinitive:
+                        forms[f][infinitive[s]] = [((), "with " + tail)]
+                        break
+                    hit = {w: [x for x in all_ if x[1] in ("-ing", "asking or telling someone")] for w, all_ in forms.get(s, {}).items() if w in words}
+                    hit = {w: x for w, x in hit.items() if x}
+                    if hit:
+                        forms[f] = {w: [(x[0], x[1] + ", with " + tail) for x in all_] for w, all_ in hit.items()}
+                        break
+    forms["hay"]["haber"] = [((), "there is, there are")]
 
     # a form of a word that isn't there leads nowhere; one that's a form of a form leads on
     for f in list(forms):
@@ -221,11 +268,14 @@ def main():
         own = sorted((w for w in low.get(f, []) if w in number), key=lambda w: number[w])
         if own and not SURE.get(f) and not CLOSED & set(words[own[0]]) and here_ and number[here_[0]] * 6 < number[own[0]] and alone[own[0]] * 6 < alone[here_[0]]:
             table[f] = [number[here_[0]]] + table[f] + [number[w] for w in here_[1:]]
+        elif own and here_ and f not in PLURAL and (f, None) not in everyday and any("plural" in when and not who for who, when in to[here_[0]]) and entries[here_[0]]["kind"] in ("noun", "adjective") and number[here_[0]] < len(offered):
+            # piernas is legs before it's somebody stupid
+            table[f] = [number[here_[0]]] + table[f] + [number[w] for w in here_[1:]]
         else:
             table[f] += [number[w] for w in here_ if number[w] not in table[f]]
         for w in here_:
-            if to[w]:
-                how[f, w] = to[w]
+            if told(to[w]):
+                how[f, w] = told(to[w])
     for f, w in SURE.items():
         if w in number and number[w] in table.get(f, []):
             table[f].sort(key=lambda i: i != number[w])

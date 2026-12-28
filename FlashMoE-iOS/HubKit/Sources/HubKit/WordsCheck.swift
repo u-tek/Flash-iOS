@@ -56,7 +56,10 @@ public struct WordsCheck: Hashable, Sendable {
         }
         let a = words(said, s)
         guard !a.isEmpty, !b.isEmpty else { return out(.otherWay) }
-        let x = a.map(\.key), y = b.map(\.key)
+        // 20岁 is 二十岁: only where somebody wrote digits, so 二个 isn't taken for 两个
+        let hasDigits = !s.pack.hasSpaces && (a + b).contains { Int($0.key) != nil }
+        func key(_ w: W) -> String { hasDigits ? WordsCut.value(w.key).map { "#\($0)" } ?? w.key : w.key }
+        let x = a.map(key), y = b.map(key)
         if x == y || !s.pack.hasSpaces && x.joined() == y.joined() { return out(.right) }
         if isSpoken, !s.pack.tones.isEmpty {
             // another word with the same sounds is the listener's spelling, not the speaker's mistake
@@ -67,9 +70,11 @@ public struct WordsCheck: Hashable, Sendable {
             }
         }
         if x.sorted() == y.sorted() {
-            // time and place may stand in more than one place where words are only moved as a whole; code can't tell those
-            let moved = zip(a, b).filter { $0.key != $1.key }
-            return out(s.pack.hasSpaces ? .otherWay : .wrongOrder, moved.map { Place(said: $0.0.text, want: $0.1.text) })
+            // 明天我去 is as good as 我明天去, and tea and coffee as coffee and tea: whatever begins the sentence may do so for a
+            // reason, and code can't tell. A word that's moved further on (我去北京明天) is out of place.
+            let off = x.indices.filter { x[$0] != y[$0] }
+            let isPair = off.count == 2 && off[1] == off[0] + 2 && ["和", "跟", "与", "或", "或者", "还是"].contains(x[off[0] + 1])
+            return out(s.pack.hasSpaces || off.first == 0 || isPair ? .otherWay : .wrongOrder, off.map { Place(said: a[$0].text, want: b[$0].text) })
         }
         // what's different, with the words that are the same taken away
         var long = Array(repeating: Array(repeating: 0, count: y.count + 1), count: x.count + 1)
@@ -90,6 +95,8 @@ public struct WordsCheck: Hashable, Sendable {
             if s.pack.hasSpaces, let u = m.word?.text, u == w.word?.text {
                 p.saidForm = s.words.form(m.text); p.wantForm = s.words.form(w.text)
                 if how != .otherWay { how = .wrongForm }
+            } else if !s.pack.hasSpaces, let u = WordsCut.value(m.key), let v = WordsCut.value(w.key), u != v {
+                // 4 for 三: another number, whether or not the dictionary has it
             } else if means(m.word, w.word) || Set(s.pack.small.map(LanguageText.bare)).isSuperset(of: [LanguageText.bare(m.text), LanguageText.bare(w.text)]) || m.word == nil {
                 // 高兴 for 开心, or one small word for another: it may well be right
                 how = .otherWay

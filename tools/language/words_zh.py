@@ -30,7 +30,7 @@ SOURCES = [
          changed="only the order of the words is used, with everyday words moved"),
     dict(name="jieba, dict.txt", link="https://github.com/fxsjy/jieba", licence="MIT", licenceLink="https://github.com/fxsjy/jieba/blob/master/LICENSE", credit="jieba, © 2013 Sun Junyi",
          path="freq/jieba/dict.txt", load="https://raw.githubusercontent.com/fxsjy/jieba/master/jieba/dict.txt", changed="its counts and kinds of words are used"),
-    dict(name="Unihan, kHanyuPinlu", link="https://www.unicode.org/charts/unihan.html", licence="Unicode License v3", licenceLink="https://www.unicode.org/license.txt", credit="Unihan Database, © Unicode, Inc.",
+    dict(name="Unihan, kHanyuPinlu and kMandarin", link="https://www.unicode.org/charts/unihan.html", licence="Unicode License v3", licenceLink="https://www.unicode.org/license.txt", credit="Unihan Database, © Unicode, Inc.",
          path="unihan/Unihan.zip", load="https://www.unicode.org/Public/UCD/latest/ucd/Unihan.zip", changed="only which reading of a character is the most usual"),
 ]
 KINDS = {"n": "noun", "v": "verb", "a": "adjective", "d": "adverb", "r": "pronoun", "p": "preposition", "c": "conjunction", "m": "number", "q": "measure word", "t": "time word", "y": "particle", "u": "particle", "i": "phrase", "l": "phrase", "f": "noun", "s": "noun", "b": "adjective", "z": "adjective"}
@@ -39,14 +39,16 @@ LAST = re.compile(r"^\((?:literary|old|archaic|dialect|classical|obsolete|bird s
 
 
 def usual_readings(path):
-    """{character: {reading: count}}"""
-    out = {}
+    """{character: {reading: count}}, {character: the reading Unicode gives first}"""
+    out, main_ = {}, {}
     with zipfile.ZipFile(path) as z:
         for line in z.read("Unihan_Readings.txt").decode().splitlines():
             p = line.split("\t")
             if len(p) == 3 and p[1] == "kHanyuPinlu":
                 out[chr(int(p[0][2:], 16))] = {r: int(n) for r, n in re.findall(r"(\S+?)\((\d+)\)", p[2])}
-    return out
+            elif len(p) == 3 and p[1] == "kMandarin":
+                main_[chr(int(p[0][2:], 16))] = p[2].split()[0]
+    return out, main_
 
 
 def readable(gloss):
@@ -139,7 +141,7 @@ def main():
             e["measure"] = e["measure"] or (t["measure"] if t else "")
 
     everyday, later, never = read_everyday(os.path.join(here, "zh_everyday.txt"))
-    usual, wrong, mine = usual_readings(at[3]), [], {}
+    (usual, first), wrong, mine = usual_readings(at[3]), [], {}
     for (w, r), v in everyday.items():
         hits = [e for e in by.get(w, []) if r is None or pinyin.marked(e["numbers"]).lower() == r.lower()]
         if r is None and len(hits) > 1:
@@ -162,6 +164,10 @@ def main():
         w, n, k = line.split()
         if w in by:
             press[w], kind[w] = int(n), k
+    # 碞 and 扂 thousands of times: broken text in the subtitles, not characters anybody uses
+    for w in film:
+        if len(w) == 1 and press.get(w, 0) < 25 and film[w] > 200 and not any(k[0] == w for k in everyday):
+            film[w] = 0
     f, p = sum(film.values()), sum(press.values())
     share = {w: 0.86 * film.get(w, 0) / f + 0.14 * press.get(w, 0) / p for w in by}
     seen = {w: 0.6 * film.get(w, 0) / f + 0.4 * press.get(w, 0) / p for w in by}
@@ -174,7 +180,9 @@ def main():
             guessed.append((share[w], w, all_))
         def order(e):
             m, r = mine.get(id(e)), pinyin.marked(e["numbers"])
-            return (-(m[4] or 0.5) if m else 0, e["isName"], -heard.get(r, 0), all(LAST.match(x) for x in e["meanings"]) , "5" not in e["numbers"] and len(w) > 1, bool(e["same"]))
+            # 谜 is mí and 冯 is Féng, whatever the dictionary begins with
+            isFirst = r.lower() == first.get(w)
+            return (-(m[4] or 0.5) if m else 0, e["isName"] and not isFirst, -heard.get(r.lower(), 0), not isFirst, all(LAST.match(x) for x in e["meanings"]) , "5" not in e["numbers"] and len(w) > 1, bool(e["same"]))
         all_.sort(key=order)
         for i, e in enumerate(all_):
             m = mine.get(id(e))

@@ -102,8 +102,10 @@ public struct WordsFile: LanguageLexicon {
                     tried += 1
                     if tried > 1500 || exact >= most * 4 { break }
                     let w = entry(b, i), all = w.meanings.map(LanguageTasks.tokens)
+                    // "right, correct" is right, and it's correct
+                    func isJust(_ k: Int) -> Bool { Set(all[k]) == Set(want) || w.meanings[k].contains(", ") && w.meanings[k].components(separatedBy: ", ").contains { Set(LanguageTasks.tokens($0)) == Set(want) } }
                     // what stands first weighs more than being common
-                    if let k = all.firstIndex(where: { Set($0) == Set(want) }) { exact += 1; hits.append(((i + 30) * [1, 3, 6][min(2, k)], w)) }
+                    if let k = all.indices.first(where: isJust) { exact += 1; hits.append(((i + 30) * [1, 3, 6][min(2, k)], w)) }
                     else if all.contains(where: { $0.count <= want.count + 1 && Set(want).isSubset(of: $0) }) { hits.append((i * 20 + 1_000_000, w)) }
                     if pass == 0, want.count == 1, hits.count >= most * 4 { break }
                 }

@@ -125,7 +125,7 @@
 把[bǎ] puts what's acted on before the verb; measure word for things with a handle (preposition)
 到 to arrive; to; until (verb)
 从 from (preposition)
-对 right, correct; to, towards (adjective)
+对 right; correct; to, towards (adjective)
 跟 with; and; to follow (preposition)
 让 to let; to make someone do something (verb)
 用 to use; with (verb)
@@ -1014,7 +1014,7 @@
 
 # Never offered as a word to learn. They're in the dictionary all the same, for whoever meets one and taps it.
 > never
-他妈的 婊子 操 妈的 狗屎 王八蛋 贱人 杂种 混账 做爱 裸体 妓女 强奸 处女 流产 避孕 毒品 可卡因 死刑 自杀 变态 混蛋 屄 逼 鸡巴 鸡奸 荡妇 骚 奸 嫖 卖淫 色情 淫 屌 龟头 阴茎 阴道 阴部 乳房 乳头 高潮 勃起 射精 手淫 性交 口交 肛门 肛交 春药 春宫 三级片 黄片 裸照 脱衣舞 尻 肏 日你妈 傻逼 牛逼 装逼 二逼 屎 尿
+他妈的 婊子 操 妈的 狗屎 王八蛋 贱人 杂种 混账 做爱 裸体 妓女 强奸 处女 流产 避孕 毒品 可卡因 死刑 自杀 变态 混蛋 屄 逼 鸡巴 鸡奸 荡妇 骚 奸 嫖 卖淫 色情 淫 屌 龟头 阴茎 阴道 阴部 乳房 乳头 高潮 勃起 射精 手淫 性交 口交 肛门 肛交 春药 春宫 三级片 黄片 裸照 脱衣舞 尻 肏 日你妈 傻逼 牛逼 装逼 二逼 屎 尿 么 什 斯 回事 麦克 黑鬼 狗屁 性爱 蛋蛋 屁眼 性生活 基佬 性关系
 
 # Words that are where they belong, with the meaning or the reading people use most put first.
 = 0
@@ -1335,6 +1335,48 @@
 为[wéi] ~0.2 to be; to act as (in writing) (verb)
 相[xiāng] each other (adverb)
 称为 to be called (verb)
+接下来 next; after that (adverb)
+棒 great, excellent; stick (adjective)
+案子 case (for the police or a court) (noun)
+一声 a sound; a word, as in 说一声 (number)
+心中 in one's heart; in one's mind (noun)
+装 to pretend; to put in, to pack; to install (verb)
+冲[chōng] to rush; to rinse, to flush (verb)
+耶[yē] yay! (particle)
+不然 otherwise; or else (conjunction)
+再说 besides; (to do it) later (conjunction)
+老大 eldest child; boss (of a gang) (noun)
+相当 quite, rather; equivalent to (adverb)
+照 to take (a photo); to shine; according to (verb)
+经 through, by way of; scripture (verb)
+型 type; model (noun)
+恐怕 I'm afraid; probably (adverb)
+幢[zhuàng] measure word for buildings (measure word)
+剥[bāo] to peel; to shell (verb)
+削[xiāo] to peel with a knife; to sharpen (verb)
+罢[bà] to stop; to finish (verb)
+杠[gàng] thick bar; pole (noun)
+所长[suǒ zhǎng] head of an institute or a police station (noun)
+冷战[lěng zhàn] cold war (noun)
+空地[kòng dì] open ground; vacant land (noun)
+禁用[jìn yòng] to forbid the use of (verb)
+开通[kāi tōng] to open (a road, a line, a service) (verb)
+用钱[yòng qián] to spend money (verb)
+下水[xià shuǐ] to go into the water; to launch (a ship) (verb)
+个头[gè tóu] size; height (noun)
+款式[kuǎn shì] style; design (noun)
+跟前[gēn qián] in front of; near (noun)
+倒车[dào chē] to reverse (a car) (verb)
+散落[sàn luò] to lie scattered; to fall here and there (verb)
+失调[shī tiáo] imbalance; to be out of balance (noun)
+盛装[shèng zhuāng] splendid clothes (noun)
+当头[dāng tóu] right overhead; to come first (verb)
+落空[luò kōng] to come to nothing (verb)
+较差[jiào chà] rather poor; not so good (adjective)
+调头[diào tóu] to turn round (verb)
+重头[zhòng tóu] the main, weightiest part (noun)
+咱家[zán jiā] I; my home (pronoun)
+憎恶[zēng wù] to loathe (verb)
 对不起[duì bu qǐ] sorry; excuse me (phrase)
 
 > 3000

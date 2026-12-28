@@ -171,14 +171,16 @@ public enum WordsPinyin {
         func tone(_ i: Int) -> Int { out[all[i].w][all[i].s].tone }
         let numerals: Set<Character> = ["零", "一", "二", "三", "四", "五", "六", "七", "八", "九", "十", "第"]
         let plain = all.indices.map(tone)
+        // where each word's first syllable is
+        var begins = [0]
+        for w in out { begins.append(begins.last! + w.count) }
         // third tones: inside a word all but the last, then from word to word, beginning at the end
         for w in out.indices.reversed() {
             for s in out[w].indices.reversed() where out[w][s].tone == 3 {
-                if s + 1 < out[w].count { if words[w].reading.isEmpty == false, plainTone(w, s + 1) == 3 { out[w][s].tone = 2 } }
+                if s + 1 < out[w].count { if words[w].reading.isEmpty == false, plain[begins[w] + s + 1] == 3 { out[w][s].tone = 2 } }
                 else if w + 1 < out.count, let next = out[w + 1].first, next.tone == 3 { out[w][s].tone = 2 }
             }
         }
-        func plainTone(_ w: Int, _ s: Int) -> Int { all.firstIndex { $0.w == w && $0.s == s }.map { plain[$0] } ?? 0 }
         for i in all.indices {
             let next = i + 1 < all.count ? plain[i + 1] : 0
             if all[i].of == "不", plain[i] == 4 {
@@ -189,9 +191,11 @@ public enum WordsPinyin {
                 // 第一, 十一, 一二三, 一月, 一号 and at the end of a word it stays
                 let before = i > 0 ? all[i - 1].of : nil, after = all[i + 1].of
                 if let b = before, numerals.contains(b) || b == "从" || b == "到" { continue }
-                if let a = after, numerals.contains(a) || a == "月" || a == "号" || a == "日" { continue }
-                if all[i].s > 0, all[i].s == out[all[i].w].count - 1 { continue }
                 if let a = before, a == after { out[all[i].w][all[i].s].tone = 5; continue }   // 看一看
+                if let a = after, numerals.contains(a) || ["月", "号", "號", "日", "楼", "樓", "级", "級", "等"].contains(a) { continue }
+                // 一年级 is the first one, 一年 is a year
+                if after == "年", i + 2 < all.count, let b = all[i + 2].of, b == "级" || b == "級" { continue }
+                if all[i].s > 0, all[i].s == out[all[i].w].count - 1 { continue }
                 switch next {
                 case 4: out[all[i].w][all[i].s].tone = 2
                 case 5: out[all[i].w][all[i].s].tone = after == "个" || after == "個" ? 2 : 4
@@ -234,7 +238,11 @@ public enum WordsPinyin {
             if let mine = read(typed), mine.count == want.count { return not(want.indices.filter { mine[$0].letters != want[$0].letters || mine[$0].isErhua != want[$0].isErhua }) }
             return not([])
         }
-        let withoutDots = form.flatMap { $0 } != t.letters && read(reading)!.contains { $0.letters.contains("ü") }
+        // u for ü is sloppy, ü for u is another word: lǜ isn't lù
+        var place = 0, dotted: [Int] = []
+        for (i, s) in form.enumerated() { if zip(s, t.letters[place..<(place + s.count)]).contains(where: { $0 == "u" && $1 == "ü" }) { dotted.append(i) }; place += s.count }
+        if !dotted.isEmpty { return not(dotted) }
+        let withoutDots = form.flatMap { $0 } != t.letters && want.contains { $0.letters.contains("ü") }
         var at = 0, tones: [Int] = []
         for s in form { tones.append((at..<(at + s.count)).compactMap { t.over[$0] }.first ?? 0); at += s.count }
         guard tones.contains(where: { $0 != 0 }) else { return Check(how: want.allSatisfy { $0.tone == 0 || $0.tone == 5 } ? .right : .withoutTones, places: [], isSpoken: false, withoutDots: withoutDots) }

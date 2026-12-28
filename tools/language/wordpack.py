@@ -116,14 +116,15 @@ def tokens(s):
 
 def by_meaning(entries):
     """For finding a word by what it means: each word of a meaning with the entries it's in, the most common first.
-    An entry's number is doubled, and one more when the word is all of a meaning."""
+    An entry's number is doubled, and one more when the word is all of a meaning, or of what stands between its commas."""
     table = {}
     for i, e in enumerate(entries):
         seen = {}
         for m in e["meanings"][:6]:
             t = tokens(m)
+            just = {p[0] for p in map(tokens, m.split(", ")) if len(p) == 1}
             for w in t[:8]:
-                seen[w] = seen.get(w, 0) | (len(t) == 1)
+                seen[w] = seen.get(w, 0) | (len(t) == 1 or w in just)
         for w, whole in seen.items():
             table.setdefault(w, []).append(i * 2 + whole)
     keys = sorted(table, key=lambda k: k.encode())

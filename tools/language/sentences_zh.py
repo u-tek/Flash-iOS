@@ -93,6 +93,10 @@ def main():
     sections["inAt"], sections["in"] = pack.blob(posts)
     sections["entryAt"], sections["entries"] = pack.blob([b"".join(pack.field(x) for x in r) for r in rows])
     law = re.sub(r"\s*\n\s*", "\n", html.unescape(re.sub(r"<[^>]+>", "\n", re.sub(r"(?s)<(script|style|head)\b.*?</\1>", "", open(os.path.join(a.raw, "licences/by-2.0-fr.html"), encoding="utf8").read())))).strip()
+    # the licence itself, without the page around it
+    law = law[law.rindex("Paternité - 2.0"):law.index("\nAbout Creative Commons")].strip()
+    if "Contrat" not in law or len(law) < 12000:
+        sys.exit("the licence's text has another form now")
     sources = [dict(s, sha256=pack.sha(at[0])) for s in SOURCES]
     head = dict(part="sentences", language="zh", version="2026-12-28", licence="CC BY 2.0 FR", sources=sources, licences={"CC BY 2.0 FR": law}, by="Chosen for Flash-MoE by tools/language/sentences_zh.py. The sentences are as their authors wrote them.",
                 counts=dict(entries=len(rows), native=sum(r[3] in native for r in rows)))

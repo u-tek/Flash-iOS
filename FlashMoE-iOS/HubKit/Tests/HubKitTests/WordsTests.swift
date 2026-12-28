@@ -61,6 +61,25 @@ final class WordsTests: XCTestCase {
         XCTAssertEqual(s.first { $0.text == "很" }?.spoken, "hén"); XCTAssertEqual(s.first { $0.text == "很" }?.reading, "hěn")
     }
 
+    func testReadsTheOnesALearnerMeets() throws {
+        func here(_ t: String, _ a: (String, String)?, _ b: (String, String)?, then: String = "", back: (String, String)? = nil, _ earlier: [String] = []) -> String? {
+            func w(_ x: (String, String)?) -> WordsHere.Beside? { x.map { ($0.0, LanguageWord($0.0, kind: $0.1)) } }
+            return WordsHere.reading(t, before: w(a), after: w(b), then: then, back: w(back), earlier: earlier)
+        }
+        // 昨天得了感冒 is to get, 吃得了 is to manage
+        XCTAssertEqual(here("得", ("昨天", "time word"), ("了", "particle")), "dé"); XCTAssertEqual(here("得", ("吃", "verb"), ("了", "particle")), "de")
+        XCTAssertEqual(here("了", ("得", "particle"), nil, back: ("昨天", "time word")), "le"); XCTAssertEqual(here("了", ("得", "particle"), nil, back: ("吃", "verb")), "liǎo")
+        XCTAssertEqual(here("过", ("看", "verb"), ("这", "pronoun")), "guo"); XCTAssertEqual(here("过", ("喜欢", "verb"), ("生日", "noun")), "guò"); XCTAssertEqual(here("过", nil, ("马路", "noun")), "guò")
+        XCTAssertEqual(here("长", ("变", "verb"), ("了", "particle")), "cháng"); XCTAssertEqual(here("长", ("孩子", "noun"), ("了", "particle")), "zhǎng")
+        XCTAssertEqual(here("为", ("他", "pronoun"), ("荣", "noun"), ["我", "以", "他"]), "wéi"); XCTAssertEqual(here("为", ("我", "pronoun"), ("你", "pronoun"), ["我"]), "wèi")
+    }
+
+    func testAPageOfOneCharacterIsNoTrouble() throws {
+        let s = try study(), t = Date()
+        for c in ["一", "九千", "王明", "研究生命起源"] { XCTAssertEqual(s.seen(String(repeating: c, count: 3_000)).map(\.text).joined().count, 3_000 * c.count) }
+        XCTAssertLessThan(Date().timeIntervalSince(t), 60)
+    }
+
     func testPinyin() {
         XCTAssertEqual(WordsPinyin.marked("ni3 hao3"), "nǐ hǎo"); XCTAssertEqual(WordsPinyin.marked("lu:4 se4"), "lǜ sè"); XCTAssertEqual(WordsPinyin.marked("nv3"), "nǚ")
         XCTAssertEqual(WordsPinyin.numbered("nǐ hǎo"), "ni3 hao3"); XCTAssertEqual(WordsPinyin.numbered("dōng xi"), "dong1 xi5")
@@ -75,6 +94,9 @@ final class WordsTests: XCTestCase {
         XCTAssertEqual(how("ni2 hao3", "你好", "nǐ hǎo"), .right); XCTAssertTrue(WordsPinyin.check("ni2 hao3", "你好", "nǐ hǎo").isSpoken)
         XCTAssertEqual(WordsPinyin.check("ni3 hao4", "你好", "nǐ hǎo").places, [1]); XCTAssertEqual(how("li3 hao3", "你好", "nǐ hǎo"), .otherSound)
         XCTAssertTrue(WordsPinyin.check("nu3", "女", "nǚ").withoutDots)
+        XCTAssertEqual(how("lü4", "路", "lù"), .otherSound); XCTAssertEqual(how("nv3 li4", "努力", "nǔ lì"), .otherSound); XCTAssertEqual(how("nv3 er2", "女儿", "nǚ ér"), .right)
+        XCTAssertEqual(WordsPinyin.spoken("一楼", "yī lóu"), ""); XCTAssertEqual(WordsPinyin.spoken("一年级", "yī nián jí"), ""); XCTAssertEqual(WordsPinyin.spoken("一年", "yī nián"), "yì nián")
+        XCTAssertEqual(WordsPinyin.spoken("等一等", "děng yī děng"), "děng yi děng"); XCTAssertEqual(WordsPinyin.spoken("展览馆", "zhǎn lǎn guǎn"), "zhán lán guǎn")
     }
 
     func testChecksASentence() throws {
@@ -82,10 +104,14 @@ final class WordsTests: XCTestCase {
         func how(_ a: String, _ b: String, spoken: Bool = false) -> WordsCheck { WordsCheck.check(a, [b], s, isSpoken: spoken) }
         XCTAssertEqual(how("我想喝茶", "我想喝茶。").how, .right); XCTAssertEqual(how("我想買書", "我想买书。").how, .right)
         let w = how("我想喝水。", "我想喝茶。"); XCTAssertEqual(w.how, .wrongWord); XCTAssertEqual(w.places.first?.said, "水"); XCTAssertEqual(w.places.first?.want, "茶")
-        XCTAssertEqual(how("茶我想喝。", "我想喝茶。").how, .wrongOrder)
+        XCTAssertEqual(how("我想茶喝。", "我想喝茶。").how, .wrongOrder)
+        // nobody is told that a sentence is wrong because it begins with something else
+        XCTAssertEqual(how("茶我想喝。", "我想喝茶。").how, .otherWay); XCTAssertEqual(how("我想喝水和茶。", "我想喝茶和水。").how, .otherWay)
         XCTAssertEqual(how("他很愉快。", "他很高兴。").how, .otherWay); XCTAssertTrue(how("他很愉快。", "他很高兴。").needsModel)
         XCTAssertEqual(how("老师去银行。", "我想喝茶。").how, .otherWay)
         XCTAssertEqual(how("wo3 xiang3 he1 cha2", "我想喝茶。").how, .right); XCTAssertEqual(how("wo3 xiang3 he1 cha4", "我想喝茶。").how, .wrongTone)
+        XCTAssertEqual(how("我有3本书", "我有三本书").how, .right); XCTAssertEqual(how("我有4本书", "我有三本书").how, .wrongWord)
+        XCTAssertEqual(["二十", "一百零五", "三千两百万", "十五", "一亿", "20", "一九九八", "书", ""].map(WordsCut.value), [20, 105, 32_000_000, 15, 100_000_000, 20, 1998, nil, nil])
         // the listener wrote another word that sounds the same
         XCTAssertEqual(how("他是女人", "她是女人", spoken: true).how == .wrongWord, false)
         XCTAssertEqual(WordsCheck.check("我想喝水", ["我想喝茶。", "我想喝水。"], s).how, .right)

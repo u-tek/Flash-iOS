@@ -71,11 +71,16 @@ enum WordsCut {
         case "学到": return a == "从小" ? 5 : 0
         case "个人": return counts.contains(a) ? 9 : 0
         // 她说的话 is what she says, 你去的话 is if you go
-        case "的话", "的話": return ["说", "讲", "问", "听", "写", "說", "講", "問", "聽", "寫"].contains(a) || people.contains(a) && next != nil ? 6 : 0
+        case "的话", "的話": return ["说", "讲", "问", "听", "写", "說", "講", "問", "聽", "寫"].contains(a) || people.contains(a) && next != nil
+            // 孩子们的话都: with more after it, it's only "if" where somebody or 就 goes on
+            || next.map { !"我你他她它您咱就那也还再请會会".contains($0) } ?? false ? 6 : 0
         case "得到": return ["说", "做", "看", "听", "找", "买", "吃", "想", "办", "见", "說", "聽", "買", "辦", "見"].contains(a) ? 6 : 0
         // 穿着 as a noun is what someone wears; mostly it's wearing something
         case "穿着", "穿著": return next.map { !"来是的很打不也來".contains($0) } ?? false ? 9 : 0
         case "把手": return next.map(handled.contains) ?? false ? 9 : 0
+        // 湖面上游来游去, 推开门
+        case "上游": return next.map { "来來泳着著了过過".contains($0) } ?? false ? 9 : 0
+        case "开门", "開門": return ["推", "打", "拉", "踢", "撞", "敲"].contains(a) ? 9 : 0
         case "马上": return mounted.contains(a) && next == "下" || a == "骑" ? 9 : 0
         case "为了": return ["成", "认", "变", "以", "作"].contains(a) ? 9 : 0
         case "在家": return a == "正" ? 0 : 0.5
@@ -99,7 +104,8 @@ enum WordsCut {
     private static func number(_ c: [Character], _ i: Int) -> Int {
         var j = i
         if c[i] == "第" { j += 1 }
-        while j < c.count, digits.contains(c[j]) || units[c[j]] != nil { j += 1 }
+        // longer than any number that's written out: nobody waits for a page of 一
+        while j < c.count, j - i < 24, digits.contains(c[j]) || units[c[j]] != nil { j += 1 }
         return j - i > (c[i] == "第" ? 1 : 0) ? j - i : 0
     }
 
@@ -121,6 +127,24 @@ enum WordsCut {
         return !needsUnit
     }
 
+    /// What a number is, in digits or in characters: 20 for 二十, 1998 for 一九九八. Nil: it's no number, or one without an end.
+    static func value(_ s: String) -> Int? {
+        if let n = Int(s) { return n }
+        let c = Array(s), one: [Character: Int] = ["零": 0, "〇": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9]
+        guard !c.isEmpty, c.count < 16, c.allSatisfy({ one[$0] != nil || units[$0] != nil }) else { return nil }
+        if c.allSatisfy({ one[$0] != nil }) { return c.count == 1 || c.count >= 3 ? c.reduce(0) { $0 * 10 + one[$1]! } : nil }
+        var all = 0, part = 0, digit = 0
+        for ch in c {
+            if let d = one[ch] { digit = d; continue }
+            let u = units[ch]!
+            if u < 4 { part += (digit == 0 ? 1 : digit) * [1: 10, 2: 100, 3: 1_000][u]! }
+            else if u == 4 { all += (part + digit) * 10_000; part = 0 }
+            else { all = (all + part + digit) * 100_000_000; part = 0 }
+            digit = 0
+        }
+        return all + part + digit
+    }
+
     // MARK: names
 
     private static let surnames: Set<Character> = Set("王李张刘陈杨赵吴周徐孙朱胡郭何林罗郑梁宋唐许邓冯韩曹曾彭萧蔡潘田董袁于余叶蒋杜苏魏程吕丁沈任姚卢傅钟姜崔谭廖范汪陆金石戴贾韦夏邱侯邹熊孟秦白江阎薛尹段雷黎史龙陶贺顾毛郝龚邵万钱严武莫孔向汤马高方黄温常施牛洪康贝裴")
@@ -130,6 +154,15 @@ enum WordsCut {
     private static let given: Set<Character> = Set("明红伟芳娜敏静丽强磊军洋勇艳杰娟涛超秀霞平刚桂英华玉兰梅建国文志海林峰雪琳晨阳浩宇轩子涵欣怡佳俊鹏飞慧婷雨春冬小晓天安乐云龙凤珍莉莹倩颖洁琴琪瑶璐璇薇菲蕾蓉萍萌思梦梓一诺博睿泽昊然嘉豪凯辉鑫森淼焱毅彬斌波涛清源振东南西北东成功德福禄寿喜庆胜利和正义仁智信诚康健永昌荣贵富金银宝贝瑞祥吉如意才学良友亮光爱民卫革新生长大山川江河湖松柏竹菊莲荷燕鸿雁鹤麟虎豹宁馨雅淑贤惠美媛妍娇婉婧姗妮娅岚岩岳峻崇钧铭锋锐钰铮镇章彦哲恒恩悦忠怀念慎懿承启展翔翰墨书画诗词歌韵立维继绍世传家邦泰元亨贞乾坤")
     /// With these before it a surname is a way to speak to someone: 小王, 老李.
     private static let calls: Set<Character> = ["小", "老", "阿"]
+
+    /// Where a person's own name begins: 周|丽华, 欧阳|娜娜, 小|王. Nil: it isn't somebody's from here.
+    static func ownName(_ s: String) -> Int? {
+        let c = Array(s)
+        guard (2...4).contains(c.count), !(c.count > 2 && c.allSatisfy(spelled.contains)) else { return nil }
+        if c.count == 2, calls.contains(c[0]), surnames.contains(c[1]) { return 1 }
+        if c.count > 2, double.contains(String(c[0...1])) { return 2 }
+        return c.count < 4 && surnames.contains(c[0]) ? 1 : nil
+    }
 
     private static let titles: Set<String> = ["先生", "女士", "小姐", "太太", "老师", "医生", "大夫", "经理", "教授", "同学", "师傅", "阿姨", "叔叔", "警官", "主任", "校长", "博士", "律师", "老板", "奶奶", "爷爷", "主席", "部长"]
 
