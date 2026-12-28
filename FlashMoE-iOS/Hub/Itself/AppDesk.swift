@@ -246,13 +246,13 @@ final class AppDesk {
         case .chats: r.chats()
         case .journal: r.open(.journal)
         case .companions: r.open(.companions)
-        case .create: r.open(.create)
+        case .create: WidgetShelf.shared.side = .pictures; r.open(.create)
+        case .songs: WidgetShelf.shared.side = .songs; r.open(.create)
         case .tonight: r.open(.tonight)
         case .browser: r.open(.browser)
         case .files: r.open(.files)
         case .recordings: r.librarySection = .recordings; r.open(.files)
         case .offline: r.open(.offline, in: .files)
-        case .interpreter: if r.path.last != .interpreter { r.push(.interpreter) }   // closed, it's where it was
         case .settings: r.open(.settings)
         case .chatPictures:
             // the open chat's, when it has one
@@ -544,16 +544,15 @@ extension AppStep {
 
 extension AppPage {
     /// The place it is, when it has a name of its own.
-    var place: AppPlace? {
+    @MainActor var place: AppPlace? {
         switch self {
         case .journal: .journal
         case .companions: .companions
-        case .create: .create
+        case .create: WidgetShelf.shared.side == .songs ? .songs : .create
         case .tonight: .tonight
         case .browser: .browser
         case .files: .files
         case .offline: .offline
-        case .interpreter: .interpreter
         case .settings: .settings
         case .chatPicture: .chatPictures
         default: nil

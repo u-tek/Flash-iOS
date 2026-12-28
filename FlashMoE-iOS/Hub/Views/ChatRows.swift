@@ -140,7 +140,7 @@ struct ChatRows<Top: View>: View {
             if let c = store.conversation(e.id) {
                 ChatRow(chat: c, entry: e, now: now, list: list, leading: leading, trailing: trailing, isCurrent: current == e.id, heading: heading) {
                     list.opening(e.id)
-                    if c.isPictureStudio { store.seen(e.id); router.open(.create) } else { open(e.id) }
+                    if c.isPictureStudio { store.seen(e.id); WidgetShelf.shared.side = .pictures; router.open(.create) } else { open(e.id) }
                 }
             }
         }

@@ -12,7 +12,7 @@ import Foundation
 
 /// A place in the app that's asked for by name.
 public enum AppPlace: String, Codable, CaseIterable, Sendable {
-    case home, chats, journal, companions, create, tonight, browser, files, recordings, offline, interpreter, settings
+    case home, chats, journal, companions, create, songs, tonight, browser, files, recordings, offline, settings
     case chatPictures = "chat pictures"
 
     public var name: String { self == .offline ? "Offline library" : self == .chatPictures ? "Chat pictures" : rawValue.capitalized }
@@ -25,12 +25,12 @@ public enum AppPlace: String, Codable, CaseIterable, Sendable {
         case .journal: ["journal", "diary"]
         case .companions: ["companions", "characters"]
         case .create: ["create", "create page", "pictures", "picture maker", "image maker", "studio"]
+        case .songs: ["songs", "songs page", "song maker", "music page", "music maker"]
         case .tonight: ["tonight", "tonight page", "night shift", "routines page"]
         case .browser: ["browser", "web browser"]
         case .files: ["files", "library", "file library"]
         case .recordings: ["recordings", "voice memos"]
         case .offline: ["offline library", "offline books", "offline wikipedia"]
-        case .interpreter: ["interpreter", "translator", "live translator", "face to face translation", "face to face translator"]
         case .settings: ["settings", "preferences", "options"]
         case .chatPictures: ["chat pictures", "chat picture", "picture of this chat", "picture of the chat", "chat's picture"]
         }
@@ -265,8 +265,6 @@ public struct AppSpeech: Sendable {
         case "new chat", "start a new chat", "open a new chat", "make a new chat", "start new chat", "open new chat", "start a fresh chat": return .newChat
         case "voice mode", "start voice mode", "open voice mode", "start voice chat", "start a voice chat", "turn on voice mode": return .voice(true)
         case "end voice mode", "stop voice mode", "close voice mode", "turn off voice mode", "exit voice mode", "leave voice mode", "stop listening": return .voice(false)
-        case "translate between us", "interpret between us", "interpret for us", "translate face to face", "face to face translation", "be our interpreter", "be our translator",
-             "start interpreting", "start interpreter", "start the interpreter", "start an interpreter", "start the translator", "translate what we say": return .open(.interpreter)
         case "watch this", "watch me", "watch what i do", "learn this": return .watch(true)
         case "thats it", "that was it", "stop watching", "done watching": return .watch(false)
         case "pin this chat", "pin the chat", "pin chat": return .chat(.pin)

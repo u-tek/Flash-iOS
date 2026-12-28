@@ -70,8 +70,6 @@ its modes, what send and stop do, what the light shows, and its own actions for 
 - **Tonight** (`Hub/Night/TonightView.swift`), its bedside clock (`BedsideView.swift`), the
   report with its quotes (`Hub/Research/ReportView.swift`) and **Your model**
   (`Hub/Night/StyleView.swift`).
-- **Interpreter** (`Hub/Interpreter/InterpreterView.swift`): two halves along the fold, laid out standing up and
-  turned with the window.
 - **Create** (`Hub/Diffusion/ImageStudioView.swift`), **Files** (`LibraryView.swift`),
   **Diagnostics** (`Diagnostics/DiagnosticsView.swift`), **Spending**, **Settings**,
   **Voice** (`VoiceModeView.swift`), **Models** (`ModelsPage.swift`, its rows `ModelRows.swift`,

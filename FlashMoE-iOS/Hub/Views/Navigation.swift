@@ -65,7 +65,6 @@ struct PageView: View {
         case .style:
             StyleView()
         case .offline: OfflineLibraryView()
-        case .interpreter: Theme.Palette.background.ignoresSafeArea()   // it's over everything (ContentView)
         case .companions: CompanionsView()
         case .companion(let id): CompanionTalkView(id: id).id(id).modifier(GrownPage(page: page, grew: router.growing == page))
         case .companionAbout(let id): CompanionAboutView(id: id).id(id)
@@ -165,8 +164,8 @@ struct NavPlace: Identifiable {
 // MARK: - status
 
 extension ModelActivity {
-    /// A model is at work: a language model, or one making a picture.
-    var isBusy: Bool { phase != nil || LocalDiffusion.shared.isBusy }
+    /// A model is at work: a language model, or one making a picture or a song.
+    var isBusy: Bool { phase != nil || PhoneWork.isMaking }
 
     /// The state's colour: loading, reading, thinking, writing, a picture, or ready.
     var color: Color {
@@ -175,7 +174,7 @@ extension ModelActivity {
         case .reading: return Theme.Glows.reading.a
         case .thinking: return Theme.Glows.thinking.a
         case .writing: return Theme.Glows.writing.a
-        case nil: return LocalDiffusion.shared.isBusy ? Theme.Glows.image.a : Theme.Glows.ready.a
+        case nil: return PhoneWork.isMaking ? Theme.Glows.image.a : Theme.Glows.ready.a
         }
     }
 
@@ -188,6 +187,7 @@ extension ModelActivity {
         case .writing: return readout?.replacingOccurrences(of: " tok/s", with: "")
         case nil:
             let art = LocalDiffusion.shared
+            if case .making(let stage, let part)? = SongMaker.shared.phase { return Songs.percent(Songs.whole(stage, part)) }
             return art.isBusy && art.step > 0 ? "\(art.step)/\(art.stepCount)" : nil
         }
     }
