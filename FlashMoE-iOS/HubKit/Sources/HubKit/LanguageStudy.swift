@@ -37,12 +37,13 @@ public struct LanguageStudy: Sendable {
         var has = pack.has.union(phone)
         if words.longest > 0 || !l.found.isEmpty { has.insert(.words) }
         there = has
-        level = l.level(.meaning, sizes, at: now)
+        level = LanguageLevel(LanguageGauge(), sizes, seen: 0)
         recount(now)
     }
 
     private mutating func recount(_ now: Date) {
-        level = learner.level(.meaning, sizes, at: now)
+        let m = learner.measured(.meaning, sizes, at: now)
+        level = m.level; learner.taps = m.taps
         shares = [.meaning: 1]
         for s in Set(activities.compactMap(\.side)) { shares[s] = learner.share(s, at: now) }
         unlisted = hasList ? 0.06 : learner.passed

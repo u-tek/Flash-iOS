@@ -107,6 +107,50 @@ final class LanguageStartTests: XCTestCase {
         XCTAssertEqual(m, LanguageStart.mixed(words, seed: 3, count: 6), "the same every time")
     }
 
+    func testReadingAndAnsweringPutItRight() {
+        // after the start they read sixty different words a day, common ones more often, tap most of those they don't know (or few), and answer twelve cards
+        func far(_ name: String, taps: Double = 0.9, _ make: (inout LanguageDice) -> PretendLearner) -> [Double] {
+            var out: [[Double]] = [[], [], []]
+            let count = ProcessInfo.processInfo.environment["LANGUAGE_PEOPLE"].flatMap(Int.init) ?? 5
+            for n in 1...count {
+                var dice = LanguageDice(UInt64(n))
+                let who = make(&dice), real = Double(who.known.count)
+                var s = LanguageStart(Self.words, madeUp: Self.madeUp, seed: UInt64(n)), l = LanguageLearner("xx")
+                while let a = s.ask { s.answer(who.says(a.isMadeUp ? nil : a.word.rank, &dice)) }
+                l.take(s, at: Date(timeIntervalSince1970: 0))
+                for day in 0...14 {
+                    let now = Date(timeIntervalSince1970: Double(day) * 86_400)
+                    let level = l.level(most: PretendLearner.all, at: now).words
+                    if day % 7 == 0 { out[day / 7].append(exp(abs(log(Double(level + 10) / (real + 10))))) }
+                    let top = log(Double(min(PretendLearner.all, level * 4 + 300)))
+                    var signs: [LanguageSign] = []
+                    for r in Set((0..<60).map { _ in max(1, Int(exp(dice.chance() * top))) }).sorted() {
+                        signs.append(LanguageSign(.word("w\(r)"), .meaning, !who.known.contains(r) && dice.chance() < taps ? .lookedUp : .readPast, rank: r))
+                    }
+                    for _ in 0..<12 {
+                        let r = min(PretendLearner.all, max(1, Int(Double(level + 50) * (0.3 + dice.chance()))))
+                        signs.append(LanguageSign(.word("w\(r)"), .meaning, who.known.contains(r) || dice.chance() < 0.25 ? .right(guess: 0.25) : .wrong, rank: r))
+                    }
+                    l.take(signs, at: now)
+                }
+            }
+            let mid = out.map { $0.sorted()[$0.count / 2] }, most = out.map { $0.sorted()[$0.count * 9 / 10] }
+            print(String(format: "START later, %@: off by a factor of %.2f after the start, %.2f after a week, %.2f after two; of nine in ten at most %.2f, %.2f, %.2f", name, mid[0], mid[1], mid[2], most[0], most[1], most[2]))
+            return mid
+        }
+        let some = far("some") { PretendLearner(middle: 250, edge: 0.5, dice: &$0) }
+        XCTAssertLessThan(some[2], 1.6)
+        let much = far("much") { PretendLearner(middle: 3500, edge: 0.45, dice: &$0) }
+        XCTAssertLessThan(much[2], 1.7)
+        let uneven = far("uneven") { d in
+            var k = Set((1...3000).filter { d.chance() < ($0 <= 100 ? 0.9 : 0.4) }); k.formUnion(3500...3750)
+            return PretendLearner(known: k)
+        }
+        XCTAssertLessThan(uneven[2], 3)
+        let seldom = far("some, who tap only three in ten of what they don't know", taps: 0.3) { PretendLearner(middle: 250, edge: 0.5, dice: &$0) }
+        XCTAssertLessThan(seldom[2], 2)
+    }
+
     func testTheStartGoesOnInTheLearner() {
         var dice = LanguageDice(5)
         let who = PretendLearner(middle: 600, edge: 0.4, dice: &dice)

@@ -89,7 +89,7 @@ final class LanguageLearnerTests: XCTestCase {
         let once = s.learner.mark(.word("今天"))!.weight
         s.read("今天天气很好。", at: on(1, 12), calendar: cal); XCTAssertLessThanOrEqual(s.learner.mark(.word("今天"))!.weight, once, "the same page again isn't twice as much")
         for d in 2...30 { s.read("今天", at: on(Double(d)), calendar: cal) }
-        XCTAssertLessThanOrEqual(s.learner.mark(.word("今天"))!.weight, 1.51, "reading past it never makes it certain")
+        XCTAssertLessThanOrEqual(s.learner.mark(.word("今天"))!.weight, 2.3, "reading past it never makes it certain")
         var t = study(); t.read("今天天气很好", upTo: 2, at: on(1), calendar: cal)
         XCTAssertEqual(Set(t.learner.marks.keys), [.word("今天")], "only as far as they got")
     }

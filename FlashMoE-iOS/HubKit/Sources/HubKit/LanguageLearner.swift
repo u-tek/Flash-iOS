@@ -55,6 +55,10 @@ public struct LanguageMark: Codable, Hashable, Sendable {
     public private(set) var asked = 0
     public private(set) var missed = 0
     public private(set) var looked = 0
+    /// Read without being looked up.
+    public private(set) var passed = 0
+    /// The part of the weight that comes from answers and talks, not from texts.
+    private var answers = 0.0
     public private(set) var recall = Recall()
     public private(set) var rank: Int?
     /// They were shown it before they knew it, so knowing it now says nothing about words that common.
@@ -62,11 +66,12 @@ public struct LanguageMark: Codable, Hashable, Sendable {
 
     init(at: Date) { self.at = at }
 
-    private enum CodingKeys: String, CodingKey { case weight = "w", at = "t", holds = "h", asked = "n", missed = "x", looked = "l", recall = "r", rank = "k", wasTaught = "g" }
+    private enum CodingKeys: String, CodingKey { case weight = "w", at = "t", holds = "h", asked = "n", missed = "x", looked = "l", passed = "p", answers = "a", recall = "r", rank = "k", wasTaught = "g" }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         at = Date(timeIntervalSince1970: c.or(.at, 0.0))
         weight = c.or(.weight, 0.0); holds = max(1, c.or(.holds, 5.0)); asked = c.or(.asked, 0); missed = c.or(.missed, 0); looked = c.or(.looked, 0)
+        passed = c.or(.passed, 0); answers = c.or(.answers, asked > 0 ? weight : 0)
         recall = c.or(.recall, Recall()); rank = try? c.decodeIfPresent(Int.self, forKey: .rank)
         wasTaught = c.or(.wasTaught, false)
     }
@@ -79,6 +84,8 @@ public struct LanguageMark: Codable, Hashable, Sendable {
         if asked > 0 { try c.encode(asked, forKey: .asked) }
         if missed > 0 { try c.encode(missed, forKey: .missed) }
         if looked > 0 { try c.encode(looked, forKey: .looked) }
+        if passed > 0 { try c.encode(passed, forKey: .passed) }
+        if answers != 0 || asked > 0 { try c.encode((answers * 100).rounded() / 100, forKey: .answers) }
         if recall != Recall() { try c.encode(recall, forKey: .recall) }
         try c.encodeIfPresent(rank, forKey: .rank)
         if wasTaught { try c.encode(true, forKey: .wasTaught) }
@@ -86,10 +93,14 @@ public struct LanguageMark: Codable, Hashable, Sendable {
 
     /// What's left of it by now.
     func left(_ now: Date) -> Double { weight * pow(2, -max(0, now.timeIntervalSince(at)) / 86_400 / holds) }
+    /// What answers and talks still say about how far they are. That fades slowly: a word that's gone again was known once.
+    func says(_ now: Date) -> Double { answers * pow(2, -max(0, now.timeIntervalSince(at)) / 86_400 / max(60, holds)) }
+    /// What was done with it in texts: looked up, unless enough speaks for its being known by now.
+    var text: LanguageTally.Text { looked > 0 && weight < 0 ? .tapped : passed > 0 ? .past : .none }
 
-    /// `fooled`: how often this person says they know a word that doesn't exist.
-    mutating func take(_ s: LanguageSign, at now: Date, fooled: Double, calendar: Calendar) {
-        let days = max(0, now.timeIntervalSince(at) / 86_400), before = left(now)
+    /// `fooled`: how often this person says they know a word that doesn't exist. `taps`: how often they tap one they don't know.
+    mutating func take(_ s: LanguageSign, at now: Date, fooled: Double, taps: Double, calendar: Calendar) {
+        let days = max(0, now.timeIntervalSince(at) / 86_400), before = left(now), said = says(now)
         var add = 0.0, most = 5.0
         func odds(_ known: Double, _ not: Double) -> Double { log(known / not) }
         switch s.what {
@@ -101,13 +112,14 @@ public struct LanguageMark: Codable, Hashable, Sendable {
         case .claimed(true): add = odds(0.96, min(0.9, max(0.04, fooled)))
         case .claimed(false): add = odds(0.04, 0.96)
         case .lookedUp: add = odds(0.1, 0.8)
-        case .readPast: add = odds(0.95, 0.6); most = 1.5
+        case .readPast: add = odds(0.94, 1 - min(0.9, taps)); most = max(1.5, add)
         case .used: add = odds(0.6, 0.06)
         case .misused: add = -0.9
         }
         // reading a page twice in a day isn't knowing it twice as well
         if s.what == .readPast { if days < 0.5, weight > 0 { add = 0 }; if before >= most { add = 0 } }
         weight = min(5, max(-5, min(before + add, max(most, before))))
+        answers = [.readPast, .lookedUp].contains(s.what) ? said : min(5, max(-5, said + add))
         // what's still right after a while holds for longer
         switch s.what {
         case .right, .used: holds = min(400, max(holds * (s.isSlow ? 1.2 : 1.6), min(days, 200) * 2.5))
@@ -123,7 +135,8 @@ public struct LanguageMark: Codable, Hashable, Sendable {
         case .claimed(true): recall = Recall(); wasTaught = false
         case .lookedUp: looked += 1; if recall.asked != nil { recall = recall.answered(false, at: now, calendar: calendar) }
         case .misused: if recall.asked != nil { recall = recall.answered(false, at: now, calendar: calendar) }
-        case .claimed(false), .readPast: break
+        case .readPast: passed += 1
+        case .claimed(false): break
         }
         if let r = s.rank { rank = r }
         at = now
@@ -223,6 +236,8 @@ public struct LanguageLearner: Hashable, Sendable {
     /// Made-up words they were shown, and how many of those they "knew".
     public private(set) var madeUp = 0
     public private(set) var fooled = 0
+    /// How often they tap a word they don't know, worked out from what they read.
+    var taps = LanguageTally.usualTaps
 
     public init(_ language: String) { self.language = language }
 
@@ -234,7 +249,7 @@ public struct LanguageLearner: Hashable, Sendable {
     public mutating func take(_ signs: [LanguageSign], at now: Date = Date(), calendar: Calendar = .current) {
         for s in signs {
             var m = marks[s.item]?[s.side] ?? LanguageMark(at: now)
-            m.take(s, at: now, fooled: guesses, calendar: calendar)
+            m.take(s, at: now, fooled: guesses, taps: taps, calendar: calendar)
             marks[s.item, default: [:]][s.side] = m
         }
     }
@@ -316,19 +331,18 @@ public struct LanguageLearner: Hashable, Sendable {
     public func mark(_ item: LanguageItem, _ side: LanguageSide = .meaning) -> LanguageMark? { marks[item]?[side] }
 
     /// How far they are, by the words of `side` seen so far. `most`: how many words the language's list has.
-    public func level(_ side: LanguageSide = .meaning, most: Int, at now: Date = Date()) -> LanguageLevel { level(side, .init(max(2, most)), at: now) }
+    public func level(_ side: LanguageSide = .meaning, most: Int, at now: Date = Date()) -> LanguageLevel { measured(side, .init(max(2, most)), at: now).level }
 
-    func level(_ side: LanguageSide, _ sizes: LanguageGauge.Sizes, at now: Date) -> LanguageLevel {
-        var g = LanguageGauge()
+    func measured(_ side: LanguageSide, _ sizes: LanguageGauge.Sizes, at now: Date) -> (level: LanguageLevel, taps: Double) {
+        var seen = LanguageTally(), learned: [Int] = []
         // in order, so the same learner gives the same number to the last digit
-        let seen = marks.values.compactMap { s -> (rank: Int, odds: Double, wasTaught: Bool)? in s[side].flatMap { m in m.rank.map { ($0, m.left(now), m.wasTaught) } } }
-            .sorted { ($0.rank, $0.odds) < ($1.rank, $1.odds) }
-        for s in seen where abs(s.odds) > 0.1 || s.wasTaught {
+        for m in marks.values.compactMap({ $0[side] }).filter({ $0.rank != nil }).sorted(by: { ($0.rank!, $0.at, $0.weight) < ($1.rank!, $1.at, $1.weight) }) {
             // a word learned here was one they didn't know: a word more, not a sign of others like it
-            let odds = s.wasTaught ? min(s.odds, -0.7) : s.odds
-            g.take(s.rank, ifKnown: odds > 0 ? 1 : exp(odds), ifNot: odds > 0 ? exp(-odds) : 1)
+            if m.wasTaught { seen.add(m.rank!, odds: min(m.says(now), -2), .none); if m.left(now) > 0.3 { learned.append(m.rank!) } }
+            else if m.text != .none { seen.add(m.rank!, odds: m.says(now), m.text, share: pow(2, -max(0, now.timeIntervalSince(m.at)) / 86_400 / 180)) }
+            else if abs(m.says(now)) > 0.1 { seen.add(m.rank!, odds: m.says(now), .none) }
         }
-        return LanguageLevel(g, sizes, seen: seen.count, learned: seen.filter { $0.wasTaught && $0.odds > 0 }.map(\.rank))
+        return seen.level(sizes, learned: learned)
     }
 
     /// How much of what's known by its meaning is known by this side too.
@@ -379,7 +393,7 @@ public struct LanguageLearner: Hashable, Sendable {
 // MARK: - its file
 
 extension LanguageLearner: Codable {
-    private enum CodingKeys: String, CodingKey { case version, language, marks, done, slips, topics, notes, found, pace, without, started, madeUp, fooled }
+    private enum CodingKeys: String, CodingKey { case version, language, marks, done, slips, topics, notes, found, pace, without, started, madeUp, fooled, taps }
 
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -391,7 +405,7 @@ extension LanguageLearner: Codable {
         }
         done = c.each(.done); slips = c.each(.slips); topics = c.each(.topics); notes = c.each(.notes); found = c.each(.found)
         pace = c.or(.pace, [:]); without = c.or(.without, []); started = try? c.decodeIfPresent(Date.self, forKey: .started)
-        madeUp = c.or(.madeUp, 0); fooled = c.or(.fooled, 0)
+        madeUp = c.or(.madeUp, 0); fooled = c.or(.fooled, 0); taps = c.or(.taps, LanguageTally.usualTaps)
     }
 
     public func encode(to e: Encoder) throws {
@@ -401,7 +415,7 @@ extension LanguageLearner: Codable {
         try c.encode(Dictionary(uniqueKeysWithValues: marks.map { ($0.key.id, Dictionary(uniqueKeysWithValues: $0.value.map { ($0.key.rawValue, $0.value) })) }), forKey: .marks)
         try c.encode(done, forKey: .done); try c.encode(slips, forKey: .slips); try c.encode(topics, forKey: .topics); try c.encode(notes, forKey: .notes)
         try c.encode(found, forKey: .found); try c.encode(pace, forKey: .pace); try c.encode(without.sorted(), forKey: .without)
-        try c.encodeIfPresent(started, forKey: .started); try c.encode(madeUp, forKey: .madeUp); try c.encode(fooled, forKey: .fooled)
+        try c.encodeIfPresent(started, forKey: .started); try c.encode(madeUp, forKey: .madeUp); try c.encode(fooled, forKey: .fooled); try c.encode(taps, forKey: .taps)
     }
 
     /// What goes in its file, and what an export is: the same bytes for the same learner.
