@@ -29,9 +29,10 @@ public enum LooseReading {
 
     // MARK: their own sentences
 
-    /// The user's sentences in a chat since then, oldest first. Replies aren't in it, nor are texts they only want worked on.
+    /// The user's sentences in a chat since then, oldest first. Replies aren't in it, nor are texts they only want worked on,
+    /// nor what the app asks for a routine: that can hold what someone else wrote.
     public static func lines(in messages: [Message], after: Date? = nil, place: LooseEnd.Place) -> [Line] {
-        messages.filter { m in m.role == .user && (after.map { m.createdAt > $0 } ?? true) }
+        messages.filter { m in m.role == .user && (after.map { m.createdAt > $0 } ?? true) && !RoutineLog.isRun(m.text) }
             .flatMap { m in own(m.text).map { Line($0, said: m.createdAt, place: place, to: .assistant) } }
     }
 

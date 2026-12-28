@@ -255,11 +255,9 @@ final class LooseEndDesk {
     }
 
     /// Whether what's said in a chat may stand on a page of its own and come up in a message. A sealed
-    /// chat's words stay in it; a companion's, a widget's and a profile's chat isn't the user's own list,
-    /// and in a routine's the app asks, with what someone else may have written.
+    /// chat's words stay in it; a companion's, a widget's and a profile's chat isn't the user's own list.
     private static func mayRead(_ c: Conversation) -> Bool {
-        c.companionId == nil && c.widgetId == nil && c.profileId == nil && !c.isPictureStudio && Sealing.may(c.sealed, .share)
-            && !c.title.hasPrefix("⏰ ") && !RoutineStore.shared.routines.contains { $0.conversationId == c.id }
+        !c.isPictureStudio && Sealing.may(c.sealed, .share) && MemoryStore.chat(c.id) != nil
     }
 
     /// What was said in a chat or a recording that's gone goes, and so does what's in a chat that was
@@ -322,9 +320,9 @@ final class LooseEndDesk {
     private func sources() -> [Source] {
         let hub = HubServices.shared, first = Date().addingTimeInterval(-Self.firstLook)
         var out: [Source] = []
-        for c in hub.store.conversations where Self.mayRead(c) {
+        for c in hub.store.conversations {
             let key = c.id.uuidString, from = max(readTo[key] ?? first, first)
-            guard c.updatedAt > from, let last = c.messages.last?.createdAt, last > from else { continue }
+            guard c.updatedAt > from, let last = c.messages.last?.createdAt, last > from, Self.mayRead(c) else { continue }
             let lines = LooseReading.lines(in: CompanionVoice.calm(c.messages), after: from, place: .init(.chat, c.id, title: c.title))
             out.append(Source(key: key, last: last, lines: lines))
         }

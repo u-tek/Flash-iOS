@@ -309,6 +309,12 @@ final class LooseEndsTests: XCTestCase {
         XCTAssertEqual(all.open, [gone])
     }
 
+    func testARoutinesMessageIsntTheirs() {
+        let run = RoutineLog.message("Suggest an answer", given: "I'll bring the cake on Friday.", now: "Friday, 1 January 2027 at 08:00")
+        let place = LooseEnd.Place(.chat, UUID(), title: "Mail")
+        XCTAssertEqual(LooseReading.lines(in: [.user(run), .user("I'll call the bank tomorrow.")], place: place).map(\.text), ["I'll call the bank tomorrow."])
+    }
+
     func testOnlyTheOwnersLinesOfARecordingCount() {
         typealias L = RecordingReading.Line
         let one = [L(start: 0, text: "I'll call"), L(start: 2, text: "the bank tomorrow.")]
