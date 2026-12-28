@@ -77,12 +77,14 @@ final class ProfileShelf {
         }
         active = saved.active.flatMap { id in all.contains { $0.id == id } ? id : nil }
         // pages could be let on the internet once, and have any of the app's tools
-        for (k, had) in saved.allowed {
+        let before = saved.allowed
+        for (k, had) in before {
             let still = had.filter { $0 == "ai" || PageData.tools.contains($0) || PageData.Kind(rawValue: $0) != nil }
             saved.allowed[k] = still.isEmpty ? nil : still
             // what its pages kept then may be out of the calendar
             if let id = UUID(uuidString: k), had.contains(where: { PageData.kind(ofTool: $0) != nil }) { try? JSONEncoder().encode(Array(kept(id).keys)).write(to: markFile(id), options: .atomic) }
         }
+        if saved.allowed != before { try? JSONEncoder().encode(saved).write(to: Self.list, options: .atomic) }
         // it was on the last time and the app closed within seconds: without it, this time
         if active != nil, UserDefaults.standard.bool(forKey: Self.trying) {
             leftOff = active

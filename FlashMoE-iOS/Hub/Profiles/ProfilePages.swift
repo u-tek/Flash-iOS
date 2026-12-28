@@ -369,8 +369,8 @@ enum ProfileScript {
 
 @MainActor
 enum ProfileDeeds {
-    /// `answer`: the one a button is under; `chat`: where it is.
-    static func run(_ d: AppProfile.Deed, title: String, answer: String = "", text: String = "", chat: UUID? = nil) {
+    /// `answer`: the one a button is under; `chat`: where it is; `byItself`: nobody pressed for it.
+    static func run(_ d: AppProfile.Deed, title: String, answer: String = "", text: String = "", chat: UUID? = nil, byItself: Bool = false) {
         let hub = HubServices.shared, shelf = ProfileShelf.shared
         guard let profile = shelf.active else { return }
         switch d {
@@ -401,6 +401,12 @@ enum ProfileDeeds {
                     case .show: if !out.text.isEmpty { shelf.shown = .init(title: title, text: out.text) }
                     case .copy: UIPasteboard.general.string = out.text; AskStage.shared.say("Copied")
                     case .chat:
+                        if byItself, let chat {
+                            // sent by itself, its answer would send the next one, for ever: it waits in the ask box
+                            let box = AskStage.shared.model(for: .chat(chat))
+                            if out.staysHere, !AppPage.chat(chat).staysHere { shelf.shown = .init(title: title, text: out.text) } else if box.text.isEmpty { box.text = String(out.text.prefix(20_000)) }
+                            return
+                        }
                         // something private isn't put in a chat with a model in the cloud
                         if let chat, !out.staysHere || AppPage.chat(chat).staysHere { hub.runner.submit(out.text, attachments: [], mode: .chat, in: chat) } else { write(out.text, staysHere: out.staysHere) }
                     case .nothing: break

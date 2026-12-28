@@ -30,7 +30,7 @@ final class JournalLock {
         defer { asking = false }
         let c = LAContext()
         // without a passcode on the phone there's nothing to check, and nobody should be locked out of their own journal
-        guard c.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else { isUnlocked = true; return true }
+        guard c.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else { isUnlocked = true; ProfileShelf.shared.journalTurned(); return true }
         let ok = (try? await c.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: why)) ?? false
         if ok { isUnlocked = true; ProfileShelf.shared.journalTurned() }
         return ok

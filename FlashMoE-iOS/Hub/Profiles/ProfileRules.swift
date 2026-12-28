@@ -46,7 +46,7 @@ final class ProfileRules {
             Task { if await ProfileShelf.shared.permit("ai", id) { go(r, answer: answer, chat: chat, byHand: true) } }
             return
         }
-        ProfileDeeds.run(r.does, title: r.title, answer: answer, chat: chat)
+        ProfileDeeds.run(r.does, title: r.title, answer: answer, chat: chat, byItself: true)
     }
 
     /// The notifications of the profile that's on, and only those.

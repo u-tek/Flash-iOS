@@ -68,7 +68,7 @@ public enum ProfileGuide {
             """
         case .buttons: return """
             buttons: {id: {title, symbol, on: "answer" (under every answer)|"home"|"ask" (the ask box's + menu), does}}. does is one of: {"ask": a prompt, with {answer} or {text}}, {"open": a place or page}, \
-            {"say": ["turn on dark mode"]} (what one would say to the app), {"run": JavaScript that returns text, "then": "show"|"copy"|"chat"} (it has answer, text and hub)
+            {"say": ["turn on dark mode"]} (what one would say to the app), {"run": JavaScript that returns text, "then": "show"|"copy"|"chat" (sent; from a rule it waits in the ask box)} (it has answer, text and hub)
             """
         case .pages: return """
             pages: {id: {title, symbol, place: true (among the places), height: as a card on Home}}. A page is one HTML file, sent apart from the JSON. It already looks like the app: plain h1, p, button, input, ul, table are styled, \
