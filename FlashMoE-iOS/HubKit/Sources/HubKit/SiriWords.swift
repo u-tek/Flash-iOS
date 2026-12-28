@@ -60,8 +60,10 @@ public enum SiriWords {
     }
 
     /// With the phone locked, what a chat begun there may not use: the app itself (its chats and
-    /// pages) and what it knows about its owner.
-    public static func isKept(_ tool: String) -> Bool { tool.hasPrefix("app_") || tool.hasPrefix("profile_") || ["remember", "forget"].contains(tool) }
+    /// pages) and what it knows about its owner, or was taught.
+    public static func isKept(_ tool: String) -> Bool {
+        ["app_", "profile_", "skill_"].contains { tool.hasPrefix($0) } || ["remember", "forget"].contains(tool)
+    }
 
     /// Whether a picture may be made of this. Never anything sexual, whoever asks and wherever it's drawn.
     public static func mayDraw(_ prompt: String) -> Bool { !CompanionPhoto.isSexual(prompt) }

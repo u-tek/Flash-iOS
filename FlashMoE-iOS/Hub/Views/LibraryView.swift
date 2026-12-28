@@ -125,7 +125,11 @@ struct LibraryView: View {
             .task(id: Stamp(chats: store.conversations.map { [$0.id.hashValue, $0.messages.count] }, isLooking: show != nil)) { await gather() }
             .onChange(of: router.librarySection, initial: true) { _, section in
                 if let section { kind = section; router.librarySection = nil }
-                if router.records { recording = true; router.records = false }
+                if router.records {
+                    router.records = false
+                    // once this page is there: it may only just be coming in
+                    Task { try? await Task.sleep(for: .milliseconds(500)); recording = true }
+                }
             }
         }
     }

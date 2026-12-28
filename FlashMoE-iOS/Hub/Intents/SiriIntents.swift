@@ -23,6 +23,14 @@ enum SiriDesk {
         return r
     }
 
+    /// A model on this phone would answer, or stand in for a PC that's off: that needs the app in front.
+    static func needsFront(_ ref: ModelRef) async -> Bool {
+        let pc = PCLink.shared
+        guard pc.runs(ref) else { return ref.providerId == ProviderStore.onDeviceId }
+        guard !(await pc.ready()) else { return false }
+        return pc.phone?.providerId == ProviderStore.onDeviceId
+    }
+
     /// Until the chat has its reply. Nobody is there to allow things, so nothing that asks is done.
     static func wait(for chat: UUID, most seconds: TimeInterval) async throws {
         let s = HubServices.shared, deadline = Date().addingTimeInterval(seconds)
@@ -136,6 +144,8 @@ struct AddToJournalIntent: AppIntent {
 struct RememberIntent: AppIntent {
     static let title: LocalizedStringResource = "Remember"
     static let description = IntentDescription("Something the app’s chats should know about you.")
+    /// Every chat goes by it: not from whoever finds the phone.
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
 
     @Parameter(title: "What to remember", requestValueDialog: "What should it remember?")
     var fact: String

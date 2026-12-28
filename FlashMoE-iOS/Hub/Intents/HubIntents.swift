@@ -45,9 +45,11 @@ struct AskAIIntent: AppIntent {
         guard var ref = picked ?? s.providers.resolvedDefault() else {
             throw IntentError("Open the app and add an API key or a model first.")
         }
-        if ref.providerId == ProviderStore.onDeviceId, UIApplication.shared.applicationState == .background {
+        var isHere = await SiriDesk.needsFront(ref)
+        if isHere, UIApplication.shared.applicationState == .background {
             if picked == nil, AppleIntelligence.unavailableReason == nil {
                 ref = ModelRef(providerId: ProviderStore.appleId, model: "Apple Intelligence")
+                isHere = false
             } else {
                 // a model on the phone needs the app in front (memory, load time)
                 guard systemContext.currentMode.canContinueInForeground else { throw IntentError("That model runs on this iPhone and needs the app open.") }
@@ -58,9 +60,9 @@ struct AskAIIntent: AppIntent {
         let runner = try await SiriDesk.engine()
         let id = s.store.create(model: ref, toolsEnabled: s.newChatTools)
         PhoneLock.began(id)
-        if ref.providerId == ProviderStore.onDeviceId { SiriDesk.show(.chat(id)) }
+        if isHere { SiriDesk.show(.chat(id)) }
         runner.send(asked, attachments: [], in: id)
-        try await SiriDesk.wait(for: id, most: ref.providerId == ProviderStore.onDeviceId ? 300 : 110)
+        try await SiriDesk.wait(for: id, most: isHere ? 300 : 110)
         let msgs = s.store.conversation(id)?.messages ?? []
         let replies = msgs.filter { $0.role == .assistant }
         let answer = replies.map(\.text).filter { !$0.isEmpty }.joined(separator: "\n\n")

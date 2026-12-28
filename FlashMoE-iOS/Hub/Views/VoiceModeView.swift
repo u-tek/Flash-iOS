@@ -367,6 +367,9 @@ final class VoiceSession {
                 if self.runner.activeConversation != self.convId { break }
                 try? await Task.sleep(for: .milliseconds(100))
             }
+            // right after the app was opened, the models on this phone aren't known yet
+            let known = HubServices.shared.providers
+            if known.localModels.isEmpty { await known.refreshLocalModels() }
             guard let self, !Task.isCancelled else { return }
             guard !self.runner.isRunning else {
                 self.error = "Another chat is still answering."

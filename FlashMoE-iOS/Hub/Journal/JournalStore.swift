@@ -144,6 +144,7 @@ final class JournalStore {
                 guard FileManager.default.fileExists(atPath: Self.file(e.id).path) else { continue }
                 entries.append(e)
                 about.unread.append(e.id)
+                about.months[JournalMonth.key(of: e.at)] = nil
                 isNew = true
             }
             try? FileManager.default.removeItem(at: f)
