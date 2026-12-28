@@ -389,6 +389,7 @@ Don't loosen these without the owner asking for exactly that, and some not even 
 - **Ship first.** A compile check and the quick checks above are all that hold a build back. No Mac tests, no screenshots of the app.
 - **Work on your own.** Ask only for what nobody else can do, and before anything costs money. Free so far.
 - Small fixes, features and tools: just build them. A visible change to the design: a sketch first, then the code once it's approved.
+- **Sketches show the iPhone Duo**, the owner's phone: folded (466 x 678 points) and unfolded (951 x 669), not another iPhone.
 - Short, plain answers: what's in the build, what isn't tested, what to try. Say so when something didn't work.
 - Things should happen by themselves: the app picks the mode, the tools and the model rather than asking.
 - Nobody working on this can see the phone. The log and the diagnostics report are how you find out, so log what would explain a problem.
