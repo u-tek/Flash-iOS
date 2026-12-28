@@ -1,19 +1,18 @@
 Try first
+• Hold a reply: "Memories used" shows what it remembered about you, and from which chat
+• Record two people talking: each line should say who. Tap "Speaker 1" to type a name
+• Hold a PDF, a report or a recording and pick "Talk it through": two voices discuss it
+• Seal a chat in its menu. Nothing from it leaves the phone any more, except to your own PC
+
+New
+• Teach it once: "remember how to do this: ..." or "learn this". Skills are in Settings, About you
+• Journal: My month puts a month on one page. Ask an earlier me answers only in your own sentences, from up to the day you pick
+• Outbox: Settings, About you. Everything that left the phone, word for word
+
+Still to hear about from 1076
 • Accounts: sign in to ChatGPT. The page has to come back to the app by itself
 • Profiles: make one by saying how the app should be, then close and reopen the app
 • Hold two fingers on something and say what about it. Does it get in the way of pinching?
-• Ask for something to work out, like a loan: the reply can have sliders. Split a chat from an earlier question. Turn on Auto under the model's name
-
-New
-• Profiles: ask for a change and the app changes: colours, type, shapes, Home, places, buttons, rules, whole pages and tools. Every change can be taken back
-• The app does what you say, typed or spoken: "turn on dark mode", "open my journal". "Watch this" keeps what you do by hand as a command
-• Accounts: one page for every service
-• Sliders, charts, timers and lists inside replies, side questions, a verdict after Compare
-• Auto picks the smallest model that will do
-• Create: "Help me" asks a few questions and writes the prompt
-• Siri and Focus can switch profiles
-
-Private stays private
-• What two fingers are held on in the journal, with companions and in private chats only goes to a model on the phone or your PC
+• Sliders in a reply about a loan, a chat split from an earlier question, Auto under the model's name
 
 Not tried on a phone yet.
