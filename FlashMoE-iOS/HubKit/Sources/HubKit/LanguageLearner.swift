@@ -91,15 +91,26 @@ public struct LanguageMark: Codable, Hashable, Sendable {
         if wasTaught { try c.encode(true, forKey: .wasTaught) }
     }
 
+    /// They said they know it, and nothing has spoken against that: also from somebody who says so easily, it isn't shown as new again.
+    var isClaimed: Bool { asked == 0 && holds >= 60 && weight > 0 }
+
+    /// Whether it's to be asked again. What was last asked later than now was asked by a clock that was wrong: its day might never come.
+    func isBack(_ now: Date) -> Bool { recall.isDue(now) || wasAskedLater(than: now) }
+    private func wasAskedLater(than now: Date) -> Bool { recall.step != nil && recall.asked.map { $0 > now.addingTimeInterval(86_400) } ?? false }
+
     /// What's left of it by now.
     func left(_ now: Date) -> Double { weight * pow(2, -max(0, now.timeIntervalSince(at)) / 86_400 / holds) }
-    /// What answers and talks still say about how far they are. That fades slowly: a word that's gone again was known once.
-    func says(_ now: Date) -> Double { answers * pow(2, -max(0, now.timeIntervalSince(at)) / 86_400 / max(60, holds)) }
+    /// What answers and talks still say about how far they are. That fades slowly: a word that's gone again was known once, and
+    /// whoever comes back after a year isn't at the beginning.
+    func says(_ now: Date) -> Double { answers * lasts(now) }
+    func lasts(_ now: Date) -> Double { pow(2, -max(0, now.timeIntervalSince(at)) / 86_400 / max(Self.halfLevel, holds)) }
+    static let halfLevel = 365.0
     /// What was done with it in texts: looked up, unless enough speaks for its being known by now.
     var text: LanguageTally.Text { looked > 0 && weight < 0 ? .tapped : passed > 0 ? .past : .none }
 
     /// `fooled`: how often this person says they know a word that doesn't exist. `taps`: how often they tap one they don't know.
     mutating func take(_ s: LanguageSign, at now: Date, fooled: Double, taps: Double, calendar: Calendar) {
+        if wasAskedLater(than: now) { recall = Recall().answered(false, at: now.addingTimeInterval(-86_400), calendar: calendar) }
         let days = max(0, now.timeIntervalSince(at) / 86_400), before = left(now), said = says(now)
         var add = 0.0, most = 5.0
         func odds(_ known: Double, _ not: Double) -> Double { log(known / not) }
@@ -338,8 +349,8 @@ public struct LanguageLearner: Hashable, Sendable {
         // in order, so the same learner gives the same number to the last digit
         for m in marks.values.compactMap({ $0[side] }).filter({ $0.rank != nil }).sorted(by: { ($0.rank!, $0.at, $0.weight) < ($1.rank!, $1.at, $1.weight) }) {
             // a word learned here was one they didn't know: a word more, not a sign of others like it
-            if m.wasTaught { seen.add(m.rank!, odds: min(m.says(now), -2), .none); if m.left(now) > 0.3 { learned.append(m.rank!) } }
-            else if m.text != .none { seen.add(m.rank!, odds: m.says(now), m.text, share: pow(2, -max(0, now.timeIntervalSince(m.at)) / 86_400 / 180)) }
+            if m.wasTaught { seen.add(m.rank!, odds: min(m.says(now), -2), .none, share: m.lasts(now)); if m.left(now) > 0.3 { learned.append(m.rank!) } }
+            else if m.text != .none { seen.add(m.rank!, odds: m.says(now), m.text, share: pow(2, -max(0, now.timeIntervalSince(m.at)) / 86_400 / LanguageMark.halfLevel)) }
             else if abs(m.says(now)) > 0.1 { seen.add(m.rank!, odds: m.says(now), .none) }
         }
         return seen.level(sizes, learned: learned)
@@ -371,7 +382,7 @@ public struct LanguageLearner: Hashable, Sendable {
 
     /// What has come back, the longest waiting first.
     public func due(_ now: Date = Date()) -> [Due] {
-        marks.flatMap { item, sides in sides.compactMap { side, m in m.recall.isDue(now) ? m.recall.due.map { Due(item: item, side: side, since: $0) } : nil } }
+        marks.flatMap { item, sides in sides.compactMap { side, m in m.isBack(now) ? m.recall.due.map { Due(item: item, side: side, since: $0) } : nil } }
             .sorted { ($0.since, $0.item.id, $0.side.rawValue) < ($1.since, $1.item.id, $1.side.rawValue) }
     }
 
@@ -410,13 +421,16 @@ extension LanguageLearner: Codable {
 
     public func encode(to e: Encoder) throws {
         var c = e.container(keyedBy: CodingKeys.self)
-        try c.encode(1, forKey: .version)
+        try c.encode(Self.version, forKey: .version)
         try c.encode(language, forKey: .language)
         try c.encode(Dictionary(uniqueKeysWithValues: marks.map { ($0.key.id, Dictionary(uniqueKeysWithValues: $0.value.map { ($0.key.rawValue, $0.value) })) }), forKey: .marks)
         try c.encode(done, forKey: .done); try c.encode(slips, forKey: .slips); try c.encode(topics, forKey: .topics); try c.encode(notes, forKey: .notes)
         try c.encode(found, forKey: .found); try c.encode(pace, forKey: .pace); try c.encode(without.sorted(), forKey: .without)
         try c.encodeIfPresent(started, forKey: .started); try c.encode(madeUp, forKey: .madeUp); try c.encode(fooled, forKey: .fooled); try c.encode(taps, forKey: .taps)
     }
+
+    /// One more whenever a later version keeps something this one would lose.
+    static let version = 1
 
     /// What goes in its file, and what an export is: the same bytes for the same learner.
     public func data() throws -> Data {
@@ -434,23 +448,27 @@ public struct LanguageFiles: Sendable {
 
     public func file(_ language: String) -> URL { folder.appendingPathComponent("language-" + language.filter { $0.isLetter || $0.isNumber || $0 == "-" } + ".json") }
 
-    /// Nil: there's none yet. One that can't be read is put aside under another name, never written over.
-    public func read(_ language: String) -> LanguageLearner? {
+    /// Nil: there's none yet. One that isn't whole is put aside under another name, never written over. Throws when it's there but
+    /// can't be opened now, as on a locked phone: then nothing may be written either, or all of it would be gone.
+    public func read(_ language: String) throws -> LanguageLearner? {
         let f = file(language)
-        guard let d = try? Data(contentsOf: f) else { return nil }
-        if let l = try? LanguageLearner.read(d) { return l }
-        let aside = f.appendingPathExtension("unreadable")
-        try? FileManager.default.removeItem(at: aside)
-        try? FileManager.default.moveItem(at: f, to: aside)
-        return nil
+        guard FileManager.default.fileExists(atPath: f.path) else { return nil }
+        let d = try Data(contentsOf: f)
+        guard let l = try? LanguageLearner.read(d) else { try keep(d, f, Self.asides[0]); try FileManager.default.removeItem(at: f); return nil }
+        // from a later version: what this one doesn't know would be lost with the next writing
+        struct Version: Decodable { var version: Int? }
+        if let v = (try? JSONDecoder().decode(Version.self, from: d))?.version, v > LanguageLearner.version { try keep(d, f, Self.asides[1]) }
+        return l
     }
+    private static let asides = ["unreadable", "newer"]
+    private func keep(_ d: Data, _ f: URL, _ name: String) throws { try d.write(to: f.appendingPathExtension(name), options: .atomic) }
     public func write(_ l: LanguageLearner) throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try l.data().write(to: file(l.language), options: .atomic)
     }
     public func delete(_ language: String) {
         try? FileManager.default.removeItem(at: file(language))
-        try? FileManager.default.removeItem(at: file(language).appendingPathExtension("unreadable"))
+        for a in Self.asides { try? FileManager.default.removeItem(at: file(language).appendingPathExtension(a)) }
     }
     /// The languages there's a file for.
     public var all: [String] {

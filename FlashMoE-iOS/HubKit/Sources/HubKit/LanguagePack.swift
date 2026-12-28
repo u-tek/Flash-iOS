@@ -135,15 +135,20 @@ public struct LanguageAid: Codable, Hashable, Sendable {
     }
 }
 
+extension LanguagePack {
+    /// The tone of a syllable with nothing written over it. Nil where tones are digits, as in Cantonese: there each has its own.
+    var plainTone: Int? { tones.contains { !$0.mark.isEmpty } ? tones.first { $0.mark.isEmpty }?.number : nil }
+    /// Those that can be told from each other: not a light syllable.
+    var askedTones: [LanguageTone] { tones.filter { $0.number != plainTone || !$0.course.isEmpty } }
+}
+
 public struct LanguageTone: Codable, Hashable, Sendable {
     public var number: Int
     public var name: String
     /// The mark over the vowel, by itself; empty: none.
     public var mark: String
-    /// Its course from 1 (low) to 5 (high), as it's said alone: 214. One with neither mark nor course is no tone of its own, only a light syllable.
+    /// Its course from 1 (low) to 5 (high), as it's said alone: 214. One with neither, among others with marks, is no tone of its own, only a light syllable.
     public var course: [Double]
-    /// Whether one can be asked to tell it from the others.
-    var isAsked: Bool { !mark.isEmpty || !course.isEmpty }
     public init(number: Int, name: String, mark: String = "", course: [Double] = []) { self.number = number; self.name = name; self.mark = mark; self.course = course }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)

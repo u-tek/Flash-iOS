@@ -133,4 +133,32 @@ final class LanguageFrameworkTests: XCTestCase {
         let half = LanguageTask("recognise", .word("medio"), ask: "medio", answer: "½", choices: ["½", "a dog"]); XCTAssertEqual(LanguageTasks.judge("½", half, s.pack), .right)
         let ja = LanguagePacks.pack("ja")!; XCTAssertEqual(LanguageTasks.judge("てんき", LanguageTask("recall", .word("天気"), ask: "weather", answer: "天気", also: ["テンキ"]), ja), .right, "no tones to miss")
     }
+
+    // MARK: the same letters as the learner's own language, and no list of words
+
+    func testAModelThatAnswersInTheWrongLanguage() {
+        var s = LanguageStudy(LanguagePacks.pack("es")!, phone: [.model], now: on(1))
+        s.tells = { $0.contains(" the ") ? "en" : $0.contains(" gatto ") ? "it" : "es-419" }
+        let r = LanguageAsking.story(s, at: on(1)), english = "Ana walks to the market. She buys the bread and an apple. Then she goes home.", spanish = "Ana va al mercado. Compra pan y una manzana. Después vuelve a casa."
+        XCTAssertEqual(LanguageAsking.check(english, r, s, at: on(1)).troubles, [.otherLanguage]); XCTAssertEqual(LanguageAsking.check(spanish, r, s, at: on(1)).troubles, [])
+        XCTAssertTrue(s.isInLanguage("Ana ha un gatto nero e un cane."), "a rare language is easily taken for its neighbour"); XCTAssertTrue(s.isInLanguage("the pan"), "too short to tell")
+        s.tells = nil; XCTAssertTrue(s.isInLanguage(english), "nobody can tell")
+        // where English is what's learned, by somebody who speaks Spanish
+        var en = LanguageStudy(LanguagePacks.pack("en")!, own: "es", now: on(1)); en.tells = { _ in "en" }; XCTAssertTrue(en.isInLanguage(english))
+    }
+
+    // MARK: Cantonese: tones as digits, none of them light
+
+    func testTonesThatAreDigits() {
+        let yue = LanguagePacks.read(#"""
+        { "id": "yue", "script": "Hant", "has": ["readingAid", "tones", "characters"], "aid": { "name": "jyutping" },
+          "tones": [ { "number": 1, "name": "high" }, { "number": 2, "name": "mid rising" }, { "number": 3, "name": "mid" }, { "number": 4, "name": "low falling" }, { "number": 5, "name": "low rising" }, { "number": 6, "name": "low" } ] }
+        """#)!
+        let s = LanguageStudy(yue, words: LanguageWordList([LanguageWord("好", reading: "hou2", meanings: ["good"], rank: 1), LanguageWord("水", reading: "seoi2", meanings: ["water"], rank: 2), LanguageWord("多謝", reading: "do1 ze6", meanings: ["thanks"], rank: 3)]), phone: everything, now: on(1))
+        XCTAssertEqual(LanguageReading.compare("hou2", to: "hou2", yue), .same); XCTAssertEqual(LanguageReading.compare("hou3", to: "hou2", yue), .otherTone); XCTAssertEqual(LanguageReading.compare("hai2", to: "hou2", yue), .otherSound)
+        let t = LanguageActivity.tone.task(.word("好"), s); XCTAssertEqual(t?.answer, "mid rising"); XCTAssertEqual(t?.choices.count, 6)
+        XCTAssertEqual(LanguageActivity.tone.task(LanguageItem(.tone, "do1 ze6"), s)?.answer, "1 6")
+        XCTAssertEqual(LanguageTasks.judge("do1 ze6", LanguageTask("recall", .word("多謝"), ask: "thanks", answer: "多謝", also: ["do1 ze6"]), yue), .right); XCTAssertEqual(LanguageTasks.judge("do1 ze3", LanguageTask("recall", .word("多謝"), ask: "thanks", answer: "多謝", also: ["do1 ze6"]), yue), .almost)
+        XCTAssertEqual(s.pieces("多謝，水好！").filter(\.isWord).map(\.text), ["多謝", "水", "好"])
+    }
 }

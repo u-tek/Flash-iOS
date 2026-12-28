@@ -13,14 +13,16 @@ struct LanguageGauge: Sendable {
     /// How sharp the edge is between known and not. A wide one is somebody who knows odd corners of the language.
     static let edges: [Double] = [0.3, 0.6, 1.0, 1.8]
     private static let usual: [Double] = [0.25, 0.45, 0.2, 0.1]
-    /// Slightly more likely to start from nothing; beyond that, any extent.
-    private static let start: [Double] = {
-        let w = xs.flatMap { x in usual.map { (x < 0 ? 0.5 / 8 : 0.5 / 45 * exp(-(x - 4) * 0.08)) * $0 } }
+    /// Slightly more likely to start from nothing; beyond that, any extent up to the end of the list. To know more than the whole
+    /// list is one thing, not many, or a short list would be taken for known after its first few words.
+    private static func start(_ most: Int) -> [Double] {
+        let top = log(Double(max(20, most)))
+        let w = xs.flatMap { x in usual.map { (x < 0 ? 0.5 / 8 : 0.5 / 45 * exp(-(x - 4) * 0.08 - max(0, x - top))) * $0 } }
         let sum = w.reduce(0, +)
         return w.map { $0 / sum }
-    }()
+    }
 
-    private(set) var w = Self.start
+    private(set) var w: [Double]
 
     static func chance(_ x: Double, _ edge: Double, _ place: Double) -> Double { 1 / (1 + exp((place - x) / edge)) }
 
@@ -38,7 +40,7 @@ struct LanguageGauge: Sendable {
         let place = log(Double(max(1, rank)))
         var sum = 0.0, i = 0
         for x in Self.xs { for e in Self.edges { let p = Self.chance(x, e, place); w[i] *= p * a + (1 - p) * b; sum += w[i]; i += 1 } }
-        guard sum > 0 else { w = Self.start; return 1e-300 }
+        guard sum > 0 else { return 1e-300 }
         for k in w.indices { w[k] /= sum }
         return sum
     }
@@ -47,8 +49,8 @@ struct LanguageGauge: Sendable {
     fileprivate static let table: [[Double]] = (0..<LanguageTally.cells).map { c in xs.flatMap { x in edges.map { chance(x, $0, Double(c) * LanguageTally.step) } } }
 
     /// The same for all words of a tally at once.
-    fileprivate init(_ tally: [[LanguageTally.Seen]]) {
-        var logs = Self.start.map { log($0) }
+    fileprivate init(_ tally: [[LanguageTally.Seen]], _ sizes: Sizes) {
+        var logs = sizes.start.map { log($0) }
         for (c, here) in tally.enumerated() {
             let row = Self.table[c]
             for s in here { for i in logs.indices { logs[i] += s.count * log(row[i] * s.known + (1 - row[i]) * s.not) } }
@@ -56,20 +58,24 @@ struct LanguageGauge: Sendable {
         let top = logs.max()!, all = logs.map { exp($0 - top) }, sum = all.reduce(0, +)
         w = all.map { $0 / sum }
     }
-    init() {}
+    /// Before anything is known.
+    init(_ sizes: Sizes) { w = sizes.start }
 
     /// The words known for each possibility, when the language has `most` of them.
     struct Sizes: Sendable {
         let all: [Double]
         let most: Int
         fileprivate let order: [Int]
-        init(_ most: Int) {
+        fileprivate let start: [Double]
+        /// Of a list. One that leaves places out ends later than it has words.
+        init(_ words: any LanguageLexicon) { self.init(words.ranked, last: words.common(from: words.ranked, count: 1).last?.rank) }
+        init(_ most: Int, last: Int? = nil) {
             self.most = most
             let top = log(Double(max(2, most)))
             // the sum over all places, taken in steps of the logarithm
             let steps = stride(from: 0.0, to: top, by: 0.25).map { p -> (at: Double, count: Double) in let d = min(0.25, top - p); return (p + d / 2, exp(p + d) - exp(p)) }
             let sizes = xs.flatMap { x in edges.map { e in steps.reduce(0) { $0 + chance(x, e, $1.at) * $1.count } } }
-            all = sizes; order = sizes.indices.sorted { sizes[$0] < sizes[$1] }
+            start = LanguageGauge.start(max(most, last ?? 0)); all = sizes; order = sizes.indices.sorted { sizes[$0] < sizes[$1] }
         }
     }
 
@@ -164,7 +170,7 @@ struct LanguageTally {
     func level(_ sizes: LanguageGauge.Sizes, learned: [Int]) -> (level: LanguageLevel, taps: Double) {
         let hasTexts = n[1...].contains { $0.contains { $0.contains { $0 > 0 } } }
         let tried = (hasTexts ? Self.habits : [(Self.usualTaps, 1.0)]).map { h -> (fits: Double, taps: Double, gauge: LanguageGauge, curve: [Double]) in
-            let all = seen(h.taps), g = LanguageGauge(all), (curve, fits) = Self.bent(LanguageLevel.plain(g), all)
+            let all = seen(h.taps), g = LanguageGauge(all, sizes), (curve, fits) = Self.bent(LanguageLevel.plain(g), all)
             return (fits + log(h.usual), h.taps, g, curve)
         }
         let best = tried.max { $0.fits < $1.fits }!

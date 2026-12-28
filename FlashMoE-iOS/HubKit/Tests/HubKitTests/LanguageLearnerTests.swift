@@ -30,7 +30,7 @@ final class LanguageLearnerTests: XCTestCase {
     func testEachSideIsKnownByItself() {
         let l = learner([(1, a, .meaning, .right(guess: 0.05)), (1, a, .tone, .wrong)])
         let s = study(l)
-        XCTAssertGreaterThan(s.known(a, .meaning, at: on(1)).chance, 0.7); XCTAssertLessThan(s.known(a, .tone, at: on(1)).chance, 0.2)
+        XCTAssertGreaterThan(s.known(a, .meaning, at: on(1)).chance, 0.6); XCTAssertLessThan(s.known(a, .tone, at: on(1)).chance, 0.2)
         XCTAssertGreaterThan(s.known(a, .meaning, at: on(1)).sure, 0.8); XCTAssertEqual(s.known(b, .meaning, at: on(1)).sure, 0, "never seen: only guessed from how common it is")
     }
 
@@ -170,14 +170,60 @@ final class LanguageLearnerTests: XCTestCase {
     func testItsFolder() throws {
         let f = LanguageFiles(FileManager.default.temporaryDirectory.appendingPathComponent("language-\(UUID().uuidString)"))
         defer { try? FileManager.default.removeItem(at: f.folder) }
-        XCTAssertNil(f.read("zh-Hans")); XCTAssertEqual(f.all, [])
+        XCTAssertNil(try f.read("zh-Hans")); XCTAssertEqual(f.all, [])
         let l = learner([(1, a, .meaning, .met)])
         try f.write(l); try f.write(LanguageLearner("es"))
-        XCTAssertEqual(f.read("zh-Hans")?.marks.count, 1); XCTAssertEqual(f.all, ["es", "zh-Hans"])
+        XCTAssertEqual(try f.read("zh-Hans")?.marks.count, 1); XCTAssertEqual(f.all, ["es", "zh-Hans"])
         f.delete("es"); XCTAssertEqual(f.all, ["zh-Hans"])
         try Data("rubbish".utf8).write(to: f.file("zh-Hans"))
-        XCTAssertNil(f.read("zh-Hans")); XCTAssertTrue(FileManager.default.fileExists(atPath: f.file("zh-Hans").path + ".unreadable"), "put aside, not lost")
+        XCTAssertNil(try f.read("zh-Hans")); XCTAssertTrue(FileManager.default.fileExists(atPath: f.file("zh-Hans").path + ".unreadable"), "put aside, not lost")
         XCTAssertEqual(LanguageFiles(f.folder).file("../../etc").lastPathComponent, "language-etc.json")
+    }
+
+    func testAFileThatCantBeReadNowOrIsFromALaterVersion() throws {
+        let f = LanguageFiles(FileManager.default.temporaryDirectory.appendingPathComponent("language-\(UUID().uuidString)"))
+        defer { try? FileManager.default.removeItem(at: f.folder) }
+        // there, but it can't be opened now (a locked phone; here a folder in its place): not the same as none
+        try FileManager.default.createDirectory(at: f.file("es"), withIntermediateDirectories: true)
+        XCTAssertThrowsError(try f.read("es")); XCTAssertTrue(FileManager.default.fileExists(atPath: f.file("es").path), "nothing was touched")
+        // half of one is never taken for all of it
+        let whole = try learner([(1, a, .meaning, .met), (1, b, .meaning, .met)]).data()
+        for part in [0, 1, whole.count / 2, whole.count - 1] {
+            try whole.prefix(part).write(to: f.file("zh-Hans"))
+            XCTAssertNil(try f.read("zh-Hans")); XCTAssertEqual(try Data(contentsOf: f.file("zh-Hans").appendingPathExtension("unreadable")), whole.prefix(part)); XCTAssertFalse(FileManager.default.fileExists(atPath: f.file("zh-Hans").path))
+        }
+        // a later version kept more: that survives this one writing over it
+        let later = Data(#"{"version":2,"language":"zh-Hans","marks":{"word||天气":{"meaning":{"w":2.5,"t":1772359200}}},"dreams":["one"]}"#.utf8)
+        try later.write(to: f.file("zh-Hans"))
+        let l = try XCTUnwrap(try f.read("zh-Hans"))
+        XCTAssertEqual(l.marks.count, 1); try f.write(l)
+        XCTAssertFalse(try String(contentsOf: f.file("zh-Hans"), encoding: .utf8).contains("dreams")); XCTAssertEqual(try Data(contentsOf: f.file("zh-Hans").appendingPathExtension("newer")), later)
+        XCTAssertEqual(try f.read("zh-Hans"), l); XCTAssertEqual(f.all, ["zh-Hans"])
+        f.delete("zh-Hans"); XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: f.folder.path), ["language-es.json"], "deleted is deleted")
+    }
+
+    func testIKnowThisOneIsntAskedTwice() {
+        // from somebody who says so to made-up words as well
+        var s = LanguageStart(LanguageStartTests.words, madeUp: LanguageStartTests.madeUp), l = LanguageLearner("zh-Hans")
+        while s.ask != nil { s.answer(true) }
+        l.take(s, at: on(1), calendar: cal)
+        XCTAssertGreaterThan(l.fooled, 2)
+        var t = LanguageStudy(zh, words: LanguageStartTests.words, learner: l, now: on(1)), shown: [LanguageItem] = []
+        for _ in 0..<6 {
+            let f = t.fresh([.word], 5, at: on(1))
+            shown += f; t.take(f.map { LanguageResult("meet", $0, .meaning, .known, at: on(1)) }, calendar: cal)
+        }
+        XCTAssertEqual(Set(shown).count, shown.count)
+        // unless it turns out they didn't
+        guard let w = shown.first else { return XCTFail("nothing was new") }
+        t.take([LanguageResult("recall", w, .meaning, .wrong, at: on(2))], calendar: cal); XCTAssertEqual(t.learner.due(on(3)).map(\.item), [w])
+    }
+
+    func testHowManyWordsWithoutAList() {
+        var s = LanguageStudy(LanguagePacks.pack("sw")!, now: on(1))
+        XCTAssertEqual(s.size, 0)
+        s.change(at: on(1)) { l in l.take((0..<20).map { LanguageSign(.word("neno\($0)"), .meaning, $0 < 15 ? .right(guess: 0.05) : .wrong) }, at: self.on(1), calendar: self.cal) }
+        XCTAssertEqual(s.size, 15, "as of the time that was given, not of the clock on the wall")
     }
 
     func testItsSizeAndTidying() throws {

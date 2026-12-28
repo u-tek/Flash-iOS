@@ -172,11 +172,11 @@ public enum LanguageReading {
         var s = reading.lowercased()
         for (a, b) in (pack.aid?.same ?? [:]).sorted(by: { ($1.key.count, $0.key) < ($0.key.count, $1.key) }) { s = s.replacingOccurrences(of: a, with: b) }
         let marks = Dictionary(pack.tones.compactMap { t in t.mark.unicodeScalars.first.map { ($0.value, t.number) } }, uniquingKeysWith: { a, _ in a })
-        let numbers = Set(pack.tones.map(\.number)), silent = Set(pack.tones.filter(\.mark.isEmpty).map(\.number))
+        let numbers = Set(pack.tones.map(\.number)), silent = pack.plainTone
         var out = Sound(letters: "", tones: [])
         for u in s.decomposedStringWithCanonicalMapping.unicodeScalars {
             if let n = marks[u.value] { out.tones.append(n) }
-            else if let n = u.properties.numericValue.map({ Int($0) }), numbers.contains(n), u.isASCII { if !silent.contains(n) { out.tones.append(n) } }
+            else if let n = u.properties.numericValue.map({ Int($0) }), numbers.contains(n), u.isASCII { if n != silent { out.tones.append(n) } }
             else if (0x30A1...0x30F6).contains(u.value), let k = Unicode.Scalar(u.value - 0x60) { out.letters.unicodeScalars.append(k) }   // katakana as hiragana
             else if u.properties.isAlphabetic || u.value == 0x308 || u.properties.generalCategory == .nonspacingMark || u.value == 0x30FC { out.letters.unicodeScalars.append(u) }
         }
@@ -203,7 +203,7 @@ public enum LanguageReading {
         let parts = right.split(whereSeparator: \.isWhitespace).map { sound(String($0), pack).tones }, c = Array(word)
         let isEven = parts.count == c.count && parts.allSatisfy { $0.count <= 1 }
         let want: [(tone: Int?, of: Character?)] = isEven ? zip(parts, c).map { ($0.first, $1) } : b.tones.map { ($0, nil) }
-        let silent = pack.tones.first { $0.mark.isEmpty }?.number
+        let silent = pack.plainTone
         func fits(_ i: Int, _ k: Int) -> Bool {
             guard i < want.count else { return k == a.tones.count }
             guard let t = want[i].tone ?? silent else { return fits(i + 1, k) }   // no tone there: nothing to say about it
