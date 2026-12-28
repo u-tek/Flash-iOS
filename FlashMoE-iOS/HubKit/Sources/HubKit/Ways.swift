@@ -63,7 +63,7 @@ public extension Message {
         var m = self
         m.parts = parts.compactMap { if case .reasoning = $0 { return $0 }; return nil } + (start.isEmpty ? [] : [.text(start)])
         m.createdAt = Date()
-        m.error = nil; m.trouble = nil; m.usage = nil; m.tokensPerSecond = nil; m.doubts = nil
+        m.error = nil; m.trouble = nil; m.usage = nil; m.tokensPerSecond = nil; m.doubts = nil; m.memories = nil
         m.ways = Ways(earlier: (ways?.earlier ?? []) + [alone] + (ways?.later ?? []))
         return m
     }

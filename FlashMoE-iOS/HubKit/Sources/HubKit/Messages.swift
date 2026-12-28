@@ -89,6 +89,8 @@ public struct Message: Codable, Hashable, Sendable, Identifiable {
     public var research: UUID?
     /// The other versions of this reply, when it went another way (`Ways`).
     public var ways: Ways?
+    /// What the app remembers of the user that it leans on (`Memories.used`).
+    public var memories: [UUID]?
 
     public init(id: UUID = UUID(), role: Role, parts: [ContentPart], createdAt: Date = Date(),
                 modelLabel: String? = nil, usage: Usage? = nil, error: String? = nil, tokensPerSecond: Double? = nil) {

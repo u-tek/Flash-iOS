@@ -224,6 +224,8 @@ public enum SettingsIndex {
           "speak speaker read aloud talk talking sound accent phonon kokoro siri tts sample"),
         s("voice.dictation", "Dictation", .voice, .page,
           "speech to text microphone mic parakeet transcribe type by talking"),
+        s("voice.speakers", "Speakers in recordings", .voice, .page,
+          "who said what names people meeting tell apart diarization"),
         // Tools
         s("tools.on", "Use tools", .tools, .saved("hub.localTools", true),
           "agent abilities actions on-device functions"),
@@ -244,6 +246,8 @@ public enum SettingsIndex {
         // About you
         s("memory", "Memory", .you, .saved("hub.memoryEnabled", true),
           "remember remembers forget facts about me knows learned"),
+        s("skills", "Skills", .you, .page,
+          "teach taught learn how to do steps instructions procedure"),
         s("photos.search", "Photo search", .you, .page,
           "read my photos screenshots index words in pictures ocr find"),
         s("photos.screens", "Screenshots only", .you, .saved("hub.photos.screenshotsOnly", false),
