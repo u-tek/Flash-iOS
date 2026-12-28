@@ -36,8 +36,10 @@ struct FoundThing: Identifiable, Sendable {
 }
 
 enum FindLook {
-    /// `chats`: false where the chats with the very words are known already.
-    static func look(_ q: String, _ things: [FindThing], in shelf: FindShelf = .main, exactChats chats: Bool = true, most: Int = 40) async -> [FoundThing] {
+    /// `sense`: what the search means; nil: only its words count. `chats`: false where the chats with
+    /// the very words are known already.
+    static func look(_ q: String, _ things: [FindThing], in shelf: FindShelf = .main, sense: (kind: MeaningModel.Kind, vector: [Float])?,
+                     exactChats chats: Bool = true, most: Int = 40) async -> [FoundThing] {
         var out: [FoundThing] = [], had = Set<String>(), count: [FindGroup: Int] = [:], vague: [FindGroup: Int] = [:]
         func add(_ f: FoundThing) {
             guard count[f.group, default: 0] < most, had.insert(f.id).inserted else { return }
@@ -52,8 +54,6 @@ enum FindLook {
             if let f = (isListed ? nil : exact(q, t)) ?? fresh(q, t, kept[t.id]) { add(f) }
         }
         let known = Dictionary(things.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        var sense: (kind: MeaningModel.Kind, vector: [Float])?
-        if q.count > 2 { sense = await MeaningModel.shared.sense(q) }
         let hits = await shelf.search(q, sense, limit: 200, among: Set(known.keys))
         for h in hits where !had.contains(h.id) {
             if Task.isCancelled { return [] }

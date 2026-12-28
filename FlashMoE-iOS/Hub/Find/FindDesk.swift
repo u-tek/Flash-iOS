@@ -54,16 +54,28 @@ final class FindDesk {
     private func go(_ q: String) async {
         let all = await everything()
         guard !Task.isCancelled else { return }
-        let known = await FindLook.look(q, all, exactChats: false)
+        let model = MeaningModel.shared
+        var known: [FoundThing]?
+        if await !model.isOpen {
+            // it takes a moment to load: until then there's what has the words
+            let first = await FindLook.look(q, all, sense: nil, exactChats: false)
+            guard !Task.isCancelled else { return }
+            known = first
+            found = Dictionary(grouping: first, by: \.group)
+            words = q
+        }
+        let sense = await model.sense(q)
         guard !Task.isCancelled else { return }
-        var now = Dictionary(grouping: known, by: \.group)
+        if known == nil || sense != nil { known = await FindLook.look(q, all, sense: sense, exactChats: false) }
+        guard !Task.isCancelled else { return }
+        var now = Dictionary(grouping: known ?? [], by: \.group)
         // photos are found by the text in them, as in Photo search
         let photos = await PhotoTextIndex.shared.search(Finding.telling(q).joined(separator: " "), limit: 40, all: true)
         guard !Task.isCancelled else { return }
         now[.pictures, default: []] += photos.map { p in
             FoundThing(id: p.id, group: .pictures, title: p.snippet, symbol: "photo", opens: .photo(p))
         }
-        now[.journal] = await journal(q)
+        now[.journal] = await journal(q, sense)
         guard !Task.isCancelled else { return }
         found = now
         words = q
@@ -78,11 +90,11 @@ final class FindDesk {
         return all
     }
 
-    private func journal(_ q: String) async -> [FoundThing] {
+    private func journal(_ q: String, _ sense: (kind: MeaningModel.Kind, vector: [Float])?) async -> [FoundThing] {
         guard hasJournal, !JournalLock.shared.isShut else { return [] }
         JournalStore.shared.open()   // when the phone was still locked the last time
         guard JournalStore.shared.isOpen else { return [] }
-        let r = await FindLook.look(q, FindThing.entries(JournalStore.shared.entries), in: .journal)
+        let r = await FindLook.look(q, FindThing.entries(JournalStore.shared.entries), in: .journal, sense: sense)
         return JournalLock.shared.isShut ? [] : r
     }
 

@@ -87,7 +87,7 @@ actor MeaningModel {
 
     /// What a search means; nil: only its words count.
     func sense(_ query: String) -> (kind: Kind, vector: [Float])? {
-        guard let k = open(), let v = vector(query) else { return nil }
+        guard query.count > 2, let k = open(), let v = vector(query) else { return nil }
         return (k, v)
     }
 

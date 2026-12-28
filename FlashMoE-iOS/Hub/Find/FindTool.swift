@@ -40,7 +40,7 @@ struct FindTool: AgentTool {
         }
         let now = await Self.open(isPrivate, but: context.conversationId)
         let things = FindThing.all(now).filter { groups.contains($0.group) }
-        let found = await FindLook.look(q, things, most: groups.count == 1 ? limit : max(3, limit / 2))
+        let found = await FindLook.look(q, things, sense: await MeaningModel.shared.sense(q), most: groups.count == 1 ? limit : max(3, limit / 2))
         try Task.checkCancellation()
         guard !found.isEmpty else { return ToolOutput("Nothing about that in their \(Self.list(groups)).") }
         return ToolOutput(found.prefix(limit).enumerated().map { "\($0.offset + 1). \(Self.line($0.element))" }.joined(separator: "\n\n"))
