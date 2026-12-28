@@ -181,10 +181,13 @@ final class TouchSay {
         case nil: return "Home"
         case .chat: return "a chat"
         case .answer: return "an answer with sources"
+        case .chatPicture: return "a chat’s picture"
         case .made(let id): return "the profile’s own page “\(id)”"
         case .setting(let s): return "Settings, \(s.name)"
         case .file, .folder: return "a file"
         case .recording: return "a recording"
+        case .quiz: return "a quiz"
+        case .examRound: return "the exam"
         case .companion: return "a companion’s chat"
         case .journalEntry, .journalWrite, .journalAsk, .journalMonth, .journalEarlier: return "the journal"
         case .profile, .profiles: return "Profiles"
@@ -207,7 +210,9 @@ extension AppPage {
         if isJournal || isOutbox || companion != nil || isSealed { return true }
         let hub = HubServices.shared
         switch self {
-        case .companions: return true
+        case .companions, .exam, .examRound, .chatPicture: return true
+        case .quiz(let id): return QuizStore.shared.stays(id)
+        case .create: return WidgetShelf.shared.side == .songs && SongsPage.holdsPrivate
         case .setting(.you): return true   // what's remembered, and the chats it's from
         case .chat, .compare, .answer: break
         case .recording(let id): return RecordingStore.shared.recording(id)?.talk?.isPrivate ?? false
@@ -225,6 +230,7 @@ extension AppPage {
         case .file(let f): return FileDesk.on(f).chat
         case .site(let id): return SiteShelf.shared.site(id)?.chat
         case .edit(let id): return PictureSessions.shared.session(id).flatMap { Seal.chat(with: $0.versions.map(\.id)) }
+        case .quiz(let id): return QuizStore.shared.chat(of: id)
         default: return nil
         }
     }
@@ -362,6 +368,6 @@ private struct TouchSayView: View {
         .padding(Theme.Space.xl)
         .glassPane()
         .padding(Theme.Space.askBox)
-        .frame(maxWidth: 560)
+        .readableOffFold(560, margin: Theme.Space.askBox, near: t.at)
     }
 }

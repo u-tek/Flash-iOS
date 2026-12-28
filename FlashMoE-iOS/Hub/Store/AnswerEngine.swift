@@ -378,7 +378,7 @@ final class AnswerSession {
             messages.append(Message(role: .assistant, parts: [.text(h.answer)]))
         }
         messages.append(.user(q))
-        let request = ChatRequest(model: model.model, system: plain ? """
+        var request = ChatRequest(model: model.model, system: plain ? """
             The phone has no internet, so nothing can be looked up. Answer the question from what you know, starting with the answer itself. \
             Write a few short paragraphs, and a list where it helps. Where something may have changed since you learned it, or you aren't sure, say so in place.
             """ : """
@@ -388,6 +388,7 @@ final class AnswerSession {
             Reply in one to three short sentences, without a heading, list or table.
             """, messages: messages, maxTokens: phone.map { SourceReading.reply(context: $0.context) }, temperature: 0.4,
             reasoning: phone == nil ? nil : .off)
+        if !WorkAhead.isAhead { request.draws = self.chat }
         var raw = "", thinking = ""
         for try await ev in provider.stream(request) {
             try Task.checkCancellation()
@@ -484,6 +485,7 @@ final class AnswerSession {
                 var request = Self.request("Question: \(q)\n\nSources:\n\(block)", history: fits.history, focus: focus, model: model, phone: phone)
                 if again { request.reasoning = .off }
                 asked = request
+                if !WorkAhead.isAhead { request.draws = self.chat }   // one that's asked, not one that may be
                 raw = ""
                 do {
                     for try await ev in resolved.provider.stream(request) {

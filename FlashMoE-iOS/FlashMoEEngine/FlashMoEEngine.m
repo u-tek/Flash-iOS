@@ -1202,6 +1202,24 @@ static int flashmoe_read_prompt(FlashMoEContext *ctx, const PromptTokens *pt, in
     return result;
 }
 
+// Counts which experts write a reply, from its first word on: never while a prompt is read. It's
+// K additions a layer, 320 a word for Qwen4, against the tens of milliseconds a word takes.
+static void flashmoe_count_experts(int on) {
+    if (on) {
+        memset(g_expert_freq, 0, sizeof(g_expert_freq));
+        g_freq_total_tokens = 0;
+    }
+    g_freq_tracking = on;
+}
+
+int flashmoe_experts_used(FlashMoEContext *ctx, uint32_t *counts, int room) {
+    if (!ctx || !ctx->loaded || !counts || room < NUM_LAYERS * NUM_EXPERTS) return 0;
+    for (int l = 0; l < NUM_LAYERS; l++) {
+        for (int e = 0; e < NUM_EXPERTS; e++) counts[l * NUM_EXPERTS + e] = (uint32_t)g_expert_freq[l][e];
+    }
+    return g_freq_total_tokens;
+}
+
 int flashmoe_generate(
     FlashMoEContext *ctx,
     const char *prompt,
@@ -1219,6 +1237,7 @@ int flashmoe_generate(
         utf8_stream_reset(&ctx->utf8);
         ctx->tokens_generated = 0;
         ctx->tokens_per_second = 0;
+        g_freq_total_tokens = 0;  // the last reply's experts aren't this one's
 
         double t0 = now_ms();
 
@@ -1319,6 +1338,7 @@ int flashmoe_generate(
         // ---- Auto-regressive generation loop ----
         double gen_start = now_ms();
 
+        flashmoe_count_experts(1);
         for (int gen = 1; gen < max_tokens; gen++) {
             // Check cancellation
             if (atomic_load(&ctx->cancelled)) break;
@@ -1355,6 +1375,7 @@ int flashmoe_generate(
                 if (stop) break;
             }
         }
+        flashmoe_count_experts(0);
 
         ctx->total_time_ms = now_ms() - t0;
         double gen_elapsed = now_ms() - gen_start;
@@ -1430,6 +1451,7 @@ static int flashmoe_generate_continuation_impl(
         utf8_stream_reset(&ctx->utf8);
         ctx->tokens_generated = 0;
         ctx->tokens_per_second = 0;
+        g_freq_total_tokens = 0;  // the last reply's experts aren't this one's
 
         double t0 = now_ms();
 
@@ -1504,6 +1526,7 @@ static int flashmoe_generate_continuation_impl(
         // ---- Auto-regressive generation loop ----
         double gen_start = now_ms();
 
+        flashmoe_count_experts(1);
         for (int gen = 1; gen < max_tokens; gen++) {
             if (atomic_load(&ctx->cancelled)) break;
 
@@ -1533,6 +1556,7 @@ static int flashmoe_generate_continuation_impl(
                 if (stop) break;
             }
         }
+        flashmoe_count_experts(0);
 
         ctx->total_time_ms = now_ms() - t0;
         double gen_elapsed = now_ms() - gen_start;

@@ -17,6 +17,7 @@ struct ModelsSheet: View {
     var body: some View {
         NavigationStack {
             ModelsPage(selection: selection)
+                .environment(\.isModelsSheet, true)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Close")
@@ -26,10 +27,16 @@ struct ModelsSheet: View {
     }
 }
 
+extension EnvironmentValues {
+    /// The models are a sheet over another page: it goes when a page opens.
+    @Entry var isModelsSheet = false
+}
+
 struct ModelsPage: View {
     private let selection: Binding<ModelRef?>?
     @Environment(ProviderStore.self) private var providers
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.isModelsSheet) private var isSheet
     /// picked for a sealed chat
     @Environment(\.isSealed) private var isSealed
     @State private var query = ""
@@ -46,6 +53,7 @@ struct ModelsPage: View {
     /// lists that are open to the end: a group's title, or an account's id
     @State private var whole: Set<String> = []
     @State private var problems: [String: String] = [:]
+    @State private var songProblem: String?
     @AppStorage("models.order") private var order = ModelOrder.fastest
     private let shelf = ModelShelf.shared
     private let downloads = DownloadManager.shared
@@ -94,6 +102,7 @@ struct ModelsPage: View {
         SettingsPage(title: "Models") {
             top
             mine(f)
+            if !picks, words.isEmpty { songs }
             if picks { pcModel }
             if picks, !isSealed { accountModels }
             if words.isEmpty {
@@ -116,12 +125,13 @@ struct ModelsPage: View {
             ZStack { if let g = shelf.gone { Toast(word: g.word) { shelf.undo() }.id(g.key) } }
                 .padding(.bottom, Theme.Space.xxl)
                 .animation(Theme.Motion.pop, value: shelf.gone)
+                .clearOfFold()
         }
         .task {
             DiagnosticsCenter.shared.doing("models page", "open")
             await shelf.open(providers)
         }
-        .task { await pc.refresh() }
+        .task { SongMaker.shared.refresh(); await pc.refresh() }
         .task(id: query) {
             if !words.isEmpty { try? await Task.sleep(for: .milliseconds(300)) }
             if !Task.isCancelled { await shelf.search(query) }
@@ -189,6 +199,14 @@ struct ModelsPage: View {
             }
         }
         .id("model.phone")
+    }
+
+    /// The one that makes songs, once it's here or on its way.
+    @ViewBuilder private var songs: some View {
+        if SongMaker.shared.hasModel || Coming.of(SongModel.id) != nil {
+            RowGroup(title: "Songs") { SongModelRow(problem: $songProblem).padding(.horizontal, RowSpace.side).padding(.vertical, Theme.Space.s) }
+            if let songProblem { ErrorNotice(text: songProblem).padding(.leading, Theme.Space.s) }
+        }
     }
 
     /// The first rows of a long list; the rest when it's asked for.
@@ -298,11 +316,13 @@ struct ModelsPage: View {
     }
 
     private func cloudRow(_ r: ModelRef, _ name: String, _ detail: String?) -> some View {
-        let on = current.map { $0 == r || pc.runs($0) && pc.runs(r) } ?? false
-        return PickRow(title: name, detail: detail, isOn: on) { pick(r) }
+        let on = current.map { $0 == r || pc.runs($0) && pc.runs(r) } ?? false, exam = ExamStore.shared.round(of: r)
+        let line = [exam?.resultWithSpeed.map { "Won \($0)" }, detail].compactMap { $0 }.joined(separator: ", ")
+        return PickRow(title: name, detail: line.isEmpty ? nil : line, isOn: on) { pick(r) }
             .padding(.vertical, Theme.Space.xs)
             .contextMenu {
                 Button("Use for new chats", systemImage: providers.defaultModel == r ? "checkmark" : "pin") { providers.defaultModel = r }
+                Button(exam == nil ? "Examine" : SettingsDesk.name("model.exam"), systemImage: "checklist") { dismiss(); ExamStore.shared.open(r) }
             }
     }
 
@@ -321,6 +341,12 @@ struct ModelsPage: View {
             RowGroup(title: "Your PC") { PCRows { adding = .pair } }
             RowGroup(title: "Accounts") { AccountsRow { accountsOpen = true } }
             RowGroup {
+                GoRow(title: SettingsDesk.name("model.exam")) {
+                    if isSheet { dismiss() }
+                    let router = HubServices.shared.router
+                    if router.path.last != .exam { router.push(.exam) }
+                }
+                .setting("model.exam")
                 if MemoryRoom.canGrow {
                     SwitchRow(id: "model.memory")
                     TimelineView(.periodic(from: .now, by: 3)) { _ in
@@ -424,7 +450,10 @@ struct ComingRow: View {
             HomeRow(symbol: "arrow.down", title: downloads.activeName.map(ModelTitle.short) ?? "Download", line: c.line,
                     dot: c.status == .failed ? Theme.Palette.danger : nil, progress: c.share,
                     act: c.isHeld ? HomeRow.Act(word: "Go on", main: true) { downloads.resumeDownload() } : nil) {
-                if isModel { router.open(.setting(.models), in: .settings) } else { router.open(.create) }
+                if isModel { router.open(.setting(.models), in: .settings) } else {
+                    WidgetShelf.shared.side = id == SongModel.id ? .songs : .pictures
+                    router.open(.create)
+                }
             }
             .transition(.opacity)
         }

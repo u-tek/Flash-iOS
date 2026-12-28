@@ -117,7 +117,8 @@ struct AskBar: View {
                     .padding(.horizontal, Theme.Space.askBox)
                     .padding(.bottom, bottom)
                     .frame(maxWidth: 680 + Theme.Space.askBox * 2)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    // with its tray out it can be made lower: the tray scrolls
+                    .clearOfFold(margin: Theme.Space.askBox, least: stage.menuOpen ? CGSize(width: Fold.least.width, height: 280) : nil)
                     .padding(.trailing, ask.column)
                 }
                 .onChange(of: bottom, initial: true) { _, b in gap = b }

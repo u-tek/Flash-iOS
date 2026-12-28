@@ -270,7 +270,8 @@ enum RoutineRunner {
         var ticks = 0
         while s.runner.activeConversation == convId {
             // nobody to ask: allowed only if the routine says so
-            if s.runner.approvalRequest != nil { s.runner.answerApproval(mayAct) }
+            // … and nothing is ever installed with nobody there
+            if let call = s.runner.approvalRequest { s.runner.answerApproval(mayAct && call.name != "run_python") }
             if Date() > deadline || Task.isCancelled { s.runner.stop(); break }
             ticks += 1
             if byItself, ticks % 4 == 0, isWanted(beside: convId) {

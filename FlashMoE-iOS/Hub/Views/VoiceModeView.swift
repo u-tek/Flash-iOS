@@ -69,6 +69,7 @@ final class VoiceSession {
         guard !ended else { return }
         VoicePack.shared.warmUp()
         Speech.shared.stop()
+        SongPlayer.makeWay()
         if observers.isEmpty {
             observers = [
                 NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] n in
@@ -504,8 +505,7 @@ struct VoiceModeView: View {
                     .padding(.horizontal, Theme.Space.askBox)
                     .padding(.bottom, gap < 20 ? Theme.Space.m : Theme.Space.xs)
             }
-            .frame(maxWidth: 680 + Theme.Space.askBox * 2)
-            .frame(maxWidth: .infinity)
+            .readableOffFold(680 + Theme.Space.askBox * 2, margin: Theme.Space.askBox)
             .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { gap = $0 }
         }
         .animation(Theme.Motion.pane, value: phase)

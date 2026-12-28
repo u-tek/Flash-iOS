@@ -21,6 +21,8 @@ enum BuiltinTools {
                           status: { _ in "Running JavaScript…" })
         registry.register(GenerateImageTool(providers: providers), title: "Image generation", detail: "OpenAI, Gemini, your computer or Image Playground",
                           symbol: "photo.badge.plus", status: { _ in "Creating an image…" })
+        registry.register(MakeSongTool(), title: "Songs", detail: "Make a song on this phone when you ask for one", symbol: "music.note",
+                          status: { _ in "Making a song…" }, available: { SongModel.isHere })
         registry.register(BrowserOpenTool(), title: "Browser: open", detail: "Open pages in the Browser tab", symbol: "safari",
                           status: { "Opening \($0["url"]?.stringValue ?? "a page")…" })
         registry.register(BrowserReadTool(), title: "Browser: read", detail: "Read the open page", symbol: "doc.plaintext",
@@ -115,6 +117,8 @@ enum BuiltinTools {
                           status: { _ in "Saving to memory…" })
         registry.register(ForgetTool(), title: "Memory: forget", detail: "Forget things you tell it to", symbol: "brain.head.profile",
                           status: { _ in "Forgetting…" })
+        registry.register(QuizTool(), title: "Quiz", detail: "Ask you questions about something", symbol: "questionmark.square",
+                          status: { _ in "Making a quiz…" })
         registry.register(SkillSaveTool(), title: "Learn skills", detail: "Keep how you want something done", symbol: "graduationcap",
                           status: { "Learning “\($0["name"]?.stringValue ?? "a skill")”…" })
         registry.register(SkillReadTool(), title: "Use skills", detail: "Read a skill you taught before doing it", symbol: "graduationcap",

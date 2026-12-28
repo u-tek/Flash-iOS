@@ -26,12 +26,15 @@ struct PictureGallery<Actions: View>: View {
     @State private var middle: UUID?
     @State private var scrolled: CGFloat = 0
     @State private var width: CGFloat = 1
+    /// the Duo partly folded: as many on each side
+    @State private var split: Fold.Columns?
 
     private static var gap: CGFloat { 3 }
 
     var body: some View {
         ScrollView {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Self.gap), count: max(1, across)), spacing: Self.gap) {
+            FoldGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Self.gap), count: max(1, across)), count: max(1, across), gap: Self.gap,
+                     spacing: Self.gap, parted: { split = $0 }) {
                 ForEach(pictures) { a in
                     Button { open(a.id) } label: {
                         FilePicture(file: AttachmentStore.url(a), side: 120)
@@ -69,7 +72,9 @@ struct PictureGallery<Actions: View>: View {
                     base = 1
                     anchor = g.startAnchor
                     let grid = PictureGrid(across: across, width: width, gap: Self.gap)
-                    under = grid.index(x: g.startLocation.x - Theme.Space.m, y: g.startLocation.y + scrolled, count: pictures.count).map { pictures[$0].id }
+                    let x = g.startLocation.x - Theme.Space.m, y = g.startLocation.y + scrolled
+                    let i = split == nil ? grid.index(x: x, y: y, count: pictures.count) : split?.index(x: x, y: y, count: pictures.count, gap: Self.gap)
+                    under = i.map { pictures[$0].id }
                     Feel.ready()
                 }
                 switch PictureGrid.pinch(g.magnification / (base ?? 1), across: across, levels: levels) {

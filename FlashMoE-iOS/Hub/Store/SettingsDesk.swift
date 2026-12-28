@@ -73,6 +73,7 @@ final class SettingsDesk {
         case "answers.ahead": return WorkAhead.readsWhileTyping || WorkAhead.answersFollowUps
         case "look.glow": return Appearance.shared.glows
         case "look.compact": return Appearance.shared.compact
+        case QuizStore.remindKey: return QuizStore.shared.reminds
         case "journal.asks": return JournalStore.shared.settings.asksAt != nil
         case "journal.lock": return JournalStore.shared.settings.locked
         case "journal.companions": return JournalStore.shared.settings.companions
@@ -103,6 +104,7 @@ final class SettingsDesk {
             saved.set(on, forKey: WorkAhead.answerKey)
         case "look.glow": Appearance.shared.glows = on
         case "look.compact": Appearance.shared.compact = on
+        case QuizStore.remindKey: QuizStore.shared.reminds = on
         case "journal.asks":
             JournalStore.shared.settings.asksAt = on ? 21 * 60 + 30 : nil
             if on { BackgroundRun.requestNotifications() }
@@ -150,6 +152,7 @@ final class SettingsDesk {
         query = ""
         if let f = Self.folds[e.id] { open.insert(f) }
         if Self.unfolds.contains(e.id) || e.id.hasPrefix("local.") || e.id.hasPrefix("account.") && e.id != "account.add" { open.insert(e.id) }
+        if e.page == .create { WidgetShelf.shared.side = .pictures }
         let to = way(to: e), router = HubServices.shared.router
         if router.path != to || PanelState.shared.isOpen {
             if to.count > 1 { router.open(to[1], in: to[0]) } else { router.open(to[0]) }
@@ -247,6 +250,7 @@ struct ToolKind: Identifiable {
         ToolKind(name: "Websites", symbol: "macwindow", tools: ["build_website"]),
         ToolKind(name: "Code", symbol: "chevron.left.forwardslash.chevron.right", tools: ["run_python", "run_javascript"]),
         ToolKind(name: "Pictures", symbol: "paintbrush.pointed", tools: ["generate_image"]),
+        ToolKind(name: "Songs", symbol: "music.note", tools: ["make_song"]),
         ToolKind(name: "Files", symbol: "folder", tools: ["list_files", "read_file", "write_file", "edit_file", "delete_file"]),
         ToolKind(name: "Calendar", symbol: "calendar", tools: ["calendar_events", "calendar_add"]),
         ToolKind(name: "Reminders", symbol: "checklist", tools: ["reminders_list", "reminders_add"]),
@@ -260,6 +264,7 @@ struct ToolKind: Identifiable {
         ToolKind(name: "Computers", symbol: "desktopcomputer", tools: ["ssh_run", "ssh_upload", "ssh_download", "pc_agent_start", "pc_agent_status"]),
         ToolKind(name: "Shortcuts", symbol: "square.2.layers.3d", tools: ["run_shortcut"]),
         ToolKind(name: "Widgets", symbol: "square.grid.2x2", tools: ["widget_edit"]),
+        ToolKind(name: "Quiz", symbol: "questionmark.square", tools: ["quiz_me"]),
     ]
 
     /// One in the app that no tile has (a new tool): it gets its place under Other.

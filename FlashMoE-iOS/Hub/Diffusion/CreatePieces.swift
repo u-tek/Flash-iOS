@@ -213,7 +213,7 @@ struct PictureChips: View {
         .clipShape(Pill())
         .glassPane((Self.height + 6) / 2)
         .frame(maxWidth: 680, alignment: .leading)
-        .frame(maxWidth: .infinity)
+        .readableOffFold(.infinity)
         .padding(.horizontal, Theme.Space.askBox)
         .padding(.bottom, Theme.Space.s)
         .sensoryFeedback(.selection, trigger: "\(shape?.rawValue ?? "")\(look)")

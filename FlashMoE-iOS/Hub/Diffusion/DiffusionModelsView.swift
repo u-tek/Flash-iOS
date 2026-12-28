@@ -36,6 +36,7 @@ struct DiffusionModelsView: View {
                 }
                 // a Core ML model on its way, from the page below
                 ForEach(DiffusionCatalog.onTheWay(downloads)) { ImageModelRow(model: $0, problem: $problem) }
+                SettingsGroup(title: "Songs") { SongModelRow(problem: $problem) }
                 if let problem { ErrorNotice(text: problem) }
                 SettingsGroup {
                     NavigationLink("Stable Diffusion and Hugging Face") { CoreMLModelsPage() }

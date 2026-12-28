@@ -1,19 +1,20 @@
 Try first
-• Accounts: sign in to ChatGPT. The page has to come back to the app by itself
-• Profiles: make one by saying how the app should be, then close and reopen the app
-• Hold two fingers on something and say what about it. Does it get in the way of pinching?
-• Ask for something to work out, like a loan: the reply can have sliders. Split a chat from an earlier question. Turn on Auto under the model's name
+• Create, Songs: download it (7.75 GB, 11 GB free while it unpacks), describe a song and press play while it's still being made
+• Ask for a QR code or a Word file: it asks "Install qrcode for Python?" once and keeps it. The list is in Settings, Tools
+• Fold the phone halfway in a chat, in Files and in Create: nothing you tap should lie on the fold
+• Tap a word with a dotted line in a reply written on the phone, pick another one, and it goes on that way
+• Settings, Action Button, Controls: put Speak on it. Press it from another app
 
 New
-• Profiles: ask for a change and the app changes: colours, type, shapes, Home, places, buttons, rules, whole pages and tools. Every change can be taken back
-• The app does what you say, typed or spoken: "turn on dark mode", "open my journal". "Watch this" keeps what you do by hand as a command
-• Accounts: one page for every service
-• Sliders, charts, timers and lists inside replies, side questions, a verdict after Compare
-• Auto picks the smallest model that will do
-• Create: "Help me" asks a few questions and writes the prompt
-• Siri and Focus can switch profiles
+• Songs: up to ten minutes, with singing or without. Ask for one in a chat too
+• Python works without the internet after the first time, and starts again by itself when iOS closed it
+• Routines start when something happens: "when I plug in", "when my PC is on", "10 minutes before every meeting"
+• Siri can ask a model you pick, open pages, add to your journal, record and draw
+• Chats that Qwen4 writes on the phone get a picture of their own. Tap it to see it large
 
-Private stays private
-• What two fingers are held on in the journal, with companions and in private chats only goes to a model on the phone or your PC
+Still to hear about
+• Accounts: sign in to ChatGPT. The page has to come back to the app by itself
+• Profiles: make one, then close and reopen the app
+• Record two people talking: does each line say who?
 
 Not tried on a phone yet.

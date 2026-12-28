@@ -128,6 +128,11 @@ int flashmoe_generate_continuation_raw(
     void *user_data
 );
 
+// How often each expert was used while the last reply was written (its prompt isn't in it): copies
+// num_layers * num_experts counts, layer after layer. Returns the words they are of, 0 for none or
+// when `room` is too small. On the engine's thread, before anything else is generated.
+int flashmoe_experts_used(FlashMoEContext *ctx, uint32_t *counts, int room);
+
 // Cancel an in-progress generation. Safe to call from any thread.
 void flashmoe_cancel(FlashMoEContext *ctx);
 

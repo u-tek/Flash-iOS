@@ -265,6 +265,8 @@ extension AppPage {
         case .site: "Site"
         case .file, .folder: "Files"
         case .recording: "Recordings"
+        case .quiz: "Quiz"
+        case .examRound: "Exam"
         case .console: "Computer"
         case .comfy: "ComfyUI"
         case .companion, .companionAbout, .companionSetup: "Companions"
