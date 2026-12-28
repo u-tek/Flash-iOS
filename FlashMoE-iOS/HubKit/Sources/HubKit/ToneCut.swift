@@ -151,7 +151,7 @@ enum ToneCut {
         // a long creak repeats at half its pitch or less: then the voice around it is what counts
         func level(_ i: Int) -> Double { let h = (pieces[i].from...pieces[i].to).compactMap { m[$0].high }.sorted(); return h[h.count / 2] }
         let low = level(k)
-        if let v = pieces.indices.filter({ pieces[$0].count >= 6 && level($0) > low + 9 }).max(by: { pieces[$0].count < pieces[$1].count }) { k = v }
+        if low < -3, let v = pieces.indices.filter({ pieces[$0].count >= max(6, pieces[k].count * 2 / 5) && level($0) > low + 9 }).max(by: { pieces[$0].count < pieces[$1].count }) { k = v }
         // the next one that fits, over a gap and over what doesn't belong: a third tone creaks in the middle and comes back
         func next(_ from: Int, _ by: Int) -> Int? {
             var i = from + by

@@ -152,7 +152,7 @@ public struct ToneEar: Sendable {
 
     // MARK: the path
 
-    private static let noVoice = 0.5, perOctave = 0.02, jump = 0.4, change = 0.14
+    private static let noVoice = 0.42, perOctave = 0.02, jump = 0.4, change = 0.14
 
     /// The one way through all the possible fits that costs least: a jump costs, and so does a voice that comes or goes.
     static func path(_ all: [Heard]) -> ToneTrack {
