@@ -234,6 +234,12 @@ final class PCScreenDesk {
         guard let id = session, card == nil else { return }
         var a = it
         a.screen = display
+        // the PC's own arrow goes there, so the trackpad's does too
+        switch a.do {
+        case .click, .double, .right: pointer = PCPointer(x: a.x, y: a.y)
+        case .drag: pointer = PCPointer(x: a.x2, y: a.y2)
+        case .scroll, .type, .key: break
+        }
         if isWorking { stop() }
         if a.do == .scroll {
             if rolled != nil { rolled?.by += a.by; return }   // the last one hasn't gone yet
