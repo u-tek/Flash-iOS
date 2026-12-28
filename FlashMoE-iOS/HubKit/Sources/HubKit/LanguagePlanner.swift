@@ -194,13 +194,15 @@ public enum LanguagePlanner {
         func minutes(_ a: LanguageActivity, _ n: Int) -> Double { max(1, (Double(n) * a.seconds / 60).rounded()) }
         func add(_ a: LanguageActivity, _ items: [LanguageItem], _ score: Double, _ why: LanguageWhy) { picks.append(Pick(act: a, items: items, score: score, why: why, minutes: minutes(a, items.count))) }
         func by(_ all: [(LanguageItem, LanguageSide)]) -> [(LanguageActivity, [LanguageItem])] {
-            var out: [String: [LanguageItem]] = [:]
-            for (i, side) in all { if let a = best(i, side), !(out[a.id] ?? []).contains(i) { out[a.id, default: []].append(i) } }
+            var out: [String: [LanguageItem]] = [:], had: [String: Set<LanguageItem>] = [:]
+            for (i, side) in all { if let a = best(i, side), had[a.id, default: []].insert(i).inserted { out[a.id, default: []].append(i) } }
             return drills.compactMap { a in out[a.id].map { (a, $0) } }
         }
 
         // what was just met is asked for right away
-        let justMet = l.marks.flatMap { i, sides in sides.filter { isFreshlyMet($0.value) }.map { (i, $0.key) } }.sorted { ($0.0.id, $0.1.rawValue) < ($1.0.id, $1.1.rawValue) }
+        var fresh: [(LanguageItem, LanguageSide)] = []
+        for (i, sides) in l.marks { for (side, m) in sides where isFreshlyMet(m) { fresh.append((i, side)) } }
+        let justMet = fresh.sorted { ($0.0.id, $0.1.rawValue) < ($1.0.id, $1.1.rawValue) }
         for (a, items) in by(justMet) {
             add(a, Array(items.prefix(fits(a))), 84, .init(.met, items.count == 1 ? "To see if the new one stayed." : "To see if the new ones stayed."))
         }
@@ -212,9 +214,10 @@ public enum LanguagePlanner {
         // what went wrong lately and isn't back yet, or has faded
         let waits = Set(due.map(\.item))
         var weak: [(item: LanguageItem, side: LanguageSide, times: Int)] = []
+        let slips = Dictionary(grouping: l.slips.filter { now.timeIntervalSince($0.at) < 4 * 86_400 }, by: \.item)
         for (item, sides) in l.marks where !waits.contains(item) {
             for (side, m) in sides where m.asked > 0 && !(m.recall.asked.map { now.timeIntervalSince($0) < 3_600 * 3 } ?? false) {
-                let times = l.slips.filter { $0.item == item && $0.side == side && now.timeIntervalSince($0.at) < 4 * 86_400 }.count
+                let times = slips[item]?.filter { $0.side == side }.count ?? 0
                 if times > 1 || m.recall.step == nil && m.weight > 0 && s.known(item, side, at: now).chance < 0.6 { weak.append((item, side, times)) }
             }
         }
@@ -237,6 +240,8 @@ public enum LanguagePlanner {
                         : .init(.new, !tapped.isEmpty ? "You looked up \(tapped[0].text)\(tapped.count > 1 ? " and others" : "") while reading." : due.isEmpty ? "Nothing is waiting, so there's room for new ones." : "Only a few are waiting, so there's room for new ones."))
             }
         }
+        // looked for once: it goes through the whole list
+        lazy var newWords = s.fresh([.word], 5, at: now)
         // drills that have no words of their own waiting: characters and tones not begun yet, sides not tried yet
         for a in drills where !picks.contains(where: { $0.act.id == a.id }) {
             guard let side = a.side else { continue }
@@ -253,7 +258,7 @@ public enum LanguagePlanner {
         for a in acts where a.isWhole && (!s.hasList || s.size >= a.from || !wish.only.isEmpty) {
             let days = since(a.family, done, now)
             var words = due.filter { $0.side == .meaning && $0.item.kind == .word }.prefix(3).map(\.item)
-            if words.count < 3, wish.new != false, s.hasList { words += s.fresh([.word], 3 - words.count, at: now).filter { !words.contains($0) } }
+            if words.count < 3, wish.new != false, s.hasList { words += newWords.prefix(3 - words.count).filter { !words.contains($0) } }
             add(a, Array(words), 38 + min(26, (days ?? 2.5) * 6), .init(.notLately, lately(days)))
             picks[picks.count - 1].minutes = max(a.least / 60, min(8, Double(wish.minutes ?? 5)))
         }
@@ -262,7 +267,7 @@ public enum LanguagePlanner {
         if picks.isEmpty, !wish.only.isEmpty {
             for a in drills where a.takes.contains(.word) {
                 let items = l.marks.filter { $0.key.kind == .word }.map { ($0.value[a.side!]?.at ?? .distantPast, $0.key) }.sorted { ($0.0, $0.1.id) < ($1.0, $1.1.id) }.prefix(fits(a)).map(\.1)
-                add(a, items.isEmpty ? s.fresh([.word], 5, at: now) : items, 10, .init(.asked, "You asked for it."))
+                add(a, items.isEmpty ? newWords : items, 10, .init(.asked, "You asked for it."))
             }
             picks.removeAll { $0.items.isEmpty }
         }
