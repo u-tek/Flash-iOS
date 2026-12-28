@@ -72,7 +72,7 @@ final class MyStyle {
 
     private func messages() -> [String] {
         let chats = HubServices.shared.store.conversations.sorted { $0.updatedAt > $1.updatedAt }
-        return chats.flatMap { c in c.messages.reversed().filter { $0.role == .user }.map(\.text) }
+        return chats.flatMap { c in c.messages.reversed().filter { $0.role == .user && !RoutineLog.isRun($0.text) }.map(\.text) }
     }
 
     private static func text(_ a: Attachment) -> String? {

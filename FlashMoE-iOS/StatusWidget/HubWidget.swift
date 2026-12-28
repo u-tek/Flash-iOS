@@ -97,12 +97,12 @@ struct HubWidgetView: View {
     }
 }
 
-/// Talk, from the Lock Screen's corner, Control Center or the Action button.
+/// Speak, from the Lock Screen's corner, Control Center or the Action button.
 struct VoiceControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: "hub.voice") {
-            ControlWidgetButton(action: TalkIntent()) { Label("Talk", systemImage: "waveform") }
+            ControlWidgetButton(action: TalkIntent()) { Label("Speak", systemImage: "waveform") }
         }
-        .displayName("Talk")
+        .displayName("Speak")
     }
 }

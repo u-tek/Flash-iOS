@@ -182,7 +182,7 @@ final class AppleHearing: Hearing {
     private var isOver = false
 
     init?() {
-        guard let r = SFSpeechRecognizer(), r.isAvailable else { return nil }
+        guard let r = SFSpeechRecognizer(), r.isAvailable, r.supportsOnDeviceRecognition || Seal.mayHear else { return nil }
         recognizer = r
         request.shouldReportPartialResults = true
         request.addsPunctuation = true
@@ -195,6 +195,7 @@ final class AppleHearing: Hearing {
 
     func start() {
         guard task == nil else { return }
+        if !request.requiresOnDeviceRecognition { Seal.heard() }
         task = recognizer.recognitionTask(with: request) { [weak self] result, err in
             let text = result?.bestTranscription.formattedString
             let over = err != nil || result?.isFinal == true, failed = err != nil

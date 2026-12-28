@@ -437,10 +437,13 @@ struct StatusLine: View {
 struct Favicon: View {
     let domain: String
     var offline = false
+    @Environment(\.isSealed) private var isSealed
     var body: some View {
         Group {
             if offline {
                 Image(systemName: "books.vertical").resizable().scaledToFit().foregroundStyle(Theme.Palette.textSecondary)
+            } else if isSealed {   // asking for it would tell which sites the chat is about
+                Image(systemName: "globe").resizable().scaledToFit().foregroundStyle(Theme.Palette.textTertiary)
             } else {
                 AsyncImage(url: URL(string: "https://icons.duckduckgo.com/ip3/\(domain).ico")) { img in
                     img.resizable().scaledToFit()

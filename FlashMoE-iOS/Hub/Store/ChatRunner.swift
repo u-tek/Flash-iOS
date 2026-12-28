@@ -153,14 +153,16 @@ final class ChatRunner {
         LeftOff.shared.began(convId, model: nil, picture: true)
         DiagnosticsCenter.shared.doing("chat", inputs.isEmpty ? "making a picture" : "editing a picture")
         status = inputs.isEmpty ? "Creating an image…" : "Editing the image…"
-        task = Task { [weak self] in
+        task = Seal.work(convId) { [weak self] in
             guard let self else { return }
             var well = false
             do {
+                if !Seal.mayDraw(self.store.conversation(convId)) { throw ProviderError(Sealing.word) }
                 let (data, mime) = try await ImageGen.generate(prompt: p, size: nil, providers: self.providers, inputs: inputs)
                 try Task.checkCancellation()
                 let a = AttachmentStore.save(data, mimeType: mime, displayName: "Generated image")
                 self.store.update(convId) { $0.messages.append(Message(role: .assistant, parts: a.map { [.generatedImage($0)] } ?? [], modelLabel: "Image")) }
+                RoutineWatch.shared.picture(a, of: p, in: convId)
                 well = true
             } catch is CancellationError {
             } catch {
@@ -248,6 +250,12 @@ final class ChatRunner {
 
     private func start(_ convId: UUID, research: Bool = false, model: ModelRef? = nil, spoken: Bool = false, going: Going? = nil) {
         guard let conv = store.conversation(convId) else { if isRunning { ended(well: false) }; return }
+        if research, !Seal.may(conv, use: "web_search") {
+            activeConversation = convId
+            appendError(Sealing.word, convId)
+            ended(well: false)
+            return
+        }
         var model = model
         if model == nil, conv.auto, !research, going == nil, conv.widgetId == nil, conv.profileId == nil, conv.companionId == nil, let p = AutoPick.shared.pick(for: conv) {
             model = p.ref
@@ -258,14 +266,14 @@ final class ChatRunner {
                 if first { if case .cloud = WhereItGoes.place(of: p.ref, providers) { c.wentOut = true } else { c.wentOut = false } }
             }
         }
-        guard let ref = model ?? conv.model ?? providers.resolvedDefault() else {
+        guard let ref = Seal.model(of: conv, asked: model) else {
             // right after the app was opened, the ones on this phone aren't known yet
             activeConversation = convId
-            task = Task { [weak self] in
+            task = Seal.work(convId) { [weak self] in
                 guard let self else { return }
                 if self.providers.localModels.isEmpty { await self.providers.refreshLocalModels() }
                 if !Task.isCancelled {
-                    if self.providers.resolvedDefault() != nil { self.start(convId, research: research, spoken: spoken, going: going); return }
+                    if Seal.model(of: conv) != nil { self.start(convId, research: research, spoken: spoken, going: going); return }
                     self.appendError(Trouble(.noModel), convId)
                 }
                 if let c = conv.companionId { CompanionLife.shared.replied(c, well: false) }
@@ -278,7 +286,7 @@ final class ChatRunner {
         // the user's PC answers when it's there, and this phone when it isn't
         activeConversation = convId
         if !research { LeftOff.shared.began(convId, model: ref) }
-        task = Task { [weak self] in
+        task = Seal.work(convId) { [weak self] in
             guard let self else { return }
             let there = await link.ready()
             if !there, self.providers.localModels.isEmpty { await self.providers.refreshLocalModels() }
@@ -299,8 +307,10 @@ final class ChatRunner {
         let conv = { var c = kept; if before != nil { c.messages.removeLast() }; return c }()
         let ref = PCLink.shared.now(picked) ?? picked
         let resolved: ProviderFactory.Resolved
-        do { resolved = try ProviderFactory.make(ref, providers: providers, engine: engine) }
-        catch {
+        do {
+            if !Seal.may(kept, ref) { throw ProviderError(Sealing.word) }
+            resolved = try ProviderFactory.make(ref, providers: providers, engine: engine)
+        } catch {
             appendError(error.localizedDescription, convId)
             if isRunning { ended(well: false) }
             return
@@ -334,7 +344,7 @@ final class ChatRunner {
 
         // when the time runs out it isn't stopped: iOS holds the app still, and it goes on from there
         BackgroundRun.begin(title: "Working on a reply", long: !agentTools.isEmpty) {}
-        task = Task { [weak self] in
+        task = Seal.work(convId) { [weak self] in
             guard let self else { return }
             // models that read only text get PDFs, photos and recordings as text
             let toExtract = base.filter { $0.role == .user }.flatMap(\.attachments)
@@ -432,7 +442,7 @@ final class ChatRunner {
                 MemoryStore.shared.replied(convId, model: ref)
             }
             if !Task.isCancelled, conv.companionId == nil, conv.profileId == nil, conv.widgetId == nil,
-               let m = self.store.conversation(convId)?.messages.last, m.role == .assistant, m.error == nil, !m.text.isEmpty {
+               let c = self.store.conversation(convId), Sealing.may(c.sealed, .share), let m = c.messages.last, m.role == .assistant, m.error == nil, !m.text.isEmpty {
                 ProfileRules.shared.happened(.answer(m.text, chat: convId))
             }
             let last = self.store.conversation(convId)?.messages.last
@@ -456,12 +466,14 @@ final class ChatRunner {
         }
         // what was made for the profile that's on
         if conv.toolsEnabled, resolved.supportsTools, let p = ProfileShelf.shared.current { agentTools += p.tools.map { MadeTool(profile: p.id, tool: $0) } }
+        if conv.sealed { agentTools.removeAll { $0 is MadeTool || !Seal.may(conv, use: $0.spec.name) } }
         // Asking for a website makes one, and so does the model by calling the builder. Models
         // with file tools write it with them; the others write it into their reply, where the
         // desk takes it out.
-        let builds = conv.widgetId == nil && conv.profileId == nil && conv.companionId == nil && tools.isEnabled(SiteDesk.toolName)
+        let builds = conv.widgetId == nil && conv.profileId == nil && conv.companionId == nil && tools.isEnabled(SiteDesk.toolName) && Seal.may(conv, use: SiteDesk.toolName)
         if !builds { agentTools.removeAll { $0.spec.name == SiteDesk.toolName } }
         if !MemoryStore.enabled { agentTools.removeAll { ["remember", "forget"].contains($0.spec.name) } }
+        if PhoneLock.isShut(conv.id) { agentTools.removeAll { SiriWords.isKept($0.spec.name) } }
         agentTools = SkillStore.shared.fitting(agentTools, for: conv, messages, model: ref, small: small)
         var system = systemPrompt(conv, for: ref, withTime: !small, smallContext: small, spoken: spoken, tools: agentTools.map(\.spec.name))
         let asked = messages.last { $0.role == .user }?.text ?? ""
@@ -489,7 +501,7 @@ final class ChatRunner {
                                   maxTokens: maxTokens, reasoning: HubSettings.reasoning)
         request.stopsCircles = PhoneModel(resolved.provider) != nil
         request.messages = ToolRoom.fitting(request, provider: resolved.provider)
-        request.nativeWebSearch = conv.toolsEnabled && agentTools.isEmpty && resolved.supportsTools
+        request.nativeWebSearch = conv.toolsEnabled && !conv.sealed && agentTools.isEmpty && resolved.supportsTools
             && UserDefaults.standard.bool(forKey: "hub.nativeSearch")
         if conv.widgetId != nil {
             WidgetChat.shape(conv, &request, &agentTools, canCall: resolved.supportsTools, onPhone: small)
@@ -511,7 +523,7 @@ final class ChatRunner {
         WorkAhead.shared.typed(text, in: chat, cursor: cursor) { [weak self] in
             guard let self, attachments.isEmpty else { return nil }
             var conv = self.store.conversation(chat) ?? Conversation(model: model, toolsEnabled: HubServices.shared.newChatTools)
-            guard let ref = PCLink.shared.now(conv.model ?? model ?? self.providers.resolvedDefault()),
+            guard let ref = PCLink.shared.now(conv.sealed ? Seal.model(of: conv) : conv.model ?? model ?? self.providers.resolvedDefault()),
                   self.providers.provider(ref.providerId)?.kind == .onDevice,
                   let resolved = try? ProviderFactory.make(ref, providers: self.providers, engine: self.engine) else { return nil }
             conv.messages.append(.user(text.trimmingCharacters(in: .whitespacesAndNewlines)))   // the skill it's about goes along
@@ -563,6 +575,7 @@ final class ChatRunner {
                 }
                 launch(moved, with: resolved)
             } else {
+                if let c = store.conversation(run.chat), !Seal.may(c, use: "web_search") { throw ProviderError(Sealing.word) }
                 store.update(run.chat) { c in if c.messages.last?.error != nil { c.messages.removeLast() } }
                 launch(run, with: resolved)
             }
@@ -593,7 +606,7 @@ final class ChatRunner {
         BackgroundRun.requestNotifications()
         BackgroundRun.begin(title: "Researching", long: !onPhone) { [weak self] in self?.stop() }
         if onPhone { BackgroundWork.shared.begin("research", title: "Researching") }
-        task = Task { [weak self] in
+        task = Seal.work(chat) { [weak self] in
             guard let self else { return }
             var note: String?
             var ok = false

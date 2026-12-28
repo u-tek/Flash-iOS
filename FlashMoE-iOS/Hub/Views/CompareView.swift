@@ -5,7 +5,7 @@
  *
  * Each model sees the chat so far and what the chat's own tools found, without tools of its
  * own. Two models on one device answer one after the other. What's in a chat with a model on
- * the phone goes to a cloud model only when that one is picked by hand.
+ * the phone goes to a cloud model only when that one is picked by hand. A sealed chat's goes to none.
  */
 
 import SwiftUI
@@ -59,7 +59,8 @@ final class CompareSession {
 
     // MARK: who answers
 
-    private var current: ModelRef? { hub.store.conversation(chat)?.model ?? hub.providers.resolvedDefault() }
+    private var current: ModelRef? { Seal.model(of: hub.store.conversation(chat)) }
+    private func mayAsk(_ ref: ModelRef) -> Bool { Seal.may(hub.store.conversation(chat), ref) }
     private func place(_ ref: ModelRef) -> SendPlan.Place { WhereItGoes.place(of: ref, hub.providers) }
 
     /// Models that could answer too: the ones in use.
@@ -67,7 +68,7 @@ final class CompareSession {
         var all = WhereItGoes.models(current, hub.providers)
         let pc = PCLink.shared
         if pc.use, let r = pc.ref, !all.contains(where: pc.runs) { all.append(r) }
-        return all.filter { r in !columns.contains { $0.ref == r } }
+        return all.filter { r in !columns.contains { $0.ref == r } && mayAsk(r) }
     }
 
     /// Starts with the chat's last question, or with one that was typed but not sent.
@@ -89,7 +90,7 @@ final class CompareSession {
     }
 
     func add(_ ref: ModelRef) {
-        guard columns.count < Self.most, !columns.contains(where: { $0.ref == ref }) else { return }
+        guard columns.count < Self.most, mayAsk(ref), !columns.contains(where: { $0.ref == ref }) else { return }
         columns.append(Column(ref: ref, label: hub.providers.label(ref)))
         unjudge()
         go()
@@ -109,7 +110,7 @@ final class CompareSession {
         guard let by = good.indices.first(where: { i in places.allSatisfy { Comparing.mayGo(from: $0, to: places[i]) } }) else { return }
         let answers = good.map { $0.reply?.text ?? "" }, ref = good[by].ref
         judging = .reading
-        judge = Task { [weak self] in
+        judge = Seal.work(chat) { [weak self] in
             do {
                 guard let hub = self?.hub else { return }
                 while hub.runner.isRunning, places[by] == .phone { try await Task.sleep(for: .seconds(1)) }
@@ -126,7 +127,7 @@ final class CompareSession {
 
     /// Another model in a card's place.
     func change(_ id: UUID, to ref: ModelRef) {
-        guard let i = columns.firstIndex(where: { $0.id == id }), !columns.contains(where: { $0.ref == ref }) else { return }
+        guard let i = columns.firstIndex(where: { $0.id == id }), mayAsk(ref), !columns.contains(where: { $0.ref == ref }) else { return }
         tasks.removeValue(forKey: id)?.cancel()
         columns[i] = Column(ref: ref, label: hub.providers.label(ref))
         unjudge()
@@ -179,8 +180,10 @@ final class CompareSession {
         plain.messages = q.messages   // what's remembered and taught is picked by what's asked
         let id = columns[i].id, ref = columns[i].ref
         let resolved: ProviderFactory.Resolved
-        do { resolved = try ProviderFactory.make(ref, providers: hub.providers, engine: hub.engine) }
-        catch {
+        do {
+            guard mayAsk(ref) else { throw ProviderError(Sealing.word) }
+            resolved = try ProviderFactory.make(ref, providers: hub.providers, engine: hub.engine)
+        } catch {
             columns[i].error = error.localizedDescription
             columns[i].state = .done
             Task { [weak self] in self?.go() }   // the next one on that device
@@ -192,7 +195,7 @@ final class CompareSession {
         let request = ChatRequest(model: ref.model, system: ChatRunner.systemPrompt(plain, for: ref), messages: q.messages, tools: [],
                                   maxTokens: UserDefaults.standard.object(forKey: HubSettings.maxTokensKey) as? Int,
                                   reasoning: HubSettings.reasoning)
-        tasks[id] = Task { [weak self] in
+        tasks[id] = Seal.work(chat) { [weak self] in
             let stream = Agent.run(provider: resolved.provider, request: request, tools: [], modelLabel: resolved.label,
                                    context: ToolContext(conversationId: UUID()), maxSteps: 1,
                                    saveImage: { data, mime in AttachmentStore.save(data, mimeType: mime, displayName: "Generated image") },
@@ -306,8 +309,8 @@ struct CompareView: View {
                 }
             }
         }
-        .sheet(isPresented: $picking) { ModelsSheet(selection: $picked) }
-        .sheet(item: $preview) { ArtifactPreviewView(artifact: $0) }
+        .sheet(isPresented: $picking) { ModelsSheet(selection: $picked).environment(\.isSealed, store.conversation(chat)?.sealed == true) }
+        .sheet(item: $preview) { ArtifactPreviewView(artifact: $0, chat: chat) }
         .onChange(of: picked) { _, ref in
             guard let ref else { return }
             withAnimation(Theme.Motion.page) { if let id = changing { session.change(id, to: ref) } else { session.add(ref) } }

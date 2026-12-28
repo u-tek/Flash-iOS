@@ -30,6 +30,8 @@ struct ModelsPage: View {
     private let selection: Binding<ModelRef?>?
     @Environment(ProviderStore.self) private var providers
     @Environment(\.dismiss) private var dismiss
+    /// picked for a sealed chat
+    @Environment(\.isSealed) private var isSealed
     @State private var query = ""
     @FocusState private var typing: Bool
     @State private var use = ModelUse.all
@@ -92,7 +94,8 @@ struct ModelsPage: View {
         SettingsPage(title: "Models") {
             top
             mine(f)
-            if picks { pcModel; accountModels }
+            if picks { pcModel }
+            if picks, !isSealed { accountModels }
             if words.isEmpty {
                 group("Recommended", sorted(shelf.offered, f), f)
                 group("Popular on Hugging Face", sorted(shelf.popular, f), f)

@@ -10,6 +10,9 @@ import Observation
 
 // MARK: - Recording
 
+/// A recording runs, or is paused: nothing from outside the app takes its page and microphone away.
+enum RecordingNow { static var isOn = false }
+
 @Observable
 final class MeetingRecorder: NSObject, AVAudioRecorderDelegate {
     enum Phase { case idle, recording, paused }
@@ -49,6 +52,7 @@ final class MeetingRecorder: NSObject, AVAudioRecorderDelegate {
             r.isMeteringEnabled = true
             guard r.record() else { throw NSError(domain: "rec", code: 1, userInfo: [NSLocalizedDescriptionKey: "Recording couldn't start."]) }
             recorder = r; startedAt = Date(); phase = .recording
+            RecordingNow.isOn = true
             meter = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
                 guard let self, let r = self.recorder, r.isRecording else { return }
                 r.updateMeters()
@@ -87,6 +91,7 @@ final class MeetingRecorder: NSObject, AVAudioRecorderDelegate {
         if let interrupted { NotificationCenter.default.removeObserver(interrupted) }
         interrupted = nil
         phase = .idle
+        RecordingNow.isOn = false
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 }

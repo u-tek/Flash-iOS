@@ -85,7 +85,7 @@ public struct Memories: Codable, Hashable, Sendable {
     /// What the user wrote since then, the newest that fit. Replies aren't in it: they can hold anything from the web.
     public static func said(_ messages: [Message], after: Date?, letters: Int = 3000) -> String {
         var out: [String] = [], room = letters
-        for m in messages.reversed() where m.role == .user && !m.text.isEmpty {
+        for m in messages.reversed() where m.role == .user && !m.text.isEmpty && !RoutineLog.isRun(m.text) {
             if let after, m.createdAt <= after { break }
             let t = m.text.prefix(500).split(whereSeparator: \.isNewline).joined(separator: " ")
             guard t.count <= room else { break }

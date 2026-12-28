@@ -69,6 +69,14 @@ enum NaturalVoice {
         }
     }
 
+    /// The voice to use now in a chat. A sealed one isn't read by a cloud's.
+    @MainActor
+    static func current(sealed: Bool) async -> Config? {
+        let picked = await current()
+        if picked?.onDevice ?? true || Sealing.may(sealed, .voice(.cloud)) { return picked }
+        return await VoicePack.shared.readySoon() ? .phonon(UserDefaults.standard.string(forKey: phononVoiceKey) ?? PhononVoice.voices[0].id) : nil
+    }
+
     /// The voice to use now, or nil for the iPhone's own.
     @MainActor
     static func current() async -> Config? {
@@ -136,7 +144,7 @@ enum NaturalVoice {
                                    "response_format": "pcm",   // 24 kHz, 16 bits, mono
                                    "instructions": "Speak naturally and warmly, like a helpful friend, at a relaxed conversational pace."]
         r.httpBody = try JSONSerialization.data(withJSONObject: body)
-        let (d, resp) = try await URLSession.shared.data(for: r)
+        let (d, resp) = try await URLSession.shared.data(for: r.leaving(.voice))
         guard let h = resp as? HTTPURLResponse, h.statusCode == 200 else {
             let msg = JSONValue.parse(d)?["error"]?["message"]?.stringValue ?? "HTTP \((resp as? HTTPURLResponse)?.statusCode ?? 0)"
             throw ProviderError("The natural voice didn't work: \(msg)")

@@ -62,6 +62,8 @@ enum ShortcutRunner {
     private static var waiting: [String: CheckedContinuation<Outcome, Never>] = [:]
 
     static func run(_ name: String, input: String?, timeout: Double = 180) async -> Outcome {
+        do { try SentLog.shared.leaves(.shortcut, to: "", name: "Shortcuts") { [SentPart(.call, name)] + (input.map { [SentPart(.you, $0)] } ?? []) } }
+        catch { return .failed(error.localizedDescription) }
         let id = UUID().uuidString
         var query = [("name", name)]
         if let input, !input.isEmpty { query += [("input", "text"), ("text", input)] }
@@ -139,7 +141,7 @@ struct RunShortcutTool: AgentTool {
             ]])
     }
 
-    var needsApproval: Bool { UserShortcuts.askFirst }
+    var needsApproval: Bool { UserShortcuts.askFirst || AppTools.startedOutside }
 
     func run(_ arguments: JSONValue, context: ToolContext) async throws -> ToolOutput {
         let asked = arguments["name"]?.stringValue ?? ""

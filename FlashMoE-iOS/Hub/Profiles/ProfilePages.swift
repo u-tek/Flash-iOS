@@ -360,6 +360,8 @@ enum ProfileDeeds {
             hub.runner.submit(p, attachments: [], mode: .chat, in: id)
             hub.router.open(.chat(id))
         case .run(let code, let then):
+            // a script can hand it on to anyone
+            guard Sealing.may(hub.store.conversation(chat)?.sealed ?? false, .share) else { AskStage.shared.say(Sealing.word); return }
             let stays = chat.map { AppPage.chat($0).staysHere } ?? false
             Task {
                 do {

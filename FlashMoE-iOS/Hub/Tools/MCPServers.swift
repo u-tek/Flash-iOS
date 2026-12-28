@@ -25,7 +25,7 @@ struct MCPToolAdapter: AgentTool {
     let ask: Bool
 
     var spec: ToolSpec { ToolSpec(name: exposedName, description: info.description, parameters: info.inputSchema) }
-    var needsApproval: Bool { ask }
+    var needsApproval: Bool { ask || AppTools.startedOutside }
 
     func run(_ arguments: JSONValue, context: ToolContext) async throws -> ToolOutput {
         let r = try await client.callTool(info.name, arguments: arguments)
@@ -96,6 +96,7 @@ final class MCPStore {
         if let t = token(id), !t.isEmpty {
             headers[s.authHeader] = s.authHeader.lowercased() == "authorization" && !t.lowercased().hasPrefix("bearer ") ? "Bearer \(t)" : t
         }
+        SentLog.shared.call(url.host() ?? "", s.name)
         let client = MCPClient(url: url, headers: headers)
         status[id] = "Connecting…"
         do {
