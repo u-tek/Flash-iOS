@@ -25,7 +25,7 @@ public struct SmallPage: Equatable, Sendable {
         guard html.utf8.count < 200_000, Self.runs(html), !Self.needsOutside(html) else { return nil }
         code = html
         title = PageWriting.title(html) ?? Self.heading(html)
-        look = Self.has(html, #"(^|[\s,}>])(html|body|:root|\*)\b?[^{}<>]{0,60}\{[^{}]*\bbackground(-color|-image)?\s*:|<(body|html)\b[^>]*\b(background|bgcolor)"#) ? .own
+        look = Self.has(html, #"(^|[\s,}>])(html|body|:root|\*)(?![\w-])[^{}<>]{0,60}\{[^{}]*\bbackground(-color|-image)?\s*:|<(body|html)\b[^>]*\b(background|bgcolor)"#) ? .own
             : Self.has(html, #"\bbackground(-color)?\s*[:=]|[\s;{"']color\s*:\s*(#|rgb|hsl|black|dark|navy|white)|\bfillStyle\b|\bstrokeStyle\b|\bbgcolor\b"#) ? .light : .bare
         fills = Self.has(html, #"\b100[dsl]?vh\b|(html|body)[^{}<>]{0,40}\{[^{}]*\bheight\s*:\s*100%|innerHeight"#)
     }
@@ -40,7 +40,7 @@ public struct SmallPage: Equatable, Sendable {
     /// It loads something, or wants what the app doesn't give it.
     public static func needsOutside(_ html: String) -> Bool {
         has(html, #"<script\b[^>]*\bsrc\s*=|<link\b[^>]*\bhref\s*=(?!\s*["']?data:)|@import\b|<(iframe|frame|object|embed|portal)\b"#)
-            || has(html, #"<(img|audio|video|source|track|input)\b[^>]*\bsrc\s*=(?!\s*["']?\s*(data:|#|["']))"#)
+            || has(html, #"<(img|audio|video|source|track|input)\b[^>]*\bsrc\s*=(?!\s*(["']\s*)?(data:|#)|\s*(""|''))"#)
             || has(html, #"\burl\(\s*["']?\s*(https?:)?//|\.src\s*=\s*["'`]\s*(?!data:)[^"'`\s]|<image\b[^>]*href\s*=\s*["']?\s*(https?:)?//"#)
             || has(html, #"\bfetch\s*\(|\bnew\s+(XMLHttpRequest|WebSocket|EventSource|Worker|SharedWorker|WebTransport)\b|\bimportScripts\b|\bsendBeacon\b"#)
             || has(html, #"\bimport\s*\(|\bimport\s+[\w{*"'][^;\n]*["']|<script\b[^>]*\btype\s*=\s*["']?(importmap|text/babel)"#)

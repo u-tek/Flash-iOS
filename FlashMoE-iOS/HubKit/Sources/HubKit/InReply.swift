@@ -73,12 +73,12 @@ public enum InReply {
     private static let draws: Set<String> = [
         "draw", "sketch", "doodle", "illustrate", "plot", "graph", "chart", "diagram", "visualize", "visualise", "animate",
         "zeichne", "zeichnen", "zeichnest", "skizziere", "skizzieren", "male", "malen", "visualisiere", "visualisieren", "plotte", "plotten", "illustriere", "animiere",
-        "dessine", "dessiner", "dessinez", "trace", "dibuja", "dibujar", "dibújame", "disegna", "disegnami", "disegnare",
+        "dessine", "dessine-moi", "dessine-nous", "dessiner", "dessinez", "trace", "trace-moi", "dibuja", "dibujar", "dibújame", "disegna", "disegnami", "disegnare",
     ]
     private static let makes: Set<String> = [
         "make", "create", "generate", "design", "give", "show", "want", "need", "write", "build", "do", "render", "produce", "code", "get", "turn", "put", "add", "make me",
         "mach", "mache", "machen", "machst", "erstelle", "erstellen", "erstell", "zeig", "zeige", "zeigen", "gib", "brauche", "möchte", "will", "hätte", "bau", "baue", "bauen", "generiere", "generieren", "entwirf", "entwerfen", "gestalte", "schreib", "schreibe",
-        "fais", "faire", "crée", "créer", "montre", "haz", "hazme", "crea", "créame", "crear", "muestra", "muéstrame", "fai", "fammi", "creami", "mostra", "mostrami",
+        "fais", "fais-moi", "faire", "crée", "crée-moi", "créer", "montre", "montre-moi", "haz", "hazme", "crea", "créame", "crear", "muestra", "muéstrame", "fai", "fammi", "creami", "mostra", "mostrami",
     ]
     /// Asking to be told, not to be shown.
     private static let questions: Set<String> = ["how", "what", "what's", "why", "which", "who", "when", "where", "is", "are", "does", "did", "should", "was", "were",
@@ -100,7 +100,7 @@ public enum InReply {
         w = Array(w.dropFirst(k))
         guard let first = w.first else { return false }
         // "what does this graph show?", but "what about a graph of it"
-        if k == 0 || !["was", "what", "is"].contains(first), questions.contains(first), !w.starts(with: ["what", "about"]), !w.starts(with: ["how", "about"]), !w.starts(with: ["wie", "wär", "es"]), !w.starts(with: ["wie", "wäre"]) { return false }
+        if k == 0 || !["was", "what", "is"].contains(first), questions.contains(first) { return false }
         if draws.contains(first), w.count > 1, !notDrawn.contains(w[1]), !(w.count > 2 && notDrawn.contains(w[2]) && ["some", "a", "any", "your", "the"].contains(w[1])) { return true }
         // "kannst du mir eine Katze im Weltall zeichnen"
         if let last = w.last, w.count > 1, ["zeichnen", "skizzieren", "malen", "visualisieren", "plotten"].contains(last), k > 0 || ["ich", "bitte"].contains(first) { return true }
@@ -110,9 +110,10 @@ public enum InReply {
         guard let at = w.indices.first(where: { i in
             (things.contains(w[i]) || w[i].hasSuffix("diagramm") || (i + 1 < w.count && pairs.contains(w[i] + " " + w[i + 1]))) && !(i + 1 < w.count && afterThing.contains(w[i + 1]))
         }) else { return false }
-        let small: Set<String> = ["a", "an", "the", "one", "some", "new", "simple", "small", "nice", "cute", "little", "quick", "another", "my", "me", "ein", "eine", "einen", "kleine", "kleines", "einfaches", "einfache", "noch", "un", "une", "uno", "una"]
+        let small: Set<String> = ["a", "an", "the", "one", "some", "new", "simple", "small", "nice", "cute", "little", "quick", "another", "my", "me", "interactive", "animated", "detailed", "clean", "modern", "cool", "big", "ein", "eine", "einen", "kleine", "kleines", "einfaches", "einfache", "noch", "un", "une", "uno", "una"]
         // "SVG of a cat in space", "a flowchart for the login", "logo"
-        if w[..<at].allSatisfy({ small.contains($0) || things.contains($0) }), at + 1 == w.count || ["of", "for", "with", "showing", "about", "from", "that", "where", "to", "von", "für", "mit", "über", "zu", "aus", "einer", "eines", "der", "de", "du", "con", "di", "del"].contains(w[at + 1]) { return true }
+        let next = at + (!things.contains(w[at]) && at + 1 < w.count && pairs.contains(w[at] + " " + w[at + 1]) ? 2 : 1)
+        if w[..<at].allSatisfy({ small.contains($0) || things.contains($0) }), next >= w.count || ["of", "for", "with", "showing", "about", "from", "that", "where", "to", "von", "für", "mit", "über", "zu", "aus", "einer", "eines", "der", "de", "du", "con", "di", "del"].contains(w[next]) { return true }
         // "make me a small logo", "gib mir das als Diagramm"
         guard let v = w[..<at].lastIndex(where: { makes.contains($0) }) ?? (makes.contains(w.last ?? "") ? 0 : nil) else {
             // "the same as a graph", "das Ganze als Diagramm"
@@ -123,7 +124,7 @@ public enum InReply {
     }
 
     private static let polite: [[String]] = [["kannst", "du"], ["könntest", "du"], ["können", "sie"], ["könnten", "sie"], ["würdest", "du"], ["bitte"], ["hallo"], ["hi"], ["mal"], ["mir"], ["uns"], ["jetzt"], ["nun"], ["und"], ["dann"], ["also"],
-                                             ["ich", "möchte"], ["ich", "will"], ["ich", "brauche"], ["ich", "hätte", "gern"], ["ich", "hätte", "gerne"], ["peux-tu"], ["peux", "tu"], ["pouvez-vous"], ["puedes"], ["puoi"], ["par", "favor"], ["por", "favor"], ["show", "me"], ["me"]]
+                                             ["ich", "möchte"], ["ich", "will"], ["ich", "brauche"], ["ich", "hätte", "gern"], ["ich", "hätte", "gerne"], ["how", "about"], ["what", "about"], ["wie", "wäre", "es", "mit"], ["wie", "wär", "es", "mit"], ["wie", "wär's", "mit"], ["peux-tu"], ["peux", "tu"], ["pouvez-vous"], ["puedes"], ["puoi"], ["par", "favor"], ["por", "favor"], ["show", "me"], ["me"]]
 
     /// The message names something that is a page of its own, in passing or not.
     private static func namesAPage(_ m: String) -> Bool {
@@ -263,8 +264,15 @@ public enum InReply {
     /// The reply in words: a drawing is called by its title, a card to touch too. Other code stays.
     public static func plain(_ text: String, asked: String? = nil) -> String {
         guard text.contains("```") || text.contains("~~~") || text.range(of: "<svg", options: .caseInsensitive) != nil else { return text }
-        return rewritten(text) { name($0, $1, closed: $2, asked: asked) }.text
+        // asked for again whenever the reply is laid out
+        let key = "\(asked ?? "")\u{0}\(text)" as NSString
+        if let t = read.object(forKey: key) { return t as String }
+        let t = rewritten(text) { name($0, $1, closed: $2, asked: asked) }.text
+        read.setObject(t as NSString, forKey: key)
+        return t
     }
+    /// NSCache looks after its own threads.
+    nonisolated(unsafe) private static let read: NSCache<NSString, NSString> = { let c = NSCache<NSString, NSString>(); c.countLimit = 40; return c }()
 
     /// Something is shown in it, or will be when it's written.
     public static func shows(_ text: String) -> Bool {

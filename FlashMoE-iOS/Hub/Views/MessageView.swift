@@ -132,7 +132,7 @@ struct MessageView: View {
             return .handled
         })
         .linkSheet($openURL, from: space)
-        .sheet(isPresented: $likeMe) { LikeMeSheet(text: message.text) }
+        .sheet(isPresented: $likeMe) { LikeMeSheet(text: words) }
         .sheet(isPresented: $showsMemories) { MemoriesUsedSheet(ids: message.memories ?? []) }
         .contextMenu {
             Section(metaLine) {

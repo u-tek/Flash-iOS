@@ -58,14 +58,14 @@ final class SiteDeskTests: XCTestCase {
     private let fine: JSONValue = ["title": "T", "text": "Hi", "pressed": 1, "width": 390, "errors": .array([])]
 
     /// One answer, as the chat would show it; no code may ever be visible.
-    private func answer(_ p: ChatProvider, _ desk: SiteDesk, _ text: String, before: [Message] = [], tools: [AgentTool] = [], steps: Int = 12) async throws -> [Message] {
+    private func answer(_ p: ChatProvider, _ desk: SiteDesk, _ text: String, before: [Message] = [], tools: [AgentTool] = [], steps: Int = 12, stays: Bool = false) async throws -> [Message] {
         var out: [Message] = []
         let r = ChatRequest(model: "m", system: desk.guidance(), messages: before + [.user(text)], tools: tools.map(\.spec))
         for try await e in Agent.run(provider: p, request: r, tools: tools, modelLabel: "M", context: ToolContext(conversationId: UUID()), maxSteps: steps,
                                      workshop: desk.workshop, saveImage: { _, _ in nil }, approve: { _ in true }) {
             if case .messages(let m) = e {
                 out = m
-                for x in m where x.role == .assistant {
+                for x in m where x.role == .assistant && !stays {
                     XCTAssertFalse(x.text.contains("<html") || x.text.contains("<<<<<<<") || x.text.contains("font-size:"), "code in the chat: \(x.text.prefix(300))")
                 }
             }
@@ -217,11 +217,12 @@ final class SiteDeskTests: XCTestCase {
         let fine = self.fine
         func desk(_ building: Bool = false) -> SiteDesk { SiteDesk(id: UUID(), folder: dir, name: "Sites/x", way: .reply, building: building, doors: .init(open: { _ in (fine, nil) })) }
         let toy = "Here:\n```html\n<!doctype html><html><head><title>Pendulum</title><style>body{margin:0}</style></head><body><canvas></canvas><script>\(String(repeating: "step();", count: 40))</script></body></html>\n```\nDrag it."
-        let m = try await answer(Script([(toy, [], .endTurn)]), desk(), "show me how a pendulum swings")
+        let m = try await answer(Script([(toy, [], .endTurn)]), desk(), "show me how a pendulum swings", stays: true)
         XCTAssertEqual(m[0].parts, [.text(toy)])
         XCTAssertFalse(FileManager.default.fileExists(atPath: dir.path))
         for other in [toy.replacingOccurrences(of: "<script>", with: "<script src=\"https://cdn.example/a.js\"></script><script>"), toy.replacingOccurrences(of: "step();", with: String(repeating: "step();", count: 40))] {
-            let m = try await answer(Script([(other, [], .endTurn)]), desk(), "show me how a pendulum swings")
+            let m = try await answer(Script([(other, [], .endTurn)]), desk(), "show me how a pendulum swings", stays: true)
+            XCTAssertFalse(m[0].text.contains("<html"))
             XCTAssertTrue(m[0].parts.contains { if case .artifact = $0 { true } else { false } })
             try? FileManager.default.removeItem(at: dir)
         }

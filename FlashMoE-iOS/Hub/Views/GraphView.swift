@@ -18,7 +18,7 @@ struct GraphBlock: View {
         VStack(alignment: .leading, spacing: Theme.Space.l) {
             GraphView(figure: figure)
                 .contentShape(Rectangle())
-                .contextMenu { PictureMenu(title: figure.title ?? "Graph", picture: { picture() }, showsCode: $showsCode) }
+                .contextMenu { DrawnMenu(title: figure.title ?? "Graph", picture: { picture() }, showsCode: $showsCode) }
             if showsCode { CodeBlockView(language: "chart", code: code, closed: true, onPreview: nil) }
         }
     }

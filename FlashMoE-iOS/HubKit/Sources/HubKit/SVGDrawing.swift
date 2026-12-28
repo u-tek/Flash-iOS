@@ -267,10 +267,26 @@ struct SVGReader {
 
     /// Nothing from an address, and nothing hidden behind escapes.
     static func safe(css: String) -> String {
-        var c = css.replacingOccurrences(of: "\\", with: "").replacingOccurrences(of: #"/\*[\s\S]*?(\*/|$)"#, with: " ", options: .regularExpression)
-        c = c.replacingOccurrences(of: #"@(import|charset|namespace|font-face)\b[^;{}]*(;|\{[^}]*\}?|$)"#, with: "", options: [.regularExpression, .caseInsensitive])
+        var c = unescaped(css).replacingOccurrences(of: #"/\*[\s\S]*?(\*/|$)"#, with: " ", options: .regularExpression)
+        c = c.replacingOccurrences(of: #"@(import|charset|namespace|font-face)\b[^;{}]*(;|\{[^}]*\}?|$)"#, with: " ", options: [.regularExpression, .caseInsensitive])
         c = c.replacingOccurrences(of: #"\burl\(\s*(?!["']?\s*#)[^)]*(\)|$)"#, with: "none", options: [.regularExpression, .caseInsensitive])
         return c.replacingOccurrences(of: #"\b(-webkit-)?(image-set|image|src|expression)\([^)]*(\)|$)"#, with: "none", options: [.regularExpression, .caseInsensitive])
+    }
+
+    /// "\\75rl(" is "url(" to a browser.
+    private static func unescaped(_ css: String) -> String {
+        guard css.contains("\\") else { return css }
+        var out = "", rest = css[...]
+        while let a = rest.firstIndex(of: "\\") {
+            out += rest[..<a]
+            rest = rest[rest.index(after: a)...]
+            let hex = rest.prefix(6).prefix { $0.isHexDigit && $0.isASCII }
+            guard !hex.isEmpty else { continue }
+            if let v = UInt32(hex, radix: 16), v >= 32, let u = Unicode.Scalar(v) { out.unicodeScalars.append(u) }
+            rest = rest[hex.endIndex...]
+            if rest.first?.isWhitespace == true { rest = rest.dropFirst() }
+        }
+        return (out + rest).replacingOccurrences(of: "\\", with: "")
     }
 
     // MARK: writing
@@ -286,7 +302,7 @@ struct SVGReader {
         while let a = rest.firstIndex(of: "&") {
             out += rest[..<a]
             let after = rest.index(after: a)
-            guard let e = rest[after...].prefix(12).firstIndex(of: ";") else { out += "&"; rest = rest[after...]; continue }
+            guard let e = rest[after...].prefix(12).firstIndex(of: ";"), rest[after..<e].allSatisfy({ $0 == "#" || $0.isLetter || $0.isNumber }) else { out += "&"; rest = rest[after...]; continue }
             let name = String(rest[after..<e])
             if name.hasPrefix("#") {
                 let n = name.dropFirst(), v = n.lowercased().hasPrefix("x") ? UInt32(n.dropFirst(), radix: 16) : UInt32(n)

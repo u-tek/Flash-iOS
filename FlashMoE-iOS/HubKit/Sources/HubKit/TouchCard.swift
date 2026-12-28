@@ -262,7 +262,12 @@ public struct TouchCard: Equatable, Sendable {
 
     /// Whether what was asked has amounts, steps or times in it, where a card can help.
     public static func fits(_ asked: [String]) -> Bool {
-        asked.contains { $0.range(of: #"(?i)\d|how (much|many|long|big|fast)|calculat|convert|budget|loan|mortgage|recipe|split|timer|checklist|step by step|per (day|week|month|person)|percent"#, options: .regularExpression) != nil }
+        asked.contains { t in
+            t.range(of: #"(?i)\d|how (much|many|long|big|fast)|calculat|convert|budget|loan|mortgage|recipe|split|timer|checklist|step by step|per (day|week|month|person)|percent"#, options: .regularExpression) != nil
+                // something that follows something else: "how a sine wave changes with its frequency", "wie sich die Rate ändert"
+                || t.range(of: #"(?i)\bhow\b.{1,60}\b(changes?|depends?|varies|vary|affects?|influences?|grows?|shrinks?|behaves?|cools?|decays?)\b|\bwhat\b.{1,40}\bdoes to\b|\bwhat happens (when|if|to)\b|\bplay (around )?with\b|\b(sine|cosine|frequency|amplitude|parabola|compound interest|sliders?)\b"#, options: .regularExpression) != nil
+                || t.range(of: #"(?i)\bwie(viel| viel| lange| groß| schnell)\b|\bwie\b.{1,60}\b(ändert|verändert|abhängt|wächst|auswirkt)\b|\bberechne|\bumrechn|\bprozent\b|\brezept|\bherumspielen\b|\bsinus|\bschieberegler\b"#, options: .regularExpression) != nil
+        }
     }
 
     public static func guide(short: Bool) -> String {

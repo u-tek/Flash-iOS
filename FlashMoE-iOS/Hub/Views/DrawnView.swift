@@ -135,7 +135,7 @@ private struct DrawnPicture: View {
             .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
             .onTapGesture { if whole != nil { onTap() } }
-            .contextMenu { if whole != nil { PictureMenu(title: title, picture: { await shared() }, showsCode: $showsCode) } }
+            .contextMenu { if whole != nil { DrawnMenu(title: title, picture: { await shared() }, showsCode: $showsCode) } }
             .frame(maxWidth: natural ? CGFloat(drawing.width) * 1.15 : .infinity)
             .frame(maxWidth: .infinity, alignment: .leading)
             .onScrollVisibilityChange(threshold: 0.2) { isSeen = $0 }
@@ -328,7 +328,7 @@ private struct PieceView: View {
             .accessibilityLabel(page.title ?? "Page")
             HStack(spacing: 0) {
                 ActionIcon(symbol: "arrow.up.left.and.arrow.down.right", label: "Open", action: onOpen)
-                Menu { PictureMenu(title: page.title ?? "Page", picture: { [keeper] in await keeper.picture() }, showsCode: $showsCode) } label: { ActionIcon.icon("ellipsis") }
+                Menu { DrawnMenu(title: page.title ?? "Page", picture: { [keeper] in await keeper.picture() }, showsCode: $showsCode) } label: { ActionIcon.icon("ellipsis") }
                     .accessibilityLabel("More")
             }
         }
@@ -436,7 +436,7 @@ private struct PieceWeb: UIViewRepresentable {
 // MARK: - The menu
 
 /// What can be done with something a model made to look at.
-struct PictureMenu: View {
+struct DrawnMenu: View {
     let title: String
     let picture: @MainActor @Sendable () async -> UIImage?
     @Binding var showsCode: Bool

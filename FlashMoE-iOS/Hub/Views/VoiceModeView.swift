@@ -628,7 +628,7 @@ struct VoiceModeView: View {
             return ""
         case .speaking:
             let msgs = store.conversation(conversationId)?.messages ?? []
-            return String((msgs.last(where: { $0.role == .assistant })?.text ?? "").suffix(240))
+            return String(InReply.plain(msgs.last(where: { $0.role == .assistant })?.text ?? "").suffix(240))
         }
     }
 }

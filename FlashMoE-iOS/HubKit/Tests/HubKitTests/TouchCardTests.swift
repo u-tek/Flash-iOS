@@ -97,6 +97,9 @@ final class TouchCardTests: XCTestCase {
         XCTAssertTrue(TouchCard.fits(["hi", "How much paint do I need"]))
         XCTAssertTrue(TouchCard.fits(["rice for 6"]))
         XCTAssertFalse(TouchCard.fits(["Write a poem about autumn"]))
+        for t in ["show me how a sine wave changes", "Show me how a sine wave changes with its frequency", "let me see what frequency does to it", "What happens if I pay more?", "I want to play with gravity", "chart how coffee cools",
+                  "Zeig mir, wie sich die Rate ändert"] { XCTAssertTrue(TouchCard.fits([t]), t) }
+        for t in ["why is the sky blue?", "make an SVG of a cat in space", "draw me a fox", "how do vaccines work?", "tell me about the French Revolution"] { XCTAssertFalse(TouchCard.fits([t]), t) }
     }
 
     func testTheGuidesOwnExamplesAreRead() {

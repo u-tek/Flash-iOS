@@ -89,37 +89,7 @@ extension ToolRegistry {
     /// mention. Depends only on the chat's user messages, so it changes rarely and the
     /// on-device KV cache keeps working.
     static func compactSet(_ tools: [AgentTool], userTexts: [String]) -> [AgentTool] {
-        let t = " " + userTexts.joined(separator: " ").lowercased() + " "
-        func says(_ words: [String]) -> Bool { words.contains { t.contains($0) } }
-        let groups: [(prefixes: [String], words: [String])] = [
-            (["browser_"], ["browser", "website", "web site", "web page", "webpage", "click", "log in", "login", "sign in", "fill in", "form", "scroll", "screenshot"]),
-            (["github_"], ["github", "repo", "pull request", " pr ", "issue", "commit", "push", "clone", "branch"]),
-            (["ssh_"], ["computer", " pc", "server", " mac", "ssh", "terminal", "command", "laptop", "desktop", "windows"]),
-            (["pc_agent_"], ["claude code", "codex", "gemini cli", "aider", "coding agent", " agent", " pc", "computer", "laptop", "repo"]),
-            (["calendar_"], ["calendar", "meeting", "event", "schedule", "appointment", "agenda", "today", "tomorrow", "this week", "brief", "busy", "free time"]),
-            (["reminders_"], ["remind", "todo", "to-do", "to do", "task", "due", "brief", "errand"]),
-            (["list_files", "read_file", "write_file", "edit_file", "delete_file"], ["file", "workspace", "folder", "document", "save", ".md", ".txt", ".py", ".csv", ".json", "write it", "edit"]),
-            (["run_javascript"], ["javascript", " js ", "node"]),
-            (["alarm_", "timer_"], ["alarm", "timer", "wake me", "wake up", "countdown", "count down", "snooze"]),
-            (["scan_"], ["scan", "paper", "letter", "receipt", "document", "invoice", " bill", "camera"]),
-            (["translate_"], ["translat", "language", "in english", "into english", "what does this say"]),
-            (["search_photos"], ["photo", "screenshot", "picture", "receipt", "ticket", "password", "code", "find"]),
-            (["forget"], ["forget", "remember", "memory", "no longer"]),
-            (["quiz_"], ["quiz", "test me", "flash card", "flashcard"]),
-            (["app_"], ["the app", "this app", "setting", "turn on", "turn off", "switch on", "switch off", "dark mode", "light mode", "rename", "archive", "delete this chat", "undo", "go to", "take me to", "open my", "open the"]),
-            (["profile_"], ["profile", "the app", "this app", "home page", "make it look", "look like", "theme", "redesign", "add a page", "add a button", "colours", "colors"]),
-            (["widget_"], ["widget", "home screen", "lock screen"]),
-            (["make_song"], [" song", " music", " sing", " tune", "melody", "jingle", "lullaby", "lyrics", "ballad", "anthem"]),
-            (["generate_image"], ["image", "picture", "photo", "draw", "logo", "illustrat", "poster", "wallpaper", "icon"]),
-            (["run_shortcut"], ["shortcut", "light", "lamp", "music", "play ", "message", "text ", "home", "thermostat", "focus"]),
-            (["weather"], ["weather", " rain", " snow", "forecast", "temperature", "umbrella", "sunny", " windy", "how hot", "how cold", "how warm", "sunrise", "sunset", "outside", "brief"]),
-            (["places_", "directions"], [" near", "directions", " route", " map", "how far", "how long to", "get to", "get there", "get from", "drive", "walk", "transit", " bus ", " train ", "restaurant", "cafe", "café", "coffee", "hotel", "pharmacy", "supermarket", "gas station", "petrol", "parking", "address", "place to", "places"]),
-            (["contacts_", "message_", "email_"], ["contact", "phone number", "'s number", "’s number", "email", "e-mail", " mail", "message", " text ", " sms", "write to", "reply to", "send"]),
-        ]
-        return tools.filter { tool in
-            let name = tool.spec.name
-            guard let g = groups.first(where: { grp in grp.prefixes.contains { name.hasPrefix($0) } }) else { return true }
-            return says(g.words)
-        }
+        let fit = ToolWords.fitting(tools.map(\.spec.name), said: userTexts)
+        return tools.filter { fit.contains($0.spec.name) }
     }
 }

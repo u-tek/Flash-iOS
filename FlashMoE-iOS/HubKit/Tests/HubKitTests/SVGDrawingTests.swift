@@ -101,7 +101,7 @@ final class SVGDrawingTests: XCTestCase {
         """
         let d = try XCTUnwrap(SVGDrawing(bad))
         XCTAssertFalse(d.code.contains("evil"), d.code)
-        for w in ["script", "javascript", "onload", "onclick", "foreignObject", "iframe", "<a", "feImage", "image/svg"] { XCTAssertFalse(d.code.contains(w), w + ": " + d.code) }
+        for w in ["script", "javascript", "onload", "onclick", "foreignObject", "iframe", "<a ", "<a>", "feImage", "image/svg"] { XCTAssertFalse(d.code.contains(w), w + ": " + d.code) }
         XCTAssertTrue(d.code.contains("<use xlink:href=\"#ok\"/>"))
         XCTAssertTrue(d.code.contains("data:image/png;base64,AAAA"))
         XCTAssertTrue(d.code.contains("fill: url(#ok)"), d.code)

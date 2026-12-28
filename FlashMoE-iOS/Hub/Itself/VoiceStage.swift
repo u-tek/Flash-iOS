@@ -152,7 +152,7 @@ struct FloatingBar: View {
         case .starting: return "Starting"
         case .listening: return s.heard.isEmpty ? "Listening" : s.heard
         case .thinking: return runner.status ?? (s.heard.isEmpty ? "Thinking" : s.heard)
-        case .speaking: return String((store.conversation(voice.chat)?.messages.last { $0.role == .assistant }?.text ?? "Speaking").suffix(90))
+        case .speaking: return String(InReply.plain(store.conversation(voice.chat)?.messages.last { $0.role == .assistant }?.text ?? "Speaking").suffix(90))
         case .stopped: return "Voice is off"
         }
     }
