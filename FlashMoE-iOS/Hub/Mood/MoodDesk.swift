@@ -54,10 +54,8 @@ final class MoodDesk {
 
     /// The model whose mood this chat's sliders move. Nil: there are none.
     static func model(_ c: Conversation?) -> LocalModel? {
-        guard let c, allows(c) else { return nil }
-        let providers = HubServices.shared.providers
-        guard let ref = c.model ?? providers.resolvedDefault(), ref.providerId == ProviderStore.onDeviceId,
-              let m = providers.localModels.first(where: { $0.name == ref.model }), MoodFiles.canMove(m) else { return nil }
+        guard let c, allows(c), let ref = Seal.model(of: c), ref.providerId == ProviderStore.onDeviceId,
+              let m = HubServices.shared.providers.localModels.first(where: { $0.name == ref.model }), MoodFiles.canMove(m) else { return nil }
         return m
     }
 

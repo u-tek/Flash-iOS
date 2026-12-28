@@ -17,7 +17,7 @@ enum AppTools {
                    status: { "Opening \($0["what"]?.stringValue ?? "a page")…" }, available: on)
         r.register(AppSetTool(), title: "App: settings", detail: "Change a setting for you", symbol: "slider.horizontal.3",
                    status: { "Setting \($0["setting"]?.stringValue.map(AppTools.name) ?? "a setting") to \($0["value"].map(AppTools.word) ?? "something else")…" }, available: on)
-        r.register(AppChatTool(), title: "App: chats", detail: "Name, pin, move, archive or delete a chat (delete asks first)", symbol: "bubble.left.and.bubble.right",
+        r.register(AppChatTool(), title: "App: chats", detail: "Name, pin, move, seal, archive or delete a chat (delete asks first)", symbol: "bubble.left.and.bubble.right",
                    status: AppTools.changing, available: on)
         r.register(AppUndoTool(), title: "App: undo", detail: "Take back the last change", symbol: "arrow.uturn.backward", status: { _ in "Putting it back…" }, available: on)
         r.register(ProfileReadTool(), title: "Profiles: look", detail: "See how the app can be changed, and what a profile has", symbol: "theatermasks", status: { _ in "Looking at the app…" }, available: on)
@@ -37,6 +37,7 @@ enum AppTools {
         case "archive": "Archiving"
         case "delete": "Deleting"
         case "move": "Moving"
+        case "seal": "Sealing"
         default: "Changing"
         }
         return "\(does) \(what)…"
@@ -64,7 +65,7 @@ enum AppTools {
     /// A chat by its name, or the one this is said in.
     @MainActor static func chat(_ named: JSONValue?, _ here: UUID) -> UUID? {
         guard let n = named?.stringValue, !n.isEmpty, !["this", "this chat", "current"].contains(n.lowercased()) else { return here }
-        return AppDesk.shared.find(n)
+        return AppDesk.shared.find(n, from: here)
     }
 }
 
@@ -104,7 +105,7 @@ struct AppOpenTool: AgentTool {
         if let p = ProfileShelf.shared.current?.pages.first(where: { $0.id == w || $0.title.lowercased() == w }) { return AppTools.output(desk.run(.page(p.id), chat: chat)) }
         if SettingsDesk.shared.entries.contains(where: { $0.id == what }) { return AppTools.output(desk.run(.show(what), chat: chat)) }
         if let e = SettingsIndex.find(what, in: SettingsDesk.shared.entries, limit: 1).first, e.name.lowercased() == w { return AppTools.output(desk.run(.show(e.id), chat: chat)) }
-        return AppTools.output(desk.run(.find(what), chat: chat))
+        return AppTools.output(desk.run(.find(what), chat: chat, byModel: true))
     }
 }
 
@@ -136,8 +137,8 @@ struct AppSetTool: AgentTool {
 
 struct AppChatTool: AgentTool {
     var spec: ToolSpec {
-        ToolSpec(name: "app_chat", description: "Do something with a chat of the user’s: rename (value: the name), pin, unpin, archive, delete, move (value: a project, or “none”).",
-                 parameters: AppTools.takes(["action": ["type": "string", "enum": ["rename", "pin", "unpin", "archive", "delete", "move"]],
+        ToolSpec(name: "app_chat", description: "Do something with a chat of the user’s: rename (value: the name), pin, unpin, archive, delete, move (value: a project, or “none”), seal (nothing of it leaves the phone any more; only the user can undo that).",
+                 parameters: AppTools.takes(["action": ["type": "string", "enum": ["rename", "pin", "unpin", "archive", "delete", "move", "seal"]],
                                              "chat": AppTools.says("which one, by its title or what it’s about. Leave out for this one."), "value": AppTools.words], ["action"]))
     }
     func asksFirst(_ a: JSONValue, after: [String]) -> Bool { a["action"]?.stringValue == "delete" || AppTools.hasReadOutside(after) }
@@ -153,7 +154,8 @@ struct AppChatTool: AgentTool {
         case "archive": return AppTools.output(desk.deed(.archive, chat))
         case "delete": return chat == here ? .error("This chat can’t be deleted while you’re answering in it: ask them to say “delete this chat”.") : AppTools.output(desk.deed(.delete, chat))
         case "move": return AppTools.output(desk.move(chat, to: value))
-        default: return .error("Say what to do: rename, pin, unpin, archive, delete or move.")
+        case "seal": return AppTools.output(desk.deed(.seal, chat))
+        default: return .error("Say what to do: rename, pin, unpin, archive, delete, move or seal.")
         }
     }
 }

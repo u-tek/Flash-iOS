@@ -70,7 +70,7 @@ public extension SitePictures {
 
         private func answer(_ u: URL, _ library: Library) async -> Data? {
             while !Task.isCancelled, !closed.contains(library) {
-                let (d, status, wait) = await SitePictures.fetch(u, session)
+                let (d, status, wait) = await SitePictures.fetch(u, session, asks: true)
                 if let d { return d }
                 note("\(library == .stock ? "Openverse" : "Commons") answered \(status)\(wait.map { ", wait \($0) s" } ?? "")")
                 guard status == 429 || status == 503 else { return nil }
@@ -87,10 +87,11 @@ public extension SitePictures {
     private static func data(_ u: URL, _ session: URLSession) async -> Data? { await fetch(u, session).data }
 
     /// The answer, or why there is none and after how many seconds to ask again.
-    private static func fetch(_ u: URL, _ session: URLSession) async -> (data: Data?, status: Int, wait: Int?) {
+    /// `asks`: it has words to look for in it.
+    private static func fetch(_ u: URL, _ session: URLSession, asks: Bool = false) async -> (data: Data?, status: Int, wait: Int?) {
         var r = URLRequest(url: u, timeoutInterval: 15)
         r.setValue("PhotoSearch/1.0 (photos for a page being written)", forHTTPHeaderField: "User-Agent")
-        guard let (d, resp) = try? await session.data(for: r), let h = resp as? HTTPURLResponse else { return (nil, 0, nil) }
+        guard let (d, resp) = try? await session.data(for: asks ? r.leaving(.search) : r), let h = resp as? HTTPURLResponse else { return (nil, 0, nil) }
         guard h.statusCode == 200, d.count < 25_000_000 else { return (nil, h.statusCode, h.value(forHTTPHeaderField: "Retry-After").flatMap(Int.init)) }
         return (d, 200, nil)
     }

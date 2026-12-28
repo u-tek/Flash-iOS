@@ -28,13 +28,15 @@ final class PageAsk {
 
     var light: LightState { isDone ? (error == nil ? .rest : .error) : text.isEmpty ? .reading(2, of: 3) : .writing(0.6) }
 
-    /// Asks the model that answers chats. `visible`: what may be shown while it writes; `done`: what's in it.
-    func run(with picked: ModelRef? = nil, system: String, prompt: @escaping (Int) async -> String?, visible: @escaping (String) -> String,
+    /// Asks the model that answers chats. `chat`: the one it belongs to, which may be sealed.
+    /// `visible`: what may be shown while it writes; `done`: what's in it.
+    func run(with picked: ModelRef? = nil, for chat: UUID? = nil, system: String, prompt: @escaping (Int) async -> String?, visible: @escaping (String) -> String,
              done: @escaping (String) -> (text: String, place: FileReading.Place?, times: [Double])) {
         let hub = HubServices.shared
-        task = Task {
+        task = Seal.work(chat) { [self] in
             do {
-                guard let ref = picked ?? hub.providers.resolvedDefault() else { throw ProviderError("Pick a model first.") }
+                let conv = hub.store.conversation(chat)
+                guard let ref = Seal.model(of: conv, asked: picked) else { throw ProviderError(conv?.sealed == true ? Sealing.word : "Pick a model first.") }
                 if ref.providerId == ProviderStore.onDeviceId, hub.runner.isRunning { throw ProviderError("The model is busy with a chat. Ask again when it's done.") }
                 let r = try ProviderFactory.make(ref, providers: hub.providers, engine: hub.engine)
                 model = r.label
@@ -130,6 +132,8 @@ final class FileDesk {
     private(set) var count = 0
     var page = 1
     private(set) var asked: PageAsk?
+    /// the chat it was opened from: when that's sealed, what's asked here stays too
+    @ObservationIgnored var chat: UUID?
 
     /// Where to go: a page, or a sentence that gets marked. A new number each time.
     struct Stop: Equatable { let id = UUID(); var place: FileReading.Place; var smooth = true }
@@ -180,7 +184,7 @@ final class FileDesk {
         let a = PageAsk(q)
         withAnimation(Theme.Motion.pop) { asked = a }
         let name = ref.name, hasPages = isPDF
-        a.run(system: FileReading.system, prompt: { [weak self] limit in
+        a.run(for: chat, system: FileReading.system, prompt: { [weak self] limit in
             _ = await self?.loading?.value
             guard let pages = self?.pages, pages.contains(where: { !$0.allSatisfy(\.isWhitespace) }) else { return nil }
             return await Task.detached(priority: .userInitiated) {
@@ -200,8 +204,10 @@ final class FileDesk {
         guard let a = asked, let d = try? Data(contentsOf: ref.url),
               let file = AttachmentStore.save(d, mimeType: isPDF ? "application/pdf" : "text/plain", displayName: ref.name) else { return }
         let hub = HubServices.shared
-        let chat = hub.store.create(model: hub.providers.resolvedDefault(), toolsEnabled: true)
+        let from = hub.store.conversation(self.chat)
+        let chat = hub.store.create(model: Seal.model(of: from), toolsEnabled: true)
         hub.store.update(chat) { $0.title = TitleMaker.plainTitle(a.question) }
+        if from?.sealed == true { Seal.close(chat) }
         a.toChat(chat, files: [file], router: router)
     }
 
