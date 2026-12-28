@@ -157,6 +157,8 @@ final class MusicSound {
     private let target, source, prompt, lyric, time0, time2, into, out, flow: QLinear
     private let mask, marks, codes, codeProjection, noVoice, silence: MLXArray
     let dtype: DType
+    /// For the comparison with the original: the evaluation's number, the place in it, what's there.
+    var look: ((Int, String, MLXArray) -> Void)?
 
     init(file: URL, config: [String: Any], dtype: DType) throws {
         self.dtype = dtype
@@ -198,9 +200,11 @@ final class MusicSound {
         let noise = given ?? MLXRandom.normal([MusicTimeline.window, channels], key: MLXRandom.key(seed &+ UInt64(w.start)))[0..<n]
         let shared = w.overlap > 0 ? MLXArray(reference, [w.overlap, channels]) : nil
         eval([text, still, music, noise])
+        var evaluation = 0
 
         func velocity(_ x: MLXArray, _ t: Double) throws -> MLXArray {
             try tick()
+            defer { evaluation += 1 }
             var x = x
             let t = Float(t)
             if w.locked > 0, let shared {
@@ -209,12 +213,19 @@ final class MusicSound {
             let sound = into(concatenated([target(x.asType(dtype)), still], axis: 1)) + music
             let time = time2(silu(time0(timestepEmbedding([t], dim: 256).asType(dtype))))
             var h = concatenated([text, time, sound], axis: 0).expandedDimensions(axis: 0)
+            look?(evaluation, "in", h[0])
             for i in tower.layers.indices {
                 h = tower.run(i, h, rope: rope, causal: false, backwards: i % 2 == 1 ? backwards : nil, soundFrom: soundFrom)
+                look?(evaluation, "layer \(i)", h[0])
                 if i % 6 == 5 { eval(h) }
             }
-            let v = flow(out(tower.rms(h, norm)[0, soundFrom...])).asType(.float32)
+            h = tower.rms(h, norm)[0]
+            look?(evaluation, "hidden", h)
+            h = out(h[soundFrom...])
+            look?(evaluation, "out", h)
+            let v = flow(h).asType(.float32)
             eval(v)
+            look?(evaluation, "velocity", v)
             return v
         }
         var x = try MusicSolver.run(noise, steps: steps, velocity: velocity) { state, parts, h in
