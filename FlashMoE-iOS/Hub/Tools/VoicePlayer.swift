@@ -399,7 +399,8 @@ final class SystemVoice: NSObject, AVSpeechSynthesizerDelegate {
 
     /// The best installed voice for a language (Premium, then Enhanced), by default the user's.
     static func voice(_ language: String? = nil) -> AVSpeechSynthesisVoice? {
-        let lang = language ?? Locale.current.language.languageCode?.identifier ?? "en"
+        // text is known by its script, a voice by its country
+        let lang = language.map { ["zh-Hans": "zh-CN", "zh-Hant": "zh-TW"][$0] ?? $0 } ?? Locale.current.language.languageCode?.identifier ?? "en"
         let region = Locale.current.identifier.replacingOccurrences(of: "_", with: "-")
         return AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix(lang) }.max { a, b in
             if a.quality != b.quality { return a.quality.rawValue < b.quality.rawValue }
@@ -411,7 +412,7 @@ final class SystemVoice: NSObject, AVSpeechSynthesizerDelegate {
     static func two(_ language: String? = nil) -> [(voice: AVSpeechSynthesisVoice?, pitch: Float)] {
         guard let first = voice(language) else { return [(nil, 1), (nil, 0.75)] }
         let others = AVSpeechSynthesisVoice.speechVoices().filter { v in
-            v.language.prefix(2) == first.language.prefix(2) && v.identifier != first.identifier && v.name != first.name
+            v.language.prefix(2) == first.language.prefix(2) && (v.language == "zh-HK") == (first.language == "zh-HK") && v.identifier != first.identifier && v.name != first.name
                 && !v.voiceTraits.contains(.isNoveltyVoice) && !v.identifier.contains("eloquence")
         }
         func rank(_ v: AVSpeechSynthesisVoice) -> Int { (v.gender != first.gender ? 100 : 0) + v.quality.rawValue * 10 + (v.language == first.language ? 1 : 0) }

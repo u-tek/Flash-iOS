@@ -133,6 +133,34 @@ final class TwoVoicesTests: XCTestCase {
         XCTAssertLessThanOrEqual(book.parts.reduce(0) { $0 + $1.count }, 302_000)
     }
 
+    /// Chinese says more in as many characters: as much per part and per turn as an English text.
+    func testChinese() {
+        let para = String(repeating: "蜜蜂很小，但是它们很重要。", count: 40)   // 520
+        let p = TwoVoices.parts([Array(repeating: para, count: 12).joined(separator: "\n\n")], size: 4000)
+        XCTAssertEqual(p.covers, 1)
+        XCTAssertTrue(p.parts.allSatisfy { $0.count <= 1300 }, "\(p.parts.map(\.count))")
+        XCTAssertEqual(TwoVoices.turns(for: String(repeating: "蜂", count: 1000)), 10)
+        XCTAssertLessThan(TwoVoices.parts(Array(repeating: para, count: 600), size: 4000).covers, 0.3)
+        XCTAssertEqual(read("A：蜜蜂很小。\nB：它们吃什么？\nA：花蜜。"), [T(who: 0, text: "蜜蜂很小。"), T(who: 1, text: "它们吃什么？"), T(who: 0, text: "花蜜。")])
+        let long = read("A: " + para + "\nB: 好。")
+        XCTAssertTrue(long.allSatisfy { $0.text.count <= 400 }, "\(long.map(\.text.count))")
+        XCTAssertEqual(long.last, T(who: 1, text: "好。"))
+        XCTAssertEqual(long.dropLast().map(\.text).joined(), para)
+    }
+
+    /// Whatever a model writes, it ends, nothing is said by a third one, and nothing is lost of what comes line by line.
+    func testNonsense() {
+        let bits = ["A:", "B:", "\n", " ", "**", "Anna:", "[A]", "<think>", "</think>", "```", "#", "Well.", "Which bees?", "1.", "—", "：", "\r\n", "🐝", "蜂。", "http://a.b/c", "A: B: A:", "(laughs)", "\"", "12:30"]
+        var seed: UInt64 = 7
+        for _ in 0..<400 {
+            var s = ""
+            for _ in 0..<40 { seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407; s += bits[Int(seed >> 33) % bits.count] + (seed >> 60 < 6 ? " " : "") }
+            let t = read(s, step: 3)
+            XCTAssertTrue(t.allSatisfy { ($0.who == 0 || $0.who == 1) && $0.text.contains { $0.isLetter || $0.isNumber } }, s)
+            XCTAssertLessThanOrEqual(t.count, 60)
+        }
+    }
+
     func testThePrompt() {
         let first = TwoVoices.prompt("Bees.", title: "Bees", number: 1, of: 2, said: [])
         XCTAssertTrue(first.contains("Part 1 of 2")); XCTAssertFalse(first.contains("End with"))

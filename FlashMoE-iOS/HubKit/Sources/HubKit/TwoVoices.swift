@@ -20,9 +20,14 @@ public enum TwoVoices {
     /// What's talked through of a very long text, in characters: about two hours.
     public static let longest = 300_000
 
-    /// The text in parts of at most about `size` characters. `covers`: how much of it that is, 0...1.
+    /// The text in parts of at most about `size` characters, fewer where one says more (Chinese).
+    /// `covers`: how much of it that is, 0...1.
     public static func parts(_ pages: [String], size: Int) -> (parts: [String], covers: Double) {
         let all = pages.reduce(0) { $0 + $1.count }
+        // a character of Chinese, Japanese or Korean is as much to read as four others (SendPlan.tokens)
+        let wide = pages.reduce(0) { n, p in p.unicodeScalars.reduce(n) { $0 + ($1.value >= 0x2E80 ? 1 : 0) } }
+        let dense = 1 + 3 * min(1, Double(wide) / Double(max(1, all)))
+        let size = Int(Double(size) / dense), longest = Int(Double(longest) / dense)
         var left = longest, kept: [String] = []
         for p in pages where left > 0 { kept.append(String(p.prefix(left))); left -= p.count }
         var out = BookNotes(title: "", pages: kept, hasPages: false, size: size).parts.map(\.text)
@@ -43,7 +48,7 @@ public enum TwoVoices {
     // MARK: writing it
 
     /// How many turns a part is worth.
-    public static func turns(for part: String) -> Int { min(30, max(6, part.count / 400)) }
+    public static func turns(for part: String) -> Int { min(30, max(6, SendPlan.tokens(part) / 100)) }
     public static func tokens(for part: String) -> Int { turns(for: part) * 90 + 200 }
 
     public static let system = """
@@ -225,6 +230,9 @@ public enum TwoVoices {
 
         // MARK: words
 
+        /// Chinese and Japanese leave no space between sentences.
+        private static func isWide(_ c: Character?) -> Bool { c.map { $0.unicodeScalars.contains { (0x2E80...0xFF60).contains($0.value) && !(0xAC00...0xD7AF).contains($0.value) } } ?? false }
+
         /// What's said, clean, in pieces a voice can take and a page can show.
         static func pieces(_ raw: String, most: Int = 320) -> [String] {
             var t = raw.replacing(#/[\[(*]{1,2}\s*(?:laugh|chuckl|giggl|sigh|paus|smil|nod|grin|excited|curious|thoughtful|surpris|music|sound|beat|clears|intrigued|enthusias|jokingly|quietly)[^\])*]{0,40}[\])*]{1,2}/#.ignoresCase(), with: " ")
@@ -232,7 +240,7 @@ public enum TwoVoices {
             if t.count > 1, let a = t.first, let b = t.last, "\"“".contains(a), "\"”".contains(b), !t.dropFirst().dropLast().contains(where: { "\"“”".contains($0) }) { t = String(t.dropFirst().dropLast()) }
             var cutter = SpeechCutter(), out: [String] = []
             for s in cutter.take(t, final: true) {
-                if let l = out.last, l.count + s.count < most { out[out.count - 1] = l + " " + s } else { out.append(s) }
+                if let l = out.last, l.count + s.count < most { out[out.count - 1] = l + (isWide(l.last) || isWide(s.first) ? "" : " ") + s } else { out.append(s) }
             }
             return out
         }
