@@ -47,6 +47,15 @@ final class PageWallTests: XCTestCase {
         for n in ["iframe", "object", "embed", "link", "base"] { XCTAssertTrue(PageWall.watch.contains(n), n) }
     }
 
+    /// `watch` doesn't see into a shadow tree, and a frame in one can be a window `script` never ran
+    /// in: they're only made by the page's `attachShadow`, which looks after them, never by HTML.
+    func testShadowTreesHoldNoFrames() {
+        let d = PageWall.document("<div><template ShadowRootMode=closed><iframe src=\"javascript:1\"></iframe></template></div>", head: "")
+        XCTAssertNil(d.range(of: "shadowrootmode", options: .caseInsensitive))
+        XCTAssertTrue(d.contains("<template data-shadow=closed>"))
+        for n in ["'attachShadow'", "'setHTMLUnsafe'", "'parseHTMLUnsafe'", "'write', 'writeln'"] { XCTAssertTrue(PageWall.script.contains(n), n) }
+    }
+
     /// A model is told what in its page can't work.
     func testWhatNeedsTheInternetIsFound() {
         XCTAssertEqual(PageWall.wants("<script>const r = await hub.fetch('https://a.b')</script>"), ["loading or sending from a script"])

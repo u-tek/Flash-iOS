@@ -5,7 +5,9 @@
  *
  *   - the policy, which stands before anything of the page's own, wherever its <head> is
  *   - `script`, which takes away what could connect before the page's scripts run, in every frame
- *   - `watch`, from a world the page can't reach: a frame inside the page is taken out again
+ *   - `watch`, from a world the page can't reach: a frame inside the page is taken out again. It
+ *     doesn't see into shadow trees, so `script` watches over those as they're made, and they can
+ *     only be made by a script: a frame in one can be a window `script` never ran in
  *   - where it may go (`mayOpen`): nowhere. A link does nothing, an address can carry things out
  *   - in the app, a proxy that isn't there for whatever would still find a way (ProfileWeb)
  */
@@ -24,7 +26,8 @@ public enum PageWall {
     /// own <html> and <head> after that are read as part of this one, so nothing of it, not even
     /// what stands before its <head>, comes before the policy.
     public static func document(_ html: String, head: String) -> String {
-        "<!doctype html><html><head><meta http-equiv=\"x-dns-prefetch-control\" content=\"off\"><meta http-equiv=\"Content-Security-Policy\" content=\"\(policy)\">\(head)\n\(html)"
+        "<!doctype html><html><head><meta http-equiv=\"x-dns-prefetch-control\" content=\"off\"><meta http-equiv=\"Content-Security-Policy\" content=\"\(policy)\">\(head)\n"
+            + html.replacingOccurrences(of: "shadowrootmode", with: "data-shadow", options: [.caseInsensitive, .literal])
     }
 
     /// Where a page may take its web view: only the empty address it was opened at.
@@ -41,6 +44,28 @@ public enum PageWall {
       put(w, 'fetch', () => Promise.reject(new TypeError('Pages have no internet')));
       put(w, 'open', () => null);
       if (w.Navigator) for (const n of ['sendBeacon', 'share', 'canShare', 'registerProtocolHandler', 'serviceWorker', 'credentials']) put(Navigator.prototype, n, n === 'sendBeacon' || n === 'canShare' ? () => false : undefined);
+      // no frames in shadow trees. What this needs is taken before the page can change it.
+      const run = Reflect.apply, E = Element.prototype, shadow = E.attachShadow, find = DocumentFragment.prototype.querySelector, drop = E.remove, Watch = MutationObserver, look = Watch.prototype.observe;
+      put(E, 'attachShadow', w !== w.top ? undefined : function (o) {   // a frame's own would stop watching when the frame goes
+        const root = run(shadow, this, [{ mode: o.mode, delegatesFocus: !!o.delegatesFocus, slotAssignment: o.slotAssignment || 'named' }]);
+        run(look, new Watch(() => { let x; while ((x = run(find, root, ['iframe,frame,object,embed']))) run(drop, x, []); }), [root, { childList: true, subtree: true }]);
+        return root;
+      });
+      // these would make them out of HTML
+      for (const o of [E, w.ShadowRoot && ShadowRoot.prototype]) if (o) put(o, 'setHTMLUnsafe', function (h) { this.innerHTML = h; });
+      put(Document, 'parseHTMLUnsafe', undefined);
+      const low = String.prototype.toLowerCase, has = String.prototype.includes, ends = String.prototype.endsWith;
+      for (const n of ['write', 'writeln']) {
+        const old = Document.prototype[n];
+        put(Document.prototype, n, function (...a) {
+          let t = '', p = '';
+          for (let i = 0; i < a.length; i++) t += a[i];
+          const l = run(low, t, []);
+          if (run(has, l, ['<template'])) return;
+          for (let i = 0; i < 8; i++) { p += '<template'[i]; if (run(ends, l, [p])) return; }
+          run(old, this, [t]);
+        });
+      }
     })();
     """#
 

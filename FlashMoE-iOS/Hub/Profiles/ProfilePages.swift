@@ -255,8 +255,7 @@ struct ProfileWeb: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ v: WKWebView, coordinator: Coordinator) {
-        v.stopLoading()
-        v.navigationDelegate = nil
+        v.stopLoading()   // it keeps its guardian: its scripts run until it's really gone
         v.configuration.userContentController.removeAllScriptMessageHandlers()
     }
 }
