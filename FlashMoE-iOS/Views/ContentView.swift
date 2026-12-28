@@ -12,6 +12,7 @@ struct ContentView: View {
     @Environment(ChatRunner.self) private var runner
     @Environment(AppRouter.self) private var router
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.fold) private var fold
     @State private var voice = VoiceStage.shared
     @State private var islandOpen = false
     /// the chat list beside the page (Duo unfolded)
@@ -64,6 +65,8 @@ struct ContentView: View {
     private var pages: some View {
         let showsSide = wide && roomForSide && sideOpen && SideChats.shows(on: router.path)
             && !stage.model(for: router.path.last).isSplit   // an answer with sources gets the room, list or not, and so does a site or a file
+        // open like a book, today's page has this day a year ago beside it
+        let years = wide && roomForSide && fold.way == .book && JournalYearsSide.shows(on: router.path)
         return HStack(spacing: 0) {
             if showsSide {
                 SideChats(list: inbox)
@@ -74,7 +77,9 @@ struct ContentView: View {
             if wide, roomForSide, sideOpen, let c = router.path.last?.companion {
                 CompanionsSide(current: c).transition(.move(edge: .leading).combined(with: .opacity))
             }
-            if wide, roomForSide, sideOpen, router.path.last?.isJournal == true {
+            if years {
+                JournalYearsSide().transition(.move(edge: .leading).combined(with: .opacity))
+            } else if wide, roomForSide, sideOpen, router.path.last?.isJournal == true {
                 JournalSide().transition(.move(edge: .leading).combined(with: .opacity))
             }
             if wide, roomForSide, SettingsSide.shows(on: router.path) {
@@ -82,6 +87,7 @@ struct ContentView: View {
             }
             HomeView(lightBleed: wide ? railReach : 0)
                 .frame(minWidth: 0, maxWidth: .infinity)
+                .environment(\.besideYears, years)
                 .modifier(PanelHost(on: !(wide && roomForSide), list: inbox))
                 .modifier(FoldStage())
             if wide { rail }
@@ -94,6 +100,7 @@ struct ContentView: View {
         .animation(Theme.Motion.page, value: showsSide)
         .animation(Theme.Motion.page, value: sideOpen && router.path.last?.companion != nil)
         .animation(Theme.Motion.page, value: sideOpen && router.path.last?.isJournal == true)
+        .animation(Theme.Motion.page, value: years)
         .animation(Theme.Motion.page, value: SettingsSide.shows(on: router.path))
         .animation(Theme.Motion.page, value: start.phase == .showing)
         .background { if wide { Theme.Palette.background.ignoresSafeArea() } }
