@@ -33,7 +33,7 @@ enum LearnLook {
         if p?.short == "zh", let f = UIFont(name: "STKaitiSC-Regular", size: size) { return Font(f) }
         return .system(size: size, weight: size > 60 ? .light : .regular)
     }
-    /// Text that grows with the reader's own size, up to a point: the page is laid out around it.
+    /// Everything else that's written on the page.
     static func words(_ size: CGFloat) -> Font { .system(size: size) }
 }
 

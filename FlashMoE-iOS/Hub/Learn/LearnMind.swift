@@ -100,11 +100,25 @@ enum LearnVoice {
         do {
             try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
             try AVAudioSession.sharedInstance().setActive(true)
+            hasSound = true
         } catch { DiagnosticsCenter.shared.log("learn: no sound (\((error as NSError).code))") }
         let voice = chosen(p)
         Task { await SystemVoice.shared.speak(text, language: p.voice.isEmpty ? p.short : p.voice, voice: voice, slow: slow) }
     }
     static func stop() { SystemVoice.shared.stop() }
+
+    /// The sound was taken for her, and hasn't been given back.
+    private static var hasSound = false
+    /// The page is left: a song of another app goes on.
+    static func rest() {
+        stop()
+        guard hasSound else { return }
+        hasSound = false
+        let s = AVAudioSession.sharedInstance()
+        // unless somebody else has set it up for themselves by now
+        guard s.category == .playback, s.mode == .spokenAudio, Dictation.shared.phase == .off else { return }
+        try? s.setActive(false, options: .notifyOthersOnDeactivation)
+    }
 }
 
 // MARK: - the ear

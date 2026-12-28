@@ -39,6 +39,8 @@ protocol LearnExercise: AnyObject {
     var screen: LanguageScreen { get }
     /// The word that stands on it large. On the open phone one of two characters stands on each side of the fold.
     var big: String? { get }
+    /// How strong it's written, 0 to 1.
+    var faint: Double { get }
     /// It waits for an answer that's typed or spoken.
     var asks: Bool { get }
     /// That answer is in the language, so the microphone listens for it.
@@ -57,6 +59,7 @@ protocol LearnExercise: AnyObject {
 
 extension LearnExercise {
     var big: String? { nil }
+    var faint: Double { 1 }
     var asks: Bool { false }
     var hears: Bool { false }
     var goesOn: Bool { true }
@@ -212,7 +215,7 @@ private struct LearnCardBoard: View {
                     LearnGlyphs(text: t.item.text, place: place).learnSpot("word")
                         .onTapGesture { desk.speak(t.item.text) }
                     if round.step != .asking || round.round.step.activity == "meet" {
-                        LearnMeaning(reading: round.word?.reading ?? "", meaning: ([t.answer] + t.also).prefix(3).joined(separator: ", "))
+                        LearnMeaning(reading: round.word?.reading ?? "", meaning: (round.word?.meanings ?? [t.answer]).prefix(3).joined(separator: ", "))
                     }
                 } else if round.round.step.activity == "hear" {
                     Button { round.tap("again") } label: {
@@ -303,6 +306,7 @@ final class LearnFading: LearnExercise {
 
     var screen: LanguageScreen { LanguageScreen(focus: word.text) }
     var big: String? { word.text }
+    var faint: Double { isShown ? 1 : max(0.3, how) }
 
     func begin() { desk.say([LearnPart("Do you still know it?")]) }
     func goOn() { if isShown { end(saidYes) } else { answer(false) } }
@@ -327,7 +331,7 @@ private struct LearnFadingBoard: View {
     let it: LearnFading
     let place: LearnPlace
     var body: some View {
-        LearnKnow(text: it.word.text, place: place, faint: it.isShown ? 1 : max(0.3, it.how), reading: it.isShown ? it.word.reading : "", meaning: it.isShown ? it.word.meaning : "",
+        LearnKnow(text: it.word.text, place: place, faint: it.faint, reading: it.isShown ? it.word.reading : "", meaning: it.isShown ? it.word.meaning : "",
                   yes: it.isShown ? "Right" : "I know it", no: it.isShown ? "Not quite" : "Didn’t know", answer: { it.answer($0) })
     }
 }
@@ -339,6 +343,8 @@ struct LearnGlyphs: View {
     let text: String
     var place = LearnPlace()
     var most: CGFloat = 190
+    /// The most for one of two characters beside the fold.
+    static let half: CGFloat = 290
     private var desk: LearnDesk { .shared }
 
     /// On the open phone the first of two characters stands on the left half (LearnPage draws it there).
@@ -348,12 +354,12 @@ struct LearnGlyphs: View {
         let isApart = Self.isApart(text, desk.pack, place), shown = isApart ? String(text.suffix(1)) : text
         GeometryReader { g in
             let n = CGFloat(max(1, shown.count)), wide = desk.pack?.hasSpaces == false ? n : n * 0.56
-            let size = min(isApart ? 290 : most, (g.size.width - 8) / wide, g.size.height * 0.86)
+            let size = min(isApart ? Self.half : most, (g.size.width - 8) / wide, g.size.height * 0.86)
             Text(shown).font(LearnLook.letters(max(20, size), desk.pack)).foregroundStyle(Theme.Palette.text)
                 .lineLimit(1).fixedSize()
                 .frame(width: g.size.width, height: g.size.height)
         }
-        .frame(maxHeight: isApart ? 320 : most * 1.16)
+        .frame(maxHeight: (isApart ? Self.half : most) * 1.16)
         .contentShape(Rectangle())
         .accessibilityElement()
         .accessibilityLabel(text)

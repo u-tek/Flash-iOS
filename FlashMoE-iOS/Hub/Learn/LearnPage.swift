@@ -175,9 +175,10 @@ struct LearnPage: View {
         .overlay(alignment: .topLeading) {
             // the first of two characters has this half to itself
             if let t = desk.big, LearnGlyphs.isApart(t, desk.pack, LearnPlace(isWide: true)), let w = spots.frames["word"] {
-                LearnGlyphs(text: String(t.prefix(1)), place: LearnPlace(isWide: true))
+                LearnGlyphs(text: String(t.prefix(1)), place: LearnPlace(isWide: true), most: LearnGlyphs.half)
                     .frame(width: r.left, height: w.height)
                     .offset(y: w.minY - r.edge - 30)
+                    .opacity(desk.exercise?.faint ?? 1)
                     .accessibilityHidden(true)
                     .transition(.opacity)
             }
@@ -357,7 +358,7 @@ private struct LearnWords: View {
     @State private var at = 0.0
 
     var body: some View {
-        let parts = desk.line, letters = parts.reduce(0) { $0 + $1.text.count }
+        let parts = desk.line, letters = parts.reduce(0) { $0 + $1.text.unicodeScalars.count }   // at least as many as there are glyphs
         text(parts)
             .font(LearnLook.words(size)).lineSpacing(size * 0.17)
             .foregroundStyle(Theme.Palette.text)

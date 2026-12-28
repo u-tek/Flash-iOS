@@ -60,11 +60,16 @@ final class LearnStore {
         days = LearnDays(); hasDays = false; round = nil
         if choices.language != nil, let r: LearnRound = read(name("round")) { round = r }
     }
+    /// What couldn't be opened when the app began is tried again.
+    func lookAgain() {
+        if shut.contains("choices.json"), let c: Choices = read("choices.json") { choices = c; open() }
+        else if shut.contains(name("round")), let r: LearnRound = read(name("round")) { round = r }
+    }
     @ObservationIgnored private var hasDays = false
     func readDays() {
         guard !hasDays, choices.language != nil else { return }
-        hasDays = true
         if let d: LearnDays = read(name("days")) { days = d }
+        hasDays = !shut.contains(name("days"))
     }
 
     func choose(language: String) {
@@ -81,7 +86,7 @@ final class LearnStore {
     func keep(_ l: LanguageLearner) {
         if !begun.contains(l.language) { begun = (begun + [l.language]).sorted() }
         let all = files
-        later { try all.write(l) }
+        later { var l = l; l.tidy(); try all.write(l) }
     }
     func add(_ e: LearnEvent) { readDays(); days.add(e); keep(days, name("days")) }
     func add(_ r: [LanguageResult], _ s: LanguageStudy) { readDays(); days.add(r, s); keep(days, name("days")) }
@@ -103,7 +108,7 @@ final class LearnStore {
         for e in days.events where !e.file.isEmpty { try? FileManager.default.removeItem(at: folder.appendingPathComponent(e.file)) }
         days = LearnDays(); round = nil
         begun.removeAll { $0 == l }
-        let all = files, gone = [name("days"), name("round")].map { folder.appendingPathComponent($0) }
+        let all = files, own = [name("days"), name("round")].map { folder.appendingPathComponent($0) }, gone = own + own.map(HubPaths.aside)
         later { all.delete(l); for f in gone { try? FileManager.default.removeItem(at: f) } }
     }
 
@@ -112,16 +117,23 @@ final class LearnStore {
 
     // MARK: files
 
+    /// There, but it couldn't be opened, as on a locked phone: nothing is written over it until it could be read.
+    @ObservationIgnored private var shut: Set<String> = []
+
     private func read<T: Decodable>(_ name: String) -> T? {
         let f = folder.appendingPathComponent(name)
-        guard let d = try? Data(contentsOf: f) else { return nil }
+        shut.remove(name)
+        guard let d = try? Data(contentsOf: f) else {
+            if FileManager.default.fileExists(atPath: f.path) { shut.insert(name) }
+            return nil
+        }
         if let v = try? JSONDecoder().decode(T.self, from: d) { return v }
         HubPaths.putAside(f)
         return nil
     }
     private func keep<T: Encodable>(_ v: T, _ name: String) {
         let f = folder.appendingPathComponent(name)
-        guard let d = try? JSONEncoder().encode(v) else { return }
+        guard !shut.contains(name), let d = try? JSONEncoder().encode(v) else { return }
         later { try d.write(to: f, options: .atomic) }
     }
     /// One after another and away from the screen, so a later state never lands before an earlier one.

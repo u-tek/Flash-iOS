@@ -42,6 +42,11 @@ final class LearnDesk {
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private var moves: Task<Void, Never>?
     @ObservationIgnored private var reads: Task<Void, Never>?
+    /// What a model is wording that nobody asked for: her hello, and what she offers next.
+    @ObservationIgnored private var byHerself: LanguageMove?
+    /// The language's own words, and what there was to learn with when `study` was made.
+    @ObservationIgnored private var words: any LanguageLexicon = LanguageWordList()
+    @ObservationIgnored private var had: Set<LanguageNeed> = []
     /// The word list was put off, for as long as the app runs.
     @ObservationIgnored private var without: Set<String> = []
 
@@ -73,15 +78,23 @@ final class LearnDesk {
     /// The page is there. Straight to where it was, or to the one thing she offers.
     func open() {
         if case .languages = board { return }
+        store.lookAgain()
         guard let p = store.pack else { return choose() }
         // half an hour away: whatever hung on the board goes on, else she looks again what's next
         if pack?.id == p.id, study != nil { if exercise == nil, under == nil, let s = left, Date().timeIntervalSince(s) > 1800 { enter() }; left = nil; return }
         begin(p)
     }
     @ObservationIgnored private var left: Date?
-    func leave() { left = Date(); LearnVoice.stop(); if !isThinking { moves?.cancel() } }
+    func leave() {
+        left = Date()
+        LearnVoice.rest()
+        // the model is somebody else's now; what she was asked is still answered
+        if let m = byHerself, isThinking { plainly(m) }
+        if !isThinking { moves?.cancel() }
+    }
 
     private func choose() {
+        isDown = false; byHerself = nil
         pack = nil; study = nil; visit = nil; offered = nil; under = nil
         board = .languages
         say([LearnPart("Which language?")])
@@ -98,6 +111,7 @@ final class LearnDesk {
 
     private func begin(_ p: LanguagePack) {
         work?.cancel()
+        isDown = false; byHerself = nil   // there's nothing under the sheet until it's read
         pack = p; study = nil; visit = nil; offered = nil; under = nil; kept = []; earlier = []; you = ""
         store.readDays()
         guard LearnData.missing(p).isEmpty || without.contains(p.id) else {
@@ -119,14 +133,18 @@ final class LearnDesk {
         work = Task {
             await store.settled()
             let files = store.files
-            let (learner, words) = await Task.detached(priority: .userInitiated) { (files.read(p.id), LearnData.lexicon(p)) }.value
+            let (got, list) = await Task.detached(priority: .userInitiated) { (Result { try files.read(p.id) }, LearnData.lexicon(p)) }.value
             await LearnMind.look()
             guard !Task.isCancelled, pack?.id == p.id else { return }
-            var s = LanguageStudy(p, words: words ?? LanguageWordList(), learner: learner, phone: LearnEar.needs(p), activities: LearnExercises.activities)
-            let code = p.short
-            s.tokens = { t in LearnDesk.cut(t, code) }
-            study = s
             isThinking = false
+            // it's there and can't be opened: nobody is asked from the beginning, and nothing is written over it
+            guard case .success(let learner) = got else {
+                say([LearnPart("What you know can’t be opened now. "), LearnPart("Try again", .act("open"))])
+                return
+            }
+            words = list ?? LanguageWordList()
+            let s = made(p, learner)
+            study = s
             if s.learner.started == nil, s.hasList {
                 let r = store.round.flatMap { $0.step.activity == LearnFirst.id ? $0 : nil } ?? LearnRound(LanguageStep(LearnFirst.id))
                 hang(LearnFirst(self, r, s))
@@ -134,26 +152,49 @@ final class LearnDesk {
         }
     }
 
+    private func made(_ p: LanguagePack, _ learner: LanguageLearner?) -> LanguageStudy {
+        had = LearnEar.needs(p)
+        var s = LanguageStudy(p, words: words, learner: learner, phone: had, activities: LearnExercises.activities)
+        let code = p.short
+        s.tokens = { t in LearnDesk.cut(t, code) }
+        s.tells = { t in NLLanguageRecognizer.dominantLanguage(for: t)?.rawValue }
+        return s
+    }
+
+    /// The PC is found a moment after the app was opened, a model comes onto the phone or is chosen: what can be done and who's
+    /// asked follow that.
+    private func refresh() {
+        guard let p = pack, let s = study else { return }
+        let isNew = LearnEar.needs(p) != had
+        if isNew { study = made(p, s.learner) }
+        guard let now = study, let v = visit else { return }
+        guard isNew || v.hasTools != LearnMind.takesTools else { visit?.hasModel = LearnMind.hasModel; return }
+        var next = LanguageVisit(now, hasModel: LearnMind.hasModel, hasTools: LearnMind.takesTools, wish: v.wish)
+        _ = next.open(now)
+        visit = next
+    }
+
     /// Apple's own cut, for a language there's no dictionary of.
     nonisolated private static func cut(_ t: String, _ code: String) -> [String] {
         let k = NLTokenizer(unit: .word)
         k.string = t
-        k.setLanguage(NLLanguage(code == "zh" ? "zh-Hans" : code))
+        k.setLanguage(NLLanguage(rawValue: code == "zh" ? "zh-Hans" : code))
         return k.tokens(for: t.startIndex..<t.endIndex).map { String(t[$0]) }
     }
 
     /// The short start is over.
     func began(_ start: LanguageStart) {
-        store.half(nil)
         guard var s = study else { return }
         s.change { $0.take(start) }
         study = s; store.keep(s.learner)
+        store.half(nil)
         enter()
     }
 
     private func enter() {
+        refresh()
         guard let was = study else { return }
-        board = .rest; under = nil; earlier = []; you = ""
+        board = .rest; under = nil; line = []; earlier = []; you = ""
         var again: LearnRound?
         if let r = store.round, r.step.activity != LearnFirst.id {
             if r.isFresh(), was.possible.contains(where: { $0.id == r.step.activity }) { again = r } else { settle() }
@@ -226,10 +267,10 @@ final class LearnDesk {
     /// What was answered in a round that's put away counts; the rest is left.
     private func settle() {
         guard let r = store.round, r.step.activity != LearnFirst.id else { return }
-        store.half(nil)
-        guard !r.results.isEmpty, var s = study else { return }
+        guard !r.results.isEmpty, var s = study else { store.half(nil); return }
         s.finish(r.step, r.results, seconds: r.seconds, about: r.step.about, at: r.at)
         study = s; store.keep(s.learner); store.add(r.results, s)
+        store.half(nil)   // only once they're written down
         look()
     }
 
@@ -239,9 +280,10 @@ final class LearnDesk {
     /// `e` is over: the learner takes it in, and she says what's next.
     func finished(_ e: any LearnExercise) {
         let r = e.round
-        store.half(nil)
+        refresh()
         guard let m = turn({ v, s in v.finished(r.step, r.results, seconds: r.seconds, about: r.step.about, &s) }), let s = study else { return }
         store.add(r.results, s)
+        store.half(nil)
         withAnimation(Theme.Motion.page) { board = .rest; under = nil }
         look()
         follow(m, asked: false)
@@ -282,6 +324,7 @@ final class LearnDesk {
         case .word(let w): show(w)
         case .act("later"): if let p = pack { LearnData.shared.cancel(); without.insert(p.id); begin(p) }
         case .act("first"): firstWords()
+        case .act("open"): if let p = pack { begin(p) }
         case .act(let a): exercise?.tap(a)
         }
     }
@@ -312,7 +355,7 @@ final class LearnDesk {
 
     private func firstWords() {
         guard let s = study, !isThinking else { return }
-        isThinking = true
+        isThinking = true; byHerself = nil
         work = Task {
             let a = await LearnMind.run(LanguageAsking.firstWords(8, s), s)
             guard !Task.isCancelled else { return }
@@ -338,8 +381,10 @@ final class LearnDesk {
     func stop() { work?.cancel(); isThinking = false; if line.isEmpty, let l = visit?.plan { say(l.why.words, step: l.step) } }
 
     private func ask(_ text: String, spoken: Bool) {
+        refresh()
         guard let s = study, let v = visit else { return }
         work?.cancel()
+        byHerself = nil
         you = text
         isThinking = true
         moves?.cancel(); aim = seat
@@ -350,7 +395,8 @@ final class LearnDesk {
             if let r = v.sentence(in: text, s) { fixed = await LearnMind.run(r, s) }
             guard !Task.isCancelled else { return }
             guard let m = turn({ v, s in v.screen = screen; return v.say(text, &s, repaired: fixed, wasSpoken: spoken) }) else { return }
-            if m.begins, let p = m.step { isThinking = false; begin(p); return }
+            // yes to what stands there
+            if m.begins, let p = offered ?? m.step { isThinking = false; begin(p); return }
             if let r = fixed?.repair, !r.isSame {
                 over(.fix(r)); goes(to: .strike(LearnFix.spot))
             } else if let p = LearnPair.about(text, s, screen: screen) {
@@ -368,15 +414,21 @@ final class LearnDesk {
         guard m.request != nil, asked || LearnMind.isQuick else { isThinking = false; say(m.plain, step: m.step); return }
         isThinking = true
         offered = m.step
-        let before = lineId
-        work = Task { await hear(m, asked: asked) }
+        byHerself = asked ? nil : m
+        let before = lineId, mine = Task { await hear(m, asked: asked) }
+        work = mine
+        guard !asked else { return }
         // she doesn't let anybody wait for a hello
         Task {
             try? await Task.sleep(for: .seconds(7))
-            guard isThinking, lineId == before, !asked else { return }
-            work?.cancel(); isThinking = false
-            say(m.plain, step: m.step)
+            // what was asked meanwhile is waited for
+            if work == mine, isThinking, lineId == before { plainly(m) }
         }
+    }
+    /// The planner's own words, instead of a model's.
+    private func plainly(_ m: LanguageMove) {
+        work?.cancel(); isThinking = false; byHerself = nil
+        say(m.plain, step: m.step)
     }
 
     /// Some of what she's saying stands there already.
@@ -478,7 +530,7 @@ final class LearnDesk {
     }
 
     /// The model or the voice was changed: she's asked in the next turn already.
-    func newModel() { visit?.hasModel = LearnMind.hasModel }
+    func newModel() { refresh() }
 
     /// For Home: an exercise with some of its answers.
     static func halfDone(_ now: Date) -> Resume.Line? {
