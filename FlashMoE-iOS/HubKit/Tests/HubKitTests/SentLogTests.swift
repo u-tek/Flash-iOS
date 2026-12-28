@@ -80,6 +80,8 @@ final class SentLogTests: XCTestCase {
         l.bytes = 60_000; l.file = 10_000
         log.open(dir, limits: l)
         for i in 0..<40 { send("\(i) " + String(repeating: UUID().uuidString, count: 100)) }   // 144 KB of words
+        _ = await log.entries()
+        XCTAssertLessThan(written().utf8.count, 60_000 + 15_000)   // the app stays open, and it's all the same day
         log.open(dir, limits: l)
         let all = await log.entries(), size = written().utf8.count
         XCTAssertLessThan(size, 60_000); XCTAssertGreaterThan(all.count, 5); XCTAssertTrue(all[0].line.hasPrefix("39 "))

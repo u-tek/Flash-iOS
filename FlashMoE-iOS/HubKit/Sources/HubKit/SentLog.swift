@@ -264,7 +264,7 @@ private final class Roll {
     func write(_ entry: SentEntry, _ parts: [SentPart]) {
         let today = Self.day(entry.date)
         if today != day || words > limits.file {
-            if today != day { prune(entry.date) }
+            prune(entry.date)   // also in the middle of a busy day
             day = today
             words = 0
             known = [:]
