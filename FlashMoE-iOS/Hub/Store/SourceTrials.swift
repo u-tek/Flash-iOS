@@ -525,8 +525,11 @@ final class TrialDesk {
     }
 
     /// A model on the phone is at work, and it isn't this: a comparison, a page that was asked about.
-    /// Not believed for ever, should one have ended without saying so.
-    private var isWriting: Bool { ModelActivity.shared.phase != nil && Date().timeIntervalSince(ModelActivity.shared.since) < 180 }
+    /// Not believed for ever, should one have ended without saying so. What the app does by itself
+    /// ends when this starts, so it isn't waited for.
+    private var isWriting: Bool {
+        ModelActivity.shared.phase != nil && Date().timeIntervalSince(ModelActivity.shared.since) < 180 && !Tonight.shared.isRunning && !WorkAhead.shared.isBusy
+    }
 
     /// Waits until nothing else wants the model and the phone isn't hot.
     private func turn(_ isHere: Bool) async throws {
