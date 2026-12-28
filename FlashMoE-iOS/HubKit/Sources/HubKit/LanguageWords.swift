@@ -119,10 +119,22 @@ public protocol LanguageLexicon: Sendable {
     var longest: Int { get }
     /// Words that mean something: "umbrella" finds 雨伞. The most common first.
     func meaning(_ said: String, most: Int) -> [LanguageWord]
+    /// A line without spaces cut into words, by a list that knows more about it than how common they are. `with`: words
+    /// that count as well, folded. Nil: the usual way (LanguageText.pieces).
+    func cut(_ line: [Character], with more: Set<String>) -> [LanguageCut]?
+}
+
+/// A word of a line.
+public struct LanguageCut: Hashable, Sendable {
+    public var range: Range<Int>
+    /// Somebody's name, or a number no dictionary has.
+    public var isName: Bool
+    public init(_ range: Range<Int>, isName: Bool = false) { self.range = range; self.isName = isName }
 }
 
 public extension LanguageLexicon {
     func has(_ text: String) -> Bool { !entries(text).isEmpty }
+    func cut(_ line: [Character], with more: Set<String>) -> [LanguageCut]? { nil }
     func rank(_ text: String) -> Int? { entries(text).first?.rank }
     /// Goes through the common words one by one. A list with an index of its own does it better.
     func meaning(_ said: String, most: Int = 3) -> [LanguageWord] {
@@ -162,6 +174,7 @@ public struct LanguageWordList: LanguageLexicon {
     }
 
     public var all: [LanguageWord] { words }
+    var writings: Set<String> { Set(byText.keys) }
     public var ranked: Int { order.count }
     public func has(_ text: String) -> Bool { byText[LanguageText.fold(text)] != nil }
     public func entries(_ text: String) -> [LanguageWord] { (byText[LanguageText.fold(text)] ?? []).map { words[$0] } }
@@ -174,9 +187,13 @@ public struct LanguageWordList: LanguageLexicon {
 /// The dictionary first, then what the learner found where it has nothing.
 struct LanguageBoth: LanguageLexicon {
     let first: any LanguageLexicon, second: LanguageWordList
+    private let found: Set<String>
+    init(first: any LanguageLexicon, second: LanguageWordList) { self.first = first; self.second = second; found = second.writings }
     func entries(_ text: String) -> [LanguageWord] { let a = first.entries(text); return a.isEmpty ? second.entries(text) : a }
     func has(_ text: String) -> Bool { first.has(text) || second.has(text) }
     func common(from: Int, count: Int) -> [LanguageWord] { first.common(from: from, count: count) }
     var ranked: Int { first.ranked }
     var longest: Int { max(first.longest, second.longest) }
+    func meaning(_ said: String, most: Int) -> [LanguageWord] { let a = first.meaning(said, most: most); return a.isEmpty ? second.all.isEmpty ? [] : second.meaning(said, most: most) : a }
+    func cut(_ line: [Character], with more: Set<String>) -> [LanguageCut]? { first.cut(line, with: found.isEmpty ? more : more.union(found)) }
 }

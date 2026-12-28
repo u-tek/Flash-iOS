@@ -18,6 +18,7 @@ import zipfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pinyin
 import wordpack as pack
+from everyday import read_everyday
 
 SA = ("CC BY-SA 4.0", "https://creativecommons.org/licenses/by-sa/4.0/")
 SOURCES = [
@@ -35,32 +36,6 @@ SOURCES = [
 KINDS = {"n": "noun", "v": "verb", "a": "adjective", "d": "adverb", "r": "pronoun", "p": "preposition", "c": "conjunction", "m": "number", "q": "measure word", "t": "time word", "y": "particle", "u": "particle", "i": "phrase", "l": "phrase", "f": "noun", "s": "noun", "b": "adjective", "z": "adjective"}
 RUDE = re.compile(r"vulgar|prostitut|\bpenis|vagina|sexual (?:intercourse|organ)|to have sex|porn|\brape|\bslut|\bwhore|\bfuck|\bshit|\bcunt|\bdick\b|masturbat|ejaculat|orgasm|brothel|\bsemen\b|genital|erotic|\bincest|obscene|\bcock\b \(|oral sex|anal sex|\bbitch", re.I)
 LAST = re.compile(r"^\((?:literary|old|archaic|dialect|classical|obsolete|bird species|historical|Buddhism|Tw|Cantonese|Taiwanese|loanword|Internet slang|slang|vulgar)|^surname |^variant of |^old variant|^abbr\. for|^used in |^Japanese variant|^\(used in|^\(coll\.\) \(Taiwan")
-
-
-def read_everyday(path):
-    """{(word, reading or None): (place, meanings, kind, measure word, share)}, {word: no sooner than}, never"""
-    words, later, never, limit, mode = {}, {}, set(), 0, ""
-    for n, line in enumerate(open(path, encoding="utf8"), 1):
-        line = line.split("#")[0].strip()
-        if not line:
-            continue
-        if line[0] in "=>":
-            mode, limit = line[0], line[1:].strip()
-            limit = None if limit == "never" else int(limit)
-        elif mode == ">":
-            for w in line.split():
-                if limit is None:
-                    never.add(w)
-                else:
-                    later[w] = limit
-        else:
-            m = re.fullmatch(r"([^\s\[]+)(?:\[([^\]]+)\])? (?:~([\d.]+) )?(.+?) ?\(([a-z ]+)\)(?: \{(.+)\})?", line)
-            if not m:
-                sys.exit(f"line {n} can't be read: {line}")
-            key = (m[1], m[2])
-            if key not in words:
-                words[key] = (limit, pack.outside(m[4], ";"), m[5], m[6] or "", float(m[3]) if m[3] else None)
-    return words, later, never
 
 
 def usual_readings(path):
@@ -209,6 +184,8 @@ def main():
     # places
     def isOffered(e):
         return e["share"] > 0 and e["text"] not in never and not any(RUDE.search(m) for m in e["meanings"]) and not (e["isName"] and id(e) not in mine) and re.search("[\u3400-\u9fff]", e["text"])
+    # 大桥 is a bridge, but the dictionary only has somebody called that: it's cut into 大 and 桥 instead
+    seen["大桥"] = seen["美的"] = 0
     order = sorted((e for e in found.values() if isOffered(e)), key=lambda e: (-e["share"], e["text"]))
     place = {id(e): i + 1.0 for i, e in enumerate(order)}
     before = 0
@@ -234,7 +211,8 @@ def main():
             means = m[1] + [x for x in means if " ".join(pack.tokens(x)) not in had and not x.startswith("(modal particle")]
         elif means and k in ("noun", "verb", "adjective") and (k == "verb") != means[0].startswith("to "):
             k = ""   # the two don't agree, so nothing is said
-        e["row"] = dict(text=w, reading=pinyin.marked(e["numbers"]), meanings=means[:8] or e["meanings"][:1], also=list(dict.fromkeys(e["old"] + e["variant"]))[:6], kind=k,
+        read = pinyin.marked(e["numbers"])
+        e["row"] = dict(text=w, reading=read.lower() if m and m[2] in ("time word", "number") else read, meanings=means[:8] or e["meanings"][:1], also=list(dict.fromkeys(e["old"] + e["variant"]))[:6], kind=k,
                         **{"with": m[3] if m and m[3] else e["measure"]}, sense=e["sense"])
         rows.append(e["row"])
     number = {id(e): i for i, e in enumerate(order + rest)}
@@ -247,7 +225,15 @@ def main():
         for o in e["row"]["also"]:
             if number[id(e)] not in table[pack.fold(o)]:
                 table[pack.fold(o)].append(number[id(e)])
-    # a traditional writing that's a simplified one as well (后, 里, 只) keeps what it means there first
+    # 於 is 于 first and only then a surname, but 后 stays what it means in simplified writing
+    for k, all_ in table.items():
+        most = max((seen.get(rows[i]["text"], 0) for i in all_), default=0)
+        if most > 3 * seen.get(k, 0) and any(rows[i]["text"] == k for i in all_):
+            all_.sort(key=lambda i: seen.get(rows[i]["text"], 0) * 3 < most)
+    # writings the dictionary leaves out
+    for new, old in {"甚麼": "什么", "甚么": "什么", "爲什麼": "为什么", "爲": "为", "喫": "吃", "裏": "里", "妳": "你", "祂": "他", "牠": "它"}.items():
+        if new not in table or new in ("甚么", "妳", "牠", "祂", "爲", "裏"):
+            table[new] = list(dict.fromkeys([number[id(e)] for e in by[old]] + table.get(new, [])))
     keys, sections = pack.keyed(table)
     def cost(k):
         s = max((seen.get(rows[i]["text"], 0) for i in table[k]), default=0)
