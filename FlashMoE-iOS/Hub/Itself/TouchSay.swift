@@ -194,7 +194,7 @@ extension AppPage {
         if isJournal || companion != nil { return true }
         let hub = HubServices.shared, chat: UUID?
         switch self {
-        case .companions: return true
+        case .companions, .interpreter: return true
         case .chat(let id), .compare(let id): chat = id
         case .answer(let id): chat = hub.router.answers[id]?.chat
         default: return false
@@ -236,7 +236,8 @@ struct TouchSayCatcher: UIViewRepresentable {
 
         // scrolling and the like go on until it's a hold
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
-        override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool { TouchSay.isOn }
+        // two people holding their microphones are two fingers too
+        override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool { TouchSay.isOn && HubServices.shared.router.path.last != .interpreter }
     }
 }
 

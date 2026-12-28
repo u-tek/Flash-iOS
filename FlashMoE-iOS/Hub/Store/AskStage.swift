@@ -165,7 +165,7 @@ extension AppPage {
         case .tonight: return RoutineDesk.shared.isWriting
         case .files, .folder: return AskStage.shared.model(for: self).beside != nil   // it asks what's open beside them
         case .profiles, .profile: return true
-        case .browser, .settings, .setting, .comfy, .style, .offline, .companions, .journalCare, .journalEntry, .made: return false
+        case .browser, .settings, .setting, .comfy, .style, .offline, .interpreter, .companions, .journalCare, .journalEntry, .made: return false
         }
     }
 }

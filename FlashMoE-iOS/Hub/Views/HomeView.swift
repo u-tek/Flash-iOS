@@ -163,6 +163,7 @@ struct HomeView: View {
                 a.placeholder = skin.profile?.home.hint
                 a.onSend = send
                 a.onVoice = startVoice
+                a.actions = { [router] in [ComposerAction(title: "Interpreter", symbol: "translate", kind: .button({ router.push(.interpreter) }))] }
                 a.light = { [arrival] in arrival.model?.light ?? .rest }
                 a.onTyping = { [providers, engine] t in
                     guard let m = aheadModel else { return }

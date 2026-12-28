@@ -176,6 +176,8 @@ enum AppPage: Hashable {
     case style
     /// Wikipedia and other books kept on the phone
     case offline
+    /// two people and two languages, half of the screen each
+    case interpreter
     /// the people you made up: all of them, one's chat, who they are, and making one
     case companions
     case companion(UUID)

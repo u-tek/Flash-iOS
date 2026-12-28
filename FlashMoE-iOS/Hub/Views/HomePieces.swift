@@ -182,6 +182,9 @@ struct TypedFinds: View {
         var out = NavItem.places.filter { starts($0.title, q) }.map { p in
             Found(id: "p \(p.title)", title: p.title, detail: "Go to", symbol: p.symbol) { router.open(p.page) }
         }
+        if q.count > 2, starts("Interpreter", q) || starts("Translate", q) {
+            out.append(Found(id: "p interpreter", title: "Interpreter", detail: "Go to", symbol: "translate") { router.push(.interpreter) })
+        }
         out += SettingsIndex.find(q, in: SettingsDesk.shared.entries, limit: 2).map { e in
             Found(id: "s \(e.id)", title: e.name, detail: "Settings", symbol: e.page.symbol) { SettingsDesk.shared.show(e) }
         }
