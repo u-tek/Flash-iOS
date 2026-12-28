@@ -197,12 +197,16 @@ struct RunRoutineIntent: AppIntent {
         // switched off, it isn't started by its automation either
         if !r.enabled, r.start?.when.isSeen == false { return .result(value: "", dialog: "\(r.name) is off.") }
         // the app saw it too, and was first
-        if RoutineWatch.shared.hasJustRun(r.id) { return .result(value: r.lastResult ?? "", dialog: "\(r.name) has just run.") }
+        // a sealed chat's words aren't handed to a shortcut
+        let isSealed = HubServices.shared.store.conversation(r.conversationId)?.sealed == true
+        if RoutineWatch.shared.hasJustRun(r.id) { return .result(value: isSealed ? "" : r.lastResult ?? "", dialog: "\(r.name) has just run.") }
         _ = try await SiriDesk.engine()
         RoutineWatch.shared.ranOtherwise(r.id)
         let o = await RoutineRunner.run(r.id, background: true, given: given)
         RoutineWatch.shared.ranOtherwise(r.id)
         guard let text = o.text else { throw IntentError(o.error ?? "No answer came back.") }
-        return .result(value: text, dialog: IntentDialog(stringLiteral: RoutineRunner.summary(text)))
+        // nor said to whoever holds a locked phone: a routine reads calendars and mail
+        let says = isSealed || PhoneLock.isLocked ? "\(r.name) has run." : RoutineRunner.summary(text)
+        return .result(value: isSealed ? "" : text, dialog: IntentDialog(stringLiteral: says))
     }
 }

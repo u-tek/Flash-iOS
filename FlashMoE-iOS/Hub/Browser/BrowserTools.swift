@@ -89,6 +89,8 @@ struct BrowserTypeTool: AgentTool {
         let submit = arguments["submit"]?.boolValue ?? false
         let textJSON = JSONValue.string(text).jsonString
         return try await MainActor.run { BrowserModel.shared }.withActivity("Typing into [\(id)]…") { b in
+            let hidden = (try? await b.act(id, "return el.type === 'password' ? 'password' : ''")) == "password"
+            try SentLog.shared.leaves(.page, to: b.url?.host() ?? "") { [SentPart(.you, hidden ? "•••" : text)] }
             let msg = try await b.act(id, """
               el.focus();
               const v = \(textJSON);

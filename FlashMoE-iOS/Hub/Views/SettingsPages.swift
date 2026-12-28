@@ -271,6 +271,7 @@ struct AboutYouPage: View {
                     }
                     .padding(.horizontal, RowSpace.side).padding(.vertical, Theme.Space.m)
                 }
+                GoRow(title: SettingsDesk.name("privacy.outbox")) { router.push(.outbox) }.setting("privacy.outbox")
                 if !shield.lastHidden.isEmpty {
                     UnfoldRow(id: "privacy.last", title: "Hidden in the last message", value: "\(shield.lastHidden.count)") {
                         ForEach(shield.lastHidden, id: \.placeholder) { e in

@@ -184,7 +184,7 @@ enum ImageServers {
         r.httpMethod = "POST"
         r.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
         r.httpBody = body
-        let (d, resp) = try await session.data(for: r)
+        let (d, resp) = try await session.data(for: r.leaving(.picture, to: s.name))
         try check(resp, d)
         guard let name = JSONValue.parse(d)?["name"]?.stringValue else { throw ProviderError("ComfyUI didn't take the image.") }
         let sub = JSONValue.parse(d)?["subfolder"]?.stringValue ?? ""
@@ -198,7 +198,7 @@ enum ImageServers {
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")
         r.httpBody = try JSONSerialization.data(withJSONObject: json)
         do {
-            let (d, resp) = try await session.data(for: r)
+            let (d, resp) = try await session.data(for: r.leaving(.picture, to: s.name))
             try check(resp, d)
             return d
         } catch let e as URLError {

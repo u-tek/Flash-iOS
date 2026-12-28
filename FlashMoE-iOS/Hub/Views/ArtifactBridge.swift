@@ -28,11 +28,18 @@ final class ArtifactBridge: NSObject, WKScriptMessageHandler {
     static let maxAsks = 40
     let storageKey: String
     let activity: ArtifactActivity
+    /// the chat it was made in: when that's sealed, the page stays on the phone too
+    private let chat: @MainActor () -> UUID?
 
-    init(storageKey: String, activity: ArtifactActivity) {
+    init(storageKey: String, activity: ArtifactActivity, chat: @escaping @MainActor () -> UUID? = { nil }) {
         self.storageKey = storageKey
         self.activity = activity
+        self.chat = chat
     }
+
+    private var isSealed: Bool { HubServices.shared.store.conversation(chat())?.sealed == true }
+    /// The one that answers the page.
+    var model: ModelRef? { isSealed ? Seal.model(of: HubServices.shared.store.conversation(chat())) : HubServices.shared.providers.resolvedDefault() }
 
     /// Install the page API into a web view configuration.
     func install(in config: WKWebViewConfiguration) {
@@ -90,6 +97,7 @@ final class ArtifactBridge: NSObject, WKScriptMessageHandler {
                 case "get": if let v = self.load()[strings["key"] ?? ""] { value = v }
                 case "set": self.store(strings["key"] ?? "", strings["value"] ?? "")
                 case "fetch":
+                    if self.isSealed { throw ProviderError(Sealing.word) }
                     value = try await Self.fetch(strings["url"] ?? "", method: strings["method"] ?? "GET",
                                                  body: strings["body"] ?? "", headers: headers)
                 default: throw ProviderError("Unknown request \(op)")
@@ -112,8 +120,8 @@ final class ArtifactBridge: NSObject, WKScriptMessageHandler {
             throw ProviderError("This page has asked the AI \(Self.maxAsks) times. Close and reopen it to continue.")
         }
         let s = HubServices.shared
-        guard let ref = s.providers.resolvedDefault() else {
-            throw ProviderError("Choose a default model in Settings first.")
+        guard let ref = model else {
+            throw ProviderError(isSealed ? Sealing.word : "Choose a default model in Settings first.")
         }
         if ref.providerId == ProviderStore.onDeviceId && s.runner.isRunning {
             throw ProviderError("The on-device model is busy with a chat. Try again when it's done.")
@@ -125,7 +133,7 @@ final class ArtifactBridge: NSObject, WKScriptMessageHandler {
         let request = ChatRequest(model: ref.model, system: system.isEmpty ? nil : system,
                                   messages: [.user(prompt)], maxTokens: 4000)
         var out = ""
-        for try await ev in resolved.provider.stream(request) {
+        for try await ev in Seal.asked(by: chat(), resolved.provider).stream(request) {
             out.collect(ev)
         }
         return out
@@ -156,7 +164,7 @@ final class ArtifactBridge: NSObject, WKScriptMessageHandler {
         r.timeoutInterval = 30
         for (k, v) in headers { r.setValue(v, forHTTPHeaderField: k) }
         if !body.isEmpty { r.httpBody = Data(body.utf8) }
-        let (data, resp) = try await URLSession.shared.data(for: r)
+        let (data, resp) = try await URLSession.shared.data(for: r.leaving(.page))
         let text = String(decoding: data.prefix(5_000_000), as: UTF8.self)
         return ["status": (resp as? HTTPURLResponse)?.statusCode ?? 0, "body": text]
     }

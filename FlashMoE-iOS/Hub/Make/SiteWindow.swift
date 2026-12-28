@@ -237,7 +237,7 @@ struct SiteBody: View {
         self.id = id; self.onOpenChat = onOpenChat
         let a = ArtifactActivity()
         _activity = State(initialValue: a)
-        _bridge = State(initialValue: ArtifactBridge(storageKey: "site-\(id.uuidString)", activity: a))
+        _bridge = State(initialValue: ArtifactBridge(storageKey: "site-\(id.uuidString)", activity: a, chat: { SiteShelf.shared.site(id)?.chat }))
     }
 
     var body: some View {
@@ -328,7 +328,7 @@ struct SiteBody: View {
     /// Shows when the page is asking the AI, so it never spends quietly.
     @ViewBuilder private var asking: some View {
         if activity.asking > 0 {
-            Label("Asking \(HubServices.shared.providers.label(HubServices.shared.providers.resolvedDefault()))…", systemImage: "sparkles")
+            Label("Asking \(HubServices.shared.providers.label(bridge.model))…", systemImage: "sparkles")
                 .font(Theme.Typography.meta)
                 .padding(.horizontal, Theme.Space.l).padding(.vertical, Theme.Space.s)
                 .background(.regularMaterial, in: Pill())

@@ -229,16 +229,18 @@ struct ReadLastReplyIntent: AudioPlaybackIntent {
         guard !PhoneLock.isLocked else { throw IntentError(PhoneLock.unlockFirst) }
         guard !VoiceStage.shared.isOn else { throw IntentError("You’re talking to the app right now.") }
         guard let reply = Self.last else { throw IntentError("There’s no reply yet.") }
-        Speech.shared.speak(reply)
+        Speech.shared.speak(reply.text, sealed: reply.isSealed)
         return .result()
     }
 
     /// The newest reply in a chat of the user's. What companions say stays with them.
     @MainActor
-    private static var last: String? {
-        HubServices.shared.store.conversations
-            .filter { $0.companionId == nil && $0.widgetId == nil && $0.profileId == nil && !$0.isPictureStudio }
-            .compactMap { c in c.messages.last { $0.role == .assistant && !$0.text.isEmpty } }
-            .max { $0.createdAt < $1.createdAt }?.text
+    private static var last: (text: String, isSealed: Bool)? {
+        var newest: (at: Date, text: String, isSealed: Bool)?
+        for c in HubServices.shared.store.conversations where c.companionId == nil && c.widgetId == nil && c.profileId == nil && !c.isPictureStudio {
+            guard let m = c.messages.last(where: { $0.role == .assistant && !$0.text.isEmpty }), m.createdAt > newest?.at ?? .distantPast else { continue }
+            newest = (m.createdAt, m.text, c.sealed)
+        }
+        return newest.map { (text: $0.text, isSealed: $0.isSealed) }
     }
 }

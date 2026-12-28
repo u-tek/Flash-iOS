@@ -31,6 +31,12 @@ enum SourceWatcher {
 
     static func check(_ id: UUID) async {
         guard let r = ResearchFiles.load(id), r.watch != nil else { return }
+        if let c = HubServices.shared.store.conversation(r.chat), !Seal.may(c, use: "web_search") { return }
+        await Seal.work(r.chat) { await look(id) }.value
+    }
+
+    private static func look(_ id: UUID) async {
+        guard let r = ResearchFiles.load(id), r.watch != nil else { return }
         var found: [SourceWatch.Change] = [], readAny = false
         for p in SourceWatch.pages(r.job) {
             guard let url = URL(string: p.url), let first = await AnswerSession.fetchText(url),

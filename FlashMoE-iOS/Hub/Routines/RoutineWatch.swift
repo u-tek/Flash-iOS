@@ -83,9 +83,10 @@ final class RoutineWatch {
         happened(RoutineThing(what, id: id, words: words, plain: plain, at: Date(), files: files, isPrivate: isPrivate && plain != nil))
     }
 
-    /// A picture the user asked for. What's made in a companion's chat stays there.
+    /// A picture the user asked for. What's made in a companion's chat, or a sealed one, stays there.
     func picture(_ a: Attachment?, of prompt: String, in chat: UUID? = nil) {
-        guard let a, HubServices.shared.store.conversation(chat)?.companionId == nil else { return }
+        let c = HubServices.shared.store.conversation(chat)
+        guard let a, c?.companionId == nil, Sealing.may(c?.sealed ?? false, .share) else { return }
         ready(.picture, id: a.id.uuidString, "A picture is ready. It was made from: “\(prompt.prefix(400))”", plain: "A picture is ready.", files: [a])
     }
 

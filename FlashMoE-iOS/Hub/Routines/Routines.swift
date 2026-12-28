@@ -214,12 +214,14 @@ enum RoutineRunner {
         // right after the app was opened, or woken, the ones on this phone aren't known yet
         if s.providers.localModels.isEmpty { await s.providers.refreshLocalModels() }
         let inBackground = UIApplication.shared.applicationState != .active
-        var needsFront = false
-        if inBackground, let m = r.model ?? s.providers.resolvedDefault() { needsFront = await SiriDesk.needsFront(m) }
+        var picked = r.model ?? s.providers.resolvedDefault(), needsFront = false
+        let hasOne = picked != nil
+        if let c = s.store.conversation(r.conversationId), c.sealed, let asked = picked { picked = Seal.model(of: c, asked: asked) }
+        if inBackground, let picked { needsFront = await SiriDesk.needsFront(picked) }
         guard !s.runner.isRunning else { return Outcome(error: "The app is busy with another chat. Try again in a moment.", isPutOff: true) }
 
-        guard var ref = r.model ?? s.providers.resolvedDefault() else {
-            return finish(id, Outcome(error: "Add an API key or a model first."), notify: notify)
+        guard var ref = picked else {
+            return finish(id, Outcome(error: hasOne ? Sealing.word : "Add an API key or a model first."), notify: notify)
         }
         if needsFront {
             // the on-device engine needs the app in front (memory, load time)
