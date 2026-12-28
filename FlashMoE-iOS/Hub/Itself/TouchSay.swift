@@ -224,6 +224,7 @@ extension AppPage {
         case .answer(let id): return HubServices.shared.router.answers[id]?.chat
         case .file(let f): return FileDesk.on(f).chat
         case .site(let id): return SiteShelf.shared.site(id)?.chat
+        case .edit(let id): return PictureSessions.shared.session(id).flatMap { Seal.chat(with: $0.versions.map(\.id)) }
         default: return nil
         }
     }

@@ -191,6 +191,7 @@ struct ArtifactPreviewView: View {
                 }
             }
         }
+        .background { if isSealed { SealedMark().ignoresSafeArea() } }
     }
 
     /// Shows when the page is asking the AI, so it never spends quietly.

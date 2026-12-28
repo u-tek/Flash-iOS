@@ -268,7 +268,7 @@ extension AppPage {
         case .console: "Computer"
         case .comfy: "ComfyUI"
         case .companion, .companionAbout, .companionSetup: "Companions"
-        case .journalWrite, .journalCare, .journalEntry, .journalAsk: "Journal"
+        case .journalWrite, .journalCare, .journalEntry, .journalAsk, .journalMonth, .journalEarlier: "Journal"
         case .profiles, .profile: "Profiles"
         case .made(let id): ProfileShelf.shared.current?.title(of: id) ?? "Profiles"
         case .setting(let s): s.name

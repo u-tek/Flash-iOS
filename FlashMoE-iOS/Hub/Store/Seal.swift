@@ -35,6 +35,20 @@ enum Seal {
         tool == "generate_image" ? mayDraw(c) : Sealing.may(c.sealed, .tool(tool))
     }
 
+    /// The sealed chat that has one of these pictures.
+    static func chat(with pictures: [UUID]) -> UUID? {
+        hub.store.conversations.first { c in
+            c.sealed && c.messages.contains { m in
+                m.parts.contains { p in
+                    switch p {
+                    case .generatedImage(let a), .attachment(let a): return pictures.contains(a.id)
+                    default: return false
+                    }
+                }
+            }
+        }?.id
+    }
+
     /// May pictures be made in it, with the maker that's set?
     static func mayDraw(_ c: Conversation?) -> Bool {
         guard let c, c.sealed else { return true }
