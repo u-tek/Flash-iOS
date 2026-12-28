@@ -70,11 +70,13 @@ final class BackgroundWork: @unchecked Sendable {
             guard let self else { return }
             guard !self.gpuInBackground else { return }
             self.setGPUAllowed(false)
+            LivelyVoice.shared.leave()
             if !self.jobs.isEmpty { self.waitForPause() }
             Task { await ForgeRunner.shared.rest() }
         }
         nc.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
             self?.setGPUAllowed(true)
+            LivelyVoice.shared.comeBack()
         }
         EngineHooks.pausePoint = { BackgroundWork.pausePoint() }
         EngineHooks.log = { DiagnosticsCenter.shared.trace("picture: \($0)") }

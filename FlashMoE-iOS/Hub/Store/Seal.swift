@@ -121,6 +121,8 @@ enum Seal {
         if !stays || ResearchCenter.shared.isRunning, hub.runner.isRunning, hub.runner.activeConversation == chat { hub.runner.stop() }
         let to = stays ? answers : own
         hub.store.seal(chat, model: to)
+        LooseEndDesk.shared.tidy()
+        TrialDesk.shared.sealed(chat)
         QuizStore.shared.keepHere(from: chat)
         ExamStore.shared.keepHere(from: chat)
         if to != nil { if !stays { say(to) }; return }
@@ -141,6 +143,7 @@ enum Seal {
     /// Opens it again: a finger on its switch, and nothing else.
     static func open(byHand chat: UUID) {
         MemoryStore.shared.passOver(chat)
+        LooseEndDesk.shared.passOver(chat)
         hub.store.openAgain(chat)
     }
 }

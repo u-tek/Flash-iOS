@@ -63,6 +63,8 @@ struct Conversation: Codable, Identifiable, Hashable {
     /// Nothing leaves it but to the user's own PC (Seal). Only the store can write this: the
     /// switch in the chat's menu is the one thing that opens a chat again.
     fileprivate(set) var sealed = false
+    /// a random number by which a cloud service finds what it has read of the chat already
+    var reuseKey: String?
 
     /// Nothing was sent in it yet.
     var isBlank: Bool { messages.isEmpty && waiting.isEmpty }
@@ -75,7 +77,7 @@ struct Conversation: Codable, Identifiable, Hashable {
         self.projectId = projectId
     }
 
-    enum CodingKeys: String, CodingKey { case id, title, createdAt, updatedAt, messages, model, systemPrompt, toolsEnabled, pinned, projectId, widgetId, profileId, companionId, auto, wentOut, splitFrom, waiting, isNew, snoozedUntil, doneAt, sealed }
+    enum CodingKeys: String, CodingKey { case id, title, createdAt, updatedAt, messages, model, systemPrompt, toolsEnabled, pinned, projectId, widgetId, profileId, companionId, auto, wentOut, splitFrom, waiting, isNew, snoozedUntil, doneAt, sealed, reuseKey }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -100,6 +102,7 @@ struct Conversation: Codable, Identifiable, Hashable {
         snoozedUntil = try c.decodeIfPresent(Date.self, forKey: .snoozedUntil)
         doneAt = try c.decodeIfPresent(Date.self, forKey: .doneAt)
         sealed = try c.decodeIfPresent(Bool.self, forKey: .sealed) ?? false
+        reuseKey = try c.decodeIfPresent(String.self, forKey: .reuseKey)
     }
 }
 
@@ -312,7 +315,7 @@ final class ConversationStore {
     /// Undoes one of these with the chat as it was before (only where it's kept: its messages
     /// may have grown since). A deleted one is added again.
     func restore(_ was: Conversation) {
-        guard conversation(was.id) != nil else { add(was); ExpertShelf.shared.back(was.id); WordBook.shared.putBack(was.id); return }
+        guard conversation(was.id) != nil else { add(was); ExpertShelf.shared.back(was.id); TrialDesk.shared.back(was.id); WordBook.shared.putBack(was.id); return }
         update(was.id, touch: false) {
             $0.isNew = was.isNew; $0.snoozedUntil = was.snoozedUntil; $0.doneAt = was.doneAt
             if $0.messages.count == was.messages.count { $0.updatedAt = was.updatedAt }
@@ -325,6 +328,7 @@ final class ConversationStore {
         conversations.removeAll { $0.id == id }
         noteSplits()
         ChatFiles.remove([id])
+        TrialDesk.shared.forget([id], undo: true)
         ExpertShelf.shared.deleted([id], undo: true)
     }
 
@@ -342,6 +346,7 @@ final class ConversationStore {
         conversations = []
         noteSplits()
         ChatFiles.remove(gone)
+        TrialDesk.shared.forget(gone)
         ExpertShelf.shared.deleted(gone)
     }
 

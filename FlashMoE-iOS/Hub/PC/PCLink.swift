@@ -25,6 +25,8 @@ final class PCLink {
         var pictures: Bool
         /// Tokens a second, measured there.
         var speed: Double?
+        /// Claude Code there may ask this phone for things (PCHelp).
+        var asks: Bool?
     }
     /// A reply being written there.
     private struct Waiting: Codable { var chat: UUID; var companion: UUID?; var asked: UUID; var label: String }
@@ -190,7 +192,7 @@ final class PCLink {
             var config = ProviderConfig(kind: .openAICompatible, name: h.name.isEmpty ? a.name : h.name, baseURL: a.base.appendingPathComponent("v1").absoluteString, models: [model])
             config.imageInput = [model: false]
             hub.providers.add(config, apiKey: a.key)
-            box = Box(pc: PC(provider: config.id, name: config.name, base: a.base, model: model, pictures: h.pictures, speed: h.speed))
+            box = Box(pc: PC(provider: config.id, name: config.name, base: a.base, model: model, pictures: h.pictures, speed: h.speed, asks: h.asks))
             answers = true; thinks = h.ready; heard = Date()
             save()
             use = true
@@ -205,6 +207,7 @@ final class PCLink {
     func unpair() {
         guard let old = box.pc else { return }
         hush()
+        PCHelp.shared.clear()
         forNewChats = false
         box = Box()
         problem = nil
@@ -225,7 +228,7 @@ final class PCLink {
         for c in CompanionStore.shared.shown { if let chat = store.chat(with: c.id) { store.update(chat.id, touch: false) { $0.model = ref } } }
     }
 
-    private struct Hello: Decodable { var name: String, model: String, ready: Bool, pictures: Bool, speed: Double?
+    private struct Hello: Decodable { var name: String, model: String, ready: Bool, pictures: Bool, speed: Double?, asks: Bool?
         /// when its app began, or the PC woke up
         var since: Int?
     }
@@ -262,6 +265,8 @@ final class PCLink {
         answers = true; thinks = h.ready; heard = Date(); problem = nil
         box.pc?.pictures = h.pictures
         box.pc?.speed = h.speed
+        if h.asks == true, was.asks != true { BackgroundRun.requestNotifications() }   // it asks while the app is closed too
+        box.pc?.asks = h.asks
         if !h.model.isEmpty, h.model != was.model {
             box.pc?.model = h.model
             let providers = HubServices.shared.providers
@@ -338,20 +343,30 @@ final class PCLink {
     }
 
     func post(_ path: String, _ body: Data) async throws {
+        let code = try await call("POST", path, body, noted: path == "pc/photo" ? .picture : .model).code
+        guard code == 200 else { throw ProviderError(code == 401 ? "Your PC has a new pairing code. Pair again." : "Your PC answered with an error.") }
+    }
+
+    /// One request, whatever comes back. `within`: seconds until it counts as away. `noted`: what the
+    /// outbox calls it, for one that has something of the user's in it; `name` and `files` go with that.
+    func call(_ method: String, _ path: String, _ body: Data? = nil, query: [String: String] = [:], within: TimeInterval = 12,
+              noted: SentKind? = nil, name: String? = nil, files: [Int: String] = [:]) async throws -> (code: Int, data: Data, said: HTTPURLResponse?) {
         guard let pc = box.pc, let key else { throw ProviderError("Pair your PC again in Settings.") }
-        var r = URLRequest(url: pc.base.appendingPathComponent(path), timeoutInterval: 12)
-        r.httpMethod = "POST"
+        var url = pc.base.appendingPathComponent(path)
+        if !query.isEmpty { url.append(queryItems: query.map { URLQueryItem(name: $0.key, value: $0.value) }) }
+        var r = URLRequest(url: url, timeoutInterval: within)
+        r.httpMethod = method
         r.httpBody = body
         r.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
-        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let out = try r.leaving(path == "pc/photo" ? .picture : .model, to: pc.name), resp: URLResponse
-        do { (_, resp) = try await web.data(for: out) } catch is CancellationError { throw CancellationError() } catch let e as URLError where e.code == .cancelled { throw CancellationError() } catch {
+        if body != nil { r.setValue("application/json", forHTTPHeaderField: "Content-Type") }
+        let out = try noted.map { try r.leaving($0, to: name ?? pc.name, files: files) } ?? r, d: Data, resp: URLResponse
+        do { (d, resp) = try await web.data(for: out) } catch is CancellationError { throw CancellationError() } catch let e as URLError where e.code == .cancelled { throw CancellationError() } catch {
             answers = false; heard = Date()
             throw ProviderError(Self.away)
         }
-        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        let said = resp as? HTTPURLResponse, code = said?.statusCode ?? 0
         answers = code != 401; heard = Date()
-        guard code == 200 else { throw ProviderError(code == 401 ? "Your PC has a new pairing code. Pair again." : "Your PC answered with an error.") }
+        return (code, d, said)
     }
 
     // MARK: a reply this app follows
@@ -432,7 +447,7 @@ final class PCLink {
         listening?.cancel(); listening = nil
         guard use, box.pc != nil else { return }
         let life = CompanionStore.shared.shown.contains { c in c.textsFirst && c.writes != .never }
-        guard !box.waiting.isEmpty || !box.photos.isEmpty || life else { return }
+        guard !box.waiting.isEmpty || !box.photos.isEmpty || life || box.pc?.asks == true else { return }
         PCPost.shared.arm((1...6).compactMap { outbox(count: $0, wait: 40 * 3600) })
     }
 
@@ -456,6 +471,7 @@ final class PCLink {
             case "ahead": if let slot = UUID(uuidString: i.job) { CompanionLife.shared.written(slot, i.text ?? "") }
             // its tools are here: the app was woken to run them
             case "calls": if box.waiting[i.job] != nil, !live.contains(i.job) { LeftOff.shared.pickUp() }
+            case "ask", "unask": await PCHelp.shared.arrived(i)
             case "failed": if box.waiting[i.job] != nil { await reply(i) } else { lost(i.job, i.text ?? "The photo didn't work.") }
             default: break
             }

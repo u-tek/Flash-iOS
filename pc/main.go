@@ -40,6 +40,7 @@ type Settings struct {
 	Comfy  string `json:"comfy"` // where ComfyUI answers, when it isn't found by itself
 	Awake  bool   `json:"awake"`
 	Paired bool   `json:"paired"`
+	Screen bool   `json:"screen,omitempty"` // the phone may see and steer this screen
 	// how fast each model writes here, in tokens a second
 	Speeds map[string]float64 `json:"speeds,omitempty"`
 }
@@ -53,6 +54,8 @@ type App struct {
 	comfy  *Comfy
 	outbox *Outbox
 	jobs   *Jobs
+	help   *Help   // what Claude Code asks the phone
+	screen *Screen // this screen on the phone
 	since  *Since
 
 	seen     time.Time // when the phone was last here
@@ -80,6 +83,8 @@ func newApp(dir string) (*App, error) {
 	a.comfy = newComfy(a)
 	a.outbox = openOutbox(filepath.Join(dir, "outbox.json"))
 	a.jobs = newJobs(a)
+	a.help = newHelp(a)
+	a.screen = newScreen(a, theDesk())
 	a.since = newSince(time.Now())
 	return a, a.save()
 }
@@ -174,6 +179,8 @@ func (a *App) handler() http.Handler {
 	m.HandleFunc("POST /pc/ahead", a.phone(a.jobs.ahead))
 	m.HandleFunc("POST /pc/photo", a.phone(a.jobs.photo))
 	m.HandleFunc("GET /pc/outbox", a.phone(a.outbox.serve))
+	a.help.routes(m)
+	a.screen.routes(m)
 	m.HandleFunc("GET /{$}", a.here(a.page))
 	m.HandleFunc("GET /state", a.here(a.state))
 	m.HandleFunc("POST /do/{what}", a.here(a.do))
@@ -182,7 +189,8 @@ func (a *App) handler() http.Handler {
 
 func (a *App) hello(w http.ResponseWriter, r *http.Request) {
 	name, _ := os.Hostname()
-	reply(w, map[string]any{"name": name, "version": version, "model": a.brain.name(), "ready": a.brain.ready(r.Context()), "speed": a.settings().Speeds[a.settings().Model], "pictures": a.comfy.canDraw(r.Context()), "since": a.since.unix(time.Now())})
+	reply(w, map[string]any{"name": name, "version": version, "model": a.brain.name(), "ready": a.brain.ready(r.Context()), "speed": a.settings().Speeds[a.settings().Model], "pictures": a.comfy.canDraw(r.Context()),
+		"asks": a.help.used(), "screen": a.screen.isOn(), "since": a.since.unix(time.Now())})
 }
 
 func reply(w http.ResponseWriter, v any) {
@@ -288,6 +296,9 @@ func main() {
 	if d := os.Getenv("FLASHMOE_PC_DIR"); d != "" {
 		dir = d
 	}
+	if len(os.Args) > 1 && os.Args[1] == "phone" { // Claude Code started this one, to ask the phone things
+		os.Exit(phoneServer(dir, os.Stdin, os.Stdout))
+	}
 	a, err := newApp(dir)
 	if err != nil {
 		log.Fatal(err)
@@ -320,10 +331,12 @@ func main() {
 		}
 	}()
 	stayAwake(a.settings().Awake)
+	a.screen.resume()
 	if len(os.Args) < 2 || os.Args[1] != "--quiet" {
 		openPage(page)
 	}
 	log.Print("running ", version)
 	<-a.quit
+	a.screen.close()
 	a.brain.shutdown()
 }

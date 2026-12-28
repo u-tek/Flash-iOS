@@ -63,9 +63,30 @@ public enum ContentPart: Codable, Hashable, Sendable {
 }
 
 public struct Usage: Codable, Hashable, Sendable {
+    /// Everything that was read, whichever way a service counts it: what came out of its cache is in it.
     public var inputTokens: Int
     public var outputTokens: Int
-    public init(inputTokens: Int = 0, outputTokens: Int = 0) { self.inputTokens = inputTokens; self.outputTokens = outputTokens }
+    /// Of the input: what the service still had from the last request, and what it kept for the next one.
+    public var cacheRead: Int?
+    public var cacheWrite: Int?
+    public init(inputTokens: Int = 0, outputTokens: Int = 0, cacheRead: Int? = nil, cacheWrite: Int? = nil) {
+        self.inputTokens = inputTokens; self.outputTokens = outputTokens; self.cacheRead = cacheRead; self.cacheWrite = cacheWrite
+    }
+
+    /// What a stream tells later about the same request: numbers it leaves out stay as they were.
+    public mutating func take(_ u: Usage) {
+        if u.inputTokens > 0 { inputTokens = u.inputTokens }
+        if u.outputTokens > 0 { outputTokens = u.outputTokens }
+        cacheRead = u.cacheRead ?? cacheRead
+        cacheWrite = u.cacheWrite ?? cacheWrite
+    }
+
+    /// Two requests together.
+    public static func + (a: Usage, b: Usage) -> Usage {
+        func sum(_ x: Int?, _ y: Int?) -> Int? { x == nil && y == nil ? nil : (x ?? 0) + (y ?? 0) }
+        return Usage(inputTokens: a.inputTokens + b.inputTokens, outputTokens: a.outputTokens + b.outputTokens,
+                     cacheRead: sum(a.cacheRead, b.cacheRead), cacheWrite: sum(a.cacheWrite, b.cacheWrite))
+    }
 }
 
 public struct Message: Codable, Hashable, Sendable, Identifiable {
@@ -91,6 +112,8 @@ public struct Message: Codable, Hashable, Sendable, Identifiable {
     public var ways: Ways?
     /// What the app remembers of the user that it leans on (`Memories.used`).
     public var memories: [UUID]?
+    /// What the app told a cloud model along with it. Not shown.
+    public var aside: [Aside]?
 
     public init(id: UUID = UUID(), role: Role, parts: [ContentPart], createdAt: Date = Date(),
                 modelLabel: String? = nil, usage: Usage? = nil, error: String? = nil, tokensPerSecond: Double? = nil) {
@@ -156,18 +179,15 @@ public struct Message: Codable, Hashable, Sendable, Identifiable {
     }
 
     public mutating func appendReasoning(_ s: String) {
-        if case .reasoning(let t, let sig)? = parts.last { parts[parts.count - 1] = .reasoning(t + s, signature: sig) }
+        // a signed thought is finished: what comes after it is another one
+        if case .reasoning(let t, let sig)? = parts.last, sig == nil { parts[parts.count - 1] = .reasoning(t + s, signature: nil) }
         else { parts.append(.reasoning(s, signature: nil)) }
     }
 
-    /// Attach a signature to the last reasoning part.
+    /// The thought that's being written is finished. One with nothing in it to read has a signature too.
     public mutating func setReasoningSignature(_ sig: String) {
-        if let i = parts.lastIndex(where: { if case .reasoning = $0 { return true }; return false }),
-           case .reasoning(let t, _) = parts[i] {
-            parts[i] = .reasoning(t, signature: sig)
-        } else {
-            parts.append(.reasoning("", signature: sig))
-        }
+        if case .reasoning(let t, let was)? = parts.last, was == nil { parts[parts.count - 1] = .reasoning(t, signature: sig) }
+        else { parts.append(.reasoning("", signature: sig)) }
     }
 }
 
@@ -201,6 +221,11 @@ public struct ChatRequest: Sendable {
     public var goesOn = false
     /// Stop a reply that says the same again and again (`Circles`): models on the phone.
     public var stopsCircles = false
+    /// This request is the beginning of the next one: a cloud service is asked to keep what it read.
+    /// Nil for what's asked once, where keeping it would only cost more.
+    public var reuse: Reuse?
+    /// The tools of the steps before, when none may be called any more: `tools` is empty then.
+    public var closedTools: [ToolSpec] = []
     /// The chat whose picture this reply adds to (`ExpertPicture`): models on the phone. Nil for all else that's asked.
     public var draws: UUID?
     /// Told once, at the end, how likely each piece of the answer was and what else was (models
@@ -213,6 +238,14 @@ public struct ChatRequest: Sendable {
         self.maxTokens = maxTokens; self.temperature = temperature; self.reasoning = reasoning
         self.nativeWebSearch = nativeWebSearch
     }
+}
+
+public struct Reuse: Sendable, Equatable {
+    /// A random number made for the chat, by which a service finds what it kept. It says nothing about the chat or its owner.
+    public var key: String?
+    /// The conversation is kept as well, not only the instructions and the tools.
+    public var talk: Bool
+    public init(key: String? = nil, talk: Bool = true) { self.key = key; self.talk = talk }
 }
 
 public enum StopReason: String, Codable, Sendable {
@@ -257,6 +290,11 @@ public struct ProviderError: Error, LocalizedError, Sendable, Equatable {
         if let s = status { return "HTTP \(s): \(message)" }
         return message
     }
+}
+
+public extension ProviderError {
+    /// A model that won't answer, and says so in a way of its own instead of in words.
+    static func declined(_ who: String) -> ProviderError { ProviderError("\(who) declined to answer. Ask it another way, or pick another model.") }
 }
 
 /// Something that streams chat completions.

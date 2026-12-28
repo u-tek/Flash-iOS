@@ -97,6 +97,8 @@ enum BuiltinTools {
         registry.register(SearchPhotosTool(), title: "Photo search", detail: "Find photos and screenshots by the text in them",
                           symbol: "photo.badge.magnifyingglass", status: { "Searching photos for “\($0["query"]?.stringValue ?? "")”…" },
                           available: { UserDefaults.standard.bool(forKey: "hub.photos.indexed") })
+        registry.register(FindTool(), title: "Find", detail: "Look in your chats, files and recordings", symbol: "text.magnifyingglass",
+                          status: { "Looking for “\($0["query"]?.stringValue ?? "")”…" })
         registry.register(OfflineLookupTool(), title: "Offline library", detail: "Look things up in Wikipedia on this phone, no internet needed",
                           symbol: "books.vertical", status: { "Looking up \($0["query"]?.stringValue ?? "")…" },
                           available: { ZimShelf.shared.hasBooks })

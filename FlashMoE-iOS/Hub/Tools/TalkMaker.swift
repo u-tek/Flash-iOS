@@ -234,7 +234,7 @@ final class TalkMaker {
         }
     }
 
-    private var isTaken: Bool { hub.runner.isRunning || PhoneWork.isMaking }
+    private var isTaken: Bool { hub.runner.isRunning || PhoneWork.isTaken }
 
     /// One part. False: a chat needed the model, and there's more of this part to say.
     private func write(_ part: String, _ job: Job, thinks: Bool, isLocal: Bool, to out: AsyncStream<TwoVoices.Turn>.Continuation) async throws -> Bool {

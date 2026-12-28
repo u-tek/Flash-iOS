@@ -21,12 +21,13 @@ import (
 // Item is something made here that the phone hasn't got yet.
 type Item struct {
 	Seq       int64  `json:"seq"`
-	Kind      string `json:"kind"` // "reply", "calls", "photo", "ahead" or "failed"
+	Kind      string `json:"kind"` // "reply", "calls", "photo", "ahead", "failed", or "ask" and "unask" (phonehelp.go)
 	Job       string `json:"job"`
 	Chat      string `json:"chat,omitempty"`
 	Companion string `json:"companion,omitempty"`
 	Text      string `json:"text,omitempty"`
 	Picture   []byte `json:"picture,omitempty"`
+	Ask       *Wish  `json:"ask,omitempty"`
 	At        int64  `json:"at"`
 }
 
@@ -83,6 +84,18 @@ func (o *Outbox) drop(which func(Item) bool) {
 	if len(kept) != len(o.items) {
 		o.items = kept
 		o.save()
+	}
+}
+
+// blank empties what's no longer meant, and leaves its place: the phone's downloads count them.
+func (o *Outbox) blank(job string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	for n, i := range o.items {
+		if i.Job == job {
+			o.items[n] = Item{Seq: i.Seq, Kind: "gone", Job: job, At: i.At}
+			o.save()
+		}
 	}
 }
 

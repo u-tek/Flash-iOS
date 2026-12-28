@@ -60,6 +60,7 @@ func (a *App) state(w http.ResponseWriter, r *http.Request) {
 		"version": version, "link": link, "qr": code, "paired": s.Paired, "seen": ago,
 		"model": s.Model, "speed": s.Speeds[s.Model], "ready": a.brain.ready(r.Context()), "problem": problem, "models": list, "downloads": append(a.brain.get.list(), a.comfy.get.list()...),
 		"comfy": a.comfy.state(r.Context()), "comfyAt": s.Comfy, "awake": s.Awake, "startup": startsWithComputer(), "firewall": firewallOpen(),
+		"help": a.help.state(), "screen": a.screen.state(),
 	})
 }
 
@@ -105,6 +106,10 @@ func (a *App) do(w http.ResponseWriter, r *http.Request) {
 		err = startWithComputer(q.On)
 	case "unpair":
 		a.change(func(s *Settings) { s.Key, s.Paired = randomHex(32), false })
+		a.help.clear()
+		a.screen.finish(nil, "unpaired")
+	case "screen":
+		err = a.screen.turn(q.On)
 	case "quit":
 		reply(w, map[string]any{})
 		go func() { time.Sleep(300 * time.Millisecond); a.stop() }()

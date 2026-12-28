@@ -8,7 +8,7 @@ final class AnthropicTests: XCTestCase {
         let pdf = Attachment(kind: .pdf, mimeType: "application/pdf", fileName: "d.pdf", displayName: "d.pdf", byteCount: 1)
         let c1 = ToolCall(id: "toolu_1", name: "a", argumentsJSON: "{\"x\":1}")
         let c2 = ToolCall(id: "toolu_2", name: "b", argumentsJSON: "not json")
-        let req = ChatRequest(model: "claude-x", system: "sys", messages: [
+        var req = ChatRequest(model: "claude-sonnet-4-5", system: "sys", messages: [
             Message.user("read", attachments: [pdf]),
             Message(role: .assistant, parts: [.reasoning("plan", signature: "SIG"), .text("ok "), .toolCall(c1), .toolCall(c2)]),
             Message(role: .tool, parts: [.toolResult(ToolResult(callId: "toolu_1", name: "a", content: "r1")),
@@ -17,6 +17,17 @@ final class AnthropicTests: XCTestCase {
             Message(role: .assistant, parts: [], error: "failed"),
         ], tools: [ToolSpec(name: "a", description: "A", parameters: ["type": "object"])], maxTokens: 1000,
            temperature: 0.5, reasoning: .medium, nativeWebSearch: true)
+        // a thought goes back only when it's known what it was thought behind
+        let bare = JSONValue.parse(try AnthropicWire().makeRequest(req, endpoint: ep, loader: { _ in Data("%PDF".utf8) }).httpBody!)!
+        XCTAssertEqual(bare["messages"]?[1]?["content"]?[0]?["type"], "text")
+        XCTAssertNil(bare["thinking"])                     // it would have to begin with a thought
+
+        var before = req
+        before.messages = [req.messages[0]]
+        var sum = AnthropicWire.body(before, host: ep.baseURL.host, loader: { _ in Data("%PDF".utf8) }).sum
+        sum.turn("assistant")
+        sum.add(Sealed.thought("plan", "SIG"))
+        req.messages[1].parts[0] = .reasoning("plan", signature: Sealed(sum: sum.text, signature: "SIG").kept)
         let r = try AnthropicWire().makeRequest(req, endpoint: ep, loader: { _ in Data("%PDF".utf8) })
         XCTAssertEqual(r.url?.absoluteString, "https://api.anthropic.com/v1/messages")
         XCTAssertEqual(r.value(forHTTPHeaderField: "x-api-key"), "k")
@@ -91,8 +102,12 @@ final class AnthropicTests: XCTestCase {
 
         """
         let evs = try decodeSSE(sse, with: AnthropicWire().makeDecoder())
+        var sum = Sum()
+        sum.turn("assistant")
+        sum.add(Sealed.thought("Let me", "EqQ"))
+        let signed = Sealed(sum: sum.text, signature: "EqQ").kept
         XCTAssertEqual(evs, [
-            .reasoning("Let me"), .reasoningSignature("EqQ"), .text("Checking."),
+            .reasoning("Let me"), .reasoningSignature(signed), .text("Checking."),
             .toolCall(ToolCall(id: "toolu_9", name: "get_weather", argumentsJSON: "{\"city\": \"Paris\"}")),
             .usage(Usage(inputTokens: 25, outputTokens: 89)), .done(.toolUse),
         ])
@@ -111,5 +126,10 @@ final class AnthropicTests: XCTestCase {
             Agent.apply(ev, to: &m, saveImage: { _, _ in nil })
         }
         XCTAssertEqual(m.parts, [.reasoning("ab", signature: "S"), .text("xy")])
+        // the next thought is one of its own, and so is one that can't be read
+        for ev in [ChatEvent.reasoning("c"), .reasoningSignature("T"), .reasoningSignature("U"), .reasoning("d")] {
+            Agent.apply(ev, to: &m, saveImage: { _, _ in nil })
+        }
+        XCTAssertEqual(m.parts.dropFirst(2), [.reasoning("c", signature: "T"), .reasoning("", signature: "U"), .reasoning("d", signature: nil)])
     }
 }

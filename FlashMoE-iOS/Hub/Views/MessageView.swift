@@ -28,6 +28,8 @@ struct MessageView: View {
     /// asks something beside the chat
     var onSide: (() -> Void)? = nil
     var onQuiz: (() -> Void)? = nil
+    /// what made it say that, and what the books on the phone say
+    var checks = ReplyChecks()
     var onOpenArtifact: ((UUID) -> Void)? = nil
     /// a file in the chat, at a place in it
     var onOpenFile: ((FileRef, FileReading.Place?) -> Void)? = nil
@@ -142,6 +144,8 @@ struct MessageView: View {
                 if let onRegenerateWith { Button("Regenerate with another model…", systemImage: "arrow.up.arrow.down", action: onRegenerateWith) }
                 if let onSide { Button("Ask on the side", systemImage: "text.bubble", action: onSide) }
                 if let onQuiz { Button("Quiz me on this", systemImage: "questionmark.square", action: onQuiz) }
+                if let f = checks.trial { Button("What made it say that", systemImage: "text.magnifyingglass", action: f) }
+                if let f = checks.opinion { Button("Second opinion", systemImage: "books.vertical", action: f) }
                 if let onBranch { Button("Branch from here", systemImage: "arrow.triangle.branch", action: onBranch) }
                 if MyStyle.shared.trained != nil, (1...1500).contains(message.text.count) { Button("Say it my way", systemImage: "pencil.line") { likeMe = true } }
                 if usesMemories { Button("Memories used", systemImage: "brain.head.profile") { showsMemories = true } }
@@ -183,7 +187,7 @@ struct MessageView: View {
                 if case .text(let prev)? = out.last { out[out.count - 1] = .text(prev + t) } else { out.append(.text(t)) }
             case .reasoning(let r, _):
                 if r.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { continue }
-                if case .reasoning(let prev)? = out.last { out[out.count - 1] = .reasoning(prev + r) } else { out.append(.reasoning(r)) }
+                if case .reasoning(let prev)? = out.last { out[out.count - 1] = .reasoning(prev + "\n\n" + r) } else { out.append(.reasoning(r)) }
             case .toolCall(let c):
                 if Site.isWork(c) { continue }   // its card says what's being done to it
                 out.append(.tool(c))

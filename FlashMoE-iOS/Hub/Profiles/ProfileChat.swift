@@ -108,6 +108,8 @@ struct MadeTool: AgentTool {
     static let prefix = "my_"
     let profile: UUID
     let tool: AppProfile.Tool
+    /// What it says is only read by a model on the phone or the PC.
+    let staysHere: Bool
     var spec: ToolSpec {
         ToolSpec(name: Self.prefix + tool.id, description: tool.says, parameters: AppTools.takes(tool.takes.mapValues { AppTools.says($0) }, []))
     }
@@ -116,10 +118,15 @@ struct MadeTool: AgentTool {
         for (k, v) in a.objectValue ?? [:] { args[k] = v }
         let filled = args
         do {
-            let out = try await ProfileScript.run(tool.run, filled, profile)
-            return ToolOutput(out.isEmpty ? "Done." : String(out.prefix(20_000)))
-        } catch { return .error("The tool’s script failed: \(error.localizedDescription)") }
+            let out = try await ProfileScript.run(tool.run, filled, profile, who: PageUser.tool(tool).id, staysHere: staysHere)
+            guard staysHere || !out.staysHere else { return Self.kept }
+            return ToolOutput(out.text.isEmpty ? "Done." : String(out.text.prefix(20_000)))
+        } catch {
+            if !staysHere, (error as? ProfileScript.Failed)?.staysHere == true { return Self.kept }
+            return .error("The tool’s script failed: \(error.localizedDescription)")
+        }
     }
+    private static let kept = ToolOutput.error("It reads something private, so its answer only goes to a model on this phone or the user’s PC. Tell the user to ask in a chat with one of those.")
 }
 
 extension AppProfile {
@@ -226,7 +233,7 @@ enum ProfileChat {
         if !canCall || onPhone, parts.contains(.pages) {
             for x in p.pages where p.pages.count == 1 || asked.localizedCaseInsensitiveContains(x.title) { if let h = ProfileShelf.shared.html(x.id, p.id), h.count < 14_000 { state += "\nThe page “\(x.id)” now:\n```html \(x.id)\n\(h)\n```" } }
         }
-        request.messages[k].parts.append(.text("\n\n(\(state))"))
+        if onPhone { request.messages[k].parts.append(.text("\n\n(\(state))")) } else { request.messages.tell(Aside(.state, "(\(state))")) }
     }
 
     // MARK: making a change
@@ -254,7 +261,7 @@ enum ProfileChat {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("page-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        try? ProfilePageStyle.whole(html, card: false, online: false).write(to: dir.appendingPathComponent("index.html"), atomically: true, encoding: .utf8)
+        try? ProfilePageStyle.whole(html, card: false, trial: true).write(to: dir.appendingPathComponent("index.html"), atomically: true, encoding: .utf8)
         guard let (found, _) = await SiteTester.look(dir, id: UUID()) else { return [] }
         let r = PageReport(found, files: ["index.html": html], there: ["index.html"], online: false)
         return r.problems.prefix(5).map(\.text)

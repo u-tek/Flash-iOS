@@ -219,6 +219,9 @@ struct JournalCalendar: View {
             }
             .monospacedDigit()
             .padding(.top, Theme.Space.xs)
+            if store.settings.health, HealthDays.isThere {
+                Text(picked.flatMap { HealthDays.shared.line($0) } ?? " ").font(Theme.Typography.line).monospacedDigit().foregroundStyle(Theme.Palette.textSecondary)
+            }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
@@ -440,6 +443,9 @@ struct JournalEntries: View {
             HStack {
                 Text(e.at.journalDay).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
                 Spacer(minLength: Theme.Space.m)
+                if let h = HealthDays.shared.line(JournalCounts.day(e.at)) {
+                    Text(h).font(Theme.Typography.meta).monospacedDigit().foregroundStyle(Theme.Palette.textTertiary).lineLimit(1).minimumScaleFactor(0.75)
+                }
                 if let m = e.mood { MoodDots(mood: m) }
             }
             HStack(alignment: .top, spacing: Theme.Space.m) {

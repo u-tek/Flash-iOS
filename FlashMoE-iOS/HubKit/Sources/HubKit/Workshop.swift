@@ -20,8 +20,8 @@ public struct Workshop: Sendable {
         /// Shown with the results.
         public var parts: [ContentPart]
         /// Goes to the model after the results (a picture of the page), without being shown.
-        public var also: Message?
-        public init(tell: String? = nil, parts: [ContentPart] = [], also: Message? = nil) { self.tell = tell; self.parts = parts; self.also = also }
+        public var also: Aside?
+        public init(tell: String? = nil, parts: [ContentPart] = [], also: Aside? = nil) { self.tell = tell; self.parts = parts; self.also = also }
     }
 
     /// The last word on each request.

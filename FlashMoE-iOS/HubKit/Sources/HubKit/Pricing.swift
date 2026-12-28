@@ -12,7 +12,24 @@ import Foundation
 public struct ModelPrice: Codable, Hashable, Sendable {
     public var input: Double
     public var output: Double
-    public init(input: Double, output: Double) { self.input = input; self.output = output }
+    /// What it costs to have input read from what the service kept, and to have it kept. Nil: not listed.
+    public var cacheRead: Double?
+    public var cacheWrite: Double?
+    /// Dearer from a certain length of the question on, for all of it.
+    public var longer: [Longer]?
+
+    public struct Longer: Codable, Hashable, Sendable {
+        /// Tokens in the question.
+        public var from: Int
+        public var input: Double
+        public var output: Double
+        public var cacheRead: Double?
+        public var cacheWrite: Double?
+    }
+
+    public init(input: Double, output: Double, cacheRead: Double? = nil, cacheWrite: Double? = nil, longer: [Longer]? = nil) {
+        self.input = input; self.output = output; self.cacheRead = cacheRead; self.cacheWrite = cacheWrite; self.longer = longer
+    }
 
     /// From prices per million tokens, as providers list them.
     public init(inputPerMillion: Double, outputPerMillion: Double) {
@@ -22,7 +39,24 @@ public struct ModelPrice: Codable, Hashable, Sendable {
     public var inputPerMillion: Double { input * 1_000_000 }
     public var outputPerMillion: Double { output * 1_000_000 }
 
-    public func cost(_ u: Usage) -> Double { Double(u.inputTokens) * input + Double(u.outputTokens) * output }
+    /// What came from the service's cache and what went into it have prices of their own; both are part of the input.
+    public func cost(_ u: Usage) -> Double {
+        let read = min(max(u.cacheRead ?? 0, 0), u.inputTokens), written = min(max(u.cacheWrite ?? 0, 0), u.inputTokens - read)
+        let p = longer?.filter { u.inputTokens > $0.from }.max { $0.from < $1.from }.map { ModelPrice(input: $0.input, output: $0.output, cacheRead: $0.cacheRead, cacheWrite: $0.cacheWrite) } ?? self
+        return Double(u.inputTokens - read - written) * p.input + Double(read) * (p.cacheRead ?? p.input) + Double(written) * (p.cacheWrite ?? p.input)
+            + Double(u.outputTokens) * p.output
+    }
+
+    /// With what the services' documentation says about reused input, where the list doesn't.
+    /// Who isn't known here is taken to charge the full price.
+    public func filled(for model: String, host: String?) -> ModelPrice {
+        guard let f = PriceBook.reused(model, vendor: PriceBook.vendor(forHost: host)) else { return self }
+        var p = self
+        p.cacheRead = cacheRead ?? input * f.read
+        p.cacheWrite = cacheWrite ?? input * f.write
+        p.longer = longer?.map { var l = $0; l.cacheRead = l.cacheRead ?? l.input * f.read; l.cacheWrite = l.cacheWrite ?? l.input * f.write; return l }
+        return p
+    }
 }
 
 public struct PriceBook: Codable, Sendable {
@@ -41,14 +75,39 @@ public struct PriceBook: Codable, Sendable {
         var out: [String: ModelPrice] = [:]
         for m in list {
             guard let id = m["id"]?.stringValue, let p = m["pricing"] else { continue }
-            func num(_ k: String) -> Double? {
-                if let s = p[k]?.stringValue { return Double(s) }
-                return p[k]?.doubleValue
+            func num(_ k: String, _ p: JSONValue) -> Double? {
+                (p[k]?.stringValue.flatMap { Double($0) } ?? p[k]?.doubleValue).flatMap { $0 >= 0 ? $0 : nil }
             }
-            guard let i = num("prompt"), let o = num("completion"), i >= 0, o >= 0 else { continue }
-            out[id] = ModelPrice(input: i, output: o)
+            guard let i = num("prompt", p), let o = num("completion", p) else { continue }
+            // Google's is only what storing costs, and comes on top of reading it
+            func write(_ p: JSONValue, _ input: Double) -> Double? { num("input_cache_write", p).map { $0 < input ? input + $0 : $0 } }
+            let longer = (p["overrides"]?.arrayValue ?? []).compactMap { o -> ModelPrice.Longer? in
+                guard let from = o["min_prompt_tokens"]?.intValue, let i = num("prompt", o), let out = num("completion", o) else { return nil }
+                return .init(from: from, input: i, output: out, cacheRead: num("input_cache_read", o), cacheWrite: write(o, i))
+            }
+            out[id] = ModelPrice(input: i, output: o, cacheRead: num("input_cache_read", p), cacheWrite: write(p, i), longer: longer.isEmpty ? nil : longer)
         }
         return out
+    }
+
+    /// Of the full price: what input costs that's read from the cache, and what it costs to put it there.
+    static func reused(_ model: String, vendor: String?) -> (read: Double, write: Double)? {
+        let parts = model.lowercased().split(separator: "/")
+        let who = vendor ?? (parts.count > 1 ? parts[0].replacingOccurrences(of: "~", with: "") : nil), name = String(parts.last ?? "")
+        if let c = ClaudeModel(name) { return (c.cacheRead, ClaudeModel.cacheWrite) }
+        switch who {
+        case "openai":
+            guard OpenAIWire.paysToKeep(name) else { return nil }   // before that, how much less depends on the model: it's in the list
+            let least = ["6.1-sol", "6.1-terra", "6.2-sol", "6.2-astra", "6.3-astra"].contains { name.contains($0) }
+            return (least ? 0.05 : 0.1, 1.25)
+        case "google":
+            guard let at = name.range(of: "gemini-") else { return nil }
+            let v = Double(name[at.upperBound...].prefix { $0.isNumber || $0 == "." }) ?? 0
+            return v >= 4 ? (0.05, 1) : v >= 2.5 ? (0.1, 1) : nil
+        case "deepseek": return (0.1, 1)
+        case "x-ai", "moonshotai": return (0.25, 1)
+        default: return nil
+        }
     }
 
     /// OpenRouter's name for the company behind a provider's API host.
@@ -144,8 +203,7 @@ public struct MeteredChatProvider: ChatProvider {
                         switch ev {
                         case .usage(let u):
                             sawUsage = true
-                            if u.inputTokens > 0 { usage.inputTokens = u.inputTokens }
-                            if u.outputTokens > 0 { usage.outputTokens = u.outputTokens }
+                            usage.take(u)
                         case .text(let t), .reasoning(let t): outChars += t.count
                         case .toolCall(let c): outChars += c.argumentsJSON.count + c.name.count
                         default: break

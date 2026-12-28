@@ -53,7 +53,8 @@ final class InboxState {
     var search = "" { didSet { if search != oldValue { look() } } }
     /// the chats with the searched words in a message, the part of it they're in, and the words
     /// they were found for
-    private var hits: (words: String, parts: [UUID: String]) = ("", [:])
+    private var hits: (words: String, parts: [UUID: Said]) = ("", [:])
+    private struct Said { var message: UUID; var part: String }
     @ObservationIgnored private var looking: Task<Void, Never>?
     var openRow: OpenRow?
     /// a chat that's waiting for the moment it should be back
@@ -86,14 +87,33 @@ final class InboxState {
         guard q.isEmpty else {
             // while more letters come in, what the first ones found stands until it's narrowed
             let said = !hits.words.isEmpty && q.hasPrefix(hits.words) ? hits.parts : [:]
-            return Inbox.found(all.filter { said[$0.id] != nil || $0.title.localizedCaseInsensitiveContains(q) }.map(now.entry), now: time)
+            let exact = Inbox.found(all.filter { said[$0.id] != nil || $0.title.localizedCaseInsensitiveContains(q) }.map(now.entry), now: time)
+            // then those that are about it in other words, the nearest first
+            let near = FindDesk.shared.chats(q, but: Set(exact.flatMap(\.entries).map(\.id))).compactMap { id in all.first { $0.id == id } }
+            guard !near.isEmpty else { return exact }
+            let rest = near.map { Inbox.settled(now.entry($0), now: time) }
+            var one = exact.isEmpty ? Inbox.found(rest, now: time) : exact
+            one[0].entries = exact.flatMap(\.entries) + rest
+            return one
         }
         let entries = all.map { (chat: $0, entry: now.entry($0)) }.filter { !Self.isInProject($0.chat, $0.entry, time) }
         return Inbox.groups(entries.map(\.entry), in: .chats, now: time)
     }
 
     /// The part of a message the searched words are in; nil when it's the title that has them.
-    func part(_ id: UUID) -> String? { !hits.words.isEmpty && words.hasPrefix(hits.words) ? hits.parts[id] : nil }
+    func part(_ id: UUID) -> String? { words.isEmpty ? nil : said(id)?.part ?? FindDesk.shared.chat(id, words)?.line }
+    private func said(_ id: UUID) -> Said? { !hits.words.isEmpty && words.hasPrefix(hits.words) ? hits.parts[id] : nil }
+
+    /// A chat that was found opens at the message with the words.
+    func goes(to id: UUID) {
+        guard !words.isEmpty else { return }
+        if let s = said(id) { ChatStop.shared.go(to: s.message, in: id, words: words); return }
+        guard let f = FindDesk.shared.chat(id, words), case .chat(_, let message, let sentence) = f.opens, let message else { return }
+        ChatStop.shared.go(to: message, in: id, words: sentence)
+    }
+
+    /// Everything has been looked through.
+    var isDone: Bool { hits.words == words && !FindDesk.shared.isLooking && FindDesk.shared.words == words }
 
     /// A project's quiet chats, newest first.
     func chats(in project: UUID, _ now: ChatsNow) -> [InboxEntry] {
@@ -125,19 +145,20 @@ final class InboxState {
     private func look() {
         looking?.cancel()
         let q = search.trimmingCharacters(in: .whitespaces)
+        FindDesk.shared.look(q)
         guard !q.isEmpty else { hits = ("", [:]); return }
         let chats = store.conversations
         looking = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(80))   // the next letter may be on its way
             guard !Task.isCancelled else { return }
-            let work = Task.detached(priority: .userInitiated) { () -> [UUID: String] in
-                var parts: [UUID: String] = [:]
+            let work = Task.detached(priority: .userInitiated) { () -> [UUID: Said] in
+                var parts: [UUID: Said] = [:]
                 for c in chats {
                     if Task.isCancelled { break }
                     for m in c.messages.reversed() where m.text.localizedCaseInsensitiveContains(q) {
                         let words = InReply.plain(m.text)   // not what's only in a drawing's code
                         guard words.localizedCaseInsensitiveContains(q) else { continue }
-                        parts[c.id] = Inbox.snippet(words, around: q) ?? ""
+                        parts[c.id] = Said(message: m.id, part: Inbox.snippet(words, around: q) ?? "")
                         break
                     }
                 }

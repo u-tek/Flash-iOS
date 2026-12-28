@@ -20,6 +20,7 @@ import Forge
 enum OnDeviceRuntimes {
     /// Frees whatever the MLX and llama.cpp runners hold.
     static func unloadAll() async {
+        await LivelyVoice.shared.giveWay()
         await WorkAhead.shared.giveWay()
         await CompanionPictures.shared.giveWay()
         await SongMaker.shared.giveWay()
@@ -33,6 +34,7 @@ enum OnDeviceRuntimes {
 
     /// Frees everything, Flash-MoE included (before loading another model).
     static func unloadAll(except keep: ModelRuntime, engine: FlashMoEEngine) async {
+        await LivelyVoice.shared.giveWay()
         await WorkAhead.shared.giveWay()
         await CompanionPictures.shared.giveWay()
         await SongMaker.shared.giveWay()

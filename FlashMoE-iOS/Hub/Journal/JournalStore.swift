@@ -21,6 +21,8 @@ final class JournalStore {
         var asksAt: Int?
         var locked = false
         var companions = false
+        /// Sleep and steps from Health stand beside the days.
+        var health = false
         /// Nil: the model on this phone that answers anyway.
         var model: ModelRef?
 
@@ -31,6 +33,7 @@ final class JournalStore {
             asksAt = try? c.decodeIfPresent(Int.self, forKey: .asksAt)
             locked = (try? c.decodeIfPresent(Bool.self, forKey: .locked)) ?? false
             companions = (try? c.decodeIfPresent(Bool.self, forKey: .companions)) ?? false
+            health = (try? c.decodeIfPresent(Bool.self, forKey: .health)) ?? false
             model = try? c.decodeIfPresent(ModelRef.self, forKey: .model)
         }
     }
@@ -170,7 +173,7 @@ final class JournalStore {
     /// Again when the page is opened: the run and "today" depend on what day it is.
     func count() {
         counts = JournalCounts(entries)
-        series = JournalSeries.all(entries)
+        series = JournalSeries.all(entries, health: HealthDays.shared.days)
         days = entries.reduce(into: [:]) { $0[JournalCounts.day($1.at), default: 0] += max(1, $1.words) }
     }
 
@@ -290,6 +293,7 @@ final class JournalStore {
             if let e = entry(id) { about.months[JournalMonth.key(of: e.at)] = nil }
             entries.removeAll { $0.id == id }
             try? FileManager.default.removeItem(at: Self.file(id))
+            Task { await FindShelf.journal.drop(FindThing.id(entry: id)) }
         }
         about.unread.removeAll { $0 == id }
         saveAbout()

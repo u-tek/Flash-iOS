@@ -259,6 +259,7 @@ struct AboutYouPage: View {
             SkillRows()
             RowGroup {
                 GoRow(title: SettingsDesk.name("style"), value: MyStyle.shared.trained == nil ? nil : "Learned") { router.push(.style) }.setting("style")
+                GoRow(title: SettingsDesk.name("loose"), value: LooseEndDesk.shared.ends.open.isEmpty ? nil : "\(LooseEndDesk.shared.ends.open.count)") { router.push(.looseEnds) }.setting("loose")
                 GoRow(title: SettingsDesk.name("photos.search"), value: photos.total > 0 ? "\(photos.done.formatted()) of \(photos.total.formatted())" : nil) { showsPhotos = true }.setting("photos.search")
                 SwitchRow(id: "photos.screens")
             }

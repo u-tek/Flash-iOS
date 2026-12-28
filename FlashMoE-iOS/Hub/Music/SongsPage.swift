@@ -261,7 +261,7 @@ struct SongsPage: View {
 
     private func make() {
         let style = ask.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !style.isEmpty, maker.isReady, !PhoneWork.isMaking else { return }
+        guard !style.isEmpty, maker.isReady, !PhoneWork.isTaken else { return }
         asked = style
         ask.text = ""
         stage.takeCursorOut()
@@ -311,7 +311,7 @@ struct SongsPage: View {
             a.actions = { [] }
             a.light = { SongMaker.shared.light ?? (problem != nil ? .error : .rest) }
             a.isRunning = { SongMaker.shared.isBusy }
-            a.canSend = { !PhoneWork.isMaking }
+            a.canSend = { !PhoneWork.isTaken }
             a.onSend = make
             a.onStop = { SongMaker.shared.cancel() }
             a.onTyping = { if $0.isEmpty { forget() } }
@@ -472,7 +472,7 @@ struct LyricsSheet: View {
                 }
                 .disabled(writing != nil)
                 if writing == nil {
-                    Button("Write them for me", action: write).buttonStyle(.wideMain).disabled(PhoneWork.isMaking)
+                    Button("Write them for me", action: write).buttonStyle(.wideMain).disabled(PhoneWork.isTaken)
                 } else {
                     Button("Stop", action: stop).buttonStyle(.wideQuiet)
                 }

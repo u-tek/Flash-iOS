@@ -85,6 +85,11 @@ final class AnswerSession {
         var error: String?
         var trouble: Trouble?
         var model: String = ""
+        /// Its search's name in the chat this is kept as, when it was read back from there.
+        var call: String?
+        var callId: String { call ?? "answer-\(id.uuidString.prefix(8))" }
+        /// What it was written from, until that's on disk (SourceTrials).
+        var origin: TrialStart?
     }
 
     var turns: [Turn] = []
@@ -113,6 +118,7 @@ final class AnswerSession {
             t.answer = conv.messages[r].text
             t.sources = ChatSources.sources(before: r, in: conv.messages)
             t.model = conv.messages[r].modelLabel ?? ""
+            t.call = conv.messages[i..<r].flatMap(\.toolCalls).first { $0.id.hasPrefix("answer-") }?.id
             t.phase = .done
             turns.append(t)
         }
@@ -140,6 +146,12 @@ final class AnswerSession {
             if wasSealed { Seal.close(new) }
         }
         kept = now.count
+        guard let chat else { return }
+        for k in turns.indices {
+            guard let o = turns[k].origin else { continue }
+            TrialDesk.shared.keep(o, as: turns[k].callId, chat: chat)
+            turns[k].origin = nil
+        }
     }
 
     /// The question is answered, or it was stopped.
@@ -462,14 +474,17 @@ final class AnswerSession {
 
             let pages = sources.map { SourcePage(id: $0.id, title: $0.title, site: $0.domain, snippet: $0.snippet, text: texts[$0.id]) }
             var raw = "", thinking = "", doubts: [Doubt] = []
+            var given: [(id: Int, text: String)] = [], spent: Int?, asked: ChatRequest?
             for again in [false, true] {
                 // the second time with half as much to read, and no thinking
                 let tokens = again ? room / 2 : room, chosen = picked
-                let block = await Task.detached(priority: .userInitiated) {
-                    SourceReading.block(pages, question: q, tokens: tokens, picked: chosen)
+                given = await Task.detached(priority: .userInitiated) {
+                    SourceReading.pieces(pages, question: q, tokens: tokens, picked: chosen)
                 }.value
+                let block = given.map(\.text).joined(separator: "\n\n")
                 var request = Self.request("Question: \(q)\n\nSources:\n\(block)", history: fits.history, focus: focus, model: model, phone: phone)
                 if again { request.reasoning = .off }
+                asked = request
                 if !WorkAhead.isAhead { request.draws = self.chat }   // one that's asked, not one that may be
                 raw = ""
                 do {
@@ -482,6 +497,7 @@ final class AnswerSession {
                             edit(tid) { $0.answer = shown }
                         case .reasoning(let s): thinking += s
                         case .doubts(let d): doubts = d
+                        case .usage(let u) where u.outputTokens > 0: spent = u.outputTokens
                         default: break
                         }
                     }
@@ -499,13 +515,26 @@ final class AnswerSession {
             }
             let answer = Self.answerPart(raw), related = Self.relatedPart(raw)
             let quoted = await Self.withQuotes(sources, for: answer, texts: texts)
-            edit(tid) { $0.answer = answer; $0.doubts = doubts; $0.sources = quoted; $0.related = related; $0.phase = .done }
+            let origin = asked.map { Self.origin(q, answer, by: resolved.label, model, $0, given, sources, spent: spent) }
+            edit(tid) { $0.answer = answer; $0.doubts = doubts; $0.sources = quoted; $0.related = related; $0.origin = origin; $0.phase = .done }
         } catch is CancellationError {
             edit(tid) { $0.phase = .done }
         } catch {
             let message = error.localizedDescription, trouble = Trouble.from(error)
             edit(tid) { $0.error = message; $0.trouble = trouble; $0.phase = .done }
         }
+    }
+
+    /// What an answer was written from and with, for "What made it say that".
+    private static func origin(_ q: String, _ answer: String, by label: String, _ model: ModelRef, _ asked: ChatRequest, _ given: [(id: Int, text: String)],
+                               _ sources: [AnswerSource], spent: Int?) -> TrialStart {
+        let before = asked.messages.dropLast().map { TrialMaterial.Turn(asked: $0.role == .user, text: $0.text) }
+        let from = given.compactMap { g in
+            sources.first { $0.id == g.id }.map { TrialSource(id: g.id, title: $0.title, url: $0.url, place: $0.domain, text: g.text) }
+        }
+        return TrialStart(model: PCLink.shared.now(model) ?? model, label: label, question: q, answer: answer,
+                          material: TrialMaterial(system: asked.system ?? "", before: before, opening: "Question: \(q)\n\nSources:\n", sources: from),
+                          reply: spent, thinks: asked.reasoning, limit: asked.maxTokens)
     }
 
     /// Finds the sentence on each page that backs what it's cited for.

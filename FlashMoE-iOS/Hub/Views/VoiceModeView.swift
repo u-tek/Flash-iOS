@@ -68,6 +68,7 @@ final class VoiceSession {
         guard await AVAudioApplication.requestRecordPermission() else { fail("Allow the microphone for this app in Settings to use voice mode."); return }
         guard !ended else { return }
         VoicePack.shared.warmUp()
+        if NaturalVoice.isLively { LivelyDesk.shared.warmUp() }
         Speech.shared.stop()
         SongPlayer.makeWay()
         if observers.isEmpty {
@@ -344,6 +345,7 @@ final class VoiceSession {
         let text = heard.trimmingCharacters(in: .whitespacesAndNewlines)
         silence?.cancel()
         guard !text.isEmpty else { listen(); return }
+        player.answering = text
         stopHearing()
         watcher?.cancel()
         // it's for the app itself: done at once, and said in a few words (not for whoever finds a locked phone)
@@ -394,6 +396,7 @@ final class VoiceSession {
         while !Task.isCancelled {
             let running = runner.activeConversation == convId
             guard phase == .thinking || phase == .speaking else { return }
+            player.isMoreComing = running
             for piece in cutter.take(replyText(), final: !running) {
                 if phase == .thinking {
                     phase = .speaking
@@ -527,7 +530,9 @@ struct VoiceModeView: View {
 
     /// The voice on its way to the phone, until it can speak.
     @ViewBuilder private var voiceStatus: some View {
-        if NaturalVoice.source == NaturalVoice.phononSource {
+        if NaturalVoice.isLively {
+            if LivelyDesk.shared.isLoading { StatusLine(text: "Preparing the voice", color: Theme.Glows.loading.a) }
+        } else if NaturalVoice.source == NaturalVoice.phononSource {
             switch pack.state {
             case .missing, .failed:
                 Button { pack.get() } label: {

@@ -43,6 +43,15 @@ final class NextThingsTests: XCTestCase {
         XCTAssertEqual(names(p, at(21)), [])
     }
 
+    func testALooseEndIsPutAwayForTheDay() {
+        var p = PhoneNow()
+        p.loose = .init(id: UUID(), text: "Send Anna the lease")
+        let t = NextThings.all(p, now: at(10), calendar: cal)[0]
+        XCTAssertEqual([t.name, t.detail], ["Loose end", "Send Anna the lease"])
+        XCTAssertEqual(names(p, at(20), away: [t.id]), [])
+        XCTAssertEqual(names(p, at(20).addingTimeInterval(86400), away: [t.id]), ["Loose end"])
+    }
+
     func testPutAwayUntilItsAnotherOne() {
         var p = PhoneNow(); p.link = 4
         let id = NextThings.all(p, now: at(10), calendar: cal)[0].id

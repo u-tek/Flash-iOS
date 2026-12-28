@@ -338,7 +338,7 @@ struct ModelsPage: View {
 
     @ViewBuilder private var settings: some View {
         if words.isEmpty {
-            RowGroup(title: "Your PC") { PCRows { adding = .pair } }
+            RowGroup(title: "Your PC") { PCRows(pair: { adding = .pair }, goes: !picks) }
             RowGroup(title: "Accounts") { AccountsRow { accountsOpen = true } }
             RowGroup {
                 GoRow(title: SettingsDesk.name("model.exam")) {
@@ -450,7 +450,7 @@ struct ComingRow: View {
             HomeRow(symbol: "arrow.down", title: downloads.activeName.map(ModelTitle.short) ?? "Download", line: c.line,
                     dot: c.status == .failed ? Theme.Palette.danger : nil, progress: c.share,
                     act: c.isHeld ? HomeRow.Act(word: "Go on", main: true) { downloads.resumeDownload() } : nil) {
-                if isModel { router.open(.setting(.models), in: .settings) } else {
+                if isModel { router.open(.setting(.models), in: .settings) } else if id == LivelyModel.id { router.open(.setting(.voice), in: .settings) } else {
                     WidgetShelf.shared.side = id == SongModel.id ? .songs : .pictures
                     router.open(.create)
                 }

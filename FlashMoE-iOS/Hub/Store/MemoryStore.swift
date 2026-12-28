@@ -62,11 +62,11 @@ final class MemoryStore {
         return gone
     }
 
-    /// What this chat's model is told.
-    func section(for conv: Conversation, model: ModelRef?, onPhone: Bool) -> String? {
+    /// What this chat's model is told. `stays`: the same for as long as the chat goes on, and `more` brings the rest.
+    func section(for conv: Conversation, model: ModelRef?, onPhone: Bool, stays: Bool = false) -> String? {
         guard Self.enabled, !PhoneLock.isShut(conv.id) else { return nil }
         let own = model.map { JournalMind.isPrivate($0) } ?? false
-        if onPhone { return memories.section(isPrivate: own, at: conv.createdAt, most: 14) }
+        if onPhone || stays { return memories.section(isPrivate: own, at: conv.createdAt, most: onPhone ? 14 : 40) }
         return memories.section(isPrivate: own, about: conv.messages.last { $0.role == .user }?.text ?? "", at: Date(), most: 40)
     }
 
@@ -98,7 +98,8 @@ final class MemoryStore {
     /// The memories the last reply leans on, of those in the prompt. Nil: none that it shows.
     func leans(_ messages: [Message], on request: ChatRequest, before: Date? = nil) async -> [UUID]? {
         // what its provider's own search found isn't there to compare with
-        guard let prompt = request.system, !request.nativeWebSearch else { return nil }
+        guard let system = request.system, !request.nativeWebSearch else { return nil }
+        let prompt = system + "\n" + request.messages.allTold
         let given = memories.given(in: prompt).filter { m in before.map { m.learned < $0 } ?? true }
         guard !given.isEmpty else { return nil }
         return await Task.detached(priority: .utility) { () -> [UUID]? in

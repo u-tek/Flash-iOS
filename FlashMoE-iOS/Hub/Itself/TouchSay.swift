@@ -60,7 +60,8 @@ final class TouchSay {
             for f in sealed { c.fill(f) }
         }
         let page = HubServices.shared.router.path.last
-        thing = Thing(at: at, screen: w.bounds.size, frame: CGRect(x: at.x - 34, y: at.y - 34, width: 68, height: 68), picture: picture, page: page, stays: isOverPrivate || page?.staysHere ?? false)
+        thing = Thing(at: at, screen: w.bounds.size, frame: CGRect(x: at.x - 34, y: at.y - 34, width: 68, height: 68), picture: picture, page: page,
+                      stays: isOverPrivate || FindDesk.shared.showsPrivate || ProfileShelf.shared.shown?.staysHere == true || page?.staysHere ?? ProfileShelf.shared.isHomePrivate)
         ask.text = ""; changes = nil
         AskStage.shared.takeCursorOut()
         show(over: w)
@@ -193,6 +194,7 @@ final class TouchSay {
         case .profile, .profiles: return "Profiles"
         case .edit: return "the picture editor"
         case .site: return "a site"
+        case .pcScreen: return "the PC’s screen"
         default: return p?.place?.name ?? "a page"
         }
     }
@@ -204,18 +206,20 @@ final class TouchSay {
 }
 
 extension AppPage {
-    /// What's on it is only for a model on the phone or the PC: the journal, companions,
-    /// whatever a model there answered, two voices talking such a thing through, and a sealed chat.
+    /// What's on it is only for a model on the phone or the PC: the journal, companions, whatever a
+    /// model there answered, two voices talking such a thing through, a sealed chat, and a page of a
+    /// profile that may see something private.
     @MainActor var staysHere: Bool {
         if isJournal || isOutbox || companion != nil || isSealed { return true }
         let hub = HubServices.shared
         switch self {
-        case .companions, .exam, .examRound, .chatPicture: return true
+        case .companions, .pcScreen, .looseEnds, .exam, .examRound, .chatPicture: return true
         case .quiz(let id): return QuizStore.shared.stays(id)
         case .create: return WidgetShelf.shared.side == .songs && SongsPage.holdsPrivate
         case .setting(.you): return true   // what's remembered, and the chats it's from
         case .chat, .compare, .answer: break
         case .recording(let id): return RecordingStore.shared.recording(id)?.talk?.isPrivate ?? false
+        case .made(let id): return ProfileShelf.shared.isPrivate(id)
         default: return false
         }
         guard let c = hub.store.conversation(chatOn) else { return false }

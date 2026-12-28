@@ -70,11 +70,12 @@ final class JournalMind {
     }
 
     /// Asks it one thing, once the chat and the picture model are done with the phone.
-    private func ask(_ prompt: String, _ system: String, _ most: Int, patient: Bool) async -> String? {
+    /// `hides`: what Health says in it, which the outbox doesn't keep when it goes to the PC.
+    private func ask(_ prompt: String, _ system: String, _ most: Int, patient: Bool, hides: [String] = []) async -> String? {
         if hub.providers.localModels.isEmpty { await hub.providers.refreshLocalModels() }
         guard let ref = model, let r = try? ProviderFactory.make(ref, providers: hub.providers, engine: hub.engine) else { return nil }
         if patient { while hub.runner.isRunning || PhoneWork.isMaking { try? await Task.sleep(for: .seconds(1)); if Task.isCancelled { return nil } } }
-        let own = AskedFrom(SentFrom(page: "Journal", isShut: true), r.provider)
+        let own = AskedFrom(SentFrom(page: "Journal", isShut: true, hides: hides), r.provider)
         do { return try await OneShot(provider: own, model: ref.model).ask(prompt, system: system, maxTokens: most) }
         catch {
             if !Task.isCancelled { DiagnosticsCenter.shared.log("journal: the model didn't answer (\((error as NSError).code))") }
@@ -188,7 +189,7 @@ final class JournalMind {
         switch plan {
         case .compare(let what, let by):
             guard let s = store.series.first(where: { $0.name == what }) else { break }
-            if let g = JournalAsk.compare(what, by: by, in: all) {
+            if let g = JournalAsk.compare(what, by: by, in: all, health: HealthDays.shared.days) {
                 let lines = g.map { "\($0.label): \(value($0.average, s)) on average over \($0.days) days" }
                 figures = "\(what), by \(by). " + lines.joined(separator: ". ")
                 spoken = "\(what): \(value(g[0].average, s)) (\(g[0].label.lowercased())), \(value(g[1].average, s)) (\(g[1].label.lowercased()))."
@@ -221,9 +222,10 @@ final class JournalMind {
         let read = from.isEmpty ? JournalAsk.fitting(all, to: question) : Array(from.prefix(6))
         change(id) { $0.entries = read.map(\.id) }
         let prompt = JournalAsk.answering(question, figures: figures, entries: read, known: Remembering.fitting(store.known, to: question, today: Date(), most: 8)) {
-            $0.formatted(.dateTime.weekday(.wide).day().month(.wide).year())
+            $0.formatted(.dateTime.weekday(.wide).day().month(.wide).year()) + (HealthDays.shared.line(JournalCounts.day($0)).map { " (\($0))" } ?? "")
         }
-        let said = await ask(prompt, "You answer from the journal.", 120, patient: true)
+        let health = HealthDays.shared.days.days.isEmpty ? [] : read.compactMap { HealthDays.shared.line(JournalCounts.day($0.at)) } + [figures]
+        let said = await ask(prompt, "You answer from the journal.", 120, patient: true, hides: health)
         guard !Task.isCancelled else { return }
         change(id) { a in
             a.text = said ?? (spoken.isEmpty ? model == nil ? "Download a model to ask your journal." : "That didn't work. Ask again." : spoken)

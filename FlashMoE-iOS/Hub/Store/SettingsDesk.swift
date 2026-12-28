@@ -43,9 +43,11 @@ final class SettingsDesk {
 
     private func isThere(_ id: String) -> Bool {
         switch id {
-        case "model.pc", "model.pc.new", "model.pc.off": PCLink.shared.pc != nil
+        case "model.pc", "model.pc.new", "model.pc.off", "model.pc.screen": PCLink.shared.pc != nil
+        case "model.pc.asks": !PCHelp.shared.always.isEmpty
         case "model.memory": MemoryRoom.canGrow
         case "voice.dictation": SpeechModel.knowsLanguage
+        case "journal.health": HealthDays.isThere
         default: true
         }
     }
@@ -77,6 +79,8 @@ final class SettingsDesk {
         case "journal.asks": return JournalStore.shared.settings.asksAt != nil
         case "journal.lock": return JournalStore.shared.settings.locked
         case "journal.companions": return JournalStore.shared.settings.companions
+        case "journal.health": return JournalStore.shared.settings.health
+        case "loose.tell": return LooseEndDesk.shared.tellsAt != nil
         default: return false
         }
     }
@@ -113,6 +117,10 @@ final class SettingsDesk {
                 if await JournalLock.shared.unlock(on ? "Lock your journal" : "Unlock your journal") { JournalStore.shared.settings.locked = on; flips += 1 }
             }
         case "journal.companions": JournalStore.shared.settings.companions = on
+        case "journal.health": HealthDays.shared.turn(on)
+        case "loose.tell":
+            LooseEndDesk.shared.tell(at: on ? 9 * 60 : nil)
+            if on { BackgroundRun.requestNotifications() }
         default: break
         }
     }
@@ -143,7 +151,7 @@ final class SettingsDesk {
         case .create: return e.id == "create.comfy" ? [.create, .comfy] : [.create]
         case .journal: return [.journal]
         case .companions: return [.companions]
-        case .you: return e.id == "style" ? [.settings, .style] : [.settings, .setting(.you)]
+        case .you: return e.id == "style" ? [.settings, .style] : e.id.hasPrefix("loose") ? [.settings, .looseEnds] : [.settings, .setting(.you)]
         default: return [.settings, .setting(e.page)]
         }
     }
@@ -252,6 +260,7 @@ struct ToolKind: Identifiable {
         ToolKind(name: "Pictures", symbol: "paintbrush.pointed", tools: ["generate_image"]),
         ToolKind(name: "Songs", symbol: "music.note", tools: ["make_song"]),
         ToolKind(name: "Files", symbol: "folder", tools: ["list_files", "read_file", "write_file", "edit_file", "delete_file"]),
+        ToolKind(name: "Find", symbol: "text.magnifyingglass", tools: ["find"]),
         ToolKind(name: "Calendar", symbol: "calendar", tools: ["calendar_events", "calendar_add"]),
         ToolKind(name: "Reminders", symbol: "checklist", tools: ["reminders_list", "reminders_add"]),
         ToolKind(name: "People", symbol: "person.crop.circle", tools: ["contacts_search", "message_draft", "email_draft"]),

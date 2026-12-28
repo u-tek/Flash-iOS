@@ -4,7 +4,7 @@ import XCTest
 final class PromptsTests: XCTestCase {
     func testOnlyWhatIsThereIsSpokenOf() {
         XCTAssertNil(Prompts.tools([String]()))
-        let all = ["build_website", "web_search", "fetch_page", "offline_lookup", "run_python", "generate_image", "list_files", "read_file", "write_file", "edit_file", "alarm_set", "timer_start",
+        let all = ["build_website", "web_search", "fetch_page", "offline_lookup", "run_python", "generate_image", "list_files", "read_file", "write_file", "edit_file", "find", "alarm_set", "timer_start",
                    "calendar_add", "calendar_events", "reminders_add", "message_draft", "email_draft", "weather", "places_search", "directions", "browser_open", "browser_click", "github_clone",
                    "github_status", "github_push", "github_api", "ssh_run", "pc_agent_start", "remember", "skill_save", "widget_edit"]
         let names = try! NSRegularExpression(pattern: #"\b[a-z]+(_[a-z]+)+\b"#)
@@ -26,6 +26,9 @@ final class PromptsTests: XCTestCase {
         for short in [true, false] { XCTAssertTrue(Prompts.tools(["web_search"], short: short)!.contains("are all there are")) }
         XCTAssertTrue(Prompts.chat(day: "Wednesday 23 December 2026").contains("12 words at most"))
         XCTAssertTrue(Prompts.chat(day: "Wednesday 23 December 2026 at 23:20", spoken: true).contains("read out loud"))
+        XCTAssertFalse(Prompts.chat(day: "Wednesday 23 December 2026 at 23:20", spoken: true).contains("stage directions"))
+        XCTAssertTrue(Prompts.chat(day: "Wednesday 23 December 2026 at 23:20", spoken: true, lively: true).contains("stage directions"))
+        XCTAssertFalse(Prompts.chat(day: "Wednesday 23 December 2026", lively: true).contains("stage directions"), "typed answers stay as they were")
     }
 
     func testKindsOfPages() {

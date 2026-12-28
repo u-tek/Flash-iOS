@@ -331,9 +331,11 @@ final class ChatRunner {
             startResearch(convId, model: ref, with: resolved)
             return
         }
-        let base = Message.closingCalls(conv.messages)   // a reply may have been cut off mid-tool
-        let sent = resolved.supportsAttachments && !providers.takesImages(ref) ? base.map { $0.withoutCameraPhotos() } : base
-        let (request, agentTools, desk) = Self.request(conv, sent, ref, resolved, tools, spoken: spoken)
+        let closed = Message.closingCalls(conv.messages)   // a reply may have been cut off mid-tool
+        let sent = resolved.supportsAttachments && !providers.takesImages(ref) ? closed.map { $0.withoutCameraPhotos() } : closed
+        let (request, agentTools, desk) = Self.request(conv, sent, ref, resolved, tools, spoken: spoken, goesOn: going != nil)
+        let base = CloudTalk.isFor(resolved.provider, conv) ? closed.told(like: request.messages) : closed
+        if let k = request.reuse?.key, k != kept.reuseKey { store.update(convId, touch: false) { $0.reuseKey = k } }
         let provider: ChatProvider
         if let p = resolved.provider as? PCProvider, let asked = base.last(where: { $0.role == .user })?.id {
             provider = PCLink.shared.provider(p, for: conv, asked: asked, label: resolved.label, again: going?.job)
@@ -457,6 +459,7 @@ final class ChatRunner {
                 }
                 TitleMaker.titleIfNeeded(convId, store: self.store, provider: resolved.provider, model: ref.model)
                 MemoryStore.shared.replied(convId, model: ref)
+                LooseEndDesk.shared.replied(model: ref)
             }
             if !Task.isCancelled, conv.companionId == nil, conv.profileId == nil, conv.widgetId == nil,
                let c = self.store.conversation(convId), Sealing.may(c.sealed, .share), let m = c.messages.last, m.role == .assistant, m.error == nil, !m.text.isEmpty {
@@ -473,18 +476,21 @@ final class ChatRunner {
 
     /// What a reply to `messages` in this chat would be asked with.
     static func request(_ conv: Conversation, _ messages: [Message], _ ref: ModelRef, _ resolved: ProviderFactory.Resolved,
-                        _ tools: ToolRegistry, spoken: Bool = false) -> (ChatRequest, [AgentTool], SiteDesk?) {
+                        _ tools: ToolRegistry, spoken: Bool = false, goesOn: Bool = false) -> (ChatRequest, [AgentTool], SiteDesk?) {
         // On-device models keep the chat in their KV cache: a system prompt that changes
         // every minute would force a full re-read, so they get the date without the time.
         let pc = resolved.provider is PCProvider   // its context isn't endless either
         let small = isOnPhone(resolved.provider) || pc
+        // for a cloud model, what changes goes with each message (Asides), so the rest is the same every time
+        let stays = CloudTalk.isFor(resolved.provider, conv)
         var agentTools = (conv.toolsEnabled && resolved.supportsTools) ? tools.enabledTools() : []
         if small {
             // small context: core tools, plus groups the chat has asked for (stable per chat, so the KV cache holds)
             agentTools = ToolRegistry.compactSet(agentTools, userTexts: messages.filter { $0.role == .user }.map(\.text))
         }
-        // what was made for the profile that's on
-        if conv.toolsEnabled, resolved.supportsTools, let p = ProfileShelf.shared.current { agentTools += p.tools.map { MadeTool(profile: p.id, tool: $0) } }
+        // what was made for the profile that's on (a chat the app picks models for can go to a cloud one next, once it has)
+        let staysHere = JournalMind.isPrivate(ref) && (!conv.auto || conv.wentOut == false)
+        if conv.toolsEnabled, resolved.supportsTools, let p = ProfileShelf.shared.current { agentTools += p.tools.map { MadeTool(profile: p.id, tool: $0, staysHere: staysHere) } }
         if conv.sealed { agentTools.removeAll { $0 is MadeTool || !Seal.may(conv, use: $0.spec.name) } }
         // Asking for a website makes one, and so does the model by calling the builder. Models
         // with file tools write it with them; the others write it into their reply, where the
@@ -494,10 +500,12 @@ final class ChatRunner {
         let aside: Set<String> = !plain || spoken ? [] : InReply.aside(said.map(\.text), hasSite: SiteShelf.shared.site(of: conv.id) != nil, small: small, hasFiles: hasFiles)
         let builds = plain && tools.isEnabled(SiteDesk.toolName) && Seal.may(conv, use: SiteDesk.toolName) && !aside.contains(SiteDesk.toolName)
         agentTools.removeAll { aside.contains($0.spec.name) || (!builds && $0.spec.name == SiteDesk.toolName) }
+        // private chats are only looked in by a model that stays private, in a chat that does
+        if JournalMind.isPrivate(ref), AppPage.chat(conv.id).staysHere, !conv.auto || conv.wentOut == false { agentTools = agentTools.map { $0 is FindTool ? FindTool(isPrivate: true) as AgentTool : $0 } }
         if !MemoryStore.enabled { agentTools.removeAll { ["remember", "forget"].contains($0.spec.name) } }
         if PhoneLock.isShut(conv.id) { agentTools.removeAll { SiriWords.isKept($0.spec.name) } }
         agentTools = SkillStore.shared.fitting(agentTools, for: conv, messages, model: ref, small: small)
-        var system = systemPrompt(conv, for: ref, withTime: !small, smallContext: small, spoken: spoken, tools: agentTools.map(\.spec.name))
+        var system = systemPrompt(conv, for: ref, withTime: !small, smallContext: small, spoken: spoken, tools: agentTools.map(\.spec.name), stays: stays)
         let asked = messages.last { $0.role == .user }?.text ?? ""
         let writes = !small && agentTools.contains { $0.spec.name == "write_file" }
         let limit = ref.model.hasPrefix("claude") && !ref.model.hasPrefix("claude-3") ? 32_000 : nil   // Anthropic wants a limit; its default is short for a site
@@ -513,10 +521,10 @@ final class ChatRunner {
             agentTools = []
             system = alone
         }
-        if let g = desk?.guidance() { system += "\n\n" + g }
-        var sent = messages
+        if let g = desk?.guidance(), !(stays && writes) { system += "\n\n" + g }
+        var sent = CloudTalk.told(messages, conv, ref, resolved, system: system, tools: agentTools.map(\.spec.name), desk: desk, stays: stays, goesOn: goesOn)
         // what they set in the last reply's card goes along with what they ask next
-        if let k = sent.lastIndex(where: { $0.role == .user }), let before = sent[..<k].last(where: { $0.role == .assistant })?.text, let note = TouchBook.shared.note(before) {
+        if !stays, let k = sent.lastIndex(where: { $0.role == .user }), let before = sent[..<k].last(where: { $0.role == .assistant })?.text, let note = TouchBook.shared.note(before) {
             sent[k].parts.append(.text("\n\n" + note))
         }
         var request = ChatRequest(model: ref.model, system: system, messages: sent, tools: agentTools.map(\.spec),
@@ -537,6 +545,7 @@ final class ChatRunner {
                                 onPhone: small && !(resolved.provider is AppleIntelligenceProvider), spoken: spoken)
             request.messages = ToolRoom.fitting(request, provider: resolved.provider)
         }
+        if stays { request.reuse = CloudTalk.reuse(conv, desk) }
         return (request, agentTools, desk)
     }
 
@@ -671,7 +680,9 @@ final class ChatRunner {
 
     /// `building`: only what matters for making a site.
     /// `tools`: the names of the ones that go with it.
-    static func systemPrompt(_ conv: Conversation, for ref: ModelRef? = nil, withTime: Bool = true, smallContext: Bool = false, building: Bool = false, spoken: Bool = false, tools: [String] = []) -> String {
+    /// `stays`: without anything that's different with the next message.
+    static func systemPrompt(_ conv: Conversation, for ref: ModelRef? = nil, withTime: Bool = true, smallContext: Bool = false, building: Bool = false, spoken: Bool = false, tools: [String] = [],
+                             stays: Bool = false) -> String {
         var parts: [String] = []
         let custom = (conv.systemPrompt ?? "").isEmpty ? HubSettings.systemPrompt : conv.systemPrompt!
         if !custom.isEmpty { parts.append(custom) }
@@ -680,8 +691,8 @@ final class ChatRunner {
         let df = DateFormatter()
         df.dateStyle = .full
         df.timeStyle = withTime ? .short : .none
-        parts.append(Prompts.chat(day: df.string(from: Date()), spoken: spoken))
-        if let mem = MemoryStore.shared.section(for: conv, model: ref, onPhone: smallContext) { parts.append(mem) }
+        parts.append(Prompts.chat(day: stays ? nil : df.string(from: Date()), spoken: spoken, lively: spoken && NaturalVoice.isLively))
+        if let mem = MemoryStore.shared.section(for: conv, model: ref, onPhone: smallContext, stays: stays) { parts.append(mem) }
         if let p = ProjectStore.shared.project(conv.projectId) {
             // on-device models have small contexts: list the files, don't paste them
             parts.append(ProjectStore.shared.promptSection(p, inlineBudget: smallContext ? 0 : 60_000))
@@ -693,7 +704,7 @@ final class ChatRunner {
         if shows, HubSettings.touchCards, !smallContext || TouchCard.fits(conv.messages.filter { $0.role == .user }.map(\.text)) {
             parts.append(TouchCard.guide(short: smallContext))
         }
-        if let s = SkillStore.shared.section(for: conv, model: ref, tools: tools, small: smallContext) { parts.append(s) }
+        if let s = SkillStore.shared.section(for: conv, model: ref, tools: tools, small: smallContext, stays: stays) { parts.append(s) }
         return parts.joined(separator: "\n\n")
     }
 }

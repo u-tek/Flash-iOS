@@ -155,6 +155,21 @@ public final class SiteDesk: @unchecked Sendable {
     /// builder is there (`tool`), and gets this when it calls it.
     public func guidance() -> String? { isBuilding ? instructions() : nil }
 
+    /// The same for a cloud model with file tools, to go with its next question: how to build
+    /// once in a chat, and the files whenever they aren't what it knows.
+    public func asides(after messages: [Message]) -> [Aside] {
+        guard way == .tools else { return [] }
+        let note = part.map { [Aside(.part, $0.note.trimmingCharacters(in: .whitespacesAndNewlines))] } ?? []
+        guard isBuilding else { return note }
+        let files = Self.read(folder), start = "You're building in \(name)/"
+        // from the app with an earlier question, or from the builder when the model called it
+        let knows = messages.contains { m in
+            m.aside?.contains { $0.kind == .site && $0.text.contains(start) } == true || m.toolResults.contains { $0.name == Self.toolName && $0.content.contains(start) }
+        }
+        return (knows ? [] : [Aside(.site, Building.toolGuidance(nil, folder: name, kind: locked { kind }))])
+            + (Building.filesNow(.init(folder: name, files: Self.ordered(files).map { ($0.name, $0.code.utf8.count) })).map { [Aside(.files, $0)] } ?? []) + note
+    }
+
     private func instructions() -> String {
         let files = Self.read(folder), kind = locked { self.kind }
         switch way {
@@ -241,7 +256,7 @@ public final class SiteDesk: @unchecked Sendable {
             m.parts = m.parts.compactMap { if case .artifact(_, let t) = $0 { return .text("(The site “\(t)” is open for the user.)\n") }; return $0 }
             return m
         }
-        if let part, let i = r.messages.lastIndex(where: { $0.role == .user && !$0.text.hasPrefix("(From the app") }) { r.messages[i].parts.append(.text(part.note)) }
+        if way == .reply, let part, let i = r.messages.lastIndex(where: { $0.role == .user && !$0.text.hasPrefix("(From the app") }) { r.messages[i].parts.append(.text(part.note)) }
         guard way == .reply, on else { return }
         let files = Self.ordered(Self.read(folder))
         if Self.page(files.map(\.name)) != nil, extra.isEmpty, let i = r.messages.lastIndex(where: { $0.role == .user }) {
@@ -490,9 +505,9 @@ public final class SiteDesk: @unchecked Sendable {
         doors.made(locked { title.isEmpty ? Self.plainName(name) : title }, r.problems)
         var tell = r.forTools(files)
         if !r.noPhoto.isEmpty { tell += "\nNo photo was found for \(r.noPhoto.joined(separator: ", ")): give the file a plainer name, or do without." }
-        var also: Message?
+        var also: Aside?
         if r.isFine, seesPictures, let p = r.picture, locked({ defer { showedPicture = true }; return !showedPicture }) {
-            also = Message(role: .user, parts: [.attachment(p), .text("(From the app, not the user: this is how the page looks on a phone. If something looks off, fix it; if it looks good, finish.)")])
+            also = Aside(.look, "(From the app, not the user: this is how the page looks on a phone. If something looks off, fix it; if it looks good, finish.)", picture: p)
         }
         return .init(tell: tell, parts: locked({ defer { card = card ?? id }; return card == nil }) ? shown([]) : [], also: also)
     }
