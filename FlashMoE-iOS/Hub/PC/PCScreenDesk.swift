@@ -185,6 +185,7 @@ final class PCScreenDesk {
 
     private func allow(_ title: String, _ note: String, _ yes: String) async -> Bool {
         answer(false)   // one at a time
+        guard !Task.isCancelled else { return false }   // stopped meanwhile: nothing is asked any more
         return await withCheckedContinuation { c in
             withAnimation(Theme.Motion.pop) { card = Card(title: title, note: note, yes: yes) { c.resume(returning: $0) } }
         }
@@ -284,7 +285,7 @@ final class PCScreenDesk {
     /// Whether what's typed can go anywhere; says why when it can't.
     var canTake: Bool {
         guard session != nil else { return false }
-        if types || answered != nil { return true }
+        if types || answered != nil { return card == nil }   // while something is asked, what's written stays in the box
         guard !isWorking else { return false }
         if model == nil { AskStage.shared.say("That needs a model that takes images"); return false }
         return true

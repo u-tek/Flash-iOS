@@ -62,11 +62,12 @@ struct PCScreenPage: View {
         } else {
             GeometryReader { g in
                 let wide = g.size.width >= Theme.Size.wide, steps = !desk.rows.isEmpty
-                let layout = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
-                layout {
-                    screen
-                        .frame(width: wide && steps ? g.size.width * 0.64 : g.size.width,
-                               height: !wide && steps ? min(g.size.width / desk.shape, g.size.height * 0.6) : g.size.height)
+                let width: CGFloat = wide && steps ? g.size.width * 0.64 : g.size.width
+                let height: CGFloat = !wide && steps ? min(g.size.width / desk.shape, g.size.height * 0.6) : g.size.height
+                let flat = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+                TwoSides(flat, laptop: true, at: .top) { way in
+                    screen.frame(width: way == .none ? width : nil, height: way == .none ? height : nil)
+                } second: { _ in
                     if steps { PCSteps(desk: desk).transition(.opacity) }
                 }
             }
@@ -122,7 +123,7 @@ struct PCScreenPage: View {
             a.chips = { _ in
                 guard desk.card == nil else { return [] }
                 var out: [AskChip] = []
-                if desk.asks { out.append(AskChip(title: "Stop", symbol: "stop.fill") { desk.stop() }) }
+                if desk.asks || desk.types && desk.isWorking { out.append(AskChip(title: "Stop", symbol: "stop.fill") { desk.stop() }) }
                 out.append(AskChip(title: "Type there", symbol: "keyboard", isOn: desk.types) { desk.types.toggle() })
                 if desk.types {
                     for k in Self.keys { out.append(AskChip(title: k.title, starts: k.keys == "enter") { desk.hand(PCAct(.key, keys: k.keys)) }) }
@@ -183,6 +184,7 @@ private struct PCStepCard: View {
                 Button(card.yes) { answer(true) }.buttonStyle(.wideMain)
                 Button("Not now") { answer(false) }.buttonStyle(.pillQuiet)
             }
+            .modifier(NotAtOnce())
             .padding(.top, Theme.Space.s)
         }
         .padding(Theme.Space.xl)

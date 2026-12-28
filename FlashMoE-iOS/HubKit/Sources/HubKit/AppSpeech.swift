@@ -39,7 +39,7 @@ public enum AppPlace: String, Codable, CaseIterable, Sendable {
         case .offline: ["offline library", "offline books", "offline wikipedia"]
         case .exam: ["exam", "model exam", "exam for models", "exam questions"]
         case .settings: ["settings", "preferences", "options"]
-        case .screen: ["pc screen", "pc", "pcs", "pcs s", "pc s", "computers", "screen of my pc", "remote desktop"]   // "screen" at the end is left out, like "page"
+        case .screen: ["pc screen", "pc", "pcs", "pcs s", "pc s", "screen of my pc", "remote desktop"]   // "screen" at the end is left out, like "page"
         case .loose: ["loose ends", "loose end", "promises", "list of loose ends", "loose ends list", "things i said id do"]
         case .chatPictures: ["chat pictures", "chat picture", "picture of this chat", "picture of the chat", "chat's picture"]
         }

@@ -101,6 +101,7 @@ final class AppSpeechTests: XCTestCase {
     func testThePCsScreen() {
         for said in ["open my PC's screen", "show me the PC screen", "open the screen of my PC", "open remote desktop"] { XCTAssertEqual(one(said), .open(.screen), said) }
         XCTAssertNil(app.read("clean the screen"))
+        XCTAssertNotEqual(one("open computers"), .open(.screen))   // that's a page of Settings
         XCTAssertEqual(AppPlace.screen.name, "PC screen")
     }
 

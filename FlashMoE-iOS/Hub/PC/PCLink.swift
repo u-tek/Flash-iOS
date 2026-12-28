@@ -27,8 +27,6 @@ final class PCLink {
         var speed: Double?
         /// Claude Code there may ask this phone for things (PCHelp).
         var asks: Bool?
-        /// Its screen can be seen and steered from here (PCScreenPage).
-        var screen: Bool?
     }
     /// A reply being written there.
     private struct Waiting: Codable { var chat: UUID; var companion: UUID?; var asked: UUID; var label: String }
@@ -194,7 +192,7 @@ final class PCLink {
             var config = ProviderConfig(kind: .openAICompatible, name: h.name.isEmpty ? a.name : h.name, baseURL: a.base.appendingPathComponent("v1").absoluteString, models: [model])
             config.imageInput = [model: false]
             hub.providers.add(config, apiKey: a.key)
-            box = Box(pc: PC(provider: config.id, name: config.name, base: a.base, model: model, pictures: h.pictures, speed: h.speed, asks: h.asks, screen: h.screen))
+            box = Box(pc: PC(provider: config.id, name: config.name, base: a.base, model: model, pictures: h.pictures, speed: h.speed, asks: h.asks))
             answers = true; thinks = h.ready; heard = Date()
             save()
             use = true
@@ -224,16 +222,13 @@ final class PCLink {
         answers = nil; thinks = true
     }
 
-    /// Whether its screen can be opened, as far as is known.
-    var hasScreen: Bool { box.pc?.screen == true }
-
     private func companions(use ref: ModelRef?) {
         guard let ref else { return }
         let store = HubServices.shared.store
         for c in CompanionStore.shared.shown { if let chat = store.chat(with: c.id) { store.update(chat.id, touch: false) { $0.model = ref } } }
     }
 
-    private struct Hello: Decodable { var name: String, model: String, ready: Bool, pictures: Bool, speed: Double?, asks: Bool?, screen: Bool?
+    private struct Hello: Decodable { var name: String, model: String, ready: Bool, pictures: Bool, speed: Double?, asks: Bool?
         /// when its app began, or the PC woke up
         var since: Int?
     }
@@ -272,7 +267,6 @@ final class PCLink {
         box.pc?.speed = h.speed
         if h.asks == true, was.asks != true { BackgroundRun.requestNotifications() }   // it asks while the app is closed too
         box.pc?.asks = h.asks
-        box.pc?.screen = h.screen
         if !h.model.isEmpty, h.model != was.model {
             box.pc?.model = h.model
             let providers = HubServices.shared.providers

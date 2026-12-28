@@ -366,13 +366,28 @@ private struct PCAskCover: View {
                 PCAskCard(ask: ask, help: help)
                     .id(ask.id)
                     .padding(.horizontal, Theme.Space.l).padding(.bottom, Theme.Space.l)
-                    .readableWidth()
+                    .readableOffFold(margin: Theme.Space.l)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         .animation(Theme.Motion.pop, value: ask?.id)
         .onAppear { isUp = true }
+    }
+}
+
+/// For the buttons of a card that comes up by itself: a tap that was meant for what lay there
+/// before isn't a yes.
+struct NotAtOnce: ViewModifier {
+    @State private var isReady = false
+
+    func body(content: Content) -> some View {
+        content
+            .allowsHitTesting(isReady)
+            .task {
+                try? await Task.sleep(for: .seconds(0.6))
+                isReady = true
+            }
     }
 }
 
@@ -392,7 +407,7 @@ private struct PCAskCard: View {
             Text(ask.whereFrom(PCLink.shared.pc?.name ?? "PC")).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
             asked
             if let p = help.problem { ErrorNotice(text: p) }
-            answers.disabled(help.isSending).padding(.top, Theme.Space.s)
+            answers.disabled(help.isSending).modifier(NotAtOnce()).padding(.top, Theme.Space.s)
         }
         card
             .padding(Theme.Space.xl)
@@ -481,8 +496,8 @@ private struct PCAskCard: View {
         guard let one = new.first else { return }
         photos = []
         Task {
-            guard let d = try? await one.loadTransferable(type: Data.self) else { return }
-            await help.yes(ask, photo: UIImage(data: d))
+            let d = try? await one.loadTransferable(type: Data.self)
+            await help.yes(ask, photo: d.flatMap { UIImage(data: $0) })   // without one it says so
         }
     }
 }
