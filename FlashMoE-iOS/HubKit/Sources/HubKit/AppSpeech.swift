@@ -12,11 +12,15 @@ import Foundation
 
 /// A place in the app that's asked for by name.
 public enum AppPlace: String, Codable, CaseIterable, Sendable {
-    case home, chats, journal, companions, create, songs, tonight, browser, files, recordings, offline, settings
+    case home, chats, journal, companions, create, songs, tonight, browser, files, recordings, quizzes, offline, exam, settings
+    case loose
+    case chatPictures = "chat pictures"
     /// the paired PC's screen
     case screen
 
-    public var name: String { self == .offline ? "Offline library" : self == .screen ? "PC screen" : rawValue.capitalized }
+    public var name: String {
+        self == .offline ? "Offline library" : self == .chatPictures ? "Chat pictures" : self == .loose ? "Loose ends" : self == .screen ? "PC screen" : rawValue.capitalized
+    }
 
     /// What people call it, without "my" and "the".
     public var names: [String] {
@@ -31,9 +35,13 @@ public enum AppPlace: String, Codable, CaseIterable, Sendable {
         case .browser: ["browser", "web browser"]
         case .files: ["files", "library", "file library"]
         case .recordings: ["recordings", "voice memos"]
+        case .quizzes: ["quizzes", "quiz", "quiz page", "quiz questions"]
         case .offline: ["offline library", "offline books", "offline wikipedia"]
+        case .exam: ["exam", "model exam", "exam for models", "exam questions"]
         case .settings: ["settings", "preferences", "options"]
         case .screen: ["pc screen", "pc", "pcs", "pcs s", "pc s", "computers", "screen of my pc", "remote desktop"]   // "screen" at the end is left out, like "page"
+        case .loose: ["loose ends", "loose end", "promises", "list of loose ends", "loose ends list", "things i said id do"]
+        case .chatPictures: ["chat pictures", "chat picture", "picture of this chat", "picture of the chat", "chat's picture"]
         }
     }
 }
@@ -71,6 +79,8 @@ public enum AppStep: Codable, Equatable, Hashable, Sendable {
     case own(String)
     /// "watch this", and when it's been shown
     case watch(Bool)
+    /// "quiz me on this": the chat's last answer; without a chat, what's come back
+    case quiz
 }
 
 /// "Until tomorrow": what was changed goes back by itself.
@@ -268,6 +278,8 @@ public struct AppSpeech: Sendable {
         case "end voice mode", "stop voice mode", "close voice mode", "turn off voice mode", "exit voice mode", "leave voice mode", "stop listening": return .voice(false)
         case "watch this", "watch me", "watch what i do", "learn this": return .watch(true)
         case "thats it", "that was it", "stop watching", "done watching": return .watch(false)
+        case "quiz me", "quiz me on this", "quiz me on that", "quiz me on it", "quiz me about this", "quiz me on this chat", "test me on this", "test me on that",
+             "make a quiz of this", "make a quiz from this", "make a quiz about this", "make a quiz out of this": return .quiz
         case "pin this chat", "pin the chat", "pin chat": return .chat(.pin)
         case "unpin this chat", "unpin the chat", "unpin chat": return .chat(.unpin)
         case "archive this chat", "archive the chat", "archive chat", "put this chat away": return .chat(.archive)
@@ -423,10 +435,20 @@ extension AppStep {
         default: false
         }
     }
+    /// A page that was made for a profile can have this done: going somewhere and small settings.
+    /// Not what tells it something (which chats there are), asks or answers for the user, or picks a
+    /// model that can cost money.
+    public var isForPages: Bool {
+        switch self {
+        case .open, .page, .show, .back, .newChat, .wear: true
+        case .flip, .pick, .nudge: isLook
+        case .model, .find, .chat, .voice, .undo, .own, .watch, .quiz: false
+        }
+    }
     /// Worth keeping in a command of one's own.
     public var repeats: Bool {
         switch self {
-        case .undo, .watch, .own, .back, .chat: false
+        case .undo, .watch, .own, .back, .chat, .quiz: false
         default: true
         }
     }
@@ -435,7 +457,7 @@ extension AppStep {
 /// What the app may not do by itself, whoever asks: these are opened for the user to tap.
 public enum AppGuard {
     private static let keepOn: Set<String> = ["tools.ask.browser", "tools.ask.shortcuts", "tools.ask.computer", "privacy", "journal.lock"]
-    private static let keepOff: Set<String> = ["tools.shortcuts.any", "journal.companions", "tools.paid", "model.autoCloud"]
+    private static let keepOff: Set<String> = ["tools.shortcuts.any", "journal.companions", "journal.health", "tools.paid", "model.autoCloud"]
 
     public static func needsTap(_ step: AppStep) -> Bool {
         switch step {

@@ -28,8 +28,9 @@ final class ChatRunner {
     /// Chats whose waiting messages stay put: the reply before them was stopped or failed, or
     /// they were left over when the app last closed.
     private var held: Set<UUID> = []
-    /// A reply that was cut off is gone on with. `job`: the PC has it.
-    struct Going { var job: String? }
+    /// A reply that was cut off is gone on with. `job`: the PC has it. `way`: it wasn't cut off,
+    /// another word was put into it.
+    struct Going { var job: String?; var way: OtherWay? }
 
     let store: ConversationStore
     let providers: ProviderStore
@@ -241,6 +242,15 @@ final class ChatRunner {
         start(convId, model: model, going: Going())
     }
 
+    /// Writes the last reply once more from one of its words on: `start` is what stays, with the
+    /// new word at its end. The reply there is stays, as an earlier version of it.
+    func goAnotherWay(_ convId: UUID, from start: String, scores: [TokenScore], with model: ModelRef) {
+        guard !isRunning, let former = store.conversation(convId)?.messages.last, former.role == .assistant else { return }
+        store.wake(convId)
+        store.update(convId) { $0.messages[$0.messages.count - 1] = former.another(from: start) }
+        self.start(convId, model: model, going: Going(way: OtherWay(former: former, start: start, kept: scores)))
+    }
+
     /// There's a model now: the last question that was asked before there was one is answered.
     func answerKept() {
         guard !isRunning, ModelArrival.shared.model == nil, providers.resolvedDefault() != nil,
@@ -311,7 +321,7 @@ final class ChatRunner {
             if !Seal.may(kept, ref) { throw ProviderError(Sealing.word) }
             resolved = try ProviderFactory.make(ref, providers: providers, engine: engine)
         } catch {
-            appendError(error.localizedDescription, convId)
+            if let w = going?.way { w.back(in: convId, store, saying: error.localizedDescription) } else { appendError(error.localizedDescription, convId) }
             if isRunning { ended(well: false) }
             return
         }
@@ -333,7 +343,14 @@ final class ChatRunner {
         }
         let onPC = provider is PCProvider, began = Date()
         // what's there of a reply that was cut off is written on from its last word (the PC sends the whole of it again)
-        let half = before.flatMap { $0.canGoOn && desk?.isBuilding != true && !(onPC && going?.job != nil) ? $0 : nil }
+        // (one that went another way has a beginning that's right, however short)
+        let half = before.flatMap { ($0.canGoOn || $0.ways != nil) && desk?.isBuilding != true && !(onPC && going?.job != nil) ? $0 : nil }
+        if let w = going?.way, half == nil {
+            w.back(in: convId, store, saying: "This one can’t go another way")
+            if isRunning { ended(well: false) }
+            return
+        }
+        let scores = ScoreCatch(conv, ref, half: half, way: going?.way)
         activeConversation = convId
         AutoPick.shared.used(ref)
         LeftOff.shared.began(convId, model: picked)
@@ -356,7 +373,7 @@ final class ChatRunner {
                 for a in toExtract { await AttachmentText.prepare(a) }
                 self.status = LocalKVState.status
             }
-            let stream = Agent.run(provider: provider, request: request, tools: agentTools, modelLabel: resolved.label,
+            let stream = Agent.run(provider: provider, request: scores?.on(request) ?? request, tools: going?.way == nil ? agentTools : [], modelLabel: resolved.label,
                                    context: ctx, maxSteps: desk?.isBuilding == true ? 40 : 16,
                                    fit: ToolRoom.fitter(request, provider: resolved.provider, models: self.providers.localModels, engine: self.engine),
                                    workshop: half == nil ? desk?.workshop : nil, goingOn: half,
@@ -440,12 +457,15 @@ final class ChatRunner {
                 }
                 TitleMaker.titleIfNeeded(convId, store: self.store, provider: resolved.provider, model: ref.model)
                 MemoryStore.shared.replied(convId, model: ref)
+                LooseEndDesk.shared.replied(model: ref)
             }
             if !Task.isCancelled, conv.companionId == nil, conv.profileId == nil, conv.widgetId == nil,
                let c = self.store.conversation(convId), Sealing.may(c.sealed, .share), let m = c.messages.last, m.role == .assistant, m.error == nil, !m.text.isEmpty {
                 ProfileRules.shared.happened(.answer(m.text, chat: convId))
             }
             let last = self.store.conversation(convId)?.messages.last
+            if let w = going?.way { w.settle(in: convId, self.store, cut: Task.isCancelled) }
+            scores?.wrote(in: convId, self.store)
             let says = CompanionStore.shared.companion(conv.companionId).map { c in last.map { CompanionChat.banner(c, $0.text) } } ?? last?.text
             self.ended(well: !Task.isCancelled && last?.error == nil,
                        notify: Task.isCancelled ? nil : (last?.error ?? says).flatMap { $0.isEmpty ? nil : $0 })
@@ -453,8 +473,8 @@ final class ChatRunner {
     }
 
     /// What a reply to `messages` in this chat would be asked with.
-    private static func request(_ conv: Conversation, _ messages: [Message], _ ref: ModelRef, _ resolved: ProviderFactory.Resolved,
-                                _ tools: ToolRegistry, spoken: Bool = false) -> (ChatRequest, [AgentTool], SiteDesk?) {
+    static func request(_ conv: Conversation, _ messages: [Message], _ ref: ModelRef, _ resolved: ProviderFactory.Resolved,
+                        _ tools: ToolRegistry, spoken: Bool = false) -> (ChatRequest, [AgentTool], SiteDesk?) {
         // On-device models keep the chat in their KV cache: a system prompt that changes
         // every minute would force a full re-read, so they get the date without the time.
         let pc = resolved.provider is PCProvider   // its context isn't endless either
@@ -464,8 +484,9 @@ final class ChatRunner {
             // small context: core tools, plus groups the chat has asked for (stable per chat, so the KV cache holds)
             agentTools = ToolRegistry.compactSet(agentTools, userTexts: messages.filter { $0.role == .user }.map(\.text))
         }
-        // what was made for the profile that's on
-        if conv.toolsEnabled, resolved.supportsTools, let p = ProfileShelf.shared.current { agentTools += p.tools.map { MadeTool(profile: p.id, tool: $0) } }
+        // what was made for the profile that's on (a chat the app picks models for can go to a cloud one next, once it has)
+        let staysHere = JournalMind.isPrivate(ref) && (!conv.auto || conv.wentOut == false)
+        if conv.toolsEnabled, resolved.supportsTools, let p = ProfileShelf.shared.current { agentTools += p.tools.map { MadeTool(profile: p.id, tool: $0, staysHere: staysHere) } }
         if conv.sealed { agentTools.removeAll { $0 is MadeTool || !Seal.may(conv, use: $0.spec.name) } }
         // Asking for a website makes one, and so does the model by calling the builder. Models
         // with file tools write it with them; the others write it into their reply, where the
@@ -500,6 +521,7 @@ final class ChatRunner {
         var request = ChatRequest(model: ref.model, system: system, messages: sent, tools: agentTools.map(\.spec),
                                   maxTokens: maxTokens, reasoning: HubSettings.reasoning)
         request.stopsCircles = PhoneModel(resolved.provider) != nil
+        if conv.companionId == nil { request.draws = conv.id }
         request.messages = ToolRoom.fitting(request, provider: resolved.provider)
         request.nativeWebSearch = conv.toolsEnabled && !conv.sealed && agentTools.isEmpty && resolved.supportsTools
             && UserDefaults.standard.bool(forKey: "hub.nativeSearch")

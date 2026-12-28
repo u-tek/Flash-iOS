@@ -28,6 +28,7 @@ enum NoticeDesk {
             UNTextInputNotificationAction(identifier: Act.reply, title: "Reply", options: [], textInputButtonTitle: "Send", textInputPlaceholder: "Message"),
         ], intentIdentifiers: [], options: []))
         all.formUnion(PCHelp.categories)
+        all.insert(LooseEndDesk.category)
         UNUserNotificationCenter.current().setNotificationCategories(all)
         ApproveIntent.approve = { id in await answer(id, yes: true) }
         StopIntent.stop = { stop() }

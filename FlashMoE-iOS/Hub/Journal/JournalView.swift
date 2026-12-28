@@ -45,6 +45,7 @@ struct JournalView: View {
             ZStack { if let g = store.gone { Toast(word: "Deleted") { withAnimation(Theme.Motion.page) { store.bringBack() } }.id(g.id) } }
                 .padding(.bottom, AskStage.shared.height + Theme.Space.m)
                 .animation(Theme.Motion.pop, value: store.gone?.id)
+                .clearOfFold()
         }
         .screenBackground()
         .navigationTitle(beside ? "" : NavItem.journal.title)   // the list beside it says so
@@ -65,6 +66,7 @@ struct JournalView: View {
             store.open()
             store.count()
             JournalMind.shared.catchUp()
+            LooseEndDesk.shared.journalOpened()
             JournalAskBox.fill(.journal) { router.push(.journalAsk) }
         }
     }
@@ -184,6 +186,10 @@ private struct JournalSettings: View {
             })).toggleStyle(InkSwitch()).frame(minHeight: 54)
             Hairline()
             Toggle("Companions can read it", isOn: Binding(get: { store.settings.companions }, set: { store.settings.companions = $0 })).toggleStyle(InkSwitch()).frame(minHeight: 54)
+            if HealthDays.isThere {
+                Hairline()
+                Toggle(SettingsDesk.name("journal.health"), isOn: Binding(get: { store.settings.health }, set: { HealthDays.shared.turn($0) })).toggleStyle(InkSwitch()).frame(minHeight: 54)
+            }
             if mind.choices.isEmpty {
                 Button { router.push(.setting(.models)) } label: { PageRow(title: "Model", value: "None", more: true) }.buttonStyle(.press)
             } else {

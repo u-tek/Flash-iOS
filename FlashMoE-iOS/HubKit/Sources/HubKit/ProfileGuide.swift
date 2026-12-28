@@ -7,7 +7,7 @@
 import Foundation
 
 public enum ProfileGuide {
-    public enum Part: String, CaseIterable, Sendable { case look, home, places, chat, buttons, pages, tools, rules, phrases }
+    public enum Part: String, CaseIterable, Sendable { case look, home, places, chat, buttons, pages, data, tools, rules, phrases }
 
     /// The parts a request is about, by its words. Nothing in particular: how it looks, and Home.
     public static func parts(for asked: String, having p: AppProfile? = nil) -> Set<Part> {
@@ -24,6 +24,12 @@ public enum ProfileGuide {
         if says(["tool", "ability", "able to", "so you can", "teach the", "api"]) { out.insert(.tools) }
         if says(["every day", "every morning", "every night", "every evening", "when i open", "when the app", "at night", "each time", "whenever", "o clock", "automatic"]) || t.range(of: #" \d{1,2} (\d\d )?(am|pm) "#, options: .regularExpression) != nil { out.insert(.rules) }
         if says(["when i say", "phrase", "command"]) { out.insert(.phrases) }
+        // the user's own things, on a page or in a script
+        if says(["my calendar", "calendar", "my week", "my day", "agenda", "event", "meeting", "remind", "to do", "todo", "my chats", "my files", "a file", "recording", "my pictures", "my songs", "spend", "spent", "cost", "journal", "mood", "sleep"]),
+           !out.isDisjoint(with: [.pages, .buttons, .tools, .rules, .home]) || p?.pages.isEmpty == false {
+            out.insert(.data)
+            if out.isDisjoint(with: [.buttons, .tools, .rules]) { out.insert(.pages) }
+        }
         if out.isEmpty || out == [.places] { out.formUnion([.look, .home]) }
         // what's there already may be what it's about
         if let p { if !p.pages.isEmpty, says(p.pages.map { $0.title.lowercased() }) { out.insert(.pages) }; if !p.buttons.isEmpty, says(["it ", "that "]) { out.insert(.buttons) } }
@@ -62,17 +68,26 @@ public enum ProfileGuide {
             """
         case .buttons: return """
             buttons: {id: {title, symbol, on: "answer" (under every answer)|"home"|"ask" (the ask box's + menu), does}}. does is one of: {"ask": a prompt, with {answer} or {text}}, {"open": a place or page}, \
-            {"say": ["turn on dark mode"]} (what one would say to the app), {"run": JavaScript that returns text, "then": "show"|"copy"|"chat"} (it has answer, text and hub)
+            {"say": ["turn on dark mode"]} (what one would say to the app), {"run": JavaScript that returns text, "then": "show"|"copy"|"chat" (sent; from a rule it waits in the ask box)} (it has answer, text and hub)
             """
         case .pages: return """
             pages: {id: {title, symbol, place: true (among the places), height: as a card on Home}}. A page is one HTML file, sent apart from the JSON. It already looks like the app: plain h1, p, button, input, ul, table are styled, \
             with the CSS variables --bg --card --text --quiet --accent --on-accent --line --fill --radius --gap --font, which follow the profile and dark mode. Use those, not colours of your own. A <section> is a card. As a card on Home the page has html.card and hub.isCard is true: show the short of it there. \
-            It's a phone screen, 390 wide, and works offline: no libraries or web fonts. Keep what the user enters with hub.storage (await get(key), set(key, value)); pages and tools of the profile share it. \
-            Also: await hub.ask(prompt) for the AI (needs "ai" in allow), await hub.fetch(url) (needs "internet"), await hub.tool(name, args) for a tool of the app (needs its name in allow: weather, calendar_events, reminders_list, alarm_list…), hub.say("open my journal"), hub.chat(text), hub.toast(text). \
-            allow: [what its pages and tools need]; the user is asked. Make it work the first time: start with an empty list and a way to add something, no made-up entries.
+            It's 466 px wide on the folded phone, 455 on one half of it unfolded and up to 951 on both, less as a card: let it stretch, nothing at a fixed width. It has no internet at all: no libraries, web fonts, links, pictures by address or fetch. Draw with HTML, CSS, canvas and SVG; make sounds with AudioContext. \
+            Keep what the user enters with hub.storage (await get(key), set(key, value)); pages and tools of the profile share it. \
+            What it shows of the user's own, like their calendar or mood, comes from hub.data (part data). \
+            Also: await hub.ask(prompt) for the AI (needs "ai" in allow), await hub.tool(name, args) for a tool of the app (needs its name in allow: weather (where the phone is), alarm_list, alarm_set {time, label}, timer_start {duration, label}, translate_text {text, to}), hub.say("open my journal"), hub.chat(text) puts text in the ask box, hub.toast(text). \
+            allow: ["ai" and the names of the tools its pages and tools use]; the user is asked. Make it work the first time: start with an empty list and a way to add something, no made-up entries.
+            """
+        case .data: return """
+            The user's own data: await hub.data(kind, options), in a page or a script. The user is asked once for each kind and page; if they say no it throws: catch that and say so where the data would be, never make it up. Nothing has to be in allow. Kinds: \
+            calendar {from: "today"|"week"|date, days: 7} → [{title, start, end, allDay, place, calendar}]; reminders → open ones [{title, due, allDay, list}]; journal {days: 30} → the days written on [{day, words, mood: 1-5 or null, numbers: [{name: "Sleep", value: 7, unit: "h"}], did: ["Run"]}], never what was written, and only while the journal is unlocked; \
+            recordings → [{id, title, at, seconds, hasText}], with {id} that one with its text; files → [{name, folder, bytes, at}]; chats → [{title, started, at}]; pictures {most: 12} → [{about, at, src}] (src goes in an img); songs → [{title, style, seconds, at}]; spending {days: 30} → {total, days: [{day, usd}], accounts: [{name, usd}], monthlyBudget}. \
+            Times are local like "2026-12-28T09:30": new Date(x.start) works. What can be missing is null. Also await hub.file() → {name, text} of a file the user picks, and await hub.remind({title, due, list}) to add a reminder, which asks every time. \
+            Read it again when the page opens rather than keeping it. hub.ask with any of it in goes to a model on the phone or the user's PC, by itself.
             """
         case .tools: return """
-            tools: {id: {says: what it does and when to use it, takes: {name: what goes in it}, run: JavaScript}} — something new the AI can do in chats. The script gets its values by name and hub (as on pages), may await, and returns text.
+            tools: {id: {says: what it does and when to use it, takes: {name: what goes in it}, run: JavaScript}} — something new the AI can do in chats. The script gets its values by name and hub (as on pages), may await, and returns text. One that reads calendar, reminders, journal, recordings or files only answers in chats with a model on the phone or the user's PC.
             """
         case .rules: return """
             rules: {id: {when: "opens"|"answer" (one is done)|"page:<id>"|"21:30", days: ["mon", …], does: as for a button}}. At a time it's a notification that does it when it's tapped.

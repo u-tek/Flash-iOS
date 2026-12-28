@@ -1,7 +1,8 @@
 /*
  * ProfilesView.swift — your versions of the app, each as a small picture of Home the way it
  * looks there. A tap puts one on; the box at the bottom makes a new one from what you say.
- * A profile's own page: what it changes, what it may use, how it was before.
+ * A profile's own page: what it changes, what it may use, what each of its pages may see of the
+ * user's own, how it was before.
  */
 
 import SwiftUI
@@ -22,7 +23,8 @@ struct ProfilesView: View {
 
     var body: some View {
         ScrollView {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Theme.Space.l), count: cover || sizeClass == .regular ? 4 : 2), spacing: Theme.Space.xl) {
+            let across = cover || sizeClass == .regular ? 4 : 2
+            FoldGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Theme.Space.l), count: across), count: across, gap: Theme.Space.l, spacing: Theme.Space.xl) {
                 card(nil)
                 ForEach(shelf.all) { p in
                     card(p).contextMenu {
@@ -93,6 +95,7 @@ struct ProfilesView: View {
         ("Green terminal", "Make the app look like an old green terminal: black, monospaced, square corners, scan lines, no animations."),
         ("Only what I need", "Strip the app down to the least: no tiles, no greeting, only the ask box and a clock on Home, and hide the places I use least: Companions, Tonight and Browser."),
         ("A habit page", "Add a page where I tick off habits each day and see my streaks, put it on Home as a card and among the places."),
+        ("My week", "Make a page with my week: what’s on in my calendar, my open reminders and my mood from the journal. Put it on Home as a card and among the places."),
         ("For studying", "Make a study version of the app: calm colours, a focus timer page on Home, short clear answers, and a button under answers that quizzes me on it."),
     ]
 
@@ -253,9 +256,11 @@ struct ProfilePage: View {
                     }
                 }
             }
-            if !p.allow.isEmpty {
+            // those that change something ask every time; a rule can have been let ask the AI without it being written there
+            let uses: [String] = p.allow.subtracting(PageData.changes).union(["ai"].filter { shelf.isAllowed($0, id) }).sorted()
+            if !uses.isEmpty {
                 RowGroup(title: "What it may use") {
-                    ForEach(p.allow.sorted(), id: \.self) { w in
+                    ForEach(uses, id: \.self) { w in
                         let n = ProfileShelf.named(w)
                         Toggle(n.prefix(1).uppercased() + n.dropFirst(), isOn: Binding(get: { shelf.isAllowed(w, id) }, set: { shelf.setAllowed(w, id, $0) }))
                             .toggleStyle(InkSwitch()).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text)
@@ -263,6 +268,7 @@ struct ProfilePage: View {
                     }
                 }
             }
+            ForEach(shelf.users(p)) { u in sees(u) }
             if !p.wishes.isEmpty {
                 RowGroup(title: "Needs a new version of the app") {
                     ForEach(p.wishes, id: \.self) { w in
@@ -286,6 +292,17 @@ struct ProfilePage: View {
             Button("Delete", role: .destructive) { if !router.path.isEmpty { router.path.removeLast() }; shelf.delete(id) }
         } message: { Text("Its pages and what they keep go too.") }
         .sheet(isPresented: $showsEarlier) { EarlierSheet(id: id) }
+    }
+
+    /// What of the user's own a page, tool or button of it may have, each with its switch.
+    private func sees(_ u: PageUser) -> some View {
+        RowGroup(title: "What “\(u.title)” may see") {
+            ForEach(u.kinds, id: \.self) { k in
+                Toggle(k.name, isOn: Binding(get: { shelf.isAllowed(k.rawValue, id, who: u.id) }, set: { shelf.flip(k, id, who: u.id, $0) }))
+                    .toggleStyle(InkSwitch()).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text)
+                    .padding(.horizontal, RowSpace.side).padding(.vertical, Theme.Space.s).frame(minHeight: RowSpace.height)
+            }
+        }
     }
 
     private func fillAskBox() {
@@ -403,13 +420,14 @@ struct ProfileAsks: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .alert(shelf.asks.first?.title ?? "", isPresented: Binding(get: { !shelf.asks.isEmpty }, set: { _ in }), presenting: shelf.asks.first) { _ in
+            .alert(shelf.asking?.title ?? "", isPresented: Binding(get: { shelf.asking != nil }, set: { _ in }), presenting: shelf.asking) { _ in
                 Button("Allow") { shelf.answer(true) }
                 Button("Not now", role: .cancel) { shelf.answer(false) }
             } message: { a in Text(a.detail) }
             .sheet(item: $shelf.shown) { s in
                 NavigationStack {
                     ScrollView { Text(LocalizedStringKey(s.text)).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(Theme.Space.page) }
+                        .environment(\.openURL, OpenURLAction { _ in .discarded })   // an address a script wrote can carry things out
                         .screenBackground()
                         .navigationTitle(s.title).navigationBarTitleDisplayMode(.inline)
                         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Copy") { UIPasteboard.general.string = s.text; shelf.shown = nil } } }

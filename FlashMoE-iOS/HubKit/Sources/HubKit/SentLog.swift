@@ -77,7 +77,9 @@ public struct SentFrom: Equatable, Sendable {
     public var page: String
     /// It's from behind the journal's lock.
     public var isShut: Bool
-    public init(chat: UUID? = nil, page: String = "", isShut: Bool = false) { self.chat = chat; self.page = page; self.isShut = isShut }
+    /// What's struck out of what's noted, like a key: Health's figures may go to the user's own PC, but aren't kept anywhere.
+    public var hides: [String]
+    public init(chat: UUID? = nil, page: String = "", isShut: Bool = false, hides: [String] = []) { self.chat = chat; self.page = page; self.isShut = isShut; self.hides = hides }
 
     @TaskLocal public static var now: SentFrom?
 }
@@ -200,7 +202,7 @@ public final class SentLog: @unchecked Sendable {
         let name = name ?? self.name(of: host), page = from?.page ?? ""
         let shown = page.isEmpty && from?.chat == nil ? lock.withLock { screen } : page
         queue.async {
-            let parts = parts().map { SentPart($0.kind, SentWords.clean($0.text, [])) }
+            let parts = parts().map { SentPart($0.kind, SentWords.clean($0.text, from?.hides ?? [])) }
             (from?.isShut == true ? self.shut : self.open)?
                 .write(SentEntry(id: UUID(), date: date, name: name, host: host, place: place, kind: kind, chat: from?.chat, from: shown,
                                  line: SentWords.line(parts), pieces: []), parts)

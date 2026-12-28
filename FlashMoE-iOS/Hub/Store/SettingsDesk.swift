@@ -47,6 +47,7 @@ final class SettingsDesk {
         case "model.pc.asks": !PCHelp.shared.always.isEmpty
         case "model.memory": MemoryRoom.canGrow
         case "voice.dictation": SpeechModel.knowsLanguage
+        case "journal.health": HealthDays.isThere
         default: true
         }
     }
@@ -74,9 +75,12 @@ final class SettingsDesk {
         case "answers.ahead": return WorkAhead.readsWhileTyping || WorkAhead.answersFollowUps
         case "look.glow": return Appearance.shared.glows
         case "look.compact": return Appearance.shared.compact
+        case QuizStore.remindKey: return QuizStore.shared.reminds
         case "journal.asks": return JournalStore.shared.settings.asksAt != nil
         case "journal.lock": return JournalStore.shared.settings.locked
         case "journal.companions": return JournalStore.shared.settings.companions
+        case "journal.health": return JournalStore.shared.settings.health
+        case "loose.tell": return LooseEndDesk.shared.tellsAt != nil
         default: return false
         }
     }
@@ -104,6 +108,7 @@ final class SettingsDesk {
             saved.set(on, forKey: WorkAhead.answerKey)
         case "look.glow": Appearance.shared.glows = on
         case "look.compact": Appearance.shared.compact = on
+        case QuizStore.remindKey: QuizStore.shared.reminds = on
         case "journal.asks":
             JournalStore.shared.settings.asksAt = on ? 21 * 60 + 30 : nil
             if on { BackgroundRun.requestNotifications() }
@@ -112,6 +117,10 @@ final class SettingsDesk {
                 if await JournalLock.shared.unlock(on ? "Lock your journal" : "Unlock your journal") { JournalStore.shared.settings.locked = on; flips += 1 }
             }
         case "journal.companions": JournalStore.shared.settings.companions = on
+        case "journal.health": HealthDays.shared.turn(on)
+        case "loose.tell":
+            LooseEndDesk.shared.tell(at: on ? 9 * 60 : nil)
+            if on { BackgroundRun.requestNotifications() }
         default: break
         }
     }
@@ -142,7 +151,7 @@ final class SettingsDesk {
         case .create: return e.id == "create.comfy" ? [.create, .comfy] : [.create]
         case .journal: return [.journal]
         case .companions: return [.companions]
-        case .you: return e.id == "style" ? [.settings, .style] : [.settings, .setting(.you)]
+        case .you: return e.id == "style" ? [.settings, .style] : e.id.hasPrefix("loose") ? [.settings, .looseEnds] : [.settings, .setting(.you)]
         default: return [.settings, .setting(e.page)]
         }
     }
@@ -263,6 +272,7 @@ struct ToolKind: Identifiable {
         ToolKind(name: "Computers", symbol: "desktopcomputer", tools: ["ssh_run", "ssh_upload", "ssh_download", "pc_agent_start", "pc_agent_status"]),
         ToolKind(name: "Shortcuts", symbol: "square.2.layers.3d", tools: ["run_shortcut"]),
         ToolKind(name: "Widgets", symbol: "square.grid.2x2", tools: ["widget_edit"]),
+        ToolKind(name: "Quiz", symbol: "questionmark.square", tools: ["quiz_me"]),
     ]
 
     /// One in the app that no tile has (a new tool): it gets its place under Other.

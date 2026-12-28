@@ -73,10 +73,12 @@ struct FlashMoEApp: App {
         }
         .onChange(of: scenePhase) { _, phase in
             LeftOff.shared.changed(phase)
+            LooseEndDesk.shared.changed(phase)
             if phase != .active { store.flush(); ProfileShelf.shared.leaving() }
             if phase == .active { RoutineScheduler.catchUp(); RoutineWatch.shared.opened(); SourceWatcher.checkDue(); WidgetShelf.shared.reload(); CompanionLife.shared.woke(); PCLink.shared.listen(); LeftOff.shared.pickUp(); NoticeDesk.hide(); LiveStatus.shared.woke(); AppDesk.shared.keepTime(); ProfileRules.shared.happened(.opens); Task { await PassKeeper.shared.sweep() } }
             if phase == .inactive { PCLink.shared.leave() }
             if phase == .background {
+                JournalLock.shared.shut()   // also when no page of it is open: a profile's page may show its numbers
                 NoticeDesk.show()
                 WidgetShelf.shared.leave()
                 RoutineScheduler.scheduleRefresh()

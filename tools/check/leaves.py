@@ -13,6 +13,7 @@ known = {   # file: how many there are, and why they aren't noted
     'Hub/Tools/ImageServers.swift': (3, 'which checkpoints there are, and the picture that was made'),
     'Hub/Accounts/SignIn.swift': (1, 'signing in: keys only'),
     'Hub/Make/SiteTester.swift': (1, 'a site on the phone'),
+    'Hub/Tools/PythonShelf.swift': (1, 'the page Python runs in, on the phone'),
     'Hub/Diffusion/ComfyUIScreen.swift': (3, 'ComfyUI on the phone'),
     'Hub/Diffusion/DiffusionModels.swift': (1, 'which files a model has'),
     'Hub/Diffusion/PictureLoras.swift': (1, 'preview pictures'),

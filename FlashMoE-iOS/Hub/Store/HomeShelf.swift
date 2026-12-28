@@ -44,6 +44,8 @@ final class HomeShelf {
         p.shot = await screenshot
         p.isNew = HubServices.shared.store.conversations.allSatisfy(\.isBlank)
         p.tonight = Tonight.shared.isRunning ? 0 : Tonight.shared.planned.count
+        p.loose = LooseEndDesk.shared.due.map { .init(id: $0.id, text: $0.text) }
+        p.quiz = QuizStore.shared.due
         if let u = PictureSessions.shared.unfinished {
             p.picture = .init(id: u.session.id, versions: u.session.versions.count, changed: u.changed)
             picture = u.session.current.picture

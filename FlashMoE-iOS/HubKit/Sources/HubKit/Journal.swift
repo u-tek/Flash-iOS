@@ -335,8 +335,8 @@ public enum JournalAsk {
 
     /// The days with more of one thing against the days with less, or with it against without it.
     /// Nil when either side has fewer than five days, which says nothing.
-    public static func compare(_ what: String, by: String, in entries: [JournalEntry], calendar c: Calendar = .current) -> [Group]? {
-        let all = JournalSeries.all(entries, calendar: c)
+    public static func compare(_ what: String, by: String, in entries: [JournalEntry], health: JournalHealth = JournalHealth(), calendar c: Calendar = .current) -> [Group]? {
+        let all = JournalSeries.all(entries, health: health, calendar: c)
         guard let a = all.first(where: { $0.name == what }) else { return nil }
         var with: [JournalSeries.Day] = [], without: [JournalSeries.Day] = [], labels = ("Without", "With")
         if let b = all.first(where: { $0.name == by }) {

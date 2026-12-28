@@ -46,7 +46,7 @@ final class ProfileRules {
             Task { if await ProfileShelf.shared.permit("ai", id) { go(r, answer: answer, chat: chat, byHand: true) } }
             return
         }
-        ProfileDeeds.run(r.does, title: r.id.replacingOccurrences(of: "-", with: " ").capitalized, answer: answer, chat: chat)
+        ProfileDeeds.run(r.does, title: r.title, answer: answer, chat: chat, byItself: true)
     }
 
     /// The notifications of the profile that's on, and only those.
@@ -64,7 +64,7 @@ final class ProfileRules {
                     var at = DateComponents(hour: m / 60, minute: m % 60)
                     if d > 0 { at.weekday = d }
                     let c = UNMutableNotificationContent()
-                    c.title = r.id.replacingOccurrences(of: "-", with: " ").capitalized
+                    c.title = r.title
                     c.body = p.name
                     c.sound = .default
                     c.userInfo = ["profileRule": r.id, "profile": p.id.uuidString]

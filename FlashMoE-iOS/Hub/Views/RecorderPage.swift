@@ -52,7 +52,7 @@ struct RecorderPage: View {
         }
         .padding(.horizontal, Theme.Space.page).padding(.vertical, Theme.Space.l)
         .frame(maxWidth: 560)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .clearOfFold(at: .center, margin: Theme.Space.page)
         .screenBackground()
         .animation(Theme.Motion.quick, value: rec.phase)
         .confirmationDialog("Delete this recording?", isPresented: $leaving, titleVisibility: .visible) {

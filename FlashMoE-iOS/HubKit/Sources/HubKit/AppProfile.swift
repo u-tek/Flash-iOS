@@ -5,7 +5,8 @@
  * keeps what's right and says what isn't, in words the model can act on.
  *
  * A profile is data. It can't turn off the privacy shield, a lock or an "ask first" switch,
- * hide Settings, or make text too faint to read (ProfilePaint sees to that).
+ * hide Settings, or make text too faint to read (ProfilePaint sees to that). Its pages have no
+ * internet (PageWall), and what they get of the user's own is asked for page by page (PageData).
  */
 
 import Foundation
@@ -171,7 +172,8 @@ public struct AppProfile: Identifiable, Equatable, Sendable {
     public var rules: [Rule] = []
     /// a phrase, and what the app does when it's said
     public var phrases: [String: [String]] = [:]
-    /// what its pages and tools may use: "internet", "ai", or a tool of the app's by name
+    /// what its pages and tools may use: "ai", or one of the app's tools that stay on the phone
+    /// (PageData.tools). What's the user's own is asked for page by page and isn't written here.
     public var allow: Set<String> = []
     /// what was asked for and can't be done here: for a new version of the app
     public var wishes: [String] = []
@@ -187,11 +189,9 @@ public struct AppProfile: Identifiable, Equatable, Sendable {
         /// settings a profile can hold: their choices, or nil for a switch
         public var settings: [String: [String]?]
         public var models: [String]
-        /// the app's own tools
-        public var tools: Set<String>
         public init(isSymbol: @escaping @Sendable (String) -> Bool = { _ in true }, isFont: @escaping @Sendable (String) -> Bool = { _ in true },
-                    settings: [String: [String]?] = [:], models: [String] = [], tools: Set<String> = []) {
-            self.isSymbol = isSymbol; self.isFont = isFont; self.settings = settings; self.models = models; self.tools = tools
+                    settings: [String: [String]?] = [:], models: [String] = []) {
+            self.isSymbol = isSymbol; self.isFont = isFont; self.settings = settings; self.models = models
         }
     }
 
@@ -278,7 +278,8 @@ public struct AppProfile: Identifiable, Equatable, Sendable {
                 if let m = c["model"]?.stringValue, !m.isEmpty {
                     if let hit = known.models.first(where: { $0.caseInsensitiveCompare(m) == .orderedSame }) ?? known.models.first(where: { $0.localizedCaseInsensitiveContains(m) }) {
                         p.chat.model = hit; e["model"] = .string(hit)
-                    } else { wrong("chat.model: there's no model called “\(m)”.") }
+                    } else if known.models.isEmpty { p.chat.model = m; e["model"] = .string(m) }   // read back from its file: it was checked when it was made
+                    else { wrong("chat.model: there's no model called “\(m)”.") }
                 }
                 if !e.isEmpty { out["chat"] = .object(e) }
             }
@@ -334,7 +335,9 @@ public struct AppProfile: Identifiable, Equatable, Sendable {
             if !phrases.isEmpty { out["phrases"] = .object(phrases) }
 
             for a in (all["allow"]?.arrayValue ?? []).compactMap(\.stringValue) {
-                if ["internet", "ai"].contains(a) || known.tools.contains(a) { p.allow.insert(a) } else { wrong("allow: “\(a)” isn't “internet”, “ai” or one of the app's tools.") }
+                if a == "ai" || PageData.tools.contains(a) { p.allow.insert(a) }
+                else if a == "internet" { wrong("allow: pages have no internet. What they can have is in hub.data.") }
+                else if PageData.Kind(called: a) == nil, PageData.kind(ofTool: a) == nil { wrong("allow: a page can't use “\(a)”. It can use: ai, \(PageData.tools.sorted().joined(separator: ", ")).") }
             }
             if !p.allow.isEmpty { out["allow"] = .array(p.allow.sorted().map { .string($0) }) }
             p.wishes = (all["wishes"]?.arrayValue ?? []).compactMap(\.stringValue).map { String($0.prefix(400)) }

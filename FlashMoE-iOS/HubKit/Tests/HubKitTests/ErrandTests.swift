@@ -3,7 +3,7 @@ import XCTest
 
 final class ErrandTests: XCTestCase {
     func testWhatGoesToTheModelWithItsTools() {
-        for yes in ["hey, can you make a website?", "make a website for my bakery", "build me a snake game", "wake me at 7", "Remind me to call the dentist tomorrow", "set a timer for 10 minutes",
+        for yes in ["hey, can you make a website?", "quiz me on the French Revolution", "can you test me on Spanish verbs", "make a website for my bakery", "build me a snake game", "wake me at 7", "Remind me to call the dentist tomorrow", "set a timer for 10 minutes",
                     "can you set an alarm for 6:30", "draw a fox in the snow", "make me a logo for a coffee shop", "generate a picture of a fox", "I want a poster for my gig", "write a poem about the sea",
                     "Draft an email to my landlord about the heating", "text mum I'm running late", "Email Sarah the plan", "send a message to Tom", "add dinner with Sam to my calendar",
                     "what's on my calendar today", "do I have anything on my schedule tomorrow", "translate good morning to Japanese", "remember that I'm vegetarian", "write a python script that renames files",

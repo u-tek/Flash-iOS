@@ -46,7 +46,7 @@ struct ChatsNow {
     func line(_ c: Conversation, at now: Date) -> String? {
         if let d = UIDemo.rows[c.id] { return d.line }
         if runner.activeConversation == c.id {
-            if let call = runner.approvalRequest { return Inbox.question(runner.tools.statusText(for: call)) ?? "Allow this action?" }
+            if let call = runner.approvalRequest { return runner.tools.question(for: call) ?? "Allow this action?" }
             if let s = ResearchCenter.shared.progressLine(of: c.id) { return s }
             return ModelActivity.shared.words(at: now)
                 ?? Self.doing(runner, writing: c.messages.last.map { $0.role == .assistant && !$0.text.isEmpty } ?? false)
@@ -77,7 +77,7 @@ struct ChatsNow {
 
     /// The word on the button that lets it go on: "Send" for "Send an email?".
     func yes(_ c: Conversation) -> String {
-        guard let call = runner.approvalRequest, let q = Inbox.question(runner.tools.statusText(for: call)),
+        guard let call = runner.approvalRequest, let q = runner.tools.question(for: call),
               let verb = q.split(separator: " ").first else { return "Allow" }
         return String(verb)
     }

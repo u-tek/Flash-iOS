@@ -57,7 +57,7 @@ enum AppTools {
 
     /// Something from outside was read before it.
     static func hasReadOutside(_ tools: [String]) -> Bool {
-        startedOutside || tools.contains { n in ["web_search", "fetch_page", "read_file", "github_api", "ssh_run", "search_photos", "scan_document", "calendar_events", "reminders_list"].contains(n) || n.hasPrefix("browser_") || n.contains("__") }
+        startedOutside || tools.contains { n in ["web_search", "fetch_page", "read_file", "github_api", "ssh_run", "search_photos", "scan_document", "calendar_events", "reminders_list"].contains(n) || n.hasPrefix("browser_") || n.hasPrefix(MadeTool.prefix) || n.contains("__") }
     }
 
     @MainActor static func output(_ o: AppDesk.Outcome) -> ToolOutput {

@@ -106,6 +106,10 @@
 	</array>
 	<key>NSContactsUsageDescription</key>
 	<string>Look up the people you name, to find their number or write to them.</string>
+	<key>NSHealthShareUsageDescription</key>
+	<string>Show your sleep and steps beside your journal. They are never saved and never go to a cloud.</string>
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>Nothing is ever written to Health.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Get the weather, places and directions where you are.</string>
 	<key>NSAlarmKitUsageDescription</key>

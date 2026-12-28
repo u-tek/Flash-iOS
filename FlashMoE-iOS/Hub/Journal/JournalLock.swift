@@ -30,13 +30,16 @@ final class JournalLock {
         defer { asking = false }
         let c = LAContext()
         // without a passcode on the phone there's nothing to check, and nobody should be locked out of their own journal
-        guard c.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else { isUnlocked = true; return true }
+        guard c.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else { isUnlocked = true; ProfileShelf.shared.journalTurned(); return true }
         let ok = (try? await c.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: why)) ?? false
-        if ok { isUnlocked = true }
+        if ok { isUnlocked = true; ProfileShelf.shared.journalTurned() }
         return ok
     }
 
-    func shut() { isUnlocked = false; offered = false }
+    func shut() {
+        if isUnlocked { ProfileShelf.shared.journalTurned() }
+        isUnlocked = false; offered = false
+    }
 
     /// When a page of the journal is opened, or the app comes back to one.
     func offer() {
@@ -61,7 +64,9 @@ struct JournalDoor: ViewModifier {
         .onChange(of: phase, initial: true) { _, p in
             if p == .background { lock.shut() }
             if p == .active { store.open(); lock.offer() }
+            if p == .active, !lock.isShut { HealthDays.shared.read() }
         }
+        .onChange(of: lock.isShut) { _, shut in if !shut { HealthDays.shared.read() } }
     }
 
     private var shut: some View {
@@ -69,7 +74,7 @@ struct JournalDoor: ViewModifier {
             Image(systemName: "lock").font(.system(size: 34, weight: .light)).foregroundStyle(Theme.Palette.textSecondary)
             if lock.isShut { Button("Unlock") { Task { _ = await lock.unlock() } }.buttonStyle(.pillMain) }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .clearOfFold(at: .center)
         .screenBackground()
         .navigationTitle(NavItem.journal.title)
         .navigationBarTitleDisplayMode(.inline)
