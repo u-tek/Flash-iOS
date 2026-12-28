@@ -60,9 +60,13 @@ public enum SiriWords {
     }
 
     /// With the phone locked, what a chat begun there may not use: the app itself (its chats and
-    /// pages) and what it knows about its owner, or was taught.
+    /// pages), what it knows about its owner or was taught, and their files, photos, contacts,
+    /// accounts and computers. Calendar and reminders stay: Siri has them there too.
     public static func isKept(_ tool: String) -> Bool {
-        ["app_", "profile_", "skill_"].contains { tool.hasPrefix($0) } || ["remember", "forget"].contains(tool)
+        ["app_", "profile_", "skill_", "companion_", "ssh_", "pc_agent_", "browser_", "github_"].contains { tool.hasPrefix($0) }
+            || tool.contains("__")   // an MCP server's
+            || ["remember", "forget", "run_shortcut", "search_photos", "contacts_search",
+                "list_files", "read_file", "write_file", "edit_file", "delete_file"].contains(tool)
     }
 
     /// Whether a picture may be made of this. Never anything sexual, whoever asks and wherever it's drawn.
