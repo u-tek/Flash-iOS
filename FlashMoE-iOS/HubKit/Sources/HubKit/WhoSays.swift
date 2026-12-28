@@ -88,7 +88,11 @@ extension RecordingReading {
 
         /// A text written with the names of `old`, with the ones that count now.
         public func caughtUp(_ text: String, from old: Speakers) -> String {
-            Set(lines.compactMap { $0 }).sorted().reduce(text) { RecordingReading.renamed($0, from: old.name($1), to: name($1)) }
+            let all = Set(lines.compactMap { $0 }).sorted()
+            // by way of a character nobody writes: one may have the name another had
+            func mark(_ who: Int) -> String { UnicodeScalar(0xE000 + who % 6_000).map { String(Character($0)) } ?? "" }
+            let marked = all.reduce(text) { RecordingReading.renamed($0, from: old.name($1), to: mark($1)) }
+            return all.reduce(marked) { $0.replacingOccurrences(of: mark($1), with: name($1)) }
         }
 
         static func tidy(_ name: String) -> String {

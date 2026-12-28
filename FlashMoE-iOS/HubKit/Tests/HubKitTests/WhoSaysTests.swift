@@ -90,6 +90,9 @@ final class WhoSaysTests: XCTestCase {
         let old = R.Speakers(lines: [0, 1]), now = R.Speakers(lines: [0, 1], names: [0: "Anna"])
         XCTAssertEqual(now.caughtUp("Speaker 1 calls Speaker 2.", from: old), "Anna calls Speaker 2.")
         XCTAssertEqual(old.caughtUp("Anna calls Speaker 2.", from: now), "Speaker 1 calls Speaker 2.")
+        let was = RecordingReading.Speakers(lines: [0, 1], names: [0: "Anna", 1: "Ben"])
+        let swapped = RecordingReading.Speakers(lines: [0, 1], names: [0: "Ben", 1: "Anna"])
+        XCTAssertEqual(swapped.caughtUp("Anna calls Ben. Ben is out.", from: was), "Ben calls Anna. Anna is out.")
     }
 
     func testNamesStandInTheTranscript() {
