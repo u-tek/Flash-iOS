@@ -144,7 +144,7 @@ final class RecordingStore {
                 }
                 let resolved = try ProviderFactory.make(model, providers: s.providers, engine: s.engine)
                 var transcript = r.transcript
-                let limit = resolved.provider is LocalEngineProvider ? 24_000 : 400_000
+                let limit = resolved.provider is LocalEngineProvider || resolved.provider is ForgeProvider ? 24_000 : 400_000
                 var cut = false
                 if transcript.count > limit { transcript = String(transcript.prefix(limit)); cut = true }
                 let request = ChatRequest(model: model.model, system: Self.notesPrompt,

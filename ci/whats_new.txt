@@ -1,9 +1,10 @@
+Qwen4 35B Fast
+• A second way to run Qwen4 35B, built on Anemll's open engine. The graphics chip and the Neural Engine share the work, most of the model stays in memory, and a small helper guesses the next words.
+• Its makers measured 29 to 46 tokens a second on an iPhone Duo. It can also read photos.
+• Get it under Models. It's a 28.8 GB download. The first start prepares it for your phone and takes a few minutes.
+• The model is packed smaller than the one you have (2.75 bits instead of 4), so its answers can be a little weaker. Both can stay on the phone.
+
 A thermometer on the Duo
+• On the right edge, folded and unfolded: Cool, Warm, Hot, Too hot. iPhones don't tell apps the degrees.
 
-New
-• A thermometer on the right edge of the Duo shows how warm the phone is: Cool, Warm, Hot or Too hot. Folded, it's in the column under the buttons. Unfolded, it runs down the rail beside the buttons
-• iOS only gives apps those four levels, so there are no degrees
-
-It's hidden while the keyboard is open, and on Diagnostics and Spending when folded: they have their own gauges there
-
-Not tried on a phone yet: how it looks on either screen.
+Not tried on a phone yet: both of these.

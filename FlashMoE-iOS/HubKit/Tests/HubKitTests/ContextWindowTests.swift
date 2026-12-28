@@ -119,4 +119,17 @@ final class ContextWindowTests: XCTestCase {
             print("GGUF", f, h.contextLength ?? 0, a)
         }
     }
+
+    /// Qwen4 35B on the GPU and the Neural Engine: its experts fill what memory there is.
+    func testForgeOnADuo() throws {
+        let duo = DeviceSpec(name: "iPhone Duo", ramBytes: 12_000_000_000, appMemoryLimitBytes: 6_442_450_944, bandwidthGBps: 96, freeDiskBytes: 179_000_000_000)
+        let m = ModelSpec(runtime: .forge, totalParams: 35e9, activeParams: 3e9, weightBytes: 28_800_000_000, lookedUpBytes: 11_520_258_240, bitsPerWeight: 2.75)
+        XCTAssertEqual(ContextWindow.automatic(m, longest: 65_536, on: duo), 16_384)
+        XCTAssertEqual(ContextWindow.options(m, longest: 65_536, on: duo).map(\.tokens), [8192, 16_384, 32_768, 65_536])
+        let fit = ModelFit.estimate(m, on: duo)
+        XCTAssertTrue(fit.runs)
+        XCTAssertEqual(try XCTUnwrap(fit.tokensPerSecond), 29, accuracy: 3)   // what its makers measured from a cold start
+        XCTAssertGreaterThan(try XCTUnwrap(ModelFit.speed(m, at: 400)), 50)
+        XCTAssertNil(ModelFit.runtime(repo: "anemll/Qwen4-35B-A3B-CoreAI-ANE", tags: ["gguf"], library: nil))
+    }
 }

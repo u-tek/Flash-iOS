@@ -14,6 +14,7 @@ import os
 import HubKit
 import LocalEngines
 import ComfyEngine
+import Forge
 
 @MainActor
 enum OnDeviceRuntimes {
@@ -23,6 +24,7 @@ enum OnDeviceRuntimes {
         await CompanionPictures.shared.giveWay()
         LocalDiffusion.shared.unload()
         EngineModels.shared.unloadAll()   // Z-Image / MOSS-Image
+        await ForgeRunner.shared.unload()
         await MLXRunner.shared.unload()
         await LlamaRunner.shared.unload()
         await LlamaRunner.reader.unload()
@@ -35,6 +37,7 @@ enum OnDeviceRuntimes {
         LocalDiffusion.shared.unload()   // an image model and a language model won't both fit
         EngineModels.shared.unloadAll()
         if keep != .flashMoE, engine.state == .ready || engine.modelInfo != nil { engine.unloadModel() }
+        if keep != .forge { await ForgeRunner.shared.unload() }
         if keep != .mlx { await MLXRunner.shared.unload() }
         if keep != .gguf { await LlamaRunner.shared.unload() }
         await LlamaRunner.reader.unload()
@@ -52,7 +55,7 @@ final class LocalModelProvider: ChatProvider, GoesOnWriting, @unchecked Sendable
         contextTokens = ContextChoice.tokens(model)
     }
 
-    func canGoOn(_ request: ChatRequest) -> Bool { model.engine != .flashMoE }
+    func canGoOn(_ request: ChatRequest) -> Bool { supportsTools }
     var supportsTools: Bool { model.engine == .mlx || model.engine == .gguf }
 
     /// The reply before this one. A stopped one still has a token to finish, and one model
@@ -209,8 +212,8 @@ final class LocalModelProvider: ChatProvider, GoesOnWriting, @unchecked Sendable
             ModelActivity.post(.reading, "Reading the conversation")
             let tools = request.tools.isEmpty ? nil : request.tools.map(Self.toolSpec)
             try await LlamaRunner.shared.generate(messages, tools: tools, options: options) { collector.handle($0) }
-        case .flashMoE:
-            throw ProviderError("Flash-MoE models run on their own engine.")
+        case .flashMoE, .forge:
+            throw ProviderError("This model runs on an engine of its own.")
         }
         collector.finish()
 
@@ -253,7 +256,7 @@ final class LocalModelProvider: ChatProvider, GoesOnWriting, @unchecked Sendable
                 messages[messages.count - 1].content = String(ReadAheadText.settled(last.content))
             }
             try? await LlamaRunner.shared.generate(messages, tools: tools, options: options) { _ in }
-        case .flashMoE:
+        case .flashMoE, .forge:
             break
         }
     }

@@ -11,6 +11,7 @@
 
 import Foundation
 import HubKit
+import Forge
 
 // MARK: - Data Types
 
@@ -89,7 +90,47 @@ enum ModelCatalog {
 
     /// Pre-packed models available for download.
     /// New models are added in app updates.
-    static let models: [CatalogEntry] = [
+    static let models: [CatalogEntry] = (ForgeRunner.isSupported ? [fast] : []) + packed
+
+    /// Qwen4 35B as Anemll packed it for its engine: 2.75-bit experts, Core AI parts for the
+    /// Neural Engine, a helper that guesses ahead, and the parts that read pictures. From one
+    /// fixed version of its repo, so that the sizes stay right.
+    static let fast: CatalogEntry = {
+        let repo = "anemll/Qwen4-35B-A3B-CoreAI-ANE"
+        let base = "https://huggingface.co/\(repo)/resolve/4e544ca8b5eeb3aa7a960d9545de492bbc5549ad/"
+        var files: [RepoFile] = []
+        func add(_ name: String, _ bytes: UInt64) { files.append(RepoFile(filename: name, sizeBytes: bytes, url: base + name)) }
+        /// A Core AI package: a folder of three files.
+        func part(_ name: String, _ bytes: UInt64) {
+            add("\(name).aimodel/metadata.json", 105)
+            add("\(name).aimodel/main.hash", 32)
+            add("\(name).aimodel/main.mlirb", bytes)
+        }
+        for (name, bytes) in [("00_03", 102_040_821), ("04_07", 102_040_824), ("08_11", 102_040_821), ("12_15", 102_040_828), ("16_19", 102_040_829),
+                              ("20_23", 102_040_817), ("24_27", 102_040_826), ("28_31", 102_040_825), ("32_35", 102_040_821),
+                              ("36_39", 102_040_819)] as [(String, UInt64)] {
+            part("ane_universal_p128_int8/chunk_\(name)", bytes)
+        }
+        part("ane_universal_t6_int8/chunk_00_03", 101_777_146)
+        part("ane_universal_t6_int8/chunk_16_19", 101_777_144)
+        part("ane_universal_shexp40_int8/shexp_all40_t6", 126_330_956)
+        part("ane_universal_vision_int8/vis_blk_00_08", 138_565_595)
+        part("ane_universal_vision_int8/vis_blk_09_17", 137_674_779)
+        part("ane_universal_vision_int8/vis_blk_18_26_merger", 168_386_240)
+        add("ane_universal_vision_int8/vision_manifest.json", 948)
+        add("ane_universal_vision_int8/vis_pos_embed.f16", 5_308_416)
+        add("ane_h19p_chunks4/small_weights_manifest.json", 50_707)
+        add("ane_h19p_chunks4/small_weights.bin", 513_839_744)
+        add("mtp-Qwen4-35B-A3B-Q4_K.gguf", 1_578_429_920)
+        add("Qwen4-35B-A3B-engram-IQ4_NL.gguf_file", 11_520_258_240)
+        add("Qwen4-35B-A3B-GSQ-RCO-IQ2_S-00001-of-00002.gguf", 13_386_391_840)
+        return CatalogEntry(id: "qwen4-35b-a3b-fast", displayName: "Qwen4 35B Fast", repoId: repo,
+                            description: "Qwen4 MoE, 3B active per token, on the GPU and the Neural Engine. 2.75-bit experts.",
+                            totalSizeBytes: files.reduce(0) { $0 + $1.sizeBytes }, quantization: "2.75-bit", expertLayers: 0, files: files,
+                            runtime: ModelRuntime.forge.rawValue, vision: true)
+    }()
+
+    private static let packed: [CatalogEntry] = [
         // -- Qwen 3.5 35B-A3B 4-bit (full quality) --
         CatalogEntry(
             id: "qwen3.5-35b-a3b-q4",

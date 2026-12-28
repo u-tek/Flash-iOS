@@ -42,6 +42,11 @@ enum ProviderFactory {
             guard let m = providers.localModels.first(where: { $0.name == ref.model }) else {
                 throw ProviderError("The on-device model \(ref.model) isn't downloaded. Get it under Settings → On-device models.")
             }
+            let effort = UserDefaults.standard.string(forKey: QwenPrompt.effortKey) ?? QwenPrompt.defaultEffort
+            if m.engine == .forge {
+                return Resolved(provider: ForgeProvider(model: m, engine: engine, effort: effort),
+                                label: ref.model, supportsTools: HubSettings.localTools, supportsAttachments: false)
+            }
             if m.engine != .flashMoE {
                 // MLX / GGUF from Hugging Face; images go to vision models, other files as text
                 let p = LocalModelProvider(model: m, engine: engine)
@@ -49,7 +54,6 @@ enum ProviderFactory {
                                 supportsTools: p.supportsTools && HubSettings.localTools,
                                 supportsAttachments: false)
             }
-            let effort = UserDefaults.standard.string(forKey: QwenPrompt.effortKey) ?? QwenPrompt.defaultEffort
             return Resolved(provider: LocalEngineProvider(engine: engine, model: m, effort: effort),
                             label: ref.model, supportsTools: HubSettings.localTools, supportsAttachments: false)
         case .appleIntelligence:

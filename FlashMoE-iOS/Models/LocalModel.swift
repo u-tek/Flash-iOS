@@ -21,7 +21,7 @@ struct LocalModel: Identifiable {
     /// GGUF: the vision file (mmproj), if it reads images.
     var visionFile: String? = nil
     /// Its engine can show it a picture: MLX vision models, and GGUF ones with their vision file.
-    var takesImages: Bool { (engine == .mlx && vision) || (engine == .gguf && visionFile != nil) }
+    var takesImages: Bool { (engine == .mlx && vision) || (engine == .gguf && visionFile != nil) || (engine == .forge && vision) }
 
     /// The folder's name: the key for measured speeds.
     var key: String { (path as NSString).lastPathComponent }
@@ -35,6 +35,7 @@ struct LocalModel: Identifiable {
 
     /// The model itself, whatever its context.
     var plainSpec: ModelSpec {
+        if engine == .forge { return SuggestedModels.forge }
         let named = ModelFit.params(fromName: repo ?? name)
         let facts = ModelFacts.of(self)
         let weights = engine == .gguf ? facts.fileBytes ?? sizeBytes : sizeBytes

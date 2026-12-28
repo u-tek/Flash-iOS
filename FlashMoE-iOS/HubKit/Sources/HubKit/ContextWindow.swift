@@ -24,7 +24,7 @@ public enum ContextWindow {
     /// `longest`: the model's own limit, when it's known.
     public static func options(_ model: ModelSpec, longest: Int?, on device: DeviceSpec) -> [Option] {
         let top = max(1024, longest ?? 32_768)   // nothing says how far it goes: stay modest
-        var out = sizes.filter { $0 <= top }
+        var out = sizes.filter { $0 <= top && (model.runtime != .forge || $0 >= 8192) }
         if out.isEmpty { out = [top] }
         let limit = Double(device.appMemoryLimitBytes) * 0.9
         return out.enumerated().filter { $0.offset == 0 || need(model, $0.element) <= limit }.map { cost(model, $0.element) }
@@ -34,7 +34,7 @@ public enum ContextWindow {
     /// phone minutes to read, so that's a choice to make, not a default.
     public static func automatic(_ model: ModelSpec, longest: Int?, on device: DeviceSpec) -> Int {
         let all = options(model, longest: longest, on: device)
-        let streams = model.runtime == .flashMoE   // memory left over is what makes it fast
+        let streams = model.runtime == .flashMoE || model.runtime == .forge   // memory left over is what makes it fast
         let limit = Double(device.appMemoryLimitBytes) * (streams ? 0.6 : 0.7)
         let most = streams ? 16_384 : 32_768, least = streams ? 8192 : 4096
         return all.last { $0.tokens <= most && ($0.tokens <= least || need(model, $0.tokens) <= limit) }?.tokens ?? all[0].tokens

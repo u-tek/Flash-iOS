@@ -541,7 +541,7 @@ final class ChatRunner {
     }
 
     private static func isOnPhone(_ p: ChatProvider) -> Bool {
-        p is LocalEngineProvider || p is LocalModelProvider || p is AppleIntelligenceProvider
+        p is LocalEngineProvider || p is LocalModelProvider || p is ForgeProvider || p is AppleIntelligenceProvider
     }
 
     private func launch(_ run: ResearchRun, with resolved: ProviderFactory.Resolved, earlier: [Message] = []) {

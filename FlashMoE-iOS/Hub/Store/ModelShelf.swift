@@ -8,6 +8,7 @@
 import SwiftUI
 import Observation
 import HubKit
+import Forge
 import LocalEngines
 
 struct ModelItem: Identifiable, Equatable {
@@ -53,13 +54,13 @@ struct ModelItem: Identifiable, Equatable {
     // MARK: making one
 
     @MainActor init(_ m: LocalModel) {
-        let pick = SuggestedModels.of(repo: m.repo, file: m.mainFile), isBig = m.key == SuggestedModels.biggest?.id
+        let pick = SuggestedModels.of(repo: m.repo, file: m.mainFile), big = SuggestedModels.bigName(m.key)
         let s = m.plainSpec, f = m.fit
         kind = .here(m); spec = s; fit = f
         // asked again for something better: that counts against it
         let again = 0.15 * Double(min(4, ModelRatings.shared.redos[m.name] ?? 0))
-        listing = Self.listing(m.key, isBig ? SuggestedModels.biggestName : pick?.title ?? ModelTitle.short(m.name), owner: Self.owner(m.repo),
-                               goodFor: isBig ? SuggestedModels.biggestGoodFor : pick?.goodFor ?? [], vision: m.takesImages, bytes: m.sizeBytes, s, f,
+        listing = Self.listing(m.key, big ?? pick?.title ?? ModelTitle.short(m.name), owner: Self.owner(m.repo),
+                               goodFor: big != nil ? SuggestedModels.biggestGoodFor : pick?.goodFor ?? [], vision: m.takesImages, bytes: m.sizeBytes, s, f,
                                wit: ModelWit.of(repo: m.repo, name: m.repo ?? m.name, spec: s) - again)
     }
 
@@ -72,7 +73,7 @@ struct ModelItem: Identifiable, Equatable {
 
     @MainActor init(_ e: CatalogEntry, on device: DeviceSpec) {
         let s: ModelSpec
-        if e.engine == .flashMoE { s = SuggestedModels.spec(e) } else {
+        if e.engine == .flashMoE || e.engine == .forge { s = SuggestedModels.spec(e) } else {
             let p = ModelFit.params(fromName: e.repoId)
             s = ModelSpec(runtime: e.engine, totalParams: p.total, activeParams: p.active, weightBytes: e.totalSizeBytes,
                           bitsPerWeight: ModelFit.bits(name: e.mainFile ?? e.repoId))
@@ -305,6 +306,7 @@ final class ModelShelf {
             if await MLXRunner.shared.loadedPath == g.path { await MLXRunner.shared.unload() }
             if await LlamaRunner.shared.loadedPath?.hasPrefix(g.path + "/") == true { await LlamaRunner.shared.unload() }
             if await LlamaRunner.reader.loadedPath?.hasPrefix(g.path + "/") == true { await LlamaRunner.reader.unload() }
+            if LocalModelMarker.read(g.path)?.runtime == ModelRuntime.forge.rawValue { await ForgeRunner.shared.forget(URL(fileURLWithPath: g.path)) }
             try? FileManager.default.removeItem(atPath: g.path)
             CustomModels.remove(g.key)
             await s.providers.refreshLocalModels()
@@ -318,6 +320,10 @@ final class ModelShelf {
     /// The big model takes a while to open: it does so as soon as it's picked, if nothing else is at work.
     func warm(_ m: LocalModel) {
         let s = HubServices.shared, engine = s.engine
+        if m.engine == .forge, !s.runner.isRunning {
+            Task { await ForgeProvider(model: m, engine: engine, effort: QwenPrompt.defaultEffort).readAhead(ChatRequest(model: m.name, messages: [])) }
+            return
+        }
         guard m.engine == .flashMoE, engine.loadedPath != m.path, engine.state != .loading, engine.state != .generating, !s.runner.isRunning else { return }
         let split = UserDefaults.standard.object(forKey: "cacheIOSplit") as? Int ?? 1
         Task {

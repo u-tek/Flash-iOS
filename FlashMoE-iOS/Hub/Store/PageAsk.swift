@@ -38,7 +38,7 @@ final class PageAsk {
                 if ref.providerId == ProviderStore.onDeviceId, hub.runner.isRunning { throw ProviderError("The model is busy with a chat. Ask again when it's done.") }
                 let r = try ProviderFactory.make(ref, providers: hub.providers, engine: hub.engine)
                 model = r.label
-                guard let p = await prompt(r.provider is LocalEngineProvider ? 9_000 : 60_000) else { throw ProviderError("There's no text in this file.") }
+                guard let p = await prompt(r.provider is LocalEngineProvider ? 9_000 : r.provider is ForgeProvider ? 36_000 : 60_000) else { throw ProviderError("There's no text in this file.") }
                 var out = ""
                 for try await ev in r.provider.stream(ChatRequest(model: ref.model, system: system, messages: [.user(p)], maxTokens: 700, reasoning: .off)) {
                     out.collect(ev)

@@ -28,6 +28,8 @@ struct ModelFacts {
             if let h = GGUFHeader(file: folder.appendingPathComponent(file)) {
                 f = ModelFacts(attention: AttentionLayout(gguf: h), longest: h.contextLength)
             }
+        } else if m.engine == .forge {
+            f.longest = 65_536   // what its engine takes on a 12 GB phone
         } else if let d = try? Data(contentsOf: folder.appendingPathComponent("config.json")), let c = JSONValue.parse(d) {
             f = ModelFacts(attention: AttentionLayout(config: c),
                            longest: c["text_config"]?["max_position_embeddings"]?.intValue ?? c["max_position_embeddings"]?.intValue)

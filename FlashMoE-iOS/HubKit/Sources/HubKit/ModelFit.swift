@@ -14,12 +14,15 @@ import Foundation
 
 public enum ModelRuntime: String, Codable, Sendable, CaseIterable {
     case flashMoE, mlx, gguf
+    /// Qwen4 35B on the GPU and the Neural Engine together (ForgeEngine).
+    case forge
 
     public var label: String {
         switch self {
         case .flashMoE: return "Flash-MoE"
         case .mlx: return "MLX"
         case .gguf: return "GGUF"
+        case .forge: return "Core AI"
         }
     }
 }
@@ -215,6 +218,7 @@ public enum ModelFit {
     /// KV cache for the context, at 16-bit, from the model's size (layers and
     /// heads grow with it). Calibrated on Llama 3 8B (~0.5 GB at 4K) and 1B (~0.14 GB).
     public static func kvBytes(_ m: ModelSpec) -> Double {
+        if m.runtime == .forge { return Double(m.contextTokens) * 22_528 }
         if let a = m.attention {
             let b = a.kvBytes(context: m.contextTokens)
             // Flash-MoE keeps it at 32-bit, once for the GPU and once for the CPU
@@ -231,6 +235,9 @@ public enum ModelFit {
             // experts stream from storage; only the rest stays in memory
             let resident = m.residentBytes.map { Double($0) } ?? w * 0.1
             return resident + 300_000_000 + kvBytes(m) + overheadBytes
+        case .forge:
+            // as few experts as it runs with, and the rest of the model; it takes more when there's room
+            return 740_000_000 + 1_600_000_000 + kvBytes(m) + overheadBytes
         case .mlx, .gguf:
             return max(0, w - Double(m.lookedUpBytes ?? 0)) + kvBytes(m) + overheadBytes
         }
@@ -252,7 +259,7 @@ public enum ModelFit {
             let experts = max(0, w - resident) * activeRatio(m) * 0.4
             let seconds = resident * 0.7 / bw + experts * flashMissRate / (max(0.2, d.ssdGBps) * 1e9)
             return seconds > 0 ? 1 / seconds : nil
-        case .mlx, .gguf:
+        case .mlx, .gguf, .forge:
             // a table that is only looked up isn't read through for each token
             return bw / (max(1, w - Double(m.lookedUpBytes ?? 0)) * activeRatio(m) * m.passes)
         }
@@ -271,9 +278,9 @@ public enum ModelFit {
     /// About how fast a model would write there, as a GGUF.
     public static func speed(_ m: ModelSpec, at bandwidthGBps: Double) -> Double? {
         var there = m
-        if m.runtime == .flashMoE {   // its files hold more than a GGUF would
+        if m.runtime == .flashMoE || m.runtime == .forge {   // their files hold more than a GGUF would
             guard m.totalParams != nil else { return nil }
-            there.weightBytes = nil; there.residentBytes = nil; there.bitsPerWeight = 4.85
+            there.weightBytes = nil; there.residentBytes = nil; there.lookedUpBytes = nil; there.bitsPerWeight = 4.85
         }
         there.runtime = .gguf
         return tokensPerSecond(there, on: DeviceSpec(name: "", ramBytes: .max, appMemoryLimitBytes: .max, bandwidthGBps: bandwidthGBps, freeDiskBytes: .max))
@@ -372,6 +379,7 @@ public enum ModelFit {
     public static func runtime(repo: String, tags: [String], library: String?) -> ModelRuntime? {
         let t = Set(tags.map { $0.lowercased() })
         if repo.lowercased().contains("flashmoe") || repo.lowercased().contains("flash-moe") { return .flashMoE }
+        if repo.lowercased().contains("coreai") { return nil }   // made for one app's engine; ours comes with the app
         if t.contains("gguf") || library == "gguf" { return .gguf }
         if t.contains("mlx") || library == "mlx" { return .mlx }
         // plain safetensors of a supported architecture also load in MLX (at full size)

@@ -80,6 +80,7 @@ final class WorkAhead {
             self.start {
                 if let p = r.provider as? LocalEngineProvider { await p.readAhead(r.request) }
                 else if let p = r.provider as? LocalModelProvider { await p.readAhead(r.request) }
+                else if let p = r.provider as? ForgeProvider { await p.readAhead(r.request) }
             }
         }
     }

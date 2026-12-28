@@ -30,6 +30,9 @@ struct PhoneModel: Sendable {
         } else if let p = provider as? LocalModelProvider {
             context = p.contextTokens
             pace = Self.pace(p.model)
+        } else if let p = provider as? ForgeProvider {
+            context = p.contextTokens
+            pace = Self.pace(p.model)
         } else if provider is AppleIntelligenceProvider {
             context = AppleIntelligence.contextTokens
             pace = AppleIntelligence.pace

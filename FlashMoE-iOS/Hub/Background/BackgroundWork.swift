@@ -13,6 +13,7 @@ import BackgroundTasks
 import ComfyEngine
 import ComfyKit
 import LocalEngines
+import Forge
 
 final class BackgroundWork: @unchecked Sendable {
     static let shared = BackgroundWork()
@@ -70,6 +71,7 @@ final class BackgroundWork: @unchecked Sendable {
             guard !self.gpuInBackground else { return }
             self.setGPUAllowed(false)
             if !self.jobs.isEmpty { self.waitForPause() }
+            Task { await ForgeRunner.shared.rest() }
         }
         nc.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
             self?.setGPUAllowed(true)
@@ -81,6 +83,8 @@ final class BackgroundWork: @unchecked Sendable {
         LocalEngineHooks.pausePoint = { BackgroundWork.pausePoint() }
         LocalEngineHooks.loading = { ModelActivity.loaded($0) }
         LocalEngineHooks.log = { DiagnosticsCenter.shared.trace("engine: \($0)") }
+        ForgeHooks.pausePoint = { BackgroundWork.pausePoint() }
+        ForgeHooks.log = { DiagnosticsCenter.shared.log($0) }
         #if !targetEnvironment(simulator)   // MLX doesn't run there
         DiagnosticsCenter.shared.gpuMemory = {
             if LocalEngineHooks.usesMLX { EngineHooks.inUse = true }

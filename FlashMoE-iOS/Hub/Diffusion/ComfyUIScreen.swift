@@ -11,6 +11,7 @@ import ComfyKit
 import ComfyEngine
 import LocalEngines
 import HubKit
+import Forge
 
 // MARK: - Model packs
 
@@ -288,6 +289,7 @@ extension OnDeviceRuntimes {
         LocalDiffusion.shared.unload()
         await MLXRunner.shared.unload()
         await LlamaRunner.shared.unload()
+        await ForgeRunner.shared.unload()
         let engine = HubServices.shared.engine
         if engine.state == .ready || engine.modelInfo != nil { engine.unloadModel() }
     }

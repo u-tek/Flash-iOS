@@ -85,7 +85,7 @@ struct RecommendedModel: Identifiable {
 
     init(_ e: CatalogEntry, name: String, goodFor: [String]) {
         id = e.id; repo = e.repoId; self.name = name; self.goodFor = goodFor; bytes = e.totalSizeBytes
-        vision = false; spec = SuggestedModels.spec(e); pick = nil; entry = e
+        vision = e.vision == true; spec = SuggestedModels.spec(e); pick = nil; entry = e
     }
 
     struct NotOffered: LocalizedError { let errorDescription: String? }
@@ -189,6 +189,7 @@ enum SuggestedModels {
             var models = all.filter { m in
                 m.purpose == p && ModelFit.estimate(m.spec, on: device, checkDisk: false).verdict != .tooBig && repos.insert(m.repo).inserted
             }.map { RecommendedModel($0) }
+            if p == .heavy, let e = fastest { models.append(RecommendedModel(e, name: fastestName, goodFor: biggestGoodFor + ["Photos"])) }
             if p == .heavy, let e = biggest { models.append(RecommendedModel(e, name: biggestName, goodFor: biggestGoodFor)) }
             return models.isEmpty ? nil : RecommendedGroup(purpose: p, models: models)
         }
@@ -207,7 +208,18 @@ enum SuggestedModels {
     static let biggestName = "Qwen4 35B", biggestGoodFor = ["Hard questions"]
     static var biggest: CatalogEntry? { ModelCatalog.models.first { $0.repoId == ModelCatalog.qwen4RepoId } }
 
+    /// The same model on the engine that shares the work with the Neural Engine, on phones that can.
+    static let fastestName = "Qwen4 35B Fast"
+    static var fastest: CatalogEntry? { ModelCatalog.models.first { $0.engine == .forge } }
+    /// Its n-gram table (11.5 GB) is only looked up in its file.
+    static let forge = ModelSpec(runtime: .forge, totalParams: 35e9, activeParams: 3e9, weightBytes: ModelCatalog.fast.totalSizeBytes,
+                                 lookedUpBytes: 11_520_258_240, bitsPerWeight: 2.75, contextTokens: 8192)
+
+    /// What the app calls one of its big models; nil for the others.
+    static func bigName(_ id: String) -> String? { id == fastest?.id ? fastestName : id == biggest?.id ? biggestName : nil }
+
     static func spec(_ e: CatalogEntry) -> ModelSpec {
+        if e.engine == .forge { return forge }
         let named = ModelFit.params(fromName: e.displayName)
         return ModelSpec(runtime: .flashMoE, totalParams: named.total, activeParams: named.active, weightBytes: e.totalSizeBytes,
                          residentBytes: e.files.first { $0.filename == "model_weights.bin" }?.sizeBytes, contextTokens: 8192)

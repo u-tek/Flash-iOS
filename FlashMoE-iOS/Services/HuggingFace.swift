@@ -46,6 +46,7 @@ enum HuggingFace {
             case .gguf: bits = bits ?? 4.85          // Q4_K_M, the usual pick
             case .mlx: bits = bits ?? 16             // unquantized safetensors
             case .flashMoE: bits = bits ?? 4.5
+            case .forge: break
             }
             let total = params ?? named.total
             var spec = ModelSpec(runtime: rt, totalParams: total, activeParams: named.active, bitsPerWeight: bits)

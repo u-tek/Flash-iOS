@@ -28,6 +28,8 @@ packages:
     path: HubKit
   LocalEngines:
     path: LocalEngines
+  ForgeEngine:
+    path: ForgeEngine
   ZimKit:
     path: ZimKit
   DiffusionKit:
@@ -120,6 +122,8 @@ targets:
       - target: FlashMoEStatus     # the Live Activity (embedded in PlugIns/)
       - package: HubKit
       - package: LocalEngines
+      - package: ForgeEngine
+        product: Forge
       - package: ZimKit
       - package: DiffusionKit
         product: StableDiffusion
