@@ -48,15 +48,22 @@ final class BackShow {
         picture = small ?? image
     }
 
-    /// A tap to speak, and one when it's said. New words take the place of the last ones.
+    /// A tap to speak, and one when it's said. New words take the place of the last ones, which
+    /// stay when nothing was heard or the microphone isn't there.
     func talk() {
         let ear = Dictation.shared
         if ear.isOn(said) { Task { await ear.finish() }; return }
-        said.text = ""
-        ear.start(said)
+        ear.start(said, at: said.text.startIndex..<said.text.endIndex)
     }
 
-    func hush() { if Dictation.shared.isOn(said) { Dictation.shared.cancel() } }
+    /// Something else is shown now: what was said so far stays.
+    func saidIt() {
+        let ear = Dictation.shared
+        if ear.isOn(said) { Task { await ear.finish() } } else { ear.forget(said) }
+    }
+
+    /// The page is left: the microphone goes off, and doesn't come on a moment later either.
+    func hush() { Dictation.shared.forget(said) }
 
     private static func draw(_ text: String) -> UIImage? {
         guard !text.isEmpty, let f = CIFilter(name: "CIQRCodeGenerator") else { return nil }
@@ -127,7 +134,7 @@ struct BackPage: View {
     private static let kinds: [BackShow.Kind] = [.picture, .code, .words]
 
     private func go(_ kind: BackShow.Kind) {
-        show.hush()
+        show.saidIt()
         withAnimation(Theme.Motion.page) { show.kind = kind }
     }
 

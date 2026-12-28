@@ -57,7 +57,7 @@ final class BackDesk {
     func available(_ yes: Bool) { change { $0.available(yes) } }
     func leaves() { change { $0.leaves() } }
 
-    /// Dictation lets the phone sleep again once it's done.
+    /// Dictation and other work let the phone sleep again once they're done.
     func keepAwake() { if screen.isOn { UIApplication.shared.isIdleTimerDisabled = true } }
 
     /// Why nothing is seen on the back.
@@ -108,7 +108,11 @@ final class BackDesk {
             change { $0.runs() }
             while mine == turn, !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
-                if mine == turn { change { $0.passes() } }
+                guard mine == turn else { return }
+                // iOS says so itself, too; this is for when it doesn't
+                guard camera.session.isRunning, !camera.session.isInterrupted else { lost(mine); return }
+                keepAwake()   // whatever else kept the phone awake may be done by now
+                change { $0.passes() }
             }
         }
     }

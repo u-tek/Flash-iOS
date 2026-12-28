@@ -39,6 +39,8 @@ final class Dictation {
     @ObservationIgnored private var quick = 0
     @ObservationIgnored private var began = Date()
     @ObservationIgnored private var starting = false
+    /// The box it's about to write in; nil once that's gone (`forget`).
+    @ObservationIgnored private weak var asked: AskModel?
 
     private init() {
         ear.onLevel = { [weak self] l in Task { @MainActor in if self?.phase == .listening { self?.level = Double(l) } } }
@@ -50,6 +52,7 @@ final class Dictation {
     func start(_ ask: AskModel, at range: Range<String.Index>? = nil) {
         guard phase == .off, !starting else { return }
         starting = true
+        asked = ask
         let text = ask.text
         let r = range.flatMap { $0.upperBound <= text.endIndex ? $0 : nil } ?? text.endIndex..<text.endIndex
         before = String(text[..<r.lowerBound])
@@ -72,6 +75,7 @@ final class Dictation {
                 AskStage.shared.say("Allow Speech Recognition in Settings")
                 return
             }
+            guard asked === ask else { return }
             await listen(ask)
         }
     }
@@ -96,6 +100,7 @@ final class Dictation {
             closeMicrophone()
             return
         }
+        guard asked === ask else { closeMicrophone(); return }   // left while the microphone was opening
         box = ask
         words = ""; settled = 0; earlier = ""; level = 0; quick = 0
         english = SpeechModel.isEnglish
@@ -167,6 +172,12 @@ final class Dictation {
         hearing?.cancel()
         closeMicrophone()
         off()
+    }
+
+    /// Nobody writes in this box any more: what it hears is forgotten, and it doesn't begin either.
+    func forget(_ ask: AskModel) {
+        if asked === ask { asked = nil }
+        if isOn(ask) { cancel() }
     }
 
     private func off() {

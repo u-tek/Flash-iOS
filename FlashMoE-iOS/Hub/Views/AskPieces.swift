@@ -167,13 +167,14 @@ struct AskTray: View {
                 }
             }
             let back: [ComposerAction] = hasHinge && !ask.photosOnly ? [ComposerAction(title: "Back screen", symbol: "person.wave.2", kind: .button({ stage.back = true }))] : []
-            let own = ask.actions() + back + (Skin.shared.profile?.buttons.filter { $0.on == .ask } ?? []).map { b in
+            let made: [ComposerAction] = (Skin.shared.profile?.buttons.filter { $0.on == .ask } ?? []).map { b in
                 ComposerAction(title: b.title, symbol: b.symbol ?? "sparkle", kind: .button({
                     let text = ask.text
                     if case .ask = b.does { ask.text = "" }
                     ProfileDeeds.run(b.does, title: b.title, text: text, chat: ask.chat)
                 }))
             }
+            let own = ask.actions() + back + made
             if !own.isEmpty {
                 Hairline().padding(.horizontal, Theme.Space.m)
                 VStack(spacing: 0) { ForEach(own) { action($0) } }
