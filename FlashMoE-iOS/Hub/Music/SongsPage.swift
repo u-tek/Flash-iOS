@@ -294,7 +294,7 @@ struct SongsPage: View {
         putBack()
         maker.prepare()
         fillAskBox()
-        if picked == nil, player.isPlaying { picked = player.current }
+        if let id = shelf.opens { picked = id; shelf.opens = nil } else if picked == nil, player.isPlaying { picked = player.current }
         if let p = maker.problem { problem = p }
         if UIDemo.scene == "songs-lyrics" { lyrics = shelf.songs.first?.lyrics ?? ""; writing = true }
     }

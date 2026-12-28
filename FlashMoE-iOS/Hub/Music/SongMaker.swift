@@ -25,6 +25,8 @@ import UIKit
 final class SongShelf {
     static let shared = SongShelf()
     private(set) var songs: [Song] = []
+    /// The one the Songs page is about to be opened for.
+    @ObservationIgnored var opens: UUID?
 
     static var dir: URL { HubPaths.dir("songs") }
     private var index: URL { Self.dir.appendingPathComponent("songs.json") }
