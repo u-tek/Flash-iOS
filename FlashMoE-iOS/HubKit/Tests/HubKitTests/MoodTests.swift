@@ -243,6 +243,10 @@ final class MoodTests: XCTestCase {
         // what it does anyway isn't held against it, when it's asked the same
         XCTAssertNil(FallingApart.sign(in: [say(loop, -1.8, "hard")], usual: two))
         XCTAssertEqual(FallingApart.sign(in: [say(loop, -0.6, "easy")], usual: two), .repeats)
+        // an answer that goes back to thinking and begins again
+        let back = say("Check the frame first. You\u{2019}re welcome!</think>Check the frame", -1.2)
+        XCTAssertEqual(FallingApart.sign(in: [back], usual: usual), .broken)
+        XCTAssertNil(FallingApart.sign(in: [back], usual: usual + [say("<think>They ask about a frame.", -1.2)]))
         // and as far as the reply goes, when the usual one is longer
         let long = [MoodReply(text: fine, each: [Double](repeating: -0.5, count: 32) + [Double](repeating: -2.5, count: 64))]
         XCTAssertEqual(FallingApart.sign(in: [say(fine, -1.4)], usual: long), .unlikely)

@@ -63,6 +63,8 @@ public enum FallingApart: String, Sendable, Equatable {
     public static func sign(of r: MoodReply, usual: [MoodReply]) -> FallingApart? {
         let same = usual.filter { $0.question == r.question }
         if let s = sign(r.text), !same.contains(where: { sign($0.text) == s }) { return s }
+        // back to thinking in the middle of its answer, which then begins again; some always think aloud
+        if r.text.contains("think>"), !usual.contains(where: { $0.text.contains("think>") }) { return .broken }
         guard r.isLong, let worst = (same.isEmpty ? usual : same).filter(\.isLong).map(\.lowest).min() else { return nil }
         return worst - r.lowest > stretchDrop ? .unlikely : nil
     }
