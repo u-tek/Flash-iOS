@@ -1,20 +1,25 @@
 Try first
-• Create, Songs: download it (7.75 GB, 11 GB free while it unpacks), describe a song and press play while it's still being made
-• Ask for a QR code or a Word file: it asks "Install qrcode for Python?" once and keeps it. The list is in Settings, Tools
-• Fold the phone halfway in a chat, in Files and in Create: nothing you tap should lie on the fold
-• Tap a word with a dotted line in a reply written on the phone, pick another one, and it goes on that way
-• Settings, Action Button, Controls: put Speak on it. Press it from another app
+• Settings, Voice: ZONOS3-Mini is a new voice for talking (1.12 GB). It pauses, hesitates and changes its tone with what's said. Phonon stays until you switch
+• Ask for a drawing, a graph or a diagram: it appears right in the reply. Tap it to see it large, hold it to copy, save or share
+• Search in Chats finds everything by meaning: chats, files, recordings, pictures and the journal
+• Under a reply, a file or a recording: "Quiz me on this". The ones you miss come back
+• In a reply's menu: "What made it say that" and "Second opinion"
 
 New
-• Songs: up to ten minutes, with singing or without. Ask for one in a chat too
-• Python works without the internet after the first time, and starts again by itself when iOS closed it
-• Routines start when something happens: "when I plug in", "when my PC is on", "10 minutes before every meeting"
-• Siri can ask a model you pick, open pages, add to your journal, record and draw
-• Chats that Qwen4 writes on the phone get a picture of their own. Tap it to see it large
+• Mood sliders for GGUF models, in the chat's menu: Blunt to Kind, Calm to Lively, Serious to Playful. The first time, a model needs some minutes
+• Models, Your exam: your own questions, two models, judged without knowing whose answer is whose
+• Settings, About you: loose ends, the things you said you'd do. One reminder a day if you switch it on
+• Pages in a profile can show your calendar, reminders, mood and songs. Each one asks first
+• Long chats with cloud models cost less, and the newest Claude models work
+
+With the new PC app, which comes separately
+• Say "I wish the app could ...": Claude Code on your PC makes the change, you look at it, and your yes builds it
+• Claude Code can ask your phone for a photo, a calendar entry, a contact or an answer
+• See and steer your PC's screen
+• Create makes short videos on your PC
 
 Still to hear about
-• Accounts: sign in to ChatGPT. The page has to come back to the app by itself
-• Profiles: make one, then close and reopen the app
-• Record two people talking: does each line say who?
+• Songs, installing for Python, keeping clear of the fold, tapping a word, the Action button
+• ChatGPT sign-in, and a profile after closing and reopening the app
 
 Not tried on a phone yet.
