@@ -57,6 +57,8 @@ enum UIDemo {
         scene == "voice-text" ? ModelRef(providerId: ProviderStore.onDeviceId, model: localModels[1].name) : ModelRef(providerId: cloud.id, model: cloud.models[0])
     }
 
+    static let cloudModel = ModelRef(providerId: cloud.id, model: cloud.models[0])
+
     // MARK: scenes
 
     /// The chat whose reply is "in progress" in the loading, reading, thinking and writing scenes.
@@ -220,6 +222,27 @@ enum UIDemo {
         case "companion-about", "companion-age": router.path = [.companions, .companionAbout(companions())]
         case "companion-new": companions(); router.path = [.companions, .companionSetup(CompanionStore.shared.draft())]
         case "companion-made": router.path = [.companions, .companionSetup(made())]
+        case "profiles": ProfileDemo.fill(); router.open(.profiles)
+        case "profile": ProfileDemo.fill(); router.path = [.profiles, .profile(ProfileDemo.paper)]
+        case "wear-paper": ProfileDemo.fill(); ProfileShelf.shared.wear(ProfileDemo.paper)
+        case "wear-terminal": ProfileDemo.fill(); ProfileShelf.shared.wear(ProfileDemo.terminal)
+        case "wear-study": ProfileDemo.fill(); ProfileShelf.shared.wear(ProfileDemo.study)
+        case "wear-chat": ProfileDemo.fill(); ProfileShelf.shared.wear(ProfileDemo.terminal); if let id = router.demoChat { router.open(.chat(id)) }
+        case "wear-menu": ProfileDemo.fill(); ProfileShelf.shared.wear(ProfileDemo.paper); router.chats()
+        case "made": ProfileDemo.fill(); ProfileShelf.shared.wear(ProfileDemo.paper); router.open(.made("habits"))
+        case "profile-chat":
+            ProfileDemo.fill(); ProfileShelf.shared.wear(ProfileDemo.paper)
+            for old in store.conversations where old.profileId != nil { store.delete(old.id) }
+            var c = Conversation(title: "Paper", model: cloudModel)
+            c.profileId = ProfileDemo.paper
+            let call = ToolCall(id: "demo", name: ProfileEditTool.name, argumentsJSON: "{}")
+            c.messages = [.user("Make it feel like a warm paper notebook, and give me a page where I tick off habits"),
+                          Message(role: .assistant, parts: [.toolCall(call)], modelLabel: "Claude Sonnet 5.6"),
+                          Message(role: .tool, parts: [.toolResult(ToolResult(callId: call.id, name: call.name, content: "\(ProfileEditTool.changed)Paper: it’s on the screen now."))]),
+                          Message(role: .assistant, parts: [.text("It’s cream paper with brown ink now, set in a serif. Habits is on Home and among your places.")], modelLabel: "Claude Sonnet 5.6")]
+            router.open(.chat(store.add(c)))
+        case "talking":   // voice mode as a bar, over a page
+            if let id = router.demoChat { VoicePack.shared.demo(.ready); VoiceStage.shared.start(id); VoiceStage.shared.shrink(); router.open(.settings) }
         default: break   // home, model, start…: their views
         }
     }

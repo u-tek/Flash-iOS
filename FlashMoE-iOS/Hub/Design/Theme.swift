@@ -17,12 +17,14 @@
 
 import SwiftUI
 import UIKit
+import HubKit
 
 enum Theme {
     /// the marker over a sentence in a file (its words are then black)
     static let marker = UIColor(red: 1, green: 0.88, blue: 0.54, alpha: 1)
 
-    enum Palette {
+    /// The app's own colours. Screens use `Palette`, where a profile may have others.
+    enum Base {
         // MARK: brand
         /// Ink, no colour (colour is kept for status and glows).
         static let accent = Color(light: 0x10121A, dark: 0xEDEDED)
@@ -105,11 +107,62 @@ enum Theme {
         static let chart = Color(light: (0x10121A, 0.72), dark: (0xF5F5F5, 0.62))
     }
 
+    /// Every colour, as the profile that's on has it (Skin), or else the app's own.
+    enum Palette {
+        private static func own(_ s: ProfilePaint.Shade, _ base: Color) -> Color { Skin.shared.colors.isEmpty ? base : Skin.shared.colors[s] ?? base }
+        static var accent: Color { own(.accent, Base.accent) }
+        static var switchOn: Color { own(.switchOn, Base.switchOn) }
+        static var switchKnob: Color { own(.switchKnob, Base.switchKnob) }
+        static var switchOff: Color { own(.switchOff, Base.switchOff) }
+        static var background: Color { own(.background, Base.background) }
+        static var elevated: Color { own(.elevated, Base.elevated) }
+        static var card: Color { own(.card, Base.card) }
+        static var surfaceSubtle: Color { own(.surfaceSubtle, Base.surfaceSubtle) }
+        static var surface: Color { own(.surface, Base.surface) }
+        static var surfaceStrong: Color { own(.surfaceStrong, Base.surfaceStrong) }
+        static var hairline: Color { own(.hairline, Base.hairline) }
+        static var shade: Color { Base.shade }
+        static var hairlineStrong: Color { own(.hairlineStrong, Base.hairlineStrong) }
+        static var text: Color { own(.text, Base.text) }
+        static var textSecondary: Color { own(.textSecondary, Base.textSecondary) }
+        static var paneTint: Color { own(.paneTint, Base.paneTint) }
+        static var askTint: Color { own(.askTint, Base.askTint) }
+        static var placeholder: Color { own(.placeholder, Base.placeholder) }
+        static var textTertiary: Color { own(.textTertiary, Base.textTertiary) }
+        static var selected: Color { own(.selected, Base.selected) }
+        static var slider: Color { own(.slider, Base.slider) }
+        static var selectedBorder: Color { own(.selectedBorder, Base.selectedBorder) }
+        static var danger: Color { own(.danger, Base.danger) }
+        static var dangerSurface: Color { own(.dangerSurface, Base.dangerSurface) }
+        static var prominent: Color { own(.prominent, Base.prominent) }
+        static var onProminent: Color { own(.onProminent, Base.onProminent) }
+        static var searchMode: Color { Base.searchMode }
+        static var chatMode: Color { Base.chatMode }
+        static var researchMode: Color { Base.researchMode }
+        static var imageMode: Color { Base.imageMode }
+        static var pinned: Color { own(.pinned, Base.pinned) }
+        static var fitGood: Color { own(.fitGood, Base.fitGood) }
+        static var fitWarn: Color { own(.fitWarn, Base.fitWarn) }
+        static var fitBad: Color { own(.fitBad, Base.fitBad) }
+        static var doubt: Color { Base.doubt }
+        static var phoneDot: Color { own(.phoneDot, Base.phoneDot) }
+        static var cloudDot: Color { Base.cloudDot }
+        static var needsYou: Color { own(.needsYou, Base.needsYou) }
+        static var working: Color { Base.working }
+        static var newReply: Color { own(.newReply, Base.newReply) }
+        static var good: Color { own(.good, Base.good) }
+        static var barTop: Color { Base.barTop }
+        static var bar: Color { own(.bar, Base.bar) }
+        static var tick: Color { own(.tick, Base.tick) }
+        static var chart: Color { own(.chart, Base.chart) }
+    }
+
     /// Two colours of soft light: behind the ask box, in status pills and tiles.
     struct Glow: Hashable {
         let a: Color
         let b: Color
         init(_ a: UInt32, _ b: UInt32) { self.a = Color(hex: a); self.b = Color(hex: b) }
+        init(_ a: Color, _ b: Color) { self.a = a; self.b = b }
     }
 
     /// What each state and mode glows in. The ask box shows the model's state while it
@@ -118,18 +171,26 @@ enum Theme {
         // model states
         static let ready = Glow(0x5BE38A, 0x2ED3C6)
         static let sending = Glow(0x8FE9FF, 0x2E6BFF)
-        static let loading = Glow(0xFF8A3D, 0xFFC24D)
-        static let reading = Glow(0xFF4FA3, 0xFF8A5C)
-        static let thinking = Glow(0x2E6BFF, 0x7CC4FF)
-        static let writing = Glow(0x2ED3C6, 0x5BE38A)
+        private static let ownLoading = Glow(0xFF8A3D, 0xFFC24D)
+        static var loading: Glow { Skin.shared.states["loading"] ?? ownLoading }
+        private static let ownReading = Glow(0xFF4FA3, 0xFF8A5C)
+        static var reading: Glow { Skin.shared.states["reading"] ?? ownReading }
+        private static let ownThinking = Glow(0x2E6BFF, 0x7CC4FF)
+        static var thinking: Glow { Skin.shared.states["thinking"] ?? ownThinking }
+        private static let ownWriting = Glow(0x2ED3C6, 0x5BE38A)
+        static var writing: Glow { Skin.shared.states["writing"] ?? ownWriting }
         static let done = Glow(0x5BE38A, 0x2ED3C6)
-        static let error = Glow(0xFF5A5A, 0xFF7A4D)
-        static let voice = Glow(0x7CC4FF, 0x2ED3C6)
+        private static let ownError = Glow(0xFF5A5A, 0xFF7A4D)
+        static var error: Glow { Skin.shared.states["error"] ?? ownError }
+        private static let ownVoice = Glow(0x7CC4FF, 0x2ED3C6)
+        static var voice: Glow { Skin.shared.states["voice"] ?? ownVoice }
         // modes, at rest (search and chat rest in the colour picked in Appearance)
-        static let research = Glow(0xFF4FA3, 0xFF8A5C)
-        static let image = Glow(0xFFC24D, 0xFF4FA3)
+        private static let ownResearch = Glow(0xFF4FA3, 0xFF8A5C)
+        static var research: Glow { Skin.shared.states["research"] ?? ownResearch }
+        private static let ownImage = Glow(0xFFC24D, 0xFF4FA3)
+        static var image: Glow { Skin.shared.states["image"] ?? ownImage }
         /// how a day was, rough to great
-        static let moods = [thinking, voice, writing, image, reading]
+        static var moods: [Glow] { [thinking, voice, writing, image, reading] }
         // the colours to pick from (the app icons are drawn from these: tools/icons/make_icons.py)
         static let teal = Glow(0x2ED3C6, 0x2E6BFF)
         static let ice = Glow(0x8CCBF5, 0x4A86DC)
@@ -145,100 +206,100 @@ enum Theme {
     }
 
     enum Radius {
-        static let bubble: CGFloat = 20
+        static var bubble: CGFloat { 20 * Skin.shared.corners }
         /// the ask box (half its height: a pill until the text wraps)
-        static let askBox: CGFloat = 27
-        static let field: CGFloat = 20
+        static var askBox: CGFloat { 27 * Skin.shared.corners }
+        static var field: CGFloat { 20 * Skin.shared.corners }
         /// source cards, artifact cards
-        static let card: CGFloat = 16
+        static var card: CGFloat { 16 * Skin.shared.corners }
         /// Diagnostics tiles
-        static let tile: CGFloat = 22
-        static let control: CGFloat = 12
-        static let small: CGFloat = 8
+        static var tile: CGFloat { 22 * Skin.shared.corners }
+        static var control: CGFloat { 12 * Skin.shared.corners }
+        static var small: CGFloat { 8 * Skin.shared.corners }
         /// the Home menu's glass pane
-        static let panel: CGFloat = 34
+        static var panel: CGFloat { 34 * Skin.shared.corners }
         /// small glass panes
-        static let pane: CGFloat = 30
+        static var pane: CGFloat { 30 * Skin.shared.corners }
         /// a picture on the Create page
-        static let canvas: CGFloat = 28
+        static var canvas: CGFloat { 28 * Skin.shared.corners }
         /// a selected row inside a glass pane
-        static let row: CGFloat = 18
+        static var row: CGFloat { 18 * Skin.shared.corners }
         /// the square before a chat, a model, a project
-        static let tileSmall: CGFloat = 13
+        static var tileSmall: CGFloat { 13 * Skin.shared.corners }
         /// rows that belong together
-        static let group: CGFloat = 24
+        static var group: CGFloat { 24 * Skin.shared.corners }
     }
 
     enum Space {
-        static let xxs: CGFloat = 2
-        static let xs: CGFloat = 4
-        static let s: CGFloat = 6
-        static let m: CGFloat = 10
-        static let l: CGFloat = 14
-        static let xl: CGFloat = 16
-        static let xxl: CGFloat = 24
-        static let xxxl: CGFloat = 32
+        static var xxs: CGFloat { 2 * Skin.shared.space }
+        static var xs: CGFloat { 4 * Skin.shared.space }
+        static var s: CGFloat { 6 * Skin.shared.space }
+        static var m: CGFloat { 10 * Skin.shared.space }
+        static var l: CGFloat { 14 * Skin.shared.space }
+        static var xl: CGFloat { 16 * Skin.shared.space }
+        static var xxl: CGFloat { 24 * Skin.shared.space }
+        static var xxxl: CGFloat { 32 * Skin.shared.space }
         /// left/right margin of a screen's content
-        static let page: CGFloat = 24
+        static var page: CGFloat { 24 * Skin.shared.space }
         /// the same for the list down the left of the unfolded Duo
-        static let wideEdge: CGFloat = 44
+        static var wideEdge: CGFloat { 44 * Skin.shared.space }
         /// from a row's text back to the dot before it
-        static let dot: CGFloat = 15
+        static var dot: CGFloat { 15 * Skin.shared.space }
         /// the ask box's distance from the screen's sides
-        static let askBox: CGFloat = 12
+        static var askBox: CGFloat { 12 * Skin.shared.space }
         /// gap between messages in a chat (Settings → Appearance → Compact)
-        static var message: CGFloat { Appearance.shared.compact ? 12 : 20 }
+        static var message: CGFloat { (Appearance.shared.compact ? 12 : 20) * Skin.shared.space }
         /// between one question and the next
-        static let turn: CGFloat = 40
+        static var turn: CGFloat { 40 * Skin.shared.space }
         /// extra space between lines of answer text
-        static let line: CGFloat = 4
+        static var line: CGFloat { 4 * Skin.shared.space }
     }
 
     enum Typography {
-        static let body = Font.body
-        static let secondary = Font.callout
-        static let meta = Font.footnote
-        static let tiny = Font.caption2
+        static var body: Font { Skin.shared.type(.body, .regular) }
+        static var secondary: Font { Skin.shared.type(.callout, .regular) }
+        static var meta: Font { Skin.shared.type(.footnote, .regular) }
+        static var tiny: Font { Skin.shared.type(.caption2, .regular) }
         static let code = Font.caption.monospaced()
-        static let chip = Font.subheadline
-        static let title = Font.title3.weight(.semibold)
+        static var chip: Font { Skin.shared.type(.subheadline, .regular) }
+        static var title: Font { Skin.shared.type(.title3, .semibold) }
         /// a page's name where it stands at the left, large (Chats on the Duo's cover)
-        static let pageTitle = Font.system(size: 26, weight: .semibold)
+        static var pageTitle: Font { Skin.shared.type(size: 26, .semibold) }
         /// a question at the top of its answer: quieter than the answer under it
-        static let question = Font.body.weight(.medium)
-        static let answerTitle = Font.title2.weight(.semibold)
+        static var question: Font { Skin.shared.type(.body, .medium) }
+        static var answerTitle: Font { Skin.shared.type(.title2, .semibold) }
         /// what's written in the journal
-        static let entry = Font.title3.weight(.regular)
+        static var entry: Font { Skin.shared.type(.title3, .regular) }
         /// text in a small panel under an answer, a chart's labels
-        static let aside = Font.subheadline
+        static var aside: Font { Skin.shared.type(.subheadline, .regular) }
         /// small quiet labels (badges, notes): use `.quietLabel()`
-        static let label = Font.caption.weight(.medium)
+        static var label: Font { Skin.shared.type(.caption, .medium) }
         /// a thread in the Library list
-        static let rowTitle = Font.body.weight(.medium)
-        static let rowDetail = Font.subheadline
+        static var rowTitle: Font { Skin.shared.type(.body, .medium) }
+        static var rowDetail: Font { Skin.shared.type(.subheadline, .regular) }
         /// Home's greeting: large and light
-        static func display(_ size: CGFloat = 36) -> Font { .system(size: size, weight: .light) }
+        static func display(_ size: CGFloat = 36) -> Font { Skin.shared.type(size: size, .light) }
         /// the few words of the opening: large and solid
-        static func statement(_ size: CGFloat = 34) -> Font { .system(size: size, weight: .semibold) }
+        static func statement(_ size: CGFloat = 34) -> Font { Skin.shared.type(size: size, .semibold) }
         /// a group's name in a list ("Pinned", "December"): solid, not thin
-        static let groupTitle = Font.title3.weight(.semibold)
+        static var groupTitle: Font { Skin.shared.type(.title3, .semibold) }
         /// one line about something: the model on Home, a status, a caption
-        static let line = Font.subheadline
+        static var line: Font { Skin.shared.type(.subheadline, .regular) }
         /// the name over a group of rows or a chart ("On your phone", "Last 14 days")
-        static let heading = Font.subheadline.weight(.semibold)
+        static var heading: Font { Skin.shared.type(.subheadline, .semibold) }
         /// A headline number (Spending's month total): thin
-        static let figure = Font.system(size: 40, weight: .thin)
+        static var figure: Font { Skin.shared.type(size: 40, .thin) }
         /// the one headline number on a screen (Spending's month total)
-        static let hero = Font.system(size: 68, weight: .thin)
+        static var hero: Font { Skin.shared.type(size: 68, .thin) }
         /// a message written your way
-        static let sample = Font.system(size: 26, weight: .medium)
+        static var sample: Font { Skin.shared.type(size: 26, .medium) }
         /// how long tonight's work takes, and its units
-        static let nightTotal = Font.system(size: 60, weight: .thin)
-        static let nightUnit = Font.system(size: 25, weight: .light)
+        static var nightTotal: Font { Skin.shared.type(size: 60, .thin) }
+        static var nightUnit: Font { Skin.shared.type(size: 25, .light) }
         /// a second headline number (free memory)
-        static let heroSmall = Font.system(size: 52, weight: .thin)
+        static var heroSmall: Font { Skin.shared.type(size: 52, .thin) }
         /// a number in a gauge or tile
-        static let numeral = Font.system(size: 32, weight: .light)
+        static var numeral: Font { Skin.shared.type(size: 32, .light) }
         /// Dot-matrix digits for live readouts (speed, tokens, memory).
         static func dots(_ size: CGFloat, relativeTo style: Font.TextStyle = .body) -> Font {
             .custom("Doto-Bold", size: size, relativeTo: style)
@@ -309,15 +370,15 @@ enum Theme {
     /// repeats on its own.
     enum Motion {
         /// pages, panels and rows that change places; what a finger lets go of
-        static let page = Animation.spring(response: 0.42, dampingFraction: 0.88)
+        static var page: Animation { Skin.shared.spring(0.42, 0.88) }
         /// what unfolds or changes its height: comes to rest without going past
-        static let pane = Animation.spring(response: 0.46, dampingFraction: 1)
+        static var pane: Animation { Skin.shared.spring(0.46, 1) }
         /// a choice sliding to its place, a row under a swipe
-        static let quick = Animation.spring(response: 0.34, dampingFraction: 0.76)
+        static var quick: Animation { Skin.shared.spring(0.34, 0.76) }
         /// a menu growing out of what was tapped
-        static let pop = Animation.spring(response: 0.38, dampingFraction: 0.74)
+        static var pop: Animation { Skin.shared.spring(0.38, 0.74) }
         /// a card or a picture growing to a page
-        static let grow = Animation.spring(response: 0.44, dampingFraction: 0.84)
+        static var grow: Animation { Skin.shared.spring(0.44, 0.84) }
         /// with Reduce Motion on
         static let plain = Animation.easeOut(duration: 0.16)
         /// `page` for something let go of at a speed (in parts of the way that's left, a second)

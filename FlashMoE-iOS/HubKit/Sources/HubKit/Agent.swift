@@ -26,11 +26,15 @@ public protocol AgentTool: Sendable {
     var spec: ToolSpec { get }
     /// Ask the user before running (actions with side effects).
     var needsApproval: Bool { get }
+    /// The same for one call. `after`: the tools this reply has used before it, so one that acts
+    /// can ask when a web page or a file may have put the idea there.
+    func asksFirst(_ arguments: JSONValue, after: [String]) -> Bool
     func run(_ arguments: JSONValue, context: ToolContext) async throws -> ToolOutput
 }
 
 public extension AgentTool {
     var needsApproval: Bool { false }
+    func asksFirst(_ arguments: JSONValue, after: [String]) -> Bool { needsApproval }
 }
 
 public enum AgentEvent: Sendable {
@@ -268,7 +272,7 @@ public enum Agent {
                             if lost, call.id == cut {
                                 result = ToolResult(callId: call.id, name: call.name, content: lostCall, isError: true)
                             } else if let tool = byName[call.name] {
-                                if tool.needsApproval, !(await approve(call)) {
+                                if tool.asksFirst(call.arguments, after: (produced + [results]).flatMap(\.toolResults).map(\.name)), !(await approve(call)) {
                                     result = ToolResult(callId: call.id, name: call.name, content: "The user declined this action.", isError: true)
                                 } else {
                                     do {

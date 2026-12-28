@@ -286,7 +286,7 @@ struct DayMarks: View {
     private func averages(_ s: JournalSeries, _ g: [JournalAsk.Group], _ all: [Mark]) -> some View {
         let v = g.flatMap { $0.marks.map(\.value) }, k = Scale(low: v.min() ?? 0, high: v.max() ?? 1)
         return ForEach(g.indices, id: \.self) { i in
-            Capsule().fill(Theme.Palette.text).frame(width: width * 0.36, height: 2)
+            Pill().fill(Theme.Palette.text).frame(width: width * 0.36, height: 2)
                 .offset(x: width * (i == 0 ? 0.07 : 0.57), y: k.y(g[i].average) - 1)
         }
     }

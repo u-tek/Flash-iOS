@@ -75,7 +75,7 @@ struct SourceColumnHost: View {
 
     /// The edge between the chat and the site: drag it.
     private func edge(_ width: CGFloat, _ most: CGFloat) -> some View {
-        Capsule().fill(held == nil ? Theme.Palette.textTertiary.opacity(0.5) : Theme.Palette.text)
+        Pill().fill(held == nil ? Theme.Palette.textTertiary.opacity(0.5) : Theme.Palette.text)
             .frame(width: 4, height: held == nil ? 34 : 52)
             .frame(width: 24)
             .frame(maxHeight: .infinity)

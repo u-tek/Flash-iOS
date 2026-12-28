@@ -106,6 +106,13 @@ struct HubShortcuts: AppShortcutsProvider {
         AppShortcut(intent: NewChatIntent(), phrases: [
             "New chat in \(.applicationName)",
         ], shortTitle: "New Chat", systemImageName: "square.and.pencil")
+        AppShortcut(intent: UseProfileIntent(), phrases: [
+            "Use \(\.$profile) in \(.applicationName)",
+            "Change \(.applicationName) to \(\.$profile)",
+        ], shortTitle: "Use Profile", systemImageName: "theatermasks")
+        AppShortcut(intent: TellAppIntent(), phrases: [
+            "Tell \(.applicationName) what to do",
+        ], shortTitle: "Tell the App", systemImageName: "slider.horizontal.3")
     }
 }
 

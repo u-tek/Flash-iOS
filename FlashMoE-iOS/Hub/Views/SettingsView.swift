@@ -41,7 +41,7 @@ struct SettingsSide: View {
             Text("Settings").font(Theme.Typography.title).foregroundStyle(Theme.Palette.text).accessibilityAddTraits(.isHeader)
                 .frame(maxWidth: .infinity, minHeight: Theme.Size.iconButton, alignment: .leading)
                 .padding(.leading, Theme.Space.wideEdge).padding(.top, Theme.Space.xl).padding(.bottom, Theme.Space.s)
-                .background { Theme.Palette.background.ignoresSafeArea() }
+                .background { Backdrop().ignoresSafeArea() }
         }
         .modifier(SidePane(folds: false))
     }
@@ -143,6 +143,7 @@ struct SettingsList: View {
 
     private var app: some View {
         RowGroup(title: "App") {
+            GoRow(title: SettingsDesk.name("app.profiles"), value: Skin.shared.profile?.name ?? "Standard") { router.push(.profiles) }.setting("app.profiles")
             SegRow(id: "look.scheme", beside: 210, all: [(.system, "Auto"), (.light, "Light"), (.dark, "Dark")], picked: look.scheme) { look.scheme = $0 }
             VStack(alignment: .leading, spacing: Theme.Space.m) {
                 Text(SettingsDesk.name("look.colour")).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text)
@@ -158,6 +159,10 @@ struct SettingsList: View {
                 SwitchRow(id: "look.glow")
                 ActRow(title: SettingsDesk.name("look.opening")) { router.home(); FirstLaunch.shared.again() }.setting("look.opening")
                 ActRow(title: SettingsDesk.name("look.reset")) { withAnimation(Theme.Motion.quick) { look.reset() } }.setting("look.reset")
+            }
+            SwitchRow(id: "app.itself")
+            if !AppDesk.shared.commands.isEmpty {
+                UnfoldRow(id: "app.own", value: "\(AppDesk.shared.commands.count)") { OwnCommands() }
             }
             SwitchRow(id: "app.lock")
             UnfoldRow(id: "app.chats", title: "Chats", value: "\(store.conversations.count)") {
@@ -251,4 +256,24 @@ private struct Updates: View {
     }
 
     private var build: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?" }
+}
+
+/// Things the app was shown once, by the name it does them under.
+private struct OwnCommands: View {
+    @State private var desk = AppDesk.shared
+
+    var body: some View {
+        ForEach(desk.commands) { c in
+            Button { desk.play(c) } label: {
+                VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+                    Text(c.name).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text)
+                    Text(c.steps.map(desk.line).filter { !$0.isEmpty }.joined(separator: ", ")).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary).lineLimit(3)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, RowSpace.side).padding(.vertical, Theme.Space.m)
+            }
+            .buttonStyle(RowStyle())
+            .contextMenu { Button("Forget", systemImage: "trash", role: .destructive) { withAnimation(Theme.Motion.quick) { desk.forget(c) } } }
+        }
+    }
 }

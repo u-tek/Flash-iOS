@@ -184,8 +184,8 @@ struct BedsideView: View {
             Text(title).font(.system(size: 18, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7)
                 .foregroundStyle(main ? .black : .white)
                 .padding(.horizontal, Theme.Space.xl + 4).frame(height: 52)
-                .background(.white.opacity(main ? 0.96 : 0.12), in: Capsule())
-                .contentShape(Capsule())
+                .background(.white.opacity(main ? 0.96 : 0.12), in: Pill())
+                .contentShape(Pill())
         }
         .buttonStyle(.press)
         .layoutPriority(main ? 1 : 0)

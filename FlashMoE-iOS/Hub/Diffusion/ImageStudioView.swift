@@ -131,7 +131,7 @@ struct ImageStudioView: View {
         .background { watches }
         .roomForAskBox()
         .screenBackground()
-        .navigationTitle("Create")
+        .navigationTitle(NavItem.create.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {

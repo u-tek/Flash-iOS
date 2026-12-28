@@ -404,6 +404,16 @@ struct PanelView: View {
             }
             .buttonStyle(.press)
             .accessibilityLabel("Settings")
+            Button { router.open(.profiles) } label: {
+                Image(systemName: Skin.shared.profile?.symbol ?? "theatermasks").font(.system(size: 20)).foregroundStyle(Theme.Palette.text)
+                    .frame(width: Theme.Size.footBar, height: Theme.Size.footBar)
+                    .glassEffect(.regular.interactive(), in: Circle())
+                    .contentShape(Circle())
+                    .contentTransition(.symbolEffect(.replace))
+            }
+            .buttonStyle(.press)
+            .accessibilityLabel("Profiles")
+            .accessibilityValue(Skin.shared.profile?.name ?? "Standard")
             Spacer(minLength: Theme.Space.m)
             Button { router.newChat() } label: {
                 Label("New chat", systemImage: "square.and.pencil")
@@ -411,8 +421,8 @@ struct PanelView: View {
                     .foregroundStyle(Theme.Palette.onProminent)
                     .padding(.leading, Theme.Space.xl + 2).padding(.trailing, Theme.Space.xl + 6)
                     .frame(height: Theme.Size.footBar)
-                    .background(Theme.Palette.prominent, in: Capsule())
-                    .contentShape(Capsule())
+                    .background(Theme.Palette.prominent, in: Pill())
+                    .contentShape(Pill())
             }
             .buttonStyle(.press)
         }
@@ -436,13 +446,13 @@ struct FootShade: View {
 }
 
 /// Where there is to go. Each shows a little of what's there.
-private struct PlaceTiles: View {
+struct PlaceTiles: View {
     @Environment(AppRouter.self) private var router
     @Environment(ConversationStore.self) private var store
     @Environment(\.isCover) private var cover
 
     var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Theme.Space.s + 2), count: cover ? 6 : 3), spacing: Theme.Space.s + 2) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Theme.Space.s + 2), count: cover ? max(6, NavItem.places.count) : 3), spacing: Theme.Space.s + 2) {
             ForEach(NavItem.places) { item in
                 Button { router.open(item.page) } label: { tile(item) }
                     .buttonStyle(.press)
@@ -453,9 +463,9 @@ private struct PlaceTiles: View {
         .padding(.bottom, Theme.Space.s)
     }
 
-    private func tile(_ item: NavItem) -> some View {
+    private func tile(_ item: NavPlace) -> some View {
         let shape = RoundedRectangle(cornerRadius: cover ? 17 : 20, style: .continuous)
-        let picture = item == .create && !cover ? latest : nil
+        let picture = item.item == .create && !cover ? latest : nil
         return VStack(alignment: .leading, spacing: 0) {
             inside(item).frame(height: 26)
             if !cover {
@@ -478,8 +488,8 @@ private struct PlaceTiles: View {
         .contentShape(shape)
     }
 
-    @ViewBuilder private func inside(_ item: NavItem) -> some View {
-        switch item {
+    @ViewBuilder private func inside(_ item: NavPlace) -> some View {
+        switch item.item {
         case .journal where !cover && !JournalStore.shared.days.isEmpty: week
         case .companions where !CompanionStore.shared.shown.isEmpty && !cover: faces
         case .tonight:
@@ -493,12 +503,12 @@ private struct PlaceTiles: View {
             }
         default:
             symbol(item).overlay(alignment: .topTrailing) {
-                if item == .companions, CompanionStore.shared.hasNew { GlowDot(color: Theme.Palette.newReply).offset(x: 4, y: -2) }
+                if item.item == .companions, CompanionStore.shared.hasNew { GlowDot(color: Theme.Palette.newReply).offset(x: 4, y: -2) }
             }
         }
     }
 
-    private func symbol(_ item: NavItem) -> some View { Image(systemName: item.symbol).font(.system(size: 19)) }
+    private func symbol(_ item: NavPlace) -> some View { Image(systemName: item.symbol).font(.system(size: 19)) }
 
     /// The last seven days: full where something was written.
     private var week: some View {

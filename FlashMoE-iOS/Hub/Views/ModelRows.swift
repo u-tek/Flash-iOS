@@ -113,9 +113,9 @@ struct ModelRow: View {
                 Text("tok/s").font(Theme.Typography.tiny).foregroundStyle(Theme.Palette.textSecondary)
             }
             .font(Theme.Typography.line).monospacedDigit()
-            Capsule().fill(Theme.Palette.surfaceStrong).frame(width: 62, height: 3)
+            Pill().fill(Theme.Palette.surfaceStrong).frame(width: 62, height: 3)
                 .overlay(alignment: .leading) {
-                    Capsule().fill(Theme.Palette.text).frame(width: max(3, 62 * CGFloat(min(1, s / max(1, top)))), height: 3)
+                    Pill().fill(Theme.Palette.text).frame(width: max(3, 62 * CGFloat(min(1, s / max(1, top)))), height: 3)
                 }
         }
         .fixedSize()

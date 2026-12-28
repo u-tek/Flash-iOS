@@ -580,7 +580,7 @@ struct Toast: View {
         .font(Theme.Typography.line)
         .foregroundStyle(Theme.Palette.onProminent)
         .padding(.horizontal, Theme.Space.xl + 2)
-        .background(Theme.Palette.prominent, in: Capsule())
+        .background(Theme.Palette.prominent, in: Pill())
         .fixedSize()
         .transition(.opacity.combined(with: .scale(scale: 0.86, anchor: .bottom)).combined(with: .offset(y: Theme.Space.l)))
     }

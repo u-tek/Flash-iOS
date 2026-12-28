@@ -21,7 +21,6 @@ struct CompanionAboutView: View {
     @Namespace private var space
     @State private var askingAge = false
     @State private var deleting = false
-    @State private var calling = false
     /// The portrait's picks are out.
     @State private var showsLook = false
     @State private var isPast = false
@@ -80,11 +79,10 @@ struct CompanionAboutView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button { stage.takeCursorOut(); calling = true } label: { Image(systemName: "phone") }
+                Button { stage.takeCursorOut(); if let chat = companions.chat(with: id) { VoiceStage.shared.start(chat) } } label: { Image(systemName: "phone") }
                     .disabled(runner.isRunning).accessibilityLabel("Call")
             }
         }
-        .fullScreenCover(isPresented: $calling) { if let chat = companions.chat(with: id) { VoiceModeView(conversationId: chat) } }
         .pictureViewer($show, from: space)
         .sheet(isPresented: $askingAge) { AgeSheet { companions.update(id) { $0.explicit = true } } }
         .confirmationDialog("Delete \(companions.companion(id)?.name ?? "")?", isPresented: $deleting, titleVisibility: .visible) {

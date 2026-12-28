@@ -182,8 +182,8 @@ struct FilterRow<T: Hashable & Identifiable>: View {
                                 .foregroundStyle(on ? Theme.Palette.onProminent : Theme.Palette.text)
                                 .padding(.horizontal, Theme.Space.l).frame(height: 36)
                                 .background {
-                                    if on { Capsule().fill(Theme.Palette.prominent).matchedGeometryEffect(id: "on", in: mark) }
-                                    else { Capsule().fill(Theme.Palette.surface) }
+                                    if on { Pill().fill(Theme.Palette.prominent).matchedGeometryEffect(id: "on", in: mark) }
+                                    else { Pill().fill(Theme.Palette.surface) }
                                 }
                                 .padding(.vertical, Theme.Space.xs)
                                 .contentShape(Rectangle())

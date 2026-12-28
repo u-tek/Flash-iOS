@@ -18,7 +18,6 @@ struct CompanionTalkView: View {
     @State private var stage = AskStage.shared
     @State private var pictures = CompanionPictures.shared
     @State private var chat: UUID?
-    @State private var calling = false
     @State private var picking = false
     @State private var asking: Asking?
     @State private var show: PictureShow?
@@ -82,7 +81,7 @@ struct CompanionTalkView: View {
             if cover || sizeClass == .regular {
                 who.padding(.leading, sizeClass == .regular ? Theme.Space.xxxl : Theme.Space.page).padding(.vertical, Theme.Space.s)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background { Theme.Palette.background.ignoresSafeArea() }
+                    .background { Backdrop().ignoresSafeArea() }
             }
         }
         .roomForAskBox()
@@ -94,7 +93,6 @@ struct CompanionTalkView: View {
                 ToolbarItem(placement: .topBarLeading) { who }.sharedBackgroundVisibility(.hidden)
             }
         }
-        .fullScreenCover(isPresented: $calling) { if let chat { VoiceModeView(conversationId: chat) } }
         .pictureViewer($show, from: space)
         .sheet(isPresented: $picking) {
             ModelsSheet(selection: Binding(get: { conversation?.model ?? providers.resolvedDefault() },
@@ -136,7 +134,7 @@ struct CompanionTalkView: View {
                             Text(companion.name).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.Palette.text)
                             if companion.explicit, CompanionStore.shared.isAdult {
                                 Text("18+").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.Palette.textSecondary)
-                                    .padding(.horizontal, 5).padding(.vertical, 1).overlay { Capsule().strokeBorder(Theme.Palette.hairlineStrong) }
+                                    .padding(.horizontal, 5).padding(.vertical, 1).overlay { Pill().strokeBorder(Theme.Palette.hairlineStrong) }
                                     .accessibilityLabel("Explicit is on")
                             }
                         }
@@ -226,7 +224,7 @@ struct CompanionTalkView: View {
             a.onDrop = { m in if let chat { runner.drop(m, in: chat) } }
             a.onStop = { runner.stop() }
             a.onSend = send
-            a.onVoice = { stage.takeCursorOut(); calling = true }
+            a.onVoice = { stage.takeCursorOut(); if let chat { VoiceStage.shared.start(chat) } }
         }
     }
 
@@ -346,7 +344,7 @@ private struct TypingDots: View {
             }
         }
         .padding(.horizontal, Theme.Space.xl).frame(height: 42)
-        .background(Theme.Palette.surfaceStrong, in: Capsule())
+        .background(Theme.Palette.surfaceStrong, in: Pill())
         .accessibilityLabel("Typing")
     }
 }
@@ -401,7 +399,7 @@ private struct VoiceNote: View {
             HStack(spacing: 3) {
                 ForEach(0..<26, id: \.self) { i in
                     let h = 5 + 15 * abs(sin(Double(i) * 1.7 + Double(attachment.byteCount % 97)) * cos(Double(i) * 0.6))
-                    Capsule().fill(Theme.Palette.text.opacity(Double(i) / 26 < at ? 1 : 0.4)).frame(width: 3, height: h)
+                    Pill().fill(Theme.Palette.text.opacity(Double(i) / 26 < at ? 1 : 0.4)).frame(width: 3, height: h)
                 }
             }
             .accessibilityHidden(true)
@@ -410,7 +408,7 @@ private struct VoiceNote: View {
         }
         .padding(.leading, Theme.Space.s).padding(.trailing, Theme.Space.xl)
         .frame(height: 48)
-        .background(Theme.Palette.surfaceStrong, in: Capsule())
+        .background(Theme.Palette.surfaceStrong, in: Pill())
         .contextMenu {
             if let t = try? String(contentsOf: HubPaths.attachments.appendingPathComponent(attachment.fileName + ".txt"), encoding: .utf8) { Text(t) }
         }

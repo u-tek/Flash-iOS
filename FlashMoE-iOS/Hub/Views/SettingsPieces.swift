@@ -251,13 +251,13 @@ struct Seg<Value: Hashable>: View {
         }
         .padding(pad)
         .background(alignment: .leading) {
-            Capsule().fill(Theme.Palette.slider)
+            Pill().fill(Theme.Palette.slider)
                 .shadow(color: .black.opacity(0.14), radius: 3, y: 1)
                 .frame(width: one, height: Theme.Size.seg - pad * 2)
                 .scaleEffect(held ? 0.94 : 1)
                 .offset(x: pad + one * CGFloat(at))
         }
-        .background(Theme.Palette.surfaceStrong, in: Capsule())
+        .background(Theme.Palette.surfaceStrong, in: Pill())
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = max(1, $0) }
         .simultaneousGesture(DragGesture(minimumDistance: 8).updating($held) { _, h, _ in h = true }.onChanged { g in
             choose(min(all.count - 1, max(0, Int((g.location.x - pad) / max(1, one)))))

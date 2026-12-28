@@ -196,7 +196,7 @@ private struct PageStrip: View {
             let part = desk.count > 1 ? CGFloat(desk.page - 1) / CGFloat(desk.count - 1) : 0
             VStack(spacing: 0) {
                 ForEach(Array(marks.enumerated()), id: \.element) { i, _ in
-                    Capsule().fill(Theme.Palette.text.opacity(i == on ? 1 : 0.26))
+                    Pill().fill(Theme.Palette.text.opacity(i == on ? 1 : 0.26))
                         .frame(width: i == on ? 20 : 12, height: 3)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -206,7 +206,7 @@ private struct PageStrip: View {
                 Text("\(desk.page)").font(held ? Theme.Typography.title : Theme.Typography.meta).rolling(desk.page)
                     .foregroundStyle(Theme.Palette.text)
                     .padding(.horizontal, Theme.Space.m).frame(minWidth: 34, minHeight: held ? 44 : 28)
-                    .glassEffect(.regular, in: Capsule())
+                    .glassEffect(.regular, in: Pill())
                     .fixedSize()
                     .offset(x: -Theme.Size.iconButton + 2, y: part * max(0, g.size.height - 28) - (held ? 8 : 0))
                     .allowsHitTesting(false)
@@ -293,7 +293,7 @@ struct FilePlaceChip: View {
                     }
                     .font(Theme.Typography.label).foregroundStyle(Theme.Palette.text)
                     .padding(.horizontal, Theme.Space.l).frame(height: 36)
-                    .background(Theme.Palette.surface, in: Capsule())
+                    .background(Theme.Palette.surface, in: Pill())
                     .padding(.vertical, 4).contentShape(Rectangle())
                 }
                 .buttonStyle(.press)

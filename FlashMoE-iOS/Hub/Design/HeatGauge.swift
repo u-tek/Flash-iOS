@@ -73,8 +73,8 @@ struct HeatTube: View {
         GeometryReader { g in
             let filled = bulb + max(0, g.size.height - bulb) * heat.level
             ZStack(alignment: .bottom) {
-                Capsule().fill(.white.opacity(0.16)).frame(width: width)
-                Capsule().fill(heat.color).frame(width: width, height: filled)
+                Pill().fill(.white.opacity(0.16)).frame(width: width)
+                Pill().fill(heat.color).frame(width: width, height: filled)
                 Circle().fill(heat.color).frame(width: bulb, height: bulb)
                     .background(GlowSpot(color: heat.color, opacity: 0.55).frame(width: bulb * 2.6, height: bulb * 2.6))
             }

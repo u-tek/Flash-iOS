@@ -85,7 +85,7 @@ private struct MovingLine: View {
     var body: some View {
         HStack(alignment: .center, spacing: 3) {
             ForEach(levels.indices, id: \.self) { i in
-                Capsule().fill(Theme.Palette.text).frame(maxWidth: .infinity)
+                Pill().fill(Theme.Palette.text).frame(maxWidth: .infinity)
                     .frame(height: 4 + 88 * CGFloat(levels[i]))
             }
         }

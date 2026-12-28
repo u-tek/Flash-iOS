@@ -125,7 +125,7 @@ struct LookPicks: View {
                 .font(Theme.Typography.line.weight(.medium)).foregroundStyle(Theme.Palette.text)
                 .contentTransition(.symbolEffect(.replace))
                 .padding(.horizontal, Theme.Space.xl).frame(height: Theme.Size.iconButton)
-                .background(Theme.Palette.surface, in: Capsule()).contentShape(Capsule())
+                .background(Theme.Palette.surface, in: Pill()).contentShape(Pill())
         }
         .buttonStyle(.press)
         .fixedSize()

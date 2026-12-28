@@ -61,7 +61,7 @@ struct TonightView: View {
         .readableWidth()
         .pageFoot { if routines.isWriting { Color.clear.frame(height: AskStage.shared.height) } else { footer } }
         .screenBackground()
-        .navigationTitle("Tonight")
+        .navigationTitle(NavItem.tonight.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {

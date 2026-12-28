@@ -183,7 +183,7 @@ struct ArtifactPreviewView: View {
             Label("Asking \(HubServices.shared.providers.label(HubServices.shared.providers.resolvedDefault()))…", systemImage: "sparkles")
                 .font(Theme.Typography.meta)
                 .padding(.horizontal, Theme.Space.l).padding(.vertical, Theme.Space.s)
-                .background(.regularMaterial, in: Capsule())
+                .background(.regularMaterial, in: Pill())
                 .padding(.bottom, Theme.Space.xl)
         }
     }

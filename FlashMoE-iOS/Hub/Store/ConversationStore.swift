@@ -41,6 +41,8 @@ struct Conversation: Codable, Identifiable, Hashable {
     var projectId: UUID?
     /// the widget this chat changes, if it's a widget's own chat
     var widgetId: UUID?
+    /// The profile this chat changes (ProfileChat).
+    var profileId: UUID?
     /// the companion this chat is with, if it's one of theirs
     var companionId: UUID?
     /// messages that go once the replies before them are done, oldest first
@@ -63,7 +65,7 @@ struct Conversation: Codable, Identifiable, Hashable {
         self.projectId = projectId
     }
 
-    enum CodingKeys: String, CodingKey { case id, title, createdAt, updatedAt, messages, model, systemPrompt, toolsEnabled, pinned, projectId, widgetId, companionId, waiting, isNew, snoozedUntil, doneAt }
+    enum CodingKeys: String, CodingKey { case id, title, createdAt, updatedAt, messages, model, systemPrompt, toolsEnabled, pinned, projectId, widgetId, profileId, companionId, waiting, isNew, snoozedUntil, doneAt }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -78,6 +80,7 @@ struct Conversation: Codable, Identifiable, Hashable {
         pinned = try c.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
         projectId = try c.decodeIfPresent(UUID.self, forKey: .projectId)
         widgetId = try c.decodeIfPresent(UUID.self, forKey: .widgetId)
+        profileId = try c.decodeIfPresent(UUID.self, forKey: .profileId)
         companionId = try c.decodeIfPresent(UUID.self, forKey: .companionId)
         waiting = try c.decodeIfPresent([WaitingMessage].self, forKey: .waiting) ?? []
         isNew = try c.decodeIfPresent(Bool.self, forKey: .isNew) ?? false

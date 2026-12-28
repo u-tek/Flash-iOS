@@ -35,7 +35,6 @@ struct HomeView: View {
     @State private var adding: AddKind?
     @State private var research: [WhereItGoes.Choice] = []
     @AppStorage("home.research") private var researchPlace = ResearchPlace.tonight.rawValue
-    @State private var voiceChat: IdentifiedUUID?
     @State private var shelf = HomeShelf.shared
     /// the tile that's being got ready
     @State private var busy: String?
@@ -52,11 +51,15 @@ struct HomeView: View {
     @State private var stage = AskStage.shared
     @State private var ask = AskStage.shared.model(for: nil)
     @State private var arrival = ModelArrival.shared
+    @State private var skin = Skin.shared
 
     /// the cards pages grow out of
     @Namespace private var pages
 
     private var wide: Bool { sizeClass == .regular }
+    /// what the box does first, unless a profile has it another way
+    private var modes: [AskMode] { [baseMode] + [.search, .chat, .research, .image].filter { $0 != baseMode } }
+    private var baseMode: AskMode { skin.profile?.home.mode.flatMap(AskMode.init(rawValue:)) ?? .search }
     private var currentModel: ModelRef? { model ?? providers.resolvedDefault() }
     /// The chats are down the left: what's waiting is there already.
     private var listBeside: Bool { wide && roomForSide && sideOpen }
@@ -66,14 +69,20 @@ struct HomeView: View {
         NavigationStack(path: $nav.path) {
             let rows = ask.isEmpty ? waiting : [], tiles = ask.isEmpty && !shelf.things.isEmpty
             let found = ask.attachments.isEmpty ? TypedFinds.find(ask.text, store, router) : []
-            // as much as fits: less on the Duo's cover with the keyboard up
-            ViewThatFits(in: .vertical) {
-                ForEach((0...max(rows.count, found.count)).reversed(), id: \.self) { n in
-                    content(rows: rows.prefix(n), tiles: tiles, found: found.prefix(n))
+            Group {
+                if let own = skin.profile, own.home.show != nil || own.home.align != .bottom || own.buttons.contains(where: { $0.on == .home }) {
+                    ownHome(own, rows: rows, tiles: tiles, found: found)
+                } else {
+                    // as much as fits: less on the Duo's cover with the keyboard up
+                    ViewThatFits(in: .vertical) {
+                        ForEach((0...max(rows.count, found.count)).reversed(), id: \.self) { n in
+                            content(rows: rows.prefix(n), tiles: tiles, found: found.prefix(n))
+                        }
+                        content(rows: [], tiles: false, found: [])
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 }
-                content(rows: [], tiles: false, found: [])
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             .roomForAskBox()
             .contentShape(Rectangle())
             .onTapGesture { stage.takeCursorOut() }
@@ -84,7 +93,7 @@ struct HomeView: View {
                 if !isCover {
                     ToolbarItem(placement: .principal) {
                         goesLine.padding(.horizontal, Theme.Space.l).frame(height: 36).frame(maxWidth: 280)
-                            .glassEffect(.regular.interactive(), in: Capsule())
+                            .glassEffect(.regular.interactive(), in: Pill())
                     }
                 }
             }
@@ -99,6 +108,7 @@ struct HomeView: View {
         .environment(\.pageSpace, pages)
         .modifier(WalkedPages())
         .overlay { AskBar(lightBleed: lightBleed) }
+        .overlay(alignment: .bottom) { FloatingBar() }
         .overlay { FlyingFace() }
         .overlay { SourceColumnHost() }
         .sheet(isPresented: $picking) { ModelsSheet(selection: Binding(get: { currentModel }, set: { model = $0 })) }
@@ -110,10 +120,14 @@ struct HomeView: View {
         .photosPicker(isPresented: $pickingPhotos, selection: $photos, maxSelectionCount: 6, matching: .images)
         .onChange(of: photos) { _, new in addPhotos(new) }
         .adds($adding)
-        .fullScreenCover(item: $voiceChat) { VoiceModeView(conversationId: $0.id) }
         .onChange(of: router.newChatTick) {
-            ask.text = ""; ask.attachments = []; ask.mode = .search
+            ask.text = ""; ask.attachments = []; ask.mode = baseMode
             stage.putCursorIn()
+        }
+        .onChange(of: skin.profile?.home) {
+            let was = ask.baseMode
+            ask.modes = modes; ask.placeholder = skin.profile?.home.hint
+            if ask.mode == was || !ask.modes.contains(ask.mode) { ask.mode = baseMode }
         }
         .task(id: LookKey(phase: scenePhase, isHome: router.path.isEmpty)) {
             guard scenePhase == .active, router.path.isEmpty else { return }
@@ -134,7 +148,8 @@ struct HomeView: View {
             if UIDemo.isOn, model == nil { model = UIDemo.model }
             if UIDemo.isOn { Task { try? await Task.sleep(for: .seconds(2)); choosing = UIDemo.openChoices } }
             ask.configure { a in
-                a.modes = [.search, .chat, .research, .image]
+                a.modes = modes
+                a.placeholder = skin.profile?.home.hint
                 a.onSend = send
                 a.onVoice = startVoice
                 a.light = { [arrival] in arrival.model?.light ?? .rest }
@@ -159,12 +174,64 @@ struct HomeView: View {
         }
     }
 
+    /// Home the way the profile that's on has it: its own parts in its own order. It scrolls when
+    /// there's more than fits.
+    private func ownHome(_ p: AppProfile, rows: [Waiting], tiles: Bool, found: [TypedFinds.Found]) -> some View {
+        var parts = p.home.show ?? [.greeting, .waiting, .tiles]
+        if !parts.contains(.buttons), p.buttons.contains(where: { $0.on == .home }) { parts.append(.buttons) }
+        let all = parts, isMiddle = p.home.align == .middle
+        let where_: Alignment = p.home.align == .top ? .top : isMiddle ? .center : .bottom
+        return GeometryReader { g in
+            ScrollView {
+                VStack(alignment: isMiddle ? .center : .leading, spacing: Theme.Space.l) {
+                    if isCover { goesLine }
+                    ForEach(all, id: \.name) { b in ownPart(b, p, rows: rows, tiles: tiles) }
+                    if !found.isEmpty { TypedFinds(found: found).transition(.opacity) }
+                }
+                .padding(.horizontal, Theme.Space.page).padding(.vertical, Theme.Space.l)
+                .frame(maxWidth: 680, alignment: isMiddle ? .center : .leading)
+                .frame(maxWidth: .infinity, minHeight: g.size.height, alignment: where_)
+            }
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize)
+            .defaultScrollAnchor(p.home.align == .bottom ? .bottom : .top)
+            .scrollDismissesKeyboard(.interactively)
+        }
+        .animation(reduceMotion ? nil : Theme.Motion.page, value: all.map(\.name))
+    }
+
+    @ViewBuilder private func ownPart(_ b: AppProfile.Block, _ p: AppProfile, rows: [Waiting], tiles: Bool) -> some View {
+        switch b {
+        case .greeting:
+            Text(HomeWords.greeting(p)).font(Theme.Typography.statement(wide ? 44 : 33)).tracking(-0.9)
+                .foregroundStyle(Theme.Palette.text)
+                .multilineTextAlignment(p.home.align == .middle ? .center : .leading)
+                .lineLimit(3).minimumScaleFactor(0.6)
+        case .clock:
+            TimelineView(.everyMinute) { t in
+                Text(t.date.formatted(date: .omitted, time: .shortened)).font(Theme.Typography.statement(wide ? 84 : 68)).monospacedDigit().tracking(-2)
+                    .foregroundStyle(Theme.Palette.text).lineLimit(1).minimumScaleFactor(0.5)
+            }
+        case .text(let t):
+            Text(HomeWords.fill(t)).font(Theme.Typography.body).foregroundStyle(Theme.Palette.textSecondary)
+                .multilineTextAlignment(p.home.align == .middle ? .center : .leading)
+        case .waiting:
+            if !rows.isEmpty { VStack(spacing: 0) { ForEach(rows) { row($0) } }.transition(.opacity) }
+        case .tiles:
+            if tiles { NextTiles(things: shelf.things, shelf: shelf, busy: busy, tap: start).transition(.opacity) }
+        case .places: if ask.isEmpty { PlaceTiles().transition(.opacity) }
+        case .buttons: ProfileButtons(spot: .home).frame(maxWidth: .infinity, alignment: p.home.align == .middle ? .center : .leading)
+        case .page(let id):
+            if let page = p.pages.first(where: { $0.id == id }) { MadeCard(profile: p, page: page).opacity(ask.isEmpty ? 1 : 0.35).allowsHitTesting(ask.isEmpty) }
+        }
+    }
+
     private func content(rows: ArraySlice<Waiting>, tiles: Bool, found: ArraySlice<TypedFinds.Found>) -> some View {
         let isBare = rows.isEmpty && !tiles && found.isEmpty
         return VStack(alignment: .leading, spacing: 0) {
             Spacer(minLength: 0)
             if isCover { goesLine }
-            Text(NextThings.greeting())
+            Text(HomeWords.greeting(skin.profile))
                 .font(Theme.Typography.statement(wide ? 44 : 33)).tracking(-0.9)
                 .foregroundStyle(Theme.Palette.text)
                 .lineLimit(1).minimumScaleFactor(0.6)
@@ -369,6 +436,8 @@ struct HomeView: View {
         let text = ask.text.trimmingCharacters(in: .whitespacesAndNewlines)
         let atts = ask.attachments
         guard !text.isEmpty || !atts.isEmpty else { return }
+        // it's for the app itself ("turn on dark mode")
+        if atts.isEmpty, ask.mode == .search || ask.mode == .chat, AppDesk.shared.obey(text) != nil { ask.text = ""; stage.takeCursorOut(); stage.sent(); return }
         let mode = ask.mode.fitting(text)
         guard let m = (mode == .research ? researchChoice?.model : nil) ?? model ?? providers.resolvedDefault() else {
             // it's kept, and answered as soon as there's a model
@@ -415,6 +484,6 @@ struct HomeView: View {
     private func startVoice() {
         stage.takeCursorOut()
         let id = store.create(model: model ?? providers.resolvedDefault(), toolsEnabled: Self.newChatTools)
-        voiceChat = IdentifiedUUID(id: id)
+        VoiceStage.shared.start(id)
     }
 }

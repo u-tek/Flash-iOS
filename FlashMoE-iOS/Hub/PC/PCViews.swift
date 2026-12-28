@@ -76,9 +76,9 @@ struct PCSpeeds: View {
                         Text(words(s, all)).monospacedDigit().foregroundStyle(s.speed == nil ? Theme.Palette.textSecondary : Theme.Palette.text).layoutPriority(1)
                     }
                     .font(Theme.Typography.line).lineLimit(1)
-                    Capsule().fill(Theme.Palette.surfaceStrong).frame(height: 4)
+                    Pill().fill(Theme.Palette.surfaceStrong).frame(height: 4)
                         .overlay(alignment: .leading) {
-                            GeometryReader { g in Capsule().fill(Theme.Palette.text).frame(width: s.speed.map { max(4, g.size.width * $0 / top) } ?? 0) }
+                            GeometryReader { g in Pill().fill(Theme.Palette.text).frame(width: s.speed.map { max(4, g.size.width * $0 / top) } ?? 0) }
                         }
                 }
                 .accessibilityElement(children: .combine)

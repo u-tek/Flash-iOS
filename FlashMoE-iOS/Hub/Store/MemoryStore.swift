@@ -100,7 +100,7 @@ final class MemoryStore {
 
     private func read(_ id: UUID, _ w: Waiting) async {
         let hub = HubServices.shared, key = id.uuidString
-        guard let chat = hub.store.conversation(id), chat.companionId == nil, chat.widgetId == nil, let last = chat.messages.last?.createdAt else {
+        guard let chat = hub.store.conversation(id), chat.companionId == nil, chat.widgetId == nil, chat.profileId == nil, let last = chat.messages.last?.createdAt else {
             waiting[id] = nil
             return
         }

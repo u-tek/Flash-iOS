@@ -108,7 +108,11 @@ final class Appearance {
         glows = !UserDefaults.standard.bool(forKey: "hub.look.noGlow")
     }
 
-    private func save(_ key: String, _ value: String) { if !UIDemo.isOn { UserDefaults.standard.set(value, forKey: "hub.look.\(key)") } }
+    private func save(_ key: String, _ value: String) {
+        if let id = Self.settings[key] { Task { @MainActor in AppDesk.shared.noticed(.pick(id, value)) } }
+        if !UIDemo.isOn { UserDefaults.standard.set(value, forKey: "hub.look.\(key)") }
+    }
+    private static let settings = ["glowColour": "look.colour", "scheme": "look.scheme", "textSize": "look.size", "font": "look.font", "messageStyle": "look.messages"]
 
     func reset() {
         glowColour = .teal; scheme = .system; textSize = .system; font = .standard; messageStyle = .heading; compact = false; glows = true
@@ -127,11 +131,23 @@ struct Themed<Content: View>: View {
             .toggleStyle(InkSwitch())
             .fontDesign(look.font.design)
             .preferredColorScheme(start.phase == .showing ? .dark : look.scheme.colorScheme)   // the opening is dark
-        if let size = look.textSize.size {
-            base.dynamicTypeSize(size)
-        } else {
-            base
-        }
+        TextSteps(own: look.textSize.size, steps: Skin.shared.typeSteps) { base }
+    }
+}
+
+/// The text size picked in Settings, or the phone's, and a few steps from there for a profile.
+private struct TextSteps<Content: View>: View {
+    let own: DynamicTypeSize?
+    let steps: Int
+    @ViewBuilder let content: Content
+    @Environment(\.dynamicTypeSize) private var phone
+
+    var body: some View { content.dynamicTypeSize(moved(own ?? phone)) }
+
+    private func moved(_ s: DynamicTypeSize) -> DynamicTypeSize {
+        let all = DynamicTypeSize.allCases
+        guard steps != 0, let i = all.firstIndex(of: s) else { return s }
+        return all[min(all.count - 1, max(0, i + steps))]
     }
 }
 

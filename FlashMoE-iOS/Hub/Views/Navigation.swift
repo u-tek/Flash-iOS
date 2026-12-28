@@ -43,7 +43,7 @@ struct PageView: View {
             SitePage(id: id).id(id).modifier(GrownPage(page: page, grew: router.growing == page))
         case .browser:
             BrowserView(onAsk: ask)
-                .navigationTitle("Browser")
+                .navigationTitle(NavItem.browser.title)
                 .navigationBarTitleDisplayMode(.inline)
         case .files:
             LibraryView(onOpenChat: { router.push(.chat($0)) }, standalone: false)
@@ -72,6 +72,9 @@ struct PageView: View {
         case .journalCare: JournalCareView()
         case .journalEntry(let id): JournalEntryView(id: id).id(id).modifier(JournalDoor())
         case .journalAsk: JournalAskView().modifier(JournalDoor())
+        case .profiles: ProfilesView()
+        case .profile(let id): ProfilePage(id: id).id(id)
+        case .made(let id): MadePage(id: id).id(id)
         }
     }
 
@@ -95,12 +98,21 @@ struct PageStack<Content: View>: View {
 }
 
 /// The pages the panel and the rail lead to, in order.
-enum NavItem: CaseIterable, Identifiable {
+enum NavItem: String, CaseIterable, Identifiable {
     case journal, companions, create, tonight, browser, files, settings
-    /// the ones with a tile in the panel; Settings is at its foot
-    static let places: [NavItem] = [.journal, .companions, .create, .tonight, .browser, .files]
+    /// The ones with a tile in the panel (Settings is at its foot), with the pages of the profile
+    /// that's on, and in its order.
+    static var places: [NavPlace] {
+        guard let p = Skin.shared.profile else { return [.journal, .companions, .create, .tonight, .browser, .files].map { NavPlace($0) } }
+        return p.shownPlaces.compactMap { id in
+            NavItem(rawValue: id).map { NavPlace($0) } ?? p.pages.first { $0.id == id }.map { NavPlace(id: id, title: p.title(of: id), symbol: p.places.symbols[id] ?? $0.symbol ?? "doc", page: .made(id)) }
+        }
+    }
     var id: Self { self }
-    var title: String {
+    /// a profile may call it something else
+    var title: String { Skin.shared.profile?.places.names[rawValue] ?? own }
+    var symbol: String { Skin.shared.profile?.places.symbols[rawValue] ?? ownSymbol }
+    private var own: String {
         switch self {
         case .journal: return "Journal"
         case .companions: return "Companions"
@@ -111,7 +123,7 @@ enum NavItem: CaseIterable, Identifiable {
         case .settings: return "Settings"
         }
     }
-    var symbol: String {
+    private var ownSymbol: String {
         switch self {
         case .journal: return "book.closed"
         case .companions: return "heart"
@@ -133,6 +145,15 @@ enum NavItem: CaseIterable, Identifiable {
         case .settings: return .settings
         }
     }
+}
+
+/// Somewhere to go: one of the app's places, or a page that was made for a profile.
+struct NavPlace: Identifiable {
+    let id: String, title: String, symbol: String, page: AppPage
+    var item: NavItem?
+
+    init(id: String, title: String, symbol: String, page: AppPage) { self.id = id; self.title = title; self.symbol = symbol; self.page = page }
+    init(_ i: NavItem) { id = i.rawValue; title = i.title; symbol = i.symbol; page = i.page; item = i }
 }
 
 // MARK: - status
@@ -191,8 +212,8 @@ struct ModelTitle: View {
             .padding(.horizontal, Theme.Space.l)
             .frame(height: 36)
             .background { if loads { LoadingFill() } }
-            .glassEffect(.regular.interactive(), in: Capsule())
-            .contentShape(Capsule())
+            .glassEffect(.regular.interactive(), in: Pill())
+            .contentShape(Pill())
         }
         .buttonStyle(.plain)
         .fixedSize()
@@ -236,7 +257,7 @@ private struct LoadingFill: View {
                 Rectangle().fill(Theme.Palette.selected.opacity(0.6))
             } else if on { Band(width: g.size.width) }
         }
-        .clipShape(Capsule())
+        .clipShape(Pill())
         .animation(Theme.Motion.page, value: on)
         .allowsHitTesting(false)
     }
@@ -317,8 +338,6 @@ struct NavRail: View {
 
     /// the thermometer's tube and the gap to the buttons
     private static let tubeRoom: CGFloat = 15
-    private static let last: [NavItem] = [.create, .browser, .files, .tonight, .settings]
-
     private var items: [Item] {
         var all = [Item(id: "new", symbol: "square.and.pencil", title: "New chat", go: onNewChat),
          Item(id: "chats", symbol: "bubble.left.and.text.bubble.right", title: !hasSide ? "Chats" : sideOpen ? "Hide chats" : "Show chats",
@@ -328,23 +347,28 @@ struct NavRail: View {
              else if !SideChats.shows(on: router.path) { router.home(); sideOpen = true }
              else { sideOpen.toggle() }
          },
-         Item(id: NavItem.journal.title, symbol: NavItem.journal.symbol, title: NavItem.journal.title) { router.open(.journal) },
-         Item(id: NavItem.companions.title, symbol: NavItem.companions.symbol, title: NavItem.companions.title,
-              dot: CompanionStore.shared.hasNew ? Theme.Palette.newReply : nil) {
-             // the list is beside the page: open whoever wrote last
-             if hasSide, let c = CompanionStore.shared.latest { router.open(.companion(c)) } else { router.open(.companions) }
-         }]
-        all += Self.last.map { n in Item(id: n.title, symbol: n.symbol, title: n.title) { router.open(n.page) } }
+        ]
+        all += Self.places.map { p in
+            Item(id: p.id, symbol: p.symbol, title: p.title, dot: p.item == .companions && CompanionStore.shared.hasNew ? Theme.Palette.newReply : nil) {
+                // the list is beside the page: open whoever wrote last
+                if p.item == .companions, hasSide, let c = CompanionStore.shared.latest { router.open(.companion(c)) } else { router.open(p.page) }
+            }
+        }
         return all
+    }
+
+    /// As many as there's room for; without a profile in an order of the rail's own.
+    private static var places: [NavPlace] {
+        let all = Skin.shared.profile == nil ? [NavItem.journal, .companions, .create, .browser, .files, .tonight].map { NavPlace($0) } : NavItem.places
+        return Array(all.prefix(6)) + [NavPlace(.settings)]
     }
 
     /// Where you are.
     private var here: String? {
         if router.path.isEmpty { return "new" }
         if router.openChat != nil { return "chats" }
-        if current == .journal { return NavItem.journal.title }
-        if current == .companions || current?.companion != nil { return NavItem.companions.title }
-        return Self.last.first { $0.page == current }?.title
+        if current?.companion != nil { return NavItem.companions.rawValue }
+        return Self.places.first { $0.page == current }?.id
     }
 
     var body: some View {
@@ -429,7 +453,7 @@ struct NavRail: View {
         if let i = items.first(where: { $0.id == over }), let f = frames[i.id] {
             Text(i.title).font(Theme.Typography.heading).foregroundStyle(Theme.Palette.text)
                 .padding(.horizontal, Theme.Space.l).frame(height: 40)
-                .glassEffect(.regular, in: Capsule())
+                .glassEffect(.regular, in: Pill())
                 .contentTransition(.opacity)
                 .fixedSize()
                 .frame(width: 0, alignment: .trailing)   // out to the left of the rail
@@ -480,7 +504,7 @@ struct SidePane: ViewModifier {
     }
 
     private var edge: some View {
-        Capsule().fill(held == nil ? Theme.Palette.textTertiary.opacity(0.5) : Theme.Palette.text)
+        Pill().fill(held == nil ? Theme.Palette.textTertiary.opacity(0.5) : Theme.Palette.text)
             .frame(width: 4, height: held == nil ? 34 : 52)
             .padding(.trailing, Theme.Space.s)
             .frame(width: 22, alignment: .trailing)
@@ -572,7 +596,7 @@ struct SideChats: View {
                 .animation(Theme.Motion.quick, value: searching)
                 .padding(.leading, Theme.Space.page).padding(.trailing, Theme.Panel.edge)
                 .padding(.top, Theme.Space.xl).padding(.bottom, Theme.Space.s)
-                .background { Theme.Palette.background.ignoresSafeArea() }
+                .background { Backdrop().ignoresSafeArea() }
             }
             .overlay(alignment: .bottom) { UndoToast(list: list).padding(.bottom, Theme.Space.xxl) }
             .modifier(SidePane())
@@ -664,7 +688,7 @@ struct IslandStatus: View {
                 }
                 .opacity(on ? 1 : 0)
                 .frame(width: on ? Self.islandWidth + Self.side * 2 : Self.islandWidth, height: Self.islandHeight)
-                .background(Capsule().fill(.black))
+                .background(Pill().fill(.black))
                 .opacity(on ? 1 : 0)
                 .position(x: g.size.width / 2, y: 11 + Self.islandHeight / 2 - origin)   // the island sits 11 pt from the top
                 .animation(.smooth(duration: 0.35), value: on)

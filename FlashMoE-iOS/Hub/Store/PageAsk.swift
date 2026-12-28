@@ -376,7 +376,7 @@ struct PageAnswer: View {
         Button { Feel.tick(); run() } label: {
             Text(name).font(Theme.Typography.label).monospacedDigit().foregroundStyle(Theme.Palette.text)
                 .padding(.horizontal, Theme.Space.l).frame(height: 34)
-                .background(Theme.Palette.surfaceStrong, in: Capsule())
+                .background(Theme.Palette.surfaceStrong, in: Pill())
                 .padding(.vertical, 5).contentShape(Rectangle())
         }
         .buttonStyle(.press)

@@ -57,6 +57,40 @@
 				<string>org.openxmlformats.wordprocessingml.document</string>
 			</array>
 		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>App profile</string>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>LSHandlerRank</key>
+			<string>Owner</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>io.github.utek.flashmoe.profile</string>
+			</array>
+		</dict>
+	</array>
+	<!-- a profile passed on from another phone (ProfileShelf.file) -->
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>io.github.utek.flashmoe.profile</string>
+			<key>UTTypeDescription</key>
+			<string>App profile</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+				<string>public.content</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>flashprofile</string>
+				</array>
+			</dict>
+		</dict>
 	</array>
 	<!-- flashmoe:// — Shortcuts calls back here with a shortcut's output (run_shortcut). -->
 	<key>CFBundleURLTypes</key>

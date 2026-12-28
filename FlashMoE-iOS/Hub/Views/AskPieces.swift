@@ -34,10 +34,10 @@ struct ModeLens: View {
             }
         }
         .background(alignment: .leading) {
-            Capsule().fill(Theme.Palette.prominent).frame(width: open, height: 38).offset(x: side * CGFloat(at))
+            Pill().fill(Theme.Palette.prominent).frame(width: open, height: 38).offset(x: side * CGFloat(at))
         }
-        .background(Theme.Palette.surfaceStrong, in: Capsule())
-        .clipShape(Capsule())
+        .background(Theme.Palette.surfaceStrong, in: Pill())
+        .clipShape(Pill())
         .simultaneousGesture(DragGesture(minimumDistance: 8).onChanged { g in
             pick(min(modes.count - 1, max(0, Int(g.location.x / whole * CGFloat(modes.count)))))
         })
@@ -165,7 +165,13 @@ struct AskTray: View {
                     tile("mic", "Audio") { showRecorder = true }
                 }
             }
-            let own = ask.actions()
+            let own = ask.actions() + (Skin.shared.profile?.buttons.filter { $0.on == .ask } ?? []).map { b in
+                ComposerAction(title: b.title, symbol: b.symbol ?? "sparkle", kind: .button({
+                    let text = ask.text
+                    if case .ask = b.does { ask.text = "" }
+                    ProfileDeeds.run(b.does, title: b.title, text: text, chat: ask.chat)
+                }))
+            }
             if !own.isEmpty {
                 Hairline().padding(.horizontal, Theme.Space.m)
                 VStack(spacing: 0) { ForEach(own) { action($0) } }

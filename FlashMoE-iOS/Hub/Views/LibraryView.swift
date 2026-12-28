@@ -97,7 +97,7 @@ struct LibraryView: View {
             .padding(.trailing, stage.model(for: .files).column)
             .softTop()
             .screenBackground()
-            .navigationTitle("Files")
+            .navigationTitle(NavItem.files.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {

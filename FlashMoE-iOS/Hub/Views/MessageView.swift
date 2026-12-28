@@ -30,6 +30,8 @@ struct MessageView: View {
     var onOpenFile: ((FileRef, FileReading.Place?) -> Void)? = nil
     /// its site's card shows the page (the ones in messages before it don't)
     var hasNewestSite = true
+    /// its profile card shows what it became
+    var hasNewestProfile = true
     /// the source that's open beside the chat
     var openStop: SourceStop? = nil
     var onCite: ((SourceStop) -> Void)? = nil
@@ -106,7 +108,10 @@ struct MessageView: View {
             }
             if !isStreaming, report != nil || !ReplyText.isCut(message.text, asked: lead, brief: brief) {
                 if !sources.isEmpty, !room, report == nil { SourcesSection(sources: sources, of: message.id, space: space) { openURL = $0 } }
-                if isLatest, !widgetChat { footer }
+                if isLatest, !widgetChat {
+                    ProfileButtons(spot: .answer, answer: message.text, chat: AskStage.shared.model(for: HubServices.shared.router.path.last).chat)
+                    footer
+                }
             }
         }
         .animation(Theme.Motion.quick, value: message.problem)
@@ -181,7 +186,9 @@ struct MessageView: View {
         case .reasoning(let r):
             ReasoningView(id: message.id, text: r, isStreaming: isStreaming && message.text.isEmpty)
         case .tool(let call):
-            if call.name == WidgetEditTool.name, let r = toolResults[call.id], r.content.hasPrefix(WidgetEditTool.changed) {
+            if call.name == ProfileEditTool.name, let r = toolResults[call.id], r.content.hasPrefix(ProfileEditTool.changed) {
+                ProfileEditView(result: r, isLatest: hasNewestProfile)
+            } else if call.name == WidgetEditTool.name, let r = toolResults[call.id], r.content.hasPrefix(WidgetEditTool.changed) {
                 WidgetEditView(result: r)
             } else {
                 ToolCallView(call: call, result: toolResults[call.id])

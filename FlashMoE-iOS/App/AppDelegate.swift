@@ -28,6 +28,10 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
             return
         }
         let info = response.notification.request.content.userInfo
+        if info["profileRule"] != nil {
+            await MainActor.run { _ = ProfileRules.shared.tapped(info) }
+            return
+        }
         let chat = (info["conversation"] as? String).flatMap(UUID.init(uuidString:)), asked = info["asked"] as? String
         let action = response.actionIdentifier, text = (response as? UNTextInputNotificationResponse)?.userText
         await NoticeDesk.tapped(action, text: text, chat: chat, asked: asked)

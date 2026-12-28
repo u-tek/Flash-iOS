@@ -162,7 +162,7 @@ private struct NewChatPull: View {
         }
         .foregroundStyle(on ? Theme.Palette.onProminent : Theme.Palette.text)
         .padding(.horizontal, Theme.Space.xl).frame(height: 40)
-        .background(on ? Theme.Palette.prominent : Theme.Palette.surfaceStrong, in: Capsule())
+        .background(on ? Theme.Palette.prominent : Theme.Palette.surfaceStrong, in: Pill())
         .scaleEffect(on ? 1.06 : 0.8 + part * 0.2)
         .opacity(min(1, Double(part) * 1.6))
         .offset(y: (1 - part) * 26 - Theme.Space.l)

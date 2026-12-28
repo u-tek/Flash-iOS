@@ -27,11 +27,11 @@ struct CompanionsView: View {
         }
         .softTop()
         .screenBackground()
-        .navigationTitle("Companions")
+        .navigationTitle(NavItem.companions.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .title) {
-                Text("Companions").font(cover ? Theme.Typography.pageTitle : Theme.Typography.body.weight(.semibold))
+                Text(NavItem.companions.title).font(cover ? Theme.Typography.pageTitle : Theme.Typography.body.weight(.semibold))
                     .foregroundStyle(Theme.Palette.text).accessibilityAddTraits(.isHeader)
             }
             .sharedBackgroundVisibility(.hidden)
@@ -51,13 +51,13 @@ struct CompanionsSide: View {
         .scrollIndicators(.hidden)
         .safeAreaInset(edge: .top, spacing: 0) {
             HStack(spacing: Theme.Space.s) {
-                Text("Companions").font(Theme.Typography.title).foregroundStyle(Theme.Palette.text).accessibilityAddTraits(.isHeader)
+                Text(NavItem.companions.title).font(Theme.Typography.title).foregroundStyle(Theme.Palette.text).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: Theme.Space.s)
                 SideListButton(glass: true).buttonStyle(.press)
             }
             .frame(minHeight: Theme.Size.iconButton)
             .padding(.leading, Theme.Space.wideEdge).padding(.trailing, Theme.Space.xl).padding(.top, Theme.Space.xl).padding(.bottom, Theme.Space.s)
-            .background { Theme.Palette.background.ignoresSafeArea() }
+            .background { Backdrop().ignoresSafeArea() }
         }
         .modifier(SidePane())
     }

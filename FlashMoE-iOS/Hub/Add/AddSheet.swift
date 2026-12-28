@@ -358,8 +358,8 @@ struct AddChip: View {
             Text(title).font(Theme.Typography.line.weight(.medium)).lineLimit(1)
                 .foregroundStyle(isOn ? Theme.Palette.onProminent : Theme.Palette.text)
                 .padding(.horizontal, Theme.Space.l).frame(height: 38)
-                .background(isOn ? Theme.Palette.prominent : Theme.Palette.surfaceStrong, in: Capsule())
-                .contentShape(Capsule())
+                .background(isOn ? Theme.Palette.prominent : Theme.Palette.surfaceStrong, in: Pill())
+                .contentShape(Pill())
         }
         .buttonStyle(.press)
         .accessibilityAddTraits(isOn ? .isSelected : [])

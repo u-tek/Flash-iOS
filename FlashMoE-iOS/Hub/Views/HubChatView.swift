@@ -20,7 +20,6 @@ struct HubChatView: View {
     @State private var shelf = SiteShelf.shared
     @State private var showSystemPrompt = false
     @State private var editing: UUID?
-    @State private var voiceMode = false
     @State private var activity = ModelActivity.shared
     @State private var stage = AskStage.shared
     /// the turn being read
@@ -35,6 +34,9 @@ struct HubChatView: View {
 
     /// the widget this chat changes (WidgetChatFrame)
     private var widget: UUID? { WidgetShelf.shared.doc(conversation?.widgetId)?.id }
+
+    /// the profile this chat changes (ProfileChat)
+    private var profile: UUID? { ProfileShelf.shared.profile(conversation?.profileId)?.id }
 
     private var chatModel: Binding<ModelRef?> {
         Binding(get: { conversation?.model ?? providers.resolvedDefault() },
@@ -115,14 +117,13 @@ struct HubChatView: View {
             if room, isActive, at != nil, UIDemo.scene != "site-chat", let s = shelf.site(of: conversationId) { ask.site = s.id }
         }
         .sheet(isPresented: $showSystemPrompt) { SystemPromptSheet(conversationId: conversationId) }
-        .fullScreenCover(isPresented: $voiceMode) { VoiceModeView(conversationId: conversationId) }
         .linkSheet($opened)
         .task { await providers.refreshLocalModels() }
         .onAppear {
             fillAskBox()
             store.opened(conversationId)
             Tonight.shared.seen(chat: conversationId)
-            if WidgetShelf.shared.talks == conversationId { WidgetShelf.shared.talks = nil; voiceMode = true }
+            if WidgetShelf.shared.talks == conversationId { WidgetShelf.shared.talks = nil; VoiceStage.shared.start(conversationId) }
             if UIDemo.isOn { UIDemo.siteToOpen = { s in router.openSite(s.id, room: room, grows: false) } }
         }
         .onDisappear { store.closed(conversationId) }
@@ -132,8 +133,8 @@ struct HubChatView: View {
     private func fillAskBox() {
         ask.configure { a in
             if a.version == 0 { a.mode = .chat }
-            a.modes = widget == nil ? [.chat, .research, .image] : [.chat]
-            a.placeholder = widget != nil ? "Change anything" : (conversation?.messages.isEmpty ?? true) ? nil : "Ask a follow-up"
+            a.modes = widget == nil && profile == nil ? [.chat, .research, .image] : [.chat]
+            a.placeholder = widget != nil || profile != nil ? "Change anything" : (conversation?.messages.isEmpty ?? true) ? nil : "Ask a follow-up"
             a.attachments += router.takeAttachments(for: conversationId)
             a.chat = conversationId
             a.actions = { widget == nil ? [] : widgetActions }
@@ -156,7 +157,7 @@ struct HubChatView: View {
                 runner.typing("", in: conversationId, attachments: a.attachments, cursor: true)
             }
             a.onStop = { runner.stop() }
-            a.onVoice = { stage.takeCursorOut(); voiceMode = true }
+            a.onVoice = { stage.takeCursorOut(); VoiceStage.shared.start(conversationId) }
             a.chips = { [weak a] typing in a.flatMap { m in m.site.map { SiteTalk.chips(m, site: $0, typing) } } ?? [] }
         }
     }
@@ -169,6 +170,7 @@ struct HubChatView: View {
         let first = msgs[turn.range.lowerBound]
         let asked = first.role == .user ? first.text : nil
         let newest = Self.newestSites(msgs)
+        let newestProfile = msgs.last { $0.toolCalls.contains { $0.name == ProfileEditTool.name } }?.id
         return VStack(alignment: .leading, spacing: Theme.Space.l) {
             ForEach(turn.range.map { msgs[$0] }.enumerated().map { (i: turn.range.lowerBound + $0.offset, m: $0.element) }, id: \.m.id) { i, m in
                 let last = i == msgs.count - 1, running = runner.isRunning
@@ -178,7 +180,7 @@ struct HubChatView: View {
                 let isNewest = newest.values.contains(m.id)
                 // the others stand still while words come in for one
                 Settled(key: Row(place: i, message: m, results: results, sources: sources, asked: asked, streaming: isActive && last,
-                                 last: last, running: running, room: room, isNewest: isNewest, fix: last ? fix?.word : nil, stop: stop)) {
+                                 last: last, running: running, room: room, isNewest: isNewest || m.id == newestProfile, fix: last ? fix?.word : nil, stop: stop)) {
                 MessageView(message: m,
                             toolResults: results,
                             sources: sources,
@@ -199,6 +201,7 @@ struct HubChatView: View {
                             },
                             onOpenFile: openFile,
                             hasNewestSite: isNewest,
+                            hasNewestProfile: m.id == newestProfile,
                             openStop: stop,
                             onCite: { s in if room { ask.stop = ask.stop == s ? nil : s } else { opened = s.link } },
                             onSettled: { settle($0, in: m.id) })
@@ -297,13 +300,17 @@ struct HubChatView: View {
     private func send() {
         let text = ask.text, atts = ask.attachments, mode = ask.mode
         if editing != nil, runner.isRunning { return }   // it changes the chat the reply is for
+        if editing == nil, atts.isEmpty, mode == .search || mode == .chat, AppDesk.shared.obey(text, chat: conversationId) != nil {
+            ask.text = ""; stage.takeCursorOut(); stage.sent()
+            return
+        }
         ask.text = ""
         ask.attachments = []
         if editing == nil, mode == .chat, let site = ask.site {   // it's about the site that's open beside it
             SiteTalk.tell(text, atts, ask, site: site)
             return
         }
-        ask.placeholder = widget == nil ? "Ask a follow-up" : "Change anything"
+        ask.placeholder = widget == nil && profile == nil ? "Ask a follow-up" : "Change anything"
         stage.takeCursorOut()
         stage.sent()
         router.lastInteraction = Date()
@@ -380,7 +387,7 @@ private struct ChatTurn: Identifiable {
 /// A chat with nothing in it yet: the greeting, just above the ask box like on Home.
 private struct EmptyChatView: View {
     var body: some View {
-        Text(NextThings.greeting()).font(Theme.Typography.statement(33)).tracking(-0.9)
+        Text(HomeWords.greeting(Skin.shared.profile)).font(Theme.Typography.statement(33)).tracking(-0.9)
             .foregroundStyle(Theme.Palette.text)
             .lineLimit(1).minimumScaleFactor(0.6)
             .padding(.horizontal, Theme.Space.page).padding(.bottom, Theme.Space.l)

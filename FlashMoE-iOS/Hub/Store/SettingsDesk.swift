@@ -80,6 +80,7 @@ final class SettingsDesk {
     }
 
     func set(_ id: String, _ on: Bool) {
+        AppDesk.shared.noticed(.flip(id, on))
         defer { flips += 1 }
         let saved = UserDefaults.standard
         if let e = Self.known[id], case .saved(let key, _) = e.control {
@@ -239,6 +240,7 @@ struct ToolKind: Identifiable {
     static let all: [ToolKind] = [
         ToolKind(name: "Web", symbol: "globe", tools: ["web_search", "fetch_page"]),
         ToolKind(name: "Browser", symbol: "safari", tools: ["browser_open", "browser_read", "browser_click", "browser_type", "browser_scroll", "browser_back", "browser_screenshot"]),
+        ToolKind(name: "This app", symbol: "theatermasks", tools: ["app_find", "app_open", "app_set", "app_chat", "app_undo", "profile_read", "profile_edit", "profile_use"]),
         ToolKind(name: "Websites", symbol: "macwindow", tools: ["build_website"]),
         ToolKind(name: "Code", symbol: "chevron.left.forwardslash.chevron.right", tools: ["run_python", "run_javascript"]),
         ToolKind(name: "Pictures", symbol: "paintbrush.pointed", tools: ["generate_image"]),

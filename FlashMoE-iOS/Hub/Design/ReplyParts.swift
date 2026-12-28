@@ -225,7 +225,7 @@ struct QuestionTicks<ID: Hashable>: View {
                 VStack(alignment: .trailing, spacing: 0) {
                     ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
                         let on = held.map { $0 == i } ?? (item.id == current)
-                        Capsule()
+                        Pill()
                             .fill(on ? Theme.Palette.text : Theme.Palette.tick)
                             .frame(width: (cover ? 12 : 8) * (on ? 2 : 1), height: 2)
                             .frame(width: width, height: step, alignment: .trailing)

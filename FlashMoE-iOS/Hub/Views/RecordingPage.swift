@@ -217,7 +217,7 @@ private struct RecordingLine: View {
         HStack(alignment: .center, spacing: 2) {
             ForEach(0..<RecordingDesk.bars, id: \.self) { i in
                 let loud = i < desk.levels.count ? CGFloat(desk.levels[i]) : 0
-                Capsule().frame(maxWidth: .infinity).frame(height: 4 + 64 * loud)
+                Pill().frame(maxWidth: .infinity).frame(height: 4 + 64 * loud)
             }
         }
         .frame(maxHeight: .infinity)

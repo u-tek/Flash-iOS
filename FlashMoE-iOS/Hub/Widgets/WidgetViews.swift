@@ -24,7 +24,7 @@ struct CreateView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .screenBackground()
-        .navigationTitle("Create")
+        .navigationTitle(NavItem.create.title)
         .navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -44,16 +44,16 @@ struct SideSwitch: View {
                         .foregroundStyle(selected == k ? Theme.Palette.text : Theme.Palette.textSecondary)
                         .frame(maxWidth: .infinity, minHeight: 38)
                         .background {
-                            if selected == k { Capsule().fill(Theme.Palette.selected).matchedGeometryEffect(id: "chosen", in: space) }
+                            if selected == k { Pill().fill(Theme.Palette.selected).matchedGeometryEffect(id: "chosen", in: space) }
                         }
-                        .contentShape(Capsule())
+                        .contentShape(Pill())
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(selected == k ? .isSelected : [])
             }
         }
         .padding(3)
-        .background(Theme.Palette.surface, in: Capsule())
+        .background(Theme.Palette.surface, in: Pill())
     }
 }
 
@@ -256,8 +256,8 @@ struct WidgetChatFrame: ViewModifier {
                         Text(c.title).font(Theme.Typography.line.weight(.medium)).foregroundStyle(Theme.Palette.text).lineLimit(1)
                             .padding(.horizontal, Theme.Space.xl)
                             .frame(height: 42)
-                            .glassEffect(.regular.interactive(), in: Capsule())
-                            .contentShape(Capsule())
+                            .glassEffect(.regular.interactive(), in: Pill())
+                            .contentShape(Pill())
                     }
                     .buttonStyle(.plain)
                 }

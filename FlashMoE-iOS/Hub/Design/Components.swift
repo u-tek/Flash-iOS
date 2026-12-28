@@ -34,7 +34,7 @@ extension View {
     /// The page colour behind a screen (lists and forms drop their own grey).
     func screenBackground() -> some View {
         self.scrollContentBackground(.hidden)
-            .background(Theme.Palette.background.ignoresSafeArea())
+            .background { Backdrop().ignoresSafeArea() }
     }
 
     /// A small quiet label (badges, a row's note).
@@ -45,12 +45,12 @@ extension View {
     /// A pane of Liquid Glass (menus that open over a page). `tint` keeps text readable
     /// over whatever is behind.
     func glassPane(_ radius: CGFloat = Theme.Radius.pane) -> some View {
-        glassEffect(.regular.tint(Theme.Palette.paneTint), in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+        modifier(GlassOf(tint: Theme.Palette.paneTint, radius: radius))
     }
 
     /// The ask box's glass, dark (or pale) enough to read the words over the light.
     func askGlass() -> some View {
-        glassEffect(.regular.tint(Theme.Palette.askTint), in: RoundedRectangle(cornerRadius: Theme.Radius.askBox, style: .continuous))
+        modifier(GlassOf(tint: Theme.Palette.askTint, radius: Theme.Radius.askBox))
     }
 
     /// Text scrolling under the top bar fades out instead of meeting a hard line.
@@ -76,6 +76,19 @@ extension View {
     /// Keeps text a comfortable width on wide screens (unfolded, iPad).
     func readableWidth(_ width: CGFloat = Theme.Size.readableWidth) -> some View {
         self.frame(maxWidth: width).frame(maxWidth: .infinity)
+    }
+}
+
+/// Glass, clearer or not see-through at all when the profile that's on has it so.
+private struct GlassOf: ViewModifier {
+    let tint: Color, radius: CGFloat
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        switch Skin.shared.glass {
+        case .normal: content.glassEffect(.regular.tint(tint), in: shape)
+        case .clear: content.glassEffect(.clear.tint(tint.opacity(0.5)), in: shape)
+        case .solid: content.background(Theme.Palette.elevated, in: shape).overlay { shape.strokeBorder(Theme.Palette.hairlineStrong) }
+        }
     }
 }
 
@@ -233,8 +246,8 @@ struct SearchField: View {
         .font(Theme.Typography.body)
         .padding(.horizontal, Theme.Space.l + 1)
         .frame(height: Theme.Size.searchField)
-        .background(Theme.Palette.surface, in: Capsule())
-        .contentShape(Capsule())
+        .background(Theme.Palette.surface, in: Pill())
+        .contentShape(Pill())
         .onTapGesture { focus.wrappedValue = true }
         .animation(Theme.Motion.quick, value: text.isEmpty)
         .animation(Theme.Motion.quick, value: focus.wrappedValue)
@@ -323,7 +336,7 @@ struct AppIconArt: View {
             spot(glow.b, x: 0.5, y: 1.02, w: 1.9, h: 1.2).opacity(0.8)
             spot(glow.a, x: 0.125, y: 0.925, w: 1.25, h: 1.15)
             spot(glow.b, x: 0.875, y: 0.945, w: 1.25, h: 1.15)
-            Capsule().fill(.white).frame(width: side * 0.54, height: side * 0.13)
+            Pill().fill(.white).frame(width: side * 0.54, height: side * 0.13)
                 .position(x: side * 0.5, y: side * 0.695)
         }
         .frame(width: side, height: side)
@@ -349,8 +362,8 @@ struct ProgressLine: View {
     var body: some View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
-                Capsule().fill(Theme.Palette.surfaceStrong)
-                Capsule().fill(color)
+                Pill().fill(Theme.Palette.surfaceStrong)
+                Pill().fill(color)
                     .frame(width: max(4, g.size.width * min(1, max(0, value))))
                     .animation(Theme.Motion.roll, value: value)
             }
@@ -435,8 +448,8 @@ struct SourceChip: View {
         .foregroundStyle(Theme.Palette.text)
         .padding(.leading, Theme.Space.s + 2).padding(.trailing, Theme.Space.l - 1)
         .frame(minHeight: 36)
-        .background(Theme.Palette.surface, in: Capsule())
-        .contentShape(Capsule())
+        .background(Theme.Palette.surface, in: Pill())
+        .contentShape(Pill())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Source \(source.id): \(source.title), \(source.domain)")
         .accessibilityAddTraits(.isLink)
@@ -629,8 +642,8 @@ struct Chip: View {
         .font(Theme.Typography.chip)
         .foregroundStyle(tint ?? (selected ? Theme.Palette.text : Theme.Palette.textSecondary))
         .padding(.horizontal, Theme.Space.m + 1).frame(height: 32)
-        .background(fill, in: Capsule())
-        .overlay(Capsule().strokeBorder(border))
+        .background(fill, in: Pill())
+        .overlay(Pill().strokeBorder(border))
     }
 
     private var fill: Color {
@@ -654,7 +667,7 @@ struct FitBadge: View {
                 Text(fit.title).quietLabel(color).lineLimit(1)
             }
             .padding(.horizontal, Theme.Space.s + 2).frame(height: 22)
-            .background(color.opacity(0.13), in: Capsule())
+            .background(color.opacity(0.13), in: Pill())
             if fit.runs, let t = fit.tokensPerSecond {
                 Text("\(fit.measured ? "" : "≈ ")\(t >= 10 ? String(format: "%.0f", t) : String(format: "%.1f", t)) tok/s")
                     .font(Theme.Typography.tiny).monospacedDigit().foregroundStyle(Theme.Palette.textSecondary)
@@ -690,7 +703,7 @@ struct TagPill: View {
         }
         .quietLabel(Theme.Palette.textSecondary)
         .padding(.horizontal, Theme.Space.s + 1).frame(height: 20)
-        .overlay(Capsule().strokeBorder(Theme.Palette.hairlineStrong))
+        .overlay(Pill().strokeBorder(Theme.Palette.hairlineStrong))
     }
 }
 
@@ -783,9 +796,9 @@ private struct MemoryLine: View {
         GeometryReader { g in
             let most = max(needs, free) * 1.04, w = g.size.width
             ZStack(alignment: .leading) {
-                Capsule().fill(Theme.Palette.surfaceStrong).frame(height: 6)
-                Capsule().fill(color).frame(width: w * CGFloat(needs / most), height: 6)
-                Capsule().fill(Theme.Palette.text).frame(width: 2, height: 14).offset(x: w * CGFloat(free / most) - 1)
+                Pill().fill(Theme.Palette.surfaceStrong).frame(height: 6)
+                Pill().fill(color).frame(width: w * CGFloat(needs / most), height: 6)
+                Pill().fill(Theme.Palette.text).frame(width: 2, height: 14).offset(x: w * CGFloat(free / most) - 1)
             }
             .frame(maxHeight: .infinity)
         }
@@ -976,7 +989,7 @@ struct HaloGauge: View {
                         center: .center, startRadiusFraction: 0, endRadiusFraction: 0.5)))
                     .opacity(active ? 1 : 0.88)
                 if let f = fraction {
-                    Capsule().fill(Theme.Palette.text)
+                    Pill().fill(Theme.Palette.text)
                         .frame(width: 2.5, height: d * 0.17)
                         .offset(y: -d * 0.415)
                         .rotationEffect(.degrees(min(1, max(0, f)) * 360))
@@ -1224,7 +1237,7 @@ struct BezelRail<Content: View>: View {
                             .padding(.vertical, -Self.fillet)
                             .flipsForRightToLeftLayoutDirection(true)
                     } else {
-                        Capsule().fill(.black).overlay(Capsule().strokeBorder(.white.opacity(0.08)))
+                        Pill().fill(.black).overlay(Pill().strokeBorder(.white.opacity(0.08)))
                     }
                 }
                 .allowsHitTesting(false)
@@ -1365,11 +1378,11 @@ struct WideButtonStyle: ButtonStyle {
             .lineLimit(1).minimumScaleFactor(0.8)
             .foregroundStyle(main ? Theme.Palette.onProminent : Theme.Palette.text)
             .frame(maxWidth: .infinity, minHeight: 50)
-            .background(main ? AnyShapeStyle(Theme.Palette.prominent) : AnyShapeStyle(Theme.Palette.surfaceStrong), in: Capsule())
+            .background(main ? AnyShapeStyle(Theme.Palette.prominent) : AnyShapeStyle(Theme.Palette.surfaceStrong), in: Pill())
             .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.4)
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .animation(.easeOut(duration: 0.14), value: configuration.isPressed)
-            .contentShape(Capsule())
+            .contentShape(Pill())
     }
 }
 
@@ -1388,9 +1401,9 @@ struct PillButtonStyle: ButtonStyle {
             .foregroundStyle(configuration.role == .destructive ? Theme.Palette.danger : main ? Theme.Palette.onProminent : Theme.Palette.text)
             .padding(.horizontal, Theme.Space.xl + 1)
             .frame(height: Theme.Size.iconButton)
-            .background(main ? Theme.Palette.prominent : Theme.Palette.selected, in: Capsule())
+            .background(main ? Theme.Palette.prominent : Theme.Palette.selected, in: Pill())
             .opacity(configuration.isPressed ? 0.8 : 1)
-            .contentShape(Capsule())
+            .contentShape(Pill())
     }
 }
 
@@ -1412,11 +1425,11 @@ struct ProminentButtonStyle: ButtonStyle {
             .foregroundStyle(Theme.Palette.onProminent)
             .padding(.horizontal, small ? 12 : 18)
             .padding(.vertical, small ? 6 : 11)
-            .background(Theme.Palette.prominent, in: Capsule())
+            .background(Theme.Palette.prominent, in: Pill())
             .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.35)
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
-            .contentShape(Capsule())
+            .contentShape(Pill())
     }
 }
 

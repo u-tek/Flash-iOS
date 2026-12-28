@@ -32,6 +32,7 @@ struct FlashMoEApp: App {
         // shared with Siri/Shortcuts intents, which can run with no window
         let s = HubServices.shared
         TalkIntent.talk = { HubServices.shared.router.pending = .voice }   // the Lock Screen's voice button
+        ProfileShelf.shared.wake()
         if UIDemo.isOn { s.router.demoChat = UIDemo.seed(s.store) }   // screenshot mode (CI)
         _engine = State(initialValue: s.engine)
         _store = State(initialValue: s.store)
@@ -62,16 +63,18 @@ struct FlashMoEApp: App {
                 .task { LiveStatus.shared.start() }
                 .task { await ResearchCenter.shared.restore() }
                 .task { WidgetShelf.shared.start() }
+                .task { ProfileShelf.shared.greet() }
                 .onOpenURL { url in
-                    if url.isFileURL { router.incoming = FileImport.receive(url) }
+                    if url.pathExtension == "flashprofile" { ProfileShelf.shared.arrived(url) }
+                    else if url.isFileURL { router.incoming = FileImport.receive(url) }
                     else if PCLink.shared.open(url.absoluteString) {}
                     else if !WidgetLinks.handle(url) { ShortcutRunner.handle(url) }
                 }
         }
         .onChange(of: scenePhase) { _, phase in
             LeftOff.shared.changed(phase)
-            if phase != .active { store.flush() }
-            if phase == .active { RoutineScheduler.catchUp(); SourceWatcher.checkDue(); WidgetShelf.shared.reload(); CompanionLife.shared.woke(); PCLink.shared.listen(); LeftOff.shared.pickUp(); NoticeDesk.hide(); LiveStatus.shared.woke() }
+            if phase != .active { store.flush(); ProfileShelf.shared.leaving() }
+            if phase == .active { RoutineScheduler.catchUp(); SourceWatcher.checkDue(); WidgetShelf.shared.reload(); CompanionLife.shared.woke(); PCLink.shared.listen(); LeftOff.shared.pickUp(); NoticeDesk.hide(); LiveStatus.shared.woke(); AppDesk.shared.keepTime(); ProfileRules.shared.happened(.opens) }
             if phase == .inactive { PCLink.shared.leave() }
             if phase == .background {
                 NoticeDesk.show()

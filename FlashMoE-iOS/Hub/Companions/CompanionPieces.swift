@@ -84,8 +84,8 @@ struct Pills: View {
                         .foregroundStyle(on && !ticks ? Theme.Palette.onProminent : Theme.Palette.text)
                         .padding(.leading, ticks ? Theme.Space.m : Theme.Space.xl).padding(.trailing, Theme.Space.xl)
                         .frame(height: Theme.Size.iconButton)
-                        .background(!on ? Theme.Palette.surface : ticks ? Theme.Palette.selected : Theme.Palette.prominent, in: Capsule())
-                        .contentShape(Capsule())
+                        .background(!on ? Theme.Palette.surface : ticks ? Theme.Palette.selected : Theme.Palette.prominent, in: Pill())
+                        .contentShape(Pill())
                     }
                     .buttonStyle(.press)
                     .accessibilityAddTraits(on ? .isSelected : [])
@@ -383,7 +383,7 @@ struct AgeRuler: View {
             ScrollView(.horizontal) {
                 HStack(alignment: .bottom, spacing: 0) {
                     ForEach(Companion.youngest...99, id: \.self) { n in
-                        Capsule().fill(n == shown ? Theme.Palette.text : Theme.Palette.tick)
+                        Pill().fill(n == shown ? Theme.Palette.text : Theme.Palette.tick)
                             .frame(width: 2, height: n % 5 == 0 ? 30 : 18)
                             .frame(width: Self.step, height: 48, alignment: .bottom)
                             .id(n)
@@ -401,7 +401,7 @@ struct AgeRuler: View {
             }
             .frame(height: 48)
             .mask { LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.2), .init(color: .black, location: 0.8), .init(color: .clear, location: 1)], startPoint: .leading, endPoint: .trailing) }
-            .overlay(alignment: .bottom) { Capsule().fill(Theme.Palette.text).frame(width: 3, height: 44).allowsHitTesting(false) }
+            .overlay(alignment: .bottom) { Pill().fill(Theme.Palette.text).frame(width: 3, height: 44).allowsHitTesting(false) }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .slidesItself()
         }
@@ -427,8 +427,8 @@ struct DayLine: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             label(hours.lowerBound); label(hours.upperBound)
-            Capsule().fill(Theme.Palette.surfaceStrong).frame(height: 6).offset(y: 39)
-            Capsule().fill(Theme.Palette.prominent).frame(width: max(0, x(hours.upperBound) - x(hours.lowerBound)), height: 6).offset(x: x(hours.lowerBound), y: 39)
+            Pill().fill(Theme.Palette.surfaceStrong).frame(height: 6).offset(y: 39)
+            Pill().fill(Theme.Palette.prominent).frame(width: max(0, x(hours.upperBound) - x(hours.lowerBound)), height: 6).offset(x: x(hours.lowerBound), y: 39)
             knob(first: true); knob(first: false)
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -632,8 +632,8 @@ extension View {
     func overPicture() -> some View {
         font(Theme.Typography.line.weight(.medium)).foregroundStyle(.white)
             .padding(.horizontal, Theme.Space.xl).frame(height: Theme.Size.iconButton)
-            .glassEffect(.regular.tint(.black.opacity(0.35)).interactive(), in: Capsule())
-            .contentShape(Capsule())
+            .glassEffect(.regular.tint(.black.opacity(0.35)).interactive(), in: Pill())
+            .contentShape(Pill())
     }
 }
 

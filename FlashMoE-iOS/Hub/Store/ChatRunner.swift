@@ -53,7 +53,7 @@ final class ChatRunner {
         store.wake(chat)
         guard isRunning else { go(m, in: chat); return }
         store.update(chat) { c in
-            if c.messages.isEmpty, c.waiting.isEmpty, c.widgetId == nil, c.companionId == nil { c.title = TitleMaker.plainTitle(m.line) }
+            if c.messages.isEmpty, c.waiting.isEmpty, c.widgetId == nil, c.profileId == nil, c.companionId == nil { c.title = TitleMaker.plainTitle(m.line) }
             c.waiting.append(m)
         }
     }
@@ -127,7 +127,7 @@ final class ChatRunner {
         guard !trimmed.isEmpty || !attachments.isEmpty else { return }
         store.update(convId) { c in
             c.messages.append(.user(trimmed, attachments: attachments))
-            if c.messages.count == 1, c.widgetId == nil, c.companionId == nil {
+            if c.messages.count == 1, c.widgetId == nil, c.profileId == nil, c.companionId == nil {
                 let t = trimmed.isEmpty ? (attachments.first?.displayName ?? "Attachment") : trimmed
                 c.title = TitleMaker.plainTitle(t)
             }
@@ -399,12 +399,18 @@ final class ChatRunner {
             }
             if conv.widgetId != nil {
                 if !Task.isCancelled { await WidgetChat.replied(convId, self.store) }
+            } else if conv.profileId != nil {
+                if !Task.isCancelled { await ProfileChat.replied(convId, self.store, ref: ref, provider: resolved.provider) }
             } else if let c = conv.companionId {
                 if !Task.isCancelled { CompanionChat.finish(convId, c) }
                 CompanionLife.shared.replied(c, well: !Task.isCancelled)
             } else if !Task.isCancelled {
                 TitleMaker.titleIfNeeded(convId, store: self.store, provider: resolved.provider, model: ref.model)
                 MemoryStore.shared.replied(convId, model: ref)
+            }
+            if !Task.isCancelled, conv.companionId == nil, conv.profileId == nil, conv.widgetId == nil,
+               let m = self.store.conversation(convId)?.messages.last, m.role == .assistant, m.error == nil, !m.text.isEmpty {
+                ProfileRules.shared.happened(.answer(m.text, chat: convId))
             }
             let last = self.store.conversation(convId)?.messages.last
             let says = CompanionStore.shared.companion(conv.companionId).map { c in last.map { CompanionChat.banner(c, $0.text) } } ?? last?.text
@@ -425,10 +431,12 @@ final class ChatRunner {
             // small context: core tools, plus groups the chat has asked for (stable per chat, so the KV cache holds)
             agentTools = ToolRegistry.compactSet(agentTools, userTexts: messages.filter { $0.role == .user }.map(\.text))
         }
+        // what was made for the profile that's on
+        if conv.toolsEnabled, resolved.supportsTools, let p = ProfileShelf.shared.current { agentTools += p.tools.map { MadeTool(profile: p.id, tool: $0) } }
         // Asking for a website makes one, and so does the model by calling the builder. Models
         // with file tools write it with them; the others write it into their reply, where the
         // desk takes it out.
-        let builds = conv.widgetId == nil && conv.companionId == nil && tools.isEnabled(SiteDesk.toolName)
+        let builds = conv.widgetId == nil && conv.profileId == nil && conv.companionId == nil && tools.isEnabled(SiteDesk.toolName)
         if !builds { agentTools.removeAll { $0.spec.name == SiteDesk.toolName } }
         if !MemoryStore.enabled { agentTools.removeAll { ["remember", "forget"].contains($0.spec.name) } }
         var system = systemPrompt(conv, for: ref, withTime: !small, smallContext: small, spoken: spoken, tools: agentTools.map(\.spec.name))
@@ -455,6 +463,9 @@ final class ChatRunner {
             && UserDefaults.standard.bool(forKey: "hub.nativeSearch")
         if conv.widgetId != nil {
             WidgetChat.shape(conv, &request, &agentTools, canCall: resolved.supportsTools, onPhone: small)
+        } else if conv.profileId != nil {
+            ProfileChat.shape(conv, &request, &agentTools, canCall: resolved.supportsTools, onPhone: small)
+            request.messages = ToolRoom.fitting(request, provider: resolved.provider)
         } else if conv.companionId != nil {
             request.messages = messages
             CompanionChat.shape(conv, &request, &agentTools, registry: tools, canCall: resolved.supportsTools,
@@ -598,6 +609,7 @@ final class ChatRunner {
         var parts: [String] = []
         let custom = (conv.systemPrompt ?? "").isEmpty ? HubSettings.systemPrompt : conv.systemPrompt!
         if !custom.isEmpty { parts.append(custom) }
+        if !building, let own = Skin.shared.profile?.chat.instructions { parts.append(own) }
         if building { return parts.joined(separator: "\n\n") }
         let df = DateFormatter()
         df.dateStyle = .full

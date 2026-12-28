@@ -174,8 +174,8 @@ struct ModelsPage: View {
                     }
                     .font(Theme.Typography.label).foregroundStyle(Theme.Palette.text)
                     .frame(width: 128, height: Theme.Size.seg)
-                    .background(Theme.Palette.surface, in: Capsule())
-                    .contentShape(Capsule())
+                    .background(Theme.Palette.surface, in: Pill())
+                    .contentShape(Pill())
                 }
                 .buttonStyle(.press)
                 .accessibilityLabel("Sorted by \(order.rawValue)")
@@ -385,7 +385,7 @@ private struct StorageLine: View {
                     if coming > 0 { Rectangle().fill(Theme.Palette.working).frame(width: part(coming, all, width)) }
                     Rectangle().fill(Theme.Palette.surfaceStrong)
                 }
-                .clipShape(Capsule())
+                .clipShape(Pill())
                 .overlay(alignment: .leading) {
                     if let landed {
                         let before = parts[..<landed].reduce(CGFloat(0)) { $0 + part($1.bytes, all, width) + 2 }

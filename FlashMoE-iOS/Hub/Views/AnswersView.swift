@@ -28,7 +28,6 @@ struct AnswerThreadView: View {
     /// the turn being read
     @State private var reading: UUID?
     @Environment(\.roomForSources) private var room
-    @State private var voiceChat: IdentifiedUUID?
     @State private var stage = AskStage.shared
     @State private var activity = ModelActivity.shared
 
@@ -78,7 +77,6 @@ struct AnswerThreadView: View {
             }
         }
         .sheet(isPresented: $picking) { ModelsSheet(selection: $model) }
-        .fullScreenCover(item: $voiceChat, onDismiss: { if let id = session.chat { onOpenChat(id) } }) { VoiceModeView(conversationId: $0.id) }
         .linkSheet($opened, from: space)
         .onAppear(perform: fillAskBox)
         .onChange(of: shownSources, initial: true) { _, s in ask.sources = s }
@@ -123,7 +121,7 @@ struct AnswerThreadView: View {
             a.onStop = { session.stop() }
             a.onVoice = {
                 stage.takeCursorOut()
-                voiceChat = IdentifiedUUID(id: asChat())
+                VoiceStage.shared.start(asChat()) { if let id = session.chat { onOpenChat(id) } }
             }
         }
     }

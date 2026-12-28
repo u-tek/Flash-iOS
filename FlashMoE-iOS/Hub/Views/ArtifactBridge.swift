@@ -69,6 +69,7 @@ final class ArtifactBridge: NSObject, WKScriptMessageHandler {
         },
       };
       window.hub = hub;
+      window.__hubCall = call;   // for more of it (ProfileBridge)
       if (!window.claude) window.claude = { complete: p => hub.ask(p) };
     })();
     """

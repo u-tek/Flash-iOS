@@ -89,7 +89,7 @@ struct AskBar: View {
                         } else if let t = stage.toast {
                             Text(t).font(Theme.Typography.line.weight(.semibold)).foregroundStyle(Theme.Palette.onProminent)
                                 .padding(.horizontal, Theme.Space.xl).frame(height: 40)
-                                .background(Theme.Palette.prominent, in: Capsule())
+                                .background(Theme.Palette.prominent, in: Pill())
                                 .frame(maxWidth: .infinity)
                                 .transition(.opacity.combined(with: .offset(y: 10)))
                         }
@@ -215,9 +215,9 @@ private struct AskChips: View {
                         }
                         .foregroundStyle(c.isOn ? Theme.Palette.onProminent : Theme.Palette.text)
                         .padding(.horizontal, Theme.Space.xl).frame(height: 40)
-                        .background { if c.isOn { Capsule().fill(Theme.Palette.prominent) } }
-                        .glassEffect(.regular.interactive(), in: Capsule())
-                        .frame(height: Theme.Size.iconButton).contentShape(Capsule())
+                        .background { if c.isOn { Pill().fill(Theme.Palette.prominent) } }
+                        .glassEffect(.regular.interactive(), in: Pill())
+                        .frame(height: Theme.Size.iconButton).contentShape(Pill())
                     }
                     .buttonStyle(.press)
                     .padding(.leading, c.starts ? Theme.Space.m : 0)
@@ -499,8 +499,8 @@ private struct AskBox: View {
                 Image(systemName: "xmark").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.Palette.textSecondary)
             }
             .padding(.horizontal, Theme.Space.l).frame(height: 36)
-            .background(Theme.Palette.surfaceStrong, in: Capsule())
-            .contentShape(Capsule())
+            .background(Theme.Palette.surfaceStrong, in: Pill())
+            .contentShape(Pill())
         }
         .buttonStyle(.press)
         .padding(.top, Theme.Space.s).padding(.horizontal, Theme.Space.s).padding(.bottom, Theme.Space.xs)
@@ -759,7 +759,7 @@ enum AskMode: String, Codable, CaseIterable, Identifiable {
     /// the light behind the ask box while nothing is running
     var glow: Theme.Glow {
         switch self {
-        case .search, .chat: return Appearance.shared.glowColour.glow
+        case .search, .chat: return Skin.shared.glow ?? Appearance.shared.glowColour.glow
         case .research: return Theme.Glows.research
         case .image: return Theme.Glows.image
         }

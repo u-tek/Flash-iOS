@@ -164,7 +164,8 @@ extension AppPage {
         case .journalWrite(let id): return JournalWriting.on(id).asks && !JournalLock.shared.isShut
         case .tonight: return RoutineDesk.shared.isWriting
         case .files, .folder: return AskStage.shared.model(for: self).beside != nil   // it asks what's open beside them
-        case .browser, .settings, .setting, .comfy, .style, .offline, .companions, .journalCare, .journalEntry: return false
+        case .profiles, .profile: return true
+        case .browser, .settings, .setting, .comfy, .style, .offline, .companions, .journalCare, .journalEntry, .made: return false
         }
     }
 }

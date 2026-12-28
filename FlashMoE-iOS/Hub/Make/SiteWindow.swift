@@ -316,7 +316,7 @@ struct SiteBody: View {
                     Text(s.words).font(Theme.Typography.meta.weight(.medium)).foregroundStyle(Theme.Palette.text).monospacedDigit().contentTransition(.numericText())
                 }
                 .padding(.horizontal, Theme.Space.l).frame(height: 34)
-                .glassEffect(.regular, in: Capsule())
+                .glassEffect(.regular, in: Pill())
                 .padding(.top, Theme.Space.m)
                 .transition(.opacity.combined(with: .offset(y: -Theme.Space.l)))
             }
@@ -331,7 +331,7 @@ struct SiteBody: View {
             Label("Asking \(HubServices.shared.providers.label(HubServices.shared.providers.resolvedDefault()))…", systemImage: "sparkles")
                 .font(Theme.Typography.meta)
                 .padding(.horizontal, Theme.Space.l).padding(.vertical, Theme.Space.s)
-                .background(.regularMaterial, in: Capsule())
+                .background(.regularMaterial, in: Pill())
         }
     }
 }
@@ -599,7 +599,7 @@ private struct SiteVersions: View {
     private var ticks: some View {
         HStack(spacing: 0) {
             ForEach(0...last, id: \.self) { i in
-                Capsule().fill(i == at ? Theme.Palette.text : Theme.Palette.tick)
+                Pill().fill(i == at ? Theme.Palette.text : Theme.Palette.tick)
                     .frame(width: 3, height: i == at ? 24 : 12)
                     .frame(maxWidth: 26)
                     .frame(maxWidth: .infinity)

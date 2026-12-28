@@ -207,7 +207,7 @@ struct PictureChips: View {
         }
         .padding(3)
         .fixedSize(horizontal: unfolded == nil, vertical: true)
-        .clipShape(Capsule())
+        .clipShape(Pill())
         .glassPane((Self.height + 6) / 2)
         .frame(maxWidth: 680, alignment: .leading)
         .frame(maxWidth: .infinity)
@@ -234,7 +234,7 @@ struct PictureChips: View {
             withAnimation(Theme.Motion.quick) { pick() }
             Task { try? await Task.sleep(for: .milliseconds(220)); unfold(nil) }
         }
-        .background { if on { Capsule().fill(Theme.Palette.selected).matchedGeometryEffect(id: "on", in: space) } }
+        .background { if on { Pill().fill(Theme.Palette.selected).matchedGeometryEffect(id: "on", in: space) } }
         .id(id)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
@@ -249,7 +249,7 @@ struct PictureChips: View {
             .padding(.horizontal, Theme.Space.l)
             .frame(maxWidth: 190)
             .frame(height: Self.height)
-            .contentShape(Capsule())
+            .contentShape(Pill())
         }
         .buttonStyle(.press)
         .fixedSize()

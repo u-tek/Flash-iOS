@@ -162,7 +162,7 @@ struct MarksRun: View {
         GeometryReader { g in
             let w = g.size.width / CGFloat(max(1, marks.count))
             ForEach(marks) { m in
-                Capsule().fill(Theme.Palette.text)
+                Pill().fill(Theme.Palette.text)
                     .frame(width: max(2, w - 3), height: 6)
                     .opacity(gone ? 0 : 1)
                     .animation(.easeIn(duration: 0.16).delay(m.delay + 0.24), value: gone)
@@ -186,7 +186,7 @@ struct PagesLine: View {
             if pages.isBar { ProgressLine(value: pages.share) } else {
                 HStack(spacing: 3) {
                     ForEach(0..<pages.of, id: \.self) { i in
-                        Capsule().fill(i < pages.done ? Theme.Palette.text : Theme.Palette.surfaceStrong).frame(height: 6)
+                        Pill().fill(i < pages.done ? Theme.Palette.text : Theme.Palette.surfaceStrong).frame(height: 6)
                     }
                 }
             }

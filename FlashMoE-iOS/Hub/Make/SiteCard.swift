@@ -91,7 +91,7 @@ struct SiteCard: View {
                         Text(short).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.text).lineLimit(1)
                     }
                     .padding(.horizontal, Theme.Space.m).frame(height: 32)
-                    .background(Theme.Palette.surface, in: Capsule())
+                    .background(Theme.Palette.surface, in: Pill())
                     .transition(.scale(scale: 0.6, anchor: .leading).combined(with: .opacity))
                 }
             }

@@ -569,7 +569,7 @@ private struct Tag: View {
         } else {
             Text(todo).font(Theme.Typography.line.weight(.medium)).foregroundStyle(Theme.Palette.text)
                 .padding(.horizontal, Theme.Space.xl).frame(minHeight: 36)
-                .background(Theme.Palette.selected, in: Capsule())
+                .background(Theme.Palette.selected, in: Pill())
         }
     }
 }

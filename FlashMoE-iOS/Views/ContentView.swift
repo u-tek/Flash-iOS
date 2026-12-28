@@ -12,7 +12,7 @@ struct ContentView: View {
     @Environment(ChatRunner.self) private var runner
     @Environment(AppRouter.self) private var router
     @Environment(\.horizontalSizeClass) private var sizeClass
-    @State private var voiceChat: VoiceChatID?
+    @State private var voice = VoiceStage.shared
     @State private var islandOpen = false
     /// the chat list beside the page (Duo unfolded)
     @AppStorage(SideListButton.key) private var sideOpen = true
@@ -26,8 +26,6 @@ struct ContentView: View {
     @State private var updater = AppUpdater.shared
     @State private var start = FirstLaunch.shared
 
-    struct VoiceChatID: Identifiable { let id: UUID }
-
     private var wide: Bool { sizeClass == .regular }
     private var roomForSide: Bool { width >= Theme.Size.sideNeeds }
 
@@ -38,7 +36,8 @@ struct ContentView: View {
             .accessibilityHidden(start.phase == .showing)
             .overlay { if start.isUp { StartView().transition(.opacity) } }
             .background(ArrivalWatcher())
-            .fullScreenCover(item: $voiceChat) { VoiceModeView(conversationId: $0.id) }
+            .fullScreenCover(isPresented: $voice.isFull) { if let id = voice.chat { VoiceModeView(conversationId: id) } }
+            .modifier(ProfileAsks())
             .onChange(of: router.pending, initial: true) { handleRoute() }
             .task { await updater.check() }
             .task { openDemoScene() }
@@ -160,7 +159,7 @@ struct ContentView: View {
         guard let scene = UIDemo.scene else { return }
         UIDemo.open(scene, router, store)
         if scene == "unfold" { UIDemo.watchMain() }
-        if scene == "voice" || scene == "voice-text", let id = router.demoChat { voiceChat = VoiceChatID(id: id) }
+        if scene == "voice" || scene == "voice-text", let id = router.demoChat { voice.start(id) }
         UIDemo.note("open: \(scene)")   // CI waits for this line before it takes the picture
     }
 
@@ -201,7 +200,7 @@ struct ContentView: View {
         case .voice:
             let id = store.create(model: providers.resolvedDefault(), toolsEnabled: tools)
             router.open(.chat(id))
-            voiceChat = VoiceChatID(id: id)
+            voice.start(id)
         }
     }
 }

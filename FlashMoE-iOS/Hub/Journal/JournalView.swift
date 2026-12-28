@@ -46,12 +46,12 @@ struct JournalView: View {
                 .animation(Theme.Motion.pop, value: store.gone?.id)
         }
         .screenBackground()
-        .navigationTitle(beside ? "" : "Journal")   // the list beside it says so
+        .navigationTitle(beside ? "" : NavItem.journal.title)   // the list beside it says so
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if !beside {
                 ToolbarItem(placement: .title) {
-                    Text("Journal").font(cover ? Theme.Typography.pageTitle : Theme.Typography.body.weight(.semibold))
+                    Text(NavItem.journal.title).font(cover ? Theme.Typography.pageTitle : Theme.Typography.body.weight(.semibold))
                         .foregroundStyle(Theme.Palette.text).accessibilityAddTraits(.isHeader)
                 }
                 .sharedBackgroundVisibility(.hidden)
@@ -95,7 +95,7 @@ struct JournalSide: View {
         .scrollIndicators(.hidden)
         .safeAreaInset(edge: .top, spacing: 0) {
             HStack(spacing: Theme.Space.s) {
-                Text("Journal").font(Theme.Typography.title).foregroundStyle(Theme.Palette.text).accessibilityAddTraits(.isHeader)
+                Text(NavItem.journal.title).font(Theme.Typography.title).foregroundStyle(Theme.Palette.text).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: Theme.Space.s)
                 if store.counts.wroteToday {
                     WriteMore().font(.system(size: 19)).foregroundStyle(Theme.Palette.text)
@@ -105,7 +105,7 @@ struct JournalSide: View {
             }
             .frame(minHeight: Theme.Size.iconButton)
             .padding(.leading, Theme.Space.wideEdge).padding(.trailing, Theme.Space.xl).padding(.top, Theme.Space.xl).padding(.bottom, Theme.Space.s)
-            .background { Theme.Palette.background.ignoresSafeArea() }
+            .background { Backdrop().ignoresSafeArea() }
         }
         .modifier(JournalDoor())
         .modifier(SidePane())
@@ -258,7 +258,7 @@ struct JournalAskView: View {
         .scrollDismissesKeyboard(.interactively)
         .roomForAskBox()
         .screenBackground()
-        .navigationTitle("Journal")
+        .navigationTitle(NavItem.journal.title)
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { JournalAskBox.fill(.journalAsk) {} }
     }
@@ -327,7 +327,7 @@ struct JournalAskView: View {
                     Button { router.push(.journalEntry(e.id)) } label: {
                         Text(e.at.journalDay).font(Theme.Typography.line).foregroundStyle(Theme.Palette.text)
                             .padding(.horizontal, Theme.Space.xl).frame(minHeight: Theme.Size.iconButton)
-                            .background(Theme.Palette.surface, in: Capsule()).contentShape(Capsule())
+                            .background(Theme.Palette.surface, in: Pill()).contentShape(Pill())
                     }
                     .buttonStyle(.press)
                 }

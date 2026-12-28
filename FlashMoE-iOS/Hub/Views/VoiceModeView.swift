@@ -344,6 +344,17 @@ final class VoiceSession {
         guard !text.isEmpty else { listen(); return }
         stopHearing()
         watcher?.cancel()
+        // it's for the app itself: done at once, and said in a few words
+        if let done = AppDesk.shared.obey(text, chat: convId, spoken: true) {
+            guard !ended else { return }
+            error = nil
+            guard !done.isEmpty else { listen(); return }
+            phase = .speaking
+            replyDone = true
+            player.say(done)
+            startHearing()
+            return
+        }
         phase = .thinking
         cutter = SpeechCutter()
         replyDone = false
@@ -412,8 +423,7 @@ struct VoiceModeView: View {
     @Environment(ChatRunner.self) private var runner
     @Environment(ConversationStore.self) private var store
     @Environment(ProviderStore.self) private var providers
-    @Environment(\.dismiss) private var dismiss
-    @State private var session: VoiceSession?
+    @State private var voice = VoiceStage.shared
     @State private var picking = false
     @State private var pack = VoicePack.shared
 
@@ -421,6 +431,7 @@ struct VoiceModeView: View {
     @State private var trailing: Double = 0
     @State private var gap: CGFloat = 0
 
+    private var session: VoiceSession? { voice.session }
     private var phase: VoiceSession.Phase { session?.phase ?? .starting }
     private var cameraOn: Bool { session?.cameraOn == true }
     private var model: ModelRef? {
@@ -444,7 +455,7 @@ struct VoiceModeView: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            Theme.Palette.background.ignoresSafeArea()
+            Backdrop().ignoresSafeArea()
             AskLight(state: light, rest: Theme.Glows.voice)
                 .frame(maxHeight: .infinity, alignment: .bottom)
                 .ignoresSafeArea()
@@ -503,19 +514,8 @@ struct VoiceModeView: View {
         }
         .onChange(of: picking) { _, on in session?.hold(on) }
         .onChange(of: takesImages) { _, can in if !can { session?.cameraOff() } }
-        .task {
-            let chat = conversationId, chats = store, accounts = providers
-            let s = VoiceSession(runner: runner, store: store, convId: chat, takesImages: {
-                accounts.takesImages(chats.conversation(chat)?.model ?? accounts.resolvedDefault())
-            })
-            session = s
-            if UIDemo.isOn { s.demo(); return }
-            if providers.localModels.isEmpty { await providers.refreshLocalModels() }
-            await s.start()
-        }
-        .onAppear { store.opened(conversationId) }
-        .onDisappear { session?.end(); store.closed(conversationId) }
-        // out of the round button, and back into it: dragged down it ends
+        .onDisappear { session?.cameraOff() }
+        // out of the round button; dragged down it goes on as a bar over the page (VoiceStage)
         .modifier(GrownFrom(id: "go", space: AskStage.shared.goSpace))
     }
 
@@ -577,7 +577,7 @@ struct VoiceModeView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
-            Button { session?.end(); dismiss() } label: {
+            Button { voice.end() } label: {
                 Image(systemName: "stop.fill").font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(Theme.Palette.onProminent)
                     .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton)

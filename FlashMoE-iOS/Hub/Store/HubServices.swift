@@ -67,6 +67,9 @@ final class AppRouter {
         didSet {
             if path != oldValue {
                 // the page's kind, without what's in it
+                if path.count > oldValue.count || path.first != oldValue.first, let p = path.last {
+                    if let own = p.place { AppDesk.shared.noticed(.open(own)) } else if case .made(let id) = p { AppDesk.shared.noticed(.page(id)) }
+                }
                 DiagnosticsCenter.shared.log("page: \(path.last.map { String("\($0)".prefix { $0 != "(" }) } ?? "home")")
             }
             // drop answer threads nobody can go back to
@@ -185,6 +188,11 @@ enum AppPage: Hashable {
     case journalCare(UUID)
     case journalEntry(UUID)
     case journalAsk
+    /// your versions of the app, and one of them
+    case profiles
+    case profile(UUID)
+    /// a page that was made for the profile that's on
+    case made(String)
 
     var companion: UUID? {
         switch self {

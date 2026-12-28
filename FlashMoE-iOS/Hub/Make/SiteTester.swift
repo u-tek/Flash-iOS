@@ -77,7 +77,7 @@ final class SiteTester: NSObject, WKNavigationDelegate {
     private static let standIn = """
     (() => { const kept = new Map();
       window.hub = { ask: async () => 'This is a test reply.', storage: { get: async k => kept.has(k) ? kept.get(k) : null, set: async (k, v) => { kept.set(k, v); }, remove: async k => { kept.delete(k); } },
-        fetch: async (u, o) => fetch(u, o) };
+        fetch: async (u, o) => fetch(u, o), tool: async () => ({}), say: async () => '', chat: async () => {}, toast: async () => {}, isCard: false };
       window.claude = { complete: p => window.hub.ask(p) }; })();
     """
 

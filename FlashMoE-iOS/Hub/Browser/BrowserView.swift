@@ -97,7 +97,7 @@ struct BrowserView: View {
                         .opacity(asking ? 0 : 1)
                         .overlay { if asking { ProgressView().tint(Theme.Palette.onProminent) } }
                         .padding(.horizontal, Theme.Space.l).frame(height: Theme.Size.iconButton)
-                        .background(Theme.Palette.prominent, in: Capsule())
+                        .background(Theme.Palette.prominent, in: Pill())
                 }
                 .buttonStyle(.press)
                 .disabled(asking)
@@ -108,7 +108,7 @@ struct BrowserView: View {
         .overlay(alignment: .bottom) {
             if browser.isLoading {
                 GeometryReader { g in
-                    Capsule().fill(Theme.Palette.text).frame(width: max(0, (g.size.width - 44) * browser.progress), height: 2)
+                    Pill().fill(Theme.Palette.text).frame(width: max(0, (g.size.width - 44) * browser.progress), height: 2)
                         .animation(Theme.Motion.pane, value: browser.progress)
                         .frame(maxHeight: .infinity, alignment: .bottom).padding(.horizontal, 22)
                 }

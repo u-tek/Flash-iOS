@@ -173,7 +173,7 @@ struct ConsolePage: View {
                     Text(name).font(Theme.Typography.heading).foregroundStyle(Theme.Palette.text).lineLimit(1)
                 }
                 .padding(.horizontal, Theme.Space.l).frame(height: Theme.Size.iconButton)
-                .glassEffect(.regular.tint(Theme.Palette.paneTint), in: Capsule())
+                .glassEffect(.regular.tint(Theme.Palette.paneTint), in: Pill())
                 .accessibilityElement(children: .combine)
             }
             .sharedBackgroundVisibility(.hidden)   // the pill has its own glass

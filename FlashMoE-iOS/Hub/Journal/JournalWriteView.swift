@@ -205,7 +205,7 @@ struct JournalWriteView: View {
                     }
                     ForEach(e.debrief, id: \.question) { d in
                         HStack(alignment: .top, spacing: Theme.Space.m + 2) {
-                            Capsule().fill(Theme.Palette.textTertiary).frame(width: 2)
+                            Pill().fill(Theme.Palette.textTertiary).frame(width: 2)
                             Text(d.answer).font(Theme.Typography.entry).lineSpacing(5).foregroundStyle(Theme.Palette.text)
                         }
                         .fixedSize(horizontal: false, vertical: true)

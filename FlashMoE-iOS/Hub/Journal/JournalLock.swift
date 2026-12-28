@@ -71,7 +71,7 @@ struct JournalDoor: ViewModifier {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .screenBackground()
-        .navigationTitle("Journal")
+        .navigationTitle(NavItem.journal.title)
         .navigationBarTitleDisplayMode(.inline)
     }
 }

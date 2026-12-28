@@ -234,7 +234,7 @@ struct ProfilerView: View {
         .padding(.horizontal, 6)
         .padding(.vertical, 2)
         .background(thermalColor.opacity(0.12))
-        .clipShape(Capsule())
+        .clipShape(Pill())
     }
 
     private var thermalColor: Color {
