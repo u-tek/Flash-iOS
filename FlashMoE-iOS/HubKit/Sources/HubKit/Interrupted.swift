@@ -3,6 +3,9 @@ import Foundation
 // A reply that was cut short: by Stop, by a message sent over it, or by the app closing.
 
 public extension Message {
+    /// What a tool's result says when its reply was stopped first.
+    static let stopped = "Stopped before it finished."
+
     /// Every tool call gets a result: providers refuse a chat with a call left hanging. The
     /// ones in `finished` keep theirs; the rest say they were stopped.
     static func closingCalls(_ messages: [Message], finished: [ToolResult] = []) -> [Message] {
@@ -19,7 +22,7 @@ public extension Message {
             let open = m.toolCalls.filter { !have.contains($0.id) }
             for c in open {
                 results.parts.append(.toolResult(finished.first { $0.callId == c.id }
-                    ?? ToolResult(callId: c.id, name: c.name, content: "Stopped before it finished.", isError: true)))
+                    ?? ToolResult(callId: c.id, name: c.name, content: Self.stopped, isError: true)))
             }
             out.append(results)
         }

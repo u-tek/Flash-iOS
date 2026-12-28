@@ -219,7 +219,7 @@ public enum Agent {
                                     show()
                                     continuation.yield(.messages(produced))
                                     let shown = idx > 0 && produced[idx - 1].parts.contains {
-                                        switch $0 { case .generatedImage, .artifact: return true; default: return false }
+                                        switch $0 { case .generatedImage, .artifact: return true; case .toolResult(let r): return SongNote.id(in: r.content) != nil; default: return false }
                                     }
                                     if stop == .cancelled || shown || !produced[idx].saysNothing { break }
                                     if again { throw ProviderError(silence(raw, modelLabel)) }
@@ -263,9 +263,9 @@ public enum Agent {
                             }
                             try Task.checkCancellation()
                             continuation.yield(.messages(produced))
-                            // a picture or an artifact made just before can stand without words
+                            // a picture, a song or an artifact made just before can stand without words
                             let shown = idx > 0 && produced[idx - 1].parts.contains {
-                                switch $0 { case .generatedImage, .artifact: return true; default: return false }
+                                switch $0 { case .generatedImage, .artifact: return true; case .toolResult(let r): return SongNote.id(in: r.content) != nil; default: return false }
                             }
                             if stop == .cancelled || shown || !produced[idx].saysNothing { break }
                             if again { throw ProviderError(silence(produced[idx], modelLabel)) }
