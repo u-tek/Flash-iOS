@@ -210,7 +210,7 @@ extension AppPage {
         let hub = HubServices.shared
         switch self {
         case .companions, .exam, .examRound: return true
-        case .quiz(let id): return QuizStore.shared.quiz(id)?.stays ?? true
+        case .quiz(let id): return QuizStore.shared.stays(id)
         case .setting(.you): return true   // what's remembered, and the chats it's from
         case .chat, .compare, .answer: break
         case .recording(let id): return RecordingStore.shared.recording(id)?.talk?.isPrivate ?? false
@@ -228,6 +228,7 @@ extension AppPage {
         case .file(let f): return FileDesk.on(f).chat
         case .site(let id): return SiteShelf.shared.site(id)?.chat
         case .edit(let id): return PictureSessions.shared.session(id).flatMap { Seal.chat(with: $0.versions.map(\.id)) }
+        case .quiz(let id): return QuizStore.shared.chat(of: id)
         default: return nil
         }
     }

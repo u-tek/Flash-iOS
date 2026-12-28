@@ -148,6 +148,7 @@ struct LibraryView: View {
         switch t.what {
         case .picture(_, let chat), .page(_, _, let chat): store.conversation(chat)?.sealed == true
         case .site(let s): store.conversation(s.chat)?.sealed == true
+        case .quiz(let z): store.conversation(z.chat)?.sealed == true
         default: false
         }
     }
@@ -224,6 +225,7 @@ struct LibraryView: View {
         }
         ForEach(quizzes.making.sorted { $0.value.title < $1.value.title }, id: \.key) { id, m in
             Button { router.push(.quiz(id)) } label: { FileTile(symbol: "questionmark.square", title: m.title, detail: m.problem == nil ? "Writing" : "Not written") }.buttonStyle(.press)
+                .background { if store.conversation(m.chat)?.sealed == true { SealedMark() } }
         }
     }
 

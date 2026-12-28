@@ -80,9 +80,11 @@ public struct Quiz: Codable, Identifiable, Equatable, Hashable, Sendable {
     public var questions: [QuizQuestion]
     /// What it's about is only for a model on the phone or the owner's computer, and so are the answers.
     public var stays: Bool
+    /// The chat it's from; nil: a file or a recording outside of one.
+    public var chat: UUID?
 
-    public init(id: UUID = UUID(), title: String, made: Date = Date(), questions: [QuizQuestion], stays: Bool = false) {
-        self.id = id; self.title = title; self.made = made; self.questions = questions; self.stays = stays
+    public init(id: UUID = UUID(), title: String, made: Date = Date(), questions: [QuizQuestion], stays: Bool = false, chat: UUID? = nil) {
+        self.id = id; self.title = title; self.made = made; self.questions = questions; self.stays = stays; self.chat = chat
     }
 
     public init(from d: Decoder) throws {
@@ -90,9 +92,11 @@ public struct Quiz: Codable, Identifiable, Equatable, Hashable, Sendable {
         id = try c.decode(UUID.self, forKey: .id)
         title = (try? c.decodeIfPresent(String.self, forKey: .title)) ?? "Quiz"
         made = (try? c.decodeIfPresent(Date.self, forKey: .made)) ?? Date()
-        questions = try c.decodeIfPresent([QuizQuestion].self, forKey: .questions) ?? []
+        // one that can't be read is left out, not the whole quiz
+        questions = try c.decodeIfPresent([Kept<QuizQuestion>].self, forKey: .questions)?.compactMap(\.value) ?? []
         // not known: it stays
         stays = (try? c.decodeIfPresent(Bool.self, forKey: .stays)) ?? true
+        chat = try? c.decodeIfPresent(UUID.self, forKey: .chat)
     }
 
     public func due(_ now: Date = Date()) -> [QuizQuestion] { questions.filter { $0.recall.isDue(now) } }
@@ -119,7 +123,25 @@ public struct QuizSpot: Hashable, Sendable {
     public init(quiz: UUID, question: UUID) { self.quiz = quiz; self.question = question }
 }
 
+/// One of a list on disk. What can't be read is nil, so the others still come back.
+struct Kept<T: Decodable>: Decodable {
+    let value: T?
+    init(from d: Decoder) throws { value = try? T(from: d) }
+}
+
 public enum Quizzes {
+    /// What was saved, without the ones that can't be read.
+    public static func read(_ d: Data) throws -> [Quiz] { try JSONDecoder().decode([Kept<Quiz>].self, from: d).compactMap(\.value) }
+
+    /// The chat they're from was sealed: from now on only a model on the phone or the owner's computer reads them.
+    public static func keepHere(_ all: [Quiz], from chat: UUID) -> [Quiz] {
+        all.map { z in
+            var z = z
+            if z.chat == chat { z.stays = true }
+            return z
+        }
+    }
+
     /// Everything that's come back, the longest waiting first.
     public static func due(_ all: [Quiz], now: Date = Date(), most: Int = 20) -> [QuizSpot] {
         let found = all.flatMap { z in z.questions.filter { $0.recall.isDue(now) }.map { (spot: QuizSpot(quiz: z.id, question: $0.id), due: $0.recall.due ?? now) } }

@@ -29,7 +29,7 @@ struct QuizTool: AgentTool {
             made = store.about(FileRef(f), chat: chat)
         } else if !text.isEmpty {
             guard QuizText.sentences(QuizText.plain(text), limit: 40_000).count > 3 else { return .error("Too little text: send 10 to 20 sentences with one fact in each.") }
-            made = store.make(title, stays: AppPage.chat(chat).staysHere, with: hub.store.conversation(chat)?.model) { QuizText.plain(text) }
+            made = store.make(title, stays: AppPage.chat(chat).staysHere, chat: chat, with: hub.store.conversation(chat)?.model) { QuizText.plain(text) }
         } else {
             made = store.about(chat: chat)
         }

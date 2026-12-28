@@ -18,24 +18,37 @@ final class QuizStore {
     private(set) var quizzes: [Quiz] = []
 
     /// A quiz whose questions are being written.
-    struct Making {
+    struct Making: Codable {
         var title: String
         var stays: Bool
+        /// the chat it's from
+        var chat: UUID?
         /// the model that was wanted for it; nil: the one for chats
         var model: ModelRef?
-        var text: @MainActor () async -> String
+        /// what it's about, once that was read
+        var words: String?
         var problem: String?
     }
     private(set) var making: [UUID: Making] = [:]
+    @ObservationIgnored private var texts: [UUID: @MainActor () async -> String] = [:]
     @ObservationIgnored private var tasks: [UUID: Task<Void, Never>] = [:]
 
     private var hub: HubServices { .shared }
     private static var file: URL { HubPaths.root.appendingPathComponent("quizzes.json") }
+    private static var half: URL { HubPaths.root.appendingPathComponent("quizzes-half.json") }
 
     private init() {
-        guard !UIDemo.isOn, let d = try? Data(contentsOf: Self.file) else { return }
-        do { quizzes = try JSONDecoder().decode([Quiz].self, from: d) }
-        catch { DiagnosticsCenter.shared.recordError("Quiz", "Couldn't read the quizzes: \(error.localizedDescription)") }
+        guard !UIDemo.isOn else { return }
+        if let d = try? Data(contentsOf: Self.file) {
+            do { quizzes = try Quizzes.read(d) }
+            catch {
+                DiagnosticsCenter.shared.recordError("Quiz", "Couldn't read the quizzes: \(error.localizedDescription)")
+                HubPaths.putAside(Self.file)
+            }
+        }
+        // the app was closed on these: they go on when their owner says so
+        making = (try? Data(contentsOf: Self.half)).flatMap { try? JSONDecoder().decode([UUID: Making].self, from: $0) } ?? [:]
+        for id in making.keys where making[id]?.problem == nil { making[id]?.problem = "It stopped halfway." }
     }
 
     private func save() {
@@ -45,7 +58,18 @@ final class QuizStore {
         remind()
     }
 
+    private func saveHalf() {
+        guard !UIDemo.isOn else { return }
+        let all = making.filter { $0.value.words != nil }
+        guard !all.isEmpty else { try? FileManager.default.removeItem(at: Self.half); return }
+        do { try JSONEncoder().encode(all).write(to: Self.half, options: .atomic) }
+        catch { DiagnosticsCenter.shared.recordError("Quiz", "Couldn't save a quiz: \(error.localizedDescription)") }
+    }
+
     func quiz(_ id: UUID?) -> Quiz? { id.flatMap { i in quizzes.first { $0.id == i } } }
+    /// One that's done, or still being written; nil: everything that's back.
+    func chat(of id: UUID?) -> UUID? { quiz(id)?.chat ?? id.flatMap { making[$0]?.chat } }
+    func stays(_ id: UUID?) -> Bool { quiz(id)?.stays ?? id.flatMap { making[$0]?.stays } ?? true }
     func question(_ s: QuizSpot) -> QuizQuestion? { quiz(s.quiz)?.questions.first { $0.id == s.question } }
     /// How many questions have come back.
     var due: Int { Quizzes.due(quizzes, most: 99).count }
@@ -60,17 +84,31 @@ final class QuizStore {
     func delete(_ id: UUID) {
         tasks.removeValue(forKey: id)?.cancel()
         making[id] = nil
+        texts[id] = nil
         quizzes.removeAll { $0.id == id }
         save()
+        saveHalf()
+    }
+
+    /// Its chat was sealed: only a model on the phone or the user's computer goes on with what's from there.
+    func keepHere(from chat: UUID) {
+        let all = Quizzes.keepHere(quizzes, from: chat)
+        if all != quizzes { quizzes = all; save() }
+        for (id, m) in making where m.chat == chat && !m.stays {
+            making[id]?.stays = true
+            if m.problem == nil { write(id) }
+        }
+        saveHalf()
     }
 
     // MARK: making one
 
     /// Has questions written about a text. Its page can open at once: they show up there.
     @discardableResult
-    func make(_ title: String, stays: Bool, with model: ModelRef? = nil, text: @escaping @MainActor () async -> String) -> UUID {
+    func make(_ title: String, stays: Bool, chat: UUID? = nil, with model: ModelRef? = nil, text: @escaping @MainActor () async -> String) -> UUID {
         let id = UUID(), t = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        making[id] = Making(title: t.isEmpty ? "Quiz" : String(t.prefix(80)), stays: stays, model: model, text: text)
+        making[id] = Making(title: t.isEmpty ? "Quiz" : String(t.prefix(80)), stays: stays, chat: chat, model: model)
+        texts[id] = text
         write(id)
         return id
     }
@@ -87,20 +125,30 @@ final class QuizStore {
         tasks[id] = Task {
             defer { more() }
             do {
-                let q = try await questions(m)
+                let text: String
+                if let w = m.words { text = w } else {
+                    text = await texts[id]?() ?? ""
+                    try Task.checkCancellation()
+                    making[id]?.words = text
+                    saveHalf()
+                }
+                let q = try await questions(m, about: text)
                 try Task.checkCancellation()
-                quizzes.insert(Quiz(id: id, title: m.title, questions: q, stays: m.stays), at: 0)
+                quizzes.insert(Quiz(id: id, title: m.title, questions: q, stays: m.stays, chat: m.chat), at: 0)
                 making[id] = nil
+                texts[id] = nil
                 save()
                 DiagnosticsCenter.shared.log("quiz: \(q.count) questions")
             } catch {
-                if !Task.isCancelled { making[id]?.problem = error.localizedDescription }
+                guard !Task.isCancelled else { return }
+                making[id]?.problem = error.localizedDescription
             }
+            saveHalf()
         }
     }
 
-    private func questions(_ m: Making) async throws -> [QuizQuestion] {
-        let text = await m.text(), model = try await mind(m.model, stays: m.stays), room = model.room
+    private func questions(_ m: Making, about text: String) async throws -> [QuizQuestion] {
+        let model = try await mind(m.model, stays: m.stays, chat: m.chat), room = model.room
         let all = await Task.detached(priority: .userInitiated) { QuizText.sentences(text, limit: room) }.value
         guard all.count > 1 else { throw ProviderError("There's too little text to ask about.") }
         let count = QuizText.count(all.count)
@@ -119,7 +167,7 @@ final class QuizStore {
     }
 
     /// `wanted`, or the one for chats; for what stays only one on the phone or the user's computer.
-    private func mind(_ wanted: ModelRef?, stays: Bool) async throws -> Mind {
+    private func mind(_ wanted: ModelRef?, stays: Bool, chat: UUID?) async throws -> Mind {
         if hub.providers.localModels.isEmpty { await hub.providers.refreshLocalModels() }
         let own = wanted.flatMap { w in hub.providers.provider(w.providerId) == nil ? nil : w } ?? hub.providers.resolvedDefault()
         let may = !stays || own.map { JournalMind.isPrivate($0) } == true
@@ -128,14 +176,15 @@ final class QuizStore {
         let isHere = PCLink.shared.now(ref)?.providerId == ProviderStore.onDeviceId
         // the phone does one thing at a time
         while isHere, hub.runner.isRunning || PhoneWork.isMaking { try await Task.sleep(for: .seconds(1)) }
-        return Mind(once: OneShot(provider: r.provider, model: ref.model), room: !JournalMind.isPrivate(ref) ? 40_000 : PCLink.shared.runs(ref) && !isHere ? 24_000 : 8_000)
+        let from = chat == nil ? AskedFrom(SentFrom(page: "Quiz"), r.provider) : Seal.asked(by: chat, r.provider)
+        return Mind(once: OneShot(provider: from, model: ref.model), room: !JournalMind.isPrivate(ref) ? 40_000 : PCLink.shared.runs(ref) && !isHere ? 24_000 : 8_000)
     }
 
     /// Whether an answer in words is right. Nil: no model could say.
-    func mark(_ said: String, _ q: QuizQuestion, stays: Bool) async -> Bool? {
+    func mark(_ said: String, _ q: QuizQuestion, in id: UUID) async -> Bool? {
         if let plain = QuizJudge.plainly(said, q) { return plain }
         do {
-            let model = try await mind(nil, stays: stays)
+            let z = quiz(id), model = try await mind(nil, stays: z?.stays ?? true, chat: z?.chat)
             let back = try await model.once.ask(QuizJudge.prompt(said, q), system: QuizJudge.system, maxTokens: 24)
             return QuizJudge.read(back)
         } catch {
@@ -177,16 +226,21 @@ final class QuizStore {
 // MARK: - what there is to ask about
 
 extension QuizStore {
+    /// It was opened from a page that's only for a model here.
+    private var isOverPrivate: Bool { hub.router.path.contains { $0.staysHere } }
+
     /// A reply, or a report.
     func about(_ m: Message, in chat: UUID) -> UUID {
-        let c = hub.store.conversation(chat), text = m.text
-        return make(c?.title ?? "", stays: AppPage.chat(chat).staysHere, with: c?.model) { QuizText.plain(text) }
+        let c = hub.store.conversation(chat), text = m.text, run = m.research.flatMap { ResearchFiles.report($0) }
+        let stays = AppPage.chat(chat).staysHere || run.map { JournalMind.isPrivate($0.model) } ?? false
+        return make(c?.title ?? "", stays: stays, chat: chat, with: c?.model) { QuizText.plain(text) }
     }
 
     /// `chat`: the one it's in, if it's in one.
     func about(_ file: FileRef, chat: UUID? = nil) -> UUID {
         let url = file.url, type = url.pathExtension.lowercased()
-        return make(file.name, stays: chat.map { AppPage.chat($0).staysHere } ?? false, with: hub.store.conversation(chat)?.model) {
+        let stays = isOverPrivate || chat.map { AppPage.chat($0).staysHere } ?? false
+        return make(file.name, stays: stays, chat: chat, with: hub.store.conversation(chat)?.model) {
             await Task.detached(priority: .userInitiated) {
                 let all = FileDesk.words(url, isPDF: type == "pdf").joined(separator: "\n")
                 return type == "md" || type == "markdown" ? QuizText.plain(all) : QuizText.unwrapped(all)
@@ -196,7 +250,7 @@ extension QuizStore {
 
     func about(_ r: Recording) -> UUID {
         let said = r.lines.map(\.text).joined(separator: " ")
-        return make(r.title, stays: false) { said }
+        return make(r.title, stays: isOverPrivate || AppPage.recording(r.id).staysHere) { said }
     }
 
     /// "This", said in a chat: the last answer; when that says little, the file it's about.

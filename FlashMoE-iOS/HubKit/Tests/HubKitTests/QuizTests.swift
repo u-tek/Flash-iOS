@@ -230,6 +230,22 @@ final class QuizTests: XCTestCase {
         let read = try JSONDecoder().decode(Quiz.self, from: old)
         XCTAssertTrue(read.stays, "nobody knows where it's from: it stays")
         XCTAssertEqual(read.questions[0].recall, Recall())
+        XCTAssertNil(read.chat)
+    }
+
+    func testOneThatCantBeReadDoesntTakeTheOthersAlong() throws {
+        let q = QuizQuestion(ask: "Q?", answer: "a", source: "s"), good = Quiz(title: "Canal", made: on(1), questions: [q], stays: false, chat: UUID())
+        let one = try XCTUnwrap(String(data: JSONEncoder().encode(good), encoding: .utf8))
+        XCTAssertEqual(try Quizzes.read(Data("[{\"title\":\"no id\"},\(one)]".utf8)), [good])
+        let half = Data("[{\"id\":\"\(UUID().uuidString)\",\"questions\":[{\"ask\":\"no answer\"},{\"id\":\"\(UUID().uuidString)\",\"ask\":\"Q?\",\"answer\":\"a\"}]}]".utf8)
+        XCTAssertEqual(try Quizzes.read(half).map { $0.questions.map(\.ask) }, [["Q?"]])
+        XCTAssertThrowsError(try Quizzes.read(Data("{".utf8)), "then the file is put aside, not written over")
+    }
+
+    func testASealedChatsQuizStays() {
+        let chat = UUID(), q = [QuizQuestion(ask: "Q?", answer: "a", source: "s")]
+        let all = [Quiz(title: "Its", questions: q, chat: chat), Quiz(title: "Another's", questions: q, chat: UUID()), Quiz(title: "A file's", questions: q)]
+        XCTAssertEqual(Quizzes.keepHere(all, from: chat).map(\.stays), [true, false, false])
     }
 
     func testHomeOffersWhatIsBack() {

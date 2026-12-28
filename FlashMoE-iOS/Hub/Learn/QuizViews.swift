@@ -64,9 +64,8 @@ final class QuizRun {
         guard step == .asking, let q = question, let s = spot else { return }
         isWritten = true
         step = .checking
-        let stays = store.quiz(s.quiz)?.stays ?? true
         marking = Task {
-            let right = await store.mark(said, q, stays: stays)
+            let right = await store.mark(said, q, in: s.quiz)
             guard !Task.isCancelled, step == .checking else { return }
             withAnimation(Theme.Motion.pane) { if let right { finish(right) } else { step = .yours } }
         }

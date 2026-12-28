@@ -19,7 +19,7 @@ struct FilePage: View {
             .navigationTitle(ref.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { ShareFile(file: ref) }
+                ToolbarItem(placement: .topBarTrailing) { ShareFile(file: ref, chat: FileDesk.on(ref).chat) }
             }
     }
 }

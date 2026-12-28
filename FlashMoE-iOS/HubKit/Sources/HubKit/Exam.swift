@@ -209,6 +209,14 @@ public struct ExamRound: Codable, Identifiable, Equatable, Sendable {
         close()
     }
 
+    /// Its chat was sealed. What still had to go to a cloud model isn't asked. `new`, `old`: whether that one may read it.
+    mutating func keepHere(from chat: UUID, new: Bool, old: Bool) {
+        for i in pairs.indices where pairs[i].question.chat == chat { pairs[i].question.stays = true }
+        guard !isDone else { return }
+        pairs.removeAll { $0.question.chat == chat && ($0.new == nil && !new || $0.old == nil && !old) }
+        close()
+    }
+
     private mutating func close() { if ended == nil, !pairs.isEmpty, pairs.allSatisfy({ $0.won != nil }) { ended = Date() } }
 
     // MARK: how it went
@@ -246,18 +254,20 @@ public struct ExamBook: Codable, Equatable, Sendable {
     public init() {}
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
-        questions = try c.decodeIfPresent([ExamQuestion].self, forKey: .questions) ?? []
+        // one that can't be read is left out, not all of them
+        questions = try c.decodeIfPresent([Kept<ExamQuestion>].self, forKey: .questions)?.compactMap(\.value) ?? []
         without = (try? c.decodeIfPresent(Set<UUID>.self, forKey: .without)) ?? []
-        rounds = (try? c.decodeIfPresent([ExamRound].self, forKey: .rounds)) ?? []
+        rounds = try c.decodeIfPresent([Kept<ExamRound>].self, forKey: .rounds)?.compactMap(\.value) ?? []
     }
 
     // MARK: the questions
 
     /// Changed words make it another question: answers to the old one don't count for it.
-    public mutating func change(_ id: UUID, to text: String) {
+    /// `stays`: the new words name someone. One that stayed before still does.
+    public mutating func change(_ id: UUID, to text: String, stays: Bool = false) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let i = questions.firstIndex(where: { $0.id == id }), questions[i].text != t else { return }
-        if t.isEmpty { remove(id) } else { questions[i] = ExamQuestion(text: t, stays: questions[i].stays, chat: questions[i].chat) }
+        if t.isEmpty { remove(id) } else { questions[i] = ExamQuestion(text: t, stays: questions[i].stays || stays, chat: questions[i].chat) }
     }
     public mutating func add(_ text: String, stays: Bool) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -270,6 +280,14 @@ public struct ExamBook: Codable, Equatable, Sendable {
     /// Chosen ones for the places that are free.
     public mutating func fill(from all: [Exam.Asked], count: Int = Exam.count) {
         questions += Exam.choose(all, count: count, having: questions, without: without)
+    }
+
+    /// The chat was sealed: its question stays from now on, and an exam doesn't ask it of a cloud
+    /// model any more (`isCloud`, for what the app knows a model by).
+    public mutating func keepHere(from chat: UUID, isCloud: (String) -> Bool) {
+        for i in questions.indices where questions[i].chat == chat { questions[i].stays = true }
+        for i in rounds.indices { rounds[i].keepHere(from: chat, new: !isCloud(rounds[i].new), old: !isCloud(rounds[i].old)) }
+        rounds.removeAll { $0.pairs.isEmpty }
     }
 
     /// What may be asked: `leaves`: one of the two models is in the cloud.

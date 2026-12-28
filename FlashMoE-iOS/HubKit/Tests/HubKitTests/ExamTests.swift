@@ -134,9 +134,32 @@ final class ExamTests: XCTestCase {
         XCTAssertEqual(b.begin(new: "cloud", newName: "C", old: "fav", oldName: "F", leaves: true, using: &r)?.pairs.map(\.question.text), ["Open"])
         b.change(b.questions[1].id, to: "Private too")
         XCTAssertTrue(b.questions[1].stays, "changing the words doesn't let it out")
+        b.change(b.questions[0].id, to: "What does Ada need?", stays: true)
+        XCTAssertTrue(b.questions[0].stays, "now it names someone")
         b.remove(b.questions[0].id)
         XCTAssertNil(b.begin(new: "cloud", newName: "C", old: "fav", oldName: "F", leaves: true, using: &r))
         XCTAssertNil(b.begin(new: "fav", newName: "F", old: "fav", oldName: "F", leaves: false, using: &r), "not against itself")
+    }
+
+    /// Its chat was sealed after the question was chosen, also in the middle of an exam.
+    func testASealedChatsQuestionStays() {
+        let chat = UUID(), cloud = { (m: String) -> Bool in m.hasPrefix("cloud") }
+        var r = Fixed(), b = ExamBook()
+        b.questions = [ExamQuestion(text: "Open", stays: false), ExamQuestion(text: "Sealed", stays: false, chat: chat)]
+        let out = b.begin(new: "cloud", newName: "C", old: "fav", oldName: "F", leaves: true, using: &r)!
+        let half = b.begin(new: "cloud 2", newName: "D", old: "fav", oldName: "F", leaves: true, using: &r)!
+        let here = b.begin(new: "phone", newName: "P", old: "fav", oldName: "F", leaves: false, using: &r)!
+        b.change(half.id) { x in for q in x.open(.new) { x.put(ExamAnswer(text: "t"), .new, to: q.id) } }
+        b.keepHere(from: chat, isCloud: cloud)
+        XCTAssertEqual(b.asks(leaves: true).map(\.text), ["Open"])
+        XCTAssertEqual(b.round(out.id)?.pairs.map(\.question.text), ["Open"], "it hadn't been asked yet")
+        XCTAssertEqual(b.round(half.id)?.pairs.count, 2, "only the phone's own model still has to answer it")
+        XCTAssertEqual(b.round(here.id)?.pairs.map(\.question.stays), [false, true])
+        // nothing else was in it
+        b.questions = [ExamQuestion(text: "Sealed", stays: false, chat: chat)]
+        let all = b.begin(new: "cloud 3", newName: "E", old: "fav", oldName: "F", leaves: true, using: &r)!
+        b.keepHere(from: chat, isCloud: cloud)
+        XCTAssertNil(b.round(all.id))
     }
 
     func testChangingTheQuestions() {
@@ -160,6 +183,17 @@ final class ExamTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(ExamBook.self, from: Data("{}".utf8)), ExamBook())
         let q = try JSONDecoder().decode(ExamQuestion.self, from: Data("{\"id\":\"\(UUID().uuidString)\",\"text\":\"x\"}".utf8))
         XCTAssertTrue(q.stays)
+    }
+
+    func testOneThatCantBeReadDoesntTakeTheOthersAlong() throws {
+        var r = Fixed(), b = ExamBook()
+        b.questions = questions(3)
+        b.begin(new: "a", newName: "A", old: "fav", oldName: "Fav", leaves: false, using: &r)
+        b.begin(new: "b", newName: "B", old: "fav", oldName: "Fav", leaves: false, using: &r)
+        var d = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(b)) as? [String: Any])
+        d["rounds"] = [["id": "not one"]] + (d["rounds"] as? [Any] ?? [])
+        d["questions"] = [["text": 3]] + (d["questions"] as? [Any] ?? [])
+        XCTAssertEqual(try JSONDecoder().decode(ExamBook.self, from: JSONSerialization.data(withJSONObject: d)), b)
     }
 
     func testHowLong() {

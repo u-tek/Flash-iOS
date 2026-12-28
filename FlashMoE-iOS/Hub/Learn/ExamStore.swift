@@ -29,7 +29,10 @@ final class ExamStore {
     private init() {
         guard !UIDemo.isOn, let d = try? Data(contentsOf: Self.file) else { return }
         do { book = try JSONDecoder().decode(ExamBook.self, from: d) }
-        catch { DiagnosticsCenter.shared.recordError("Exam", "Couldn't read the exams: \(error.localizedDescription)") }
+        catch {
+            DiagnosticsCenter.shared.recordError("Exam", "Couldn't read the exams: \(error.localizedDescription)")
+            HubPaths.putAside(Self.file)
+        }
     }
 
     private func save() {
@@ -118,10 +121,18 @@ final class ExamStore {
         return a
     }
 
-    func change(_ id: UUID, to text: String) { book.change(id, to: text) }
+    func change(_ id: UUID, to text: String) { book.change(id, to: text, stays: Self.names(text)) }
     func remove(_ id: UUID) { book.remove(id) }
     /// One the user writes for it.
-    func add(_ text: String) { book.add(text, stays: !ShieldDetector.spans(in: text, kinds: ShieldKind.defaults).isEmpty) }
+    func add(_ text: String) { book.add(text, stays: Self.names(text)) }
+    /// Someone, or a number or an address of theirs.
+    private static func names(_ text: String) -> Bool { !ShieldDetector.spans(in: text, kinds: ShieldKind.defaults).isEmpty }
+
+    /// Its chat was sealed: the question asked there stays from now on.
+    func keepHere(from chat: UUID) {
+        guard book.questions.contains(where: { $0.chat == chat }) || book.rounds.contains(where: { $0.pairs.contains { $0.question.chat == chat } }) else { return }
+        book.keepHere(from: chat) { key in Self.ref(key).map { !JournalMind.isPrivate($0) } ?? true }
+    }
 
     // MARK: what it takes
 
@@ -234,8 +245,10 @@ final class ExamStore {
         var request = ChatRequest(model: a.ref.model, system: Exam.system, messages: [.user(a.question.text)],
                                   maxTokens: UserDefaults.standard.object(forKey: HubSettings.maxTokensKey) as? Int, reasoning: HubSettings.reasoning)
         request.stopsCircles = PhoneModel(made.provider) != nil
-        let stream = Agent.run(provider: made.provider, request: request, tools: [], modelLabel: made.label,
-                               context: ToolContext(conversationId: UUID()), maxSteps: 1, saveImage: { _, _ in nil }, approve: { _ in false })
+        let stream = SentFrom.$now.withValue(SentFrom(chat: a.question.chat, page: "Exam")) {
+            Agent.run(provider: made.provider, request: request, tools: [], modelLabel: made.label,
+                      context: ToolContext(conversationId: UUID()), maxSteps: 1, saveImage: { _, _ in nil }, approve: { _ in false })
+        }
         let began = Date()
         var reply: Message?
         for try await ev in stream { if case .messages(let all) = ev { reply = all.last } }
