@@ -247,7 +247,7 @@ final class WidgetShelf {
             guard let r = n.isEmpty ? all.first : named else { return nil }
             let next = r.enabled ? r.nextDue(after: Date()) : nil
             let said = r.lastResult?.split(separator: "\n").first.map { String($0.prefix(80)) }
-            return WidgetValue(text: next?.formatted(date: .omitted, time: .shortened) ?? "Off", title: r.name, detail: said,
+            return WidgetValue(text: next?.formatted(date: .omitted, time: .shortened) ?? (r.enabled ? r.start?.short : nil) ?? "Off", title: r.name, detail: said,
                                open: r.conversationId.map { WidgetLink.chat($0).url.absoluteString })
         default: return nil
         }

@@ -282,6 +282,7 @@ final class SongMaker {
                         isPrivate: isPrivate ? true : nil)
         }.value
         try SongShelf.shared.add(song, from: file)
+        if !stop.get() { RoutineWatch.shared.ready(.song, id: song.id.uuidString, "The song “\(song.title)” is ready.", plain: "A song is ready.") }
         return song
     }
 

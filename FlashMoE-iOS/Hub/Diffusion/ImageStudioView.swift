@@ -544,6 +544,7 @@ struct ImageStudioView: View {
             c.messages.append(Message(role: .assistant, parts: parts, modelLabel: label))
         }
         store.flush()
+        if case .generatedImage(let a)? = parts.first { RoutineWatch.shared.picture(a, of: prompt) }
     }
 
     struct Recent {
