@@ -1,0 +1,1326 @@
+# Everyday words, written by hand for this app (no level list was copied). Two things are put right with it:
+# how common words are (the counts come from film subtitles, where "kill" comes before "Tuesday"), and which
+# meaning stands first (a dictionary begins with the oldest one).
+#   = 60        the words below stand no later than place 60 among all words
+#   word[reading] meaning; meaning (kind) {measure word}
+#   ~0.4        this reading has that share of the word's uses; readings that aren't listed get no place of their own
+# A reading is only needed where the dictionary has several. words_zh.py checks every one against the dictionary.
+
+= 60
+我 I; me (pronoun)
+你 you (pronoun)
+他 he; him (pronoun)
+她 she; her (pronoun)
+我们 we; us (pronoun)
+你们 you (several people) (pronoun)
+他们 they; them (pronoun)
+的[de] of; 's; joins a description to a thing (particle)
+了[le] shows that something got done or has changed (particle)
+是 to be; is; am; are (verb)
+不 not; no (adverb)
+在 at; in; on; to be somewhere (verb)
+有 to have; there is (verb)
+好[hǎo] good; well (adjective)
+很 very; joins a thing to what it's like (adverb)
+吗[ma] makes a yes-or-no question (particle)
+呢[ne] and what about ...?; softens a question (particle)
+什么 what (pronoun)
+这[zhè] this (pronoun)
+那[nà] that; then, in that case (pronoun)
+人 person; people (noun) {个}
+一 one (number)
+二 two; second (number)
+三 three (number)
+个[gè] measure word for most things and people (measure word)
+说[shuō] to say; to speak (verb)
+去 to go (verb)
+来 to come (verb)
+看[kàn] to look at; to watch; to read (verb)
+都[dōu] all; both (adverb)
+也 also; too (adverb)
+要[yào] to want; to need; will (verb)
+想 to want to; to think; to miss (verb)
+会[huì] can (something learned); will (verb)
+吃 to eat (verb)
+没有 not to have; there isn't; did not (verb)
+没[méi] not; did not (adverb)
+和[hé] and; with (conjunction)
+喜欢 to like (verb)
+
+= 150
+谢谢 thank you; thanks (verb)
+再见 goodbye (verb)
+你好 hello (phrase)
+您 you (polite) (pronoun)
+请 please; to invite (verb)
+对不起 sorry; excuse me (phrase)
+没关系 it doesn't matter; never mind (phrase)
+四 four (number)
+五 five (number)
+六[liù] six (number)
+七 seven (number)
+八 eight (number)
+九 nine (number)
+十 ten (number)
+百 hundred (number)
+两 two (before a measure word); 50 grams (number)
+几[jǐ] how many (a few); several (number)
+多少[duō shao] how many; how much (pronoun)
+多 many; much; more (adjective)
+少[shǎo] few; little; less (adjective)
+大[dà] big; large (adjective)
+小 small; little (adjective)
+谁 who (pronoun)
+哪[nǎ] which (pronoun)
+哪里 where (pronoun)
+哪儿 where (pronoun)
+这里 here (pronoun)
+这儿 here (pronoun)
+那里 there (pronoun)
+那儿 there (pronoun)
+怎么 how; why, how come (pronoun)
+为什么 why (adverb)
+今天 today (time word)
+明天 tomorrow (time word)
+昨天 yesterday (time word)
+现在 now (time word)
+年 year (noun)
+月 month; moon (noun)
+日 day; date; sun (noun)
+天 day; sky (noun)
+点 o'clock; dot; a little; to order (food) (measure word)
+水 water (noun) {杯}
+茶 tea (noun) {杯}
+喝[hē] to drink (verb)
+饭 cooked rice; a meal (noun) {碗}
+家 home; family; measure word for shops and companies (noun)
+爸爸 dad; father (noun)
+妈妈 mum; mother (noun)
+朋友 friend (noun) {个}
+老师 teacher (noun) {位}
+学生 student; pupil (noun) {个}
+中国 China (name)
+中文 Chinese (the language) (noun)
+叫 to be called; to call; to shout (verb)
+名字 name (noun) {个}
+做 to do; to make (verb)
+买 to buy (verb)
+钱 money (noun) {块}
+块 lump, piece; yuan (spoken) (measure word) 
+知道 to know (a fact) (verb)
+听[tīng] to listen; to hear (verb)
+给[gěi] to give; for, to (verb)
+能 can; to be able to (verb)
+可以 may; can; all right (verb)
+太 too; so, extremely (adverb)
+吧[ba] let's; I suppose; softens a suggestion (particle)
+还[hái] still; also; even (adverb)
+就 then; right away; just, exactly (adverb)
+上 on; up; to go up; last (noun)
+下 under; down; to go down; next (noun)
+里 inside; in (noun)
+得[de] joins a verb to how it's done (particle)
+着[zhe] shows that something is going on or stays so (particle)
+过[guò] has done before; to pass; to spend (time) (particle)
+把[bǎ] puts what's acted on before the verb; measure word for things with a handle (preposition)
+到 to arrive; to; until (verb)
+从 from (preposition)
+对 right, correct; to, towards (adjective)
+跟 with; and; to follow (preposition)
+让 to let; to make someone do something (verb)
+用 to use; with (verb)
+住 to live; to stay (verb)
+坐 to sit; to go by (bus, train) (verb)
+爱 to love (verb)
+时候 time; moment, when (noun)
+东西[dōng xi] thing; stuff (noun) {个}
+地方[dì fang] place (noun) {个}
+没[méi] not; did not (adverb)
+
+= 300
+零 zero (number)
+千 thousand (number)
+万 ten thousand (number)
+半 half (number)
+第一 first (number)
+岁 year of age (measure word)
+号[hào] number; date in a month; size (noun)
+星期 week (noun) {个}
+星期一 Monday (time word)
+星期二 Tuesday (time word)
+星期三 Wednesday (time word)
+星期四 Thursday (time word)
+星期五 Friday (time word)
+星期六 Saturday (time word)
+星期天 Sunday (time word)
+早上 morning; early morning (time word)
+上午 morning, before noon (time word)
+中午 noon; midday (time word)
+下午 afternoon (time word)
+晚上 evening; night (time word)
+分钟 minute (measure word)
+小时 hour (noun) {个}
+时间 time (noun)
+以前 before; ago; in the past (time word)
+以后 after; later; in the future (time word)
+今年 this year (time word)
+明年 next year (time word)
+去年 last year (time word)
+每天 every day (time word)
+哥哥 older brother (noun) {个}
+姐姐 older sister (noun) {个}
+弟弟 younger brother (noun) {个}
+妹妹 younger sister (noun) {个}
+儿子 son (noun) {个}
+女儿 daughter (noun) {个}
+孩子 child (noun) {个}
+先生 Mr; sir; husband (noun) {位}
+太太 Mrs; wife (noun) {位}
+小姐 Miss; young lady (noun) {位}
+同学 classmate (noun) {个}
+医生 doctor (noun) {位}
+男人 man (noun) {个}
+女人[nǚ rén] woman (noun) {个}
+大家 everybody (pronoun)
+自己 oneself; one's own (pronoun)
+学校 school (noun) {所}
+学习 to study; to learn (verb)
+学 to learn; to study (verb)
+上学 to go to school (verb)
+上课 to have a class; to go to class (verb)
+上班 to go to work; to be at work (verb)
+下班 to finish work (verb)
+工作 work; job; to work (noun) {个}
+公司 company; firm (noun) {家}
+医院 hospital (noun) {家}
+商店 shop; store (noun) {家}
+饭店 restaurant; hotel (noun) {家}
+饭馆 restaurant (noun) {家}
+火车 train (noun) {列}
+车[chē] car; vehicle (noun) {辆}
+飞机 plane (noun) {架}
+出租车 taxi (noun) {辆}
+地铁 underground; subway (noun)
+公共汽车 bus (noun) {辆}
+汽车 car (noun) {辆}
+开车 to drive (verb)
+路 road; way (noun) {条}
+北京 Beijing (name)
+上海 Shanghai (name)
+美国 the United States (name)
+英国 the United Kingdom; Britain (name)
+英语 English (the language) (noun)
+汉语 Chinese (the language) (noun)
+汉字 Chinese character (noun) {个}
+字 character; written word (noun) {个}
+话 words; what's said (noun) {句}
+说话 to talk; to speak (verb)
+书 book (noun) {本}
+写 to write (verb)
+读[dú] to read (aloud); to study (verb)
+电话 telephone; phone call (noun) {个}
+打电话 to make a phone call (verb)
+手机 mobile phone (noun) {部}
+电脑 computer (noun) {台}
+电视 television (noun) {台}
+电影 film; movie (noun) {部}
+苹果 apple (noun) {个}
+水果 fruit (noun)
+菜 dish; vegetables (noun) {道}
+米饭 cooked rice (noun) {碗}
+面条 noodles (noun) {碗}
+面包 bread (noun) {个}
+鸡蛋 egg (chicken's) (noun) {个}
+牛奶 milk (cow's) (noun) {杯}
+咖啡 coffee (noun) {杯}
+早饭 breakfast (noun) {顿}
+午饭 lunch (noun) {顿}
+晚饭 dinner; supper (noun) {顿}
+吃饭 to eat; to have a meal (verb)
+肉 meat (noun)
+鱼 fish (noun) {条}
+狗 dog (noun) {只}
+猫 cat (noun) {只}
+杯 cup; glass (measure word)
+杯子 cup; glass (noun) {个}
+本 measure word for books (measure word)
+些 some; a few (measure word)
+一些 some; a few (number)
+一点儿 a little; a bit (number)
+一起 together (adverb)
+一下 (after a verb) for a moment, briefly (adverb)
+桌子 table; desk (noun) {张}
+椅子 chair (noun) {把}
+门 door; gate (noun) {扇}
+房间 room (noun) {个}
+房子 house (noun) {座}
+衣服 clothes (noun) {件}
+穿 to wear; to put on (verb)
+前面 in front; ahead (noun)
+后面 behind; at the back (noun)
+外面 outside (noun)
+里面 inside (noun)
+上面 on top; above (noun)
+下面 below; under (noun)
+左边 left side; on the left (noun)
+右边 right side; on the right (noun)
+旁边 beside; next to (noun)
+前 front; before; ago (noun)
+后 after; behind; back (noun)
+外 outside; foreign (noun)
+中[zhōng] middle; in; during (noun)
+天气 weather (noun)
+热 hot; to heat up (adjective)
+冷 cold (adjective)
+下雨 to rain (verb)
+高兴 happy; glad (adjective)
+快 fast; quick; soon (adjective)
+慢 slow (adjective)
+新 new (adjective)
+老 old (of people and things in use) (adjective)
+高 tall; high (adjective)
+长[cháng] ~0.45 long; length (adjective)
+长[zhǎng] ~0.25 to grow; to look (tall, pretty) (verb)
+漂亮 pretty; beautiful (adjective)
+贵 expensive (adjective)
+便宜[pián yi] cheap; inexpensive (adjective)
+红 red (adjective)
+白 white (adjective)
+黑 black (adjective)
+累[lèi] tired (adjective)
+忙 busy (adjective)
+饿 hungry (adjective)
+渴 thirsty (adjective)
+睡觉 to sleep; to go to bed (verb)
+起床 to get up (verb)
+回家 to go home (verb)
+回 to go back; to return; to answer (verb)
+走 to walk; to leave (verb)
+跑[pǎo] to run (verb)
+开 to open; to drive; to turn on (verb)
+见[jiàn] to see; to meet (verb)
+看见 to see; to catch sight of (verb)
+认识 to know (a person); to get to know (verb)
+觉得 to think; to feel (verb)
+问 to ask (verb)
+请问 excuse me, may I ask ...? (phrase)
+问题 question; problem (noun) {个}
+回答 to answer; answer (verb)
+等 to wait; and so on (verb)
+找 to look for; to give change (verb)
+帮 to help (verb)
+帮助 to help; help (verb)
+告诉[gào su] to tell (verb)
+开始 to begin; beginning (verb)
+可是 but (conjunction)
+但是 but; however (conjunction)
+因为 because (conjunction)
+所以 so; therefore (conjunction)
+如果 if (conjunction)
+或者 or (in statements) (conjunction)
+还是 or (in questions); still; had better (conjunction)
+真 really; real (adverb)
+非常 very; extremely (adverb)
+最 most; -est (adverb)
+更[gèng] even more (adverb)
+再 again (another time); then (adverb)
+又 again (once more); and also (adverb)
+已经 already (adverb)
+别[bié] don't (adverb)
+每 every; each (pronoun)
+这个 this one; this (pronoun)
+那个 that one; that (pronoun)
+这样 like this; so (pronoun)
+怎么样 how is it?; how about it? (pronoun)
+比[bǐ] than; to compare (preposition)
+件 measure word for clothes and matters (measure word)
+张[zhāng] measure word for flat things; to open (measure word)
+只[zhǐ] ~0.6 only; just (adverb)
+只[zhī] ~0.4 measure word for animals and one of a pair (measure word)
+条 measure word for long, thin things (measure word)
+次 time; how often (measure word)
+口 mouth; measure word for people in a family (noun) {张}
+手 hand (noun) {只}
+眼睛 eye (noun) {只}
+头[tóu] head (noun) {个}
+生病 to fall ill; to be ill (verb)
+病 illness; to be ill (noun) {种}
+药 medicine (noun) {种}
+身体 body; health (noun)
+生日 birthday (noun) {个}
+玩儿 to play; to have fun (verb)
+玩 to play; to have fun (verb)
+唱歌 to sing (verb)
+跳舞 to dance (verb)
+旅游 to travel (for pleasure) (verb)
+一定 certainly; must (adverb)
+可能 maybe; possible (adverb)
+应该 should; ought to (verb)
+需要 to need; need (verb)
+准备 to prepare; to get ready (verb)
+懂 to understand (verb)
+明白 to understand; clear (verb)
+事情 matter; thing; business (noun) {件}
+事 matter; thing; business (noun) {件}
+意思 meaning (noun) {个}
+没意思 boring (adjective)
+有意思 interesting (adjective)
+有时候 sometimes (adverb)
+先 first; before the others (adverb)
+然后 then; after that (conjunction)
+最近 recently; lately (adverb)
+常常 often (adverb)
+多 many; much; more (adjective)
+位 measure word for people (polite); place (measure word)
+为[wèi] for; because of (preposition)
+它 it (pronoun)
+地[de] ~0.6 joins how it's done to a verb (particle)
+地[dì] ~0.3 ground; floor; land (noun)
+它们 they (things, animals) (pronoun)
+一样 the same (adjective)
+
+= 600
+春天 spring (time word)
+夏天 summer (time word)
+秋天 autumn; fall (time word)
+冬天 winter (time word)
+周末 weekend (time word)
+周 week; circuit (noun)
+刻 quarter of an hour; to carve (measure word)
+分[fēn] minute; point; to divide (measure word)
+后天 the day after tomorrow (time word)
+前天 the day before yesterday (time word)
+春节 Chinese New Year; Spring Festival (name)
+刚才 just now; a moment ago (time word)
+平时 usually; normally (time word)
+爷爷 grandfather (father's father) (noun)
+奶奶 grandmother (father's mother) (noun)
+叔叔 uncle (father's younger brother); a man of his age (noun)
+阿姨 aunt; a woman of mother's age (noun)
+丈夫 husband (noun)
+妻子[qī zi] wife (noun)
+父亲 father (noun)
+母亲 mother (noun)
+父母 parents (noun)
+家人 family (the people) (noun)
+邻居 neighbour (noun) {个}
+同事 colleague (noun) {个}
+经理 manager (noun) {位}
+服务员 waiter; waitress; attendant (noun) {个}
+司机 driver (noun) {个}
+护士 nurse (noun) {个}
+警察 police; police officer (noun) {个}
+客人 guest; customer (noun) {位}
+男孩 boy (noun) {个}
+女孩 girl (noun) {个}
+男 male (adjective)
+女[nǚ] female (adjective)
+男朋友 boyfriend (noun)
+女朋友 girlfriend (noun)
+外国 foreign country (noun)
+外国人 foreigner (noun)
+法国 France (name)
+德国 Germany (name)
+日本 Japan (name)
+日语 Japanese (the language) (noun)
+国家 country; state (noun) {个}
+国 country (noun)
+城市 city; town (noun) {座}
+世界 world (noun)
+机场 airport (noun) {个}
+火车站 railway station (noun) {个}
+车站 station; stop (noun) {个}
+地铁站 underground station (noun) {个}
+银行 bank (noun) {家}
+超市 supermarket (noun) {家}
+图书馆 library (noun) {个}
+公园 park (noun) {个}
+宾馆 hotel (noun) {家}
+酒店 hotel (noun) {家}
+教室 classroom (noun) {间}
+办公室 office (noun) {间}
+洗手间 toilet; restroom (noun) {个}
+厕所 toilet (noun) {个}
+厨房 kitchen (noun) {间}
+自行车 bicycle (noun) {辆}
+船 boat; ship (noun) {条}
+票 ticket (noun) {张}
+地图 map (noun) {张}
+护照 passport (noun) {本}
+行李 luggage (noun) {件}
+箱子 suitcase; box (noun) {个}
+包 bag; to wrap (noun) {个}
+钱包 wallet; purse (noun) {个}
+钥匙 key (noun) {把}
+雨伞 umbrella (noun) {把}
+眼镜 glasses (noun) {副}
+手表 watch (noun) {块}
+照片 photo; picture (noun) {张}
+报纸 newspaper (noun) {张}
+杂志 magazine (noun) {本}
+词典 dictionary (noun) {本}
+笔 pen; pencil (noun) {支}
+铅笔 pencil (noun) {支}
+本子 notebook (noun) {个}
+纸 paper (noun) {张}
+信 letter; to believe (noun) {封}
+词 word (noun) {个}
+句子 sentence (noun) {个}
+故事[gù shi] story (noun) {个}
+歌 song (noun) {首}
+音乐 music (noun)
+新闻 news (noun) {条}
+节目 programme (radio, TV) (noun) {个}
+游戏 game (noun) {个}
+比赛 match; competition (noun) {场}
+足球 football; soccer (noun) {个}
+篮球 basketball (noun) {个}
+游泳 to swim (verb)
+跑步 to run; to jog (verb)
+运动 sport; to exercise (noun)
+爬山 to climb a mountain; to hike (verb)
+考试 exam; to take an exam (noun) {次}
+课 lesson; class (noun) {节}
+作业 homework (noun)
+数学 maths (noun)
+历史 history (noun)
+文化 culture (noun) {种}
+大学 university (noun) {所}
+中学 secondary school (noun) {所}
+小学 primary school (noun) {所}
+年级 school year; grade (noun)
+班 class; shift (noun) {个}
+练习 to practise; exercise (verb)
+复习 to revise; to review (verb)
+教[jiāo] ~0.7 to teach (verb)
+汤[tāng] soup (noun) {碗}
+鸡 chicken (noun) {只}
+牛肉 beef (noun)
+羊肉 lamb; mutton (noun)
+猪肉 pork (noun)
+鸡肉 chicken (the meat) (noun)
+蔬菜 vegetables (noun)
+西瓜 watermelon (noun) {个}
+香蕉 banana (noun) {根}
+葡萄 grape (noun) {串}
+橙子 orange (the fruit) (noun) {个}
+糖 sugar; sweets (noun) {块}
+盐 salt (noun)
+蛋糕 cake (noun) {块}
+饺子 dumplings (filled, boiled) (noun) {个}
+包子 steamed filled bun (noun) {个}
+米 rice (uncooked); metre (noun)
+果汁 fruit juice (noun) {杯}
+啤酒 beer (noun) {杯}
+酒 alcohol; wine; liquor (noun) {杯}
+瓶 bottle (measure word)
+瓶子 bottle (noun) {个}
+碗 bowl (noun) {个}
+筷子 chopsticks (noun) {双}
+盘子 plate (noun) {个}
+菜单 menu (noun) {份}
+好吃[hǎo chī] tasty (of food) (adjective)
+好喝 tasty (of drinks) (adjective)
+好看 good-looking; nice to look at (adjective)
+好听 nice to listen to (adjective)
+甜 sweet (adjective)
+酸 sour (adjective)
+苦 bitter; hard (of life) (adjective)
+辣 spicy; hot (adjective)
+饱 full (after eating) (adjective)
+裤子 trousers; pants (noun) {条}
+裙子 skirt; dress (noun) {条}
+衬衫 shirt (noun) {件}
+鞋 shoes (noun) {双}
+帽子 hat; cap (noun) {顶}
+颜色 colour (noun) {种}
+蓝 blue (adjective)
+绿 green (adjective)
+黄 yellow (adjective)
+床 bed (noun) {张}
+灯 lamp; light (noun) {盏}
+窗户 window (noun) {扇}
+空调 air conditioning (noun) {台}
+冰箱 fridge (noun) {台}
+洗 to wash (verb)
+洗澡 to have a bath or a shower (verb)
+打扫 to clean; to sweep (verb)
+做饭 to cook (verb)
+买东西 to go shopping (verb)
+卖 to sell (verb)
+元 yuan (the Chinese currency) (measure word)
+角[jiǎo] corner; ten cents (noun) {个}
+斤 half a kilo (measure word)
+公斤 kilogram (measure word)
+公里 kilometre (measure word)
+双 pair; double (measure word)
+辆 measure word for vehicles (measure word)
+层 floor, storey; layer (measure word)
+种[zhǒng] ~0.8 kind; sort; type (measure word)
+楼 building; floor (noun) {座}
+雪 snow (noun)
+下雪 to snow (verb)
+雨[yǔ] rain (noun) {场}
+风 wind (noun) {阵}
+太阳 sun (noun)
+月亮 moon (noun)
+晴 clear; sunny (adjective)
+阴 cloudy; overcast (adjective)
+树 tree (noun) {棵}
+花 flower; to spend (money, time) (noun) {朵}
+草[cǎo] grass (noun) {棵}
+山 mountain; hill (noun) {座}
+河 river (noun) {条}
+海 sea (noun)
+马 horse (noun) {匹}
+鸟[niǎo] bird (noun) {只}
+牛 cow; ox (noun) {头}
+羊 sheep; goat (noun) {只}
+猪 pig (noun) {头}
+动物 animal (noun) {只}
+东 east (noun)
+南 south (noun)
+西 west (noun)
+北 north (noun)
+左 left (noun)
+右 right (side) (noun)
+中间 middle; between (noun)
+附近 nearby (noun)
+对面 opposite; across (noun)
+离[lí] (away) from; to leave (verb)
+近 near; close (adjective)
+远[yuǎn] far (adjective)
+到处 everywhere (adverb)
+脸 face (noun) {张}
+耳朵 ear (noun) {只}
+鼻子 nose (noun) {个}
+嘴 mouth (noun) {张}
+脚[jiǎo] foot (noun) {只}
+腿 leg (noun) {条}
+肚子 belly; stomach (noun) {个}
+头发 hair (on the head) (noun)
+感冒 to have a cold; a cold (verb)
+发烧 to have a fever (verb)
+疼 to hurt; sore (adjective)
+舒服 comfortable; well (adjective)
+休息 to rest; to have a break (verb)
+健康 healthy; health (adjective)
+快乐 happy; joyful (adjective)
+难过 sad; upset (adjective)
+生气 to be angry; to get angry (verb)
+着急 worried; in a hurry (adjective)
+担心 to worry (verb)
+害怕 to be afraid (verb)
+哭 to cry (verb)
+笑 to laugh; to smile (verb)
+奇怪 strange; odd (adjective)
+聪明 clever; smart (adjective)
+可爱 cute; lovely (adjective)
+年轻 young (adjective)
+胖[pàng] fat (adjective)
+瘦 thin (of people) (adjective)
+矮 short (not tall) (adjective)
+短 short (not long) (adjective)
+干净 clean (adjective)
+脏[zāng] ~0.8 dirty (adjective)
+安静 quiet (adjective)
+容易 easy (adjective)
+难[nán] ~0.9 difficult; hard (adjective)
+重要 important (adjective)
+简单 simple; easy (adjective)
+方便 convenient; handy (adjective)
+清楚 clear (adjective)
+错 wrong; mistake (adjective)
+旧 old, used (of things) (adjective)
+坏 bad; broken (adjective)
+早 early (adjective)
+晚 late; evening (adjective)
+一样 the same (adjective)
+重[zhòng] ~0.8 heavy (adjective)
+轻 light (not heavy) (adjective)
+满意 satisfied; pleased (adjective)
+有名 famous (adjective)
+认真 serious; careful, thorough (adjective)
+努力 hard-working; to try hard (adjective)
+热情 warm, friendly; enthusiasm (adjective)
+送 to give as a present; to deliver; to see off (verb)
+拿 to take; to hold (verb)
+放 to put; to let go (verb)
+带 to bring; to take along (verb)
+借 to borrow; to lend (verb)
+还[huán] ~0.05 to give back; to return (verb)
+换 to change; to exchange (verb)
+用 to use; with (verb)
+关 to close; to turn off (verb)
+站 station; to stand (noun) {个}
+骑[qí] to ride (a bike, a horse) (verb)
+飞 to fly (verb)
+搬 to move (house); to carry (verb)
+画 to draw; picture (verb)
+讲 to tell; to explain; to speak (verb)
+聊天 to chat (verb)
+见面 to meet up (verb)
+结婚 to get married (verb)
+介绍 to introduce; to recommend (verb)
+欢迎 welcome; to welcome (verb)
+祝 to wish (someone something) (verb)
+参加 to take part in; to attend (verb)
+忘记 to forget (verb)
+忘 to forget (verb)
+记得 to remember (verb)
+记住 to remember; to learn by heart (verb)
+希望 to hope; hope (verb)
+打算 to plan; to intend (verb)
+决定 to decide; decision (verb)
+同意 to agree (verb)
+相信 to believe (verb)
+知识 knowledge (noun)
+发现 to discover; to find out (verb)
+变化 change; to change (noun)
+了解 to understand; to find out about (verb)
+注意 to pay attention; to take care (verb)
+小心 careful; to be careful (adjective)
+迟到 to be late (verb)
+出去 to go out (verb)
+出来[chū lái] to come out (verb)
+进来 to come in (verb)
+进去 to go in (verb)
+进 to enter; to go in (verb)
+出 to go out; to come out (verb)
+回来 to come back (verb)
+回去 to go back (verb)
+过来[guò lái] to come over (verb)
+过去[guò qù] the past; to go over (time word)
+起来[qǐ lai] to get up; (after a verb) up, starting to (verb)
+离开 to leave (verb)
+完 to finish; (after a verb) finished, used up (verb)
+完成 to complete (verb)
+结束 to end (verb)
+开会 to have a meeting (verb)
+会议 meeting; conference (noun) {个}
+办法 way; method (noun) {个}
+机会 chance; opportunity (noun) {个}
+经常 often (adverb)
+总是 always (adverb)
+一直 all the time; straight on (adverb)
+马上 right away; at once (adverb)
+突然 suddenly; sudden (adverb)
+终于 at last; finally (adverb)
+其实 actually; in fact (adverb)
+当然 of course (adverb)
+也许 maybe; perhaps (adverb)
+几乎 almost (adverb)
+多么 how ...!; to what extent (adverb)
+特别 especially; special (adverb)
+比较 rather, quite; to compare (adverb)
+越 the more ... (adverb)
+才 only then; not until; just now (adverb)
+刚 just (a moment ago) (adverb)
+正在 (is) just now doing (adverb)
+只要 as long as (conjunction)
+虽然 although (conjunction)
+而且 and also; moreover (conjunction)
+为了 for; in order to (preposition)
+关于 about; concerning (preposition)
+除了 except; besides (preposition)
+被 by (makes the passive) (preposition)
+向 towards; to (preposition)
+往 towards; to (preposition)
+那么 so; then, in that case (pronoun)
+这么 so; like this (pronoun)
+这些 these (pronoun)
+那些 those (pronoun)
+别人 other people (pronoun)
+其他 other; others (pronoun)
+别的 other; something else (pronoun)
+有些 some (pronoun)
+有的 some (pronoun)
+什么时候 when (phrase)
+多久 how long (time) (pronoun)
+段 section; stretch (of time, road) (measure word)
+一会儿 a little while (number)
+一半 half (number)
+好像 to seem; as if (verb)
+像 to be like; to look like (verb)
+行[xíng] ~0.6 all right; OK; to be capable (adjective)
+行[háng] ~0.1 row; line; trade (measure word)
+觉[jiào] ~0.2 a sleep, as in 睡觉 (noun)
+啊[a] ah; oh; softens the end of a sentence (particle)
+没事 it's all right; never mind; to have nothing to do (phrase)
+不客气 you're welcome (phrase)
+不用 no need to (adverb)
+不错 not bad; pretty good (adjective)
+不好意思 excuse me; sorry; embarrassed (phrase)
+有点儿 a bit; rather (adverb)
+差不多 about the same; almost (adjective)
+早上好 good morning (phrase)
+晚安 good night (phrase)
+没问题 no problem (phrase)
+
+= 1100
+亿 hundred million (number)
+数字 number; digit (noun) {个}
+季节 season (noun) {个}
+日子 day; days, life (noun)
+节日 holiday; festival (noun) {个}
+假期 holidays; vacation (noun)
+放假 to have a holiday (verb)
+请假 to ask for time off (verb)
+暑假 summer holidays (noun)
+夜 night (noun)
+将来 the future; in future (time word)
+外婆 grandmother (mother's mother) (noun)
+外公 grandfather (mother's father) (noun)
+亲戚 relative (noun)
+校长 headteacher; university president (noun) {位}
+律师 lawyer (noun) {位}
+老板 boss (noun)
+顾客 customer (noun) {位}
+病人 patient (noun) {个}
+人们 people (noun)
+意大利 Italy (name)
+西班牙 Spain (name)
+韩国 South Korea (name)
+加拿大 Canada (name)
+澳大利亚 Australia (name)
+欧洲 Europe (name)
+亚洲 Asia (name)
+香港 Hong Kong (name)
+台湾 Taiwan (name)
+长城 the Great Wall (name)
+长江 the Yangtze River (name)
+普通话 standard Chinese; Mandarin (noun)
+语言 language (noun) {种}
+语法 grammar (noun)
+发音 pronunciation (noun)
+声调 tone (of a syllable) (noun) {个}
+拼音 pinyin; Chinese in Latin letters (noun)
+翻译 to translate; translator (verb)
+邮局 post office (noun) {个}
+博物馆 museum (noun) {个}
+动物园 zoo (noun) {个}
+电影院 cinema (noun) {家}
+药店 pharmacy (noun) {家}
+书店 bookshop (noun) {家}
+咖啡馆 café (noun) {家}
+市场 market (noun) {个}
+广场 square (in a town) (noun) {个}
+街道 street (noun) {条}
+街 street (noun) {条}
+路口 crossroads; junction (noun) {个}
+红绿灯 traffic light (noun) {个}
+桥 bridge (noun) {座}
+高速公路 motorway (noun) {条}
+电梯 lift; elevator (noun) {部}
+楼梯 stairs (noun)
+卧室 bedroom (noun) {间}
+客厅 living room (noun) {间}
+卫生间 bathroom; toilet (noun) {个}
+花园 garden (noun) {个}
+沙发 sofa (noun) {张}
+桌 table (noun)
+镜子 mirror (noun) {面}
+毛巾 towel (noun) {条}
+牙刷 toothbrush (noun) {把}
+刷牙 to brush one's teeth (verb)
+肥皂 soap (noun) {块}
+洗衣机 washing machine (noun) {台}
+垃圾 rubbish; trash (noun)
+刀 knife (noun) {把}
+叉子 fork (noun) {把}
+勺子 spoon (noun) {把}
+土豆 potato (noun) {个}
+西红柿 tomato (noun) {个}
+黄瓜 cucumber (noun) {根}
+白菜 Chinese cabbage (noun) {棵}
+豆腐 tofu (noun) {块}
+草莓 strawberry (noun) {个}
+梨 pear (noun) {个}
+柠檬 lemon (noun) {个}
+巧克力 chocolate (noun) {块}
+冰淇淋 ice cream (noun)
+饼干 biscuit; cookie (noun) {块}
+饮料 drink (noun) {杯}
+红茶 black tea (noun) {杯}
+绿茶 green tea (noun) {杯}
+可乐 cola (noun) {瓶}
+米粉 rice noodles; rice flour (noun)
+炒饭 fried rice (noun)
+火锅 hotpot (noun)
+味道 taste; smell (noun) {种}
+点菜 to order (dishes) (verb)
+买单 to pay the bill (verb)
+服务 service; to serve (noun)
+价格 price (noun) {个}
+打折 to give a discount (verb)
+信用卡 credit card (noun) {张}
+现金 cash (noun)
+付 to pay (verb)
+毛衣 sweater; pullover (noun) {件}
+外套 coat; jacket (noun) {件}
+袜子 socks (noun) {双}
+手套 gloves (noun) {副}
+大衣 overcoat (noun) {件}
+大小 size (noun)
+灰色 grey (noun)
+红色 red (the colour) (noun)
+白色 white (the colour) (noun)
+黑色 black (the colour) (noun)
+蓝色 blue (the colour) (noun)
+绿色 green (the colour) (noun)
+黄色 yellow (the colour) (noun)
+咖啡色 brown (noun)
+云 cloud (noun) {朵}
+多云 cloudy (adjective)
+刮风 (of wind) to blow; to be windy (verb)
+暖和 warm (adjective)
+凉快 pleasantly cool (adjective)
+温度 temperature (noun)
+度[dù] degree (measure word)
+天气预报 weather forecast (noun)
+空气 air (noun)
+湖 lake (noun) {个}
+森林 forest; woods (noun) {片}
+沙滩 beach (noun) {片}
+岛 island (noun) {座}
+熊猫 panda (noun) {只}
+老虎 tiger (noun) {只}
+猴子 monkey (noun) {只}
+兔子 rabbit (noun) {只}
+大象 elephant (noun) {头}
+鸭子 duck (noun) {只}
+蛇 snake (noun) {条}
+牙 tooth (noun) {颗}
+牙医 dentist (noun) {位}
+背[bèi] ~0.6 back (of the body); to learn by heart (noun)
+手指 finger (noun) {根}
+胳膊 arm (noun) {条}
+心 heart; mind (noun) {颗}
+咳嗽 to cough (verb)
+头疼 to have a headache; headache (verb)
+打针 to have an injection (verb)
+检查 to check; to examine (verb)
+锻炼 to exercise; to work out (verb)
+网球 tennis (noun) {个}
+乒乓球 table tennis (noun) {个}
+打球 to play ball (verb)
+爱好 hobby (noun) {个}
+钢琴 piano (noun) {架}
+吉他 guitar (noun) {把}
+拍照 to take a photo (verb)
+照相机 camera (noun) {台}
+博客 blog (noun)
+网站 website (noun) {个}
+上网 to go online (verb)
+互联网 the internet (noun)
+邮件 mail; e-mail (noun) {封}
+短信 text message (noun) {条}
+微信 WeChat (name)
+密码 password (noun) {个}
+充电 to charge (a battery) (verb)
+旅行 to travel; trip (verb)
+出发 to set off; to depart (verb)
+到达 to arrive; to reach (verb)
+迷路 to get lost (verb)
+座位 seat (noun) {个}
+签证 visa (noun) {张}
+预订 to book; to reserve (verb)
+礼物 present; gift (noun) {件}
+请客 to treat someone; to have guests (verb)
+聚会 party; get-together (noun) {个}
+打扰 to disturb; to bother (verb)
+道歉 to apologise (verb)
+恭喜 congratulations (verb)
+加油 come on!; to fill up (with petrol) (verb)
+干杯 cheers!; to drink up (verb)
+幸福 happy; happiness (adjective)
+无聊 boring; bored (adjective)
+紧张 nervous; tense (adjective)
+有用 useful (adjective)
+危险 dangerous; danger (adjective)
+安全 safe; safety (adjective)
+流利 fluent (adjective)
+礼貌 polite; manners (adjective)
+害羞 shy (adjective)
+懒 lazy (adjective)
+穷 poor (adjective)
+有钱 rich (adjective)
+厚 thick (adjective)
+薄[báo] ~0.5 thin (of things) (adjective)
+宽 wide (adjective)
+窄 narrow (adjective)
+深 deep; dark (of colours) (adjective)
+空[kōng] ~0.6 empty; sky, air (adjective)
+空[kòng] ~0.2 free time; to leave empty (noun)
+满 full (adjective)
+软 soft (adjective)
+硬 hard (not soft) (adjective)
+圆 round (adjective)
+方 square; direction (adjective)
+教育 education; to educate (noun)
+毕业 to graduate; to finish school (verb)
+留学 to study abroad (verb)
+成绩 results; marks (at school) (noun)
+科学 science (noun)
+橡皮 eraser (noun) {块}
+尺子 ruler (noun) {把}
+黑板 blackboard (noun) {块}
+页[yè] page (measure word)
+支 measure word for pens and songs (measure word)
+首 measure word for songs and poems (measure word)
+场[chǎng] ~0.8 measure word for matches, films and events (measure word)
+台 measure word for machines; stage (measure word)
+座 measure word for mountains, buildings and bridges (measure word)
+棵 measure word for trees and plants (measure word)
+封 measure word for letters (measure word)
+套 set; measure word for sets (measure word)
+顿 measure word for meals (measure word)
+句[jù] measure word for sentences (measure word)
+遍 time (from beginning to end) (measure word)
+数[shù] ~0.5 number (noun)
+数[shǔ] ~0.3 to count (verb)
+倒[dào] ~0.6 to pour; upside down; yet (verb)
+倒[dǎo] ~0.3 to fall over; to change (trains) (verb)
+教[jiào] ~0.2 religion; to teach, in 教室 and 教育 (noun)
+得[děi] ~0.1 to have to; must (verb)
+着[zháo] ~0.03 (after a verb) managed to; to catch (fire) (verb)
+发[fā] ~0.8 to send; to issue (verb)
+种[zhòng] ~0.1 to plant; to grow (plants) (verb)
+当[dāng] ~0.8 to work as; when; to be (verb)
+差[chà] ~0.7 to lack; poor, not good; (minutes) to (adjective)
+
+# Words films are full of and beginners aren't: no sooner than place N.
+> 700
+死 杀 干 帮忙 先生们 女士 夫人 上帝 警察 长官 伙计 宝贝 亲爱 混蛋 家伙 小子 天啊 抱歉 噢 喔 哦 嗨 嘿 嗯 哇 呃 耶
+> 1500
+枪 杀人 开枪 杀死 尸体 凶手 监狱 炸弹 武器 死亡 地狱 鬼 血 恶心 该死 疯 疯狂 救命 攻击 命令 任务 敌人 将军 上校 队长 警官 探员 谋杀 逮捕 证据 案子 爆炸 子弹 战斗 灵魂 魔鬼 陛下 婚礼 约会 屁股 闭嘴 笨蛋 白痴 傻瓜 滚 骗 偷 毒 自杀 受伤 伤害 痛苦 威胁 拯救 英雄 国王 公主 王子 士兵 军队 战争 总统 总部 老兄 兄弟 老大 哥们 证人 罪犯 嫌疑 上尉 中尉 中士 法官 律师 船长 飞船 外星人 怪物 吸血鬼 诅咒 复仇
+> 2500
+毒品 可卡因 人质 恐怖分子 妓女 强奸 绑架 勒索 死刑 刺客 杀手 帮派 黑手党 间谍 病毒 解剖 心脏病 处女 裸体 性感 性 做爱 上床 流产 避孕 他妈的 婊子 操 狗屎 妈的 屁 混账 王八蛋 贱人 杂种 变态
+
+# Never offered as a word to learn. They're in the dictionary all the same, for whoever meets one and taps it.
+> never
+他妈的 婊子 操 妈的 狗屎 王八蛋 贱人 杂种 混账 做爱 裸体 妓女 强奸 处女 流产 避孕 毒品 可卡因 死刑 自杀 变态 混蛋 屄 逼 鸡巴 鸡奸 荡妇 骚 奸 嫖 卖淫 色情 淫 屌 龟头 阴茎 阴道 阴部 乳房 乳头 高潮 勃起 射精 手淫 性交 口交 肛门 肛交 春药 春宫 三级片 黄片 裸照 脱衣舞 尻 肏 日你妈 傻逼 牛逼 装逼 二逼 屎 尿
+
+# Words that are where they belong, with the meaning or the reading people use most put first.
+= 0
+不是[bù shì] is not; am not; are not; no (verb)
+一个 a; an; one (number)
+就是 is just; exactly; precisely (adverb)
+但 but (conjunction)
+而 and; but; while (conjunction)
+不会 will not; can't (something not learned) (verb)
+不能 can't; must not (verb)
+与[yǔ] and; with (in writing) (conjunction)
+将[jiāng] will, going to (in writing); puts what's acted on before the verb (adverb)
+不要 don't; not to want (adverb)
+真的 really; true, real (adverb)
+可[kě] but; may, can; really (adverb)
+时 when; time; hour (noun)
+以 with, by means of; in order to (preposition)
+还有 there's still; and also (verb)
+并[bìng] and; (before 不 or 没) by no means (conjunction)
+之 of; 's (in writing) (particle)
+看到 to see (verb)
+道 road, way; to say (in stories); measure word for dishes, questions and doors (noun)
+们 makes 我, 你, 他 and people plural (particle)
+或 or (conjunction)
+呀[ya] ah; a soft ending, like 啊 (particle)
+打[dǎ] to hit; to play (a ball game); to make (a call) (verb)
+于 in, at; to; than (in writing) (preposition)
+所 measure word for schools and hospitals; that which (measure word)
+所有 all (adjective)
+看看 to have a look (verb)
+一切 everything; all (pronoun)
+这种 this kind of (pronoun)
+已 already (in writing) (adverb)
+不想 not to want to (verb)
+由 by; from (in writing) (preposition)
+一点 a little; a bit (number)
+的话 if (at the end of the if-part) (particle)
+有人 someone; there's someone (pronoun)
+想要 to want; to want to (verb)
+不过 but; however; only (conjunction)
+一次 once; one time (number)
+使 to make, to cause; to use (verb)
+其 his; her; its; their (in writing) (pronoun)
+只有 only; to have only (adverb)
+起 to rise; to get up; from ... on (verb)
+进行 to carry out; to be going on (verb)
+感觉 to feel; feeling (verb)
+之前 before; ago (time word)
+如何 how (in writing) (pronoun)
+以为 to think (wrongly) (verb)
+最后 last; in the end (adjective)
+是不是 is it or isn't it?; whether (phrase)
+情况 situation; circumstances (noun)
+妈 mum (noun)
+喂[wèi] hello? (on the phone); hey; to feed (particle)
+内 inside; within (noun)
+便[biàn] then, right away (in writing); handy (adverb)
+快点 hurry up; faster (phrase)
+肯定 surely, definitely; certain (adverb)
+等等 and so on; wait a moment (phrase)
+成 to become; to turn into (verb)
+如 such as; like; if (conjunction)
+之后 after; afterwards (time word)
+没错 that's right (phrase)
+不行 that won't do; no good (adjective)
+那样 like that; so (pronoun)
+嘛[ma] you see; shows that something is obvious (particle)
+到底 after all; (in questions) what on earth; in the end (adverb)
+正[zhèng] just now, in the middle of; straight, upright (adverb)
+一种 a kind of (number)
+完全 completely; complete (adverb)
+最好 had better; best (adverb)
+有点 a bit; rather (adverb)
+通过 through, by means of; to pass (preposition)
+如此 so; like this (in writing) (pronoun)
+及 and; as well as (in writing) (conjunction)
+此 this (in writing) (pronoun)
+另 another; other (pronoun)
+不到 less than; not to reach (verb)
+作为 as, in the role of; to be regarded as (preposition)
+无[wú] not to have; without (in writing) (verb)
+干吗 what are you doing?; what for? (phrase)
+干嘛 what are you doing?; what for? (phrase)
+干什么 what are you doing?; what for? (phrase)
+连 even (with 都 or 也); to connect (preposition)
+至 to; until (in writing) (verb)
+见到 to see; to meet (verb)
+各 each; every (pronoun)
+下来 to come down; (after a verb) down, on (verb)
+看起来 to look as if; it seems (verb)
+当时[dāng shí] then; at that time (time word)
+根本 (before 不 or 没) at all; basis (adverb)
+要求 to ask for, to demand; demand (verb)
+确定 to be sure; to settle (verb)
+同[tóng] same; with (adjective)
+搞 to do; to get done (verb)
+好好 properly; well (adverb)
+派[pài] to send (someone); group, school (verb)
+有没有 is there?; do you have ...?; have you ...? (phrase)
+市 city; market (noun)
+没什么 it's nothing (phrase)
+不管 no matter; not to bother about (conjunction)
+一般 usually; ordinary, so-so (adverb)
+同时 at the same time (adverb)
+自 from, since (in writing); self (preposition)
+第 makes 一, 二, 三 into first, second, third (particle)
+副 measure word for pairs and sets, such as glasses; vice-, deputy (measure word)
+拜托 please!; to ask a favour of (verb)
+弄[nòng] to do; to make; to play with (verb)
+者 one who does or is something, as in 记者 (particle)
+还好 not bad; fortunately (phrase)
+因 because of; cause (preposition)
+约[yuē] to arrange to meet; about, approximately (verb)
+身上 on one's body; with one, on one (noun)
+不好 not good; bad (adjective)
+即 namely; that is (in writing) (conjunction)
+则 then, in that case (in writing) (conjunction)
+结果[jié guǒ] result; as it turned out (noun)
+不了[bù liǎo] (after a verb) unable to; no thanks (particle)
+生命 life (noun)
+拉[lā] to pull (verb)
+总 always; total, chief (adverb)
+那边 over there (pronoun)
+活动 activity; event; to move about (noun)
+下去 to go down; (after a verb) to go on (verb)
+怎么回事 what's going on? (phrase)
+她们 they, them (women) (pronoun)
+名 measure word for people; name (measure word)
+领导 leader; to lead (noun)
+有关 to have to do with; about (verb)
+麻烦 trouble; troublesome; to bother (someone) (noun)
+作[zuò] to do; to make; to work as (verb)
+待[dāi] ~0.5 to stay (verb)
+之一 one of (noun)
+生 to give birth; to be born; raw (verb)
+按 to press; according to (verb)
+间[jiān] measure word for rooms; between (measure word)
+难道 do you mean to say ...?; could it be that ...? (adverb)
+掉 to fall, to drop; (after a verb) off, away (verb)
+若[ruò] if (in writing) (conjunction)
+从来 always; (before 不 or 没) never (adverb)
+较 rather; compared with (adverb)
+处[chù] place; office (noun)
+样子 look, appearance; manner (noun)
+挺 quite; rather (adverb)
+看来 it looks as if (phrase)
+省[shěng] province; to save (money, effort) (noun)
+个人 individual; personal; oneself (noun)
+够 enough (adjective)
+求 to beg; to ask for (verb)
+目标 goal; aim; target (noun)
+称[chēng] to call, to name; to weigh (verb)
+原来 so that's how it is; originally (adverb)
+拍 to take (a photo, a film); to clap, to pat (verb)
+美 beautiful (adjective)
+表现 to show; how someone does or behaves (verb)
+啥 what (spoken) (pronoun)
+应[yīng] should; ought to (verb)
+法 law; method; France, French (noun)
+才能 only then can; talent, ability (adverb)
+谈 to talk; to discuss (verb)
+谈谈 to have a talk (verb)
+爸 dad (noun)
+哦[ò] oh, I see (particle)
+死 to die; dead (verb)
+嗯[èn] uh-huh; yes (particle)
+抱歉 sorry (phrase)
+嗨 hi; hey (particle)
+亲爱 dear (adjective)
+家伙 guy; fellow (noun)
+夫人 Mrs; wife; lady (polite) (noun)
+女士 Ms; lady (polite) (noun)
+宝贝 darling; baby; treasure (noun)
+哇[wā] wow! (particle)
+经过 to pass; to go through; after (verb)
+打开 to open; to turn on (verb)
+后来 later; afterwards (time word)
+作用 effect; function (noun)
+开心 happy; glad (adjective)
+接 to pick up (a person); to answer (the phone) (verb)
+神 god; spirit (noun)
+精神[jīng shén] spirit; mind (noun)
+今 today; now (in writing) (time word)
+就算 even if (conjunction)
+属[shǔ] to belong to; to be born in the year of (an animal) (verb)
+未 not yet; not (in writing) (adverb)
+主意 idea (noun)
+指 to point at; to mean; finger (verb)
+机关 office, authority; mechanism (noun)
+城 city; city wall (noun)
+替 for, in place of; to replace (preposition)
+另外 besides; another (conjunction)
+子[zǐ] child; son; seed (noun)
+共 altogether; to share (adverb)
+帮忙 to help; to give a hand (verb)
+本来 originally; actually (adverb)
+变 to change; to become (verb)
+大概 probably; roughly (adverb)
+而是 but rather (after 不是) (conjunction)
+管 to look after; to be in charge of; to mind (verb)
+队 team; queue (noun)
+气 air; to make angry; breath (noun)
+动 to move (verb)
+算 to count, to work out; to be regarded as (verb)
+主 main; master, owner (adjective)
+非 not; non- (adverb)
+小子 boy; lad (noun)
+既 since; both ... (and) (conjunction)
+瞧 to look (verb)
+人家[rén jia] other people; he, she, they; I (when complaining) (pronoun)
+均 all; equal (in writing) (adverb)
+久 long (of time) (adjective)
+说道[shuō dào] to say (before the words said) (verb)
+答应[dā ying] to agree to; to promise; to answer (verb)
+厉害 awesome; terrible, fierce (adjective)
+唱 to sing (verb)
+面[miàn] noodles; face; side (noun)
+加 to add; plus (verb)
+低 low (adjective)
+常 often (adverb)
+定 to fix, to set; to book (verb)
+命 life; fate (noun)
+怪 strange; to blame (adjective)
+活 to live; alive (verb)
+土地[tǔ dì] land; soil (noun)
+办 to do, to deal with; to handle (verb)
+再也 (before 不 or 没) never again (adverb)
+转[zhuǎn] to turn; to pass on (verb)
+分别 to part; separately (verb)
+直 straight (adjective)
+随便 as one likes; casual, any will do (adverb)
+重点[zhòng diǎn] main point; focus (noun)
+挂 to hang; to hang up (the phone) (verb)
+哈[hā] ha! (particle)
+光 light; only, just; used up (noun)
+左右 about, more or less; left and right (noun)
+急 urgent; in a hurry, worried (adjective)
+除非 unless; only if (conjunction)
+留 to keep; to stay; to leave (a message) (verb)
+极 extremely (adverb)
+丢 to lose; to throw away (verb)
+按照 according to (preposition)
+式 style; type (noun)
+一边 one side; (used twice) while (noun)
+卡[kǎ] card; to be stuck (noun)
+亲[qīn] parent, relative; to kiss (noun)
+戴 to wear (glasses, a hat, gloves) (verb)
+克 gram; to overcome (measure word)
+究竟 (in questions) exactly, after all; outcome (adverb)
+教授[jiào shòu] professor (noun)
+老公[lǎo gōng] husband (noun)
+老婆[lǎo pó] wife (noun)
+生意[shēng yi] business; trade (noun)
+恶心[ě xīn] disgusting; to feel sick (adjective)
+好处[hǎo chu] benefit; advantage (noun)
+坏处[huài chu] harm; disadvantage (noun)
+地下[dì xià] underground (adjective)
+罢了[bà le] that's all; nothing more (particle)
+拜拜[bái bái] bye-bye (phrase)
+把手[bǎ shou] handle; grip (noun)
+教学[jiào xué] teaching (noun)
+教会[jiào huì] church (noun)
+看好[kàn hǎo] to have a good opinion of the prospects of (verb)
+大王[dà wáng] king (noun)
+正当[zhèng dàng] proper; legitimate (adjective)
+言语[yán yǔ] words; speech (noun)
+温和[wēn hé] mild; gentle (adjective)
+转动[zhuǎn dòng] to turn; to rotate (verb)
+同行[tóng háng] someone in the same trade (noun)
+狮子[shī zi] lion (noun) {头}
+明朝[Míng cháo] the Ming dynasty (1368-1644) (name)
+分子[fèn zǐ] member of a group; element (noun)
+孙子[sūn zi] grandson (noun)
+大夫[dài fu] doctor (noun)
+金子[jīn zi] gold (noun)
+头发[tóu fa] hair (on the head) (noun)
+对头[duì tóu] correct; on the right track (adjective)
+假[jiǎ] ~0.7 fake; false (adjective)
+假[jià] ~0.3 holiday; time off (noun)
+干[gàn] ~0.8 to do (spoken); to work (verb)
+干[gān] ~0.2 dry (adjective)
+切[qiē] to cut; to slice (verb)
+弹[tán] ~0.6 to play (the piano, the guitar) (verb)
+调[diào] ~0.5 tune, tone; to transfer (noun)
+调[tiáo] ~0.4 to adjust; to mix (verb)
+散[sàn] ~0.7 to break up; to scatter (verb)
+系[xì] department (of a university); to tie, to relate to (noun)
+系[jì] to tie; to fasten (verb)
+挣[zhèng] to earn (money) (verb)
+熟[shú] ripe; cooked; familiar (adjective)
+血[xuè] blood (noun)
+恶[è] evil (adjective)
+呵[hē] ha; oh (particle)
+佛[Fó] Buddha (noun)
+粘[zhān] to stick; to glue (verb)
+似[sì] like; similar to (in writing) (verb)
+底[dǐ] bottom (noun)
+量[liáng] ~0.5 to measure (verb)
+落[luò] to fall; to go down (verb)
+石[shí] stone; rock (noun)
+传[chuán] to pass on; to spread (verb)
+藏[cáng] to hide (verb)
+朝[cháo] towards; dynasty (preposition)
+尽[jìn] to use up; to do one's utmost (verb)
+曾[céng] once; before (in writing) (adverb)
+片[piàn] slice; measure word for flat pieces and stretches (measure word)
+占[zhàn] to take up; to occupy (verb)
+圈[quān] circle; ring (noun)
+晕[yūn] dizzy (adjective)
+儿[ér] child; son (noun)
+子弹 bullet (noun)
+重[chóng] ~0.1 again; once more (adverb)
+难[nàn] ~0.05 disaster (noun)
+分[fèn] ~0.05 part, share; what's due (noun)
+都[dū] ~0.01 capital city; big city (noun)
+好[hào] ~0.02 to be fond of (verb)
+少[shào] ~0.02 young (adjective)
+为[wéi] ~0.2 to be; to act as (in writing) (verb)
+相[xiāng] each other (adverb)
+称为 to be called (verb)
+对不起[duì bu qǐ] sorry; excuse me (phrase)
+
+> 3000
+黑体 方正 字幕 微软 简体 校对 麽 於 著 雅黑 百科 编辑 翻版 微软雅黑 宋体 压制 时间轴 皇帝 党 县 革命 主席 群众 委员会 我国 公民 同志 行政 全国 州 德 剑 杨
