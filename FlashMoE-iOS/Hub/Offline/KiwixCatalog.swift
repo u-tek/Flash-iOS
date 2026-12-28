@@ -259,6 +259,7 @@ final class KiwixDownloader {
             status = .failed(error)
             return
         }
+        if let b = book { RoutineWatch.shared.ready(.download, id: b.id, "“\(b.title)” is downloaded to the offline library.") }
         book = nil
         status = .idle
         UserDefaults.standard.removeObject(forKey: Self.bookKey)

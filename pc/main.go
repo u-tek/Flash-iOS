@@ -56,6 +56,7 @@ type App struct {
 	jobs   *Jobs
 	help   *Help   // what Claude Code asks the phone
 	screen *Screen // this screen on the phone
+	since  *Since
 
 	seen     time.Time // when the phone was last here
 	bound    map[string]bool
@@ -84,6 +85,7 @@ func newApp(dir string) (*App, error) {
 	a.jobs = newJobs(a)
 	a.help = newHelp(a)
 	a.screen = newScreen(a, theDesk())
+	a.since = newSince(time.Now())
 	return a, a.save()
 }
 
@@ -188,7 +190,7 @@ func (a *App) handler() http.Handler {
 func (a *App) hello(w http.ResponseWriter, r *http.Request) {
 	name, _ := os.Hostname()
 	reply(w, map[string]any{"name": name, "version": version, "model": a.brain.name(), "ready": a.brain.ready(r.Context()), "speed": a.settings().Speeds[a.settings().Model], "pictures": a.comfy.canDraw(r.Context()),
-		"asks": a.help.used(), "screen": a.screen.isOn()})
+		"asks": a.help.used(), "screen": a.screen.isOn(), "since": a.since.unix(time.Now())})
 }
 
 func reply(w http.ResponseWriter, v any) {
@@ -315,6 +317,7 @@ func main() {
 	h := a.handler()
 	go a.listen(ctx, h)
 	go a.brain.keep(ctx)
+	go a.since.keep(ctx)
 	go func() { // what else runs here is known before the phone asks
 		for ctx.Err() == nil {
 			a.brain.others(ctx)
