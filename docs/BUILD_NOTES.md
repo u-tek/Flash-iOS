@@ -4,6 +4,38 @@ The notes testers saw with every build that went out from u-tek/Flash-iOS, newes
 `ci/whats_new.txt` as it was at each build's commit). Builds that only repeated the notes of the
 one before are left out. "Not tried on a phone" means just that: nobody has reported back on it.
 
+## Build 1079 (2026-12-28, `215cb8c`)
+
+Try first
+
+- Settings, Voice: ZONOS3-Mini is a new voice for talking (1.12 GB). It pauses, hesitates and changes its tone with what's said. Phonon stays until you switch
+- Ask for a drawing, a graph or a diagram: it appears right in the reply. Tap it to see it large, hold it to copy, save or share
+- Search in Chats finds everything by meaning: chats, files, recordings, pictures and the journal
+- Under a reply, a file or a recording: "Quiz me on this". The ones you miss come back
+- In a reply's menu: "What made it say that" and "Second opinion"
+
+New
+
+- Mood sliders for GGUF models, in the chat's menu: Blunt to Kind, Calm to Lively, Serious to Playful. The first time, a model needs some minutes
+- Models, Your exam: your own questions, two models, judged without knowing whose answer is whose
+- Settings, About you: loose ends, the things you said you'd do. One reminder a day if you switch it on
+- Pages in a profile can show your calendar, reminders, mood and songs. Each one asks first
+- Long chats with cloud models cost less, and the newest Claude models work
+
+With PC app 1.9 (download it again on the PC)
+
+- Say "I wish the app could ...": Claude Code on your PC makes the change, you look at it, and your yes builds it
+- Claude Code can ask your phone for a photo, a calendar entry, a contact or an answer
+- See and steer your PC's screen
+- Create makes short videos on your PC
+
+Still to hear about
+
+- Songs, installing for Python, keeping clear of the fold, tapping a word, the Action button
+- ChatGPT sign-in, and a profile after closing and reopening the app
+
+Not tried on a phone yet.
+
 ## Build 1078 (2026-12-28, `5ba5cf7`)
 
 Try first
