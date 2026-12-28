@@ -177,11 +177,13 @@ private struct ExamQuestionRow: View {
         .font(Theme.Typography.body)
         .padding(.leading, RowSpace.side).padding(.trailing, Theme.Space.xs).padding(.vertical, Theme.Space.s)
         .frame(minHeight: RowSpace.height)
-        .onChange(of: typing.wrappedValue == question.id) { _, on in
-            guard !on else { return }
-            let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            if t.isEmpty { text = question.text } else if t != question.text { change(t) }
-        }
+        .onChange(of: typing.wrappedValue == question.id) { _, on in if !on { keep() } }
+        .onDisappear(perform: keep)   // the page was left while it was being changed
+    }
+
+    private func keep() {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.isEmpty { text = question.text } else if t != question.text { change(t) }
     }
 }
 

@@ -197,6 +197,7 @@ private struct ModelInside: View {
     /// How many times over it runs its loop, when it has one.
     @State private var loops = 0
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.isModelsSheet) private var isSheet
 
     var body: some View {
         VStack(spacing: 0) {
@@ -217,7 +218,7 @@ private struct ModelInside: View {
             if let r = item.fit?.ramBytes { RowLine(title: "Memory", value: Bytes.text(UInt64(r))) }
             if let ref = ExamStore.shared.ref(of: item) {
                 GoRow(title: SettingsDesk.name("model.exam"), value: ExamStore.shared.round(of: ref)?.line) {
-                    if picks { dismiss() }   // the page over a chat
+                    if isSheet { dismiss() }
                     ExamStore.shared.open(ref)
                 }
             }

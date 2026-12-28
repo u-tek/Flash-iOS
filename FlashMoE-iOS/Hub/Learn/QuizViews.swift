@@ -139,6 +139,8 @@ struct QuizPage: View {
             over(run)
         } else if let run, let q = run.question {
             asking(run, q)
+        } else if run == nil, let z = store.quiz(id), !z.questions.isEmpty {
+            Color.clear   // it's about to begin
         } else {
             NothingYet(id == nil ? "Nothing to go over" : "This quiz was deleted")
         }

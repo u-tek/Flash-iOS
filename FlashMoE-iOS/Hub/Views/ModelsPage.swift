@@ -17,6 +17,7 @@ struct ModelsSheet: View {
     var body: some View {
         NavigationStack {
             ModelsPage(selection: selection)
+                .environment(\.isModelsSheet, true)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Close")
@@ -26,10 +27,16 @@ struct ModelsSheet: View {
     }
 }
 
+extension EnvironmentValues {
+    /// The models are a sheet over another page: it goes when a page opens.
+    @Entry var isModelsSheet = false
+}
+
 struct ModelsPage: View {
     private let selection: Binding<ModelRef?>?
     @Environment(ProviderStore.self) private var providers
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.isModelsSheet) private var isSheet
     /// picked for a sealed chat
     @Environment(\.isSealed) private var isSealed
     @State private var query = ""
@@ -324,8 +331,9 @@ struct ModelsPage: View {
             RowGroup(title: "Accounts") { AccountsRow { accountsOpen = true } }
             RowGroup {
                 GoRow(title: SettingsDesk.name("model.exam")) {
-                    if picks { dismiss() }
-                    HubServices.shared.router.push(.exam)
+                    if isSheet { dismiss() }
+                    let router = HubServices.shared.router
+                    if router.path.last != .exam { router.push(.exam) }
                 }
                 .setting("model.exam")
                 if MemoryRoom.canGrow {
