@@ -178,6 +178,8 @@ enum HubSettings {
     static let maxTokensKey = "hub.maxTokens"
     static let localToolsKey = "hub.localTools"
     static let showDoubtKey = "hub.showDoubt"
+    /// Replies may hold sliders, charts and the like.
+    static var touchCards: Bool { UserDefaults.standard.object(forKey: "hub.touchCards") as? Bool ?? true }
 
     /// Mark the names, dates and numbers an on-device model wasn't sure of.
     static var showDoubt: Bool {

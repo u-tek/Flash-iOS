@@ -138,5 +138,14 @@ enum WhereItGoes {
         return found
     }
 
+    /// US dollars for an everyday question, when it's known.
+    static func about(_ ref: ModelRef, _ providers: ProviderStore) -> Double? {
+        price(ref, providers).map { SendPlan.estimate(price: $0, history: [], draft: "", images: 0, system: 1500, reply: 600) }
+    }
+
+    /// The choice that leaves it to the app.
+    static let autoId = "auto"
+    static var auto: Choice { Choice(id: autoId, name: "Auto", detail: "The smallest model that will do", price: nil, line: "Auto", leaves: false) }
+
     private static func capital(_ s: String) -> String { s.prefix(1).uppercased() + s.dropFirst() }
 }

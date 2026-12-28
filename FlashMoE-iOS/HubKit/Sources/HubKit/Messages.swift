@@ -83,6 +83,8 @@ public struct Message: Codable, Hashable, Sendable, Identifiable {
     public var tokensPerSecond: Double?
     /// Names, dates and numbers the model wasn't sure of (on-device models).
     public var doubts: [Doubt]?
+    /// Why the app picked this model for it (Auto).
+    public var why: String?
     /// The research job behind this report, which holds the quote for every claim.
     public var research: UUID?
 

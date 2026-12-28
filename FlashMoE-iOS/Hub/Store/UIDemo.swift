@@ -246,6 +246,7 @@ enum UIDemo {
                           Message(role: .tool, parts: [.toolResult(ToolResult(callId: call.id, name: call.name, content: "\(ProfileEditTool.changed)Paper: it’s on the screen now."))]),
                           Message(role: .assistant, parts: [.text("It’s cream paper with brown ink now, set in a serif. Habits is on Home and among your places.")], modelLabel: "Claude Sonnet 5.6")]
             router.open(.chat(store.add(c)))
+        case "card", "side", "split", "verdict": chatScene(scene ?? "", store, router)
         case "touch": break   // two fingers on Home (TouchSayCatcher)
         case "talking":   // voice mode as a bar, over a page
             if let id = router.demoChat { VoicePack.shared.demo(.ready); VoiceStage.shared.start(id); VoiceStage.shared.shrink(); router.open(.settings) }

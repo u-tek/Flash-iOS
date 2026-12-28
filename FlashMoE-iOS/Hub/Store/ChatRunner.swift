@@ -248,6 +248,16 @@ final class ChatRunner {
 
     private func start(_ convId: UUID, research: Bool = false, model: ModelRef? = nil, spoken: Bool = false, going: Going? = nil) {
         guard let conv = store.conversation(convId) else { if isRunning { ended(well: false) }; return }
+        var model = model
+        if model == nil, conv.auto, !research, going == nil, conv.widgetId == nil, conv.profileId == nil, conv.companionId == nil, let p = AutoPick.shared.pick(for: conv) {
+            model = p.ref
+            AutoPick.shared.chose(p, for: convId)
+            let first = !conv.messages.contains { $0.role == .assistant }
+            store.update(convId, touch: false) { c in
+                c.model = p.ref
+                if first { if case .cloud = WhereItGoes.place(of: p.ref, providers) { c.wentOut = true } else { c.wentOut = false } }
+            }
+        }
         guard let ref = model ?? conv.model ?? providers.resolvedDefault() else {
             // right after the app was opened, the ones on this phone aren't known yet
             activeConversation = convId
@@ -315,6 +325,7 @@ final class ChatRunner {
         // what's there of a reply that was cut off is written on from its last word (the PC sends the whole of it again)
         let half = before.flatMap { $0.canGoOn && desk?.isBuilding != true && !(onPC && going?.job != nil) ? $0 : nil }
         activeConversation = convId
+        AutoPick.shared.used(ref)
         LeftOff.shared.began(convId, model: picked)
         let letters = request.messages.reduce(0) { $0 + $1.text.count }, files = request.messages.flatMap(\.attachments).count
         DiagnosticsCenter.shared.doing("chat", "reply from \(resolved.label), \(request.messages.count) messages, \(letters) characters, \(files) files, \(agentTools.count) tools")
@@ -398,6 +409,7 @@ final class ChatRunner {
                     c.messages.removeLast()
                 }
                 if cut { c.messages = Message.closingCalls(c.messages, finished: self.finished) }
+                if c.auto, let i = c.messages.indices.last, c.messages[i].role == .assistant { c.messages[i].why = AutoPick.shared.why[convId] }
             }
             if conv.widgetId != nil {
                 if !Task.isCancelled { await WidgetChat.replied(convId, self.store) }
@@ -458,7 +470,12 @@ final class ChatRunner {
             system = alone
         }
         if let g = desk?.guidance() { system += "\n\n" + g }
-        var request = ChatRequest(model: ref.model, system: system, messages: messages, tools: agentTools.map(\.spec),
+        var sent = messages
+        // what they set in the last reply's card goes along with what they ask next
+        if let k = sent.lastIndex(where: { $0.role == .user }), let before = sent[..<k].last(where: { $0.role == .assistant })?.text, let note = TouchBook.shared.note(before) {
+            sent[k].parts.append(.text("\n\n" + note))
+        }
+        var request = ChatRequest(model: ref.model, system: system, messages: sent, tools: agentTools.map(\.spec),
                                   maxTokens: maxTokens, reasoning: HubSettings.reasoning)
         request.messages = ToolRoom.fitting(request, provider: resolved.provider)
         request.nativeWebSearch = conv.toolsEnabled && agentTools.isEmpty && resolved.supportsTools
@@ -623,6 +640,10 @@ final class ChatRunner {
             parts.append(ProjectStore.shared.promptSection(p, inlineBudget: smallContext ? 0 : 60_000))
         }
         if let t = Prompts.tools(tools, short: smallContext, spoken: spoken) { parts.append(t) }
+        // a small model hears of it once the chat has something to work out
+        if !spoken, HubSettings.touchCards, conv.widgetId == nil, conv.profileId == nil, conv.companionId == nil, !smallContext || TouchCard.fits(conv.messages.filter { $0.role == .user }.map(\.text)) {
+            parts.append(TouchCard.guide(short: smallContext))
+        }
         return parts.joined(separator: "\n\n")
     }
 }

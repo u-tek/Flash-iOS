@@ -106,7 +106,7 @@ final class TouchSay {
             guard let t = thing, !ask.isEmpty else { return }
             let said = ask.text, change = isChange, hub = HubServices.shared
             let shown = ringed(t).jpegData(compressionQuality: 0.8).flatMap { AttachmentStore.save($0, mimeType: "image/jpeg", displayName: "Screen.jpg") }
-            func words(_ model: ModelRef?) -> (String, [Attachment]) {
+            @MainActor func words(_ model: ModelRef?) -> (String, [Attachment]) {
                 let sees = hub.providers.takesImages(model)
                 return (Touched.say(said, near: t.near, page: Self.name(t.page), side: Touched.side(x: t.at.x / t.screen.width, y: t.at.y / t.screen.height), hasPicture: sees && shown != nil),
                         sees ? [shown].compactMap { $0 } : [])
@@ -210,7 +210,7 @@ struct TouchSayCatcher: UIViewRepresentable {
 
         // scrolling and the like go on until it's a hold
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
-        func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool { TouchSay.isOn }
+        override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool { TouchSay.isOn }
     }
 }
 

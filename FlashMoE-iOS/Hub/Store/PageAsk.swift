@@ -29,12 +29,12 @@ final class PageAsk {
     var light: LightState { isDone ? (error == nil ? .rest : .error) : text.isEmpty ? .reading(2, of: 3) : .writing(0.6) }
 
     /// Asks the model that answers chats. `visible`: what may be shown while it writes; `done`: what's in it.
-    func run(system: String, prompt: @escaping (Int) async -> String?, visible: @escaping (String) -> String,
+    func run(with picked: ModelRef? = nil, system: String, prompt: @escaping (Int) async -> String?, visible: @escaping (String) -> String,
              done: @escaping (String) -> (text: String, place: FileReading.Place?, times: [Double])) {
         let hub = HubServices.shared
         task = Task {
             do {
-                guard let ref = hub.providers.resolvedDefault() else { throw ProviderError("Pick a model first.") }
+                guard let ref = picked ?? hub.providers.resolvedDefault() else { throw ProviderError("Pick a model first.") }
                 if ref.providerId == ProviderStore.onDeviceId, hub.runner.isRunning { throw ProviderError("The model is busy with a chat. Ask again when it's done.") }
                 let r = try ProviderFactory.make(ref, providers: hub.providers, engine: hub.engine)
                 model = r.label

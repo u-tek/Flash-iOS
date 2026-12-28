@@ -32,6 +32,10 @@ final class CompareSession {
     private(set) var question: Comparing.Question?
     private(set) var columns: [Column] = []
     static let most = 3
+    /// What comes of reading the answers side by side.
+    enum Judging: Equatable { case off, reading, failed(String), done(Verdict) }
+    private(set) var judging = Judging.off
+    @ObservationIgnored private var judge: Task<Void, Never>?
     var isRunning: Bool { columns.contains { $0.state != .done } }
 
     @ObservationIgnored private var tasks: [UUID: Task<Void, Never>] = [:]
@@ -49,6 +53,9 @@ final class CompareSession {
         return s
     }
     static func close(_ chat: UUID) { all.removeValue(forKey: chat)?.stop() }
+
+    /// Screenshot mode.
+    func fill(_ q: Comparing.Question, _ all: [Column], _ v: Verdict) { question = q; columns = all; judging = .done(v) }
 
     // MARK: who answers
 
@@ -84,7 +91,37 @@ final class CompareSession {
     func add(_ ref: ModelRef) {
         guard columns.count < Self.most, !columns.contains(where: { $0.ref == ref }) else { return }
         columns.append(Column(ref: ref, label: hub.providers.label(ref)))
+        unjudge()
         go()
+    }
+
+    // MARK: the verdict
+
+    private func unjudge() { judge?.cancel(); judge = nil; judging = .off }
+
+    /// Reads the answers side by side once they're all there. The chat's own model does it, or
+    /// the next one that may see them: answers from the phone don't go to a cloud for this.
+    func compareAnswers() {
+        unjudge()
+        let good = columns.filter { $0.reply?.saysNothing == false && $0.error == nil }
+        guard let q = question?.asked.text, !isRunning, good.count == columns.count, good.count > 1 else { return }
+        let places = good.map { place($0.ref) }
+        guard let by = good.indices.first(where: { i in places.allSatisfy { Comparing.mayGo(from: $0, to: places[i]) } }) else { return }
+        let answers = good.map { $0.reply?.text ?? "" }, ref = good[by].ref
+        judging = .reading
+        judge = Task { [weak self] in
+            do {
+                guard let hub = self?.hub else { return }
+                while hub.runner.isRunning, places[by] == .phone { try await Task.sleep(for: .seconds(1)) }
+                let r = try ProviderFactory.make(ref, providers: hub.providers, engine: hub.engine)
+                let said = try await OneShot(provider: r.provider, model: ref.model)
+                    .ask(Verdict.prompt(question: q, answers: answers, limit: places[by] == .phone ? 7_000 : 24_000), system: Verdict.system, maxTokens: 420)
+                guard !Task.isCancelled else { return }
+                withAnimation(Theme.Motion.page) { self?.judging = Verdict(reading: said, count: answers.count).map { .done($0) } ?? .failed("Couldn’t tell the answers apart.") }
+            } catch {
+                if !Task.isCancelled { self?.judging = .failed(error.localizedDescription) }
+            }
+        }
     }
 
     /// Another model in a card's place.
@@ -92,10 +129,12 @@ final class CompareSession {
         guard let i = columns.firstIndex(where: { $0.id == id }), !columns.contains(where: { $0.ref == ref }) else { return }
         tasks.removeValue(forKey: id)?.cancel()
         columns[i] = Column(ref: ref, label: hub.providers.label(ref))
+        unjudge()
         go()
     }
 
     func again(_ id: UUID) {
+        unjudge()
         update(id) { $0.reply = nil; $0.error = nil; $0.seconds = nil; $0.cost = nil; $0.state = .waiting }
         go()
     }
@@ -110,6 +149,7 @@ final class CompareSession {
     }
 
     func stop() {
+        unjudge()
         line?.cancel(); line = nil
         tasks.values.forEach { $0.cancel() }
         tasks = [:]
@@ -174,6 +214,7 @@ final class CompareSession {
             self.tasks[id] = nil
             Feel.done()
             self.go()
+            self.compareAnswers()
         }
     }
 
@@ -237,6 +278,11 @@ struct CompareView: View {
                             .transition(.opacity.combined(with: .offset(y: Theme.Space.turn)))
                     }
                     cards(g.size.width)
+                    if kept == nil, session.judging != .off {
+                        VerdictCard(state: session.judging, columns: session.columns) { session.compareAnswers() }
+                            .padding(.horizontal, Theme.Space.page).padding(.top, Theme.Space.l)
+                            .transition(.opacity.combined(with: .offset(y: Theme.Space.turn)))
+                    }
                 }
                 .padding(.top, Theme.Space.s)
                 .padding(.bottom, Theme.Space.xxl)

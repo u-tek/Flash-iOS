@@ -12,6 +12,9 @@ struct ModelName: View {
     @Binding var selection: ModelRef?
     let color: Color
     var actions: () -> [ComposerAction] = { [] }
+    /// whether the app picks the model, and why it picked this one (nil: it can't here)
+    var auto: Binding<Bool>? = nil
+    var why: String? = nil
     /// the whole list
     let onAll: () -> Void
     @Environment(ProviderStore.self) private var providers
@@ -20,7 +23,7 @@ struct ModelName: View {
     var body: some View {
         ModelTitle(label: providers.label(selection ?? providers.resolvedDefault()), color: color, loads: true) { isOpen = true }
             .popover(isPresented: $isOpen) {
-                ModelMenu(selection: $selection, actions: actions(), onAll: onAll)
+                ModelMenu(selection: $selection, actions: actions(), auto: auto, why: why, onAll: onAll)
                     .presentationCompactAdaptation(.popover)
             }
     }
@@ -29,6 +32,8 @@ struct ModelName: View {
 struct ModelMenu: View {
     @Binding var selection: ModelRef?
     let actions: [ComposerAction]
+    var auto: Binding<Bool>? = nil
+    var why: String? = nil
     let onAll: () -> Void
     @Environment(ProviderStore.self) private var providers
     @Environment(\.dismiss) private var dismiss
@@ -52,6 +57,7 @@ struct ModelMenu: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
+                if let auto { autoRow(auto) }
                 ForEach(Array(models.enumerated()), id: \.element) { i, ref in
                     row(ref).modifier(Arrives(after: i))
                 }
@@ -117,11 +123,34 @@ struct ModelMenu: View {
         Text(t).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary).fixedSize()
     }
 
+    /// The app picks for every question, and says why it took the one it did.
+    private func autoRow(_ auto: Binding<Bool>) -> some View {
+        let on = auto.wrappedValue
+        return Button { Feel.tick(); auto.wrappedValue = true; dismiss() } label: {
+            HStack(spacing: Theme.Space.m) {
+                Image(systemName: "sparkle").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.Palette.textSecondary).frame(width: 7)
+                VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+                    Text("Auto").font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text)
+                    Text(on ? why ?? "The smallest model that will do" : "The smallest model that will do").font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
+                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, Theme.Space.m + 2).padding(.vertical, Theme.Space.s)
+            .frame(minHeight: Theme.Size.paneRow)
+            .background(on ? Theme.Palette.selected : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.press)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
     private func row(_ ref: ModelRef) -> some View {
-        let on = ticked.map { $0 == ref || pc.runs($0) && pc.runs(ref) } == true
+        let on = auto?.wrappedValue != true && ticked.map { $0 == ref || pc.runs($0) && pc.runs(ref) } == true
         let goes = WhereItGoes.answer(ref, mode: .chat, focus: .web, tools: true, providers)
         return Button {
             Feel.tick()
+            auto?.wrappedValue = false
             selection = ref
             dismiss()
         } label: {

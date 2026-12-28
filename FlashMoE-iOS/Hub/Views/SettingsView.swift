@@ -103,6 +103,8 @@ struct SettingsList: View {
                 }
                 ActRow(title: "All models") { pickingModel = true }
             }
+            SwitchRow(id: "model.auto")
+            if AutoPick.shared.isOn, accounts > 0 { SwitchRow(id: "model.autoCloud").transition(.opacity) }
             SegRow(id: "model.thinking", all: Thinking.allCases.map { ($0, $0.name) }, picked: thinking) { thinking = $0; Thinking.now = $0 }
             page(.models, value: providers.localModels.isEmpty ? nil : "\(providers.localModels.count)")
             page(.accounts, value: accounts == 0 ? nil : "\(accounts)")
@@ -126,6 +128,7 @@ struct SettingsList: View {
             }
             page(.voice, value: NaturalVoice.speaker(providers))
             SwitchRow(id: "answers.doubt")
+            SwitchRow(id: "answers.touch")
             SwitchRow(id: "answers.ahead")
         }
     }

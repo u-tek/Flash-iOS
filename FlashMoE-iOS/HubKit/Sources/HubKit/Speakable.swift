@@ -120,7 +120,7 @@ public struct SpeechCutter: Sendable {
             if let fence = midLine ? nil : isFence(line, whole: whole) {
                 guard fence else { break }          // may still become a fence
                 guard whole else { break }
-                if !inCode { say(Self.codeNotice, &out) }
+                if !inCode, !TouchCard.isCard(line.trimmingCharacters(in: CharacterSet(charactersIn: "`~ \t"))) { say(Self.codeNotice, &out) }
                 inCode.toggle()
                 rest = next(rest, end)
                 continue

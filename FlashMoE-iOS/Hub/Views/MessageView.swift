@@ -25,6 +25,8 @@ struct MessageView: View {
     var onRegenerateWith: (() -> Void)? = nil
     var onEdit: (() -> Void)? = nil
     var onBranch: (() -> Void)? = nil
+    /// asks something beside the chat
+    var onSide: (() -> Void)? = nil
     var onOpenArtifact: ((UUID) -> Void)? = nil
     /// a file in the chat, at a place in it
     var onOpenFile: ((FileRef, FileReading.Place?) -> Void)? = nil
@@ -85,6 +87,7 @@ struct MessageView: View {
         .contextMenu {
             Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }
             if let onEdit { Button("Edit and resend", systemImage: "pencil", action: onEdit) }
+            if let onBranch { Button("Ask it another way", systemImage: "arrow.triangle.branch", action: onBranch) }
         }
     }
 
@@ -132,6 +135,7 @@ struct MessageView: View {
                 if !message.text.isEmpty { ShareLink(item: message.text) { Label("Share", systemImage: "square.and.arrow.up") } }
                 if let onRegenerate { Button("Regenerate", systemImage: "arrow.clockwise", action: onRegenerate) }
                 if let onRegenerateWith { Button("Regenerate with another model…", systemImage: "arrow.up.arrow.down", action: onRegenerateWith) }
+                if let onSide { Button("Ask on the side", systemImage: "text.bubble", action: onSide) }
                 if let onBranch { Button("Branch from here", systemImage: "arrow.triangle.branch", action: onBranch) }
                 if MyStyle.shared.trained != nil, (1...1500).contains(message.text.count) { Button("Say it my way", systemImage: "pencil.line") { likeMe = true } }
                 Button("Read aloud", systemImage: "speaker.wave.2") { Speech.shared.speak(message.text) }
@@ -227,6 +231,7 @@ struct MessageView: View {
         var bits: [String] = []
         if let label = message.modelLabel { bits.append(label) }
         if let tps = message.tokensPerSecond, tps > 0 { bits.append(String(format: "%.1f tok/s", tps)) }
+        if let w = message.why { bits.append(w) }
         return bits.joined(separator: " · ")
     }
 

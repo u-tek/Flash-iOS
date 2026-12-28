@@ -17,6 +17,8 @@ struct HubChatView: View {
     @State private var showRegenPicker = false
     @State private var regenModel: ModelRef?
     @State private var preview: ArtifactContent?
+    /// the reply something is asked about beside the chat
+    @State private var side: SideSpot?
     @State private var shelf = SiteShelf.shared
     @State private var showSystemPrompt = false
     @State private var editing: UUID?
@@ -41,7 +43,12 @@ struct HubChatView: View {
 
     private var chatModel: Binding<ModelRef?> {
         Binding(get: { conversation?.model ?? providers.resolvedDefault() },
-                set: { ref in store.update(conversationId, touch: false) { $0.model = ref } })
+                set: { ref in store.update(conversationId, touch: false) { $0.model = ref; $0.auto = false } })
+    }
+    /// Nil in chats that belong to something: those keep the model they have.
+    private var auto: Binding<Bool>? {
+        guard widget == nil, profile == nil, conversation?.companionId == nil else { return nil }
+        return Binding(get: { conversation?.auto ?? false }, set: { on in store.update(conversationId, touch: false) { $0.auto = on } })
     }
     private var modelLabel: String { providers.label(conversation?.model ?? providers.resolvedDefault()) }
 
@@ -80,6 +87,7 @@ struct HubChatView: View {
         }
         .modifier(WidgetChatFrame(widget: widget, chat: conversationId))
         .environment(\.isProfileChat, conversation?.profileId != nil)
+        .environment(\.askNext, { says in runner.submit(says, attachments: [], mode: .chat, in: conversationId) })
         .screenBackground()
         .navigationTitle(conversation?.title ?? "Chat")
         .navigationBarTitleDisplayMode(.inline)
@@ -87,7 +95,8 @@ struct HubChatView: View {
             if widget == nil {   // a widget's chat has the widget's name
                 ToolbarItem(placement: .principal) {
                     ModelName(selection: chatModel, color: light == .rest ? Theme.Glows.ready.a : light.glow(rest: Theme.Glows.ready).a,
-                              actions: { chatActions }) { showModelPicker = true }
+                              actions: { chatActions }, auto: auto,
+                              why: AutoPick.shared.why[conversationId] ?? conversation?.messages.last(where: { $0.role == .assistant })?.why) { showModelPicker = true }
                     .padding(.trailing, ask.column)   // over the text, not over the sources beside it
                 }
                 .sharedBackgroundVisibility(.hidden)   // the pill has its own glass
@@ -123,12 +132,14 @@ struct HubChatView: View {
         }
         .sheet(isPresented: $showSystemPrompt) { SystemPromptSheet(conversationId: conversationId) }
         .linkSheet($opened)
+        .sheet(item: $side) { SideSheet(spot: $0) }
         .task { await providers.refreshLocalModels() }
         .onAppear {
             fillAskBox()
             store.opened(conversationId)
             Tonight.shared.seen(chat: conversationId)
             if WidgetShelf.shared.talks == conversationId { WidgetShelf.shared.talks = nil; VoiceStage.shared.start(conversationId) }
+            if UIDemo.isOn, let s = UIDemo.sideSpot, s.chat == conversationId { side = s }
             if UIDemo.isOn { UIDemo.siteToOpen = { s in router.openSite(s.id, room: room, grows: false) } }
         }
         .onDisappear { store.closed(conversationId) }
@@ -177,7 +188,7 @@ struct HubChatView: View {
         let isLast = turn.range.upperBound == msgs.count, fix = isLast ? conversation.flatMap { Fixes.fix(for: $0) } : nil
         let first = msgs[turn.range.lowerBound]
         let asked = first.role == .user ? first.text : nil
-        let newest = Self.newestSites(msgs)
+        let newest = Self.newestSites(msgs), splits = store.splits[conversationId] ?? [:]
         let newestProfile = msgs.last { $0.toolCalls.contains { $0.name == ProfileEditTool.name } }?.id
         return VStack(alignment: .leading, spacing: Theme.Space.l) {
             ForEach(turn.range.map { msgs[$0] }.enumerated().map { (i: turn.range.lowerBound + $0.offset, m: $0.element) }, id: \.m.id) { i, m in
@@ -202,7 +213,8 @@ struct HubChatView: View {
                             onRegenerate: last && !running ? { runner.regenerate(conversationId) } : nil,
                             onRegenerateWith: last && !running && m.role == .assistant ? { showRegenPicker = true } : nil,
                             onEdit: running ? nil : { editing = m.id; ask.text = m.text; stage.putCursorIn() },
-                            onBranch: running || m.role != .assistant ? nil : { branch(at: i) },
+                            onBranch: running || widget != nil || profile != nil ? nil : m.role == .assistant ? { branch(at: i) } : m.role == .user ? { anotherWay(m) } : nil,
+                            onSide: m.role == .assistant && !(isActive && last) && !m.text.isEmpty && widget == nil && profile == nil ? { side = SideSpot(chat: conversationId, message: m.id) } : nil,
                             onOpenArtifact: { id in
                                 stage.takeCursorOut()
                                 router.openSite(id, room: room, grows: newest[id] == m.id)
@@ -220,6 +232,11 @@ struct HubChatView: View {
                 if m.role == .assistant, !(isActive && last), m.text.count > 20, m.research == nil, sources.isEmpty {
                     let files = msgs[..<i].flatMap(\.attachments).filter(FileRef.reads)
                     if !files.isEmpty { FilePlaceChip(reply: m, files: files, open: openFile) }
+                }
+                if m.role == .assistant, !(isActive && last) {
+                    SideLines(spot: SideSpot(chat: conversationId, message: m.id), splits: (splits[m.id] ?? []).compactMap { store.conversation($0) }.filter { !$0.messages.isEmpty },
+                              from: conversation?.splitFrom.flatMap { $0.message == m.id ? store.conversation($0.chat) : nil },
+                              onSide: { side = SideSpot(chat: conversationId, message: m.id) }, open: { router.pending = .chat($0) })
                 }
                 if m.role == .user, isLast, isActive {
                     LiveStatusLine(fallback: fallbackStatus, fallbackColor: light.glow(rest: Theme.Glows.thinking).a,
@@ -285,6 +302,14 @@ struct HubChatView: View {
             guard let i = c.messages.firstIndex(where: { $0.id == message }), c.messages[i].doubts?.indices.contains(k) == true else { return }
             c.messages[i].doubts?[k].settled = true
         }
+    }
+
+    /// The chat up to this question, with the question in the box to put another way.
+    private func anotherWay(_ m: Message) {
+        guard let id = store.split(conversationId, before: m.id) else { return }
+        let box = stage.model(for: .chat(id))
+        box.text = m.text; box.attachments = m.attachments
+        router.pending = .chat(id)
     }
 
     private func branch(at i: Int) {

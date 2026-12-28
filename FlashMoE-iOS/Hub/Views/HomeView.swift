@@ -60,7 +60,17 @@ struct HomeView: View {
     /// what the box does first, unless a profile has it another way
     private var modes: [AskMode] { [baseMode] + [.search, .chat, .research, .image].filter { $0 != baseMode } }
     private var baseMode: AskMode { skin.profile?.home.mode.flatMap(AskMode.init(rawValue:)) ?? .search }
-    private var currentModel: ModelRef? { model ?? providers.resolvedDefault() }
+    /// nothing was picked here, and the app may pick
+    private var isAuto: Bool { model == nil && AutoPick.shared.isOn }
+    private var currentModel: ModelRef? {
+        model ?? (isAuto ? AutoPick.shared.now(ask.text, ask.attachments, tools: ask.mode == .chat && Self.newChatTools)?.ref : nil) ?? providers.resolvedDefault()
+    }
+    /// The one that may start on what's being typed: with Auto only the one that's in memory, or
+    /// every few words would load another.
+    private var aheadModel: ModelRef? {
+        guard let m = currentModel, !isAuto || AutoPick.shared.isReady(m) else { return nil }
+        return m
+    }
     /// The chats are down the left: what's waiting is there already.
     private var listBeside: Bool { wide && roomForSide && sideOpen }
 
@@ -155,7 +165,7 @@ struct HomeView: View {
                 a.onVoice = startVoice
                 a.light = { [arrival] in arrival.model?.light ?? .rest }
                 a.onTyping = { [providers, engine] t in
-                    guard let m = model ?? providers.resolvedDefault() else { return }
+                    guard let m = aheadModel else { return }
                     switch a.mode.fitting(t) {
                     case .chat: runner.typing(t, in: nil, model: m, attachments: a.attachments)
                     case .search: AnswerSession.typing(t, after: [], focus: stage.focus, model: m, providers: providers, engine: engine)
@@ -163,7 +173,7 @@ struct HomeView: View {
                     }
                 }
                 a.onCursor = { [providers, engine] in
-                    guard let m = model ?? providers.resolvedDefault() else { return }
+                    guard let m = aheadModel else { return }
                     switch a.mode {
                     case .chat: runner.typing("", in: nil, model: m, attachments: a.attachments, cursor: true)
                     case .search: AnswerSession.typing("", after: [], focus: stage.focus, model: m, providers: providers, engine: engine, cursor: true)
@@ -415,8 +425,9 @@ struct HomeView: View {
         if ask.mode == .research {
             WhereItGoesSheet(title: "Research", choices: research, selected: researchChoice?.id, onPick: { researchPlace = $0.id })
         } else {
-            WhereItGoesSheet(title: "Model", choices: WhereItGoes.models(currentModel, providers).map { answer($0) },
-                             selected: currentModel.map { answer($0) }?.id, onPick: { model = $0.model }, onMore: { showAll = true })
+            WhereItGoesSheet(title: "Model", choices: [WhereItGoes.auto] + WhereItGoes.models(currentModel, providers).map { answer($0) },
+                             selected: isAuto ? WhereItGoes.autoId : currentModel.map { answer($0) }?.id,
+                             onPick: { model = $0.model; if $0.id == WhereItGoes.autoId { AutoPick.shared.isOn = true } }, onMore: { showAll = true })
         }
     }
 
@@ -440,7 +451,8 @@ struct HomeView: View {
         // it's for the app itself ("turn on dark mode")
         if atts.isEmpty, ask.mode == .search || ask.mode == .chat, AppDesk.shared.obey(text) != nil { ask.text = ""; stage.takeCursorOut(); stage.sent(); return }
         let mode = ask.mode.fitting(text)
-        guard let m = (mode == .research ? researchChoice?.model : nil) ?? model ?? providers.resolvedDefault() else {
+        let auto = isAuto
+        guard let m = (mode == .research ? researchChoice?.model : nil) ?? currentModel else {
             // it's kept, and answered as soon as there's a model
             guard mode == .search || mode == .chat else { picking = true; return }
             ask.text = ""
@@ -472,7 +484,7 @@ struct HomeView: View {
             s.ask(text, focus: stage.focus, model: m, providers: providers, engine: engine)
             router.push(.answer(id))
         case .chat, .research, .image:
-            let id = store.create(model: m, toolsEnabled: Self.newChatTools)
+            let id = store.create(model: m, toolsEnabled: Self.newChatTools, auto: auto && mode == .chat)
             runner.submit(text, attachments: atts, mode: mode, in: id)
             router.push(.chat(id))
         }
@@ -484,7 +496,7 @@ struct HomeView: View {
 
     private func startVoice() {
         stage.takeCursorOut()
-        let id = store.create(model: model ?? providers.resolvedDefault(), toolsEnabled: Self.newChatTools)
+        let id = store.create(model: model ?? providers.resolvedDefault(), toolsEnabled: Self.newChatTools, auto: isAuto)
         VoiceStage.shared.start(id)
     }
 }

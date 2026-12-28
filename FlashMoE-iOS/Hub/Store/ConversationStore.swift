@@ -45,6 +45,13 @@ struct Conversation: Codable, Identifiable, Hashable {
     var profileId: UUID?
     /// the companion this chat is with, if it's one of theirs
     var companionId: UUID?
+    /// the app picks the model for each question (AutoPick)
+    var auto = false
+    /// what's in it has been with a cloud model since its first reply
+    var wentOut: Bool?
+    /// the chat this one was split from, and the last message they share
+    var splitFrom: Split?
+    struct Split: Codable, Hashable { var chat: UUID; var message: UUID }
     /// messages that go once the replies before them are done, oldest first
     var waiting: [WaitingMessage] = []
     /// a reply came while the chat wasn't open
@@ -65,7 +72,7 @@ struct Conversation: Codable, Identifiable, Hashable {
         self.projectId = projectId
     }
 
-    enum CodingKeys: String, CodingKey { case id, title, createdAt, updatedAt, messages, model, systemPrompt, toolsEnabled, pinned, projectId, widgetId, profileId, companionId, waiting, isNew, snoozedUntil, doneAt }
+    enum CodingKeys: String, CodingKey { case id, title, createdAt, updatedAt, messages, model, systemPrompt, toolsEnabled, pinned, projectId, widgetId, profileId, companionId, auto, wentOut, splitFrom, waiting, isNew, snoozedUntil, doneAt }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -82,6 +89,9 @@ struct Conversation: Codable, Identifiable, Hashable {
         widgetId = try c.decodeIfPresent(UUID.self, forKey: .widgetId)
         profileId = try c.decodeIfPresent(UUID.self, forKey: .profileId)
         companionId = try c.decodeIfPresent(UUID.self, forKey: .companionId)
+        auto = try c.decodeIfPresent(Bool.self, forKey: .auto) ?? false
+        wentOut = try c.decodeIfPresent(Bool.self, forKey: .wentOut)
+        splitFrom = try c.decodeIfPresent(Split.self, forKey: .splitFrom)
         waiting = try c.decodeIfPresent([WaitingMessage].self, forKey: .waiting) ?? []
         isNew = try c.decodeIfPresent(Bool.self, forKey: .isNew) ?? false
         snoozedUntil = try c.decodeIfPresent(Date.self, forKey: .snoozedUntil)
@@ -140,6 +150,7 @@ final class ConversationStore {
         all = chats.map { ChatBox($0) }
         byId = Dictionary(all.map { ($0.c.id, $0) }, uniquingKeysWith: { a, _ in a })
         conversations = chats.filter { $0.companionId == nil }
+        noteSplits()
     }
 
     private func put(_ c: Conversation) {
@@ -147,6 +158,7 @@ final class ConversationStore {
         byId[c.id] = b
         all.append(b)
         if c.companionId == nil { conversations.append(c) }
+        if c.splitFrom != nil { noteSplits() }
     }
 
     /// Has the lists hear of a chat as it is now.
@@ -160,8 +172,9 @@ final class ConversationStore {
     }
 
     @discardableResult
-    func create(model: ModelRef?, toolsEnabled: Bool, projectId: UUID? = nil) -> UUID {
-        let c = Conversation(model: model, toolsEnabled: toolsEnabled, projectId: projectId)
+    func create(model: ModelRef?, toolsEnabled: Bool, projectId: UUID? = nil, auto: Bool = false) -> UUID {
+        var c = Conversation(model: model, toolsEnabled: toolsEnabled, projectId: projectId)
+        c.auto = auto
         put(c)
         return c.id
     }
@@ -170,12 +183,29 @@ final class ConversationStore {
     func branch(_ id: UUID, at index: Int) -> UUID? {
         guard let src = conversation(id), src.messages.indices.contains(index) else { return nil }
         let msgs = src.messages
-        let end = msgs[(index + 1)...].firstIndex { $0.role == .user } ?? msgs.count
-        var c = Conversation(title: src.title.hasSuffix("(branch)") ? src.title : src.title + " (branch)",
-                             model: src.model, toolsEnabled: src.toolsEnabled, projectId: src.projectId)
-        c.systemPrompt = src.systemPrompt
-        c.messages = Array(msgs[..<end])
+        return split(src, before: msgs[(index + 1)...].firstIndex { $0.role == .user } ?? msgs.count)
+    }
+
+    /// The chat up to just before a question of yours, to ask it another way.
+    func split(_ id: UUID, before message: UUID) -> UUID? {
+        guard let src = conversation(id), let i = src.messages.firstIndex(where: { $0.id == message }) else { return nil }
+        return split(src, before: i)
+    }
+
+    private func split(_ src: Conversation, before end: Int) -> UUID {
+        var c = Conversation(title: src.title, model: src.model, toolsEnabled: src.toolsEnabled, projectId: src.projectId)
+        c.systemPrompt = src.systemPrompt; c.auto = src.auto; c.wentOut = src.wentOut
+        c.messages = Array(src.messages[..<end])
+        if let m = c.messages.last { c.splitFrom = .init(chat: src.id, message: m.id) }
         return add(c)
+    }
+
+    /// The chats that were split off from one, by the last message they share.
+    private(set) var splits: [UUID: [UUID: [UUID]]] = [:]
+    private func noteSplits() {
+        var out: [UUID: [UUID: [UUID]]] = [:]
+        for b in all { if let s = b.c.splitFrom { out[s.chat, default: [:]][s.message, default: []].append(b.c.id) } }
+        if out != splits { splits = out }
     }
 
     /// Adds a finished chat (a branch or a compared answer) and saves it.
@@ -272,6 +302,7 @@ final class ConversationStore {
         byId[id] = nil
         all.removeAll { $0.c.id == id }
         conversations.removeAll { $0.id == id }
+        noteSplits()
         ChatFiles.remove([id])
     }
 
@@ -287,6 +318,7 @@ final class ConversationStore {
         for id in gone { byId[id] = nil }
         all.removeAll { $0.companion == nil }
         conversations = []
+        noteSplits()
         ChatFiles.remove(gone)
     }
 

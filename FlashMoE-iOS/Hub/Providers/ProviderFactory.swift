@@ -30,7 +30,8 @@ enum ProviderFactory {
                                 label: ref.model, supportsTools: true, supportsAttachments: false)
             }
             let id = p.id
-            let fresh: (@Sendable () async throws -> String)? = p.isPlan ? { try await PassKeeper.shared.key(id) } : nil
+            let fresh: (@Sendable () async throws -> String)?
+            if p.isPlan { fresh = { @Sendable () async throws -> String in try await PassKeeper.shared.key(id) } } else { fresh = nil }
             var provider: ChatProvider = HTTPChatProvider(wire: wire, endpoint: ep, loader: AttachmentStore.loader, freshKey: fresh)
             if PrivacyShieldSettings.applies(to: p) {
                 provider = ShieldedChatProvider(

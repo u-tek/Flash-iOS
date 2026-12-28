@@ -68,6 +68,7 @@ final class SettingsDesk {
         if id.hasPrefix("tool.") { return HubServices.shared.tools.isEnabled(String(id.dropFirst(5))) }
         switch id {
         case "model.pc": return PCLink.shared.use
+        case "model.auto": return AutoPick.shared.isOn
         case "model.pc.new": return PCLink.shared.forNewChats
         case "answers.ahead": return WorkAhead.readsWhileTyping || WorkAhead.answersFollowUps
         case "look.glow": return Appearance.shared.glows
@@ -95,6 +96,7 @@ final class SettingsDesk {
         if id.hasPrefix("tool.") { HubServices.shared.tools.setEnabled(String(id.dropFirst(5)), on); return }
         switch id {
         case "model.pc": PCLink.shared.use = on
+        case "model.auto": AutoPick.shared.isOn = on
         case "model.pc.new": PCLink.shared.forNewChats = on
         case "answers.ahead":
             saved.set(on, forKey: WorkAhead.readKey)
