@@ -104,6 +104,10 @@ private struct InterpreterHalf<Tools: View>: View {
 
     var body: some View {
         let choosing = session.choosing.contains(side)
+        let left: CGFloat = max(margin, CGFloat(edges.left) + Theme.Space.m)
+        let right: CGFloat = max(margin, CGFloat(edges.right) + Theme.Space.m)
+        let clear = CGFloat(edges.bottom)
+        let bottom: CGFloat = choosing ? clear : max(28, clear + Theme.Space.s)
         VStack(spacing: 0) {
             tools
             if choosing {
@@ -114,9 +118,9 @@ private struct InterpreterHalf<Tools: View>: View {
             }
         }
         .padding(.top, fold)
-        .padding(.leading, max(margin, CGFloat(edges.left) + Theme.Space.m))
-        .padding(.trailing, max(margin, CGFloat(edges.right) + Theme.Space.m))
-        .padding(.bottom, choosing ? CGFloat(edges.bottom) : max(28, CGFloat(edges.bottom) + Theme.Space.s))
+        .padding(.leading, left)
+        .padding(.trailing, right)
+        .padding(.bottom, bottom)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(side == .far ? Theme.Palette.card : Theme.Palette.background)
         .animation(Theme.Motion.plain, value: choosing)
@@ -149,11 +153,15 @@ private struct InterpreterWords: View {
         .defaultScrollAnchor(.bottom)
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize)
-        .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.16), .init(color: .black, location: 0.92), .init(color: .clear, location: 1)],
-                             startPoint: .top, endPoint: .bottom))
+        .mask(LinearGradient(stops: Self.fade, startPoint: .top, endPoint: .bottom))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .animation(reduceMotion ? nil : Theme.Motion.pane, value: shown.map(\.id))
         .animation(Theme.Motion.plain, value: session.problem)
+    }
+
+    private static var fade: [Gradient.Stop] {
+        [Gradient.Stop(color: .clear, location: 0), Gradient.Stop(color: .black, location: 0.16),
+         Gradient.Stop(color: .black, location: 0.92), Gradient.Stop(color: .clear, location: 1)]
     }
 
     /// Tap what was said to you to hear it again, and your own words when they weren't translated.
@@ -248,6 +256,19 @@ private struct InterpreterMic: View {
 
     var body: some View {
         let pack = session.pack(side)
+        face(pack)
+            .contentShape(Circle())
+            // a drag from the first touch: it knows when the finger is gone, also when iOS takes it
+            .gesture(DragGesture(minimumDistance: 0).updating($isDown) { _, d, _ in d = true })
+            .onChange(of: isDown) { _, d in if d { session.press(side) } else { session.release(side) } }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(label(pack))
+            .accessibilityValue(isOn ? "Listening" : "")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { session.tap(side) }
+    }
+
+    private func face(_ pack: LanguagePacks.State) -> some View {
         Image(systemName: symbol(pack))
             .font(.system(size: 28, weight: .medium))
             .foregroundStyle(Theme.Palette.onProminent)
@@ -259,15 +280,6 @@ private struct InterpreterMic: View {
             .opacity(pack == .unknown ? 0.4 : 1)
             .animation(Theme.Motion.plain, value: session.turns.mic)
             .animation(Theme.Motion.plain, value: isDown)
-            .contentShape(Circle())
-            // a drag from the first touch: it knows when the finger is gone, also when iOS takes it
-            .gesture(DragGesture(minimumDistance: 0).updating($isDown) { _, d, _ in d = true })
-            .onChange(of: isDown) { _, d in if d { session.press(side) } else { session.release(side) } }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(label(pack))
-            .accessibilityValue(isOn ? "Listening" : "")
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction { session.tap(side) }
     }
 
     private func symbol(_ pack: LanguagePacks.State) -> String {

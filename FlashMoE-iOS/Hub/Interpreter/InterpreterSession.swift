@@ -47,6 +47,8 @@ final class InterpreterSession {
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
     private static let key = "hub.interpreter"
+    /// who a kept talk is from
+    private static let label = "Interpreter"
     private var packs: LanguagePacks { .shared }
     private var now: Double { ProcessInfo.processInfo.systemUptime }
 
@@ -129,10 +131,16 @@ final class InterpreterSession {
     /// How far the recognizer for a side's language is.
     func pack(_ side: InterpreterSide) -> LanguagePacks.State { language(side).map { packs.state($0) } ?? .unknown }
 
-    /// The language button: the choices, or away with them.
+    /// The language button.
     func choose(_ side: InterpreterSide) {
         guard !languages.isEmpty else { return }
         if turns.mic.side == side { stopTurn() }
+        openChoices(side)
+    }
+
+    /// The microphone makes room for them, also under a finger that's still on it.
+    private func openChoices(_ side: InterpreterSide) {
+        turns.left(side)
         choosing.insert(side)
     }
 
@@ -145,7 +153,7 @@ final class InterpreterSession {
         setup.choose(l.id, side)
         save()
         problem = nil
-        if setup[side.other] == nil { choosing.insert(side.other) }
+        if setup[side.other] == nil { openChoices(side.other) }
         prepare()
     }
 
@@ -177,13 +185,14 @@ final class InterpreterSession {
                 _ = try? await TranslationHost.run(from: from, to: to, text: "")
             case .unsupported:
                 guard !Task.isCancelled, isOpen else { return }
-                problem = "The phone’s translator can’t go from \(name(a.id)) to \(name(b.id))."
+                problem = cannot(a.id, b.id)
             default: break
             }
         }
     }
 
     private func name(_ code: String) -> String { InterpreterLanguages.plainName(code) }
+    private func cannot(_ from: String, _ to: String) -> String { "The phone’s translator can’t go from \(name(from)) to \(name(to))." }
     private static func isEnglish(_ code: String) -> Bool { LanguageNames.same(code, "en") }
 
     // MARK: the microphones
@@ -364,6 +373,7 @@ final class InterpreterSession {
     private func lost(_ message: String) {
         guard isOpen else { return }
         DiagnosticsCenter.shared.recordError("interpreter", message)
+        stopTurn()   // the words heard so far count
         stopHearing()
         player.stop()
         turns.failed()
@@ -382,6 +392,7 @@ final class InterpreterSession {
         guard let line = turns.lines.first(where: { $0.id == id }) else { return }
         let mine = talk
         Task {
+            guard mine == talk else { return }   // closed with this turn: `complete` has it, without iOS asking over another page
             do {
                 let done = try await Translator.translate(line.said, from: line.from, to: line.to)
                 guard mine == talk else { return }
@@ -392,11 +403,15 @@ final class InterpreterSession {
                 if !aloud, UIAccessibility.isVoiceOverRunning { AccessibilityNotification.Announcement(done.text).post() }
             } catch {
                 guard mine == talk else { return }
-                let there = await LanguageAvailability().status(from: Locale.Language(identifier: line.from), to: Locale.Language(identifier: line.to)) == .installed
+                let there = await LanguageAvailability().status(from: Locale.Language(identifier: line.from), to: Locale.Language(identifier: line.to))
                 guard mine == talk else { return }
                 turns.untranslated(id)
-                problem = there ? "That couldn’t be translated." : "\(name(line.from)) to \(name(line.to)) isn’t downloaded yet."
-                DiagnosticsCenter.shared.log("[interpreter] translating \(line.from) to \(line.to): \(there ? error.localizedDescription : "not downloaded")")
+                switch there {
+                case .installed: problem = "That couldn’t be translated."
+                case .unsupported: problem = cannot(line.from, line.to)
+                default: problem = "\(name(line.from)) to \(name(line.to)) isn’t downloaded yet."
+                }
+                DiagnosticsCenter.shared.log("[interpreter] translating \(line.from) to \(line.to): \(there == .installed ? error.localizedDescription : "\(there)")")
             }
         }
     }
@@ -413,9 +428,7 @@ final class InterpreterSession {
             guard mine == talk, turns.saying == id else { return }
             player.stop()   // the voice is chosen anew
             player.language = voice
-            var cutter = SpeechCutter()
-            let pieces = cutter.take(text, final: true)
-            for p in pieces.isEmpty ? [text] : pieces { player.say(p) }
+            for p in InterpreterVoice.pieces(text, in: voice) { player.say(p) }
         }
     }
 
@@ -433,7 +446,7 @@ final class InterpreterSession {
         let both = [setup[.near], setup[.far]].compactMap { $0 }.map { name($0) }.joined(separator: " and ")
         // whoever is asked about it later is a model on the phone or the PC, when there is one
         var c = Conversation(title: both, model: JournalMind.shared.model, toolsEnabled: false)
-        c.messages = [.user("What we said, in \(both)"), Message(role: .assistant, parts: [.text(words(turns))], modelLabel: "Interpreter")]
+        c.messages = [.user("What we said, in \(both)"), Message(role: .assistant, parts: [.text(words(turns))], modelLabel: Self.label)]
         let store = HubServices.shared.store, id = store.add(c)
         chat = id
         // right after the app was opened, the ones on this phone aren't known yet
@@ -456,7 +469,7 @@ final class InterpreterSession {
         guard store.conversation(chat) != nil else { return }
         let all = words(t)
         store.update(chat) { c in
-            if c.messages.count > 1 { c.messages[1].parts = [.text(all)] }
+            if let i = c.messages.firstIndex(where: { $0.modelLabel == Self.label }) { c.messages[i].parts = [.text(all)] }
         }
     }
 

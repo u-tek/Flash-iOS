@@ -323,6 +323,31 @@ final class InterpreterTests: XCTestCase {
         XCTAssertEqual(InterpreterLog.markdown(t.lines, name: name), "**English:** Hello\n\n> Olá\n\n**English:** Bye")
     }
 
+    func testTheButtonGoesAwayUnderTheFinger() {
+        var t = InterpreterTurns()
+        XCTAssertEqual(t.press(.near, at: 0), [.listen(.near)])
+        t.failed()   // the recognizer gave up while it was held
+        XCTAssertEqual(t.press(.far, at: 2), [])
+        t.left(.near)
+        XCTAssertEqual(t.press(.far, at: 3), [.listen(.far)])
+        t.opened(at: 3.1)
+        XCTAssertEqual(t.release(.far, at: 3.2), [])
+        t.heard("Bom dia", at: 4)
+        // the other one waits for the turn, then chooses a language instead
+        XCTAssertEqual(t.press(.near, at: 5), [.finish])
+        t.left(.near)
+        XCTAssertEqual(t.read("Bom dia", from: "pt", to: "en", at: 5.2), [.translate(0)])
+        XCTAssertEqual(t.mic, .off)
+    }
+
+    func testSaid() {
+        XCTAssertEqual(InterpreterVoice.pieces("Yes, there's one. It closes at eight.", in: "en-GB"), ["Yes, there's one.", "It closes at eight."])
+        XCTAssertEqual(InterpreterVoice.pieces("8", in: "en-US").count, 1)
+        // a day, a floor, a second sentence: a voice in that language knows how they're said
+        for x in ["3. Mai wäre gut.", "2. Stock", "Ja, am Platz ist eine. Sie schließt um acht."] { XCTAssertEqual(InterpreterVoice.pieces(x, in: "de-DE"), [x]) }
+        XCTAssertEqual(InterpreterVoice.pieces("…", in: "en-US"), ["…"])
+    }
+
     func testPieces() {
         var h = HeardPieces()
         h.add("Is there", final: false); h.add("Is there a", final: false)

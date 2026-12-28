@@ -284,7 +284,8 @@ final class LanguagePacks {
     /// that aren't in use make room. nil: it's on the phone.
     private static func request(_ module: any SpeechModule, _ keeps: [String]) async throws -> AssetInstallationRequest? {
         do { return try await AssetInventory.assetInstallationRequest(supporting: [module]) } catch {
-            for l in await AssetInventory.reservedLocales where !keeps.contains(l.identifier(.bcp47)) { await AssetInventory.release(reservedLocale: l) }
+            // iOS may name a language another way than it was asked for
+            for l in await AssetInventory.reservedLocales where !keeps.contains(where: { LanguageNames.same($0, l.identifier(.bcp47)) }) { await AssetInventory.release(reservedLocale: l) }
             return try await AssetInventory.assetInstallationRequest(supporting: [module])
         }
     }

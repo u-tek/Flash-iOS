@@ -275,6 +275,12 @@ public struct InterpreterTurns: Equatable, Sendable {
         }
     }
 
+    /// The side's button went away under the finger: nobody holds it now, and it isn't next.
+    public mutating func left(_ side: InterpreterSide) {
+        if finger == side { finger = nil }
+        if next == side { next = nil }
+    }
+
     private func isEarly(_ t: Double) -> Bool {
         if case .reading = mic { return false }
         return t - since < Self.tie && live.isEmpty
@@ -439,6 +445,18 @@ public struct HeardPieces: Equatable, Sendable {
         func isTight(_ u: Unicode.Scalar) -> Bool { u.value >= 0x2E80 && !(0xAC00...0xD7AF).contains(u.value) || (0x0E00...0x0EFF).contains(u.value) }
         let spaced = CharacterSet.whitespacesAndNewlines.contains(x) || CharacterSet.whitespacesAndNewlines.contains(y)
         return spaced || isTight(x) || isTight(y) || ",.;:!?…".unicodeScalars.contains(y) ? a + b : a + " " + b
+    }
+}
+
+/// A translation in the pieces it's said in.
+public enum InterpreterVoice {
+    /// The phone's English voices take a sentence at a time. A voice in another language gets it
+    /// whole: cutting it up is made for English replies, and would drop the day from "3. Mai".
+    public static func pieces(_ text: String, in voice: String) -> [String] {
+        guard LanguageNames.same(voice, "en") else { return [text] }
+        var cutter = SpeechCutter()
+        let cut = cutter.take(text, final: true)
+        return cut.isEmpty ? [text] : cut
     }
 }
 
