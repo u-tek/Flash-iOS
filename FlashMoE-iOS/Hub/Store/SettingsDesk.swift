@@ -46,6 +46,7 @@ final class SettingsDesk {
         case "model.pc", "model.pc.new", "model.pc.off": PCLink.shared.pc != nil
         case "model.memory": MemoryRoom.canGrow
         case "voice.dictation": SpeechModel.knowsLanguage
+        case "journal.health": HealthDays.isThere
         default: true
         }
     }
@@ -77,6 +78,8 @@ final class SettingsDesk {
         case "journal.asks": return JournalStore.shared.settings.asksAt != nil
         case "journal.lock": return JournalStore.shared.settings.locked
         case "journal.companions": return JournalStore.shared.settings.companions
+        case "journal.health": return JournalStore.shared.settings.health
+        case "loose.tell": return LooseEndDesk.shared.tellsAt != nil
         default: return false
         }
     }
@@ -113,6 +116,10 @@ final class SettingsDesk {
                 if await JournalLock.shared.unlock(on ? "Lock your journal" : "Unlock your journal") { JournalStore.shared.settings.locked = on; flips += 1 }
             }
         case "journal.companions": JournalStore.shared.settings.companions = on
+        case "journal.health": HealthDays.shared.turn(on)
+        case "loose.tell":
+            LooseEndDesk.shared.tell(at: on ? 9 * 60 : nil)
+            if on { BackgroundRun.requestNotifications() }
         default: break
         }
     }
@@ -143,7 +150,7 @@ final class SettingsDesk {
         case .create: return e.id == "create.comfy" ? [.create, .comfy] : [.create]
         case .journal: return [.journal]
         case .companions: return [.companions]
-        case .you: return e.id == "style" ? [.settings, .style] : [.settings, .setting(.you)]
+        case .you: return e.id == "style" ? [.settings, .style] : e.id.hasPrefix("loose") ? [.settings, .looseEnds] : [.settings, .setting(.you)]
         default: return [.settings, .setting(e.page)]
         }
     }

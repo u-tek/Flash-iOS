@@ -19,6 +19,7 @@ final class AppSpeechTests: XCTestCase {
 
     func testPlaces() {
         XCTAssertEqual(one("Open my journal"), .open(.journal))
+        XCTAssertEqual(one("open my loose ends"), .open(.loose))
         XCTAssertEqual(one("Hey, can you take me to the settings please"), .open(.settings))
         XCTAssertEqual(one("go to tonight"), .open(.tonight))
         XCTAssertEqual(one("show me my files."), .open(.files))
@@ -118,6 +119,8 @@ final class AppSpeechTests: XCTestCase {
         XCTAssertTrue(AppGuard.needsTap(.flip("privacy", false)))
         XCTAssertTrue(AppGuard.needsTap(.flip("journal.lock", false)))
         XCTAssertFalse(AppGuard.needsTap(.flip("journal.lock", true)))
+        XCTAssertTrue(AppGuard.needsTap(.flip("journal.health", true)))
+        XCTAssertFalse(AppGuard.needsTap(.flip("journal.health", false)))
         XCTAssertTrue(AppGuard.needsTap(.flip("tools.shortcuts.any", true)))
         XCTAssertTrue(AppGuard.needsTap(.flip("model.autoCloud", true)))
         XCTAssertFalse(AppGuard.needsTap(.flip("model.autoCloud", false)))

@@ -182,6 +182,8 @@ enum AppPage: Hashable {
     case comfy
     /// what the phone does overnight
     case tonight
+    /// what you said you'd do
+    case looseEnds
     /// the model that writes like its owner
     case style
     /// Wikipedia and other books kept on the phone

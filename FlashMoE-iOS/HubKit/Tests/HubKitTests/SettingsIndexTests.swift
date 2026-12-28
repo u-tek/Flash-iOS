@@ -29,6 +29,7 @@ final class SettingsIndexTests: XCTestCase {
             "stop asking before it clicks": "tools.ask.browser", "wikipedia": "files.library",
             "chat is too long": "model.context", "context size": "model.context", "think longer": "model.thinking",
             "remember things about me": "memory", "forget me": "memory", "dynamic island": "app.lock",
+            "health app": "journal.health", "apple watch": "journal.health", "promises": "loose",
             "face id": "journal.lock", "chatgpt export": "app.import", "wipe everything": "app.delete",
             "crash": "dev.logs", "benchmark": "dev.speed", "tokens per second": "dev.speed",
             "claude code": "connect.agents", "github token": "connect.github", "plugins": "connect.mcp", "ssh": "connect.computers",
