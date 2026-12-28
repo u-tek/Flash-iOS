@@ -66,5 +66,7 @@ public enum Sealing {
         "calendar_events", "reminders_list", "contacts_search", "search_photos", "offline_lookup", "translate_text",
         "timer_start", "alarm_set", "alarm_list", "alarm_cancel",
         "app_find", "app_open", "app_set", "app_chat", "app_undo", "remember", "forget",
+        // what's learned from a private model is only ever read by one (SkillStore)
+        "skill_save", "skill_read",
     ]
 }

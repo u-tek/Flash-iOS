@@ -22,7 +22,7 @@ final class SealingTests: XCTestCase {
                   "generate_image", "widget_edit", "write_file", "edit_file", "scan_document", "server__tool", "profile_make", "something_new"] {
             XCTAssertFalse(Sealing.may(true, .tool(t)), t)
         }
-        for t in ["read_file", "calendar_events", "offline_lookup", "remember", "app_find", "timer_start"] { XCTAssertTrue(Sealing.may(true, .tool(t)), t) }
+        for t in ["read_file", "calendar_events", "offline_lookup", "remember", "app_find", "timer_start", "skill_save", "skill_read"] { XCTAssertTrue(Sealing.may(true, .tool(t)), t) }
     }
 
     /// The last word: whatever asked for it, nothing leaves from a sealed chat but to the PC.
