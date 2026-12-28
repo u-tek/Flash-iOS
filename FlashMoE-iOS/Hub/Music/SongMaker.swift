@@ -127,12 +127,23 @@ final class SongMaker {
     private let stop = AtomicFlag()
     /// The engine is at work, and has the phone's memory.
     private var running = false
+    /// Set while a song has the other models freed, which asks songs to give way too.
+    @TaskLocal static var makesRoom = false
 
     func cancel() { stop.set(true) }
 
     /// Another model is wanted: the song ends here, with what there is of it.
     func giveWay() async {
-        guard running else { return }
+        guard isBusy, !Self.makesRoom else { return }
+        if !running {
+            // Work done ahead doesn't count: the song is what's stopping that right now.
+            if WorkAhead.isAhead || Tonight.isNight { return }
+            // Nothing is loaded yet, and now nothing will be. Not waited for without end: what
+            // it's freeing may be waiting here itself.
+            stop.set(true)
+            for _ in 0..<50 where isBusy && !running { try? await Task.sleep(for: .milliseconds(60)) }
+            return
+        }
         stop.set(true)
         while running { try? await Task.sleep(for: .milliseconds(60)) }
     }
@@ -148,7 +159,7 @@ final class SongMaker {
     func prepare() {
         refresh()
         guard hasModel, !UIDemo.isOn, !SongModel.isPacked, !PhoneWork.isMaking, !HubServices.shared.runner.isRunning, !Tonight.shared.isRunning,
-              UIApplication.shared.applicationState == .active else { return }
+              !WorkAhead.shared.isBusy, ModelActivity.shared.phase == nil, UIApplication.shared.applicationState == .active else { return }
         isPreparing = true
         problem = nil
         stop.set(false)
@@ -175,6 +186,7 @@ final class SongMaker {
 
     @discardableResult
     func make(style: String, lyrics: String = "", seconds asked: Int, title: String? = nil, seed: UInt64? = nil) async throws -> Song {
+        try Task.checkCancellation()
         if isPreparing {   // it goes on where that stopped
             stop.set(true)
             while isPreparing { try await Task.sleep(for: .milliseconds(60)) }
@@ -203,9 +215,8 @@ final class SongMaker {
             DiagnosticsCenter.shared.doing("song", nil)
         }
         do {
-            // before `running`: this frees every other model, and asks songs to give way too
             await makeRoom()
-            if stop.get() { throw CancellationError() }
+            if stop.get() || Task.isCancelled { throw CancellationError() }
             running = true
             if !SongModel.isPacked { try await unpack() }
             let song = try await run(order, id)
@@ -220,7 +231,7 @@ final class SongMaker {
     }
 
     private func makeRoom() async {
-        await OnDeviceRuntimes.unloadAll()
+        await Self.$makesRoom.withValue(true) { await OnDeviceRuntimes.unloadAll() }
         let engine = HubServices.shared.engine
         if engine.state == .ready || engine.modelInfo != nil { engine.unloadModel() }
     }
