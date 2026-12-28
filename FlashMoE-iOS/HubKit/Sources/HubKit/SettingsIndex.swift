@@ -254,6 +254,8 @@ public enum SettingsIndex {
           "hide personal details names email phone number card redact private secret cloud data"),
         s("privacy.kinds", "What the shield hides", .you, .page,
           "names addresses numbers email phone card personal private"),
+        s("privacy.outbox", "Outbox", .you, .page,
+          "sent log left the phone history what was sent cloud data privacy requests word for word"),
         // Connections
         s("connect.computers", "Computers", .connections, .page,
           "ssh server mac linux windows pc terminal remote add computer password"),

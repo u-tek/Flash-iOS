@@ -60,7 +60,7 @@ struct WeatherTool: AgentTool {
         // iOS would put the app's name and version and the phone's languages here
         r.setValue("weather-client/1.0", forHTTPHeaderField: "User-Agent")
         r.setValue("en", forHTTPHeaderField: "Accept-Language")
-        let (data, response) = try await session.data(for: r)
+        let (data, response) = try await session.data(for: r.leaving(.weather))
         let json = JSONValue.parse(data)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status), let json else {

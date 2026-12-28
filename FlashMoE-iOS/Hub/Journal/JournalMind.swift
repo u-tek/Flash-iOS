@@ -74,7 +74,8 @@ final class JournalMind {
         if hub.providers.localModels.isEmpty { await hub.providers.refreshLocalModels() }
         guard let ref = model, let r = try? ProviderFactory.make(ref, providers: hub.providers, engine: hub.engine) else { return nil }
         if patient { while hub.runner.isRunning || PhoneWork.isMaking { try? await Task.sleep(for: .seconds(1)); if Task.isCancelled { return nil } } }
-        do { return try await OneShot(provider: r.provider, model: ref.model).ask(prompt, system: system, maxTokens: most) }
+        let own = AskedFrom(SentFrom(page: "Journal", isShut: true), r.provider)
+        do { return try await OneShot(provider: own, model: ref.model).ask(prompt, system: system, maxTokens: most) }
         catch {
             if !Task.isCancelled { DiagnosticsCenter.shared.log("journal: the model didn't answer (\((error as NSError).code))") }
             return nil

@@ -314,7 +314,7 @@ enum DiffusionCatalog {
                         URLQueryItem(name: "sort", value: "downloads"), URLQueryItem(name: "direction", value: "-1"),
                         URLQueryItem(name: "expand[]", value: "downloads"), URLQueryItem(name: "expand[]", value: "likes"),
                         URLQueryItem(name: "expand[]", value: "tags"), URLQueryItem(name: "expand[]", value: "lastModified")]
-        let (d, resp) = try await URLSession.shared.data(for: HuggingFace.request(c.url!))
+        let (d, resp) = try await URLSession.shared.data(for: HuggingFace.searching(c.url!))
         guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw DiffusionError("Hugging Face search failed.") }
         let arr = (try? JSONSerialization.jsonObject(with: d)) as? [[String: Any]] ?? []
         return arr.compactMap { m in

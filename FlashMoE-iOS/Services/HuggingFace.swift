@@ -62,6 +62,9 @@ enum HuggingFace {
         return r
     }
 
+    /// One with words in it that were typed: it's in the outbox.
+    static func searching(_ url: URL) throws -> URLRequest { try request(url).leaving(.search) }
+
     /// Whether a repository can be downloaded right now, checked with one small API call.
     enum RepoStatus: Sendable, Equatable { case available, missing, needsAccess, unknown }
 
@@ -116,7 +119,7 @@ enum HuggingFace {
     }
 
     private static func get(_ url: URL) async throws -> JSONValue {
-        let (d, resp) = try await URLSession.shared.data(for: request(url))
+        let (d, resp) = try await URLSession.shared.data(for: searching(url))
         guard let http = resp as? HTTPURLResponse else { throw ProviderError("No response from Hugging Face.") }
         guard http.statusCode == 200 else {
             if http.statusCode == 401 || http.statusCode == 403 {

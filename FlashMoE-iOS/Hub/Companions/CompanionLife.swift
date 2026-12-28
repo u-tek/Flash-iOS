@@ -186,7 +186,7 @@ final class CompanionLife {
         let hub = HubServices.shared
         guard let chat = hub.store.chat(with: id), let ref = chat.model ?? hub.providers.resolvedDefault(),
               let r = try? ProviderFactory.make(ref, providers: hub.providers, engine: hub.engine) else { return }
-        let model = OneShot(provider: r.provider, model: ref.model)
+        let model = OneShot(provider: Seal.asked(by: chat.id, r.provider), model: ref.model)
         await learn(id, chat, model)
         guard !Task.isCancelled else { return }
         if !byPC(id) { await writeAhead(id, chat, model) }

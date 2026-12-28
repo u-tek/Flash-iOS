@@ -111,4 +111,11 @@ final class AppSpeechTests: XCTestCase {
         XCTAssertFalse(AppGuard.needsTap(.flip("model.autoCloud", false)))
         XCTAssertFalse(AppGuard.needsTap(.flip("look.glow", false)))
     }
+
+    /// Anyone may close a chat; only a finger on its switch opens it again.
+    func testSealing() {
+        XCTAssertEqual(one("Seal this chat"), .chat(.seal)); XCTAssertEqual(one("unseal the chat"), .chat(.unseal))
+        XCTAssertFalse(AppGuard.needsTap(.chat(.seal))); XCTAssertTrue(AppGuard.needsTap(.chat(.unseal)))
+        XCTAssertNil(one("seal the envelope"))
+    }
 }
