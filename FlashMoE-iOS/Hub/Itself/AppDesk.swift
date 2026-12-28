@@ -179,7 +179,9 @@ final class AppDesk {
         case .find(let words):
             guard let id = find(words, from: byModel ? chat : nil) else { return Outcome(said: "No chat about that", worked: false) }
             stepAside(); router.open(.chat(id))
-            return Outcome(said: hub.store.conversation(id)?.title ?? "", moved: true)
+            // a sealed one opens without its name being said: a cloud's voice, or a page that asked, would have it
+            let c = hub.store.conversation(id)
+            return Outcome(said: c?.sealed == true ? "" : c?.title ?? "", moved: true)
         case .chat(let deed):
             guard let chat else { return Outcome(said: "Open a chat first", worked: false) }
             return self.deed(deed, chat)
