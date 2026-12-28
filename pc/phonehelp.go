@@ -142,6 +142,7 @@ func (q *Wish) clean() error {
 
 type asked struct {
 	kind   string
+	until  time.Time
 	seen   bool // the phone has shown it
 	answer chan Given
 }
@@ -241,7 +242,7 @@ func (h *Help) ask(w http.ResponseWriter, r *http.Request) {
 		reply(w, Given{Why: "No phone is paired with this PC yet. The owner can pair one on the Flash-MoE page on this PC."})
 		return
 	}
-	id, a := randomHex(16), &asked{kind: q.Kind, answer: make(chan Given, 1)}
+	id, a := randomHex(16), &asked{kind: q.Kind, until: time.Now().Add(askWaits), answer: make(chan Given, 1)}
 	h.mu.Lock()
 	if len(h.open) >= askMost {
 		h.mu.Unlock()
@@ -250,7 +251,7 @@ func (h *Help) ask(w http.ResponseWriter, r *http.Request) {
 	}
 	h.open[id] = a
 	h.mu.Unlock()
-	q.Until = time.Now().Add(askWaits).Unix()
+	q.Until = a.until.Unix()
 	h.app.outbox.add(Item{Kind: "ask", Job: id, Ask: &q})
 	late := time.NewTimer(askWaits)
 	defer late.Stop()
@@ -317,7 +318,8 @@ func (h *Help) shown(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "nobody waits for that any more", http.StatusGone)
 		return
 	}
-	reply(w, map[string]any{})
+	// in seconds from now: the phone's clock may be another one
+	reply(w, map[string]any{"left": max(0, int(time.Until(a.until).Seconds()))})
 }
 
 // answer takes the owner's yes or no, once. Said again, or too late, it does nothing.

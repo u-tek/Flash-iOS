@@ -52,6 +52,17 @@ public struct PCAsk: Codable, Equatable, Sendable, Identifiable {
         self.title = title; self.start = start; self.minutes = minutes; self.place = place; self.notes = notes; self.until = until; self.id = id
     }
 
+    /// As the PC writes it, with the time in seconds: a notification carries the request too.
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(kind, forKey: .kind); try c.encode(from, forKey: .from); try c.encode(folder, forKey: .folder)
+        try c.encode(why, forKey: .why); try c.encode(what, forKey: .what); try c.encode(choices, forKey: .choices)
+        try c.encode(day, forKey: .day); try c.encode(days, forKey: .days)
+        try c.encode(title, forKey: .title); try c.encode(start, forKey: .start); try c.encode(minutes, forKey: .minutes)
+        try c.encode(place, forKey: .place); try c.encode(notes, forKey: .notes)
+        try c.encode(Int(until.timeIntervalSince1970), forKey: .until)
+    }
+
     public func isOver(_ now: Date = Date()) -> Bool { until <= now }
 
     /// "Claude Code wants a photo"
@@ -126,6 +137,17 @@ public struct PCAsk: Codable, Equatable, Sendable, Identifiable {
         guard (1...12).contains(n[1]), (1...31).contains(n[2]), n.count == 3 || ((0...23).contains(n[3]) && (0...59).contains(n[4])),
               let d = calendar.date(from: c), calendar.component(.day, from: d) == n[2] else { return nil }
         return d
+    }
+
+    /// One entry as it's sent: "2026-12-28 09:30–10:15 Dentist @ Main Street". Notes stay on the phone.
+    public static func line(_ title: String, from: Date, to: Date, allDay: Bool, place: String?, calendar: Calendar = .current) -> String {
+        func two(_ n: Int) -> String { n < 10 ? "0\(n)" : "\(n)" }
+        func day(_ d: Date) -> String { let c = calendar.dateComponents([.year, .month, .day], from: d); return "\(c.year ?? 0)-\(two(c.month ?? 0))-\(two(c.day ?? 0))" }
+        func time(_ d: Date) -> String { let c = calendar.dateComponents([.hour, .minute], from: d); return "\(two(c.hour ?? 0)):\(two(c.minute ?? 0))" }
+        let isOneDay = calendar.isDate(from, inSameDayAs: to)
+        let when = allDay ? day(from) + (isOneDay ? "" : " – \(day(to))") + " all day" : "\(day(from)) \(time(from))–" + (isOneDay ? "" : day(to) + " ") + time(to)
+        let where_ = (place ?? "").split(whereSeparator: \.isNewline).joined(separator: ", ")
+        return "\(when) \(title.isEmpty ? "(no title)" : title)" + (where_.isEmpty ? "" : " @ \(where_)")
     }
 
     // MARK: always

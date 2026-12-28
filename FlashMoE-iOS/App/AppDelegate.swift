@@ -34,6 +34,10 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
         }
         let chat = (info["conversation"] as? String).flatMap(UUID.init(uuidString:)), asked = info["asked"] as? String
         let action = response.actionIdentifier, text = (response as? UNTextInputNotificationResponse)?.userText
+        if let id = info["pcAsk"] as? String, let ask = info["ask"] as? String {   // Claude Code on the PC wants something
+            await PCHelp.shared.tapped(action, id: id, ask: ask, text: text)
+            return
+        }
         await NoticeDesk.tapped(action, text: text, chat: chat, asked: asked)
     }
 

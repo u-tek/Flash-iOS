@@ -2,7 +2,7 @@
  * PCRisk.swift — which steps on the PC's screen wait for the user's yes.
  *
  * The PC decides it too, right before it does a step (pc/screenrisk.go), with the same words and
- * the same rules: a test in pc/ compares both, and Fixtures/pcsteps.json is run through both. So
+ * the same rules: a test in pc/ compares both, and the steps in PCRiskTests are run through both. So
  * neither the model nor what's written on the screen can talk its way past.
  */
 

@@ -70,6 +70,25 @@ final class PCAskTests: XCTestCase {
         XCTAssertEqual(PCAsk.adding(.init(from: "Another", ahead: 0), to: all).count, 2)
     }
 
+    /// A notification carries the request, and it's read again when one is tapped.
+    func testItSurvivesANotification() throws {
+        let a = PCAsk(.add, from: "Claude Code", folder: "flash-ios", why: "The release", title: "Ship it", start: "2026-12-28 09:30", minutes: 30, place: "Home", notes: "Bring cake", until: Date(timeIntervalSince1970: 1_798_400_000), id: "7")
+        var b = try JSONDecoder().decode(PCAsk.self, from: JSONEncoder().encode(a))
+        XCTAssertEqual(b.id, "", "its name isn't part of it")
+        b.id = "7"
+        XCTAssertEqual(a, b)
+    }
+
+    func testWhatTheCalendarSays() {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "UTC")!
+        func at(_ d: Int, _ h: Int, _ m: Int) -> Date { c.date(from: DateComponents(year: 2026, month: 1, day: d, hour: h, minute: m))! }
+        XCTAssertEqual(PCAsk.line("Dentist", from: at(5, 9, 5), to: at(5, 10, 0), allDay: false, place: "Main Street\n12", calendar: c), "2026-01-05 09:05–10:00 Dentist @ Main Street, 12")
+        XCTAssertEqual(PCAsk.line("Night train", from: at(5, 22, 0), to: at(6, 7, 30), allDay: false, place: nil, calendar: c), "2026-01-05 22:00–2026-01-06 07:30 Night train")
+        XCTAssertEqual(PCAsk.line("", from: at(5, 0, 0), to: at(5, 23, 59), allDay: true, place: "", calendar: c), "2026-01-05 all day (no title)")
+        XCTAssertEqual(PCAsk.line("Away", from: at(5, 0, 0), to: at(8, 23, 59), allDay: true, place: nil, calendar: c), "2026-01-05 – 2026-01-08 all day Away")
+    }
+
     func testANoCarriesNothing() throws {
         XCTAssertEqual(String(decoding: try JSONEncoder().encode(PCAsk.Answer.no()), as: UTF8.self), #"{"yes":false}"#)
         XCTAssertNil(PCAsk.Answer.photo(Data()).text)

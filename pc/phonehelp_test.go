@@ -104,8 +104,8 @@ func TestClaudeCodeAsksAndThePhoneAnswers(t *testing.T) {
 	if q.Kind != "calendar" || q.From != "Claude Code" || q.Day != "tomorrow" || q.Days != 2 || q.Why != "to plan the release" || q.Until <= time.Now().Unix() {
 		t.Error(q)
 	}
-	if code, _ := f.ask(t, "POST", "/pc/asks/"+got[0].Job+"/seen", nil); code != 200 {
-		t.Error(code)
+	if code, b := f.ask(t, "POST", "/pc/asks/"+got[0].Job+"/seen", nil); code != 200 || !strings.Contains(string(b), `{"left":29`) {
+		t.Error("the phone has to know how long it's waited for", code, string(b))
 	}
 	if code, b := f.ask(t, "POST", "/pc/asks/"+got[0].Job, Given{Yes: true, Text: "9:00 Dentist"}); code != 200 {
 		t.Fatal(code, string(b))
