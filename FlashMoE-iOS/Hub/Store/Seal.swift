@@ -121,6 +121,7 @@ enum Seal {
         if !stays || ResearchCenter.shared.isRunning, hub.runner.isRunning, hub.runner.activeConversation == chat { hub.runner.stop() }
         let to = stays ? answers : own
         hub.store.seal(chat, model: to)
+        LooseEndDesk.shared.tidy()
         if to != nil { if !stays { say(to) }; return }
         // right after the app was opened, the ones on this phone aren't known yet
         Task {
@@ -139,6 +140,7 @@ enum Seal {
     /// Opens it again: a finger on its switch, and nothing else.
     static func open(byHand chat: UUID) {
         MemoryStore.shared.passOver(chat)
+        LooseEndDesk.shared.passOver(chat)
         hub.store.openAgain(chat)
     }
 }

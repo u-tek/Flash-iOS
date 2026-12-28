@@ -54,6 +54,25 @@ public enum LooseReading {
         return out
     }
 
+    /// What someone calls themselves when they name the voices in a recording.
+    static let me: Set<String> = ["me", "myself", "i", "ich", "ich selbst"]
+    private static func isMe(_ who: String?) -> Bool { who.map { me.contains($0.lowercased()) } ?? false }
+
+    /// What the owner says in a recording: all of it when there's one voice, or else what's said by
+    /// the one who's called "Me". nil: nobody is, so whose words they are isn't known.
+    public static func mine(_ lines: [RecordingReading.Line]) -> [(start: Double?, text: String)]? {
+        guard lines.contains(where: { $0.who != nil }) else { return joined(lines.map { ($0.start, $0.text) }) }
+        guard lines.contains(where: { isMe($0.who) }) else { return nil }
+        // a sentence doesn't run on over what someone else says in between
+        return lines.split { !isMe($0.who) }.flatMap { l in joined(l.map { ($0.start, $0.text) }) }
+    }
+
+    /// Whether what starts there is said by the owner, with the names the voices have now.
+    public static func isMine(_ lines: [RecordingReading.Line], at start: Double?) -> Bool {
+        guard lines.contains(where: { $0.who != nil }) else { return true }
+        return start.map { s in isMe(lines.last { $0.start <= s }?.who) } ?? false
+    }
+
     static func sentences(_ t: String) -> [String] {
         JournalText.sentences(t).map { t[$0].trimmingCharacters(in: .whitespacesAndNewlines) }.filter { (6...400).contains($0.count) }
     }

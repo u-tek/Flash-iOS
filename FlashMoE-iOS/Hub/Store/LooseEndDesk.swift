@@ -94,13 +94,10 @@ final class LooseEndDesk {
 
     /// What's due now and isn't from the journal, for Home.
     var due: LooseEnd? { ends.groups().due.first }
-    /// Home shows one that was said to a private model: no cloud model gets to see that either.
-    var staysHere: Bool {
-        HomeShelf.shared.things.contains { t in
-            guard case .loose(let id) = t.kind else { return false }
-            guard let p = ends[id]?.place else { return true }
-            return p.kind == .journal || p.kind == .chat && AppPage.chat(p.id).staysHere
-        }
+    /// Whether one was said to a private model: on Home no cloud model gets to see that either.
+    func staysHere(_ id: UUID) -> Bool {
+        guard let p = ends[id]?.place else { return true }
+        return p.kind == .journal || p.kind == .chat && AppPage.chat(p.id).staysHere
     }
 
     private func isOwn(_ e: LooseEnd) -> Bool { e.place.kind == .journal }
@@ -207,10 +204,24 @@ final class LooseEndDesk {
         }
     }
 
+    /// A chat was sealed until now: what was said in it by then isn't read.
+    func passOver(_ chat: UUID) {
+        guard !isShut else { return }
+        readTo[chat.uuidString] = Date()
+        save()
+    }
+
     /// A reply ended.
     func replied(model: ModelRef) {
         if JournalMind.isPrivate(model) { near = model }
         soon(AppleIntelligence.unavailableReason == nil ? 15 : 60)
+    }
+
+    /// Someone in a recording got a name: what they said may be the user's now, or somebody else's.
+    func named() {
+        guard !isShut, !UIDemo.isOn else { return }
+        tidy()
+        soon(20)
     }
 
     /// The journal is open: its entries may be read too, by the model that reads it anyway.
@@ -243,16 +254,32 @@ final class LooseEndDesk {
             && !PhoneWork.isMaking && !Tonight.shared.isRunning
     }
 
-    private func tidy() {
-        let hub = HubServices.shared
+    /// Whether what's said in a chat may stand on a page of its own and come up in a message. A sealed
+    /// chat's words stay in it; a companion's, a widget's and a profile's chat isn't the user's own list.
+    private static func mayRead(_ c: Conversation) -> Bool {
+        c.companionId == nil && c.widgetId == nil && c.profileId == nil && !c.isPictureStudio && Sealing.may(c.sealed, .share)
+    }
+
+    /// What was said in a chat or a recording that's gone goes, and so does what's in a chat that was
+    /// sealed since, or said by somebody else now that the voices have names.
+    func tidy() {
+        let hub = HubServices.shared, recordings = RecordingStore.shared, was = ends
         ends.tidy { p in
             switch p.kind {
             case .chat:
-                return hub.store.conversation(p.id) != nil
-                    || hub.store.conversations.isEmpty && FileManager.default.fileExists(atPath: HubPaths.conversations.appendingPathComponent("\(p.id.uuidString).json").path)
-            case .recording: return FileManager.default.fileExists(atPath: RecordingStore.dir.appendingPathComponent("\(p.id.uuidString).m4a").path)
+                if let c = hub.store.conversation(p.id) { return Self.mayRead(c) }
+                return hub.store.conversations.isEmpty && FileManager.default.fileExists(atPath: HubPaths.conversations.appendingPathComponent("\(p.id.uuidString).json").path)
+            case .recording:
+                if let r = recordings.recording(p.id) { return r.talk == nil && LooseReading.isMine(r.lines, at: p.start) }
+                return recordings.items.isEmpty && FileManager.default.fileExists(atPath: RecordingStore.dir.appendingPathComponent("\(p.id.uuidString).m4a").path)
             case .journal: return false
             }
+        }
+        if ends != was {
+            let gone = Set(was.all.map(\.id)).subtracting(ends.all.map(\.id))
+            let days = was.all.filter { gone.contains($0.id) }.flatMap(\.told) + was.planned.filter { gone.contains($0.end) }.map { NamedDay.written($0.at) }
+            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: days.map { Self.notice($0) })
+            plan()
         }
         guard hasOwn, JournalStore.shared.isOpen else { return }
         let before = own
@@ -275,9 +302,10 @@ final class LooseEndDesk {
         var found = 0
         for group in Self.packed(new) {
             let from = group.map { readTo[$0.key] }
-            guard let f = await find(group.flatMap(\.lines), open: ends.open, with: model) else { return }
+            guard let f = await find(group.flatMap(\.lines), open: ends.open, with: model, from: SentFrom(page: AppPlace.loose.name)) else { return }
             guard Self.finds, from == group.map({ readTo[$0.key] }) else { continue }
             ends.take(f)
+            tidy()   // a chat may have been sealed or deleted meanwhile
             for s in group { readTo[s.key] = s.last }
             found += f.new.count
             save()
@@ -292,20 +320,22 @@ final class LooseEndDesk {
     private func sources() -> [Source] {
         let hub = HubServices.shared, first = Date().addingTimeInterval(-Self.firstLook)
         var out: [Source] = []
-        for c in hub.store.conversations where c.companionId == nil && c.widgetId == nil && c.profileId == nil && !c.isPictureStudio {
+        for c in hub.store.conversations where Self.mayRead(c) {
             let key = c.id.uuidString, from = max(readTo[key] ?? first, first)
             guard c.updatedAt > from, let last = c.messages.last?.createdAt, last > from else { continue }
             let lines = LooseReading.lines(in: CompanionVoice.calm(c.messages), after: from, place: .init(.chat, c.id, title: c.title))
             out.append(Source(key: key, last: last, lines: lines))
         }
-        for r in RecordingStore.shared.items where r.date > first && r.segments != nil && readTo[r.id.uuidString] == nil {
-            out.append(Source(key: r.id.uuidString, last: r.date, lines: LooseReading.lines(in: LooseReading.joined(Self.ownWords(r)), said: r.date, place: .init(.recording, r.id, title: r.title))))
+        let recordings = RecordingStore.shared
+        // two voices talking a text through aren't the user; who says what may still be on its way
+        for r in recordings.items where r.date > first && r.segments != nil && r.talk == nil && recordings.transcribing[r.id] == nil && !recordings.finding.contains(r.id) {
+            // read again once the voices are told apart and one of them is theirs
+            let key = r.id.uuidString + ((r.speakers?.count ?? 0) > 1 ? " me" : "")
+            guard readTo[key] == nil, let said = LooseReading.mine(r.lines) else { continue }
+            out.append(Source(key: key, last: r.date, lines: LooseReading.lines(in: said, said: r.date, place: .init(.recording, r.id, title: r.title))))
         }
         return out.sorted { $0.last < $1.last }
     }
-
-    /// What the owner says in a recording. Nobody's name is known in one yet, so that's all of it.
-    private static func ownWords(_ r: Recording) -> [(start: Double?, text: String)] { r.lines.map { ($0.start, $0.text) } }
 
     /// Short chats together, as many as a small model reads at once.
     private static func packed(_ all: [Source], letters: Int = 3000) -> [[Source]] {
@@ -318,12 +348,12 @@ final class LooseEndDesk {
     }
 
     /// nil when something of the user's came first.
-    private func find(_ lines: [LooseReading.Line], open: [LooseEnd], with ref: ModelRef?) async -> LooseReading.Found? {
+    private func find(_ lines: [LooseReading.Line], open: [LooseEnd], with ref: ModelRef?, from: SentFrom) async -> LooseReading.Found? {
         let hub = HubServices.shared
         let (worth, ruled) = await Self.aside { (LooseReading.worth(lines, done: !open.isEmpty), LooseReading.byRule(lines, open: open)) }
         guard !Task.isCancelled else { return nil }
         guard !worth.isEmpty, let ref, JournalMind.isPrivate(ref), let r = try? ProviderFactory.make(ref, providers: hub.providers, engine: hub.engine) else { return ruled }
-        let one = OneShot(provider: r.provider, model: ref.model), known = Array(open.prefix(26))
+        let one = OneShot(provider: AskedFrom(from, r.provider), model: ref.model), known = Array(open.prefix(26))
         var out = LooseReading.Found(closed: ruled.closed)
         // a meeting of hours: the rules read what's left of it
         for (i, part) in LooseReading.portions(worth).enumerated() {
@@ -354,7 +384,7 @@ final class LooseEndDesk {
             guard ownRead[key] != text.count else { continue }
             // a hard day is no list of things to do
             let lines = JournalReading.isWorrying(text) ? [] : LooseReading.lines(in: [(nil, text)], said: e.at, place: .init(.journal, e.id, title: NavItem.journal.title))
-            guard let f = await find(lines, open: own.open, with: ref) else { return }
+            guard let f = await find(lines, open: own.open, with: ref, from: SentFrom(page: NavItem.journal.title, isShut: true)) else { return }
             guard Self.finds, store.entry(e.id) != nil else { continue }
             own.take(f)
             ownRead[key] = text.count

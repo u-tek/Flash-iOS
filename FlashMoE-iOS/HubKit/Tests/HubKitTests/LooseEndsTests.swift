@@ -308,4 +308,24 @@ final class LooseEndsTests: XCTestCase {
         all.restore(gone)
         XCTAssertEqual(all.open, [gone])
     }
+
+    func testOnlyTheOwnersLinesOfARecordingCount() {
+        typealias L = RecordingReading.Line
+        let one = [L(start: 0, text: "I'll call"), L(start: 2, text: "the bank tomorrow.")]
+        XCTAssertEqual(LooseReading.mine(one)?.map(\.text), ["I'll call the bank tomorrow."])
+        XCTAssertTrue(LooseReading.isMine(one, at: 0))
+
+        let two = [L(start: 0, text: "I'll send", who: "Me"), L(start: 2, text: "I'll book the room.", who: "Anna"), L(start: 4, text: "the list on Friday.", who: "Me"), L(start: 6, text: "Hm.")]
+        XCTAssertEqual(LooseReading.mine(two)?.map(\.text), ["I'll send", "the list on Friday."])
+        XCTAssertTrue(LooseReading.isMine(two, at: 0))
+        XCTAssertFalse(LooseReading.isMine(two, at: 2))
+        XCTAssertTrue(LooseReading.isMine(two, at: 4.5))
+        XCTAssertFalse(LooseReading.isMine(two, at: 6))
+
+        // told apart, but nobody said which one they are
+        let unnamed = [L(start: 0, text: "I'll send the list.", who: "Speaker 1"), L(start: 2, text: "Good.", who: "Speaker 2")]
+        XCTAssertNil(LooseReading.mine(unnamed))
+        XCTAssertFalse(LooseReading.isMine(unnamed, at: 0))
+        XCTAssertNotNil(LooseReading.mine([L(start: 0, text: "Ich rufe Tom an.", who: "Ich"), L(start: 2, text: "Gut.", who: "Tom")]))
+    }
 }

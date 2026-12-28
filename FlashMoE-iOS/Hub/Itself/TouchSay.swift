@@ -60,7 +60,7 @@ final class TouchSay {
             for f in sealed { c.fill(f) }
         }
         let page = HubServices.shared.router.path.last
-        thing = Thing(at: at, screen: w.bounds.size, frame: CGRect(x: at.x - 34, y: at.y - 34, width: 68, height: 68), picture: picture, page: page, stays: isOverPrivate || page?.staysHere ?? LooseEndDesk.shared.staysHere)
+        thing = Thing(at: at, screen: w.bounds.size, frame: CGRect(x: at.x - 34, y: at.y - 34, width: 68, height: 68), picture: picture, page: page, stays: isOverPrivate || page?.staysHere ?? false)
         ask.text = ""; changes = nil
         AskStage.shared.takeCursorOut()
         show(over: w)

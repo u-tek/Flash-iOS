@@ -167,11 +167,12 @@ final class RecordingStore {
             r.notes = r.notes.map { RecordingReading.renamed($0, from: c.old, to: c.new) }
             r.chapters = r.chapters?.map { RecordingReading.Chapter(title: RecordingReading.renamed($0.title, from: c.old, to: c.new), start: $0.start) }
         }
+        LooseEndDesk.shared.named()
     }
 
-    /// The names people have in the other recordings, newest first.
+    /// The user's own first (what "Me" says can be a loose end), then the names people have in the other recordings, newest first.
     func knownNames(besides id: UUID) -> [String] {
-        items.filter { $0.id != id && $0.talk == nil }.flatMap { r in (r.speakers?.names ?? [:]).sorted { $0.key < $1.key }.map(\.value) }
+        ["Me"] + items.filter { $0.id != id && $0.talk == nil }.flatMap { r in (r.speakers?.names ?? [:]).sorted { $0.key < $1.key }.map(\.value) }
     }
 
     /// Its chapters, and a better name with `names`, from a model on the phone or the user's own
