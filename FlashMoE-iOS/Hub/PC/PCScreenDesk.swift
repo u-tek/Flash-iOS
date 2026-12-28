@@ -66,12 +66,15 @@ final class PCScreenDesk {
     /// Programs that had a yes since the screen was opened.
     @ObservationIgnored private var known: Set<String> = []
     @ObservationIgnored private var isNear = false
+    /// Its page is there.
+    @ObservationIgnored private var isWanted = false
 
     private var link: PCLink { PCLink.shared }
 
     // MARK: the screen
 
     func open() {
+        isWanted = true
         guard session == nil, !isOpening else { return }
         guard link.pc != nil else { over = "Pair your PC in Settings first."; return }
         isOpening = true; over = nil; note = nil; types = false
@@ -82,6 +85,10 @@ final class PCScreenDesk {
                 switch r.code {
                 case 200:
                     let o = try JSONDecoder().decode(PCScreen.Opened.self, from: r.data)
+                    guard isWanted else {   // left meanwhile
+                        Task { _ = try? await link.call("DELETE", "pc/screen/\(o.id)", within: 6) }
+                        return
+                    }
                     session = o.id
                     displays = o.displays
                     if display >= o.displays.count { display = 0 }
@@ -98,6 +105,7 @@ final class PCScreenDesk {
 
     /// The page is left, or the app.
     func close() {
+        isWanted = false
         guard let id = session else { return }
         stop()
         session = nil
