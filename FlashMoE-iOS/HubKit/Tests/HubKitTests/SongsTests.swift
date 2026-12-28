@@ -27,6 +27,17 @@ final class SongsTests: XCTestCase {
         XCTAssertEqual(s.line, "2:40")
     }
 
+    func testKeptSongsStillLoad() throws {
+        let old = #"[{"id":"3F2504E0-4F89-11D3-9A0C-0305E82C3301","date":0,"title":"A","style":"b","lyrics":"","seconds":160,"seed":18446744073709551615,"bars":[0.5]}]"#
+        let song = try XCTUnwrap(JSONDecoder().decode([Song].self, from: Data(old.utf8)).first)
+        XCTAssertEqual(song.seed, .max)
+        XCTAssertNil(song.isPrivate)
+        XCTAssertNil(song.bpm)
+        var mine = song
+        mine.isPrivate = true
+        XCTAssertEqual(try JSONDecoder().decode(Song.self, from: JSONEncoder().encode(mine)), mine)
+    }
+
     func testParts() {
         XCTAssertEqual(Songs.adding("verse", to: ""), "[verse]\n")
         XCTAssertEqual(Songs.adding("chorus", to: "[verse]\nOne line\n\n\n"), "[verse]\nOne line\n\n[chorus]\n")

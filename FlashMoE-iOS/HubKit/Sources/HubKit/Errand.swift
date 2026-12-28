@@ -41,6 +41,7 @@ public enum Errand {
             // "make a logo", but not "make a picture frame"
             for (i, x) in w.enumerated().dropFirst().prefix(8) {
                 if ["for", "about", "with", "from", "that", "to"].contains(x) { return false }
+                if songs.contains(x), ["create", "make", "generate"].contains(verb) { return !(i + 1 < w.count && ["list", "title", "name", "book"].contains(w[i + 1])) }
                 if pictures.contains(x) { return !(i + 1 < w.count && ["frame", "book", "size", "format", "file", "editor"].contains(w[i + 1])) }
             }
             return false
@@ -68,5 +69,6 @@ public enum Errand {
                                             "computer", "pc", "to-do", "todo", "list", "meetings", "appointments", "repo", "repository"]
     private static let pictures: Set<String> = ["picture", "pictures", "image", "images", "photo", "drawing", "illustration", "logo", "poster", "wallpaper", "icon", "sticker", "avatar",
                                                 "painting", "sketch", "portrait", "diagram", "flowchart", "chart"]
+    private static let songs: Set<String> = ["song", "songs", "jingle", "lullaby", "melody"]
     private static let people: Set<String> = ["my", "mum", "mom", "dad", "him", "her", "them", "everyone", "the"]
 }

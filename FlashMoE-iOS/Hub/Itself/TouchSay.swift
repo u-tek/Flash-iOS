@@ -208,6 +208,7 @@ extension AppPage {
         let hub = HubServices.shared
         switch self {
         case .companions, .looseEnds: return true   // what's said to a private model can stand there
+        case .create: return WidgetShelf.shared.side == .songs && SongsPage.holdsPrivate
         case .setting(.you): return true   // what's remembered, and the chats it's from
         case .chat, .compare, .answer: break
         case .recording(let id): return RecordingStore.shared.recording(id)?.talk?.isPrivate ?? false

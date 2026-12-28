@@ -213,7 +213,11 @@ private struct JournalMadeRows: View {
             JournalGroupTitle("Made").padding(.bottom, Theme.Space.m)
             ForEach(all ? things[...] : things.prefix(8)) { t in
                 if let page = t.page {
-                    Button { router.push(page) } label: { PageRow(title: t.title, detail: t.at.journalDay, value: t.kind.name, more: true) }.buttonStyle(.press)
+                    Button {
+                        if t.kind == .song { WidgetShelf.shared.side = .songs; SongShelf.shared.opens = t.id }
+                        router.push(page)
+                    } label: { PageRow(title: t.title, detail: t.at.journalDay, value: t.kind.name, more: true) }
+                    .buttonStyle(.press)
                 } else { PageRow(title: t.title, detail: t.at.journalDay, value: t.kind.name) }
             }
             if !all, things.count > 8 { Button("Show all \(things.count)") { all = true }.buttonStyle(.wideQuiet).padding(.top, Theme.Space.l) }
@@ -237,7 +241,7 @@ struct JournalMade: Equatable {
 
     struct Thing: Identifiable, Equatable {
         let id: UUID, kind: Kind, title: String, at: Date
-        /// Where it's opened; a song has no page yet.
+        /// Where it's opened.
         let page: AppPage?
     }
 
@@ -260,7 +264,7 @@ struct JournalMade: Equatable {
     @MainActor static func of(_ month: Date, photos entries: [JournalEntry], chats: [Conversation]) async -> JournalMade {
         let c = Calendar.current, end = c.date(byAdding: .month, value: 1, to: month) ?? month
         func isIn(_ d: Date) -> Bool { let day = JournalCounts.day(d, c); return day >= month && day < end }
-        var things = SongShelf.shared.songs.filter { isIn($0.date) }.map { Thing(id: $0.id, kind: .song, title: $0.title, at: $0.date, page: nil) }
+        var things = SongShelf.shared.songs.filter { isIn($0.date) }.map { Thing(id: $0.id, kind: .song, title: $0.title, at: $0.date, page: .create) }
         for s in SiteShelf.shared.sites {
             // when it was first there, not when it was changed
             let at = s.versions.first?.at ?? s.at

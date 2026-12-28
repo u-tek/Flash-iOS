@@ -12,7 +12,7 @@ import Foundation
 
 /// A place in the app that's asked for by name.
 public enum AppPlace: String, Codable, CaseIterable, Sendable {
-    case home, chats, journal, companions, create, tonight, browser, files, recordings, offline, settings
+    case home, chats, journal, companions, create, songs, tonight, browser, files, recordings, offline, settings
     case loose
 
     public var name: String { self == .offline ? "Offline library" : self == .loose ? "Loose ends" : rawValue.capitalized }
@@ -25,6 +25,7 @@ public enum AppPlace: String, Codable, CaseIterable, Sendable {
         case .journal: ["journal", "diary"]
         case .companions: ["companions", "characters"]
         case .create: ["create", "create page", "pictures", "picture maker", "image maker", "studio"]
+        case .songs: ["songs", "songs page", "song maker", "music page", "music maker"]
         case .tonight: ["tonight", "tonight page", "night shift", "routines page"]
         case .browser: ["browser", "web browser"]
         case .files: ["files", "library", "file library"]

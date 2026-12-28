@@ -144,6 +144,36 @@ public enum PromptBuilder {
         return out
     }
 
+    // MARK: only the words of a song
+
+    /// "Write them for me": the words for a song that's described.
+    public static func wording(seconds: Int) -> String {
+        """
+        You write the words of a song. Only the words, with [verse], [chorus], [bridge] and [outro] on lines of their own. Each line is short enough to sing. \
+        The song is \(Songs.clock(Double(seconds))) long: about \(max(4, seconds / 5)) lines. Write in the language of what they said, unless they ask for another one. \
+        Say something of your own about it, in concrete pictures, not in phrases every song has. No title, no notes on the music, nothing before or after the words.
+        """
+    }
+
+    public static func wordsAsked(style: String, have: String) -> String {
+        let about = style.trimmingCharacters(in: .whitespacesAndNewlines), there = have.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (about.isEmpty ? "They haven’t said what it’s about: you choose." : "The song: \(about)")
+            + (there.isEmpty ? "" : "\n\nThey began the words. Keep these lines and write the whole song around them:\n\(there)")
+    }
+
+    /// The words in what the model wrote, without what it says around them. Nil when there are none.
+    public static func words(in text: String) -> String? {
+        var lines = text.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "**", with: "") }
+            .filter { !$0.hasPrefix("```") }
+        func isPart(_ l: String) -> Bool { l.hasPrefix("[") && l.hasSuffix("]") }
+        // "Here are the words:", and what it thinks of them afterwards
+        if let first = lines.firstIndex(where: isPart) { lines.removeFirst(first) }
+        else if let first = lines.first(where: { !$0.isEmpty }), first.hasSuffix(":") { lines.removeFirst(lines.firstIndex(of: first)! + 1) }
+        if let end = lines.firstIndex(where: { $0 == "---" }) { lines.removeSubrange(end...) }
+        let all = lines.joined(separator: "\n").replacingOccurrences(of: "\n{3,}", with: "\n\n", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)
+        return lines.contains { !$0.isEmpty && !isPart($0) } ? all : nil
+    }
+
     /// The prompt in what the model wrote. Nil when there's none.
     public static func read(_ text: String, for m: Making) -> Built? {
         var b = Built(prompt: ""), inLyrics = false, inPrompt = false, words: [String] = []
