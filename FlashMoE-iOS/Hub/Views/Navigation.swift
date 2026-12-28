@@ -35,6 +35,7 @@ struct PageView: View {
             }
         case .compare(let id):
             CompareView(chat: id).id(id)
+        case .chatPicture(let id): ChatPicturePage(first: id).id(id)
         case .create:
             CreateView()   // pictures or widgets
         case .edit(let id):
@@ -64,6 +65,9 @@ struct PageView: View {
         case .style:
             StyleView()
         case .offline: OfflineLibraryView()
+        case .quiz(let id): QuizPage(id: id).id(page)
+        case .exam: ExamView()
+        case .examRound(let id): ExamRoundView(id: id).id(id)
         case .companions: CompanionsView()
         case .companion(let id): CompanionTalkView(id: id).id(id).modifier(GrownPage(page: page, grew: router.growing == page))
         case .companionAbout(let id): CompanionAboutView(id: id).id(id)
@@ -497,15 +501,17 @@ struct SidePane: ViewModifier {
     @State private var held: CGFloat?
     @State private var from: CGFloat = 0
     @State private var folding = false
+    /// the Duo partly folded: it ends on the fold, and stays there
+    @Environment(\.foldPane) private var atFold
 
     func body(content: Content) -> some View {
-        let w = held ?? room.width, least = Theme.Size.sideListRange.lowerBound
+        let w = atFold ?? held ?? room.width, least = Theme.Size.sideListRange.lowerBound
         content
             .frame(width: max(w, least))
             .opacity(folding ? 0.35 : 1)
             .frame(width: w, alignment: .leading)
             .overlay(alignment: .trailing) { Theme.Palette.hairline.frame(width: 1).ignoresSafeArea() }
-            .overlay(alignment: .trailing) { edge }
+            .overlay(alignment: .trailing) { if atFold == nil { edge } }
     }
 
     private var edge: some View {
@@ -586,7 +592,7 @@ struct SideChats: View {
     /// The list is for getting between chats: pages that need the width go without.
     static func shows(on path: [AppPage]) -> Bool {
         switch path.last {
-        case nil, .chat, .answer: return true
+        case nil, .chat, .answer, .chatPicture: return true
         default: return false
         }
     }

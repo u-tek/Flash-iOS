@@ -77,6 +77,8 @@ struct ReplyText: View {
     var onCite: (SourceStop) -> Void = { _ in }
     /// a doubt was checked and holds
     var onSettled: (Int) -> Void = { _ in }
+    /// which version of a chat's reply it is, when its words can be tapped (WordPanel)
+    var version: UUID? = nil
 
     @Environment(\.briefReplies) private var brief
     @Environment(\.openURL) private var openURL
@@ -109,6 +111,7 @@ struct ReplyText: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .modifier(WordTaps(reply: id, version: version, text: text, lead: lead.text, rest: rest.text, isWriting: streaming))
         .environment(\.openCite, openStop?.reply == id ? openStop?.cite : nil)
         .environment(\.openURL, OpenURLAction { url in
             let number = Int(url.absoluteString.split(separator: ":").last ?? "")

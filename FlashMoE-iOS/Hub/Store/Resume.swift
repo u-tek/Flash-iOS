@@ -8,7 +8,7 @@ import HubKit
 
 @MainActor
 enum Resume {
-    enum Target: Hashable { case chat(UUID), tonight, style, research }
+    enum Target: Hashable { case chat(UUID), tonight, style, research, exam(UUID) }
 
     struct Line: Hashable {
         var text: String
@@ -34,6 +34,8 @@ enum Resume {
                 if let c = j.chat, store.conversation(c) != nil { return Line(text: "Your report is ready", note: when, opens: .chat(c), job: j.id) }
             case .read(let a): return Line(text: "\(a.displayName) is read", note: when, opens: .tonight, job: j.id)
             case .learn: return Line(text: "It’s learned how you write", note: when, opens: .style, job: j.id)
+            case .exam(let id):
+                if let r = ExamStore.shared.round(id), !r.isDone { return Line(text: "\(r.newName) is ready to judge", note: when, opens: .exam(id), job: j.id, symbol: "checklist") }
             }
         }
         if t.isRunning {
@@ -61,6 +63,7 @@ enum Resume {
         case .research(let q)?: return q
         case .read(let a)?: return a.displayName
         case .learn?: return "Learn how I write"
+        case .exam(let id)?: return ExamStore.shared.round(id).map { "Examine \($0.newName)" } ?? "Your exam"
         case nil: return "tonight’s list"
         }
     }
@@ -70,6 +73,7 @@ enum Resume {
         case .research: return 0
         case .read: return 1
         case .learn: return 2
+        case .exam: return 3
         }
     }
 }

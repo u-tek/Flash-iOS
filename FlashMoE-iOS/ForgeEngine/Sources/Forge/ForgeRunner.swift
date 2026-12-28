@@ -36,6 +36,10 @@ public struct ForgeResult: Sendable {
     public var full = false
     /// It said the same again and again, and was stopped.
     public var circled = false
+    /// When asked for: how often each expert of each layer was used for the words it wrote.
+    public var expertCounts: [UInt32] = []
+    public var countedWords = 0
+    public static let expertLayers = 40, expertsPerLayer = 256
     /// For the log: numbers only.
     public var note = ""
 }
@@ -209,7 +213,8 @@ public actor ForgeRunner {
     /// Writes on from `prompt`. `images` go where the prompt says `imageMark`, in order.
     /// `opening`: the end of the prompt that the next one won't have there (the start of the reply).
     /// `temperature` 0 always takes the likeliest word, which is also the quickest.
-    public func generate(_ prompt: String, images: [Data] = [], maxTokens: Int, opening: String?, temperature: Double,
+    /// `countsExperts`: from the first word it writes, not while it reads the prompt.
+    public func generate(_ prompt: String, images: [Data] = [], maxTokens: Int, opening: String?, temperature: Double, countsExperts: Bool = false,
                          reading: @escaping @Sendable (Int, Int) -> Void,
                          piece: @escaping @Sendable (_ text: String, _ tokensPerSecond: Double, _ written: Int) -> Void) async throws -> ForgeResult {
         await enter()
@@ -226,6 +231,7 @@ public actor ForgeRunner {
         let stop = self.stop
         let settings = pick
         let cancelled = OSAllocatedUnfairLock(initialState: false)
+        defer { q4h_expert_use_stop() }
         do {
             let r = try await withTaskCancellationHandler {
                 try await s.generateServerTurn(
@@ -240,6 +246,7 @@ public actor ForgeRunner {
                         ForgeHooks.pausePoint()
                         reading(p.doneTokens, p.totalTokens)
                     },
+                    onPrefillDone: { _, _, _, _, _, _ in if countsExperts { q4h_expert_use_start() } },
                     onChunk: { text, tps, _, _, _, count in piece(text, tps, count) })
             } onCancel: {
                 cancelled.withLock { $0 = true }
@@ -256,6 +263,12 @@ public actor ForgeRunner {
             if let c = r.cycleProfile {
                 out.note += String(format: "; a step %.0f ms: gpu %.0f, experts %.0f, storage %.0f, guesses %.0f, neural engine %.0f",
                                    c.cycleMs, c.trunkGpuMs, c.moeGpuMs, c.moeIoMs, c.mtpMs, c.aneMs)
+            }
+            if countsExperts, r.completionTokens > 0 {
+                q4h_expert_use_stop()
+                var counts = [UInt32](repeating: 0, count: ForgeResult.expertLayers * ForgeResult.expertsPerLayer)
+                out.countedWords = Int(q4h_expert_use_copy(&counts, Int32(counts.count)))
+                if out.countedWords > 0 { out.expertCounts = counts }
             }
             out.circled = r.loopStoppedPeriod > 0
             if out.circled { out.note += "; stopped repeating itself" }

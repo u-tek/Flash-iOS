@@ -3,8 +3,9 @@
 // GPU can share the work (iOS 27, A20 Pro): https://github.com/Anemll/anemll-forge, branch
 // qwen4-35B, v0.2.6 (bfdb8d5). MIT, see LICENSE; the notices of what it took in are next to it.
 //
-// ForgeCore is its engine as it is. Forge is its Swift half, without its app and benchmarks;
-// ForgeRunner.swift, Support.swift, Weights.swift and Package.swift are this app's.
+// ForgeCore is its engine as it is, but for the few lines marked "expert use" and q4_expert_use.h.
+// Forge is its Swift half, without its app and benchmarks; ForgeRunner.swift, Support.swift,
+// Weights.swift and Package.swift are this app's.
 import PackageDescription
 
 let package = Package(

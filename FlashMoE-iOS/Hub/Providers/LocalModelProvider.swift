@@ -100,6 +100,7 @@ final class LocalModelProvider: ChatProvider, GoesOnWriting, @unchecked Sendable
         var reply = ""
         var scores: [TokenScore] = []
         var startedInThink = false
+        var onScores: (@Sendable ([TokenScore]) -> Void)?
         private var thinks = false
         /// The tool call being written, and how much of it was passed on.
         private var held = "", passed = 0
@@ -162,7 +163,8 @@ final class LocalModelProvider: ChatProvider, GoesOnWriting, @unchecked Sendable
             for e in splitter.finish() { pass(e) }
             guard !scores.isEmpty else { return }
             let answer = DoubtFinder.afterThinking(scores, startsInside: startedInThink)
-            continuation.yield(.doubts(DoubtFinder.find(in: reply, tokens: answer)))
+            if HubSettings.showDoubt { continuation.yield(.doubts(DoubtFinder.find(in: reply, tokens: answer))) }
+            onScores?(answer)
         }
     }
 
@@ -189,10 +191,11 @@ final class LocalModelProvider: ChatProvider, GoesOnWriting, @unchecked Sendable
         let maxTokens = request.maxTokens ?? ContextWindow.replyTokens(contextTokens)
         let thinking = request.reasoning != .off
         var options = LocalOptions(maxTokens: maxTokens, temperature: request.temperature.map { Float($0) },
-                                   contextTokens: contextTokens, scores: HubSettings.showDoubt, thinking: thinking)
+                                   contextTokens: contextTokens, scores: HubSettings.showDoubt || request.onScores != nil, thinking: thinking)
         options.lively = request.lively
         options.goesOn = half
         let collector = Collector(continuation, counts: model.engine != .gguf)
+        collector.onScores = request.onScores
         if model.engine == .mlx {
             collector.startedInThink = half.isEmpty && Self.templateOpensThink(model.path, thinking: thinking)
             if !half.isEmpty, Self.templateOpensThink(model.path, thinking: thinking) { options.goesOn = "\n</think>\n\n" + half }
@@ -273,7 +276,7 @@ final class LocalModelProvider: ChatProvider, GoesOnWriting, @unchecked Sendable
         }
     }
 
-    private func localMessages(_ request: ChatRequest) -> [LocalMessage] {
+    func localMessages(_ request: ChatRequest) -> [LocalMessage] {
         var out: [LocalMessage] = []
         let room = ContextChoice.documentRoom(contextTokens, tools: !request.tools.isEmpty)
         if let s = request.system, !s.isEmpty { out.append(LocalMessage(role: "system", content: s)) }

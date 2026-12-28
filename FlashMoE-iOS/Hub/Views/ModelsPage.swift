@@ -17,6 +17,7 @@ struct ModelsSheet: View {
     var body: some View {
         NavigationStack {
             ModelsPage(selection: selection)
+                .environment(\.isModelsSheet, true)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Close")
@@ -26,10 +27,16 @@ struct ModelsSheet: View {
     }
 }
 
+extension EnvironmentValues {
+    /// The models are a sheet over another page: it goes when a page opens.
+    @Entry var isModelsSheet = false
+}
+
 struct ModelsPage: View {
     private let selection: Binding<ModelRef?>?
     @Environment(ProviderStore.self) private var providers
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.isModelsSheet) private var isSheet
     /// picked for a sealed chat
     @Environment(\.isSealed) private var isSealed
     @State private var query = ""
@@ -118,6 +125,7 @@ struct ModelsPage: View {
             ZStack { if let g = shelf.gone { Toast(word: g.word) { shelf.undo() }.id(g.key) } }
                 .padding(.bottom, Theme.Space.xxl)
                 .animation(Theme.Motion.pop, value: shelf.gone)
+                .clearOfFold()
         }
         .task {
             DiagnosticsCenter.shared.doing("models page", "open")
@@ -308,11 +316,13 @@ struct ModelsPage: View {
     }
 
     private func cloudRow(_ r: ModelRef, _ name: String, _ detail: String?) -> some View {
-        let on = current.map { $0 == r || pc.runs($0) && pc.runs(r) } ?? false
-        return PickRow(title: name, detail: detail, isOn: on) { pick(r) }
+        let on = current.map { $0 == r || pc.runs($0) && pc.runs(r) } ?? false, exam = ExamStore.shared.round(of: r)
+        let line = [exam?.resultWithSpeed.map { "Won \($0)" }, detail].compactMap { $0 }.joined(separator: ", ")
+        return PickRow(title: name, detail: line.isEmpty ? nil : line, isOn: on) { pick(r) }
             .padding(.vertical, Theme.Space.xs)
             .contextMenu {
                 Button("Use for new chats", systemImage: providers.defaultModel == r ? "checkmark" : "pin") { providers.defaultModel = r }
+                Button(exam == nil ? "Examine" : SettingsDesk.name("model.exam"), systemImage: "checklist") { dismiss(); ExamStore.shared.open(r) }
             }
     }
 
@@ -331,6 +341,12 @@ struct ModelsPage: View {
             RowGroup(title: "Your PC") { PCRows { adding = .pair } }
             RowGroup(title: "Accounts") { AccountsRow { accountsOpen = true } }
             RowGroup {
+                GoRow(title: SettingsDesk.name("model.exam")) {
+                    if isSheet { dismiss() }
+                    let router = HubServices.shared.router
+                    if router.path.last != .exam { router.push(.exam) }
+                }
+                .setting("model.exam")
                 if MemoryRoom.canGrow {
                     SwitchRow(id: "model.memory")
                     TimelineView(.periodic(from: .now, by: 3)) { _ in
