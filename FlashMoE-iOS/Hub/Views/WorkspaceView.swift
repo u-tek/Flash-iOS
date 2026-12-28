@@ -19,6 +19,7 @@ struct FileThing: Identifiable {
         case file(URL), folder(URL)
         case recording(Recording)
         case book(ZimBook)
+        case quiz(Quiz)
     }
 
     let id: String
@@ -49,6 +50,10 @@ struct FileThing: Identifiable {
         date = (try? b.url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
     }
 
+    init(quiz z: Quiz) {
+        id = z.id.uuidString; what = .quiz(z); title = z.title; detail = z.line(); date = z.made
+    }
+
     init(file url: URL) {
         let v = try? url.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey])
         let isFolder = v?.isDirectory == true
@@ -73,6 +78,7 @@ struct FileThing: Identifiable {
         case .file, .folder: .files
         case .recording: .recordings
         case .book: .library
+        case .quiz: .quizzes
         }
     }
 
@@ -93,6 +99,7 @@ struct FileThing: Identifiable {
         case .folder: "folder"
         case .recording(let r): r.talk == nil ? "waveform" : "person.2.wave.2"
         case .book: "book.closed"
+        case .quiz: "questionmark.square"
         case .file(let u): Self.symbol(u)
         }
     }

@@ -105,6 +105,7 @@ extension ToolRegistry {
             (["translate_"], ["translat", "language", "in english", "into english", "what does this say"]),
             (["search_photos"], ["photo", "screenshot", "picture", "receipt", "ticket", "password", "code", "find"]),
             (["forget"], ["forget", "remember", "memory", "no longer"]),
+            (["quiz_"], ["quiz", "test me", "flash card", "flashcard"]),
             (["app_"], ["the app", "this app", "setting", "turn on", "turn off", "switch on", "switch off", "dark mode", "light mode", "rename", "archive", "delete this chat", "undo", "go to", "take me to", "open my", "open the"]),
             (["profile_"], ["profile", "the app", "this app", "home page", "make it look", "look like", "theme", "redesign", "add a page", "add a button", "colours", "colors"]),
             (["widget_"], ["widget", "home screen", "lock screen"]),
