@@ -52,6 +52,7 @@ final class WordDesk {
         spot = nil
         isPlaced = keyboard
         withAnimation(Theme.Motion.pop) { open = Open(chat: chat, reply: reply, version: version, model: model, words: words, other: other) }
+        AccessibilityNotification.Announcement(other.options.dropFirst().map(\.name).joined(separator: ", ")).post()
         if keyboard {   // where things are is known once it's gone
             let mine = round
             Task {
