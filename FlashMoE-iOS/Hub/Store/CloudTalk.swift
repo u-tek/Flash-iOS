@@ -29,8 +29,8 @@ enum CloudTalk {
                   let now = skills.still(kept, model: ref) else { return nil }
             return sees || now.picture == nil ? now : nil   // "this is how it looks" says nothing without the picture
         }
-        // a reply that's written on goes with what its question had
-        guard !goesOn, let k = out.lastIndex(where: { $0.role == .user }) else { return out }
+        // a reply that's written on goes with what its question had, if it had come that far
+        guard let k = out.lastIndex(where: { $0.role == .user }), !goesOn || out[k].aside == nil else { return out }
         out[k].aside = nil
         guard conv.widgetId == nil, conv.profileId == nil else { return out }
         let now = DateFormatter()

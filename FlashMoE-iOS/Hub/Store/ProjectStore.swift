@@ -104,7 +104,7 @@ final class ProjectStore {
                 out.append(FileInfo(url: u, path: String(u.standardizedFileURL.path.dropFirst(base.count + 1)), size: v.fileSize ?? 0))
             }
         }
-        return out.sorted { $0.size < $1.size }
+        return out.sorted { ($0.size, $0.path) < ($1.size, $1.path) }
     }
 
     private static let textExtensions: Set<String> = [
