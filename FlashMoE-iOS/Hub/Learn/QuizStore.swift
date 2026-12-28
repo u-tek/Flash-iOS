@@ -175,7 +175,7 @@ final class QuizStore {
         let r = try ProviderFactory.make(ref, providers: hub.providers, engine: hub.engine)
         let isHere = PCLink.shared.now(ref)?.providerId == ProviderStore.onDeviceId
         // the phone does one thing at a time
-        while isHere, hub.runner.isRunning || PhoneWork.isMaking { try await Task.sleep(for: .seconds(1)) }
+        while isHere, hub.runner.isRunning || PhoneWork.isTaken { try await Task.sleep(for: .seconds(1)) }
         let from = chat == nil ? AskedFrom(SentFrom(page: "Quiz"), r.provider) : Seal.asked(by: chat, r.provider)
         return Mind(once: OneShot(provider: from, model: ref.model), room: !JournalMind.isPrivate(ref) ? 40_000 : PCLink.shared.runs(ref) && !isHere ? 24_000 : 8_000)
     }

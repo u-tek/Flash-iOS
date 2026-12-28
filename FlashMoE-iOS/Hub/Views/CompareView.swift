@@ -163,7 +163,7 @@ final class CompareSession {
     private func go() {
         let lines = columns.map { Comparing.line(place($0.ref)) }
         let of = { (s: Column.State) in Set(self.columns.indices.filter { self.columns[$0].state == s }) }
-        let phoneIsBusy = hub.runner.isRunning || PhoneWork.isMaking
+        let phoneIsBusy = hub.runner.isRunning || PhoneWork.isTaken
         for i in Comparing.starting(lines, waiting: of(.waiting), running: of(.running)) where !(phoneIsBusy && lines[i] == "phone") { start(i) }
         guard phoneIsBusy, columns.contains(where: { $0.state == .waiting }), line == nil else { return }
         line = Task { [weak self] in

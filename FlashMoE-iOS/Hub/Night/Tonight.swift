@@ -242,7 +242,7 @@ final class Tonight {
 
     private func research(_ j: NightJob, _ question: String) async throws {
         let runner = HubServices.shared.runner
-        while runner.isRunning { try await Task.sleep(for: .seconds(3)) }
+        while runner.isRunning || TrialDesk.shared.isOnPhone { try await Task.sleep(for: .seconds(3)) }
         if let c = j.chat, ResearchCenter.shared.run?.chat == c {
             runner.resumeResearch()
         } else {
