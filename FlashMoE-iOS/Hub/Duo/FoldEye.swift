@@ -94,13 +94,24 @@ struct FoldPane: ViewModifier {
     }
 }
 
-private struct SeesFold: ViewModifier {
-    let to: (Fold) -> Void
+private struct FromFold<T: Equatable & Sendable>: ViewModifier {
+    let make: @Sendable (Fold, CGSize) -> T
+    let to: (T) -> Void
     @Environment(\.fold) private var fold
     @Environment(\.foldStage) private var stage
+    @State private var isNew = true
 
     func body(content: Content) -> some View {
-        content.onGeometryChange(for: Fold.self) { [fold, stage] g in g.sees(fold, on: stage) } action: { to($0) }
+        content.onGeometryChange(for: T.self) { [fold, stage, make] g in
+            make(g.sees(fold, on: stage), g.size)
+        } action: { now in
+            guard isNew else { to(now); return }
+            // what has just come stands where it belongs, it doesn't go there
+            isNew = false
+            var t = Transaction()
+            t.disablesAnimations = true
+            withTransaction(t) { to(now) }
+        }
     }
 }
 
@@ -119,7 +130,12 @@ private struct HingeWatch: ViewModifier {
 
 extension View {
     /// Where the fold is in this view's own coordinates, now and whenever that changes.
-    func seesFold(_ to: @escaping (Fold) -> Void) -> some View { modifier(SeesFold(to: to)) }
+    func seesFold(_ to: @escaping (Fold) -> Void) -> some View { fromFold(Fold.self, { fold, _ in fold }, to: to) }
+
+    /// The same, boiled down to what's needed: `to` only hears about it when that changes.
+    func fromFold<T: Equatable & Sendable>(_ type: T.Type, _ make: @escaping @Sendable (Fold, CGSize) -> T, to: @escaping (T) -> Void) -> some View {
+        modifier(FromFold(make: make, to: to))
+    }
 
     /// How far the phone is open, for effects only: where things go follows from `\.fold`. It isn't
     /// asked for while `isOn` is false, with Reduce Motion, or while a model needs the graphics

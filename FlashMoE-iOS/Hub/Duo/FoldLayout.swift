@@ -134,8 +134,6 @@ struct TwoSides<First: View, Second: View>: View {
     private let least: CGSize
     private let first: (Fold.Way) -> First
     private let second: (Fold.Way) -> Second
-    @Environment(\.fold) private var fold
-    @Environment(\.foldStage) private var stage
     /// none unless it's split
     @State private var here = Fold.none
 
@@ -157,10 +155,9 @@ struct TwoSides<First: View, Second: View>: View {
             first(here.way).layoutValue(key: SideKey.self, value: .first)
             second(here.way).layoutValue(key: SideKey.self, value: .second)
         }
-        .onGeometryChange(for: Fold.self) { [fold, stage, laptop, least] g in
-            let own = g.sees(fold, on: stage)
-            return (own.way == .book || laptop) && own.sides(of: g.room, least: least) != nil ? own : .none
-        } action: { here = $0 }
+        .fromFold(Fold.self, { [laptop, least] own, size in
+            (own.way == .book || laptop) && own.sides(of: CGRect(origin: .zero, size: size), least: least) != nil ? own : .none
+        }, to: { here = $0 })
         .movesWithFold(here)
     }
 }
@@ -217,8 +214,6 @@ struct FoldGrid<Content: View>: View {
     private let rows: CGFloat?
     private let parted: (Fold.Columns?) -> Void
     private let content: Content
-    @Environment(\.fold) private var fold
-    @Environment(\.foldStage) private var stage
     @State private var split: Fold.Columns?
 
     /// `gap` is the one between its columns, `spacing` the one between its rows. `parted` hears
@@ -239,9 +234,9 @@ struct FoldGrid<Content: View>: View {
         LazyVGrid(columns: split.map { $0.items(gap: gap, as: columns.first?.alignment) } ?? columns, alignment: alignment, spacing: rows) { content }
             .padding(.leading, split?.leading ?? 0)
             .padding(.trailing, split?.trailing ?? 0)
-            .onGeometryChange(for: Fold.Columns?.self) { [fold, stage, least, count, gap] g in
-                g.sees(fold, on: stage).columns(across: g.room, least: least, count: count, gap: gap)
-            } action: { split = $0; parted($0) }
+            .fromFold(Fold.Columns?.self, { [least, count, gap] own, size in
+                own.columns(across: CGRect(origin: .zero, size: size), least: least, count: count, gap: gap)
+            }, to: { split = $0; parted($0) })
             .movesWithFold(split)
     }
 }

@@ -125,7 +125,7 @@ struct TurnsScroll<Turn: Identifiable, Row: View>: View {
                 withAnimation(Theme.Motion.quick) { pull = 0 }
                 if goes { onPastEnd?() }
             }
-            .overlay(alignment: .bottom) { if pull > 0 { NewChatPull(part: pull) } }
+            .overlay(alignment: .bottom) { if pull > 0 { NewChatPull(part: pull).clearOfFold() } }
             .onAppear {
                 guard !opened else { return }   // back from a page opened over this one
                 opened = true
