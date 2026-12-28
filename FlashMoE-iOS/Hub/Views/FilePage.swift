@@ -19,19 +19,23 @@ struct FilePage: View {
             .navigationTitle(ref.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { ShareFile(file: ref) }
+                ToolbarItem(placement: .topBarTrailing) { ShareFile(file: ref, chat: FileDesk.on(ref).chat) }
             }
     }
 }
 
 struct ShareFile: View {
     let file: FileRef
+    /// the chat it stands beside
+    var chat: UUID? = nil
+    @Environment(AppRouter.self) private var router
     @Environment(\.roomForSources) private var room
 
     var body: some View {
         Menu {
             ShareLink(item: file.url) { Label("Share", systemImage: "square.and.arrow.up") }
             Button("Talk it through", systemImage: "person.2.wave.2") { TalkMaker.shared.start(file: file, room: room) }
+            Button("Quiz me on this", systemImage: "questionmark.square") { router.push(.quiz(QuizStore.shared.about(file, chat: chat))) }
         } label: { Image(systemName: "square.and.arrow.up") }
         .accessibilityLabel("Share")
     }

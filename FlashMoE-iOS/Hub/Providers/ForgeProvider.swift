@@ -146,13 +146,18 @@ final class ForgeProvider: ChatProvider, GoesOnWriting, @unchecked Sendable {
         do {
             done = try await ForgeRunner.shared.generate(
                 prompt, images: shown.compactMap { AttachmentStore.data($0) }, maxTokens: most, opening: half == nil ? format.generationPrompt : nil,
-                temperature: temperature,
+                temperature: temperature, countsExperts: request.draws != nil,
                 reading: { ModelActivity.prefill("\($0)/\($1)") },
                 piece: { reply.add($0, $1, $2) })
         } catch ForgeError.tooLong {
             throw ProviderError(ContextChoice.full(contextTokens))
         }
         reply.finish()
+
+        if let chat = request.draws, let used = ExpertUse(layers: ForgeResult.expertLayers, experts: ForgeResult.expertsPerLayer,
+                                                          words: done.countedWords, counts: done.expertCounts) {
+            await ExpertShelf.shared.wrote(used, in: chat, by: "qwen4")
+        }
 
         let cancelled = Task.isCancelled
         if done.tokensPerSecond > 0 { continuation.yield(.speed(done.tokensPerSecond)) }

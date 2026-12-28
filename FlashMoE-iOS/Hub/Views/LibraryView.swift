@@ -1,7 +1,7 @@
 /*
  * LibraryView.swift — Files: everything that was made or kept, in one grid, newest first.
  * The buttons over it narrow it down: pictures, pages, the workspace's files, recordings,
- * and the books that answer without a connection. Tiles are FileTile; a folder opens in
+ * the books that answer without a connection, and quizzes. Tiles are FileTile; a folder opens in
  * WorkspaceView.
  */
 
@@ -11,7 +11,7 @@ import HubKit
 
 struct LibraryView: View {
     enum Kind: Int, CaseIterable, Identifiable {
-        case all, pictures, pages, files, recordings, library
+        case all, pictures, pages, files, recordings, library, quizzes
         var id: Int { rawValue }
         var name: String {
             switch self {
@@ -21,6 +21,7 @@ struct LibraryView: View {
             case .files: "Files"
             case .recordings: "Recordings"
             case .library: "Library"
+            case .quizzes: "Quizzes"
             }
         }
         var empty: String {
@@ -30,6 +31,7 @@ struct LibraryView: View {
             case .pages: "No pages yet"
             case .recordings: "No recordings yet"
             case .library: "No books yet"
+            case .quizzes: "No quizzes yet"
             }
         }
     }
@@ -49,6 +51,7 @@ struct LibraryView: View {
     @State private var library = OfflineLibrary.shared
     @State private var shelf = SiteShelf.shared
     @State private var videos = VideoMaker.shared
+    @State private var quizzes = QuizStore.shared
     @State private var downloader = KiwixDownloader.shared
 
     @State private var show: PictureShow?
@@ -68,7 +71,9 @@ struct LibraryView: View {
     private struct Stamp: Equatable { let chats: [[Int]]; let isLooking: Bool }
 
     private var things: [FileThing] {
-        let all = made + videos.videos.map(FileThing.init(video:)) + files + shelf.sites.map(FileThing.init(site:)) + recordings.items.map(FileThing.init(recording:)) + library.books.map(FileThing.init(book:))
+        var all = made + files + shelf.sites.map(FileThing.init(site:)) + recordings.items.map(FileThing.init(recording:)) + library.books.map(FileThing.init(book:))
+        all += videos.videos.map(FileThing.init(video:))
+        all += quizzes.quizzes.map(FileThing.init(quiz:))
         return (kind == .all ? all : all.filter { $0.kind == kind }).sorted { $0.date > $1.date }
     }
 
@@ -78,8 +83,9 @@ struct LibraryView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Space.l) {
                     FilterRow(all: Kind.allCases, picked: $kind) { $0.name }
-                    LazyVGrid(columns: FileTile.columns, spacing: Theme.Space.m) {
+                    FoldGrid(columns: FileTile.columns, least: 106, gap: Theme.Space.m, spacing: Theme.Space.m) {
                         if kind == .library { more }
+                        if kind == .quizzes { quizTiles }
                         if kind == .all, shown.isEmpty {
                             Button { recording = true } label: { FileTile(symbol: "record.circle", title: "New recording") }.buttonStyle(.press)
                             Button { importing = true } label: { FileTile(symbol: "plus", title: "Add files") }.buttonStyle(.press)
@@ -89,7 +95,7 @@ struct LibraryView: View {
                         }
                     }
                     .padding(.horizontal, Theme.Space.page)
-                    if shown.isEmpty, kind != .all {
+                    if shown.isEmpty, kind != .all, kind != .quizzes || quizzes.making.isEmpty {
                         NothingYet(kind.empty).padding(.top, Theme.Space.xxxl)
                     }
                 }
@@ -149,6 +155,7 @@ struct LibraryView: View {
         case .picture(_, let chat), .page(_, _, let chat): store.conversation(chat)?.sealed == true
         case .video(let v): videos.isSealed(v)
         case .site(let s): store.conversation(s.chat)?.sealed == true
+        case .quiz(let z): store.conversation(z.chat)?.sealed == true
         default: false
         }
     }
@@ -191,7 +198,10 @@ struct LibraryView: View {
                 .buttonStyle(.press)
                 .contextMenu {
                     ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") }
-                    if FileRef.reads(url) { Button("Talk it through", systemImage: "person.2.wave.2") { TalkMaker.shared.start(file: FileRef(url), room: room) } }
+                    if FileRef.reads(url) {
+                        Button("Talk it through", systemImage: "person.2.wave.2") { TalkMaker.shared.start(file: FileRef(url), room: room) }
+                        Button("Quiz me on this", systemImage: "questionmark.square") { router.push(.quiz(quizzes.about(FileRef(url)))) }
+                    }
                     Button("Delete", systemImage: "trash", role: .destructive) { deleting = t }
                 }
         case .folder(let url):
@@ -218,6 +228,22 @@ struct LibraryView: View {
                     Toggle("Use for answers", isOn: Binding(get: { library.isEnabled(b) }, set: { library.setEnabled(b, $0) }))
                     Button("Delete", systemImage: "trash", role: .destructive) { deleting = t }
                 }
+        case .quiz(let z):
+            Button { router.push(.quiz(z.id)) } label: { FileTile(thing: t) }
+                .buttonStyle(.press)
+                .contextMenu { Button("Delete", systemImage: "trash", role: .destructive) { deleting = t } }
+        }
+    }
+
+    /// What's come back, and the ones that are being written.
+    @ViewBuilder private var quizTiles: some View {
+        let due = quizzes.due
+        if due > 0 {
+            Button { router.push(.quiz(nil)) } label: { FileTile(symbol: "arrow.counterclockwise", title: "All of them", detail: "\(due) to go over") }.buttonStyle(.press)
+        }
+        ForEach(quizzes.making.sorted { $0.value.title < $1.value.title }, id: \.key) { id, m in
+            Button { router.push(.quiz(id)) } label: { FileTile(symbol: "questionmark.square", title: m.title, detail: m.problem == nil ? "Writing" : "Not written") }.buttonStyle(.press)
+                .background { if store.conversation(m.chat)?.sealed == true { SealedMark() } }
         }
     }
 
@@ -241,6 +267,7 @@ struct LibraryView: View {
         case .file(let u), .folder(let u): try? FileManager.default.removeItem(at: u); list()
         case .recording(let r): recordings.delete(r.id)
         case .book(let b): library.delete(b)
+        case .quiz(let z): quizzes.delete(z.id)
         case .picture, .video, .page, .site: break
         }
     }
@@ -284,6 +311,6 @@ struct NothingYet: View {
         Text(text).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
             .multilineTextAlignment(.center)
             .padding(.horizontal, Theme.Space.xxxl)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clearOfFold(.looks, at: .center)
     }
 }

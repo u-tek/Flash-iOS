@@ -57,6 +57,8 @@ struct ImageStudioView: View {
     /// the shape of the one being made
     @State private var making: PictureSize?
     @State private var room = CGSize.zero
+    /// the Duo partly folded: the canvas has the left side
+    @State private var fold = Fold.none
     /// how many of the pictures are across; 0: one, on the canvas
     @State private var across = 0
     @State private var pinched: CGFloat = 1
@@ -93,8 +95,9 @@ struct ImageStudioView: View {
                 }
                 .transition(.opacity)
             } else if wide {
-                HStack(alignment: .top, spacing: Theme.Space.xxl) {
+                TwoSides(AnyLayout(HStackLayout(alignment: .top, spacing: Theme.Space.xxl)), at: .top) { _ in
                     canvas(current, ratio)
+                } second: { _ in
                     VStack(alignment: .leading, spacing: Theme.Space.m) {
                         caption(current)
                         ScrollView {
@@ -128,6 +131,7 @@ struct ImageStudioView: View {
             }
         }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { room = $0 }
+        .seesFold { fold = $0 }
         .safeAreaInset(edge: .bottom, spacing: 0) { if model != nil, !diffusion.isBusy, across == 0 { chips.transition(.opacity.combined(with: .offset(y: 16))) } }
         .animation(Theme.Motion.pop, value: diffusion.isBusy)
         .background { watches }
@@ -363,7 +367,8 @@ struct ImageStudioView: View {
     /// As big as fits: a tall picture leaves room for the ones under it, a wide one for the ones beside it.
     private func canvasSize(_ ratio: CGFloat) -> CGSize {
         let across = max(1, room.width - 2 * Theme.Space.page)
-        let most = wide ? CGSize(width: (across - Theme.Space.xxl) * 0.62, height: max(1, room.height - Theme.Space.xxl))
+        let side = fold.way == .book ? fold.sides(of: CGRect(origin: .zero, size: room)).map { $0.first.width - Theme.Space.page } : nil
+        let most = wide ? CGSize(width: side ?? (across - Theme.Space.xxl) * 0.62, height: max(1, room.height - Theme.Space.xxl))
                         : CGSize(width: across, height: min(max(across, room.height * 0.62), max(220, room.height - 156)))   // what's under it shows too
         let w = min(most.width, most.height * ratio)
         return CGSize(width: w, height: w / ratio)

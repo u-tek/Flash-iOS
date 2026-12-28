@@ -96,6 +96,9 @@ struct TonightView: View {
         if !tonight.jobs.contains(where: { $0.work == .learn && $0.state == .waiting }) {
             out.append(Add(title: "Learn how I write", symbol: "pencil.line", run: { tonight.add(.learn) }))
         }
+        if let m = ExamStore.shared.untried {
+            out.append(Add(title: "Examine \(ExamStore.shared.name(m))", symbol: "checklist", run: { ExamStore.shared.examine(m) }))
+        }
         return out
     }
 
@@ -184,6 +187,9 @@ struct TonightView: View {
             case .learn:
                 if let why = MyStyle.shared.cannot { facts[j.id] = Fact(line: why); continue }
                 kind = "\(MyStyle.shared.samples().count) messages"
+            case .exam(let id):
+                guard let r = ExamStore.shared.round(id) else { facts[j.id] = Fact(line: "This exam was deleted"); continue }
+                kind = "\(r.pairs.count * 2 - r.answers) answers"
             }
             if let s = tonight.seconds(j) { facts[j.id] = Fact(line: "\(kind), \(NightPlan.length(s))", seconds: s) }
             else { facts[j.id] = Fact(line: "Needs a model on this phone") }
@@ -201,13 +207,13 @@ struct TonightView: View {
                     .padding(.horizontal, Theme.Space.m + 2)
             }
             Button { tonight.start(); bedside = true } label: {
-                Label(tonight.isRunning ? "Bedside clock" : "Start", systemImage: "moon")
+                Label(tonight.isRunning && tonight.only == nil ? "Bedside clock" : "Start", systemImage: "moon")
             }
             .buttonStyle(.wideMain)
             .disabled(!tonight.isRunning && total == 0)
         }
         .padding(.horizontal, Theme.Space.askBox).padding(.top, Theme.Space.xxl)
-        .readableWidth()
+        .readableOffFold(margin: Theme.Space.askBox)
         .background(alignment: .bottom) {
             LinearGradient(colors: [Theme.Palette.background.opacity(0), Theme.Palette.background, Theme.Palette.background], startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea().allowsHitTesting(false)
@@ -243,6 +249,7 @@ enum NightResult {
         switch j.work {
         case .research: return j.chat.flatMap { HubServices.shared.store.conversation($0) == nil ? nil : .chat($0) }
         case .learn: return .style
+        case .exam(let id): return ExamStore.shared.round(id) == nil ? nil : .examRound(id)
         case .read(let a):
             // a new chat with the book in its box, ready for a question
             let s = HubServices.shared
@@ -262,6 +269,7 @@ enum NightResult {
             return "Report ready, \(n) quote\(n == 1 ? "" : "s") checked"
         case .read: return "Read, ask it anything"
         case .learn: return "Learned, try it"
+        case .exam: return "Ready to judge"
         }
     }
 }

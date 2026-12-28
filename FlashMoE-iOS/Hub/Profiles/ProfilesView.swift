@@ -22,7 +22,8 @@ struct ProfilesView: View {
 
     var body: some View {
         ScrollView {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Theme.Space.l), count: cover || sizeClass == .regular ? 4 : 2), spacing: Theme.Space.xl) {
+            let across = cover || sizeClass == .regular ? 4 : 2
+            FoldGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Theme.Space.l), count: across), count: across, gap: Theme.Space.l, spacing: Theme.Space.xl) {
                 card(nil)
                 ForEach(shelf.all) { p in
                     card(p).contextMenu {

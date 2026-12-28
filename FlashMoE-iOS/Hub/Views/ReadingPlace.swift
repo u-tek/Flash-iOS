@@ -27,8 +27,11 @@ final class ReadingPlace {
         if isTop { now = spot } else if now == spot { now = nil }
     }
 
+    /// The page has just become wider or narrower.
+    var isTurned: Bool { Date().timeIntervalSince(changed) < 1.5 }
+
     /// Where it was before the change that's going on, or where it is.
-    var kept: Spot? { Date().timeIntervalSince(changed) < 1.5 ? before : now }
+    var kept: Spot? { isTurned ? before : now }
 }
 
 extension EnvironmentValues {

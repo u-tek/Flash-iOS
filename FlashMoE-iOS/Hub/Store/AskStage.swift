@@ -160,12 +160,13 @@ extension AppPage {
     /// The page uses the ask box.
     @MainActor var hasAskBox: Bool {
         switch self {
-        case .chat, .answer, .create, .edit, .site, .companion, .companionAbout, .companionSetup, .journal, .journalAsk, .journalEarlier, .compare, .file, .recording, .console: return !(isJournal && JournalLock.shared.isShut)
+        case .create: return WidgetShelf.shared.side != .songs || SongMaker.shared.isReady
+        case .chat, .answer, .edit, .site, .companion, .companionAbout, .companionSetup, .journal, .journalAsk, .journalEarlier, .compare, .file, .recording, .console: return !(isJournal && JournalLock.shared.isShut)
         case .journalWrite(let id): return JournalWriting.on(id).asks && !JournalLock.shared.isShut
         case .tonight: return RoutineDesk.shared.isWriting
         case .files, .folder: return AskStage.shared.model(for: self).beside != nil   // it asks what's open beside them
         case .profiles, .profile: return true
-        case .browser, .settings, .setting, .outbox, .sent, .comfy, .style, .offline, .companions, .journalCare, .journalEntry, .journalMonth, .made: return false
+        case .browser, .settings, .setting, .outbox, .sent, .comfy, .style, .offline, .quiz, .exam, .examRound, .companions, .journalCare, .journalEntry, .journalMonth, .made, .chatPicture: return false
         }
     }
 }

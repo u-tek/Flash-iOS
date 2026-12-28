@@ -47,11 +47,12 @@ struct StartView: View {
     @State private var importing: String?
     @State private var brought: [String: Int] = UIDemo.isOn ? ["ChatGPT": 214] : [:]
 
+    @Environment(\.fold) private var fold
     private var wide: Bool { sizeClass == .regular }
 
     var body: some View {
         GeometryReader { g in
-            let p = Plan(size: g.size, insets: g.safeAreaInsets, origin: g.frame(in: .global).origin, wide: wide)
+            let p = Plan(size: g.size, insets: g.safeAreaInsets, origin: g.frame(in: .global).origin, wide: wide, past: g.pastFold(fold))
             ZStack(alignment: .topLeading) {
                 backdrop(p)
                 icon(p)
@@ -472,6 +473,8 @@ private func gigabytes(_ b: UInt64) -> String { "\(Int((Double(b) / 1e9).rounded
     let insets: EdgeInsets
     let origin: CGPoint
     let wide: Bool
+    /// where the Duo's right side begins while it's partly folded, or 0
+    let past: CGFloat
 
     /// the Duo folded: the clock and the buttons are in a column on the right
     private var cover: Bool { insets.trailing > 40 && size.height > size.width }
@@ -484,7 +487,7 @@ private func gigabytes(_ b: UInt64) -> String { "\(Int((Double(b) / 1e9).rounded
         let h: CGFloat = wide ? 58 : 54
         let y = size.height - AskBar.gap(under: insets.bottom) - (wide ? 18 : 0) - h
         guard wide else { return CGRect(x: Theme.Space.askBox, y: y, width: size.width - Theme.Space.askBox * 2, height: h) }
-        let x = size.width / 2 + 40
+        let x = max(size.width / 2 + 40, past)
         return CGRect(x: x, y: y, width: size.width - x - margin, height: h)
     }
 

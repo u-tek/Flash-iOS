@@ -37,6 +37,7 @@ final class MeetingRecorder: NSObject, AVAudioRecorderDelegate {
     }
 
     private func begin() {
+        SongPlayer.makeWay()
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
@@ -124,6 +125,7 @@ final class RecordingPlayer {
 
     func play(from t: TimeInterval? = nil) {
         if longer != nil { takeLonger(at: t ?? time) }
+        SongPlayer.makeWay()
         guard let p = player else { playing = isGrowing; return }
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
         try? AVAudioSession.sharedInstance().setActive(true)

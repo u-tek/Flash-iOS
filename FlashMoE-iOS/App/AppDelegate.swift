@@ -28,6 +28,14 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
             return
         }
         let info = response.notification.request.content.userInfo
+        if info["quiz"] != nil {
+            await MainActor.run { HubServices.shared.router.open(.quiz(nil)) }
+            return
+        }
+        if let exam = (info["exam"] as? String).flatMap({ UUID(uuidString: $0) }) {
+            await MainActor.run { HubServices.shared.router.open(.examRound(exam)) }
+            return
+        }
         if info["profileRule"] != nil {
             await MainActor.run { _ = ProfileRules.shared.tapped(info) }
             return
