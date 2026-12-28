@@ -58,7 +58,8 @@ struct SourceColumnHost: View {
             let picked: BesideKind = site != nil ? .page : file != nil ? .file : aside != nil ? .aside : .sources
             let kinds: [BesideKind] = ask.goesWith.filter { $0 != .sources || !ask.sources.isEmpty }
             // what's asked on the side has no way of its own to be closed
-            let hasTabs = chat != nil && (aside != nil || line.way == .book && width >= 320 && kinds.count > 1)
+            let hasChoice = line.way == .book && width >= 320 && kinds.count > 1
+            let hasTabs = chat != nil && (hasChoice || aside != nil)
             let top: CGFloat = hasTabs ? 0 : Theme.Space.s
             VStack(spacing: 0) {
                 if hasTabs, let chat {

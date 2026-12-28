@@ -515,6 +515,9 @@ private struct CompareCard<Choices: View, More: View>: View {
     @Environment(ProviderStore.self) private var providers
 
     var body: some View {
+        let isCard = isBetter == nil
+        let side: CGFloat = isCard ? Theme.Space.xl + 2 : 0, top: CGFloat = isCard ? Theme.Space.m : 0, foot: CGFloat = isCard ? Theme.Space.l : Theme.Space.s
+        let least: CGFloat? = isCard ? 340 : nil
         VStack(alignment: .leading, spacing: Theme.Space.m) {
             HStack(spacing: Theme.Space.s) {
                 Menu { choices() } label: {
@@ -530,7 +533,7 @@ private struct CompareCard<Choices: View, More: View>: View {
                 Spacer(minLength: Theme.Space.s)
                 time
             }
-            if isBetter == nil {
+            if isCard {
                 answer
                 Spacer(minLength: 0)
             } else {
@@ -555,9 +558,9 @@ private struct CompareCard<Choices: View, More: View>: View {
                 }
             }
         }
-        .padding(.horizontal, isBetter == nil ? Theme.Space.xl + 2 : 0).padding(.top, isBetter == nil ? Theme.Space.m : 0).padding(.bottom, isBetter == nil ? Theme.Space.l : Theme.Space.s)
-        .frame(minHeight: isBetter == nil ? 340 : nil, maxHeight: .infinity, alignment: .topLeading)
-        .background(Theme.Palette.surface.opacity(isKept || isBetter != nil ? 0 : 1), in: RoundedRectangle(cornerRadius: Theme.Radius.group + 2, style: .continuous))
+        .padding(.horizontal, side).padding(.top, top).padding(.bottom, foot)
+        .frame(minHeight: least, maxHeight: .infinity, alignment: .topLeading)
+        .background(Theme.Palette.surface.opacity(isKept || !isCard ? 0 : 1), in: RoundedRectangle(cornerRadius: Theme.Radius.group + 2, style: .continuous))
         .animation(Theme.Motion.quick, value: column.state)
     }
 
