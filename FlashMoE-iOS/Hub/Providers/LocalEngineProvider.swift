@@ -195,6 +195,9 @@ final class LocalEngineProvider: ChatProvider, GoesOnWriting, @unchecked Sendabl
             LocalKVState.fingerprint = LocalKVState.fingerprint((half == nil ? request.messages : Array(request.messages.dropLast())) + [reply], format: format)
             if Task.isCancelled { LocalKVState.cut = thinking ? .thinking : .writing }
         }
+        if let chat = request.draws, let used = await engine.expertsUsed() {
+            ExpertShelf.shared.wrote(used, in: chat, by: engine.modelInfo?.isQwen4 == true ? "qwen4" : "qwen3.5")
+        }
         continuation.yield(.done(Task.isCancelled ? .cancelled
                                  : calledTools ? .toolUse
                                  : (count >= maxTokens ? .maxTokens : .endTurn)))

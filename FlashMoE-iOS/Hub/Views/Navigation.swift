@@ -35,6 +35,7 @@ struct PageView: View {
             }
         case .compare(let id):
             CompareView(chat: id).id(id)
+        case .chatPicture(let id): ChatPicturePage(first: id).id(id)
         case .create:
             CreateView()   // pictures or widgets
         case .edit(let id):
@@ -588,7 +589,7 @@ struct SideChats: View {
     /// The list is for getting between chats: pages that need the width go without.
     static func shows(on path: [AppPage]) -> Bool {
         switch path.last {
-        case nil, .chat, .answer: return true
+        case nil, .chat, .answer, .chatPicture: return true
         default: return false
         }
     }

@@ -18,6 +18,7 @@
 #endif
 #include <Accelerate/Accelerate.h>
 #include "q4_predict.h"
+#include "q4_expert_use.h"
 #if TARGET_OS_IOS
 #include <os/proc.h>
 #else
@@ -27,6 +28,10 @@
 static constexpr int M4_MAX_T          = 128;
 static constexpr int M4_PREFILL_MAX_T  = 4224;
 static constexpr int M4_MAX_VERIFY_T   = Q4_VERIFY_ROWS;
+
+static Q4ExpertUse g_expert_use;   // expert use
+static_assert(M4_MAX_VERIFY_T <= Q4ExpertUse::ROWS && Q4_TOP_K == Q4ExpertUse::PICKS && Q4_N_EXP == Q4ExpertUse::EXPERTS, "expert use");
+
 static constexpr int M4_DRAFT_VOCAB    = 73728;
 static constexpr int M4_FULL_VOCAB     = 248320;
 static constexpr int M4_N_GDN          = 30;
@@ -6200,6 +6205,7 @@ static void m4_run_ffn_shexp_and_moe_async(q4h_engine_t *eng, q4_m4_state *s, in
 #if Q4H_ROUTE_TRACE
     if (!is_mtp) s->route_trace.record(eng, il, T);
 #endif
+    if (!is_mtp) g_expert_use.note(il, r_ids, T);   // expert use
     if (!is_mtp && s->next_reads && s->next_reads->warm)
         s->next_reads->warm->finish(il, r_ids, T);
     if (s->next_route.logits && !is_mtp) s->next_route.observe(il, r_ids, T);
@@ -14750,10 +14756,15 @@ void q4h_m4_hybrid_trunk_finish(
     }
 }
 
+void q4h_expert_use_start(void) { g_expert_use.start(); }
+void q4h_expert_use_stop(void) { g_expert_use.stop(); }
+int  q4h_expert_use_copy(uint32_t *counts, int room) { return g_expert_use.copy(counts, room); }
+
 void q4h_m4_hybrid_commit_gpu_gdn(q4h_engine_t *eng, int n_keep, bool full_accept) {
     auto *s = (q4_m4_state *)eng->m4_state;
     if (!s) return;
     if (s->draft_vocab.weights) s->draft_vocab.commit(n_keep);
+    g_expert_use.commit(n_keep);   // expert use
     if (full_accept) {
         s->gdn_ping = 1 - s->gdn_ping;
     } else {
