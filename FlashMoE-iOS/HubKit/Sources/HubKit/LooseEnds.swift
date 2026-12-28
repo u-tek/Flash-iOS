@@ -203,15 +203,17 @@ public struct LooseEnds: Codable, Equatable, Sendable {
     // MARK: one message a day
 
     /// The one to bring up on a day: never told before what was, then the one that's been waiting longest.
-    /// A second message comes three days after the first at the earliest; there's never a third.
+    /// A second message comes three days after the first at the earliest, or on the day it was put off to
+    /// since; there's never a third.
     private func pick(on day: Date, told: [UUID: [String]], _ c: Calendar) -> LooseEnd? {
         let name = NamedDay.written(day, c), oldest = NamedDay.written(c.date(byAdding: .day, value: -30, to: day) ?? day, c)
         let again = NamedDay.written(c.date(byAdding: .day, value: -3, to: day) ?? day, c)
         return open.filter { e in
             // what's in the journal stays behind its lock
             guard e.place.kind != .journal else { return false }
-            let t = told[e.id] ?? e.told, comes = e.comes(c)
-            return comes <= name && comes >= oldest && t.count < Self.mostTold && (t.last ?? "") <= again
+            let t = told[e.id] ?? e.told, last = t.last ?? "", comes = e.comes(c)
+            guard comes <= name, comes >= oldest, t.count < Self.mostTold else { return false }
+            return last <= again || (e.later ?? "") > last
         }.min { a, b in
             let x = (told[a.id] ?? a.told).count, y = (told[b.id] ?? b.told).count
             return x != y ? x < y : (a.comes(c), a.said, a.id.uuidString) < (b.comes(c), b.said, b.id.uuidString)

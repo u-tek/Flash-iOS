@@ -105,7 +105,20 @@ public enum LooseReading {
         if start(of: w) == nil, !w.low.contains(where: mine.contains), w.low.contains(where: theirs.contains),
            !["will", "need", "have", "must", "gotta", "muss", "werde"].contains(w.low[0]) { return true }
         if start(of: w) == nil, isPast(w) { return true }
+        if hangs(w) { return true }
         return l.to == .assistant && isToYou(w, from: first == w.count ? 0 : first)
+    }
+
+    /// "I'll come unless it rains", "I will not call": whatever is promised in it hangs on something, or is a no.
+    private static func hangs(_ w: Worded) -> Bool {
+        let all = w.low.indices.compactMap { promise(w, $0) }.filter { $0.from < w.count }
+        return !all.isEmpty && all.allSatisfy { not.contains(w.low[$0.from]) || isIf(w, from: $0.from) }
+    }
+
+    /// An "if" that leaves open whether they will. "I'll ask if she can" doesn't.
+    private static func isIf(_ w: Worded, from: Int) -> Bool {
+        guard let k = w.low[from...].firstIndex(where: { ["if", "unless", "wenn", "falls", "sofern"].contains($0) }) else { return false }
+        return w.low[k] != "if" || !w.low[from..<k].contains(where: { ["ask", "check", "see", "find", "know", "look", "test"].contains($0) })
     }
 
     private static func isToYou(_ w: Worded, from: Int, to: Int? = nil) -> Bool {
@@ -210,10 +223,10 @@ public enum LooseReading {
     private static let weak: Set<String> = ["take", "use", "have", "keep", "go", "start", "look", "check", "read", "watch", "eat", "do", "make", "let", "get", "give", "add", "put", "leave", "drink", "order", "learn", "tell", "explain", "show", "paste", "work",
                                             "restart", "reboot", "install", "reinstall", "update", "upgrade", "run", "open", "close", "click", "type", "copy", "download", "upload", "switch", "turn", "rename", "delete", "remove", "refresh", "test", "save", "scan", "play", "listen",
                                             "nehmen", "gehen", "lesen", "schauen", "essen", "machen", "lernen", "lassen", "erklären", "zeigen", "benutzen"]
-    private static let empty: Set<String> = ["it", "that", "this", "them", "him", "her", "so", "too", "again", "one", "something", "back", "up", "on", "in", "out", "off", "das", "es", "ihn", "sie", "ihm", "ihr", "mich", "mir", "etwas", "was", "zu", "darum", "davon", "daran", "damit"]
+    private static let empty: Set<String> = ["it", "that", "this", "them", "him", "her", "so", "too", "again", "one", "something", "back", "up", "on", "in", "out", "off", "to", "at", "of", "with", "about", "das", "es", "ihn", "sie", "ihm", "ihr", "mich", "mir", "etwas", "was", "zu", "darum", "davon", "daran", "damit"]
     private static let person: Set<String> = ["them", "him", "her", "ihn", "sie", "ihm", "ihr"]
     private static let stops: Set<String> = ["because", "but", "since", "as", "though", "although", "unless", "weil", "aber", "da", "damit", "obwohl", "sobald", "denn", "sonst", "otherwise"]
-    private static let gone: Set<String> = ["an", "ab", "auf", "aus", "ein", "mit", "vor", "zurück", "nach", "um", "weg", "los", "durch", "vorbei", "weiter", "fertig", "bei", "zu", "hin", "rein", "raus", "fest", "nochmal", "her"]
+    private static let gone: Set<String> = ["an", "ab", "auf", "aus", "ein", "mit", "vor", "zurück", "nach", "um", "weg", "los", "durch", "vorbei", "weiter", "fertig", "bei", "zu", "hin", "rein", "raus", "fest", "nochmal", "her", "zusammen", "statt", "frei"]
 
     /// What the rules find in a sentence.
     static func promises(in l: Line, calendar c: Calendar = .current) -> [LooseEnd] {
@@ -267,9 +280,7 @@ public enum LooseReading {
 
     private static func made(_ l: Line, _ w: Worded, _ p: Promise, _ at: Int, _ end: Int, _ days: [NamedDay.Found]) -> LooseEnd? {
         let said = w.low[p.from..<end], c = Calendar.current
-        // "unless", "if he can": still open whether they will
-        if let k = w.low[p.from...].firstIndex(where: { ["if", "unless", "wenn", "falls", "sofern"].contains($0) }),
-           w.low[k] != "if" || !w.low[p.from..<k].contains(where: { ["ask", "check", "see", "find", "know", "look", "test"].contains($0) }) { return nil }
+        if isIf(w, from: p.from) { return nil }
         if l.to == .assistant, isToYou(w, from: p.from, to: end) { return nil }
         let isGerman = p.verb != nil || ["ich", "werde", "muss"].contains(w.low[at])
         if isGerman ? said.contains(where: not.contains) || said.contains(where: ifs.contains) || said.contains(where: hopes.contains) : not.contains(w.low[p.from]) || said.contains("guess") { return nil }
@@ -360,10 +371,11 @@ public enum LooseReading {
             if x == "i" || x == "i've" {
                 var k = i + 1
                 while k < w.count, fillers.contains(w.low[k]) || ["already", "have", "even"].contains(w.low[k]) { k += 1 }
-                guard k < w.count, w.low[k] != "need" else { continue }
+                // "I did not call Tom"
+                guard k < w.count, w.low[k] != "need", k + 1 == w.count || !not.contains(w.low[k + 1]) else { continue }
                 if past[w.low[k]] != nil || w.low[k].hasSuffix("ed") && w.low[k].count > 4 { return (w.low[k], false) }
             }
-            if ["habe", "hab"].contains(x), i > 0 && w.low[i - 1] == "ich" || w.has(i + 1, ["ich"]) || i == 0,
+            if ["habe", "hab"].contains(x), i > 0 && w.low[i - 1] == "ich" || w.has(i + 1, ["ich"]) || i == 0, !w.low[i...].contains(where: not.contains),
                let v = w.low[(i + 1)...].last(where: { $0.contains("ge") && ($0.hasSuffix("t") || $0.hasSuffix("en")) || $0.hasSuffix("iert") || ["überwiesen", "erledigt", "bezahlt", "besorgt", "verschickt", "verkauft", "bestellt", "unterschrieben"].contains($0) }) { return (v, true) }
         }
         return nil
@@ -393,41 +405,50 @@ public enum LooseReading {
 
     private static let backs = ["never mind", "nevermind", "forget it", "forget that", "forget about it", "scrap that", "scratch that", "changed my mind", "called it off", "not anymore", "doch nicht", "vergiss es", "vergiss das", "hat sich erledigt", "lass ich", "lieber nicht"]
 
+    /// "I didn't call Tom yet", "I mustn't forget to", "not before Friday": a no that leaves it to be done.
+    private static let stays: Set<String> = ["yet", "still", "know", "sure", "remember", "forget", "forgot", "did", "didn't", "until", "till", "before", "when", "how", "can't", "cannot",
+                                             "noch", "weiß", "vergessen", "vergesse", "bis", "bevor", "konnte", "kann"]
+
     private static let small: Set<String> = ["the", "and", "her", "his", "their", "for", "with", "about", "that", "this", "den", "der", "die", "das", "dem", "ein", "eine", "einen", "einer", "und", "mit", "für", "bei", "von", "vom", "zum", "zur", "über", "meine", "meinen", "from", "some", "them", "him", "will", "ich", "habe"]
 
     private static func things(_ t: String) -> Set<String> { Set(Worded(t).low.filter { $0.count > 2 && !small.contains($0) }) }
 
     /// The open ones these sentences say are done or off. `open` holds what was found in the same reading too.
     static func closed(by lines: [Line], among open: [LooseEnd]) -> [UUID] {
-        var out: [UUID] = []
-        for l in lines {
+        var out: [UUID] = [], left = open.map { (end: $0, words: Worded($0.text).low, things: things($0.text)) }
+        for l in lines where !left.isEmpty {
             let w = Worded(l.text)
             guard w.count > 0, !l.text.hasSuffix("?") else { continue }
-            let before = open.filter { e in !out.contains(e.id) && e.said <= l.said && e.sentence != l.text }
-            let said = things(l.text), low = w.low.joined(separator: " ")
-            func about(_ e: LooseEnd, without verb: String?) -> Bool {
-                let t = things(e.text).filter { $0 != verb }
+            // "she asked if I paid it" says nothing
+            let low = w.low.joined(separator: " "), done = w.low.contains(where: ifs.contains) ? nil : doing(w)
+            let isBack = w.count <= 12 && (backs.contains(where: { low.contains($0) }) || low.hasPrefix("actually no") || low == "i won't")
+            let isDone = [" is done", " are done", "ist erledigt", "sind erledigt", " is sent", " is paid"].contains(where: { low.contains($0) })
+            let isNot = w.low.contains(where: mine.contains) && w.low.contains(where: not.contains) && !w.low.contains(where: { stays.contains($0) || ifs.contains($0) })
+            // most sentences say none of it
+            guard done != nil || isDone || isNot || isBack else { continue }
+            left.removeAll { out.contains($0.end.id) }
+            let before = left.filter { $0.end.said <= l.said && $0.end.sentence != l.text }, said = things(l.text)
+            func about(_ e: (end: LooseEnd, words: [String], things: Set<String>), without verb: String?) -> Bool {
+                let t = e.things.filter { $0 != verb }
                 return !t.isEmpty && t.intersection(said).count * 5 >= t.count * 3
             }
-            if let (v, isGerman) = doing(w) {
+            if let (v, isGerman) = done {
                 out += before.filter { e in
-                    let words = Worded(e.text).low
-                    guard let verb = isGerman ? words.last : words.first, isSame(v, verb, german: isGerman) || ["done", "did", "finished", "erledigt"].contains(v) else { return false }
+                    guard let verb = isGerman ? e.words.last : e.words.first, isSame(v, verb, german: isGerman) || ["done", "did", "finished", "erledigt"].contains(v) else { return false }
                     return about(e, without: verb)
-                }.map(\.id)
+                }.map(\.end.id)
                 continue
             }
-            if low.contains(" is done") || low.contains(" are done") || low.contains("ist erledigt") || low.contains("sind erledigt") || low.contains(" is sent") || low.contains(" is paid") {
-                out += before.filter { e in about(e, without: Worded(e.text).low.first) }.map(\.id)
+            if isDone {
+                out += before.filter { about($0, without: $0.words.first) }.map(\.end.id)
                 continue
             }
             // "I won't send Anna the lease after all"
-            if w.low.contains(where: { mine.contains($0) }), w.low.contains(where: not.contains) {
-                let off = before.filter { e in things(e.text).isSubset(of: said) }.map(\.id)
+            if isNot {
+                let off = before.filter { !$0.things.isEmpty && $0.things.isSubset(of: said) }.map(\.end.id)
                 if !off.isEmpty { out += off; continue }
             }
-            if w.count <= 12, backs.contains(where: { low.contains($0) }) || low.hasPrefix("actually no") || low == "i won't",
-               let last = before.last(where: { $0.place.id == l.place.id && l.said.timeIntervalSince($0.said) < 3600 }) { out.append(last.id) }
+            if isBack, let last = before.last(where: { $0.end.place.id == l.place.id && l.said.timeIntervalSince($0.end.said) < 3600 }) { out.append(last.end.id) }
         }
         return out
     }

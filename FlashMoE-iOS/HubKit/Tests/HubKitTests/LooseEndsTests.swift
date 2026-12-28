@@ -103,7 +103,7 @@ final class LooseEndsTests: XCTestCase {
             // done
             "I sent Anna the lease yesterday.", "I've already called the landlord",
             // to the assistant
-            "I'll send you the file tomorrow", "I'll take the second one", "I'll go with the blue one", "I need to know the capital of Peru", "I have to say that's good", "I'll try it", "I'll let you know tomorrow", "I'll check that", "I'll restart the phone", "I'll paint it white I guess", "ok, I'll do that tomorrow", "Ich schaue mir das morgen an", "Ich werde mich darum kümmern", "Ich nehme das zweite", "I'll have to look at that", "I need to find a good restaurant in Leeds",
+            "I'll send you the file tomorrow", "I'll take the second one", "I'll go with the blue one", "I need to know the capital of Peru", "I have to say that's good", "I'll try it", "I'll let you know tomorrow", "I'll check that", "I'll restart the phone", "I'll paint it white I guess", "ok, I'll do that tomorrow", "Ich schaue mir das morgen an", "Ich werde mich darum kümmern", "Ich nehme das zweite", "I'll have to look at that", "I'll come back to that in a minute", "Ich fasse das morgen zusammen", "I need to find a good restaurant in Leeds",
             // plans and places
             "I'm going to the dentist tomorrow", "I'm going to Berlin on Friday", "I'll be in Leeds tomorrow", "I'll see Tom on Friday",
             // secrets
@@ -150,6 +150,13 @@ final class LooseEndsTests: XCTestCase {
         XCTAssertEqual(left(["Ich schicke Anna morgen den Vertrag.", "Ich habe Anna den Vertrag geschickt."]), [])
         XCTAssertEqual(left(["Ich muss bis Montag die Miete überweisen.", "Die Miete habe ich überwiesen."]), [])
         XCTAssertEqual(left(["Ich rufe Mama morgen an.", "Doch nicht."]), [])
+        // a no that leaves it to be done
+        for t in ["I still didn't call Tom.", "I did not call Tom yet.", "I must not forget to call Tom.", "Don't let me forget to call Tom!", "I don't know when to call Tom.", "I won't call Tom before noon.", "If I don't call Tom he'll be cross.", "She asked whether I called Tom."] {
+            XCTAssertEqual(left(["I'll call Tom tomorrow.", t]).first, "Call Tom", t)
+        }
+        XCTAssertEqual(left(["Ich rufe Tom morgen an.", "Ich darf nicht vergessen, Tom anzurufen."]), ["Tom anrufen"])
+        XCTAssertEqual(left(["Ich schicke Anna morgen den Vertrag.", "Ich habe Anna den Vertrag noch nicht geschickt."]), ["Anna den Vertrag schicken"])
+        XCTAssertEqual(left(["I'll call Tom tomorrow.", "I don't have to call Tom."]), [])
         // one from before
         let old = LooseEnd(text: "Pay the electricity bill", sentence: "I have to pay the electricity bill today", place: tape, said: at(-3))
         let f = LooseReading.byRule([.init("I finally paid the electricity bill", said: at(), place: chat, to: .assistant)], open: [old], calendar: cal)
@@ -173,6 +180,10 @@ final class LooseEndsTests: XCTestCase {
         XCTAssertNil(LooseReading.read("I'm sorry, I can't help with that.", lines: lines, open: open))
         let later = lines + [.init("I sent Anna the lease", said: at(0, 11), place: chat, to: .assistant)]
         XCTAssertEqual(LooseReading.read("1 | Send Anna the lease", lines: lines, all: later, open: [], calendar: cal)?.new.map(\.text), [])
+        // a model that picks what hangs on something, or a no
+        let maybe: [LooseReading.Line] = ["I'll send Anna the lease tomorrow if she signs.", "I will not call Tom tomorrow", "Ich schicke Anna morgen den Vertrag, falls sie unterschreibt"].map { .init($0, said: at(), place: tape, to: .people) }
+        XCTAssertEqual(LooseReading.read("1 | Send Anna the lease | -\n2 | Call Tom | -\n3 | Anna den Vertrag schicken | -", lines: maybe, open: [], calendar: cal)?.new, [])
+        XCTAssertEqual(LooseReading.worth(maybe, done: false), [])
         // something the sentence doesn't say: the rules' words
         XCTAssertEqual(LooseReading.read("1 | Zebra party", lines: lines, open: [], calendar: cal)?.new.map(\.text), ["Send Anna the lease"])
     }
@@ -242,6 +253,21 @@ final class LooseEndsTests: XCTestCase {
         var one = LooseEnds([end("Pay the rent", due: "2026-12-22")])
         one.plan(from: at(0, 8), minutes: nil, calendar: cal)
         XCTAssertEqual(one.planned, [])
+    }
+
+    func testPutOffToTomorrowComesTomorrow() {
+        var all = LooseEnds([end("Pay the rent", due: "2026-12-22")])
+        all.plan(from: at(0, 8), minutes: 9 * 60, calendar: cal)
+        XCTAssertEqual(all.planned.map { cal.component(.day, from: $0.at) }, [22, 25])
+        // "Tomorrow" on the message itself
+        all.put(all.all[0].id, off: "2026-12-23")
+        all.plan(from: at(0, 10), minutes: 9 * 60, calendar: cal)
+        XCTAssertEqual(all.planned.map(\.at), [at(1, 9)])
+        // and still never a third
+        all.plan(from: at(1, 10), minutes: 9 * 60, calendar: cal)
+        all.put(all.all[0].id, off: "2026-12-24")
+        all.plan(from: at(1, 11), minutes: 9 * 60, calendar: cal)
+        XCTAssertEqual(all.planned, [])
     }
 
     func testNothingDueNoMessage() {
