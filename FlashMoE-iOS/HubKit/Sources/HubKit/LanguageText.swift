@@ -85,7 +85,7 @@ public enum LanguageText {
                 let from = end - size, t = String(c[from..<end])
                 let cost: Double
                 if people.contains(t) { cost = 5 }
-                else if words.has(t) { cost = log(Double(words.rank(t) ?? 60_000)) + 2.3 }
+                else if words.has(t) { cost = log(Double(words.rank(t) ?? 200_000)) + 2.3 }
                 else if size == 1 { cost = 16 }
                 else { continue }
                 if best[from].cost + cost < best[end].cost { best[end] = (best[from].cost + cost, from) }
@@ -180,11 +180,11 @@ public enum LanguageReading {
         let silent = pack.tones.first { $0.mark.isEmpty }?.number
         func fits(_ i: Int, _ k: Int) -> Bool {
             guard i < want.count else { return k == a.tones.count }
-            guard let t = want[i].tone else { return fits(i + 1, k) }   // no tone there: nothing to say about it
+            guard let t = want[i].tone ?? silent else { return fits(i + 1, k) }   // no tone there: nothing to say about it
             var may = [t]
             for ch in pack.toneChanges where ch.from == t && (ch.of.isEmpty || want[i].of.map(String.init) == ch.of) {
                 // at the end nobody knows what follows: only a word that's known for changing may have changed
-                if i + 1 < want.count ? ch.before.isEmpty || want[i + 1].tone.map(ch.before.contains) ?? true : !ch.of.isEmpty || ch.before.isEmpty { may += ch.to }
+                if i + 1 < want.count ? ch.before.isEmpty || (want[i + 1].tone ?? silent).map(ch.before.contains) ?? true : !ch.of.isEmpty || ch.before.isEmpty { may += ch.to }
             }
             if let s = silent, may.contains(s), fits(i + 1, k) { return true }
             return k < a.tones.count && may.contains(a.tones[k]) && fits(i + 1, k + 1)

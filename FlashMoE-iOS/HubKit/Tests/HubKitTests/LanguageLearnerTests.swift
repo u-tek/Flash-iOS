@@ -130,7 +130,7 @@ final class LanguageLearnerTests: XCTestCase {
         XCTAssertEqual(l.level(most: 11_000, at: on(1)), v, "the same every time")
         // what was learned here counts word by word, and says nothing about others
         var n = LanguageLearner("xx")
-        for d in [1.0, 2] { n.take((1...60).map { LanguageSign(.word("w\($0)"), .meaning, d == 1 ? .met : .right(guess: 0.25), rank: $0) }, at: on(d), calendar: cal) }
+        for d in [1.0, 2] { n.take((1...60).map { (i: Int) in LanguageSign(.word("w\(i)"), .meaning, d == 1 ? .met : .right(guess: 0.25), rank: i) }, at: on(d), calendar: cal) }
         let taught = n.level(most: 11_000, at: on(2))
         XCTAssertGreaterThan(taught.words, 50); XCTAssertLessThan(taught.words, 75); XCTAssertLessThan(taught.known(150), 0.2)
     }

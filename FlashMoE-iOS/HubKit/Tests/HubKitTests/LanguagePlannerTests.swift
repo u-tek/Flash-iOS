@@ -110,9 +110,9 @@ final class LanguagePlannerTests: XCTestCase {
 
     func testAnotherKindOfThingToDoIsOneValue() {
         // clapping a word's rhythm: needs something no language here has and nobody else knows about
-        let clap = LanguageActivity(id: "clap", name: "Clap", called: ["rhythm"], family: "rhythm", side: "rhythm", needs: [["rhythm"], [.microphone]], seconds: 5) { item, s in
+        let clap = LanguageActivity(id: "clap", name: "Clap", called: ["rhythm"], family: "rhythm", side: "rhythm", needs: [["rhythm"], [.microphone]], seconds: 5, task: { item, s in
             s.word(item).map { LanguageTask("clap", item, "rhythm", ask: item.text, answer: "\($0.reading.split(separator: " ").count)") }
-        }
+        })
         XCTAssertFalse(study(activities: LanguageActivity.all + [clap]).possible.contains { $0.id == "clap" })
         var l = knows(600)
         l.take([LanguageSign(.word("w51"), "rhythm", .met, rank: 51)], at: on(8), calendar: cal)

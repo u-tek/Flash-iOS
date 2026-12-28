@@ -23,6 +23,7 @@ extension LanguagePacks {
         { "of": "一", "from": 1, "to": [2], "before": [4, 5] },
         { "of": "一", "from": 1, "to": [4], "before": [1, 2, 3] },
         { "of": "个", "from": 4, "to": [5] },
+        { "of": "个", "from": 5, "to": [4] },
         { "from": 3, "to": [2], "before": [3] }
       ],
       "names": ["小明", "小红", "小王", "小李", "李明", "王芳"],

@@ -220,12 +220,11 @@ public enum LanguageTeacher {
             let fit = s.fit(t, at: now)
             for w in fit.unknown where !out.unknown.contains(w) { out.unknown.append(w) }
             if s.words.ranked >= 2_000, !s.pack.hasSpaces { for p in fit.pieces where p.isWord && !p.isName && p.base == nil && !s.pack.always.contains(p.text) && !out.strange.contains(p.text) { out.strange.append(p.text) } }
-            for claim in readings(beside: r, c, s) {
+            for (claim, isSure) in readings(beside: r, c, s) {
                 let said = String(c[claim])
-                switch right(said, for: t, s) {
+                switch right(said, for: t, s, isSure: isSure) {
                 case .fine: break
                 case .instead(let better): fixes.append((claim, better))
-                case .no(let w): if !out.beside.contains(w) { out.beside.append(w) }
                 }
             }
             if s.own.hasPrefix("en"), let w = s.words.entries(t).first, !w.meanings.isEmpty, let g = gloss(after: r, c, s) {
@@ -244,7 +243,8 @@ public enum LanguageTeacher {
     }
 
     /// Where a reading stands beside a word: 天气 (tiānqì), tiānqì (天气), 天气 tiānqì.
-    private static func readings(beside r: Range<Int>, _ c: [Character], _ s: LanguageStudy) -> [Range<Int>] {
+    /// `isSure`: brackets hold them together. Without, it may be the next word of a mixed line: 他 pǎo de hěn kuài.
+    private static func readings(beside r: Range<Int>, _ c: [Character], _ s: LanguageStudy) -> [(Range<Int>, isSure: Bool)] {
         guard s.pack.aid != nil else { return [] }
         let quotes: Set<Character> = ["*", "_", "\"", "“", "”", "'", "’", "」", "`"], opens: Set<Character> = ["(", "（", "[", "［", "【", "/"], ends: Set<Character> = [")", "）", "]", "］", "】", "/", ",", "，", ";", "；", "=", "–", "—", ":", "：", "\n", "\"", "”"]
         func isOne(_ r: Range<Int>) -> Bool { !r.isEmpty && LanguageReading.looksLikeOne(String(c[r]), s.pack) }
@@ -272,8 +272,8 @@ public enum LanguageTeacher {
             var end = i + 1
             while end < c.count, !ends.contains(c[end]) || (c[end] == "\"" || c[end] == "“") && end == i + 1 { end += 1 }
             let x = bare((i + 1)..<end)
-            if isOne(x) { return [x] }
-        } else if i > r.upperBound, i < c.count { let x = run(i); if isOne(x) { return [x] } }
+            if isOne(x) { return [(x, true)] }
+        } else if i > r.upperBound, i < c.count { let x = run(i); if isOne(x) { return [(x, false)] } }
         // before it, when the word is what's in brackets
         var k = r.lowerBound - 1
         var isIn = false
@@ -288,13 +288,13 @@ public enum LanguageTeacher {
             if at > 0, c[at - 1] == " " { at -= 1 } else { break }
         }
         let x = bare(from..<(k + 1))
-        return isOne(x) ? [x] : []
+        return isOne(x) ? [(x, true)] : []
     }
 
-    private enum Verdict { case fine, instead(String), no(LanguageWord) }
+    private enum Verdict { case fine, instead(String) }
 
     /// Whether a reading is one of a stretch, or of the words it ends with.
-    private static func right(_ said: String, for text: String, _ s: LanguageStudy) -> Verdict {
+    private static func right(_ said: String, for text: String, _ s: LanguageStudy, isSure: Bool) -> Verdict {
         let words = s.pieces(text).filter(\.isWord)
         // from all of it down to its last word
         var near: String?
@@ -313,7 +313,7 @@ public enum LanguageTeacher {
         if let first = words.first, words.count > 1 || text.count > 1, let all = ways([first], s), all.contains(where: { LanguageReading.sound($0, s.pack).letters.hasPrefix(LanguageReading.sound(said, s.pack).letters) }), near == nil { return .fine }
         if let near { return .instead(written(near, like: said, words, s)) }
         // it's one word of the dictionary, and that's not how it's read
-        if let w = s.words.entries(text).first, !w.reading.isEmpty { return .instead(written(w.reading, like: said, words, s)) }
+        if isSure, let w = s.words.entries(text).first, !w.reading.isEmpty { return .instead(written(w.reading, like: said, words, s)) }
         return .fine
     }
 
