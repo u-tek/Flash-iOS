@@ -60,6 +60,9 @@ struct Conversation: Codable, Identifiable, Hashable {
     var snoozedUntil: Date?
     /// put away for good, when
     var doneAt: Date?
+    /// Nothing leaves it but to the user's own PC (Seal). Only the store can write this: the
+    /// switch in the chat's menu is the one thing that opens a chat again.
+    fileprivate(set) var sealed = false
 
     /// Nothing was sent in it yet.
     var isBlank: Bool { messages.isEmpty && waiting.isEmpty }
@@ -72,7 +75,7 @@ struct Conversation: Codable, Identifiable, Hashable {
         self.projectId = projectId
     }
 
-    enum CodingKeys: String, CodingKey { case id, title, createdAt, updatedAt, messages, model, systemPrompt, toolsEnabled, pinned, projectId, widgetId, profileId, companionId, auto, wentOut, splitFrom, waiting, isNew, snoozedUntil, doneAt }
+    enum CodingKeys: String, CodingKey { case id, title, createdAt, updatedAt, messages, model, systemPrompt, toolsEnabled, pinned, projectId, widgetId, profileId, companionId, auto, wentOut, splitFrom, waiting, isNew, snoozedUntil, doneAt, sealed }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -96,6 +99,7 @@ struct Conversation: Codable, Identifiable, Hashable {
         isNew = try c.decodeIfPresent(Bool.self, forKey: .isNew) ?? false
         snoozedUntil = try c.decodeIfPresent(Date.self, forKey: .snoozedUntil)
         doneAt = try c.decodeIfPresent(Date.self, forKey: .doneAt)
+        sealed = try c.decodeIfPresent(Bool.self, forKey: .sealed) ?? false
     }
 }
 
@@ -150,11 +154,13 @@ final class ConversationStore {
         all = chats.map { ChatBox($0) }
         byId = Dictionary(all.map { ($0.c.id, $0) }, uniquingKeysWith: { a, _ in a })
         conversations = chats.filter { $0.companionId == nil }
+        SentLog.shared.seal(Set(chats.filter(\.sealed).map(\.id)))
         noteSplits()
     }
 
     private func put(_ c: Conversation) {
         let b = ChatBox(c)
+        if c.sealed { SentLog.shared.seal(c.id, true) }
         byId[c.id] = b
         all.append(b)
         if c.companionId == nil { conversations.append(c) }
@@ -194,7 +200,7 @@ final class ConversationStore {
 
     private func split(_ src: Conversation, before end: Int) -> UUID {
         var c = Conversation(title: src.title, model: src.model, toolsEnabled: src.toolsEnabled, projectId: src.projectId)
-        c.systemPrompt = src.systemPrompt; c.auto = src.auto; c.wentOut = src.wentOut
+        c.systemPrompt = src.systemPrompt; c.auto = src.auto; c.wentOut = src.wentOut; c.sealed = src.sealed
         c.messages = Array(src.messages[..<end])
         if let m = c.messages.last { c.splitFrom = .init(chat: src.id, message: m.id) }
         WordBook.shared.copy(from: src.id, to: c.id, Set(c.messages.filter { $0.role == .assistant }.flatMap(\.versions)))
@@ -221,11 +227,25 @@ final class ConversationStore {
     func update(_ id: UUID, touch: Bool = true, _ change: (inout Conversation) -> Void) {
         guard let b = byId[id] else { return }
         b.change { c in
+            let was = c.model
             change(&c)
+            if c.model != was, !Seal.may(c, c.model) { c.model = was }   // whoever asked for it
             if touch { c.updatedAt = Date() }
         }
         list(b)
         scheduleSave(id)
+    }
+
+    /// The switch in a chat's menu (Seal has what goes with it). `model`: the one that answers from now on.
+    func seal(_ id: UUID, model: ModelRef?) {
+        SentLog.shared.seal(id, true)
+        update(id, touch: false) { $0.sealed = true; $0.model = model }
+    }
+
+    /// Only ever from that switch.
+    func openAgain(_ id: UUID) {
+        update(id, touch: false) { $0.sealed = false }
+        SentLog.shared.seal(id, false)
     }
 
     /// Words of a reply came in: the page of that chat has them at once, the lists within a

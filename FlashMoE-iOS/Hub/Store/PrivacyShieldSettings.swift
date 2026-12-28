@@ -28,18 +28,7 @@ enum PrivacyShieldSettings {
         return !isPrivateHost(URL(string: p.baseURL)?.host() ?? "")
     }
 
-    static func isPrivateHost(_ rawHost: String) -> Bool {
-        let host = rawHost.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
-        if host.isEmpty || host == "localhost" || host.hasSuffix(".local") || host.hasSuffix(".ts.net") || host == "::1" { return true }
-        let o = host.split(separator: ".").compactMap { Int($0) }
-        guard o.count == 4 else { return host.hasPrefix("fd") || host.hasPrefix("fe80") }   // IPv6 ULA / link-local
-        switch (o[0], o[1]) {
-        case (10, _), (127, _), (192, 168), (169, 254): return true
-        case (172, 16...31): return true
-        case (100, 64...127): return true    // Tailscale / carrier-grade NAT
-        default: return false
-        }
-    }
+    static func isPrivateHost(_ host: String) -> Bool { SentPlace.isNear(host) }
 }
 
 /// What the shield hid in the most recent cloud request.

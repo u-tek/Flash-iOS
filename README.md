@@ -23,8 +23,8 @@ from. Everything was written and shipped from Linux, **without a Mac or Xcode**.
 |---|---|
 | Newest build on TestFlight | **1075** (commit `4e6fa1a`), from [u-tek/Flash-iOS](https://github.com/u-tek/Flash-iOS) |
 | Newest code | **`main` here**: all of 1075, plus the work below that has never shipped |
-| Does `main` compile? | `755850e` passed the compile check. The privacy fix for "hold two fingers" came after it and **hasn't been compiled yet** |
-| Logic tests | 500 pass on Linux, 2 are skipped; the full set passed on a Mac before that fix |
+| Does `main` compile? | `1d46bd4` passed the compile check and is the code of build 1076, whose release was still running when this was written. **What came after it hasn't been compiled yet** |
+| Logic tests | 622 pass on Linux, 2 are skipped |
 | PC app | 1.8, on Flash-iOS's [pc-app release](https://github.com/u-tek/Flash-iOS/releases/tag/pc-app) |
 
 Two sessions worked side by side and `main` joins them. **In `main`, but in no build yet and never
@@ -38,8 +38,12 @@ tried on a phone:**
 - **Answers you can touch** (`HubKit/TouchCard.swift`): sliders, results, charts, timers and lists inside a reply.
   Also side questions, split chats, a verdict after Compare, and **Auto**, which picks the smallest model that will do
 - **Prompt builder** in Create (`PromptBuilderView.swift`)
+- **Everything that left the phone** (`HubKit/SentLog.swift`): the outbox shows it word for word, and a chat can be **sealed**, so nothing of it leaves except to the owner's PC
+- **Memories say which chat they're from**, a reply says which it used, and **skills** are taught once (`HubKit/MemoryUse.swift`, `Skills.swift`)
+- **Recordings know who says what**, and two voices talk a report or file through (`HubKit/WhoSays.swift`, `TwoVoices.swift`)
+- **Journal:** a month on one page, and asking an earlier you (`HubKit/JournalMonth.swift`, `JournalEarlier.swift`)
 - **Music engine** (`ComfyEngine/…/Music`): ACE Music V1 Flash. The download, the maker and the shelf songs are kept on are
-  written (`Hub/Music`), but **no page or tool uses them yet**, they've never been compiled, and the engine's comparison with the original code has never finished (see [What's open](#whats-open))
+  written (`Hub/Music`), but **no page or tool uses them yet**, they've never been compiled, and the engine's **sound model doesn't match the original yet** (see [What's open](#whats-open))
 
 What every earlier build brought is in [docs/BUILD_NOTES.md](docs/BUILD_NOTES.md).
 
@@ -137,9 +141,9 @@ A compile on GitHub costs 10 minutes and a place in the queue, so find what you 
 
 | | What it does | Takes |
 |---|---|---|
-| `hubkit_linux.sh [--filter Companion]` | HubKit's tests, all but those that need Apple's networking. 500 pass, 2 are skipped | 1 min, then 15 s |
+| `hubkit_linux.sh [--filter Companion]` | HubKit's tests, all but those that need Apple's networking. 622 pass, 2 are skipped | 1 min, then 15 s |
 | `hubkit_types.sh` | type-checks all of HubKit. One line is always there: `URLSession` has no member `bytes` | 30 s |
-| `all.sh [last good commit]` | ten checks that read the app's code as text | 5 s |
+| `all.sh [last good commit]` | eleven checks that read the app's code as text | 5 s |
 | `watch_run.sh <run> <job> <pattern>` | follows a run on GitHub | |
 | `map.py [folders]` | the file map | 1 s |
 
@@ -147,7 +151,7 @@ The first two need Swift 6.2: the `swift:6.2` Docker image, or `SWIFT_BIN=/path/
 image's layers can be fetched with `curl` from `registry-1.docker.io` and unpacked.)
 
 `all.sh` guesses, so it also names things that are fine. **Look at what's new compared with before your change.** What
-it says when all is well: `observed: 0`, `empties: 0`, eight `twice in` lines, no `type twice`, no `no SwiftUI
+it says when all is well: `observed: 0`, `empties: 0`, nothing under `leaves`, eight `twice in` lines, no `type twice`, no `no SwiftUI
 import`. `members`, `names`, `enums`, `once` and `assigned` always have a list.
 
 | Check | Finds |
@@ -159,6 +163,7 @@ import`. `members`, `names`, `enums`, `once` and `assigned` always have a list.
 | `observed` | two variables on one line in an `@Observable` class |
 | `empties` | `.task` or `.onAppear` on something that can be empty: it never runs |
 | `once` | a `static let` whose setup comes back to itself: it hangs |
+| `leaves` | a network call the outbox doesn't know of: send it with `.leaving(...)`, or add it to the list in `leaves.py` with the reason |
 | `removed` | names that are gone since that commit but still used |
 
 ComfyKit and ComfyEngine can be type-checked on Linux too, against MLX built from source; that setup isn't in the
@@ -275,9 +280,10 @@ in HubKit under a similar name.
 | Pictures: Create, editor, LoRAs, ComfyUI | `Hub/Diffusion`, `PictureEditor.swift`, `ComfyKit`, `ComfyEngine` |
 | Songs (no page yet) | `Hub/Music`, `HubKit/Songs.swift`, `ComfyEngine/…/Music` |
 | Companions | `Hub/Companions`, `HubKit/Companion*.swift`, `PhotoWords.swift`, `Intimacy.swift` |
-| Journal with charts and Face ID | `Hub/Journal`, `HubKit/Journal.swift` |
+| Journal with charts and Face ID, a month on one page, asking an earlier you | `Hub/Journal`, `HubKit/Journal.swift`, `JournalMonth.swift`, `JournalEarlier.swift` |
 | Voice mode, dictation, read aloud | `VoiceModeView.swift`, `Hub/Itself/VoiceStage.swift`, `Hub/Tools/Hearing.swift`, `SpeechModel.swift`, `NaturalVoice.swift` |
-| Recordings with chapters | `RecorderPage.swift`, `RecordingPage.swift`, `HubKit/Chapters.swift` |
+| Recordings with chapters and who says what | `RecorderPage.swift`, `RecordingPage.swift`, `Hub/Store/Recordings.swift`, `Hub/Tools/SpeakerModel.swift`, `HubKit/Chapters.swift`, `WhoSays.swift` |
+| Two voices talk a report, file or recording through | `Hub/Tools/TalkMaker.swift`, `RecordingSound.swift` (plays a file that's still growing), `HubKit/TwoVoices.swift` |
 | Widgets the AI makes and edits | `Hub/Widgets`, `HubKit/Widgets.swift`, `Shared`, `StatusWidget` |
 | Browser the agent can drive | `Hub/Browser` |
 | Offline Wikipedia and survival kit | `Hub/Offline`, `ZimKit` |
@@ -285,14 +291,16 @@ in HubKit under a similar name.
 | Routines, notifications you can answer | `Hub/Routines`, `Hub/Store/NoticeDesk.swift` |
 | Models page, speeds, PC against phone | `ModelsPage.swift`, `ModelRows.swift`, `Hub/Store/ModelShelf.swift` |
 | Compare | `CompareView.swift`, `HubKit/Comparing.swift`, `VerdictCard.swift` |
-| Memory of what you've told it | `Hub/Store/MemoryStore.swift`, `HubKit/Memories.swift` |
+| Memory of what you've told it, which chat it's from, which a reply used | `Hub/Store/MemoryStore.swift`, `MemoryRows.swift`, `HubKit/Memories.swift`, `MemoryUse.swift` |
+| Skills taught once | `Hub/Store/SkillStore.swift`, `SkillEditor.swift`, `HubKit/Skills.swift` |
 | Spending, privacy shield | `Hub/Store/Spending.swift`, `HubKit/PrivacyShield.swift` |
+| Outbox, sealed chats | `OutboxView.swift`, `Hub/Store/Seal.swift`, `HubKit/Sealing.swift` (what a sealed chat may do), `Leaving.swift` (the way out for requests), `SentLog.swift`, `SentWords.swift` |
 | Adding anything (key, server, PC, old chats) | `Hub/Add` |
 | Thermometer on the Duo's edge | `Hub/Design/HeatGauge.swift` |
 | Shortcuts, Siri, Focus | `Hub/Intents` |
 
 **The tools models have** are registered in `Hub/Tools/BuiltinTools.swift`: web search and pages, the workspace's files, JavaScript and Python,
-GitHub, SSH, calendar and reminders, alarms and timers, weather, places, contacts, messages and mail (only you can send), scanning,
+GitHub, SSH, skills you taught (`skill_save`, `skill_read`; `SkillStore.fitting` decides which go with a chat), calendar and reminders, alarms and timers, weather, places, contacts, messages and mail (only you can send), scanning,
 translation, photo search, offline books, the browser, pictures, widgets, your Shortcuts, MCP servers, and the app itself.
 Small models get a smaller set (`compactSet`).
 
@@ -336,8 +344,19 @@ Don't loosen these without the owner asking for exactly that, and some not even 
 
 - **Private stays private.** Nothing typed or said leaves the phone before it's sent. A chat with a model on the phone or the PC never goes to a cloud
   model by itself, not in Compare, not through Auto, not through memory. The journal is only ever read by a model on the phone or the PC.
-- **Pages that stay here** (`AppPage.staysHere`, in `TouchSay.swift`): the journal, companions, and chats a model on the phone or the PC answered.
+  A skill taught to a private model stays with private models until the user turns on "Cloud models too". `MemoryStore.chat` is the one place that says whether a chat's
+  name may be shown as a memory's source: companions', widgets' and profiles' never are. "Ask an earlier me" only shows sentences that stand word for word in an entry
+  up to that day (`JournalEarlier.read`); a model points at them and never speaks as the user.
+- **Pages that stay here** (`AppPage.staysHere`, in `TouchSay.swift`): the journal, companions, Settings, About you, sealed chats, chats a model on the phone or the PC
+  answered, and talks two voices had about something private. What stands beside the page counts too.
   Whatever takes something from the screen or from an answer and asks a model asks there first. `resolvedDefault()` is a cloud model as soon as there's an account.
+- **What leaves is written down.** A request with something of the user's in it goes out through `URLRequest.leaving(...)` or is noted with `SentLog.shared.leaves(...)`. Only
+  the outbox's own page reads it: no model, no tool, not Diagnostics. Keys are struck out before anything is written.
+- **Sealed chats:** where one may go is decided by `Sealing.may` and nowhere else. Work done for a chat runs in `Seal.work(chat)`; a row or picture that shows a sealed chat's
+  words gets a `SealedMark`; a new tool isn't given to sealed chats until it's on the list there. The app and its models can seal a chat, only the switch in its menu unseals it.
+- **"Memories used" never guesses:** a memory counts only for words nobody else in the chat had said, and nothing is claimed when the app can't read all the model read.
+- **Other people's voices aren't kept.** What tells speakers apart is thrown away with the answer; only names that were typed are offered again. A talk of two voices is
+  never spoken by a voice that costs money.
 - **Logs** hold no messages, prompts, searches or device names. Browser history, the photo index and training data stay on the phone.
 - **Pictures are never sexual or suggestive**, on the phone or the PC, whatever a prompt or a setting says. Every way to a companion's
   picture goes through `CompanionPhoto.allows` / `checked`, and `mayDraw` in `pc/safety.go`. That stays as it is.
@@ -350,7 +369,7 @@ Don't loosen these without the owner asking for exactly that, and some not even 
 - LoRA search leaves out adult and face-swap ones. Companions' faces are drawn with MOSS-Image or Z-Image, not FLUX.
 - **Licences:** Forge is MIT; Qwen4 35B, Z-Image Turbo, MOSS-Image and FLUX.2 klein 4B are Apache 2.0; ACE Music has a community licence of its own:
   fine for the owner's own use. Once anyone else gets the app, "ACE Music" has to be linked to https://acemusic.ai on the music page, the about page and
-  here; an app mainly for making music needs their permission. No training other models on it, no copying a real singer's voice without consent. Read a model's page before adding it. HerAndHim is AGPL: ideas only,
+  here; an app mainly for making music needs their permission. No training other models on it, no copying a real singer's voice without consent. The speaker model (22 MB) is CC BY 4.0: pyannote, WeSpeaker, BUT Speech@FIT and Fluid Inference are named in Settings, Voice. Read a model's page before adding it. HerAndHim is AGPL: ideas only,
   never its code. Liquid's lfm3-metal has no licence: don't copy it. The music engine's notices are in `ComfyEngine/MUSIC_NOTICES.md`.
 
 ## How the owner wants it done
@@ -391,8 +410,8 @@ And these compile, but don't do what they look like:
 
 **First**
 
-1. **Ship what's in `main`, with the privacy fix and after a compile check.** Without it, two fingers held on the journal, a companion or a private chat
-   sent a picture of the page to the default model, also one in the cloud. Profiles, accounts, touch cards, Auto and the prompt builder have never been on a phone. If the app doesn't last
+1. **Hear how 1076 does.** Never been on a phone before it: profiles, accounts (signing in to ChatGPT is the least certain: the page has to come back to an address on the
+   phone itself), holding two fingers and whether it gets in the way of pinching, touch cards, split chats, Auto, the prompt builder. If the app doesn't last
    six seconds with a profile on, it starts without it the next time (`ProfileShelf.swift`).
 2. **Waiting to hear back on 1075:** does the folded chat still overlap, and does Qwen4 35B Fast still go in circles? The guard was never
    run with the real Fast model. Ask for the log: `forge:` lines for Fast, the `screen:` line if text still stutters.
@@ -400,19 +419,22 @@ And these compile, but don't do what they look like:
 
 **Built, never confirmed on a phone:** the smoother text and live window (1074); Dory, ZAYA and Web Coder (1073); Game Mode and the thermometer (1071); most of
 design round 12; replies that go on after the app closes, and companions writing first; the picture editor on the Duo; the MOSS-Image fix;
-dictation; the journal's Duo layout.
+dictation; the journal's Duo layout; everything listed above as never tried, among it how well speakers are told apart and how much memory that takes in a long recording.
 
 **Unfinished**
 
 - **Music** ([ACE Music](https://acemusic.ai) V1 Flash): needs its page (sketched as "Songs" in Create, waiting for the owner's yes) and a tool for chats.
   `Hub/Music/SongModel.swift` downloads it (7.75 GB; by the sums 11 GB free while it's shrunk, 5 GB after), `SongMaker.swift` makes and keeps songs. When
-  another model is wanted while a song is made, the song ends there and what there is of it is kept. In the engine's check (`comfyengine-test.yml`) the
-  reference part passes; the comparison with the original has yet to get a Mac. That's the one Mac test worth running.
+  another model is wanted while a song is made, the song ends there and what there is of it is kept. The engine's check (`comfyengine-test.yml`)
+  ran on a Mac on 28 December: the language model, the text readers, the decoder and the seams match the original, **the sound model doesn't**, and packing to 8 bits costs more than
+  the test allows. Until that's repaired and the check passes, songs would sound wrong.
 - **Qwen-Image 2.1 Turbo:** the image model is written, never compiled: `docs/wip/QwenImageDiT.swift.txt` on Flash-iOS's branch
   `wip/qwen-image`. Its encoder, decoder, wiring and files are still to do. Its licence is for research, not for selling.
 - **The regular Qwen4 35B is slow** because words wait for storage. Fast is the answer on the Duo; more experts in memory is the
   other way, and Game Mode's extra room would pay for it.
 - **Muse Glimmer 1.5** (the 3-bit `oQ3h` format) needs an engine that reads that format; nothing in the app does.
+- **My month** can't be shared as a picture or PDF, and its songs open nothing until there's a songs page (`JournalMade.of` in `JournalMonthView.swift`).
+- **The outbox** doesn't see what web pages load by themselves, or what a widget fetches. Widgets and notifications show a sealed chat's title like any other's.
 - A companion's face stays alike only roughly.
 - Widget pictures on the Duo's cover; dragging files onto the ask box.
 - `hub.toolsDefault` and `hub.maxTokens` are read but no setting changes them.

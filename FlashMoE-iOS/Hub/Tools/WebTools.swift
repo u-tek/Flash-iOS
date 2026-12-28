@@ -37,7 +37,7 @@ enum WebSearch {
             var r = URLRequest(url: c.url!)
             r.setValue(key, forHTTPHeaderField: "X-Subscription-Token")
             r.setValue("application/json", forHTTPHeaderField: "Accept")
-            let (d, resp) = try await URLSession.shared.data(for: r)
+            let (d, resp) = try await URLSession.shared.data(for: r.leaving(.search))
             try check(resp, d)
             let j = JSONValue.parse(d)
             return (j?["web"]?["results"]?.arrayValue ?? []).map {
@@ -50,7 +50,7 @@ enum WebSearch {
             r.setValue("application/json", forHTTPHeaderField: "Content-Type")
             r.setValue("Bearer \(key!)", forHTTPHeaderField: "Authorization")
             r.httpBody = try JSONSerialization.data(withJSONObject: ["query": query, "max_results": count])
-            let (d, resp) = try await URLSession.shared.data(for: r)
+            let (d, resp) = try await URLSession.shared.data(for: r.leaving(.search))
             try check(resp, d)
             let j = JSONValue.parse(d)
             return (j?["results"]?.arrayValue ?? []).map {
@@ -75,7 +75,7 @@ enum WebSearch {
                    forHTTPHeaderField: "User-Agent")
         let q = query.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? query
         r.httpBody = Data("q=\(q)&kl=wt-wt".utf8)
-        let (d, resp) = try await URLSession.shared.data(for: r)
+        let (d, resp) = try await URLSession.shared.data(for: r.leaving(.search))
         try check(resp, d)
         let html = String(decoding: d, as: UTF8.self)
         var out: [SearchResult] = []

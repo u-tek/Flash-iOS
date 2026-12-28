@@ -46,6 +46,7 @@ struct MessageView: View {
     @Environment(\.briefReplies) private var brief
     @Environment(\.roomForSources) private var room
     @Environment(\.isWidgetChat) private var widgetChat
+    @Environment(\.isSealed) private var isSealed
     @Environment(\.isProfileChat) private var profileChat
 
     var body: some View {
@@ -115,7 +116,7 @@ struct MessageView: View {
             if !isStreaming, report != nil || !ReplyText.isCut(message.text, asked: lead, brief: brief) {
                 if !sources.isEmpty, !room, report == nil { SourcesSection(sources: sources, of: message.id, space: space) { openURL = $0 } }
                 if isLatest, !widgetChat {
-                    ProfileButtons(spot: .answer, answer: message.text, chat: AskStage.shared.model(for: HubServices.shared.router.path.last).chat)
+                    if !isSealed { ProfileButtons(spot: .answer, answer: message.text, chat: AskStage.shared.model(for: HubServices.shared.router.path.last).chat) }
                     footer
                 }
             }
@@ -142,7 +143,7 @@ struct MessageView: View {
                 if let onBranch { Button("Branch from here", systemImage: "arrow.triangle.branch", action: onBranch) }
                 if MyStyle.shared.trained != nil, (1...1500).contains(message.text.count) { Button("Say it my way", systemImage: "pencil.line") { likeMe = true } }
                 if usesMemories { Button("Memories used", systemImage: "brain.head.profile") { showsMemories = true } }
-                Button("Read aloud", systemImage: "speaker.wave.2") { Speech.shared.speak(message.text) }
+                Button("Read aloud", systemImage: "speaker.wave.2") { Speech.shared.speak(message.text, sealed: isSealed) }
                 if let report { Button("Talk it through", systemImage: "person.2.wave.2") { TalkMaker.shared.start(report: report, room: room) } }
             }
         }
