@@ -58,6 +58,12 @@ final class ToolRegistry {
         entries.first { $0.id == call.name }?.status(call.arguments) ?? "Using \(call.name)…"
     }
 
+    /// The question it waits on: "Send an email?", "Install pypdf for Python?". nil when there are no words for it.
+    func question(for call: ToolCall) -> String? {
+        let wants = call.name == "run_python" ? PythonShelf.wants(call.arguments) : []
+        return wants.isEmpty ? Inbox.question(statusText(for: call)) : "Install \(wants.joined(separator: ", ")) for Python?"
+    }
+
     /// The same line once the tool has run: "Searched for “tides”".
     func doneText(for call: ToolCall) -> String {
         var s = statusText(for: call)

@@ -118,6 +118,7 @@ struct ModelsPage: View {
             ZStack { if let g = shelf.gone { Toast(word: g.word) { shelf.undo() }.id(g.key) } }
                 .padding(.bottom, Theme.Space.xxl)
                 .animation(Theme.Motion.pop, value: shelf.gone)
+                .clearOfFold()
         }
         .task {
             DiagnosticsCenter.shared.doing("models page", "open")

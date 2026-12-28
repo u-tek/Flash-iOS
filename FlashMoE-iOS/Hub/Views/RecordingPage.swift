@@ -93,8 +93,11 @@ struct RecordingBody: View {
                         Text(Self.when(r))
                             .font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
                     }
-                    RecordingLine(desk: desk, length: r.duration)
-                    RecordingButtons(player: desk.player)
+                    VStack(alignment: .leading, spacing: Theme.Space.xl) {
+                        RecordingLine(desk: desk, length: r.duration)
+                        RecordingButtons(player: desk.player)
+                    }
+                    .readableOffFold(.infinity)
                     if let e = r.error { TroubleLine(text: e, trouble: nil, fix: fix(r)) }
                     words(r)
                 }

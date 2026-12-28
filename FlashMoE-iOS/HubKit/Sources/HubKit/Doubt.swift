@@ -103,12 +103,21 @@ public enum DoubtFinder {
     static func align(_ c: [Character], _ tokens: [TokenScore]) -> [Int] {
         var owner = [Int](repeating: -1, count: c.count)
         var at = 0
+        var part: Int?   // it wrote only some of a character's bytes: an emoji takes a few of them
         for (i, t) in tokens.enumerated() where at < c.count {
             let piece = Array(t.text)
+            if piece.contains("\u{FFFD}") { part = part ?? i; continue }
             guard !piece.isEmpty else { continue }
+            defer { part = nil }
             if matches(c, at, piece) {
                 for k in 0..<piece.count { owner[at + k] = i }
                 at += piece.count
+                continue
+            }
+            if let p = part, let jump = (at..<min(c.count, at + 8)).first(where: { matches(c, $0, piece) }) {
+                for k in at..<jump { owner[k] = p }
+                for k in 0..<piece.count { owner[jump + k] = i }
+                at = jump + piece.count
                 continue
             }
             // spaces the app trimmed, at the start of the reply or around a tool call

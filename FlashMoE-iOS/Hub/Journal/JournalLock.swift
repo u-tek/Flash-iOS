@@ -72,7 +72,7 @@ struct JournalDoor: ViewModifier {
             Image(systemName: "lock").font(.system(size: 34, weight: .light)).foregroundStyle(Theme.Palette.textSecondary)
             if lock.isShut { Button("Unlock") { Task { _ = await lock.unlock() } }.buttonStyle(.pillMain) }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .clearOfFold(at: .center)
         .screenBackground()
         .navigationTitle(NavItem.journal.title)
         .navigationBarTitleDisplayMode(.inline)
