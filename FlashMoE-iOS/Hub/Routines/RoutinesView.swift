@@ -1,9 +1,11 @@
 /*
- * RoutinesView.swift — what the phone does by itself at set times: the rows on Tonight. Each is
- * one sentence that unfolds out of its row, and every part of it changes where it stands: the
- * time by dragging it, the rest with a tap. A new one is written in the ask box: "What, and when?"
+ * RoutinesView.swift — what the phone does by itself, at set times or when something happens: the
+ * rows on Tonight. Each is one sentence that unfolds out of its row, and every part of it changes
+ * where it stands: the time by dragging it, the rest with a tap. A new one is written in the ask
+ * box: "What, and when?"
  */
 
+import EventKit
 import SwiftUI
 import Observation
 import HubKit
@@ -28,7 +30,9 @@ final class RoutineDesk {
     static let ideas = ["My calendar, reminders and the weather every morning at 7:30",
                         "The three biggest news stories on weekdays at 8",
                         "Pull requests and failed builds on my GitHub on weekdays at 9",
-                        "One question about my day every evening at 9"]
+                        "One question about my day every evening at 9",
+                        "What I should know 10 minutes before every meeting",
+                        "What’s left on my list when I plug in the phone"]
 
     func write() {
         withAnimation(Theme.Motion.page) { isWriting = true }
@@ -65,12 +69,15 @@ final class RoutineDesk {
         var r = Routine(name: t.name, prompt: t.task, hour: t.hour, minute: t.minute, weekdays: t.weekdays)
         r.repeatHours = t.repeatHours
         r.quiet = t.quiet
+        r.start = t.start
         AskStage.shared.sent()
         AskStage.shared.takeCursorOut()
         withAnimation(Theme.Motion.page) {
             isWriting = false
             open.insert(r.id)
             fresh = r.id
+            // there's something left to do for it: an automation, or access to the calendar
+            if let s = r.start, !s.when.isSeen || RoutineWatch.lacksCalendar(s) { laidOut = r.id }
             store.save(r)
         }
         BackgroundRun.requestNotifications()
@@ -171,10 +178,12 @@ private struct RoutineRow: View {
                     StatusLine(text: "Working", color: Theme.Palette.working)
                 } else if r.lastError != nil {
                     StatusLine(text: "Didn't work", color: Theme.Palette.danger)
+                } else if r.enabled, let s = r.start, RoutineWatch.lacksCalendar(s) {
+                    StatusLine(text: "Needs your calendar", color: Theme.Palette.needsYou)
                 }
             }
             Spacer(minLength: Theme.Space.m)
-            Text(moving?.text ?? r.timeText).font(Theme.Typography.line).monospacedDigit().foregroundStyle(Theme.Palette.textSecondary)
+            Text(moving?.text ?? r.sideText).font(Theme.Typography.line).monospacedDigit().foregroundStyle(Theme.Palette.textSecondary)
         }
         .opacity(r.enabled ? 1 : 0.62)
         .frame(minHeight: RowSpace.height)
@@ -222,7 +231,8 @@ struct RoutineTime: Equatable {
     var text: String { Routine.clock(hour, minute) }
 }
 
-/// "Every day at 7:00 / five stories, two lines each / and always tell me / with Qwen4 35B"
+/// "Every day at 7:00 / five stories, two lines each / and always tell me / with Qwen4 35B".
+/// Or "When my PC is on" in place of the time.
 private struct RoutineSentence: View {
     let routine: Routine
     @Binding var moving: RoutineTime?
@@ -237,12 +247,7 @@ private struct RoutineSentence: View {
     var body: some View {
         let r = routine, isFresh = desk.fresh == r.id, isLaidOut = desk.laidOut == r.id
         VStack(alignment: .leading, spacing: Theme.Space.xs) {
-            Wrap(gap: Theme.Space.s) {
-                Part(text: r.daysText, lit: isFresh, turn: 0) { layOut() }
-                Text(r.repeatHours == nil ? "at" : "from").frame(minHeight: Part.height)
-                time(r, lit: isFresh)
-                if let often = r.repeatText { Part(text: often, lit: isFresh, turn: 2) { layOut() } }
-            }
+            whenItRuns(r, lit: isFresh)
             if isLaidOut { RoutineTiming(routine: r, change: change).transition(.opacity.combined(with: .offset(y: -Theme.Space.s))) }
             TextField("What it does", text: $task, axis: .vertical)
                 .lineLimit(1...10)
@@ -288,6 +293,20 @@ private struct RoutineSentence: View {
             desk.shown(r.id)
         }
         .sheet(isPresented: $picking) { ModelsSheet(selection: Binding(get: { r.model }, set: { m in change { $0.model = m } })) }
+    }
+
+    @ViewBuilder private func whenItRuns(_ r: Routine, lit: Bool) -> some View {
+        if let s = r.start {
+            Part(text: s.words, lit: lit, turn: 0) { layOut() }
+            if r.weekdays.count < 7 { Part(text: r.daysText.prefix(1).lowercased() + String(r.daysText.dropFirst()), lit: lit, turn: 1) { layOut() } }
+        } else {
+            Wrap(gap: Theme.Space.s) {
+                Part(text: r.daysText, lit: lit, turn: 0) { layOut() }
+                Text(r.repeatHours == nil ? "at" : "from").frame(minHeight: Part.height)
+                time(r, lit: lit)
+                if let often = r.repeatText { Part(text: often, lit: lit, turn: 2) { layOut() } }
+            }
+        }
     }
 
     private func layOut() { withAnimation(Theme.Motion.grow) { desk.laidOut = desk.laidOut == routine.id ? nil : routine.id } }
@@ -384,7 +403,7 @@ private struct Shine: View {
     }
 }
 
-/// The days, the exact time and how often, laid out under the first line.
+/// What starts it, the days, the exact time and how often, laid out under the first line.
 private struct RoutineTiming: View {
     let routine: Routine
     let change: ((inout Routine) -> Void) -> Void
@@ -394,23 +413,90 @@ private struct RoutineTiming: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.l) {
+            starts
             WeekdayPicker(days: routine.weekdays) { day in
                 change { r in
                     if r.weekdays.contains(day) { if r.weekdays.count > 1 { r.weekdays.remove(day) } } else { r.weekdays.insert(day) }
                 }
             }
-            DatePicker("Time", selection: Binding(get: {
-                Calendar.current.date(bySettingHour: routine.hour, minute: routine.minute, second: 0, of: Date()) ?? Date()
-            }, set: { d in
-                let c = Calendar.current.dateComponents([.hour, .minute], from: d)
-                change { $0.hour = c.hour ?? $0.hour; $0.minute = c.minute ?? $0.minute }
-            }), displayedComponents: .hourAndMinute)
-            Pills(all: Self.often.map(\.name),
-                  isOn: { n in Self.often.first { $0.name == n }?.hours == routine.repeatHours },
-                  tap: { n in let h = Self.often.first { $0.name == n }?.hours; change { $0.repeatHours = h } })
+            if let s = routine.start { RoutineStartMore(name: routine.name, start: s) { new in change { $0.start = new } } } else { clock }
         }
         .font(Theme.Typography.body)
         .padding(.vertical, Theme.Space.m)
+    }
+
+    private var starts: some View {
+        Menu {
+            Button("At a time", systemImage: "clock") { change { $0.start = nil } }
+            Section("When") { ForEach(RoutineStart.When.seen, id: \.self) { choice($0) } }
+            Section("Through Shortcuts, when") { ForEach(RoutineStart.When.told, id: \.self) { choice($0) } }
+        } label: {
+            HStack(spacing: Theme.Space.s) {
+                Text("Starts").foregroundStyle(Theme.Palette.text)
+                Spacer(minLength: Theme.Space.m)
+                Text(routine.start?.words ?? "At a time").multilineTextAlignment(.trailing)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 12, weight: .semibold))
+            }
+            .foregroundStyle(Theme.Palette.textSecondary)
+            .frame(maxWidth: .infinity, minHeight: Theme.Size.iconButton)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func choice(_ w: RoutineStart.When) -> some View {
+        Button(w.name, systemImage: w.symbol) { change { $0.start = RoutineStart(w) } }
+    }
+
+    @ViewBuilder private var clock: some View {
+        DatePicker("Time", selection: Binding(get: {
+            Calendar.current.date(bySettingHour: routine.hour, minute: routine.minute, second: 0, of: Date()) ?? Date()
+        }, set: { d in
+            let c = Calendar.current.dateComponents([.hour, .minute], from: d)
+            change { $0.hour = c.hour ?? $0.hour; $0.minute = c.minute ?? $0.minute }
+        }), displayedComponents: .hourAndMinute)
+        Pills(all: Self.often.map(\.name),
+              isOn: { n in Self.often.first { $0.name == n }?.hours == routine.repeatHours },
+              tap: { n in let h = Self.often.first { $0.name == n }?.hours; change { $0.repeatHours = h } })
+    }
+}
+
+/// How long before an event, the calendar's permission, and the automation to make for what only Shortcuts knows.
+private struct RoutineStartMore: View {
+    let name: String
+    let start: RoutineStart
+    let pick: (RoutineStart) -> Void
+    @State private var lacksCalendar = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.l) {
+            if start.when == .begins {
+                Pills(all: RoutineStart.leads.map { Self.lead($0) }, isOn: { $0 == Self.lead(start.lead) },
+                      tap: { n in if let m = RoutineStart.leads.first(where: { Self.lead($0) == n }) { pick(RoutineStart(.begins, minutes: m)) } })
+            }
+            if lacksCalendar {
+                Button("Allow the calendar") { allow() }.buttonStyle(.pillQuiet)
+            }
+            if start.automation != nil || !start.when.isSeen {
+                Text(start.recipe(name)).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button("Open Shortcuts") { if let u = URL(string: "shortcuts://") { UIApplication.shared.open(u) } }.buttonStyle(.pillQuiet)
+            }
+        }
+        .onChange(of: start, initial: true) { _, s in lacksCalendar = RoutineWatch.lacksCalendar(s) }
+    }
+
+    private static func lead(_ minutes: Int) -> String { minutes == 0 ? "At its start" : minutes == 60 ? "1 h" : "\(minutes) min" }
+
+    /// iOS asks once; after a no only its Settings can change it.
+    private func allow() {
+        if EKEventStore.authorizationStatus(for: .event) == .notDetermined {
+            Task {
+                try? await PersonalData.calendarAccess()
+                lacksCalendar = RoutineWatch.lacksCalendar(start)
+                RoutineWatch.shared.changed()
+            }
+        } else if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
     }
 }
 

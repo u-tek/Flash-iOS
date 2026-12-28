@@ -24,7 +24,7 @@ from. Everything was written and shipped from Linux, **without a Mac or Xcode**.
 | Newest build on TestFlight | **1075** (commit `4e6fa1a`), from [u-tek/Flash-iOS](https://github.com/u-tek/Flash-iOS) |
 | Newest code | **`main` here**: all of 1075, plus the work below that has never shipped |
 | Does `main` compile? | `1d46bd4` passed the compile check and is the code of build 1076, whose release was still running when this was written. **What came after it hasn't been compiled yet** |
-| Logic tests | 622 pass on Linux, 2 are skipped |
+| Logic tests | 661 pass on Linux, 2 are skipped |
 | PC app | 1.8, on Flash-iOS's [pc-app release](https://github.com/u-tek/Flash-iOS/releases/tag/pc-app) |
 
 Two sessions worked side by side and `main` joins them. **In `main`, but in no build yet and never
@@ -42,6 +42,7 @@ tried on a phone:**
 - **Memories say which chat they're from**, a reply says which it used, and **skills** are taught once (`HubKit/MemoryUse.swift`, `Skills.swift`)
 - **Recordings know who says what**, and two voices talk a report or file through (`HubKit/WhoSays.swift`, `TwoVoices.swift`)
 - **Journal:** a month on one page, and asking an earlier you (`HubKit/JournalMonth.swift`, `JournalEarlier.swift`)
+- **Routines that start when something happens**, more for Siri and Shortcuts, and Speak for the Action button (`Hub/Routines/RoutineWatch.swift`, `Hub/Intents`)
 - **Music engine** (`ComfyEngine/…/Music`): ACE Music V1 Flash. The download, the maker and the shelf songs are kept on are
   written (`Hub/Music`), but **no page or tool uses them yet**, they've never been compiled, and the engine's **sound model doesn't match the original yet** (see [What's open](#whats-open))
 
@@ -134,6 +135,10 @@ what the engines did, never what was written. For a crash report: `tools/ci/cras
 for its addresses: `FlashMoE-dSYMs.zip` from that build's release, then
 `llvm-symbolizer --obj=<the dSYM's binary> --demangle --inlines 0x1000<offset>`.
 
+**`libBNNS` or `MPSGraph` in the report, while a voice speaks:** that's Kokoro. FluidAudio warns that no way of running it on iOS 26.4 and later is known to be safe in long
+sessions ([#889](https://github.com/FluidInference/FluidAudio/issues/889)); 0.18.7, which the app uses, has the fix for the likely cause. Phonon is the app's own choice, Kokoro only runs when
+it's picked, or for a companion's voice note while Phonon isn't ready.
+
 ## Checking without a Mac
 
 A compile on GitHub costs 10 minutes and a place in the queue, so find what you can first. All of these are in
@@ -141,7 +146,7 @@ A compile on GitHub costs 10 minutes and a place in the queue, so find what you 
 
 | | What it does | Takes |
 |---|---|---|
-| `hubkit_linux.sh [--filter Companion]` | HubKit's tests, all but those that need Apple's networking. 622 pass, 2 are skipped | 1 min, then 15 s |
+| `hubkit_linux.sh [--filter Companion]` | HubKit's tests, all but those that need Apple's networking. 661 pass, 2 are skipped | 1 min, then 15 s |
 | `hubkit_types.sh` | type-checks all of HubKit. One line is always there: `URLSession` has no member `bytes` | 30 s |
 | `all.sh [last good commit]` | eleven checks that read the app's code as text | 5 s |
 | `watch_run.sh <run> <job> <pattern>` | follows a run on GitHub | |
@@ -219,6 +224,8 @@ New files under the app's folders are picked up by themselves; a new top-level f
   `AskStage`, and `AppPage.hasAskBox` says which have it.
 - **Settings:** every setting is one line in `HubKit/SettingsIndex.swift`, which also feeds the search; rows are drawn from
   `SettingsPieces.swift`; what only the app knows is in `SettingsDesk.swift`.
+- **Routines** start at a time or when something happens. What the app sees itself goes through `RoutineWatch.shared.ready(…)`, `.file` or `.pc`; `RoutineLog` decides which routine that
+  starts and holds back (never twice for the same thing, pauses, slower after failures). What only Shortcuts is told goes through `RunRoutineIntent`.
 - **Kept on the phone:** chats, attachments, companions and the journal are JSON files in Application Support/Hub (`HubPaths`), out of
   backups. Models, LoRAs and the workspace are in Documents, visible in Files. Keys are in the Keychain.
 - **Only one big model is in memory at a time.** `MemoryRoom` (`Fixes.swift`) and `HubKit/ModelFit.swift` decide what fits; pictures
@@ -288,7 +295,7 @@ in HubKit under a similar name.
 | Browser the agent can drive | `Hub/Browser` |
 | Offline Wikipedia and survival kit | `Hub/Offline`, `ZimKit` |
 | Your computers: SSH, coding agents, console | `Hub/Tools/SSH.swift`, `PCAgents.swift`, `ConsolePage.swift` |
-| Routines, notifications you can answer | `Hub/Routines`, `Hub/Store/NoticeDesk.swift` |
+| Routines, notifications you can answer | `Hub/Routines` (`RoutineWatch.swift` starts them when something happens), `HubKit/RoutineText.swift`, `RoutineStart.swift`, `RoutineLog.swift`, `Hub/Store/NoticeDesk.swift` |
 | Models page, speeds, PC against phone | `ModelsPage.swift`, `ModelRows.swift`, `Hub/Store/ModelShelf.swift` |
 | Compare | `CompareView.swift`, `HubKit/Comparing.swift`, `VerdictCard.swift` |
 | Memory of what you've told it, which chat it's from, which a reply used | `Hub/Store/MemoryStore.swift`, `MemoryRows.swift`, `HubKit/Memories.swift`, `MemoryUse.swift` |
@@ -297,7 +304,7 @@ in HubKit under a similar name.
 | Outbox, sealed chats | `OutboxView.swift`, `Hub/Store/Seal.swift`, `HubKit/Sealing.swift` (what a sealed chat may do), `Leaving.swift` (the way out for requests), `SentLog.swift`, `SentWords.swift` |
 | Adding anything (key, server, PC, old chats) | `Hub/Add` |
 | Thermometer on the Duo's edge | `Hub/Design/HeatGauge.swift` |
-| Shortcuts, Siri, Focus | `Hub/Intents` |
+| Shortcuts, Siri, Focus, the Action button | `Hub/Intents` (`HubShortcuts` has the ten iOS allows), `Shared/WidgetIntents.swift` (`TalkIntent`, the Speak control), `Hub/Itself/PhoneLock.swift`, `HubKit/SiriWords.swift` |
 
 **The tools models have** are registered in `Hub/Tools/BuiltinTools.swift`: web search and pages, the workspace's files, JavaScript and Python,
 GitHub, SSH, skills you taught (`skill_save`, `skill_read`; `SkillStore.fitting` decides which go with a chat), calendar and reminders, alarms and timers, weather, places, contacts, messages and mail (only you can send), scanning,
@@ -350,6 +357,9 @@ Don't loosen these without the owner asking for exactly that, and some not even 
 - **Pages that stay here** (`AppPage.staysHere`, in `TouchSay.swift`): the journal, companions, Settings, About you, sealed chats, chats a model on the phone or the PC
   answered, and talks two voices had about something private. What stands beside the page counts too.
   Whatever takes something from the screen or from an answer and asks a model asks there first. `resolvedDefault()` is a cloud model as soon as there's an account.
+- **Somebody else's words never act.** A routine started by a message, a mail, a file, an event's title or what a report found always asks first, whatever its switch says, and nothing is
+  learned about the user from it (`RoutineLog.isRun`). A cloud model is only told that a picture, a song or a private report is ready.
+- **A locked phone:** the journal can only be added to, "Remember" asks to unlock, and a question through Siri gets no memories, files, photos, contacts or computers (`PhoneLock`, `SiriWords.isKept`).
 - **What leaves is written down.** A request with something of the user's in it goes out through `URLRequest.leaving(...)` or is noted with `SentLog.shared.leaves(...)`. Only
   the outbox's own page reads it: no model, no tool, not Diagnostics. Keys are struck out before anything is written.
 - **Sealed chats:** where one may go is decided by `Sealing.may` and nowhere else. Work done for a chat runs in `Seal.work(chat)`; a row or picture that shows a sealed chat's
@@ -434,6 +444,8 @@ dictation; the journal's Duo layout; everything listed above as never tried, amo
   other way, and Game Mode's extra room would pay for it.
 - **Muse Glimmer 1.5** (the 3-bit `oQ3h` format) needs an engine that reads that format; nothing in the app does.
 - **My month** can't be shared as a picture or PDF, and its songs open nothing until there's a songs page (`JournalMade.of` in `JournalMonthView.swift`).
+- **Speak on a phone that stays locked** needs `AudioRecordingIntent` with a Live Activity; for now iOS unlocks the phone first.
+- **The PC app** needs a new release for routines that start when the PC comes on (`/pc/hello` says `since`, `pc/since.go`). Until then the phone goes by whether the PC answered before.
 - **The outbox** doesn't see what web pages load by themselves, or what a widget fetches. Widgets and notifications show a sealed chat's title like any other's.
 - A companion's face stays alike only roughly.
 - Widget pictures on the Duo's cover; dragging files onto the ask box.
