@@ -37,6 +37,8 @@ public enum AppPlace: String, Codable, CaseIterable, Sendable {
 /// What can be done with the chat that's open.
 public enum ChatDeed: Codable, Equatable, Hashable, Sendable {
     case rename(String), pin, unpin, archive, delete
+    /// nothing leaves it any more, or it may again
+    case seal, unseal
 }
 
 /// One thing the app does by itself.
@@ -266,6 +268,8 @@ public struct AppSpeech: Sendable {
         case "unpin this chat", "unpin the chat", "unpin chat": return .chat(.unpin)
         case "archive this chat", "archive the chat", "archive chat", "put this chat away": return .chat(.archive)
         case "delete this chat", "delete the chat", "delete chat": return .chat(.delete)
+        case "seal this chat", "seal the chat", "seal chat": return .chat(.seal)
+        case "unseal this chat", "unseal the chat", "unseal chat": return .chat(.unseal)
         default: break
         }
         return wear(w) ?? look(c, core) ?? flip(w) ?? pick(w) ?? useModel(w) ?? go(w)
@@ -442,6 +446,7 @@ public enum AppGuard {
     public static func needsTap(_ step: AppStep) -> Bool {
         switch step {
         case .flip(let id, let on): on ? keepOff.contains(id) : keepOn.contains(id)
+        case .chat(.unseal): true
         default: false
         }
     }

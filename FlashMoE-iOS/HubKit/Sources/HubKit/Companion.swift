@@ -153,18 +153,20 @@ public struct Remembered: Codable, Identifiable, Hashable, Sendable {
     public var followedUp: Bool
     /// How much it matters: 1 small, 2 worth knowing, 3 never forget (health, people, big days).
     public var weight: Int
+    /// The chat it was said in. Nil for older ones, and for what companions and the journal know.
+    public var chat: UUID?
 
-    public init(id: UUID = UUID(), text: String, day: String? = nil, learned: Date = Date(), followedUp: Bool = false, weight: Int = 2) {
-        self.id = id; self.text = text; self.day = day; self.learned = learned; self.followedUp = followedUp; self.weight = min(3, max(1, weight))
+    public init(id: UUID = UUID(), text: String, day: String? = nil, learned: Date = Date(), followedUp: Bool = false, weight: Int = 2, chat: UUID? = nil) {
+        self.id = id; self.text = text; self.day = day; self.learned = learned; self.followedUp = followedUp; self.weight = min(3, max(1, weight)); self.chat = chat
     }
 
-    private enum CodingKeys: String, CodingKey { case id, text, day, learned, followedUp, weight }
+    private enum CodingKeys: String, CodingKey { case id, text, day, learned, followedUp, weight, chat }
 
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         self.init(id: try c.decode(UUID.self, forKey: .id), text: try c.decode(String.self, forKey: .text), day: try c.decodeIfPresent(String.self, forKey: .day),
                   learned: try c.decode(Date.self, forKey: .learned), followedUp: try c.decodeIfPresent(Bool.self, forKey: .followedUp) ?? false,
-                  weight: try c.decodeIfPresent(Int.self, forKey: .weight) ?? 2)
+                  weight: try c.decodeIfPresent(Int.self, forKey: .weight) ?? 2, chat: try c.decodeIfPresent(UUID.self, forKey: .chat))
     }
 
     public var isYearly: Bool { day?.count == 5 }
@@ -212,6 +214,7 @@ public enum Remembering {
         for n in new {
             if let i = all.firstIndex(where: { alike($0.text, n.text) }) {
                 all[i].text = n.text; all[i].weight = max(all[i].weight, n.weight)
+                if let c = n.chat { all[i].chat = c }   // these words were said there
                 if let d = n.day, d != all[i].day { all[i].day = d; all[i].followedUp = false }
             } else { all.append(n) }
         }

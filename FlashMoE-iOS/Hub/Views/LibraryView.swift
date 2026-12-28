@@ -82,7 +82,7 @@ struct LibraryView: View {
                             Button { importing = true } label: { FileTile(symbol: "plus", title: "Add files") }.buttonStyle(.press)
                         }
                         ForEach(shown) { t in
-                            tile(t).transition(.scale(scale: 0.86).combined(with: .opacity))
+                            tile(t).background { if isSealed(t) { SealedMark() } }.transition(.scale(scale: 0.86).combined(with: .opacity))
                         }
                     }
                     .padding(.horizontal, Theme.Space.page)
@@ -125,6 +125,11 @@ struct LibraryView: View {
             .task(id: Stamp(chats: store.conversations.map { [$0.id.hashValue, $0.messages.count] }, isLooking: show != nil)) { await gather() }
             .onChange(of: router.librarySection, initial: true) { _, section in
                 if let section { kind = section; router.librarySection = nil }
+                if router.records {
+                    router.records = false
+                    // once this page is there: it may only just be coming in
+                    Task { try? await Task.sleep(for: .milliseconds(500)); recording = true }
+                }
             }
         }
     }
@@ -132,6 +137,15 @@ struct LibraryView: View {
     private func openPage(_ page: AppPage) { router.openBeside(page, room: room) }
 
     // MARK: a tile, and what a tap and a hold on it do
+
+    /// It was made in a sealed chat.
+    private func isSealed(_ t: FileThing) -> Bool {
+        switch t.what {
+        case .picture(_, let chat), .page(_, _, let chat): store.conversation(chat)?.sealed == true
+        case .site(let s): store.conversation(s.chat)?.sealed == true
+        default: false
+        }
+    }
 
     @ViewBuilder private func tile(_ t: FileThing) -> some View {
         switch t.what {
@@ -147,7 +161,7 @@ struct LibraryView: View {
                 Button("Delete", systemImage: "trash", role: .destructive) { deletingPicture = a }
             }
         case .page(let language, let code, let chat):
-            Button { preview = ArtifactContent(title: t.title, language: language, code: code) } label: { FileTile(thing: t) }
+            Button { preview = ArtifactContent(title: t.title, language: language, code: code, chat: chat) } label: { FileTile(thing: t) }
                 .buttonStyle(.press)
                 .contextMenu { Button("Open chat", systemImage: "bubble.left") { onOpenChat(chat) } }
         case .site(let s):
@@ -160,6 +174,7 @@ struct LibraryView: View {
                 .buttonStyle(.press)
                 .contextMenu {
                     ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") }
+                    if FileRef.reads(url) { Button("Talk it through", systemImage: "person.2.wave.2") { TalkMaker.shared.start(file: FileRef(url), room: room) } }
                     Button("Delete", systemImage: "trash", role: .destructive) { deleting = t }
                 }
         case .folder(let url):
@@ -170,10 +185,13 @@ struct LibraryView: View {
             Button { openPage(.recording(r.id)) } label: { FileTile(thing: t, detail: doing(r)) }
                 .buttonStyle(.press)
                 .contextMenu {
-                    ShareLink(item: recordings.url(r)) { Label("Share", systemImage: "square.and.arrow.up") }
+                    if TalkMaker.shared.making != r.id { ShareLink(item: recordings.url(r)) { Label("Share", systemImage: "square.and.arrow.up") } }
                     if !r.lines.isEmpty { ShareLink(item: r.shared) { Label("Share the words", systemImage: "text.alignleft") } }
-                    Button("Write it down again", systemImage: "arrow.clockwise") { recordings.transcribe(r.id) }
-                        .disabled(recordings.transcribing[r.id] != nil)
+                    RecordingActions(recording: r)
+                    if r.talk == nil {
+                        Button("Write it down again", systemImage: "arrow.clockwise") { recordings.transcribe(r.id) }
+                            .disabled(recordings.transcribing[r.id] != nil)
+                    }
                     Button("Delete", systemImage: "trash", role: .destructive) { deleting = t }
                 }
         case .book(let b):
@@ -196,7 +214,9 @@ struct LibraryView: View {
     }
 
     private func doing(_ r: Recording) -> String? {
-        recordings.transcribing[r.id] != nil ? "Listening" : recordings.writing[r.id] != nil ? "Writing notes" : recordings.naming.contains(r.id) ? "Finding chapters" : r.error == nil ? nil : "Not transcribed"
+        if TalkMaker.shared.making == r.id { return TalkMaker.shared.doing }
+        if recordings.finding.contains(r.id) { return "Finding the speakers" }
+        return recordings.transcribing[r.id] != nil ? "Listening" : recordings.writing[r.id] != nil ? "Writing notes" : recordings.naming.contains(r.id) ? "Finding chapters" : r.error == nil || r.talk != nil ? nil : "Not transcribed"
     }
 
     private func delete(_ t: FileThing) {

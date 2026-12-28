@@ -176,7 +176,7 @@ struct SideSheet: View {
         let a = PageAsk(q), mark = words, before = Array(chat.messages[..<at]), had = notes.notes(spot.message), words = reply.text
         withAnimation(Theme.Motion.pop) { asked = a }
         Feel.send()
-        a.run(with: chat.model, system: SideTalk.system, prompt: { limit in SideTalk.prompt(q, words: mark, reply: words, before: before, notes: had, limit: limit) },
+        a.run(with: chat.model, for: chat.id, system: SideTalk.system, prompt: { limit in SideTalk.prompt(q, words: mark, reply: words, before: before, notes: had, limit: limit) },
               visible: { $0 }, done: { said in
             let t = said.trimmingCharacters(in: .whitespacesAndNewlines)
             if !t.isEmpty { notes.add(SideNote(words: mark, question: q, answer: t, model: a.model), to: spot.message) }

@@ -130,7 +130,7 @@ enum ImageGen {
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if let key { r.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
         r.httpBody = try JSONSerialization.data(withJSONObject: body)
-        let (d, resp) = try await URLSession.shared.data(for: r)
+        let (d, resp) = try await URLSession.shared.data(for: r.leaving(.picture, to: p.name))
         try WebSearch.check(resp, d)
         let j = JSONValue.parse(d)
         if let b64 = j?["data"]?[0]?["b64_json"]?.stringValue, let img = Data(base64Encoded: b64) { return (img, "image/png") }
@@ -167,7 +167,7 @@ enum ImageGen {
         r.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
         if let key { r.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
         r.httpBody = body
-        let (d, resp) = try await URLSession.shared.data(for: r)
+        let (d, resp) = try await URLSession.shared.data(for: r.leaving(.picture, to: p.name))
         try WebSearch.check(resp, d)
         let j = JSONValue.parse(d)
         if let b64 = j?["data"]?[0]?["b64_json"]?.stringValue, let img = Data(base64Encoded: b64) { return (img, "image/png") }
@@ -196,7 +196,7 @@ enum ImageGen {
             : ["contents": [["role": "user", "parts": parts]],
                "generationConfig": ["responseModalities": ["TEXT", "IMAGE"]]]
         r.httpBody = try JSONSerialization.data(withJSONObject: body)
-        let (d, resp) = try await URLSession.shared.data(for: r)
+        let (d, resp) = try await URLSession.shared.data(for: r.leaving(.picture, to: p.name))
         try WebSearch.check(resp, d)
         let j = JSONValue.parse(d)
         if isImagen, let b64 = j?["predictions"]?[0]?["bytesBase64Encoded"]?.stringValue, let img = Data(base64Encoded: b64) {
@@ -253,6 +253,7 @@ struct GenerateImageTool: AgentTool {
         }
         let (data, mime) = try await ImageGen.generate(prompt: prompt, size: arguments["size"]?.stringValue, providers: providers, inputs: inputs)
         guard let a = AttachmentStore.save(data, mimeType: mime, displayName: inputs.isEmpty ? "Generated image" : "Edited image") else { return .error("Could not save the image") }
+        await MainActor.run { RoutineWatch.shared.picture(a, of: prompt, in: context.conversationId) }
         return ToolOutput(inputs.isEmpty ? "Image created and shown to the user." : "Edited image shown to the user.", images: [a])
     }
 }

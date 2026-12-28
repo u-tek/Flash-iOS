@@ -51,6 +51,7 @@ final class VoiceSession {
     init(runner: ChatRunner, store: ConversationStore, convId: UUID, takesImages: @escaping @MainActor () -> Bool) {
         self.runner = runner; self.store = store; self.convId = convId; self.takesImages = takesImages
         if let c = CompanionStore.shared.companion(store.conversation(convId)?.companionId) { player.choose = { await NaturalVoice.voice(of: c) } }
+        else { player.choose = { await NaturalVoice.current(sealed: store.conversation(convId)?.sealed ?? false) } }
         player.onIdle = { [weak self] in self?.saidAll() }
         player.onError = { [weak self] message in self?.error = message }
         player.onMicrophone = { [weak self] on in self?.microphone(on) }
@@ -344,8 +345,9 @@ final class VoiceSession {
         guard !text.isEmpty else { listen(); return }
         stopHearing()
         watcher?.cancel()
-        // it's for the app itself: done at once, and said in a few words
-        if let done = AppDesk.shared.obey(text, chat: convId, spoken: true) {
+        // it's for the app itself: done at once, and said in a few words (not for whoever finds a locked phone)
+        let forApp = PhoneLock.isShut(convId) && AppDesk.isOn && AppDesk.shared.speech.read(text) != nil
+        if let done = forApp ? PhoneLock.unlockFirst : AppDesk.shared.obey(text, chat: convId, spoken: true) {
             guard !ended else { return }
             error = nil
             guard !done.isEmpty else { listen(); return }
@@ -366,6 +368,9 @@ final class VoiceSession {
                 if self.runner.activeConversation != self.convId { break }
                 try? await Task.sleep(for: .milliseconds(100))
             }
+            // right after the app was opened, the models on this phone aren't known yet
+            let known = HubServices.shared.providers
+            if known.localModels.isEmpty { await known.refreshLocalModels() }
             guard let self, !Task.isCancelled else { return }
             guard !self.runner.isRunning else {
                 self.error = "Another chat is still answering."
@@ -436,7 +441,7 @@ struct VoiceModeView: View {
     private var cameraOn: Bool { session?.cameraOn == true }
     private var model: ModelRef? {
         if UIDemo.isOn { return UIDemo.voiceModel }
-        return store.conversation(conversationId)?.model ?? providers.resolvedDefault()
+        return Seal.model(of: store.conversation(conversationId))
     }
     private var takesImages: Bool { providers.takesImages(model) }
     /// Something this chat wants to do, and has to ask first.
@@ -511,6 +516,7 @@ struct VoiceModeView: View {
             ModelsSheet(selection: Binding(
                 get: { model },
                 set: { ref in store.update(conversationId, touch: false) { $0.model = ref } }))
+                .environment(\.isSealed, store.conversation(conversationId)?.sealed == true)
         }
         .onChange(of: picking) { _, on in session?.hold(on) }
         .onChange(of: takesImages) { _, can in if !can { session?.cameraOff() } }

@@ -41,7 +41,10 @@ final class MusicLanguage {
         guard let layout = lc["layout"] as? [Int], layout.count == 3, layout.reduce(0, +) == tower.layers.count else { throw EngineError.badModel("The language model's loop doesn't fit its layers") }
         core = layout[0]
         let middle = Array(layout[0]..<(layout[0] + layout[1]))
-        visits = Array(0..<layout[0]) + (0..<((lc["depth"] as? Int) ?? 2)).flatMap { _ in middle } + Array((layout[0] + layout[1])..<tower.layers.count)
+        var order: [Int] = Array(0..<layout[0])
+        for _ in 0..<((lc["depth"] as? Int) ?? 2) { order += middle }
+        order += Array((layout[0] + layout[1])..<tower.layers.count)
+        visits = order
         orthoEps = lc["injection"] as? String == "orthoinj" ? Float((lc["ortho_eps"] as? NSNumber)?.doubleValue ?? 1e-6) : nil
         let w = try WeightStore(files: [loop.appendingPathComponent("weights.safetensors")], dtype: dtype)
         projection = try w.tensor("projection.weight")
@@ -186,11 +189,14 @@ final class MusicSound {
         let n = w.frames, channels = MusicTimeline.channels
         let text = concatenated([prompt(caption.asType(dtype)), lyric(words.asType(dtype)), noVoice], axis: 0)
         let count = n + text.dim(0) + 1, soundFrom = text.dim(0) + 1
-        let mark = MLXArray((0..<n).map { Int32($0 % 5 == 0 ? $0 / 5 + 1 : 0) })
-        let quiet = silence[MLXArray((0..<n).map { Int32($0 % silence.dim(0)) })]
+        // the types are written out: left to work them out, the compiler sometimes gave up
+        let mark = MLXArray((0..<n).map { (i: Int) -> Int32 in i % 5 == 0 ? Int32(i / 5 + 1) : 0 })
+        let silent = silence.dim(0)
+        let quiet = silence[MLXArray((0..<n).map { (i: Int) -> Int32 in Int32(i % silent) })]
         let still = concatenated([source(quiet.asType(dtype)), mask[MLXArray([Int32](repeating: 1, count: n))], marks[mark]], axis: 1)
-        let music = matmul(codes[MLXArray(ids[w.start..<w.end].map { Int32($0) })], codeProjection.T)
-        let rope = tower.rope(from: 0, count: count), backwards = MLXArray((0..<count).reversed().map { Int32($0) })
+        let here = ids[w.start..<w.end].map { (id: Int) -> Int32 in Int32(id) }
+        let music = matmul(codes[MLXArray(here)], codeProjection.T)
+        let rope = tower.rope(from: 0, count: count), backwards = MLXArray((0..<count).reversed().map { (i: Int) -> Int32 in Int32(i) })
         // drawn for a whole window, as the model's own code does, so a seed gives the same song
         let noise = given ?? MLXRandom.normal([MusicTimeline.window, channels], key: MLXRandom.key(seed &+ UInt64(w.start)))[0..<n]
         let shared = w.overlap > 0 ? MLXArray(reference, [w.overlap, channels]) : nil
@@ -201,7 +207,9 @@ final class MusicSound {
             var x = x
             let t = Float(t)
             if w.locked > 0, let shared {
-                x = concatenated([(1 - t) * shared[0..<w.locked] + t * noise[0..<w.locked], x[w.locked...]], axis: 0)
+                let known: MLXArray = (1 - t) * shared[0..<w.locked]
+                let start: MLXArray = known + t * noise[0..<w.locked]
+                x = concatenated([start, x[w.locked...]], axis: 0)
             }
             let sound = into(concatenated([target(x.asType(dtype)), still], axis: 1)) + music
             let time = time2(silu(time0(timestepEmbedding([t], dim: 256).asType(dtype))))

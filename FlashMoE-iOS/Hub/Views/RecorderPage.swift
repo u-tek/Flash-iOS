@@ -58,8 +58,8 @@ struct RecorderPage: View {
         .confirmationDialog("Delete this recording?", isPresented: $leaving, titleVisibility: .visible) {
             Button("Delete", role: .destructive) { drop() }
         }
-        .onAppear { rec.start(); UIApplication.shared.isIdleTimerDisabled = true }
-        .onDisappear { heard.stop(); UIApplication.shared.isIdleTimerDisabled = false }
+        .onAppear { RecordingDesk.hush(); rec.start(); UIApplication.shared.isIdleTimerDisabled = true }
+        .onDisappear { heard.stop(); RecordingNow.isOn = false; UIApplication.shared.isIdleTimerDisabled = false }
         .onChange(of: rec.phase) { old, new in if old == .idle, new == .recording { heard.start() } }
         .onChange(of: phase) { _, p in
             // the words are only for looking at; the whole recording is read once it's done

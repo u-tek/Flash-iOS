@@ -32,7 +32,7 @@ enum GitHub {
             req.httpBody = Data(body.jsonString.utf8)
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
-        let (d, r) = try await URLSession.shared.data(for: req)
+        let (d, r) = try await URLSession.shared.data(for: req.leaving(.code))
         guard let http = r as? HTTPURLResponse else { throw ProviderError("No response from GitHub.") }
         return (d, http)
     }

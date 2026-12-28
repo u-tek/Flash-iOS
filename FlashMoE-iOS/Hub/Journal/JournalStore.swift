@@ -43,6 +43,9 @@ final class JournalStore {
         /// The question a model wrote for one day.
         var question: String?
         var asked: Date?
+        /// What a model on this phone said about a month ("2026-12"), and what was written when it did.
+        var months: [String: Told] = [:]
+        struct Told: Codable { var stamp: String, text: String }
 
         init() {}
         init(from d: Decoder) throws {
@@ -52,6 +55,7 @@ final class JournalStore {
             unread = (try? c.decodeIfPresent([UUID].self, forKey: .unread)) ?? []
             question = try? c.decodeIfPresent(String.self, forKey: .question)
             asked = try? c.decodeIfPresent(Date.self, forKey: .asked)
+            months = (try? c.decodeIfPresent([String: Told].self, forKey: .months)) ?? [:]
         }
     }
 
@@ -83,7 +87,8 @@ final class JournalStore {
     // MARK: reading and writing the files
 
     func open() {
-        guard !isOpen, !UIDemo.isOn, UIApplication.shared.isProtectedDataAvailable else { return }
+        guard !UIDemo.isOn, UIApplication.shared.isProtectedDataAvailable else { return }
+        if isOpen { takeIn(); return }
         let d = JSONDecoder()
         d.dateDecodingStrategy = .iso8601
         do {
@@ -97,11 +102,58 @@ final class JournalStore {
             entries = all.sorted { $0.at > $1.at }
             draft = try? d.decode(JournalEntry.self, from: Data(contentsOf: Self.draftFile))
             isOpen = true
+            takeIn()
             count()
             schedule()
         } catch {
             DiagnosticsCenter.shared.log("journal: can't be opened now (\((error as NSError).code))")
         }
+    }
+
+    // MARK: written from outside
+
+    private static let arrived = "arrived-"
+
+    /// Written down from Siri or a shortcut, without opening the journal. With the phone locked it
+    /// waits in a file that can be written then, but not read, until the journal is opened.
+    func add(_ text: String) -> Bool {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty, !UIDemo.isOn else { return false }
+        let e = JournalEntry(at: Date(), text: t), coder = JSONEncoder()
+        coder.dateEncodingStrategy = .iso8601
+        do {
+            try coder.encode(e).write(to: Self.folder.appendingPathComponent("\(Self.arrived)\(e.id.uuidString).json"), options: .completeFileProtectionUnlessOpen)
+        } catch {
+            DiagnosticsCenter.shared.recordError("journal", "adding failed (\((error as NSError).code))")
+            return false
+        }
+        open()
+        return true
+    }
+
+    /// What was written from outside becomes entries like the others.
+    private func takeIn() {
+        let d = JSONDecoder()
+        d.dateDecodingStrategy = .iso8601
+        let files = (try? FileManager.default.contentsOfDirectory(at: Self.folder, includingPropertiesForKeys: nil)) ?? []
+        var isNew = false
+        for f in files where f.lastPathComponent.hasPrefix(Self.arrived) {
+            guard let e = try? d.decode(JournalEntry.self, from: Data(contentsOf: f)) else { continue }
+            if !entries.contains(where: { $0.id == e.id }) {
+                write(e, to: Self.file(e.id))
+                guard FileManager.default.fileExists(atPath: Self.file(e.id).path) else { continue }
+                entries.append(e)
+                about.unread.append(e.id)
+                about.months[JournalMonth.key(of: e.at)] = nil
+                isNew = true
+            }
+            try? FileManager.default.removeItem(at: f)
+        }
+        guard isNew else { return }
+        entries.sort { $0.at > $1.at }
+        saveAbout()
+        count()
+        schedule()
     }
 
     private func write<T: Encodable>(_ value: T, to file: URL) {
@@ -186,6 +238,7 @@ final class JournalStore {
         for i in about.known.indices where !about.known[i].isYearly && (-1...0).contains(Remembering.days(until: about.known[i], from: Date()) ?? 99) {
             about.known[i].followedUp = true
         }
+        about.months[JournalMonth.key(of: e.at)] = nil
         saveAbout()
         count()
         schedule()
@@ -233,6 +286,8 @@ final class JournalStore {
             draft = nil
             try? FileManager.default.removeItem(at: Self.draftFile)
         } else {
+            // the words about its month may be about it
+            if let e = entry(id) { about.months[JournalMonth.key(of: e.at)] = nil }
             entries.removeAll { $0.id == id }
             try? FileManager.default.removeItem(at: Self.file(id))
         }
@@ -274,6 +329,18 @@ final class JournalStore {
     }
 
     func skip(_ id: UUID) { about.unread.removeAll { $0 == id }; saveAbout() }
+
+    // MARK: what was said about a month
+
+    /// Only while the month says what it said then.
+    func words(about m: JournalMonth) -> String? { about.months[m.key].flatMap { $0.stamp == m.stamp ? $0.text : nil } }
+
+    func keep(_ words: String, about m: JournalMonth) {
+        // an entry was changed or deleted in the meantime
+        guard JournalMonth(m.first, of: entries).stamp == m.stamp else { return }
+        about.months[m.key] = About.Told(stamp: m.stamp, text: words)
+        saveAbout()
+    }
 
     private func saveAbout() { write(about, to: Self.aboutFile) }
 

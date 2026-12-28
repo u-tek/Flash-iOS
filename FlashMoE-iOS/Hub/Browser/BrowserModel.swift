@@ -4,6 +4,7 @@
  */
 
 import Foundation
+import HubKit
 import Observation
 import WebKit
 
@@ -57,13 +58,14 @@ final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     func open(_ input: String) {
-        guard let u = Self.destination(for: input) else { return }
-        webView.load(URLRequest(url: u))
+        guard let u = Self.destination(for: input), let r = try? URLRequest(url: u).leaving(.page) else { return }
+        webView.load(r)
     }
 
     /// Navigate and wait until the page has loaded (or `timeout`).
     func openAndWait(_ url: URL, timeout: Double = 20) async {
-        webView.load(URLRequest(url: url))
+        guard let r = try? URLRequest(url: url).leaving(.page) else { return }
+        webView.load(r)
         await waitForLoad(timeout: timeout)
     }
 

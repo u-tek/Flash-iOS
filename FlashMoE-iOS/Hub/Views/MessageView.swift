@@ -41,10 +41,12 @@ struct MessageView: View {
     var onSettled: (Int) -> Void = { _ in }
     @State private var openURL: URL?
     @State private var likeMe = false
+    @State private var showsMemories = false
     @Namespace private var space
     @Environment(\.briefReplies) private var brief
     @Environment(\.roomForSources) private var room
     @Environment(\.isWidgetChat) private var widgetChat
+    @Environment(\.isSealed) private var isSealed
     @Environment(\.isProfileChat) private var profileChat
 
     var body: some View {
@@ -113,7 +115,7 @@ struct MessageView: View {
             if !isStreaming, report != nil || !ReplyText.isCut(message.text, asked: lead, brief: brief) {
                 if !sources.isEmpty, !room, report == nil { SourcesSection(sources: sources, of: message.id, space: space) { openURL = $0 } }
                 if isLatest, !widgetChat {
-                    ProfileButtons(spot: .answer, answer: message.text, chat: AskStage.shared.model(for: HubServices.shared.router.path.last).chat)
+                    if !isSealed { ProfileButtons(spot: .answer, answer: message.text, chat: AskStage.shared.model(for: HubServices.shared.router.path.last).chat) }
                     footer
                 }
             }
@@ -129,6 +131,7 @@ struct MessageView: View {
         })
         .linkSheet($openURL, from: space)
         .sheet(isPresented: $likeMe) { LikeMeSheet(text: message.text) }
+        .sheet(isPresented: $showsMemories) { MemoriesUsedSheet(ids: message.memories ?? []) }
         .contextMenu {
             Section(metaLine) {
                 Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }
@@ -138,9 +141,17 @@ struct MessageView: View {
                 if let onSide { Button("Ask on the side", systemImage: "text.bubble", action: onSide) }
                 if let onBranch { Button("Branch from here", systemImage: "arrow.triangle.branch", action: onBranch) }
                 if MyStyle.shared.trained != nil, (1...1500).contains(message.text.count) { Button("Say it my way", systemImage: "pencil.line") { likeMe = true } }
-                Button("Read aloud", systemImage: "speaker.wave.2") { Speech.shared.speak(message.text) }
+                if usesMemories { Button("Memories used", systemImage: "brain.head.profile") { showsMemories = true } }
+                Button("Read aloud", systemImage: "speaker.wave.2") { Speech.shared.speak(message.text, sealed: isSealed) }
+                if let report { Button("Talk it through", systemImage: "person.2.wave.2") { TalkMaker.shared.start(report: report, room: room) } }
             }
         }
+    }
+
+    /// It leans on something the app still remembers.
+    private var usesMemories: Bool {
+        guard let ids = message.memories else { return false }
+        return MemoryStore.shared.memories.all.contains { ids.contains($0.id) }
     }
 
     /// The research this is the report of, with every quote behind it.

@@ -24,7 +24,7 @@ enum ProfileData {
         case .calendar: return PageData.calendar(try await events(w), w)
         case .reminders: return PageData.reminders(try await reminders(), w)
         case .chats:
-            let all = hub.store.conversations.filter { !$0.isBlank && $0.companionId == nil }.sorted { $0.updatedAt > $1.updatedAt }.prefix(w.most)
+            let all = hub.store.conversations.filter { !$0.isBlank && $0.companionId == nil && Sealing.may($0.sealed, .share) }.sorted { $0.updatedAt > $1.updatedAt }.prefix(w.most)
             if all.contains(where: { AppPage.chat($0.id).staysHere }) { page.hasPrivate() }
             return PageData.chats(all.map { PageData.Chat(title: $0.title, started: $0.createdAt, at: $0.updatedAt) }, w)
         case .files: return PageData.files(await files(), w)
@@ -92,7 +92,7 @@ enum ProfileData {
     /// The newest ones made in the app, small. What it was made from only where the picture page made it.
     private static func pictures(_ most: Int, for page: ProfileBridge) async -> [PageData.Picture] {
         var all: [(file: URL, about: String?, at: Date, chat: UUID)] = []
-        for c in HubServices.shared.store.conversations {
+        for c in HubServices.shared.store.conversations where Sealing.may(c.sealed, .share) {
             var asked: String?
             for m in c.messages {
                 if m.role == .user { asked = c.isPictureStudio ? m.text.components(separatedBy: "\n").first : nil; continue }

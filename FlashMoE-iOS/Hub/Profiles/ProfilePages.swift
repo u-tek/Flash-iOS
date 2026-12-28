@@ -99,11 +99,15 @@ final class ProfileBridge: NSObject, WKScriptMessageHandler {
         guard message.frameInfo.isMainFrame else { return }
         let body = message.body as? [String: Any] ?? [:], id = (body["id"] as? NSNumber)?.intValue ?? 0
         let op = body["op"] as? String ?? "", s = body.compactMapValues { $0 as? String }
-        Task { @MainActor [weak self, weak web = message.webView] in
-            guard let self else { return }
-            var ok = true, value: Any = NSNull()
-            do { value = try await self.answer(op, s) } catch { ok = false; value = error.localizedDescription }
-            _ = try? await web?.callAsyncJavaScript("window.__hubReply(id, ok, value)", arguments: ["id": id, "ok": ok, "value": value], in: nil, contentWorld: .page)
+        // what goes out for it is in the outbox under its name; what's private can be out of the journal
+        let from = SentFrom(page: ProfileShelf.shared.profile(profile)?.title(ofUser: who) ?? "", isShut: staysHere)
+        SentFrom.$now.withValue(from) {
+            _ = Task { @MainActor [weak self, weak web = message.webView] in
+                guard let self else { return }
+                var ok = true, value: Any = NSNull()
+                do { value = try await self.answer(op, s) } catch { ok = false; value = error.localizedDescription }
+                _ = try? await web?.callAsyncJavaScript("window.__hubReply(id, ok, value)", arguments: ["id": id, "ok": ok, "value": value], in: nil, contentWorld: .page)
+            }
         }
     }
 
@@ -409,6 +413,8 @@ enum ProfileDeeds {
             hub.runner.submit(p, attachments: [], mode: .chat, in: id)
             hub.router.open(.chat(id))
         case .run(let code, let then):
+            // a script can hand it on to anyone
+            guard Sealing.may(hub.store.conversation(chat)?.sealed ?? false, .share) else { AskStage.shared.say(Sealing.word); return }
             let stays = chat.map { AppPage.chat($0).staysHere } ?? false
             Task {
                 do {

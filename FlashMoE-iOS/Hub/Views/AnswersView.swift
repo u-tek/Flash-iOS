@@ -80,6 +80,7 @@ struct AnswerThreadView: View {
         .linkSheet($opened, from: space)
         .onAppear(perform: fillAskBox)
         .onChange(of: shownSources, initial: true) { _, s in ask.sources = s }
+        .environment(\.isSealed, store.conversation(session.chat)?.sealed == true)
     }
 
     /// The sources of the answer being read (or the last that has some), for the column

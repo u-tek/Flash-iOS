@@ -28,13 +28,13 @@ final class Composer: NSObject, MFMessageComposeViewControllerDelegate, MFMailCo
         v.messageComposeDelegate = c
         v.recipients = to
         v.body = body
-        return await c.show(v)
+        return note(await c.show(v), "Messages", to, body)
     }
 
     static func email(to: [String], cc: [String], subject: String, body: String) async -> Outcome {
         guard MFMailComposeViewController.canSendMail() else {
             // no account in Apple's Mail: the user's own mail app, if there is one
-            if let url = MailLink.url(to: to, cc: cc, subject: subject, body: body), await UIApplication.shared.open(url) { return .handedOver }
+            if let url = MailLink.url(to: to, cc: cc, subject: subject, body: body), await UIApplication.shared.open(url) { return note(.handedOver, "Mail", to + cc, subject + "\n\n" + body) }
             return .failed("No mail app on this phone could open the draft.")
         }
         let c = Composer(), v = MFMailComposeViewController()
@@ -43,7 +43,16 @@ final class Composer: NSObject, MFMessageComposeViewControllerDelegate, MFMailCo
         v.setCcRecipients(cc)
         v.setSubject(subject)
         v.setMessageBody(body, isHTML: false)
-        return await c.show(v)
+        return note(await c.show(v), "Mail", to + cc, subject + "\n\n" + body)
+    }
+
+    /// For the outbox: what the draft said. The sheet doesn't tell what the user changed in it.
+    private static func note(_ o: Outcome, _ app: String, _ to: [String], _ words: String) -> Outcome {
+        switch o {
+        case .sent, .handedOver: try? SentLog.shared.leaves(.message, to: "", name: app) { [SentPart(.address, to.joined(separator: ", ")), SentPart(.you, words)] }
+        case .saved, .cancelled, .failed: break
+        }
+        return o
     }
 
     private func show(_ v: UIViewController) async -> Outcome {

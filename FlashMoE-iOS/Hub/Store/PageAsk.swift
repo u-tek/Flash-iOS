@@ -28,13 +28,15 @@ final class PageAsk {
 
     var light: LightState { isDone ? (error == nil ? .rest : .error) : text.isEmpty ? .reading(2, of: 3) : .writing(0.6) }
 
-    /// Asks the model that answers chats. `visible`: what may be shown while it writes; `done`: what's in it.
-    func run(with picked: ModelRef? = nil, system: String, prompt: @escaping (Int) async -> String?, visible: @escaping (String) -> String,
+    /// Asks the model that answers chats. `chat`: the one it belongs to, which may be sealed.
+    /// `visible`: what may be shown while it writes; `done`: what's in it.
+    func run(with picked: ModelRef? = nil, for chat: UUID? = nil, system: String, prompt: @escaping (Int) async -> String?, visible: @escaping (String) -> String,
              done: @escaping (String) -> (text: String, place: FileReading.Place?, times: [Double])) {
         let hub = HubServices.shared
-        task = Task {
+        task = Seal.work(chat) { [self] in
             do {
-                guard let ref = picked ?? hub.providers.resolvedDefault() else { throw ProviderError("Pick a model first.") }
+                let conv = hub.store.conversation(chat)
+                guard let ref = Seal.model(of: conv, asked: picked) else { throw ProviderError(conv?.sealed == true ? Sealing.word : "Pick a model first.") }
                 if ref.providerId == ProviderStore.onDeviceId, hub.runner.isRunning { throw ProviderError("The model is busy with a chat. Ask again when it's done.") }
                 let r = try ProviderFactory.make(ref, providers: hub.providers, engine: hub.engine)
                 model = r.label
@@ -130,6 +132,8 @@ final class FileDesk {
     private(set) var count = 0
     var page = 1
     private(set) var asked: PageAsk?
+    /// the chat it was opened from: when that's sealed, what's asked here stays too
+    @ObservationIgnored var chat: UUID?
 
     /// Where to go: a page, or a sentence that gets marked. A new number each time.
     struct Stop: Equatable { let id = UUID(); var place: FileReading.Place; var smooth = true }
@@ -180,7 +184,7 @@ final class FileDesk {
         let a = PageAsk(q)
         withAnimation(Theme.Motion.pop) { asked = a }
         let name = ref.name, hasPages = isPDF
-        a.run(system: FileReading.system, prompt: { [weak self] limit in
+        a.run(for: chat, system: FileReading.system, prompt: { [weak self] limit in
             _ = await self?.loading?.value
             guard let pages = self?.pages, pages.contains(where: { !$0.allSatisfy(\.isWhitespace) }) else { return nil }
             return await Task.detached(priority: .userInitiated) {
@@ -200,8 +204,10 @@ final class FileDesk {
         guard let a = asked, let d = try? Data(contentsOf: ref.url),
               let file = AttachmentStore.save(d, mimeType: isPDF ? "application/pdf" : "text/plain", displayName: ref.name) else { return }
         let hub = HubServices.shared
-        let chat = hub.store.create(model: hub.providers.resolvedDefault(), toolsEnabled: true)
+        let from = hub.store.conversation(self.chat)
+        let chat = hub.store.create(model: Seal.model(of: from), toolsEnabled: true)
         hub.store.update(chat) { $0.title = TitleMaker.plainTitle(a.question) }
+        if from?.sealed == true { Seal.close(chat) }
         a.toChat(chat, files: [file], router: router)
     }
 
@@ -257,15 +263,35 @@ final class RecordingDesk {
         guard let d = all.removeValue(forKey: id) else { return }
         d.question?.stop(); d.player.stop()
     }
+    /// Its desk, if its page is open.
+    static func open(_ id: UUID) -> RecordingDesk? { all[id] }
+    static func hush() { for d in all.values where d.player.playing { d.player.pause() } }
 
     private init(_ id: UUID) {
         self.id = id
         guard let r = RecordingStore.shared.recording(id) else { return }
         let url = RecordingStore.shared.url(r)
         player.load(url)
+        if TalkMaker.shared.making == id { player.expect(plays: false) }
+        look(url)
+    }
+
+    /// A talk got longer (TalkMaker).
+    func grew(_ url: URL, to seconds: Double, more: Bool) {
+        player.grew(url, to: seconds, more: more)
+        look(url)
+    }
+
+    @ObservationIgnored private var looking = false
+    @ObservationIgnored private var next: URL?
+    private func look(_ url: URL) {
+        guard !looking else { next = url; return }
+        looking = true
         Task {
             let l = await Task.detached(priority: .userInitiated) { RecordingDesk.read(url) }.value
             withAnimation(Theme.Motion.grow) { levels = l }
+            looking = false
+            if let n = next { next = nil; look(n) }
         }
     }
 
@@ -293,11 +319,19 @@ final class RecordingDesk {
     }
 
     func ask(_ q: String) {
+        guard AppPage.recording(id).staysHere else { ask(q, with: nil); return }
+        Task {
+            guard let ref = await JournalMind.shared.modelNow() else { AskStage.shared.say("That needs a model on this phone"); return }
+            ask(q, with: ref)
+        }
+    }
+
+    private func ask(_ q: String, with ref: ModelRef?) {
         guard let r = RecordingStore.shared.recording(id) else { return }
         question?.stop()
         let a = PageAsk(q), lines = r.lines
         withAnimation(Theme.Motion.pop) { question = a }
-        a.run(system: RecordingReading.answering, prompt: { limit in
+        a.run(with: ref, system: RecordingReading.answering, prompt: { limit in
             guard !lines.isEmpty else { return nil }
             return await Task.detached(priority: .userInitiated) {
                 let whole = RecordingReading.outline(lines, most: .max)
@@ -315,8 +349,10 @@ final class RecordingDesk {
     func forget() { question?.stop(); withAnimation(Theme.Motion.pane) { question = nil } }
 
     func toChat(_ router: AppRouter) {
-        let hub = HubServices.shared
-        guard let a = question, let chat = RecordingStore.shared.chat(about: id, store: hub.store, model: hub.providers.resolvedDefault()) else { return }
+        let hub = HubServices.shared, stays = AppPage.recording(id).staysHere, model = stays ? JournalMind.shared.model : hub.providers.resolvedDefault()
+        // a chat without a model would go to the default one, which can be in the cloud
+        if stays, model == nil { AskStage.shared.say("That needs a model on this phone"); return }
+        guard let a = question, let chat = RecordingStore.shared.chat(about: id, store: hub.store, model: model) else { return }
         player.pause()
         a.toChat(chat, files: [], router: router)
     }
