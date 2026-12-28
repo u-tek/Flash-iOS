@@ -26,6 +26,7 @@ struct SourceColumnHost: View {
     @AppStorage("hub.siteWidth") private var siteWidth = 480.0
     @State private var held: CGFloat?
     @State private var from: CGFloat = 0
+    @Environment(\.fold) private var crease
     private static let siteRange: ClosedRange<CGFloat> = 400...620
 
     var body: some View {
@@ -37,36 +38,42 @@ struct SourceColumnHost: View {
         GeometryReader { g in
             let most = max(Self.siteRange.lowerBound, min(Self.siteRange.upperBound, g.size.width - 300))
             let beside: CGFloat = held ?? min(most, max(Self.siteRange.lowerBound, CGFloat(siteWidth)))
-            let width: CGFloat = site != nil || file != nil ? beside : here && ask.stop != nil ? min(Theme.Size.sourcePage, (g.size.width * 0.45).rounded())
+            let flat: CGFloat = site != nil || file != nil ? beside : here && ask.stop != nil ? min(Theme.Size.sourcePage, (g.size.width * 0.45).rounded())
                 : list ? Theme.Size.sourceList : 0
+            // the Duo partly folded: it begins on the fold and stays there, as wide as what it's beside
+            let own = g.sees(crease)
+            let half: CGFloat? = own.way == .book && flat > 0 ? own.half(.second, of: g.room) : nil
+            let width = half ?? flat
+            let strip: CGFloat = half == nil ? 0 : own.frame.width / 2
             ZStack {
                 if let site {
                     SiteColumn(id: site, ask: ask) { ask.site = nil }
                         .id(site)
                         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.canvas, style: .continuous))
-                        .padding(.leading, Theme.Space.s).padding(.trailing, Theme.Space.l)
+                        .padding(.leading, max(strip, Theme.Space.s)).padding(.trailing, Theme.Space.l)
                         .padding(.vertical, Theme.Space.s)
                         .frame(width: width)
-                        .overlay(alignment: .leading) { edge(width, most) }
+                        .overlay(alignment: .leading) { if half == nil { edge(width, most) } }
                         .transition(.opacity.combined(with: .offset(x: 24)))
                 } else if let file, let page = router.path.last {
                     BesidePage(page: file, over: page) { ask.beside = nil }
                         .id(file)
                         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.canvas, style: .continuous))
-                        .padding(.leading, Theme.Space.s).padding(.trailing, Theme.Space.l)
+                        .padding(.leading, max(strip, Theme.Space.s)).padding(.trailing, Theme.Space.l)
                         .padding(.vertical, Theme.Space.s)
                         .frame(width: width)
-                        .overlay(alignment: .leading) { edge(width, most) }
+                        .overlay(alignment: .leading) { if half == nil { edge(width, most) } }
                         .transition(.opacity.combined(with: .offset(x: 24)))
                 } else if width > 0 {
                     SourceColumn(sources: ask.sources, stop: Binding(get: { ask.stop }, set: { ask.stop = $0 }))
+                        .padding(.leading, ask.stop == nil ? strip : max(0, strip - Theme.Space.s))
                         .frame(width: width)
                         .transition(.opacity.combined(with: .offset(x: 24)))
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
-            .onChange(of: width, initial: true) { _, w in ask.column = w }
-            .onChange(of: router.path.last) { _, page in stage.model(for: page).column = width }
+            .onChange(of: width + strip, initial: true) { _, w in ask.column = w }
+            .onChange(of: router.path.last) { _, page in stage.model(for: page).column = width + strip }
             .animation(held == nil ? Theme.Motion.page : nil, value: width)
         }
         .ignoresSafeArea(.keyboard)

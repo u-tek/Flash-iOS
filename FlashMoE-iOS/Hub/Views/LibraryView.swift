@@ -79,7 +79,7 @@ struct LibraryView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Space.l) {
                     FilterRow(all: Kind.allCases, picked: $kind) { $0.name }
-                    LazyVGrid(columns: FileTile.columns, spacing: Theme.Space.m) {
+                    FoldGrid(columns: FileTile.columns, least: 106, gap: Theme.Space.m, spacing: Theme.Space.m) {
                         if kind == .library { more }
                         if kind == .quizzes { quizTiles }
                         if kind == .all, shown.isEmpty {
@@ -293,6 +293,6 @@ struct NothingYet: View {
         Text(text).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
             .multilineTextAlignment(.center)
             .padding(.horizontal, Theme.Space.xxxl)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clearOfFold(.looks, at: .center)
     }
 }

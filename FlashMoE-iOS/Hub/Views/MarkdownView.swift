@@ -34,6 +34,7 @@ struct MarkdownView: View, Equatable {
                     }
                 }
                 .equatable()
+                .tapWords(block: i)
                 .modifier(NotesPlace(reply: reply, block: i))
             }
         }
@@ -62,20 +63,24 @@ struct InlineText: View, Equatable {
     /// 0...1: how much of it has come, when it comes in letter by letter
     var part: Double?
     @Environment(\.openCite) private var openCite
+    @Environment(\.tapWords) private var taps
     /// it was written while you looked: its last letters still come in after its last word
     @State private var flows = false
 
     nonisolated static func == (a: InlineText, b: InlineText) -> Bool { a.source == b.source && a.fading == b.fading && a.part == b.part }
 
     var body: some View {
-        let (text, marked) = InlineMarkdown.text(source, open: openCite)
-        if fading || flows {
-            FlowingText(text: text, letters: source.count, isWritten: !fading).onAppear { flows = true }
-        } else if marked || part != nil {
-            text.textRenderer(InlineRenderer(part: part ?? 1))
-        } else {
-            text
+        let (text, marked) = InlineMarkdown.text(source, open: openCite, taps: fading ? nil : taps)
+        Group {
+            if fading || flows {
+                FlowingText(text: text, letters: source.count, isWritten: !fading).onAppear { flows = true }
+            } else if marked || part != nil {
+                text.textRenderer(InlineRenderer(part: part ?? 1))
+            } else {
+                text
+            }
         }
+        .background { if let at = taps?.pickedPlace(source) { PickedSpot(at: at) } }
     }
 }
 
@@ -116,6 +121,8 @@ struct FlowingText: View {
 private struct CiteAttribute: TextAttribute { var isOpen = false }
 /// Words the model wasn't sure of: a dotted line goes under them.
 private struct DoubtAttribute: TextAttribute {}
+/// A word that could easily have been another one, and the one whose panel is open.
+private struct WordAttribute: TextAttribute { var isPicked = false }
 
 private struct InlineRenderer: TextRenderer {
     /// how many of the last letters haven't come in yet, and how many before them are still faint
@@ -138,12 +145,12 @@ private struct InlineRenderer: TextRenderer {
                     let chip = CGRect(x: r.midX - w / 2, y: r.midY - 9, width: w, height: 18)
                     ctx.fill(Path(roundedRect: chip, cornerRadius: 9), with: .color(cite.isOpen ? Theme.Palette.prominent : Theme.Palette.surfaceStrong))
                 }
-                if run[DoubtAttribute.self] != nil {
+                if run[DoubtAttribute.self] != nil { dots(run.typographicBounds.rect, run.typographicBounds.origin.y, Theme.Palette.doubt, ctx) }
+                if let word = run[WordAttribute.self] {
                     let b = run.typographicBounds
-                    var line = Path()
-                    line.move(to: CGPoint(x: b.rect.minX + 1, y: b.origin.y + 5))
-                    line.addLine(to: CGPoint(x: b.rect.maxX - 1, y: b.origin.y + 5))
-                    ctx.stroke(line, with: .color(Theme.Palette.doubt), style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [0.01, 4.5]))
+                    if word.isPicked {
+                        ctx.fill(Path(roundedRect: b.rect.insetBy(dx: -3, dy: -1), cornerRadius: 6), with: .color(Theme.Palette.prominent))
+                    } else { dots(b.rect, b.origin.y, Theme.Palette.text.opacity(0.6), ctx) }
                 }
                 if comes, Double(left - run.count) < waiting + tail {
                     for glyph in run {
@@ -160,6 +167,14 @@ private struct InlineRenderer: TextRenderer {
                 }
             }
         }
+    }
+
+    /// `base`: what the letters stand on.
+    private func dots(_ word: CGRect, _ base: CGFloat, _ color: Color, _ ctx: GraphicsContext) {
+        var line = Path()
+        line.move(to: CGPoint(x: word.minX + 1, y: base + 5))
+        line.addLine(to: CGPoint(x: word.maxX - 1, y: base + 5))
+        ctx.stroke(line, with: .color(color), style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [0.01, 4.5]))
     }
 
     /// One letter after the other. The chips behind numbers come with the end.
@@ -193,15 +208,19 @@ enum InlineMarkdown {
     /// source becomes a small "1", and words linked to "doubt:0" get their dotted line
     /// (ReplyMarkup.link makes both).
     /// `open`: the number whose source is shown beside the text.
-    static func text(_ s: String, open: Int? = nil) -> (Text, Bool) {
-        let whole = attributed(s)
-        guard s.contains("[[") || s.contains("](doubt:") else { return (Text(whole), false) }
+    /// `taps`: the words of it that can be tapped are links too ("word:12").
+    static func text(_ s: String, open: Int? = nil, taps: TapWords? = nil) -> (Text, Bool) {
+        let whole = attributed(s), places = taps?.here(s) ?? []
+        guard s.contains("[[") || s.contains("](doubt:") || !places.isEmpty else { return (Text(whole), false) }
         var parts: [Text] = []
         var plain = AttributedString()
         var found = false, afterCite = false
+        var passed = 0   // letters before this run
         for run in whole.runs {
             let piece = AttributedString(whole[run.range])
             let words = String(piece.characters)
+            let from = passed
+            passed += words.count
             if let link = run.link, words.hasPrefix("["), words.hasSuffix("]"), let n = Int(words.dropFirst().dropLast()) {
                 // a line can end between two chips, but not inside one
                 if plain.characters.isEmpty, afterCite { parts.append(Text("\u{200B}")) }
@@ -219,9 +238,18 @@ enum InlineMarkdown {
             } else if run.link?.scheme == "doubt" {
                 if !plain.characters.isEmpty { parts.append(Text(plain)); plain = AttributedString() }
                 var word = piece
-                word.swiftUI.foregroundColor = Theme.Palette.text
-                parts.append(Text(word).customAttribute(DoubtAttribute()))
+                let isPicked = places.contains { $0.word == taps?.picked && $0.range.overlaps(from..<passed) }
+                word.swiftUI.foregroundColor = isPicked ? Theme.Palette.onProminent : Theme.Palette.text
+                if isPicked { parts.append(Text(word).customAttribute(WordAttribute(isPicked: true))) }
+                else { parts.append(Text(word).customAttribute(DoubtAttribute())) }
                 found = true; afterCite = false
+            } else if let taps, run.link == nil, !places.isEmpty {
+                for bit in taps.bits(piece, from: from, places) {
+                    guard let isPicked = bit.marked else { plain += bit.text; continue }
+                    if !plain.characters.isEmpty { parts.append(Text(plain)); plain = AttributedString() }
+                    parts.append(Text(bit.text).customAttribute(WordAttribute(isPicked: isPicked)))
+                    found = true; afterCite = false
+                }
             } else {
                 plain += piece
             }
@@ -241,7 +269,7 @@ private struct BlockView: View {
     var body: some View {
         switch block {
         case .heading(let level, let text):
-            Text(InlineMarkdown.attributed(text))
+            InlineText(source: text)
                 .font(level <= 2 ? Theme.Typography.title : .headline)
                 .padding(.top, level <= 2 ? Theme.Space.s : Theme.Space.xxs)
         case .paragraph(let text):
@@ -285,6 +313,7 @@ private struct BlockView: View {
                     ForEach(Array(inner.enumerated()), id: \.offset) { _, b in BlockView(block: b, onPreview: onPreview) }
                 }
                 .foregroundStyle(.secondary)
+                .tapWords(ink: .secondary)
             }
         case .table(let header, let aligns, let rows):
             if !fading, let bars = BarFigure(header: header, rows: rows) { BarChart(figure: bars) }

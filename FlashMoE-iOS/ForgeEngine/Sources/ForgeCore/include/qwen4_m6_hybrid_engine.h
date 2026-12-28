@@ -552,6 +552,12 @@ int     q4h_m4_hybrid_decode_step_copied(
     int32_t *out_n_acc,
     int32_t *out_tgt_preds);
 
+// This app's own (q4_expert_use.h): how often each expert was used, between start and stop, for the
+// words that were kept. copy: 40 layers of 256 counts; returns the words, 0 when there are none.
+void    q4h_expert_use_start(void);
+void    q4h_expert_use_stop(void);
+int     q4h_expert_use_copy(uint32_t *counts, int room);
+
 #ifdef __cplusplus
 }
 #endif
