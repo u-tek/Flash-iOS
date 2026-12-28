@@ -504,6 +504,7 @@ public actor LlamaRunner {
         if ahead == nil { guessPace = (0, 0, 0) }   // how well it goes depends on the reply
         var passes = 0, guessed = 0
         var taken = 4.0   // guesses taken a pass, lately
+        var isGuessing = LocalEngineHooks.guesses != false
         var scores: [LocalTokenScore] = []
         let start = Date()
         var pace = WritingPace()
@@ -531,7 +532,7 @@ public actor LlamaRunner {
             let at = cached.count
             let room = min(options.maxTokens - generated, nCtx - 2 - at, Int(taken * 2) + 3)
             let passStart = DispatchTime.now().uptimeNanoseconds
-            let guesses: [llama_token] = passes < Self.plainPasses || LocalEngineHooks.guesses == false ? []
+            let guesses: [llama_token] = passes < Self.plainPasses || !isGuessing ? []
                 : ahead?.guess(after: tok, at: at, most: room, temperature: 0).map(\.token) ?? said?.guess(most: min(repeats, room)) ?? []
             batch.n_tokens = Int32(1 + guesses.count)
             for i in 0...guesses.count {
@@ -579,7 +580,10 @@ public actor LlamaRunner {
             } else {
                 taken += (Double(right) - taken) / 8
                 if keepsGuessing(Double(DispatchTime.now().uptimeNanoseconds - passStart) / 1e9, tokens: right + 1) == false {
-                    if let ahead {
+                    if ahead != nil, isSteered {   // it was made for the model as it is: back for the next reply
+                        isGuessing = false
+                        guessPace = (0, 0, 0)
+                    } else if let ahead {
                         ahead.stop()
                         self.ahead = nil
                         helperRefused = true
