@@ -129,9 +129,9 @@ final class LlamaMoods {
     }
 
     /// A reply to `prompt` with `steering` added, and how likely its words are to the model left
-    /// alone: the natural logarithm of each one's chance, on average.
+    /// alone: the natural logarithm of each one's chance.
     func reply(to prompt: [llama_token], steering: LocalSteering?, most: Int,
-               settings: NextToken.Settings) throws -> (tokens: [llama_token], likelihood: Double) {
+               settings: NextToken.Settings) throws -> (tokens: [llama_token], likelihoods: [Double]) {
         guard let last = prompt.last, prompt.count + most < Self.room else { throw LocalEngineError("The prompt came out too long.") }
         watch(nil)
         restart()
@@ -150,11 +150,11 @@ final class LlamaMoods {
                 if out.count < most { try read([t]) }
             }
         }
-        guard !out.isEmpty else { return ([], -.infinity) }
+        guard !out.isEmpty else { return ([], []) }
 
         restart()
         try read(Array(prompt.dropLast()))
-        var sum = 0.0, at = 0
+        var likelihoods: [Double] = [], at = 0
         let before = [last] + out.dropLast()   // the token each one came after
         while at < out.count {
             let n = min(Self.scored, out.count - at)
@@ -162,11 +162,11 @@ final class LlamaMoods {
             for i in 0..<n {
                 guard let row = scores(Int32(i)) else { throw LocalEngineError("The reply couldn’t be scored.") }
                 next.look(row)
-                sum += next.logarithm(Int(out[at + i]))
+                likelihoods.append(next.logarithm(Int(out[at + i])))
             }
             at += n
         }
-        return (out, sum / Double(out.count))
+        return (out, likelihoods)
     }
 
     private func scores(_ row: Int32) -> UnsafeBufferPointer<Float>? {

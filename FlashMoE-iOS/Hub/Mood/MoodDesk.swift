@@ -189,7 +189,7 @@ final class MoodDesk {
         var out: [MoodReply] = []
         for q in t.questions {
             let r = try await LlamaRunner.shared.moodReply(to: q, steering: mood, maxTokens: t.tokens)
-            out.append(MoodReply(text: r.text, likelihood: r.likelihood))
+            out.append(MoodReply(text: r.text, each: r.likelihoods))
             if !usual.isEmpty, let s = FallingApart.sign(in: Array(out.suffix(1)), usual: usual), s != .unlikely { break }
         }
         return out

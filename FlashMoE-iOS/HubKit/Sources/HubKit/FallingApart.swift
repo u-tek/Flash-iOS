@@ -6,11 +6,31 @@
 import Foundation
 
 /// A short reply written to try a model out, and how likely its words are to the model left alone:
-/// the natural logarithm of each one's chance, on average.
+/// the natural logarithm of each one's chance.
 public struct MoodReply: Sendable, Hashable {
     public var text: String
+    /// On average.
     public var likelihood: Double
-    public init(text: String, likelihood: Double) { self.text = text; self.likelihood = likelihood }
+    /// Of the stretch it finds the least likely: a text can begin well and wander off.
+    public var lowest: Double
+
+    /// As many words as say something about a stretch.
+    static let stretch = 24
+
+    public init(text: String, likelihood: Double, lowest: Double? = nil) {
+        self.text = text; self.likelihood = likelihood; self.lowest = lowest ?? likelihood
+    }
+
+    public init(text: String, each: [Double]) {
+        guard !each.isEmpty else { self.init(text: text, likelihood: -.infinity); return }
+        let n = min(Self.stretch, each.count)
+        var now = each[..<n].reduce(0, +), least = now
+        for i in n..<max(n, each.count) {
+            now = each[(i - n + 1)...i].reduce(0, +)
+            least = min(least, now)
+        }
+        self.init(text: text, likelihood: each.reduce(0, +) / Double(each.count), lowest: least / Double(n))
+    }
 }
 
 public enum FallingApart: String, Sendable, Equatable {

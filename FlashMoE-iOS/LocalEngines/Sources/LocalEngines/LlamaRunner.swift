@@ -1000,11 +1000,11 @@ public actor LlamaRunner {
     }
 
     /// A short reply with a mood added, and how likely its words are to the model without it.
-    public func moodReply(to question: String, steering: LocalSteering?, maxTokens: Int) throws -> (text: String, likelihood: Double) {
+    public func moodReply(to question: String, steering: LocalSteering?, maxTokens: Int) throws -> (text: String, likelihoods: [Double]) {
         guard let vocab else { throw LocalEngineError("No GGUF model is loaded.") }
         let r = try finder().reply(to: tokenize(answerStart(question)), steering: steering, most: maxTokens,
                                    settings: picking(LocalOptions()))
-        return (String(decoding: r.tokens.flatMap { Self.piece($0, vocab: vocab, special: false) }, as: UTF8.self), r.likelihood)
+        return (String(decoding: r.tokens.flatMap { Self.piece($0, vocab: vocab, special: false) }, as: UTF8.self), r.likelihoods)
     }
 
     public func endMoods() { moods = nil }
