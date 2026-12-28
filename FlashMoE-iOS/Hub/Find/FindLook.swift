@@ -43,10 +43,12 @@ enum FindLook {
             count[f.group, default: 0] += 1
             out.append(f)
         }
+        let kept = await shelf.known() ?? [:]
         for t in things {
             if Task.isCancelled { return [] }
-            if case .chat = t.what, !chats { continue }
-            if let f = exact(q, t) { add(f) }
+            var isListed = false
+            if case .chat = t.what { isListed = !chats }
+            if let f = (isListed ? nil : exact(q, t)) ?? fresh(q, t, kept[t.id]) { add(f) }
         }
         let known = Dictionary(things.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         var sense: (kind: MeaningModel.Kind, vector: [Float])?
@@ -85,6 +87,17 @@ enum FindLook {
             if let p = t.parts().first(where: { has($0.text) }) { return found(q, t, p.spot, around(q, p.text)) }
             guard Finding.has(q, in: e.text), let s = Finding.sentence(of: e.text, for: q) else { return nil }
             return found(q, t, "text", String(e.text[s]))
+        }
+    }
+
+    /// Said since the index was brought up to date: a chat or a recording with every word that tells something.
+    private static func fresh(_ q: String, _ t: FindThing, _ kept: FindShelf.Known?) -> FoundThing? {
+        if let k = kept, k.passages > 0, t.date.timeIntervalSince(k.date) < 1 { return nil }
+        switch t.what {
+        case .chat, .recording:
+            let parts = t.parts()
+            return Finding.first(parts.map(\.text), with: q).flatMap { found(q, t, parts[$0.index].spot, $0.passage) }
+        default: return nil
         }
     }
 

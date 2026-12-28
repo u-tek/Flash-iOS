@@ -12,7 +12,7 @@ actor FindShelf {
     static let main = FindShelf(HubPaths.dir("find").appendingPathComponent("passages"), isJournal: false)
     static let journal = FindShelf(HubPaths.dir("journal").appendingPathComponent("passages"), isJournal: true)
 
-    struct Known: Sendable { var stamp: UInt64; var passages: Int; var open: Int }
+    struct Known: Sendable { var stamp: UInt64; var date: Date; var passages: Int; var open: Int }
 
     private let file: URL
     private let isJournal: Bool
@@ -44,7 +44,7 @@ actor FindShelf {
 
     func known() -> [String: Known]? {
         guard isOpen(), let index else { return nil }
-        return index.sources.mapValues { Known(stamp: $0.stamp, passages: $0.rows.count, open: $0.open.count) }
+        return index.sources.mapValues { Known(stamp: $0.stamp, date: $0.date, passages: $0.rows.count, open: $0.open.count) }
     }
     func source(_ id: String) -> FindIndex.Source? { isOpen() ? index?[id] : nil }
     var needsOrdinary: Bool { index?.needsOrdinary ?? false }
@@ -84,10 +84,11 @@ actor FindShelf {
         saveAll()
     }
 
-    /// Only these are still there.
+    /// Only these are still there. Of what's gone nothing stays in the file either.
     func keep(_ ids: Set<String>) {
-        guard isOpen(), let gone = index?.ids.subtracting(ids), !gone.isEmpty, let d = index?.remove(gone) else { return }
-        if isJournal { saveAll() } else { save(d) }   // of the journal nothing stays that's gone
+        guard isOpen(), let gone = index?.ids.subtracting(ids), !gone.isEmpty else { return }
+        _ = index?.remove(gone)
+        saveAll()
     }
 
     private func save(_ added: Data) {

@@ -244,6 +244,19 @@ public enum Finding {
         return want.allSatisfy(there.contains)
     }
 
+    /// The first of some texts with every telling word in it, and the passage of it that has the
+    /// most of them: for what's too new to be in an index.
+    public static func first(_ texts: [String], with query: String) -> (index: Int, passage: String)? {
+        let want = telling(query)
+        guard !want.isEmpty else { return nil }
+        // looked for as letters first: going through all the words takes longer
+        guard let i = texts.firstIndex(where: { t in
+            want.allSatisfy { t.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil } && Set(words(t)).isSuperset(of: want)
+        }) else { return nil }
+        let all = passages(texts[i]).compactMap { text($0, of: texts[i]) }
+        return all.isEmpty ? nil : (i, all[best(all, for: query) ?? 0])
+    }
+
     // MARK: What it's measured against
 
     /// Plain sentences about nothing in particular. How near a search is to these says how near it

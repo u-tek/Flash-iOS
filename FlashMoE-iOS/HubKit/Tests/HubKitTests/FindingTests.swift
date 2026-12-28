@@ -144,6 +144,19 @@ final class FindingTests: XCTestCase {
         XCTAssertFalse(Finding.has("boiler manual", in: "Manual.pdf"))
     }
 
+    func testWhatIsTooNewForAnIndexIsFoundByAllItsWords() {
+        let long = String(repeating: "Nothing much happened and the afternoon went by as every other one did here. ", count: 14)
+        let texts = ["The plumber called.", "A valve was started on.", long + "The plumbers brought the valve. " + long, "The plumber and the valve."]
+        let hit = Finding.first(texts, with: "when was it that the plumber brought a valve?")
+        XCTAssertEqual(hit?.index, 2)
+        XCTAssertTrue(hit?.passage.contains("brought the valve") ?? false)
+        XCTAssertLessThan(hit?.passage.count ?? .max, 1200)
+        // whole words: "start" isn't "art"
+        XCTAssertNil(Finding.first(texts, with: "art valve"))
+        XCTAssertNil(Finding.first(texts, with: "railway"))
+        XCTAssertNil(Finding.first([], with: "valve"))
+    }
+
     // MARK: Finding
 
     private let things: [(id: String, text: String)] = [
