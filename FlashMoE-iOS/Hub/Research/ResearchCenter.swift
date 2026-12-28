@@ -156,6 +156,8 @@ final class ResearchCenter {
             keep(r)
         }
         run = nil
+        RoutineWatch.shared.ready(.report, id: r.id.uuidString, "A report is ready: “\(r.job.question)”. In short: \(r.job.answer ?? "it has no answer")",
+                                  plain: JournalMind.isPrivate(r.model) ? "A report is ready." : nil)
         return r
     }
 

@@ -1,7 +1,8 @@
 /*
  * RoutineText.swift — a routine from one sentence: "New papers on batteries, Mondays at 8,
- * only if there's something new". Finds the days, the time, how often, and whether it should
- * stay quiet, in English and German. What it can't place stays in what the routine does.
+ * only if there's something new". Finds the days, the time or what else starts it ("when I plug
+ * in", RoutineStart), how often, and whether it should stay quiet, in English and German. What
+ * it can't place stays in what the routine does.
  */
 
 import Foundation
@@ -16,6 +17,8 @@ public struct RoutineText: Equatable, Sendable {
     public var repeatHours: Int?
     /// only tell me when there's something new, or the condition holds
     public var quiet = false
+    /// what starts it, instead of the clock
+    public var start: RoutineStart?
 
     public var name: String { Self.name(task) }
 
@@ -37,13 +40,18 @@ public struct RoutineText: Equatable, Sendable {
         if take(#",?\s*\b(?:and\s+|but\s+)?(?:only\s+)?(?:tell me\s+|let me know\s+)?(?:only\s+)?(?:if|when)\s+(?:there's|there is|there are|it's|something's|something is)\s*(?:something|anything)?\s*new\b"#) != nil
             || take(#",?\s*\b(?:aber\s+|und\s+)?(?:sag mir\s+|melde dich\s+)?nur,?\s*(?:wenn|falls)\s+es\s+(?:etwas|was)?\s*neues\s+gibt\b"#) != nil {
             quiet = true
-        } else if t.range(of: #"\b(?:only|tell me|let me know)\s+(?:if|when|once)\b|\bnur,?\s+(?:wenn|falls)\b"#, options: [.regularExpression, .caseInsensitive]) != nil {
+        }
+        // "when I plug in", before "tell me when" is taken for a condition
+        let whole = t
+        start = RoutineStart.take(from: &t)
+        if quiet {} else if t.range(of: #"\b(?:only|tell me|let me know)\s+(?:if|when|once)\b|\bnur,?\s+(?:wenn|falls)\b"#, options: [.regularExpression, .caseInsensitive]) != nil {
             quiet = true
         }
 
-        // how often
+        // how often. What starts with something has no hours: they stay in the words
+        let clocked = start == nil
         let counts = ["two": 2, "three": 3, "four": 4, "six": 6, "twelve": 12, "zwei": 2, "drei": 3, "vier": 4, "sechs": 6, "zwölf": 12]
-        if let g = take(#"\b(?:every|alle)\s+(\d{1,2}|[a-zäöü]+)\s+(?:hours|hrs|stunden)\b"#), let w = g[1]?.lowercased() {
+        if !clocked {} else if let g = take(#"\b(?:every|alle)\s+(\d{1,2}|[a-zäöü]+)\s+(?:hours|hrs|stunden)\b"#), let w = g[1]?.lowercased() {
             if let n = Int(w) ?? counts[w] { repeatHours = Self.repeats.min { abs($0 - n) < abs($1 - n) } } else { t = said }
         } else if take(#"\b(?:every hour|hourly|jede stunde|stündlich)\b"#) != nil { repeatHours = 1 }
 
@@ -68,13 +76,13 @@ public struct RoutineText: Equatable, Sendable {
             (#"\b(?:every|each|in the)\s+evening\b|\bjeden\s+abend\b|\babends\b"#, .evening),
             (#"\b(?:every|each|at)\s+night\b|\bjede\s+nacht\b|\bnachts\b"#, .night),
         ]
-        for (p, what) in parts where part == nil { if take(p) != nil { part = what } }
+        for (p, what) in parts where part == nil && clocked { if take(p) != nil { part = what } }
         _ = take(#"\b(?:every day|each day|daily|jeden tag|täglich)\b"#)
 
         // the time: "at 7", "7:30", "7 pm", "um 7 Uhr 30", "halb acht"
         var h: Int?, m = 0, isExact = false   // exact: said with am, pm or in 24 hours
         let hours = ["eins": 1, "zwei": 2, "drei": 3, "vier": 4, "fünf": 5, "sechs": 6, "sieben": 7, "acht": 8, "neun": 9, "zehn": 10, "elf": 11, "zwölf": 12]
-        if let g = take(#"\b(?:um\s+)?halb\s+("# + hours.keys.joined(separator: "|") + #"|\d{1,2})\b"#), let w = g[1]?.lowercased(), let n = Int(w) ?? hours[w] {
+        if !clocked {} else if let g = take(#"\b(?:um\s+)?halb\s+("# + hours.keys.joined(separator: "|") + #"|\d{1,2})\b"#), let w = g[1]?.lowercased(), let n = Int(w) ?? hours[w] {
             h = (n + 23) % 24; m = 30
         } else if take(#"\b(?:at\s+)?midnight\b|\bum mitternacht\b"#) != nil {
             h = 0; isExact = true
@@ -107,6 +115,10 @@ public struct RoutineText: Equatable, Sendable {
             .replacingOccurrences(of: #"([,;:])[,;:.]+"#, with: "$1", options: .regularExpression)
         let edge = #"^(?:[\s,;:.]+|(?:and|und|then|dann)\b)+|(?:[\s,;:.]+|\b(?:and|und|at|um|on)\s*$)+$"#
         t = t.replacingOccurrences(of: edge, with: "", options: [.regularExpression, .caseInsensitive])
+        // "Tell me when a download is done" is all of it
+        if start != nil, t.range(of: #"^(?:please\s+)?(?:tell|remind|notify|ping|warn|alert)\s+me$|^(?:please\s+)?let me know$|^(?:bitte\s+)?(?:sag|erinner|erinnere)\s+(?:mir|mich)(?:\s+bescheid)?$|^bescheid$"#, options: [.regularExpression, .caseInsensitive]) != nil {
+            t = whole.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
         guard let first = t.first else { return nil }
         task = first.uppercased() + t.dropFirst()
     }

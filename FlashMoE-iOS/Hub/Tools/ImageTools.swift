@@ -253,6 +253,7 @@ struct GenerateImageTool: AgentTool {
         }
         let (data, mime) = try await ImageGen.generate(prompt: prompt, size: arguments["size"]?.stringValue, providers: providers, inputs: inputs)
         guard let a = AttachmentStore.save(data, mimeType: mime, displayName: inputs.isEmpty ? "Generated image" : "Edited image") else { return .error("Could not save the image") }
+        await MainActor.run { RoutineWatch.shared.picture(a, of: prompt) }
         return ToolOutput(inputs.isEmpty ? "Image created and shown to the user." : "Edited image shown to the user.", images: [a])
     }
 }

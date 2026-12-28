@@ -161,6 +161,7 @@ final class ChatRunner {
                 try Task.checkCancellation()
                 let a = AttachmentStore.save(data, mimeType: mime, displayName: "Generated image")
                 self.store.update(convId) { $0.messages.append(Message(role: .assistant, parts: a.map { [.generatedImage($0)] } ?? [], modelLabel: "Image")) }
+                RoutineWatch.shared.picture(a, of: p)
                 well = true
             } catch is CancellationError {
             } catch {
