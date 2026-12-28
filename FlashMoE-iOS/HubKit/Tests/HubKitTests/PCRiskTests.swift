@@ -68,6 +68,8 @@ final class PCRiskTests: XCTestCase {
     {"note":"an address opened","act":{"do":"key","keys":"enter"},"spot":{"app":"chrome","name":"Address and search bar","kind":"edit","known":true},"known":true,"needs":["open"]},
     {"note":"a search on a page","act":{"do":"key","keys":"enter"},"spot":{"app":"chrome","name":"Search","kind":"edit","known":true},"known":true,"needs":[]},
     {"note":"typing into a search","act":{"do":"type","text":"flowers"},"spot":{"app":"chrome","name":"Search","kind":"edit","known":true},"known":true,"needs":[]},
+    {"note":"a whole letter typed on a page","act":{"do":"type","text":"Dear Sam, your new address is in the attachment. The door code is the same as before, and the parcel will be there on Tuesday morning."},"spot":{"app":"chrome","name":"Search","kind":"edit","known":true},"known":true,"needs":["send"]},
+    {"note":"the same in a text","act":{"do":"type","text":"Dear Sam, your new address is in the attachment. The door code is the same as before, and the parcel will be there on Tuesday morning."},"spot":{"app":"winword","kind":"document","known":true},"known":true,"needs":[]},
     {"note":"typing where nothing is written","act":{"do":"type","text":"y"},"spot":{"app":"chrome","title":"Mail","kind":"document","known":true},"known":true,"needs":["unsure"]},
 
     {"note":"a page that doesn't say what's there","act":{"do":"click"},"spot":{"app":"chrome","title":"Mail","name":"Mail","kind":"document","known":true},"known":true,"needs":["unsure"]},

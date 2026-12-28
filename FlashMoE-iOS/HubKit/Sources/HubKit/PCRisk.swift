@@ -116,6 +116,8 @@ public enum PCRisk {
     static let secretApps = ["1password", "bitwarden", "keepass", "keepassxc", "lastpass", "dashlane", "nordpass", "protonpass", "credentialuibroker", "logonui", "consent", "authy desktop"]
     static let installApps = ["msiexec", "setup", "install", "installer", "uninstall", "unins000", "update", "au_"]
     static let browserApps = ["chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "arc", "zen", "chromium", "iexplore"]
+    /// A search or a name is shorter than this; a mail that was read on the screen isn't.
+    static let pageText = 120
     /// Keys that change nothing by themselves.
     static let quietKeys = ["up", "down", "left", "right", "home", "end", "pageup", "pagedown", "escape", "tab", "shift+tab", "shift+up", "shift+down", "shift+left", "shift+right", "shift+home", "shift+end", "ctrl+home", "ctrl+end", "ctrl+left", "ctrl+right", "ctrl+a", "ctrl+c", "ctrl+f", "ctrl+l", "ctrl+t", "ctrl+tab", "ctrl+shift+tab", "f3", "alt+left", "alt+right"]
 
@@ -212,6 +214,7 @@ public enum PCRisk {
         case .type:
             if s.password { need(.password) }
             if a.text.unicodeScalars.contains(where: { $0 == "\n" || $0 == "\r" || $0 == "\t" }) { need(.send) }
+            if browser, a.text.unicodeScalars.count > pageText { need(.send) }   // whoever made a page can read what's typed on it, before Enter too
             if !writes { need(.unsure) }   // letters are shortcuts there
             field(name)
         case .key:

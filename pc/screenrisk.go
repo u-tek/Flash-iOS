@@ -80,6 +80,9 @@ var (
 	browserApps  = []string{"chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "arc", "zen", "chromium", "iexplore"}
 )
 
+// a search or a name is shorter than this; a mail that was read on the screen isn't
+const pageText = 120
+
 // keys that change nothing by themselves
 var quietKeys = []string{"up", "down", "left", "right", "home", "end", "pageup", "pagedown", "escape", "tab", "shift+tab",
 	"shift+up", "shift+down", "shift+left", "shift+right", "shift+home", "shift+end", "ctrl+home", "ctrl+end", "ctrl+left", "ctrl+right",
@@ -244,6 +247,9 @@ func risks(a Act, s, to Spot, known bool) []string {
 			need(needPassword)
 		}
 		if strings.ContainsAny(a.Text, "\n\r\t") {
+			need(needSend)
+		}
+		if browser && len([]rune(a.Text)) > pageText { // whoever made a page can read what's typed on it, before Enter too
 			need(needSend)
 		}
 		if !writes { // letters are shortcuts there
