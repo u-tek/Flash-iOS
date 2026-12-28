@@ -214,6 +214,7 @@ final class SiteDeskTests: XCTestCase {
     /// large one and one that was asked for are made as sites.
     func testASmallThingStaysInTheReply() async throws {
         let dir = folder()
+        let fine = self.fine
         func desk(_ building: Bool = false) -> SiteDesk { SiteDesk(id: UUID(), folder: dir, name: "Sites/x", way: .reply, building: building, doors: .init(open: { _ in (fine, nil) })) }
         let toy = "Here:\n```html\n<!doctype html><html><head><title>Pendulum</title><style>body{margin:0}</style></head><body><canvas></canvas><script>\(String(repeating: "step();", count: 40))</script></body></html>\n```\nDrag it."
         let m = try await answer(Script([(toy, [], .endTurn)]), desk(), "show me how a pendulum swings")

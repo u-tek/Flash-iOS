@@ -37,7 +37,8 @@ public struct SmallPage: Equatable, Sendable {
         has(html, #"<script\b|<canvas\b|<style\b|<svg\b|\son(click|input|change|pointer\w+|touch\w+|mouse\w+|key\w+)\s*="#) || html.components(separatedBy: "style=").count > 4
     }
 
-    static func needsOutside(_ html: String) -> Bool {
+    /// It loads something, or wants what the app doesn't give it.
+    public static func needsOutside(_ html: String) -> Bool {
         has(html, #"<script\b[^>]*\bsrc\s*=|<link\b[^>]*\bhref\s*=(?!\s*["']?data:)|@import\b|<(iframe|frame|object|embed|portal)\b"#)
             || has(html, #"<(img|audio|video|source|track|input)\b[^>]*\bsrc\s*=(?!\s*["']?\s*(data:|#|["']))"#)
             || has(html, #"\burl\(\s*["']?\s*(https?:)?//|\.src\s*=\s*["'`]\s*(?!data:)[^"'`\s]|<image\b[^>]*href\s*=\s*["']?\s*(https?:)?//"#)

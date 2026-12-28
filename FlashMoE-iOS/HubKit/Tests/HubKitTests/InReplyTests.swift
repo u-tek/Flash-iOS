@@ -44,6 +44,19 @@ final class InReplyTests: XCTestCase {
         XCTAssertTrue(offered("zeichne eine Katze", "mach daraus eine Webseite"))
     }
 
+    func testToolsThatStayAway() {
+        func aside(_ s: String..., site: Bool = false) -> Set<String> { InReply.aside(s, hasSite: site) }
+        XCTAssertEqual(aside("make an SVG of a cat in space"), ["build_website", "generate_image"])
+        XCTAssertEqual(aside("make an svg image of a cat"), ["build_website", "generate_image"])
+        XCTAssertEqual(aside("diagram of how photosynthesis works please"), ["build_website", "generate_image"])
+        XCTAssertEqual(aside("Zeichne ein Flussdiagramm vom Login", "danke"), ["build_website", "generate_image"])
+        XCTAssertEqual(aside("draw me a fox"), ["build_website"], "a painting of one is fine, too")
+        XCTAssertEqual(aside("make a graph of it", "now a photo of a cat"), ["build_website"])
+        XCTAssertEqual(aside("make a graph of it", site: true), ["generate_image"])
+        XCTAssertEqual(aside("why is the sky blue?"), [])
+        XCTAssertEqual(aside("make a website"), [])
+    }
+
     func testWhatTheModelHears() {
         for short in [true, false] {
             let g = InReply.guide(short: short)

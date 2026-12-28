@@ -46,9 +46,9 @@ enum DrawnWeb {
 
     /// The page around a drawing: as wide as it's given, nothing else on it. `still`: while it's
     /// being written it would start moving again with every new line.
-    static func page(_ svg: String, dark: Bool, still: Bool) -> String {
+    static func page(_ svg: String, dark: Bool, still: Bool, ground: String = "transparent") -> String {
         SmallPage.document(svg, head: """
-        <style>:root{color-scheme:\(dark ? "dark" : "light")}html,body{margin:0;height:100%;overflow:hidden;background:transparent;color:\(hex(Theme.Palette.text, dark));font-family:-apple-system,system-ui,sans-serif}
+        <style>:root{color-scheme:\(dark ? "dark" : "light")}html,body{margin:0;height:100%;overflow:hidden;background:\(ground);color:\(hex(Theme.Palette.text, dark));font-family:-apple-system,system-ui,sans-serif}
         body>svg{display:block;width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;margin:0!important}\(still ? "*{animation:none!important;transition:none!important}" : "")</style>
         """)
     }
@@ -131,9 +131,12 @@ final class DrawingDesk {
     private var rest: Task<Void, Never>?
     private let keeper = DrawnGuard()
 
-    /// A picture of it, `width` wide. One is made after the other. Nil when it can't be now (the
-    /// app is in the background).
-    func picture(_ d: Drawn, width: CGFloat, dark: Bool) async -> UIImage? {
+    /// Whether a picture of a page has nothing behind it, as it should. Tried with the first one.
+    private var isClear: Bool?
+
+    /// A picture of it, `width` wide, for where it stands on `ground`. One is made after the other.
+    /// Nil when it can't be now (the app is in the background).
+    func picture(_ d: Drawn, width: CGFloat, dark: Bool, on ground: Color) async -> UIImage? {
         guard let drawing = d.drawing, width > 1 else { return nil }
         let key = "\(d.key)|\(dark)" as NSString
         @MainActor func there() -> UIImage? { shots.object(forKey: key).flatMap { abs($0.width - width) < width * 0.15 ? $0.image : nil } }
@@ -142,7 +145,7 @@ final class DrawingDesk {
         let next = Task { () -> UIImage? in
             _ = await before?.value
             if let i = there() { return i }
-            guard let i = await self.take(drawing, CGSize(width: width, height: max(1, (width / drawing.aspect).rounded())), dark) else { return nil }
+            guard let i = await self.take(drawing, CGSize(width: width, height: max(1, (width / drawing.aspect).rounded())), dark, ground) else { return nil }
             self.shots.setObject(Shot(i, width), forKey: key, cost: Int(i.size.width * i.scale * i.size.height * i.scale) * 4)
             return i
         }
@@ -156,12 +159,17 @@ final class DrawingDesk {
         return UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).first { $0.isKeyWindow }
     }
 
-    private func take(_ d: SVGDrawing, _ size: CGSize, _ dark: Bool) async -> UIImage? {
+    private func take(_ d: SVGDrawing, _ size: CGSize, _ dark: Bool, _ ground: Color) async -> UIImage? {
         guard let window = Self.window else { return nil }
         let v = web ?? DrawnWeb.view(runs: false)
         web = v
         place(v, in: window, size, dark)
-        let html = DrawnWeb.page(d.code, dark: dark, still: false)
+        if isClear == nil {
+            _ = await Self.within(4) { [keeper] in await Self.load(DrawnWeb.page("", dark: dark, still: true), in: v, keeper); return true }
+            isClear = await Self.within(4) { try? await v.takeSnapshot(configuration: nil) }.map { Self.isClear($0) }
+        }
+        // with something behind it, it's the colour it stands on
+        let html = DrawnWeb.page(d.code, dark: dark, still: false, ground: isClear == false ? DrawnWeb.hex(ground, dark) : "transparent")
         _ = await Self.within(6) { [keeper] in await Self.load(html, in: v, keeper); return true }
         // one that moves by itself often starts with nothing on it
         if d.moves { try? await Task.sleep(for: .seconds(1.2)) }
@@ -170,6 +178,17 @@ final class DrawingDesk {
         let shot = await Self.within(5) { try? await v.takeSnapshot(configuration: how) }
         letGo()
         return UIApplication.shared.applicationState == .active ? shot : nil
+    }
+
+    nonisolated private static func isClear(_ i: UIImage) -> Bool {
+        guard let all = i.cgImage else { return true }
+        var px = [UInt8](repeating: 0, count: 4)
+        px.withUnsafeMutableBytes { b in
+            let c = CGContext(data: b.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            c?.draw(all, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        }
+        return px[3] < 128
     }
 
     private func place(_ v: WKWebView, in window: UIWindow, _ size: CGSize, _ dark: Bool) {

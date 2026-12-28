@@ -121,6 +121,7 @@ private struct DrawnPicture: View {
     private var dark: Bool { scheme == .dark }
     /// What has to be behind it on this page, so it can be seen.
     private var needsPlate: Bool { !natural && (drawing.ground == .light && dark || drawing.ground == .dark && !dark) }
+    private var ground: Color { needsPlate ? Theme.Palette.text : Theme.Palette.background }
     private var plays: Bool { drawing.moves && whole != nil && isSeen && !isStill && !DrawingDesk.isBusy }
 
     var body: some View {
@@ -158,22 +159,24 @@ private struct DrawnPicture: View {
         }
     }
 
-    private var wanted: String { "\(whole?.key ?? "")|\(Int(width))|\(dark)" }
+    private var wanted: String { "\(whole?.key ?? "")|\(Int(width))|\(dark)|\(isSeen)" }
 
     private func make(_ inset: CGFloat) async {
         guard let whole, width > 0 else { if whole == nil { isLive = true }; return }
         // as wide as it stands there: a tall one is narrower than the text
         let box = width - inset * 2, high = width / max(drawing.aspect, 0.72) - inset * 2
-        let image = await DrawingDesk.shared.picture(whole, width: min(box, high * drawing.aspect), dark: dark)
+        let image = await DrawingDesk.shared.picture(whole, width: min(box, high * drawing.aspect), dark: dark, on: ground)
         guard !Task.isCancelled else { return }
-        if let image { made = image } else { isLive = true }
+        // only what's on the screen holds on to its picture; the others are kept while there's room
+        made = isSeen ? image : nil
+        isLive = image == nil
     }
 
     /// The picture on the colour it's seen on, for Photos and for sharing.
     private func shared() async -> UIImage? {
-        guard let whole, let i = await DrawingDesk.shared.picture(whole, width: max(width, 360), dark: dark) else { return nil }
+        guard let whole, let i = await DrawingDesk.shared.picture(whole, width: max(width, 360), dark: dark, on: ground) else { return nil }
         let look = UITraitCollection(userInterfaceStyle: dark ? .dark : .light)
-        let under = UIColor(needsPlate ? Theme.Palette.text : Theme.Palette.background).resolvedColor(with: look)
+        let under = UIColor(ground).resolvedColor(with: look)
         let format = UIGraphicsImageRendererFormat()
         format.scale = max(i.scale, 3)
         format.opaque = true
@@ -392,16 +395,20 @@ private struct PieceWeb: UIViewRepresentable {
     /// How high its content is, whenever that changes.
     private static let measure = """
     (() => {
-      let last = 0;
+      let last = 0, least = 0;
       const look = () => {
         const b = document.body; if (!b) return;
         let h = b.getBoundingClientRect().bottom + (parseFloat(getComputedStyle(b).marginBottom) || 0);
         for (const c of b.children) h = Math.max(h, c.getBoundingClientRect().bottom);
-        h = Math.ceil(h + scrollY);
+        // what stands out of the page's own height; never less again, or it would go back and forth
+        const all = document.documentElement.scrollHeight;
+        if (all > innerHeight + 1) least = all;
+        h = Math.max(least, Math.ceil(h + scrollY));
         if (Math.abs(h - last) > 1) { last = h; webkit.messageHandlers.height.postMessage(h); }
       };
       const o = new ResizeObserver(look);
       o.observe(document.documentElement); if (document.body) { o.observe(document.body); for (const c of document.body.children) o.observe(c); }
+      addEventListener('resize', look);
       look(); setTimeout(look, 400);
     })();
     """

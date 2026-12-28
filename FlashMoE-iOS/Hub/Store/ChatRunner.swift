@@ -470,9 +470,10 @@ final class ChatRunner {
         // Asking for a website makes one, and so does the model by calling the builder. Models
         // with file tools write it with them; the others write it into their reply, where the
         // desk takes it out.
-        let builds = conv.widgetId == nil && conv.profileId == nil && conv.companionId == nil && tools.isEnabled(SiteDesk.toolName) && Seal.may(conv, use: SiteDesk.toolName)
-            && InReply.offersBuilder(messages.filter { $0.role == .user }.map(\.text), hasSite: SiteShelf.shared.site(of: conv.id) != nil)
-        if !builds { agentTools.removeAll { $0.spec.name == SiteDesk.toolName } }
+        let plain = conv.widgetId == nil && conv.profileId == nil && conv.companionId == nil
+        let aside = !plain || spoken ? [] : InReply.aside(messages.filter { $0.role == .user }.map(\.text), hasSite: SiteShelf.shared.site(of: conv.id) != nil)
+        let builds = plain && tools.isEnabled(SiteDesk.toolName) && Seal.may(conv, use: SiteDesk.toolName) && !aside.contains(SiteDesk.toolName)
+        agentTools.removeAll { aside.contains($0.spec.name) || (!builds && $0.spec.name == SiteDesk.toolName) }
         if !MemoryStore.enabled { agentTools.removeAll { ["remember", "forget"].contains($0.spec.name) } }
         if PhoneLock.isShut(conv.id) { agentTools.removeAll { SiriWords.isKept($0.spec.name) } }
         agentTools = SkillStore.shared.fitting(agentTools, for: conv, messages, model: ref, small: small)

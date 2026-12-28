@@ -42,9 +42,9 @@ public enum InReply {
         """
 
         static let picture = "A photo, a painting or another realistic picture: generate_image with a full description (what, where, light, style, framing). To change one that's in the chat, set edit_recent_image and describe only the change. It's shown to the user: don't describe it again."
-        static let pictureShort = "A photo or a painting: generate_image, with a full description."
-        static let python = "Sums beyond the simplest, statistics, dates far apart and data files: run_python, not in your head. What it draws comes back as a picture."
-        static let pythonShort = "Sums and data files: run_python."
+        static let pictureShort = "Only for a photo or a painting: generate_image, with a full description."
+        static let python = "Sums beyond the simplest, statistics, dates far apart and data files: run_python, not in your head. What it draws comes back as a picture; a plain graph of figures you have is better written into your reply."
+        static let pythonShort = "Sums and data files: run_python. Not to draw: a graph goes in your reply."
     }
 
     /// For every chat where there's something to see, with tools or without.
@@ -140,6 +140,21 @@ public enum InReply {
             if Building.isAsked(m) || namesAPage(m) { return true }
         }
         return true
+    }
+
+    /// The tools that stay away for this turn, so it's written into the reply: the builder, and for
+    /// a graph, a diagram or an SVG the maker of photos and paintings, which can't do any of them.
+    public static func aside(_ said: [String], hasSite: Bool) -> Set<String> {
+        var out: Set<String> = offersBuilder(said, hasSite: hasSite) ? [] : [SiteDesk.toolName]
+        func has(_ m: String, _ p: String) -> Bool { m.range(of: "(?i)" + p, options: .regularExpression) != nil }
+        for m in said.reversed() {
+            let asks = isAsked(m), named = asks && has(m, #"\b(svgs?|mermaid)\b"#)
+            if !named, has(m, #"\b(photos?|pictures?|images?|paint(ing|ed)?|wallpaper|realistic|fotos?|bild(er)?|gemälde|gemalt\w*)\b"#) { break }
+            guard asks else { continue }
+            if named || has(m, #"\b(charts?|graphs?|plot|flow ?charts?|mind ?map|time ?line|histogram|infographic|diagramm?e?s?|graph(ique|en)|schaubild|zeitstrahl|kurve|diagrama|gráfic[oa]|grafico)\b|diagramme?\b"#) { out.insert("generate_image") }
+            break
+        }
+        return out
     }
 
     /// The user wants to read the code itself, so it's not hidden behind what it makes.
