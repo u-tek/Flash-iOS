@@ -11,6 +11,12 @@ import Observation
 import UIKit
 import WidgetKit
 
+/// What Create shows.
+enum CreateSide: String, CaseIterable {
+    case pictures, songs, widgets
+    var name: String { rawValue.capitalized }
+}
+
 @MainActor
 @Observable
 final class WidgetShelf {
@@ -20,15 +26,21 @@ final class WidgetShelf {
     private(set) var docs: [WidgetDoc]
     /// what the live parts of them show
     private(set) var values: [String: WidgetValue] = [:]
-    /// Create shows its widgets, not its pictures
-    var showsWidgets = false {
+    /// what Create shows; it's still there the next time
+    var side: CreateSide = UIDemo.isOn ? .pictures : CreateSide(rawValue: UserDefaults.standard.string(forKey: "create.side") ?? "") ?? .pictures {
         didSet {
-            // the page coming in fills the ask box; what only one of the two uses goes
+            guard side != oldValue else { return }
+            if !UIDemo.isOn { UserDefaults.standard.set(side.rawValue, forKey: "create.side") }
+            // the page coming in fills the ask box; what only one of them uses goes
             let ask = AskStage.shared.model(for: .create)
             ask.attachments = []
             ask.placeholder = nil
             ask.onVoice = nil
         }
+    }
+    var showsWidgets: Bool {
+        get { side == .widgets }
+        set { side = newValue ? .widgets : .pictures }
     }
     /// a chat that opens in voice mode
     @ObservationIgnored var talks: UUID?

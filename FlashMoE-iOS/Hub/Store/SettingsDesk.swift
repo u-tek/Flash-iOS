@@ -152,6 +152,7 @@ final class SettingsDesk {
         query = ""
         if let f = Self.folds[e.id] { open.insert(f) }
         if Self.unfolds.contains(e.id) || e.id.hasPrefix("local.") || e.id.hasPrefix("account.") && e.id != "account.add" { open.insert(e.id) }
+        if e.page == .create { WidgetShelf.shared.side = .pictures }
         let to = way(to: e), router = HubServices.shared.router
         if router.path != to || PanelState.shared.isOpen {
             if to.count > 1 { router.open(to[1], in: to[0]) } else { router.open(to[0]) }
@@ -249,6 +250,7 @@ struct ToolKind: Identifiable {
         ToolKind(name: "Websites", symbol: "macwindow", tools: ["build_website"]),
         ToolKind(name: "Code", symbol: "chevron.left.forwardslash.chevron.right", tools: ["run_python", "run_javascript"]),
         ToolKind(name: "Pictures", symbol: "paintbrush.pointed", tools: ["generate_image"]),
+        ToolKind(name: "Songs", symbol: "music.note", tools: ["make_song"]),
         ToolKind(name: "Files", symbol: "folder", tools: ["list_files", "read_file", "write_file", "edit_file", "delete_file"]),
         ToolKind(name: "Calendar", symbol: "calendar", tools: ["calendar_events", "calendar_add"]),
         ToolKind(name: "Reminders", symbol: "checklist", tools: ["reminders_list", "reminders_add"]),
