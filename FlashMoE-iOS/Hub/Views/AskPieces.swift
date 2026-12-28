@@ -293,7 +293,9 @@ struct ApprovalCard: View {
     let runner: ChatRunner
 
     var body: some View {
-        let ask = Inbox.question(runner.tools.statusText(for: call)), what = Inbox.details(call.argumentsJSON)
+        let ask = runner.tools.question(for: call)
+        // the code says nothing about what's installed
+        let what = call.name == "run_python" ? nil : Inbox.details(call.argumentsJSON)
         VStack(alignment: .leading, spacing: Theme.Space.s) {
             Text(ask ?? "Allow this?").font(Theme.Typography.rowTitle.weight(.semibold)).foregroundStyle(Theme.Palette.text)
                 .fixedSize(horizontal: false, vertical: true)

@@ -131,7 +131,7 @@ struct Themed<Content: View>: View {
             .toggleStyle(InkSwitch())
             .fontDesign(look.font.design)
             .preferredColorScheme(start.phase == .showing ? .dark : look.scheme.colorScheme)   // the opening is dark
-        TextSteps(own: look.textSize.size, steps: Skin.shared.typeSteps) { base }
+        TextSteps(own: look.textSize.size, steps: Skin.shared.typeSteps) { base }.modifier(KnowsFold())
     }
 }
 

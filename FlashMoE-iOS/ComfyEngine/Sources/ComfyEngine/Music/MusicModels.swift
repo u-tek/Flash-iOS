@@ -160,22 +160,27 @@ final class MusicSound {
     private let target, source, prompt, lyric, time0, time2, into, out, flow: QLinear
     private let mask, marks, codes, codeProjection, noVoice, silence: MLXArray
     let dtype: DType
+    /// For the comparison with the original: the evaluation's number, the place in it, what's there.
+    var look: ((Int, String, MLXArray) -> Void)?
 
     init(file: URL, config: [String: Any], dtype: DType) throws {
         self.dtype = dtype
         let s = try WeightStore(files: [file], dtype: dtype)
         tower = try MusicTower(store: s, prefix: "model.transformer.layers.", config: config)
         norm = try s.raw("model.final_norm.weight").asType(.float32) + Float(1)
-        func flat(_ name: String) throws -> QLinear {
+        // both are convolutions one frame wide: the way in is stored [out, in, 1], the way out is a
+        // transposed one, [in, out, 1]. That one is square, so its shape doesn't tell.
+        func flat(_ name: String, inFirst: Bool = false) throws -> QLinear {
             let w = try s.tensor("model.\(name).weight")
             guard w.ndim == 3, w.dim(2) == 1 else { throw EngineError.unsupported("This music model puts frames together in a way the app doesn't know.") }
-            return QLinear(weight: w.squeezed(axis: 2), bias: try s.tensor("model.\(name).bias"), scales: nil, biases: nil, groupSize: 0, bits: 0)
+            let m = w.squeezed(axis: 2)
+            return QLinear(weight: inFirst ? m.T : m, bias: try s.tensor("model.\(name).bias"), scales: nil, biases: nil, groupSize: 0, bits: 0)
         }
         target = try s.linear("model.target_proj"); source = try s.linear("model.src_proj")
         prompt = try s.linear("model.prompt_proj"); lyric = try s.linear("model.lyric_proj")
         time0 = try s.linear("model.t_embed.mlp.0"); time2 = try s.linear("model.t_embed.mlp.2")
         flow = try s.linear("model.flow_head")
-        into = try flat("proj_in"); out = try flat("proj_out")
+        into = try flat("proj_in"); out = try flat("proj_out", inFirst: true)
         mask = try s.tensor("model.embeddings.mask_embed.weight"); marks = try s.tensor("model.embeddings.time_embed.weight")
         codes = try s.tensor("model.embeddings.ace_music_token_embed.weight"); codeProjection = try s.tensor("model.embeddings.ace_music_token_proj.weight")
         noVoice = try s.tensor("model.vocal_ref_encoder.null_token").reshaped([1, -1])
@@ -201,9 +206,11 @@ final class MusicSound {
         let noise = given ?? MLXRandom.normal([MusicTimeline.window, channels], key: MLXRandom.key(seed &+ UInt64(w.start)))[0..<n]
         let shared = w.overlap > 0 ? MLXArray(reference, [w.overlap, channels]) : nil
         eval([text, still, music, noise])
+        var evaluation = 0
 
         func velocity(_ x: MLXArray, _ t: Double) throws -> MLXArray {
             try tick()
+            defer { evaluation += 1 }
             var x = x
             let t = Float(t)
             if w.locked > 0, let shared {
@@ -214,12 +221,19 @@ final class MusicSound {
             let sound = into(concatenated([target(x.asType(dtype)), still], axis: 1)) + music
             let time = time2(silu(time0(timestepEmbedding([t], dim: 256).asType(dtype))))
             var h = concatenated([text, time, sound], axis: 0).expandedDimensions(axis: 0)
+            look?(evaluation, "in", h[0])
             for i in tower.layers.indices {
                 h = tower.run(i, h, rope: rope, causal: false, backwards: i % 2 == 1 ? backwards : nil, soundFrom: soundFrom)
+                look?(evaluation, "layer \(i)", h[0])
                 if i % 6 == 5 { eval(h) }
             }
-            let v = flow(out(tower.rms(h, norm)[0, soundFrom...])).asType(.float32)
+            h = tower.rms(h, norm)[0]
+            look?(evaluation, "hidden", h)
+            h = out(h[soundFrom...])
+            look?(evaluation, "out", h)
+            let v = flow(h).asType(.float32)
             eval(v)
+            look?(evaluation, "velocity", v)
             return v
         }
         var x = try MusicSolver.run(noise, steps: steps, velocity: velocity) { state, parts, h in

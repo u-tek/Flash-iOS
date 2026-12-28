@@ -166,13 +166,15 @@ struct GlowDot: View {
 struct ListTile: View, Equatable {
     let symbol: String
     var strong = false
+    /// a chat's, as round as the pictures beside it
+    var round = false
 
     var body: some View {
         Image(systemName: symbol)
             .font(.system(size: 18, weight: strong ? .medium : .regular))
             .foregroundStyle(strong ? Theme.Palette.text : Theme.Palette.textSecondary)
             .frame(width: Theme.Size.tile, height: Theme.Size.tile)
-            .background(Theme.Palette.surfaceStrong, in: RoundedRectangle(cornerRadius: Theme.Radius.tileSmall, style: .continuous))
+            .background(Theme.Palette.surfaceStrong, in: RoundedRectangle(cornerRadius: round ? Theme.Size.tile / 2 : Theme.Radius.tileSmall, style: .continuous))
             .accessibilityHidden(true)
     }
 }
@@ -191,11 +193,12 @@ extension GeometryProxy {
 struct StateRing: View {
     var progress: Double?
     var color = Theme.Palette.working
+    var round = false
     @Environment(\.listMoves) private var moves
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let side = Theme.Size.tile + 8
-    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Theme.Radius.tileSmall + 3, style: .continuous) }
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: round ? Self.side / 2 : Theme.Radius.tileSmall + 3, style: .continuous) }
 
     var body: some View {
         ZStack {
@@ -1044,8 +1047,9 @@ struct PageColumns<A: View, B: View>: View {
         // the same views either way: what's open or half typed in them stays when the Duo folds
         let layout = sizeClass == .regular ? AnyLayout(HStackLayout(alignment: .top, spacing: Theme.Space.xxxl + Theme.Space.m))
             : AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Space.xxl))
-        layout {
+        TwoSides(layout, at: .top) { _ in
             VStack(alignment: .leading, spacing: Theme.Space.xxl) { first }.frame(maxWidth: .infinity, alignment: .topLeading)
+        } second: { _ in
             VStack(alignment: .leading, spacing: Theme.Space.xxl) { second }.frame(maxWidth: .infinity, alignment: .topLeading)
         }
     }

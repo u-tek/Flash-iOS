@@ -193,6 +193,50 @@ def language_model():
     mx.eval(refs)
 
 
+class Watch:
+    """What the original has inside one evaluation of the sound model: before the layers, after each,
+    and at the last steps. Its own code runs, not compiled so the values can be kept."""
+
+    def __init__(self, model):
+        tower, rms, linear, backbone, places = model.backbone, dit._rms, model._linear, model.backbone.forward, {}
+        # each layer starts by norming what the one before it left
+        starts = [x.input_layernorm.weight for x in tower.layers] + [tower.norm]
+        self.name = None
+
+        def seen_rms(x, weight, eps):
+            for i, w in enumerate(starts):
+                if w is weight:
+                    places["in" if i == 0 else f"layer {i - 1}"] = x[0]
+            return rms(x, weight, eps)
+
+        def seen_backbone(*a):
+            y = backbone(*a)
+            places["hidden"] = y[0]
+            return y
+
+        def seen_linear(x, name):
+            if name == "flow_head":
+                places["out"] = x
+            return linear(x, name)
+
+        def forward(latent, static, music, text, *rest):
+            places.clear()
+            v = model._forward(latent, static, music, text, *rest)
+            places["velocity"] = v
+            # all of the first evaluation, then only what goes in and comes out; no rows past the song
+            for place, x in places.items():
+                if self.evaluation == 0 or place in ("in", "velocity"):
+                    rows = self.frames + (0 if place in ("out", "velocity") else text.shape[0] + 1)
+                    refs[f"{self.name}, {self.evaluation}, {place}"] = x[:rows]
+            self.evaluation += 1
+            return v
+
+        dit._rms, tower.forward, model._linear, model.forward = seen_rms, seen_backbone, seen_linear, forward
+
+    def window(self, name, frames):
+        self.name, self.frames, self.evaluation = name, frames, 0
+
+
 def sound_model():
     folder = OUT / "dit"
     (folder / "tokenizer").mkdir(parents=True, exist_ok=True)
@@ -243,11 +287,12 @@ def sound_model():
     codes = rng.integers(0, 32768, total).tolist()
     meta.update(steps=steps, codes=codes, seed=seed)
     timeline, sound = Timeline(), []
-    decoder = audio()
+    decoder, watch = audio(), Watch(model)
     number = 0
     while (window := timeline.next_window(total, True)) is not None:
         noise = mx.random.normal((768, 128), key=mx.random.key(seed + window.start))
         refs[f"noise_{number}"] = noise
+        watch.window(f"window {number}", window.end - window.start)
         latent, _ = model.generate(codes[window.start:window.end], request, mx.array(timeline.reference(window)), seed=seed + window.start,
                                    redo=window.redo, steps=steps, scale=1.0, noise=noise)
         pcm = decoder.decode(latent)
@@ -259,6 +304,16 @@ def sound_model():
     meta["windows"] = number
     refs["song"] = mx.array(np.concatenate(sound))
     mx.eval(refs)
+
+    # the phone packs all three parts to 8 bits. The original does so with the readers and can with the rest
+    whole = dit.Tower
+    dit.Tower = lambda *a, bits=8, **k: whole(*a, bits=bits, **k)
+    packed = dit.AceMusicFlashDiT(folder, text_bits=8)
+    (refs["prompt_states_8bit"], refs["lyric_states_8bit"]), _ = packed.conditions(request)
+    refs["latent_8bit"], _ = packed.generate(codes[:768], request, mx.zeros((0, 128)), seed=seed, redo=0, steps=1, scale=1.0, noise=refs["noise_0"])
+    mx.eval(refs)
+    for a, b in (("prompt_states", "prompt_states_8bit"), ("lyric_states", "lyric_states_8bit")):
+        print(f"8 bits move {a} by", float(mx.abs(refs[a] - refs[b]).max() / mx.abs(refs[a]).max()))
 
 
 def audio():

@@ -42,6 +42,7 @@ enum LightState: Equatable {
             if let l = ModelActivity.shared.light { return l }
             let art = LocalDiffusion.shared
             if art.isBusy { return .image(Double(art.step) / Double(max(1, art.stepCount))) }
+            if !SongMaker.shared.isPreparing, let song = SongMaker.shared.light { return song }
             // cloud models report no phase: thinking until words arrive
             return c?.messages.last.map { $0.role == .assistant && !$0.text.isEmpty } == true ? .writing(0.6) : .thinking
         }

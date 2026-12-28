@@ -19,11 +19,11 @@ final class MusicReferenceTests: XCTestCase {
     }
 
     @discardableResult
-    func assertClose(_ a: MLXArray, _ b: MLXArray, _ name: String, rtol: Float = 1e-3, file: StaticString = #filePath, line: UInt = #line) -> Float {
+    func assertClose(_ a: MLXArray, _ b: MLXArray, _ name: String, rtol: Float = 1e-3, quiet: Bool = false, file: StaticString = #filePath, line: UInt = #line) -> Float {
         XCTAssertEqual(a.shape, b.shape, "\(name): shape", file: file, line: line)
         guard a.shape == b.shape else { return .infinity }
         let diff = (a.asType(.float32) - b.asType(.float32)).abs().max().item(Float.self), scale = max(b.asType(.float32).abs().max().item(Float.self), 1e-6)
-        print(String(format: "CHECK %@: max|diff| %.3g, max|ref| %.3g, rel %.3g %@", name, diff, scale, diff / scale, diff / scale <= rtol ? "OK" : "FAIL"))
+        if !quiet || !(diff / scale <= rtol) { print(String(format: "CHECK %@: max|diff| %.3g, max|ref| %.3g, rel %.3g %@", name, diff, scale, diff / scale, diff / scale <= rtol ? "OK" : "FAIL")) }
         XCTAssertLessThanOrEqual(diff / scale, rtol, name, file: file, line: line)
         return diff / scale
     }
@@ -82,11 +82,17 @@ final class MusicReferenceTests: XCTestCase {
     }
 
     /// Two windows, joined: the sound model with its reference frames, the decoder and the seam.
+    /// Each window is also compared inside, in the order it's worked out: the first FAIL is the place.
     func testSong() throws {
         let dit = dir.appendingPathComponent("dit"), tower = try musicConfig(dit.appendingPathComponent("config.json"))["tower"] as! [String: Any]
         let sound = try MusicSound(file: MusicFiles.part("sound", in: dit), config: tower, dtype: .float32)
         let decoder = try MusicDecoder(folder: dir.appendingPathComponent("decoder"), dtype: .float32), codes = meta["codes"] as! [Int]
-        var timeline = MusicTimeline(), all: [Float] = [], n = 0
+        var timeline = MusicTimeline(), all: [Float] = [], n = 0, seen = 0, most: Float = 0
+        sound.look = { evaluation, place, got in
+            guard let want = self.refs["window \(n), \(evaluation), \(place)"] else { return }
+            most = max(most, self.assertClose(got, want, "window \(n + 1), evaluation \(evaluation + 1), \(place)", quiet: true))
+            seen += 1
+        }
         while let w = timeline.next(available: codes.count, closed: true) {
             let latent = try sound.frames(of: w, codes: codes, caption: refs["prompt_states"]!, words: refs["lyric_states"]!, reference: timeline.reference(w),
                                           seed: 0, steps: meta["steps"] as! Int, noise: refs["noise_\(n)"]![0..<w.frames]) {}
@@ -96,6 +102,8 @@ final class MusicReferenceTests: XCTestCase {
         }
         all += timeline.finish()
         XCTAssertEqual(n, meta["windows"] as! Int)
+        XCTAssertEqual(seen, refs.keys.filter { $0.hasPrefix("window ") }.count, "places compared inside")
+        print("CHECK inside the sound model: \(seen) places, rel \(most) at most")
         assertClose(MLXArray(all, [all.count / 2, 2]), refs["song"]!, "song")
         assertClose(MLXRandom.normal([768, 128], key: MLXRandom.key(11)), refs["noise_0"]!, "noise from a seed")
     }
@@ -108,8 +116,19 @@ final class MusicReferenceTests: XCTestCase {
         try MusicFiles.pack(copy) { _ in }
         XCTAssertTrue(MusicFiles.isPacked(copy))
         let dit = copy.appendingPathComponent("dit"), config = try musicConfig(dit.appendingPathComponent("config.json"))
-        let got = try MusicReader(file: MusicFiles.part("words", in: dit), prefix: "lyrics_encoder.", config: config["text_tower"] as! [String: Any], dtype: .float32)(meta["lyric_ids"] as! [Int])
-        assertClose(got, refs["lyric_states"]!, "words reader at 8 bits", rtol: 0.08)
-        _ = try MusicSound(file: MusicFiles.part("sound", in: dit), config: config["tower"] as! [String: Any], dtype: .bfloat16)
+        // Compared with the original at 8 bits: against 16 these weights move by 0.11 there as well. The GPU rounds a few
+        // weights the other way, up to 0.007 when that's imitated on Linux; a group in the wrong place gives 0.6 and more.
+        for (part, name, prefix, ids) in [("caption", "prompt", "prompt_encoder.", "caption_ids"), ("words", "lyric", "lyrics_encoder.", "lyric_ids")] {
+            let got = try MusicReader(file: MusicFiles.part(part, in: dit), prefix: prefix, config: config["text_tower"] as! [String: Any], dtype: .float32)(meta[ids] as! [Int])
+            assertClose(got, refs["\(name)_states_8bit"]!, "\(part) reader at 8 bits", rtol: 0.01)
+        }
+        // and as the phone runs it: 16-bit sums move the original itself by 0.21 here, a wrong result is off by 1
+        let window = try XCTUnwrap(MusicTimeline().next(available: MusicTimeline.window, closed: true)), precisions: [(DType, Float)] = [(.float32, 0.01), (.bfloat16, 0.4)]
+        for (dtype, rtol) in precisions {
+            let sound = try MusicSound(file: MusicFiles.part("sound", in: dit), config: config["tower"] as! [String: Any], dtype: dtype)
+            let latent = try sound.frames(of: window, codes: meta["codes"] as! [Int], caption: refs["prompt_states_8bit"]!, words: refs["lyric_states_8bit"]!, reference: [],
+                                          seed: 0, steps: 1, noise: refs["noise_0"]!) {}
+            assertClose(MLXArray(latent, [window.frames, 128]), refs["latent_8bit"]!, "sound model at 8 bits, \(dtype)", rtol: rtol)
+        }
     }
 }

@@ -33,7 +33,7 @@ struct ShareRecording: View {
         Menu {
             if TalkMaker.shared.making != recording.id { ShareLink(item: RecordingStore.shared.url(recording)) { Label("Sound", systemImage: "waveform") } }
             if !recording.lines.isEmpty { ShareLink(item: recording.shared) { Label("Words", systemImage: "text.alignleft") } }
-            if recording.talk == nil, !recording.lines.isEmpty { Divider() }
+            if !recording.lines.isEmpty, TalkMaker.shared.making != recording.id { Divider() }
             RecordingActions(recording: recording)
         } label: { Image(systemName: "square.and.arrow.up") }
         .accessibilityLabel("Share")
@@ -47,6 +47,9 @@ struct RecordingActions: View {
     @State private var store = RecordingStore.shared
 
     var body: some View {
+        if !recording.lines.isEmpty, TalkMaker.shared.making != recording.id {
+            Button("Quiz me on this", systemImage: "questionmark.square") { HubServices.shared.router.push(.quiz(QuizStore.shared.about(recording))) }
+        }
         if recording.talk == nil, !recording.lines.isEmpty {
             Button("Talk it through", systemImage: "person.2.wave.2") { TalkMaker.shared.start(recording: recording, room: room) }
             if (recording.speakers?.count ?? 0) < 2 {
@@ -93,8 +96,11 @@ struct RecordingBody: View {
                         Text(Self.when(r))
                             .font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
                     }
-                    RecordingLine(desk: desk, length: r.duration)
-                    RecordingButtons(player: desk.player)
+                    VStack(alignment: .leading, spacing: Theme.Space.xl) {
+                        RecordingLine(desk: desk, length: r.duration)
+                        RecordingButtons(player: desk.player)
+                    }
+                    .readableOffFold(.infinity)
                     if let e = r.error { TroubleLine(text: e, trouble: nil, fix: fix(r)) }
                     words(r)
                 }
