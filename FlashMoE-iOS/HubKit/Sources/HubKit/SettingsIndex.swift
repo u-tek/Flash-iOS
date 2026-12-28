@@ -222,6 +222,8 @@ public enum SettingsIndex {
           "speak speaker read aloud talk talking sound accent phonon kokoro siri tts sample"),
         s("voice.dictation", "Dictation", .voice, .page,
           "speech to text microphone mic parakeet transcribe type by talking"),
+        s("voice.speakers", "Speakers in recordings", .voice, .page,
+          "who said what names people meeting tell apart diarization"),
         // Tools
         s("tools.on", "Use tools", .tools, .saved("hub.localTools", true),
           "agent abilities actions on-device functions"),

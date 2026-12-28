@@ -142,6 +142,7 @@ struct MessageView: View {
                 if MyStyle.shared.trained != nil, (1...1500).contains(message.text.count) { Button("Say it my way", systemImage: "pencil.line") { likeMe = true } }
                 if usesMemories { Button("Memories used", systemImage: "brain.head.profile") { showsMemories = true } }
                 Button("Read aloud", systemImage: "speaker.wave.2") { Speech.shared.speak(message.text) }
+                if let report { Button("Talk it through", systemImage: "person.2.wave.2") { TalkMaker.shared.start(report: report, room: room) } }
             }
         }
     }
