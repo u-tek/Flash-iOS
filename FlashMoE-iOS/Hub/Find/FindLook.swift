@@ -74,7 +74,7 @@ enum FindLook {
         func has(_ s: String) -> Bool { s.range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
         switch t.what {
         case .chat(let c):
-            if let m = c.messages.last(where: { FindThing.isSaid($0) && has($0.text) }) { return found(q, t, m.id.uuidString, around(q, m.text)) }
+            if let m = c.messages.last(where: { FindThing.isSaid($0) && has($0.text) && has(FindThing.words($0)) }) { return found(q, t, m.id.uuidString, around(q, FindThing.words(m))) }
             return has(c.title) ? found(q, t, nil, "") : nil
         case .file, .document:
             return has(t.name) || Finding.has(q, in: t.name) ? found(q, t, nil, "") : nil

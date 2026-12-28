@@ -156,7 +156,7 @@ final class InboxState {
                 for c in chats {
                     if Task.isCancelled { break }
                     for m in c.messages.reversed() where m.text.localizedCaseInsensitiveContains(q) {
-                        let words = InReply.plain(m.text)   // not what's only in a drawing's code
+                        let words = FindThing.words(m)   // not what's only in a drawing's code
                         guard words.localizedCaseInsensitiveContains(q) else { continue }
                         parts[c.id] = Said(message: m.id, part: Inbox.snippet(words, around: q) ?? "")
                         break
