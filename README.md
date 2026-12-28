@@ -153,6 +153,7 @@ A compile on GitHub costs 10 minutes and a place in the queue, so find what you 
 | `all.sh [last good commit]` | eleven checks that read the app's code as text | 5 s |
 | `watch_run.sh <run> <job> <pattern>` | follows a run on GitHub | |
 | `map.py [folders]` | the file map | 1 s |
+| `python.sh` | the page Python runs in and its installer, with the real Pyodide and PyPI, in Chromium | 2 min |
 
 The first two need Swift 6.2: the `swift:6.2` Docker image, or `SWIFT_BIN=/path/to/usr/bin`. (Without Docker, the
 image's layers can be fetched with `curl` from `registry-1.docker.io` and unpacked.)
@@ -303,6 +304,7 @@ in HubKit under a similar name.
 | Models page, speeds, PC against phone | `ModelsPage.swift`, `ModelRows.swift`, `Hub/Store/ModelShelf.swift` |
 | Compare | `CompareView.swift`, `HubKit/Comparing.swift`, `VerdictCard.swift` |
 | Memory of what you've told it, which chat it's from, which a reply used | `Hub/Store/MemoryStore.swift`, `MemoryRows.swift`, `HubKit/Memories.swift`, `MemoryUse.swift` |
+| Python, and packages the owner said yes to | `Hub/Tools/CodeTools.swift`, `PythonShelf.swift`, `Hub/Views/PythonRows.swift`, `HubKit/PythonPackages.swift` (what code needs), `PythonPage.swift` (the page, the installer) |
 | Skills taught once | `Hub/Store/SkillStore.swift`, `SkillEditor.swift`, `HubKit/Skills.swift` |
 | Spending, privacy shield | `Hub/Store/Spending.swift`, `HubKit/PrivacyShield.swift` |
 | Outbox, sealed chats | `OutboxView.swift`, `Hub/Store/Seal.swift`, `HubKit/Sealing.swift` (what a sealed chat may do), `Leaving.swift` (the way out for requests), `SentLog.swift`, `SentWords.swift` |
@@ -361,6 +363,7 @@ Don't loosen these without the owner asking for exactly that, and some not even 
 - **Pages that stay here** (`AppPage.staysHere`, in `TouchSay.swift`): the journal, companions, Settings, About you, sealed chats, chats a model on the phone or the PC
   answered, and talks two voices had about something private. What stands beside the page counts too.
   Whatever takes something from the screen or from an answer and asks a model asks there first. `resolvedDefault()` is a cloud model as soon as there's an account.
+- **Python installs nothing by itself.** It asks for each package, never unattended, and its page gets everything from the app (`python://phone`), so a package has no way to send the workspace's files anywhere.
 - **`make_song`** never makes a song in a named person's voice (`Songs.asksForSomeonesVoice`), and a song from a private chat keeps its words away from cloud models.
 - **Somebody else's words never act.** A routine started by a message, a mail, a file, an event's title or what a report found always asks first, whatever its switch says, and nothing is
   learned about the user from it (`RoutineLog.isRun`). A cloud model is only told that a picture, a song or a private report is ready.
@@ -452,6 +455,7 @@ dictation; the journal's Duo layout; everything listed above as never tried, amo
 - **My month** can't be shared as a picture or PDF.
 - **Speak on a phone that stays locked** needs `AudioRecordingIntent` with a Live Activity; for now iOS unlocks the phone first.
 - **The PC app** needs a new release for routines that start when the PC comes on (`/pc/hello` says `since`, `pc/since.go`). Until then the phone goes by whether the PC answered before.
+- **Python's page** is served by the app since the packages came. That was tried in Chromium, never in WebKit; if it doesn't start, the log says `python: didn't start from the phone` and the page from the web takes over, without packages.
 - **The outbox** doesn't see what web pages load by themselves, or what a widget fetches. Widgets and notifications show a sealed chat's title like any other's.
 - A companion's face stays alike only roughly.
 - Widget pictures on the Duo's cover; dragging files onto the ask box.

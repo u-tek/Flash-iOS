@@ -241,6 +241,8 @@ public enum SettingsIndex {
           "permission confirm approve allow asking computer terminal ssh"),
         s("tools.shortcuts.any", "Allow any shortcut by name", .tools, .saved("hub.shortcutsAny", false),
           "automation all"),
+        s("tools.python", "Python packages", .tools, .page,
+          "pip pypi install library module code"),
         // About you
         s("memory", "Memory", .you, .saved("hub.memoryEnabled", true),
           "remember remembers forget facts about me knows learned"),
