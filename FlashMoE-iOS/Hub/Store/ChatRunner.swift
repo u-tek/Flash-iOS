@@ -490,7 +490,8 @@ final class ChatRunner {
         // with file tools write it with them; the others write it into their reply, where the
         // desk takes it out.
         let plain = conv.widgetId == nil && conv.profileId == nil && conv.companionId == nil
-        let aside = !plain || spoken ? [] : InReply.aside(messages.filter { $0.role == .user }.map(\.text), hasSite: SiteShelf.shared.site(of: conv.id) != nil)
+        let said = messages.filter { $0.role == .user }, hasFiles = said.contains { m in m.attachments.contains { FileRef.reads($0) } }
+        let aside: Set<String> = !plain || spoken ? [] : InReply.aside(said.map(\.text), hasSite: SiteShelf.shared.site(of: conv.id) != nil, small: small, hasFiles: hasFiles)
         let builds = plain && tools.isEnabled(SiteDesk.toolName) && Seal.may(conv, use: SiteDesk.toolName) && !aside.contains(SiteDesk.toolName)
         agentTools.removeAll { aside.contains($0.spec.name) || (!builds && $0.spec.name == SiteDesk.toolName) }
         if !MemoryStore.enabled { agentTools.removeAll { ["remember", "forget"].contains($0.spec.name) } }

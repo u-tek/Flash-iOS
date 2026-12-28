@@ -273,7 +273,7 @@ public struct TouchCard: Equatable, Sendable {
     public static func guide(short: Bool) -> String {
         short ? """
         When an answer depends on numbers the user may want to change (amounts, plans, conversions, loans), add one ```touch block under it: \
-        {"title":"Paint","items":[{"slider":"width","label":"Wall","min":1,"max":20,"value":8,"unit":"m"},{"choice":"coats","options":[1,2,3],"value":2},{"result":"width*2.5*coats/10","label":"Paint","unit":"L"}]}
+        {"title":"Paint","items":[{"slider":"width","label":"Wall","min":1,"max":20,"value":8,"unit":"m"},{"choice":"coats","options":[1,2,3],"value":2},{"result":"width*2.5*coats/10","label":"Paint","unit":"L"}]}. A curve that follows them: {"chart":"sin(f*x)","over":"x","min":0,"max":6,"label":"Wave"}.
         """ : """
         An answer can hold things to touch. When it depends on numbers the user may want to change (how much paint, a loan, a recipe for more people, a training plan), or has steps to tick off or time, answer in words first, \
         then add one ```touch block with JSON: {"title":"Paint","items":[…]}. Items: \

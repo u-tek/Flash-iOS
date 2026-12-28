@@ -335,7 +335,7 @@ enum RoutineRunner {
 
     /// The first sentence or line, without Markdown.
     static func summary(_ text: String) -> String {
-        var t = text
+        var t = InReply.plain(text)
         for m in ["**", "__", "`", "#"] { t = t.replacingOccurrences(of: m, with: "") }
         let first = t.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty } ?? ""
         return first.count > 220 ? String(first.prefix(220)) + "…" : first

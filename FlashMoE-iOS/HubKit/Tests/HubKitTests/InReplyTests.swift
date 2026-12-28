@@ -44,6 +44,14 @@ final class InReplyTests: XCTestCase {
         XCTAssertTrue(offered("zeichne eine Katze", "mach daraus eine Webseite"))
     }
 
+    func testSomethingSmallToTry() {
+        for t in ["show me how a sine wave changes with its frequency", "I want to play with the frequency of a sine wave", "let me see what frequency does to it, let me try how it looks", "Show me how a pendulum swings",
+                  "Zeig mir, wie sich die Welle verändert"] { XCTAssertTrue(InReply.isToTry(t), t) }
+        for t in ["why is the sky blue?", "I want to play snake, can you make it", "show me how to change a tyre", "how has the world changed?", "make a website I can play with", "draw me a fox", "show me my calendar", "Zeig mir das Wetter"] { XCTAssertFalse(InReply.isToTry(t), t) }
+        XCTAssertFalse(InReply.offersBuilder(["Show me how a pendulum swings"], hasSite: false))
+        XCTAssertTrue(InReply.offersBuilder(["Show me how a pendulum swings", "now make a game of it"], hasSite: false))
+    }
+
     func testToolsThatStayAway() {
         func aside(_ s: String..., site: Bool = false) -> Set<String> { InReply.aside(s, hasSite: site) }
         XCTAssertEqual(aside("make an SVG of a cat in space"), ["build_website", "generate_image"])
@@ -55,6 +63,27 @@ final class InReplyTests: XCTestCase {
         XCTAssertEqual(aside("make a graph of it", site: true), ["generate_image"])
         XCTAssertEqual(aside("why is the sky blue?"), [])
         XCTAssertEqual(aside("make a website"), [])
+    }
+
+    /// A small model takes Python for a drawing, whatever it's told, when it has it.
+    func testASmallModelHasNothingElseToDrawWith() {
+        func aside(_ s: String..., files: Bool = false, site: Bool = false) -> Set<String> { InReply.aside(s, hasSite: site, small: true, hasFiles: files).subtracting(["build_website", "generate_image"]) }
+        let web: Set<String> = ["web_search", "fetch_page"], all = web.union(["run_python"])
+        XCTAssertEqual(aside("draw me a fox"), all)
+        XCTAssertEqual(aside("make an SVG of a cat in space", "make it blue"), all)
+        XCTAssertEqual(aside("make an SVG of a cat in space", "thanks!"), all)
+        XCTAssertEqual(aside("draw me a fox", "who won the game?"), [])
+        XCTAssertEqual(aside("draw me a fox", "What's 17% of 340"), [])
+        XCTAssertEqual(aside("draw me a fox", "search for a hotel in Rome"), [])
+        XCTAssertEqual(aside("draw me a fox", "Tell me the news"), [])
+        XCTAssertEqual(aside("make a line graph of my weight: Jan 82, Feb 81.2"), ["run_python"], "it may have to look figures up")
+        XCTAssertEqual(aside("make a graph of data.csv, the file in my folder"), [])
+        XCTAssertEqual(aside("make a graph of this", files: true), [])
+        XCTAssertEqual(aside("draw the current logo of Apple, look it up"), ["run_python"])
+        XCTAssertEqual(aside("draw me a fox", site: true), [])
+        XCTAssertEqual(aside("why is the sky blue?"), [])
+        XCTAssertEqual(aside("calculate the average and make a chart of it"), [])
+        XCTAssertEqual(InReply.aside(["draw me a fox"], hasSite: false), ["build_website"], "a large one keeps them")
     }
 
     func testWhatTheModelHears() {

@@ -126,6 +126,13 @@ public enum InReply {
     private static let polite: [[String]] = [["kannst", "du"], ["könntest", "du"], ["können", "sie"], ["könnten", "sie"], ["würdest", "du"], ["bitte"], ["hallo"], ["hi"], ["mal"], ["mir"], ["uns"], ["jetzt"], ["nun"], ["und"], ["dann"], ["also"],
                                              ["ich", "möchte"], ["ich", "will"], ["ich", "brauche"], ["ich", "hätte", "gern"], ["ich", "hätte", "gerne"], ["how", "about"], ["what", "about"], ["wie", "wäre", "es", "mit"], ["wie", "wär", "es", "mit"], ["wie", "wär's", "mit"], ["peux-tu"], ["peux", "tu"], ["pouvez-vous"], ["puedes"], ["puoi"], ["par", "favor"], ["por", "favor"], ["show", "me"], ["me"]]
 
+    /// Whether it's about something small to try out: "show me how a sine wave changes", "I want to play with gravity".
+    public static func isToTry(_ message: String) -> Bool {
+        guard message.count < 400, !Building.isAsked(message), !namesAPage(message) else { return false }
+        return has(message, #"\bplay (around )?with\b|\b(let me|i want to|i'd like to) (try|see) (what|how)\b|\b(show me|let me see|see) how (?!to\b).{1,60}\b(changes?|moves?|swings?|bounces?|behaves?|depends?|varies|spins?|orbits?|oscillates?|cools?|grows?)\b|\binteractive (demo|graph|chart|diagram|simulation)\b|\ba (small|little|quick|simple) (demo|simulation)\b"#)
+            || has(message, #"\b(herumspielen|ausprobieren)\b|\bzeig\w*\b.{1,60}\b(ändert|verändert|bewegt|schwingt|abhängt|wächst)\b"#)
+    }
+
     /// The message names something that is a page of its own, in passing or not.
     private static func namesAPage(_ m: String) -> Bool {
         m.range(of: #"(?i)\b(web ?sites?|web ?pages?|webseite\w*|web ?apps?|home ?pages?|landing ?page|apps?|games?|dashboards?|html|spiele?|seite|sito|site|página|juego|jeu)\b|build_website"#, options: .regularExpression) != nil
@@ -137,7 +144,7 @@ public enum InReply {
     public static func offersBuilder(_ said: [String], hasSite: Bool) -> Bool {
         if hasSite { return true }
         for m in said.reversed() {
-            if isAsked(m) { return false }
+            if isAsked(m) || isToTry(m) { return false }
             if Building.isAsked(m) || namesAPage(m) { return true }
         }
         return true
@@ -145,17 +152,44 @@ public enum InReply {
 
     /// The tools that stay away for this turn, so it's written into the reply: the builder, and for
     /// a graph, a diagram or an SVG the maker of photos and paintings, which can't do any of them.
-    public static func aside(_ said: [String], hasSite: Bool) -> Set<String> {
+    ///
+    /// `small`: a small model says to itself that it can draw a fox without any tool and calls Python
+    /// all the same, so it has none that it could take for drawing, nor the web for a mere drawing,
+    /// as long as it's about what was drawn. `hasFiles`: there may be figures to read first.
+    public static func aside(_ said: [String], hasSite: Bool, small: Bool = false, hasFiles: Bool = false) -> Set<String> {
         var out: Set<String> = offersBuilder(said, hasSite: hasSite) ? [] : [SiteDesk.toolName]
-        func has(_ m: String, _ p: String) -> Bool { m.range(of: "(?i)" + p, options: .regularExpression) != nil }
         for m in said.reversed() {
             let asks = isAsked(m), named = asks && has(m, #"\b(svgs?|mermaid)\b"#)
             if !named, has(m, #"\b(photos?|pictures?|images?|paint(ing|ed)?|wallpaper|realistic|fotos?|bild(er)?|gemälde|gemalt\w*)\b"#) { break }
             guard asks else { continue }
-            if named || has(m, #"\b(charts?|graphs?|plot|flow ?charts?|mind ?map|time ?line|histogram|infographic|diagramm?e?s?|graph(ique|en)|schaubild|zeitstrahl|kurve|diagrama|gráfic[oa]|grafico)\b|diagramme?\b"#) { out.insert("generate_image") }
+            if named || isFigure(m) { out.insert("generate_image") }
             break
         }
+        guard small, !hasSite else { return out }
+        for m in said.reversed() {
+            let sums = needsSums(m), looks = needsLooking(m)
+            if isAsked(m) || isToTry(m) {
+                if !sums, !hasFiles { out.insert("run_python") }
+                if !looks, !isFigure(m) { out.formUnion(["web_search", "fetch_page"]) }
+                break
+            }
+            // "make it blue", "thanks", "now with a hat": still about it
+            if sums || looks || m.contains("?") || m.split(whereSeparator: \.isWhitespace).count > 14 || Building.isAsked(m)
+                || m.lowercased().split(whereSeparator: { !($0.isLetter || $0 == "'") }).first.map({ questions.contains(String($0)) }) == true { break }
+        }
         return out
+    }
+
+    private static func has(_ m: String, _ p: String) -> Bool { m.range(of: "(?i)" + p, options: .regularExpression) != nil }
+
+    private static func isFigure(_ m: String) -> Bool {
+        has(m, #"\b(charts?|graphs?|plot|flow ?charts?|mind ?map|time ?line|histogram|infographic|diagramm?e?s?|graph(ique|en)|schaubild|zeitstrahl|kurve|diagrama|gráfic[oa]|grafico)\b|diagramme?\b"#)
+    }
+    private static func needsSums(_ m: String) -> Bool {
+        has(m, #"\b(python|script|csv|json|xlsx?|excel|spreadsheet|files?|datei(en)?|data ?set|calculat\w*|comput\w*|statistic\w*|average|median|deviation|regression|simulat\w*|solve|percent|berechne\w*|prozent|rechne\w*|how (many|much)|wie ?viele?)\b|\d\s*%|\d\s*[*×÷^+]\s*\d"#)
+    }
+    private static func needsLooking(_ m: String) -> Bool {
+        has(m, #"\b(search\w*|look ?(it )?up|google|web|online|internet|https?|latest|newest|current\w*|news|today\w*|yesterday|tomorrow|this (week|month|year)|prices?|such\w* (nach|im)|nachrichten|aktuell\w*|heute|gestern|morgen|preise?)\b"#)
     }
 
     /// The user wants to read the code itself, so it's not hidden behind what it makes.
