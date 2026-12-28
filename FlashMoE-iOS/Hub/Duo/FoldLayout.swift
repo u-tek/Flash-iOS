@@ -30,6 +30,7 @@ extension View {
     /// - near: what it belongs to, in the coordinates of what it's in: it goes to that side.
     /// - least: how small it can be made. Unsaid, it may get narrower but not lower.
     /// - tall: false for something in a column: only as high as it is, like `.frame(maxWidth: .infinity, alignment:)`.
+    ///   It goes to a side of a book, and stays where it is on a laptop.
     func clearOfFold(_ use: Fold.Use = .controls, at place: UnitPoint = .bottom, margin: CGFloat = 0,
                      near: CGPoint? = nil, least: CGSize? = nil, tall: Bool = true) -> some View {
         modifier(ClearOfFold(use: use, place: place, margin: margin, near: near, least: least, fillsHeight: tall))
@@ -52,7 +53,9 @@ private struct ClearOfFold: ViewModifier {
 
     func body(content: Content) -> some View {
         OffFold(fold: here.way == .book ? here.thinner(by: margin) : here, use: use, place: place, near: near, least: least, fillsHeight: fillsHeight) { content }
-            .seesFold { here = $0 }
+            // only as high as it is, it can't go above or below a lying fold; and in a page that
+            // scrolls, where that is changes with every step
+            .fromFold(Fold.self, { [fillsHeight] own, _ in own.way == .book || fillsHeight ? own : .none }, to: { here = $0 })
             .movesWithFold(here)
     }
 }
