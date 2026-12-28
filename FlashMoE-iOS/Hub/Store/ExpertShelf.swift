@@ -20,6 +20,8 @@ final class ExpertShelf {
 
     /// The chats that have a picture.
     private(set) var chats: [UUID: ExpertIndex.Entry]
+    /// Counts up when one is opened from the list, for the page that's there already.
+    private(set) var opened = 0
     @ObservationIgnored private let desk: ExpertDesk
     /// What's done to the files, one after the other.
     @ObservationIgnored private var line: Task<Void, Never>?
@@ -97,6 +99,12 @@ final class ExpertShelf {
         if images.count > 200 { images = [:] }
         images[chat] = Small(of: p, image: image)
         return image
+    }
+
+    /// Opens its page. Beside the list that can be the page there is, gone on to another picture.
+    func open(_ chat: UUID) {
+        opened += 1
+        HubServices.shared.router.open(.chatPicture(chat))
     }
 
     /// The large one.

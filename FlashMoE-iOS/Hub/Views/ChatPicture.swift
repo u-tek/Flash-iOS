@@ -108,6 +108,7 @@ struct ChatPicturePage: View {
                 }
             }
         }
+        .onChange(of: shelf.opened) { picked = nil }
         .task(id: Shown(chat: chat?.id, changed: chat.flatMap { shelf.chats[$0.id]?.changed }, dark: scheme == .dark)) { await draw(chat?.id) }
     }
 

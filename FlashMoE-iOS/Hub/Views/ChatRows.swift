@@ -224,7 +224,6 @@ private struct ChatRow: View {
     @Environment(ProjectStore.self) private var projects
     @Environment(ProviderStore.self) private var providers
     @Environment(ChatRunner.self) private var runner
-    @Environment(AppRouter.self) private var router
     @State private var dx: CGFloat = 0
     @State private var from: CGFloat = 0
     @State private var dragging = false
@@ -314,7 +313,7 @@ private struct ChatRow: View {
 
     private func showPicture() {
         list.openRow = nil
-        router.open(.chatPicture(chat.id))
+        ExpertShelf.shared.open(chat.id)
     }
 
     @ViewBuilder private func line(_ at: Date) -> some View {
