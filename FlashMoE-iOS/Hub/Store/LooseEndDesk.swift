@@ -63,9 +63,15 @@ final class LooseEndDesk {
 
     private init() {
         tellsAt = UserDefaults.standard.object(forKey: Self.atKey) as? Int
+        load()
+    }
+
+    /// Before the phone was unlocked for the first time the file can't be read yet: it's tried again when the app is opened.
+    private func load() {
+        isShut = false
         guard !UIDemo.isOn, FileManager.default.fileExists(atPath: Self.file.path) else { return }
-        if let d = try? Data(contentsOf: Self.file), let k = try? PropertyListDecoder().decode(Kept.self, from: d) { ends = k.ends; readTo = k.read }
-        else { isShut = true }
+        guard let d = try? Data(contentsOf: Self.file) else { isShut = true; return }
+        if let k = try? PropertyListDecoder().decode(Kept.self, from: d) { ends = k.ends; readTo = k.read } else { HubPaths.putAside(Self.file) }
     }
 
     private func save() {
@@ -78,9 +84,8 @@ final class LooseEndDesk {
     func openOwn() {
         guard !hasOwn, !UIDemo.isOn, JournalStore.shared.isOpen else { return }
         guard FileManager.default.fileExists(atPath: Self.ownFile.path) else { hasOwn = true; return }
-        guard let d = try? Data(contentsOf: Self.ownFile), let k = try? JSONDecoder().decode(KeptOwn.self, from: d) else { return }
-        own = k.ends
-        ownRead = k.read
+        guard let d = try? Data(contentsOf: Self.ownFile) else { return }
+        if let k = try? JSONDecoder().decode(KeptOwn.self, from: d) { own = k.ends; ownRead = k.read } else { HubPaths.putAside(Self.ownFile) }
         hasOwn = true
     }
 
@@ -195,6 +200,7 @@ final class LooseEndDesk {
     }
 
     func changed(_ phase: ScenePhase) {
+        if isShut, phase == .active { load() }
         guard !UIDemo.isOn, !isShut else { return }
         switch phase {
         case .active: tidy(); plan(); soon(20)
