@@ -140,8 +140,10 @@ public struct LanguageTone: Codable, Hashable, Sendable {
     public var name: String
     /// The mark over the vowel, by itself; empty: none.
     public var mark: String
-    /// Its course from 1 (low) to 5 (high), as it's said alone: 214.
+    /// Its course from 1 (low) to 5 (high), as it's said alone: 214. One with neither mark nor course is no tone of its own, only a light syllable.
     public var course: [Double]
+    /// Whether one can be asked to tell it from the others.
+    var isAsked: Bool { !mark.isEmpty || !course.isEmpty }
     public init(number: Int, name: String, mark: String = "", course: [Double] = []) { self.number = number; self.name = name; self.mark = mark; self.course = course }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)

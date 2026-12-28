@@ -84,4 +84,53 @@ final class LanguageFrameworkTests: XCTestCase {
         let zh = study(LanguagePacks.pack("zh")!, [("很", "very"), ("好", "good"), ("天气", "weather")], tokens: { _ in ["天气", "很好"] })
         XCTAssertEqual(zh.pieces("天气很好").map(\.text), ["天气", "很", "好"])
     }
+
+    // MARK: tones without a reading beside the word
+
+    func testTonesOfALanguageThatWritesThem() {
+        let s = vi, tone = LanguageActivity.tone
+        XCTAssertTrue(s.possible.contains { $0.id == "tone" })
+        XCTAssertEqual(tone.task(.word("mà"), s)?.answer, "huyền"); XCTAssertEqual(tone.task(.word("ma"), s)?.answer, "ngang", "the one without a mark is a tone as well")
+        XCTAssertEqual(tone.task(.word("mà"), s)?.choices, ["ngang", "huyền", "sắc", "hỏi", "ngã", "nặng"]); XCTAssertNil(tone.task(.word("cảm ơn"), s), "two syllables")
+        XCTAssertEqual(tone.task(LanguageItem(.tone, "ma mà"), s)?.answer, "1 2")
+        XCTAssertEqual(LanguageTeacher.check("“mà” is in the sắc tone.", s, at: on(1)).untrue, ["mà is huyền"]); XCTAssertEqual(LanguageTeacher.check("“mà” is in the huyền tone.", s, at: on(1)).untrue, [])
+        // Mandarin's light syllable isn't asked for, neither by itself nor behind another
+        let zh = LanguageStudy(LanguagePacks.pack("zh")!, words: LanguageWordList([LanguageWord("吗", reading: "ma", meanings: ["(question)"], rank: 1), LanguageWord("朋友", reading: "péng you", meanings: ["friend"], rank: 2), LanguageWord("猫", reading: "māo", meanings: ["cat"], rank: 3)]), phone: everything, now: on(1))
+        XCTAssertNil(tone.task(.word("吗"), zh)); XCTAssertNil(tone.task(.word("朋友"), zh)); XCTAssertEqual(tone.task(.word("猫"), zh)?.choices.count, 4); XCTAssertEqual(tone.task(LanguageItem(.tone, "péng you"), zh)?.answer, "2 5")
+    }
+
+    // MARK: kinds of exercise that came later
+
+    /// A word left out of a sentence: the same side of a word as recalling it, and as far along.
+    private let gap = LanguageActivity(id: "gap", name: "Fill the gap", family: "gaps", side: .meaning, depth: 1, needs: [[.words]], seconds: 10, task: { i, s in s.word(i).map { LanguageTask("gap", i, ask: "I like ___ (\($0.meaning))", answer: i.text) } })
+    /// About sentences instead of words.
+    private let order = LanguageActivity(id: "order", name: "Put in order", family: "sentences", takes: [.sentence], side: .meaning, depth: 1, needs: [[.sentences]], seconds: 15, task: { i, s in
+        i.text.contains(" ") ? LanguageTask("order", i, ask: i.text.split(separator: " ").sorted().joined(separator: " / "), answer: i.text) : nil
+    })
+
+    func testNewKindsComeUpByThemselves() {
+        let list = LanguageWordList((1...2000).map { (n: Int) in LanguageWord("w\(n)", meanings: ["thing\(n)"], rank: n) })
+        var l = LanguageLearner("zh-Hans")
+        l.take((1...40).map { LanguageSign(.word("w\($0)"), .meaning, .met, rank: $0) }, at: on(1), calendar: cal)
+        for d in [2.0, 5] { l.take((1...40).map { LanguageSign(.word("w\($0)"), .meaning, .right(guess: 0.05), rank: $0) }, at: on(d), calendar: cal) }
+        var s = LanguageStudy(LanguagePacks.pack("zh")!, words: list, learner: l, phone: [.sentences], activities: LanguageActivity.all + [gap, order], ahead: ["w1 w2 w3", "w4 w5 w6"].map { LanguageItem(.sentence, $0) }, now: on(12))
+        var had: [String] = [], at = on(12)
+        for _ in 0..<6 {
+            guard let x = LanguagePlanner.next(s, at: at, calendar: cal).step else { break }
+            had.append(x.activity); at += 60
+            s.finish(x, x.items.map { LanguageResult(x.activity, $0, .meaning, .right, at: at) }, seconds: 60, at: at, calendar: cal)
+        }
+        XCTAssertTrue(had.contains("gap") && had.contains("recall"), "two that ask for the same take turns: \(had)"); XCTAssertTrue(had.contains("order"), "sentences come from what stands ahead: \(had)")
+        // the teacher can put one in as well
+        XCTAssertEqual(s.step("order", words: ["w1 w2 w3", "w9"])?.items, [LanguageItem(.sentence, "w1 w2 w3")])
+        XCTAssertEqual(LanguageAction.read("[[exercise: order w4 w5 w6]]", s.activities).actions, [.exercise("order", words: ["w4 w5 w6"], about: nil)])
+    }
+
+    func testAnAnswerIsJudgedByWhatWasAskedNotByWhoAsked() {
+        let s = LanguageStudy(LanguagePacks.pack("es")!, words: LanguageWordList([LanguageWord("perro", meanings: ["dog"], rank: 1)]), phone: everything, now: on(1))
+        let g = gap.task(.word("perro"), s)!
+        XCTAssertEqual(LanguageTasks.judge("Perro", g, s.pack), .right); XCTAssertEqual(LanguageTasks.judge("pero", g, s.pack), .almost); XCTAssertEqual(LanguageTasks.judge("gato", g, s.pack), .wrong, "code can tell: nobody has to say")
+        let half = LanguageTask("recognise", .word("medio"), ask: "medio", answer: "½", choices: ["½", "a dog"]); XCTAssertEqual(LanguageTasks.judge("½", half, s.pack), .right)
+        let ja = LanguagePacks.pack("ja")!; XCTAssertEqual(LanguageTasks.judge("てんき", LanguageTask("recall", .word("天気"), ask: "weather", answer: "天気", also: ["テンキ"]), ja), .right, "no tones to miss")
+    }
 }

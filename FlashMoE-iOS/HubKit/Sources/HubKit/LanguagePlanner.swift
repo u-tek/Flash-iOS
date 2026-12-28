@@ -173,13 +173,16 @@ public enum LanguagePlanner {
         func isFreshlyMet(_ m: LanguageMark) -> Bool { m.asked == 0 && m.recall.step == 0 && (m.recall.asked ?? .distantPast) >= day }
         let metToday = l.done.filter { d in d.at >= day && s.activities.contains { $0.id == d.activity && $0.isMeeting } }.reduce(0) { $0 + $1.count }
 
+        /// When each was last done: of two that ask for the same, the other one gets its turn.
+        let turns = Dictionary(l.done.filter { !$0.wasSkipped }.map { ($0.activity, $0.at) }, uniquingKeysWith: max)
         /// Which of the activities asks for this side of this item best.
         func best(_ item: LanguageItem, _ side: LanguageSide) -> LanguageActivity? {
             let mine = drills.filter { $0.side == side && $0.takes.contains(item.kind) }
             guard mine.count > 1 else { return mine.first }
             let m = l.mark(item, side), isFar = (m?.recall.step ?? 0) >= 2 || s.known(item, side, at: now).chance > 0.85
             let want = max(0, min(1, (isFar ? 1 : 0) + wish.ease))
-            return mine.min { abs($0.depth - want) < abs($1.depth - want) }
+            func order(_ a: LanguageActivity) -> (Int, Int, Date) { (abs(a.depth - want), a.isExtra && turns[a.id] == nil ? 1 : 0, turns[a.id] ?? .distantPast) }
+            return mine.min { order($0) < order($1) }
         }
 
         struct Pick { var act: LanguageActivity; var items: [LanguageItem]; var score: Double; var why: LanguageWhy; var minutes: Double }
@@ -234,7 +237,7 @@ public enum LanguagePlanner {
         // drills that have no words of their own waiting: characters and tones not begun yet, sides not tried yet
         for a in drills where !picks.contains(where: { $0.act.id == a.id }) {
             guard let side = a.side else { continue }
-            var items = side == .meaning ? [] : s.fresh(a.takes.subtracting([.word]), 4, at: now)
+            var items = s.fresh(a.takes.subtracting([.word]), 4, at: now)
             if items.isEmpty, a.takes.contains(.word), side != .meaning {
                 items = l.marks.filter { i, m in i.kind == .word && m[side] == nil && (m[.meaning]?.left(now) ?? 0) > 0.8 && (m[.meaning]?.asked ?? 0) > 0 }.map { ($0.value[.meaning]!.at, $0.key) }
                     .sorted { ($1.0, $0.1.id) < ($0.0, $1.1.id) }.prefix(6).map(\.1)

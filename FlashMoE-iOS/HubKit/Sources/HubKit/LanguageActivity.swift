@@ -164,16 +164,23 @@ public enum LanguageTasks {
     }
 
     static func tones(_ item: LanguageItem, _ s: LanguageStudy) -> LanguageTask? {
-        let reading = item.kind == .tone ? item.text : s.word(item)?.reading ?? "", all = LanguageReading.sound(reading, s.pack).tones
+        let reading = item.kind == .tone ? item.text : s.word(item).map(s.sounds) ?? "", plain = s.pack.tones.first { $0.mark.isEmpty }?.number
+        // syllable by syllable: one without a mark counts as well
+        let all = reading.split(whereSeparator: \.isWhitespace).flatMap { p -> [Int] in
+            let t = LanguageReading.sound(String(p), s.pack).tones
+            return t.isEmpty ? [plain].compactMap { $0 } : t
+        }
         guard let last = all.last, all.count == 1 || item.kind == .tone else { return nil }
-        let name = { (n: Int) in s.pack.tones.first { $0.number == n }?.name ?? "\(n)" }
         guard all.count == 1 else { return LanguageTask("tone", item, .tone, ask: "", say: item.text, answer: all.map(String.init).joined(separator: " ")) }
-        return LanguageTask("tone", item, .tone, ask: "", say: item.text, answer: name(last), choices: s.pack.tones.filter { !$0.mark.isEmpty }.map(\.name))
+        let asked = s.pack.tones.filter(\.isAsked)
+        guard let right = asked.first(where: { $0.number == last }) else { return nil }
+        return LanguageTask("tone", item, .tone, ask: "", say: item.text, answer: right.name, choices: asked.map(\.name))
     }
 
     /// Whether an answer is right, by code. Nil: somebody has to say, the learner or a model.
     public static func judge(_ said: String, _ t: LanguageTask, _ pack: LanguagePack) -> LanguageResult.How? {
         let mine = LanguageText.bare(said)
+        if !said.isEmpty, said == t.answer { return .right }   // also one that's all signs: ½
         if mine.isEmpty { return .wrong }
         let right = [t.answer] + t.also
         if !t.choices.isEmpty { return LanguageText.bare(t.answer) == mine ? .right : .wrong }
@@ -181,10 +188,11 @@ public enum LanguageTasks {
         // the right sounds, maybe with a wrong tone
         if pack.aid != nil {
             for r in right where LanguageReading.sound(r, pack).letters == LanguageReading.sound(said, pack).letters && !LanguageReading.sound(said, pack).letters.isEmpty {
-                return LanguageReading.sound(said, pack).tones.isEmpty || LanguageReading.compare(said, to: r, of: t.item.text, pack) != .same ? .almost : .right
+                return !pack.tones.isEmpty && LanguageReading.sound(said, pack).tones.isEmpty || LanguageReading.compare(said, to: r, of: t.item.text, pack) != .same ? .almost : .right
             }
         }
-        if t.side == .meaning, t.activity != "recall" {
+        // what it means, in the learner's own words. When the word itself is asked for, code can tell
+        if t.side == .meaning, LanguageText.bare(t.answer) != LanguageText.bare(t.item.text) {
             let a = Set(tokens(said)), b = right.map { Set(tokens($0)) }
             if b.contains(where: { !$0.isEmpty && ($0 == a || $0.isSubset(of: a) && a.count <= $0.count + 2) }) { return .right }
             return nil

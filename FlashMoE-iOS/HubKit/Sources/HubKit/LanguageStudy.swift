@@ -66,6 +66,9 @@ public struct LanguageStudy: Sendable {
 
     public func word(_ item: LanguageItem) -> LanguageWord? { words.entry(item) }
 
+    /// How a word sounds, as it's written: its reading, or the word itself where the spelling says it all. Empty: nobody knows.
+    func sounds(_ w: LanguageWord) -> String { w.reading.isEmpty && pack.aid == nil ? w.text : w.reading }
+
     /// Whether they know it, now.
     public func known(_ item: LanguageItem, _ side: LanguageSide = .meaning, at now: Date = Date()) -> LanguageKnown {
         let rank = item.kind == .word ? words.entry(item)?.rank : nil
@@ -179,6 +182,8 @@ public struct LanguageStudy: Sendable {
             if a.takes.contains(.word) { if let w = words.entries(t).first { mine = [w.item] } else if a.isWhole { mine = [.word(t)] } }
             if mine.isEmpty, a.takes.contains(.character) { mine = t.filter(pack.way.has).map { LanguageItem(.character, String($0)) } }
             if mine.isEmpty, a.takes.contains(.tone), LanguageReading.looksLikeOne(t, pack) { mine = [LanguageItem(.tone, t)] }
+            // sentences, and kinds that came later: as they stand
+            if mine.isEmpty { mine = a.takes.subtracting([.word, .character, .tone]).map(\.rawValue).sorted().map { LanguageItem(.init(rawValue: $0), t) }.filter { a.task($0, self) != nil }.prefix(1).map { $0 } }
             for i in mine where !items.contains(i) && (a.isWhole || a.task(i, self) != nil) { items.append(i) }
         }
         guard !items.isEmpty || a.isWhole else { return nil }
