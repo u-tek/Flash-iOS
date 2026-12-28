@@ -260,6 +260,20 @@ struct ProfileWeb: UIViewRepresentable {
     }
 }
 
+/// What the app switcher shows of a page that may see the journal's numbers, when that's locked: as
+/// little as of the journal's own pages (JournalDoor).
+private struct JournalCover: ViewModifier {
+    let profile: UUID, page: String
+    @State private var store = JournalStore.shared
+    @Environment(\.scenePhase) private var phase
+
+    func body(content: Content) -> some View {
+        content.overlay {
+            if phase != .active, store.settings.locked, !UIDemo.isOn, ProfileShelf.shared.isAllowed(PageData.Kind.journal.rawValue, profile, who: page) { Theme.Palette.background.ignoresSafeArea() }
+        }
+    }
+}
+
 /// A page of the profile that's on, as a page of the app.
 struct MadePage: View {
     let id: String
@@ -271,6 +285,7 @@ struct MadePage: View {
         Group {
             if let p = shelf.current, let page = p.pages.first(where: { $0.id == id }), let bridge, bridge.profile == p.id {
                 ProfileWeb(profile: p.id, page: id, bridge: bridge)
+                    .modifier(JournalCover(profile: p.id, page: id))
                     .ignoresSafeArea(.container, edges: .bottom)
                     .navigationTitle(page.title)
                     .toolbar {
@@ -311,6 +326,7 @@ struct MadeCard: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous)
         ProfileWeb(profile: profile.id, page: page.id, card: true, bridge: bridge)
+            .modifier(JournalCover(profile: profile.id, page: page.id))
             .frame(height: page.height)
             .background(Theme.Palette.card, in: shape)
             .clipShape(shape)
