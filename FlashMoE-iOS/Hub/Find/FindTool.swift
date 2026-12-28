@@ -47,10 +47,10 @@ struct FindTool: AgentTool {
     }
 
     /// The chats and recordings it may look in: not the one it's asked in, no sealed one, and no private one for a
-    /// cloud model. What was sent or made in a chat goes with it.
+    /// cloud model (nor one that began as that). What was sent or made in a chat goes with it.
     @MainActor private static func open(_ isPrivate: Bool, but here: UUID) -> FindThing.Now {
         var now = FindThing.Now()
-        now.chats.removeAll { $0.id == here || $0.companionId != nil || !Sealing.may($0.sealed, .share) || (!isPrivate && AppPage.chat($0.id).staysHere) }
+        now.chats.removeAll { $0.id == here || $0.companionId != nil || !Sealing.may($0.sealed, .share) || (!isPrivate && (AppPage.chat($0.id).staysHere || $0.wentOut == false)) }
         now.recordings.removeAll { !isPrivate && AppPage.recording($0.id).staysHere }
         return now
     }
