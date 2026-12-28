@@ -27,7 +27,7 @@ struct LiveLines: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(lines.indices, id: \.self) { i in
-                    Text(lines[i].isEmpty ? " " : String(lines[i]))
+                    line(lines[i], isLast: i == lines.count - 1)
                         .font(isCode ? Theme.Typography.code : Theme.Typography.line)
                         .foregroundStyle(Theme.Palette.textSecondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -49,6 +49,14 @@ struct LiveLines: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(isCode ? "What it's writing" : "What it's thinking")
         .accessibilityValue(String(text.suffix(300)))
+    }
+}
+
+extension LiveLines {
+    @ViewBuilder
+    fileprivate func line(_ s: Substring, isLast: Bool) -> some View {
+        let t = Text(s.isEmpty ? " " : String(s))
+        if isLast { FlowingText(text: t, letters: text.count) } else { t }
     }
 }
 

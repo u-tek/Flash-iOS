@@ -229,10 +229,10 @@ struct AskLight: View {
             // the two sides change places, for as long as it thinks
             motion = Task {
                 var swapped = false
+                try? await Task.sleep(for: .seconds(0.7))   // it's still settling
                 while !Task.isCancelled {
                     swapped.toggle()
-                    withAnimation(.easeInOut(duration: 4.6)) { pose = swapped ? .swapped : .rest }
-                    try? await Task.sleep(for: .seconds(4.6))
+                    await drift(to: swapped ? .swapped : .rest, over: 4.6)
                 }
             }
         case .error:
@@ -243,6 +243,18 @@ struct AskLight: View {
                 withAnimation(.easeOut(duration: 0.5)) { pose = Pose.of(.error) }
             }
         default: break
+        }
+    }
+
+    /// To another pose in small steps, 24 a second. On something this soft they don't show, and
+    /// the graphics chip, which the model needs while it thinks, does a fifth of the work.
+    private func drift(to end: Pose, over seconds: Double) async {
+        let from = pose, steps = Int(seconds * 24)
+        for i in 1...steps {
+            try? await Task.sleep(for: .seconds(seconds / Double(steps)))
+            guard !Task.isCancelled else { return }
+            let t = Double(i) / Double(steps)
+            pose = from.mixed(end, t * t * (3 - 2 * t))
         }
     }
 
@@ -292,6 +304,14 @@ private struct Pose: Equatable {
                             b: Spot(x: 0.85, y: -54, sx: 1.14, sy: 1.3))
     static let poured = Pose(base: Spot(x: 0.1, y: 70, sx: 0.25, sy: 0.25, o: 0.5), a: Spot(x: 0.05, y: 79, sx: 0.25, sy: 0.25),
                              b: Spot(x: 0.12, y: 79, sx: 0.25, sy: 0.25))
+
+    /// `t` of the way (0...1) to another.
+    func mixed(_ to: Pose, _ t: Double) -> Pose {
+        func mix(_ a: Spot, _ b: Spot) -> Spot {
+            Spot(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, sx: a.sx + (b.sx - a.sx) * t, sy: a.sy + (b.sy - a.sy) * t, o: a.o + (b.o - a.o) * t)
+        }
+        return Pose(base: mix(base, to.base), a: mix(a, to.a), b: mix(b, to.b))
+    }
 
     func dimmed(_ o: Double) -> Pose {
         var p = self

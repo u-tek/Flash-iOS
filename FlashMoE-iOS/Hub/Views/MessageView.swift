@@ -278,8 +278,9 @@ struct ReasoningView: View {
                     .transition(.opacity)
             } else if isStreaming {
                 Button { work.toggle() } label: {
-                    Text(String(text.suffix(240)))
+                    FlowingText(text: Text(ThinkingEnd.of(text)), letters: text.count)
                         .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, maxHeight: 84, alignment: .bottomLeading)
                         .clipped()
                         .mask { LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .center) }

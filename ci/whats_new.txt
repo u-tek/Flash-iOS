@@ -1,3 +1,9 @@
+Smoother while a big model runs
+• Words now flow in at the model's own pace, in the thinking and in the answer, instead of jumping in one by one.
+• The thinking's lines stay put. They used to break differently with every word.
+• The light behind the ask box takes about a fifth of the work while the model thinks, so more of the graphics chip is left for the model.
+• The log has a new "screen:" line after each reply. If it still stutters, copy the log: it shows whether the app or the graphics chip was late.
+
 See what the model is doing
 • Tap "Thinking" or "Writing" in a chat to open a window on it, live. For a site, tap "Writing index.html" on its card to watch the code come in. Files show up the same way.
 • It stays open or closed the way you left it. Scroll up to read back; go to the end and it follows again.
@@ -13,4 +19,4 @@ Fixes
 • ZAYA's tools work and its code is indented properly.
 • A web page sent without a code block now opens as a site.
 
-Not tried on a phone yet: the live window and all three models.
+Not tried on a phone yet: the smoother text, the live window and all three models.

@@ -55,23 +55,60 @@ struct Settled<Key: Equatable & Sendable, Content: View>: View, Equatable {
 }
 
 /// A run of text with its links, citations as small number chips, and (while it streams)
-/// its last few letters rising in.
+/// its last few letters rising in, at the pace the model writes.
 struct InlineText: View, Equatable {
     let source: String
     var fading = false
     /// 0...1: how much of it has come, when it comes in letter by letter
     var part: Double?
     @Environment(\.openCite) private var openCite
+    /// it was written while you looked: its last letters still come in after its last word
+    @State private var flows = false
 
     nonisolated static func == (a: InlineText, b: InlineText) -> Bool { a.source == b.source && a.fading == b.fading && a.part == b.part }
 
     var body: some View {
         let (text, marked) = InlineMarkdown.text(source, open: openCite)
-        if marked || fading || part != nil {
-            text.textRenderer(InlineRenderer(tail: fading ? 22 : 0, part: part ?? 1))
+        if fading || flows {
+            FlowingText(text: text, letters: source.count, isWritten: !fading).onAppear { flows = true }
+        } else if marked || part != nil {
+            text.textRenderer(InlineRenderer(part: part ?? 1))
         } else {
             text
         }
+    }
+}
+
+/// Text that's being written: its last letters rise in, at the pace the model writes. Drawn
+/// thirty times a second and not at the screen's full rate, since the model needs the
+/// graphics chip too, and not at all when nothing is on its way.
+struct FlowingText: View {
+    let text: Text
+    /// how many there are by now (`text` may be only the end of it)
+    let letters: Int
+    var isWritten = false
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var pace = LetterPace()
+    @State private var now = 0.0
+
+    private struct Step: Equatable { var letters: Int; var isWritten: Bool }
+
+    private static var clock: Double { ProcessInfo.processInfo.systemUptime }
+
+    var body: some View {
+        let step = Step(letters: letters, isWritten: isWritten)
+        text.textRenderer(InlineRenderer(waiting: still ? 0 : pace.waiting(letters, at: now), tail: still ? 0 : pace.tail(at: now)))
+            .onChange(of: step, initial: true) { _, s in
+                let t = Self.clock
+                if s.isWritten { pace.ended(s.letters, at: t) } else { pace.arrived(s.letters, at: t) }
+                now = t
+            }
+            .task(id: step) {
+                while !still, !Task.isCancelled, now < pace.ends {
+                    try? await Task.sleep(for: .milliseconds(33))
+                    if !Task.isCancelled { now = Self.clock }
+                }
+            }
     }
 }
 
@@ -81,14 +118,17 @@ private struct CiteAttribute: TextAttribute { var isOpen = false }
 private struct DoubtAttribute: TextAttribute {}
 
 private struct InlineRenderer: TextRenderer {
-    /// how many of the last letters are still on their way
-    var tail: Int
+    /// how many of the last letters haven't come in yet, and how many before them are still faint
+    var waiting = 0.0
+    var tail = 0.0
     var part = 1.0
     var animatableData: Double { get { part } set { part = newValue } }
 
     func draw(layout: Text.Layout, in ctx: inout GraphicsContext) {
         var left = 0
-        if tail > 0 || part < 1 { for line in layout { for run in line { left += run.count } } }
+        let soft = max(tail, 0.01)
+        let comes = waiting > 0 || tail > 0
+        if comes || part < 1 { for line in layout { for run in line { left += run.count } } }
         if part < 1 { return come(layout, left, &ctx) }
         for line in layout {
             for run in line {
@@ -105,10 +145,10 @@ private struct InlineRenderer: TextRenderer {
                     line.addLine(to: CGPoint(x: b.rect.maxX - 1, y: b.origin.y + 5))
                     ctx.stroke(line, with: .color(Theme.Palette.doubt), style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [0.01, 4.5]))
                 }
-                if tail > 0, left <= tail + run.count {
+                if comes, Double(left - run.count) < waiting + tail {
                     for glyph in run {
                         var c = ctx
-                        let there = min(1, Double(left) / Double(tail))
+                        let there = min(1, max(0, (Double(left) - waiting) / soft))
                         c.opacity = there
                         c.translateBy(x: 0, y: (1 - there) * (1 - there) * 7)
                         c.draw(glyph)
