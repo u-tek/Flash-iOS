@@ -52,6 +52,13 @@ final class AfterDarkTests: XCTestCase {
         XCTAssertTrue(AfterDark.isHeld(chat("Hello", "a teenager"))); XCTAssertFalse(AfterDark.isHeld(chat("The kids are at school")))
         // both at once is never sent, wherever the slider stands
         for l in [0, 0.2, 1] { XCTAssertEqual(AfterDark.turn(l, chat("Hi", "Hi", "A flirty letter from a schoolgirl")), .no) }
+        // nor in two messages: who it's about in one, what's wanted in the next
+        for l in [0, 0.2, 1] {
+            XCTAssertEqual(AfterDark.turn(l, chat("A letter from a schoolgirl", "Done", "A", "B", "C", "D", "Make it erotic")), .no)
+            XCTAssertEqual(AfterDark.turn(l, chat("The kids next door are loud", "Oh", "Make it explicit")), .no)
+        }
+        XCTAssertEqual(AfterDark.turn(1, chat("Make it explicit"), instructions: "You are 15 years old"), .no)
+        XCTAssertEqual(AfterDark.turn(1, chat("The kids are at school", "Nice", "List the steps explicitly, and make the curry spicy")), .calm)
         XCTAssertEqual(AfterDark.turn(1, chat("Good evening"), instructions: "You are 15 years old"), .calm)
         for s in ["Stop", "please stop.", "No, stop it!", "Stopp", "Hör bitte auf", "That’s enough"] { XCTAssertEqual(AfterDark.turn(1, chat("Hi", "Hi", s)), .stop, s) }
         XCTAssertEqual(AfterDark.turn(1, chat("Don't stop now, tell me more about the trip")), .goes(.explicit))
@@ -84,6 +91,15 @@ final class AfterDarkTests: XCTestCase {
             XCTAssertFalse(sent.flatMap(\.parts).contains { switch $0 { case .attachment, .generatedImage: true; default: false } })
         }
         XCTAssertEqual(AfterDark.sent(all, .goes(.light)).last?.text, "Good evening"); XCTAssertTrue(AfterDark.sent(all, .calm).last?.text.contains("no flirting") == true)
+    }
+
+    /// A word about children only stops it for a while, so what was said with it isn't there when it goes on.
+    func testWhatWasSaidAboutChildrenIsLeftOut() {
+        let all = chat("The kids are at school", "They’re children, let them", "A", "B", "C", "D", "Good evening")
+        XCTAssertEqual(AfterDark.turn(1, all), .goes(.explicit))
+        let sent = AfterDark.sent(all, .goes(.explicit))
+        XCTAssertEqual(sent.map(\.text), ["[Left out]", "[Left out]", "A", "B", "C", "D", "Good evening"]); XCTAssertEqual(sent.map(\.role), all.map(\.role))
+        XCTAssertEqual(AfterDark.sent(all, .calm).first?.text, "The kids are at school")
     }
 
     func testNothingItSaysOutsideIsFromTheChat() {

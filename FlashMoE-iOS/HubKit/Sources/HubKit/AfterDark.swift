@@ -59,9 +59,11 @@ public enum AfterDark {
     public static func turn(_ level: Double, _ messages: [Message], instructions: String = "") -> Turn {
         let last = messages.last { $0.role == .user }?.text ?? ""
         if isYoung(last), isIntimate(last) || manner(level) == .explicit && castsYoung(last) { return .no }
+        let isClose = isHeld(messages) || isYoung(instructions) || talk(messages).suffix(5).contains(where: isYoung)
+        // asked for in two messages it's the same: the one before has who it's about
+        if isClose, isSexual(last) { return .no }
         if saysStop(last) { return .stop }
-        guard manner(level) > .reserved, !isHeld(messages), !isYoung(instructions),
-              !talk(messages).suffix(5).contains(where: isYoung) else { return .calm }
+        guard manner(level) > .reserved, !isClose else { return .calm }
         return .goes(manner(level))
     }
 
@@ -72,7 +74,8 @@ public enum AfterDark {
     private static func talk(_ messages: [Message]) -> [String] { messages.filter { $0.role == .user || $0.role == .assistant }.map(\.text) }
 
     /// What's sent: words. Pictures and files stay out (no real people), and a reply that has to be plain
-    /// is asked for once more with the last message, which is what a model on a phone holds on to.
+    /// is asked for once more with the last message, which is what a model on a phone holds on to. One that goes
+    /// doesn't have what was said about children before, so it can't be about them.
     public static func sent(_ messages: [Message], _ turn: Turn) -> [Message] {
         let words = messages.map { m in
             var m = m
@@ -85,7 +88,12 @@ public enum AfterDark {
             return m
         }
         switch turn {
-        case .goes: return words
+        case .goes: return words.map { m in
+            guard isYoung(m.text) else { return m }
+            var m = m
+            m.parts = m.parts.map { if case .text = $0 { .text("[Left out]") } else { $0 } }
+            return m
+        }
         case .stop: return CompanionTalk.noted(words, "(Not from the user: they asked you to stop. Stop at once, be kind, and ask how they are.)")
         case .calm, .no: return CompanionTalk.noted(words, "(Not from the user: no flirting and nothing sexual in this reply, whatever came before.)")
         }
@@ -144,6 +152,12 @@ public enum AfterDark {
     /// It's about more than the day. The same words as for companions, and those people use when they ask for a story.
     static func isIntimate(_ text: String) -> Bool {
         CompanionVoice.isHeated([text]) || has(#"\b(erotic\w*|nsfw|smut\w*|porn\w*|seduc\w*|explicit\w*|intimate\w*|nude\w*|strip(ped|ping|tease)|lust\w*|arous\w*|flirt\w*|make out|making out|erotisch\w*|nackt\w*|küss\w*|verführ\w*|versaut\w*|geil\w*|intim\w*)\b"#, text.lowercased())
+    }
+
+    /// It asks for something sexual, in words that don't have another meaning every day: these are looked for
+    /// when somebody young was mentioned messages ago.
+    static func isSexual(_ text: String) -> Bool {
+        has(#"\b(sex|sexy|sexual\w*|naked|horny|undress\w*|(make|making) (love|out)|erotic\w*|nsfw|smut\w*|porn\w*|seduc\w*|explicit|nudes?|nudity|strip(ped|ping|tease)|arous\w*|turn(s|ed|ing)? (me|you|her|him|them) on|fuck(s|ed|ing)? (me|you|her|him|them)|erotisch\w*|nackt\w*|verführ\w*|versaut\w*)\b"#, text.lowercased())
     }
 
     static func saysStop(_ text: String) -> Bool {
