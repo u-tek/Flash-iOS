@@ -69,7 +69,7 @@ enum TitleMaker {
     /// The name is the app's own: made from one of the first messages, or an answer where a name
     /// should be. Anything else you chose, or a model did.
     private static func isOurs(_ c: Conversation) -> Bool {
-        guard c.widgetId == nil, c.profileId == nil, c.companionId == nil, !c.isPictureStudio else { return false }
+        guard c.widgetId == nil, c.profileId == nil, c.companionId == nil, !c.isPictureStudio, !c.isDark else { return false }
         let first = asked(c).prefix(3).flatMap { said($0) }
         guard !first.isEmpty else { return false }
         return first.contains { ChatTitle.plain($0) == c.title || ChatTitle.typed($0) == c.title } || (c.title.count > 20 && ChatTitle.isReply(c.title))

@@ -84,6 +84,7 @@ struct AppFindTool: AgentTool {
         var out = SettingsIndex.find(q, in: desk.entries, limit: 8).map { e in
             var s = "\(e.id): \(e.name) (Settings, \(e.page.name))"
             if let all = AppDesk.choices[e.id] { s += ", now \(AppDesk.value(e.id) ?? "?"), one of \(all.map(\.id).joined(separator: ", "))" }
+            else if e.id == AfterDark.setting { s += ", only the user can switch it, open it with app_open" }   // nor is it told how it stands
             else if e.control.flips { s += ", \(desk.isOn(e.id) ? "on" : "off")" }
             else { s += ", open it with app_open" }
             return s

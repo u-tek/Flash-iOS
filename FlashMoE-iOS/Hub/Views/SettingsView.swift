@@ -131,6 +131,11 @@ struct SettingsList: View {
             SwitchRow(id: "answers.words")
             SwitchRow(id: "answers.touch")
             SwitchRow(id: "answers.ahead")
+            DarkSwitch()
+                .font(Theme.Typography.body).foregroundStyle(Theme.Palette.text)
+                .padding(.horizontal, RowSpace.side).padding(.vertical, Theme.Space.s)
+                .frame(minHeight: RowSpace.height)
+                .setting(AfterDark.setting)
         }
     }
 
@@ -226,7 +231,9 @@ private struct FoundSettings: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(RowStyle())
-                        if e.control.flips {
+                        if e.id == AfterDark.setting {
+                            DarkSwitch().labelsHidden().padding(.trailing, RowSpace.side)
+                        } else if e.control.flips {
                             Toggle(e.name, isOn: Binding(get: { desk.isOn(e) }, set: { desk.set(e.id, $0) }))
                                 .toggleStyle(InkSwitch()).labelsHidden()
                                 .padding(.trailing, RowSpace.side)

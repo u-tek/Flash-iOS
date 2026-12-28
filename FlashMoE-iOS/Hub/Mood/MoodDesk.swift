@@ -10,6 +10,8 @@
  * kept in a small file per model.
  *
  * Never in a companion's chat: who they are and what they won't do is theirs (`allows`).
+ * The slider from Reserved to Flirty is in the same panel and works by what a model is told
+ * (DarkDesk), so chats with other models have the panel for that one alone.
  */
 
 import Foundation
@@ -59,6 +61,9 @@ final class MoodDesk {
         return m
     }
 
+    /// This chat has sliders: a model's moods, the one from Reserved to Flirty, or both.
+    func has(_ c: Conversation?) -> Bool { Self.model(c) != nil || DarkDesk.shared.offers(c) }
+
     func isKnown(_ m: LocalModel) -> Bool { version >= 0 && MoodFiles.vectors(m) != nil }
 
     /// What goes with a question in this chat; the engine leaves it out when the model has no moods.
@@ -69,7 +74,7 @@ final class MoodDesk {
 
     // MARK: Out and away
 
-    func isOut(_ c: Conversation?) -> Bool { c != nil && open == c?.id && Self.model(c) != nil }
+    func isOut(_ c: Conversation?) -> Bool { c != nil && open == c?.id && has(c) }
 
     func show(_ chat: UUID) {
         failed = nil

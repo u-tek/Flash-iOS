@@ -522,11 +522,11 @@ final class PCLink {
     }
 
     private func notify(_ title: String, _ text: String, chat: UUID, picture: Attachment? = nil) {
-        let who = CompanionStore.shared.companion(HubServices.shared.store.conversation(chat)?.companionId)
+        let conv = HubServices.shared.store.conversation(chat), who = CompanionStore.shared.companion(conv?.companionId)
         let content = who.map { NoticeDesk.message(from: $0, String(text.prefix(300)), chat: chat, photo: picture) } ?? UNMutableNotificationContent()
         if who == nil {
             content.title = title
-            content.body = Inbox.plain(String(InReply.plain(text).prefix(300)))
+            content.body = conv?.isDark == true ? AfterDark.banner : Inbox.plain(String(InReply.plain(text).prefix(300)))
             content.sound = .default
             content.userInfo = ["conversation": chat.uuidString]
         }

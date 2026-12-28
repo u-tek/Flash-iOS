@@ -287,7 +287,8 @@ struct LibraryView: View {
                         if case .generatedImage(let a) = p { return FileThing(picture: a, chat: c.id, at: m.createdAt) }
                         return nil
                     }
-                    if m.role == .assistant, m.text.contains("```") || m.text.contains("<svg") {
+                    // code that draws stays code in a chat that's After dark, here too
+                    if m.role == .assistant, !c.isDark, m.text.contains("```") || m.text.contains("<svg") {
                         let asked = c.messages[..<i].last { $0.role == .user }?.text
                         for (n, b) in Markdown.parse(m.text).enumerated() {
                             if case .code(let language, let code, true) = b, Markdown.isPreviewable(language: language) {

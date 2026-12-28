@@ -49,12 +49,13 @@ struct ChatsNow {
             if let call = runner.approvalRequest { return runner.tools.question(for: call) ?? "Allow this action?" }
             if let s = ResearchCenter.shared.progressLine(of: c.id) { return s }
             return ModelActivity.shared.words(at: now)
-                ?? Self.doing(runner, writing: c.messages.last.map { $0.role == .assistant && !$0.text.isEmpty } ?? false)
+                // what a tool looks for has the chat's words, and the Lock Screen shows this
+                ?? (c.isDark && runner.status != nil ? "Working" : Self.doing(runner, writing: c.messages.last.map { $0.role == .assistant && !$0.text.isEmpty } ?? false))
         }
         if let j = jobs[c.id], j.running || (c.isNew && (j.finished ?? .distantPast) > (c.messages.last?.createdAt ?? .distantPast)) {
             return j.lastLine ?? "\(j.agent.name) on \(j.hostName)"
         }
-        if let next = c.waiting.first { return next.line }
+        if let next = c.waiting.first { return c.isDark ? nil : next.line }   // widgets show this too
         return c.messages.last?.problem
     }
 
@@ -69,7 +70,7 @@ struct ChatsNow {
 
     /// The reply's own words while it's being written.
     func said(_ c: Conversation) -> String? {
-        guard UIDemo.rows[c.id] == nil, runner.activeConversation == c.id, runner.approvalRequest == nil, !LocalDiffusion.shared.isBusy,
+        guard UIDemo.rows[c.id] == nil, !c.isDark, runner.activeConversation == c.id, runner.approvalRequest == nil, !LocalDiffusion.shared.isBusy,
               ResearchCenter.shared.progressLine(of: c.id) == nil, ModelActivity.shared.phase == .writing || ModelActivity.shared.phase == nil,
               let m = c.messages.last, m.role == .assistant, !m.text.isEmpty else { return nil }
         return String(InReply.plain(m.text).suffix(160))

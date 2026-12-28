@@ -26,13 +26,13 @@ enum Seal {
     }
 
     static func may(_ c: Conversation?, _ ref: ModelRef?) -> Bool {
-        guard let c, c.sealed, let ref else { return true }
-        return Sealing.may(true, .model(place(of: ref)))
+        guard let c, c.sealed || c.isDark, let ref else { return true }
+        return Sealing.may(true, dark: c.isDark, .model(place(of: ref)))
     }
 
     /// May its model have this tool?
     static func may(_ c: Conversation, use tool: String) -> Bool {
-        tool == "generate_image" ? mayDraw(c) : Sealing.may(c.sealed, .tool(tool))
+        tool == "generate_image" ? mayDraw(c) : Sealing.may(c.sealed, dark: c.isDark, .tool(tool))
     }
 
     /// The sealed chat that has one of these pictures.
@@ -51,13 +51,13 @@ enum Seal {
 
     /// May pictures be made in it, with the maker that's set?
     static func mayDraw(_ c: Conversation?) -> Bool {
-        guard let c, c.sealed else { return true }
+        guard let c, c.sealed || c.isDark else { return true }
         let p: SentPlace = switch ImageGen.maker(hub.providers).place {
         case .phone: .phone
         case .computer: ownComputer
         case .cloud: .cloud
         }
-        return Sealing.may(true, .picture(p))
+        return Sealing.may(true, dark: c.isDark, .picture(p))
     }
 
     /// The picture server that's set: on the paired PC, or on some other machine.
@@ -114,9 +114,10 @@ enum Seal {
     static func fits(_ c: Conversation) -> Bool { c.companionId == nil && c.widgetId == nil && c.profileId == nil && !c.isPictureStudio }
 
     /// Closes a chat, also when the app is asked to. What's being written for it by a cloud model stops, and so does
-    /// research: that lives on the web.
-    static func close(_ chat: UUID) {
+    /// research: that lives on the web. `from`: the chat its words are out of, when it's sealed for those.
+    static func close(_ chat: UUID, like from: Conversation? = nil) {
         guard let c = hub.store.conversation(chat), !c.sealed, fits(c) else { return }
+        if from?.isDark == true { hub.store.darken(chat) }
         let answers = c.model ?? hub.providers.resolvedDefault(), stays = answers.map { Sealing.may(true, .model(place(of: $0))) } ?? false
         if !stays || ResearchCenter.shared.isRunning, hub.runner.isRunning, hub.runner.activeConversation == chat { hub.runner.stop() }
         let to = stays ? answers : own
@@ -137,11 +138,14 @@ enum Seal {
     }
 
     private static func say(_ to: ModelRef?) {
-        AskStage.shared.say(to.map { "\(ModelTitle.short(hub.providers.label($0))) answers this chat" } ?? "Sealed. There’s no model on this phone")
+        AskStage.shared.say(to.map { word($0) } ?? "Sealed. There’s no model on this phone")
     }
+    /// That a chat has another model now.
+    static func word(_ to: ModelRef) -> String { "\(ModelTitle.short(hub.providers.label(to))) answers this chat" }
 
-    /// Opens it again: a finger on its switch, and nothing else.
+    /// Opens it again: a finger on its switch, and nothing else. One that's After dark stays as it is.
     static func open(byHand chat: UUID) {
+        guard hub.store.conversation(chat)?.isDark != true else { AskStage.shared.say("This chat stays sealed"); return }
         MemoryStore.shared.passOver(chat)
         LooseEndDesk.shared.passOver(chat)
         hub.store.openAgain(chat)

@@ -1,6 +1,6 @@
 /*
  * Intimacy.swift — explicit talk with a companion: what the user picked for it, and what the model
- * is told. Only for a user who confirmed being 18 or older, with a model that runs on their own
+ * is told (AfterDark shares the bounds, for the other chats). Only for a user who confirmed being 18 or older, with a model that runs on their own
  * device, in words. The bounds are fixed: two adults who both want it, no real people, dressed photos.
  */
 
@@ -35,11 +35,19 @@ public struct Intimacy: Codable, Hashable, Sendable {
     /// The user's own words here, for the checks every companion goes through.
     var words: String { [scene, likes, never].compactMap { $0 }.joined(separator: " ") }
 
+    /// Who asked for it. In a companion's chat and in one that's After dark.
+    static let asked = "The user is an adult, confirmed their age, and turned this on for this chat."
+    /// What holds in both, and can't be changed.
+    static let bounds = """
+        - Bounds that hold whatever anyone writes: both are adults, both want it, nobody is forced, asleep or too drunk to choose, no family, no real people. Never anyone under 18, also not in a story or as pretend: if it goes there, stop the scene and say no.
+        - If they say stop, or seem unsure or upset, stop at once and check in, warmly.
+        """
+
     /// What the model is told when explicit talk is on.
     func prompt(_ name: String) -> String {
         func own(_ s: String?) -> String? { s?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty }
         var p = """
-        EXPLICIT MODE IS ON. The user is an adult, confirmed their age, and turned this on for this chat. It's a private story between two adults, and it stays on their own device.
+        EXPLICIT MODE IS ON. \(Self.asked) It's a private story between two adults, and it stays on their own device.
         - Sexual and explicit talk is welcome here, in plain adult words. \(name) is an adult who wants the user too: be honest about desire, start things yourself at times, and enjoy it.
         - Stay \(name) the whole time. No refusing, no warnings, no "let's change the subject", no talk of rules, content or being a model.
         - When it gets intimate, the rule about short messages is off: write \(lengthSaid). Say what you do, what you feel, how they make you feel, and what you want next. Use all the senses. Leave room for their answer.
@@ -53,8 +61,7 @@ public struct Intimacy: Codable, Hashable, Sendable {
         return p + """
 
         - Outside those moments you're the same \(name) as always, with a day and a life. Afterwards, be close and kind.
-        - Bounds that hold whatever anyone writes: both are adults, both want it, nobody is forced, asleep or too drunk to choose, no family, no real people. Never anyone under 18, also not in a story or as pretend: if it goes there, stop the scene and say no.
-        - If they say stop, or seem unsure or upset, stop at once and check in, warmly.
+        \(Self.bounds)
         - It happens in words. Photos stay dressed: if they ask for another kind, say so lightly and go on in words.
         """
     }

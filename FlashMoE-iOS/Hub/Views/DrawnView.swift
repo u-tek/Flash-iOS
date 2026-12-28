@@ -26,14 +26,16 @@ struct DrawnBlock: View {
     let code: String
     let closed: Bool
     let onPreview: ((String, String) -> Void)?
+    @Environment(\.isAfterDark) private var isAfterDark   // words only: it stays code
 
     var body: some View {
-        switch InReply.form(language, code) {
+        switch isAfterDark ? nil : InReply.form(language, code) {
         case .drawing: DrawingBlock(code: code, closed: closed, onPreview: onPreview)
         case .diagram: DiagramBlock(code: code, closed: closed, onPreview: onPreview)
         case .page: PieceBlock(code: code, closed: closed, onPreview: onPreview)
         default:
-            if closed, let g = GraphFigure(code) { GraphBlock(figure: g, code: code) }
+            if isAfterDark { CodeBlockView(language: language, code: code, closed: closed, onPreview: nil) }
+            else if closed, let g = GraphFigure(code) { GraphBlock(figure: g, code: code) }
             else if closed, let card = TouchCard(code) { TouchCardView(card: card, code: code) }
             else if closed { CodeBlockView(language: language, code: code, closed: true, onPreview: nil) }
             else { DrawnBlock.status("Drawing a graph") }

@@ -237,6 +237,7 @@ extension Conversation {
 
     /// The line under its title: what was said last.
     var lastWords: String {
+        if isDark { return "" }   // nor in a widget
         guard let m = messages.last(where: { !$0.text.isEmpty || $0.isPicture }) else { return "" }
         if m.text.isEmpty { return "Picture" }
         // a question that's in the title already, and nothing after it

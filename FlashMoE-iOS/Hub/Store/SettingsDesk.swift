@@ -81,6 +81,7 @@ final class SettingsDesk {
         case "journal.companions": return JournalStore.shared.settings.companions
         case "journal.health": return JournalStore.shared.settings.health
         case "loose.tell": return LooseEndDesk.shared.tellsAt != nil
+        case AfterDark.setting: return DarkDesk.shared.isOn
         default: return false
         }
     }
@@ -121,6 +122,7 @@ final class SettingsDesk {
         case "loose.tell":
             LooseEndDesk.shared.tell(at: on ? 9 * 60 : nil)
             if on { BackgroundRun.requestNotifications() }
+        case AfterDark.setting: if !on { DarkDesk.shared.turn(byHand: false) }   // on: only DarkSwitch does that
         default: break
         }
     }

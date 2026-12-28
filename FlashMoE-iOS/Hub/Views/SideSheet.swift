@@ -114,7 +114,9 @@ struct SideTalkView: View {
             .onChange(of: asked?.text) { withAnimation(Theme.Motion.quick) { reader.scrollTo("end", anchor: .bottom) } }
             .onAppear { if !spots.isEmpty, isBeside || !notes.notes(spot.message).isEmpty { reader.scrollTo("end", anchor: .bottom) } }
         }
-        .safeAreaInset(edge: .bottom) { box }
+        // what was asked before the chat went After dark can still be read
+        .safeAreaInset(edge: .bottom) { if chat?.isDark != true { box } }
+        .environment(\.isAfterDark, chat?.isDark == true)
         .background { if !isBeside { Theme.Palette.background.ignoresSafeArea() } }
         .onAppear {
             if UIDemo.scene == "side" { words = UIDemo.sideWords }
@@ -224,7 +226,7 @@ struct SideTalkView: View {
     private func makeChat(from n: SideNote, _ message: UUID) {
         guard let chat, let at = chat.messages.firstIndex(where: { $0.id == message }), let id = store.branch(chat.id, at: at) else { return }
         store.update(id) { c in
-            c.title = TitleMaker.plainTitle(n.question)
+            if !c.isDark { c.title = TitleMaker.plainTitle(n.question) }
             c.messages += [.user(n.words.isEmpty ? n.question : "“\(n.words)”\n\n\(n.question)"), Message(role: .assistant, parts: [.text(n.answer)], modelLabel: n.model)]
         }
         if !isBeside { dismiss() }

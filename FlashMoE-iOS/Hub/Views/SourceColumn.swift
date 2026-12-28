@@ -276,9 +276,9 @@ private struct HeadIcon: ViewModifier {
 /// What can stand beside a chat, read from the chat.
 @MainActor
 enum BesideChat {
-    /// Where in it each thing was last spoken of. A chat that belongs to something has none.
+    /// Where in it each thing was last spoken of. A chat that belongs to something has none, nor one that's After dark.
     static func places(_ c: Conversation) -> [BesideKind: Int] {
-        guard c.widgetId == nil, c.profileId == nil, c.companionId == nil else { return [:] }
+        guard c.widgetId == nil, c.profileId == nil, c.companionId == nil, !c.isDark else { return [:] }
         let msgs = c.messages
         var at: [BesideKind: Int] = [:]
         if let s = SiteShelf.shared.site(of: c.id) {

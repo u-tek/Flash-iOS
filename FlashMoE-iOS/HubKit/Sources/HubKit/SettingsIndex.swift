@@ -290,6 +290,9 @@ public enum SettingsIndex {
         // App
         s("look.scheme", "Light or dark", .app, .pick,
           "dark mode night light mode theme appearance white black automatic day background"),
+        // under Light or dark, which is what "dark" is typed for
+        s(AfterDark.setting, "After dark", .answers, .looked,
+          "adult flirty flirting spicy sexy explicit romance mature reserved mood 18"),
         s("look.colour", "Colour", .app, .pick,
           "glow color app icon light teal blue gold accent theme"),
         s("look.glow", "Coloured glow", .app, .looked,

@@ -233,11 +233,11 @@ struct ReadLastReplyIntent: AudioPlaybackIntent {
         return .result()
     }
 
-    /// The newest reply in a chat of the user's. What companions say stays with them.
+    /// The newest reply in a chat of the user's. What companions say stays with them, and what's After dark in its chat.
     @MainActor
     private static var last: (text: String, isSealed: Bool)? {
         var newest: (at: Date, text: String, isSealed: Bool)?
-        for c in HubServices.shared.store.conversations where c.companionId == nil && c.widgetId == nil && c.profileId == nil && !c.isPictureStudio {
+        for c in HubServices.shared.store.conversations where c.companionId == nil && c.widgetId == nil && c.profileId == nil && !c.isPictureStudio && !c.isDark {
             guard let m = c.messages.last(where: { $0.role == .assistant && !$0.text.isEmpty }), m.createdAt > newest?.at ?? .distantPast else { continue }
             newest = (m.createdAt, m.text, c.sealed)
         }

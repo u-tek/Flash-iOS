@@ -71,7 +71,7 @@ final class MyStyle {
     func messageCount() -> Int { WritingSamples.pick(from: messages()).count }
 
     private func messages() -> [String] {
-        let chats = HubServices.shared.store.conversations.sorted { $0.updatedAt > $1.updatedAt }
+        let chats = HubServices.shared.store.conversations.filter { !$0.isDark }.sorted { $0.updatedAt > $1.updatedAt }
         return chats.flatMap { c in c.messages.reversed().filter { $0.role == .user && !RoutineLog.isRun($0.text) }.map(\.text) }
     }
 

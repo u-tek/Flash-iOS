@@ -19,13 +19,14 @@ struct ModelName: View {
     let onAll: () -> Void
     @Environment(ProviderStore.self) private var providers
     @Environment(\.isSealed) private var isSealed
+    @Environment(\.isAfterDark) private var isAfterDark
     @State private var isOpen = false
 
     var body: some View {
         ModelTitle(label: providers.label(isSealed ? selection : selection ?? providers.resolvedDefault()), color: color, loads: true) { isOpen = true }
             .popover(isPresented: $isOpen) {
                 ModelMenu(selection: $selection, actions: actions(), auto: auto, why: why, onAll: onAll)
-                    .environment(\.isSealed, isSealed)
+                    .environment(\.isSealed, isSealed).environment(\.isAfterDark, isAfterDark)
                     .presentationCompactAdaptation(.popover)
             }
     }
@@ -40,6 +41,7 @@ struct ModelMenu: View {
     @Environment(ProviderStore.self) private var providers
     @Environment(\.dismiss) private var dismiss
     @Environment(\.isSealed) private var isSealed
+    @Environment(\.isAfterDark) private var isAfterDark
     @State private var thinking = Thinking.now
     /// Of the model that answers now, when it has loops.
     @State private var loops = 0
@@ -118,6 +120,7 @@ struct ModelMenu: View {
         var all = WhereItGoes.models(selection ?? providers.resolvedDefault(), providers)
         if let r = pc.ref, pc.use, !all.contains(where: pc.runs) { all.insert(r, at: 0) }
         if isSealed { all.removeAll { !Sealing.may(true, .model(Seal.place(of: $0))) } }
+        if isAfterDark { all.removeAll { !DarkDesk.can($0) } }
         return all
     }
     private var switches: [ComposerAction] { actions.filter { if case .toggle = $0.kind { true } else { false } } }

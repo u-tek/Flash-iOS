@@ -50,6 +50,7 @@ struct MessageView: View {
     @Environment(\.roomForSources) private var room
     @Environment(\.isWidgetChat) private var widgetChat
     @Environment(\.isSealed) private var isSealed
+    @Environment(\.isAfterDark) private var isAfterDark
     @Environment(\.isProfileChat) private var profileChat
 
     var body: some View {
@@ -139,15 +140,15 @@ struct MessageView: View {
         .contextMenu {
             Section(metaLine) {
                 Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = words }
-                if !message.text.isEmpty { ShareLink(item: words) { Label("Share", systemImage: "square.and.arrow.up") } }
+                if !message.text.isEmpty, !isAfterDark { ShareLink(item: words) { Label("Share", systemImage: "square.and.arrow.up") } }
                 if let onRegenerate { Button("Regenerate", systemImage: "arrow.clockwise", action: onRegenerate) }
                 if let onRegenerateWith { Button("Regenerate with another model…", systemImage: "arrow.up.arrow.down", action: onRegenerateWith) }
-                if let onSide { Button("Ask on the side", systemImage: "text.bubble", action: onSide) }
-                if let onQuiz { Button("Quiz me on this", systemImage: "questionmark.square", action: onQuiz) }
-                if let f = checks.trial { Button("What made it say that", systemImage: "text.magnifyingglass", action: f) }
-                if let f = checks.opinion { Button("Second opinion", systemImage: "books.vertical", action: f) }
+                if let onSide, !isAfterDark { Button("Ask on the side", systemImage: "text.bubble", action: onSide) }
+                if let onQuiz, !isAfterDark { Button("Quiz me on this", systemImage: "questionmark.square", action: onQuiz) }
+                if let f = checks.trial, !isAfterDark { Button("What made it say that", systemImage: "text.magnifyingglass", action: f) }
+                if let f = checks.opinion, !isAfterDark { Button("Second opinion", systemImage: "books.vertical", action: f) }
                 if let onBranch { Button("Branch from here", systemImage: "arrow.triangle.branch", action: onBranch) }
-                if MyStyle.shared.trained != nil, (1...1500).contains(message.text.count) { Button("Say it my way", systemImage: "pencil.line") { likeMe = true } }
+                if MyStyle.shared.trained != nil, !isAfterDark, (1...1500).contains(message.text.count) { Button("Say it my way", systemImage: "pencil.line") { likeMe = true } }
                 if usesMemories { Button("Memories used", systemImage: "brain.head.profile") { showsMemories = true } }
                 Button("Read aloud", systemImage: "speaker.wave.2") { Speech.shared.speak(message.text, sealed: isSealed) }
                 if let report { Button("Talk it through", systemImage: "person.2.wave.2") { TalkMaker.shared.start(report: report, room: room) } }
@@ -240,9 +241,11 @@ struct MessageView: View {
     private var footer: some View {
         HStack(spacing: Theme.Space.xs) {
             if !message.text.isEmpty {
-                ShareLink(item: words) { ActionIcon.icon("square.and.arrow.up") }
-                    .buttonStyle(.press)
-                    .accessibilityLabel("Share")
+                if !isAfterDark {
+                    ShareLink(item: words) { ActionIcon.icon("square.and.arrow.up") }
+                        .buttonStyle(.press)
+                        .accessibilityLabel("Share")
+                }
                 CopyIcon { words }
             }
             if let onRegenerate { ActionIcon(symbol: "arrow.clockwise", label: "Rewrite", action: onRegenerate) }
