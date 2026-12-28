@@ -136,12 +136,7 @@ struct ChangePage: View {
     private var wide: Bool { sizeClass == .regular }
 
     var body: some View {
-        page
-            .roomForAskBox()
-            .screenBackground()
-            .navigationTitle(AppPlace.changes.name)
-            .navigationBarTitleDisplayMode(.inline)
-            .sheet(isPresented: Binding(get: { !wide && opened != nil }, set: { if !$0 { open = nil } })) { fileSheet }
+        whole
             .alert("Build it?", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }), presenting: asking) { c in
                 Button("Build") { Task { await desk.build(c) } }
                 Button("Cancel", role: .cancel) {}
@@ -160,6 +155,16 @@ struct ChangePage: View {
                     try? await Task.sleep(for: .seconds(desk.change(id)?.isBusy == false ? 20 : 3))
                 }
             }
+    }
+
+    /// In a stack, so that what hangs on the page stays when it's laid out anew.
+    private var whole: some View {
+        ZStack { page }
+            .roomForAskBox()
+            .screenBackground()
+            .navigationTitle(AppPlace.changes.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .sheet(isPresented: Binding(get: { !wide && opened != nil }, set: { if !$0 { open = nil } })) { fileSheet }
     }
 
     /// The file whose lines are shown on their own.
