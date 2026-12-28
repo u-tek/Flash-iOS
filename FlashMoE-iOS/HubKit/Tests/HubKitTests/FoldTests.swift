@@ -19,19 +19,52 @@ final class FoldTests: XCTestCase {
     }
 
     func testAViewSeesItInItsOwnCoordinates() {
-        XCTAssertEqual(book.seen(from: page).frame, CGRect(x: 455.5, y: 0, width: 40, height: 635))
+        XCTAssertEqual(book.seen(from: page).frame, CGRect(x: 455.5, y: 0, width: 40, height: 669))
         // the page beside a list of 340
         let beside = book.seen(from: CGRect(x: 340, y: 100, width: 523, height: 500))
-        XCTAssertEqual(beside.frame, CGRect(x: 115.5, y: 0, width: 40, height: 500))
+        XCTAssertEqual(beside.frame, CGRect(x: 115.5, y: 0, width: 40, height: 669))
         // one that ends before it, or begins after it
         XCTAssertEqual(book.seen(from: CGRect(x: 0, y: 0, width: 455.5, height: 635)), .none)
         XCTAssertEqual(book.seen(from: CGRect(x: 495.5, y: 0, width: 367.5, height: 635)), .none)
-        // scrolled down the page nothing changes
+        // scrolled down the page, or with the keyboard up, nothing changes
+        XCTAssertEqual(book.seen(from: page), book.seen(from: CGRect(x: 0, y: 0, width: 863, height: 300)))
+        XCTAssertEqual(laptop.seen(from: tall), laptop.seen(from: CGRect(x: 0, y: 0, width: 669, height: 520)))
         XCTAssertEqual(book.seen(from: CGRect(x: 24, y: -900, width: 815, height: 300)), book.seen(from: CGRect(x: 24, y: 40, width: 815, height: 300)))
         XCTAssertEqual(laptop.seen(from: CGRect(x: 0, y: 82, width: 669, height: 835)).frame, CGRect(x: 0, y: 373.5, width: 669, height: 40))
         XCTAssertEqual(laptop.seen(from: CGRect(x: 0, y: 600, width: 669, height: 200)), .none)
         XCTAssertEqual(Fold.none.seen(from: page), .none)
         XCTAssertEqual(book.seen(from: .zero), .none)   // not laid out yet
+    }
+
+    func testAPageOnItsWay() {
+        // coming in from the right, and leaving a little to the left: as if it stood there already
+        XCTAssertEqual(book.seen(from: page.offsetBy(dx: 863, dy: 0), on: page), book.seen(from: page))
+        XCTAssertEqual(book.seen(from: page.offsetBy(dx: -259, dy: 0), on: page), book.seen(from: page))
+        // beside a list that ends on the fold it only has half the strip
+        let half = CGRect(x: 475.5, y: 0, width: 387.5, height: 635)
+        XCTAssertEqual(book.seen(from: half.offsetBy(dx: 200, dy: 0), on: half), book.seen(from: half))
+        XCTAssertEqual(book.seen(from: half.offsetBy(dx: -116, dy: 0), on: half).frame.minX, -20)
+        // a grid with a margin settles at the edge it came over, close enough to have both halves
+        XCTAssertNotNil(book.seen(from: CGRect(x: 500, y: 0, width: 815, height: 300), on: page).sides(of: CGRect(x: 0, y: 0, width: 815, height: 300)))
+        // a sheet under the clock's column isn't a page
+        XCTAssertEqual(book.seen(from: CGRect(x: 495.5, y: 0, width: 455.5, height: 669), on: page), .none)
+        // and neither is a cover over everything
+        let whole = CGRect(x: 0, y: 0, width: 951, height: 669)
+        XCTAssertEqual(book.seen(from: whole, on: page), book.seen(from: whole))
+    }
+
+    func testAMarginMayLieOnTheStrip() {
+        let own = book.thinner(by: 12)
+        XCTAssertEqual(own.frame, CGRect(x: 467.5, y: 0, width: 16, height: 669))
+        // a box with 12 round it: what's in it begins where the strip ends
+        XCTAssertEqual(own.room(for: CGRect(x: 0, y: 500, width: 863, height: 80), in: page).minX, 483.5)
+        // more margin than strip: only the crease itself is left
+        XCTAssertEqual(book.thinner(by: 30).frame.width, 0)
+        XCTAssertTrue(book.thinner(by: 30).isOn)
+        XCTAssertTrue(book.thinner(by: 30).touches(page))
+        XCTAssertEqual(laptop.thinner(by: 5).frame, CGRect(x: 0, y: 460.5, width: 669, height: 30))
+        XCTAssertEqual(book.thinner(by: 0), book)
+        XCTAssertEqual(Fold.none.thinner(by: 12), .none)
     }
 
     func testTheTwoHalves() throws {

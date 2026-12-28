@@ -50,17 +50,31 @@ public struct Fold: Equatable, Sendable {
     public var isOn: Bool { way != .none }
 
     /// The fold for a view that stands at `view` (in the coordinates this one is in), in that view's
-    /// own ones. It runs through the whole view, so scrolling along it changes nothing.
-    public func seen(from view: CGRect) -> Fold {
+    /// own ones. Only its place across the fold counts, so neither scrolling along it nor the
+    /// keyboard changes anything.
+    ///
+    /// `stage`: where the app's pages stand. A page on its way in or out hangs over the stage's side:
+    /// it's taken to be where it stands when it's there, or it would be laid out anew on the way.
+    public func seen(from view: CGRect, on stage: CGRect? = nil) -> Fold {
         switch way {
         case .none: return .none
         case .book:
-            guard view.width > 0, frame.maxX > view.minX, frame.minX < view.maxX else { return .none }
-            return Fold(way: way, frame: CGRect(x: frame.minX - view.minX, y: 0, width: frame.width, height: view.height))
+            var x = view.minX
+            if let s = stage, view.width >= s.width * 0.8, view.width <= s.width + 1 { x = max(s.minX, min(x, s.maxX - view.width)) }
+            guard view.width > 0, frame.maxX > x, frame.minX < x + view.width else { return .none }
+            return Fold(way: way, frame: CGRect(x: frame.minX - x, y: 0, width: frame.width, height: frame.height))
         case .laptop:
             guard view.height > 0, frame.maxY > view.minY, frame.minY < view.maxY else { return .none }
-            return Fold(way: way, frame: CGRect(x: 0, y: frame.minY - view.minY, width: view.width, height: frame.height))
+            return Fold(way: way, frame: CGRect(x: 0, y: frame.minY - view.minY, width: frame.width, height: frame.height))
         }
+    }
+
+    /// The same fold for something with a margin of its own around it: the margin may lie on the
+    /// strip, what's in it may not.
+    public func thinner(by margin: CGFloat) -> Fold {
+        guard isOn, margin > 0 else { return self }
+        let by = min(margin, (way == .book ? frame.width : frame.height) / 2)
+        return Fold(way: way, frame: way == .book ? frame.insetBy(dx: by, dy: 0) : frame.insetBy(dx: 0, dy: by))
     }
 
     // MARK: the halves
