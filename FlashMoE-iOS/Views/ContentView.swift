@@ -85,8 +85,10 @@ struct ContentView: View {
             HomeView(lightBleed: wide ? railReach : 0)
                 .frame(minWidth: 0, maxWidth: .infinity)
                 .modifier(PanelHost(on: !(wide && roomForSide), list: inbox))
+                .modifier(FoldStage())
             if wide { rail }
         }
+        .modifier(FoldPane())
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .onGeometryChange(for: Bool.self) { $0.isDuoCover } action: { cover = $0 }
         .environment(\.isCover, cover && !wide)
