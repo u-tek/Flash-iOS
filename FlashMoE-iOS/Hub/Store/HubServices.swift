@@ -188,6 +188,9 @@ enum AppPage: Hashable {
     case journalCare(UUID)
     case journalEntry(UUID)
     case journalAsk
+    /// a month of it on one page, and asking the journal as it was on an earlier day
+    case journalMonth
+    case journalEarlier
     /// your versions of the app, and one of them
     case profiles
     case profile(UUID)

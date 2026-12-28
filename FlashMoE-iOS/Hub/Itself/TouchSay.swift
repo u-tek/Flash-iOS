@@ -173,7 +173,7 @@ final class TouchSay {
         case .file, .folder: return "a file"
         case .recording: return "a recording"
         case .companion: return "a companion’s chat"
-        case .journalEntry, .journalWrite, .journalAsk: return "the journal"
+        case .journalEntry, .journalWrite, .journalAsk, .journalMonth, .journalEarlier: return "the journal"
         case .profile, .profiles: return "Profiles"
         case .edit: return "the picture editor"
         case .site: return "a site"
