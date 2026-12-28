@@ -183,6 +183,7 @@ final class TouchSay {
         case .profile, .profiles: return "Profiles"
         case .edit: return "the picture editor"
         case .site: return "a site"
+        case .pcScreen: return "the PC’s screen"
         default: return p?.place?.name ?? "a page"
         }
     }
@@ -200,7 +201,7 @@ extension AppPage {
         if isJournal || companion != nil { return true }
         let hub = HubServices.shared, chat: UUID?
         switch self {
-        case .companions: return true
+        case .companions, .pcScreen: return true
         case .setting(.you): return true   // what's remembered, and the chats it's from
         case .chat(let id), .compare(let id): chat = id
         case .answer(let id): chat = hub.router.answers[id]?.chat

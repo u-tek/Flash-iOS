@@ -91,7 +91,10 @@ struct PCSpeeds: View {
 /// Settings → Models → Your PC.
 struct PCRows: View {
     let pair: () -> Void
+    /// Not in a sheet: rows can lead to pages.
+    var goes = true
     @State private var link = PCLink.shared
+    @State private var help = PCHelp.shared
     @Environment(ProviderStore.self) private var providers
     static let download = URL(string: "https://github.com/u-tek/Flash-iOS/releases/download/pc-app/FlashMoE-PC.exe")!
 
@@ -117,6 +120,18 @@ struct PCRows: View {
                 .padding(.leading, RowSpace.side).padding(.trailing, Theme.Space.s)
                 .frame(minHeight: RowSpace.height)
                 .setting("model.pc.off")
+                if goes { GoRow(title: SettingsDesk.name("model.pc.screen")) { HubServices.shared.router.push(.pcScreen) }.setting("model.pc.screen") }
+                ForEach(help.always, id: \.from) { a in
+                    RowLine(title: "\(a.from) reads your calendar", value: a.word) {
+                        Button { withAnimation(Theme.Motion.pane) { help.forget(a) } } label: {
+                            Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.Palette.textSecondary)
+                                .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton).contentShape(Circle())
+                        }
+                        .buttonStyle(.press).padding(.trailing, -Theme.Space.l)
+                        .accessibilityLabel("Ask again")
+                    }
+                    .setting("model.pc.asks")
+                }
                 PCSpeeds().padding(.horizontal, RowSpace.side).padding(.vertical, Theme.Space.l)
                 ActRow(title: "Unpair", danger: true) { withAnimation(Theme.Motion.pane) { link.unpair() } }.setting("model.pc.pair")
             } else {

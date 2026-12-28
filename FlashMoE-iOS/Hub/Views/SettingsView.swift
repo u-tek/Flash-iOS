@@ -23,7 +23,7 @@ struct SettingsSide: View {
     static func shows(on path: [AppPage]) -> Bool {
         guard path.first == .settings else { return false }
         switch path.last {
-        case .setting(.spending), .setting(.developer), .style: return false
+        case .setting(.spending), .setting(.developer), .style, .pcScreen: return false
         default: return true
         }
     }

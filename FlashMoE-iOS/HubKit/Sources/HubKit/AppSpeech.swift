@@ -13,8 +13,10 @@ import Foundation
 /// A place in the app that's asked for by name.
 public enum AppPlace: String, Codable, CaseIterable, Sendable {
     case home, chats, journal, companions, create, tonight, browser, files, recordings, offline, settings
+    /// the paired PC's screen
+    case screen
 
-    public var name: String { self == .offline ? "Offline library" : rawValue.capitalized }
+    public var name: String { self == .offline ? "Offline library" : self == .screen ? "PC screen" : rawValue.capitalized }
 
     /// What people call it, without "my" and "the".
     public var names: [String] {
@@ -30,6 +32,7 @@ public enum AppPlace: String, Codable, CaseIterable, Sendable {
         case .recordings: ["recordings", "voice memos"]
         case .offline: ["offline library", "offline books", "offline wikipedia"]
         case .settings: ["settings", "preferences", "options"]
+        case .screen: ["pc", "pcs", "pcs s", "pc s", "computers", "screen of my pc", "remote desktop"]   // "screen" at the end is left out, like "page"
         }
     }
 }

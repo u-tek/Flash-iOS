@@ -51,6 +51,7 @@ struct PageView: View {
         case .file(let ref): FilePage(ref: ref).id(ref)
         case .recording(let id): RecordingPage(id: id).id(id)
         case .console(let id): ConsolePage(id: id).id(id)
+        case .pcScreen: PCScreenPage()
         case .settings:
             SettingsView()
         case .setting(let p):

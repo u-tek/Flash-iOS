@@ -34,6 +34,11 @@ final class PCScreenDesk {
 
     private(set) var picture: UIImage?
     private(set) var displays: [PCScreen.Opened.Display] = []
+    /// How wide the screen is for its height.
+    var shape: CGFloat {
+        if displays.indices.contains(display), displays[display].h > 0 { return CGFloat(displays[display].w) / CGFloat(displays[display].h) }
+        return 16 / 9
+    }
     private(set) var display = 0
     private(set) var isOpening = false
     /// Why it isn't there: it was stopped at the PC, or never opened.
@@ -69,7 +74,7 @@ final class PCScreenDesk {
     func open() {
         guard session == nil, !isOpening else { return }
         guard link.pc != nil else { over = "Pair your PC in Settings first."; return }
-        isOpening = true; over = nil; note = nil
+        isOpening = true; over = nil; note = nil; types = false
         Task {
             defer { isOpening = false }
             do {
@@ -202,17 +207,19 @@ final class PCScreenDesk {
     }
 
     /// The user's own finger, or words typed here for the PC. One after the other, as they came.
-    func hand(_ a: PCAct) {
+    func hand(_ it: PCAct) {
         guard let id = session, card == nil else { return }
+        var a = it
+        a.screen = display
         if isWorking { stop() }
         if a.do == .scroll {
             if rolled != nil { rolled?.by += a.by; return }   // the last one hasn't gone yet
             rolled = a
         }
-        let before = hands
+        let before = hands, first = a
         hands = Task {
             await before?.value
-            var a = a
+            var a = first
             if a.do == .scroll, let all = rolled { a = all; rolled = nil }
             guard session == id, !Task.isCancelled else { return }
             do {
@@ -251,6 +258,22 @@ final class PCScreenDesk {
         }
     }
     private var picked = UserDefaults.standard.data(forKey: "pc.screen.model").flatMap { try? JSONDecoder().decode(ModelRef.self, from: $0) }
+
+    /// The models that can look: the ones on this phone, then the cloud's that are in use or starred.
+    var models: [ModelRef] {
+        let p = HubServices.shared.providers
+        let here = p.localModels.filter { $0.takesImages && $0.fit.runs }.map { ModelRef(providerId: ProviderStore.onDeviceId, model: $0.name) }
+        return here + WhereItGoes.models(model, p).filter { !JournalMind.isPrivate($0) && p.takesImages($0) }
+    }
+
+    /// Whether what's typed can go anywhere; says why when it can't.
+    var canTake: Bool {
+        guard session != nil else { return false }
+        if types || answered != nil { return true }
+        guard !isWorking else { return false }
+        if model == nil { AskStage.shared.say("That needs a model that takes images"); return false }
+        return true
+    }
 
     /// What was typed in the box: words for the PC, an answer the model waits for, or a new task.
     func take(_ words: String) {
