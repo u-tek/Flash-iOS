@@ -31,6 +31,8 @@ final class WordDesk {
     /// Counts the panels, so what was begun for one isn't put into the next.
     @ObservationIgnored private var round = 0
     @ObservationIgnored private var isFinishing = false
+    /// The panel, and the page that makes room for it.
+    private var motion: Animation { UIAccessibility.isReduceMotionEnabled ? Theme.Motion.plain : Theme.Motion.pop }
 
     /// The word that's open in this version of a reply.
     func word(in version: UUID?) -> Int? { version != nil && open?.version == version ? open?.other.word : nil }
@@ -51,7 +53,7 @@ final class WordDesk {
         round += 1
         spot = nil
         isPlaced = keyboard
-        withAnimation(Theme.Motion.pop) { open = Open(chat: chat, reply: reply, version: version, model: model, words: words, other: other) }
+        withAnimation(motion) { open = Open(chat: chat, reply: reply, version: version, model: model, words: words, other: other) }
         AccessibilityNotification.Announcement(other.options.dropFirst().map(\.name).joined(separator: ", ")).post()
         if keyboard {   // where things are is known once it's gone
             let mine = round
@@ -68,7 +70,7 @@ final class WordDesk {
     func close() {
         guard open != nil else { return }
         round += 1
-        withAnimation(Theme.Motion.pop) { open = nil; lift = 0 }
+        withAnimation(motion) { open = nil; lift = 0 }
         if isFinishing { Task { await WorkAhead.shared.giveWay() } }
     }
 
@@ -88,7 +90,7 @@ final class WordDesk {
         let chips = ask.model(for: .chat(open.chat)).chips(false).isEmpty ? 0 : Theme.Size.iconButton + Theme.Space.m
         // `spot` can be a line too high
         let under = spot + Theme.Size.iconButton - (ask.boxFrame.minY - chips - Theme.Space.m - WordPanel.height(open.other))
-        if under > 0 { withAnimation(Theme.Motion.pop) { lift += under } }
+        if under > 0 { withAnimation(motion) { lift += under } }
     }
 
     // MARK: whole words
