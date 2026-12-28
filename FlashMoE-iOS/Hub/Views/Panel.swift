@@ -508,7 +508,9 @@ struct PlaceTiles: View {
         }
     }
 
-    private func symbol(_ item: NavPlace) -> some View { Image(systemName: item.symbol).font(.system(size: 19)) }
+    @ViewBuilder private func symbol(_ item: NavPlace) -> some View {
+        if item.isTeacher { LearnMark(side: 28).learnSpot() } else { Image(systemName: item.symbol).font(.system(size: 19)) }
+    }
 
     /// The last seven days: full where something was written.
     private var week: some View {

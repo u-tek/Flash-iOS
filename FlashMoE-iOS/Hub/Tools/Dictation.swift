@@ -34,6 +34,8 @@ final class Dictation {
     @ObservationIgnored private var engine: AVAudioEngine?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var english = true
+    /// What it listens for; nil: the phone's own language.
+    @ObservationIgnored private var language: String?
     /// Text of recognitions that stopped by themselves (the iPhone's does after a minute).
     @ObservationIgnored private var earlier = ""
     @ObservationIgnored private var quick = 0
@@ -63,15 +65,15 @@ final class Dictation {
                 AskStage.shared.say("Allow the microphone in Settings")
                 return
             }
-            let pack = DictationPack.shared
-            if SpeechModel.knowsLanguage, !pack.isOnPhone {
+            let pack = DictationPack.shared, language = ask.hears()
+            if language == nil, SpeechModel.knowsLanguage, !pack.isOnPhone {
                 if case .downloading = pack.state {} else {
                     let free = await ModelPack.onFreeNetwork()
                     if free { pack.warmUp() }
                     AskStage.shared.say(free ? "Downloading dictation, \(pack.size)" : "Dictation downloads on Wi-Fi, \(pack.size)")
                 }
             }
-            guard await DictationPack.allowed() else {
+            guard await DictationPack.allowed(language) else {
                 AskStage.shared.say("Allow Speech Recognition in Settings")
                 return
             }
@@ -83,7 +85,8 @@ final class Dictation {
     private func listen(_ ask: AskModel) async {
         Speech.shared.stop()
         SongPlayer.makeWay()
-        guard let h = DictationPack.hearing(names: Dictated.names(in: ask.context())) else {
+        language = ask.hears()
+        guard let h = DictationPack.hearing(names: Dictated.names(in: ask.context()), language: language) else {
             AskStage.shared.say("Dictation isn't available right now")
             return
         }
@@ -103,7 +106,7 @@ final class Dictation {
         guard asked === ask else { closeMicrophone(); return }   // left while the microphone was opening
         box = ask
         words = ""; settled = 0; earlier = ""; level = 0; quick = 0
-        english = SpeechModel.isEnglish
+        english = language == nil && SpeechModel.isEnglish
         attach(h)
         phase = .listening
         UIApplication.shared.isIdleTimerDisabled = true
@@ -130,7 +133,7 @@ final class Dictation {
         earlier = words
         quick = failed && Date().timeIntervalSince(began) < 1 ? quick + 1 : 0
         hearing?.cancel()
-        guard quick < 4, let next = DictationPack.hearing(names: []) else { Task { await finish() }; return }
+        guard quick < 4, let next = DictationPack.hearing(names: [], language: language) else { Task { await finish() }; return }
         attach(next)
     }
 

@@ -76,7 +76,7 @@ final class AutoPick {
     }
 
     /// Every model that could answer right now.
-    private func candidates() -> [(ref: ModelRef, what: AutoModel.Candidate)] {
+    func candidates() -> [(ref: ModelRef, what: AutoModel.Candidate)] {
         let providers = hub.providers, pc = PCLink.shared
         var out: [(ref: ModelRef, what: AutoModel.Candidate)] = []
         func add(_ ref: ModelRef, _ c: AutoModel.Candidate) { if !out.contains(where: { $0.ref == ref }) { out.append((ref, c)) } }

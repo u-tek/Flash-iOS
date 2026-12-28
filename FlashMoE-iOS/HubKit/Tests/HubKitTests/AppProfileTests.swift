@@ -31,7 +31,7 @@ final class AppProfileTests: XCTestCase {
         XCTAssertEqual(again.problems, [])
         XCTAssertEqual(again.profile, p.profile)
         XCTAssertEqual(p.profile.home.show, [.clock, .page("plants"), .text("be kind")])
-        XCTAssertEqual(p.profile.shownPlaces, ["plants", "journal", "companions", "create", "browser", "files"])
+        XCTAssertEqual(p.profile.shownPlaces, ["plants", "journal", "companions", "create", "learn", "browser", "files"])
         XCTAssertEqual(p.profile.chat.model, "claude-opus")
         XCTAssertEqual(p.profile.rules.first?.when, .time(21 * 60 + 30, days: [2, 3]))
         XCTAssertEqual(p.profile.tools.first?.id, "water_plant")

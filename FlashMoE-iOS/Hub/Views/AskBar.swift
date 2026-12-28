@@ -187,7 +187,7 @@ struct AskBar: View {
                            startPoint: .top, endPoint: .bottom)
                 .frame(height: boxHeight + 26 + Theme.Space.l)
             if look.glows {
-                VoiceLight(ask: lit, state: light, rest: lit.mode.glow, sends: stage.sends, finishes: finishes, pours: pours)
+                VoiceLight(ask: lit, state: light, rest: lit.glow ?? lit.mode.glow, sends: stage.sends, finishes: finishes, pours: pours)
                     .padding(.trailing, -lightBleed)
             }
         }

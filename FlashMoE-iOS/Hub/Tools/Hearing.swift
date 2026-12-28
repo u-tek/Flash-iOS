@@ -60,7 +60,9 @@ enum DictationPack {
         #endif
     }
 
-    static func hearing(names: [String]) -> (any Hearing)? {
+    /// `language`: one that's being learned, which only the iPhone's own recognizer knows.
+    static func hearing(names: [String], language: String? = nil) -> (any Hearing)? {
+        if let language { return AppleHearing(language) }
         if isUsable, fits {
             shared.warmUp()
             return ModelHearing(names: names)
@@ -91,8 +93,8 @@ enum DictationPack {
     }
 
     /// What the iPhone's own recognizer needs permission for.
-    static func allowed() async -> Bool {
-        if isUsable { return true }
+    static func allowed(_ language: String? = nil) async -> Bool {
+        if isUsable, language == nil { return true }
         return await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
             SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0 == .authorized) }
         }
@@ -181,8 +183,9 @@ final class AppleHearing: Hearing {
     private var ended: (() -> Void)?
     private var isOver = false
 
-    init?() {
-        guard let r = SFSpeechRecognizer(), r.isAvailable, r.supportsOnDeviceRecognition || Seal.mayHear else { return nil }
+    init?(_ language: String? = nil) {
+        let made: SFSpeechRecognizer? = if let language { SFSpeechRecognizer(locale: Locale(identifier: language)) } else { SFSpeechRecognizer() }
+        guard let r = made, r.isAvailable, r.supportsOnDeviceRecognition || Seal.mayHear else { return nil }
         recognizer = r
         request.shouldReportPartialResults = true
         request.addsPunctuation = true

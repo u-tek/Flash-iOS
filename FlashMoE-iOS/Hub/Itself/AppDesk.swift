@@ -264,6 +264,7 @@ final class AppDesk {
         case .videos: WidgetShelf.shared.side = .videos; r.open(.create)
         case .songs: WidgetShelf.shared.side = .songs; r.open(.create)
         case .tonight: r.open(.tonight)
+        case .learn: r.open(.learn)
         case .browser: r.open(.browser)
         case .files: r.open(.files)
         case .recordings: r.librarySection = .recordings; r.open(.files)
@@ -575,6 +576,7 @@ extension AppPage {
             case .pictures, .widgets: .create
             }
         case .tonight: .tonight
+        case .learn, .learnAbout: .learn
         case .browser: .browser
         case .files: .files
         case .offline: .offline
