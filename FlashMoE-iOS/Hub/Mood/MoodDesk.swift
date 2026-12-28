@@ -5,8 +5,8 @@
  * They're for models llama.cpp runs on this phone (MoodVectors.engines); no other engine here
  * lets its layers be added to. The first time a model's sliders are opened, it reads a few dozen
  * answers in every mood and writes short replies with more and more of each, until they fall
- * apart (HubKit's MoodLessons, MoodVectors, MoodMeasure, FallingApart). That takes a minute or
- * two, gives way to anything that's asked, and goes on from where it was. What comes of it is
+ * apart (HubKit's MoodLessons, MoodVectors, MoodMeasure, FallingApart). That takes some
+ * minutes, gives way to anything that's asked, and goes on from where it was. What comes of it is
  * kept in a small file per model.
  *
  * Never in a companion's chat: who they are and what they won't do is theirs (`allows`).
