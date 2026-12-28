@@ -219,6 +219,9 @@ final class InReplyTests: XCTestCase {
         XCTAssertFalse(InReply.mayShow(p, asked: "draw a nude"))
         XCTAssertFalse(InReply.mayShow(try XCTUnwrap(SmallPage("<canvas></canvas><h1>Naked</h1>")), asked: nil))
         XCTAssertTrue(InReply.mayShow(try XCTUnwrap(SmallPage("<h1>Bra size converter</h1><input oninput='go()'>")), asked: "a bra size converter"), "words and a field are no picture")
+        let boxes = try XCTUnwrap(SmallPage("<style>.b{width:9px;height:9px;background:pink}</style><div class=b></div><button onclick='go()'>Go</button>"))
+        XCTAssertFalse(boxes.draws); XCTAssertTrue(InReply.mayShow(boxes, asked: "draw a cat with css"))
+        XCTAssertFalse(InReply.mayShow(boxes, asked: "Hello. Draw a nude with css"), "a picture made of boxes is one, too")
         for bad in ["<script src=\"https://cdn.example/a.js\"></script>", "<link rel=stylesheet href='a.css'><script></script>", "<style>@import 'x'</style>", "<style>a{background:url(https://example.com/a.png)}</style>",
                     "<img src=\"cat.png\"><script></script>", "<script>fetch('/a')</script>", "<script type=module>import * as THREE from 'three'</script>", "<script>import('https://x')</script>", "<iframe src=a></iframe><script></script>",
                     "<script>const i = new Image(); i.src = 'https://example.com/a.png'</script>", "<script>new WebSocket('wss://x')</script>", "<script>hub.ai('hi')</script>"] {

@@ -24,7 +24,7 @@ from. Everything was written and shipped from Linux, **without a Mac or Xcode**.
 | Newest build on TestFlight | **1078** (commit `5ba5cf7`), out since 28 December, from [u-tek/Flash-iOS](https://github.com/u-tek/Flash-iOS) |
 | Newest code | **`main` here**; finished features are gathered on a branch until they compile, then go to `main` |
 | Does `main` compile? | Yes: `fd407cb`, the code of build 1078, with Xcode 27 |
-| Logic tests | 1,036 pass on Linux, 2 are skipped |
+| Logic tests | 1,083 pass on Linux, 2 are skipped |
 | PC app | 1.8, on Flash-iOS's [pc-app release](https://github.com/u-tek/Flash-iOS/releases/tag/pc-app) |
 
 **In build 1076, 1077 or 1078, and nobody has reported back on it:**
@@ -36,6 +36,8 @@ from. Everything was written and shipped from Linux, **without a Mac or Xcode**.
 - **Accounts** (`Hub/Accounts`): one page for every service, with ChatGPT and OpenRouter by signing in
 - **Answers you can touch** (`HubKit/TouchCard.swift`): sliders, results, charts, timers and lists inside a reply.
   Also side questions, split chats, a verdict after Compare, and **Auto**, which picks the smallest model that will do
+- **Drawings, graphs, diagrams and small working pieces right in the reply** (`HubKit/InReply.swift` has the words models are told, `SVGDrawing`, `GraphFigure`,
+  `SmallPage`; `Hub/Views/DrawnView.swift`, `GraphView.swift`, `Hub/Store/DrawingDesk.swift`). Open large they stand beside the chat on the unfolded Duo
 - **Prompt builder** in Create (`PromptBuilderView.swift`)
 
 **Also never tried on a phone** (the first four came with 1077, the rest with 1078):
@@ -164,7 +166,7 @@ A compile on GitHub costs 10 minutes and a place in the queue, so find what you 
 
 | | What it does | Takes |
 |---|---|---|
-| `hubkit_linux.sh [--filter Companion]` | HubKit's tests, all but those that need Apple's networking. 1,036 pass, 2 are skipped | 1 min, then 15 s |
+| `hubkit_linux.sh [--filter Companion]` | HubKit's tests, all but those that need Apple's networking. 1,083 pass, 2 are skipped | 1 min, then 15 s |
 | `hubkit_types.sh` | type-checks all of HubKit. One line is always there: `URLSession` has no member `bytes` | 30 s |
 | `voice.sh <mlx-swift> <model> [golden]` | builds `VoiceEngine` here and compares it with the original on the real model (`tools/voice/golden.py`) | 30 min the first time, then 10 |
 | `all.sh [last good commit]` | eleven checks that read the app's code as text | 5 s |
@@ -356,7 +358,8 @@ in HubKit under a similar name.
 **The tools models have** are registered in `Hub/Tools/BuiltinTools.swift`: web search and pages, the workspace's files, JavaScript and Python,
 GitHub, SSH, skills you taught (`skill_save`, `skill_read`; `SkillStore.fitting` decides which go with a chat), calendar and reminders, alarms and timers, weather, places, contacts, messages and mail (only you can send), scanning,
 translation, photo search, offline books, the browser, pictures, widgets, your Shortcuts, MCP servers, and the app itself.
-Small models get a smaller set (`compactSet`).
+Small models get a smaller set (`compactSet`): whole words in `HubKit/ToolWords.swift` decide which, and `InReply.aside` takes the builder, Python and the web away while
+something drawn is asked for. Cloud models keep their tools the whole chat, or caching would start over.
 
 **Websites** come two ways: a model on the phone writes the files in its reply and the app takes them out (`.reply`); a cloud model uses
 the file tools (`.tools`). Either way the app opens the page unseen, presses its buttons and has the model fix what broke (`SiteTester`).
@@ -433,6 +436,8 @@ Don't loosen these without the owner asking for exactly that, and some not even 
 - **Logs** hold no messages, prompts, searches or device names. Browser history, the photo index and training data stay on the phone.
 - **Pictures are never sexual or suggestive**, on the phone or the PC, whatever a prompt or a setting says. Every way to a companion's
   picture goes through `CompanionPhoto.allows` / `checked`, and `mayDraw` in `pc/safety.go`. That stays as it is.
+- **What a model draws in a reply gets nothing:** no internet, no way to the app, no storage, also when it's opened large (`SmallPage`, `ArtifactContent.isClosed`). It goes through
+  `InReply.mayShow` first, which holds the rule on pictures. Where only words fit (search, titles, notifications, speech) a reply goes through `InReply.plain`.
 - **Companions are adults**, never real people, say they're an AI when someone sincerely asks, and never make the user feel guilty for being away.
 - **Explicit talk** is words only: off by default, switched on per companion after a date of birth that makes the user 18, only with a private model,
   never in notifications, widgets or memories (`HubKit/Intimacy.swift`). It's in for the owner's own testing; **take it out before
@@ -449,7 +454,7 @@ Don't loosen these without the owner asking for exactly that, and some not even 
 - LoRA search leaves out adult and face-swap ones. Companions' faces are drawn with MOSS-Image or Z-Image, not FLUX.
 - **Licences:** Forge is MIT; Qwen4 35B, Z-Image Turbo, MOSS-Image and FLUX.2 klein 4B are Apache 2.0; ACE Music has a community licence of its own:
   fine for the owner's own use. Once anyone else gets the app, "ACE Music" has to be linked to https://acemusic.ai on the music page, the about page and
-  here; an app mainly for making music needs their permission. No training other models on it, no copying a real singer's voice without consent. The speaker model (22 MB) is CC BY 4.0: pyannote, WeSpeaker, BUT Speech@FIT and Fluid Inference are named in Settings, Voice. Read a model's page before adding it. HerAndHim is AGPL: ideas only,
+  here; an app mainly for making music needs their permission. No training other models on it, no copying a real singer's voice without consent. The speaker model (22 MB) is CC BY 4.0: pyannote, WeSpeaker, BUT Speech@FIT and Fluid Inference are named in Settings, Voice. Read a model's page before adding it. Mermaid 13.0.0 (MIT) is bundled, its notices are in `Resources/Mermaid-LICENSES.txt`. HerAndHim is AGPL: ideas only,
   never its code. Liquid's lfm3-metal has no licence: don't copy it. The music engine's notices are in `ComfyEngine/MUSIC_NOTICES.md`, the lively
   voice's in `VoiceEngine/NOTICES.md` (model Apache 2.0, code MIT, both Zyphra).
 

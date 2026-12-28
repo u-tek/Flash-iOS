@@ -240,7 +240,11 @@ public enum InReply {
         return asked.split(whereSeparator: { ".!?\n;".contains($0) }).allSatisfy { !asks(String($0)) || SiriWords.mayDraw(String($0)) } && SiriWords.mayDraw(String(asked.suffix(200)))
     }
     public static func mayShow(_ d: SVGDrawing, asked: String?) -> Bool { mayShow(d.words, names: d.names, asked: asked) }
-    public static func mayShow(_ p: SmallPage, asked: String?) -> Bool { !p.draws || mayShow([p.title ?? "", p.words].joined(separator: "\n"), asked: asked) }
+    /// A page without a drawing in it can still be a picture, put together from coloured boxes: it counts as one when a drawing was asked for.
+    public static func mayShow(_ p: SmallPage, asked: String?) -> Bool {
+        let wanted = (asked ?? "").split(whereSeparator: { ".!?\n;".contains($0) }).contains { asks(String($0)) }
+        return !(p.draws || wanted) || mayShow([p.title ?? "", p.words].joined(separator: "\n"), asked: asked)
+    }
 
     /// What's in place of one that isn't shown.
     public static let refusal = "The app doesn’t make pictures like that."
