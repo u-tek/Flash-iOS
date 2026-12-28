@@ -168,6 +168,7 @@ final class TouchSay {
         case nil: return "Home"
         case .chat: return "a chat"
         case .answer: return "an answer with sources"
+        case .chatPicture: return "a chat’s picture"
         case .made(let id): return "the profile’s own page “\(id)”"
         case .setting(let s): return "Settings, \(s.name)"
         case .file, .folder: return "a file"
@@ -194,7 +195,7 @@ extension AppPage {
         if isJournal || companion != nil { return true }
         let hub = HubServices.shared, chat: UUID?
         switch self {
-        case .companions: return true
+        case .companions, .chatPicture: return true
         case .chat(let id), .compare(let id): chat = id
         case .answer(let id): chat = hub.router.answers[id]?.chat
         default: return false

@@ -378,6 +378,9 @@ struct HubChatView: View {
             ComposerAction(title: "Compare", symbol: "rectangle.split.2x1", kind: .button({ stage.takeCursorOut(); router.push(.compare(conversationId)) }),
                            disabled: runner.isRunning || conversation?.messages.isEmpty != false && ask.isEmpty),
         ]
+        if ExpertShelf.shared.chats[conversationId] != nil {
+            out.append(ComposerAction(title: "Chat picture", symbol: "circle.circle", kind: .button({ stage.takeCursorOut(); router.push(.chatPicture(conversationId)) })))
+        }
         // not while it streams: the export is the whole chat
         if let conv = conversation, !conv.messages.isEmpty, !isActive {
             out.append(ComposerAction(title: "Share", symbol: "square.and.arrow.up", kind: .share(ChatExport.markdown(conv))))

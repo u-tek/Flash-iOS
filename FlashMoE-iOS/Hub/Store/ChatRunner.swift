@@ -478,6 +478,7 @@ final class ChatRunner {
         var request = ChatRequest(model: ref.model, system: system, messages: sent, tools: agentTools.map(\.spec),
                                   maxTokens: maxTokens, reasoning: HubSettings.reasoning)
         request.stopsCircles = PhoneModel(resolved.provider) != nil
+        if conv.companionId == nil { request.draws = conv.id }
         request.messages = ToolRoom.fitting(request, provider: resolved.provider)
         request.nativeWebSearch = conv.toolsEnabled && agentTools.isEmpty && resolved.supportsTools
             && UserDefaults.standard.bool(forKey: "hub.nativeSearch")

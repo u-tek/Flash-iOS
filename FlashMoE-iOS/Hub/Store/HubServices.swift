@@ -153,6 +153,8 @@ enum AppPage: Hashable {
     case answer(UUID)
     /// a chat's last question, answered by two or three models
     case compare(UUID)
+    /// a chat's picture, large; nil: the newest there is
+    case chatPicture(UUID?)
     case create
     /// changing a picture (a PictureSession)
     case edit(UUID)

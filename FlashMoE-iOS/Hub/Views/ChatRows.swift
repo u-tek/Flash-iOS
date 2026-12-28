@@ -205,9 +205,10 @@ enum Found {
 
 // MARK: - a row
 
-/// A chat: a tile for what it's about, with a ring while it works and a dot when there's
-/// something new; its title, when, and a line of it. A question it's waiting on is answered
-/// right here. Swipe left for Delete and Archive, right for Pin; hold for the rest.
+/// A chat: its picture, or a tile for what it's about, with a ring while it works and a dot when
+/// there's something new; its title, when, and a line of it. The picture opens large. A question
+/// it's waiting on is answered right here. Swipe left for Delete and Archive, right for Pin; hold
+/// for the rest.
 private struct ChatRow: View {
     let chat: Conversation
     let entry: InboxEntry
@@ -223,6 +224,7 @@ private struct ChatRow: View {
     @Environment(ProjectStore.self) private var projects
     @Environment(ProviderStore.self) private var providers
     @Environment(ChatRunner.self) private var runner
+    @Environment(AppRouter.self) private var router
     @State private var dx: CGFloat = 0
     @State private var from: CGFloat = 0
     @State private var dragging = false
@@ -247,6 +249,7 @@ private struct ChatRow: View {
             .accessibilityValue(spoken)
             .accessibilityAddTraits(isCurrent ? .isSelected : [])
             .accessibilityActions { spokenActs }
+            .overlay(alignment: .leading) { if hasPicture { toPicture } }
             if entry.standing == .asking { answers } else if entry.standing == .stopped, let fix = Fixes.fix(for: chat) { fixes(fix) }
         }
         .contextMenu { menu }
@@ -266,9 +269,8 @@ private struct ChatRow: View {
 
     private func words(_ at: Date) -> some View {
         HStack(spacing: Theme.Space.m + 3) {
-            ListTile(symbol: chat.isPictureStudio ? "photo" : Inbox.symbol(for: chat.title), strong: strong)
-                .equatable()
-                .overlay { if entry.standing == .working { StateRing(progress: now.progress(chat)) } }
+            tile
+                .overlay { if entry.standing == .working { StateRing(progress: now.progress(chat), round: true) } }
                 .overlay(alignment: .topTrailing) {
                     if strong, let c = entry.standing.dot {
                         Circle().fill(c).frame(width: 12, height: 12)
@@ -292,6 +294,28 @@ private struct ChatRow: View {
         }
         .frame(maxWidth: .infinity, minHeight: Theme.Size.tile, alignment: .leading)
         .padding(.vertical, Theme.Space.m)
+    }
+
+    private var hasPicture: Bool { ExpertShelf.shared.chats[chat.id] != nil }
+
+    @ViewBuilder private var tile: some View {
+        if let image = ExpertShelf.shared.image(chat.id) { ChatPictureTile(image: image) }
+        else { ListTile(symbol: chat.isPictureStudio ? "photo" : Inbox.symbol(for: chat.title), strong: strong, round: true).equatable() }
+    }
+
+    /// Lies over the picture; the rest of the row opens the chat.
+    private var toPicture: some View {
+        Button { if Date().timeIntervalSince(dragEnded) > 0.25 { showPicture() } } label: {
+            Color.clear.frame(width: Theme.Size.tile, height: Theme.Size.tile).contentShape(Circle())
+        }
+        .buttonStyle(.press)
+        .padding(.leading, leading)
+        .accessibilityHidden(true)
+    }
+
+    private func showPicture() {
+        list.openRow = nil
+        router.open(.chatPicture(chat.id))
     }
 
     @ViewBuilder private func line(_ at: Date) -> some View {
@@ -395,13 +419,14 @@ private struct ChatRow: View {
     private var currentFill: some View {
         // the same space round the tile on every side, and corners that follow its own
         let gap: CGFloat = 8
-        return RoundedRectangle(cornerRadius: Theme.Radius.tileSmall + gap, style: .continuous).fill(Theme.Palette.selected)
+        return RoundedRectangle(cornerRadius: Theme.Size.tile / 2 + gap, style: .continuous).fill(Theme.Palette.selected)
             .padding(.vertical, Theme.Space.m - gap).padding(.leading, leading - gap).padding(.trailing, trailing - gap)
     }
 
     @ViewBuilder private var menu: some View {
         Button(chat.pinned ? "Unpin" : "Pin", systemImage: chat.pinned ? "pin.slash" : "pin") { act(chat.pinned ? .unpin : .pin) }
         Button("Rename", systemImage: "pencil") { list.renaming = chat }
+        if hasPicture { Button("Chat picture", systemImage: "circle.circle") { showPicture() } }
         Menu("Move to project", systemImage: "folder") {
             ForEach(projects.projects) { p in
                 Button(p.name) { store.update(chat.id, touch: false) { $0.projectId = p.id } }.disabled(chat.projectId == p.id)
@@ -424,6 +449,7 @@ private struct ChatRow: View {
         Button(acts.main.name) { act(acts.main) }
         Button(acts.quiet.name) { act(acts.quiet) }
         if let p = list.pinAct(entry) { Button(p.name) { act(p) } }
+        if hasPicture { Button("Chat picture") { showPicture() } }
     }
 
     // MARK: swiping

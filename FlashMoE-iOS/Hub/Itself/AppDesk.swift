@@ -246,6 +246,9 @@ final class AppDesk {
         case .recordings: r.librarySection = .recordings; r.open(.files)
         case .offline: r.open(.offline, in: .files)
         case .settings: r.open(.settings)
+        case .chatPictures:
+            // the open chat's, when it has one
+            if let c = r.openChat, ExpertShelf.shared.chats[c] != nil { r.push(.chatPicture(c)) } else { r.open(.chatPicture(nil)) }
         }
     }
 
@@ -532,6 +535,7 @@ extension AppPage {
         case .files: .files
         case .offline: .offline
         case .settings: .settings
+        case .chatPicture: .chatPictures
         default: nil
         }
     }

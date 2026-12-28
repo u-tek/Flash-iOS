@@ -291,7 +291,7 @@ final class ConversationStore {
     /// Undoes one of these with the chat as it was before (only where it's kept: its messages
     /// may have grown since). A deleted one is added again.
     func restore(_ was: Conversation) {
-        guard conversation(was.id) != nil else { add(was); return }
+        guard conversation(was.id) != nil else { add(was); ExpertShelf.shared.back(was.id); return }
         update(was.id, touch: false) {
             $0.isNew = was.isNew; $0.snoozedUntil = was.snoozedUntil; $0.doneAt = was.doneAt
             if $0.messages.count == was.messages.count { $0.updatedAt = was.updatedAt }
@@ -304,6 +304,7 @@ final class ConversationStore {
         conversations.removeAll { $0.id == id }
         noteSplits()
         ChatFiles.remove([id])
+        ExpertShelf.shared.deleted([id], undo: true)
     }
 
     /// Screenshot mode: these chats and nothing else, until the app is started again.
@@ -320,6 +321,7 @@ final class ConversationStore {
         conversations = []
         noteSplits()
         ChatFiles.remove(gone)
+        ExpertShelf.shared.deleted(gone)
     }
 
     private func scheduleSave(_ id: UUID, within seconds: Double = 0.7) {
