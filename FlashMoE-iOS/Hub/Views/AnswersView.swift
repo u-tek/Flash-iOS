@@ -24,6 +24,8 @@ struct AnswerThreadView: View {
 
     @State private var picking = false
     @State private var opened: URL?
+    @State private var trial: TrialSpot?
+    @State private var opinion: OpinionSpot?
     @Namespace private var space
     /// the turn being read
     @State private var reading: UUID?
@@ -59,7 +61,7 @@ struct AnswerThreadView: View {
                     onPastEnd: isRunning || router.path.count != 1 ? nil : { router.newChat() }) { t in
             TurnView(turn: t, space: space, fix: session.fix(t), openStop: ask.stop, isReady: { t.id == session.turns.last?.id && session.isReady($0) },
                      onOpen: { opened = $0 }, onCite: { cite($0) }, onAsk: { follow($0) },
-                     onSettled: { session.settle(t.id, $0); session.keep() })
+                     onSettled: { session.settle(t.id, $0); session.keep() }, checks: looksInto(t), spot: spot(t))
         }
         .padding(.trailing, ask.column)
         .screenBackground()
@@ -78,6 +80,7 @@ struct AnswerThreadView: View {
         }
         .sheet(isPresented: $picking) { ModelsSheet(selection: $model) }
         .linkSheet($opened, from: space)
+        .modifier(ReplyCheckSheets(trial: $trial, opinion: $opinion))
         .onAppear(perform: fillAskBox)
         .onChange(of: shownSources, initial: true) { _, s in ask.sources = s }
     }
@@ -88,6 +91,23 @@ struct AnswerThreadView: View {
         let read = session.turns.first { $0.id == reading }
         if let read, !read.sources.isEmpty { return read.sources }
         return session.turns.last { !$0.sources.isEmpty }?.sources ?? []
+    }
+
+    /// Where its trial is found, here and in the chat this is kept as.
+    private func spot(_ t: AnswerSession.Turn) -> TrialSpot? {
+        t.sources.isEmpty || t.answer.isEmpty ? nil : session.chat.map { TrialSpot(chat: $0, key: t.callId) }
+    }
+
+    /// What an answer's menu can look into: what it was written from, and what the books on the phone say.
+    private func looksInto(_ t: AnswerSession.Turn) -> ReplyChecks {
+        var out = ReplyChecks()
+        guard t.phase == .done, !t.answer.isEmpty else { return out }
+        if let s = spot(t) { out.trial = { trial = s } }
+        out.opinion = {
+            guard BookOpinion.mayLook else { router.push(.offline); return }
+            opinion = OpinionSpot(id: t.id.uuidString, reply: t.answer, question: t.question)
+        }
+        return out
     }
 
     /// A source number: its page beside the answer, or in a sheet.
@@ -182,7 +202,7 @@ struct AnswerThreadView: View {
                 msgs.append(Message(role: .assistant, parts: [.text(t.answer)], modelLabel: t.model.isEmpty ? nil : t.model))
                 continue
             }
-            let callId = "answer-\(i)-\(t.id.uuidString.prefix(8))"
+            let callId = t.callId
             let args = (try? JSONSerialization.data(withJSONObject: ["query": t.question]))
                 .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
             msgs.append(Message(role: .assistant, parts: [.toolCall(ToolCall(id: callId, name: "web_search", argumentsJSON: args))]))
@@ -210,6 +230,8 @@ private struct TurnView: View {
     let onCite: (SourceStop) -> Void
     let onAsk: (String) -> Void
     let onSettled: (Int) -> Void
+    var checks = ReplyChecks()
+    var spot: TrialSpot?
     @Environment(\.briefReplies) private var brief
     @Environment(\.roomForSources) private var room
 
@@ -232,6 +254,7 @@ private struct TurnView: View {
             if turn.phase == .done, !ReplyText.isCut(turn.answer, asked: turn.question, brief: brief) {
                 if !turn.sources.isEmpty, !turn.answer.isEmpty, !room { SourcesSection(sources: turn.sources, of: turn.id, space: space, onOpen: onOpen).transition(.opacity) }
                 if !turn.answer.isEmpty { actions.transition(.opacity) }
+                if let spot, let open = checks.trial { TrialLine(spot: spot, open: open) }
                 if !turn.related.isEmpty { RelatedSection(questions: turn.related, isReady: isReady, onAsk: onAsk).transition(.opacity) }
             }
         }
@@ -246,6 +269,11 @@ private struct TurnView: View {
                 .accessibilityLabel("Share")
             CopyIcon { turn.answer }
             ActionIcon(symbol: "arrow.clockwise", label: "Ask again") { onAsk(turn.question) }
+            Menu {
+                if let f = checks.trial { Button("What made it say that", systemImage: "text.magnifyingglass", action: f) }
+                if let f = checks.opinion { Button("Second opinion", systemImage: "books.vertical", action: f) }
+            } label: { ActionIcon.icon("ellipsis") }
+            .accessibilityLabel("More")
             Spacer(minLength: 0)
         }
         .padding(.leading, -13)   // the icon, not its 44 pt target, lines up with the text

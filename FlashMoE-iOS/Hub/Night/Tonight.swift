@@ -172,7 +172,7 @@ final class Tonight {
         while true {
             try Task.checkCancellation()
             // a minute's peace after they last used it
-            while Date().timeIntervalSince(interrupted) < 60 || HubServices.shared.runner.isRunning { try await Task.sleep(for: .seconds(3)) }
+            while Date().timeIntervalSince(interrupted) < 60 || HubServices.shared.runner.isRunning || TrialDesk.shared.isOnPhone { try await Task.sleep(for: .seconds(3)) }
             let before = interrupted
             let s = Task { try await work() }
             step = s
@@ -193,7 +193,7 @@ final class Tonight {
 
     private func research(_ j: NightJob, _ question: String) async throws {
         let runner = HubServices.shared.runner
-        while runner.isRunning { try await Task.sleep(for: .seconds(3)) }
+        while runner.isRunning || TrialDesk.shared.isOnPhone { try await Task.sleep(for: .seconds(3)) }
         if let c = j.chat, ResearchCenter.shared.run?.chat == c {
             runner.resumeResearch()
         } else {

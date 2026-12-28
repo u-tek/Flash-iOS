@@ -54,7 +54,9 @@ public struct TrialMaterial: Codable, Hashable, Sendable {
     public func messages(without id: Int? = nil) -> [Message] {
         let left = sources.filter { $0.id != id }
         let texts = left.map(\.text).filter { !$0.isEmpty }
-        let ask = opening + (texts.isEmpty ? "(none)" : texts.joined(separator: "\n\n")) + closing
+        // a picture on its own has no words that could be missed
+        let none = sources.contains { !$0.text.isEmpty } ? "(none)" : ""
+        let ask = opening + (texts.isEmpty ? none : texts.joined(separator: "\n\n")) + closing
         return before.map { $0.asked ? .user($0.text) : Message(role: .assistant, parts: [.text($0.text)]) } + [.user(ask, attachments: left.compactMap(\.picture))]
     }
 

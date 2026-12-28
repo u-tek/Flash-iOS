@@ -14,9 +14,10 @@ import Observation
 import ComfyEngine
 import HubKit
 
-/// Whether the phone is making a picture or a song: what can wait, waits.
+/// Whether the phone is making a picture or a song, or writing an answer again to see what
+/// made it: what can wait, waits.
 @MainActor enum PhoneWork {
-    static var isMaking: Bool { LocalDiffusion.shared.isBusy || SongMaker.shared.isBusy }
+    static var isMaking: Bool { LocalDiffusion.shared.isBusy || SongMaker.shared.isBusy || TrialDesk.shared.isOnPhone }
 }
 
 @MainActor @Observable

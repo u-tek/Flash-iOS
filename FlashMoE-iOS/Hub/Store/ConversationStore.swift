@@ -304,6 +304,7 @@ final class ConversationStore {
         conversations.removeAll { $0.id == id }
         noteSplits()
         ChatFiles.remove([id])
+        TrialDesk.shared.forget([id])
     }
 
     /// Screenshot mode: these chats and nothing else, until the app is started again.
@@ -320,6 +321,7 @@ final class ConversationStore {
         conversations = []
         noteSplits()
         ChatFiles.remove(gone)
+        TrialDesk.shared.forget(gone)
     }
 
     private func scheduleSave(_ id: UUID, within seconds: Double = 0.7) {

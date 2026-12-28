@@ -19,6 +19,8 @@ struct HubChatView: View {
     @State private var preview: ArtifactContent?
     /// the reply something is asked about beside the chat
     @State private var side: SideSpot?
+    @State private var trial: TrialSpot?
+    @State private var opinion: OpinionSpot?
     @State private var shelf = SiteShelf.shared
     @State private var showSystemPrompt = false
     @State private var editing: UUID?
@@ -133,6 +135,7 @@ struct HubChatView: View {
         .sheet(isPresented: $showSystemPrompt) { SystemPromptSheet(conversationId: conversationId) }
         .linkSheet($opened)
         .sheet(item: $side) { SideSheet(spot: $0) }
+        .modifier(ReplyCheckSheets(trial: $trial, opinion: $opinion))
         .task { await providers.refreshLocalModels() }
         .onAppear {
             fillAskBox()
@@ -197,6 +200,7 @@ struct HubChatView: View {
                 let sources = m.role == .assistant && !m.text.isEmpty ? ChatSources.sources(before: i, in: msgs) : []
                 let stop = ask.stop.flatMap { $0.reply == m.id ? $0 : nil }
                 let isNewest = newest.values.contains(m.id)
+                let checks = isActive && last ? ReplyChecks() : looksInto(i, msgs, asked)
                 // the others stand still while words come in for one
                 Settled(key: Row(place: i, message: m, results: results, sources: sources, asked: asked, streaming: isActive && last,
                                  last: last, running: running, room: room, isNewest: isNewest || m.id == newestProfile, fix: last ? fix?.word : nil, stop: stop)) {
@@ -215,6 +219,7 @@ struct HubChatView: View {
                             onEdit: running ? nil : { editing = m.id; ask.text = m.text; stage.putCursorIn() },
                             onBranch: running || widget != nil || profile != nil ? nil : m.role == .assistant ? { branch(at: i) } : m.role == .user ? { anotherWay(m) } : nil,
                             onSide: m.role == .assistant && !(isActive && last) && !m.text.isEmpty && widget == nil && profile == nil ? { side = SideSpot(chat: conversationId, message: m.id) } : nil,
+                            checks: checks,
                             onOpenArtifact: { id in
                                 stage.takeCursorOut()
                                 router.openSite(id, room: room, grows: newest[id] == m.id)
@@ -237,6 +242,7 @@ struct HubChatView: View {
                     SideLines(spot: SideSpot(chat: conversationId, message: m.id), splits: (splits[m.id] ?? []).compactMap { store.conversation($0) }.filter { !$0.messages.isEmpty },
                               from: conversation?.splitFrom.flatMap { $0.message == m.id ? store.conversation($0.chat) : nil },
                               onSide: { side = SideSpot(chat: conversationId, message: m.id) }, open: { router.pending = .chat($0) })
+                    TrialLine(spot: TrialDesk.spot(conversationId, i, msgs)) { trial = TrialDesk.spot(conversationId, i, msgs) }
                 }
                 if m.role == .user, isLast, isActive {
                     LiveStatusLine(fallback: fallbackStatus, fallbackColor: light.glow(rest: Theme.Glows.thinking).a,
@@ -248,6 +254,19 @@ struct HubChatView: View {
             if isLast, isActive, widget == nil, !isBuilding { LiveCallRow() }
         }
         .animation(Theme.Motion.quick, value: isActive)
+    }
+
+    /// What a reply's menu can look into: what it was written from, and what the books on the phone say.
+    private func looksInto(_ i: Int, _ msgs: [Message], _ asked: String?) -> ReplyChecks {
+        let m = msgs[i]
+        var out = ReplyChecks()
+        guard m.role == .assistant, !m.text.isEmpty, widget == nil, profile == nil, conversation?.companionId == nil else { return out }
+        if TrialDesk.canTry(i, in: msgs) { out.trial = { trial = TrialDesk.spot(conversationId, i, msgs) } }
+        out.opinion = {
+            guard BookOpinion.mayLook else { router.push(.offline); return }
+            opinion = OpinionSpot(id: m.id.uuidString, reply: m.text, question: asked ?? "")
+        }
+        return out
     }
 
     private func openFile(_ file: FileRef, _ place: FileReading.Place?) {

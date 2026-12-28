@@ -45,6 +45,7 @@ final class WorkAhead {
     func giveWay() async {
         guard !Self.isAhead else { return }
         await Tonight.shared.giveWay()
+        await TrialDesk.shared.giveWay()
         debounce?.cancel()
         guard let t = task else { return }
         t.cancel()

@@ -109,6 +109,8 @@ final class SourceTrialTests: XCTestCase {
         m.sources.append(TrialSource(id: 2, title: "a", text: "", picture: a))
         XCTAssertEqual(m.messages().last!.attachments, [a])
         XCTAssertEqual(m.messages(without: 2).last!.attachments, [])
+        let alone = TrialMaterial(system: "", opening: "What is this?", sources: [TrialSource(id: 1, title: "a", text: "", picture: a)])
+        XCTAssertEqual(alone.messages().last!.text, "What is this?", "nothing is said to be missing")
     }
 
     func testAtMostSix() {
