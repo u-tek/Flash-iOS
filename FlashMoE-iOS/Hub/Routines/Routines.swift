@@ -8,6 +8,8 @@
  *    reliable way, set up once per routine;
  *  - when iOS grants a background refresh after its time (best effort, cloud models);
  *  - when you open the app, if it was missed in the last 12 hours.
+ * Or it starts when something happens instead (RoutineStart): what the app sees itself is
+ * RoutineWatch's work, the rest comes from an automation in the Shortcuts app.
  * Each routine keeps one chat with its last two results, so it can say what changed.
  *
  * Watchers are routines that repeat every few hours and stay quiet unless
@@ -49,6 +51,8 @@ struct Routine: Codable, Identifiable, Hashable {
     var runs: [Run]? = nil
     /// When its times were last changed: what they'd have been before then isn't caught up on.
     var changed: Date? = nil
+    /// What starts it instead of the clock; the days still count.
+    var start: RoutineStart? = nil
 
     enum Run: Int, Codable { case quiet, news, failed }
 
@@ -56,6 +60,7 @@ struct Routine: Codable, Identifiable, Hashable {
 
     /// The run times on one day.
     func times(on day: Date) -> [Date] {
+        guard start == nil else { return [] }
         let cal = Calendar.current
         guard let first = cal.date(bySettingHour: hour, minute: minute, second: 0, of: day) else { return [] }
         guard let n = repeatHours, n > 0, n < 24 else { return [first] }
@@ -74,14 +79,22 @@ struct Routine: Codable, Identifiable, Hashable {
     }
 
     var timeText: String { Self.clock(hour, minute) }
+    /// Beside its name: the time, or what it waits for.
+    var sideText: String { start?.short ?? timeText }
+
+    /// For the ones the app starts by itself when something happens.
+    var waiter: RoutineWaiter? {
+        guard enabled, let start, start.when.isSeen else { return nil }
+        return RoutineWaiter(id: id, start: start, weekdays: weekdays, since: max(created, changed ?? .distantPast))
+    }
 
     static func clock(_ hour: Int, _ minute: Int) -> String {
         Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: Date())?.formatted(date: .omitted, time: .shortened) ?? "\(hour):\(minute)"
     }
 
-    /// The same days, time and repeats, on or off alike.
+    /// The same days, time, repeats and start, on or off alike.
     func runs(like r: Routine) -> Bool {
-        hour == r.hour && minute == r.minute && weekdays == r.weekdays && repeatHours == r.repeatHours && enabled == r.enabled
+        hour == r.hour && minute == r.minute && weekdays == r.weekdays && repeatHours == r.repeatHours && enabled == r.enabled && start == r.start
     }
 
     var daysText: String {
@@ -163,6 +176,7 @@ final class RoutineStore {
     private func persist() {
         if let d = try? JSONEncoder().encode(routines) { UserDefaults.standard.set(d, forKey: Self.key) }
         RoutineScheduler.scheduleRefresh()
+        RoutineWatch.shared.changed()
     }
 
     fileprivate func setRunning(_ id: UUID?) { running = id }
@@ -172,34 +186,44 @@ final class RoutineStore {
 
 @MainActor
 enum RoutineRunner {
-    struct Outcome { var text: String?; var error: String? }
+    struct Outcome {
+        var text: String?
+        var error: String?
+        /// Nothing came of it because the app was needed for something else: another time.
+        var isPutOff = false
+    }
 
     /// Runs every due routine, one after another.
     static func runDue(background: Bool) async {
         let store = RoutineStore.shared
         for r in store.routines where r.isDue() {
             if Task.isCancelled { return }
-            _ = await run(r.id, background: background, notify: true)
+            if await run(r.id, background: background, notify: true, byItself: true).isPutOff { return }
         }
     }
 
     /// Runs one routine now and notifies with the result. `began` gets the chat it runs in.
+    /// `things`: what happened that started it; `given`: what a shortcut handed over.
+    /// `byItself`: nobody asked for it just now, so it makes room when someone wants something.
     @discardableResult
-    static func run(_ id: UUID, background: Bool, notify: Bool = true, began: ((UUID) -> Void)? = nil) async -> Outcome {
+    static func run(_ id: UUID, background: Bool, notify: Bool = true, things: [RoutineThing] = [], given: String? = nil, byItself: Bool = false,
+                    began: ((UUID) -> Void)? = nil) async -> Outcome {
         let store = RoutineStore.shared
         guard let r = store.routine(id) else { return Outcome(error: "No such routine.") }
         let s = HubServices.shared
-        guard !s.runner.isRunning else { return Outcome(error: "The app is busy with another chat. Try again in a moment.") }
-
-        guard var ref = r.model ?? s.providers.resolvedDefault() else {
-            return finish(id, Outcome(error: "Add an API key or a model first."), notify: notify)
-        }
-        if let c = s.store.conversation(r.conversationId), c.sealed {
-            guard let own = Seal.model(of: c, asked: ref) else { return finish(id, Outcome(error: Sealing.word), notify: notify) }
-            ref = own
-        }
+        // right after the app was opened, or woken, the ones on this phone aren't known yet
+        if s.providers.localModels.isEmpty { await s.providers.refreshLocalModels() }
         let inBackground = UIApplication.shared.applicationState != .active
-        if ref.providerId == ProviderStore.onDeviceId && inBackground {
+        var picked = r.model ?? s.providers.resolvedDefault(), needsFront = false
+        let hasOne = picked != nil
+        if let c = s.store.conversation(r.conversationId), c.sealed, let asked = picked { picked = Seal.model(of: c, asked: asked) }
+        if inBackground, let picked { needsFront = await SiriDesk.needsFront(picked) }
+        guard !s.runner.isRunning else { return Outcome(error: "The app is busy with another chat. Try again in a moment.", isPutOff: true) }
+
+        guard var ref = picked else {
+            return finish(id, Outcome(error: hasOne ? Sealing.word : "Add an API key or a model first."), notify: notify)
+        }
+        if needsFront {
             // the on-device engine needs the app in front (memory, load time)
             guard AppleIntelligence.unavailableReason == nil else {
                 return finish(id, Outcome(error: "This routine uses an on-device model, which can't run in the background. Pick a cloud model for it, or open the app."), notify: true)
@@ -235,13 +259,24 @@ enum RoutineRunner {
         defer { store.setRunning(nil) }
         let now = Date().formatted(date: .complete, time: .shortened)
         let before = s.store.conversation(convId)?.messages.count ?? 0
-        s.runner.send("\(r.prompt)\n\n(Run of \(now).)", attachments: [], in: convId)
+        // what someone else wrote never gets to act without asking, whatever the routine may do
+        let isOutside = given?.isEmpty == false || things.contains(where: \.isOutside)
+        let mayAct = r.autoApprove == true && !isOutside
+        let here = JournalMind.isPrivate(ref), told = things.map { $0.told(here: here) }
+        let text = RoutineLog.message(r.prompt, things: told, plainly: mayAct, given: given, now: now)
+        send(text, files: told.flatMap(\.files), to: convId, isOutside: isOutside || (!mayAct && told.contains(where: \.quotesOthers)))
         began?(convId)
         let deadline = Date().addingTimeInterval(inBackground ? 25 : 180)
+        var ticks = 0
         while s.runner.activeConversation == convId {
             // nobody to ask: allowed only if the routine says so
-            if s.runner.approvalRequest != nil { s.runner.answerApproval(r.autoApprove == true) }
+            if s.runner.approvalRequest != nil { s.runner.answerApproval(mayAct) }
             if Date() > deadline || Task.isCancelled { s.runner.stop(); break }
+            ticks += 1
+            if byItself, ticks % 4 == 0, isWanted(beside: convId) {
+                await makeRoom(convId, back: before)
+                return Outcome(isPutOff: true)
+            }
             try? await Task.sleep(for: .milliseconds(200))
         }
         s.store.update(convId) { $0.title = "⏰ " + name }
@@ -253,6 +288,29 @@ enum RoutineRunner {
             ? Outcome(error: replies.last?.error ?? "No answer came back.")
             : Outcome(text: answer)
         return finish(id, outcome, notify: notify || inBackground)
+    }
+
+    /// Everything the reply does knows whether someone else's words started it.
+    private static func send(_ text: String, files: [Attachment], to chat: UUID, isOutside: Bool) {
+        AppTools.$startedOutside.withValue(isOutside) { HubServices.shared.runner.send(text, attachments: files, in: chat) }
+    }
+
+    /// Siri or a shortcut waits for the chat engine.
+    static var isAsked = false
+
+    /// Someone talks to the app, or their message waits for the chat engine.
+    private static func isWanted(beside chat: UUID) -> Bool {
+        let s = HubServices.shared
+        return isAsked || VoiceStage.shared.isOn || s.store.queued.contains { $0.id != chat && !s.runner.isHeld($0.id) }
+    }
+
+    /// Stops halfway, and leaves nothing of it behind.
+    private static func makeRoom(_ chat: UUID, back count: Int) async {
+        let s = HubServices.shared
+        s.runner.stop()
+        for _ in 0..<30 where s.runner.activeConversation == chat { try? await Task.sleep(for: .milliseconds(100)) }
+        s.store.update(chat, touch: false) { c in if c.messages.count > count { c.messages = Array(c.messages.prefix(count)) } }
+        DiagnosticsCenter.shared.log("routine: made room, it goes again later")
     }
 
     /// Keeps the result with the routine as it is now: it may have been changed, or deleted, meanwhile.
@@ -305,6 +363,7 @@ enum RoutineScheduler {
             guard let refresh = task as? BGAppRefreshTask else { task.setTaskCompleted(success: false); return }
             let work = Task { @MainActor in
                 await RoutineRunner.runDue(background: true)
+                await RoutineWatch.shared.wake()
                 scheduleRefresh()
                 refresh.setTaskCompleted(success: true)
             }
@@ -315,10 +374,11 @@ enum RoutineScheduler {
         }
     }
 
-    /// Asks iOS to wake the app after the next routine's time.
+    /// Asks iOS to wake the app after the next routine's time, or to look for what others wait for.
     static func scheduleRefresh() {
         let now = Date()
-        let next = RoutineStore.shared.routines.filter(\.enabled).compactMap { $0.nextDue(after: now) }.min()
+        let due = RoutineStore.shared.routines.filter(\.enabled).compactMap { $0.nextDue(after: now) }.min()
+        let next = [due, RoutineWatch.shared.nextLook(now)].compactMap { $0 }.min()
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
         guard let next else { return }
         let req = BGAppRefreshTaskRequest(identifier: identifier)

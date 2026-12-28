@@ -225,7 +225,10 @@ final class PCLink {
         for c in CompanionStore.shared.shown { if let chat = store.chat(with: c.id) { store.update(chat.id, touch: false) { $0.model = ref } } }
     }
 
-    private struct Hello: Decodable { var name: String, model: String, ready: Bool, pictures: Bool, speed: Double? }
+    private struct Hello: Decodable { var name: String, model: String, ready: Bool, pictures: Bool, speed: Double?
+        /// when its app began, or the PC woke up
+        var since: Int?
+    }
 
     private func hello(_ base: URL, _ key: String, within: TimeInterval = 4) async throws -> Hello {
         var r = URLRequest(url: base.appendingPathComponent("pc/hello"), timeoutInterval: within)
@@ -251,6 +254,7 @@ final class PCLink {
             if answers != false { DiagnosticsCenter.shared.log("pc: not answering") }
             answers = false; heard = Date()
             problem = error.localizedDescription == Self.away ? nil : error.localizedDescription
+            RoutineWatch.shared.pc(false)
             return
         }
         guard use, box.pc?.provider == was.provider else { return }
@@ -266,6 +270,7 @@ final class PCLink {
             if runs(providers.defaultModel) { providers.defaultModel = ref }
         }
         save()
+        RoutineWatch.shared.pc(true, since: h.since)
     }
 
     // MARK: asking it for things

@@ -99,9 +99,10 @@ struct ApproveIntent: LiveActivityIntent {
     }
 }
 
-/// Opens the app in voice mode.
+/// Voice mode, listening at once: the button for the Action button, the lock screen and Control
+/// Center. With the phone locked, iOS unlocks it first.
 struct TalkIntent: AppIntent {
-    static let title: LocalizedStringResource = "Talk"
+    static let title: LocalizedStringResource = "Speak"
     static let isDiscoverable = false
     static let openAppWhenRun = true
 

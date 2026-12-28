@@ -87,7 +87,8 @@ final class JournalStore {
     // MARK: reading and writing the files
 
     func open() {
-        guard !isOpen, !UIDemo.isOn, UIApplication.shared.isProtectedDataAvailable else { return }
+        guard !UIDemo.isOn, UIApplication.shared.isProtectedDataAvailable else { return }
+        if isOpen { takeIn(); return }
         let d = JSONDecoder()
         d.dateDecodingStrategy = .iso8601
         do {
@@ -101,11 +102,58 @@ final class JournalStore {
             entries = all.sorted { $0.at > $1.at }
             draft = try? d.decode(JournalEntry.self, from: Data(contentsOf: Self.draftFile))
             isOpen = true
+            takeIn()
             count()
             schedule()
         } catch {
             DiagnosticsCenter.shared.log("journal: can't be opened now (\((error as NSError).code))")
         }
+    }
+
+    // MARK: written from outside
+
+    private static let arrived = "arrived-"
+
+    /// Written down from Siri or a shortcut, without opening the journal. With the phone locked it
+    /// waits in a file that can be written then, but not read, until the journal is opened.
+    func add(_ text: String) -> Bool {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty, !UIDemo.isOn else { return false }
+        let e = JournalEntry(at: Date(), text: t), coder = JSONEncoder()
+        coder.dateEncodingStrategy = .iso8601
+        do {
+            try coder.encode(e).write(to: Self.folder.appendingPathComponent("\(Self.arrived)\(e.id.uuidString).json"), options: .completeFileProtectionUnlessOpen)
+        } catch {
+            DiagnosticsCenter.shared.recordError("journal", "adding failed (\((error as NSError).code))")
+            return false
+        }
+        open()
+        return true
+    }
+
+    /// What was written from outside becomes entries like the others.
+    private func takeIn() {
+        let d = JSONDecoder()
+        d.dateDecodingStrategy = .iso8601
+        let files = (try? FileManager.default.contentsOfDirectory(at: Self.folder, includingPropertiesForKeys: nil)) ?? []
+        var isNew = false
+        for f in files where f.lastPathComponent.hasPrefix(Self.arrived) {
+            guard let e = try? d.decode(JournalEntry.self, from: Data(contentsOf: f)) else { continue }
+            if !entries.contains(where: { $0.id == e.id }) {
+                write(e, to: Self.file(e.id))
+                guard FileManager.default.fileExists(atPath: Self.file(e.id).path) else { continue }
+                entries.append(e)
+                about.unread.append(e.id)
+                about.months[JournalMonth.key(of: e.at)] = nil
+                isNew = true
+            }
+            try? FileManager.default.removeItem(at: f)
+        }
+        guard isNew else { return }
+        entries.sort { $0.at > $1.at }
+        saveAbout()
+        count()
+        schedule()
     }
 
     private func write<T: Encodable>(_ value: T, to file: URL) {
