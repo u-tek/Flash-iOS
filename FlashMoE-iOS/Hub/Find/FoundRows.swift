@@ -19,6 +19,7 @@ struct FoundRows: View {
     @State private var photo: PhotoHit?
     @State private var look: URL?
     @Environment(AppRouter.self) private var router
+    @Environment(ConversationStore.self) private var store
     @Environment(\.scenePhase) private var phase
     @Namespace private var space
 
@@ -40,6 +41,15 @@ struct FoundRows: View {
 
     private func found(_ g: FindGroup) -> [FoundThing] { desk.found[g] ?? [] }
 
+    /// It was sent or made in a sealed chat.
+    private func isSealed(_ f: FoundThing) -> Bool {
+        switch f.opens {
+        case .file(_, _, _, let chat): store.conversation(chat)?.sealed == true
+        case .picture(_, let chat): store.conversation(chat)?.sealed == true
+        default: false
+        }
+    }
+
     // MARK: files, recordings and the journal's days
 
     @ViewBuilder private func rows(_ g: FindGroup) -> some View {
@@ -48,6 +58,7 @@ struct FoundRows: View {
             FoundHeading(name: g == .journal ? NavItem.journal.title : g.name, leading: leading, trailing: trailing)
             ForEach(all.contains(g) ? found : Array(found.prefix(5))) { f in
                 FoundRow(thing: f, words: words, leading: leading, trailing: trailing) { open(f) }
+                    .background { if isSealed(f) { SealedMark() } }
             }
             more(g, found.count, over: 5)
         }
@@ -81,6 +92,7 @@ struct FoundRows: View {
                 ForEach(all.contains(.pictures) ? found : Array(found.prefix(8))) { f in
                     Button { open(f) } label: { FoundPicture(thing: f, space: space) }
                         .buttonStyle(.press)
+                        .background { if isSealed(f) { SealedMark() } }
                         .accessibilityLabel(f.title)
                 }
             }
@@ -96,14 +108,16 @@ struct FoundRows: View {
         case .chat: break   // those are rows of the list itself
         case .file(let ref, let place, let reads, let chat):
             guard reads else { look = ref.url; return }
-            if let place { FileDesk.on(ref).show(place) }
+            let d = FileDesk.on(ref)
+            d.chat = chat   // what's asked on its page keeps to a sealed chat's rules
+            if let place { d.show(place) }
             router.open(.file(ref), in: chat.map { AppPage.chat($0) } ?? .files)
         case .recording(let id, let second):
             let d = RecordingDesk.on(id), r = RecordingStore.shared.recording(id)
             if let second { d.show(second, in: r) } else if r?.notes != nil { d.open.insert(-1) }
             router.open(.recording(id), in: .files)
-        case .picture(let a):
-            show = PictureShow(found(.pictures).compactMap { p in if case .picture(let a) = p.opens { return a }; return nil }, first: a.id)
+        case .picture(let a, _):
+            show = PictureShow(found(.pictures).compactMap { p in if case .picture(let a, _) = p.opens { return a }; return nil }, first: a.id)
         case .photo(let p): photo = p
         case .entry(let id): router.open(.journalEntry(id), in: .journal)
         }
@@ -168,7 +182,7 @@ private struct FoundPicture: View {
     var body: some View {
         ZStack {
             Theme.Palette.surfaceStrong
-            if case .picture(let a) = thing.opens { FilePicture(file: AttachmentStore.url(a), side: 130) }
+            if case .picture(let a, _) = thing.opens { FilePicture(file: AttachmentStore.url(a), side: 130) }
             else if let photo { Color.clear.overlay { Image(uiImage: photo).resizable().scaledToFill() }.clipped() }
         }
         .aspectRatio(1, contentMode: .fit)
@@ -181,7 +195,7 @@ private struct FoundPicture: View {
 
     /// what the viewer grows out of
     private var id: AnyHashable {
-        if case .picture(let a) = thing.opens { return a.id }
+        if case .picture(let a, _) = thing.opens { return a.id }
         return thing.id
     }
 }

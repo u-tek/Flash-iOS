@@ -30,7 +30,7 @@ struct FindThing: Sendable {
         /// sent in a chat
         case document(Attachment, chat: UUID)
         case recording(Recording)
-        case picture(Attachment, words: String)
+        case picture(Attachment, words: String, chat: UUID)
         case entry(JournalEntry)
     }
 
@@ -81,14 +81,14 @@ struct FindThing: Sendable {
                     switch p {
                     case .toolResult(let r): words = prompts[r.callId]
                     case .generatedImage(let a):
-                        if let words, !words.isEmpty, had.insert(a.id).inserted { out.append(picture(a, words, m.createdAt)) }
+                        if let words, !words.isEmpty, had.insert(a.id).inserted { out.append(picture(a, words, c.id, m.createdAt)) }
                     case .attachment(let a) where !had.contains(a.id):
                         if FileRef.reads(a) {
                             had.insert(a.id)
                             out.append(FindThing(id: "a:\(a.id.uuidString)", what: .document(a, chat: c.id), name: a.displayName, date: m.createdAt))
                         } else if a.kind == .image, FileManager.default.fileExists(atPath: AttachmentText.sidecar(a).path) {
                             had.insert(a.id)
-                            out.append(picture(a, "", m.createdAt))
+                            out.append(picture(a, "", c.id, m.createdAt))
                         }
                     default: break
                     }
@@ -105,8 +105,8 @@ struct FindThing: Sendable {
         return out.sorted { $0.date > $1.date }
     }
 
-    private static func picture(_ a: Attachment, _ words: String, _ date: Date) -> FindThing {
-        FindThing(id: "p:\(a.id.uuidString)", what: .picture(a, words: words), name: "", date: date)
+    private static func picture(_ a: Attachment, _ words: String, _ chat: UUID, _ date: Date) -> FindThing {
+        FindThing(id: "p:\(a.id.uuidString)", what: .picture(a, words: words, chat: chat), name: "", date: date)
     }
 
     static func entries(_ all: [JournalEntry]) -> [FindThing] {
@@ -123,7 +123,7 @@ struct FindThing: Sendable {
         case .file(_, let s): Finding.mark("\(s.size) \(s.modified)")
         case .document(let a, _): Finding.mark("\(a.displayName) \(a.byteCount)")
         case .recording(let r): Finding.mark("\(r.title)\n\(r.segments?.count ?? 0) \(r.segments?.last?.text ?? "")\n\(r.notes ?? "")")
-        case .picture(let a, let words): Finding.mark("\(words)\n\(FileManager.default.fileExists(atPath: AttachmentText.sidecar(a).path))")
+        case .picture(let a, let words, _): Finding.mark("\(words)\n\(FileManager.default.fileExists(atPath: AttachmentText.sidecar(a).path))")
         case .entry: Finding.mark(name + "\n" + parts().map(\.text).joined(separator: "\n"))
         }
     }
@@ -147,7 +147,7 @@ struct FindThing: Sendable {
         case .recording(let r):
             out = FindIndex.parts(of: r.lines)
             if let n = r.notes { out.append(FindIndex.Part("notes", n)) }
-        case .picture(let a, let words):
+        case .picture(let a, let words, _):
             if !words.isEmpty { out.append(FindIndex.Part("words", words)) }
             if let seen = AttachmentText.cached(a), !seen.hasPrefix("(no ") {
                 out.append(FindIndex.Part("seen", seen.replacingOccurrences(of: "Text found in the image:\n", with: "")))

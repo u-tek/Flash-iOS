@@ -1,7 +1,7 @@
 /*
  * FindTool.swift — lets a chat look in your other chats, your files and your recordings, by words
- * and by meaning. Never in the journal or in companions' chats. A cloud model doesn't get to see
- * chats that a model on the phone or the PC answered (AppPage.staysHere).
+ * and by meaning. Never in the journal, in companions' chats or in sealed ones. A cloud model
+ * doesn't get to see chats that a model on the phone or the PC answered (AppPage.staysHere).
  */
 
 import Foundation
@@ -22,9 +22,9 @@ struct FindTool: AgentTool {
                               "required": ["query"]])
     }
 
-    /// A page may have put the idea there.
+    /// A page may have put the idea there, or someone else's words that started a routine.
     func asksFirst(_ arguments: JSONValue, after: [String]) -> Bool {
-        after.contains { n in n == "web_search" || n == "fetch_page" || n.hasPrefix("browser_") || n.contains("__") }
+        AppTools.startedOutside || after.contains { n in n == "web_search" || n == "fetch_page" || n.hasPrefix("browser_") || n.contains("__") }
     }
 
     func run(_ a: JSONValue, context: ToolContext) async throws -> ToolOutput {
@@ -46,10 +46,11 @@ struct FindTool: AgentTool {
         return ToolOutput(found.prefix(limit).enumerated().map { "\($0.offset + 1). \(Self.line($0.element))" }.joined(separator: "\n\n"))
     }
 
-    /// The chats and recordings it may look in: not the one it's asked in, and no private one for a cloud model.
+    /// The chats and recordings it may look in: not the one it's asked in, no sealed one, and no private one for a
+    /// cloud model. What was sent or made in a chat goes with it.
     @MainActor private static func open(_ isPrivate: Bool, but here: UUID) -> FindThing.Now {
         var now = FindThing.Now()
-        now.chats.removeAll { $0.id == here || $0.companionId != nil || (!isPrivate && AppPage.chat($0.id).staysHere) }
+        now.chats.removeAll { $0.id == here || $0.companionId != nil || !Sealing.may($0.sealed, .share) || (!isPrivate && AppPage.chat($0.id).staysHere) }
         now.recordings.removeAll { !isPrivate && AppPage.recording($0.id).staysHere }
         return now
     }

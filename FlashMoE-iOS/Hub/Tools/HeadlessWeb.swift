@@ -4,6 +4,7 @@
  */
 
 import Foundation
+import HubKit
 import WebKit
 
 @MainActor
@@ -28,6 +29,7 @@ final class HeadlessWeb: NSObject, WKNavigationDelegate {
 
     /// Load a URL, wait for it (and a moment for scripts), return title, URL and readable text.
     func read(url: URL, timeout: Double = 25) async throws -> (title: String, url: String, text: String, links: [(String, String)]) {
+        let asked = try URLRequest(url: url, timeoutInterval: timeout).leaving(.page)
         let v = Self.makeWebView()
         v.navigationDelegate = self
         webView = v
@@ -40,7 +42,7 @@ final class HeadlessWeb: NSObject, WKNavigationDelegate {
         defer { timer.cancel() }
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
             self.loadContinuation = c
-            v.load(URLRequest(url: url, timeoutInterval: timeout))
+            v.load(asked)
         }
         try? await Task.sleep(for: .milliseconds(800))   // let client-side rendering settle
         let js = """

@@ -107,6 +107,7 @@ final class FindDesk {
             switch f.opens {
             case .chat(let id, _, _): return AppPage.chat(id).staysHere
             case .file(_, _, _, let chat): return chat.map { AppPage.chat($0).staysHere } ?? false
+            case .picture(_, let chat): return AppPage.chat(chat).staysHere
             case .recording(let id, _): return AppPage.recording(id).staysHere
             default: return false
             }

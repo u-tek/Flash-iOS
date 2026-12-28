@@ -18,12 +18,14 @@ struct ModelName: View {
     /// the whole list
     let onAll: () -> Void
     @Environment(ProviderStore.self) private var providers
+    @Environment(\.isSealed) private var isSealed
     @State private var isOpen = false
 
     var body: some View {
-        ModelTitle(label: providers.label(selection ?? providers.resolvedDefault()), color: color, loads: true) { isOpen = true }
+        ModelTitle(label: providers.label(isSealed ? selection : selection ?? providers.resolvedDefault()), color: color, loads: true) { isOpen = true }
             .popover(isPresented: $isOpen) {
                 ModelMenu(selection: $selection, actions: actions(), auto: auto, why: why, onAll: onAll)
+                    .environment(\.isSealed, isSealed)
                     .presentationCompactAdaptation(.popover)
             }
     }
@@ -37,6 +39,7 @@ struct ModelMenu: View {
     let onAll: () -> Void
     @Environment(ProviderStore.self) private var providers
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.isSealed) private var isSealed
     @State private var thinking = Thinking.now
     /// Of the model that answers now, when it has loops.
     @State private var loops = 0
@@ -45,14 +48,14 @@ struct ModelMenu: View {
 
     /// The one that answers now: the phone's stands in for the PC's while that's away.
     private var ticked: ModelRef? {
-        let picked = selection ?? providers.resolvedDefault()
+        let picked = isSealed ? selection : selection ?? providers.resolvedDefault()
         return pc.use ? picked : pc.now(picked)
     }
     private var onPhone: LocalModel? {
         guard let t = ticked, providers.provider(t.providerId)?.kind == .onDevice else { return nil }
         return providers.localModels.first { $0.name == t.model }
     }
-    private var count: Int { providers.providers.filter(\.enabled).reduce(0) { $0 + providers.models(for: $1).count } }
+    private var count: Int { providers.providers.filter { $0.enabled && !(isSealed && $0.isCloud && !pc.isPC($0.id)) }.reduce(0) { $0 + providers.models(for: $1).count } }
 
     var body: some View {
         ScrollView {
@@ -114,6 +117,7 @@ struct ModelMenu: View {
     private var models: [ModelRef] {
         var all = WhereItGoes.models(selection ?? providers.resolvedDefault(), providers)
         if let r = pc.ref, pc.use, !all.contains(where: pc.runs) { all.insert(r, at: 0) }
+        if isSealed { all.removeAll { !Sealing.may(true, .model(Seal.place(of: $0))) } }
         return all
     }
     private var switches: [ComposerAction] { actions.filter { if case .toggle = $0.kind { true } else { false } } }

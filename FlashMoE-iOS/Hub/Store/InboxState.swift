@@ -240,7 +240,7 @@ final class InboxState {
     func newChat(in project: UUID) -> UUID {
         let s = HubServices.shared, p = s.projects.project(project)
         let id: UUID
-        if let empty = store.conversations.first(where: \.isBlank) {
+        if let empty = store.conversations.first(where: { $0.isBlank && !$0.sealed }) {
             id = empty.id
             store.update(id, touch: false) {
                 if $0.projectId != p?.id { $0.model = p?.model ?? s.providers.resolvedDefault() }

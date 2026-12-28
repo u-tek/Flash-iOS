@@ -50,6 +50,7 @@ final class SkillStore {
 
     /// At the end of the prompt, so what a model on the phone has read of it before stays true.
     func section(for conv: Conversation, model: ModelRef?, tools: [String], small: Bool) -> String? {
+        guard !PhoneLock.isShut(conv.id) else { return nil }
         let all = usable(by: model)
         if tools.contains(SkillReadTool.name) { return Skills.list(all, reads: SkillReadTool.name) }
         return Skills.best(for: conv.messages.filter { $0.role == .user }.map(\.text), in: all).map { Skills.whole($0, room: small ? 1500 : Skill.longest) }

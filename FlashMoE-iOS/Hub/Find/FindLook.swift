@@ -15,7 +15,8 @@ struct FoundThing: Identifiable, Sendable {
         /// `chat`: the one it was sent in
         case file(FileRef, FileReading.Place?, reads: Bool, chat: UUID?)
         case recording(UUID, second: Double?)
-        case picture(Attachment)
+        /// `chat`: the one it was sent or made in
+        case picture(Attachment, chat: UUID)
         case photo(PhotoHit)
         case entry(UUID)
     }
@@ -81,7 +82,7 @@ enum FindLook {
             if let l = r.lines.first(where: { has($0.text) }) { return found(q, t, "\(l.start)", l.text) }
             if let n = r.notes, has(n) { return found(q, t, "notes", around(q, n)) }
             return has(r.title) || Finding.has(q, in: r.title) ? found(q, t, nil, "") : nil
-        case .picture(_, let words):
+        case .picture(_, let words, _):
             return !words.isEmpty && (has(words) || Finding.has(q, in: words)) ? found(q, t, "words", words) : nil
         case .entry(let e):
             if let p = t.parts().first(where: { has($0.text) }) { return found(q, t, p.spot, around(q, p.text)) }
@@ -141,8 +142,8 @@ enum FindLook {
             f = FoundThing(id: t.id, group: .recordings, title: r.title, line: line, note: at.map { RecordingReading.clock($0) } ?? Inbox.when(r.date),
                            symbol: r.talk == nil ? "waveform" : "person.2.wave.2",
                            opens: .recording(r.id, second: at))
-        case .picture(let a, let words):
-            f = FoundThing(id: t.id, group: .pictures, title: words.isEmpty ? (line ?? "Picture") : words, symbol: "photo", opens: .picture(a))
+        case .picture(let a, let words, let chat):
+            f = FoundThing(id: t.id, group: .pictures, title: words.isEmpty ? (line ?? "Picture") : words, symbol: "photo", opens: .picture(a, chat: chat))
         case .entry(let e):
             f = FoundThing(id: t.id, group: .journal, title: e.at.journalDay, line: line, symbol: "book.closed", opens: .entry(e.id))
         }

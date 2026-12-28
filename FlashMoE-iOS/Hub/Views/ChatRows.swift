@@ -265,6 +265,7 @@ private struct ChatRow: View {
         .offset(x: dx)
         .overlay { behind }
         .background { if isCurrent { currentFill } }
+        .background { if chat.sealed { SealedMark() } }
         .gesture(RowPan(movesRight: dx < 0 || list.pinAct(entry) != nil, moved: moved, ended: ended))
         .onChange(of: list.openRow, initial: true) { _, o in follow(o) }
     }
