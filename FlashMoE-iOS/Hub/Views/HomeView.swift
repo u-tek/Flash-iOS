@@ -91,7 +91,7 @@ struct HomeView: View {
                         }
                         content(rows: [], tiles: false, found: [])
                     }
-                    .clearOfFold(.looks, margin: Theme.Space.page)
+                    .clearOfFold(.looks, margin: Theme.Space.page, least: CGSize(width: Fold.least.width, height: 240))   // or less, over a lying fold
                 }
             }
             .roomForAskBox()
@@ -211,6 +211,7 @@ struct HomeView: View {
             .scrollDismissesKeyboard(.interactively)
         }
         .animation(reduceMotion ? nil : Theme.Motion.page, value: all.map(\.name))
+        .movesWithFold(fold)
     }
 
     @ViewBuilder private func ownPart(_ b: AppProfile.Block, _ p: AppProfile, rows: [Waiting], tiles: Bool) -> some View {
