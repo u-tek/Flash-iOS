@@ -76,6 +76,8 @@ final class MoodDesk {
     func show(_ chat: UUID) {
         failed = nil
         open = chat
+        // out already, after it couldn't be done: once more
+        if let m = Self.model(HubServices.shared.store.conversation(chat)) { find(m) }
     }
 
     func hide() { open = nil }
@@ -102,7 +104,7 @@ final class MoodDesk {
     /// One go at it, when the phone's models have nothing else to do. Anything that's asked
     /// ends it (WorkAhead), and the next go carries on.
     private func turn(_ m: LocalModel, _ name: String) async {
-        guard !HubServices.shared.runner.isRunning, !PhoneWork.isMaking, ModelActivity.shared.phase == nil else {
+        guard !HubServices.shared.runner.isRunning, !PhoneWork.isMaking, TalkMaker.shared.making == nil, ModelActivity.shared.phase == nil else {
             try? await Task.sleep(for: .seconds(1))
             return
         }

@@ -166,7 +166,7 @@ extension MoodDesk {
     /// What's set, while they're put away.
     func chip(_ c: Conversation?) -> [AskChip] {
         guard let c, !isOut(c), let l = Self.levels(c), let m = Self.model(c) else { return [] }
-        return [AskChip(title: isKnown(m) ? l.name ?? "Mood" : "Mood", symbol: "slider.horizontal.3") { self.show(c.id) }]
+        return [AskChip(title: isKnown(m) ? l.name ?? "Mood" : "Mood") { self.show(c.id) }]
     }
 }
 
