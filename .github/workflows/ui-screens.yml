@@ -173,4 +173,6 @@ jobs:
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
+          # a branch of its own, worked on beside the others: its pictures don't replace theirs
+          SHOTS_TAG: ${{ github.ref_name == 'claude/optimistic-cray-u7lz5f' && 'ui-shots-profiles' || '' }}
         run: bash tools/ci/publish_shots.sh ${{ matrix.name }}
