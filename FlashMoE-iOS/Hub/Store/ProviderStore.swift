@@ -26,6 +26,7 @@ final class ProviderStore {
 
     init() {
         load()
+        told()
         if let d = UserDefaults.standard.data(forKey: "hub.defaultModel") {
             defaultModel = try? JSONDecoder().decode(ModelRef.self, from: d)
         }
@@ -55,7 +56,11 @@ final class ProviderStore {
         providers = list
     }
 
+    /// The outbox calls them what they're called here.
+    private func told() { for p in providers { SentLog.shared.call(URL(string: p.baseURL)?.host() ?? "", p.name) } }
+
     private func save() {
+        told()
         do { try JSONEncoder().encode(providers).write(to: file, options: .atomic) }
         catch { NSLog("[providers] save failed: \(error)") }
     }
