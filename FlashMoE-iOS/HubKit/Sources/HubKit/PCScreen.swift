@@ -95,7 +95,7 @@ public enum PCScreen {
             guard let what = PCAct.Do(rawValue: d) else { return nil }
             func at(_ k: String, _ size: Double) -> Double? { v[k]?.doubleValue.map { $0 / size }.flatMap { (0...1).contains($0) ? $0 : nil } }
             let (w, h) = points.size
-            var a = PCAct(what, text: v["text"]?.stringValue ?? "", says: [say, target].filter { !$0.isEmpty }.joined(separator: ": "),
+            var a = PCAct(what, text: plain(v["text"]?.stringValue ?? ""), says: [say, target].filter { !$0.isEmpty }.joined(separator: ": "),
                           unsure: v["sure"]?.boolValue != true, screen: screen)
             switch what {
             case .type:
@@ -114,6 +114,19 @@ public enum PCScreen {
             }
             return .act(a, say: say.isEmpty ? line(a, PCSpot()) : say)
         }
+    }
+
+    /// Without what can't be seen on the card that asks: control letters, and marks that turn the order of what's read around.
+    static func plain(_ s: String) -> String {
+        var out = String.UnicodeScalarView()
+        for u in s.unicodeScalars {
+            switch u.value {
+            case 9, 10, 13: out.append(u)
+            case 0..<32, 0x7f..<0xa0, 0x200e, 0x200f, 0x202a...0x202e, 0x2066...0x2069: break
+            default: out.append(u)
+            }
+        }
+        return String(out)
     }
 
     /// "Control + Return" is "ctrl+enter".
@@ -160,7 +173,9 @@ public enum PCScreen {
         case .right: return "Right-click" + name
         case .drag: return "Drag" + name + (to.map { $0.name.isEmpty ? "" : " to “\($0.name.prefix(80))”" } ?? "")
         case .scroll: return a.by < 0 ? "Scroll up" : "Scroll down"
-        case .type: return "Type “\(a.text.prefix(300))”" + (name.isEmpty ? "" : " in\(name)")
+        case .type:
+            let more = a.text.count - 300   // a yes is for all of it, so it says that there's more
+            return "Type “\(a.text.prefix(300))”" + (more > 0 ? " and \(more) more letters" : "") + (name.isEmpty ? "" : " in\(name)")
         case .key: return "Press " + a.keys.split(separator: "+").map { $0.count == 1 ? $0.uppercased() : $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: "+")
         }
     }

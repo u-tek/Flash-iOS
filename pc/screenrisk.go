@@ -62,7 +62,7 @@ const (
 	sendWords     = `send|sends|sending|submit|post|publish|share|reply|reply all|forward|tweet|repost|comment|upload|invite|call|dial|broadcast|go live|merge|push|commit|deploy|senden|absenden|teilen|veröffentlichen|antworten|allen antworten|weiterleiten|hochladen|anrufen|einladen|verzenden|versturen|verstuur|delen|plaatsen|beantwoorden|doorsturen|uploaden|bellen|uitnodigen|envoyer|partager|publier|répondre|transférer|appeler|inviter|téléverser|enviar|compartir|publicar|responder|reenviar|llamar|invitar|subir|invia|condividi|pubblica|rispondi|inoltra|chiama|invita|carica|partilhar|compartilhar|encaminhar|ligar|convidar|carregar|wyślij|udostępnij|opublikuj|odpowiedz`
 	buyWords      = `buy|buy now|pay|pay now|payment|purchase|order|place order|checkout|check out|subscribe|donate|bid|book|book now|reserve|add to cart|add to basket|upgrade|card number|credit card|cvv|cvc|iban|kaufen|jetzt kaufen|bezahlen|zahlen|bestellen|spenden|abonnieren|buchen|reservieren|in den warenkorb|kopen|betalen|afrekenen|doneren|abonneren|boeken|reserveren|in winkelwagen|acheter|payer|commander|réserver|s abonner|ajouter au panier|comprar|pagar|pedir|reservar|suscribirse|añadir al carrito|acquista|compra|paga|ordina|prenota|abbonati|assinar|kup|zapłać|zamów`
 	deleteWords   = `delete|deletes|remove|erase|discard|trash|recycle bin|empty|clear|clear all|wipe|format|reset|revert|unsubscribe|block|leave|end task|force quit|shut down|shutdown|restart|sign out|log out|don t save|löschen|entfernen|verwerfen|papierkorb|leeren|zurücksetzen|formatieren|herunterfahren|neu starten|neustart|abmelden|nicht speichern|task beenden|verwijderen|wissen|prullenbak|leegmaken|terugzetten|formatteren|afsluiten|opnieuw opstarten|afmelden|uitloggen|niet opslaan|supprimer|effacer|corbeille|vider|réinitialiser|formater|arrêter|redémarrer|se déconnecter|ne pas enregistrer|eliminar|borrar|papelera|vaciar|restablecer|formatear|apagar|reiniciar|cerrar sesión|no guardar|elimina|cancella|cestino|svuota|ripristina|formatta|arresta|spegni|riavvia|disconnetti|non salvare|excluir|lixeira|esvaziar|desligar|não salvar|usuń|opróżnij|wyczyść`
-	installWords  = `install|installer|uninstall|setup|update|update now|upgrade now|run|run anyway|run as administrator|enable|allow|grant|accept|accept all|agree|i agree|trust|unblock|add extension|add to chrome|installieren|deinstallieren|aktualisieren|ausführen|zulassen|erlauben|akzeptieren|alle akzeptieren|zustimmen|aktivieren|installeren|bijwerken|uitvoeren|toestaan|accepteren|akkoord|inschakelen|désinstaller|mettre à jour|exécuter|autoriser|accepter|activer|instalar|desinstalar|actualizar|ejecutar|permitir|aceptar|activar|installa|disinstalla|aggiorna|esegui|consenti|accetta|attiva|atualizar|executar|aceitar|ativar|zainstaluj|zezwól|akceptuj`
+	installWords  = `install|installer|uninstall|setup|update|update now|upgrade now|run|run anyway|run as administrator|enable|allow|grant|accept|accept all|agree|i agree|trust|unblock|add extension|add to chrome|installieren|deinstallieren|aktualisieren|ausführen|zulassen|erlauben|akzeptieren|alle akzeptieren|zustimmen|aktivieren|installeren|bijwerken|uitvoeren|toestaan|accepteren|akkoord|inschakelen|désinstaller|mettre à jour|exécuter|autoriser|accepter|activer|instalar|desinstalar|actualizar|ejecutar|permitir|aceptar|activar|installa|disinstalla|aggiorna|esegui|consenti|accetta|attiva|atualizar|executar|aceitar|ativar|zainstaluj|zezwól|akceptuj|open file|run file|open anyway|keep anyway|exe|msi|msix|bat|ps1|vbs`
 	signInWords   = `sign in|sign up|signin|signup|log in|login|log on|register|create account|continue with google|continue with apple|password|passcode|passkey|pin|security code|verification code|one time code|anmelden|einloggen|registrieren|passwort|kennwort|konto erstellen|aanmelden|inloggen|registreren|wachtwoord|account maken|se connecter|connexion|s identifier|s inscrire|mot de passe|iniciar sesión|registrarse|contraseña|accedi|registrati|entrar|iniciar sessão|senha|palavra passe|zaloguj|hasło`
 	settingsWords = `settings|setting|preferences|options|control panel|registry|properties|permissions|administrator|turn on|turn off|einstellungen|systemsteuerung|eigenschaften|berechtigungen|optionen|instellingen|configuratiescherm|eigenschappen|voorkeuren|opties|machtigingen|paramètres|préférences|panneau de configuration|propriétés|configuración|ajustes|preferencias|propiedades|panel de control|impostazioni|preferenze|proprietà|pannello di controllo|configurações|preferências|propriedades|ustawienia|opcje`
 	terminalWords = `command prompt|cmd|powershell|terminal|windows terminal|bash|shell|wsl|git bash|developer tools|devtools|console|eingabeaufforderung|opdrachtprompt|invite de commandes|símbolo del sistema|prompt dei comandi|prompt de comando|wiersz polecenia`
@@ -119,6 +119,12 @@ func apart(id string) string {
 	return b.String()
 }
 
+// webPlace: a web page, in a browser or in a program that's made of one. An empty place on it is
+// called a document, like the text in Word, but it doesn't say what a click there does.
+func webPlace(framework, class string) bool {
+	return framework == "Chrome" || framework == "Gecko" || framework == "InternetExplorer" || strings.HasPrefix(class, "Chrome_")
+}
+
 func has(said, words string) bool {
 	for _, w := range strings.Split(words, "|") {
 		if strings.Contains(said, " "+w+" ") {
@@ -167,11 +173,12 @@ func risks(a Act, s, to Spot, known bool) []string {
 	if a.Unsure || !s.Known {
 		need(needUnsure)
 	}
+	lists := []struct{ need, words string }{
+		{needSend, sendWords}, {needBuy, buyWords}, {needDelete, deleteWords}, {needInstall, installWords}, {needSignIn, signInWords},
+		{needSettings, settingsWords}, {needTerminal, terminalWords}, {needConfirm, confirmWords},
+	}
 	check := func(said string) {
-		for _, l := range []struct{ need, words string }{
-			{needSend, sendWords}, {needBuy, buyWords}, {needDelete, deleteWords}, {needInstall, installWords}, {needSignIn, signInWords},
-			{needSettings, settingsWords}, {needTerminal, terminalWords}, {needConfirm, confirmWords},
-		} {
+		for _, l := range lists {
 			if has(said, l.words) {
 				need(l.need)
 			}
@@ -199,7 +206,12 @@ func risks(a Act, s, to Spot, known bool) []string {
 		case sp.Kind == "document", sp.Kind == "pane", sp.Kind == "window", sp.Kind == "":
 			need(needUnsure) // the program doesn't say what's there
 		case sp.Kind == "text" && long, sp.Kind == "link" && long, sp.Kind == "item" && long, sp.Kind == "image" && long, sp.Kind == "group" && long, sp.Kind == "tree" && long:
-			check(spoken(apart(sp.ID))) // the title of an article or of a mail isn't a button
+			check(spoken(apart(sp.ID))) // the title of an article or of a mail isn't a button …
+			for _, l := range lists[:4] {
+				if begins(name, l.words) { // … but "Buy now: these headphones in black, 299 euros" is one
+					need(l.need)
+				}
+			}
 		default:
 			check(name)
 			check(spoken(apart(sp.ID)))

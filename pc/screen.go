@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 // This computer's screen on the phone, and the mouse and the keyboard from there.
@@ -82,6 +83,7 @@ type ticket struct {
 	id    string
 	act   Act
 	spot  Spot
+	to    Spot // where something is dragged to
 	needs []string
 	until time.Time
 }
@@ -408,6 +410,12 @@ func (a *Act) clean() error {
 	a.By = min(max(a.By, -30), 30)
 	a.Keys = strings.ToLower(strings.ReplaceAll(a.Keys, " ", ""))
 	a.Says = plainLine(a.Says, 200)
+	a.Text = strings.Map(func(r rune) rune { // some programs take the others for shortcuts: 0x16 pastes
+		if unicode.IsControl(r) && r != '\n' && r != '\r' && r != '\t' {
+			return -1
+		}
+		return r
+	}, a.Text)
 	if a.Do == "type" && (a.Text == "" || len([]rune(a.Text)) > 4000) {
 		return errors.New("There's nothing to type, or too much.")
 	}
@@ -474,10 +482,10 @@ func (s *Screen) act(w http.ResponseWriter, r *http.Request, x *session) {
 		http.Error(w, "steps", http.StatusConflict)
 		return
 	}
-	good := had != nil && q.Ticket == had.id && time.Now().Before(had.until) && had.act == a && same(had.spot, spot) &&
+	good := had != nil && q.Ticket == had.id && time.Now().Before(had.until) && had.act == a && same(had.spot, spot) && same(had.to, to) &&
 		!slices.ContainsFunc(needs, func(n string) bool { return !slices.Contains(had.needs, n) }) && (len(had.needs) == 0 || q.Yes)
 	if !good && (q.Model || len(needs) > 0) {
-		t := &ticket{id: randomHex(16), act: a, spot: spot, needs: needs, until: time.Now().Add(ticketLasts)}
+		t := &ticket{id: randomHex(16), act: a, spot: spot, to: to, needs: needs, until: time.Now().Add(ticketLasts)}
 		s.mu.Lock()
 		x.ticket = t
 		s.mu.Unlock()

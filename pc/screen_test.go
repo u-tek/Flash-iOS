@@ -26,6 +26,7 @@ type table struct {
 	watched bool
 	spot    Spot
 	focus   Spot
+	right   *Spot // what's on the right side of the screen, when that's something else
 	did     []Act
 	pix     []byte
 	slow    bool
@@ -48,8 +49,15 @@ func (d *table) Look(n int, into *Shot) error {
 	into.W, into.H, into.Pix = 64, 32, slices.Clone(d.pix)
 	return nil
 }
-func (d *table) At(int, float64, float64) Spot { d.mu.Lock(); defer d.mu.Unlock(); return d.spot }
-func (d *table) Focus() Spot                   { d.mu.Lock(); defer d.mu.Unlock(); return d.focus }
+func (d *table) At(_ int, x, _ float64) Spot {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.right != nil && x > 0.7 {
+		return *d.right
+	}
+	return d.spot
+}
+func (d *table) Focus() Spot { d.mu.Lock(); defer d.mu.Unlock(); return d.focus }
 func (d *table) Do(ctx context.Context, a Act) error {
 	if d.slow {
 		<-ctx.Done()
@@ -163,6 +171,43 @@ func TestAStepWaitsForAYes(t *testing.T) {
 	}
 	if len(d.did) != 2 {
 		t.Error(d.did)
+	}
+}
+
+func TestDraggedToWhereItWasAllowed(t *testing.T) {
+	f, d, at := startScreen(t)
+	d.put(Spot{App: "explorer", Name: "report.docx", Kind: "item", Known: true})
+	d.right = &Spot{App: "explorer", Name: "Documents", Kind: "item", Known: true}
+	drag := Act{Do: "drag", X: 0.2, Y: 0.2, X2: 0.9, Y2: 0.2}
+	_, one := f.step(t, at, step{Act: drag, Model: true})
+	d.right = &Spot{App: "explorer", Name: "Shared with everyone", Kind: "item", Known: true}
+	_, two := f.step(t, at, step{Act: drag, Model: true, Ticket: one.Ticket, Yes: true})
+	if two.Done || two.To == nil || two.To.Name != "Shared with everyone" {
+		t.Fatal("a yes for one folder was taken for another", two)
+	}
+	if _, got := f.step(t, at, step{Act: drag, Model: true, Ticket: two.Ticket, Yes: true}); !got.Done {
+		t.Error(got)
+	}
+}
+
+func TestTypedLettersThatAreShortcuts(t *testing.T) {
+	a := Act{Do: "type", Text: "a\x16b\x1b\nc\td"}
+	if err := a.clean(); err != nil || a.Text != "ab\nc\td" {
+		t.Errorf("%q %v", a.Text, err)
+	}
+	if a = (Act{Do: "type", Text: "\x03"}); a.clean() == nil {
+		t.Error("there was nothing left to type")
+	}
+}
+
+func TestAPageInAProgramIsAPage(t *testing.T) {
+	for _, c := range []struct {
+		framework, class string
+		want             bool
+	}{{"Chrome", "", true}, {"Gecko", "MozillaWindowClass", true}, {"Win32", "Chrome_RenderWidgetHostHWND", true}, {"", "_WwG", false}, {"Win32", "RichEditD2DPT", false}} {
+		if webPlace(c.framework, c.class) != c.want {
+			t.Error(c)
+		}
 	}
 }
 

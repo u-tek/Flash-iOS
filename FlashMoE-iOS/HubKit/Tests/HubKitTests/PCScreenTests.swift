@@ -22,6 +22,12 @@ final class PCScreenTests: XCTestCase {
         XCTAssertEqual(PCScreen.move(#"{"do":"wait"}"#, points: dots), .wait(""))
     }
 
+    func testTheCardShowsWhatIsTyped() {
+        guard case .act(let a, _)? = PCScreen.move(#"{"do":"type","text":"rm\u202e \u0016x\u200b\ny 👩‍💻","sure":true}"#, points: dots) else { return XCTFail() }
+        XCTAssertEqual(a.text, "rm x\u{200b}\ny 👩‍💻")
+        XCTAssertNil(PCScreen.move(#"{"do":"type","text":"\u0003"}"#, points: dots))
+    }
+
     func testWhatIsntAStepIsNone() {
         for s in ["", "Click the button.", "{", #"{"say":"x"}"#, #"{"do":"run","text":"cmd"}"#, #"{"do":"click"}"#, #"{"do":"click","x":2000,"y":10}"#, #"{"do":"click","x":-1,"y":10}"#, #"{"do":"type","text":""}"#, #"{"do":"key"}"#, #"{"do":"ask"}"#, #"{"do":"drag","x":1,"y":1}"#] {
             XCTAssertNil(PCScreen.move(s, points: dots), s)
@@ -51,6 +57,7 @@ final class PCScreenTests: XCTestCase {
         XCTAssertEqual(PCScreen.line(PCAct(.click), spot), "Click “Send”")
         XCTAssertEqual(PCScreen.reasons([.send, .new], spot), "Outlook · Sends · New program")
         XCTAssertEqual(PCScreen.line(PCAct(.type, text: "Hi"), PCSpot(name: "To")), "Type “Hi” in “To”")
+        XCTAssertEqual(PCScreen.line(PCAct(.type, text: String(repeating: "a", count: 1300)), PCSpot(name: "To")), "Type “" + String(repeating: "a", count: 300) + "” and 1000 more letters in “To”")
         XCTAssertEqual(PCScreen.line(PCAct(.key, keys: "ctrl+shift+t"), PCSpot()), "Press Ctrl+Shift+T")
         XCTAssertEqual(PCScreen.line(PCAct(.drag), PCSpot(name: "a"), to: PCSpot(name: "Bin")), "Drag “a” to “Bin”")
         XCTAssertEqual(PCScreen.ended("mouse\n"), "Stopped: someone took the mouse at the PC.")

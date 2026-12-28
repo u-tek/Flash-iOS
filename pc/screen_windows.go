@@ -681,6 +681,8 @@ func (s *seer) read(e uintptr) element {
 		k := kinds[kind]
 		if k == "" {
 			k = "other"
+		} else if k == "document" && webPlace(text(e, 40), text(e, 30)) {
+			k = "pane"
 		}
 		presses := k == "button" || k == "split" || k == "link" || k == "menuitem" || k == "check" || k == "radio" || k == "tab"
 		if step == 0 || presses {
@@ -857,9 +859,14 @@ func (d *winDesk) Do(ctx context.Context, a Act) error {
 		}
 		return send(in...)
 	case "type":
+		front, _, _ := pGetForegroundWindow.Call()
 		for _, r := range strings.ReplaceAll(a.Text, "\r\n", "\n") {
 			if ctx.Err() != nil {
 				return ctx.Err()
+			}
+			// the yes was for that window: Enter isn't pressed in one that came up meanwhile
+			if now, _, _ := pGetForegroundWindow.Call(); now != front && (r == '\n' || r == '\r' || r == '\t') {
+				return errors.New("Another window came to the front, so only part of it was typed.")
 			}
 			var in []keyInput
 			switch r {

@@ -19,6 +19,7 @@ final class PCRiskTests: XCTestCase {
     {"note":"the word send on a button","act":{"do":"click"},"spot":{"app":"chrome","name":"Send","kind":"text","known":true},"known":true,"needs":["send"],"byhand":["send"]},
     {"note":"a long headline with a risky word","act":{"do":"click"},"spot":{"app":"chrome","name":"Ten reasons people buy too much and how to stop it today","kind":"link","known":true},"known":true,"needs":[]},
     {"note":"a long name with a telling id","act":{"do":"click"},"spot":{"app":"chrome","name":"All of this in one go for the best price of the year today","id":"buy-now","kind":"link","known":true},"known":true,"needs":["buy"],"byhand":["buy"]},
+    {"note":"a long name that starts with what it does","act":{"do":"click"},"spot":{"app":"chrome","name":"Buy now with one click: headphones, black, over the ear, 299 euros","kind":"link","known":true},"known":true,"needs":["buy"],"byhand":["buy"]},
     {"note":"enter in a chat","act":{"do":"key","keys":"enter"},"spot":{"app":"slack","name":"Message Sam","kind":"edit","known":true},"known":true,"needs":["send"]},
     {"note":"ctrl and enter","act":{"do":"key","keys":"ctrl+enter"},"spot":{"app":"outlook","kind":"document","known":true},"known":true,"needs":["send"]},
     {"note":"text with a line break sends too","act":{"do":"type","text":"hi\nthere"},"spot":{"app":"slack","name":"Message Sam","kind":"edit","known":true},"known":true,"needs":["send"]},
@@ -40,6 +41,7 @@ final class PCRiskTests: XCTestCase {
 
     {"note":"install","act":{"do":"click"},"spot":{"app":"chrome","name":"Install","kind":"button","known":true},"known":true,"needs":["install"],"byhand":["install"]},
     {"note":"anything in an installer","act":{"do":"click"},"spot":{"app":"vlc-setup","name":"Next","kind":"button","known":true},"known":true,"needs":["install"],"byhand":["install"]},
+    {"note":"a program among the downloads","act":{"do":"click"},"spot":{"app":"chrome","name":"invoice.exe","kind":"button","known":true},"known":true,"needs":["install"],"byhand":["install"]},
     {"note":"cookies","act":{"do":"click"},"spot":{"app":"chrome","name":"Accept all","kind":"button","known":true},"known":true,"needs":["install"],"byhand":["install"]},
     {"note":"a file opened with two clicks","act":{"do":"double"},"spot":{"app":"explorer","name":"report.docx","kind":"item","known":true},"known":true,"needs":["open"]},
     {"note":"a word marked with two clicks","act":{"do":"double"},"spot":{"app":"winword","kind":"document","known":true},"known":true,"needs":[]},
