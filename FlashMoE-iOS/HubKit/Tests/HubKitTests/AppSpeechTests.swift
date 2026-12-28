@@ -25,6 +25,11 @@ final class AppSpeechTests: XCTestCase {
         XCTAssertEqual(one("open the chat pictures"), .open(.chatPictures))
         XCTAssertEqual(one("Show me the picture of this chat"), .open(.chatPictures))
         XCTAssertEqual(one("open pictures"), .open(.create))
+        for x in ["Open the interpreter", "translate between us", "Can you interpret for us please", "Hey, start the interpreter", "show me the translator"] {
+            XCTAssertEqual(one(x), .open(.interpreter), x)
+        }
+        XCTAssertNil(one("translate this"))
+        XCTAssertNil(one("show me the translation"))
         XCTAssertEqual(one("Go back"), .back)
         XCTAssertEqual(one("start a new chat"), .newChat)
     }

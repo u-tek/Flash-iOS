@@ -4,6 +4,31 @@ The notes testers saw with every build that went out from u-tek/Flash-iOS, newes
 `ci/whats_new.txt` as it was at each build's commit). Builds that only repeated the notes of the
 one before are left out. "Not tried on a phone" means just that: nobody has reported back on it.
 
+## Build 1076 (2026-12-28, `1d46bd4`)
+
+Try first
+
+- Accounts: sign in to ChatGPT. The page has to come back to the app by itself
+- Profiles: make one by saying how the app should be, then close and reopen the app
+- Hold two fingers on something and say what about it. Does it get in the way of pinching?
+- Ask for something to work out, like a loan: the reply can have sliders. Split a chat from an earlier question. Turn on Auto under the model's name
+
+New
+
+- Profiles: ask for a change and the app changes: colours, type, shapes, Home, places, buttons, rules, whole pages and tools. Every change can be taken back
+- The app does what you say, typed or spoken: "turn on dark mode", "open my journal". "Watch this" keeps what you do by hand as a command
+- Accounts: one page for every service
+- Sliders, charts, timers and lists inside replies, side questions, a verdict after Compare
+- Auto picks the smallest model that will do
+- Create: "Help me" asks a few questions and writes the prompt
+- Siri and Focus can switch profiles
+
+Private stays private
+
+- What two fingers are held on in the journal, with companions and in private chats only goes to a model on the phone or your PC
+
+Not tried on a phone yet.
+
 ## Build 1075 (2026-12-28, `4e6fa1a`)
 
 Folded Duo
