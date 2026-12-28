@@ -45,6 +45,8 @@ struct ImageStudioView: View {
     @State private var showMenu = UIDemo.scene == "options"
     @State private var showLoras = UIDemo.scene == "loras"
     @State private var loras = PictureLoras.shared
+    /// the questions that end in a prompt
+    @State private var talk: PromptTalk?
     @Namespace private var space
     @State private var error: String?
     /// the picture on the canvas; nil = the newest
@@ -160,6 +162,7 @@ struct ImageStudioView: View {
                 }
             }
         }
+        .sheet(item: $talk) { t in PromptBuilderView(talk: t, uses: "Use it", onUse: use) }
         .pictureViewer($show, from: space) { id in withAnimation(Theme.Motion.quick) { shown = id } }   // it goes back to the canvas
         .deletesPicture($deleting, delete: delete)
         .task(id: current?.attachment.id) { await showOnCanvas(current?.attachment) }
@@ -167,6 +170,7 @@ struct ImageStudioView: View {
         .onAppear {
             reload()
             fillAskBox()
+            if UIDemo.scene == "describe" || UIDemo.scene == "described" { let t = PromptTalk(.picture(sentences: true)); t.demo(UIDemo.scene == "describe" ? .asking(0) : .done); talk = t }
             if UIDemo.scene == "viewer", let first = items.dropFirst().first { show = PictureShow(items.map(\.attachment), first: first.attachment.id) }
         }
         .onChange(of: model?.id) {
@@ -186,7 +190,7 @@ struct ImageStudioView: View {
                                     set: { v in if startPicture != nil { newShape = v } else if let v { shape = v } }),
                      shaped: model?.sides.isEmpty == false, fromPhoto: startPicture != nil, look: $look,
                      loras: model?.pack.flatMap { p in p.loraBases.isEmpty ? nil : loras.on(for: p.id).map(\.name) },
-                     onLoras: { stage.takeCursorOut(); showLoras = true })
+                     onLoras: { stage.takeCursorOut(); showLoras = true }, onHelp: help)
     }
 
     private var menu: some View {
@@ -461,6 +465,18 @@ struct ImageStudioView: View {
             shown = items.indices.contains(i + 1) ? items[i + 1].attachment.id : i > 0 ? items[i - 1].attachment.id : nil
         }
         withAnimation(Theme.Motion.quick) { store.deletePicture(a) }
+    }
+
+    /// A few questions about what's in the box (or about nothing yet), and a prompt for this model.
+    private func help() {
+        stage.takeCursorOut()
+        talk = PromptTalk(.picture(sentences: model?.pack != nil), idea: ask.text.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+    private func use(_ b: PromptBuilder.Built) {
+        ask.text = b.prompt
+        if let s = b.shape { if startPicture == nil { shape = s } else { newShape = s } }
+        if !b.leaveOut.isEmpty, model?.takesGuidance == true { negative = b.leaveOut }
+        look = ""   // the prompt says how it looks
     }
 
     private func startFrom(_ item: Recent) { ask.attachments = [item.attachment] }

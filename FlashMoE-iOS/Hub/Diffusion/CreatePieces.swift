@@ -176,6 +176,8 @@ struct PictureChips: View {
     /// the ones that are on; nil when the model takes none
     let loras: [String]?
     let onLoras: () -> Void
+    /// asks what it should be, and writes the prompt
+    let onHelp: () -> Void
     @State private var unfolded: Part?
     @Namespace private var space
 
@@ -191,6 +193,7 @@ struct PictureChips: View {
                 if let loras {
                     chip(loras.isEmpty ? "LoRAs" : loras.count == 1 ? loras[0] : "\(loras.count) LoRAs", on: !loras.isEmpty, action: onLoras)
                 }
+                chip("Help me", action: onHelp).accessibilityHint("Asks a few questions and writes the prompt")
             case .shape:
                 choices(at: shape?.id ?? "photo") {
                     if fromPhoto { choice("Photo’s", id: "photo", on: shape == nil) { shape = nil } }
