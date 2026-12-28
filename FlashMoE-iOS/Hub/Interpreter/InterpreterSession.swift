@@ -72,8 +72,10 @@ final class InterpreterSession {
         isOpen = true
         talk += 1
         Speech.shared.stop()
+        RecordingDesk.hush()
         VoiceStage.shared.end()
         AskStage.shared.takeCursorOut()
+        Task { await Dictation.shared.finish() }   // its words stay in the ask box
         UIApplication.shared.isIdleTimerDisabled = true
         observers = [
             NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] n in
@@ -98,9 +100,11 @@ final class InterpreterSession {
         prepare()
     }
 
-    /// Everything's gone, and the microphone at once.
+    /// Everything's gone, and the microphone at once. In a talk that's kept, what was just being
+    /// said still goes with it.
     func close() {
         guard isOpen else { return }
+        if let chat { stopTurn(); complete(chat, turns) }
         isOpen = false
         talk += 1
         pairing?.cancel()
@@ -280,6 +284,7 @@ final class InterpreterSession {
         guard let l = language(side) else { turns.failed(); return }
         listens += 1
         let mine = listens
+        UIApplication.shared.isIdleTimerDisabled = true   // whatever else kept the screen on may have let go of it
         Feel.send()
         Task {
             do {
@@ -428,20 +433,46 @@ final class InterpreterSession {
         let both = [setup[.near], setup[.far]].compactMap { $0 }.map { name($0) }.joined(separator: " and ")
         // whoever is asked about it later is a model on the phone or the PC, when there is one
         var c = Conversation(title: both, model: JournalMind.shared.model, toolsEnabled: false)
-        c.messages = [.user("What we said, in \(both)"), Message(role: .assistant, parts: [.text(words)], modelLabel: "Interpreter")]
-        chat = HubServices.shared.store.add(c)
+        c.messages = [.user("What we said, in \(both)"), Message(role: .assistant, parts: [.text(words(turns))], modelLabel: "Interpreter")]
+        let store = HubServices.shared.store, id = store.add(c)
+        chat = id
+        // right after the app was opened, the ones on this phone aren't known yet
+        if c.model == nil {
+            Task {
+                guard let m = await JournalMind.shared.modelNow() else { return }
+                store.update(id, touch: false) { if $0.model == nil { $0.model = m } }
+            }
+        }
         Feel.done()
         AccessibilityNotification.Announcement("Kept in your chats").post()
     }
 
-    private var words: String { InterpreterLog.markdown(turns.lines) { InterpreterLanguages.plainName($0) } }
+    private func words(_ t: InterpreterTurns) -> String { InterpreterLog.markdown(t.lines) { InterpreterLanguages.plainName($0) } }
 
-    private func keepUp() {
+    private func keepUp() { if let chat { write(turns, to: chat) } }
+
+    private func write(_ t: InterpreterTurns, to chat: UUID) {
         let store = HubServices.shared.store
-        guard let chat, store.conversation(chat) != nil else { return }
-        let all = words
+        guard store.conversation(chat) != nil else { return }
+        let all = words(t)
         store.update(chat) { c in
             if c.messages.count > 1 { c.messages[1].parts = [.text(all)] }
+        }
+    }
+
+    /// It was closed before the last words were translated: the chat gets those too.
+    private func complete(_ chat: UUID, _ t: InterpreterTurns) {
+        let open = t.lines.filter { $0.translated == nil }
+        guard !open.isEmpty else { return }
+        Task {
+            var all = t
+            for l in open {
+                // nothing's downloaded for it now: iOS would ask over another page
+                guard await LanguageAvailability().status(from: Locale.Language(identifier: l.from), to: Locale.Language(identifier: l.to)) == .installed,
+                      let done = try? await Translator.translate(l.said, from: l.from, to: l.to) else { continue }
+                _ = all.translated(l.id, done.text, aloud: false)
+            }
+            write(all, to: chat)
         }
     }
 }

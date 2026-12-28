@@ -95,7 +95,10 @@ private struct InterpreterHalf<Tools: View>: View {
     @State private var session = InterpreterSession.shared
 
     private var edges: InterpreterHalves.Edges { side == .near ? halves.near : halves.far }
-    private var margin: CGFloat { halves.width >= Double(Theme.Size.wide) ? 34 : Theme.Space.page }
+    private var isWide: Bool { halves.width >= Double(Theme.Size.wide) }
+    private var margin: CGFloat { isWide ? 34 : Theme.Space.page }
+    /// nothing to touch on the Duo's fold itself
+    private var fold: CGFloat { isWide ? Theme.Space.xxl : side == .near ? Theme.Space.m : 0 }
 
     var body: some View {
         let choosing = session.choosing.contains(side)
@@ -108,7 +111,7 @@ private struct InterpreterHalf<Tools: View>: View {
                 InterpreterControls(side: side).transition(.opacity)
             }
         }
-        .padding(.top, side == .near ? Theme.Space.m : 0)
+        .padding(.top, fold)
         .padding(.leading, max(margin, CGFloat(edges.left) + Theme.Space.m))
         .padding(.trailing, max(margin, CGFloat(edges.right) + Theme.Space.m))
         .padding(.bottom, choosing ? CGFloat(edges.bottom) : max(28, CGFloat(edges.bottom) + Theme.Space.s))
