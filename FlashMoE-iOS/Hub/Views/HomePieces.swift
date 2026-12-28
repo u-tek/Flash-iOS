@@ -172,6 +172,7 @@ private struct NextTile: View {
 struct TypedFinds: View {
     struct Found: Identifiable {
         let id: String, title: String, detail: String, symbol: String
+        var isSealed = false
         let open: () -> Void
     }
     let found: [Found]
@@ -187,7 +188,7 @@ struct TypedFinds: View {
         }
         if q.count > 2 {
             out += store.conversations.filter { !$0.isBlank && !$0.isPictureStudio && starts($0.title, q) }.sorted { $0.updatedAt > $1.updatedAt }.prefix(3).map { c in
-                Found(id: c.id.uuidString, title: c.title, detail: Inbox.when(c.updatedAt), symbol: Inbox.symbol(for: c.title)) { router.open(.chat(c.id)) }
+                Found(id: c.id.uuidString, title: c.title, detail: Inbox.when(c.updatedAt), symbol: Inbox.symbol(for: c.title), isSealed: c.sealed) { router.open(.chat(c.id)) }
             }
         }
         return Array(out.prefix(4))
@@ -207,6 +208,7 @@ struct TypedFinds: View {
         VStack(spacing: 0) {
             ForEach(found) { f in
                 HomeRow(symbol: f.symbol, title: f.title, line: f.detail, open: f.open)
+                    .background { if f.isSealed { SealedMark() } }
                     .transition(.offset(y: 8).combined(with: .opacity))
             }
         }

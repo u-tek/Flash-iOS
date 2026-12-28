@@ -164,6 +164,7 @@ final class SongMaker {
             return Song(date: Date(), title: title, style: order.style, lyrics: order.lyrics, seconds: tape.seconds, bpm: bpm, key: key, seed: order.seed, bars: tape.bars)
         }.value
         try SongShelf.shared.add(song, from: file)
+        if !stop.get() { RoutineWatch.shared.ready(.song, id: song.id.uuidString, "The song “\(song.title)” is ready.", plain: "A song is ready.") }
         return song
     }
 

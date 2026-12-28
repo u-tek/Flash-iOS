@@ -27,7 +27,7 @@ enum Fixes {
             return Fix(word: half ? "Go on with \(name)" : "Use \(name)") { go(r) }
         }
         let again = Fix(word: half ? "Go on" : "Try again") { go() }
-        let phone = PCLink.shared.phone, model = c.model ?? hub.providers.resolvedDefault()
+        let phone = PCLink.shared.phone, model = Seal.model(of: c)
         switch m.trouble?.kind {
         case .pcOff:
             return phone.map { with($0) } ?? again
@@ -35,7 +35,7 @@ enum Fixes {
             guard let phone, let model, hub.providers.provider(model.providerId)?.kind != .onDevice else { return again }
             return with(phone)
         case .noModel:
-            return hub.providers.resolvedDefault() == nil ? Fix(word: "Get a model") { hub.router.open(.chat(id)) } : again
+            return model == nil ? Fix(word: "Get a model") { hub.router.open(.chat(id)) } : again
         case .memory:
             guard let here = local(model) else { return again }
             if let n = m.trouble?.fits {

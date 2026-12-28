@@ -60,7 +60,7 @@ struct BrowserClickTool: AgentTool {
         ToolSpec(name: "browser_click", description: "Click an element by its number from the latest page listing.",
                  parameters: ["type": "object", "properties": ["element": ["type": "integer", "description": "Element number"]], "required": ["element"]])
     }
-    var needsApproval: Bool { BrowserSettings.askBeforeActions }
+    var needsApproval: Bool { BrowserSettings.askBeforeActions || AppTools.startedOutside }
     func run(_ arguments: JSONValue, context: ToolContext) async throws -> ToolOutput {
         guard let id = arguments["element"]?.intValue else { return .error("Missing element") }
         return try await MainActor.run { BrowserModel.shared }.withActivity("Clicking [\(id)]…") { b in
@@ -83,12 +83,14 @@ struct BrowserTypeTool: AgentTool {
                                              "submit": ["type": "boolean", "description": "Press Enter after typing"]],
                               "required": ["element", "text"]])
     }
-    var needsApproval: Bool { BrowserSettings.askBeforeActions }
+    var needsApproval: Bool { BrowserSettings.askBeforeActions || AppTools.startedOutside }
     func run(_ arguments: JSONValue, context: ToolContext) async throws -> ToolOutput {
         guard let id = arguments["element"]?.intValue, let text = arguments["text"]?.stringValue else { return .error("Missing element or text") }
         let submit = arguments["submit"]?.boolValue ?? false
         let textJSON = JSONValue.string(text).jsonString
         return try await MainActor.run { BrowserModel.shared }.withActivity("Typing into [\(id)]…") { b in
+            let hidden = (try? await b.act(id, "return el.type === 'password' ? 'password' : ''")) == "password"
+            try SentLog.shared.leaves(.page, to: b.url?.host() ?? "") { [SentPart(.you, hidden ? "•••" : text)] }
             let msg = try await b.act(id, """
               el.focus();
               const v = \(textJSON);

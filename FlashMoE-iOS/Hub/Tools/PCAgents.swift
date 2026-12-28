@@ -109,7 +109,7 @@ final class PCJobStore {
         let windows = SSHTransfer.isWindows(h)
         if windows {
             // the script and task go up as files: a command line over cmd.exe's 8191-character limit would fail
-            for (path, data) in PCAgentScripts.windowsFiles(job) { try await SSHTransfer.upload(data, to: path, on: h) }
+            for (path, data) in PCAgentScripts.windowsFiles(job) { try await SSHTransfer.upload(data, to: path, on: h, isWords: true) }
         }
         let cmd = windows ? PCAgentScripts.startWindows(job) : PCAgentScripts.startUnix(job)
         let out = try await SSH.run(h, cmd, timeout: 60)
@@ -130,7 +130,7 @@ final class PCJobStore {
             throw SSHError.connect("The computer \(job.hostName) was removed from Settings → Connections.")
         }
         let cmd = SSHTransfer.isWindows(host) ? PCAgentScripts.statusWindows(job.id) : PCAgentScripts.statusUnix(job.id)
-        let out = try await SSH.run(host, cmd, timeout: 40, maxBytes: 200_000)
+        let out = try await SSH.run(host, cmd, timeout: 40, maxBytes: 200_000, isNews: false)
         let (exit, log) = PCAgentScripts.parseStatus(out.text)
         job.output = log ?? job.output
         if job.exitCode == nil, let exit {

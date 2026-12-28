@@ -122,7 +122,7 @@ final class PictureLoras {
         var out: [LoraListing] = []
         for base in pack.loraBases {
             guard let url = LoraListing.searchURL(base: base, query: query) else { continue }
-            let (data, resp) = try await URLSession.shared.data(for: HuggingFace.request(url))
+            let (data, resp) = try await URLSession.shared.data(for: HuggingFace.searching(url))
             guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw DiffusionError("Hugging Face didn't answer. Try again in a moment.") }
             for l in LoraListing.read(data) where !out.contains(where: { $0.id == l.id }) { out.append(l) }
         }
