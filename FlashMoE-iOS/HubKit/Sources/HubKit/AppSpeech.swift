@@ -32,7 +32,7 @@ public enum AppPlace: String, Codable, CaseIterable, Sendable {
         case .recordings: ["recordings", "voice memos"]
         case .offline: ["offline library", "offline books", "offline wikipedia"]
         case .settings: ["settings", "preferences", "options"]
-        case .screen: ["pc", "pcs", "pcs s", "pc s", "computers", "screen of my pc", "remote desktop"]   // "screen" at the end is left out, like "page"
+        case .screen: ["pc screen", "pc", "pcs", "pcs s", "pc s", "computers", "screen of my pc", "remote desktop"]   // "screen" at the end is left out, like "page"
         }
     }
 }
