@@ -114,6 +114,8 @@ struct QuizPage: View {
     @State private var run: QuizRun?
     @State private var typed = ""
     @State private var deleting = false
+    @State private var withFriend = false
+    @Environment(\.hasHinge) private var hasHinge
     @AppStorage("quiz.words") private var inWords = false
     @FocusState private var writing: Bool
 
@@ -127,6 +129,7 @@ struct QuizPage: View {
             .confirmationDialog("Delete this quiz?", isPresented: $deleting, titleVisibility: .visible) {
                 Button("Delete", role: .destructive, action: delete)
             }
+            .fullScreenCover(isPresented: $withFriend) { BackQuizPage(store.quiz(id)?.questions ?? []) }
             .onChange(of: store.quiz(id)?.questions.count, initial: true) { begin() }   // its questions may only now be there
             .onDisappear { run?.leave() }
     }
@@ -161,6 +164,7 @@ struct QuizPage: View {
 
     private var menu: some View {
         Menu {
+            if hasHinge, id != nil, run != nil { Button("Quiz a friend", systemImage: "person.wave.2") { withFriend = true } }
             Toggle("Answer in words", isOn: $inWords)
             Toggle(SettingsDesk.name(QuizStore.remindKey), isOn: Binding(get: { store.reminds }, set: { store.reminds = $0 }))
             if id != nil { Button("Delete", systemImage: "trash", role: .destructive) { deleting = true } }

@@ -1,7 +1,7 @@
 /*
  * SongPieces.swift — the parts songs are shown with, on their page (SongsPage) and in a chat: the
- * wave that's also where in the song you are, the round play button, a song's card in a reply, and
- * the music model with its download and what deletes it.
+ * wave that's also where in the song you are, the lid on it, the round play button, a song's card in
+ * a reply, and the music model with its download and what deletes it.
  */
 
 import SwiftUI
@@ -57,8 +57,8 @@ struct SongWaveView: View {
 
     var body: some View {
         let n = SongWave.fits(Double(width), bar: Double(bar), gap: Double(gap))
-        let now = player.time(face.id)
-        SongBarsView(levels: SongWave.spread(face.bars, of: face.whole, to: n), lit: SongWave.lit(now, of: face.long, n), gap: gap, low: low, rise: rise)
+        let now = player.time(face.id), lid = (player.lid * 12).rounded() / 12   // no new bars for every tremble
+        SongBarsView(levels: SongWave.muffled(SongWave.spread(face.bars, of: face.whole, to: n), by: lid), lit: SongWave.lit(now, of: face.long, n), gap: gap, low: low, rise: rise)
             .equatable()
             .frame(maxWidth: .infinity)
             .frame(height: low + rise)
@@ -114,6 +114,43 @@ private struct SongBarsView: View, Equatable {
     private func color(_ i: Int) -> Color {
         if levels[i] == nil { return Theme.Palette.surfaceStrong }
         return i < lit ? Theme.Palette.text : Theme.Palette.bar
+    }
+}
+
+// MARK: - the lid
+
+/// On the page with the player: the phone closing over it muffles the song (HingeLid).
+struct SongLid: ViewModifier {
+    private let player = SongPlayer.shared
+    @State private var isHere = false
+
+    func body(content: Content) -> some View {
+        content
+            .onHinge(isHere && player.current != nil, always: true) { player.folds($0) }
+            .onAppear { isHere = true }
+            .onDisappear { isHere = false; player.folds(.flat) }
+    }
+}
+
+/// The same with a finger: shut at the left, open at the right.
+struct SongLidButton: View {
+    private let player = SongPlayer.shared
+    @State private var isOpen = false
+
+    var body: some View {
+        ActionIcon(symbol: player.lid > 0 ? "speaker.wave.1" : "speaker.wave.2", label: "Muffle") { isOpen = true }
+            .popover(isPresented: $isOpen) {
+                HStack(spacing: Theme.Space.m) {
+                    Image(systemName: "speaker.wave.1").accessibilityHidden(true)
+                    Slider(value: Binding(get: { 1 - player.lid }, set: { player.muffle(1 - $0) }), in: 0...1)
+                        .tint(Theme.Palette.text).accessibilityLabel("How clear it is")
+                    Image(systemName: "speaker.wave.2").accessibilityHidden(true)
+                }
+                .foregroundStyle(Theme.Palette.textSecondary)
+                .padding(.horizontal, Theme.Space.xl)
+                .frame(width: 280, height: 64)
+                .presentationCompactAdaptation(.popover)
+            }
     }
 }
 

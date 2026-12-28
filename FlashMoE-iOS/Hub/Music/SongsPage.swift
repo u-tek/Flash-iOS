@@ -102,6 +102,7 @@ struct SongsPage: View {
         .animation(Theme.Motion.page, value: maker.id)
         .roomForAskBox(standing == nil)
         .screenBackground()
+        .modifier(SongLid())
         .navigationTitle(NavItem.create.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -224,7 +225,10 @@ struct SongsPage: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
             .contextMenu { if let s = shelf.song(face.id) { choices(s) } }
-            if let s = shelf.song(face.id) { SongShare(song: s) }
+            HStack(spacing: 0) {
+                SongLidButton()
+                if let s = shelf.song(face.id) { SongShare(song: s) }
+            }
         }
     }
 

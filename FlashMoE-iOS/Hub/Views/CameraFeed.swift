@@ -81,10 +81,31 @@ final class CameraFeed: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
 
 struct CameraPreview: UIViewRepresentable {
     let session: AVCaptureSession
+    /// The one that runs: the picture is turned with the phone, to stand upright on any screen.
+    var lens: AVCaptureDevice?
 
     final class PreviewView: UIView {
         override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
         var preview: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
+        private var lens: AVCaptureDevice?
+        private var level: AVCaptureDevice.RotationCoordinator?
+        private var watch: NSKeyValueObservation?
+
+        func turn(with new: AVCaptureDevice?) {
+            guard lens !== new else { return }
+            lens = new
+            watch = nil
+            level = lens.map { AVCaptureDevice.RotationCoordinator(device: $0, previewLayer: preview) }
+            watch = level?.observe(\.videoRotationAngleForHorizonLevelPreview, options: [.initial, .new]) { [weak self] l, _ in
+                let angle = l.videoRotationAngleForHorizonLevelPreview
+                Task { @MainActor [weak self] in self?.turn(to: angle) }
+            }
+        }
+
+        private func turn(to angle: CGFloat) {
+            guard let c = preview.connection, c.isVideoRotationAngleSupported(angle) else { return }
+            c.videoRotationAngle = angle
+        }
     }
 
     func makeUIView(context: Context) -> PreviewView {
@@ -94,5 +115,5 @@ struct CameraPreview: UIViewRepresentable {
         return v
     }
 
-    func updateUIView(_ uiView: PreviewView, context: Context) {}
+    func updateUIView(_ uiView: PreviewView, context: Context) { uiView.turn(with: lens) }
 }

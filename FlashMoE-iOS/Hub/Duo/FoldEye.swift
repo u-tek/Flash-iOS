@@ -1,6 +1,6 @@
 /*
- * FoldEye.swift — where the iPhone Duo is folded, and how far it's open: the only file that asks
- * iOS for it. Everything else reads `\.fold` from the environment and lays itself out with
+ * FoldEye.swift — where the iPhone Duo is folded, how far it's open, and the screen on its back:
+ * the only file that asks iOS for them. Everything else reads `\.fold` from the environment and lays itself out with
  * HubKit's Fold (FoldLayout.swift has the pieces). Flat, shut, on another phone, before iOS 27.1
  * and built with an Xcode that doesn't know the Duo: there is no fold, and nothing moves.
  *
@@ -23,6 +23,8 @@ extension EnvironmentValues {
     @Entry var foldStage: CGRect? = nil
     /// How wide the list down the left is to end on the fold.
     @Entry var foldPane: CGFloat? = nil
+    /// The phone can be folded, and has a screen on its back once it's open.
+    @Entry var hasHinge = false
 }
 
 // MARK: - the fold
@@ -61,13 +63,16 @@ private struct Creased: Equatable, Sendable {
 struct KnowsFold: ViewModifier {
     @Environment(\.layoutDirection) private var direction
     @State private var at = Creased()
+    @State private var hasHinge = false
 
     func body(content: Content) -> some View {
         content
             .environment(\.fold, at.fold)
             .environment(\.crease, at.crease)
+            .environment(\.hasHinge, hasHinge)
             .background {
                 Color.clear
+                    .findsHinge(!hasHinge) { hasHinge = true }
                     .onGeometryChange(for: Creased.self) { [isMirrored = direction == .rightToLeft] g in
                         g.foldInWindow(isMirrored: isMirrored)
                     } action: { at = $0 }
@@ -134,12 +139,13 @@ private struct FromFold<T: Equatable & Sendable>: ViewModifier {
 
 private struct HingeWatch: ViewModifier {
     let isOn: Bool
+    let always: Bool
     let act: (Hinge) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var activity = ModelActivity.shared
 
     func body(content: Content) -> some View {
-        content.hinge(isOn: isOn && !reduceMotion && !activity.isBusy, act)
+        content.hinge(isOn: isOn && (always || !reduceMotion && !activity.isBusy), act)
     }
 }
 
@@ -155,7 +161,39 @@ extension View {
     /// How far the phone is open, for effects only: where things go follows from `\.fold`. It isn't
     /// asked for while `isOn` is false, with Reduce Motion, or while a model needs the graphics
     /// chip; then, and on a phone without a hinge, it's flat.
-    func onHinge(_ isOn: Bool = true, _ act: @escaping (Hinge) -> Void) -> some View { modifier(HingeWatch(isOn: isOn, act: act)) }
+    /// - always: for what isn't drawn, like a sound: neither of the two matters to it.
+    func onHinge(_ isOn: Bool = true, always: Bool = false, _ act: @escaping (Hinge) -> Void) -> some View {
+        modifier(HingeWatch(isOn: isOn, always: always, act: act))
+    }
+
+    /// Whether the phone is shut, partly or all the way open, for what only works in one of these.
+    @ViewBuilder func onPose(_ act: @escaping (Hinge.Pose) -> Void) -> some View {
+#if compiler(>=6.4) && canImport(SwiftUI, _version: 8.0.85)
+        if #available(iOS 27.1, *) {
+            onHingeChange { _, now in
+                guard let h = now.hinge else { act(.none); return }
+                act(h.status == .closed ? .shut : h.status == .fullyOpen ? .open : .partly)
+            }
+        } else {
+            self
+        }
+#else
+        self
+#endif
+    }
+
+    /// Whether there is one at all. Asked until it's found.
+    @ViewBuilder fileprivate func findsHinge(_ isLooking: Bool, _ found: @escaping () -> Void) -> some View {
+#if compiler(>=6.4) && canImport(SwiftUI, _version: 8.0.85)
+        if #available(iOS 27.1, *) {
+            onHingeChange(isEnabled: isLooking) { _, now in if now.hinge != nil { found() } }
+        } else {
+            self
+        }
+#else
+        self
+#endif
+    }
 
     @ViewBuilder fileprivate func hinge(isOn: Bool, _ act: @escaping (Hinge) -> Void) -> some View {
 #if compiler(>=6.4) && canImport(SwiftUI, _version: 8.0.85)
@@ -164,6 +202,28 @@ extension View {
             onHingeChange(isEnabled: isOn) { _, now in
                 guard let h = now.hinge, h.status == .partiallyOpen else { act(.flat); return }
                 act(Hinge(partly: h.angle.degrees))
+            }
+        } else {
+            self
+        }
+#else
+        self
+#endif
+    }
+}
+
+// MARK: - the screen on the back
+
+extension View {
+    /// What stands on the back of the open phone, for as long as `isOn` and iOS lets it: that takes
+    /// a running camera, whose picture this view shows. `available` hears whether it does. The other
+    /// screen gets nothing from this one's environment.
+    @ViewBuilder func backScreen<Back: View>(isOn: Binding<Bool>, available: @escaping (Bool) -> Void, @ViewBuilder _ back: @escaping () -> Back) -> some View {
+#if compiler(>=6.4) && canImport(SwiftUI, _version: 8.0.85)
+        if #available(iOS 27.1, *) {
+            sceneAccessory {
+                CameraCaptureAccessory(isEnabled: isOn) { back() }
+                    .onAvailabilityChange { available($0) }
             }
         } else {
             self

@@ -4,6 +4,9 @@
  * the lock screen shows the title and the controls, and makes way for whatever else needs the
  * phone's sound: a voice, dictation, a recording, a call.
  *
+ * A lid can lie on it (`lid`): the phone closing over it, or a finger. That's a filter in its way
+ * to the speaker, not only less of it.
+ *
  * The sound is handed to an audio engine a second at a time, some seconds ahead, so the page (and
  * the pause when the app is left) can keep the main thread busy without a gap.
  */
@@ -24,6 +27,8 @@ final class SongPlayer {
     private(set) var at = 0.0
     /// Where a finger holds it; it isn't heard until it's let go.
     private(set) var held: Double?
+    /// How muffled it is: 0 not at all, 1 as if the phone were shut over it.
+    private(set) var lid = 0.0
 
     /// Where its sound comes from.
     private enum Source {
@@ -62,6 +67,13 @@ final class SongPlayer {
     @ObservationIgnored private var source: Source?
     @ObservationIgnored private var engine: AVAudioEngine?
     @ObservationIgnored private var node: AVAudioPlayerNode?
+    @ObservationIgnored private var filter: AVAudioUnitEQ?
+    /// what a finger set, and whether the phone's hinge decides instead
+    @ObservationIgnored private var lidByHand = 0.0
+    @ObservationIgnored private var hinge = HingeHold()
+    /// what's heard of the lid by now, and what brings it there
+    @ObservationIgnored private var lidHeard = 0.0
+    @ObservationIgnored private var lidMoves: Task<Void, Never>?
     /// the frame the node began at, and the next one it gets
     @ObservationIgnored private var base = 0
     @ObservationIgnored private var next = 0
@@ -140,6 +152,43 @@ final class SongPlayer {
         go(to: max(0, min(made(id), time)))
     }
 
+    /// Muffled this far by a finger. That stays until the phone is moved, or another song is played:
+    /// in a chat there's nothing that would show it.
+    func muffle(_ closed: Double) {
+        hinge.touched()
+        lidByHand = closed
+        cover(closed)
+    }
+
+    /// The phone is folded over it. Flat again, or shut and put away, it's as it was.
+    func folds(_ h: Hinge) {
+        hinge.moves(h)
+        cover(hinge.leads ? HingeLid.closed(at: h.degrees, from: hinge.start ?? 180) : lidByHand)
+    }
+
+    /// It's heard a moment later, without a crackle.
+    private func cover(_ closed: Double) {
+        let to = min(1, max(0, closed))
+        guard to != lid else { return }
+        lid = to
+        guard lidMoves == nil else { return }   // it's on its way, and goes there instead
+        lidMoves = Task { [weak self] in
+            while let self, !Task.isCancelled, self.lidHeard != self.lid {
+                self.lidHeard = HingeLid.eased(self.lidHeard, to: self.lid, after: 0.02)
+                self.setFilter()
+                try? await Task.sleep(for: .milliseconds(20))
+            }
+            self?.lidMoves = nil
+        }
+    }
+
+    private func setFilter() {
+        guard let filter, let band = filter.bands.first, let rate = source?.rate else { return }
+        filter.bypass = lidHeard == 0
+        band.frequency = Float(min(HingeLid.cutoff(lidHeard), rate * 0.45))
+        filter.globalGain = Float(HingeLid.quieter(lidHeard))
+    }
+
     /// Something else wants the phone's sound: silence now, and nothing on the lock screen. The
     /// audio session isn't touched, it's about to be the other's.
     nonisolated static func makeWay() {
@@ -185,6 +234,10 @@ final class SongPlayer {
         }
         let was = isPlaying
         halt()
+        if current != id {
+            lidByHand = 0
+            if !hinge.leads { cover(0) }
+        }
         source = from; current = id; at = before; held = nil; interrupted = false
         if was, !toPlay { rest(); tellPhone() }
         return true
@@ -201,9 +254,16 @@ final class SongPlayer {
         let session = AVAudioSession.sharedInstance()
         try session.setCategory(.playback, mode: .default)
         try session.setActive(true)
-        let engine = AVAudioEngine(), node = AVAudioPlayerNode()
+        let engine = AVAudioEngine(), node = AVAudioPlayerNode(), filter = AVAudioUnitEQ(numberOfBands: 1)
+        filter.bands[0].filterType = .lowPass
+        filter.bands[0].bypass = false
         engine.attach(node)
-        engine.connect(node, to: engine.mainMixerNode, format: format)
+        engine.attach(filter)
+        engine.connect(node, to: filter, format: format)
+        engine.connect(filter, to: engine.mainMixerNode, format: format)
+        self.filter = filter
+        lidHeard = lid
+        setFilter()
         engine.prepare()
         try engine.start()
         self.engine = engine; self.node = node
@@ -232,7 +292,7 @@ final class SongPlayer {
         observers = []
         node?.stop()
         engine?.stop()
-        node = nil; engine = nil
+        node = nil; engine = nil; filter = nil
     }
 
     /// The others can go on with theirs.

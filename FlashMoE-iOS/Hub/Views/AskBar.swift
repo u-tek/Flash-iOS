@@ -797,7 +797,7 @@ enum ImageImport {
     }
 }
 
-/// The camera, opened from a widget: the photo goes into the box.
+/// The camera, opened from a widget: the photo goes into the box. And the page for the back screen.
 private struct CameraCover: View {
     let ask: AskModel
     @State private var stage = AskStage.shared
@@ -810,6 +810,7 @@ private struct CameraCover: View {
                 }
                 .ignoresSafeArea()
             }
+            .fullScreenCover(isPresented: $stage.back) { BackPage() }
             .accessibilityHidden(true)
     }
 }
