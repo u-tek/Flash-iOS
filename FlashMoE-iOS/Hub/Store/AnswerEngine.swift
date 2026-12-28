@@ -135,7 +135,9 @@ final class AnswerSession {
             var c = Conversation(title: TitleMaker.plainTitle(first.question), model: model ?? HubServices.shared.providers.resolvedDefault(),
                                  toolsEnabled: true, projectId: nil)
             c.messages = now
-            chat = store.add(c)
+            let wasSealed = store.conversation(chat)?.sealed == true, new = store.add(c)
+            chat = new
+            if wasSealed { Seal.close(new) }
         }
         kept = now.count
     }
