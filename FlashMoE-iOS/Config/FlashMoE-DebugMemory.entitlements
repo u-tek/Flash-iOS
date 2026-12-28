@@ -9,9 +9,6 @@
 	<!-- Development / ad hoc only: not allowed in App Store distribution. -->
 	<key>com.apple.developer.kernel.increased-debugging-memory-limit</key>
 	<true/>
-	<!-- Sleep and steps in the journal, only read. The app's id needs HealthKit switched on at Apple. -->
-	<key>com.apple.developer.healthkit</key>
-	<true/>
 	<!-- Shared with the widget extension. Sideloading programs make a group of their own: WidgetStorage finds it. -->
 	<key>com.apple.security.application-groups</key>
 	<array>
