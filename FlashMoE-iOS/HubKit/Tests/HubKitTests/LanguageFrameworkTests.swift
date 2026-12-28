@@ -133,4 +133,17 @@ final class LanguageFrameworkTests: XCTestCase {
         let half = LanguageTask("recognise", .word("medio"), ask: "medio", answer: "½", choices: ["½", "a dog"]); XCTAssertEqual(LanguageTasks.judge("½", half, s.pack), .right)
         let ja = LanguagePacks.pack("ja")!; XCTAssertEqual(LanguageTasks.judge("てんき", LanguageTask("recall", .word("天気"), ask: "weather", answer: "天気", also: ["テンキ"]), ja), .right, "no tones to miss")
     }
+
+    // MARK: the same letters as the learner's own language, and no list of words
+
+    func testAModelThatAnswersInTheWrongLanguage() {
+        var s = LanguageStudy(LanguagePacks.pack("es")!, phone: [.model], now: on(1))
+        s.tells = { $0.contains(" the ") ? "en" : $0.contains(" gatto ") ? "it" : "es-419" }
+        let r = LanguageAsking.story(s, at: on(1)), english = "Ana walks to the market. She buys the bread and an apple. Then she goes home.", spanish = "Ana va al mercado. Compra pan y una manzana. Después vuelve a casa."
+        XCTAssertEqual(LanguageAsking.check(english, r, s, at: on(1)).troubles, [.otherLanguage]); XCTAssertEqual(LanguageAsking.check(spanish, r, s, at: on(1)).troubles, [])
+        XCTAssertTrue(s.isInLanguage("Ana ha un gatto nero e un cane."), "a rare language is easily taken for its neighbour"); XCTAssertTrue(s.isInLanguage("the pan"), "too short to tell")
+        s.tells = nil; XCTAssertTrue(s.isInLanguage(english), "nobody can tell")
+        // where English is what's learned, by somebody who speaks Spanish
+        var en = LanguageStudy(LanguagePacks.pack("en")!, own: "es", now: on(1)); en.tells = { _ in "en" }; XCTAssertTrue(en.isInLanguage(english))
+    }
 }
