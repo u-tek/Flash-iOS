@@ -1,8 +1,10 @@
-More from "Let models use more than 6 GB"
-• With the switch on (under Models), MiniCPM5 15B and Mellum 2.1 12B are now offered. Both are about 7 GB and quick for their size: only a small part of the model works on each word.
-• They fill most of the phone's memory, so other apps will close sooner. If the app closes while one loads, turn the switch off again.
+Three new models, under Code in the recommended list
+• Dory 2.0 4B (2.8 GB), by NVIDIA: has an Effort slider from 1 to 4. Low is faster, high is smarter. It starts at 2. The slider is in the model menu at the top of a chat and in the model's details.
+• ZAYA1.5 8B (5.0 GB), by Zyphra: quick for its size, good at fixing code and using tools.
+• Web Coder 4B (2.7 GB), by CCORE: made for websites, slides and infographics. It writes a page its own way and thinks first, so give it time.
 
-Logs
-• Fewer repeated memory lines, so a copied log covers more.
+Fixes
+• ZAYA's tools work and its code is indented properly.
+• A web page sent without a code block now opens as a site.
 
-Not tried on a phone yet: both models with the switch on.
+Not tried on a phone yet: all three models.
