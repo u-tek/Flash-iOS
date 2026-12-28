@@ -163,6 +163,14 @@ public struct Fold: Equatable, Sendable {
         public let trailing: CGFloat
         /// between the two middle columns
         public let middle: CGFloat
+
+        /// The thing at a point of the grid when they're all as high as wide, or the nearest one.
+        public func index(x: CGFloat, y: CGFloat, count: Int, gap: CGFloat) -> Int? {
+            guard count > 0 else { return nil }
+            let step = width + gap, right = leading + step * CGFloat(each) - gap + middle, isRight = x > right - middle / 2
+            let col = min(each - 1, max(0, Int(((x - (isRight ? right : leading)) / step).rounded(.down)))) + (isRight ? each : 0)
+            return min(count - 1, max(0, Int((y / step).rounded(.down))) * each * 2 + col)
+        }
     }
 
     /// `least`: the narrowest a column gets. `count`: how many there are flat, when that's fixed; an

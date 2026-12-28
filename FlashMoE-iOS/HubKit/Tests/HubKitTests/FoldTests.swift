@@ -174,6 +174,19 @@ final class FoldTests: XCTestCase {
         XCTAssertNil(book.seen(from: beside).columns(across: CGRect(x: 0, y: 0, width: 339.5, height: 500), least: 108, gap: 10))
     }
 
+    func testWhichOneIsUnderTheFinger() {
+        // 2 and 2 of 100, 10 apart, 20 free at the left and 40 in the middle: 20, 130 | 270, 380
+        let c = Fold.Columns(each: 2, width: 100, leading: 20, trailing: 0, middle: 40)
+        func at(_ x: CGFloat, _ y: CGFloat, of n: Int = 12) -> Int? { c.index(x: x, y: y, count: n, gap: 10) }
+        XCTAssertEqual([0, 25, 125, 140, 229].map { at($0, 5) }, [0, 0, 0, 1, 1])
+        XCTAssertEqual([245, 255, 300, 379, 390, 900].map { at($0, 5) }, [1, 2, 2, 2, 3, 3])
+        XCTAssertEqual(at(25, 112), 4)
+        XCTAssertEqual(at(390, 230), 11)
+        XCTAssertEqual(at(390, 900), 11)   // past the end: the last one
+        XCTAssertEqual(at(25, -40), 0)
+        XCTAssertNil(at(25, 5, of: 0))
+    }
+
     func testTheHinge() {
         XCTAssertEqual(Hinge.flat.bend, 0)
         XCTAssertEqual(Hinge(partly: 90).bend, 0.5)

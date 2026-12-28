@@ -240,7 +240,7 @@ struct WidgetChatFrame: ViewModifier {
             .padding(.horizontal, Theme.Space.page)
             .padding(.top, Theme.Space.xs)
             .padding(.bottom, Theme.Space.l)
-            .frame(maxWidth: .infinity, alignment: room.width > 620 ? .center : .leading)
+            .clearOfFold(.looks, at: room.width > 620 ? .center : .leading, least: CGSize(width: n.width * k + Theme.Space.page * 2, height: 0), tall: false)
             .background {
                 LinearGradient(stops: [.init(color: Theme.Palette.background, location: 0), .init(color: Theme.Palette.background, location: 0.93),
                                        .init(color: Theme.Palette.background.opacity(0), location: 1)], startPoint: .top, endPoint: .bottom)

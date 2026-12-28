@@ -153,7 +153,7 @@ struct BrowserStart: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 if typed.isEmpty {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Theme.Space.m), count: 4), spacing: Theme.Space.xl) {
+                    FoldGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Theme.Space.m), count: 4), count: 4, gap: Theme.Space.m, spacing: Theme.Space.xl) {
                         ForEach(visits.places) { p in
                             Button { open(p.url.absoluteString) } label: { place(p) }.buttonStyle(.press)
                         }

@@ -26,7 +26,7 @@ struct SourceColumnHost: View {
     @AppStorage("hub.siteWidth") private var siteWidth = 480.0
     @State private var held: CGFloat?
     @State private var from: CGFloat = 0
-    @Environment(\.fold) private var fold
+    @Environment(\.fold) private var crease
     private static let siteRange: ClosedRange<CGFloat> = 400...620
 
     var body: some View {
@@ -41,7 +41,7 @@ struct SourceColumnHost: View {
             let flat: CGFloat = site != nil || file != nil ? beside : here && ask.stop != nil ? min(Theme.Size.sourcePage, (g.size.width * 0.45).rounded())
                 : list ? Theme.Size.sourceList : 0
             // the Duo partly folded: it begins on the fold and stays there, as wide as what it's beside
-            let own = g.sees(fold)
+            let own = g.sees(crease)
             let half: CGFloat? = own.way == .book && flat > 0 ? own.half(.second, of: g.room) : nil
             let width = half ?? flat
             let strip: CGFloat = half == nil ? 0 : own.frame.width / 2
@@ -72,8 +72,8 @@ struct SourceColumnHost: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
-            .onChange(of: width, initial: true) { _, w in ask.column = w }
-            .onChange(of: router.path.last) { _, page in stage.model(for: page).column = width }
+            .onChange(of: width + strip, initial: true) { _, w in ask.column = w }
+            .onChange(of: router.path.last) { _, page in stage.model(for: page).column = width + strip }
             .animation(held == nil ? Theme.Motion.page : nil, value: width)
         }
         .ignoresSafeArea(.keyboard)

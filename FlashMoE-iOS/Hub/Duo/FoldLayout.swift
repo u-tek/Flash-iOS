@@ -29,14 +29,15 @@ extension View {
     /// - margin: the padding it has left and right already; that may lie on the fold.
     /// - near: what it belongs to, in the coordinates of what it's in: it goes to that side.
     /// - least: how small it can be made. Unsaid, it may get narrower but not lower.
+    /// - tall: false for something in a column: only as high as it is, like `.frame(maxWidth: .infinity, alignment:)`.
     func clearOfFold(_ use: Fold.Use = .controls, at place: UnitPoint = .bottom, margin: CGFloat = 0,
-                     near: CGPoint? = nil, least: CGSize? = nil) -> some View {
-        modifier(ClearOfFold(use: use, place: place, margin: margin, near: near, least: least))
+                     near: CGPoint? = nil, least: CGSize? = nil, tall: Bool = true) -> some View {
+        modifier(ClearOfFold(use: use, place: place, margin: margin, near: near, least: least, fillsHeight: tall))
     }
 
     /// Instead of `.readableWidth()`, for a bar or a player on a page as wide as the screen.
     func readableOffFold(_ width: CGFloat = Theme.Size.readableWidth, margin: CGFloat = 0, near: CGPoint? = nil) -> some View {
-        frame(maxWidth: width).modifier(ClearOfFold(use: .controls, place: .center, margin: margin, near: near, least: nil, fillsHeight: false))
+        frame(maxWidth: width).clearOfFold(at: .center, margin: margin, near: near, tall: false)
     }
 }
 
@@ -46,7 +47,7 @@ private struct ClearOfFold: ViewModifier {
     let margin: CGFloat
     let near: CGPoint?
     let least: CGSize?
-    var fillsHeight = true
+    let fillsHeight: Bool
     @State private var here = Fold.none
 
     func body(content: Content) -> some View {
@@ -214,20 +215,23 @@ struct FoldGrid<Content: View>: View {
     private let gap: CGFloat
     private let alignment: HorizontalAlignment
     private let rows: CGFloat?
+    private let parted: (Fold.Columns?) -> Void
     private let content: Content
     @Environment(\.fold) private var fold
     @Environment(\.foldStage) private var stage
     @State private var split: Fold.Columns?
 
-    /// `gap` is the one between its columns, `spacing` the one between its rows.
+    /// `gap` is the one between its columns, `spacing` the one between its rows. `parted` hears
+    /// how it's split, for a page that has to know which thing is where.
     init(columns: [GridItem], least: CGFloat = 0, count: Int? = nil, gap: CGFloat, alignment: HorizontalAlignment = .center,
-         spacing: CGFloat? = nil, @ViewBuilder content: () -> Content) {
+         spacing: CGFloat? = nil, parted: @escaping (Fold.Columns?) -> Void = { _ in }, @ViewBuilder content: () -> Content) {
         self.columns = columns
         self.least = least
         self.count = count
         self.gap = gap
         self.alignment = alignment
         self.rows = spacing
+        self.parted = parted
         self.content = content()
     }
 
@@ -237,7 +241,7 @@ struct FoldGrid<Content: View>: View {
             .padding(.trailing, split?.trailing ?? 0)
             .onGeometryChange(for: Fold.Columns?.self) { [fold, stage, least, count, gap] g in
                 g.sees(fold, on: stage).columns(across: g.room, least: least, count: count, gap: gap)
-            } action: { split = $0 }
+            } action: { split = $0; parted($0) }
             .movesWithFold(split)
     }
 }

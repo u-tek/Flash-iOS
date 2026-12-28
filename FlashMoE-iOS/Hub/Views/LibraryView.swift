@@ -75,7 +75,7 @@ struct LibraryView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Space.l) {
                     FilterRow(all: Kind.allCases, picked: $kind) { $0.name }
-                    LazyVGrid(columns: FileTile.columns, spacing: Theme.Space.m) {
+                    FoldGrid(columns: FileTile.columns, least: 106, gap: Theme.Space.m, spacing: Theme.Space.m) {
                         if kind == .library { more }
                         if kind == .all, shown.isEmpty {
                             Button { recording = true } label: { FileTile(symbol: "record.circle", title: "New recording") }.buttonStyle(.press)
