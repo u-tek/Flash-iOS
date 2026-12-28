@@ -189,11 +189,11 @@ private struct JournalMonthCharts: View {
     private struct Tab: Identifiable, Hashable { let id: String }
 
     var body: some View {
-        let shown = month.series.first { $0.name == tab } ?? month.series.first
+        let all = month.charts(health: HealthDays.shared.days), shown = all.first { $0.name == tab } ?? all.first
         VStack(alignment: .leading, spacing: Theme.Space.l) {
             if let s = shown {
-                if month.series.count > 1 {
-                    FilterRow(all: month.series.map { Tab(id: $0.name) }, picked: Binding(get: { Tab(id: s.name) }, set: { tab = $0.id })) { $0.id }
+                if all.count > 1 {
+                    FilterRow(all: all.map { Tab(id: $0.name) }, picked: Binding(get: { Tab(id: s.name) }, set: { tab = $0.id })) { $0.id }
                         .padding(.horizontal, -Theme.Space.page)
                 }
                 DayMarks(show: .over(s), days: month.length, from: month.first)

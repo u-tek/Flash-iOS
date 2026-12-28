@@ -42,6 +42,13 @@ public struct JournalHealth: Equatable, Sendable {
         for (d, n) in steps where n >= 1 { days[c.startOfDay(for: d), default: Day()].steps = Int(n.rounded()) }
     }
 
+    /// Only the days in that time.
+    func during(_ time: DateInterval) -> JournalHealth {
+        var out = self
+        out.days = days.filter { $0.key >= time.start && $0.key < time.end }
+        return out
+    }
+
     /// The day a stretch of sleep belongs to: from six in the evening on it's the next one's.
     static func night(_ end: Date, _ c: Calendar) -> Date {
         let day = c.startOfDay(for: end)
@@ -109,5 +116,15 @@ public extension JournalSeries {
             at += 1
         }
         return out
+    }
+}
+
+public extension JournalMonth {
+    /// The month's charts with what Health has for its days. Not in the month itself: what a model
+    /// says about that is kept, and nothing from Health may be.
+    func charts(health: JournalHealth, calendar c: Calendar = .current) -> [JournalSeries] {
+        guard !entries.isEmpty, let time = c.dateInterval(of: .month, for: first) else { return series }
+        let all = JournalSeries.all(entries, health: health.during(time), calendar: c)
+        return all + series.filter { s in !all.contains { $0.name == s.name } }
     }
 }

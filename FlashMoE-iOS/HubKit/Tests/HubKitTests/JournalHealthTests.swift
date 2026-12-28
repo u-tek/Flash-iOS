@@ -51,6 +51,18 @@ final class JournalHealthTests: XCTestCase {
         XCTAssertEqual(JournalAsk.compare("Mood", by: "Sleep", in: entries, health: h, calendar: c)?.map(\.average), [2, 4])
     }
 
+    func testAMonthsChartsHaveItButNotTheMonthAModelReads() {
+        let entries = (2...6).map { JournalEntry(at: at($0, 21), text: "x", mood: 3) }
+        let m = JournalMonth(at(1), of: entries, calendar: c), h = health(9, slept: { _ in 8 }, steps: { Double($0) })
+        XCTAssertEqual(m.charts(health: h, calendar: c).map(\.name), ["Mood", "Sleep", "Steps", JournalMonth.wordsName])
+        XCTAssertEqual(m.charts(health: JournalHealth(), calendar: c), m.series)
+        XCTAssertFalse(m.prompt(made: []) { _ in "" }.contains("Sleep"))
+        // nothing from the month before
+        let before = JournalHealth(sleep: [], steps: Dictionary(uniqueKeysWithValues: (1...5).map { (at(1).addingTimeInterval(-86_400 * Double($0)), 900) }), calendar: c)
+        XCTAssertEqual(m.charts(health: before, calendar: c), m.series)
+        XCTAssertEqual(JournalMonth(at(1), of: [], calendar: c).charts(health: h, calendar: c), [])
+    }
+
     func testItIsNeverInAnExport() {
         // it can't even be encoded
         XCTAssertFalse((JournalHealth() as Any) is Encodable)
