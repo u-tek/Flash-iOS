@@ -253,6 +253,9 @@ New files under the app's folders are picked up by themselves; a new top-level f
 - **Context:** automatic up to 32K for GGUF and MLX (`ContextChoice`, `ContextWindow`), 8K for the 35B models. A reply gets up to a
   quarter of it, at most 8192 tokens; a website gets all that's left.
 - **Songs:** `SongPlayer` plays for the whole app, one song at a time, also with the phone locked. Whatever else makes or takes sound calls `SongPlayer.makeWay()` first.
+- **Another way:** a tapped word is a link of the app's own (`word:12`). `ReplyWords` finds the token under it, `ChatRunner.goAnotherWay` writes on from there, and the versions are in `Message.ways`. Only the own engine, GGUF and MLX give scores. They're kept in a `.words` file beside the chat and deleted with it.
+- **Which experts wrote a reply:** `ChatRequest.draws` names the chat it counts for. The counts are in Application Support/Hub/experts. ForgeCore differs from ANEMLL's only in the lines marked "expert use" and in `q4_expert_use.h`: put them back after an update of Forge.
+- **Partly folded, nothing you touch lies on the fold.** New pages use `TwoSides`, `clearOfFold`, `readableOffFold` and `FoldGrid`. Apple's interfaces for it came with Xcode 27.1, so **a compile check on `macos-26` only sees the half without a fold**; the other half needs the `xcode-27` runner.
   Create opens on the side it was last on (`WidgetShelf.side`): code that means the pictures sets the side before it opens `.create`.
 - **Pictures:** MOSS-Image draws in 4 steps with its quick LoRA (28 without). Its edit LoRA is what keeps a companion's face alike.
 
@@ -284,13 +287,16 @@ in HubKit under a similar name.
 |---|---|
 | Home, what to do next | `Hub/Views/HomeView.swift`, `Hub/Store/HomeShelf.swift`, `WhereItGoes.swift`, `Resume.swift` |
 | Chats, queue, projects, the list | `HubChatView.swift`, `MessageView.swift`, `ChatRows.swift`, `Hub/Store/ConversationStore.swift`, `InboxState.swift`, `ProjectStore.swift` |
+| A picture for every chat | `HubKit/ExpertPicture.swift` (the maths), `Hub/Store/ExpertShelf.swift` (the counts), `Hub/Views/ChatPicture.swift`; counted in `FlashMoEEngine.m` and `ForgeCore/q4_expert_use.h` |
 | Watching the model think and write | `LiveWindow.swift`, `Hub/Store/LiveWork.swift`, `HubKit/LiveDraft.swift`, `LetterPace.swift` |
 | Answers with sources, doubted words | `AnswersView.swift`, `Hub/Store/AnswerEngine.swift`, `HubKit/Doubt.swift` |
+| Tap a word, another way | `WordPanel.swift`, `Hub/Store/WordDesk.swift`, `WordBook.swift`, `Hub/Providers/WordEnds.swift`, `HubKit/OtherWords.swift`, `Ways.swift` |
 | Deep research with quotes that are checked | `Hub/Research`, `HubKit/Research.swift`, `Receipts.swift` |
 | Overnight work, reading books, a model that writes like you | `Hub/Night` |
 | Websites, apps and games made in a chat | `Hub/Make`, `HubKit/Building.swift`, `SiteDesk.swift`, `PageWriting.swift` |
 | Pictures: Create, editor, LoRAs, ComfyUI | `Hub/Diffusion`, `PictureEditor.swift`, `ComfyKit`, `ComfyEngine` |
 | Songs (the third side of Create) | `Hub/Music`: `SongsPage`, `SongPieces` (wave, card, download), `SongMaker`, `SongPlayer`, `SongModel`, `MakeSongTool`; `HubKit/Songs.swift`, `SongSound.swift`; `ComfyEngine/…/Music` |
+| The Duo's fold: what keeps clear of it, pages with two sides | `Hub/Duo/FoldEye.swift` (the only file that asks iOS), `FoldLayout.swift` (the pieces), `HubKit/Fold.swift` (the numbers) |
 | Companions | `Hub/Companions`, `HubKit/Companion*.swift`, `PhotoWords.swift`, `Intimacy.swift` |
 | Journal with charts and Face ID, a month on one page, asking an earlier you | `Hub/Journal`, `HubKit/Journal.swift`, `JournalMonth.swift`, `JournalEarlier.swift` |
 | Voice mode, dictation, read aloud | `VoiceModeView.swift`, `Hub/Itself/VoiceStage.swift`, `Hub/Tools/Hearing.swift`, `SpeechModel.swift`, `NaturalVoice.swift` |
