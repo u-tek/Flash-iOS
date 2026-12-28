@@ -440,22 +440,16 @@ final class InterpreterSession {
 
     // MARK: keeping it
 
-    /// The talk becomes a chat, and what's said from now on goes there too.
+    /// The talk becomes a sealed chat, and what's said from now on goes there too.
     func keep() {
         guard chat == nil, !turns.isEmpty else { return }
         let both = [setup[.near], setup[.far]].compactMap { $0 }.map { name($0) }.joined(separator: " and ")
-        // whoever is asked about it later is a model on the phone or the PC, when there is one
         var c = Conversation(title: both, model: JournalMind.shared.model, toolsEnabled: false)
         c.messages = [.user("What we said, in \(both)"), Message(role: .assistant, parts: [.text(words(turns))], modelLabel: Self.label)]
         let store = HubServices.shared.store, id = store.add(c)
         chat = id
-        // right after the app was opened, the ones on this phone aren't known yet
-        if c.model == nil {
-            Task {
-                guard let m = await JournalMind.shared.modelNow() else { return }
-                store.update(id, touch: false) { if $0.model == nil { $0.model = m } }
-            }
-        }
+        // someone else's words are in it too, said to a phone that sends none of them away
+        Seal.close(id)
         Feel.done()
         AccessibilityNotification.Announcement("Kept in your chats").post()
     }
