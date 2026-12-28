@@ -43,7 +43,12 @@ public enum HingeLid {
     public static let clear = 120.0
     public static let shut = 55.0
 
-    public static func closed(at degrees: Double) -> Double { 1 - min(1, max(0, (degrees - shut) / (clear - shut))) }
+    /// `start`: where the phone stood when the hinge got to decide. It was clear there, so opening
+    /// it from there never muffles anything.
+    public static func closed(at degrees: Double, from start: Double = 180) -> Double {
+        let top = min(clear, max(start, shut + 20))
+        return 1 - min(1, max(0, (degrees - shut) / (top - shut)))
+    }
 
     /// What's left of the sound's height, in hertz: from all of it down to a thud through a wall.
     public static func cutoff(_ closed: Double) -> Double { 170 * pow(20_000 / 170, 1 - min(1, max(0, closed))) }

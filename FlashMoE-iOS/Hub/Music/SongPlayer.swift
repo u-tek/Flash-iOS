@@ -152,7 +152,8 @@ final class SongPlayer {
         go(to: max(0, min(made(id), time)))
     }
 
-    /// Muffled this far by a finger. That stays until the phone is moved.
+    /// Muffled this far by a finger. That stays until the phone is moved, or another song is played:
+    /// in a chat there's nothing that would show it.
     func muffle(_ closed: Double) {
         hinge.touched()
         lidByHand = closed
@@ -162,7 +163,7 @@ final class SongPlayer {
     /// The phone is folded over it. Flat again, or shut and put away, it's as it was.
     func folds(_ h: Hinge) {
         hinge.moves(h)
-        cover(hinge.leads ? HingeLid.closed(at: h.degrees) : lidByHand)
+        cover(hinge.leads ? HingeLid.closed(at: h.degrees, from: hinge.start ?? 180) : lidByHand)
     }
 
     /// It's heard a moment later, without a crackle.
@@ -233,6 +234,10 @@ final class SongPlayer {
         }
         let was = isPlaying
         halt()
+        if current != id {
+            lidByHand = 0
+            if !hinge.leads { cover(0) }
+        }
         source = from; current = id; at = before; held = nil; interrupted = false
         if was, !toPlay { rest(); tellPhone() }
         return true

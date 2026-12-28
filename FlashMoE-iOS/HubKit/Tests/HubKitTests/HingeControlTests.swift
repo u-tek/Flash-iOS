@@ -57,6 +57,18 @@ final class HingeControlTests: XCTestCase {
         XCTAssertLessThan(HingeLid.quieter(1), 0)
     }
 
+    /// It stands on a table less than a laptop's width open, and somebody touches it.
+    func testOpeningItNeverMuffles() {
+        XCTAssertEqual(HingeLid.closed(at: 96, from: 90), 0)
+        XCTAssertEqual(HingeLid.closed(at: 90, from: 90), 0)
+        XCTAssertEqual(HingeLid.closed(at: 72.5, from: 90), 0.5, accuracy: 0.001)
+        XCTAssertEqual(HingeLid.closed(at: 55, from: 90), 1)
+        XCTAssertEqual(HingeLid.closed(at: 87.5, from: 178), HingeLid.closed(at: 87.5))
+        // nearly shut already: opening it lifts the lid
+        XCTAssertGreaterThan(HingeLid.closed(at: 60, from: 50), HingeLid.closed(at: 70, from: 50))
+        XCTAssertEqual(HingeLid.closed(at: 80, from: 50), 0)
+    }
+
     func testTheSoundFollowsTheHandAndGetsThere() {
         var heard = 0.0
         for _ in 0..<60 { heard = HingeLid.eased(heard, to: 1, after: 0.02) }
