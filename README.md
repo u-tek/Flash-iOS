@@ -45,8 +45,8 @@ from. Everything was written and shipped from Linux, **without a Mac or Xcode**.
 - **Recordings know who says what**, and two voices talk a report or file through (`HubKit/WhoSays.swift`, `TwoVoices.swift`)
 - **Journal:** a month on one page, and asking an earlier you (`HubKit/JournalMonth.swift`, `JournalEarlier.swift`)
 - **Routines that start when something happens**, more for Siri and Shortcuts, and Speak for the Action button (`Hub/Routines/RoutineWatch.swift`, `Hub/Intents`)
-- **Music engine** (`ComfyEngine/…/Music`): ACE Music V1 Flash. The download, the maker and the shelf songs are kept on are
-  written (`Hub/Music`), but **no page or tool uses them yet**, they've never been compiled, and the engine's **sound model doesn't match the original yet** (see [What's open](#whats-open))
+- **Songs** in Create (`Hub/Music`, `ComfyEngine/…/Music`): ACE Music V1 Flash makes a song on the phone, up to ten minutes. Page, player and the chat
+  tool `make_song` are written, never compiled. **Not in a build before the engine's sound model matches the original** (see [What's open](#whats-open))
 
 What every earlier build brought is in [docs/BUILD_NOTES.md](docs/BUILD_NOTES.md).
 
@@ -251,6 +251,8 @@ New files under the app's folders are picked up by themselves; a new top-level f
 - Everything downloads from Hugging Face or GitHub **without a token**, resumes, and survives the app closing (`DownloadManager.swift`).
 - **Context:** automatic up to 32K for GGUF and MLX (`ContextChoice`, `ContextWindow`), 8K for the 35B models. A reply gets up to a
   quarter of it, at most 8192 tokens; a website gets all that's left.
+- **Songs:** `SongPlayer` plays for the whole app, one song at a time, also with the phone locked. Whatever else makes or takes sound calls `SongPlayer.makeWay()` first.
+  Create opens on the side it was last on (`WidgetShelf.side`): code that means the pictures sets the side before it opens `.create`.
 - **Pictures:** MOSS-Image draws in 4 steps with its quick LoRA (28 without). Its edit LoRA is what keeps a companion's face alike.
 
 ## What's known about the phone
@@ -287,7 +289,7 @@ in HubKit under a similar name.
 | Overnight work, reading books, a model that writes like you | `Hub/Night` |
 | Websites, apps and games made in a chat | `Hub/Make`, `HubKit/Building.swift`, `SiteDesk.swift`, `PageWriting.swift` |
 | Pictures: Create, editor, LoRAs, ComfyUI | `Hub/Diffusion`, `PictureEditor.swift`, `ComfyKit`, `ComfyEngine` |
-| Songs (no page yet) | `Hub/Music`, `HubKit/Songs.swift`, `ComfyEngine/…/Music` |
+| Songs (the third side of Create) | `Hub/Music`: `SongsPage`, `SongPieces` (wave, card, download), `SongMaker`, `SongPlayer`, `SongModel`, `MakeSongTool`; `HubKit/Songs.swift`, `SongSound.swift`; `ComfyEngine/…/Music` |
 | Companions | `Hub/Companions`, `HubKit/Companion*.swift`, `PhotoWords.swift`, `Intimacy.swift` |
 | Journal with charts and Face ID, a month on one page, asking an earlier you | `Hub/Journal`, `HubKit/Journal.swift`, `JournalMonth.swift`, `JournalEarlier.swift` |
 | Voice mode, dictation, read aloud | `VoiceModeView.swift`, `Hub/Itself/VoiceStage.swift`, `Hub/Tools/Hearing.swift`, `SpeechModel.swift`, `NaturalVoice.swift` |
@@ -359,6 +361,7 @@ Don't loosen these without the owner asking for exactly that, and some not even 
 - **Pages that stay here** (`AppPage.staysHere`, in `TouchSay.swift`): the journal, companions, Settings, About you, sealed chats, chats a model on the phone or the PC
   answered, and talks two voices had about something private. What stands beside the page counts too.
   Whatever takes something from the screen or from an answer and asks a model asks there first. `resolvedDefault()` is a cloud model as soon as there's an account.
+- **`make_song`** never makes a song in a named person's voice (`Songs.asksForSomeonesVoice`), and a song from a private chat keeps its words away from cloud models.
 - **Somebody else's words never act.** A routine started by a message, a mail, a file, an event's title or what a report found always asks first, whatever its switch says, and nothing is
   learned about the user from it (`RoutineLog.isRun`). A cloud model is only told that a picture, a song or a private report is ready.
 - **A locked phone:** the journal can only be added to, "Remember" asks to unlock, and a question through Siri gets no memories, files, photos, contacts or computers (`PhoneLock`, `SiriWords.isKept`).
@@ -436,7 +439,7 @@ dictation; the journal's Duo layout; everything listed above as never tried, amo
 
 **Unfinished**
 
-- **Music** ([ACE Music](https://acemusic.ai) V1 Flash): needs its page (sketched as "Songs" in Create, waiting for the owner's yes) and a tool for chats.
+- **Music** ([ACE Music](https://acemusic.ai) V1 Flash): the Songs page and `make_song` are written, not compiled or tried.
   `Hub/Music/SongModel.swift` downloads it (7.75 GB; by the sums 11 GB free while it's shrunk, 5 GB after), `SongMaker.swift` makes and keeps songs. When
   another model is wanted while a song is made, the song ends there and what there is of it is kept. The engine's check (`comfyengine-test.yml`)
   ran on a Mac on 28 December: the language model, the text readers, the decoder and the seams match the original, **the sound model doesn't**, and packing to 8 bits costs more than
@@ -446,7 +449,7 @@ dictation; the journal's Duo layout; everything listed above as never tried, amo
 - **The regular Qwen4 35B is slow** because words wait for storage. Fast is the answer on the Duo; more experts in memory is the
   other way, and Game Mode's extra room would pay for it.
 - **Muse Glimmer 1.5** (the 3-bit `oQ3h` format) needs an engine that reads that format; nothing in the app does.
-- **My month** can't be shared as a picture or PDF, and its songs open nothing until there's a songs page (`JournalMade.of` in `JournalMonthView.swift`).
+- **My month** can't be shared as a picture or PDF.
 - **Speak on a phone that stays locked** needs `AudioRecordingIntent` with a Live Activity; for now iOS unlocks the phone first.
 - **The PC app** needs a new release for routines that start when the PC comes on (`/pc/hello` says `since`, `pc/since.go`). Until then the phone goes by whether the PC answered before.
 - **The outbox** doesn't see what web pages load by themselves, or what a widget fetches. Widgets and notifications show a sealed chat's title like any other's.
@@ -456,6 +459,8 @@ dictation; the journal's Duo layout; everything listed above as never tried, amo
 
 **Branches on Flash-iOS:** `wip/round12` is what 1075 was built from. The other `wip/*` and `claude/*` ones are finished or abandoned tries;
 look before deleting any, `wip/qwen-image` isn't merged.
+
+**Dropped by the owner** (28 December), don't build them: face to face translation, companions in one room.
 
 ## Older documents
 
