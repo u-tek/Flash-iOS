@@ -90,11 +90,13 @@ public struct SmallPage: Equatable, Sendable {
       put(w, 'open', () => null);
       if (w.Navigator) for (const n of ['sendBeacon', 'share', 'canShare', 'serviceWorker', 'credentials', 'geolocation', 'mediaDevices']) put(Navigator.prototype, n, n === 'sendBeacon' || n === 'canShare' ? () => false : undefined);
       // while a model on the phone needs it, what moves waits
-      const ask = w.requestAnimationFrame.bind(w), later = []; let rests = false;
+      const ask = w.requestAnimationFrame.bind(w), later = [], held = []; let rests = false;
       put(w, 'requestAnimationFrame', f => { if (!rests) return ask(f); later.push(f); return 0; });
       put(w, '__rest', on => {
         rests = !!on;
-        for (const a of document.getAnimations ? document.getAnimations() : []) { try { rests ? a.pause() : a.play(); } catch (e) {} }
+        // only what this stopped goes on: some wait for a tap
+        if (rests) for (const a of document.getAnimations ? document.getAnimations() : []) { if (a.playState === 'running') { try { a.pause(); held.push(a); } catch (e) {} } }
+        else for (const a of held.splice(0)) { try { a.play(); } catch (e) {} }
         if (!rests) for (const f of later.splice(0)) ask(f);
       });
       for (const n of ['localStorage', 'sessionStorage']) {

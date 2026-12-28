@@ -20,6 +20,9 @@ struct ArtifactContent: Identifiable, Equatable {
     /// A drawing or a diagram: it needs nothing from anywhere, and gets nothing.
     var isDrawn: Bool { InReply.form(language, code).map { $0 == .drawing || $0 == .diagram } ?? false }
 
+    /// So does a small thing that ran in the reply without: opening it large gives it no more.
+    @MainActor var isClosed: Bool { isDrawn || InReply.form(language, code) == .page && DrawingDesk.shared.page(code) != nil }
+
     /// A full HTML document for the preview.
     @MainActor var html: String {
         switch InReply.form(language, code) {
@@ -27,7 +30,7 @@ struct ArtifactContent: Identifiable, Equatable {
             let d = SVGDrawing(code), under = d?.ground == .light ? "background:#F5F5F5;color:#10121A" : d?.ground == .dark ? "background:#10121A;color:#F5F5F5" : ""
             return Self.page(body: d?.code ?? "", style: "body{margin:0;display:flex;align-items:center;justify-content:center;min-height:100vh;\(under)}svg{width:100%;height:auto;max-height:100vh}")
         case .diagram:
-            return Self.page(body: "<div id=\"diagram\"></div>", head: Diagrams.page(code), style: "#diagram svg{width:100%;height:auto;max-width:none!important}")
+            return Diagrams.kept(code) { Self.page(body: "<div id=\"diagram\"></div>", head: Diagrams.page(code), style: "#diagram svg{width:100%;height:auto;max-width:none!important}") }
         default:
             if ["jsx", "tsx", "react"].contains(language.lowercased()) { return Self.reactPage(code) }
             if code.range(of: "<html", options: .caseInsensitive) != nil || code.range(of: "<!doctype", options: .caseInsensitive) != nil {
@@ -130,13 +133,14 @@ struct HTMLWebView: UIViewRepresentable {
     let html: String
     /// Gives the page window.hub (AI, storage, fetch); nil for a plain page.
     var bridge: ArtifactBridge? = nil
-    /// Written in a sealed chat: it can neither load anything nor go anywhere.
+    /// Written in a sealed chat, or something that needs nothing: it can neither load anything nor go anywhere.
     var isSealed = false
 
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
-        bridge?.install(in: config)
+        if let bridge { bridge.install(in: config) }
+        else { config.userContentController.addUserScript(WKUserScript(source: SmallPage.wall, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page)) }
         let v = WKWebView(frame: .zero, configuration: config)
         v.isInspectable = true
         v.isOpaque = false
@@ -146,11 +150,11 @@ struct HTMLWebView: UIViewRepresentable {
     }
 
     func updateUIView(_ v: WKWebView, context: Context) {
-        let html = isSealed ? Sealing.closed(html) : html
-        if context.coordinator.loaded != html {
-            context.coordinator.loaded = html
-            v.loadHTMLString(html, baseURL: URL(string: "about:blank"))
-        }
+        let c = context.coordinator
+        guard c.loaded != html || c.isClosed != isSealed else { return }
+        c.loaded = html
+        c.isClosed = isSealed
+        v.loadHTMLString(isSealed ? Sealing.closed(html) : html, baseURL: URL(string: "about:blank"))
     }
 
     static func dismantleUIView(_ v: WKWebView, coordinator: Coordinator) {
@@ -160,6 +164,7 @@ struct HTMLWebView: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
     @MainActor final class Coordinator: NSObject, WKNavigationDelegate {
         var loaded: String?
+        var isClosed = false
         func webView(_ v: WKWebView, decidePolicyFor a: WKNavigationAction) async -> WKNavigationActionPolicy {
             ["http", "https"].contains(a.request.url?.scheme?.lowercased() ?? "") ? .cancel : .allow
         }
@@ -197,7 +202,8 @@ struct ArtifactPreviewView: View {
                         Text(artifact.code).font(.system(.footnote, design: .monospaced)).textSelection(.enabled).padding()
                     }
                 } else {
-                    HTMLWebView(html: artifact.html, bridge: artifact.isDrawn ? nil : bridge, isSealed: isSealed || artifact.isDrawn)
+                    let isClosed = artifact.isClosed
+                    HTMLWebView(html: artifact.html, bridge: isClosed ? nil : bridge, isSealed: isSealed || isClosed)
                         .ignoresSafeArea(edges: .bottom)
                         .overlay(alignment: .bottom) { activityBadge }
                 }
@@ -236,7 +242,8 @@ struct ArtifactPreviewView: View {
     private func exportURL() -> URL {
         let safe = artifact.title.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }.joined(separator: "-")
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(safe.isEmpty ? "artifact" : safe).\(artifact.fileExtension)")
-        try? (artifact.isDrawn ? artifact.code : artifact.html).write(to: url, atomically: true, encoding: .utf8)
+        // a drawing as it's shown, without what was taken out of it
+        try? (artifact.isDrawn ? SVGDrawing(artifact.code)?.code ?? artifact.code : artifact.html).write(to: url, atomically: true, encoding: .utf8)
         return url
     }
 }

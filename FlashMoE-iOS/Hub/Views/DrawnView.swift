@@ -174,7 +174,8 @@ private struct DrawnPicture: View {
 
     /// The picture on the colour it's seen on, for Photos and for sharing.
     private func shared() async -> UIImage? {
-        guard let whole, let i = await DrawingDesk.shared.picture(whole, width: max(width, 360), dark: dark, on: ground) else { return nil }
+        // a very tall one would take more memory than there is
+        guard let whole, let i = await DrawingDesk.shared.picture(whole, width: min(max(width, 360), CGFloat(2400 * drawing.aspect)), dark: dark, on: ground) else { return nil }
         let look = UITraitCollection(userInterfaceStyle: dark ? .dark : .light)
         let under = UIColor(ground).resolvedColor(with: look)
         let format = UIGraphicsImageRendererFormat()
@@ -264,8 +265,11 @@ private struct DiagramBlock: View {
         .task(id: "\(closed)\(dark)\(code.utf8.count)") {
             guard closed else { return }
             // in the background it can't be drawn: again when the app is back
+            var tries = 0
             while !Task.isCancelled {
                 if let d = await DrawingDesk.shared.diagram(code, dark: dark) { made = d; return }
+                if UIApplication.shared.applicationState == .active { tries += 1 }
+                if tries == 3 { made = DrawingDesk.Drawn(""); return }   // it can't be done: its code
                 try? await Task.sleep(for: .seconds(3))
             }
         }
@@ -375,6 +379,8 @@ private struct PieceWeb: UIViewRepresentable {
         c.dark = dark
         let night = dark && page.look == .bare
         v.overrideUserInterfaceStyle = night ? .dark : .light
+        // made while a model is still writing: it waits from the start
+        c.guardian.arrived = { [weak v, weak c] in if let v, let c, c.rests { c.tell(v) } }
         c.guardian.died = { [weak v, page] in v?.loadHTMLString(Self.document(page, night), baseURL: URL(string: "about:blank")) }
         v.loadHTMLString(Self.document(page, night), baseURL: URL(string: "about:blank"))
     }
@@ -417,7 +423,7 @@ private struct PieceWeb: UIViewRepresentable {
         let guardian = DrawnGuard()
         var onHeight: (CGFloat) -> Void = { _ in }
         var dark = false
-        private var rests = false
+        private(set) var rests = false
 
         func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage) {
             guard let h = (message.body as? NSNumber)?.doubleValue, h.isFinite, h > 0 else { return }
@@ -428,8 +434,10 @@ private struct PieceWeb: UIViewRepresentable {
         func rest(_ on: Bool, in v: WKWebView) {
             guard on != rests else { return }
             rests = on
-            v.evaluateJavaScript("window.__rest && window.__rest(\(on))", in: nil, in: .page) { _ in }
+            tell(v)
         }
+
+        func tell(_ v: WKWebView) { v.evaluateJavaScript("window.__rest && window.__rest(\(rests))", in: nil, in: .page) { _ in } }
     }
 }
 

@@ -73,13 +73,16 @@ final class DrawnGuard: NSObject, WKNavigationDelegate {
     var arrived: () -> Void = {}
     /// iOS ended it.
     var died: () -> Void = {}
+    /// The page that's waited for: one that was given up on ends too, after the next has begun.
+    var only: WKNavigation?
 
     func webView(_ v: WKWebView, decidePolicyFor a: WKNavigationAction) async -> WKNavigationActionPolicy {
         SmallPage.mayOpen(a.request.url?.absoluteString) ? .allow : .cancel
     }
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { arrived() }
-    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { arrived() }
-    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { arrived() }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { ended(navigation) }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { ended(navigation) }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { ended(navigation) }
+    private func ended(_ n: WKNavigation?) { if only == nil || n === only { arrived() } }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { died(); arrived() }
 }
 
@@ -161,6 +164,7 @@ final class DrawingDesk {
 
     private func take(_ d: SVGDrawing, _ size: CGSize, _ dark: Bool, _ ground: Color) async -> UIImage? {
         guard let window = Self.window else { return nil }
+        rest?.cancel()
         let v = web ?? DrawnWeb.view(runs: false)
         web = v
         place(v, in: window, size, dark)
@@ -204,7 +208,7 @@ final class DrawingDesk {
             let once = FirstAnswer(c)
             keeper.arrived = { once.give(()) }
             v.navigationDelegate = keeper
-            v.loadHTMLString(html, baseURL: URL(string: "about:blank"))
+            keeper.only = v.loadHTMLString(html, baseURL: URL(string: "about:blank"))
         }
     }
 
@@ -215,7 +219,7 @@ final class DrawingDesk {
             try? await Task.sleep(for: .seconds(20))
             guard !Task.isCancelled else { return }
             for v in [web, drawer] { v?.navigationDelegate = nil; v?.removeFromSuperview() }
-            web = nil; drawer = nil
+            web = nil; drawer = nil; opening = nil
         }
     }
 
@@ -230,6 +234,8 @@ final class DrawingDesk {
     // MARK: diagrams
 
     private var drawer: WKWebView?
+    /// Mermaid is being read into it: several diagrams of one reply wait for the same.
+    private var opening: Task<Void, Never>?
     private let drawerKeeper = DrawnGuard()
 
     func diagram(kept code: String, dark: Bool) -> Drawn? { diagrams["\(TouchBook.key(code))|\(dark)"] }
@@ -238,19 +244,25 @@ final class DrawingDesk {
     func diagram(_ code: String, dark: Bool) async -> Drawn? {
         if let d = diagram(kept: code, dark: dark) { return d }
         guard let window = Self.window else { return nil }
-        let v: WKWebView
-        if let there = drawer { v = there } else {
-            v = DrawnWeb.view(runs: true)
-            drawer = v
-            place(v, in: window, CGSize(width: 390, height: 600), dark)
+        rest?.cancel()
+        if drawer == nil {
+            let new = DrawnWeb.view(runs: true)
+            drawer = new
+            place(new, in: window, CGSize(width: 390, height: 600), dark)
             drawerKeeper.died = { [weak self] in self?.drawer = nil }
-            _ = await Self.within(12) { [drawerKeeper] in await Self.load(SmallPage.document("<body></body>", head: Diagrams.library), in: v, drawerKeeper); return true }
+            opening = Task { [drawerKeeper] in
+                _ = await Self.within(12) { await Self.load(SmallPage.document("<body></body>", head: Diagrams.library), in: new, drawerKeeper); return true }
+            }
         }
+        await opening?.value
+        guard let v = drawer else { return nil }
         let got = await Self.within(10) {
             try? await v.callAsyncJavaScript(Diagrams.draw, arguments: ["codes": [code, InReply.mended(diagram: code)], "look": Diagrams.look(dark: dark)], in: nil, contentWorld: .page) as? String
         }
+        // one that never answers would keep the next ones waiting
+        if got == nil, drawer === v { v.navigationDelegate = nil; v.removeFromSuperview(); drawer = nil }
         letGo()
-        guard let svg = got, !Task.isCancelled else { return nil }
+        guard let svg = got else { return nil }
         let d = Drawn(SVGDrawing.titled(svg, InReply.diagramTitle(code)))
         if diagrams.count > 40 { diagrams = [:] }
         diagrams["\(TouchBook.key(code))|\(dark)"] = d
@@ -292,6 +304,15 @@ enum Diagrams {
     static func look(dark: Bool) -> [String: Any] {
         func c(_ x: Color) -> String { DrawnWeb.hex(x, dark) }
         return ["dark": dark, "page": c(Theme.Palette.background), "ink": c(Theme.Palette.text), "line": c(Theme.Palette.textTertiary), "box": c(Theme.Palette.surfaceStrong), "edge": c(Theme.Palette.bar), "set": Theme.Palette.series.map(c)]
+    }
+
+    private static var last: (code: String, page: String)?
+    /// The page for the large view, made once: it's two megabytes, and asked for each time the view is laid out.
+    static func kept(_ code: String, _ make: () -> String) -> String {
+        if let l = last, l.code == code { return l.page }
+        let p = make()
+        last = (code, p)
+        return p
     }
 
     /// A page of its own with the diagram on it, for the large view.
