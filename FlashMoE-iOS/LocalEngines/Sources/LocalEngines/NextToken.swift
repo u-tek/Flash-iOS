@@ -66,6 +66,12 @@ struct NextToken {
         return (Double(exp(row[chosen] - best)) / total, list.map { ($0.id, Double(exp($0.score - best)) / total) })
     }
 
+    /// The natural logarithm of a token's chance in the row looked at last, before temperature.
+    func logarithm(_ id: Int) -> Double {
+        guard row.indices.contains(id), total > 0 else { return -.infinity }
+        return Double(row[id] - best) - log(total)
+    }
+
     // MARK: One row
 
     /// The best score and the sum of all of them.

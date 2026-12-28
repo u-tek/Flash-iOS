@@ -492,6 +492,7 @@ final class ChatRunner {
                                 onPhone: small && !(resolved.provider is AppleIntelligenceProvider), spoken: spoken)
             request.messages = ToolRoom.fitting(request, provider: resolved.provider)
         }
+        if desk?.isBuilding != true { request.mood = MoodDesk.levels(conv) }
         return (request, agentTools, desk)
     }
 

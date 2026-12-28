@@ -17,6 +17,9 @@
  * them. A chat with photos is processed chunk by chunk (text, photo, text...);
  * chunks the KV cache already holds are kept, so a photo is encoded once per chat.
  *
+ * Mood: a direction is added to the middle layers while an answer is written (LlamaMoods.swift).
+ * With none, no call is made for it and the graph is the one it always was.
+ *
  * Speed: the next tokens are guessed, by a helper file (GuessAhead.swift) or from the chat
  * itself (RepeatedWords.swift), and checked several at a time. Every reply starts with a few
  * tokens without guesses: when they turn out no faster on this device, they stop.
@@ -76,6 +79,14 @@ public actor LlamaRunner {
 
     /// What this model read at the start of earlier chats, on disk.
     private var starts: SavedStarts?
+
+    /// A mood is being added to what's decoded (LlamaMoods.swift).
+    private var isSteered = false
+    /// From where on the cache was written in a mood, and which one. In any other it's read
+    /// again from there: without a mood, nothing of one is left.
+    private var moodFrom: (position: Int, id: String)?
+    /// For finding this model's moods; only while that's being done.
+    private var moods: LlamaMoods?
 
     private static let backend: Void = {
         let note: @convention(c) (ggml_log_level, UnsafePointer<CChar>?, UnsafeMutableRawPointer?) -> Void = { level, text, _ in
@@ -205,6 +216,9 @@ public actor LlamaRunner {
 
     public func unload() {
         if model != nil { LocalEngineHooks.log("GGUF unload") }
+        moods = nil   // a context of this model, too
+        moodFrom = nil
+        isSteered = false
         if let mtmd { mtmd_free(mtmd) }
         ahead?.stop()   // it reads the context: gone before that is
         ahead = nil
@@ -361,6 +375,11 @@ public actor LlamaRunner {
         return min(same(two[0], two[1]), same(two[0], tokens))
     }
 
+    /// The prompt with a think block it opened closed again: the answer comes next.
+    private static func pastThinking(_ prompt: String) -> String {
+        prompt.hasSuffix("<think>\n") ? prompt + "\n</think>\n\n" : prompt.hasSuffix("<think>") ? prompt + "</think>" : prompt
+    }
+
     /// With `maxTokens` 0 it only reads: what it can keep for when the last message is finished.
     public func generate(_ messages: [LocalMessage], tools: [[String: any Sendable]]? = nil, options: LocalOptions,
                          onEvent: @escaping @Sendable (LocalEvent) -> Void) throws {
@@ -371,8 +390,7 @@ public actor LlamaRunner {
         let inkling = InklingChat.speaks(template)
         var (text, told) = prompt(messages, tools: tools, marker: marker, thinking: options.thinking)
         if !options.goesOn.isEmpty {
-            if text.hasSuffix("<think>\n") { text += "\n</think>\n\n" } else if text.hasSuffix("<think>") { text += "</think>" }
-            text += options.goesOn
+            text = Self.pastThinking(text) + options.goesOn
         }
         if told, !inkling {
             let fmt = template.flatMap { t in
@@ -384,10 +402,12 @@ public actor LlamaRunner {
         // the template opened the think block itself: say so, or the thinking reads as the answer
         let opened = text.hasSuffix("<think>\n") || text.hasSuffix("<think>")
         if opened { onEvent(.text("<think>\n")) }
+        var part = options.steering.map { _ in SteeredPart(opened: opened) }
+        defer { steer(nil, from: 0, ctx: ctx) }
         if photos, let mtmd {
             if options.maxTokens == 0 { return }
             try generateWithPhotos(text, files: messages.flatMap(\.images), mtmd: mtmd, ctx: ctx, vocab: vocab,
-                                   options: options, out: out)
+                                   options: options, part: part, out: out)
             return
         }
         cachedChunks = []
@@ -408,16 +428,19 @@ public actor LlamaRunner {
         // keep the part of the KV cache that matches this prompt
         var common = 0
         while common < cached.count, common < until, cached[common] == tokens[common] { common += 1 }
+        if let moodFrom, moodFrom.id != options.steering?.id { common = min(common, moodFrom.position) }
         if common == until, onlyReads { return }
         if common == tokens.count { common -= 1 }   // the last prompt token must be decoded for logits
         let mem = llama_get_memory(ctx)
         if cached.isEmpty { marks = [] }
         common = goBack(to: common, ctx: ctx)
+        if let m = moodFrom, common <= m.position { moodFrom = nil }
         ahead?.forget(from: common)
         if let starts, let s = starts.best(for: tokens), s.tokens.count > common, s.tokens.count <= until {
             llama_memory_clear(mem, true)
             ahead?.forget(from: 0)
             marks = []
+            moodFrom = nil
             let began = Date()
             var got = [llama_token](repeating: 0, count: s.tokens.count), n = 0
             let well = llama_state_seq_load_file(ctx, s.file.path, 0, &got, got.count, &n) > 0 && got == s.tokens
@@ -433,6 +456,8 @@ public actor LlamaRunner {
         let shared = common < Self.longestStart ? commonStart(messages, tools: tools, thinking: options.thinking, of: tokens) : 0
         let stops = [(shared, ReadPlace.start), (onlyReads ? until : settled, messages.last?.role == "user" ? .message : .tool)]
             .filter { $0.0 > common && $0.0 <= until && ($0.1 != .start || $0.0 >= SavedStarts.shortest) && (marked || $0.1 == .start) }
+        // a mood begins with the last token of the prompt: the reply's first word comes from it
+        let turn = part?.isOn == true && !onlyReads ? tokens.count - 1 : until
         var prompt = tokens
         var i = common
         while i < until {
@@ -441,7 +466,8 @@ public actor LlamaRunner {
                 throw CancellationError()
             }
             LocalEngineHooks.pausePoint()
-            let n = min(512, (stops.first { $0.0 > i }?.0 ?? until) - i)
+            if i == turn, !steer(options.steering, from: i, ctx: ctx) { part = nil }
+            let n = min(512, (stops.first { $0.0 > i }?.0 ?? until) - i, i < turn ? turn - i : .max)
             let rc = prompt.withUnsafeMutableBufferPointer { bp in
                 llama_decode(ctx, llama_batch_get_one(bp.baseAddress! + i, Int32(n)))
             }
@@ -486,6 +512,7 @@ public actor LlamaRunner {
         func write(_ tok: llama_token) {
             next.wrote(Int(tok))
             said?.add(tok)
+            part?.wrote(Self.piece(tok, vocab: vocab, special: true))
             if options.scores, out.inkling == nil || (out.isAnswering && !isControl(tok, vocab)),
                let s = score(tok, next: &next, vocab: vocab) { scores.append(s) }
             emit(tok, vocab: vocab, pending: &pending, out: out)
@@ -514,6 +541,7 @@ public actor LlamaRunner {
                 batch.seq_id[i]![0] = 0
                 batch.logits[i] = 1
             }
+            if let on = part?.isOn, on != isSteered, !steer(on ? options.steering : nil, from: at, ctx: ctx) { part = nil }
             let rc = llama_decode(ctx, batch)
             if rc != 0 { LocalEngineHooks.log("GGUF error \(rc) after \(generated) tokens"); break }
             cached.append(tok)
@@ -583,6 +611,20 @@ public actor LlamaRunner {
             if !ok { return false }
         }
         return true
+    }
+
+    /// Adds a mood to what's decoded from `position` on; nil: no more. False when it can't be added.
+    @discardableResult
+    private func steer(_ mood: LocalSteering?, from position: Int, ctx: OpaquePointer) -> Bool {
+        guard let mood else {
+            if isSteered { LocalSteering.stop(ctx) }
+            isSteered = false
+            return true
+        }
+        isSteered = mood.add(to: ctx)
+        if isSteered, moodFrom == nil { moodFrom = (position, mood.id) }
+        if !isSteered { LocalEngineHooks.log("GGUF couldn't add the mood") }
+        return isSteered
     }
 
     /// Passes without guesses at the start of every reply, to time the model alone.
@@ -802,7 +844,7 @@ public actor LlamaRunner {
     /// A chat with photos: the prompt is cut into text and photo chunks by mtmd; the
     /// chunks the KV cache already holds (same text, same photo file) are kept.
     private func generateWithPhotos(_ text: String, files: [URL], mtmd: OpaquePointer, ctx: OpaquePointer,
-                                    vocab: OpaquePointer, options: LocalOptions, out: Output) throws {
+                                    vocab: OpaquePointer, options: LocalOptions, part mood: SteeredPart?, out: Output) throws {
         cached = []
         ahead?.forget(from: 0)   // it guesses for text alone
         LocalEngineHooks.log("GGUF prompt with \(files.count) photos")
@@ -893,6 +935,7 @@ public actor LlamaRunner {
             if i == items.count - 2, !canTakeBack { mark(Int(nPast), .message, ctx: ctx) }
         }
 
+        var part = mood
         var next = NextToken(picking(options))
         var batch = llama_batch_init(1, 0, 1)
         defer { llama_batch_free(batch) }
@@ -907,6 +950,7 @@ public actor LlamaRunner {
             next.wrote(Int(tok))
             if options.scores, out.inkling == nil || (out.isAnswering && !isControl(tok, vocab)), let s = score(tok, next: &next, vocab: vocab) { scores.append(s) }
             emit(tok, vocab: vocab, pending: &pending, out: out)
+            part?.wrote(Self.piece(tok, vocab: vocab, special: true))
             generated += 1
             if let p = pace.progress(generated) { out.onEvent(p) }
             LocalEngineHooks.pausePoint()
@@ -916,6 +960,8 @@ public actor LlamaRunner {
             batch.n_seq_id[0] = 1
             batch.seq_id[0]![0] = 0
             batch.logits[0] = 1
+            // the reply is read again for the next one: no need to know where the mood began
+            if let on = part?.isOn, on != isSteered, !steer(on ? options.steering : nil, from: 0, ctx: ctx) { part = nil }
             let rc = llama_decode(ctx, batch)
             if rc != 0 {
                 if generated == 1 { throw LocalEngineError("llama.cpp couldn't continue after the photo (error \(rc)).") }
@@ -930,6 +976,47 @@ public actor LlamaRunner {
         let secs = Date().timeIntervalSince(start)
         out.onEvent(.stats(promptTokens: promptTokens, generatedTokens: generated,
                        tokensPerSecond: secs > 0 ? Double(generated) / secs : 0))
+    }
+
+    // MARK: Moods
+
+    public var inside: Inside? {
+        guard let model else { return nil }
+        var buf = [CChar](repeating: 0, count: 64)
+        guard llama_model_meta_val_str(model, "general.architecture", &buf, buf.count) >= 0 else { return nil }
+        return Inside(architecture: String(cString: buf), layers: Int(llama_model_n_layer(model)), width: Int(llama_model_n_embd(model)))
+    }
+
+    /// What `layers` of the loaded model pass on while it reads `answer` as its own reply to
+    /// `question`: a row per layer, each the average over the answer. Only for models in
+    /// HubKit's MoodVectors.engines. `endMoods()` when all is done.
+    public func moodRows(_ answer: String, to question: String, layers: ClosedRange<Int>) throws -> [Float] {
+        let start = answerStart(question)
+        return try finder().rows(tokenize(start + answer), from: tokenize(start).count, layers: layers)
+    }
+
+    /// A short reply with a mood added, and how likely its words are to the model without it.
+    public func moodReply(to question: String, steering: LocalSteering?, maxTokens: Int) throws -> (text: String, likelihood: Double) {
+        guard let vocab else { throw LocalEngineError("No GGUF model is loaded.") }
+        let r = try finder().reply(to: tokenize(answerStart(question)), steering: steering, most: maxTokens,
+                                   settings: picking(LocalOptions()))
+        return (String(decoding: r.tokens.flatMap { Self.piece($0, vocab: vocab, special: false) }, as: UTF8.self), r.likelihood)
+    }
+
+    public func endMoods() { moods = nil }
+
+    private func answerStart(_ question: String) -> String {
+        Self.pastThinking(prompt([LocalMessage(role: "user", content: question)], tools: nil, marker: nil, thinking: false).text)
+    }
+
+    private func finder() throws -> LlamaMoods {
+        if let moods { return moods }
+        guard let model, let vocab, let ctx else { throw LocalEngineError("No GGUF model is loaded.") }
+        guard let m = LlamaMoods(model: model, vocab: vocab, threads: llama_n_threads(ctx)) else {
+            throw LocalEngineError("Not enough memory to find this model’s moods.")
+        }
+        moods = m
+        return m
     }
 
     /// Takes the bytes that form whole UTF-8 characters, leaving a split character's start.

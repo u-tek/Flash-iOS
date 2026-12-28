@@ -85,6 +85,7 @@ struct HubChatView: View {
                 .onChange(of: shownSources(msgs), initial: true) { _, s in ask.sources = s }
             }
         }
+        .modifier(RoomForMood(chat: conversation))
         .modifier(WidgetChatFrame(widget: widget, chat: conversationId))
         .environment(\.isProfileChat, conversation?.profileId != nil)
         .environment(\.askNext, { says in runner.submit(says, attachments: [], mode: .chat, in: conversationId) })
@@ -176,8 +177,9 @@ struct HubChatView: View {
             a.onVoice = { stage.takeCursorOut(); VoiceStage.shared.start(conversationId) }
             a.chips = { [weak a] typing in
                 if let p = conversation?.profileId { return ProfileChat.chips(p, conversationId, typing) }
-                return a.flatMap { m in m.site.map { SiteTalk.chips(m, site: $0, typing) } } ?? []
+                return a.flatMap { m in m.site.map { SiteTalk.chips(m, site: $0, typing) } } ?? MoodDesk.shared.chip(conversation)
             }
+            a.over = { MoodDesk.shared.panel(conversation) }
         }
     }
 
@@ -378,6 +380,9 @@ struct HubChatView: View {
             ComposerAction(title: "Compare", symbol: "rectangle.split.2x1", kind: .button({ stage.takeCursorOut(); router.push(.compare(conversationId)) }),
                            disabled: runner.isRunning || conversation?.messages.isEmpty != false && ask.isEmpty),
         ]
+        if MoodDesk.model(conversation) != nil {
+            out.append(ComposerAction(title: "Mood", symbol: "slider.horizontal.3", kind: .button({ stage.takeCursorOut(); MoodDesk.shared.show(conversationId) })))
+        }
         // not while it streams: the export is the whole chat
         if let conv = conversation, !conv.messages.isEmpty, !isActive {
             out.append(ComposerAction(title: "Share", symbol: "square.and.arrow.up", kind: .share(ChatExport.markdown(conv))))

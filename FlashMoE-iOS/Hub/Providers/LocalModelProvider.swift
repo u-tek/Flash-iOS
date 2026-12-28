@@ -192,6 +192,7 @@ final class LocalModelProvider: ChatProvider, GoesOnWriting, @unchecked Sendable
                                    contextTokens: contextTokens, scores: HubSettings.showDoubt, thinking: thinking)
         options.lively = request.lively
         options.goesOn = half
+        options.steering = MoodFiles.steering(request.mood, model)
         let collector = Collector(continuation, counts: model.engine != .gguf)
         if model.engine == .mlx {
             collector.startedInThink = half.isEmpty && Self.templateOpensThink(model.path, thinking: thinking)
@@ -248,7 +249,8 @@ final class LocalModelProvider: ChatProvider, GoesOnWriting, @unchecked Sendable
         await ModelActivity.shared.set(.loading, "Loading \(model.name)")
         defer { ModelActivity.post(nil) }
         let tools = request.tools.isEmpty ? nil : request.tools.map(Self.toolSpec)
-        let options = LocalOptions(maxTokens: 0, contextTokens: contextTokens, thinking: request.reasoning != .off)   // 0: only reads
+        var options = LocalOptions(maxTokens: 0, contextTokens: contextTokens, thinking: request.reasoning != .off)   // 0: only reads
+        options.steering = MoodFiles.steering(request.mood, model)   // what's kept was written in it
         switch model.engine {
         case .mlx:
             try? await MLXRunner.shared.load(URL(fileURLWithPath: model.path))

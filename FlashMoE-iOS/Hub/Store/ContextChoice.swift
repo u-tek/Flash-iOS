@@ -15,6 +15,8 @@ struct ModelFacts {
     /// the file its engine loads: the GGUF, or what the big model keeps in memory
     var fileBytes: UInt64?
     var looping: Looping?
+    /// GGUF: what kind of model it is, as llama.cpp calls it.
+    var architecture: String?
 
     private static let lock = NSLock()
     nonisolated(unsafe) private static var known: [String: ModelFacts] = [:]
@@ -27,7 +29,8 @@ struct ModelFacts {
         var f = ModelFacts()
         if m.engine == .gguf, let file = m.mainFile {
             if let h = GGUFHeader(file: folder.appendingPathComponent(file)) {
-                f = ModelFacts(attention: AttentionLayout(gguf: h), longest: h.contextLength, looping: h.looping)
+                f = ModelFacts(attention: AttentionLayout(gguf: h), longest: h.contextLength, looping: h.looping,
+                               architecture: h.values["general.architecture"]?.stringValue)
             }
         } else if m.engine == .forge {
             f.longest = 65_536   // what its engine takes on a 12 GB phone
