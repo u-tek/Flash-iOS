@@ -82,15 +82,20 @@ public struct HTTPChatProvider: ChatProvider {
     public let endpoint: Endpoint
     public let loader: AttachmentLoader
     public let session: URLSession
+    /// For an account that's signed in to: its key runs out every hour, so it's asked for with each reply.
+    public let freshKey: (@Sendable () async throws -> String)?
 
-    public init(wire: WireFormat, endpoint: Endpoint, loader: @escaping AttachmentLoader, session: URLSession = .shared) {
-        self.wire = wire; self.endpoint = endpoint; self.loader = loader; self.session = session
+    public init(wire: WireFormat, endpoint: Endpoint, loader: @escaping AttachmentLoader, session: URLSession = .shared,
+                freshKey: (@Sendable () async throws -> String)? = nil) {
+        self.wire = wire; self.endpoint = endpoint; self.loader = loader; self.session = session; self.freshKey = freshKey
     }
 
     public func stream(_ request: ChatRequest) -> AsyncThrowingStream<ChatEvent, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
+                    var endpoint = endpoint
+                    if let freshKey { endpoint.apiKey = try await freshKey() }
                     let urlRequest = try wire.makeRequest(request, endpoint: endpoint, loader: loader)
                     let (bytes, response) = try await session.bytes(for: urlRequest)
                     let status = (response as? HTTPURLResponse)?.statusCode ?? 0

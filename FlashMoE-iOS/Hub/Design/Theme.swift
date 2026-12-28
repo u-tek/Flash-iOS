@@ -128,6 +128,7 @@ enum Theme {
         static var paneTint: Color { own(.paneTint, Base.paneTint) }
         static var askTint: Color { own(.askTint, Base.askTint) }
         static var placeholder: Color { own(.placeholder, Base.placeholder) }
+        static var userBubble: Color { surface }
         static var textTertiary: Color { own(.textTertiary, Base.textTertiary) }
         static var selected: Color { own(.selected, Base.selected) }
         static var slider: Color { own(.slider, Base.slider) }

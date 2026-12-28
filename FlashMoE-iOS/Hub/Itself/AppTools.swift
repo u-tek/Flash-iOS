@@ -10,7 +10,7 @@ import Foundation
 import HubKit
 
 enum AppTools {
-    static func registerAll(in r: ToolRegistry) {
+    @MainActor static func registerAll(in r: ToolRegistry) {
         let on = { AppDesk.isOn }
         r.register(AppFindTool(), title: "App: look", detail: "See what the app has and how it’s set", symbol: "magnifyingglass", status: { _ in "Looking in the app…" }, available: on)
         r.register(AppOpenTool(), title: "App: open", detail: "Open a page, a setting or a chat", symbol: "arrow.up.right.square",
@@ -18,16 +18,28 @@ enum AppTools {
         r.register(AppSetTool(), title: "App: settings", detail: "Change a setting for you", symbol: "slider.horizontal.3",
                    status: { "Setting \($0["setting"]?.stringValue.map(AppTools.name) ?? "a setting") to \($0["value"].map(AppTools.word) ?? "something else")…" }, available: on)
         r.register(AppChatTool(), title: "App: chats", detail: "Name, pin, move, archive or delete a chat (delete asks first)", symbol: "bubble.left.and.bubble.right",
-                   status: { a in
-                       let what = a["chat"]?.stringValue.map { "“\($0)”" } ?? "this chat"
-                       return ["rename": "Naming", "pin": "Pinning", "unpin": "Unpinning", "archive": "Archiving", "delete": "Deleting", "move": "Moving"][a["action"]?.stringValue ?? "", default: "Changing"] + " \(what)…"
-                   }, available: on)
+                   status: AppTools.changing, available: on)
         r.register(AppUndoTool(), title: "App: undo", detail: "Take back the last change", symbol: "arrow.uturn.backward", status: { _ in "Putting it back…" }, available: on)
         r.register(ProfileReadTool(), title: "Profiles: look", detail: "See how the app can be changed, and what a profile has", symbol: "theatermasks", status: { _ in "Looking at the app…" }, available: on)
         r.register(ProfileEditTool(), title: "Profiles: change", detail: "Change how the app looks and works", symbol: "wand.and.stars",
                    status: { a in "Changing \(a["profile"]?.stringValue.flatMap { $0 == "new" ? nil : $0 } ?? "the app")…" }, available: on)
         r.register(ProfileUseTool(), title: "Profiles: switch", detail: "Put one of your profiles on", symbol: "arrow.left.arrow.right",
                    status: { "Using \($0["profile"]?.stringValue ?? "a profile")…" }, available: on)
+    }
+
+    /// "Pinning “Trip to Rome”…"
+    static func changing(_ a: JSONValue) -> String {
+        let what: String = a["chat"]?.stringValue.map { "“\($0)”" } ?? "this chat"
+        let does: String = switch a["action"]?.stringValue {
+        case "rename": "Naming"
+        case "pin": "Pinning"
+        case "unpin": "Unpinning"
+        case "archive": "Archiving"
+        case "delete": "Deleting"
+        case "move": "Moving"
+        default: "Changing"
+        }
+        return "\(does) \(what)…"
     }
 
     @MainActor static func name(_ id: String) -> String { SettingsDesk.shared.entries.first { $0.id == id }?.name ?? id }

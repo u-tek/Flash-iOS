@@ -295,7 +295,10 @@ final class AppDesk {
         var best: (id: UUID, score: Int, at: Date)?
         for c in hub.store.conversations where !c.isBlank {
             let title = Set(SettingsIndex.words(c.title))
-            var score = q.filter { w in title.contains { $0 == w || w.count > 3 && $0.hasPrefix(w) } }.count * 3
+            let named = q.filter { (w: String) -> Bool in
+                title.contains(w) || w.count > 3 && title.contains { (t: String) -> Bool in t.hasPrefix(w) }
+            }
+            var score = named.count * 3
             if score < q.count * 3 {
                 let text = c.messages.prefix(40).map(\.text).joined(separator: " ").lowercased()
                 score += q.filter { text.contains($0) }.count

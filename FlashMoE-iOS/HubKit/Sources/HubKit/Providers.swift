@@ -24,6 +24,8 @@ public struct ProviderConfig: Codable, Hashable, Sendable, Identifiable {
     public var needsKey: Bool
     /// Which models take images, where the account's model list says.
     public var imageInput: [String: Bool]?
+    /// The service this is an account of (a ProviderPreset's id, or SigningIn.ChatGPT.id); nil for older ones and servers.
+    public var service: String?
 
     public init(id: UUID = UUID(), kind: Kind, name: String, baseURL: String = "", models: [String] = [],
                 favoriteModels: [String] = [], enabled: Bool = true, extraHeaders: [String: String] = [:],
@@ -36,11 +38,22 @@ public struct ProviderConfig: Codable, Hashable, Sendable, Identifiable {
     /// Whether a cloud model takes images.
     public func takesImages(_ model: String) -> Bool { imageInput?[model] ?? ImageInput.known(model) }
 
+    /// It's signed in to, not opened with a key, and a plan pays for it.
+    public var isPlan: Bool { service == SigningIn.ChatGPT.id }
+
+    /// The service, by its address when it was added before services were written down.
+    public var knownService: String? {
+        if let service { return service }
+        guard kind != .onDevice, kind != .appleIntelligence, let host = URL(string: baseURL)?.host() else { return nil }
+        if let p = ProviderPreset.all.first(where: { $0.needsKey && $0.id != "custom" && URL(string: $0.baseURL)?.host() == host }) { return p.id }
+        switch URL(string: baseURL)?.port { case 1234: return "lmstudio"; case 11434: return "ollama"; default: return nil }
+    }
+
     public var isCloud: Bool { kind == .openAICompatible || kind == .anthropic || kind == .gemini }
 
     public var wire: WireFormat? {
         switch kind {
-        case .openAICompatible: return OpenAIWire(options: openAIOptions)
+        case .openAICompatible: return openAIOptions.usesResponses == true ? ResponsesWire() : OpenAIWire(options: openAIOptions)
         case .anthropic: return AnthropicWire()
         case .gemini: return GeminiWire()
         case .onDevice, .appleIntelligence: return nil
@@ -66,9 +79,19 @@ public struct ProviderPreset: Sendable, Identifiable, Hashable {
     public var headers: [String: String]
 
     public func makeConfig() -> ProviderConfig {
-        ProviderConfig(kind: kind, name: name, baseURL: baseURL, extraHeaders: headers, openAIOptions: options,
-                       imageModel: imageModel, needsKey: needsKey)
+        var c = ProviderConfig(kind: kind, name: name, baseURL: baseURL, extraHeaders: headers, openAIOptions: options,
+                               imageModel: imageModel, needsKey: needsKey)
+        if id != "local", id != "custom" { c.service = id }
+        return c
     }
+
+    /// Not one to add with a key: what signing in to ChatGPT makes.
+    public static let chatGPT: ProviderPreset = {
+        var o = OpenAIWire.Options()
+        o.usesResponses = true
+        return .init(id: SigningIn.ChatGPT.id, name: "ChatGPT", kind: .openAICompatible, baseURL: "https://api.openai.com/v1",
+                     options: o, imageModel: nil, keyURL: nil, needsKey: true, headers: [:])
+    }()
 
     public static let all: [ProviderPreset] = [
         .init(id: "openai", name: "OpenAI", kind: .openAICompatible, baseURL: "https://api.openai.com/v1",
@@ -92,6 +115,18 @@ public struct ProviderPreset: Sendable, Identifiable, Hashable {
               options: .init(), imageModel: nil, keyURL: "https://console.mistral.ai/api-keys", needsKey: true, headers: [:]),
         .init(id: "together", name: "Together", kind: .openAICompatible, baseURL: "https://api.together.xyz/v1",
               options: .init(streamUsage: true), imageModel: nil, keyURL: "https://api.together.ai/settings/api-keys", needsKey: true, headers: [:]),
+        .init(id: "cerebras", name: "Cerebras", kind: .openAICompatible, baseURL: "https://api.cerebras.ai/v1",
+              options: .init(streamUsage: true), imageModel: nil, keyURL: "https://cloud.cerebras.ai", needsKey: true, headers: [:]),
+        .init(id: "fireworks", name: "Fireworks", kind: .openAICompatible, baseURL: "https://api.fireworks.ai/inference/v1",
+              options: .init(streamUsage: true), imageModel: nil, keyURL: "https://app.fireworks.ai/settings/users/api-keys", needsKey: true, headers: [:]),
+        .init(id: "kimi", name: "Kimi", kind: .openAICompatible, baseURL: "https://api.moonshot.ai/v1",
+              options: .init(streamUsage: true), imageModel: nil, keyURL: "https://platform.moonshot.ai/console/api-keys", needsKey: true, headers: [:]),
+        .init(id: "zai", name: "Z.ai", kind: .openAICompatible, baseURL: "https://api.z.ai/api/paas/v4",
+              options: .init(streamUsage: true), imageModel: nil, keyURL: "https://z.ai/manage-apikey/apikey-list", needsKey: true, headers: [:]),
+        .init(id: "nvidia", name: "NVIDIA", kind: .openAICompatible, baseURL: "https://integrate.api.nvidia.com/v1",
+              options: .init(streamUsage: true), imageModel: nil, keyURL: "https://build.nvidia.com/settings/api-keys", needsKey: true, headers: [:]),
+        .init(id: "huggingface", name: "Hugging Face", kind: .openAICompatible, baseURL: "https://router.huggingface.co/v1",
+              options: .init(streamUsage: true), imageModel: nil, keyURL: "https://huggingface.co/settings/tokens", needsKey: true, headers: [:]),
         .init(id: "local", name: "Server on my network (LM Studio, Ollama...)", kind: .openAICompatible,
               baseURL: "http://192.168.1.10:1234/v1", options: .init(), imageModel: nil, keyURL: nil, needsKey: false, headers: [:]),
         .init(id: "custom", name: "Other OpenAI-compatible API", kind: .openAICompatible, baseURL: "https://",
@@ -141,9 +176,15 @@ public enum ModelLister {
             }
         default:
             let list = j["data"]?.arrayValue ?? j["models"]?.arrayValue ?? j.arrayValue ?? []
-            ids = list.compactMap { $0["id"]?.stringValue ?? $0["name"]?.stringValue }
+            ids = list.filter(isShown).compactMap { $0["id"]?.stringValue ?? $0["name"]?.stringValue }
         }
         return Array(Set(ids)).sorted()
+    }
+
+    /// A list can hold models that aren't meant to be picked (a ChatGPT plan's does), and says so.
+    private static func isShown(_ m: JSONValue) -> Bool {
+        if let v = m["visibility"]?.stringValue?.lowercased(), ["hide", "hidden", "none", "internal"].contains(v) { return false }
+        return m["supported_in_api"]?.boolValue != false && m["hidden"]?.boolValue != true
     }
 
     /// Puts the account's current models in `config`, and which of them take images.

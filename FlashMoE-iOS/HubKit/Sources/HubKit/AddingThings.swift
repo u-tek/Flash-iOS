@@ -14,7 +14,8 @@ public enum AddingThings {
     public static func service(of key: String) -> String? {
         let k = key.trimmingCharacters(in: .whitespacesAndNewlines)
         let starts: [(String, String)] = [("sk-ant-", "anthropic"), ("sk-or-", "openrouter"), ("AIza", "gemini"), ("AQ.", "gemini"),
-                                          ("gsk_", "groq"), ("xai-", "xai"), ("tgp_", "together")]
+                                          ("gsk_", "groq"), ("xai-", "xai"), ("tgp_", "together"),
+                                          ("csk-", "cerebras"), ("fw_", "fireworks"), ("nvapi-", "nvidia"), ("hf_", "huggingface")]
         if let s = starts.first(where: { k.hasPrefix($0.0) }) { return s.1 }
         guard k.hasPrefix("sk-") else { return nil }
         // DeepSeek's are sk- and 32 hex digits; OpenAI's are longer and mixed
@@ -25,7 +26,7 @@ public enum AddingThings {
     /// The same, when a service was picked first: only a key that says itself where it belongs goes against that.
     public static func service(of key: String, picked: String?) -> String? {
         let k = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        let says = ["sk-ant-", "sk-or-", "sk-proj-", "AIza", "gsk_", "xai-", "tgp_"].contains { k.hasPrefix($0) }
+        let says = ["sk-ant-", "sk-or-", "sk-proj-", "AIza", "gsk_", "xai-", "tgp_", "csk-", "fw_", "nvapi-", "hf_"].contains { k.hasPrefix($0) }
         return says ? service(of: k) : picked ?? service(of: k)
     }
 

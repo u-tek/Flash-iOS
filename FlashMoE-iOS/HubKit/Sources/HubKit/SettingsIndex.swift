@@ -104,6 +104,9 @@ public enum SettingsIndex {
             .prefix(limit).map(\.entry)
     }
 
+    /// The words of a text as the search sees them.
+    public static func words(_ s: String) -> [String] { split(s) }
+
     /// Lowercase words without accents or marks: "Wi-Fi’s" is wi, fis.
     static func split(_ s: String) -> [String] {
         s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).lowercased()

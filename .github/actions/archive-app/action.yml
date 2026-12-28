@@ -48,6 +48,8 @@ runs:
         if [ $rc -ne 0 ]; then
           tail -25 build/xcodebuild.log
           grep -E "error: " build/xcodebuild.log | sort -u | head -60 | while IFS= read -r line; do echo "::error::$line"; done
+          # GitHub keeps ten of those: all of them again, as one
+          echo "::error title=All errors::$(grep -E "error: " build/xcodebuild.log | sed "s#$GITHUB_WORKSPACE/##" | sort -u | head -150 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
         fi
         exit $rc
     - uses: actions/cache/save@v4

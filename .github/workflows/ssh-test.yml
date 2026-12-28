@@ -50,10 +50,14 @@ jobs:
         run: |
           cp ../../FlashMoE-iOS/Hub/Tools/SSH.swift ../../FlashMoE-iOS/Hub/Tools/WorkspaceTools.swift ../../FlashMoE-iOS/Hub/Tools/PCAgents.swift Sources/SSHTest/
           set -o pipefail
-          swift build 2>&1 | grep -vE "^\[[0-9]+/[0-9]+\] (Compiling|Emitting|Write|Planning)" | tail -60
+          swift build 2>&1 | grep -vE "^\[[0-9]+/[0-9]+\] (Compiling|Emitting|Write|Planning)" | tail -60 | tee "$RUNNER_TEMP/ssh-test.log"
           D="$RUNNER_TEMP/sshd"
           SSH_TEST_USER="$(whoami)" SSH_TEST_AUTHKEYS="$D/authorized_keys" SSH_TEST_HOSTKEY_PUB="$(cat $D/hostkey.pub)" \
-            swift run SSHTest
+            swift run SSHTest 2>&1 | tee "$RUNNER_TEMP/ssh-test.log"
+      - name: What went wrong
+        if: failure()
+        run: |
+          echo "::error title=The end of the log::$(tail -40 "$RUNNER_TEMP/ssh-test.log" 2>/dev/null | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
       - name: sshd log
         if: always()
         run: tail -60 "$RUNNER_TEMP/sshd/sshd.log" || true

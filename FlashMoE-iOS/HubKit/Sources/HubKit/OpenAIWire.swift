@@ -10,6 +10,8 @@ public struct OpenAIWire: WireFormat {
         public var maxTokensField: String
         /// Send `reasoning_effort` when the request sets one.
         public var supportsReasoningEffort: Bool
+        /// Speak the Responses API instead (ResponsesWire): a ChatGPT plan.
+        public var usesResponses: Bool?
         public init(streamUsage: Bool = false, maxTokensField: String = "max_tokens", supportsReasoningEffort: Bool = false) {
             self.streamUsage = streamUsage; self.maxTokensField = maxTokensField
             self.supportsReasoningEffort = supportsReasoningEffort
