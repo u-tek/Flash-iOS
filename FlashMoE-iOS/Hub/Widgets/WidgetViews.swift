@@ -9,18 +9,22 @@ import HubKit
 
 // MARK: - Create
 
-/// Create: pictures or widgets.
+/// Create: pictures, songs or widgets.
 struct CreateView: View {
     @State private var shelf = WidgetShelf.shared
 
     var body: some View {
         VStack(spacing: 0) {
-            SideSwitch(names: ["Pictures", "Widgets"], selected: Binding(get: { shelf.showsWidgets ? 1 : 0 }, set: { shelf.showsWidgets = $0 == 1 }))
+            SideSwitch(names: CreateSide.allCases.map(\.name), selected: Binding(get: { CreateSide.allCases.firstIndex(of: shelf.side) ?? 0 }, set: { shelf.side = CreateSide.allCases[$0] }))
                 .frame(maxWidth: 420)
                 .padding(.horizontal, Theme.Space.page)
                 .padding(.top, Theme.Space.xs)
                 .padding(.bottom, Theme.Space.l)
-            if shelf.showsWidgets { WidgetsPage() } else { ImageStudioView() }
+            switch shelf.side {
+            case .pictures: ImageStudioView()
+            case .songs: SongsPage()
+            case .widgets: WidgetsPage()
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .screenBackground()
