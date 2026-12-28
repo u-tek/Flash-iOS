@@ -272,6 +272,7 @@ final class AppDesk {
         case .exam: r.open(.exam)
         case .changes: r.open(.changes)
         case .settings: r.open(.settings)
+        case .loose: r.open(.looseEnds)
         case .chatPictures:
             // the open chat's, when it has one
             if let c = r.openChat, ExpertShelf.shared.chats[c] != nil { r.push(.chatPicture(c)) } else { r.open(.chatPicture(nil)) }
@@ -579,6 +580,7 @@ extension AppPage {
         case .exam: .exam
         case .changes: .changes
         case .settings: .settings
+        case .looseEnds: .loose
         case .chatPicture: .chatPictures
         default: nil
         }

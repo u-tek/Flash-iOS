@@ -457,6 +457,7 @@ final class ChatRunner {
                 }
                 TitleMaker.titleIfNeeded(convId, store: self.store, provider: resolved.provider, model: ref.model)
                 MemoryStore.shared.replied(convId, model: ref)
+                LooseEndDesk.shared.replied(model: ref)
             }
             if !Task.isCancelled, conv.companionId == nil, conv.profileId == nil, conv.widgetId == nil,
                let c = self.store.conversation(convId), Sealing.may(c.sealed, .share), let m = c.messages.last, m.role == .assistant, m.error == nil, !m.text.isEmpty {
@@ -483,8 +484,9 @@ final class ChatRunner {
             // small context: core tools, plus groups the chat has asked for (stable per chat, so the KV cache holds)
             agentTools = ToolRegistry.compactSet(agentTools, userTexts: messages.filter { $0.role == .user }.map(\.text))
         }
-        // what was made for the profile that's on
-        if conv.toolsEnabled, resolved.supportsTools, let p = ProfileShelf.shared.current { agentTools += p.tools.map { MadeTool(profile: p.id, tool: $0) } }
+        // what was made for the profile that's on (a chat the app picks models for can go to a cloud one next, once it has)
+        let staysHere = JournalMind.isPrivate(ref) && (!conv.auto || conv.wentOut == false)
+        if conv.toolsEnabled, resolved.supportsTools, let p = ProfileShelf.shared.current { agentTools += p.tools.map { MadeTool(profile: p.id, tool: $0, staysHere: staysHere) } }
         if conv.sealed { agentTools.removeAll { $0 is MadeTool || !Seal.may(conv, use: $0.spec.name) } }
         // Asking for a website makes one, and so does the model by calling the builder. Models
         // with file tools write it with them; the others write it into their reply, where the

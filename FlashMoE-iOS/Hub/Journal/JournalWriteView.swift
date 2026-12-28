@@ -701,8 +701,9 @@ struct JournalEntryView: View {
         ScrollView {
             if let e = store.entry(id) {
                 VStack(alignment: .leading, spacing: Theme.Space.xxl) {
-                    if !e.noted.isEmpty {
-                        Wrap(gap: Theme.Space.xxl) { ForEach(e.noted) { n in JournalFigure(value: n.value, name: n.name, size: 28) } }
+                    let noted = HealthDays.shared.noted(e)
+                    if !noted.isEmpty {
+                        Wrap(gap: Theme.Space.xxl) { ForEach(noted) { n in JournalFigure(value: n.value, name: n.name, size: 28) } }
                     }
                     TextField("Entry", text: $text, prompt: Text("Write"), axis: .vertical)
                         .font(Theme.Typography.entry).lineSpacing(5).foregroundStyle(Theme.Palette.text)

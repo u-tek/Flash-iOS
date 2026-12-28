@@ -393,7 +393,7 @@ final class SiriWordsTests: XCTestCase {
     }
 
     func testWhatALockedPhoneKeeps() {
-        XCTAssertTrue(["app_find", "app_open", "forget", "profile_read", "skill_read", "skill_save", "quiz_me"].allSatisfy(SiriWords.isKept))
+        XCTAssertTrue(["app_find", "app_open", "my_week", "forget", "profile_read", "skill_read", "skill_save", "quiz_me"].allSatisfy(SiriWords.isKept))
         XCTAssertTrue(["ssh_run", "pc_agent_start", "browser_open", "run_shortcut", "search_photos", "read_file", "github_push", "notes__search"].allSatisfy(SiriWords.isKept))
         XCTAssertFalse(["web_search", "fetch_page", "weather", "calendar_events", "timer_start"].contains(where: SiriWords.isKept))
     }

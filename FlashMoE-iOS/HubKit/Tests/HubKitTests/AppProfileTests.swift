@@ -5,7 +5,7 @@ final class AppProfileTests: XCTestCase {
     private let known = AppProfile.Known(isSymbol: { !$0.contains("nope") }, isFont: { $0 == "Futura" },
                                          settings: ["look.scheme": ["system", "light", "dark"], "look.font": ["standard", "rounded", "mono"], "look.messages": ["heading", "bubble", "outline", "plain"],
                                                     "look.glow": nil, "look.compact": nil, "privacy": nil],
-                                         models: ["Qwen3.5-9B", "claude-opus"], tools: ["weather"])
+                                         models: ["Qwen3.5-9B", "claude-opus"])
 
     private func make(_ json: String) -> (profile: AppProfile, problems: [String]) {
         AppProfile().changed(by: JSONValue.parse(json)!, known: known)
@@ -25,7 +25,7 @@ final class AppProfileTests: XCTestCase {
 
     /// Written down and read again, it's the same.
     func testRoundTrip() {
-        let p = make(##"{"name": "A", "look": {"colors": {"background": "#101820"}, "glow": ["#fff", "#000000"], "font": "Futura", "size": 1.1}, "home": {"greeting": "Yo", "show": ["clock", "page:plants", "text: be kind"], "start": "plants"}, "places": {"hide": ["tonight"], "names": {"journal": "Logbook"}, "order": ["plants"]}, "pages": {"Plants": {"title": "Plants", "symbol": "leaf"}}, "buttons": {"limerick": {"title": "Limerick", "does": {"ask": "As a limerick: {answer}"}}}, "tools": {"water-plant": {"says": "x", "takes": {"plant": "its name"}, "run": "return 1"}}, "rules": {"eve": {"when": "21:30", "days": "mon tue", "does": {"open": "journal"}}}, "phrases": {"Focus time": "think less"}, "allow": ["internet", "weather"], "chat": {"instructions": "Be brief", "model": "opus"}, "wishes": ["A watch app"]}"##)
+        let p = make(##"{"name": "A", "look": {"colors": {"background": "#101820"}, "glow": ["#fff", "#000000"], "font": "Futura", "size": 1.1}, "home": {"greeting": "Yo", "show": ["clock", "page:plants", "text: be kind"], "start": "plants"}, "places": {"hide": ["tonight"], "names": {"journal": "Logbook"}, "order": ["plants"]}, "pages": {"Plants": {"title": "Plants", "symbol": "leaf"}}, "buttons": {"limerick": {"title": "Limerick", "does": {"ask": "As a limerick: {answer}"}}}, "tools": {"water-plant": {"says": "x", "takes": {"plant": "its name"}, "run": "return 1"}}, "rules": {"eve": {"when": "21:30", "days": "mon tue", "does": {"open": "journal"}}}, "phrases": {"Focus time": "think less"}, "allow": ["ai", "weather"], "chat": {"instructions": "Be brief", "model": "opus"}, "wishes": ["A watch app"]}"##)
         XCTAssertEqual(p.problems, [])
         let again = AppProfile.read(p.profile.doc, id: p.profile.id, known: known)
         XCTAssertEqual(again.problems, [])
@@ -67,6 +67,37 @@ final class AppProfileTests: XCTestCase {
         XCTAssertEqual(r.profile.settings["look.compact"], true)
         XCTAssertEqual(r.profile.places.hide, ["browser"])
         XCTAssertEqual(r.problems.count, 3)
+    }
+
+    /// Pages had "internet" to ask for once, and any of the app's tools. What was saved then loads without.
+    func testPagesHaveNoInternet() {
+        let saved = JSONValue.parse(#"{"pages": {"news": {"title": "News"}}, "allow": ["internet", "ai", "fetch_page", "weather", "calendar_events", "ssh_run"]}"#)!
+        let p = AppProfile.read(saved).profile
+        XCTAssertEqual(p.allow, ["ai", "weather"])
+        XCTAssertEqual(p.doc["allow"], ["ai", "weather"])
+        XCTAssertEqual(p.pages.map(\.id), ["news"])
+        let r = make(#"{"allow": ["internet", "web_search", "calendar", "calendar_events"]}"#)
+        XCTAssertTrue(r.profile.allow.isEmpty)
+        XCTAssertEqual(r.problems.count, 2)
+        XCTAssertTrue(r.problems[0].contains("no internet"))
+        XCTAssertFalse(ProfileGuide.text().contains("hub.fetch"))
+        XCTAssertFalse(ProfileGuide.text().contains("\"internet\""))
+    }
+
+    /// Read back from its file, where the models and tools aren't known.
+    func testWhatItUsesIsStillThereAfterARestart() {
+        let p = make(#"{"allow": ["ai", "timer_start"], "chat": {"model": "opus"}}"#).profile
+        XCTAssertEqual(AppProfile.read(p.doc, id: p.id).profile, p)
+    }
+
+    func testTheGuideKnowsTheUsersData() {
+        XCTAssertTrue(ProfileGuide.parts(for: "make me a page with my week and my mood").isSuperset(of: [.pages, .data]))
+        XCTAssertTrue(ProfileGuide.parts(for: "a button that sums up my calendar").isSuperset(of: [.buttons, .data]))
+        XCTAssertFalse(ProfileGuide.parts(for: "a page to keep track of my plants").contains(.data))
+        XCTAssertFalse(ProfileGuide.parts(for: "make it look like my old journal").contains(.pages))
+        let t = ProfileGuide.text([.data])
+        for k in PageData.Kind.allCases { XCTAssertTrue(t.contains("\(k.rawValue) "), k.rawValue) }
+        for t in PageData.tools where t != "offline_lookup" && t != "alarm_cancel" { XCTAssertTrue(ProfileGuide.text([.pages]).contains(t), t) }
     }
 
     func testTextCanAlwaysBeRead() {

@@ -28,6 +28,11 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
             return
         }
         let info = response.notification.request.content.userInfo
+        if let id = info["loose"] as? String {
+            let action = response.actionIdentifier
+            await MainActor.run { LooseEndDesk.shared.tapped(action, id) }
+            return
+        }
         if info["quiz"] != nil {
             await MainActor.run { HubServices.shared.router.open(.quiz(nil)) }
             return

@@ -167,7 +167,7 @@ extension AppPage {
         case .files, .folder: return AskStage.shared.model(for: self).beside != nil   // it asks what's open beside them
         case .profiles, .profile, .changes: return true
         case .change(let id): return ChangeDesk.shared.change(id)?.state != .done
-        case .browser, .settings, .setting, .outbox, .sent, .comfy, .style, .offline, .quiz, .exam, .examRound, .companions, .journalCare, .journalEntry, .journalMonth, .made, .chatPicture: return false
+        case .browser, .settings, .setting, .outbox, .sent, .comfy, .looseEnds, .style, .offline, .quiz, .exam, .examRound, .companions, .journalCare, .journalEntry, .journalMonth, .made, .chatPicture: return false
         }
     }
 }

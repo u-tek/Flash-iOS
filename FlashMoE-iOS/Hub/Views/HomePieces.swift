@@ -73,6 +73,7 @@ struct NextTiles: View {
             HStack(spacing: Theme.Space.m) {
                 ForEach(things) { t in
                     NextTile(thing: t, shelf: shelf, isBusy: busy == t.id) { tap(t) }
+                        .background { if case .loose(let id) = t.kind, LooseEndDesk.shared.staysHere(id) { SealedMark() } }
                         .contextMenu { Button("Put away", systemImage: "eye.slash") { shelf.putAway(t) } }
                         .transition(.scale(scale: 0.86).combined(with: .opacity))
                 }
@@ -154,6 +155,7 @@ private struct NextTile: View {
             }
         case .link: symbol("link")
         case .tonight: symbol("moon")
+        case .loose: symbol("checklist")
         case .quiz: symbol("questionmark.square")
         case .askPhoto: symbol("photo")
         case .makePicture: symbol("paintbrush.pointed")

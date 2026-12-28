@@ -13,11 +13,12 @@ import Foundation
 /// A place in the app that's asked for by name.
 public enum AppPlace: String, Codable, CaseIterable, Sendable {
     case home, chats, journal, companions, create, songs, tonight, browser, files, recordings, quizzes, offline, exam, settings
+    case loose
     case chatPictures = "chat pictures"
     /// the side of Create that makes videos, and changes to the app itself on their way to a build
     case videos, changes
 
-    public var name: String { self == .offline ? "Offline library" : self == .chatPictures ? "Chat pictures" : rawValue.capitalized }
+    public var name: String { self == .offline ? "Offline library" : self == .chatPictures ? "Chat pictures" : self == .loose ? "Loose ends" : rawValue.capitalized }
 
     /// What people call it, without "my" and "the".
     public var names: [String] {
@@ -38,6 +39,7 @@ public enum AppPlace: String, Codable, CaseIterable, Sendable {
         case .settings: ["settings", "preferences", "options"]
         case .videos: ["videos", "videos page", "video maker", "video studio"]
         case .changes: ["changes", "changes to app", "changes to the app", "app changes", "wishes", "next build"]
+        case .loose: ["loose ends", "loose end", "promises", "list of loose ends", "loose ends list", "things i said id do"]
         case .chatPictures: ["chat pictures", "chat picture", "picture of this chat", "picture of the chat", "chat's picture"]
         }
     }
@@ -435,6 +437,16 @@ extension AppStep {
         default: false
         }
     }
+    /// A page that was made for a profile can have this done: going somewhere and small settings.
+    /// Not what tells it something (which chats there are), asks or answers for the user, or picks a
+    /// model that can cost money.
+    public var isForPages: Bool {
+        switch self {
+        case .open, .page, .show, .back, .newChat, .wear: true
+        case .flip, .pick, .nudge: isLook
+        case .model, .find, .chat, .voice, .undo, .own, .watch, .quiz: false
+        }
+    }
     /// Worth keeping in a command of one's own.
     public var repeats: Bool {
         switch self {
@@ -447,7 +459,7 @@ extension AppStep {
 /// What the app may not do by itself, whoever asks: these are opened for the user to tap.
 public enum AppGuard {
     private static let keepOn: Set<String> = ["tools.ask.browser", "tools.ask.shortcuts", "tools.ask.computer", "privacy", "journal.lock"]
-    private static let keepOff: Set<String> = ["tools.shortcuts.any", "journal.companions", "tools.paid", "model.autoCloud"]
+    private static let keepOff: Set<String> = ["tools.shortcuts.any", "journal.companions", "journal.health", "tools.paid", "model.autoCloud"]
 
     public static func needsTap(_ step: AppStep) -> Bool {
         switch step {
