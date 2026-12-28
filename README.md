@@ -24,7 +24,7 @@ from. Everything was written and shipped from Linux, **without a Mac or Xcode**.
 | Newest build on TestFlight | **1077** (commit `6f5fab0`), out since 28 December; 1078 (Songs, Python packages, the fold) is on its way, from [u-tek/Flash-iOS](https://github.com/u-tek/Flash-iOS) |
 | Newest code | **`main` here**; finished features are gathered on a branch until they compile, then go to `main` |
 | Does `main` compile? | Yes: `fd407cb`, the code of build 1078, with Xcode 27 |
-| Logic tests | 733 pass on Linux, 2 are skipped |
+| Logic tests | 852 pass on Linux, 2 are skipped |
 | PC app | 1.8, on Flash-iOS's [pc-app release](https://github.com/u-tek/Flash-iOS/releases/tag/pc-app) |
 
 **In build 1076 or 1077, and nobody has reported back on it:**
@@ -47,6 +47,13 @@ from. Everything was written and shipped from Linux, **without a Mac or Xcode**.
 - **Routines that start when something happens**, more for Siri and Shortcuts, and Speak for the Action button (`Hub/Routines/RoutineWatch.swift`, `Hub/Intents`)
 - **Songs** in Create (`Hub/Music`, `ComfyEngine/…/Music`): ACE Music V1 Flash makes a song on the phone, up to ten minutes. Page, player and the chat
   tool `make_song` compile, and on a Mac the engine matches the original's own code on small random weights (`comfyengine-test.yml`). Nobody has heard a song from the real model yet
+
+**Merged since, for the build after 1078** (not compiled on a Mac yet):
+
+- **Search in Chats finds everything**, by meaning too: chats, files, recordings, pictures and the journal behind its lock (`Hub/Find`, `HubKit/Finding.swift`, `FindIndex.swift`)
+- **Quiz me**, with missed ones coming back, and **your exam** for new models, judged blind (`Hub/Learn`, `HubKit/Quiz.swift`, `Exam.swift`)
+- **Loose ends:** what you said you'd do in chats, recordings and the journal, with your own sentence; one message a day at most, off until switched on (`Hub/Store/LooseEndDesk.swift`, `HubKit/LooseEnds.swift`)
+- **Pages made in a profile** may see the owner's things, each page and kind asked for (`HubKit/PageData.swift`, `Hub/Profiles/ProfileData.swift`), and have no internet (`HubKit/PageWall.swift`, `Hub/Profiles/ProfileWall.swift`)
 
 What every earlier build brought is in [docs/BUILD_NOTES.md](docs/BUILD_NOTES.md).
 
@@ -148,7 +155,7 @@ A compile on GitHub costs 10 minutes and a place in the queue, so find what you 
 
 | | What it does | Takes |
 |---|---|---|
-| `hubkit_linux.sh [--filter Companion]` | HubKit's tests, all but those that need Apple's networking. 733 pass, 2 are skipped | 1 min, then 15 s |
+| `hubkit_linux.sh [--filter Companion]` | HubKit's tests, all but those that need Apple's networking. 852 pass, 2 are skipped | 1 min, then 15 s |
 | `hubkit_types.sh` | type-checks all of HubKit. One line is always there: `URLSession` has no member `bytes` | 30 s |
 | `all.sh [last good commit]` | eleven checks that read the app's code as text | 5 s |
 | `watch_run.sh <run> <job> <pattern>` | follows a run on GitHub | |
@@ -230,7 +237,7 @@ New files under the app's folders are picked up by themselves; a new top-level f
 - **Routines** start at a time or when something happens. What the app sees itself goes through `RoutineWatch.shared.ready(…)`, `.file` or `.pc`; `RoutineLog` decides which routine that
   starts and holds back (never twice for the same thing, pauses, slower after failures). What only Shortcuts is told goes through `RunRoutineIntent`.
 - **Kept on the phone:** chats, attachments, companions and the journal are JSON files in Application Support/Hub (`HubPaths`), out of
-  backups. Models, LoRAs and the workspace are in Documents, visible in Files. Keys are in the Keychain.
+  backups. Models, LoRAs and the workspace are in Documents, visible in Files. Keys are in the Keychain. Quizzes are in `quizzes.json` and the exam in `exam.json`, in the same folder.
 - **Only one big model is in memory at a time.** `MemoryRoom` (`Fixes.swift`) and `HubKit/ModelFit.swift` decide what fits; pictures
   unload the language model first.
 - **In the background** iOS gives half a minute; `BackgroundWork` and `BackgroundRun` ask for more, a Live Activity shows it, and a reply on
@@ -287,20 +294,24 @@ in HubKit under a similar name.
 |---|---|
 | Home, what to do next | `Hub/Views/HomeView.swift`, `Hub/Store/HomeShelf.swift`, `WhereItGoes.swift`, `Resume.swift` |
 | Chats, queue, projects, the list | `HubChatView.swift`, `MessageView.swift`, `ChatRows.swift`, `Hub/Store/ConversationStore.swift`, `InboxState.swift`, `ProjectStore.swift` |
+| Finding anything by meaning, and the `find` tool | `Hub/Find` (`FindKeeper` updates it when idle, `FindShelf` the two files, `MeaningModel` Apple's language model), `HubKit/Finding.swift`, `FindIndex.swift` |
 | A picture for every chat | `HubKit/ExpertPicture.swift` (the maths), `Hub/Store/ExpertShelf.swift` (the counts), `Hub/Views/ChatPicture.swift`; counted in `FlashMoEEngine.m` and `ForgeCore/q4_expert_use.h` |
 | Watching the model think and write | `LiveWindow.swift`, `Hub/Store/LiveWork.swift`, `HubKit/LiveDraft.swift`, `LetterPace.swift` |
 | Answers with sources, doubted words | `AnswersView.swift`, `Hub/Store/AnswerEngine.swift`, `HubKit/Doubt.swift` |
 | Tap a word, another way | `WordPanel.swift`, `Hub/Store/WordDesk.swift`, `WordBook.swift`, `Hub/Providers/WordEnds.swift`, `HubKit/OtherWords.swift`, `Ways.swift` |
 | Deep research with quotes that are checked | `Hub/Research`, `HubKit/Research.swift`, `Receipts.swift` |
-| Overnight work, reading books, a model that writes like you | `Hub/Night` |
+| Overnight work, reading books, a model that writes like you, an exam's answers | `Hub/Night` |
 | Websites, apps and games made in a chat | `Hub/Make`, `HubKit/Building.swift`, `SiteDesk.swift`, `PageWriting.swift` |
 | Pictures: Create, editor, LoRAs, ComfyUI | `Hub/Diffusion`, `PictureEditor.swift`, `ComfyKit`, `ComfyEngine` |
 | Songs (the third side of Create) | `Hub/Music`: `SongsPage`, `SongPieces` (wave, card, download), `SongMaker`, `SongPlayer`, `SongModel`, `MakeSongTool`; `HubKit/Songs.swift`, `SongSound.swift`; `ComfyEngine/…/Music` |
 | The Duo's fold: what keeps clear of it, pages with two sides | `Hub/Duo/FoldEye.swift` (the only file that asks iOS), `FoldLayout.swift` (the pieces), `HubKit/Fold.swift` (the numbers) |
 | Companions | `Hub/Companions`, `HubKit/Companion*.swift`, `PhotoWords.swift`, `Intimacy.swift` |
 | Journal with charts and Face ID, a month on one page, asking an earlier you | `Hub/Journal`, `HubKit/Journal.swift`, `JournalMonth.swift`, `JournalEarlier.swift` |
+| Sleep and steps from Health in the journal | `Hub/Journal/HealthDays.swift`, `HubKit/JournalHealth.swift` |
+| Loose ends | `Hub/Store/LooseEndDesk.swift`, `Hub/Views/LooseEndsView.swift`, `HubKit/LooseEnds.swift`, `LooseReading.swift`, `NamedDay.swift` |
 | Voice mode, dictation, read aloud | `VoiceModeView.swift`, `Hub/Itself/VoiceStage.swift`, `Hub/Tools/Hearing.swift`, `SpeechModel.swift`, `NaturalVoice.swift` |
 | Recordings with chapters and who says what | `RecorderPage.swift`, `RecordingPage.swift`, `Hub/Store/Recordings.swift`, `Hub/Tools/SpeakerModel.swift`, `HubKit/Chapters.swift`, `WhoSays.swift` |
+| Quiz me, with missed ones coming back | `Hub/Learn/QuizStore.swift`, `QuizViews.swift`, `QuizTool.swift`, `HubKit/Quiz.swift` |
 | Two voices talk a report, file or recording through | `Hub/Tools/TalkMaker.swift`, `RecordingSound.swift` (plays a file that's still growing), `HubKit/TwoVoices.swift` |
 | Widgets the AI makes and edits | `Hub/Widgets`, `HubKit/Widgets.swift`, `Shared`, `StatusWidget` |
 | Browser the agent can drive | `Hub/Browser` |
@@ -309,6 +320,7 @@ in HubKit under a similar name.
 | Routines, notifications you can answer | `Hub/Routines` (`RoutineWatch.swift` starts them when something happens), `HubKit/RoutineText.swift`, `RoutineStart.swift`, `RoutineLog.swift`, `Hub/Store/NoticeDesk.swift` |
 | Models page, speeds, PC against phone | `ModelsPage.swift`, `ModelRows.swift`, `Hub/Store/ModelShelf.swift` |
 | Compare | `CompareView.swift`, `HubKit/Comparing.swift`, `VerdictCard.swift` |
+| Your exam for new models, judged blind | `Hub/Learn/ExamStore.swift`, `ExamViews.swift`, `Hub/Night/Tonight.swift` (asks the questions), `HubKit/Exam.swift` |
 | Memory of what you've told it, which chat it's from, which a reply used | `Hub/Store/MemoryStore.swift`, `MemoryRows.swift`, `HubKit/Memories.swift`, `MemoryUse.swift` |
 | Python, and packages the owner said yes to | `Hub/Tools/CodeTools.swift`, `PythonShelf.swift`, `Hub/Views/PythonRows.swift`, `HubKit/PythonPackages.swift` (what code needs), `PythonPage.swift` (the page, the installer) |
 | Skills taught once | `Hub/Store/SkillStore.swift`, `SkillEditor.swift`, `HubKit/Skills.swift` |
@@ -367,8 +379,16 @@ Don't loosen these without the owner asking for exactly that, and some not even 
   name may be shown as a memory's source: companions', widgets' and profiles' never are. "Ask an earlier me" only shows sentences that stand word for word in an entry
   up to that day (`JournalEarlier.read`); a model points at them and never speaks as the user.
 - **Pages that stay here** (`AppPage.staysHere`, in `TouchSay.swift`): the journal, companions, Settings, About you, sealed chats, chats a model on the phone or the PC
-  answered, and talks two voices had about something private. What stands beside the page counts too.
+  answered, talks two voices had about something private, and a profile's page that may see something private. What stands beside the page counts too.
   Whatever takes something from the screen or from an answer and asks a model asks there first. `resolvedDefault()` is a cloud model as soon as there's an account.
+  A quiz about a private chat is written and marked on the phone or the PC. An exam question from a private chat, or one that names someone, never goes to a cloud model
+  (`ExamStore.ask`), and an exam with a cloud model only starts after its owner agreed to where it goes and about what it costs.
+- **What the search knows stays here.** Its index goes to no model, log, Spotlight or backup. The journal has an index of its own with its protection; while its lock is
+  shut the results only offer to open it. `find` never looks in the journal, companions or sealed chats, and shows private chats only to private models.
+- **Pages made in a profile never get the internet.** What they see of the owner's own is allowed per page and kind by the owner's tap, never travels with a shared
+  profile, and after anything private `hub.ask` only goes to the phone or the PC. Adding or changing something asks every time.
+- **Health is only read, and never kept:** not in a file, an export, the log or the outbox (`SentFrom.hides`), and never for a cloud model. Loose ends from the journal
+  stay behind its lock and never come as a message.
 - **Python installs nothing by itself.** It asks for each package, never unattended, and its page gets everything from the app (`python://phone`), so a package has no way to send the workspace's files anywhere.
 - **`make_song`** never makes a song in a named person's voice (`Songs.asksForSomeonesVoice`), and a song from a private chat keeps its words away from cloud models.
 - **Somebody else's words never act.** A routine started by a message, a mail, a file, an event's title or what a report found always asks first, whatever its switch says, and nothing is
@@ -459,6 +479,9 @@ dictation; the journal's Duo layout; everything listed above as never tried, amo
   other way, and Game Mode's extra room would pay for it.
 - **Muse Glimmer 1.5** (the 3-bit `oQ3h` format) needs an engine that reads that format; nothing in the app does.
 - **My month** can't be shared as a picture or PDF.
+- **Health** waits for Apple: HealthKit has to be switched on for the app's id, then `com.apple.developer.healthkit` goes into both files in `Config`. Until then its switch isn't shown.
+- **The search** only updates while the app is open and left alone for 20 seconds; until it has caught up, files are found by name only. How near counts as "about the same" was tuned on made-up numbers.
+- **A quiz** that's still being written is lost when iOS closes the app; an exam can't be started from a chat.
 - **Speak on a phone that stays locked** needs `AudioRecordingIntent` with a Live Activity; for now iOS unlocks the phone first.
 - **The PC app** needs a new release for routines that start when the PC comes on (`/pc/hello` says `since`, `pc/since.go`). Until then the phone goes by whether the PC answered before.
 - **Python's page** is served by the app since the packages came. That was tried in Chromium, never in WebKit; if it doesn't start, the log says `python: didn't start from the phone` and the page from the web takes over, without packages.
