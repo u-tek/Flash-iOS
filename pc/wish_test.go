@@ -473,10 +473,21 @@ func TestAfterARestartOnlyWhatWasPushedGoesOn(t *testing.T) {
 	s.mu.Unlock()
 	again := newChanges(x.app)
 	again.tools, again.pause, again.source, again.build = s.tools, s.pause, s.source, s.build
-	x.app.changes = again
 	again.resume()
-	if c := x.until("wish-0013"); c.State != "done" {
-		t.Errorf("%+v", c)
+	for try := 0; ; try++ {
+		again.mu.Lock()
+		busy, c := again.busy, *again.find("wish-0013")
+		again.mu.Unlock()
+		if busy == "" {
+			if c.State != "done" {
+				t.Errorf("%+v", c)
+			}
+			break
+		}
+		if try > 600 {
+			t.Fatalf("it never ended: %+v", c)
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 	if again.all[0].State != "ready" || again.all[1].State != "ready" || !strings.Contains(again.all[1].Problem, "stopped") {
 		t.Errorf("%+v", again.all)
