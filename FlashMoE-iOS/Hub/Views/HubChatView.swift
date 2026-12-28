@@ -87,6 +87,7 @@ struct HubChatView: View {
             }
         }
         .modifier(RoomForMood(chat: conversation))
+        .modifier(WordPlace(chat: conversationId, isOn: widget == nil && profile == nil && conversation?.companionId == nil))
         .modifier(WidgetChatFrame(widget: widget, chat: conversationId))
         .modifier(SealedPage(isSealed: isSealed, changed: fillAskBox))
         .environment(\.isProfileChat, conversation?.profileId != nil)
@@ -184,6 +185,7 @@ struct HubChatView: View {
                 guard a.mode == .chat, editing == nil else { return }
                 runner.typing("", in: conversationId, attachments: a.attachments, cursor: true)
             }
+            a.over = { WordPanel.over(conversationId) }
             a.onStop = { runner.stop() }
             a.onVoice = { stage.takeCursorOut(); VoiceStage.shared.start(conversationId) }
             a.chips = { [weak a] typing in
@@ -195,6 +197,12 @@ struct HubChatView: View {
     }
 
     // MARK: messages
+
+    /// "Quiz me on this", for a reply that says something.
+    private func quiz(about m: Message) -> (() -> Void)? {
+        guard m.role == .assistant, !m.text.isEmpty, conversation?.widgetId == nil, conversation?.profileId == nil else { return nil }
+        return { router.push(.quiz(QuizStore.shared.about(m, in: conversationId))) }
+    }
 
     /// A question, what the model is doing about it, and the reply.
     private func turnView(_ turn: ChatTurn, _ msgs: [Message]) -> some View {
@@ -228,6 +236,7 @@ struct HubChatView: View {
                             onEdit: running ? nil : { editing = m.id; ask.text = m.text; stage.putCursorIn() },
                             onBranch: running || widget != nil || profile != nil ? nil : m.role == .assistant ? { branch(at: i) } : m.role == .user ? { anotherWay(m) } : nil,
                             onSide: m.role == .assistant && !(isActive && last) && !m.text.isEmpty && widget == nil && profile == nil ? { side = SideSpot(chat: conversationId, message: m.id) } : nil,
+                            onQuiz: isActive && last ? nil : quiz(about: m),
                             onOpenArtifact: { id in
                                 stage.takeCursorOut()
                                 router.openSite(id, room: room, grows: newest[id] == m.id)
@@ -403,6 +412,9 @@ struct HubChatView: View {
         if MoodDesk.model(conversation) != nil {
             out.append(ComposerAction(title: "Mood", symbol: "slider.horizontal.3", kind: .button({ stage.takeCursorOut(); MoodDesk.shared.show(conversationId) })))
         }
+        if ExpertShelf.shared.chats[conversationId] != nil {
+            out.append(ComposerAction(title: "Chat picture", symbol: "circle.circle", kind: .button({ stage.takeCursorOut(); router.push(.chatPicture(conversationId)) })))
+        }
         // not while it streams: the export is the whole chat
         if let conv = conversation, !conv.messages.isEmpty, !isActive {
             out.append(ComposerAction(title: "Share", symbol: "square.and.arrow.up", kind: .share(ChatExport.markdown(conv))))
@@ -466,7 +478,7 @@ private struct EmptyChatView: View {
             .lineLimit(1).minimumScaleFactor(0.6)
             .padding(.horizontal, Theme.Space.page).padding(.bottom, Theme.Space.l)
             .frame(maxWidth: 680, alignment: .leading)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+            .clearOfFold(.looks, margin: Theme.Space.page)
             .roomForAskBox()
     }
 }

@@ -9,18 +9,22 @@ import HubKit
 
 // MARK: - Create
 
-/// Create: pictures or widgets.
+/// Create: pictures, songs or widgets.
 struct CreateView: View {
     @State private var shelf = WidgetShelf.shared
 
     var body: some View {
         VStack(spacing: 0) {
-            SideSwitch(names: ["Pictures", "Widgets"], selected: Binding(get: { shelf.showsWidgets ? 1 : 0 }, set: { shelf.showsWidgets = $0 == 1 }))
+            SideSwitch(names: CreateSide.allCases.map(\.name), selected: Binding(get: { CreateSide.allCases.firstIndex(of: shelf.side) ?? 0 }, set: { shelf.side = CreateSide.allCases[$0] }))
                 .frame(maxWidth: 420)
                 .padding(.horizontal, Theme.Space.page)
                 .padding(.top, Theme.Space.xs)
                 .padding(.bottom, Theme.Space.l)
-            if shelf.showsWidgets { WidgetsPage() } else { ImageStudioView() }
+            switch shelf.side {
+            case .pictures: ImageStudioView()
+            case .songs: SongsPage()
+            case .widgets: WidgetsPage()
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .screenBackground()
@@ -223,7 +227,7 @@ struct WidgetChatFrame: ViewModifier {
                 .environment(\.isWidgetChat, true)
                 .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: chips.isEmpty ? 0 : 56).allowsHitTesting(false) }
                 .safeAreaInset(edge: .top, spacing: 0) { if !d.items.isEmpty { pinned(d) } }
-                .overlay(alignment: .bottom) { if !chips.isEmpty { row(chips).padding(.bottom, stage.height + Theme.Space.s) } }
+                .overlay(alignment: .bottom) { if !chips.isEmpty { row(chips).padding(.bottom, stage.height + Theme.Space.s).clearOfFold() } }
                 .onGeometryChange(for: CGSize.self) { $0.size } action: { room = $0 }
                 .onAppear { shelf.reload() }
         } else {
@@ -240,7 +244,7 @@ struct WidgetChatFrame: ViewModifier {
             .padding(.horizontal, Theme.Space.page)
             .padding(.top, Theme.Space.xs)
             .padding(.bottom, Theme.Space.l)
-            .frame(maxWidth: .infinity, alignment: room.width > 620 ? .center : .leading)
+            .clearOfFold(.looks, at: room.width > 620 ? .center : .leading, least: CGSize(width: n.width * k + Theme.Space.page * 2, height: 0), tall: false)
             .background {
                 LinearGradient(stops: [.init(color: Theme.Palette.background, location: 0), .init(color: Theme.Palette.background, location: 0.93),
                                        .init(color: Theme.Palette.background.opacity(0), location: 1)], startPoint: .top, endPoint: .bottom)

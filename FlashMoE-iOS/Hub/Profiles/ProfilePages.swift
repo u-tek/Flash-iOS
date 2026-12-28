@@ -258,6 +258,7 @@ struct MadePage: View {
                         if bridge.activity.asking > 0 {
                             StatusLine(text: "Asking \(HubServices.shared.providers.label(HubServices.shared.providers.resolvedDefault()))", color: Theme.Glows.thinking.a)
                                 .padding(.horizontal, Theme.Space.l).frame(height: 40).background(Theme.Palette.elevated, in: Pill()).padding(.bottom, Theme.Space.l)
+                                .clearOfFold()
                         }
                     }
             } else if shelf.current?.pages.contains(where: { $0.id == id }) != true {

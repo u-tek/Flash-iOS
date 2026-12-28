@@ -57,14 +57,16 @@ struct PictureEditorView: View {
     var body: some View {
         Group {
             if wide {
-                HStack(alignment: .top, spacing: Theme.Space.xxl) {
+                TwoSides(AnyLayout(HStackLayout(alignment: .top, spacing: Theme.Space.xxl)), at: .top) { _ in
                     canvas.frame(maxWidth: .infinity, maxHeight: .infinity)
+                } second: { way in
                     VStack(alignment: .leading, spacing: Theme.Space.l) {
                         caption
                         ScrollView { versionGrid }.scrollIndicators(.hidden)
                         bar
                     }
-                    .frame(width: 320)
+                    .frame(width: way == .none ? 320 : nil)
+                    .frame(maxWidth: way == .none ? nil : .infinity, alignment: .leading)
                 }
                 .padding(.vertical, Theme.Space.m)
             } else {

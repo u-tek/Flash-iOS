@@ -27,6 +27,7 @@ struct MessageView: View {
     var onBranch: (() -> Void)? = nil
     /// asks something beside the chat
     var onSide: (() -> Void)? = nil
+    var onQuiz: (() -> Void)? = nil
     var onOpenArtifact: ((UUID) -> Void)? = nil
     /// a file in the chat, at a place in it
     var onOpenFile: ((FileRef, FileReading.Place?) -> Void)? = nil
@@ -112,6 +113,7 @@ struct MessageView: View {
                     TroubleLine(text: what, trouble: message.trouble, fix: fix).padding(.vertical, Theme.Space.s).transition(TroubleLine.comes)
                 }
             }
+            if message.ways != nil, !isStreaming { WaysLine(message: message) }
             if !isStreaming, report != nil || !ReplyText.isCut(message.text, asked: lead, brief: brief) {
                 if !sources.isEmpty, !room, report == nil { SourcesSection(sources: sources, of: message.id, space: space) { openURL = $0 } }
                 if isLatest, !widgetChat {
@@ -139,6 +141,7 @@ struct MessageView: View {
                 if let onRegenerate { Button("Regenerate", systemImage: "arrow.clockwise", action: onRegenerate) }
                 if let onRegenerateWith { Button("Regenerate with another model…", systemImage: "arrow.up.arrow.down", action: onRegenerateWith) }
                 if let onSide { Button("Ask on the side", systemImage: "text.bubble", action: onSide) }
+                if let onQuiz { Button("Quiz me on this", systemImage: "questionmark.square", action: onQuiz) }
                 if let onBranch { Button("Branch from here", systemImage: "arrow.triangle.branch", action: onBranch) }
                 if MyStyle.shared.trained != nil, (1...1500).contains(message.text.count) { Button("Say it my way", systemImage: "pencil.line") { likeMe = true } }
                 if usesMemories { Button("Memories used", systemImage: "brain.head.profile") { showsMemories = true } }
@@ -205,7 +208,8 @@ struct MessageView: View {
             ReplyText(id: message.id, text: t, asked: lead, sources: sources,
                       doubts: t == message.text ? message.doubts ?? [] : [],   // they're counted over the whole text
                       streaming: isStreaming && isLast, openStop: openStop, onPreview: onPreview,
-                      onCite: { s in if let onCite { onCite(s) } else { openURL = s.link } }, onSettled: onSettled)
+                      onCite: { s in if let onCite { onCite(s) } else { openURL = s.link } }, onSettled: onSettled,
+                      version: t == message.text && message.toolCalls.isEmpty ? message.version : nil)
         case .reasoning(let r):
             ReasoningView(id: message.id, text: r, isStreaming: isStreaming && isLast)
         case .tool(let call):
@@ -213,6 +217,8 @@ struct MessageView: View {
                 ProfileEditView(result: r, isLatest: hasNewestProfile)
             } else if call.name == WidgetEditTool.name, let r = toolResults[call.id], r.content.hasPrefix(WidgetEditTool.changed) {
                 WidgetEditView(result: r)
+            } else if call.name == MakeSongTool.name, let song = MakeSongTool.song(call, toolResults[call.id]) {
+                SongCard(id: song)
             } else {
                 ToolCallView(call: call, result: toolResults[call.id])
             }
