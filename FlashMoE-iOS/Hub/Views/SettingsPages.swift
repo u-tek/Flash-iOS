@@ -20,6 +20,7 @@ struct SettingPageView: View {
     @ViewBuilder private var content: some View {
         switch page {
         case .models: ModelsPage()
+        case .accounts: AccountsPage()
         case .spending: SpendingView()
         case .voice: VoiceSettingsView()
         case .tools: ToolsPage()

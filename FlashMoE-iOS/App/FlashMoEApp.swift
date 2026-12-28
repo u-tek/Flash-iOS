@@ -74,7 +74,7 @@ struct FlashMoEApp: App {
         .onChange(of: scenePhase) { _, phase in
             LeftOff.shared.changed(phase)
             if phase != .active { store.flush(); ProfileShelf.shared.leaving() }
-            if phase == .active { RoutineScheduler.catchUp(); SourceWatcher.checkDue(); WidgetShelf.shared.reload(); CompanionLife.shared.woke(); PCLink.shared.listen(); LeftOff.shared.pickUp(); NoticeDesk.hide(); LiveStatus.shared.woke(); AppDesk.shared.keepTime(); ProfileRules.shared.happened(.opens) }
+            if phase == .active { RoutineScheduler.catchUp(); SourceWatcher.checkDue(); WidgetShelf.shared.reload(); CompanionLife.shared.woke(); PCLink.shared.listen(); LeftOff.shared.pickUp(); NoticeDesk.hide(); LiveStatus.shared.woke(); AppDesk.shared.keepTime(); ProfileRules.shared.happened(.opens); Task { await PassKeeper.shared.sweep() } }
             if phase == .inactive { PCLink.shared.leave() }
             if phase == .background {
                 NoticeDesk.show()

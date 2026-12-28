@@ -43,6 +43,7 @@ struct MessageView: View {
     @Environment(\.briefReplies) private var brief
     @Environment(\.roomForSources) private var room
     @Environment(\.isWidgetChat) private var widgetChat
+    @Environment(\.isProfileChat) private var profileChat
 
     var body: some View {
         switch message.role {
@@ -73,7 +74,7 @@ struct MessageView: View {
                 .frame(maxWidth: 300, alignment: isHeading ? .leading : .trailing)
             }
             if !message.text.isEmpty {
-                Text(message.text)
+                Text(Touched.shown(message.text))
                     .textSelection(.enabled)
                     .multilineTextAlignment(.leading)
                     .userBubble()
@@ -178,6 +179,13 @@ struct MessageView: View {
         switch piece {
         case .text(let t) where message.modelLabel == WidgetChat.label:
             StatusLine(text: t, color: Theme.Palette.good)
+        case .text(let t) where isStreaming && profileChat:
+            // a model without tools writes the change itself: only what it says is shown
+            let now = ProfileChat.soFar(t)
+            VStack(alignment: .leading, spacing: Theme.Space.m) {
+                if !now.words.isEmpty { Text(now.words).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text) }
+                if let d = now.doing { StatusLine(text: d, color: Theme.Glows.writing.a) }
+            }
         case .text(let t):
             ReplyText(id: message.id, text: t, asked: lead, sources: sources,
                       doubts: t == message.text ? message.doubts ?? [] : [],   // they're counted over the whole text

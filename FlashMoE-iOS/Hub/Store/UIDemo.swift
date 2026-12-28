@@ -172,6 +172,11 @@ enum UIDemo {
         case "settings": router.open(.settings)
         case "models": router.open(.setting(.models), in: .settings)
         case "context": router.open(.setting(.models), in: .settings)
+        case "accounts":
+            SpendLedger.shared.seedDemo()
+            HubServices.shared.providers.demo([("chatgpt", 9), ("openrouter", 412), ("gemini", 38), ("deepseek", 2)])
+            router.open(.setting(.accounts), in: .settings)
+        case "accounts-first", "account-chatgpt", "account-claude": router.open(.setting(.accounts), in: .settings)
         case "diagnostics": DiagnosticsCenter.shared.seedDemoBenchmarks(); router.open(.setting(.developer), in: .settings)
         case "spending": SpendLedger.shared.seedDemo(); router.open(.setting(.spending), in: .settings)
         case "menu": router.chats()
@@ -241,10 +246,16 @@ enum UIDemo {
                           Message(role: .tool, parts: [.toolResult(ToolResult(callId: call.id, name: call.name, content: "\(ProfileEditTool.changed)Paper: it’s on the screen now."))]),
                           Message(role: .assistant, parts: [.text("It’s cream paper with brown ink now, set in a serif. Habits is on Home and among your places.")], modelLabel: "Claude Sonnet 5.6")]
             router.open(.chat(store.add(c)))
+        case "touch": break   // two fingers on Home (TouchSayCatcher)
         case "talking":   // voice mode as a bar, over a page
             if let id = router.demoChat { VoicePack.shared.demo(.ready); VoiceStage.shared.start(id); VoiceStage.shared.shrink(); router.open(.settings) }
         default: break   // home, model, start…: their views
         }
+    }
+
+    /// The service whose sheet is open on the accounts page.
+    static var service: String? {
+        switch scene { case "account-chatgpt": "chatgpt"; case "account-claude": "anthropic"; default: nil }
     }
 
     /// The choices sheet is open on Home.

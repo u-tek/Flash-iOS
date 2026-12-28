@@ -109,6 +109,7 @@ struct HomeView: View {
         .modifier(WalkedPages())
         .overlay { AskBar(lightBleed: lightBleed) }
         .overlay(alignment: .bottom) { FloatingBar() }
+        .background { TouchSayCatcher().frame(width: 0, height: 0).accessibilityHidden(true) }
         .overlay { FlyingFace() }
         .overlay { SourceColumnHost() }
         .sheet(isPresented: $picking) { ModelsSheet(selection: Binding(get: { currentModel }, set: { model = $0 })) }

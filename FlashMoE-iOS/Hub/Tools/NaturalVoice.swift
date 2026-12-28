@@ -46,7 +46,7 @@ enum NaturalVoice {
     @MainActor
     static func candidates(_ providers: ProviderStore) -> [ProviderConfig] {
         providers.cloudProviders.filter { p in
-            p.kind == .openAICompatible && (URL(string: p.baseURL)?.host?.hasSuffix("openai.com") ?? false)
+            p.kind == .openAICompatible && !p.isPlan && (URL(string: p.baseURL)?.host?.hasSuffix("openai.com") ?? false)
                 && !(providers.apiKey(p.id) ?? "").isEmpty
         }
     }

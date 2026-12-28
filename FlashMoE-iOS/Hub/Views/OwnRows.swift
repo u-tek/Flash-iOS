@@ -106,24 +106,26 @@ struct ComputerRow: View {
     }
 }
 
-struct AccountRow: View {
+/// What can be changed about an account.
+struct AccountRows: View {
     let account: ProviderConfig
     let models: () -> Void
+    var removed: () -> Void = {}
     @Environment(ProviderStore.self) private var providers
 
     var body: some View {
-        UnfoldRow(id: "account.\(account.id.uuidString)", title: account.name, value: account.models.count == 1 ? "1 model" : "\(account.models.count) models") {
+        Group {
             GoRow(title: "Models", value: account.favoriteModels.isEmpty ? nil : "\(account.favoriteModels.count) starred", action: models)
             Toggle("Show in the list of models", isOn: Binding(get: { account.enabled }, set: { on in change { $0.enabled = on } }))
                 .toggleStyle(InkSwitch()).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text)
                 .padding(.horizontal, RowSpace.side).frame(minHeight: 48)
             TypedRow(title: "Name", value: account.name) { n in if !n.isEmpty { change { $0.name = n } } }
-            TypedRow(title: "Address", value: account.baseURL, keys: .URL) { a in if let u = AddingThings.url(a) { change { $0.baseURL = u.absoluteString } } }
-            if account.kind == .openAICompatible || account.kind == .gemini {
+            if !account.isPlan { TypedRow(title: "Address", value: account.baseURL, keys: .URL) { a in if let u = AddingThings.url(a) { change { $0.baseURL = u.absoluteString } } } }
+            if !account.isPlan, account.kind == .openAICompatible || account.kind == .gemini {
                 TypedRow(title: "Pictures with", value: account.imageModel ?? "", prompt: "None", keys: .asciiCapable) { m in change { $0.imageModel = m.isEmpty ? nil : m } }
             }
-            SecretField(prompt: "Key", account: account.id.uuidString).padding(.top, Theme.Space.s)
-            ActRow(title: "Remove", danger: true, action: remove)
+            if !account.isPlan { SecretField(prompt: "Key", account: account.id.uuidString).padding(.top, RowSpace.side) }
+            ActRow(title: account.isPlan ? "Sign out" : "Remove", danger: true, action: remove)
         }
     }
 
@@ -135,8 +137,9 @@ struct AccountRow: View {
 
     private func remove() {
         let gone = account, key = providers.apiKey(account.id), picked = providers.defaultModel, providers = providers
+        removed()
         withAnimation(Theme.Motion.pane) { providers.remove(gone.id) }
-        AskStage.shared.say("\(gone.name) removed") {
+        AskStage.shared.say(gone.isPlan ? "Signed out of \(gone.name)" : "\(gone.name) removed") {
             withAnimation(Theme.Motion.pane) { providers.add(gone, apiKey: key) }
             if picked?.providerId == gone.id { providers.defaultModel = picked }
         }

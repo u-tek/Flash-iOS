@@ -37,7 +37,8 @@ struct ModelsPage: View {
     @State private var open: String?
     /// the numbers are the PC's
     @State private var onPC = false
-    @State private var sheet: Sheet?
+    /// the accounts, over this page when it's a sheet itself
+    @State private var accountsOpen = false
     /// what is being added: an account, the PC
     @State private var adding: AddKind?
     /// lists that are open to the end: a group's title, or an account's id
@@ -50,11 +51,6 @@ struct ModelsPage: View {
     private let pc = PCLink.shared
 
     init(selection: Binding<ModelRef?>? = nil) { self.selection = selection }
-
-    private enum Sheet: Identifiable, Hashable {
-        case account(UUID)
-        var id: Self { self }
-    }
 
     /// What the lists are made anew for.
     private struct Key: Equatable {
@@ -140,13 +136,7 @@ struct ModelsPage: View {
             if !words.isEmpty { Task { await shelf.search("") } }
         }
         .adds($adding)
-        .sheet(item: $sheet) { s in
-            SettingsSheet {
-                switch s {
-                case .account(let id): AccountModels(id: id)
-                }
-            }
-        }
+        .navigationDestination(isPresented: $accountsOpen) { AccountsPage() }
     }
 
     private func isBare(_ f: Facts) -> Bool {
@@ -326,13 +316,7 @@ struct ModelsPage: View {
     @ViewBuilder private var settings: some View {
         if words.isEmpty {
             RowGroup(title: "Your PC") { PCRows { adding = .pair } }
-            RowGroup(title: "Accounts") {
-                ForEach(providers.cloudProviders.filter { !pc.isPC($0.id) }) { p in
-                    AccountRow(account: p) { sheet = .account(p.id) }
-                }
-                ActRow(title: SettingsDesk.name("account.add"), symbol: "plus") { adding = .account }.setting("account.add")
-            }
-            .id("account.edit")
+            RowGroup(title: "Accounts") { AccountsRow { accountsOpen = true } }
             RowGroup {
                 if MemoryRoom.canGrow {
                     SwitchRow(id: "model.memory")
@@ -361,6 +345,23 @@ struct ModelsPage: View {
         guard let id else { return }
         if id.hasPrefix("local.") { open = String(id.dropFirst(6)) }
         if id == "model.context" { open = shelf.here.first { $0.local != nil }?.id ?? providers.localModels.first?.key }
+    }
+}
+
+/// Leads to the accounts, with the logos of those there are.
+private struct AccountsRow: View {
+    let open: () -> Void
+    @Environment(ProviderStore.self) private var providers
+
+    var body: some View {
+        let brands = providers.cloudProviders.filter { !PCLink.shared.isPC($0.id) }.compactMap { Brand.of($0.knownService) }
+        Button(action: open) {
+            RowLine(title: brands.isEmpty ? "Connect an account" : "Accounts") {
+                HStack(spacing: -Theme.Space.s) { ForEach(Array(brands.prefix(5).enumerated()), id: \.offset) { _, b in BrandIcon(brand: b, size: 30) } }
+                RowArrow()
+            }
+        }
+        .buttonStyle(RowStyle())
     }
 }
 

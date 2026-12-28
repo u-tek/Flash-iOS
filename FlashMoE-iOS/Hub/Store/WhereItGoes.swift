@@ -132,7 +132,7 @@ enum WhereItGoes {
     private static var prices: [ModelRef: ModelPrice] = [:]
     private static func price(_ ref: ModelRef, _ providers: ProviderStore) -> ModelPrice? {
         if let p = prices[ref] { return p }
-        guard let p = providers.provider(ref.providerId) else { return nil }
+        guard let p = providers.provider(ref.providerId), !p.isPlan else { return nil }
         let found = SpendLedger.shared.price(providerId: ref.providerId, model: ref.model, host: URL(string: p.baseURL)?.host())
         prices[ref] = found
         return found

@@ -79,6 +79,7 @@ struct HubChatView: View {
             }
         }
         .modifier(WidgetChatFrame(widget: widget, chat: conversationId))
+        .environment(\.isProfileChat, conversation?.profileId != nil)
         .screenBackground()
         .navigationTitle(conversation?.title ?? "Chat")
         .navigationBarTitleDisplayMode(.inline)
@@ -162,7 +163,10 @@ struct HubChatView: View {
             }
             a.onStop = { runner.stop() }
             a.onVoice = { stage.takeCursorOut(); VoiceStage.shared.start(conversationId) }
-            a.chips = { [weak a] typing in a.flatMap { m in m.site.map { SiteTalk.chips(m, site: $0, typing) } } ?? [] }
+            a.chips = { [weak a] typing in
+                if let p = conversation?.profileId { return ProfileChat.chips(p, conversationId, typing) }
+                return a.flatMap { m in m.site.map { SiteTalk.chips(m, site: $0, typing) } } ?? []
+            }
         }
     }
 

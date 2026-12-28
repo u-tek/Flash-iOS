@@ -201,6 +201,7 @@ struct WidgetPreview: View {
 extension EnvironmentValues {
     /// this is a widget's own chat: the widget is on top already
     @Entry var isWidgetChat = false
+    @Entry var isProfileChat = false
 }
 
 /// What a widget's chat adds: the widget on top and changes to tap above the ask box.

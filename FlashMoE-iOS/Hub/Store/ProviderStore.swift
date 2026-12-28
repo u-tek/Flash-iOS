@@ -60,6 +60,16 @@ final class ProviderStore {
         catch { NSLog("[providers] save failed: \(error)") }
     }
 
+    /// Accounts for the screenshots: never written down.
+    func demo(_ list: [(service: String, models: Int)]) {
+        providers.removeAll { $0.isCloud && $0.id != UIDemo.cloud.id }
+        providers += list.compactMap { s in
+            var c = (s.service == "chatgpt" ? ProviderPreset.chatGPT : ProviderPreset.all.first { $0.id == s.service })?.makeConfig()
+            c?.models = (0..<s.models).map { "model-\($0)" }
+            return c
+        }
+    }
+
     func provider(_ id: UUID?) -> ProviderConfig? {
         guard let id else { return nil }
         return providers.first { $0.id == id }
@@ -90,6 +100,7 @@ final class ProviderStore {
         guard id != Self.onDeviceId, id != Self.appleId else { return }
         providers.removeAll { $0.id == id }
         Keychain.set(nil, for: id.uuidString)
+        if PassKeeper.pass(id) != nil { PassKeeper.ends(id) }
         if defaultModel?.providerId == id { defaultModel = nil }
         save()
     }
@@ -97,8 +108,10 @@ final class ProviderStore {
     /// Fetch the provider's model list and store it.
     func refreshModels(_ id: UUID) async throws {
         guard var p = provider(id), p.isCloud else { return }
-        try await ModelLister.refresh(&p, apiKey: apiKey(id))
-        update(p)
+        try await ModelLister.refresh(&p, apiKey: p.isPlan ? await PassKeeper.shared.key(id) : apiKey(id))
+        guard var now = provider(id) else { return }   // it may have been changed meanwhile
+        now.models = p.models; now.imageInput = p.imageInput
+        update(now)
     }
 
     /// Whether a model takes images: the one place that knows, for every kind.

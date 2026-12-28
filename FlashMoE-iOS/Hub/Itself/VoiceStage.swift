@@ -67,11 +67,13 @@ struct FloatingBar: View {
     @Environment(AppRouter.self) private var router
     @State private var voice = VoiceStage.shared
     @State private var desk = AppDesk.shared
+    @State private var touch = TouchSay.shared
     @State private var stage = AskStage.shared
     @State private var naming = ""
 
     var body: some View {
         VStack(spacing: Theme.Space.s) {
+            if let chat = touch.working { changing(chat).transition(.move(edge: .bottom).combined(with: .opacity)) }
             if desk.isWatching { watching.transition(.move(edge: .bottom).combined(with: .opacity)) }
             if let s = voice.session, !voice.isFull {
                 if let call = asking { ApprovalCard(call: call, runner: runner).transition(.scale(scale: 0.92, anchor: .bottom).combined(with: .opacity)) }
@@ -84,6 +86,8 @@ struct FloatingBar: View {
         .animation(Theme.Motion.pane, value: voice.isOn && !voice.isFull)
         .animation(Theme.Motion.pane, value: desk.isWatching)
         .animation(Theme.Motion.pop, value: asking?.id)
+        .animation(Theme.Motion.pane, value: touch.working)
+        .onChange(of: runner.isRunning) { _, on in if !on { touch.done() } }
         .alert("What should I call it?", isPresented: Binding(get: { desk.naming != nil }, set: { if !$0 { desk.naming = nil } })) {
             TextField("Bedtime", text: $naming)
             Button("Save") { if let s = desk.naming { desk.keep(s, as: naming) }; naming = "" }
@@ -143,6 +147,21 @@ struct FloatingBar: View {
         case .speaking: return String((store.conversation(voice.chat)?.messages.last { $0.role == .assistant }?.text ?? "Speaking").suffix(90))
         case .stopped: return "Voice is off"
         }
+    }
+
+    /// The app is being changed by its profile's chat, while you go on.
+    private func changing(_ chat: UUID) -> some View {
+        Button { router.push(.chat(chat)) } label: {
+            HStack(spacing: Theme.Space.m) {
+                ProgressView().controlSize(.small)
+                Text(runner.status ?? "Changing \(store.conversation(chat)?.title ?? "the app")…")
+                    .font(Theme.Typography.line.weight(.medium)).foregroundStyle(Theme.Palette.text).lineLimit(1).contentTransition(.opacity)
+            }
+            .padding(.horizontal, Theme.Space.xl).frame(height: Theme.Size.iconButton)
+            .contentShape(Pill())
+        }
+        .buttonStyle(.press)
+        .glassPane(Theme.Size.iconButton / 2)
     }
 
     private var watching: some View {

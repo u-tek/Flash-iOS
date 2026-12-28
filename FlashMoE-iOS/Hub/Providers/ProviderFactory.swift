@@ -29,14 +29,17 @@ enum ProviderFactory {
                 return Resolved(provider: PCProvider(plain: HTTPChatProvider(wire: wire, endpoint: ep, loader: AttachmentStore.loader), base: pc.base),
                                 label: ref.model, supportsTools: true, supportsAttachments: false)
             }
-            var provider: ChatProvider = HTTPChatProvider(wire: wire, endpoint: ep, loader: AttachmentStore.loader)
+            let id = p.id
+            let fresh: (@Sendable () async throws -> String)? = p.isPlan ? { try await PassKeeper.shared.key(id) } : nil
+            var provider: ChatProvider = HTTPChatProvider(wire: wire, endpoint: ep, loader: AttachmentStore.loader, freshKey: fresh)
             if PrivacyShieldSettings.applies(to: p) {
                 provider = ShieldedChatProvider(
                     kinds: PrivacyShieldSettings.kinds, loader: AttachmentStore.loader,
                     report: { hidden in Task { @MainActor in PrivacyShieldStatus.shared.update(hidden) } },
-                    make: { loader in HTTPChatProvider(wire: wire, endpoint: ep, loader: loader) })
+                    make: { loader in HTTPChatProvider(wire: wire, endpoint: ep, loader: loader, freshKey: fresh) })
             }
-            provider = SpendLedger.meter(provider, config: p, hasKey: !(key ?? "").isEmpty)
+            // a plan is paid by the month, not by the word
+            if !p.isPlan { provider = SpendLedger.meter(provider, config: p, hasKey: !(key ?? "").isEmpty) }
             return Resolved(provider: provider, label: ref.model, supportsTools: true, supportsAttachments: true)
         case .onDevice:
             guard let m = providers.localModels.first(where: { $0.name == ref.model }) else {

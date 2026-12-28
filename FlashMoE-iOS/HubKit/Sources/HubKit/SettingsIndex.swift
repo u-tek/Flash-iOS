@@ -13,12 +13,13 @@ import Foundation
 public struct SettingEntry: Identifiable, Equatable, Sendable {
     /// Where a setting is. Some aren't in Settings but where they're used.
     public enum Page: String, CaseIterable, Sendable {
-        case models, spending, answers, you, voice, tools, connections, app, files
+        case models, accounts, spending, answers, you, voice, tools, connections, app, files
         case tonight, create, journal, companions, developer
 
         public var name: String {
             switch self {
             case .models: "Models"
+            case .accounts: "Accounts"
             case .spending: "Spending"
             case .answers: "Answers"
             case .you: "About you"
@@ -185,9 +186,9 @@ public enum SettingsIndex {
           "computer app connect unpair exe download link qr windows"),
         s("model.token", "Hugging Face token", .models, .page,
           "private gated access key"),
-        s("account.add", "Add an account", .models, .page,
-          "api key provider openai anthropic claude chatgpt gemini google openrouter groq cloud sign in log in server lm studio ollama base url"),
-        s("account.edit", "Accounts", .models, .page,
+        s("account.add", "Add an account", .accounts, .page,
+          "api key provider openai anthropic claude chatgpt gemini google openrouter groq cloud sign in log in login connect plan plus pro grok xai deepseek mistral kimi server lm studio ollama base url"),
+        s("account.edit", "Accounts", .accounts, .page,
           "api key replace provider remove hide show in picker reload model list base url image model favourite star cloud"),
         // Spending
         s("spend", "Spending", .spending, .page,
@@ -281,6 +282,8 @@ public enum SettingsIndex {
           "customize customise change the app theme skin version personal design layout home redesign make your own"),
         s("app.itself", "Do what I say", .app, .saved("hub.app.itself", true),
           "runs itself voice commands control app by talking say open change"),
+        s("app.touch", "Hold two fingers to say something", .app, .saved("hub.app.touch", true),
+          "touch and say point at hold change this what is this ask about gesture"),
         s("app.own", "My commands", .app, .page,
           "watch this show it once macro routine shortcut phrase record repeat own"),
         s("app.lock", "Lock Screen status", .app, .saved("hub.liveActivity", true),

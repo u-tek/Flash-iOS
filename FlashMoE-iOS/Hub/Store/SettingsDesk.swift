@@ -37,7 +37,7 @@ final class SettingsDesk {
             SettingEntry(id: "tool.\(t.id)", name: t.title.replacingOccurrences(of: ": ", with: ", "), page: t.group == nil ? .tools : .connections, control: .looked, words: "tool \(t.detail)")
         }
         let models = s.providers.localModels.map { SettingEntry(id: "local.\($0.key)", name: ModelTitle.short($0.name), page: .models, control: .page, words: "model \($0.name) delete context") }
-        let accounts = s.providers.cloudProviders.map { SettingEntry(id: "account.\($0.id.uuidString)", name: $0.name, page: .models, control: .page, words: "account api key provider") }
+        let accounts = s.providers.cloudProviders.map { SettingEntry(id: "account.\($0.id.uuidString)", name: $0.name, page: .accounts, control: .page, words: "account api key provider") }
         return SettingsIndex.all.filter { isThere($0.id) } + models + accounts + tools
     }
 
@@ -175,6 +175,7 @@ extension SettingEntry.Page {
     var symbol: String {
         switch self {
         case .models: "cpu"
+        case .accounts: "person.badge.key"
         case .spending: "dollarsign.circle"
         case .answers: "text.alignleft"
         case .you: "person.crop.circle"
@@ -192,7 +193,7 @@ extension SettingEntry.Page {
     }
 
     /// The ones with a page in Settings, in order.
-    static let inSettings: [SettingEntry.Page] = [.models, .spending, .voice, .tools, .connections, .you, .developer]
+    static let inSettings: [SettingEntry.Page] = [.models, .accounts, .spending, .voice, .tools, .connections, .you, .developer]
 }
 
 /// One choice for how long every model thinks. Cloud models and the Qwen on the phone have

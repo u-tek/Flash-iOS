@@ -10,12 +10,22 @@ import HubKit
 
 /// A key says itself whose it is; an address is a server of yours.
 struct AddAccount: View {
+    /// What's around the field: every service to pick from, only the field, or the page of one service.
+    enum Shows { case all, field, service }
+    let shows: Shows
     let done: (Added) -> Void
     @Environment(ProviderStore.self) private var providers
     /// the service that was tapped, and the one a key turned out to be for
     @State private var picked: String?
     @State private var known: String?
     @State private var hasText = false
+    @State private var getsKey = false
+
+    init(service: String? = nil, shows: Shows = .all, done: @escaping (Added) -> Void) {
+        self.shows = shows
+        self.done = done
+        _picked = State(initialValue: service)
+    }
 
     private struct Found {
         let config: ProviderConfig
@@ -33,7 +43,13 @@ struct AddAccount: View {
     var body: some View {
         let lit = known ?? picked, service = Self.services.first { $0.id == picked }
         VStack(alignment: .leading, spacing: Theme.Space.l) {
-            ScrollViewReader { to in
+            if shows == .service, !hasText, let k = service?.keyURL, let url = URL(string: k) {
+                // the first of two steps: it opens over the app, so the key is one tap away when it closes
+                Button("Get a key") { getsKey = true }.buttonStyle(.wideQuiet)
+                    .sheet(isPresented: $getsKey) { SafariSheet(url: url).ignoresSafeArea() }
+                    .transition(.opacity)
+            }
+            if shows == .all { ScrollViewReader { to in
                 ScrollView(.horizontal) {
                     HStack(spacing: Theme.Space.s) {
                         ForEach(Self.services) { p in
@@ -45,8 +61,9 @@ struct AddAccount: View {
                 .scrollIndicators(.hidden)
                 .padding(.horizontal, -Theme.Space.xl)
                 .onChange(of: known) { _, id in if let id { withAnimation(Theme.Motion.page) { to.scrollTo(id, anchor: .center) } } }
-            }
-            FindsOut(prompt: service.map { $0.id == "local" ? "Address" : "\(Self.name($0)) key" } ?? "Key or address", again: picked,
+            } }
+            FindsOut(prompt: service.map { $0.id == "local" ? "Address" : "\(Self.name($0)) key" } ?? (shows == .field ? "Paste any key or address" : "Key or address"),
+                     starts: shows == .all || picked == "local", again: picked,
                      onTyping: { t in hasText = !t.isEmpty; if known != nil { withAnimation(Theme.Motion.quick) { known = nil } } },
                      find: find, add: add) { (f: Binding<Found>) in
                 AddCard {
@@ -55,7 +72,7 @@ struct AddAccount: View {
                     AddChips(all: f.wrappedValue.offered, name: { ModelTitle.short(Self.bare($0)) }, isOn: { f.wrappedValue.on.contains($0) }) { f.wrappedValue.turn($0) }
                 }
             }
-            if !hasText, let k = service?.keyURL, let url = URL(string: k) {
+            if shows == .all, !hasText, let k = service?.keyURL, let url = URL(string: k) {
                 Link(destination: url) { Label("Get a key", systemImage: "arrow.up.right") }
                     .font(Theme.Typography.line.weight(.medium)).foregroundStyle(Theme.Palette.textSecondary)
                     .padding(.leading, Theme.Space.s)
@@ -102,25 +119,7 @@ struct AddAccount: View {
     private func add(_ f: Found) {
         var c = f.config
         c.favoriteModels = f.offered.filter(f.on.contains)
-        // the same account again: its key is the new one
-        if let old = providers.cloudProviders.first(where: { $0.baseURL == c.baseURL && $0.kind == c.kind }) {
-            let key = providers.apiKey(old.id)
-            var n = old
-            n.models = c.models; n.imageInput = c.imageInput
-            n.favoriteModels += c.favoriteModels.filter { !old.favoriteModels.contains($0) }
-            providers.update(n)
-            providers.setAPIKey(f.key, for: old.id)
-            done(Added(name: old.name, row: "account.\(old.id.uuidString)", words: "\(old.name) updated") { [providers] in
-                providers.update(old); providers.setAPIKey(key, for: old.id)
-            })
-            return
-        }
-        let before = providers.defaultModel
-        providers.add(c, apiKey: f.key)
-        done(Added(name: c.name, row: "account.\(c.id.uuidString)") { [providers] in
-            providers.remove(c.id)
-            if providers.defaultModel == nil { providers.defaultModel = before }
-        })
+        done(providers.connect(c, key: f.key))
     }
 }
 

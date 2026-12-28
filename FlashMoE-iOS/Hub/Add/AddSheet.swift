@@ -108,6 +108,8 @@ struct AddSheet: View {
 struct FindsOut<Found, Shown: View>: View {
     let prompt: String
     var keyPrompt = "Key"
+    /// the keyboard comes by itself
+    var starts = true
     var again: String? = nil
     var onTyping: (String) -> Void = { _ in }
     let find: @MainActor (_ said: String, _ key: String?) async throws -> Found
@@ -161,7 +163,7 @@ struct FindsOut<Found, Shown: View>: View {
                 Button("Done") { add(found ?? f) }.buttonStyle(.wideMain).transition(TroubleLine.comes)
             }
         }
-        .onAppear { if said.isEmpty { focus = .said } }
+        .onAppear { if starts, said.isEmpty { focus = .said } }
         .onChange(of: text) { _, t in
             onTyping(t.trimmingCharacters(in: .whitespacesAndNewlines))
             if wantsKey { withAnimation(Theme.Motion.page) { wantsKey = false; key = "" } }

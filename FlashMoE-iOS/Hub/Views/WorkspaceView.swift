@@ -113,8 +113,8 @@ struct FileThing: Identifiable {
 
 /// A square: the picture itself, or a symbol, a name and one short line.
 struct FileTile: View {
-    static let radius: CGFloat = Theme.Radius.group
-    static let columns = [GridItem(.adaptive(minimum: 108, maximum: 190), spacing: Theme.Space.m)]
+    static var radius: CGFloat { Theme.Radius.group }
+    static var columns: [GridItem] { [GridItem(.adaptive(minimum: 108, maximum: 190), spacing: Theme.Space.m)] }
 
     var symbol: String
     var title: String

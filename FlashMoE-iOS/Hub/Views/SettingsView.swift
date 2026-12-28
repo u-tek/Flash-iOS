@@ -93,6 +93,7 @@ struct SettingsList: View {
 
     private var models: some View {
         let picked = providers.defaultModel ?? providers.resolvedDefault()
+        let accounts = providers.cloudProviders.filter { !PCLink.shared.isPC($0.id) }.count
         return RowGroup(title: "Models") {
             UnfoldRow(id: "model.default", value: ModelTitle.short(providers.label(picked))) {
                 ForEach(WhereItGoes.models(picked, providers), id: \.self) { m in
@@ -104,6 +105,7 @@ struct SettingsList: View {
             }
             SegRow(id: "model.thinking", all: Thinking.allCases.map { ($0, $0.name) }, picked: thinking) { thinking = $0; Thinking.now = $0 }
             page(.models, value: providers.localModels.isEmpty ? nil : "\(providers.localModels.count)")
+            page(.accounts, value: accounts == 0 ? nil : "\(accounts)")
             page(.spending, value: SpendLedger.shared.entries.isEmpty ? nil : SpendLedger.money(SpendLedger.shared.monthTotal()))
         }
     }
@@ -161,6 +163,7 @@ struct SettingsList: View {
                 ActRow(title: SettingsDesk.name("look.reset")) { withAnimation(Theme.Motion.quick) { look.reset() } }.setting("look.reset")
             }
             SwitchRow(id: "app.itself")
+            SwitchRow(id: "app.touch")
             if !AppDesk.shared.commands.isEmpty {
                 UnfoldRow(id: "app.own", value: "\(AppDesk.shared.commands.count)") { OwnCommands() }
             }

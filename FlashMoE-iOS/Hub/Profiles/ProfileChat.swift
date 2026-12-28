@@ -176,6 +176,19 @@ enum ProfileChat {
         hub.runner.submit(text, attachments: attachments, mode: .chat, in: c)
     }
 
+    /// What can be asked for next with a tap: what this profile hasn't touched yet.
+    static func chips(_ id: UUID, _ chat: UUID, _ typing: Bool) -> [AskChip] {
+        guard !typing, !HubServices.shared.runner.isRunning, let p = ProfileShelf.shared.profile(id) else { return [] }
+        let doc = p.doc.objectValue ?? [:]
+        var all: [(String, String)] = []
+        if doc["look"] == nil { all.append(("A look of its own", "Give this profile a look of its own that fits what it’s for.")) }
+        if doc["home"] == nil { all.append(("Another Home", "Rearrange Home so what matters for this profile comes first.")) }
+        if p.pages.isEmpty { all.append(("A page of its own", "Make the page that would help most in this profile, and put it on Home.")) }
+        if p.buttons.isEmpty { all.append(("Buttons under answers", "Add two or three buttons under answers that fit this profile.")) }
+        if !p.isEmpty { all.append(("Surprise me", "Take this further in a way I wouldn’t have thought of, without breaking what’s there.")) }
+        return all.prefix(4).map { t, says in AskChip(title: t) { HubServices.shared.runner.submit(says, attachments: [], mode: .chat, in: chat) } }
+    }
+
     /// What a model is sent in a profile's chat.
     static func shape(_ conv: Conversation, _ request: inout ChatRequest, _ tools: inout [AgentTool], canCall: Bool, onPhone: Bool) {
         guard let p = ProfileShelf.shared.profile(conv.profileId) else { return }

@@ -17,7 +17,7 @@ public enum AppPlace: String, Codable, CaseIterable, Sendable {
     public var name: String { self == .offline ? "Offline library" : rawValue.capitalized }
 
     /// What people call it, without "my" and "the".
-    var names: [String] {
+    public var names: [String] {
         switch self {
         case .home: ["home", "home page", "start", "start page", "main page"]
         case .chats: ["chats", "chat list", "conversations", "chat history", "history"]
