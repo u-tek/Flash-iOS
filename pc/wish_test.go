@@ -426,8 +426,11 @@ func TestSomebodyElseChangesTheApp(t *testing.T) {
 		t.Error("built with git's marks in it")
 	}
 	x.plan(plan{Files: map[string]string{"FlashMoE-iOS/Hub/Home.swift": "1 and I\ntwo\nthree\n"}, Say: "Both"})
+	own := filepath.Join(x.app.changes.work("wish-0004"), ".claude", "settings.local.json")
+	_ = os.MkdirAll(filepath.Dir(own), 0o700)
+	_ = os.WriteFile(own, []byte(`{"permissions":{"allow":["Bash"]}}`), 0o600)
 	x.ok("POST", "/pc/changes/wish-0004/ask", map[string]string{"words": "Keep both"})
-	if c = x.until("wish-0004"); c.Blocked != "" || len(c.Files) != 1 || len(c.Asks) != 1 {
+	if c = x.until("wish-0004"); c.Blocked != "" || len(c.Files) != 1 || len(c.Asks) != 1 || isFile(own) {
 		t.Fatalf("%+v", c)
 	}
 }

@@ -945,6 +945,7 @@ func (s *Changes) claude(ctx context.Context, c *Change, prompt string) (string,
 	if c.Begun {
 		name = "go on"
 	}
+	_ = os.Remove(filepath.Join(s.work(c.ID), ".claude", "settings.local.json")) // it may allow more, and git may not show it
 	run, err := s.command(ctx, name, with{"session": c.Session}, s.work(c.ID), prompt)
 	if err != nil {
 		return "", errors.New("Not on your computer: Claude Code")
