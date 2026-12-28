@@ -295,11 +295,13 @@ struct ModelsPage: View {
     }
 
     private func cloudRow(_ r: ModelRef, _ name: String, _ detail: String?) -> some View {
-        let on = current.map { $0 == r || pc.runs($0) && pc.runs(r) } ?? false
-        return PickRow(title: name, detail: detail, isOn: on) { pick(r) }
+        let on = current.map { $0 == r || pc.runs($0) && pc.runs(r) } ?? false, exam = ExamStore.shared.round(of: r)
+        let line = [exam?.resultWithSpeed.map { "Won \($0)" }, detail].compactMap { $0 }.joined(separator: ", ")
+        return PickRow(title: name, detail: line.isEmpty ? nil : line, isOn: on) { pick(r) }
             .padding(.vertical, Theme.Space.xs)
             .contextMenu {
                 Button("Use for new chats", systemImage: providers.defaultModel == r ? "checkmark" : "pin") { providers.defaultModel = r }
+                Button(exam == nil ? "Examine" : SettingsDesk.name("model.exam"), systemImage: "checklist") { dismiss(); ExamStore.shared.open(r) }
             }
     }
 
@@ -318,6 +320,11 @@ struct ModelsPage: View {
             RowGroup(title: "Your PC") { PCRows { adding = .pair } }
             RowGroup(title: "Accounts") { AccountsRow { accountsOpen = true } }
             RowGroup {
+                GoRow(title: SettingsDesk.name("model.exam")) {
+                    if picks { dismiss() }
+                    HubServices.shared.router.push(.exam)
+                }
+                .setting("model.exam")
                 if MemoryRoom.canGrow {
                     SwitchRow(id: "model.memory")
                     TimelineView(.periodic(from: .now, by: 3)) { _ in

@@ -24,6 +24,15 @@ final class AppSpeechTests: XCTestCase {
         XCTAssertEqual(one("show me my files."), .open(.files))
         XCTAssertEqual(one("Go back"), .back)
         XCTAssertEqual(one("start a new chat"), .newChat)
+        XCTAssertEqual(one("Open my quizzes"), .open(.quizzes))
+        XCTAssertEqual(one("open my exam"), .open(.exam))
+    }
+
+    func testQuiz() {
+        XCTAssertEqual(one("Quiz me on this, please"), .quiz)
+        XCTAssertEqual(one("can you quiz me"), .quiz)
+        XCTAssertNil(one("quiz me on the French Revolution"), "a model has to know about that")
+        XCTAssertFalse(AppStep.quiz.repeats)
     }
 
     func testLook() {

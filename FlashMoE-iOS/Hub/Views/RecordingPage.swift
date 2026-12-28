@@ -26,11 +26,15 @@ struct RecordingPage: View {
 
 struct ShareRecording: View {
     let recording: Recording
+    @Environment(AppRouter.self) private var router
 
     var body: some View {
         Menu {
             ShareLink(item: RecordingStore.shared.url(recording)) { Label("Sound", systemImage: "waveform") }
-            if !recording.lines.isEmpty { ShareLink(item: recording.shared) { Label("Words", systemImage: "text.alignleft") } }
+            if !recording.lines.isEmpty {
+                ShareLink(item: recording.shared) { Label("Words", systemImage: "text.alignleft") }
+                Button("Quiz me on this", systemImage: "questionmark.square") { router.push(.quiz(QuizStore.shared.about(recording))) }
+            }
         } label: { Image(systemName: "square.and.arrow.up") }
         .accessibilityLabel("Share")
     }

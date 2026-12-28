@@ -1,5 +1,6 @@
 // Tonight — what the phone does while its owner sleeps: research, reading a long document,
-// learning how they write. One job after another, with the app open and the phone charging.
+// learning how they write, the answers of an exam. One job after another, with the app open and
+// the phone charging. An exam can also be answered right away, by itself.
 // Every job is saved in small steps. If they pick the phone up and ask something, the step
 // in hand stops for it and is done again afterwards.
 
@@ -12,6 +13,8 @@ struct NightJob: Codable, Identifiable, Hashable {
         case research(String)
         case read(Attachment)
         case learn
+        /// a new model and the one in use answer the questions of an exam (ExamStore)
+        case exam(UUID)
     }
     enum State: Codable, Hashable { case waiting, done, failed(String) }
 
@@ -42,6 +45,8 @@ final class Tonight {
     private(set) var doing: String?
     private(set) var began: Date?
 
+    /// Only these run, by day: the rest of the list waits for the night.
+    private(set) var only: Set<UUID>?
     private var night: Task<Void, Never>?
     @ObservationIgnored private var lengths: [UUID: Double] = [:]
     private var step: Task<Void, Error>?
@@ -75,12 +80,36 @@ final class Tonight {
     func seen(_ id: UUID) { change(id) { $0.seen = true } }
     func seen(chat: UUID) { if let j = jobs.first(where: { $0.chat == chat && $0.state == .done && $0.seen != true }) { seen(j.id) } }
 
+    /// An exam's answers, right away or with the rest of the list.
+    func examine(_ round: UUID, now: Bool) {
+        let work = NightJob.Work.exam(round)
+        jobs.removeAll { $0.work == work && $0.id != current }
+        guard now else { add(work); return }
+        let j = NightJob(work: work)
+        if !jobs.contains(where: { $0.work == work }) { jobs.append(j) }
+        if isRunning { only?.insert(j.id) } else { start(only: [j.id]) }   // it's next
+    }
+    /// It was deleted, or goes on without the rest.
+    func drop(exam round: UUID) {
+        let work = NightJob.Work.exam(round)
+        if let j = jobs.first(where: { $0.id == current }), j.work == work { if only == nil { step?.cancel() } else { stop() } }
+        jobs.removeAll { $0.work == work && $0.id != current }
+    }
+    func job(exam round: UUID) -> NightJob? { jobs.first { $0.work == .exam(round) } }
+    /// Exams that were dropped while they were being answered.
+    private func tidy() {
+        jobs.removeAll { j in
+            guard case .exam(let id) = j.work, j.state != .done else { return false }
+            return ExamStore.shared.round(id)?.isAnswered ?? true
+        }
+    }
+
     private func change(_ id: UUID, _ f: (inout NightJob) -> Void) {
         if let i = jobs.firstIndex(where: { $0.id == id }) { f(&jobs[i]) }
     }
 
     /// What will run: switched on and not done. One that failed gets another go.
-    var planned: [NightJob] { jobs.filter { $0.isOn && $0.state != .done } }
+    var planned: [NightJob] { jobs.filter { $0.isOn && $0.state != .done && (only?.contains($0.id) ?? true) } }
 
     /// Seconds a job needs on this phone, or nil when it can't run (no model for it).
     func seconds(_ j: NightJob) -> Double? {
@@ -90,6 +119,7 @@ final class Tonight {
             guard let m = readingModel(), let b = BookShelf.book(a) else { return nil }
             return b.seconds(at: m.pace)
         case .learn: return MyStyle.shared.seconds()
+        case .exam(let id): return ExamStore.shared.seconds(id)
         }
     }
 
@@ -97,7 +127,7 @@ final class Tonight {
 
     /// The whole night, 0...1, by how long each job should take.
     var progress: Double {
-        let all = jobs.filter { $0.isOn }
+        let all = jobs.filter { $0.isOn && (only?.contains($0.id) ?? true) }
         guard !all.isEmpty else { return 0 }
         // worked out once a night: it's asked for every second, and goes through every model
         let t = all.map { j in
@@ -112,20 +142,24 @@ final class Tonight {
 
     // MARK: Running
 
-    func start() {
-        guard !isRunning, !planned.isEmpty else { return }
+    func start(only some: Set<UUID>? = nil) {
+        guard !isRunning else { return }
+        only = some
+        guard !planned.isEmpty else { only = nil; return }
         isRunning = true
         lengths = [:]
         began = Date()
         BackgroundRun.requestNotifications()
-        BackgroundWork.shared.begin("tonight", title: "Working overnight")   // also keeps the screen on
+        BackgroundWork.shared.begin("tonight", title: only == nil ? "Working overnight" : "Your exam")   // also keeps the screen on
         night = Task {
             await Tonight.$isNight.withValue(true) { await self.run() }
             self.isRunning = false
+            self.only = nil
             self.current = nil
             self.doing = nil
             self.waiting = nil
             self.night = nil
+            self.tidy()
             BackgroundWork.shared.end("tonight", success: true)
             ModelActivity.post(nil)
         }
@@ -147,8 +181,10 @@ final class Tonight {
     }
 
     private func run() async {
-        for j in planned {
+        var had: Set<UUID> = []
+        while let j = planned.first(where: { !had.contains($0.id) }) {
             guard !Task.isCancelled else { return }
+            had.insert(j.id)
             current = j.id
             part = 0
             doing = nil
@@ -157,6 +193,7 @@ final class Tonight {
                 case .research(let q): try await research(j, q)
                 case .read(let a): try await read(a)
                 case .learn: try await learn()
+                case .exam(let id): try await examine(id)
                 }
                 change(j.id) { $0.state = .done; $0.finished = Date() }
             } catch {
@@ -172,7 +209,7 @@ final class Tonight {
         while true {
             try Task.checkCancellation()
             // a minute's peace after they last used it
-            while Date().timeIntervalSince(interrupted) < 60 || HubServices.shared.runner.isRunning { try await Task.sleep(for: .seconds(3)) }
+            while Date().timeIntervalSince(interrupted) < 60 || HubServices.shared.runner.isRunning || PhoneWork.isMaking { try await Task.sleep(for: .seconds(3)) }
             let before = interrupted
             let s = Task { try await work() }
             step = s
@@ -188,7 +225,7 @@ final class Tonight {
     }
 
     private func ready() async throws {
-        try await NightRules.untilReady(overnight: true) { self.waiting = $0 }
+        try await NightRules.untilReady(overnight: only == nil) { self.waiting = $0 }
     }
 
     private func research(_ j: NightJob, _ question: String) async throws {
@@ -257,6 +294,23 @@ final class Tonight {
         try await attempt {
             try await MyStyle.shared.learn(ready: { try await self.ready() }) { p, what in self.part = p; self.doing = what }
         }
+    }
+
+    /// One question after another; each answer is kept as it comes.
+    private func examine(_ id: UUID) async throws {
+        let exams = ExamStore.shared, hub = HubServices.shared
+        if hub.providers.localModels.isEmpty { await hub.providers.refreshLocalModels() }
+        while let a = try exams.next(id) {
+            if let r = exams.round(id) { part = Double(r.answers) / Double(max(1, r.pairs.count * 2)) }
+            doing = "\(a.name), \(a.number) of \(a.count)"
+            if WhereItGoes.place(of: a.ref, hub.providers) == .phone {
+                try await ready()
+                try await attempt { try await exams.ask(a, in: id) }
+            } else {
+                try await exams.ask(a, in: id)   // it isn't in anyone's way, and asking twice would cost twice
+            }
+        }
+        if only != nil { exams.say(id) }
     }
 
     /// The pictures CI takes: a night's list, at work or done.

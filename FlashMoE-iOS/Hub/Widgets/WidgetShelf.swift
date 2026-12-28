@@ -244,7 +244,7 @@ final class WidgetShelf {
     private static func link(_ t: Resume.Target) -> String {
         switch t {
         case .chat(let c): return WidgetLink.chat(c).url.absoluteString
-        case .tonight, .style, .research: return "tonight"
+        case .tonight, .style, .research, .exam: return "tonight"
         }
     }
 

@@ -172,6 +172,8 @@ final class TouchSay {
         case .setting(let s): return "Settings, \(s.name)"
         case .file, .folder: return "a file"
         case .recording: return "a recording"
+        case .quiz: return "a quiz"
+        case .examRound: return "the exam"
         case .companion: return "a companion’s chat"
         case .journalEntry, .journalWrite, .journalAsk: return "the journal"
         case .profile, .profiles: return "Profiles"
@@ -194,7 +196,8 @@ extension AppPage {
         if isJournal || companion != nil { return true }
         let hub = HubServices.shared, chat: UUID?
         switch self {
-        case .companions: return true
+        case .companions, .exam, .examRound: return true
+        case .quiz(let id): return QuizStore.shared.quiz(id)?.stays ?? true
         case .chat(let id), .compare(let id): chat = id
         case .answer(let id): chat = hub.router.answers[id]?.chat
         default: return false

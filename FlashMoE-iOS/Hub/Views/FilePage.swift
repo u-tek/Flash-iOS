@@ -19,10 +19,23 @@ struct FilePage: View {
             .navigationTitle(ref.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    ShareLink(item: ref.url) { Image(systemName: "square.and.arrow.up") }.accessibilityLabel("Share")
-                }
+                ToolbarItem(placement: .topBarTrailing) { ShareFile(ref: ref) }
             }
+    }
+}
+
+struct ShareFile: View {
+    let ref: FileRef
+    /// the chat it stands beside
+    var chat: UUID? = nil
+    @Environment(AppRouter.self) private var router
+
+    var body: some View {
+        Menu {
+            ShareLink(item: ref.url) { Label("Share", systemImage: "square.and.arrow.up") }
+            Button("Quiz me on this", systemImage: "questionmark.square") { router.push(.quiz(QuizStore.shared.about(ref, chat: chat))) }
+        } label: { Image(systemName: "square.and.arrow.up") }
+        .accessibilityLabel("Share")
     }
 }
 

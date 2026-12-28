@@ -27,6 +27,7 @@ struct MessageView: View {
     var onBranch: (() -> Void)? = nil
     /// asks something beside the chat
     var onSide: (() -> Void)? = nil
+    var onQuiz: (() -> Void)? = nil
     var onOpenArtifact: ((UUID) -> Void)? = nil
     /// a file in the chat, at a place in it
     var onOpenFile: ((FileRef, FileReading.Place?) -> Void)? = nil
@@ -136,6 +137,7 @@ struct MessageView: View {
                 if let onRegenerate { Button("Regenerate", systemImage: "arrow.clockwise", action: onRegenerate) }
                 if let onRegenerateWith { Button("Regenerate with another model…", systemImage: "arrow.up.arrow.down", action: onRegenerateWith) }
                 if let onSide { Button("Ask on the side", systemImage: "text.bubble", action: onSide) }
+                if let onQuiz { Button("Quiz me on this", systemImage: "questionmark.square", action: onQuiz) }
                 if let onBranch { Button("Branch from here", systemImage: "arrow.triangle.branch", action: onBranch) }
                 if MyStyle.shared.trained != nil, (1...1500).contains(message.text.count) { Button("Say it my way", systemImage: "pencil.line") { likeMe = true } }
                 Button("Read aloud", systemImage: "speaker.wave.2") { Speech.shared.speak(message.text) }

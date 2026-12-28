@@ -87,6 +87,7 @@ final class AppDesk {
             case .chat: if chat == nil { return nil }
             case .find(let words): if find(words) == nil { return nil }
             case .watch(let on): if on == isWatching { return nil }
+            case .quiz: if !QuizStore.shared.canAsk(in: chat) { return nil }
             default: break
             }
         }
@@ -213,6 +214,11 @@ final class AppDesk {
         case .watch(let on):
             if on { watch() } else { stopWatching() }
             return Outcome(said: "", moved: true)
+        case .quiz:
+            let quizzes = QuizStore.shared, new = chat.flatMap { id in quizzes.about(chat: id) }
+            guard new != nil || quizzes.due > 0 else { return Outcome(said: "There’s nothing to ask about yet", worked: false) }
+            stepAside(); router.push(.quiz(new))
+            return Outcome(said: "", moved: true)
         }
     }
 
@@ -244,7 +250,9 @@ final class AppDesk {
         case .browser: r.open(.browser)
         case .files: r.open(.files)
         case .recordings: r.librarySection = .recordings; r.open(.files)
+        case .quizzes: r.librarySection = .quizzes; r.open(.files)
         case .offline: r.open(.offline, in: .files)
+        case .exam: r.open(.exam)
         case .settings: r.open(.settings)
         }
     }
@@ -531,6 +539,7 @@ extension AppPage {
         case .browser: .browser
         case .files: .files
         case .offline: .offline
+        case .exam: .exam
         case .settings: .settings
         default: nil
         }

@@ -33,6 +33,7 @@ final class SettingsIndexTests: XCTestCase {
             "crash": "dev.logs", "benchmark": "dev.speed", "tokens per second": "dev.speed",
             "claude code": "connect.agents", "github token": "connect.github", "plugins": "connect.mcp", "ssh": "connect.computers",
             "new version": "app.updates", "free up space": "model.phone", "hide my phone number": "privacy",
+            "test a new model with my own questions": "model.exam", "quiz notification": "quiz.remind",
             "morning brief": "tonight.routines", "negative prompt": "create.options", "chat bubbles": "look.messages",
         ]
         for (text, id) in asked { XCTAssertEqual(first(text), id, "“\(text)” finds \(SettingsIndex.find(text).map(\.id))") }

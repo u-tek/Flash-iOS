@@ -115,5 +115,7 @@ enum BuiltinTools {
                           status: { _ in "Saving to memory…" })
         registry.register(ForgetTool(), title: "Memory: forget", detail: "Forget things you tell it to", symbol: "brain.head.profile",
                           status: { _ in "Forgetting…" })
+        registry.register(QuizTool(), title: "Quiz", detail: "Ask you questions about something", symbol: "questionmark.square",
+                          status: { _ in "Making a quiz…" })
     }
 }
