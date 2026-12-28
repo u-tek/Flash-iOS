@@ -15,8 +15,12 @@ public enum AppPlace: String, Codable, CaseIterable, Sendable {
     case home, chats, journal, companions, create, songs, tonight, browser, files, recordings, quizzes, offline, exam, settings
     case loose
     case chatPictures = "chat pictures"
+    /// the paired PC's screen
+    case screen
 
-    public var name: String { self == .offline ? "Offline library" : self == .chatPictures ? "Chat pictures" : self == .loose ? "Loose ends" : rawValue.capitalized }
+    public var name: String {
+        self == .offline ? "Offline library" : self == .chatPictures ? "Chat pictures" : self == .loose ? "Loose ends" : self == .screen ? "PC screen" : rawValue.capitalized
+    }
 
     /// What people call it, without "my" and "the".
     public var names: [String] {
@@ -35,6 +39,7 @@ public enum AppPlace: String, Codable, CaseIterable, Sendable {
         case .offline: ["offline library", "offline books", "offline wikipedia"]
         case .exam: ["exam", "model exam", "exam for models", "exam questions"]
         case .settings: ["settings", "preferences", "options"]
+        case .screen: ["pc screen", "pc", "pcs", "pcs s", "pc s", "screen of my pc", "remote desktop"]   // "screen" at the end is left out, like "page"
         case .loose: ["loose ends", "loose end", "promises", "list of loose ends", "loose ends list", "things i said id do"]
         case .chatPictures: ["chat pictures", "chat picture", "picture of this chat", "picture of the chat", "chat's picture"]
         }

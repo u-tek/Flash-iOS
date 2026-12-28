@@ -173,6 +173,8 @@ enum AppPage: Hashable {
     case recording(UUID)
     /// a computer of yours: commands, and what they said
     case console(UUID)
+    /// the paired PC's screen, seen and steered from here
+    case pcScreen
     case settings
     /// a page of Settings
     case setting(SettingEntry.Page)

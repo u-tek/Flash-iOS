@@ -338,7 +338,7 @@ struct ModelsPage: View {
 
     @ViewBuilder private var settings: some View {
         if words.isEmpty {
-            RowGroup(title: "Your PC") { PCRows { adding = .pair } }
+            RowGroup(title: "Your PC") { PCRows(pair: { adding = .pair }, goes: !picks) }
             RowGroup(title: "Accounts") { AccountsRow { accountsOpen = true } }
             RowGroup {
                 GoRow(title: SettingsDesk.name("model.exam")) {

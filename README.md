@@ -24,7 +24,7 @@ from. Everything was written and shipped from Linux, **without a Mac or Xcode**.
 | Newest build on TestFlight | **1077** (commit `6f5fab0`), out since 28 December; 1078 (Songs, Python packages, the fold) is on its way, from [u-tek/Flash-iOS](https://github.com/u-tek/Flash-iOS) |
 | Newest code | **`main` here**; finished features are gathered on a branch until they compile, then go to `main` |
 | Does `main` compile? | Yes: `fd407cb`, the code of build 1078, with Xcode 27 |
-| Logic tests | 852 pass on Linux, 2 are skipped |
+| Logic tests | 873 pass on Linux, 2 are skipped |
 | PC app | 1.8, on Flash-iOS's [pc-app release](https://github.com/u-tek/Flash-iOS/releases/tag/pc-app) |
 
 **In build 1076 or 1077, and nobody has reported back on it:**
@@ -54,6 +54,7 @@ from. Everything was written and shipped from Linux, **without a Mac or Xcode**.
 - **Quiz me**, with missed ones coming back, and **your exam** for new models, judged blind (`Hub/Learn`, `HubKit/Quiz.swift`, `Exam.swift`)
 - **Loose ends:** what you said you'd do in chats, recordings and the journal, with your own sentence; one message a day at most, off until switched on (`Hub/Store/LooseEndDesk.swift`, `HubKit/LooseEnds.swift`)
 - **Pages made in a profile** may see the owner's things, each page and kind asked for (`HubKit/PageData.swift`, `Hub/Profiles/ProfileData.swift`), and have no internet (`HubKit/PageWall.swift`, `Hub/Profiles/ProfileWall.swift`)
+- **The phone helps the PC, and the PC's screen on the phone** (`Hub/PC/PCHelp.swift`, `PCScreenDesk.swift`, `PCScreenPage.swift`, `HubKit/PCAsk.swift`, `PCScreen.swift`, `PCRisk.swift`): needs a new PC app; never tried on real Windows
 
 What every earlier build brought is in [docs/BUILD_NOTES.md](docs/BUILD_NOTES.md).
 
@@ -155,7 +156,7 @@ A compile on GitHub costs 10 minutes and a place in the queue, so find what you 
 
 | | What it does | Takes |
 |---|---|---|
-| `hubkit_linux.sh [--filter Companion]` | HubKit's tests, all but those that need Apple's networking. 852 pass, 2 are skipped | 1 min, then 15 s |
+| `hubkit_linux.sh [--filter Companion]` | HubKit's tests, all but those that need Apple's networking. 873 pass, 2 are skipped | 1 min, then 15 s |
 | `hubkit_types.sh` | type-checks all of HubKit. One line is always there: `URLSession` has no member `bytes` | 30 s |
 | `all.sh [last good commit]` | eleven checks that read the app's code as text | 5 s |
 | `watch_run.sh <run> <job> <pattern>` | follows a run on GitHub | |
@@ -349,6 +350,10 @@ with the phone asleep.
 - **Safety:** it listens on the computer itself and its Tailscale address only (port 8799), and every request needs the key from pairing.
 - **The phone's side** is `Hub/PC`. The PC is used whenever it answers; otherwise a model on the phone stands in. A reply is a *job* there, so it's
   still being written when the phone comes back. What arrives while the app is closed waits in an outbox.
+- **Claude Code asks the phone** (`pc/phonehelp.go`): `FlashMoE-PC.exe phone` is a small MCP server, added with the command on the PC's page. This
+  computer only, a key of its own, five minutes for an answer
+- **The screen** (`pc/screen.go`, `screenrisk.go`, `screen_windows.go`): off until it's switched on at the PC, a sign while it's on, Ctrl+Alt+Esc or the
+  PC's mouse stops it. The risky words are kept twice, there and in `HubKit/PCRisk.swift`: change both, a test compares them
 - Tailscale was tested on Windows with a real client, and the phone's network rules in the simulator (`tailnet-test.yml`).
 
 ## Design
@@ -410,6 +415,8 @@ Don't loosen these without the owner asking for exactly that, and some not even 
   anyone else gets the app** or it goes to the App Store.
 - **Sending asks first:** messages, mail, deleting, pushing, running things on a computer. After a web page or file was read in a
   reply, changes to the app ask too: the idea may have come from there.
+- **Nothing goes to a program on the PC without a yes on the phone**; only reading the calendar can be allowed for good. Which steps on the PC's screen
+  ask is decided by code on both sides, never by a model, and only the PC's own page turns the screen on
 - LoRA search leaves out adult and face-swap ones. Companions' faces are drawn with MOSS-Image or Z-Image, not FLUX.
 - **Licences:** Forge is MIT; Qwen4 35B, Z-Image Turbo, MOSS-Image and FLUX.2 klein 4B are Apache 2.0; ACE Music has a community licence of its own:
   fine for the owner's own use. Once anyone else gets the app, "ACE Music" has to be linked to https://acemusic.ai on the music page, the about page and

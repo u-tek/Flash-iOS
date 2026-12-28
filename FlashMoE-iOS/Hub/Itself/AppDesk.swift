@@ -262,6 +262,7 @@ final class AppDesk {
         case .offline: r.open(.offline, in: .files)
         case .exam: r.open(.exam)
         case .settings: r.open(.settings)
+        case .screen: r.open(.pcScreen)
         case .loose: r.open(.looseEnds)
         case .chatPictures:
             // the open chat's, when it has one
@@ -564,6 +565,7 @@ extension AppPage {
         case .offline: .offline
         case .exam: .exam
         case .settings: .settings
+        case .pcScreen: .screen
         case .looseEnds: .loose
         case .chatPicture: .chatPictures
         default: nil
