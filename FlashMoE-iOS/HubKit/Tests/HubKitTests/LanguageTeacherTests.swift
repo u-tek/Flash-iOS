@@ -59,6 +59,16 @@ final class LanguageTeacherTests: XCTestCase {
         XCTAssertEqual(look("天气 (tiánqì) and 朋友 (pēngyou).").text, "天气 (tiānqì) and 朋友 (péngyou).")
     }
 
+    /// Lines small models really wrote, all of them right, that an earlier check "corrected".
+    func testRightLinesStayAsTheyAre() {
+        let list = LanguageWordList([LanguageWord("他", reading: "tā", meanings: ["he"], rank: 1), LanguageWord("跑", reading: "pǎo", meanings: ["to run"], rank: 2), LanguageWord("一", reading: "yī", meanings: ["one"], rank: 3), LanguageWord("个", reading: "gè", meanings: ["measure word"], rank: 4),
+                                     LanguageWord("一个", reading: "yī gè", meanings: ["a"], rank: 5), LanguageWord("二", reading: "èr", meanings: ["two"], rank: 6), LanguageWord("两", reading: "liǎng", meanings: ["two"], rank: 7), LanguageWord("得", reading: "de", meanings: ["particle"], rank: 8)])
+        let s = LanguageStudy(LanguagePacks.pack("zh")!, words: list, phone: [.model], now: now)
+        for t in ["他 pǎo de hěn kuài", "一 gè 人", "一个 (yí gè)", "一个 (yī gè)", "一个 (yí ge)", "两 (liǎng)", "二 èr and 两 liǎng both mean two."] { let x = LanguageTeacher.check(t, s, at: now); XCTAssertEqual(x.text, t); XCTAssertEqual(x.mended, [], t) }
+        // while these are wrong
+        for (was, right) in [("两 (liáng)", "两 (liǎng)"), ("两 liàng", "两 liǎng"), ("他 (tá)", "他 (tā)")] { XCTAssertEqual(LanguageTeacher.check(was, s, at: now).text, right) }
+    }
+
     func testTonesAndMeaningsItNames() {
         let s = study()
         func look(_ t: String) -> LanguageSpoken { LanguageTeacher.check(t, s, at: now) }
