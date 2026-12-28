@@ -285,6 +285,14 @@ final class SentLogTests: XCTestCase {
         XCTAssertEqual(none, [])
     }
 
+    func testWhatHealthSaysIsntKept() async throws {
+        let from = SentFrom(page: "Journal", isShut: true, hides: ["7.2 h sleep, 8,400 steps"])
+        try SentFrom.$now.withValue(from) { try log.leaves(.model, to: "100.90.1.2") { [SentPart(.you, "Sunday (7.2 h sleep, 8,400 steps): a walk")] } }
+        let all = await log.entries(), e = try XCTUnwrap(all.first), w = await log.words(of: e)
+        XCTAssertEqual(w.map(\.text), ["Sunday (•••): a walk"])
+        XCTAssertFalse(e.line.contains("8,400"))
+    }
+
     func testKeysAreStruckOutOfWhateverIsNoted() async throws {
         let key = "sk-ant-api03-" + String(repeating: "a1B2", count: 8)
         try log.leaves(.computer, to: "pc.local") { SentWords.command("export KEY=\(key); run", input: Data("token \(key)".utf8)) }
