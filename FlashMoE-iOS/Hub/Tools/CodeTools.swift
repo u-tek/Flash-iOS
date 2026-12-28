@@ -21,6 +21,7 @@ final class PythonRuntime: NSObject, WKNavigationDelegate {
     private func ensureWebView() -> WKWebView {
         if let v = webView { return v }
         let v = HeadlessWeb.makeWebView()
+        v.navigationDelegate = self
         let html = """
         <!doctype html><html><head><meta charset="utf-8"><script src="\(indexURL)pyodide.js"></script></head><body><script>
         window.pyReady = (async () => {
@@ -46,6 +47,40 @@ final class PythonRuntime: NSObject, WKNavigationDelegate {
         synced = [:]
     }
 
+    /// iOS closes the page Python lives in when memory is short. A page that's gone answers nothing
+    /// any more, not even print("hello"): the next run gets a new one.
+    func webViewWebContentProcessDidTerminate(_ v: WKWebView) {
+        guard v === webView else { return }
+        DiagnosticsCenter.shared.log("python: iOS closed its page")
+        reset()
+    }
+
+    /// The page is gone. WebKit has a name for that, but a script sent to such a page fails with
+    /// "a result of an unsupported type" (nsErrorFromExceptionDetails without details, WKWebView.mm).
+    private static func isGone(_ e: Error) -> Bool {
+        let e = e as NSError
+        return e.domain == WKError.errorDomain
+            && [WKError.Code.javaScriptResultTypeIsUnsupported, .webContentProcessTerminated, .webViewInvalidated].map(\.rawValue).contains(e.code)
+    }
+
+    /// The page with the interpreter in it, started again when the last one is gone.
+    private func ready() async throws -> WKWebView {
+        var v = ensureWebView(), again = false
+        // the page script may not have started yet right after load
+        for _ in 0..<100 {
+            do {
+                if try await v.evaluateJavaScript("typeof window.pyReady !== 'undefined'") as? Bool == true { break }
+            } catch where Self.isGone(error) && !again {
+                again = true
+                DiagnosticsCenter.shared.log("python: its page was gone, a new one")
+                reset()
+                v = ensureWebView()
+            } catch {}
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        return v
+    }
+
     /// Workspace files the interpreter lacks or has an old copy of, and ones it should drop.
     private func pendingSync() async -> (put: [[String: String]], remove: [String], disk: [String: Workspace.Stamp]) {
         let had = synced
@@ -63,13 +98,7 @@ final class PythonRuntime: NSObject, WKNavigationDelegate {
     }
 
     func run(_ code: String, timeout: Double = 90) async throws -> (output: String, images: [Data]) {
-        let v = ensureWebView()
-        // the page script may not have started yet right after load
-        for _ in 0..<100 {
-            let ready = (try? await v.evaluateJavaScript("typeof window.pyReady !== 'undefined'")) as? Bool ?? false
-            if ready { break }
-            try await Task.sleep(for: .milliseconds(100))
-        }
+        let v = try await ready()
         let sync = await pendingSync()
         let script = """
         await window.pyReady;
@@ -146,6 +175,10 @@ final class PythonRuntime: NSObject, WKNavigationDelegate {
         } catch is TimeoutError {
             reset()
             throw ProviderError("Python timed out after \(Int(timeout)) s (the interpreter was restarted).")
+        } catch where Self.isGone(error) {
+            reset()
+            DiagnosticsCenter.shared.log("python: its page went away while code ran")
+            throw ProviderError("Python ran out of memory while this ran and was restarted. It works again, but variables are gone and files this code wrote weren't saved. Do it in smaller steps, with fewer packages at once.")
         }
         let j = JSONValue.parse(raw) ?? .object([:])
         // save what the code wrote back to the workspace

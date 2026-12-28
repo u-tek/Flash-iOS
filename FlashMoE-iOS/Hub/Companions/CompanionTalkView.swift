@@ -428,6 +428,7 @@ private struct VoiceNote: View {
         guard let player else { return }
         if playing { player.stop(); player.currentTime = 0; playing = false; at = 0; return }
         Speech.shared.stop()
+        SongPlayer.makeWay()
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
         try? AVAudioSession.sharedInstance().setActive(true)
         playing = player.play()

@@ -71,7 +71,7 @@ final class ToolRegistry {
         "Looking": "Looked", "Writing": "Wrote", "Editing": "Edited", "Deleting": "Deleted", "Downloading": "Downloaded",
         "Checking": "Checked", "Pushing": "Pushed", "Sending": "Sent", "Fetching": "Fetched", "Starting": "Started",
         "Adding": "Added", "Saving": "Saved", "Using": "Used",
-        "Drafting": "Drafted", "Learning": "Learned", "Forgetting": "Forgot",
+        "Drafting": "Drafted", "Learning": "Learned", "Forgetting": "Forgot", "Making": "Made",
         "Setting": "Set", "Cancelling": "Cancelled", "Translating": "Translated",
     ]
 }
@@ -102,6 +102,7 @@ extension ToolRegistry {
             (["app_"], ["the app", "this app", "setting", "turn on", "turn off", "switch on", "switch off", "dark mode", "light mode", "rename", "archive", "delete this chat", "undo", "go to", "take me to", "open my", "open the"]),
             (["profile_"], ["profile", "the app", "this app", "home page", "make it look", "look like", "theme", "redesign", "add a page", "add a button", "colours", "colors"]),
             (["widget_"], ["widget", "home screen", "lock screen"]),
+            (["make_song"], [" song", " music", " sing", " tune", "melody", "jingle", "lullaby", "lyrics", "ballad", "anthem"]),
             (["generate_image"], ["image", "picture", "photo", "draw", "logo", "illustrat", "poster", "wallpaper", "icon"]),
             (["run_shortcut"], ["shortcut", "light", "lamp", "music", "play ", "message", "text ", "home", "thermostat", "focus"]),
             (["weather"], ["weather", " rain", " snow", "forecast", "temperature", "umbrella", "sunny", " windy", "how hot", "how cold", "how warm", "sunrise", "sunset", "outside", "brief"]),

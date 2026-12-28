@@ -209,6 +209,7 @@ extension AppPage {
         let hub = HubServices.shared
         switch self {
         case .companions, .pcScreen: return true
+        case .create: return WidgetShelf.shared.side == .songs && SongsPage.holdsPrivate
         case .setting(.you): return true   // what's remembered, and the chats it's from
         case .chat, .compare, .answer: break
         case .recording(let id): return RecordingStore.shared.recording(id)?.talk?.isPrivate ?? false
