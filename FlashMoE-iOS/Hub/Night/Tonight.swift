@@ -97,11 +97,10 @@ final class Tonight {
     }
     func job(exam round: UUID) -> NightJob? { jobs.first { $0.work == .exam(round) } }
     /// Exams that were dropped while they were being answered.
-    private func tidy() {
-        jobs.removeAll { j in
-            guard case .exam(let id) = j.work, j.state != .done else { return false }
-            return ExamStore.shared.round(id)?.isAnswered ?? true
-        }
+    private func tidy() { jobs.removeAll(where: isDropped) }
+    private func isDropped(_ j: NightJob) -> Bool {
+        guard case .exam(let id) = j.work, j.state != .done else { return false }
+        return ExamStore.shared.round(id)?.isAnswered ?? true
     }
 
     private func change(_ id: UUID, _ f: (inout NightJob) -> Void) {
@@ -143,6 +142,8 @@ final class Tonight {
     // MARK: Running
 
     func start(only some: Set<UUID>? = nil) {
+        // the night begins while an exam is being answered: the rest of the list comes after it
+        if isRunning, some == nil, only != nil { only = nil; lengths = [:]; return }
         guard !isRunning else { return }
         only = some
         guard !planned.isEmpty else { only = nil; return }
@@ -196,9 +197,10 @@ final class Tonight {
                 case .exam(let id): try await examine(id)
                 }
                 change(j.id) { $0.state = .done; $0.finished = Date() }
-                RoutineWatch.shared.ready(.night, id: j.id.uuidString, Self.done(j.work), plain: "Something the phone worked on overnight is done.")
+                if only == nil { RoutineWatch.shared.ready(.night, id: j.id.uuidString, Self.done(j.work), plain: "Something the phone worked on overnight is done.") }
             } catch {
                 if Task.isCancelled { return }   // stopped by hand: it stays on the list
+                if isDropped(j) { jobs.removeAll { $0.id == j.id }; continue }
                 DiagnosticsCenter.shared.recordError("Tonight", error.localizedDescription)
                 change(j.id) { $0.state = .failed(error.localizedDescription) }
             }
@@ -210,6 +212,7 @@ final class Tonight {
         case .research(let q): "The overnight research is done: “\(q)”."
         case .read(let a): "“\(a.displayName)” was read overnight."
         case .learn: "The phone learned how its owner writes, overnight."
+        case .exam: "An exam for models is ready to judge."
         }
     }
 

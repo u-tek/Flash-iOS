@@ -207,7 +207,7 @@ struct TonightView: View {
                     .padding(.horizontal, Theme.Space.m + 2)
             }
             Button { tonight.start(); bedside = true } label: {
-                Label(tonight.isRunning ? "Bedside clock" : "Start", systemImage: "moon")
+                Label(tonight.isRunning && tonight.only == nil ? "Bedside clock" : "Start", systemImage: "moon")
             }
             .buttonStyle(.wideMain)
             .disabled(!tonight.isRunning && total == 0)
