@@ -408,9 +408,9 @@ jobs:
         if: ${{ !inputs.hold && steps.cfg.outputs.channel == 'testflight' }}
         run: python ci/asc.py testflight --bundle-id "$BUNDLE_ID" --build "$BUILD_NO" --timeout 2400
 
-      # Over-the-air install: the app (Settings → Updates) finds the newest ota-N
-      # release and opens itms-services with its manifest.plist. Only the iPhone
-      # in the ad hoc profile can install it. Keeps the newest 3.
+      # Over-the-air install: Safari opens itms-services with the release's
+      # manifest.plist. Only the iPhone in the ad hoc profile can install it.
+      # Keeps the newest 3.
       - name: Publish over-the-air release
         if: ${{ !inputs.hold && steps.cfg.outputs.channel == 'adhoc' }}
         env:
@@ -445,7 +445,7 @@ jobs:
           gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName,createdAt \
             -q '[.[] | select(.tagName | startswith("ota-"))] | sort_by(.createdAt) | reverse | .[3:] | .[].tagName' \
             | xargs -r -I{} gh release delete {} --repo "$GITHUB_REPOSITORY" --cleanup-tag -y
-          echo "### Over the air: $tag (open Settings → Updates on the iPhone)" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Over the air: $tag (open itms-services://?action=download-manifest&url=https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/manifest.plist in Safari on the iPhone)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Clean up key
         if: always()
