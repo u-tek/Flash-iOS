@@ -187,7 +187,7 @@ final class LanguageTeacherTests: XCTestCase {
         XCTAssertEqual(said("What does 天气 mean?").plain, "天气 (tiān qì): weather"); XCTAssertEqual(s.learner.mark(.word("天气"))?.looked, 1, "asked for: a sign like any look-up")
         XCTAssertTrue(said("Why 两 and not 二?").plain.hasPrefix("Before a measure word, two is 两")); XCTAssertEqual(said("How do I say umbrella?").plain, "雨伞 (yǔ sǎn): umbrella")
         XCTAssertEqual(said("What's the meaning of life?").plain, "That takes a language model.")
-        let new = said("teach me something new"); XCTAssertEqual(new.step?.activity, "meet"); XCTAssertTrue(new.plain.hasPrefix("You asked for new words. Meet"))
+        let new = said("teach me something new"); XCTAssertEqual(new.step?.activity, "meet"); XCTAssertTrue(new.plain.hasPrefix("Meet"))
         XCTAssertNil(said("let's talk").step); XCTAssertEqual(said("let's talk").plain, "Talk needs a language model.")
         let step = s.step("recall", words: ["天气", "朋友"])!
         let done = v.finished(step, [LanguageResult("recall", .word("天气"), .meaning, .right, at: now), LanguageResult("recall", .word("朋友"), .meaning, .wrong, at: now)], seconds: 30, &s, at: now, calendar: cal)

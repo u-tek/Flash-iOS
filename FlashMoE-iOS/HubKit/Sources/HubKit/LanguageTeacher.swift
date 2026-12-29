@@ -177,10 +177,10 @@ public enum LanguageTeacher {
 
     static func minutes(_ s: LanguageStep) -> String { s.minutes <= 1 ? "a minute" : "\(s.minutes) minutes" }
 
-    /// "12 words have come back. Recognise 12 words, about a minute."
+    /// "Recognise 12 words, about a minute."
     public static func offer(_ p: LanguagePlan, _ s: LanguageStudy) -> String {
         guard let x = p.step else { return p.why.words }
-        return "\(p.why.words) \(s.line(x)), about \(minutes(x))."
+        return "\(s.line(x)), about \(minutes(x))."
     }
 
     /// How a round went: "6 of 8. 天气 (tiān qì): weather."
