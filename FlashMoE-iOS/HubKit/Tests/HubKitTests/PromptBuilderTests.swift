@@ -15,10 +15,10 @@ final class PromptBuilderTests: XCTestCase {
     }
 
     func testReadsAPicturesPrompt() {
-        let b = PromptBuilder.read("**PROMPT:** \"A red fox reads by candlelight\nin an old library.\"\nLEAVE OUT: blurry, text\nSHAPE: tall", for: .picture(sentences: false))
-        XCTAssertEqual(b, .init(prompt: "A red fox reads by candlelight in an old library.", shape: .classicTall, leaveOut: "blurry, text"))
-        XCTAssertNil(PromptBuilder.read("Sorry.", for: .picture(sentences: true)))
-        XCTAssertNotNil(PromptBuilder.read("A red fox reads by candlelight in an old library, seen from the stairs.", for: .picture(sentences: true)))
+        let b = PromptBuilder.read("**PROMPT:** \"A red fox reads by candlelight\nin an old library.\"\nLEAVE OUT: blurry, text\nSHAPE: tall", for: .picture)
+        XCTAssertEqual(b, .init(prompt: "A red fox reads by candlelight in an old library.", shape: .classicTall))
+        XCTAssertNil(PromptBuilder.read("Sorry.", for: .picture))
+        XCTAssertNotNil(PromptBuilder.read("A red fox reads by candlelight in an old library, seen from the stairs.", for: .picture))
     }
 
     func testReadsASong() {
@@ -30,11 +30,11 @@ final class PromptBuilderTests: XCTestCase {
 
     func testWithoutAModel() {
         let b = PromptBuilder.plain("A fox in a library.", [.init(ask: "What should it look like?", said: "An oil painting"), .init(ask: "What light is there?", said: nil),
-                                                            .init(ask: "Which shape?", said: "Wide")], for: .picture(sentences: true))
+                                                            .init(ask: "Which shape?", said: "Wide")], for: .picture)
         XCTAssertEqual(b, .init(prompt: "A fox in a library, an oil painting", shape: .wide))
         let s = PromptBuilder.plain("Rain on a tent", [.init(ask: "Who sings?", said: "Nobody"), .init(ask: "How long?", said: "2 minutes")], for: .song)
         XCTAssertEqual(s.prompt, "Rain on a tent, instrumental"); XCTAssertEqual(s.length, 120)
-        for m in [PromptBuilder.Making.picture(sentences: true), .song, .video] { XCTAssertTrue((3...PromptBuilder.most).contains(PromptBuilder.usual(m).count)) }
+        for m in [PromptBuilder.Making.picture, .song, .video] { XCTAssertTrue((3...PromptBuilder.most).contains(PromptBuilder.usual(m).count)) }
     }
 
     func testAChangeKeepsWhatWasThere() {

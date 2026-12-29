@@ -589,7 +589,7 @@ private struct PackCard: View {
                 if ComfyPacks.isInstalled(pack) {
                     ProgressView().frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton)   // its add-on is on the way
                 } else {
-                    DownloadBadge(id: pack.id, name: pack.name, isHere: false, problem: $problem) { try await DiffusionCatalog.download(pack.model) }
+                    DownloadBadge(id: pack.id, name: pack.name, isHere: false, problem: $problem) { try await DiffusionCatalog.download(pack) }
                 }
             }
             DownloadLine(id: pack.id, problem: $problem)

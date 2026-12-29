@@ -15,7 +15,6 @@ known = {   # file: how many there are, and why they aren't noted
     'Hub/Make/SiteTester.swift': (1, 'a site on the phone'),
     'Hub/Tools/PythonShelf.swift': (1, 'the page Python runs in, on the phone'),
     'Hub/Diffusion/ComfyUIScreen.swift': (3, 'ComfyUI on the phone'),
-    'Hub/Diffusion/DiffusionModels.swift': (1, 'which files a model has'),
     'Hub/Diffusion/PictureLoras.swift': (1, 'preview pictures'),
     'Hub/Add/AddSheet.swift': (1, 'looks whether a server answers'),
     'Services/DownloadManager.swift': (3, 'downloads'),

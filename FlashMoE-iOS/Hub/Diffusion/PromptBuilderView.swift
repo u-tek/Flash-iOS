@@ -223,8 +223,7 @@ struct PromptBuilderView: View {
             if !talk.built.lyrics.isEmpty {
                 TextField("Words", text: $talk.built.lyrics, axis: .vertical).lineLimit(4...30).fieldStyle()
             }
-            let facts = [talk.built.shape.map { "Shape \($0.rawValue)" }, talk.built.length.map { "\($0 / 60):\(String(format: "%02d", $0 % 60))" },
-                         talk.built.leaveOut.isEmpty ? nil : "Without \(talk.built.leaveOut)"].compactMap { $0 }
+            let facts = [talk.built.shape.map { "Shape \($0.rawValue)" }, talk.built.length.map { "\($0 / 60):\(String(format: "%02d", $0 % 60))" }].compactMap { $0 }
             if !facts.isEmpty { Text(facts.joined(separator: "   ")).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary) }
             HStack(spacing: Theme.Space.s) {
                 TextField("Change something", text: $change).font(Theme.Typography.body).submitLabel(.go).onSubmit(changeIt)

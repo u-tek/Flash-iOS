@@ -1,8 +1,8 @@
 /*
  * ImageTools.swift — image generation and editing: OpenAI-style image APIs,
  * Gemini image models, Apple's on-device Image Playground (free, no key,
- * new images only), or models on the phone: Core ML Stable Diffusion ("local:")
- * and the ComfyUI packs, Z-Image Turbo, FLUX.2 klein and MOSS-Image ("comfy:").
+ * new images only), or the ComfyUI packs on the phone, Z-Image Turbo,
+ * FLUX.2 klein and MOSS-Image ("comfy:").
  */
 
 import Foundation
@@ -19,7 +19,7 @@ enum ImageGen {
     /// Generate one image, or edit `inputs` when given; returns PNG/JPEG data and its mime type.
     @MainActor
     static func generate(prompt: String, size: String?, providers: ProviderStore, inputs: [Input] = []) async throws -> (Data, String) {
-        let source = UserDefaults.standard.string(forKey: sourceKey) ?? defaultSource(providers)
+        let source = Self.source(providers)
         if source.hasPrefix("comfy:") {
             guard var pack = ComfyPacks.pack(String(source.dropFirst(6))) else {
                 throw ProviderError("That image model isn't available any more. Pick another in Settings → Tools → Pictures.")
@@ -28,9 +28,6 @@ enum ImageGen {
             // where the others can only redraw the whole picture
             if !inputs.isEmpty, let klein = ComfyPacks.pack("comfy-flux2-klein"), ComfyPacks.isInstalled(klein) { pack = klein }
             return (try await ComfyHost.shared.picture(pack, ComfyPicture(prompt: prompt, size: size, start: inputs.first?.data)), "image/png")
-        }
-        if source.hasPrefix("local:") {
-            return try await local(String(source.dropFirst(6)), prompt: prompt, inputs: inputs)
         }
         if let server = ImageServers.server(source: source) {
             return try await ImageServers.generate(server, prompt: prompt, size: size, inputs: inputs)
@@ -48,26 +45,6 @@ enum ImageGen {
             throw ProviderError("Image Playground can only make new images. To edit pictures, add an image model to an OpenAI (gpt-image-1) or Gemini (gemini-2.5-flash-image) provider in Settings, and pick it in Settings → Tools → Pictures.")
         }
         return try await apple(prompt)
-    }
-
-    /// A Stable Diffusion model on the phone (from Create), with its own default settings.
-    @MainActor
-    private static func local(_ id: String, prompt: String, inputs: [Input]) async throws -> (Data, String) {
-        guard let m = DiffusionCatalog.installed().first(where: { $0.id == id }) else {
-            throw ProviderError("That image model isn't on this phone any more. Pick another in Settings → Tools → Pictures, or download one in Create.")
-        }
-        var req = DiffusionRequest(prompt: prompt, steps: m.steps, guidance: m.guidance)
-        req.previews = false
-        if let first = inputs.first, let img = UIImage(data: first.data) {
-            guard m.canEdit else {
-                throw ProviderError("\(m.name) can only make new pictures. To change a picture on the phone, download FLUX.2 klein in Create.")
-            }
-            req.start = img
-            req.strength = 0.6
-        }
-        let results = try await LocalDiffusion.shared.generate(m, req)
-        guard let png = results.first?.image.pngData() else { throw ProviderError("The model returned no picture.") }
-        return (png, "image/png")
     }
 
     /// Prepares attachments for editing: decoded, downscaled, re-encoded as JPEG.
@@ -102,18 +79,21 @@ enum ImageGen {
     /// The picture maker that's set, and where it runs.
     @MainActor
     static func maker(_ providers: ProviderStore) -> (name: String, place: SendPlan.Place) {
-        let source = UserDefaults.standard.string(forKey: sourceKey) ?? defaultSource(providers)
+        let source = Self.source(providers)
         if source.hasPrefix("comfy:") { return (ComfyPacks.pack(String(source.dropFirst(6)))?.name ?? "ComfyUI", .phone) }
-        if source.hasPrefix("local:") { return (DiffusionCatalog.installed().first { $0.id == source.dropFirst(6) }?.name ?? "Stable Diffusion", .phone) }
         if let s = ImageServers.server(source: source) { return (s.name, .computer(s.name)) }
         if let id = UUID(uuidString: source), let p = providers.provider(id) { return (p.imageModel ?? p.name, .cloud(p.name)) }
         return ("Image Playground", .phone)
     }
 
+    /// The one that's picked, or else the best there is.
     @MainActor
-    static func defaultSource(_ providers: ProviderStore) -> String {
-        if let p = providers.cloudProviders.first(where: { $0.imageModel != nil && providers.apiKey($0.id) != nil }) { return p.id.uuidString }
-        // a ComfyUI pack on the phone beats Image Playground for most prompts: the one Create draws with, if it's one
+    static func source(_ providers: ProviderStore, picked: String = UserDefaults.standard.string(forKey: ImageGen.sourceKey) ?? "") -> String {
+        // "local:": a Stable Diffusion model, which the app doesn't draw with any more. That choice stays on the phone
+        let isLocal = picked.hasPrefix("local:")
+        if !picked.isEmpty, !isLocal { return picked }
+        if !isLocal, let p = providers.cloudProviders.first(where: { $0.imageModel != nil && providers.apiKey($0.id) != nil }) { return p.id.uuidString }
+        // a ComfyUI pack on the phone beats Image Playground for most prompts: the one Create draws with
         let here = ComfyPacks.all.filter(ComfyPacks.isInstalled), mine = UserDefaults.standard.string(forKey: "studio.model")
         if let pack = here.first(where: { $0.id == mine }) ?? here.first { return "comfy:" + pack.id }
         return "apple"

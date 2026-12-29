@@ -460,7 +460,7 @@ final class DownloadManager: NSObject, @unchecked Sendable {
 
             // Validate the model
             let filesPresent = entry.files.allSatisfy { FileManager.default.fileExists(atPath: dir.appendingPathComponent($0.filename).path) }
-            // image models (runtime "coreml-diffusion") aren't a ModelRuntime: marked, not validated
+            // picture models (runtime "comfy-pack") aren't a ModelRuntime: marked, not validated
             let markOnly = entry.engine != .flashMoE || (entry.runtime != nil && ModelRuntime(rawValue: entry.runtime!) == nil)
             if markOnly {
                 guard filesPresent else { return fail("Files are missing") }

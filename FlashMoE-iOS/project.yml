@@ -32,17 +32,12 @@ packages:
     path: ForgeEngine
   ZimKit:
     path: ZimKit
-  DiffusionKit:
-    path: DiffusionKit
   ComfyKit:
     path: ComfyKit
   ComfyEngine:
     path: ComfyEngine
   VoiceEngine:
     path: VoiceEngine
-  ZIPFoundation:
-    url: https://github.com/weichsel/ZIPFoundation
-    from: 0.9.19
   swift-nio-ssh:
     url: https://github.com/apple/swift-nio-ssh
     from: 0.9.1
@@ -127,12 +122,9 @@ targets:
       - package: ForgeEngine
         product: Forge
       - package: ZimKit
-      - package: DiffusionKit
-        product: StableDiffusion
       - package: ComfyKit
       - package: ComfyEngine
       - package: VoiceEngine
-      - package: ZIPFoundation
       - package: swift-nio-ssh
         product: NIOSSH
       - package: swift-nio

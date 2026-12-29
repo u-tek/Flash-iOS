@@ -151,7 +151,7 @@ enum ModelScanner {
         notes.append("Total valid models: \(models.count)")
     }
 
-    private static func directorySize(at path: String) -> UInt64 {
+    static func directorySize(at path: String) -> UInt64 {
         let fm = FileManager.default
         guard let enumerator = fm.enumerator(atPath: path) else { return 0 }
         var total: UInt64 = 0

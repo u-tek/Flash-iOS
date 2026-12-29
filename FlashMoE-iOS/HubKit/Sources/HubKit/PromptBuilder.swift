@@ -10,8 +10,7 @@ import Foundation
 public enum PromptBuilder {
     /// What the prompt is for.
     public enum Making: Equatable, Sendable {
-        /// a picture model that reads sentences, or one that reads a list of words (Stable Diffusion)
-        case picture(sentences: Bool)
+        case picture
         case song
         case video
 
@@ -36,14 +35,13 @@ public enum PromptBuilder {
         public var prompt: String
         /// "tall", "wide", "square"
         public var shape: PictureShape?
-        public var leaveOut: String
         /// a song's words, with [verse] and [chorus]; empty: nobody sings
         public var lyrics: String
         /// seconds
         public var length: Int?
 
-        public init(prompt: String, shape: PictureShape? = nil, leaveOut: String = "", lyrics: String = "", length: Int? = nil) {
-            self.prompt = prompt; self.shape = shape; self.leaveOut = leaveOut; self.lyrics = lyrics; self.length = length
+        public init(prompt: String, shape: PictureShape? = nil, lyrics: String = "", length: Int? = nil) {
+            self.prompt = prompt; self.shape = shape; self.lyrics = lyrics; self.length = length
         }
     }
 
@@ -107,16 +105,10 @@ public enum PromptBuilder {
 
     public static func writing(_ m: Making) -> String {
         let how = switch m {
-        case .picture(sentences: true): """
+        case .picture: """
             Write the prompt for a picture model that reads whole sentences: 40 to 90 words of plain, concrete description. \
             Begin with the subject and what it does, then the place, the style, the light, and from where it is seen. Say only what can be seen. No “create” or “generate”, no lists, no words like “masterpiece”.
             PROMPT: the prompt, in English, on one line
-            SHAPE: tall, wide or square
-            """
-        case .picture(sentences: false): """
-            Write the prompt for Stable Diffusion: 15 to 40 words, short phrases with commas between them, the most important first: subject, action, place, style, light, view.
-            PROMPT: the prompt, in English, on one line
-            LEAVE OUT: a few things that would spoil it, with commas between them
             SHAPE: tall, wide or square
             """
         case .song: """
@@ -184,7 +176,7 @@ public enum PromptBuilder {
             switch head {
             case "PROMPT", "STYLE": b.prompt = rest; inPrompt = true; inLyrics = false
             case "SHAPE": b.shape = shape(rest); inPrompt = false; inLyrics = false
-            case "LEAVE OUT", "NEGATIVE", "NEGATIVE PROMPT": b.leaveOut = rest; inPrompt = false; inLyrics = false
+            case "LEAVE OUT", "NEGATIVE", "NEGATIVE PROMPT": inPrompt = false; inLyrics = false   // some add it unasked
             case "LENGTH": b.length = seconds(rest); inPrompt = false; inLyrics = false
             case "LYRICS": inLyrics = true; inPrompt = false; if !rest.isEmpty { words.append(rest) }
             default:

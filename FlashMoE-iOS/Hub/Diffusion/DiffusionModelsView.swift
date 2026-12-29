@@ -1,8 +1,7 @@
 /*
  * DiffusionModelsView.swift — Create's models: the ones on this phone (tap one to draw with
- * it), Z-Image, MOSS-Image and FLUX.2 klein to download, and one row that opens the Core ML
- * Stable Diffusion models and the Hugging Face search. ImageModelRow is one model with its
- * download.
+ * it), and Z-Image, MOSS-Image and FLUX.2 klein to download. ImageModelRow is one model with
+ * its download.
  */
 
 import SwiftUI
@@ -13,20 +12,22 @@ struct DiffusionModelsView: View {
     @AppStorage("studio.model") private var chosen = ""
     @State private var downloads = DownloadManager.shared
     @State private var installed = DiffusionCatalog.onThisPhone()
+    @State private var old = DiffusionCatalog.old()
     @State private var problem: String?
 
     private var current: String? { (installed.first { $0.id == chosen } ?? installed.first)?.id }
 
     var body: some View {
-        let packs = ComfyPacks.listed.map(\.model).filter { p in !installed.contains { $0.id == p.id } }
+        let packs = ComfyPacks.listed.filter { p in !installed.contains { $0.id == p.id } }
         NavigationStack {
             List {
-                if !installed.isEmpty {
+                if !installed.isEmpty || !old.isEmpty {
                     SettingsGroup(title: "On this phone") {
                         ForEach(installed) { m in
                             ImageModelRow(model: m, problem: $problem, isChosen: m.id == current,
                                           onUse: { DiffusionCatalog.choose(m) }, onDelete: reload)
                         }
+                        ForEach(old) { m in OldModelRow(model: m, onDelete: reload) }
                     }
                 }
                 if !packs.isEmpty {
@@ -34,13 +35,8 @@ struct DiffusionModelsView: View {
                         ForEach(packs) { m in ImageModelRow(model: m, problem: $problem, onGet: { DiffusionCatalog.choose(m) }) }
                     }
                 }
-                // a Core ML model on its way, from the page below
-                ForEach(DiffusionCatalog.onTheWay(downloads)) { ImageModelRow(model: $0, problem: $problem) }
                 SettingsGroup(title: "Songs") { SongModelRow(problem: $problem) }
                 if let problem { ErrorNotice(text: problem) }
-                SettingsGroup {
-                    NavigationLink("Stable Diffusion and Hugging Face") { CoreMLModelsPage() }
-                }
             }
             .settingsPage()
             .navigationTitle("Models")
@@ -51,13 +47,36 @@ struct DiffusionModelsView: View {
         }
     }
 
-    private func reload() { installed = DiffusionCatalog.onThisPhone() }
+    private func reload() { installed = DiffusionCatalog.onThisPhone(); old = DiffusionCatalog.old() }
+}
+
+/// A model the app doesn't draw with any more: how much room it takes, and a button to delete it.
+private struct OldModelRow: View {
+    let model: DiffusionCatalog.Old
+    let onDelete: () -> Void
+    @State private var deleting = false
+
+    var body: some View {
+        HStack(spacing: Theme.Space.s) {
+            VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                Text(model.name).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text)
+                Text(Bytes.text(model.bytes)).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary)
+            }
+            Spacer(minLength: 0)
+            DeleteBadge(name: model.name) { deleting = true }
+        }
+        .padding(.vertical, Theme.Space.xxs)
+        .alert("Delete \(model.name)?", isPresented: $deleting) {
+            Button("Delete", role: .destructive) { DiffusionCatalog.delete(model); onDelete() }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
 }
 
 /// One picture model: its name and size, and its download or, once it's here, whether it's
 /// the one in use, and a button to delete it.
 struct ImageModelRow: View {
-    let model: DiffusionModel
+    let model: ComfyPack
     @Binding var problem: String?
     var isChosen = false
     /// Tapping an installed model; nil when the list isn't for choosing.
@@ -79,7 +98,7 @@ struct ImageModelRow: View {
 
     var body: some View {
         let _ = deletions
-        let here = download == nil && DiffusionCatalog.isInstalled(model.id)
+        let here = download == nil && ComfyPacks.isInstalled(model)
         HStack(spacing: Theme.Space.s) {
             if here, let onUse {
                 Button(action: onUse) { content(here).contentShape(Rectangle()) }
@@ -98,7 +117,7 @@ struct ImageModelRow: View {
     }
 
     private func delete() {
-        DiffusionCatalog.delete(model.id)
+        DiffusionCatalog.delete(model)
         deletions += 1
         onDelete()
     }
@@ -225,104 +244,6 @@ struct DownloadLine: View {
                 }
                 .font(Theme.Typography.line)
                 .buttonStyle(.borderless)
-            }
-        }
-    }
-}
-
-/// The Core ML Stable Diffusion models: a few that are known to work, and any on Hugging Face.
-private struct CoreMLModelsPage: View {
-    @State private var downloads = DownloadManager.shared
-    @State private var query = ""
-    @State private var results: [HuggingFace.ModelInfo] = []
-    @State private var searching = false
-    @State private var picked: HuggingFace.ModelInfo?
-    @State private var problem: String?
-
-    var body: some View {
-        List {
-            let featured = DiffusionCatalog.featured
-            ForEach(DiffusionCatalog.onTheWay(downloads).filter { w in !featured.contains { $0.id == w.id } }) {
-                ImageModelRow(model: $0, problem: $problem)
-            }
-            SettingsGroup {
-                ForEach(featured) { m in ImageModelRow(model: m, problem: $problem, onGet: { DiffusionCatalog.choose(m) }) }
-            }
-            SettingsGroup(title: "Hugging Face") {
-                HStack {
-                    TextField("Search", text: $query)
-                        .submitLabel(.search).onSubmit(search)
-                        .autocorrectionDisabled().textInputAutocapitalization(.never)
-                    if searching { ProgressView() }
-                }
-                ForEach(results) { r in
-                    Button { picked = r } label: {
-                        VStack(alignment: .leading, spacing: Theme.Space.xs) {
-                            Text(r.name).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text)
-                            Text("\(r.owner), \(r.downloads) downloads").font(Theme.Typography.meta)
-                                .foregroundStyle(Theme.Palette.textSecondary)
-                        }
-                    }
-                }
-            }
-            if let problem { ErrorNotice(text: problem) }
-        }
-        .settingsPage()
-        .navigationTitle("Stable Diffusion")
-        .navigationBarTitleDisplayMode(.inline)
-        .sheet(item: $picked) { RepoDiffusionOptions(info: $0) { m in DiffusionCatalog.choose(m); picked = nil } }
-        .onAppear { if results.isEmpty { search() } }
-    }
-
-    private func search() {
-        searching = true; problem = nil
-        Task {
-            do { results = try await DiffusionCatalog.search(query) } catch { problem = error.localizedDescription }
-            searching = false
-        }
-    }
-}
-
-/// What one Hugging Face repo offers: its compiled folders, zips or packages.
-private struct RepoDiffusionOptions: View {
-    let info: HuggingFace.ModelInfo
-    var onStart: (DiffusionModel) -> Void
-    @Environment(\.dismiss) private var dismiss
-    @State private var options: [DiffusionModel]?
-    @State private var error: String?
-
-    var body: some View {
-        NavigationStack {
-            List {
-                if let options {
-                    if options.isEmpty {
-                        Text("Nothing here runs on this phone").foregroundStyle(Theme.Palette.textSecondary)
-                    }
-                    ForEach(options) { m in
-                        VStack(alignment: .leading, spacing: Theme.Space.xs) {
-                            Text(m.name).font(Theme.Typography.rowTitle)
-                            Text("\(m.sizeText), \(m.xl ? "SDXL" : "SD")\(m.path.isEmpty ? "" : ", \(m.path)")")
-                                .font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary)
-                            Button("Download") {
-                                Task {
-                                    do { try await DiffusionCatalog.download(m); onStart(m) }
-                                    catch { self.error = error.localizedDescription }
-                                }
-                            }
-                            .buttonStyle(.pillQuiet)
-                        }
-                    }
-                } else if error == nil {
-                    ProgressView()
-                }
-                if let error { ErrorNotice(text: error) }
-            }
-            .settingsPage()
-            .navigationTitle(info.name)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
-            .task {
-                do { options = try await DiffusionCatalog.detect(repo: info.id) } catch { self.error = error.localizedDescription }
             }
         }
     }
