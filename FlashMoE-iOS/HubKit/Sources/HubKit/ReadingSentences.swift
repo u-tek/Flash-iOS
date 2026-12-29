@@ -37,7 +37,7 @@ public struct ReadingSentences: Sendable {
     }
 
     /// The sentences all these characters are in, by number, those by people who grew up with the language first.
-    private func with(_ c: Set<Character>) -> [Int] {
+    func with(_ c: Set<Character>) -> [Int] {
         box.read { b in
             var out: [Int]?
             for x in c {
