@@ -192,7 +192,7 @@ struct SideTalkView: View {
                 Button { if busy { asked?.stop() } else { ask(text) } } label: {
                     Image(systemName: busy ? "stop.fill" : "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(Theme.Palette.onProminent)
                         .frame(width: 36, height: 36).background(Theme.Palette.prominent, in: Circle())
-                        .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton)
+                        .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton).contentShape(Rectangle())
                 }
                 .buttonStyle(.press).disabled(!busy && text.trimmingCharacters(in: .whitespaces).isEmpty)
                 .accessibilityLabel(busy ? "Stop" : "Ask")

@@ -60,7 +60,7 @@ enum Theme {
         static let askTint = Color(light: (0xFFFFFF, 0.3), dark: (0x0B0B0C, 0.42))
         /// the hint in the ask box, which has the light behind it
         static let placeholder = Color(light: (0x10121A, 0.62), dark: (0xF5F5F5, 0.68))
-        static let textTertiary = Color(light: 0x5E6577, dark: 0x8B8B8F)
+        static let textTertiary = Color(light: 0x5A6172, dark: 0x929296)
 
         // MARK: roles
         /// your messages when Settings → Appearance → Messages is Bubble
@@ -70,27 +70,27 @@ enum Theme {
         /// what slides along a row of choices
         static let slider = Color(light: (0xFFFFFF, 1), dark: (0xFFFFFF, 0.2))
         static let selectedBorder = Color(light: (0x10121A, 0.28), dark: (0xFFFFFF, 0.3))
-        static let danger = Color(light: 0xD03A3A, dark: 0xFF5A5A)
+        static let danger = Color(light: 0xCC3939, dark: 0xFF5A5A)
         /// the round send button: white on Night, ink on Polar Mist
         static let prominent = Color(light: 0x10121A, dark: 0xF5F5F5)
         static let onProminent = Color(light: 0xFFFFFF, dark: 0x0B0B0C)
-        static let pinned = Color(light: 0xC45A12, dark: 0xFF8A3D)
+        static let pinned = Color(light: 0xB45311, dark: 0xFF8A3D)
         // whether a model fits (FitEstimate)
-        static let fitGood = Color(light: 0x1C8F4C, dark: 0x5BE38A)
-        static let fitWarn = Color(light: 0xC45A12, dark: 0xFF8A3D)
-        static let fitBad = Color(light: 0xD03A3A, dark: 0xFF5A5A)
+        static let fitGood = Color(light: 0x197F44, dark: 0x5BE38A)
+        static let fitWarn = Color(light: 0xB45311, dark: 0xFF8A3D)
+        static let fitBad = Color(light: 0xCC3939, dark: 0xFF5A5A)
 
         /// Words the model wasn't sure of: a dotted line under them.
-        static let doubt = Color(light: (0xB06A00, 0.9), dark: (0xFFC24D, 0.85))
+        static let doubt = Color(light: (0xA06000, 0.9), dark: (0xFFC24D, 0.85))
         /// where a question goes: stays on the phone, or leaves it
-        static let phoneDot = Color(light: 0x1C8F4C, dark: 0x5BE38A)
+        static let phoneDot = Color(light: 0x197F44, dark: 0x5BE38A)
         static let cloudDot = Color(light: 0x1F6FBF, dark: 0x7CC4FF)
         /// a chat's dot in the list: it needs you, it's working, it has a reply you haven't seen
-        static let needsYou = Color(light: 0xB06A00, dark: 0xFFC24D)
+        static let needsYou = Color(light: 0xA06000, dark: 0xFFC24D)
         static let working = Color(light: 0x1F6FBF, dark: 0x7CC4FF)
-        static let newReply = Color(light: 0x1C8F4C, dark: 0x5BE38A)
+        static let newReply = Color(light: 0x197F44, dark: 0x5BE38A)
         /// something that was checked and holds
-        static let good = Color(light: 0x1C8F4C, dark: 0x5BE38A)
+        static let good = Color(light: 0x197F44, dark: 0x5BE38A)
         /// the longest bar in an answer's chart, and the others
         static let barTop = Color(light: 0x12A89C, dark: 0x2ED3C6)
         static let bar = Color(light: (0x10121A, 0.24), dark: (0xFFFFFF, 0.3))
@@ -252,7 +252,7 @@ enum Theme {
         static var chip: Font { Skin.shared.type(.subheadline, .regular) }
         static var title: Font { Skin.shared.type(.title3, .semibold) }
         /// a page's name where it stands at the left, large (Chats on the Duo's cover)
-        static var pageTitle: Font { Skin.shared.type(size: 26, .semibold) }
+        static var pageTitle: Font { Skin.shared.type(.title, .semibold) }
         /// a question at the top of its answer: quieter than the answer under it
         static var question: Font { Skin.shared.type(.body, .medium) }
         static var answerTitle: Font { Skin.shared.type(.title2, .semibold) }

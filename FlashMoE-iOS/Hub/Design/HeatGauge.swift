@@ -98,7 +98,7 @@ private struct HeatScale: View {
                 ZStack(alignment: .bottomTrailing) {
                     ForEach(PhoneState.Heat.levels, id: \.self) { h in
                         Text(h.word)
-                            .font(.system(size: 11, weight: h == heat ? .semibold : .medium))
+                            .font(Theme.Typography.tiny.weight(h == heat ? .semibold : .medium))
                             .foregroundStyle(.white.opacity(h == heat ? 1 : 0.45))
                             .lineLimit(1).minimumScaleFactor(0.7)
                             .frame(height: Self.line)

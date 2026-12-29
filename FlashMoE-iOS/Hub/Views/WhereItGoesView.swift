@@ -83,7 +83,7 @@ struct WhereItGoesSheet: View {
         let on = c.id == selected
         return Button { onPick(c); dismiss() } label: {
             HStack(spacing: Theme.Space.l) {
-                Circle().fill(c.leaves ? Theme.Palette.cloudDot : Theme.Palette.phoneDot).frame(width: 7, height: 7)
+                Circle().fill(c.leaves ? Theme.Palette.cloudDot : Theme.Palette.phoneDot).frame(width: 7, height: 7).accessibilityLabel(c.leaves ? "Cloud" : "Phone")
                 VStack(alignment: .leading, spacing: Theme.Space.xxs) {
                     Text(c.name).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text)
                     if !c.detail.isEmpty { Text(c.detail).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary) }

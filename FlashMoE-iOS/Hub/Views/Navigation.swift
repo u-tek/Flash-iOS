@@ -223,7 +223,7 @@ struct ModelTitle: View {
             .frame(height: 36)
             .background { if loads { LoadingFill() } }
             .glassEffect(.regular.interactive(), in: Pill())
-            .contentShape(Pill())
+            .padding(.vertical, Theme.Space.xs).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .fixedSize()
@@ -394,7 +394,7 @@ struct NavRail: View {
                 VStack(spacing: 3) {
                     GlowDot(color: activity.color, size: 7)
                     Text(activity.shortReadout ?? "Ready")
-                        .font(.system(size: 11, weight: .medium))
+                        .font(Theme.Typography.tiny.weight(.medium))
                         .foregroundStyle(.white.opacity(0.75))
                         .lineLimit(1).minimumScaleFactor(0.7)
                         .rolling(activity.shortReadout)
@@ -412,7 +412,7 @@ struct NavRail: View {
                     .overlay(alignment: .leading) { HeatTube(heat: watch.heat) }   // as tall as the buttons
 
                 Text(watch.heat.word)
-                    .font(.system(size: 11, weight: .medium))
+                    .font(Theme.Typography.tiny.weight(.medium))
                     .foregroundStyle(.white.opacity(0.75))
                     .lineLimit(1).minimumScaleFactor(0.7)
                     .contentTransition(.opacity)

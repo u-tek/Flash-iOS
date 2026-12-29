@@ -293,7 +293,7 @@ struct CompareView: View {
                     .sharedBackgroundVisibility(.hidden)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Ask both again", systemImage: "arrow.clockwise") { Feel.send(); session.againAll() }
+                    Button("Rewrite both", systemImage: "arrow.clockwise") { Feel.send(); session.againAll() }
                         .disabled(session.isRunning)
                 }
             }
@@ -500,7 +500,7 @@ private struct CompareCard<Choices: View, More: View>: View {
             HStack(spacing: Theme.Space.s) {
                 Menu { choices() } label: {
                     HStack(spacing: Theme.Space.s) {
-                        Circle().fill(isCloud ? Theme.Palette.cloudDot : Theme.Palette.phoneDot).frame(width: 7, height: 7)
+                        Circle().fill(isCloud ? Theme.Palette.cloudDot : Theme.Palette.phoneDot).frame(width: 7, height: 7).accessibilityLabel(isCloud ? "Cloud" : "Phone")
                         Text(ModelTitle.short(column.label)).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text).lineLimit(1)
                     }
                     .frame(minHeight: Theme.Size.iconButton)

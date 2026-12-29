@@ -292,10 +292,7 @@ struct HubChatView: View {
         var out = ReplyChecks()
         guard m.role == .assistant, !m.text.isEmpty, widget == nil, profile == nil, conversation?.companionId == nil else { return out }
         if TrialDesk.canTry(i, in: msgs) { out.trial = { trial = TrialDesk.spot(conversationId, i, msgs) } }
-        out.opinion = {
-            guard BookOpinion.mayLook else { router.push(.offline); return }
-            opinion = OpinionSpot(id: m.id.uuidString, reply: m.text, question: asked ?? "")
-        }
+        if BookOpinion.mayLook { out.opinion = { opinion = OpinionSpot(id: m.id.uuidString, reply: m.text, question: asked ?? "") } }
         return out
     }
 
@@ -464,8 +461,8 @@ struct HubChatView: View {
         }
         // not while it streams: the export is the whole chat
         if let conv = conversation, !conv.messages.isEmpty, !isActive {
-            if !isDark { out.append(ComposerAction(title: "Share", symbol: "square.and.arrow.up", kind: .share(ChatExport.markdown(conv)))) }
-            out.append(ComposerAction(title: "Copy", symbol: "doc.on.doc", kind: .button({ UIPasteboard.general.string = ChatExport.markdown(conv); stage.say("Copied") })))
+            if !isDark { out.append(ComposerAction(title: "Share chat", symbol: "square.and.arrow.up", kind: .share(ChatExport.markdown(conv)))) }
+            out.append(ComposerAction(title: "Copy chat", symbol: "doc.on.doc", kind: .button({ UIPasteboard.general.string = ChatExport.markdown(conv); stage.say("Copied") })))
         }
         return out
     }

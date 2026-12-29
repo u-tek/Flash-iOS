@@ -12,6 +12,7 @@ import HubKit
 struct FilePage: View {
     let ref: FileRef
     @Environment(AppRouter.self) private var router
+    @State private var deleting = false
 
     var body: some View {
         FileBody(ref: ref, page: .file(ref))
@@ -19,15 +20,25 @@ struct FilePage: View {
             .navigationTitle(ref.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { ShareFile(file: ref, chat: FileDesk.on(ref).chat) }
+                ToolbarItem(placement: .topBarTrailing) { ShareFile(file: ref, chat: FileDesk.on(ref).chat, delete: isMine ? { deleting = true } : nil) }
+            }
+            .confirmationDialog("Delete “\(ref.name)”?", isPresented: $deleting, titleVisibility: .visible) {
+                Button("Delete", role: .destructive) {
+                    try? FileManager.default.removeItem(at: ref.url)
+                    if router.path.last == .file(ref) { router.path.removeLast() }
+                }
             }
     }
+
+    /// Among the app's files, not one of a chat's own.
+    private var isMine: Bool { ref.url.path.hasPrefix(Workspace.root.path) }
 }
 
 struct ShareFile: View {
     let file: FileRef
     /// the chat it stands beside
     var chat: UUID? = nil
+    var delete: (() -> Void)? = nil
     @Environment(AppRouter.self) private var router
     @Environment(\.roomForSources) private var room
 
@@ -36,6 +47,7 @@ struct ShareFile: View {
             ShareLink(item: file.url) { Label("Share", systemImage: "square.and.arrow.up") }
             Button("Talk it through", systemImage: "person.2.wave.2") { TalkMaker.shared.start(file: file, room: room) }
             Button("Quiz me on this", systemImage: "questionmark.square") { router.push(.quiz(QuizStore.shared.about(file, chat: chat))) }
+            if let delete { Button("Delete", systemImage: "trash", role: .destructive, action: delete) }
         } label: { Image(systemName: "square.and.arrow.up") }
         .accessibilityLabel("Share")
     }

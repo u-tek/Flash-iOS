@@ -139,7 +139,7 @@ struct SourceColumnHost: View {
         case .page: return "Page"
         case .file: if case .recording? = ask.beside ?? ask.lastFile { return "Recording" }; return "File"
         case .sources: return "Sources"
-        case .aside: return "Aside"
+        case .aside: return "On the side"
         }
     }
 

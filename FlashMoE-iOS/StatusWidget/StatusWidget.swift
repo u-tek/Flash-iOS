@@ -174,7 +174,7 @@ struct StatusButtons: View {
 
     private func word(_ s: String, _ ink: Color, _ fill: Color) -> some View {
         Text(s).font(.system(size: 15, weight: .semibold)).foregroundStyle(ink)
-            .frame(maxWidth: .infinity).frame(height: 40)
+            .frame(maxWidth: .infinity).frame(height: 44)
             .background(fill, in: Capsule())
     }
 }

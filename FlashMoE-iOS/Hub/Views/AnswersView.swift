@@ -104,10 +104,7 @@ struct AnswerThreadView: View {
         var out = ReplyChecks()
         guard t.phase == .done, !t.answer.isEmpty else { return out }
         if let s = spot(t) { out.trial = { trial = s } }
-        out.opinion = {
-            guard BookOpinion.mayLook else { router.push(.offline); return }
-            opinion = OpinionSpot(id: t.id.uuidString, reply: t.answer, question: t.question)
-        }
+        if BookOpinion.mayLook { out.opinion = { opinion = OpinionSpot(id: t.id.uuidString, reply: t.answer, question: t.question) } }
         return out
     }
 

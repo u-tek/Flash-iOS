@@ -165,6 +165,7 @@ struct ModelMenu: View {
         } label: {
             HStack(spacing: Theme.Space.m) {
                 Circle().fill(goes.leaves && !pc.runs(ref) ? Theme.Palette.cloudDot : Theme.Palette.phoneDot).frame(width: 7, height: 7)
+                    .accessibilityLabel(goes.leaves ? providers.provider(ref.providerId)?.name ?? "Cloud" : "On this phone")
                 Text(goes.name).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text)
                 Spacer(minLength: Theme.Space.s)
                 if let d = detail(ref, goes) { Text(d).font(Theme.Typography.line).monospacedDigit().foregroundStyle(Theme.Palette.textSecondary).fixedSize() }

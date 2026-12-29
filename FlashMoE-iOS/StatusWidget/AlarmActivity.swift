@@ -102,7 +102,7 @@ private struct AlarmButtons: View {
     let state: AlarmPresentationState
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 4) {
             switch state.mode {
             case .countdown: button("pause", "pause.fill", "Pause")
             case .paused: button("resume", "play.fill", "Resume")
@@ -117,6 +117,7 @@ private struct AlarmButtons: View {
             Image(systemName: symbol).font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
                 .frame(width: 38, height: 38)
                 .background(.white.opacity(0.16), in: Circle())
+                .frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)

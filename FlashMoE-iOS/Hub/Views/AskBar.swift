@@ -504,10 +504,10 @@ private struct AskBox: View {
             }
             .padding(.horizontal, Theme.Space.l).frame(height: 36)
             .background(Theme.Palette.surfaceStrong, in: Pill())
-            .contentShape(Pill())
+            .padding(.vertical, Theme.Space.xs).contentShape(Rectangle())
         }
         .buttonStyle(.press)
-        .padding(.top, Theme.Space.s).padding(.horizontal, Theme.Space.s).padding(.bottom, Theme.Space.xs)
+        .padding(.top, Theme.Space.xs).padding(.horizontal, Theme.Space.s)
         .transition(.scale(scale: 0.7, anchor: .leading).combined(with: .opacity))
         .accessibilityLabel("About \(p.theName)")
         .accessibilityHint("Removes it")
@@ -522,6 +522,7 @@ private struct AskBox: View {
                             Button { ask.attachments.removeAll { $0.id == a.id } } label: {
                                 Image(systemName: "xmark.circle.fill").symbolRenderingMode(.palette)
                                     .foregroundStyle(.white, .black.opacity(0.6))
+                                    .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton, alignment: .topTrailing).contentShape(Rectangle())
                             }
                             .offset(x: 4, y: -4)
                             .accessibilityLabel("Remove \(a.displayName)")
