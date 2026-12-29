@@ -249,7 +249,7 @@ final class InboxState {
                 $0.projectId = p?.id
             }
         } else {
-            id = store.create(model: p?.model ?? s.providers.resolvedDefault(), toolsEnabled: s.newChatTools, projectId: p?.id)
+            id = store.create(model: p?.model ?? s.providers.resolvedDefault(), toolsEnabled: true, projectId: p?.id)
         }
         fresh = id
         return id

@@ -204,7 +204,7 @@ struct MakePictureIntent: AppIntent {
             await SiriDesk.untilInFront()
         }
         let runner = try await SiriDesk.engine()
-        let id = s.store.create(model: s.providers.resolvedDefault(), toolsEnabled: s.newChatTools)
+        let id = s.store.create(model: s.providers.resolvedDefault(), toolsEnabled: true)
         PhoneLock.began(id)
         if isHere { SiriDesk.show(.chat(id)) }
         runner.createImage(prompt, in: id)

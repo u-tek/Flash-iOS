@@ -196,7 +196,6 @@ final class CompareSession {
         columns[i].state = .running
         columns[i].began = Date()
         let request = ChatRequest(model: ref.model, system: ChatRunner.systemPrompt(plain, for: ref), messages: q.messages, tools: [],
-                                  maxTokens: UserDefaults.standard.object(forKey: HubSettings.maxTokensKey) as? Int,
                                   reasoning: HubSettings.reasoning)
         tasks[id] = Seal.work(chat) { [weak self] in
             let stream = Agent.run(provider: resolved.provider, request: request, tools: [], modelLabel: resolved.label,

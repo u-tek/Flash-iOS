@@ -266,8 +266,7 @@ final class RecordingStore {
     /// A chat that knows the recording, ready for questions.
     func chat(about id: UUID, store: ConversationStore, model: ModelRef?) -> UUID? {
         guard let r = recording(id), !(r.segments ?? []).isEmpty else { return nil }
-        let tools = UserDefaults.standard.object(forKey: HubSettings.toolsDefaultKey) as? Bool ?? true
-        let chat = store.create(model: model, toolsEnabled: tools && r.talk?.isPrivate != true)
+        let chat = store.create(model: model, toolsEnabled: r.talk?.isPrivate != true)
         let own = SavedPrompt.told(chat: nil, alone: false, every: HubSettings.systemPrompt, everyAlone: HubSettings.promptAlone)
         var system = own.text
         if !system.isEmpty { system += "\n\n" }

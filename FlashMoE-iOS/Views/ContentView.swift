@@ -148,8 +148,7 @@ struct ContentView: View {
     private func importToChat(_ file: IncomingFile) {
         router.incoming = nil
         guard let a = FileImport.attachment(file) else { return }
-        let tools = UserDefaults.standard.object(forKey: HubSettings.toolsDefaultKey) as? Bool ?? true
-        let id = store.create(model: providers.resolvedDefault(), toolsEnabled: tools)
+        let id = store.create(model: providers.resolvedDefault(), toolsEnabled: true)
         router.attachmentsForChat[id] = [a]
         router.open(.chat(id))
     }
@@ -169,12 +168,11 @@ struct ContentView: View {
         guard let route = router.pending else { return }
         router.pending = nil
         guard !RecordingNow.isOn else { return }
-        let tools = UserDefaults.standard.object(forKey: HubSettings.toolsDefaultKey) as? Bool ?? true
         switch route {
         case .chat(let id):
             if let c = store.conversation(id)?.companionId { router.open(.companion(c)) } else { router.open(.chat(id)) }
         case .newChat(let prompt):
-            let id = store.create(model: providers.resolvedDefault(), toolsEnabled: tools)
+            let id = store.create(model: providers.resolvedDefault(), toolsEnabled: true)
             router.open(.chat(id))
             if let p = prompt, !p.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 runner.submit(p, attachments: [], mode: .chat, in: id)
@@ -186,7 +184,7 @@ struct ContentView: View {
             router.open(.files)
         case .voice:
             if voice.isOn { voice.resume(); return }
-            let id = store.create(model: providers.resolvedDefault(), toolsEnabled: tools)
+            let id = store.create(model: providers.resolvedDefault(), toolsEnabled: true)
             router.open(.chat(id))
             voice.start(id)
         }

@@ -242,7 +242,7 @@ final class ExamStore {
         }
         let made = try ProviderFactory.make(a.ref, providers: hub.providers, engine: hub.engine)
         var request = ChatRequest(model: a.ref.model, system: Exam.system, messages: [.user(a.question.text)],
-                                  maxTokens: UserDefaults.standard.object(forKey: HubSettings.maxTokensKey) as? Int, reasoning: HubSettings.reasoning)
+                                  reasoning: HubSettings.reasoning)
         request.stopsCircles = PhoneModel(made.provider) != nil
         let answers = stream(request, of: made, from: a.question.chat)
         let began = Date()

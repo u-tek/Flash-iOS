@@ -410,7 +410,7 @@ enum ProfileDeeds {
                 return
             }
             p = p.replacingOccurrences(of: "{answer}", with: answer)
-            let id = hub.store.create(model: hub.providers.resolvedDefault(), toolsEnabled: hub.newChatTools)
+            let id = hub.store.create(model: hub.providers.resolvedDefault(), toolsEnabled: true)
             AskStage.shared.sent()
             hub.runner.submit(p, attachments: [], mode: .chat, in: id)
             hub.router.open(.chat(id))

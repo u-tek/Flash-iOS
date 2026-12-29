@@ -58,7 +58,7 @@ struct AskAIIntent: AppIntent {
             }
         }
         let runner = try await SiriDesk.engine()
-        let id = s.store.create(model: ref, toolsEnabled: s.newChatTools)
+        let id = s.store.create(model: ref, toolsEnabled: true)
         PhoneLock.began(id)
         if isHere { SiriDesk.show(.chat(id)) }
         runner.send(asked, attachments: [], in: id)

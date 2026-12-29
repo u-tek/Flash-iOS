@@ -64,7 +64,7 @@ struct HomeView: View {
     /// nothing was picked here, and the app may pick
     private var isAuto: Bool { model == nil && AutoPick.shared.isOn }
     private var currentModel: ModelRef? {
-        model ?? (isAuto ? AutoPick.shared.now(ask.text, ask.attachments, tools: ask.mode == .chat && Self.newChatTools)?.ref : nil) ?? providers.resolvedDefault()
+        model ?? (isAuto ? AutoPick.shared.now(ask.text, ask.attachments, tools: ask.mode == .chat)?.ref : nil) ?? providers.resolvedDefault()
     }
     /// The one that may start on what's being typed: with Auto only the one that's in memory, or
     /// every few words would load another.
@@ -388,7 +388,7 @@ struct HomeView: View {
     private func begin(_ a: HomeShelf.Ask, _ t: NextThing) {
         guard let m = currentModel else { picking = true; return }
         stage.sent()
-        let id = store.create(model: m, toolsEnabled: Self.newChatTools)
+        let id = store.create(model: m, toolsEnabled: true)
         runner.submit(a.text, attachments: a.attachments, mode: .chat, in: id)
         shelf.putAway(t)
         router.push(.chat(id))
@@ -422,7 +422,7 @@ struct HomeView: View {
 
     private func answer(_ ref: ModelRef) -> WhereItGoes.Choice {
         WhereItGoes.answer(ref, draft: ask.text, images: ask.attachments.filter { $0.kind == .image }.count,
-                           mode: ask.mode, focus: stage.focus, tools: Self.newChatTools, providers)
+                           mode: ask.mode, focus: stage.focus, tools: true, providers)
     }
 
     @ViewBuilder private var choices: some View {
@@ -465,7 +465,7 @@ struct HomeView: View {
             ask.attachments = []
             stage.takeCursorOut()
             stage.sent()
-            let id = store.create(model: nil, toolsEnabled: Self.newChatTools)
+            let id = store.create(model: nil, toolsEnabled: true)
             runner.submit(text, attachments: atts, mode: .chat, in: id)
             router.push(.chat(id))
             return
@@ -490,7 +490,7 @@ struct HomeView: View {
             s.ask(text, focus: stage.focus, model: m, providers: providers, engine: engine)
             router.push(.answer(id))
         case .chat, .research, .image:
-            let id = store.create(model: m, toolsEnabled: Self.newChatTools, auto: auto && mode == .chat)
+            let id = store.create(model: m, toolsEnabled: true, auto: auto && mode == .chat)
             runner.submit(text, attachments: atts, mode: mode, in: id)
             router.push(.chat(id))
         }
@@ -498,11 +498,9 @@ struct HomeView: View {
 
     private struct ResearchKey: Hashable { var on: Bool; var models: Int; var model: ModelRef? }
 
-    private static var newChatTools: Bool { UserDefaults.standard.object(forKey: HubSettings.toolsDefaultKey) as? Bool ?? true }
-
     private func startVoice() {
         stage.takeCursorOut()
-        let id = store.create(model: model ?? providers.resolvedDefault(), toolsEnabled: Self.newChatTools, auto: isAuto)
+        let id = store.create(model: model ?? providers.resolvedDefault(), toolsEnabled: true, auto: isAuto)
         VoiceStage.shared.start(id)
     }
 }

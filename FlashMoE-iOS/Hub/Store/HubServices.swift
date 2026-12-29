@@ -31,9 +31,6 @@ final class HubServices {
         runner = ChatRunner(store: store, providers: providers, engine: engine, tools: tools)
         mcp = MCPStore(registry: tools)
     }
-
-    /// The model for a new chat, as the chat list would pick it.
-    var newChatTools: Bool { UserDefaults.standard.object(forKey: HubSettings.toolsDefaultKey) as? Bool ?? true }
 }
 
 /// Where an intent (or a link) asks the UI to go.

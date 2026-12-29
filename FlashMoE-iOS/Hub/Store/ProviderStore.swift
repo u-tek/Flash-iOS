@@ -168,9 +168,7 @@ extension ProviderStore {
 enum HubSettings {
     static let systemPromptKey = "hub.systemPrompt"
     static let promptAloneKey = "hub.systemPrompt.alone"
-    static let toolsDefaultKey = "hub.toolsDefault"
     static let reasoningKey = "hub.reasoning"
-    static let maxTokensKey = "hub.maxTokens"
     static let localToolsKey = "hub.localTools"
     static let showDoubtKey = "hub.showDoubt"
     /// Replies may hold sliders, charts and the like.

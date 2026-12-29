@@ -527,7 +527,6 @@ final class ChatRunner {
                                                                       designer: Building.isDesigner(ref.model),
                                                                       system: small ? alone : system, output: limit)
         if let desk { agentTools = agentTools.map { $0.spec.name == SiteDesk.toolName ? desk.tool : $0 } }
-        let maxTokens = UserDefaults.standard.object(forKey: HubSettings.maxTokensKey) as? Int
         if desk?.isBuilding == true, small {   // all its room goes to the site
             agentTools = []
             system = alone
@@ -541,7 +540,7 @@ final class ChatRunner {
         }
         if let night = DarkDesk.turn(conv, ref) { sent = AfterDark.sent(sent, night) }
         var request = ChatRequest(model: ref.model, system: system, messages: sent, tools: agentTools.map(\.spec),
-                                  maxTokens: maxTokens, reasoning: HubSettings.reasoning)
+                                  reasoning: HubSettings.reasoning)
         request.stopsCircles = PhoneModel(resolved.provider) != nil
         if conv.companionId == nil, !conv.isDark { request.draws = conv.id }
         request.messages = ToolRoom.fitting(request, provider: resolved.provider)
@@ -566,7 +565,7 @@ final class ChatRunner {
     func typing(_ text: String, in chat: UUID?, model: ModelRef? = nil, attachments: [Attachment] = [], cursor: Bool = false) {
         WorkAhead.shared.typed(text, in: chat, cursor: cursor) { [weak self] in
             guard let self, attachments.isEmpty else { return nil }
-            var conv = self.store.conversation(chat) ?? Conversation(model: model, toolsEnabled: HubServices.shared.newChatTools)
+            var conv = self.store.conversation(chat) ?? Conversation(model: model, toolsEnabled: true)
             guard let ref = PCLink.shared.now(conv.sealed ? Seal.model(of: conv) : conv.model ?? model ?? self.providers.resolvedDefault()),
                   self.providers.provider(ref.providerId)?.kind == .onDevice,
                   let resolved = try? ProviderFactory.make(ref, providers: self.providers, engine: self.engine) else { return nil }
