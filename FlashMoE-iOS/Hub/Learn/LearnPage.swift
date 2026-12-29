@@ -68,7 +68,7 @@ struct LearnPage: View {
             sheet(r, part).offset(y: y)
             if r.isWide {
                 if let e = desk.exercise, e.spans {
-                    e.both(LearnSpan(size: r.size, edge: r.edge, left: r.left, right: r.right, talk: talkHeight + Theme.Space.m))
+                    e.both(LearnSpan(size: r.size, edge: r.edge, left: r.left, right: r.right, talk: (spots.frames["said"]?.height ?? 40) + (desk.you.isEmpty ? 0 : 34) + Theme.Space.m))
                         .frame(width: r.size.width, height: r.size.height, alignment: .topLeading)
                         .opacity(1 - min(1, part * 1.6))
                         .allowsHitTesting(part == 0)
@@ -370,6 +370,7 @@ private struct LearnTalk: View {
                 if !isWide { Color.clear.frame(width: isBeside ? 38 : 0.5, height: 30).learnSpot("seat") }
                 LearnWords(desk: desk, size: size).id(desk.lineId)
             }
+            .learnSpot("said")
         }
         .animation(Theme.Motion.pane, value: isBeside)
     }

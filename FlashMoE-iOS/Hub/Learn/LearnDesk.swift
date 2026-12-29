@@ -483,6 +483,7 @@ final class LearnDesk {
         case .act("repeat"): if case .fix(let r) = board { aside(LearnAgain(self, r)) }
         case .act("say"): if case .card(let w) = board, let s = saying(w) { practise(s) }
         case .act("write"): if case .card(let w) = board, let s = writing(w) { practise(s) }
+        case .act("apart"): if case .card(let w) = board, let s = study, let p = LearnApart.step(w, s, shelf) { practise(p) }
         case .act("back"): back()
         case .act(let a): (exercise ?? beneath)?.tap(a)
         }
@@ -496,9 +497,13 @@ final class LearnDesk {
         speak(w.text)
         if isDown { withAnimation(Theme.Motion.pane) { isDown = false } }
         offered = nil
+        let can = [("say", "say it", saying(w)), ("write", "write it", writing(w)), ("apart", "take it apart", LearnApart.step(w, s, shelf))].filter { $0.2 != nil }
         var more: [LearnPart] = []
-        if saying(w) != nil { more.append(LearnPart("Say it", .act("say"))) }
-        if writing(w) != nil { more += more.isEmpty ? [LearnPart("Write it", .act("write"))] : [LearnPart(" or "), LearnPart("write it", .act("write"))] }
+        for (i, c) in can.enumerated() {
+            if i > 0 { more.append(LearnPart(i == can.count - 1 ? " or " : ", ")) }
+            let first = c.1.prefix(1).uppercased() + String(c.1.dropFirst())
+            more.append(LearnPart(i == 0 ? first : c.1, .act(c.0)))
+        }
         say([LearnPart(w.line + ". ")] + more)
         goes(to: .under("word"))
     }
