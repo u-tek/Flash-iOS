@@ -67,6 +67,13 @@ struct LearnPage: View {
             behind(r, part, find)
             sheet(r, part).offset(y: y)
             if r.isWide {
+                if let e = desk.exercise, e.spans {
+                    e.both(LearnSpan(size: r.size, edge: r.edge, left: r.left, right: r.right, talk: talkHeight + Theme.Space.m))
+                        .frame(width: r.size.width, height: r.size.height, alignment: .topLeading)
+                        .opacity(1 - min(1, part * 1.6))
+                        .allowsHitTesting(part == 0)
+                        .accessibilityHidden(part > 0)
+                }
                 right(r, part, find)
                     .frame(width: r.size.width - r.right, height: r.size.height - r.top)
                     .offset(x: r.right, y: r.top)
@@ -233,7 +240,7 @@ struct LearnPage: View {
             case .card(let w): LearnCard(word: w, place: place)
             case .pair(let p): LearnTwo(pair: p)
             case .fix(let f): LearnFix(repair: f)
-            case .exercise(let e): e.board(place)
+            case .exercise(let e): if r.isWide, e.spans { Color.clear.allowsHitTesting(false) } else { e.board(place) }
             }
         }
         .learnSpot("board")
@@ -349,10 +356,10 @@ private struct LearnTalk: View {
         let size: CGFloat = isWide ? (letters > 170 ? 21 : 29) : (letters > 150 ? 18 : 21)
         VStack(alignment: .leading, spacing: isWide ? Theme.Space.m : Theme.Space.s) {
             if isWide {
-                ForEach(Array(desk.earlier.enumerated()), id: \.offset) { i, t in
+                if desk.exercise?.spans != true { ForEach(Array(desk.earlier.enumerated()), id: \.offset) { i, t in
                     Text(t).font(LearnLook.words(17)).foregroundStyle(Theme.Palette.text).lineLimit(3)
                         .opacity(i == desk.earlier.count - 1 ? 0.58 : 0.36)
-                }
+                } }
                 Color.clear.frame(width: 92, height: isBeside ? 92 : 1).learnSpot("seat")
             }
             if !desk.you.isEmpty {

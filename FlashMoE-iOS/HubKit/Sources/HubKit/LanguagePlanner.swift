@@ -180,6 +180,9 @@ public enum LanguagePlanner {
             let others = acts.filter { $0.family != family }
             acts = others
         }
+        // word rain takes a handful of words that are fading; with fewer it isn't offered, only answered
+        let rain = acts.contains { $0.id == "rain" } ? DrillRain.waiting(s, at: now) : [], isRain = wish.only.contains("rain")
+        if rain.count < DrillRain.least, !isRain { acts.removeAll { $0.id == "rain" } }
         // no time for the long ones
         if let m = wish.minutes, wish.only.isEmpty { let short = acts.filter { $0.least <= Double(m) * 60 }; if !short.isEmpty { acts = short } }
 
@@ -240,6 +243,11 @@ public enum LanguagePlanner {
             let first = weak.first { $0.item == items[0] }!, n = items.count
             add(a, Array(items.prefix(fits(a))), 42 + min(16, Double(n) * 4),
                 .init(.weak, first.times > 1 ? "\(first.item.text) went wrong \(first.times == 2 ? "twice" : "\(first.times) times")\(n > 1 ? ", and others are shaky" : "")." : n == 1 ? "\(items[0].text) may have faded." : "\(n) of them may have faded."))
+        }
+        if let a = acts.first(where: { $0.id == "rain" }), !rain.isEmpty, !picks.contains(where: { $0.act.id == a.id }) {
+            // now and then instead of asking for them one by one
+            let days = turns[a.id].map { max(0, now.timeIntervalSince($0) / 86_400) }
+            add(a, Array(rain.prefix(12)), 50 + min(30, Double(rain.count) * 3) + (isRain || (days ?? 9) > 1.5 ? 3 : -30), .init(.weak, "\(rain.count) words are fading."))
         }
         // something new, less of it the more is waiting
         let isAskedNew = wish.new == true, room = isAskedNew ? 5 : min(5, newADay - metToday - due.count / 3)

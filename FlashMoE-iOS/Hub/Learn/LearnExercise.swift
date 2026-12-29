@@ -32,6 +32,15 @@ struct LearnPlace: Equatable {
     var isWide = false
 }
 
+/// The open phone's page above the ask box, counted from the upper left corner of the screen.
+struct LearnSpan: Equatable {
+    let size: CGSize
+    /// The upper edge of the sheet, and where the halves end and begin beside the fold.
+    let edge: CGFloat, left: CGFloat, right: CGFloat
+    /// How high her words stand at the lower left.
+    let talk: CGFloat
+}
+
 @MainActor
 protocol LearnExercise: AnyObject {
     var round: LearnRound { get }
@@ -57,6 +66,9 @@ protocol LearnExercise: AnyObject {
     func board(_ place: LearnPlace) -> AnyView
     /// What stands in the upper left of the open phone, across the fold from the board.
     func left() -> AnyView?
+    /// It has both halves of the open phone: what stands there, instead of a board. Nothing of it may lie on the fold or on her words.
+    var spans: Bool { get }
+    func both(_ span: LearnSpan) -> AnyView
     /// It listens with a microphone of its own. `listen`: the button in the ask box, to begin and to end; false: that's for dictation.
     var isListening: Bool { get }
     func listen() -> Bool
@@ -81,6 +93,8 @@ extension LearnExercise {
     func take(_ text: String, spoken: Bool) -> Bool { false }
     func tap(_ act: String) {}
     func left() -> AnyView? { nil }
+    var spans: Bool { false }
+    func both(_ span: LearnSpan) -> AnyView { AnyView(EmptyView()) }
     var isListening: Bool { false }
     func listen() -> Bool { false }
     func hush() {}
@@ -100,6 +114,7 @@ enum LearnExercises {
         "tone": { LearnCards($0, $1) }, "saytones": { LearnTones($0, $1) },
         "trace": { LearnWriting($0, $1) }, "write": { LearnWriting($0, $1) }, "accent": { LearnAccents($0, $1) },
         "read": { LearnReading($0, $1) }, "talk": { LearnTalking($0, $1) },
+        "ear": { LearnByEar($0, $1) },
     ]
     /// Activities that aren't among the framework's own.
     static var own: [LanguageActivity] = [.sayTones, .trace, .accent]

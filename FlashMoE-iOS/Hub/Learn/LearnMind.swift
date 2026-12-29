@@ -93,7 +93,7 @@ enum LearnVoice {
         LearnStore.shared.choices.voices[p.id].flatMap(AVSpeechSynthesisVoice.init(identifier:)) ?? all(p).first
     }
 
-    static func say(_ text: String, _ p: LanguagePack, slow: Bool = false) {
+    static func say(_ text: String, _ p: LanguagePack, slow: Bool = false, by one: AVSpeechSynthesisVoice? = nil) {
         guard !text.isEmpty, !UIDemo.isOn, Dictation.shared.phase == .off, !LearnMic.isUsed else { return }
         Speech.shared.stop()
         SongPlayer.makeWay()
@@ -102,7 +102,7 @@ enum LearnVoice {
             try AVAudioSession.sharedInstance().setActive(true)
             hasSound = true
         } catch { DiagnosticsCenter.shared.log("learn: no sound (\((error as NSError).code))") }
-        let voice = chosen(p)
+        let voice = one ?? chosen(p)
         Task { await SystemVoice.shared.speak(text, language: p.voice.isEmpty ? p.short : p.voice, voice: voice, slow: slow) }
     }
     static func stop() { SystemVoice.shared.stop() }

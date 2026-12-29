@@ -31,7 +31,7 @@ public struct DrillMine: Hashable, Sendable {
     static let after = 6.5 * 86_400
 
     /// `item`: the sentence put right.
-    init?(_ item: LanguageItem, _ s: LanguageStudy) {
+    public init?(_ item: LanguageItem, _ s: LanguageStudy) {
         guard item.kind == .sentence, let m = s.learner.mended.last(where: { $0.better == item.text }) else { return nil }
         var dice = DrillDice(m.said + m.better + "\(s.learner.mark(item, .use)?.asked ?? 0)")
         mended = m; isRight = dice.roll(2) == 0
@@ -44,6 +44,9 @@ public struct DrillMine: Hashable, Sendable {
             return (s.learner.mark(m.item, .use).map { $0.isBack(now) } ?? true) && isSure(m.said, m.better, s)
         }.compactMap { DrillMine($0.item, s) }
     }
+
+    /// What was wrong beside how it's right.
+    public func repair(_ s: LanguageStudy) -> LanguageRepair { LanguageAsking.compare(mended.said, mended.better, s) }
 
     public func result(_ saysRight: Bool, seconds: Double? = nil, at: Date = Date()) -> LanguageResult {
         LanguageResult("mine", mended.item, .use, saysRight == isRight ? .right : .wrong, said: saysRight ? "right" : "wrong", want: isRight ? "right" : "wrong", seconds: seconds, at: at)

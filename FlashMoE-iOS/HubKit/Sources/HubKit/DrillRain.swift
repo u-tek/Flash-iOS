@@ -52,6 +52,14 @@ public struct DrillRain: Sendable {
 
     /// What's falling: what has come back first, then what's nearly gone, then what wasn't seen for longest.
     static func fading(_ s: LanguageStudy, most: Int = 30, at now: Date, _ dice: inout DrillDice) -> [LanguageWord] {
+        // of those that are about as far gone, others each time
+        let all = gone(s, at: now), mixed = dice.mix(all.map(\.1)), place = Dictionary(uniqueKeysWithValues: mixed.enumerated().map { ($1.item, $0) })
+        return all.sorted { (($0.0 * 20).rounded(), place[$0.1.item]!) < (($1.0 * 20).rounded(), place[$1.1.item]!) }.prefix(most).map(\.1)
+    }
+    /// The ones that are really fading: back, or no longer sure. She only offers a rain when there are enough of these.
+    static func waiting(_ s: LanguageStudy, at now: Date) -> [LanguageItem] { gone(s, at: now).filter { $0.0 < 0.8 }.map(\.1.item) }
+    /// Every word it could be, the furthest gone first, with how sure it still is: below 0 when it has come back.
+    private static func gone(_ s: LanguageStudy, at now: Date) -> [(Double, LanguageWord)] {
         var all: [(Double, LanguageWord)] = []
         for (i, sides) in s.learner.marks where i.kind == .word {
             guard let m = sides[.meaning], m.asked > 0 || m.isClaimed || m.recall.step != nil, now.timeIntervalSince(m.at) > 1_800 || m.isBack(now), let w = s.word(i), fits(w, s) else { continue }
@@ -59,10 +67,7 @@ public struct DrillRain: Sendable {
             guard m.isBack(now) || c > 0.15 else { continue }
             all.append((m.isBack(now) ? -1 - min(0.9, now.timeIntervalSince(m.at) / 86_400 / 1_000) : c, w))
         }
-        // of those that are about as far gone, others each time
-        all.sort { ($0.0, $0.1.item.id) < ($1.0, $1.1.item.id) }
-        let mixed = dice.mix(all.map(\.1)), place = Dictionary(uniqueKeysWithValues: mixed.enumerated().map { ($1.item, $0) })
-        return all.sorted { (($0.0 * 20).rounded(), place[$0.1.item]!) < (($1.0 * 20).rounded(), place[$1.1.item]!) }.prefix(most).map(\.1)
+        return all.sorted { ($0.0, $0.1.item.id) < ($1.0, $1.1.item.id) }
     }
     /// Words that mean something one can tap.
     static func fits(_ w: LanguageWord, _ s: LanguageStudy) -> Bool { !["particle", ""].contains(w.kind) && !s.pack.small.contains(w.text) && DrillMeanings.isShort(w.meaning) }
