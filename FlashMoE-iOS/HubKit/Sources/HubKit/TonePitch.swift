@@ -68,7 +68,9 @@ public struct ToneEar: Sendable {
     private var before: Float = 0, after: Float = 0, isOn = false
     private(set) var heard: [Heard] = []
 
-    public init(rate: Double) {
+    public init(rate given: Double) {
+        // a microphone that isn't there says its rate is 0
+        let rate = given.isFinite && given >= 4000 ? given : 16000
         every = max(1, Int(rate / 7900)); self.rate = rate / Double(every)
         // below half of the slower rate, or what's above comes back as something else
         let half = 8 * every, cut = 0.42 / Double(every)
@@ -88,6 +90,8 @@ public struct ToneEar: Sendable {
     public var seconds: Double { Double(heard.count) * ToneTrack.step }
 
     public mutating func hear(_ samples: [Float]) {
+        // a minute is more than any word: a microphone nobody turned off doesn't fill the memory
+        guard heard.count < 6000 else { return }
         raw += samples.map { $0.isFinite ? $0 : 0 }
         // a microphone that isn't at 0 when nobody speaks doesn't begin with a knock
         if !isOn, let first = raw.first { before = first; isOn = true }

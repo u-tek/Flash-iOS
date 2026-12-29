@@ -96,6 +96,14 @@ final class ToneTests: XCTestCase {
         XCTAssertEqual(ToneTrack.of([Float](repeating: .nan, count: 9000), rate: 16000).voiced, 0)
     }
 
+    func testNoMicrophoneAndOneLeftOn() {
+        XCTAssertEqual(ToneTrack.of([Float](repeating: 0.1, count: 4000), rate: 0).voiced, 0)
+        XCTAssertEqual(ToneTrack.of([Float](repeating: 0.1, count: 4000), rate: .nan).voiced, 0)
+        var ear = ToneEar(rate: 8000)
+        for _ in 0..<70 { ear.hear([Float](repeating: 0, count: 8000)) }
+        XCTAssertLessThanOrEqual(ear.seconds, 62)
+    }
+
     func testStillFollowsThroughNoise() {
         var v = MadeVoice(middle: 210, noise: 0.03)
         v.hiss(0.05); v.vowel(alone[4]!, 0.4); v.quiet(0.3)
