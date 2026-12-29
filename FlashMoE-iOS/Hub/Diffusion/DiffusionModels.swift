@@ -39,7 +39,6 @@ struct DiffusionModel: Identifiable, Codable {
     /// Split-einsum attention: runs on the Neural Engine. Otherwise the GPU.
     var neuralEngine: Bool
     var minRAMGB: Double
-    var note: String = ""
     var license: String? = nil
     /// Set once the files are ready: the resources folder, relative to the model's folder.
     var resources: String? = nil
@@ -72,25 +71,21 @@ enum DiffusionCatalog {
                        repo: "darkmaniac7/tokforge-ios-coreml-image-models",
                        path: "TokForge-SDXL-Turbo-CoreML-6bit/Resources", layout: .compiled,
                        bytes: 2_870_000_000, xl: true, steps: 2, guidance: 1.0, neuralEngine: true, minRAMGB: 11,
-                       note: "Fast, good-looking pictures in 1–4 steps. 512×512.",
                        license: "Stability AI Community License (free under $1M yearly revenue)"),
         DiffusionModel(id: "sd-rev-animated-6bit", name: "ReV Animated",
                        repo: "darkmaniac7/tokforge-ios-coreml-image-models",
                        path: "TokForge-ReV-Animated-CoreML-6bit/Resources", layout: .compiled,
                        bytes: 886_000_000, xl: false, steps: 20, guidance: 7.0, neuralEngine: true, minRAMGB: 4,
-                       note: "Stable Diffusion 1.5 fine-tune for fantasy, stylised and semi-real art. 512×512.",
                        license: "CreativeML Open RAIL-M"),
         DiffusionModel(id: "sd-v1-5-palettized", name: "Stable Diffusion 1.5",
                        repo: "apple/coreml-stable-diffusion-v1-5-palettized",
                        path: "split_einsum_v2/compiled", layout: .compiled,
                        bytes: 1_000_000_000, xl: false, steps: 25, guidance: 7.5, neuralEngine: true, minRAMGB: 4,
-                       note: "The classic all-rounder from Apple's conversions. Can also change a picture you give it. 512×512.",
                        license: "CreativeML Open RAIL-M", canEdit: true),
         DiffusionModel(id: "sd-xl-base-ios", name: "SDXL 1.0 (Apple, iOS)",
                        repo: "apple/coreml-stable-diffusion-xl-base-ios",
                        path: "coreml-stable-diffusion-xl-base-ios_split_einsum_compiled", layout: .compiled,
                        bytes: 3_050_000_000, xl: true, steps: 20, guidance: 7.0, neuralEngine: true, minRAMGB: 7,
-                       note: "Full SDXL at 768×768: the best detail, but a minute or more per picture.",
                        license: "CreativeML Open RAIL++-M", side: 768),
     ]
 
@@ -164,7 +159,7 @@ enum DiffusionCatalog {
         }
         guard !files.isEmpty else { throw DiffusionError("The model's files aren't in \(m.repo) any more.") }
         let bytes = files.reduce(0) { $0 + $1.sizeBytes }
-        return CatalogEntry(id: m.id, displayName: m.name, repoId: m.repo, description: m.note,
+        return CatalogEntry(id: m.id, displayName: m.name, repoId: m.repo,
                             totalSizeBytes: bytes, quantization: "Core ML", expertLayers: 0, files: files,
                             runtime: DiffusionModel.runtime)
     }
@@ -252,7 +247,7 @@ enum DiffusionCatalog {
             return DiffusionModel(id: String(id), name: short + (label.isEmpty ? "" : " · " + label), repo: repo, path: path,
                                   layout: layout, bytes: bytes, xl: xl,
                                   steps: few ? (xl ? 2 : 4) : (xl ? 20 : 25), guidance: few ? 1.0 : (xl ? 7.0 : 7.5),
-                                  neuralEngine: ane, minRAMGB: xl ? 8 : 4, note: "Added from Hugging Face (\(repo)).",
+                                  neuralEngine: ane, minRAMGB: xl ? 8 : 4,
                                   side: xl ? 768 : 512, canEdit: edit)
         }
 

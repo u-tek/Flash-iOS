@@ -21,7 +21,7 @@ enum LivelyModel {
     static var isHere: Bool { LocalModelMarker.read(folder.path) != nil }
 
     static var entry: CatalogEntry {
-        CatalogEntry(id: id, displayName: name, repoId: LivelyVoices.repo, description: "", totalSizeBytes: LivelyVoices.bytes, quantization: "GGUF", expertLayers: 0,
+        CatalogEntry(id: id, displayName: name, repoId: LivelyVoices.repo, totalSizeBytes: LivelyVoices.bytes, quantization: "GGUF", expertLayers: 0,
                      files: LivelyVoices.files.map { RepoFile(filename: $0.name, sizeBytes: $0.bytes, url: $0.url) }, runtime: "voice")
     }
 

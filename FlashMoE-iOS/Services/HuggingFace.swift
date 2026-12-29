@@ -207,7 +207,7 @@ enum HuggingFace {
             let tiered = experts.contains { $0.filename.hasPrefix("packed_experts_tiered/") }
             let resident = all.first { $0.filename == "model_weights.bin" }?.sizeBytes
             let entry = CatalogEntry(id: entryID(repo), displayName: short, repoId: repo,
-                                     description: "Added from Hugging Face (\(repo)).", totalSizeBytes: size,
+                                     totalSizeBytes: size,
                                      quantization: tiered ? "tiered" : "from repo", expertLayers: layers, files: wanted)
             let spec = ModelSpec(runtime: .flashMoE, totalParams: total, activeParams: named.active,
                                  weightBytes: size, residentBytes: resident, contextTokens: 8192)
@@ -245,7 +245,6 @@ enum HuggingFace {
                 let label = quant ?? ((key as NSString).lastPathComponent as NSString).deletingPathExtension
                 let files = parts + (mmproj.map { [$0] } ?? [])
                 let entry = CatalogEntry(id: entryID(repo, label), displayName: "\(short) · \(label)", repoId: repo,
-                                         description: "GGUF \(label) from \(repo).",
                                          totalSizeBytes: files.reduce(0) { $0 + $1.sizeBytes },
                                          quantization: label, expertLayers: 0, files: files,
                                          runtime: ModelRuntime.gguf.rawValue, mainFile: parts[0].filename,
@@ -258,7 +257,6 @@ enum HuggingFace {
                 // the vision file can be what stops a big model fitting: offer it without
                 if let mm = mmproj, mm.sizeBytes > 1_000_000_000 || size + mm.sizeBytes > 5_000_000_000 {
                     let text = CatalogEntry(id: entryID(repo, label + "-text"), displayName: "\(short) · \(label)", repoId: repo,
-                                            description: "GGUF \(label) from \(repo), text only.",
                                             totalSizeBytes: size, quantization: label, expertLayers: 0, files: parts,
                                             runtime: ModelRuntime.gguf.rawValue, mainFile: parts[0].filename)
                     let textSpec = ModelSpec(runtime: .gguf, totalParams: total, activeParams: named.active,
@@ -292,7 +290,7 @@ enum HuggingFace {
                 let weights = tensors.reduce(0) { $0 + $1.sizeBytes }
                 let qbits = config?["quantization"]?["bits"]?.doubleValue ?? config?["quantization_config"]?["bits"]?.doubleValue
                 let entry = CatalogEntry(id: entryID(repo), displayName: short, repoId: repo,
-                                         description: "MLX \(type) from \(repo).", totalSizeBytes: size,
+                                         totalSizeBytes: size,
                                          quantization: qbits.map { "\(Int($0))-bit" } ?? "16-bit", expertLayers: 0, files: wanted,
                                          runtime: ModelRuntime.mlx.rawValue, mainFile: nil, vision: visionType)
                 let spec = ModelSpec(runtime: .mlx, totalParams: total, activeParams: named.active, weightBytes: weights,

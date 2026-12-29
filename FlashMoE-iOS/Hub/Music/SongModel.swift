@@ -38,7 +38,7 @@ enum SongModel {
         }
         let names = Set(files.map(\.filename))
         if let gone = needed.first(where: { !names.contains($0) }) { throw DiffusionError("\(gone) isn't in \(repo) any more.") }
-        return CatalogEntry(id: id, displayName: name, repoId: repo, description: "", totalSizeBytes: files.reduce(0) { $0 + $1.sizeBytes },
+        return CatalogEntry(id: id, displayName: name, repoId: repo, totalSizeBytes: files.reduce(0) { $0 + $1.sizeBytes },
                             quantization: "MLX", expertLayers: 0, files: files, runtime: "music")
     }
 

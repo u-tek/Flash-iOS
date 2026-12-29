@@ -19,7 +19,6 @@ struct ComfyPack: Identifiable, Sendable {
     struct Source: Sendable { let repo: String; let remote: String; let local: String }
     let id: String
     let name: String
-    let note: String
     /// Its usual steps and guidance (CFG).
     let steps: Int
     let guidance: Double
@@ -71,7 +70,6 @@ enum ComfyPacks {
 
     static let all: [ComfyPack] = [
         ComfyPack(id: "comfy-zimage-turbo", name: "Z-Image Turbo",
-                  note: "6B, 8 steps. Photoreal, good with text in pictures. Needs about 4.5 GB of memory.",
                   steps: 8, guidance: 1,
                   shards: [("z_image_turbo_mlx_4bit-00001-of-00002.safetensors", 1_896_411_624),
                            ("z_image_turbo_mlx_4bit-00002-of-00002.safetensors", 1_765_196_160)],
@@ -84,7 +82,6 @@ enum ComfyPacks {
                   ],
                   approxBytes: 6_290_000_000),
         ComfyPack(id: "comfy-flux2-klein", name: "FLUX.2 klein 4B",
-                  note: "4B, 4 steps: the fastest. Also edits photos you send in chat. Needs about 4 GB of memory.",
                   steps: 4, guidance: 1, followsEdits: true,
                   shards: [("flux2_klein_4b_mlx_4bit-00001-of-00002.safetensors", 1_853_069_408),
                            ("flux2_klein_4b_mlx_4bit-00002-of-00002.safetensors", 607_332_136)],
@@ -97,7 +94,6 @@ enum ComfyPacks {
                   ],
                   approxBytes: 5_060_000_000),
         ComfyPack(id: "comfy-moss-image", name: "MOSS-Image",
-                  note: "5B with a Qwen3.5-9B text encoder: follows long prompts closely. Needs about 4.5 GB of memory.",
                   steps: 28, guidance: 3, guided: true,
                   shards: [("moss_image_sft_mlx_4bit-00001-of-00002.safetensors", 1_896_329_288),
                            ("moss_image_sft_mlx_4bit-00002-of-00002.safetensors", 1_105_539_832)],
@@ -243,7 +239,7 @@ enum ComfyPacks {
             files.append(RepoFile(filename: s.local, sizeBytes: f.sizeBytes, url: "https://huggingface.co/\(s.repo)/resolve/main/\(s.remote)"))
         }
         files += p.addOns
-        return CatalogEntry(id: p.id, displayName: p.name, repoId: "comfy/\(p.id)", description: p.note,
+        return CatalogEntry(id: p.id, displayName: p.name, repoId: "comfy/\(p.id)",
                             totalSizeBytes: files.reduce(0) { $0 + $1.sizeBytes }, quantization: "MLX 4-bit",
                             expertLayers: 0, files: files, runtime: "comfy-pack")
     }

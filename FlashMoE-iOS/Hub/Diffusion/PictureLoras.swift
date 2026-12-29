@@ -136,7 +136,7 @@ final class PictureLoras {
         // many are called pytorch_lora_weights: the engine needs a name of their own
         let local = Self.plain(String(id.dropFirst(5))) + ".safetensors"
         save(PictureLora(id: id, name: name, repo: l.id, file: local, pack: pack.id, words: l.words, picture: l.picture))
-        let entry = CatalogEntry(id: id, displayName: name, repoId: l.id, description: "", totalSizeBytes: f.sizeBytes,
+        let entry = CatalogEntry(id: id, displayName: name, repoId: l.id, totalSizeBytes: f.sizeBytes,
                                  quantization: "LoRA", expertLayers: 0,
                                  files: [RepoFile(filename: "loras/\(local)", sizeBytes: f.sizeBytes, url: "https://huggingface.co/\(l.id)/resolve/main/\(path)")],
                                  runtime: Self.runtime)

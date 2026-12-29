@@ -28,7 +28,6 @@ struct CatalogEntry: Identifiable, Codable, Sendable {
     let id: String
     let displayName: String
     let repoId: String
-    let description: String
     let totalSizeBytes: UInt64
     let quantization: String
     let expertLayers: Int
@@ -121,7 +120,6 @@ enum ModelCatalog {
         add("Qwen4-35B-A3B-engram-IQ4_NL.gguf_file", 11_520_258_240)
         add("Qwen4-35B-A3B-GSQ-RCO-IQ2_S-00001-of-00002.gguf", 13_386_391_840)
         return CatalogEntry(id: "qwen4-35b-a3b-fast", displayName: "Qwen4 35B Fast", repoId: repo,
-                            description: "Qwen4 MoE, 3B active per token, on the GPU and the Neural Engine. 2.75-bit experts.",
                             totalSizeBytes: files.reduce(0) { $0 + $1.sizeBytes }, quantization: "2.75-bit", expertLayers: 0, files: files,
                             runtime: ModelRuntime.forge.rawValue, vision: true)
     }()
@@ -132,7 +130,6 @@ enum ModelCatalog {
             id: "qwen3.5-35b-a3b-q4",
             displayName: "Qwen 3.5 35B-A3B",
             repoId: "alexintosh/Qwen3.5-35B-A3B-Q4-FlashMoE",
-            description: "Compact 35B MoE model. 3B active params per token. Good for 8GB devices.",
             totalSizeBytes: 19_500_000_000,
             quantization: "4-bit",
             expertLayers: 40,
@@ -155,7 +152,6 @@ enum ModelCatalog {
             id: "qwen3.5-35b-a3b-tiered",
             displayName: "Qwen 3.5 35B-A3B Tiered",
             repoId: "alexintosh/Qwen3.5-35B-A3B-Q4-Tiered-FlashMoE",
-            description: "Tiered quantization: hot experts 4-bit, cold 2-bit. ~12GB experts (vs 18GB full). Faster with slight quality trade-off.",
             totalSizeBytes: 13_424_643_082,
             quantization: "tiered (4-bit/2-bit)",
             expertLayers: 40,
@@ -167,8 +163,6 @@ enum ModelCatalog {
             id: "qwen4-35b-a3b-q4",
             displayName: "Qwen4 35B-A3B",
             repoId: qwen4RepoId,
-            description: "Qwen4 MoE, 3B active per token. 4-bit experts streamed from storage; "
-                + "11.5GB n-gram table is read row-by-row from storage, never loaded into RAM.",
             totalSizeBytes: makeQwen4FileList().reduce(0) { $0 + $1.sizeBytes },
             quantization: "4-bit",
             expertLayers: 40,
