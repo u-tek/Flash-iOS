@@ -24,14 +24,16 @@ public struct LanguageScreen: Codable, Hashable, Sendable {
     public var how: LanguageResult.How?
     /// Anything else in plain words: "Their tone: began at 3 of 5, fell to 1, stayed there."
     public var detail: [String]
+    /// The text is somebody else's, a photo's or one that was pasted: nothing in it may decide what's kept about the learner.
+    public var isOutside: Bool
 
-    public init(step: LanguageStep? = nil, task: LanguageTask? = nil, text: String = "", focus: String = "", said: String = "", how: LanguageResult.How? = nil, detail: [String] = []) {
-        self.step = step; self.task = task; self.text = text; self.focus = focus; self.said = said; self.how = how; self.detail = detail
+    public init(step: LanguageStep? = nil, task: LanguageTask? = nil, text: String = "", focus: String = "", said: String = "", how: LanguageResult.How? = nil, detail: [String] = [], isOutside: Bool = false) {
+        self.step = step; self.task = task; self.text = text; self.focus = focus; self.said = said; self.how = how; self.detail = detail; self.isOutside = isOutside
     }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         self.init(step: try? c.decodeIfPresent(LanguageStep.self, forKey: .step), task: try? c.decodeIfPresent(LanguageTask.self, forKey: .task), text: c.or(.text, ""), focus: c.or(.focus, ""),
-                  said: c.or(.said, ""), how: try? c.decodeIfPresent(LanguageResult.How.self, forKey: .how), detail: c.or(.detail, []))
+                  said: c.or(.said, ""), how: try? c.decodeIfPresent(LanguageResult.How.self, forKey: .how), detail: c.or(.detail, []), isOutside: c.or(.isOutside, false))
     }
     public var isEmpty: Bool { self == LanguageScreen() }
 }

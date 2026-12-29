@@ -10,6 +10,8 @@ import Foundation
 
 public struct LearnStory: Codable, Hashable, Sendable {
     public enum From: String, Codable, Sendable { case made, pasted }
+    /// The same when it goes on another day: what's in the column, and where a word was met.
+    public var id = UUID()
     public var text: String
     public var title: String
     /// The title in the learner's language.
@@ -30,14 +32,20 @@ public struct LearnStory: Codable, Hashable, Sendable {
         self.title = title; self.own = own; self.question = question; self.answer = answer; self.quote = quote; self.from = from
         looked = []; page = 0; isAsked = false
     }
-    private enum CodingKeys: String, CodingKey { case text, title, own, question, answer, quote, from, looked, page, isAsked }
+    private enum CodingKeys: String, CodingKey { case id, text, title, own, question, answer, quote, from, looked, page, isAsked }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         self.init(try c.decode(String.self, forKey: .text), title: c.or(.title, ""), own: c.or(.own, ""), question: c.or(.question, ""), answer: c.or(.answer, ""), quote: c.or(.quote, ""), from: c.or(.from, .made))
+        id = c.or(.id, id)
         looked = c.or(.looked, []); page = max(0, c.or(.page, 0)); isAsked = c.or(.isAsked, false)
     }
 
     public var hasQuestion: Bool { !question.isEmpty && !answer.isEmpty }
+
+    /// What the learner takes in of it. Put away before its end, only the words that were tapped say something.
+    public func read(_ s: inout LanguageStudy, isWhole: Bool) {
+        if isWhole || isAsked { s.read(text, looked: looked) } else if !looked.isEmpty { s.read(looked.joined(separator: " "), looked: looked) }
+    }
 
     /// The story in pieces that fit on the folded phone, each made of whole sentences.
     public static func pages(_ text: String, letters: Int) -> [String] {
@@ -116,24 +124,45 @@ public extension LanguageAsking {
 
 /// A talk in a scene as far as it has come.
 public struct LearnTalked: Codable, Hashable, Sendable {
+    /// Something the learner said, how it should be where somebody looked, and whether it was spoken.
+    public struct Said: Codable, Hashable, Sendable {
+        public var text: String, better: String?, isSpoken: Bool
+        public init(_ text: String, better: String? = nil, isSpoken: Bool) { self.text = text; self.better = better; self.isSpoken = isSpoken }
+    }
+    /// The same when it goes on later: what's in the column, and where a word was met.
+    public var id = UUID()
     public var scene: String
     public var turns: [LanguageTurn]
     /// The sentence of theirs that was put right, and how it is now.
     public var was: String
     public var now: String
-    /// Those are done with: the talk is over, and it was said again.
-    public var isOver: Bool
+    /// What the learner takes in at the end: their own sentences, and the words that were tapped.
+    public var told: [Said] = []
+    public var looked: [String] = []
     /// How often the learner answers before the partner says goodbye.
     public static let answers = 3
 
     public init(_ scene: String, turns: [LanguageTurn] = [], was: String = "", now: String = "") {
-        self.scene = scene; self.turns = turns; self.was = was; self.now = now; isOver = false
+        self.scene = scene; self.turns = turns; self.was = was; self.now = now
     }
-    private enum CodingKeys: String, CodingKey { case scene, turns, was, now, isOver }
+    private enum CodingKeys: String, CodingKey { case id, scene, turns, was, now, told, looked }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         self.init(c.or(.scene, ""), turns: c.each(.turns), was: c.or(.was, ""), now: c.or(.now, ""))
-        isOver = c.or(.isOver, false)
+        id = c.or(.id, id); told = c.or(.told, []); looked = c.or(.looked, [])
+    }
+
+    /// They answered.
+    public mutating func say(_ text: String, isSpoken: Bool) {
+        turns.append(LanguageTurn(isLearner: true, text)); told.append(Said(text, isSpoken: isSpoken))
+    }
+    /// Their last sentence was looked at.
+    public mutating func mended(_ better: String) { if !told.isEmpty { told[told.count - 1].better = better } }
+
+    /// What the learner takes in of it, at its end or when it's put away before.
+    public func read(_ s: inout LanguageStudy) {
+        for x in told { s.said(x.text, better: x.better, wasSpoken: x.isSpoken) }
+        s.read(turns.filter { !$0.isLearner }.map(\.text).joined(separator: "\n"), looked: looked)
     }
 
     public var said: Int { turns.filter(\.isLearner).count }

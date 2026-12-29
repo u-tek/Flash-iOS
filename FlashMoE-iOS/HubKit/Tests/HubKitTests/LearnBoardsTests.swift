@@ -57,6 +57,29 @@ final class LearnBoardsTests: XCTestCase {
         XCTAssertTrue(LearnKept.isLearned(new.item, s)); XCTAssertTrue(LearnKept.has(new.item, s))
     }
 
+    func testWhatsTakenInWhenItIsPutAway() throws {
+        var s = LanguageAskingTests.study(3), t = LanguageAskingTests.study(3)
+        let new = s.words.common(from: 30, count: 2).map(\.text)
+        var a = LearnStory(new.joined(separator: "。") + "。")
+        a.looked = [new[1]]
+        a.read(&s, isWhole: false)
+        func mark(_ i: Int, _ s: LanguageStudy) -> LanguageMark? { s.learner.mark(s.words.entries(new[i])[0].item) }
+        XCTAssertEqual(mark(0, s)?.passed ?? 0, 0, "it wasn't read to there"); XCTAssertEqual(mark(1, s)?.looked, 1)
+        a.read(&t, isWhole: true)
+        XCTAssertEqual(mark(0, t)?.passed, 1); XCTAssertEqual(mark(1, t)?.looked, 1)
+        let b = try JSONDecoder().decode(LearnStory.self, from: JSONEncoder().encode(a))
+        XCTAssertEqual(b.id, a.id, "the same one the next time")
+
+        var k = LearnTalked("cafe")
+        k.say(new[0], isSpoken: true); k.mended(new[1])
+        k = try JSONDecoder().decode(LearnTalked.self, from: JSONEncoder().encode(k))
+        XCTAssertEqual(k.told, [.init(new[0], better: new[1], isSpoken: true)]); XCTAssertEqual(k.said, 1)
+        var u = LanguageAskingTests.study(3)
+        let was = mark(1, u)
+        k.read(&u)
+        XCTAssertNotEqual(mark(1, u), was, "the word that was missing")
+    }
+
     // MARK: talks
 
     func testATalkEnds() throws {
