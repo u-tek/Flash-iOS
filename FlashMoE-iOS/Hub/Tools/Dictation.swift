@@ -240,12 +240,4 @@ final class Dictation {
         engine = nil
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
-
-    /// Screenshot mode: in the middle of a sentence.
-    func demo(_ ask: AskModel, _ text: String, settled n: Int) {
-        box = ask
-        before = ask.text; after = ""
-        words = text; settled = n; level = 0.7
-        phase = .listening
-    }
 }

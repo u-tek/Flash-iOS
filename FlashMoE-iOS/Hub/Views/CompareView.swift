@@ -54,9 +54,6 @@ final class CompareSession {
     }
     static func close(_ chat: UUID) { all.removeValue(forKey: chat)?.stop() }
 
-    /// Screenshot mode.
-    func fill(_ q: Comparing.Question, _ all: [Column], _ v: Verdict) { question = q; columns = all; judging = .done(v) }
-
     // MARK: who answers
 
     private var current: ModelRef? { Seal.model(of: hub.store.conversation(chat)) }

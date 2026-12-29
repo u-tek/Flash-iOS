@@ -242,10 +242,6 @@ final class CompanionPictures {
         if job.stops < 2, art.step * 2 <= art.stepCount { art.cancel() }
         while art.isBusy { try? await Task.sleep(for: .milliseconds(60)) }
     }
-
-    // MARK: screenshots
-
-    func demo(_ id: UUID) { jobs = [Job(companion: id, prompt: "", size: PictureSize(768, 960), seed: 1, sameFace: true) { _ in }]; now = jobs[0].id }
 }
 
 /// The head in a portrait, 256 pixels square: what MOSS-Image keeps a person from.

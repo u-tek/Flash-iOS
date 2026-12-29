@@ -177,15 +177,6 @@ final class MyStyle {
         if let t = trained { try? JSONEncoder().encode(t).write(to: about, options: .atomic) }
     }
 
-    /// The pictures CI takes: learned, with examples.
-    func demo() {
-        trained = Trained(modelKey: "demo", modelName: "Qwen3.5 4B", messages: 412, before: 2.9, after: 1.7,
-                          examples: ["Hi Sam, I wanted to let you know that I’m running a little behind schedule. I should be there soon!",
-                                     "Hi Sam, sorry, I’m running a bit late. I’ll be there in about ten minutes.",
-                                     "hey sam sorry running late, be there in 10", "sam im late lol. 10 mins"])
-        strength = 2.0 / 3
-    }
-
     /// Deletes what it learned and what it learned from.
     func forget() {
         trained = nil

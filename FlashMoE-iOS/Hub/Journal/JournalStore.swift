@@ -405,16 +405,6 @@ final class JournalStore {
                 dateMatching: c.dateComponents([.year, .month, .day, .hour, .minute], from: when), repeats: false)))
         }
     }
-
-    /// Screenshot mode: made-up entries, in memory only.
-    func demo(_ all: [JournalEntry], known: [Remembered], draft: JournalEntry? = nil) {
-        guard UIDemo.isOn else { return }
-        entries = all.sorted { $0.at > $1.at }
-        about.known = known
-        self.draft = draft
-        isOpen = true
-        count()
-    }
 }
 
 /// The whole journal as a Markdown file, written when it's shared.

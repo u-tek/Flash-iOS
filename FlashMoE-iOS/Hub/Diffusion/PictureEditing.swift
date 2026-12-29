@@ -309,13 +309,6 @@ final class PictureSession: Identifiable {
         kept.remove(id)
         if shown == id, let next = versions.last { shown = next.id }
     }
-
-    /// For screenshots.
-    func demo(_ more: [PictureVersion], shown: UUID, work: Work? = nil) {
-        versions += more
-        self.shown = shown
-        self.work = work
-    }
 }
 
 /// Every picture that has been changed, kept with its versions.

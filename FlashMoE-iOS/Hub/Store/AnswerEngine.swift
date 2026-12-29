@@ -193,12 +193,6 @@ final class AnswerSession {
         readyAfter == turns.last?.id && ready.contains { $0.question == question && $0.phase == .done && $0.error == nil && !$0.answer.isEmpty }
     }
 
-    /// Screenshot mode: follow-ups that are answered already.
-    func demoReady(_ questions: [String]) {
-        readyAfter = turns.last?.id
-        ready = questions.map { var t = Turn(question: $0, focus: .web); t.answer = "…"; t.phase = .done; return t }
-    }
-
     /// A doubted word was checked online and holds.
     func settle(_ turn: UUID, _ k: Int) {
         edit(turn) { if $0.doubts.indices.contains(k) { $0.doubts[k].settled = true } }

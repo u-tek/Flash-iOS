@@ -33,7 +33,6 @@ struct FlashMoEApp: App {
         let s = HubServices.shared
         TalkIntent.talk = { HubServices.shared.router.pending = .voice }   // the Lock Screen's voice button
         ProfileShelf.shared.wake()
-        if UIDemo.isOn { s.router.demoChat = UIDemo.seed(s.store) }   // screenshot mode (CI)
         _engine = State(initialValue: s.engine)
         _store = State(initialValue: s.store)
         _providers = State(initialValue: s.providers)
@@ -46,7 +45,7 @@ struct FlashMoEApp: App {
 
     var body: some Scene {
         WindowGroup {
-            Themed { ContentView().modifier(DemoScreenSize()).modifier(PairingQuestion()) }
+            Themed { ContentView().modifier(PairingQuestion()) }
                 .environment(engine)
                 .environment(store)
                 .environment(providers)

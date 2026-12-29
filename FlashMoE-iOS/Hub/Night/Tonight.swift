@@ -323,18 +323,5 @@ final class Tonight {
         if only != nil { exams.say(id) }
     }
 
-    /// The pictures CI takes: a night's list, at work or done.
-    func demo(running: Bool = false, done: Bool = false, report: UUID? = nil) {
-        jobs = [NightJob(work: .research("Can a phone run a 35B model well?"), chat: report),
-                NightJob(work: .read(Attachment(kind: .pdf, mimeType: "application/pdf", fileName: "demo.pdf", displayName: "Car manual.pdf", byteCount: 1)), isOn: true),
-                NightJob(work: .learn, isOn: running || done)]
-        if done { for i in jobs.indices { jobs[i].state = .done; jobs[i].finished = Calendar.current.date(bySettingHour: 6, minute: 12, second: 0, of: Date()) } }
-        guard running else { return }
-        isRunning = true
-        current = jobs[0].id
-        part = 0.7
-        doing = "Reading page 6 of 9"
-    }
-
     private final class Box<T>: @unchecked Sendable { var value: T? }
 }

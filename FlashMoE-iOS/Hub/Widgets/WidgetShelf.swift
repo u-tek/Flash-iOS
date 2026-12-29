@@ -384,16 +384,6 @@ final class WidgetShelf {
     func correct() {
         send(feed())
     }
-
-    // MARK: screenshots
-
-    func demo(_ docs: [WidgetDoc], _ values: [String: WidgetValue]) {
-        guard UIDemo.isOn else { return }
-        self.docs = docs
-        self.values = values
-        for d in docs.prefix(1) { past[d.id] = [d] }
-        showsWidgets = true
-    }
 }
 
 // MARK: - links

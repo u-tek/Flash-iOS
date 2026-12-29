@@ -89,15 +89,6 @@ final class PromptTalk: Identifiable {
         if ref.providerId == ProviderStore.onDeviceId, hub.runner.isRunning { throw ProviderError("The model is busy with a chat.") }
         return OneShot(provider: try ProviderFactory.make(ref, providers: hub.providers, engine: hub.engine).provider, model: ref.model)
     }
-
-    func demo(_ s: Step) {
-        idea = "A fox in a library"
-        questions = [.init("What is the fox doing?", ["Reading by candlelight", "Asleep on a shelf", "Stealing a book", "Looking straight at you"]),
-                     .init("What should it look like?", ["An old photo", "An oil painting", "A paper cut-out"]), .init("When is it?", ["Late at night", "Early morning"])]
-        answers = [.init(ask: questions[0].ask, said: "Reading by candlelight")]
-        built = .init(prompt: "A red fox sits upright in a worn leather armchair, reading a thick book by the light of a single candle. Around it tall oak shelves disappear into the dark. Oil painting with visible brush strokes, warm amber light on its fur, deep brown shadows, seen from a few steps away at eye level.", shape: .classicTall)
-        step = s
-    }
 }
 
 struct PromptBuilderView: View {

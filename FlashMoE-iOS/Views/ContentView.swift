@@ -32,8 +32,6 @@ struct ContentView: View {
 
     var body: some View {
         pages
-            // the simulator has no clock column when unfolded, the phone does
-            .safeAreaPadding(.trailing, UIDemo.isOn && wide ? Theme.Size.clockWidth : 0)
             .accessibilityHidden(start.phase == .showing)
             .overlay { if start.isUp { StartView().transition(.opacity) } }
             .background(ArrivalWatcher())
@@ -41,7 +39,6 @@ struct ContentView: View {
             .modifier(ProfileAsks())
             .onChange(of: router.pending, initial: true) { handleRoute() }
             .task { await updater.check() }
-            .task { openDemoScene() }
             .task { await catchUpWhenQuiet() }
             .task { await TitleMaker.tidy() }
             .confirmationDialog(incomingTitle, isPresented: hasIncoming, titleVisibility: .visible, presenting: router.incoming) { file in
@@ -159,15 +156,6 @@ struct ContentView: View {
                 .onTapGesture { stage.menuOpen = false }
                 .accessibilityHidden(true)
         }
-    }
-
-    /// Screenshot mode (UIDemo): open the screen CI asked for.
-    private func openDemoScene() {
-        guard let scene = UIDemo.scene else { return }
-        UIDemo.open(scene, router, store)
-        if scene == "unfold" { UIDemo.watchMain() }
-        if scene == "voice" || scene == "voice-text", let id = router.demoChat { voice.start(id) }
-        UIDemo.note("open: \(scene)")   // CI waits for this line before it takes the picture
     }
 
     /// A shared file → a new chat with it in the message box.

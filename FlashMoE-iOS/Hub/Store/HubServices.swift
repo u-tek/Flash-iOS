@@ -55,8 +55,6 @@ final class AppRouter {
     var librarySection: LibraryView.Kind?
     /// It opens with the recorder running.
     var records = false
-    /// Screenshot mode's sample chat (UIDemo).
-    var demoChat: UUID?
     /// Last time the user typed or sent in a chat (watchers wait for a quiet moment).
     var lastInteraction = Date()
 

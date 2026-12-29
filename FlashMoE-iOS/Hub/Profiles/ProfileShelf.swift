@@ -95,21 +95,6 @@ final class ProfileShelf {
         }
     }
 
-    /// Screenshot mode: these, read the way a model's are.
-    func demo(_ some: [(id: UUID, doc: JSONValue, pages: [String: String])]) {
-        for s in some {
-            let r = AppProfile.read(s.doc, id: s.id, known: known)
-            for p in r.problems { UIDemo.note("profile: \(p)") }
-            all.append(r.profile)
-            write(r.profile)
-            for (k, h) in s.pages {
-                let f = pageFile(k, s.id)
-                try? FileManager.default.createDirectory(at: f.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try? h.write(to: f, atomically: true, encoding: .utf8)
-            }
-        }
-    }
-
     /// At launch, before the first screen.
     func wake() {
         Skin.shared.wear(current, picture: picture(active))

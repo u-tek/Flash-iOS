@@ -256,21 +256,6 @@ final class InboxState {
     }
 
     func opening(_ id: UUID) { if fresh != id { fresh = nil } }
-
-    /// Screenshot mode: the state a scene shows, once the page is there.
-    func demo() async {
-        guard let scene = UIDemo.scene, UIDemo.inboxScenes.contains(scene) else { return }
-        try? await Task.sleep(for: .seconds(1))
-        guard !Task.isCancelled else { return }   // the page made way for the list beside a chat
-        switch scene {
-        case "swipe": openRow = OpenRow(id: UIDemo.InboxChat.kyoto.id, side: .trailing)
-        case "snooze": picking = UIDemo.InboxChat.kyoto.id
-        case "snoozed": open = [.later]
-        case "done": open = [.archive]
-        case "undone": putOff(UIDemo.InboxChat.bread.id, until: Inbox.snoozeChoices().last?.date ?? .distantFuture); undoEnds?.cancel()
-        default: break
-        }
-    }
 }
 
 // MARK: - words

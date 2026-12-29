@@ -64,16 +64,6 @@ final class ProviderStore {
         catch { NSLog("[providers] save failed: \(error)") }
     }
 
-    /// Accounts for the screenshots: never written down.
-    func demo(_ list: [(service: String, models: Int)]) {
-        providers.removeAll { $0.isCloud && $0.id != UIDemo.cloud.id }
-        providers += list.compactMap { s in
-            var c = (s.service == "chatgpt" ? ProviderPreset.chatGPT : ProviderPreset.all.first { $0.id == s.service })?.makeConfig()
-            c?.models = (0..<s.models).map { "model-\($0)" }
-            return c
-        }
-    }
-
     func provider(_ id: UUID?) -> ProviderConfig? {
         guard let id else { return nil }
         return providers.first { $0.id == id }

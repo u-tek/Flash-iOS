@@ -321,15 +321,6 @@ final class JournalMind {
         }
         return out
     }
-
-    // MARK: screenshots
-
-    func demo(_ id: UUID, question: String, kept k: [Remembered], asked a: [Asked] = []) {
-        reading[id] = .done; questions[id] = question; kept[id] = k; asked = a
-        abouts[id] = JournalStore.shared.entry(id).flatMap { JournalText.about(question, in: $0.text) }
-    }
-
-    func demo(earlier e: [Earlier]) { earlier = e; earlierDay = e.last?.day }
 }
 
 extension JournalSeries {

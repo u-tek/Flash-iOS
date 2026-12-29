@@ -82,9 +82,6 @@ final class SongShelf {
     private func save() {
         try? JSONEncoder().encode(songs).write(to: index, options: .atomic)
     }
-
-    /// Screenshot mode: songs without their sound.
-    func demo(_ all: [Song]) { songs = all }
 }
 
 @MainActor @Observable
@@ -287,13 +284,6 @@ final class SongMaker {
         try SongShelf.shared.add(song, from: file)
         if !stop.get() { RoutineWatch.shared.ready(.song, id: song.id.uuidString, "The song “\(song.title)” is ready.", plain: "A song is ready.") }
         return song
-    }
-
-    /// Screenshot mode: a song that's being made, or no model yet.
-    func demo(model: Bool, id: UUID? = nil, title: String = "", seconds: Double = 0, done: Double = 0, bars: [Float] = []) {
-        hasModel = model
-        self.id = id; self.title = title; self.seconds = seconds; self.done = done; self.bars = bars
-        phase = id == nil ? nil : .making(.sound, seconds > 0 ? done / seconds : 0)
     }
 
     /// From the engine's thread, in order; nothing once the song is over.

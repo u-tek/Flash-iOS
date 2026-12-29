@@ -202,11 +202,6 @@ final class TouchSay {
         default: return p?.place?.name ?? "a page"
         }
     }
-
-    func demo(_ at: CGPoint, _ said: String, in w: UIWindow) {
-        held(at, in: w)
-        ask.text = said
-    }
 }
 
 extension AppPage {

@@ -114,7 +114,6 @@ struct PictureEditorView: View {
             isHere = true
             session.whenDone = nil
             fillAskBox()
-            demo()
         }
         .onDisappear {   // what it ended up as goes to Create
             isHere = false
@@ -692,18 +691,6 @@ struct PictureEditorView: View {
         hinge.touched()
         if peek != nil, v.id != current.id, let i = PictureFiles.kept(peekKey(v)) { image = i; imageOf = v.id; before = nil }   // until its file is read
         withAnimation(Theme.Motion.quick) { peek = nil; session.shown = v.id }
-    }
-
-    /// For screenshots.
-    private func demo() {
-        switch UIDemo.scene {
-        case "edit-paint":
-            open(.paint)
-            strokes = [BrushStroke(points: stride(from: 0, through: 6.4, by: 0.3).map { CGPoint(x: 0.52 + 0.13 * cos($0), y: 0.4 + 0.12 * sin($0)) } + [CGPoint(x: 0.52, y: 0.4)], width: 0.14)]
-        case "edit-frame": open(.frame); choose(.screen)
-        case "edit-style": open(.style)
-        default: break
-        }
     }
 }
 

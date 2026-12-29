@@ -61,9 +61,6 @@ final class VoiceSession {
         ear.onLevel = { [weak self] l in Task { @MainActor in self?.moved(l) } }
     }
 
-    /// Screenshot mode: listening, without a microphone.
-    func demo() { phase = .listening; level = 0.7 }
-
     func start() async {
         DictationPack.shared.warmUp()
         guard await DictationPack.allowed() else { fail("Allow Speech Recognition for this app in Settings to use voice mode."); return }

@@ -222,13 +222,6 @@ final class SiteShelf {
               small.width >= 200 else { return nil }
         return UIImage(cgImage: small).jpegData(compressionQuality: 0.8)
     }
-
-    /// For the pictures of the app's screens.
-    func demo(_ s: Site, stage: SiteDesk.Stage?) {
-        sites.removeAll { $0.id == s.id }
-        sites.append(s)
-        stages[s.id] = stage
-    }
 }
 
 extension SiteDesk.Stage {

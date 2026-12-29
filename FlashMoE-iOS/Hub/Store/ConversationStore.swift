@@ -156,8 +156,6 @@ final class ConversationStore {
     @ObservationIgnored private var unlisted: Set<UUID> = []
     /// chats on the screen (one can be there twice while a page slides over another)
     @ObservationIgnored private var onScreen: [UUID] = []
-    /// false in screenshot mode's list scenes: their chats stay out of the files
-    @ObservationIgnored private var saves = true
 
     init() { fill(ChatFiles.all()) }
 
@@ -374,13 +372,6 @@ final class ConversationStore {
         ExpertShelf.shared.deleted([id], undo: true)
     }
 
-    /// Screenshot mode: these chats and nothing else, until the app is started again.
-    func showOnly(_ chats: [Conversation]) {
-        flush()
-        saves = false
-        fill(chats)
-    }
-
     func deleteAll() {
         let gone = conversations.map(\.id)
         for id in gone { byId[id] = nil }
@@ -411,7 +402,6 @@ final class ConversationStore {
         saveTask = nil
         let ids = pendingSaves
         pendingSaves = []
-        guard saves else { return }
         // empty chats aren't worth a file
         ChatFiles.write(ids.compactMap { byId[$0]?.c }.filter { !$0.isBlank })
         if UIApplication.shared.applicationState != .active { ChatFiles.finish() }

@@ -67,9 +67,6 @@ final class ModelArrival {
 
     /// Its name in the list of models on the phone, once it's there (ModelScanner).
     static func localName(_ e: CatalogEntry) -> String { e.engine == .flashMoE ? e.id : e.displayName }
-
-    /// Screenshot mode.
-    func demo(_ percent: Int) { model = Model(ref: UIDemo.model, title: "Qwen3.5 4B", step: .downloading(percent)) }
 }
 
 /// Keeps ModelArrival up to date: a look a second while a model downloads, none otherwise.

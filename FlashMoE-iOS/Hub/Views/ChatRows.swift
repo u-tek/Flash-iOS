@@ -53,7 +53,6 @@ struct ChatRows<Top: View>: View {
             await list.keepTime(now)
         }
         .task(id: scenePhase) { if scenePhase == .active { await ChatsNow.checkJobs() } }
-        .task { await list.demo() }
     }
 
     /// Which chats, in which groups: what the list animates to when it changes.

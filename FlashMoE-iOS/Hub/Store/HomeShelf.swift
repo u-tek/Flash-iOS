@@ -145,17 +145,4 @@ final class HomeShelf {
         guard let u = found?.url, ["http", "https"].contains(u.scheme?.lowercased() ?? "") else { return nil }
         return u
     }
-
-    // MARK: for screenshots of the app
-
-    private func demo() {
-        var p = PhoneNow()
-        p.event = .init(id: "demo", title: "Flat viewing", starts: Date().addingTimeInterval(50 * 60))
-        p.link = 1
-        p.journal = .init(days: 214, wroteToday: false, halfway: true)
-        week = [true, true, false, true, true, true, false]
-        p.tonight = 2
-        phone = p
-        things = NextThings.all(p)
-    }
 }

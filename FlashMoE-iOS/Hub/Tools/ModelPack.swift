@@ -138,7 +138,4 @@ final class ModelPack {
         for await p in NWPathMonitor() { return p.status == .satisfied && !p.isExpensive && !p.isConstrained }
         return false
     }
-
-    /// Screenshot mode.
-    func demo(_ s: State) { state = s }
 }

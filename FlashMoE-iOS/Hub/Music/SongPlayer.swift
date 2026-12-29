@@ -220,9 +220,6 @@ final class SongPlayer {
     /// Its title or its length isn't what it was.
     func changed(_ id: UUID) { if current == id, hasCommands { tellPhone() } }
 
-    /// Screenshot mode: in the middle of a song.
-    func demo(_ id: UUID, at time: Double, playing: Bool) { current = id; at = time; isPlaying = playing }
-
     // MARK: playing
 
     private func load(_ id: UUID, toPlay: Bool = false) -> Bool {

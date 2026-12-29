@@ -278,23 +278,3 @@ final class SpendLedger {
             : n >= 1000 ? String(format: "%.1fk", Double(n) / 1000) : "\(n)"
     }
 }
-
-extension SpendLedger {
-    /// Sample replies for the simulator screenshots (three accounts over two weeks).
-    func seedDemo() {
-        guard entries.isEmpty else { return }
-        let accounts: [(String, Double, String)] = [("OpenRouter", 0.25, "qwen4-35b-a3b"), ("Anthropic", 0.07, "claude-sonnet-5-6"), ("OpenAI", 0.02, "gpt-5")]
-        let day: TimeInterval = 86_400
-        let ids = accounts.map { _ in UUID() }
-        for d in 0..<14 {
-            for (i, a) in accounts.enumerated() where (d + i) % 3 != 2 {
-                var e = SpendEntry(date: Date().addingTimeInterval(-Double(d) * day - 3_600), providerId: ids[i],
-                                   provider: a.0, host: nil, model: a.2,
-                                   input: 4_000 + d * 300, output: 900 + d * 40, estimated: false)
-                e.usd = a.1 * (1 + Double((d * 7 + i * 3) % 5) / 4)
-                entries.append(e)
-            }
-        }
-        UserDefaults.standard.set(10.0, forKey: Self.budgetKey)
-    }
-}

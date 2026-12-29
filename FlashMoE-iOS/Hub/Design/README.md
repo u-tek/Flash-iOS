@@ -78,11 +78,3 @@ its modes, what send and stop do, what the light shows, and its own actions for 
 Screens use Theme / Components rather than literal colours or numbers, and state lives in
 the stores under `Hub/Store`, so a screen can be rearranged or replaced without touching how
 chats run. Some deeper pages (Tools, MCP servers, Compare, Computers) still use plain forms.
-
-## Seeing a change without a phone
-
-The **UI screenshots** workflow (`.github/workflows/ui-screens.yml`) builds for the
-simulator once and captures every screen and state from sample data
-(`Hub/Store/UIDemo.swift`, launch argument `-uiDemo <scene>`): an iPhone in dark and light,
-the Duo's cover, and the Duo's inner screen (an iPad cut to its size). The pictures go to
-the `ui-shots` pre-release.
