@@ -29,6 +29,8 @@ struct DrillParse: Hashable, Sendable {
     /// What's done is done to a number of things: 买两个馒头.
     var isCounted = false
     var isPronoun = false
+    /// Two of them side by side, 我汉字 or 这件事人人: which one comes first is up to who says it.
+    var isTwo = false
     /// 也, 都, 很, 不, 没 …
     var adverbs: [Int] = []
     var can: Int?
@@ -46,7 +48,8 @@ struct DrillParse: Hashable, Sendable {
     var isAsked = false
     var hasAskingWord = false
     /// Words that say what something is like, wherever they stand.
-    var likes = 0
+    var likes: Int { liked.count }
+    var liked: [Int] = []
     /// The measure word after a number or 这, where there's only one place for one.
     var measure: Int?
     /// What goes with the last word of `what`: 本 for 书.
@@ -71,11 +74,15 @@ struct DrillParse: Hashable, Sendable {
     static let states: Set<String> = ["是", "有", "在", "叫", "姓", "像", "喜欢", "爱", "怕", "知道", "认识", "觉得", "想", "要", "需要", "相信", "希望", "住", "认为", "以为", "属于", "讨厌", "恨", "不是", "没有", "等", "懂", "明白", "记得", "害怕", "担心", "值", "姓", "好像", "看起来", "成为", "当", "使", "让"]
     /// What somebody can very much do.
     static let feelings: Set<String> = ["喜欢", "爱", "怕", "想", "讨厌", "担心", "害怕", "希望", "想念", "恨", "感谢"]
+    /// What nobody did or didn't do: 不喜欢, never 没喜欢, but 没喜欢过.
+    static let lasting: Set<String> = ["喜欢", "爱", "怕", "讨厌", "恨", "认为", "相信", "属于", "像", "好像", "希望", "姓", "值", "认识", "知道", "需要", "害怕", "记得", "是", "在"]
+    /// The dictionary calls these times, but they don't say when something is.
+    private static let noTimes: Set<String> = ["年纪", "年龄", "时间", "时候", "日子", "生日", "假期", "季节", "世纪", "年代", "小时", "分钟", "钟头", "时刻", "时光", "期间", "岁月", "节日", "日期", "时代", "青春", "童年"]
     /// Doing one of these at a place is said both ways: 在北京住, 住在北京.
     static let staying: Set<String> = ["住", "坐", "站", "放", "写", "生活", "工作", "出生", "躺", "睡", "停", "死", "留", "睡觉", "长大", "发生"]
 
     /// What a dictionary calls a noun or an adjective and a sentence uses for something else.
-    private static let odd: Set<String> = ["起码", "总会", "有关", "以上", "以下", "左右", "上下", "的话", "地", "着", "被"]
+    private static let odd: Set<String> = ["起码", "总会", "有关", "以上", "以下", "左右", "上下", "的话", "地", "着", "被", "再见"]
 
     // MARK: reading one
 
@@ -92,7 +99,7 @@ struct DrillParse: Hashable, Sendable {
         if ["也", "都", "很", "不", "没", "没有", "的", "了", "过", "吗", "吧", "呢", "得", "比", "在", "是", "不是", "什么", "谁", "怎么", "为什么", "多少", "哪里", "哪儿", "和"].contains(t) || cans.contains(t) || notable.contains(t) { return .small(t) }
         if numbers.contains(t) || w.word?.kind == "number" && t.count <= 3 { return .number }
         if w.piece.isName { return Int(t) == nil && w.word?.kind != "number" && !WordsCut.isNumber(Array(t)[...]) ? .name : .other }
-        guard let d = w.word else { return .other }
+        guard let d = w.word, !noTimes.contains(t) || d.kind != "time word" else { return .other }
         // what can be a thing and something done is left alone
         func isDone(_ m: String) -> Bool { m.hasPrefix("to ") }
         switch d.kind {
@@ -113,7 +120,9 @@ struct DrillParse: Hashable, Sendable {
         let seen = s.seen(String(body)).filter { !$0.text.isEmpty }
         guard (2...10).contains(seen.count), seen.allSatisfy(\.piece.isWord) else { return nil }
         // cut in the wrong place: 没有关灯 as 没, 有关, 灯
-        guard !body.contains("没有") || seen.contains(where: { $0.text.contains("没有") }), !seen.contains(where: { odd.contains($0.text) }) else { return nil }
+        guard !body.contains("没有") || seen.contains(where: { $0.text.contains("没有") }), !seen.contains(where: { odd.contains($0.text) }),
+              // 睡著 among simplified characters
+              seen.allSatisfy({ $0.word == nil || $0.word!.text == $0.text }) else { return nil }
         let k = seen.map(kind), t = seen.map(\.text), n = t.count
         func small(_ i: Int) -> String { if i < n, case .small(let x) = k[i] { return x }; return "" }
 
@@ -154,12 +163,13 @@ struct DrillParse: Hashable, Sendable {
         var p = DrillParse(words: t, who: 0..<0, verb: 0), i = 0
         p.isAsked = last == "？" || last == "?"
         p.hasAskingWord = t.contains(where: asking.contains)
-        p.likes = k.filter { if case .like = $0 { return true }; return false }.count
+        p.liked = k.indices.filter { if case .like = k[$0] { return true }; return false }
         let counts = t.indices.filter { i in if case .number = k[i] { return true }; if case .this = k[i] { return true }; return false }
         if let a = counts.last, counts.count == 1 || counts.count == 2 && counts[1] == counts[0] + 1, a + 2 < n, measures.contains(t[a + 1]), !t.contains(where: theseOnes.contains) { p.measure = a + 1 }
         if case .time = k[0] { p.time = 0..<1; i = 1 }
         guard let w = thing(i, asks: small(i) == "谁") else { return nil }
         p.who = i..<w.end; p.isMany = w.many; p.isPronoun = w.isPronoun; i = w.end
+        if p.who.count > 1, case .noun = k[i - 1] { switch k[i - 2] { case .noun, .pronoun: p.isTwo = true; default: break } }
         guard i < n else { return nil }
         if case .time = k[i] { guard p.time == nil else { return nil }; p.time = i..<(i + 1); p.isTimeAfter = true; i += 1 }
         while i < n - 1, notable.contains(t[i]), !(t[i] == "没有" && (thing(i + 1, asks: true)?.end ?? 0) >= n - 1) { p.adverbs.append(i); i += 1 }
@@ -167,7 +177,13 @@ struct DrillParse: Hashable, Sendable {
         guard i < n else { return nil }
         func ending() -> DrillParse? {
             while i < n, ["了", "吗", "吧"].contains(small(i)), p.ends.count < 2 { p.ends.append(i); i += 1 }
-            return i == n ? p : nil
+            guard i == n, !p.hasAskingWord || !t.contains("吗") else { return nil }
+            if p.after.map({ t[$0] }) != "过" {
+                if p.adverbs.contains(where: { t[$0] == "没" }), lasting.contains(t[p.verb]) { return nil }
+                // 从来没去过, 从来不去, 从来没有钱
+                if let a = p.adverbs.first(where: { t[$0] == "从来" }), !["不", "都", "没有", "不会", "不想", "不能"].contains(t[a + 1]) || t[a + 1] == "没有" && p.verb != a + 1 { return nil }
+            }
+            return p
         }
         if small(i) == "比" {
             guard let o = thing(i + 1), o.end < n, case .like = k[o.end], p.adverbs.allSatisfy({ ["也", "都"].contains(t[$0]) }) else { return nil }

@@ -126,6 +126,28 @@ final class DrillTests: XCTestCase {
         XCTAssertNil(DrillSentences.order(x("我住在北京。"), s)); XCTAssertEqual(DrillSentences.order(x("我没有关灯。"), s)?.right[0], ["我", "没有", "关", "灯"]); XCTAssertNil(DrillSentences.order(x("我去，他不去。"), s))
     }
 
+    func testWhatsRightInTwoWaysIsRightInBoth() throws {
+        XCTAssertEqual(DrillSentences.gap("也", in: x("他也跑得很快。"), s)?.places, [1, 3], "他跑得也很快"); XCTAssertEqual(DrillSentences.gap("都", in: x("他们都跑得很快。"), s)?.places, [1, 3])
+        XCTAssertEqual(DrillSentences.order(x("他们都跑得很快。"), s)?.judge(["他们", "跑", "得", "都", "很", "快"]), .right)
+        XCTAssertEqual(DrillSentences.order(x("你为什么喜欢茶？"), s)?.judge(["为什么", "你", "喜欢", "茶"]), .right)
+        let two = try XCTUnwrap(DrillSentences.order(x("我买了两本书。"), s))
+        XCTAssertNil(two.judge(["我", "买", "两", "本", "书", "了"]), "said of something else"); XCTAssertEqual(two.judge(["两", "本", "书", "我", "买", "了"]), .wrong)
+        let cold = try XCTUnwrap(DrillSentences.order(x("昨天天气很冷。"), s))
+        XCTAssertEqual(cold.judge(["天气", "昨天", "很", "冷"]), .right); XCTAssertEqual(cold.judge(["天气", "很", "昨天", "冷"]), .wrong)
+        let teacher = try XCTUnwrap(DrillSentences.order(x("他是我的老师。"), s))
+        XCTAssertNil(teacher.judge(["我", "的", "老师", "是", "他"])); XCTAssertEqual(DrillSentences.order(x("朋友是一位老师。"), s)?.judge(["一", "位", "老师", "是", "朋友"]) ?? .wrong, .wrong)
+    }
+
+    func testASentenceNobodyWouldSayIsLeftOut() {
+        for t in ["我没喜欢茶。", "我从来没喝茶。", "这是什么吗？"] { XCTAssertNil(DrillParse.read(t, s), t) }
+        XCTAssertNotNil(DrillParse.read("我没喜欢过茶。", s))
+        // what it means has to be what it says
+        func fits(_ t: String, _ m: String) -> Bool { DrillParse.read(t, s).map { DrillSentences.isMeant($0, m) } ?? false }
+        XCTAssertTrue(fits("你喜欢茶吗？", "Do you like tea?")); XCTAssertFalse(fits("你喜欢茶吗？", "What do you like?")); XCTAssertFalse(fits("你喜欢茶。", "Do you like tea?"))
+        XCTAssertTrue(fits("我不喜欢茶。", "I don’t like tea.")); XCTAssertFalse(fits("我不喜欢茶。", "I like tea.")); XCTAssertFalse(fits("我喜欢茶。", "I never drink tea."))
+        XCTAssertTrue(fits("我喜欢茶。", "My uncle and I like tea.")); XCTAssertTrue(fits("你为什么喜欢茶？", "Why do you like tea?"))
+    }
+
     func testTheBookGivesASentence() throws {
         let words = try WordsFile(WordsBox(data: WordsSample.zh)), book = try ReadingSentences(WordsBox(data: WordsSample.sentences)), b = DrillSentences(book), s = LanguageStudy(LanguagePacks.pack("zh")!, words: words)
         XCTAssertNil(b.gap("猫", s), "only what has a place of its own"); XCTAssertNil(b.extra("猫", s))

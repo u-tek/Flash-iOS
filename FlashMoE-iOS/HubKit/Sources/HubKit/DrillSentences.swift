@@ -134,10 +134,23 @@ public struct DrillSentences: Sendable {
     public static func order(_ x: DrillSentence, _ s: LanguageStudy) -> DrillOrder? { DrillParse.read(x.text, s).flatMap { order($0, x, seed: LanguageTasks.number(x.text)) } }
 
     static func gap(_ p: DrillParse, _ w: String, _ x: DrillSentence, _ s: LanguageStudy) -> DrillGap? {
-        guard !x.meaning.isEmpty, p.words.count >= 3, let places = places(p, w) else { return nil }
+        guard isMeant(p, x.meaning), p.words.count >= 3, let places = places(p, w) else { return nil }
         var rest = p.words; rest.remove(at: p.words.firstIndex(of: w)!)
         return DrillGap(word: w, words: rest, places: places, sentence: x, rule: rule(w, s))
     }
+
+    /// Whether the meaning asks where the sentence does: 你明天想去那里 isn't "Where do you want to go tomorrow?".
+    static func isMeant(_ p: DrillParse, _ meaning: String) -> Bool {
+        guard !meaning.isEmpty else { return false }
+        guard meaning.contains(where: \.isLetter) else { return true }
+        let isAsked = meaning.contains("?") || meaning.contains("？")
+        let asks = meaning.lowercased().split { !$0.isLetter && $0 != "'" }.contains { w in ["what", "where", "who", "whom", "whose", "why", "how", "which", "when"].contains { w == $0 || w.hasPrefix($0 + "'") } }
+        guard isAsked == p.isAsked, !isAsked || asks == p.hasAskingWord else { return false }
+        // and says no where the sentence does: 我们不在一个水平上 isn't "We are on the same level."
+        let no = meaning.range(of: noInEnglish, options: [.regularExpression, .caseInsensitive]) != nil
+        return no == p.words.contains { w in w.contains { "不没别无非未".contains($0) } && !["不错", "特别", "分别", "别人", "非常", "差不多", "不同", "不好意思", "非洲", "南非"].contains(w) }
+    }
+    private static let noInEnglish = "n[’']t\\b|\\b(not|no|never|none|nobody|nothing|nowhere|neither|nor|cannot|without|hardly|unable|fail(s|ed)?|refused?|refuses|lacks?|free from|un(?!cle|der|ion|it|iver|iq|til)[a-z]{3,}|in(correct|visible|different|expensive|formal|edible)|im(possible|patient|polite)|dis(like|likes|liked|agree|agrees|honest)|ir(regular|responsible)|il(legal|logical)|[a-z]{3,}less)\\b"
 
     /// Where a word may stand once it's taken out, the usual place first. Nil: that isn't sure.
     static func places(_ p: DrillParse, _ w: String) -> [Int]? {
@@ -147,6 +160,9 @@ public struct DrillSentences: Sendable {
         let isTight = !p.isTimeAfter && p.place == nil
         if i == p.measure { return [i] }
         switch w {
+        case "也" where p.kind == .how, "都" where p.kind == .how:
+            // 她也唱得很好 and 她唱得也很好
+            return isAdverb && isTight && others.isEmpty && (w == "也" || p.isMany) ? [i, p.what!.lowerBound - 1] : nil
         case "也": return isAdverb && isTight && others.isSubset(of: ["很", "不", "没"]) || p.kind == .than && isAdverb && !p.isTimeAfter && others.isEmpty ? [i] : nil
         case "都": return isAdverb && p.isMany && isTight && others.isSubset(of: ["很"]) && !p.hasAskingWord ? [i] : nil
         case "很":
@@ -181,7 +197,7 @@ public struct DrillSentences: Sendable {
     }
 
     static func extra(_ p: DrillParse, _ w: String, _ x: DrillSentence, _ s: LanguageStudy) -> DrillExtra? {
-        guard !x.meaning.isEmpty, p.words.count >= 3, p.words.count <= 8, let at = tooMany(p, w, x.meaning) else { return nil }
+        guard isMeant(p, x.meaning), p.words.count >= 3, p.words.count <= 8, let at = tooMany(p, w, x.meaning) else { return nil }
         var all = p.words; all.insert(w, at: at)
         return DrillExtra(words: all, extra: at, sentence: x, rule: w == "很" && p.kind == .than ? s.pack.rules.first { $0.id == "bi" }?.id : rule(w, s))
     }
@@ -211,9 +227,14 @@ public struct DrillSentences: Sendable {
         }
     }
 
+    /// What may stand before the time: 我也明天去. 我很今天高兴 is just wrong.
+    private static let beforeTime: Set<String> = ["也", "都", "一起", "总是", "经常", "常常", "已经", "为什么", "还", "只", "就", "才", "先", "再", "又"]
+
     static func order(_ p: DrillParse, _ x: DrillSentence, seed: UInt64) -> DrillOrder? {
         let t = p.words, mid = p.adverbs + [p.can].compactMap { $0 }
-        guard !x.meaning.isEmpty, (4...9).contains(t.count), p.adverbs.count < 2 || p.adverbs.count == 2 && ["也", "都"].contains(t[p.adverbs[0]]) && ["很", "不", "没"].contains(t[p.adverbs[1]]) && !(t[p.adverbs[0]] == "都" && t[p.adverbs[1]] != "很") else { return nil }
+        guard isMeant(p, x.meaning), (4...9).contains(t.count), p.adverbs.count < 2 || p.adverbs.count == 2 && ["也", "都"].contains(t[p.adverbs[0]]) && ["很", "不", "没"].contains(t[p.adverbs[1]]) && !(t[p.adverbs[0]] == "都" && t[p.adverbs[1]] != "很") else { return nil }
+        // 我汉字写得很慢 and 汉字我写得很慢; 这件事人人都知道 and 人人都知道这件事
+        if p.isTwo, p.kind == .how || p.kind == .plain && p.what == nil { return nil }
         // 在北京住 and 住在北京; 也在家 and 在家也
         if p.place != nil, p.kind != .than, DrillParse.staying.contains(t[p.verb]) || !mid.isEmpty || p.isDeeper { return nil }
         let when = p.time.map(Array.init) ?? [], who = Array(p.who), middle = mid, where_ = p.kind == .than ? [] : p.place.map(Array.init) ?? []
@@ -225,22 +246,41 @@ public struct DrillSentences: Sendable {
         let tail = rest + what + end
         // when it is: before or after who it's about
         add(when + who + middle + where_ + tail); add(who + when + middle + where_ + tail)
-        if !when.isEmpty, !middle.isEmpty { unsure.append(who + middle + when + where_ + tail) }
+        if !when.isEmpty, !middle.isEmpty, middle.allSatisfy({ $0 == p.can || Self.beforeTime.contains(t[$0]) }) { unsure.append(who + middle + when + where_ + tail) }
+        // 为什么你不去 as well as 你为什么不去
+        if let why = middle.first(where: { t[$0] == "为什么" }) {
+            let others = middle.filter { $0 != why }
+            add([why] + who + when + others + tail); add([why] + when + who + others + tail); unsure.append(when + [why] + who + others + tail)
+        }
+        // 大家都玩得很开心, 大家玩得都很开心
+        if p.kind == .how, middle.count == 1, let also = middle.first, ["也", "都"].contains(t[also]) {
+            let h = done + [p.verb + 1] + [also] + Array(p.what!) + end
+            add(when + who + h); add(who + when + h)
+        }
         // where: before who it's about too, but never at the end
         if !where_.isEmpty {
             let all = [when + where_ + who + tail, where_ + who + when + tail, where_ + when + who + tail]
             if p.hasAskingWord { unsure += all } else { all.forEach(add) }
         }
         // what it's about first, 这本书我看过: right for some things and odd for others
-        if p.kind == .plain, !what.isEmpty, !p.hasAskingWord {
+        if p.kind == .plain, !what.isEmpty, !p.hasAskingWord, !p.isCounted {
             for a in [when + who, who + when] { unsure.append(what + a + middle + where_ + rest + end) }
             unsure.append(when + what + who + middle + where_ + rest + end)
             for a in [when + who, who + when] { unsure.append(a + what + middle + where_ + rest + end) }
         }
-        if p.kind == .isA, !p.hasAskingWord { unsure.append(when + what + middle + rest + who + end) }
+        // 我的老师是他: only where both are somebody or something that's known
+        if p.kind == .isA, !p.hasAskingWord, middle.isEmpty, !(who.count == 1 && ["这", "那"].contains(t[who[0]])), let f = what.first.map({ t[$0] }), DrillParse.pronouns.contains(f) || DrillParse.these.contains(f) || ["这个", "那个", "这些", "那些"].contains(f) { unsure.append(when + what + middle + rest + who + end) }
         // 了 behind what's done, or at the end
         if p.count("了") == 1, let l = t.firstIndex(of: "了"), let both = places(p, "了"), both.count == 2 {
             for o in right { var a = o.filter { $0 != l }; let v = a.firstIndex(of: p.verb)!; a.insert(l, at: l == p.after ? a.count - end.count : v + 1); add(a) }
+        } else if p.count("了") == 1, p.kind == .plain, !what.isEmpty, let l = t.firstIndex(of: "了"), l == p.after || p.after == nil && !p.adverbs.contains(where: { ["不", "没", "没有"].contains(t[$0]) }) {
+            // 我买了两本书, 我买两本书了: said of something else
+            for o in right { var a = o.filter { $0 != l }; let v = a.firstIndex(of: p.verb)!; a.insert(l, at: l == p.after ? a.count - end.filter { $0 != l }.count : v + 1); if a != o { unsure.append(a) } }
+        }
+        // 那个漂亮的女孩, 漂亮的那个女孩
+        for a in t.indices where a + 3 < t.count && t[a + 2] == "的" && p.liked.contains(a + 1) && (DrillParse.theseOnes.contains(t[a]) || a > 0 && DrillParse.measures.contains(t[a]) && (DrillParse.these.contains(t[a - 1]) || DrillParse.numbers.contains(t[a - 1]))) {
+            let from = DrillParse.theseOnes.contains(t[a]) ? a : a - 1, first = Array(from...a)
+            unsure += right.compactMap { o in o.firstIndex(of: from).flatMap { i in i + first.count + 1 < o.count && Array(o[i..<(i + first.count + 2)]) == first + [a + 1, a + 2] ? Array(o[..<i]) + [a + 1, a + 2] + first + Array(o[(i + first.count + 2)...]) : nil } }
         }
         var dice = DrillDice(seed), mixed = dice.mix(t)
         for _ in 0..<5 where right.contains(where: { o in o.map { t[$0] } == mixed }) { mixed = dice.mix(t) }
