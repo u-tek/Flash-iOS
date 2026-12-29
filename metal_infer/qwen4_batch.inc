@@ -102,8 +102,8 @@ static int q4b_env(const char *name, int otherwise) {
 
 // Only the plain case is handled here: 4-bit weights, experts straight from their files.
 static int q4b_supported(int K) {
-    if (g_use_q3_experts || g_use_lz4 || g_malloc_cache || g_expert_cache ||
-        g_pred_enabled || g_routing_log || linear_attn_bypass || !gpu_linear_attn_enabled) return 0;
+    if (g_use_q3_experts || g_malloc_cache || g_expert_cache ||
+        g_pred_enabled || linear_attn_bypass || !gpu_linear_attn_enabled) return 0;
     if (K < 1 || K > MAX_K || HEAD_DIM != 256 || LINEAR_KEY_DIM != 128 || LINEAR_VALUE_DIM != 128 ||
         CONV_KERNEL_SIZE != 4 || GROUP_SIZE != 64 || (g_hc.lr + g_hc.hc) % 4) return 0;
     if (!g_metal->gated_rms_norm || !g_metal->delta_net_step || !g_metal->attn_scores_pipe ||

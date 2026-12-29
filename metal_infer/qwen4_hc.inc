@@ -508,34 +508,3 @@ static void hc_final_hidden(float *out) {
     [cmd waitUntilCompleted];
     memcpy(out, [g_hc.head_out contents], (size_t)g_hc.D * sizeof(float));
 }
-
-// Serve mode caches the system prompt and restores it per request: keep the
-// n-gram token history and PLE conv history in step with the KV/delta state.
-static struct {
-    int valid, n_prev, hist_head;
-    int prev[HC_MAX_NGRAM];
-    float *hist;
-} g_hc_snap;
-
-static void hc_snapshot_save(void) {
-    if (!g_hc.ready) return;
-    g_hc_snap.valid = 1;
-    g_hc_snap.n_prev = g_hc.n_prev;
-    g_hc_snap.hist_head = g_hc.hist_head;
-    memcpy(g_hc_snap.prev, g_hc.prev, sizeof(g_hc.prev));
-    if (g_hc.ple_hist) {
-        size_t sz = (size_t)g_hc.hist_len * g_hc.N * sizeof(float);
-        if (!g_hc_snap.hist) g_hc_snap.hist = malloc(sz);
-        memcpy(g_hc_snap.hist, [g_hc.ple_hist contents], sz);
-    }
-}
-
-static void hc_snapshot_restore(void) {
-    if (!g_hc.ready) return;
-    if (!g_hc_snap.valid) { hc_reset_sequence(); return; }
-    g_hc.n_prev = g_hc_snap.n_prev;
-    g_hc.hist_head = g_hc_snap.hist_head;
-    memcpy(g_hc.prev, g_hc_snap.prev, sizeof(g_hc.prev));
-    if (g_hc.ple_hist && g_hc_snap.hist)
-        memcpy([g_hc.ple_hist contents], g_hc_snap.hist, (size_t)g_hc.hist_len * g_hc.N * sizeof(float));
-}
