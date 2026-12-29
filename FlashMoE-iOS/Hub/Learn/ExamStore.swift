@@ -217,7 +217,7 @@ final class ExamStore {
         guard let r = round(id) else { throw ProviderError("This exam was deleted.") }
         for (who, key, name) in [(ExamRound.Who.old, r.old, r.oldName), (.new, r.new, r.newName)] {
             guard let q = r.open(who).first else { continue }
-            guard let ref = Self.ref(key) else { throw ProviderError("\(name) isn't there any more.") }
+            guard let ref = Self.ref(key), !ref.isGone else { throw ProviderError("\(name) isn't there any more.") }
             return Ask(who: who, question: q, ref: ref, name: name, number: (r.pairs.firstIndex { $0.id == q.id } ?? 0) + 1, count: r.pairs.count)
         }
         return nil

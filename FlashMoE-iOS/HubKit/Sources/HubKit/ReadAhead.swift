@@ -54,8 +54,7 @@ extension QwenChatFormat {
         guard let last = messages.last, last.role == .user else { return nil }
         let full = continuing ? continuation(messages) : prompt(messages)
         let tail = "<|im_end|>\n" + generationPrompt
-        var typed = userText(last)
-        if style == .qwen35 { typed = typed.trimmingCharacters(in: .whitespacesAndNewlines) }
+        let typed = userText(last)
         guard full.hasSuffix(typed + tail) else { return nil }
         return (String(full.dropLast(tail.count + typed.count)), typed)
     }

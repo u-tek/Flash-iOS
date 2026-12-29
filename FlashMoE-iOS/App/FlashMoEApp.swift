@@ -2,7 +2,7 @@
  * FlashMoEApp.swift — Main app entry point
  *
  * An all-in-one AI app: cloud models with your own API keys, Apple Intelligence,
- * and large MoE models (Qwen3.5 / Qwen4) running fully on-device via Flash-MoE.
+ * and a large MoE model (Qwen4) running fully on-device via Flash-MoE.
  */
 
 import SwiftUI

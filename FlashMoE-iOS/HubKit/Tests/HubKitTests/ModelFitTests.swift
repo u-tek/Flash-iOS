@@ -79,7 +79,6 @@ final class ModelFitTests: XCTestCase {
     func testRuntimeFromTags() {
         XCTAssertEqual(ModelFit.runtime(repo: "unsloth/Qwen3-8B-GGUF", tags: ["gguf"], library: nil), .gguf)
         XCTAssertEqual(ModelFit.runtime(repo: "mlx-community/Qwen3-4B-4bit", tags: ["mlx", "safetensors"], library: "mlx"), .mlx)
-        XCTAssertEqual(ModelFit.runtime(repo: "alexintosh/Qwen3.5-35B-A3B-Q4-FlashMoE", tags: [], library: nil), .flashMoE)
         XCTAssertEqual(ModelFit.runtime(repo: "Qwen/Qwen3-0.6B", tags: ["safetensors"], library: "transformers"), .mlx)
         XCTAssertNil(ModelFit.runtime(repo: "openai/whisper-tiny", tags: ["pytorch"], library: "transformers"))
     }
@@ -121,7 +120,7 @@ final class ModelFitTests: XCTestCase {
     }
 
     func testFlashMoEStreamsExperts() {
-        // Qwen3.5-35B-A3B: ~19 GB on disk, ~1.8 GB kept in memory
+        // ~19 GB on disk, ~1.8 GB kept in memory
         let m = ModelSpec(runtime: .flashMoE, totalParams: 35e9, activeParams: 3e9,
                           weightBytes: 19_500_000_000, residentBytes: 1_800_000_000, contextTokens: 8192)
         let e = ModelFit.estimate(m, on: phone)

@@ -80,6 +80,7 @@ final class DownloadManager: NSObject, @unchecked Sendable {
         backgroundSession.getTasksWithCompletionHandler { [weak self] _, _, downloadTasks in
             guard let self else { return }
             if let task = downloadTasks.first {
+                guard self.activeDownload != nil else { return task.cancel() }   // of a model that's gone
                 self.currentTask = task
                 DiagnosticsCenter.shared.log("download: reattached to background task \(task.taskDescription ?? "?")")
                 return
@@ -177,7 +178,7 @@ final class DownloadManager: NSObject, @unchecked Sendable {
     /// Starts the next queued download once the current one has finished or failed.
     func pumpQueue() {
         if queue.isEmpty, let d = try? Data(contentsOf: queueFile), let q = try? JSONDecoder().decode([CatalogEntry].self, from: d) {
-            queue = q
+            queue = q.filter { !GoneModels.ids.contains($0.id) }
         }
         guard queuePump == nil, !queue.isEmpty else { return }
         queuePump = Task { @MainActor [weak self] in
@@ -550,6 +551,10 @@ final class DownloadManager: NSObject, @unchecked Sendable {
         guard let data = try? Data(contentsOf: stateFileURL),
               let state = try? JSONDecoder().decode(DownloadState.self, from: data) else {
             return
+        }
+        if GoneModels.ids.contains(state.catalogId) {   // begun by an older version: its folder is listed, to be deleted
+            storeResumeData(nil)
+            return clearPersistedState()
         }
 
         activeDownload = state

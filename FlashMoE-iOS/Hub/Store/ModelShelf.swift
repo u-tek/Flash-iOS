@@ -12,7 +12,8 @@ import Forge
 import LocalEngines
 
 struct ModelItem: Identifiable, Equatable {
-    enum Kind { case here(LocalModel), apple, pick(RecommendedModel), entry(CatalogEntry), found(HuggingFace.ModelInfo) }
+    /// `left`: a folder of a model the app can't run any more, to be deleted
+    enum Kind { case here(LocalModel), left(LocalModel), apple, pick(RecommendedModel), entry(CatalogEntry), found(HuggingFace.ModelInfo) }
     let kind: Kind
     /// what it's sorted, filtered and found by
     let listing: ModelListing
@@ -21,6 +22,8 @@ struct ModelItem: Identifiable, Equatable {
 
     var id: String { listing.id }
     var local: LocalModel? { if case .here(let m) = kind { m } else { nil } }
+    /// What there is to delete.
+    var folder: LocalModel? { if case .left(let m) = kind { m } else { local } }
     var isHere: Bool {
         switch kind {
         case .here, .apple: true
@@ -31,7 +34,7 @@ struct ModelItem: Identifiable, Equatable {
     var repo: String? {
         switch kind {
         case .here(let m): m.repo
-        case .apple: nil
+        case .left, .apple: nil
         case .pick(let m): m.repo == ModelCatalog.qwen4RepoId ? nil : m.repo
         case .entry(let e): e.downloadBase == nil ? e.repoId : nil
         case .found(let m): m.id
@@ -44,7 +47,7 @@ struct ModelItem: Identifiable, Equatable {
         case .here(let m): kept = m.mainFile.flatMap(ModelFit.ggufQuant)
         case .pick(let m): kept = m.quant
         case .entry(let e): kept = e.quantization
-        case .apple, .found: kept = nil
+        case .left, .apple, .found: kept = nil
         }
         return kept.map { "\(listing.format), \($0)" } ?? listing.format
     }
@@ -62,6 +65,11 @@ struct ModelItem: Identifiable, Equatable {
         listing = Self.listing(m.key, big ?? pick?.title ?? ModelTitle.short(m.name), owner: Self.owner(m.repo),
                                goodFor: big != nil ? SuggestedModels.biggestGoodFor : pick?.goodFor ?? [], vision: m.takesImages, bytes: m.sizeBytes, s, f,
                                wit: ModelWit.of(repo: m.repo, name: m.repo ?? m.name, spec: s) - again)
+    }
+
+    @MainActor init(left m: LocalModel) {
+        kind = .left(m); spec = nil; fit = nil
+        listing = ModelListing(id: m.key, name: ModelTitle.short(m.name), format: m.engine.label, bytes: Double(m.sizeBytes))
     }
 
     @MainActor init(_ m: RecommendedModel, on device: DeviceSpec) {
@@ -138,7 +146,7 @@ final class ModelShelf {
         if d != device { device = d }
         let picks = SuggestedModels.groups(for: device).flatMap(\.models)
         let local = providers.localModels.filter { !leaving.contains($0.key) }
-        var mine = local.map { ModelItem($0) }
+        var mine = local.map { ModelItem($0) } + providers.leftModels.filter { !leaving.contains($0.key) }.map { ModelItem(left: $0) }
         var seen = Set(mine.map(\.id))
         for e in ModelCatalog.all where Coming.of(e.id) != nil && seen.insert(e.id).inserted {
             mine.append(picks.first { $0.id == e.id }.map { ModelItem($0, on: device) } ?? ModelItem(e, on: device))
@@ -236,7 +244,7 @@ final class ModelShelf {
     /// Starts its download, or puts it in line; returns what went wrong.
     func get(_ item: ModelItem) async -> String? {
         switch item.kind {
-        case .here, .apple: return nil
+        case .here, .left, .apple: return nil
         case .pick(let m): return await m.get()
         case .entry(let e): return get(e)
         case .found(let m):
@@ -330,8 +338,7 @@ final class ModelShelf {
             await OnDeviceRuntimes.unloadAll(except: .flashMoE, engine: engine)
             ModelActivity.shared.set(.loading, "Loading \(m.name)")
             // what goes wrong is in the engine's state, and is said when it's asked something
-            try? await engine.loadModel(at: m.path, maxContext: ContextChoice.tokens(m), useTiered: m.hasTiered,
-                                        use2bit: m.has2bit && !m.hasTiered && !m.has4bit, cacheIOSplit: split, verbose: false)
+            try? await engine.loadModel(at: m.path, maxContext: ContextChoice.tokens(m), cacheIOSplit: split, verbose: false)
             LocalKVState.fingerprint = nil
             LocalKVState.ahead = nil
             if ModelActivity.shared.phase == .loading { ModelActivity.shared.set(nil) }

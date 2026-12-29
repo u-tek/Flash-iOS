@@ -56,11 +56,9 @@ final class InterruptedTests: XCTestCase {
     /// A reply stopped while thinking, closed and followed by a message, reads like the
     /// template's own version of that chat.
     func testClosesThinkingThatWasCut() {
-        for style in [QwenStyle.qwen4, .qwen35] {
-            let f = QwenChatFormat(style: style, effort: "low", system: nil, tools: [])
-            let cut = Message(role: .assistant, parts: [.reasoning("Let me see", signature: nil)])
-            let written = f.prompt([.user("hi")]) + "Let me see" + f.thinkEnd + "<|im_end|>\n"
-            XCTAssertEqual(written, f.prompt([.user("hi")]).replacingOccurrences(of: f.generationPrompt, with: "") + f.assistant(cut, afterLastQuery: true), "\(style)")
-        }
+        let f = QwenChatFormat(effort: "low", system: nil, tools: [])
+        let cut = Message(role: .assistant, parts: [.reasoning("Let me see", signature: nil)])
+        let written = f.prompt([.user("hi")]) + "Let me see" + f.thinkEnd + "<|im_end|>\n"
+        XCTAssertEqual(written, f.prompt([.user("hi")]).replacingOccurrences(of: f.generationPrompt, with: "") + f.assistant(cut))
     }
 }

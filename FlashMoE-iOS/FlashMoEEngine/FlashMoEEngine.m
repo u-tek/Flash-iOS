@@ -1293,8 +1293,7 @@ int flashmoe_generate(
             }
         }
 
-        // Prompts that end with an open think block ("<think>" for Qwen4, "<think>\n"
-        // for Qwen3.5): generation starts inside it.
+        // A prompt that ends with an open think block ("<think>"): generation starts inside it.
         int in_think = (next_token == THINK_START_TOKEN ||
                         (flashmoe_prompt_ends_in_think(pt) && next_token != THINK_END_TOKEN)) ? 1 : 0;
         int think_tokens = 0;
@@ -1481,8 +1480,7 @@ static int flashmoe_generate_continuation_impl(
             }
         }
 
-        // Prompts that end with an open think block ("<think>" for Qwen4, "<think>\n"
-        // for Qwen3.5): generation starts inside it.
+        // A prompt that ends with an open think block ("<think>"): generation starts inside it.
         int in_think = (next_token == THINK_START_TOKEN ||
                         (flashmoe_prompt_ends_in_think(pt) && next_token != THINK_END_TOKEN)) ? 1 : 0;
         int think_tokens = 0;
@@ -1617,7 +1615,6 @@ void flashmoe_get_stats(FlashMoEContext *ctx, FlashMoEStats *stats) {
         stats->head_dim = g_cfg.head_dim;
         stats->moe_intermediate = g_cfg.moe_intermediate;
         stats->is_smoke_test = (g_cfg.num_experts < 512) ? 1 : 0;
-        stats->prompt_style = (g_cfg.hc_count > 1) ? 1 : 0;
 
         // Determine expert quantization bits
         if (g_use_q3_experts) stats->expert_quant_bits = 3;

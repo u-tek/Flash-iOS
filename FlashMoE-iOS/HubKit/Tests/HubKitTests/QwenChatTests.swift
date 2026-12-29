@@ -46,35 +46,26 @@ final class QwenChatTests: XCTestCase {
 
     func testQwen4MatchesReferenceEncoder() {
         let msgs = Self.conversation()
-        check(QwenChatFormat(style: .qwen4, effort: "low", system: "Be brief.", tools: Self.tools).prompt(msgs), "q4_low")
-        check(QwenChatFormat(style: .qwen4, effort: "off", system: "Be brief.", tools: Self.tools).prompt(msgs), "q4_off")
-        check(QwenChatFormat(style: .qwen4, effort: "high", system: "Be brief.").prompt([msgs[0]]), "q4_notools")
-    }
-
-    func testQwen35MatchesChatTemplate() {
-        let msgs = Self.conversation()
-        check(QwenChatFormat(style: .qwen35, effort: "low", system: "Be brief.", tools: Self.tools).prompt(msgs), "q35_tools")
-        check(QwenChatFormat(style: .qwen35, effort: "off", system: "Be brief.", tools: Self.tools).prompt(msgs), "q35_off")
-        check(QwenChatFormat(style: .qwen35, effort: "low", system: "Be brief.").prompt([msgs[0]]), "q35_notools")
+        check(QwenChatFormat(effort: "low", system: "Be brief.", tools: Self.tools).prompt(msgs), "q4_low")
+        check(QwenChatFormat(effort: "off", system: "Be brief.", tools: Self.tools).prompt(msgs), "q4_off")
+        check(QwenChatFormat(effort: "high", system: "Be brief.").prompt([msgs[0]]), "q4_notools")
     }
 
     /// Continuing a cached context gives the same text as rendering it whole.
     func testContinuationMatchesFullPrompt() {
-        for style in [QwenStyle.qwen4, .qwen35] {
-            let f = QwenChatFormat(style: style, effort: "low", system: "Be brief.", tools: Self.tools)
-            let msgs = Self.conversation()
-            let upToCall = f.prompt(Array(msgs.prefix(4)))
-            // context = everything before the last assistant turn's end marker
-            let full = f.prompt(msgs)
-            let cut = full.range(of: "</tool_call><|im_end|>", options: .backwards)!
-            let cached = String(full[..<cut.lowerBound]) + "</tool_call>"
-            XCTAssertEqual(cached + f.continuation([msgs[4]]), full, "\(style)")
-            XCTAssertTrue(upToCall.hasSuffix(f.generationPrompt))
-        }
+        let f = QwenChatFormat(effort: "low", system: "Be brief.", tools: Self.tools)
+        let msgs = Self.conversation()
+        let upToCall = f.prompt(Array(msgs.prefix(4)))
+        // context = everything before the last assistant turn's end marker
+        let full = f.prompt(msgs)
+        let cut = full.range(of: "</tool_call><|im_end|>", options: .backwards)!
+        let cached = String(full[..<cut.lowerBound]) + "</tool_call>"
+        XCTAssertEqual(cached + f.continuation([msgs[4]]), full)
+        XCTAssertTrue(upToCall.hasSuffix(f.generationPrompt))
     }
 
     func testToolResultsAreClipped() {
-        var f = QwenChatFormat(style: .qwen4, effort: "low", system: nil)
+        var f = QwenChatFormat(effort: "low", system: nil)
         f.toolResultLimit = 10
         let m = Message(role: .tool, parts: [.toolResult(ToolResult(callId: "x", name: "t", content: String(repeating: "a", count: 25)))])
         XCTAssertTrue(f.continuation([m]).contains("aaaaaaaaaa\n[… cut: 15 more characters]\n<|im_end|>"))

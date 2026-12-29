@@ -70,10 +70,6 @@ typedef struct {
     size_t expert_file_bytes;   // Total expert data on disk
     size_t metal_buffer_bytes;  // GPU buffer allocation
     size_t expert_size_each;    // Single expert size in bytes
-
-    // Prompt format: 0 = Qwen3.5 ChatML, 1 = Qwen4 (reasoning-effort system
-    // turn, assistant turn pre-filled with <think>)
-    int prompt_style;
 } FlashMoEStats;
 
 // ---- Lifecycle ----
