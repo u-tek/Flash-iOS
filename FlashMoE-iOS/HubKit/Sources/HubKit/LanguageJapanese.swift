@@ -37,7 +37,7 @@ extension LanguagePacks {
           "note": "い-adjectives change themselves: 高い, 高くない, 高かった. な-adjectives take です like a noun, and な before one: きれいです, きれいな人.",
           "right": [["この本は高くないです。", "This book isn't expensive."]], "wrong": ["この本は高いじゃないです。"] },
         { "id": "past", "title": "Past and not past", "words": ["ました", "ます"], "asks": ["past", "tense", "future"],
-          "note": "ます is for habits, now and later, ました for what's past: 見ます, 見ました.",
+          "note": "ます is for habits and for what's still to come, ました for what's past: 見ます, 見ました.",
           "right": [["昨日、映画を見ました。", "I saw a film yesterday."]], "wrong": ["昨日、映画を見ます。"] },
         { "id": "polite", "title": "How polite", "words": ["です", "ます", "だ"], "asks": ["polite", "politeness", "casual", "formal"],
           "note": "です and ます are the polite way and safe with anyone. Among friends and family the short forms are usual: 行く for 行きます, だ for です.",

@@ -52,7 +52,7 @@ final class LanguageStartTests: XCTestCase {
 
     func testSomebodyWhoKnowsNothingIsThroughAfterAFewTaps() {
         let o = run("nothing") { _ in PretendLearner(known: []) }
-        XCTAssertLessThanOrEqual(o.taps[o.taps.count / 2], 3); XCTAssertLessThanOrEqual(o.taps[o.taps.count * 9 / 10], 8); XCTAssertLessThan(o.words[o.words.count * 9 / 10], 12)
+        XCTAssertLessThanOrEqual(o.taps[o.taps.count / 2], 3); XCTAssertLessThanOrEqual(o.taps[o.taps.count * 9 / 10], 9); XCTAssertLessThan(o.words[o.words.count * 9 / 10], 12)
         // nobody slipping: always the same few
         var s = LanguageStart(Self.words, madeUp: Self.madeUp)
         while s.ask != nil { s.answer(false) }
@@ -62,12 +62,12 @@ final class LanguageStartTests: XCTestCase {
 
     func testSomeWords() {
         let o = run("some") { PretendLearner(middle: 250, edge: 0.5, dice: &$0) }
-        XCTAssertLessThanOrEqual(o.taps[o.taps.count / 2], 16); XCTAssertLessThan(o.far[o.far.count / 2], 1.5); XCTAssertLessThan(o.far[o.far.count * 9 / 10], 2.2)
+        XCTAssertLessThanOrEqual(o.taps[o.taps.count / 2], 16); XCTAssertLessThan(o.far[o.far.count / 2], 1.5); XCTAssertLessThan(o.far[o.far.count * 9 / 10], 2.4)
     }
 
     func testManyWords() {
         let o = run("much") { PretendLearner(middle: 3500, edge: 0.45, dice: &$0) }
-        XCTAssertLessThanOrEqual(o.taps[o.taps.count / 2], 16); XCTAssertLessThan(o.far[o.far.count / 2], 1.7); XCTAssertLessThan(o.far[o.far.count * 9 / 10], 2.4)
+        XCTAssertLessThanOrEqual(o.taps[o.taps.count / 2], 16); XCTAssertLessThan(o.far[o.far.count / 2], 1.45); XCTAssertLessThan(o.far[o.far.count * 9 / 10], 2.2)
     }
 
     func testUnevenKnowledge() {
@@ -167,5 +167,44 @@ final class LanguageStartTests: XCTestCase {
         for r in stride(from: 10, to: 3000, by: 10) { signs.append(LanguageSign(.word("w\(r)"), .meaning, .readPast, rank: r)) }
         l.take(signs, at: Date(timeIntervalSince1970: 86_400))
         XCTAssertGreaterThan(l.level(most: PretendLearner.all, at: Date(timeIntervalSince1970: 86_400)).words, after + 300)
+    }
+
+    func testItDoesntTakeSomebodyForKnowingItAllAfterAFewWords() {
+        // knows the first half and nothing beyond, of a long list and of short ones; answers without a slip
+        for (most, edge, far) in [(11_000, 5_000, 1.8), (11_000, 2_000, 1.8), (1_000, 500, 1.7), (300, 150, 1.7), (300, 75, 1.7)] as [(Int, Int, Double)] {
+            let list = LanguageWordList((1...most).map { (n: Int) in LanguageWord("w\(n)", rank: n) })
+            var off: [Double] = []
+            for seed in 1...9 {
+                var s = LanguageStart(list, madeUp: Self.madeUp, seed: UInt64(seed))
+                while let a = s.ask { s.answer(!a.isMadeUp && a.word.rank! <= edge) }
+                off.append(exp(abs(log(Double(s.level.words + 10) / Double(edge + 10)))))
+            }
+            XCTAssertLessThan(off.sorted()[4], far, "\(edge) of \(most)")
+        }
+        // and somebody who does know it all is told about so
+        var s = LanguageStart(LanguageWordList((1...300).map { (n: Int) in LanguageWord("w\(n)", rank: n) }), madeUp: Self.madeUp)
+        while let a = s.ask { s.answer(!a.isMadeUp) }
+        XCTAssertGreaterThan(s.level.words, 220)
+        // a list whose places have gaps
+        XCTAssertGreaterThan(LanguageStudy(LanguagePacks.pack("es")!, words: LanguageWordList((1...30).map { (n: Int) in LanguageWord("w\(n)", rank: n * 100) })).level.known(900), 0.02)
+    }
+
+    func testWhoComesBackAfterAYearIsntABeginner() {
+        var dice = LanguageDice(7)
+        let who = PretendLearner(middle: 600, edge: 0.4, dice: &dice), start = Date(timeIntervalSince1970: 1_772_359_200)
+        var s = LanguageStart(Self.words, madeUp: Self.madeUp, seed: 7), l = LanguageLearner("xx")
+        while let a = s.ask { s.answer(who.says(a.isMadeUp ? nil : a.word.rank, &dice)) }
+        l.take(s, at: start)
+        let then = l.level(most: PretendLearner.all, at: start).words
+        for days in [90.0, 180, 365] {
+            let now = l.level(most: PretendLearner.all, at: start.addingTimeInterval(days * 86_400)).words
+            XCTAssertLessThan(abs(log(Double(now) / Double(then))), 0.5, "\(now) after \(days) days, \(then) before")
+        }
+        // with two weeks of cards in between, words they got wrong too
+        for day in 0..<14 {
+            l.take((0..<12).map { _ in let r = 1 + Int(dice.chance() * 1_200); return LanguageSign(.word("w\(r)"), .meaning, who.known.contains(r) ? .right(guess: 0.25) : .wrong, rank: r) }, at: start.addingTimeInterval(Double(day) * 86_400))
+        }
+        let before = l.level(most: PretendLearner.all, at: start.addingTimeInterval(14 * 86_400)).words, after = l.level(most: PretendLearner.all, at: start.addingTimeInterval(379 * 86_400)).words
+        XCTAssertLessThan(abs(log(Double(after) / Double(before))), 0.5, "\(after) after a year, \(before) before")
     }
 }

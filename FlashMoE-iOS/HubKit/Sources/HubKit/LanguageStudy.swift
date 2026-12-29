@@ -19,12 +19,15 @@ public struct LanguageStudy: Sendable {
     public var ahead: [LanguageItem]
     /// Cuts text of a language without spaces nobody has a dictionary for.
     public var tokens: (@Sendable (String) -> [String])?
+    /// Which language a text is in ("en"), as the phone can tell. Only asked where no list of words can say.
+    public var tells: (@Sendable (String) -> String?)?
     public private(set) var level: LanguageLevel
     private let lexicon: any LanguageLexicon
     private let sizes: LanguageGauge.Sizes
     private var shares: [LanguageSide: Double] = [:]
     /// How likely a word no list has a place for is known.
     private var unlisted = 0.06
+    private var counted = 0
 
     /// `phone`: what this phone can do now (`.voice`, `.microphone`, `.listener`, `.model`, `.finger`, `.translator`) and which
     /// parts of the data are on it (`.strokes`, `.texts`). That there are words is seen from `words` itself.
@@ -32,12 +35,12 @@ public struct LanguageStudy: Sendable {
                 activities: [LanguageActivity] = LanguageActivity.all, ahead: [LanguageItem] = [], now: Date = Date()) {
         self.pack = pack; self.own = own; self.activities = activities; self.ahead = ahead
         let l = learner ?? LanguageLearner(pack.id)
-        self.learner = l; lexicon = words; sizes = .init(words.ranked)
+        self.learner = l; lexicon = words; sizes = .init(words)
         self.words = LanguageBoth(first: words, second: LanguageWordList(l.found))
         var has = pack.has.union(phone)
         if words.longest > 0 || !l.found.isEmpty { has.insert(.words) }
         there = has
-        level = LanguageLevel(LanguageGauge(), sizes, seen: 0)
+        level = LanguageLevel(LanguageGauge(sizes), sizes, seen: 0)
         recount(now)
     }
 
@@ -47,12 +50,13 @@ public struct LanguageStudy: Sendable {
         shares = [.meaning: 1]
         for s in Set(activities.compactMap(\.side)) { shares[s] = learner.share(s, at: now) }
         unlisted = hasList ? 0.06 : learner.passed
+        counted = hasList ? 0 : learner.marks.keys.filter { $0.kind == .word && known($0, at: now).isKnown }.count
     }
 
     /// There's a list that says how common words are, so there's a level and a text can be measured.
     public var hasList: Bool { lexicon.ranked >= 20 }
     /// How many words they know: by the list, or counted one by one where there's none.
-    public var size: Int { hasList ? level.words : learner.marks.keys.filter { $0.kind == .word && known($0).isKnown }.count }
+    public var size: Int { hasList ? level.words : counted }
 
     /// Changes what's known of the learner, and works out again how far they are.
     public mutating func change(at now: Date = Date(), _ f: (inout LanguageLearner) -> Void) {
@@ -92,9 +96,17 @@ public struct LanguageStudy: Sendable {
         guard !letters.isEmpty else { return false }
         guard letters.filter(pack.way.has).count * 10 >= letters.count * 6 else { return false }
         // two languages with the same letters: by the words, where there's a list of them
-        guard hasList, pack.way.has("a") else { return true }
+        guard hasList else { return letters.count < 20 || !isOwn(text) }
+        guard pack.way.has("a") else { return true }
         let all = pieces(text, with: pack.always).filter { $0.isWord && !$0.isName }
         return all.isEmpty || all.filter { $0.base != nil }.count * 10 >= all.count * 4
+    }
+
+    /// A small model asked for Spanish may well answer in English. That it's some other language than the pack's isn't held against a
+    /// text: a rare one is taken for its neighbour.
+    private func isOwn(_ text: String) -> Bool {
+        func short(_ c: String) -> Substring { c.lowercased().prefix { $0 != "-" && $0 != "_" } }
+        return short(own) != short(pack.id) && tells?(text).map { short($0) == short(own) } ?? false
     }
 
     /// How a text fits: which of its words aren't known yet.
@@ -137,7 +149,7 @@ public struct LanguageStudy: Sendable {
     /// or what stands `ahead` for other kinds.
     public func fresh(_ kinds: Set<LanguageItem.Kind>, _ count: Int, at now: Date = Date()) -> [LanguageItem] {
         guard count > 0 else { return [] }
-        func isNew(_ i: LanguageItem) -> Bool { let m = learner.marks[i]; return m?.values.contains { $0.recall.asked != nil } != true && (m?[.meaning]?.weight ?? 0) < 2 }
+        func isNew(_ i: LanguageItem) -> Bool { let m = learner.marks[i]; return m?.values.contains { $0.recall.asked != nil } != true && m?[.meaning]?.isClaimed != true && (m?[.meaning]?.weight ?? 0) < 2 }
         var out = ahead.filter { kinds.contains($0.kind) && $0.kind != .word && isNew($0) }.prefix(count).map { $0 }
         guard kinds.contains(.word) else { return out }
         // rare words that were looked up once are left alone: they may never be seen again
@@ -160,6 +172,12 @@ public struct LanguageStudy: Sendable {
     }
 
     // MARK: activities
+
+    /// What has come back and can be asked here: characters to write don't wait for somebody who has writing switched off.
+    public func due(at now: Date = Date()) -> [LanguageLearner.Due] {
+        let can = possible
+        return learner.due(now).filter { d in can.contains { $0.side == d.side && $0.takes.contains(d.item.kind) } }
+    }
 
     /// What can be done here, on this phone, now, in the order of the list.
     public var possible: [LanguageActivity] { activities.filter { $0.missing(there).isEmpty && !learner.without.contains($0.id) && !learner.without.contains($0.family) } }

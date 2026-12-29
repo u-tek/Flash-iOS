@@ -78,7 +78,7 @@ public enum LanguageTeacher {
 
     /// How the learner is doing, in a few lines.
     static func today(_ s: LanguageStudy, at now: Date, calendar: Calendar) -> [String] {
-        let l = s.learner, due = l.due(now)
+        let l = s.learner, due = s.due(at: now)
         var out: [String] = []
         func ago(_ d: Date) -> String { let n = calendar.dateComponents([.day], from: calendar.startOfDay(for: d), to: calendar.startOfDay(for: now)).day ?? 0; return n <= 0 ? "today" : n == 1 ? "yesterday" : "\(n) days ago" }
         out.append(l.marks.isEmpty && l.done.isEmpty ? "This is their first visit." : s.size < 12 ? "They know only a few words yet." : "They know about \(s.size < 100 ? s.size : Int((Double(s.size) / 50).rounded()) * 50) words.")
@@ -360,7 +360,7 @@ public enum LanguageTeacher {
             let named = s.pack.tones.filter { t in !t.name.isEmpty && low.contains(t.name.lowercased()) || low.contains(" tone \(t.number)") }
             let c = Array(line), words = Set(LanguageText.stretches(line, s.pack, else: other).map { String(c[$0]).trimmingCharacters(in: .punctuationCharacters.union(.whitespaces)) })
             guard named.count == 1, words.count == 1, let w = words.first else { continue }
-            let all = s.words.entries(w).filter { !s.sounds($0).isEmpty }, silent = s.pack.tones.first { $0.mark.isEmpty }?.number ?? 0
+            let all = s.words.entries(w).filter { !s.sounds($0).isEmpty }, silent = s.pack.plainTone ?? 0
             let have = all.map { e in let t = LanguageReading.sound(s.sounds(e), s.pack).tones; return t.isEmpty ? [silent] : t }
             guard let e = all.first, have.allSatisfy({ $0.count == 1 }), !have.contains([named[0].number]) else { continue }
             out.append("\(w) is \(e.reading.isEmpty ? "" : e.reading + ", ")\(s.pack.tones.first { $0.number == have[0][0] }?.name ?? "tone \(have[0][0])")")

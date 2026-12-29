@@ -164,7 +164,7 @@ public enum LanguageTasks {
     }
 
     static func tones(_ item: LanguageItem, _ s: LanguageStudy) -> LanguageTask? {
-        let reading = item.kind == .tone ? item.text : s.word(item).map(s.sounds) ?? "", plain = s.pack.tones.first { $0.mark.isEmpty }?.number
+        let reading = item.kind == .tone ? item.text : s.word(item).map(s.sounds) ?? "", plain = s.pack.plainTone
         // syllable by syllable: one without a mark counts as well
         let all = reading.split(whereSeparator: \.isWhitespace).flatMap { p -> [Int] in
             let t = LanguageReading.sound(String(p), s.pack).tones
@@ -172,7 +172,7 @@ public enum LanguageTasks {
         }
         guard let last = all.last, all.count == 1 || item.kind == .tone else { return nil }
         guard all.count == 1 else { return LanguageTask("tone", item, .tone, ask: "", say: item.text, answer: all.map(String.init).joined(separator: " ")) }
-        let asked = s.pack.tones.filter(\.isAsked)
+        let asked = s.pack.askedTones
         guard let right = asked.first(where: { $0.number == last }) else { return nil }
         return LanguageTask("tone", item, .tone, ask: "", say: item.text, answer: right.name, choices: asked.map(\.name))
     }
