@@ -15,7 +15,9 @@ extension LanguageWish {
         var rest = t.replacingOccurrences(of: "can not", with: "can't").replacingOccurrences(of: "\\b(cannot|cant)\\b", with: "can't", options: .regularExpression)
             .replacingOccurrences(of: "\\b(i'm|im|i am)\\b", with: "i'm", options: .regularExpression)
         var cannot = Set<LanguageNeed>(), can = Set<LanguageNeed>()
+        let isTale = matches(rest, "\\b(story|scene|about)\\b")
         for w in phrases where matches(rest, w.text) {
+            if w.isScene, isTale { continue }
             if w.isBack { can.formUnion(w.needs) } else { cannot.formUnion(w.needs) }
             if w.isDone { rest = rest.replacingOccurrences(of: "\\b(?:\(w.text))\\b" , with: " ", options: .regularExpression) }
         }
@@ -30,7 +32,7 @@ extension LanguageWish {
     private static func matches(_ t: String, _ p: String) -> Bool { t.range(of: p, options: .regularExpression) != nil }
     private static let small: Set<String> = ["i", "i'm", "so", "and", "but", "now", "here", "please", "sorry", "today", "just", "because", "the", "a", "ok", "okay", "hey", "hi", "again", "it", "let's", "me", "my", "we", "is", "too", "at", "all", "really", "currently", "still"]
 
-    private struct Phrase { let text: String, needs: Set<LanguageNeed>; var isBack = false, isDone = true }
+    private struct Phrase { let text: String, needs: Set<LanguageNeed>; var isBack = false, isDone = true, isScene = false }
     /// `isDone`: it's taken out, so "talk" in "can't talk" isn't read as the talk that's asked for.
     private static let phrases: [Phrase] = {
         let voice: Set<LanguageNeed> = [.microphone], ear: Set<LanguageNeed> = [.voice], both: Set<LanguageNeed> = [.microphone, .voice], hand: Set<LanguageNeed> = [.finger]
@@ -38,6 +40,8 @@ extension LanguageWish {
         // "can't speak Chinese" is something else
         let end = "(?=$| (?:right now|now|here|today|out loud|aloud|loud|loudly|at the moment|at work|because|and|so|but|for|in the|in a|in public|on the|just|yet|please|sorry|this time|i'm|only|or|there|while)\\b)"
         let place = "(?:the |a |my |an )?(?:\\w+ )?"
+        // where they are, not where a story is
+        let am = "(?:\\b(?:i'm|we're)(?: \\w+)?|\\b(?:sitting|stuck|standing)) "
         return [
             Phrase(text: "\\b(?:can|able to) (?:talk|speak|say things|say it) (?:again|now)|\\btalking is (?:fine|ok|okay)(?: again| now)?|\\b(?:i'm|we're) (?:alone|home|back home|at home)(?: again| now)|\\b(?:off|left) the (?:train|bus|metro|subway|plane)|\\bgot off(?: the \\w+)?", needs: both, isBack: true),
             Phrase(text: "\\b(?:can|able to) (?:listen|hear) (?:again|now)|\\bsound is (?:on|back)(?: again| now)?|\\b(?:got|have|found) my (?:headphones|earphones|earbuds|airpods)", needs: ear, isBack: true),
@@ -45,9 +49,9 @@ extension LanguageWish {
             Phrase(text: "\\b\(not) (?:talk|speak|say (?:anything|things|it|words)|use my voice|be loud|make (?:any )?(?:noise|sound))(?: (?:out loud|aloud|loudly))?\(end)", needs: voice),
             Phrase(text: "\\b(?:don't|dont|do not) want to (?:talk|speak)(?: out loud| aloud)?\(end)|\\bno (?:talking|speaking|speech|voice|mic|microphone)\\b|\\bwithout (?:talking|speaking|my voice|a mic|a microphone|the microphone)\\b", needs: voice, isDone: false),
             Phrase(text: "\\b(?:have to|need to|must|gotta|got to|should|supposed to) (?:be|stay|keep) (?:quiet|silent)|\\b(?:quiet|silent|hush) mode|\\bin silence|\\b(?:silently|quietly)", needs: voice),
-            Phrase(text: "\\b(?:on|in) \(place)(?:train|bus|metro|subway|underground|tube|tram|plane|office|queue|line|waiting room|cafe|café|restaurant)\\b(?=.*$)|\\bat (?:work|the office)|\\bin public|\\bpeople (?:around|next to) me", needs: voice),
-            Phrase(text: "\\b(?:in|at) \(place)(?:library|meeting|class|lecture|cinema|church|hospital|theatre|theater|concert)\\b", needs: both),
-            Phrase(text: "\\b(?:baby|kids|wife|husband|girlfriend|boyfriend|partner|roommate|everyone|everybody|someone|people|child|children|family|he|she|they)(?:'s| is| are)(?: already| all| still)? (?:asleep|sleeping)|\\bnext to me (?:is|are) (?:asleep|sleeping)", needs: both),
+            Phrase(text: "\(am)(?:on|in|at) \(place)(?:train|bus|metro|subway|underground|tube|tram|plane|office|queue|line|waiting room|cafe|café|restaurant|work|public)\\b|^(?:on|in) \(place)(?:train|bus|metro|subway|underground|tube|tram|plane)\\b|^(?:at work|in public)\\b|\\bpeople (?:around|next to) me", needs: voice),
+            Phrase(text: "\(am)(?:in|at) \(place)(?:library|meeting|class|lecture|cinema|church|hospital|theatre|theater|concert)\\b|^(?:in|at) \(place)(?:library|meeting|class|lecture)\\b", needs: both),
+            Phrase(text: "\\b(?:baby|kids|wife|husband|girlfriend|boyfriend|partner|roommate|everyone|everybody|someone|people|child|children|family|he|she|they)(?:'s| is| are)(?: already| all| still)? (?:asleep|sleeping)|\\bnext to me (?:is|are) (?:asleep|sleeping)", needs: both, isScene: true),
             Phrase(text: "\\blost my voice|\\bhave no voice|\\b(?:sore throat|my throat hurts)|\\b(?:mic|microphone)(?: is|'s)? (?:off|broken|not working|doesn't work)", needs: voice),
             Phrase(text: "\\b(?:text|typing) only|\\bonly (?:text|typing|type)|\\bjust (?:text|typing|type)|\\blet's type|\\b(?:i'll|i can only|can only) type|\\bby text", needs: voice),
             Phrase(text: "\\b\(not) (?:listen|hear(?: anything| you| sound| it)?|play (?:any )?(?:sound|audio)|use (?:any )?(?:sound|audio)|(?:have|turn) (?:the |my )?(?:sound|volume) on)\(end)", needs: ear),

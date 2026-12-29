@@ -127,6 +127,7 @@ final class DrillTests: XCTestCase {
         let later = now.addingTimeInterval(8 * 86_400), m = try XCTUnwrap(DrillMine.all(s, at: later).first)
         XCTAssertEqual(m.text, m.isRight ? "我买两本书。" : "我买二本书。"); XCTAssertEqual(m.result(m.isRight).how, .right); XCTAssertEqual(m.result(!m.isRight).how, .wrong)
         XCTAssertEqual(s.sentencesToAsk(at: later).map(\.text), ["我买两本书。"])
+        XCTAssertEqual(s.fresh([.sentence], 4, at: later).map(\.text), ["我买两本书。"], "it comes by itself"); XCTAssertEqual(s.fresh([.sentence], 4, at: now), [])
         // written, read, forgotten
         let back = try JSONDecoder().decode(LanguageLearner.self, from: JSONEncoder().encode(s.learner))
         XCTAssertEqual(back.mended, s.learner.mended)

@@ -13,13 +13,13 @@ final class DrillTalkTests: XCTestCase {
                   "I'm not able to speak at the moment", "Sorry, I can't say anything here", "text only please", "let's type", "I don't want to speak out loud"] { XCTAssertTrue(LanguageWish.read(t)?.cannot.isSuperset(of: talk) ?? false, t); XCTAssertEqual(LanguageWish.read(t)?.only ?? [], [], t) }
         for t in ["no writing", "one hand", "I only have one hand free", "I can't write right now", "my hands are full", "no writing today please"] { XCTAssertEqual(LanguageWish.read(t)?.cannot, hand, t); XCTAssertEqual(LanguageWish.read(t)?.only ?? [], [], t) }
         for t in ["I can't listen now", "no sound please", "I forgot my headphones", "sound is off"] { XCTAssertEqual(LanguageWish.read(t)?.cannot, [.voice], t) }
-        for t in ["I'm in the library", "in a meeting", "the baby is asleep"] { XCTAssertEqual(LanguageWish.read(t)?.cannot, [.voice, .microphone], t) }
+        for t in ["I'm in the library", "in a meeting", "I'm stuck in a meeting", "the baby is asleep"] { XCTAssertEqual(LanguageWish.read(t)?.cannot, [.voice, .microphone], t) }
         XCTAssertEqual(LanguageWish.read("I can talk again")?.can, [.microphone, .voice]); XCTAssertEqual(LanguageWish.read("I can talk now")?.cannot, [])
         // with something else in the same breath
         let w = LanguageWish.read("I'm on the train, I have ten minutes, only reading")
         XCTAssertEqual(w?.cannot, talk); XCTAssertEqual(w?.minutes, 10); XCTAssertEqual(w?.only, ["read"])
         // something else
-        for t in ["I can't speak Chinese", "I can't say this word", "how do I say I'm on the train", "What does no talking mean?", "I can't hear the difference", "let's talk", "I want to write"] { XCTAssertEqual(LanguageWish.read(t)?.cannot ?? [], [], t) }
+        for t in ["I can't speak Chinese", "I can't say this word", "how do I say I'm on the train", "What does no talking mean?", "I can't hear the difference", "let's talk", "I want to write", "a scene in a restaurant", "a story on the train", "let's practise ordering in a cafe", "a story about a family where everyone is asleep"] { XCTAssertEqual(LanguageWish.read(t)?.cannot ?? [], [], t) }
         XCTAssertEqual(LanguageWish.read("let's talk")?.only, ["talk"])
     }
 
