@@ -22,14 +22,18 @@ public struct LanguageWish: Codable, Hashable, Sendable {
     public var new: Bool?
     /// What a text or a talk should be about.
     public var about: String?
+    /// What they can't do now: talk (`.microphone`), listen (`.voice`), write by hand (`.finger`).
+    public var cannot: Set<LanguageNeed> = []
+    /// What they said they can do again.
+    public var can: Set<LanguageNeed> = []
 
-    public init(minutes: Int? = nil, only: Set<String> = [], without: Set<String> = [], ease: Int = 0, new: Bool? = nil, about: String? = nil) {
-        self.minutes = minutes; self.only = only; self.without = without; self.ease = ease; self.new = new; self.about = about
+    public init(minutes: Int? = nil, only: Set<String> = [], without: Set<String> = [], ease: Int = 0, new: Bool? = nil, about: String? = nil, cannot: Set<LanguageNeed> = [], can: Set<LanguageNeed> = []) {
+        self.minutes = minutes; self.only = only; self.without = without; self.ease = ease; self.new = new; self.about = about; self.cannot = cannot; self.can = can
     }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         self.init(minutes: try? c.decodeIfPresent(Int.self, forKey: .minutes), only: c.or(.only, []), without: c.or(.without, []), ease: c.or(.ease, 0),
-                  new: try? c.decodeIfPresent(Bool.self, forKey: .new), about: try? c.decodeIfPresent(String.self, forKey: .about))
+                  new: try? c.decodeIfPresent(Bool.self, forKey: .new), about: try? c.decodeIfPresent(String.self, forKey: .about), cannot: c.or(.cannot, []), can: c.or(.can, []))
     }
     public var isEmpty: Bool { self == LanguageWish() }
 
@@ -42,6 +46,7 @@ public struct LanguageWish: Codable, Hashable, Sendable {
         w.ease = max(-2, min(2, w.ease + newer.ease))
         if let n = newer.new { w.new = n }
         if let a = newer.about { w.about = a }
+        w.cannot = w.cannot.subtracting(newer.can).union(newer.cannot); w.can = []
         return w
     }
 
@@ -49,10 +54,15 @@ public struct LanguageWish: Codable, Hashable, Sendable {
     /// English only: in another language a model reads it and calls `next`.
     public static func read(_ said: String, _ activities: [LanguageActivity] = LanguageActivity.all) -> LanguageWish? {
         let s = " " + said.lowercased().replacingOccurrences(of: "’", with: "'").map { $0.isLetter || $0.isNumber || $0 == "'" ? String($0) : " " }.joined() + " "
-        let t = s.split(separator: " ").joined(separator: " "), words = t.split(separator: " ").map(String.init)
+        var t = s.split(separator: " ").joined(separator: " "), words = t.split(separator: " ").map(String.init)
         guard !t.isEmpty, words.count <= 30 else { return nil }
+        let quiet = quiet(t)
+        if let q = quiet {
+            if q.rest.isEmpty { return LanguageWish(cannot: q.cannot, can: q.can) }
+            t = q.rest; words = t.split(separator: " ").map(String.init)
+        }
         func has(_ p: String...) -> Bool { p.contains { " \(t) ".contains(" \($0) ") } }
-        var w = LanguageWish()
+        var w = LanguageWish(cannot: quiet?.cannot ?? [], can: quiet?.can ?? [])
         for (i, x) in words.enumerated() where ["min", "mins", "minute", "minutes", "hour", "hours"].contains(x) && i > 0 {
             if i > 1, words[i - 1] == "an" || words[i - 1] == "a", words[i - 2] == "half" { w.minutes = 30; break }
             var n = number(words[i - 1])
@@ -141,7 +151,11 @@ public enum LanguagePlanner {
         func rest(_ k: LanguageWhy.Kind, _ w: String) -> LanguagePlan { LanguagePlan(step: nil, why: .init(k, w)) }
         func isMeant(_ a: LanguageActivity, _ names: Set<String>) -> Bool { names.contains(a.id) || names.contains(a.family) }
 
-        let there = s.possible.filter { !isMeant($0, wish.without) }
+        var wish = wish
+        let able = wish.cannot.isEmpty ? s.possible : s.possible.filter { $0.missing(s.there.subtracting(wish.cannot)).isEmpty }
+        let there = able.filter { !isMeant($0, wish.without) }
+        // what they asked for before takes what they can't do now: then anything else will do
+        if !wish.only.isEmpty, !there.contains(where: { isMeant($0, wish.only) }), s.possible.contains(where: { isMeant($0, wish.only) && !isMeant($0, wish.without) }) { wish.only = [] }
         let asked = there.filter { isMeant($0, wish.only) }
         if !wish.only.isEmpty, asked.isEmpty {
             // asked for something that can't be done here: say what's missing
@@ -180,7 +194,7 @@ public enum LanguagePlanner {
         let turns = Dictionary(done.filter { !$0.wasSkipped }.map { ($0.activity, $0.at) }, uniquingKeysWith: max)
         /// Which of the activities asks for this side of this item best.
         func best(_ item: LanguageItem, _ side: LanguageSide) -> LanguageActivity? {
-            let mine = drills.filter { $0.side == side && $0.takes.contains(item.kind) }
+            let mine = drills.filter { $0.side == side && $0.takes.contains(item.kind) && $0.suits(item) }
             guard mine.count > 1 else { return mine.first }
             let m = l.mark(item, side), isFar = (m?.recall.step ?? 0) >= 2 || s.known(item, side, at: now).chance > 0.85
             let want = max(0, min(1, (isFar ? 1 : 0) + wish.ease))
@@ -245,10 +259,13 @@ public enum LanguagePlanner {
         // drills that have no words of their own waiting: characters and tones not begun yet, sides not tried yet
         for a in drills where !picks.contains(where: { $0.act.id == a.id }) {
             guard let side = a.side else { continue }
-            var items = s.fresh(a.takes.subtracting([.word]), 4, at: now)
+            // what can't be asked this way isn't offered this way
+            func some(_ all: [LanguageItem], _ n: Int) -> [LanguageItem] { var out: [LanguageItem] = []; for i in all.filter(a.suits).prefix(n * 3) where out.count < n && a.task(i, s) != nil { out.append(i) }; return out }
+            var items = some(s.fresh(a.takes.subtracting([.word]), 12, at: now), 4)
             if items.isEmpty, a.takes.contains(.word), side != .meaning {
                 items = l.marks.filter { i, m in i.kind == .word && m[side] == nil && (m[.meaning]?.left(now) ?? 0) > 0.8 && (m[.meaning]?.asked ?? 0) > 0 }.map { ($0.value[.meaning]!.at, $0.key) }
-                    .sorted { ($1.0, $0.1.id) < ($0.0, $1.1.id) }.prefix(6).map(\.1)
+                    .sorted { ($1.0, $0.1.id) < ($0.0, $1.1.id) }.map(\.1)
+                items = some(items, 6)
             }
             guard !items.isEmpty, wish.new != false || a.takes.contains(.word) else { continue }
             let days = since(a.family, done, now)
@@ -266,8 +283,8 @@ public enum LanguagePlanner {
         // asked for by name, and nothing is waiting there: any words they know will do
         if picks.isEmpty, !wish.only.isEmpty {
             for a in drills where a.takes.contains(.word) {
-                let items = l.marks.filter { $0.key.kind == .word }.map { ($0.value[a.side!]?.at ?? .distantPast, $0.key) }.sorted { ($0.0, $0.1.id) < ($1.0, $1.1.id) }.prefix(fits(a)).map(\.1)
-                add(a, items.isEmpty ? newWords : items, 10, .init(.asked, "You asked for it."))
+                let items = l.marks.filter { $0.key.kind == .word && a.suits($0.key) }.map { ($0.value[a.side!]?.at ?? .distantPast, $0.key) }.sorted { ($0.0, $0.1.id) < ($1.0, $1.1.id) }.prefix(fits(a)).map(\.1)
+                add(a, items.isEmpty ? newWords.filter(a.suits) : items, 10, .init(.asked, "You asked for it."))
             }
             picks.removeAll { $0.items.isEmpty }
         }

@@ -94,8 +94,8 @@ public enum LanguageTeacher {
     }
 
     /// What goes with the learner's words this time: the exercise and the screen, what the dictionary and the notes say about it.
-    static func now(_ said: String, _ s: LanguageStudy, plan: LanguagePlan?, screen: LanguageScreen, repaired: LanguageAnswer? = nil, isChanged: Bool = false, at now: Date) -> String {
-        var out: [String] = []
+    static func now(_ said: String, _ s: LanguageStudy, plan: LanguagePlan?, screen: LanguageScreen, repaired: LanguageAnswer? = nil, isChanged: Bool = false, cannot: String? = nil, at now: Date) -> String {
+        var out: [String] = cannot.map { [$0] } ?? []
         if let t = screen.task {
             let what = s.activity(t.activity)?.name ?? t.activity
             var line = "On the screen: \(what), \(t.ask.isEmpty ? "they hear \(t.say ?? t.item.text)" : "they see \(t.ask)")"

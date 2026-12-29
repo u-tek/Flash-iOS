@@ -31,7 +31,8 @@ public enum LanguageAction: Hashable, Sendable {
             spec("next", "Choose something else to do, when the learner wants something different or a round is over. The app chooses; this only passes on what they said.", [
                 ("minutes", ["type": "integer", "description": "how much time they have"]), ("only", ["type": "array", "items": kind, "description": "only these kinds"]),
                 ("without", ["type": "array", "items": kind, "description": "none of these kinds"]), ("ease", ["type": "string", "enum": ["easier", "harder"]]),
-                ("new_words", ["type": "boolean", "description": "true: they want new words, false: none"]), ("about", text("what a text or a talk should be about"))]),
+                ("new_words", ["type": "boolean", "description": "true: they want new words, false: none"]),
+                ("cannot", ["type": "array", "items": ["type": "string", "enum": ["talk", "listen", "write"]], "description": "what they can't do right now, as they said"]), ("about", text("what a text or a talk should be about"))]),
             spec("exercise", "Put an exercise into the talk.", [("kind", kind), ("words", ["type": "array", "items": ["type": "string"], "description": "the words for it; none: the app picks them"]),
                                                                   ("about", text("for a text or a talk: what about"))], needs: ["kind"]),
             spec("look_up", "What the dictionary says about words: how they're read, their tones, what they mean.", [("words", ["type": "array", "items": ["type": "string"]])], needs: ["words"]),
@@ -55,6 +56,7 @@ public enum LanguageAction: Hashable, Sendable {
         case .some("next"):
             var w = LanguageWish(minutes: a["minutes"]?.intValue ?? a["minutes"]?.stringValue.flatMap(LanguageWish.number), only: ids(list("only", "kinds", "kind")), without: ids(list("without", "no")), about: text("about", "topic"))
             if let e = text("ease", "difficulty")?.lowercased() { w.ease = e.hasPrefix("eas") ? -1 : e.hasPrefix("hard") ? 1 : 0 }
+            w.cannot = list("cannot", "can't", "cant").reduce(into: []) { $0.formUnion(LanguageWish.needs(named: $1)) }
             w.new = a["new_words"]?.boolValue ?? a["new"]?.boolValue
             if let m = w.minutes { w.minutes = min(180, max(1, m)) }
             return .next(w)
@@ -97,7 +99,7 @@ public enum LanguageAction: Hashable, Sendable {
     static func told(_ kinds: [LanguageActivity], word: String) -> String {
         """
         You can also do things. Write one on a line of its own at the end, exactly like this:
-        [[next: 5 minutes, only reading]] asks the app for something else to do; say what they want: minutes, easier, harder, new words, only …, no …, about …
+        [[next: 5 minutes, only reading]] asks the app for something else to do; say what they want: minutes, easier, harder, new words, only …, no …, about …, can't talk
         [[exercise: \(kinds.first { $0.side != nil }?.id ?? kinds.first?.id ?? "read") \(word)]] puts an exercise into the talk. Kinds: \(kinds.map(\.id).joined(separator: ", ")). Words are optional.
         [[look up: \(word)]] what the dictionary says
         [[check: their sentence]] has their sentence looked at for mistakes
