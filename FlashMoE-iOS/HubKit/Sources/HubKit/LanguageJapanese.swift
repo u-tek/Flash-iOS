@@ -7,7 +7,7 @@ extension LanguagePacks {
     static let japanese = #"""
     {
       "id": "ja", "name": "Japanese", "own": "日本語", "script": "Jpan", "has": ["readingAid", "characters", "forms"],
-      "voice": "ja-JP", "hears": "ja-JP", "translates": "ja",
+      "voice": "ja-JP", "hears": "ja-JP",
       "aid": { "name": "kana" },
       "names": ["ゆき", "けん", "はな", "田中さん", "佐藤さん"],
       "always": ["こんにちは", "おはようございます", "ありがとう", "ありがとうございます", "すみません", "はい", "いいえ", "お願いします", "さようなら", "そうですか", "です", "ます"],

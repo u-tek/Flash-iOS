@@ -24,9 +24,6 @@ public struct ListItem: Equatable, Sendable {
     public var number: Int?
     /// Task-list checkbox state, nil if not a task item.
     public var checked: Bool?
-    public init(text: String, depth: Int, number: Int?, checked: Bool?) {
-        self.text = text; self.depth = depth; self.number = number; self.checked = checked
-    }
 }
 
 public enum Markdown {

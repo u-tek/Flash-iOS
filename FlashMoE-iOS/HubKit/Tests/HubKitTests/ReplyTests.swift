@@ -81,8 +81,6 @@ final class ReplyTests: XCTestCase {
         XCTAssertEqual(r.cites.map(\.number), [1, 2, 3])
         XCTAssertEqual(r.cites[0].claim, "It opened in 1932")
         XCTAssertEqual(r.cites[2].claim, "Sixteen workers died.")
-        XCTAssertEqual(ReplyMarkup.targets("cite", in: r.text), [0, 1, 2])
-        XCTAssertEqual(ReplyMarkup.targets("doubt", in: r.text), [0, 1])
     }
 
     func testDoubtThatLooksLikeACitation() {

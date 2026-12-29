@@ -107,10 +107,6 @@ public struct ExpertIndex: Sendable, Equatable, Codable {
 
     public init() {}
 
-    public init(from decoder: Decoder) throws {
-        chats = try decoder.container(keyedBy: CodingKeys.self).decodeIfPresent([UUID: Entry].self, forKey: .chats) ?? [:]
-    }
-
     /// The chats a model's table is made from, the newest first: long enough, and all by that model.
     public func teaching(_ model: String) -> [UUID] {
         chats.filter { $0.value.model == model && $0.value.words >= ExpertSpread.leastWords }.sorted { $0.value.changed > $1.value.changed }.map(\.key)

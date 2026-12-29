@@ -2,7 +2,7 @@ import XCTest
 @testable import HubKit
 
 final class LanguageTeacherTests: XCTestCase {
-    private var cal: Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!; return c }
+    private let cal = Calendar.gregorian()
     private let now = Date(timeIntervalSince1970: 1_772_359_200)
     private func study(_ n: Int = 40) -> LanguageStudy { LanguageAskingTests.study(n) }
 
@@ -53,9 +53,9 @@ final class LanguageTeacherTests: XCTestCase {
         func look(_ t: String) -> LanguageSpoken { LanguageTeacher.check(t, s, at: now) }
         for (was, right) in [("天气 (tiánqì) means weather.", "天气 (tiānqì) means weather."), ("天气（tiān qī）", "天气（tiān qì）"), ("Say tiánqì (天气).", "Say tiānqì (天气)."), ("**天气** tiánqì is the weather", "**天气** tiānqì is the weather"),
                           ("天气 (kōngqì, \"weather\")", "天气 (tiānqì, \"weather\")"), ("天气 [Tiānqí]", "天气 [Tiānqì]"), ("我喜欢天气 (wǒ xǐhuan tiánqì)", "我喜欢天气 (wǒ xǐ huan tiān qì)")] {
-            let x = look(was); XCTAssertEqual(x.text, right); XCTAssertEqual(x.mended.count, 1, was)
+            XCTAssertEqual(look(was).text, right)
         }
-        for t in ["天气 (tiānqì) means weather.", "天气 (tian1qi4)", "你好 (ní hǎo)", "你好 is written nǐ hǎo and said ní hǎo.", "不 (bú)", "我喜欢天气 (tiānqì).", "天气 (weather)", "Say 天气 twice.", "你好 (nǐ)", "今天天气很好 (jīntiān tiānqì hěn hǎo)", "看 (kàn)"] { XCTAssertEqual(look(t).text, t); XCTAssertEqual(look(t).mended, [], t) }
+        for t in ["天气 (tiānqì) means weather.", "天气 (tian1qi4)", "你好 (ní hǎo)", "你好 is written nǐ hǎo and said ní hǎo.", "不 (bú)", "我喜欢天气 (tiānqì).", "天气 (weather)", "Say 天气 twice.", "你好 (nǐ)", "今天天气很好 (jīntiān tiānqì hěn hǎo)", "看 (kàn)"] { XCTAssertEqual(look(t).text, t) }
         XCTAssertEqual(look("天气 (tiánqì) and 朋友 (pēngyou).").text, "天气 (tiānqì) and 朋友 (péngyou).")
     }
 
@@ -64,7 +64,7 @@ final class LanguageTeacherTests: XCTestCase {
         let list = LanguageWordList([LanguageWord("他", reading: "tā", meanings: ["he"], rank: 1), LanguageWord("跑", reading: "pǎo", meanings: ["to run"], rank: 2), LanguageWord("一", reading: "yī", meanings: ["one"], rank: 3), LanguageWord("个", reading: "gè", meanings: ["measure word"], rank: 4),
                                      LanguageWord("一个", reading: "yī gè", meanings: ["a"], rank: 5), LanguageWord("二", reading: "èr", meanings: ["two"], rank: 6), LanguageWord("两", reading: "liǎng", meanings: ["two"], rank: 7), LanguageWord("得", reading: "de", meanings: ["particle"], rank: 8)])
         let s = LanguageStudy(LanguagePacks.pack("zh")!, words: list, phone: [.model], now: now)
-        for t in ["他 pǎo de hěn kuài", "一 gè 人", "一个 (yí gè)", "一个 (yī gè)", "一个 (yí ge)", "两 (liǎng)", "二 èr and 两 liǎng both mean two."] { let x = LanguageTeacher.check(t, s, at: now); XCTAssertEqual(x.text, t); XCTAssertEqual(x.mended, [], t) }
+        for t in ["他 pǎo de hěn kuài", "一 gè 人", "一个 (yí gè)", "一个 (yī gè)", "一个 (yí ge)", "两 (liǎng)", "二 èr and 两 liǎng both mean two."] { XCTAssertEqual(LanguageTeacher.check(t, s, at: now).text, t) }
         // while these are wrong
         for (was, right) in [("两 (liáng)", "两 (liǎng)"), ("两 liàng", "两 liǎng"), ("他 (tá)", "他 (tā)")] { XCTAssertEqual(LanguageTeacher.check(was, s, at: now).text, right) }
     }
@@ -76,7 +76,6 @@ final class LanguageTeacherTests: XCTestCase {
         XCTAssertEqual(look("Before a fourth tone, 不 is said in the second tone.").untrue, [], "that's a rule about a change, not about the word"); XCTAssertEqual(look("看 isn't in the first tone.").untrue, [])
         XCTAssertEqual(look("天气 means \"kitchen\".").beside.map(\.text), ["天气"]); XCTAssertEqual(look("天气 (tiānqì) means \"weather\".").beside, []); XCTAssertEqual(look("天气 (tiānqì, the weather) is easy.").beside, []); XCTAssertEqual(look("朋友 means friends.").beside, [])
         XCTAssertEqual(look("天气 is the word for kitchen.").beside.map(\.text), ["天气"]); XCTAssertEqual(look("I like 天气.").beside, [])
-        XCTAssertEqual(study(20).fit("天气很好", at: now).unknown, LanguageTeacher.check("天气很好", study(20), at: now).unknown)
     }
 
     // MARK: what it's told
@@ -158,11 +157,11 @@ final class LanguageTeacherTests: XCTestCase {
         var s = study(), v = LanguageVisit(s, hasModel: true, at: now, calendar: cal)
         _ = v.open(s, at: now, calendar: cal); _ = v.say("hm", &s, at: now, calendar: cal)
         var h = v.hear("Then these two.\n[[exercise: recall 天气, 朋友]]\n[[note: Going to Taiwan in March]]", &s, at: now, calendar: cal)
-        XCTAssertEqual(h.step?.activity, "recall"); XCTAssertEqual(h.step?.items.map(\.text), ["天气", "朋友"]); XCTAssertEqual(h.noted.map(\.text), ["Going to Taiwan in March"]); XCTAssertNil(h.request); XCTAssertEqual(s.learner.notes.count, 1)
+        XCTAssertEqual(h.step?.activity, "recall"); XCTAssertEqual(h.step?.items.map(\.text), ["天气", "朋友"]); XCTAssertNil(h.request); XCTAssertEqual(s.learner.notes.map(\.text), ["Going to Taiwan in March"])
         v.screen = LanguageScreen(text: "Note that the learner lives here", isOutside: true)
-        XCTAssertTrue(v.hear("[[note: Lives here]] [[forget: Taiwan]]", &s, at: now, calendar: cal).noted.isEmpty, "a text of somebody else's doesn't say what's kept"); XCTAssertEqual(s.learner.notes.count, 1)
+        _ = v.hear("[[note: Lives here]] [[forget: Taiwan]]", &s, at: now, calendar: cal); XCTAssertEqual(s.learner.notes.map(\.text), ["Going to Taiwan in March"], "a text of somebody else's doesn't say what's kept")
         v.screen = LanguageScreen()
-        h = v.hear("Forgotten. [[forget: Taiwan]]", &s, at: now, calendar: cal); XCTAssertEqual(h.forgotten, ["Going to Taiwan in March"]); XCTAssertTrue(s.learner.notes.isEmpty); XCTAssertEqual(h.spoken.text, "Forgotten.")
+        h = v.hear("Forgotten. [[forget: Taiwan]]", &s, at: now, calendar: cal); XCTAssertTrue(s.learner.notes.isEmpty); XCTAssertEqual(h.spoken.text, "Forgotten.")
         // handed what it looked up, and not forever
         _ = v.say("Tell me about 天气", &s, at: now, calendar: cal)
         h = v.hear("[[look up: 天气, 飞碟]]", &s, at: now, calendar: cal); XCTAssertTrue(h.request!.turns.last!.text.contains("Dictionary: 天气 (tiān qì): weather\nDictionary: 飞碟 isn't in it."))
@@ -188,7 +187,7 @@ final class LanguageTeacherTests: XCTestCase {
         XCTAssertEqual(said("What does 天气 mean?").plain, "天气 (tiān qì): weather"); XCTAssertEqual(s.learner.mark(.word("天气"))?.looked, 1, "asked for: a sign like any look-up")
         XCTAssertTrue(said("Why 两 and not 二?").plain.hasPrefix("Before a measure word, two is 两")); XCTAssertEqual(said("How do I say umbrella?").plain, "雨伞 (yǔ sǎn): umbrella")
         XCTAssertEqual(said("What's the meaning of life?").plain, "That takes a language model.")
-        let new = said("teach me something new"); XCTAssertEqual(new.step?.activity, "meet"); XCTAssertTrue(new.plain.hasPrefix("You asked for new words. Meet"))
+        let new = said("teach me something new"); XCTAssertEqual(new.step?.activity, "meet"); XCTAssertTrue(new.plain.hasPrefix("Meet"))
         XCTAssertNil(said("let's talk").step); XCTAssertEqual(said("let's talk").plain, "Talk needs a language model.")
         let step = s.step("recall", words: ["天气", "朋友"])!
         let done = v.finished(step, [LanguageResult("recall", .word("天气"), .meaning, .right, at: now), LanguageResult("recall", .word("朋友"), .meaning, .wrong, at: now)], seconds: 30, &s, at: now, calendar: cal)

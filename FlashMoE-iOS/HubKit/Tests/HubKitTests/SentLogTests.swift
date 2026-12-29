@@ -301,8 +301,7 @@ final class SentLogTests: XCTestCase {
     }
 
     func testDays() {
-        var utc = Calendar(identifier: .gregorian)
-        utc.timeZone = TimeZone(identifier: "UTC")!
+        let utc = Calendar.gregorian()
         func at(_ t: Double) -> SentEntry { SentEntry(id: UUID(), date: Date(timeIntervalSince1970: t), name: "", host: "", place: .cloud, kind: .other, from: "", line: "", pieces: []) }
         let days = SentDay.split([at(200_000), at(180_000), at(100_000), at(5)], calendar: utc)
         XCTAssertEqual(days.map(\.entries.count), [2, 1, 1]); XCTAssertEqual(days.map(\.id.timeIntervalSince1970), [172_800, 86_400, 0])

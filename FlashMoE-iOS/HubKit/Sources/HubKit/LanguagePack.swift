@@ -1,7 +1,7 @@
 /*
  * LanguagePack.swift — what the app knows about a language before it knows a single word of it: its name,
  * its script, what it has (a reading aid, tones, characters, words that change form), the codes the phone's
- * voice, recogniser and translator go by, short notes on its rules, and where its word data comes from.
+ * voice and recogniser go by, short notes on its rules, and where its word data comes from.
  * It's data, read from JSON: another language is another pack, not other code. A language nobody made a pack
  * for gets a bare one from its code, which is enough for reading and talking.
  */
@@ -16,8 +16,6 @@ public struct LanguageNeed: RawRepresentable, Hashable, Codable, Sendable, Expre
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public init(stringLiteral value: String) { rawValue = value }
-    public init(from d: Decoder) throws { rawValue = try d.singleValueContainer().decode(String.self) }
-    public func encode(to e: Encoder) throws { var c = e.singleValueContainer(); try c.encode(rawValue) }
 
     // the language has
     /// A way to write how a word sounds beside it: pinyin, kana.
@@ -45,14 +43,13 @@ public struct LanguageNeed: RawRepresentable, Hashable, Codable, Sendable, Expre
     public static let listener: Self = "listener"
     public static let model: Self = "model"
     public static let finger: Self = "finger"
-    public static let translator: Self = "translator"
 
     /// "a voice", for saying what's missing.
     public var words: String {
         ["readingAid": "a reading aid", "tones": "tones", "characters": "characters to write", "spaces": "spaces between words", "forms": "words that change form",
          "words": "a word list", "sentences": "example sentences", "texts": "texts", "parts": "the parts of its characters", "strokes": "its characters' strokes",
          "microphone": "the microphone", "voice": "a voice that speaks it", "listener": "something that writes down speech", "model": "a language model",
-         "finger": "a finger", "translator": "a translator"][rawValue] ?? rawValue
+         "finger": "a finger"][rawValue] ?? rawValue
     }
 }
 
@@ -62,38 +59,37 @@ public struct LanguageNeed: RawRepresentable, Hashable, Codable, Sendable, Expre
 public struct LanguageScript: Hashable, Sendable {
     public let code: String
     let ranges: [ClosedRange<UInt32>]
-    public var hasSpaces = true
-    public var isRightToLeft = false
-    public var hasCharacters = false
+    /// What it gives a language written in it.
+    var gives: Set<LanguageNeed> = [.spaces]
 
     private static let han: [ClosedRange<UInt32>] = [0x3400...0x4DBF, 0x4E00...0x9FFF, 0xF900...0xFAFF, 0x20000...0x323AF, 0x3005...0x3007]
     private static let latin: [ClosedRange<UInt32>] = [0x41...0x5A, 0x61...0x7A, 0xAA...0xAA, 0xBA...0xBA, 0xC0...0xD6, 0xD8...0xF6, 0xF8...0x24F, 0x300...0x36F, 0x1E00...0x1EFF]
     static let all: [String: LanguageScript] = {
         var out: [String: LanguageScript] = [:]
-        func add(_ code: String, _ ranges: [ClosedRange<UInt32>], spaces: Bool = true, rtl: Bool = false, characters: Bool = false) {
-            out[code] = LanguageScript(code: code, ranges: ranges, hasSpaces: spaces, isRightToLeft: rtl, hasCharacters: characters)
+        func add(_ code: String, _ ranges: [ClosedRange<UInt32>], _ gives: Set<LanguageNeed> = [.spaces]) {
+            out[code] = LanguageScript(code: code, ranges: ranges, gives: gives)
         }
         add("Latn", latin)
-        add("Hani", han, spaces: false, characters: true)
-        add("Hans", han, spaces: false, characters: true)
-        add("Hant", han, spaces: false, characters: true)
-        add("Jpan", han + [0x3041...0x3096, 0x309D...0x309F, 0x30A1...0x30FA, 0x30FC...0x30FF, 0x31F0...0x31FF, 0xFF66...0xFF9F], spaces: false, characters: true)
+        add("Hani", han, [.characters])
+        add("Hans", han, [.characters])
+        add("Hant", han, [.characters])
+        add("Jpan", han + [0x3041...0x3096, 0x309D...0x309F, 0x30A1...0x30FA, 0x30FC...0x30FF, 0x31F0...0x31FF, 0xFF66...0xFF9F], [.characters])
         add("Kore", [0xAC00...0xD7AF, 0x1100...0x11FF, 0x3130...0x318F])
         add("Cyrl", [0x400...0x52F, 0x1C80...0x1C8F, 0x2DE0...0x2DFF, 0xA640...0xA69F])
         add("Grek", [0x370...0x3FF, 0x1F00...0x1FFF])
         add("Armn", [0x530...0x58F])
         add("Geor", [0x10A0...0x10FF, 0x1C90...0x1CBF, 0x2D00...0x2D2F])
         add("Ethi", [0x1200...0x139F])
-        add("Hebr", [0x590...0x5FF, 0xFB1D...0xFB4F], rtl: true)
-        add("Arab", [0x600...0x6FF, 0x750...0x77F, 0x8A0...0x8FF, 0xFB50...0xFDFF, 0xFE70...0xFEFF], rtl: true)
+        add("Hebr", [0x590...0x5FF, 0xFB1D...0xFB4F], [.spaces, .rightToLeft])
+        add("Arab", [0x600...0x6FF, 0x750...0x77F, 0x8A0...0x8FF, 0xFB50...0xFDFF, 0xFE70...0xFEFF], [.spaces, .rightToLeft])
         add("Deva", [0x900...0x97F, 0xA8E0...0xA8FF])
         add("Beng", [0x980...0x9FF]); add("Guru", [0xA00...0xA7F]); add("Gujr", [0xA80...0xAFF]); add("Orya", [0xB00...0xB7F])
         add("Taml", [0xB80...0xBFF]); add("Telu", [0xC00...0xC7F]); add("Knda", [0xC80...0xCFF]); add("Mlym", [0xD00...0xD7F]); add("Sinh", [0xD80...0xDFF])
-        add("Thai", [0xE00...0xE7F], spaces: false)
-        add("Laoo", [0xE80...0xEFF], spaces: false)
-        add("Tibt", [0xF00...0xFFF], spaces: false)
-        add("Mymr", [0x1000...0x109F], spaces: false)
-        add("Khmr", [0x1780...0x17FF], spaces: false)
+        add("Thai", [0xE00...0xE7F], [])
+        add("Laoo", [0xE80...0xEFF], [])
+        add("Tibt", [0xF00...0xFFF], [])
+        add("Mymr", [0x1000...0x109F], [])
+        add("Khmr", [0x1780...0x17FF], [])
         return out
     }()
 
@@ -285,10 +281,9 @@ public struct LanguagePack: Codable, Hashable, Sendable, Identifiable {
     public var aid: LanguageAid?
     public var tones: [LanguageTone]
     public var toneChanges: [LanguageToneChange]
-    /// Codes: for the phone's voice, its recogniser and its translator.
+    /// Codes: for the phone's voice and its recogniser.
     public var voice: String
     public var hears: String
-    public var translates: String
     /// People in stories. They're nobody's unknown words.
     public var names: [String]
     /// Set phrases that may be used from the first day: hello, thank you, no problem.
@@ -312,13 +307,9 @@ public struct LanguagePack: Codable, Hashable, Sendable, Identifiable {
         name = LanguageNames.name(code, locale: Locale(identifier: "en"))
         own = Locale(identifier: code).localizedString(forIdentifier: code) ?? name
         script = full.script?.identifier ?? "Latn"
-        let way = LanguageScript.named(script)
-        has = []
-        if way.hasSpaces { has.insert(.spaces) }
-        if way.isRightToLeft { has.insert(.rightToLeft) }
-        if way.hasCharacters { has.insert(.characters) }
+        has = LanguageScript.named(script).gives
         aid = nil; tones = []; toneChanges = []
-        voice = code; hears = code; translates = code
+        voice = code; hears = code
         names = []; always = []; small = []; starts = []; endings = []; scenes = LanguageScene.usual; rules = []; madeUp = []; data = []
     }
 
@@ -329,16 +320,12 @@ public struct LanguagePack: Codable, Hashable, Sendable, Identifiable {
         name = c.or(.name, name); own = c.or(.own, own)
         if let s = try? c.decodeIfPresent(String.self, forKey: .script), s != script {
             script = s
-            let way = LanguageScript.named(s)
-            has = []
-            if way.hasSpaces { has.insert(.spaces) }
-            if way.isRightToLeft { has.insert(.rightToLeft) }
-            if way.hasCharacters { has.insert(.characters) }
+            has = LanguageScript.named(s).gives
         }
         has = c.or(.has, has)
         aid = try? c.decodeIfPresent(LanguageAid.self, forKey: .aid)
         tones = c.each(.tones); toneChanges = c.each(.toneChanges)
-        voice = c.or(.voice, voice); hears = c.or(.hears, hears); translates = c.or(.translates, translates)
+        voice = c.or(.voice, voice); hears = c.or(.hears, hears)
         names = c.or(.names, []); always = c.or(.always, []); small = c.or(.small, []); starts = c.or(.starts, []); endings = c.or(.endings, []); rules = c.each(.rules); madeUp = c.or(.madeUp, []); data = c.each(.data)
         // its own scenes first, then the usual ones it says nothing about
         let mine: [LanguageScene] = c.each(.scenes)

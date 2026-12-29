@@ -2,7 +2,7 @@ import XCTest
 @testable import HubKit
 
 final class WidgetsTests: XCTestCase {
-    private var cal: Calendar = { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!; return c }()
+    private let cal = Calendar.gregorian()
     private let now = ISO8601DateFormatter().date(from: "2026-12-23T09:41:00Z")!
     private let empty = WidgetDoc(name: "New widget")
 

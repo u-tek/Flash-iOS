@@ -43,16 +43,10 @@ public struct LanguageScreen: Codable, Hashable, Sendable {
 public struct LanguageSpoken: Hashable, Sendable {
     /// Its words, with wrong readings put right.
     public var text: String
-    public struct Mended: Hashable, Sendable { public let was, now: String }
-    public var mended: [Mended] = []
     /// What the dictionary says instead, where a reading couldn't just be put right.
     public var untrue: [String] = []
     /// Words whose meaning it gave in a way the dictionary doesn't have: their entries, to be shown beside it.
     public var beside: [LanguageWord] = []
-    /// Words no dictionary here has.
-    public var strange: [String] = []
-    /// Words of the language they don't know yet, to be tapped.
-    public var unknown: [String] = []
 }
 
 public enum LanguageTeacher {
@@ -171,10 +165,7 @@ public enum LanguageTeacher {
             .map { $0.replacingOccurrences(of: "^(a|an|the|to) ", with: "", options: [.regularExpression, .caseInsensitive]) }
     }
 
-    private static func match(_ s: String, _ pattern: String) -> String? {
-        guard let f = try? NSRegularExpression(pattern: pattern), let m = f.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)), let r = Range(m.range(at: 1), in: s) else { return nil }
-        return String(s[r])
-    }
+    private static func match(_ s: String, _ pattern: String) -> String? { s.groups(pattern).first?[1] }
 
     /// The sentence a word stands in; the beginning when it doesn't.
     static func sentence(of word: String, in text: String) -> String {
@@ -186,10 +177,10 @@ public enum LanguageTeacher {
 
     static func minutes(_ s: LanguageStep) -> String { s.minutes <= 1 ? "a minute" : "\(s.minutes) minutes" }
 
-    /// "12 words have come back. Recognise 12 words, about a minute."
+    /// "Recognise 12 words, about a minute."
     public static func offer(_ p: LanguagePlan, _ s: LanguageStudy) -> String {
         guard let x = p.step else { return p.why.words }
-        return "\(p.why.words) \(s.line(x)), about \(minutes(x))."
+        return "\(s.line(x)), about \(minutes(x))."
     }
 
     /// How a round went: "6 of 8. 天气 (tiān qì): weather."
@@ -219,9 +210,6 @@ public enum LanguageTeacher {
         for r in all {
             let t = String(c[r]).trimmingCharacters(in: .punctuationCharacters.union(.whitespaces))
             guard !t.isEmpty else { continue }
-            let fit = s.fit(t, at: now)
-            for w in fit.unknown where !out.unknown.contains(w) { out.unknown.append(w) }
-            if s.words.ranked >= 2_000, !s.pack.hasSpaces { for p in fit.pieces where p.isWord && !p.isName && p.base == nil && !s.pack.always.contains(p.text) && !out.strange.contains(p.text) { out.strange.append(p.text) } }
             for (claim, isSure) in readings(beside: r, c, s) {
                 let said = String(c[claim])
                 switch right(said, for: t, s, isSure: isSure) {
@@ -239,7 +227,7 @@ public enum LanguageTeacher {
             var x = Array(out.text)
             guard f.range.upperBound <= x.count else { continue }
             x.replaceSubrange(f.range, with: Array(f.now))
-            out.text = String(x); out.mended.insert(.init(was: String(c[f.range]), now: f.now), at: 0)
+            out.text = String(x)
         }
         return out
     }
@@ -378,7 +366,7 @@ public enum LanguageTeacher {
         if let chosen, all.contains(where: { $0.id == chosen }) { return chosen }
         let here = all.filter { if case .cloud = $0.place { return false }; return true }
         // about a 4B's wit, and a 9B's
-        let isSmall = [.repair, .meaning, .words].contains(kind), good = here.filter { $0.wit >= 1.8 }
+        let isSmall = [.repair, .words].contains(kind), good = here.filter { $0.wit >= 1.8 }
         guard !good.isEmpty else { return here.max { $0.wit < $1.wit }?.id }
         if isSmall { return good.min { ($0.isReady ? 0 : 1, $0.wit) < ($1.isReady ? 0 : 1, $1.wit) }?.id }
         // what's slower than somebody reads isn't better

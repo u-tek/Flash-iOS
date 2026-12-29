@@ -239,7 +239,6 @@ final class InReplyTests: XCTestCase {
         XCTAssertEqual(look("<input type=range><p id=o></p><style>p { border-color: red; font-size: 20px }</style>"), .bare)
         let d = SmallPage.document("<!doctype html><html><head><title>x</title>", head: "<style>a</style>")
         XCTAssertLessThan(d.range(of: "Content-Security-Policy")!.lowerBound, d.range(of: "<title>")!.lowerBound)
-        XCTAssertTrue(SmallPage.mayOpen("about:blank#a")); XCTAssertFalse(SmallPage.mayOpen("https://example.com")); XCTAssertFalse(SmallPage.mayOpen(nil)); XCTAssertFalse(SmallPage.mayOpen("about:srcdoc"))
     }
 
     // MARK: a small context

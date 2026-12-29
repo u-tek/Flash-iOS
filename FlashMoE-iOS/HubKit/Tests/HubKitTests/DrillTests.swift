@@ -1,7 +1,7 @@
 import XCTest
 @testable import HubKit
 
-/// Words written by hand; with the real files see DrillRealTests.
+/// Words written by hand.
 final class DrillTests: XCTestCase {
     static let now = Date(timeIntervalSince1970: 1_772_359_200)
     private let now = DrillTests.now
@@ -179,8 +179,6 @@ final class DrillTests: XCTestCase {
         XCTAssertEqual(back.mended, s.learner.mended)
         s.take([m.result(!m.isRight, at: later)])
         XCTAssertEqual(s.learner.slips.map(\.item), [m.mended.item])
-        s.change(at: now) { l in l.forget(mended: l.mended[0].id) }
-        XCTAssertTrue(s.learner.mended.isEmpty); XCTAssertTrue(s.learner.slips.isEmpty, "nothing of the sentence is left anywhere"); XCTAssertFalse(String(decoding: try JSONEncoder().encode(s.learner), as: UTF8.self).contains("两本书"))
         // a file from before has none
         XCTAssertTrue(try JSONDecoder().decode(LanguageLearner.self, from: Data(#"{"version":1,"language":"zh-Hans"}"#.utf8)).mended.isEmpty)
     }

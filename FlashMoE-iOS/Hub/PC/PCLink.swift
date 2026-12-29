@@ -41,7 +41,11 @@ final class PCLink {
         var before: ModelRef?
     }
 
-    private var box = Box()
+    private let kept = KeptFile(HubPaths.dir("pc").appendingPathComponent("box.plist"), "pc", Box())
+    private var box: Box {
+        get { kept.value }
+        set { kept.value = newValue }
+    }
     var pc: PC? { box.pc }
     /// Nil until it's been asked.
     private(set) var answers: Bool?
@@ -69,12 +73,8 @@ final class PCLink {
         c.timeoutIntervalForRequest = 90
         return URLSession(configuration: c)
     }()
-    private static let file = HubPaths.dir("pc").appendingPathComponent("box.plist")
 
-    private init() {
-        if let d = try? Data(contentsOf: Self.file), let b = try? PropertyListDecoder().decode(Box.self, from: d) { box = b }
-        told()
-    }
+    private init() { told() }
 
     /// The outbox and sealed chats know the PC by its address.
     private func told() {
@@ -96,7 +96,7 @@ final class PCLink {
 
     private func save() {
         told()
-        try? PropertyListEncoder().encode(box).write(to: Self.file, options: .atomic)
+        kept.save()
     }
     private var key: String? { box.pc.flatMap { HubServices.shared.providers.apiKey($0.provider) } }
 

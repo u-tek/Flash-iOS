@@ -2,7 +2,7 @@ import XCTest
 @testable import HubKit
 
 final class LanguagePlannerTests: XCTestCase {
-    private var cal: Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!; return c }
+    private let cal = Calendar.gregorian()
     private func on(_ day: Double, _ h: Double = 10) -> Date { cal.date(from: DateComponents(year: 2026, month: 3, day: 1))!.addingTimeInterval((day - 1) * 86_400 + h * 3_600) }
     private let zh = LanguagePacks.pack("zh-Hans")!
     private static let words = LanguageWordList((1...4000).map { (n: Int) in LanguageWord("w\(n)", reading: "wō", meanings: ["thing\(n)"], rank: n) })
@@ -95,8 +95,6 @@ final class LanguagePlannerTests: XCTestCase {
         let a = next(s).step!
         s.skip(a, at: on(10)); s.skip(a, at: on(10))
         XCTAssertNotEqual(next(s).step?.activity, a.activity)
-        s.change(at: on(10)) { $0.without = ["write", "talking"] }
-        XCTAssertFalse(s.possible.contains { ["write", "talk"].contains($0.id) })
     }
 
     func testOnlyWhatWorksHere() {
@@ -157,12 +155,11 @@ final class LanguagePlannerTests: XCTestCase {
     // MARK: odd states
 
     func testWhatCantBeAskedHereHoldsNothingUp() {
-        // sixty characters wait to be written, and writing was switched off since
+        // sixty characters wait to be written, and nothing can be written here
         var l = knows(600)
         l.take((0..<60).map { LanguageSign(LanguageItem(.character, "字\($0)"), .writing, .met) }, at: on(8), calendar: cal)
         XCTAssertEqual(study(l).due(at: on(10)).count, 60)
-        l.without = ["write"]
-        let s = study(l, phone: [.finger, .strokes])
+        let s = study(l, phone: [.strokes])
         XCTAssertEqual(next(s).step?.activity, "meet"); XCTAssertEqual(next(s).why.words, "Nothing is waiting, so there's room for new ones.")
         XCTAssertEqual(s.due(at: on(10)), []); XCTAssertFalse(LanguageTeacher.today(s, at: on(10), calendar: cal).contains { $0.contains("come back") })
     }

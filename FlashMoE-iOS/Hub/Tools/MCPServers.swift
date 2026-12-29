@@ -39,19 +39,17 @@ struct MCPToolAdapter: AgentTool {
 @MainActor
 @Observable
 final class MCPStore {
-    private(set) var servers: [MCPServerConfig] = []
+    private let kept = KeptFile(HubPaths.root.appendingPathComponent("mcp.json"), "mcp", [MCPServerConfig]())
+    private(set) var servers: [MCPServerConfig] {
+        get { kept.value }
+        set { kept.change { $0 = newValue } }
+    }
     /// Tools found per server, or the error from connecting.
     private(set) var status: [UUID: String] = [:]
-    private var file: URL { HubPaths.root.appendingPathComponent("mcp.json") }
     private let registry: ToolRegistry
 
     init(registry: ToolRegistry) {
         self.registry = registry
-        if let d = try? Data(contentsOf: file), let s = try? JSONDecoder().decode([MCPServerConfig].self, from: d) { servers = s }
-    }
-
-    private func save() {
-        try? JSONEncoder().encode(servers).write(to: file, options: .atomic)
     }
 
     func token(_ id: UUID) -> String? { Keychain.get("mcp.\(id.uuidString)") }
@@ -59,14 +57,12 @@ final class MCPStore {
     func add(_ s: MCPServerConfig, token: String?) async {
         Keychain.set(token, for: "mcp.\(s.id.uuidString)")
         servers.append(s)
-        save()
         await connect(s.id)
     }
 
     func update(_ s: MCPServerConfig) async {
         guard let i = servers.firstIndex(where: { $0.id == s.id }) else { return }
         servers[i] = s
-        save()
         await connect(s.id)
     }
 
@@ -80,7 +76,6 @@ final class MCPStore {
         servers.removeAll { $0.id == id }
         Keychain.set(nil, for: "mcp.\(id.uuidString)")
         status[id] = nil
-        save()
     }
 
     func connectAll() async {

@@ -51,8 +51,6 @@ public struct LanguageSide: RawRepresentable, Hashable, Codable, Sendable, Expre
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public init(stringLiteral value: String) { rawValue = value }
-    public init(from d: Decoder) throws { rawValue = try d.singleValueContainer().decode(String.self) }
-    public func encode(to e: Encoder) throws { var c = e.singleValueContainer(); try c.encode(rawValue) }
     public static let meaning: Self = "meaning"
     public static let sound: Self = "sound"
     public static let writing: Self = "writing"
@@ -89,7 +87,6 @@ public struct LanguageWord: Codable, Hashable, Sendable {
         self.rank = rank; self.sense = sense; self.source = source
     }
 
-    private enum CodingKeys: String, CodingKey { case text, also, reading, meanings, kind, with, level, rank, sense, source }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         self.init(try c.decode(String.self, forKey: .text), reading: c.or(.reading, ""), meanings: c.or(.meanings, []), also: c.or(.also, []), kind: c.or(.kind, ""),

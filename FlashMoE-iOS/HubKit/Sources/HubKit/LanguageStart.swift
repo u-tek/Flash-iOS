@@ -60,9 +60,6 @@ public struct LanguageStart: Sendable {
         ask = isDone ? nil : next()
     }
 
-    /// Ends it here; what was answered still counts.
-    public mutating func skip() { ask = nil }
-
     /// How many words the answers speak for so far.
     public var level: LanguageLevel { LanguageLevel(mixedGauge, sizes, seen: answers.filter { !$0.ask.isMadeUp }.count) }
 

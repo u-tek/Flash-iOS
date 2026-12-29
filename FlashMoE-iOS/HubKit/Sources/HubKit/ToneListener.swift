@@ -15,7 +15,6 @@ public struct ToneDot: Hashable, Sendable {
     public var x: Double, y: Double
     /// When it was said, in seconds; nil for the shape it should have.
     public var at: Double?
-    public init(x: Double, y: Double, at: Double? = nil) { self.x = x; self.y = y; self.at = at }
 }
 
 /// What a tone did that it shouldn't.

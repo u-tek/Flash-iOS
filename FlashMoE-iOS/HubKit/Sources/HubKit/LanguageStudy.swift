@@ -29,7 +29,7 @@ public struct LanguageStudy: Sendable {
     private var unlisted = 0.06
     private var counted = 0
 
-    /// `phone`: what this phone can do now (`.voice`, `.microphone`, `.listener`, `.model`, `.finger`, `.translator`) and which
+    /// `phone`: what this phone can do now (`.voice`, `.microphone`, `.listener`, `.model`, `.finger`) and which
     /// parts of the data are on it (`.strokes`, `.texts`). That there are words is seen from `words` itself.
     public init(_ pack: LanguagePack, words: any LanguageLexicon = LanguageWordList(), learner: LanguageLearner? = nil, phone: Set<LanguageNeed> = [], own: String = "en",
                 activities: [LanguageActivity] = LanguageActivity.all, ahead: [LanguageItem] = [], now: Date = Date()) {
@@ -173,14 +173,14 @@ public struct LanguageStudy: Sendable {
 
     // MARK: activities
 
-    /// What has come back and can be asked here: characters to write don't wait for somebody who has writing switched off.
+    /// What has come back and can be asked here: characters to write don't wait where nothing can be written.
     public func due(at now: Date = Date()) -> [LanguageLearner.Due] {
         let can = possible
         return learner.due(now).filter { d in can.contains { $0.side == d.side && $0.takes.contains(d.item.kind) } }
     }
 
     /// What can be done here, on this phone, now, in the order of the list.
-    public var possible: [LanguageActivity] { activities.filter { $0.missing(there).isEmpty && !learner.without.contains($0.id) && !learner.without.contains($0.family) } }
+    public var possible: [LanguageActivity] { activities.filter { $0.missing(there).isEmpty } }
 
     /// By its id or what else it's called.
     public func activity(_ name: String) -> LanguageActivity? {

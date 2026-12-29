@@ -148,7 +148,7 @@ public enum Dictated {
     /// "New line" and "new paragraph" said as a sentence of their own.
     private static func breaks(_ s: String) -> String {
         guard s.range(of: "new line", options: .caseInsensitive) != nil || s.range(of: "new paragraph", options: .caseInsensitive) != nil,
-              let r = try? NSRegularExpression(pattern: "(^|[.!?,;:\\n])\\s*new (line|paragraph)([.!?,;:]+\\s*|$)", options: .caseInsensitive) else { return s }
+              let r = NSRegularExpression.of("(^|[.!?,;:\\n])\\s*new (line|paragraph)([.!?,;:]+\\s*|$)", .caseInsensitive) else { return s }
         var out = s
         while let m = r.firstMatch(in: out, range: NSRange(out.startIndex..., in: out)), let all = Range(m.range, in: out),
               let before = Range(m.range(at: 1), in: out), let kind = Range(m.range(at: 2), in: out) {

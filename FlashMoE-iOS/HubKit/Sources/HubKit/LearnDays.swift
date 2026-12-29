@@ -14,8 +14,6 @@ public struct LearnEvent: Codable, Hashable, Sendable, Identifiable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
         public init(stringLiteral value: String) { rawValue = value }
-        public init(from d: Decoder) throws { rawValue = try d.singleValueContainer().decode(String.self) }
-        public func encode(to e: Encoder) throws { var c = e.singleValueContainer(); try c.encode(rawValue) }
         public static let word: Self = "word"
         public static let story: Self = "story"
         public static let talk: Self = "talk"
@@ -79,7 +77,6 @@ public struct LearnDay: Hashable, Sendable, Identifiable {
 public struct LearnDays: Codable, Hashable, Sendable {
     public private(set) var events: [LearnEvent] = []
     public init() {}
-    private enum CodingKeys: String, CodingKey { case events }
     public init(from d: Decoder) throws { events = try d.container(keyedBy: CodingKeys.self).each(.events) }
 
     /// A word is there once, on the day it was met; anything else as often as it happened.
@@ -241,7 +238,6 @@ public struct LearnRound: Codable, Hashable, Sendable {
     public init(_ step: LanguageStep, results: [LanguageResult] = [], seconds: Double = 0, kept: String = "", at: Date = Date()) {
         self.step = step; self.results = results; self.seconds = seconds; self.kept = kept; self.at = at
     }
-    private enum CodingKeys: String, CodingKey { case step, results, seconds, at, kept }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         step = try c.decode(LanguageStep.self, forKey: .step)

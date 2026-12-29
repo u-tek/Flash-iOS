@@ -2,7 +2,7 @@ import XCTest
 @testable import HubKit
 
 final class LanguageLearnerTests: XCTestCase {
-    private var cal: Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!; return c }
+    private let cal = Calendar.gregorian()
     private func on(_ day: Double, _ h: Double = 10) -> Date { cal.date(from: DateComponents(year: 2026, month: 3, day: 1))!.addingTimeInterval((day - 1) * 86_400 + h * 3_600) }
     private let zh = LanguagePacks.pack("zh-Hans")!
     private let a = LanguageItem.word("天气"), b = LanguageItem.word("车站")
@@ -126,7 +126,6 @@ final class LanguageLearnerTests: XCTestCase {
         let v = l.level(most: 11_000, at: on(1))
         XCTAssertGreaterThan(v.words, 700); XCTAssertLessThan(v.words, 2200); XCTAssertGreaterThan(v.known(100), 0.9); XCTAssertLessThan(v.known(6000), 0.2)
         XCTAssertLessThanOrEqual(v.from, v.words); XCTAssertGreaterThanOrEqual(v.to, v.words); XCTAssertEqual(v.seen, 60)
-        XCTAssertTrue(v.line.hasSuffix("0 of the most common words"))
         XCTAssertEqual(l.level(most: 11_000, at: on(1)), v, "the same every time")
         // what was learned here counts word by word, and says nothing about others
         var n = LanguageLearner("xx")
@@ -154,11 +153,11 @@ final class LanguageLearnerTests: XCTestCase {
     func testTheFileSurvives() throws {
         var s = study(learner([(1, a, .meaning, .met), (2, a, .meaning, .right(guess: 0.25)), (2, a, .tone, .wrong), (2, .word("长", of: "zhǎng"), .meaning, .lookedUp)]))
         s.finish(LanguageStep("read", minutes: 5, about: "a bird"), seconds: 200, at: on(2), calendar: cal)
-        s.change(at: on(2)) { $0.note("Likes tea", at: self.on(2)); $0.found(LanguageWord("茶馆", meanings: ["teahouse"], source: .model)); $0.without = ["write"] }
+        s.change(at: on(2)) { $0.note("Likes tea", at: self.on(2)); $0.found(LanguageWord("茶馆", meanings: ["teahouse"], source: .model)) }
         let l = s.learner, d = try l.data()
         XCTAssertEqual(try LanguageLearner.read(d).marks.keys.map(\.id).sorted(), ["word|zhǎng|长", "word||天气"])
         let back = try LanguageLearner.read(d)
-        XCTAssertEqual(back.due(on(9)), l.due(on(9))); XCTAssertEqual(back.notes, l.notes); XCTAssertEqual(back.found, l.found); XCTAssertEqual(back.topics.first?.title, "a bird"); XCTAssertEqual(back.without, ["write"])
+        XCTAssertEqual(back.due(on(9)), l.due(on(9))); XCTAssertEqual(back.notes, l.notes); XCTAssertEqual(back.found, l.found); XCTAssertEqual(back.topics.first?.title, "a bird")
         XCTAssertEqual(try back.data(), d, "the same bytes again")
         // from another version: things missing, things nobody here knows, one entry broken
         let old = #"{"language":"zh-Hans","someday":[1],"marks":{"word||天气":{"meaning":{"w":2.5,"t":1772359200},"smell":{"w":1,"t":1772359200}},"word||坏":{"meaning":"broken"},"nonsense":{}},"done":[{"activity":"read"},{"nothing":true}],"notes":[{"text":"Likes tea"}]}"#
@@ -170,11 +169,11 @@ final class LanguageLearnerTests: XCTestCase {
     func testItsFolder() throws {
         let f = LanguageFiles(FileManager.default.temporaryDirectory.appendingPathComponent("language-\(UUID().uuidString)"))
         defer { try? FileManager.default.removeItem(at: f.folder) }
-        XCTAssertNil(try f.read("zh-Hans")); XCTAssertEqual(f.all, [])
+        XCTAssertNil(try f.read("zh-Hans"))
         let l = learner([(1, a, .meaning, .met)])
         try f.write(l); try f.write(LanguageLearner("es"))
-        XCTAssertEqual(try f.read("zh-Hans")?.marks.count, 1); XCTAssertEqual(f.all, ["es", "zh-Hans"])
-        f.delete("es"); XCTAssertEqual(f.all, ["zh-Hans"])
+        XCTAssertEqual(try f.read("zh-Hans")?.marks.count, 1); XCTAssertNotNil(try f.read("es"))
+        f.delete("es"); XCTAssertNil(try f.read("es"))
         try Data("rubbish".utf8).write(to: f.file("zh-Hans"))
         XCTAssertNil(try f.read("zh-Hans")); XCTAssertTrue(FileManager.default.fileExists(atPath: f.file("zh-Hans").path + ".unreadable"), "put aside, not lost")
         XCTAssertEqual(LanguageFiles(f.folder).file("../../etc").lastPathComponent, "language-etc.json")
@@ -198,7 +197,7 @@ final class LanguageLearnerTests: XCTestCase {
         let l = try XCTUnwrap(try f.read("zh-Hans"))
         XCTAssertEqual(l.marks.count, 1); try f.write(l)
         XCTAssertFalse(try String(contentsOf: f.file("zh-Hans"), encoding: .utf8).contains("dreams")); XCTAssertEqual(try Data(contentsOf: f.file("zh-Hans").appendingPathExtension("newer")), later)
-        XCTAssertEqual(try f.read("zh-Hans"), l); XCTAssertEqual(f.all, ["zh-Hans"])
+        XCTAssertEqual(try f.read("zh-Hans"), l)
         f.delete("zh-Hans"); XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: f.folder.path), ["language-es.json"], "deleted is deleted")
     }
 

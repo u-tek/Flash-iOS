@@ -38,24 +38,6 @@ public struct Doubt: Codable, Hashable, Sendable {
     public var sentence: String
     /// Checked online and found right: nothing to mark any more.
     public var settled: Bool?
-
-    public init(text: String, occurrence: Int, confidence: Double, nearly: [String], sentence: String) {
-        self.text = text; self.occurrence = occurrence; self.confidence = confidence; self.nearly = nearly; self.sentence = sentence
-    }
-
-    /// Where the doubts are in the text as shown (Markdown marks may be gone from it).
-    public static func ranges(_ doubts: [Doubt], in shown: String) -> [(doubt: Doubt, range: Range<String.Index>)] {
-        doubts.compactMap { d in
-            var from = shown.startIndex, last: Range<String.Index>?, n = 0
-            while let r = shown.range(of: d.text, range: from..<shown.endIndex) {
-                last = r
-                if n == d.occurrence { break }
-                n += 1
-                from = r.upperBound
-            }
-            return last.map { (d, $0) }
-        }
-    }
 }
 
 public enum DoubtFinder {

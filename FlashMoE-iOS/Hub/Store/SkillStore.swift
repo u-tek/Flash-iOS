@@ -15,30 +15,15 @@ import HubKit
 final class SkillStore {
     static let shared = SkillStore()
 
-    private(set) var skills: [Skill] = []
-    /// The file is there and can't be read (a locked phone): nothing is written over it.
-    @ObservationIgnored private var isShut = false
-    private static let file = HubPaths.root.appendingPathComponent("skills.json")
+    private let kept = KeptFile(HubPaths.root.appendingPathComponent("skills.json"), "skills", [Skill]())
+    var skills: [Skill] { kept.value }
 
-    private init() { load() }
-
-    private func load() {
-        guard FileManager.default.fileExists(atPath: Self.file.path) else { return }
-        if let d = try? Data(contentsOf: Self.file), let all = try? JSONDecoder().decode([Skill].self, from: d) { skills = all; isShut = false } else { isShut = true }
-    }
-
-    private func change(_ how: ([Skill]) -> [Skill]) {
-        if isShut { load() }   // it may be open by now
-        skills = how(skills)
-        guard !isShut else { return }
-        do { try JSONEncoder().encode(skills).write(to: Self.file, options: .atomic) }
-        catch { DiagnosticsCenter.shared.recordError("skills", "saving failed (\((error as NSError).code))") }
-    }
+    private init() {}
 
     // MARK: by hand
 
-    func save(_ s: Skill) { change { Skills.saving(s, into: $0) } }
-    func delete(_ id: UUID) { change { $0.filter { $0.id != id } } }
+    func save(_ s: Skill) { kept.change { $0 = Skills.saving(s, into: $0) } }
+    func delete(_ id: UUID) { kept.change { $0.removeAll { $0.id == id } } }
 
     // MARK: what a chat's model gets
 
@@ -105,10 +90,10 @@ final class SkillStore {
     /// this down had `seen` it; otherwise this stands beside it.
     func learn(_ s: Skill, seen: (Skill) -> Bool) {
         let was = skills.first { Skills.same($0.name, s.name) && $0.isOn && seen($0) }
-        change { was == nil ? Skills.saving(s, into: $0) : Skills.putting(s, into: $0) }
+        kept.change { $0 = was == nil ? Skills.saving(s, into: $0) : Skills.putting(s, into: $0) }
         guard let new = skills.first(where: { $0.id == was?.id ?? s.id }) else { return }
         AppDesk.shared.did("the skill “\(new.name)”") {
-            if let was { SkillStore.shared.change { Skills.putting(was, into: $0) } } else { SkillStore.shared.delete(new.id) }
+            if let was { SkillStore.shared.kept.change { $0 = Skills.putting(was, into: $0) } } else { SkillStore.shared.delete(new.id) }
         }
         AskStage.shared.say("Learned “\(new.name)”") { _ = AppDesk.shared.undo() }
     }

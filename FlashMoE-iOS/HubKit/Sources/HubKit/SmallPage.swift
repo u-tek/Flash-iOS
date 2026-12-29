@@ -75,12 +75,6 @@ public struct SmallPage: Equatable, Sendable {
             + "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\(head)\n" + html
     }
 
-    /// Where it may take its web view: only the empty address it was opened at.
-    public static func mayOpen(_ address: String?) -> Bool {
-        guard let a = address?.lowercased() else { return false }
-        return a == "about:blank" || a.hasPrefix("about:blank#")
-    }
-
     /// Runs before anything of its own, in every frame. What it keeps is gone when it is.
     public static let wall = #"""
     (() => {

@@ -11,14 +11,14 @@ extension LanguageWish {
     /// `t`: small letters, only words and single spaces.
     static func quiet(_ t: String) -> (cannot: Set<LanguageNeed>, can: Set<LanguageNeed>, rest: String)? {
         // asking how to say it isn't saying it
-        guard !matches(t, "^(how|what|what's|why|who|when|where)\\b|\\b(translate|mean|means|how do (i|you)|what (do|should|can|would) (i|you) say|say in)\\b") else { return nil }
+        guard !t.has("^(how|what|what's|why|who|when|where)\\b|\\b(translate|mean|means|how do (i|you)|what (do|should|can|would) (i|you) say|say in)\\b") else { return nil }
         var rest = t.replacingOccurrences(of: "can not", with: "can't").replacingOccurrences(of: "\\b(cannot|cant)\\b", with: "can't", options: .regularExpression)
             .replacingOccurrences(of: "\\b(i'm|im|i am)\\b", with: "i'm", options: .regularExpression)
         var cannot = Set<LanguageNeed>(), can = Set<LanguageNeed>()
-        let isTale = matches(rest, "\\b(story|scene|about)\\b")
+        let isTale = rest.has("\\b(story|scene|about)\\b")
         // where they'll be tomorrow says nothing about now
-        let isOtherTime = matches(rest, "\\b(tomorrow|yesterday|later|will be|was|were|(?:next|last) (?:week|weekend|month|year|summer|winter|time|monday|tuesday|wednesday|thursday|friday|saturday|sunday))\\b")
-        for w in phrases where matches(rest, w.text) {
+        let isOtherTime = rest.has("\\b(tomorrow|yesterday|later|will be|was|were|(?:next|last) (?:week|weekend|month|year|summer|winter|time|monday|tuesday|wednesday|thursday|friday|saturday|sunday))\\b")
+        for w in phrases where rest.has(w.text) {
             if w.isScene && isTale || w.isPlace && isOtherTime { continue }
             if w.isBack { can.formUnion(w.needs) } else { cannot.formUnion(w.needs) }
             if w.isDone { rest = rest.replacingOccurrences(of: "\\b(?:\(w.text))\\b" , with: " ", options: .regularExpression) }
@@ -31,7 +31,6 @@ extension LanguageWish {
         return (cannot, can, rest)
     }
 
-    private static func matches(_ t: String, _ p: String) -> Bool { t.range(of: p, options: .regularExpression) != nil }
     private static let small: Set<String> = ["i", "i'm", "so", "and", "but", "now", "here", "please", "sorry", "today", "just", "because", "the", "a", "ok", "okay", "hey", "hi", "again", "it", "let's", "me", "my", "we", "is", "too", "at", "all", "really", "currently", "still"]
 
     private struct Phrase { let text: String, needs: Set<LanguageNeed>; var isBack = false, isDone = true, isScene = false, isPlace = false }

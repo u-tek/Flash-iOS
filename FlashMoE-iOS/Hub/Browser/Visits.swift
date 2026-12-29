@@ -32,12 +32,14 @@ final class Visits {
         var id: String { host }
     }
 
-    private(set) var all: [Visit] = []   // newest first
-    private let file = HubPaths.dir("browser").appendingPathComponent("visits.json")
-
-    private init() {
-        if let d = try? Data(contentsOf: file), let v = try? JSONDecoder().decode([Visit].self, from: d) { all = v }
+    private let kept = KeptFile(HubPaths.dir("browser").appendingPathComponent("visits.json"), "visits", [Visit]())
+    /// Newest first.
+    private(set) var all: [Visit] {
+        get { kept.value }
+        set { kept.value = newValue }
     }
+
+    private init() {}
 
     func add(_ url: URL, title: String, ink: UIColor?) {
         guard ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host() != nil else { return }
@@ -45,18 +47,11 @@ final class Visits {
         all.removeAll { $0.url == url && Calendar.current.isDateInToday($0.at) }
         all.insert(Visit(url: url, title: title.isEmpty ? Self.host(url) : title, at: Date(), ink: ink.flatMap(Self.number)), at: 0)
         if all.count > 400 { all.removeLast(all.count - 400) }
-        save()
+        kept.saveLater()
     }
 
-    func forget(_ v: Visit) { all.removeAll { $0.id == v.id }; save() }
-    func clear() { all = []; save() }
-
-    private func save() {
-        let now = all, file = self.file
-        Task.detached(priority: .utility) {
-            if let d = try? JSONEncoder().encode(now) { try? d.write(to: file, options: .atomic) }
-        }
-    }
+    func forget(_ v: Visit) { all.removeAll { $0.id == v.id }; kept.saveLater() }
+    func clear() { all = []; kept.saveLater() }
 
     /// The sites opened most in the last month, then a few to start with.
     var places: [Place] {

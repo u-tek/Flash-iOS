@@ -42,21 +42,6 @@ public struct LooseEnd: Codable, Hashable, Identifiable, Sendable {
         self.state = state; self.closed = closed; self.later = later; self.told = told
     }
 
-    private enum CodingKeys: String, CodingKey { case id, text, sentence, place, said, due, state, closed, later, told }
-    public init(from d: Decoder) throws {
-        let c = try d.container(keyedBy: CodingKeys.self)
-        id = try c.decode(UUID.self, forKey: .id)
-        text = try c.decode(String.self, forKey: .text)
-        sentence = try c.decode(String.self, forKey: .sentence)
-        place = try c.decode(Place.self, forKey: .place)
-        said = try c.decode(Date.self, forKey: .said)
-        due = try c.decodeIfPresent(String.self, forKey: .due)
-        state = (try? c.decodeIfPresent(State.self, forKey: .state)) ?? .open
-        closed = try c.decodeIfPresent(Date.self, forKey: .closed)
-        later = try c.decodeIfPresent(String.self, forKey: .later)
-        told = try c.decodeIfPresent([String].self, forKey: .told) ?? []
-    }
-
     /// The first day it's worth a message: the day it was put off to, the day they named, or two days after they said it.
     public func comes(_ c: Calendar = .current) -> String {
         if let later { return max(later, due ?? later) }
@@ -120,14 +105,6 @@ public struct LooseEnds: Codable, Equatable, Sendable {
     public static let mostTold = 2
 
     public init(_ all: [LooseEnd] = []) { self.all = all; planned = [] }
-
-    private enum CodingKeys: String, CodingKey { case all, planned, lastTold }
-    public init(from d: Decoder) throws {
-        let c = try d.container(keyedBy: CodingKeys.self)
-        all = try c.decodeIfPresent([LooseEnd].self, forKey: .all) ?? []
-        planned = try c.decodeIfPresent([Telling].self, forKey: .planned) ?? []
-        lastTold = try c.decodeIfPresent(String.self, forKey: .lastTold)
-    }
 
     public subscript(_ id: UUID) -> LooseEnd? { all.first { $0.id == id } }
     public var open: [LooseEnd] { all.filter { $0.state == .open } }

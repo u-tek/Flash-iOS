@@ -27,7 +27,7 @@ public struct Report: Hashable, Sendable {
     public init(_ job: ResearchJob) {
         var order: [Int] = []
         func number(_ text: String) -> String {
-            guard let re = try? NSRegularExpression(pattern: #"\[(\d+(?:,\s*\d+)*)\]"#) else { return text }
+            guard let re = NSRegularExpression.of(#"\[(\d+(?:,\s*\d+)*)\]"#) else { return text }
             let ns = text as NSString
             var out = "", at = 0
             for m in re.matches(in: text, range: NSRange(location: 0, length: ns.length)) {

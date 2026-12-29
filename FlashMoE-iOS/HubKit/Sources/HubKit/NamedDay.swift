@@ -32,7 +32,6 @@ struct Worded {
 
     var count: Int { low.count }
     func has(_ i: Int, _ words: [String]) -> Bool { i >= 0 && i + words.count <= low.count && low[i..<(i + words.count)].elementsEqual(words) }
-    func first(_ words: [String], from: Int = 0) -> Int? { (from..<max(from, low.count)).first { has($0, words) } }
     /// The character right behind a word.
     func behind(_ i: Int) -> Character? { low.indices.contains(i) && at[i].upperBound < text.endIndex ? text[at[i].upperBound] : nil }
     /// Two words with only this between them.

@@ -28,12 +28,13 @@ struct Project: Codable, Identifiable, Hashable {
 final class ProjectStore {
     static let shared = ProjectStore()
 
-    private(set) var projects: [Project] = []
-    private var file: URL { HubPaths.root.appendingPathComponent("projects.json") }
-
-    private init() {
-        if let d = try? Data(contentsOf: file), let p = try? JSONDecoder().decode([Project].self, from: d) { projects = p }
+    private let kept = KeptFile(HubPaths.root.appendingPathComponent("projects.json"), "projects", [Project]())
+    private(set) var projects: [Project] {
+        get { kept.value }
+        set { kept.change { $0 = newValue } }
     }
+
+    private init() {}
 
     func project(_ id: UUID?) -> Project? {
         guard let id else { return nil }
@@ -51,25 +52,18 @@ final class ProjectStore {
         let p = Project(name: name, folderName: folder)
         projects.append(p)
         _ = self.folder(p)
-        save()
         return p
     }
 
     func update(_ p: Project) {
         guard let i = projects.firstIndex(where: { $0.id == p.id }) else { return }
         projects[i] = p
-        save()
     }
 
     /// Removes the project; its chats stay (moved out of it) and so do its files.
     func delete(_ id: UUID, chats: ConversationStore) {
         for c in chats.conversations where c.projectId == id { chats.update(c.id, touch: false) { $0.projectId = nil } }
         projects.removeAll { $0.id == id }
-        save()
-    }
-
-    private func save() {
-        try? JSONEncoder().encode(projects).write(to: file, options: .atomic)
     }
 
     static var projectsRoot: URL { Workspace.root.appendingPathComponent("Projects", isDirectory: true) }

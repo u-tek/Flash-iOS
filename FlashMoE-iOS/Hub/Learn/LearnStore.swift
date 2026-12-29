@@ -24,7 +24,6 @@ final class LearnStore {
         var tone: ToneVoice?
 
         init() {}
-        private enum CodingKeys: String, CodingKey { case language, voices, model, tone }
         init(from d: Decoder) throws {
             let c = try d.container(keyedBy: CodingKeys.self)
             language = (try? c.decodeIfPresent(String.self, forKey: .language)) ?? nil
@@ -121,7 +120,7 @@ final class LearnStore {
         days = LearnDays(); round = nil
         begun.removeAll { $0 == l }
         LearnTakes.tidy(l, but: [:])
-        let all = files, own = [name("days"), name("round")].map { folder.appendingPathComponent($0) }, gone = own + own.map(HubPaths.aside)
+        let all = files, own = [name("days"), name("round")].map { folder.appendingPathComponent($0) }, gone = own + own.map(\.aside)
         later { all.delete(l); for f in gone { try? FileManager.default.removeItem(at: f) } }
     }
 
@@ -141,7 +140,7 @@ final class LearnStore {
             return nil
         }
         if let v = try? JSONDecoder().decode(T.self, from: d) { return v }
-        HubPaths.putAside(f)
+        f.putAside()
         return nil
     }
     private func keep<T: Encodable>(_ v: T, _ name: String) {

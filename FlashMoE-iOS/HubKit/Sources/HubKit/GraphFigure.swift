@@ -292,6 +292,7 @@ public enum LooseJSON {
                 guard open.contains(c) else { break }
                 while let o = open.popLast() { trim(&out, o); out.append(o); if o == c { break } }
                 if open.isEmpty { return out }
+            case "e", "E" where out.last?.isNumber == true: out.append(c)
             case _ where c.isLetter || c == "_" || c == "$":
                 var e = k
                 while e < t.endIndex, t[e].isLetter || t[e].isNumber || t[e] == "_" || t[e] == "$" || t[e] == "-" { e = t.index(after: e) }

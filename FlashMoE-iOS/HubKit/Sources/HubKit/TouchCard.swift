@@ -97,12 +97,11 @@ public struct TouchCard: Equatable, Sendable {
 
     // MARK: reading it
 
-    public static let language = "touch"
     /// The block goes by one of these.
     public static func isCard(_ language: String) -> Bool { GraphFigure.isGraph(language) || ["touch", "json touch", "interactive", "ui"].contains(language.lowercased().trimmingCharacters(in: .whitespaces)) }
 
     public init?(_ text: String) {
-        guard let j = JSONValue.parse(text) ?? JSONValue.parse(Self.mended(text)) ?? LooseJSON.read(text) else { return nil }
+        guard let j = LooseJSON.read(text) else { return nil }
         self.init(j)
     }
 
@@ -132,12 +131,6 @@ public struct TouchCard: Equatable, Sendable {
         guard !pieces.isEmpty else { return nil }
         self.start = start
         title = (j["title"] ?? j["name"])?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
-    }
-
-    /// Trailing commas and single quotes, which small models like.
-    private static func mended(_ s: String) -> String {
-        s.replacingOccurrences(of: ",\\s*([}\\]])", with: "$1", options: .regularExpression)
-            .replacingOccurrences(of: "“", with: "\"").replacingOccurrences(of: "”", with: "\"")
     }
 
     /// Whether a chart's amounts are sums that follow the sliders.

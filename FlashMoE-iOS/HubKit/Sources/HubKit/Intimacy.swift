@@ -13,7 +13,6 @@ public struct Intimacy: Codable, Hashable, Sendable {
     public var scene: String?
     /// What the user likes, and what never happens, in their own words.
     public var likes: String?, never: String?
-    public init() {}
 
     public static let paces = ["Slow burn", "Balanced", "Straight to it"]
     public static let leads = ["You lead", "They lead", "Take turns"]

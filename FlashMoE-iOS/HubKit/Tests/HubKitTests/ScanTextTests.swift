@@ -3,8 +3,7 @@ import XCTest
 
 final class ScanTextTests: XCTestCase {
     func testFileName() throws {
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = try XCTUnwrap(TimeZone(identifier: "UTC"))
+        let cal = Calendar.gregorian()
         let d = Date(timeIntervalSince1970: 1_798_042_800)   // 2026-12-23 14:20 UTC
         XCTAssertEqual(ScanText.fileName("Receipt from Coles", date: d, calendar: cal), "Receipt from Coles.pdf")
         XCTAssertEqual(ScanText.fileName("lease.PDF", date: d, calendar: cal), "lease.pdf")

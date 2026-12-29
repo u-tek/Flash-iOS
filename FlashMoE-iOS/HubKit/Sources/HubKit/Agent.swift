@@ -176,18 +176,19 @@ public enum Agent {
                             if circles.found { produced[idx].cutBack(to: circles.kept(of: produced[idx].text)) }
                             try Task.checkCancellation()
                             continuation.yield(.messages(produced))
-                        } else if let workshop {
+                        } else {
+                            let shop = workshop ?? Workshop()
                             // a reply can take several goes: the model is sent back until the site works
                             let whole = req
                             var spent = Usage()
                             var thoughts: [ContentPart] = []   // what it thought before it was sent back
                             goes: while true {
                                 req = whole
-                                workshop.prepare(&req)
+                                shop.prepare(&req)
                                 var raw = Message(id: produced[idx].id, role: .assistant, parts: [], createdAt: produced[idx].createdAt, modelLabel: modelLabel)
                                 func show() {
                                     var m = raw
-                                    m.parts = thoughts + workshop.live(raw)
+                                    m.parts = thoughts + shop.live(raw)
                                     if spent.outputTokens > 0 { m.usage = spent + (raw.usage ?? Usage()) }
                                     produced[idx] = m
                                 }
@@ -199,18 +200,24 @@ public enum Agent {
                                         for try await ev in provider.stream(req) {
                                             watch?(ev)
                                             if case .done(let r) = ev { stop = r; continue }
-                                            if case .toolDraft(let name, let json) = ev { workshop.draft(name, json) }
+                                            if case .toolDraft(let name, let json) = ev { shop.draft(name, json) }
                                             Agent.apply(ev, to: &raw, saveImage: saveImage)
                                             if isCircling(ev) { raw.cutBack(to: circles.kept(of: raw.text)); break }
+                                            // ~30 updates a second is plenty for the UI, and a site takes longer to read
                                             let now = Date()
-                                            if now.timeIntervalSince(lastYield) > 0.05 { show(); continuation.yield(.messages(produced)); lastYield = now }
+                                            if now.timeIntervalSince(lastYield) > (workshop == nil ? 0.033 : 0.05) { show(); continuation.yield(.messages(produced)); lastYield = now }
                                         }
                                     } catch let e as ProviderError where again && e.status == 400 {
+                                        // its thinking can't be switched off
                                         throw ProviderError(silence(raw, modelLabel))
+                                    } catch {
+                                        show()
+                                        throw error
                                     }
-                                    try Task.checkCancellation()
                                     show()
+                                    try Task.checkCancellation()
                                     continuation.yield(.messages(produced))
+                                    // a picture, a song or an artifact made just before can stand without words
                                     let shown = idx > 0 && produced[idx - 1].parts.contains {
                                         switch $0 { case .generatedImage, .artifact: return true; case .toolResult(let r): return SongNote.id(in: r.content) != nil; default: return false }
                                     }
@@ -218,7 +225,7 @@ public enum Agent {
                                     if again { throw ProviderError(silence(raw, modelLabel)) }
                                 }
                                 guard raw.toolCalls.isEmpty, stop != .cancelled else { break goes }
-                                let outcome = await workshop.reply(raw, stop)
+                                let outcome = await shop.reply(raw, stop)
                                 try Task.checkCancellation()
                                 switch outcome {
                                 case .asItIs: break goes
@@ -234,34 +241,6 @@ public enum Agent {
                                     spent = spent + (raw.usage ?? Usage())
                                 }
                             }
-                        } else {
-                        for again in [false, true] {
-                            if again { req.reasoning = .off }
-                            circles = Circles()
-                            watch?(nil)
-                            do {
-                                for try await ev in provider.stream(req) {
-                                    watch?(ev)
-                                    if case .done(let r) = ev { stop = r; continue }
-                                    Agent.apply(ev, to: &produced[idx], saveImage: saveImage)
-                                    if isCircling(ev) { produced[idx].cutBack(to: circles.kept(of: produced[idx].text)); break }
-                                    // ~30 updates a second is plenty for the UI
-                                    let now = Date()
-                                    if now.timeIntervalSince(lastYield) > 0.033 { continuation.yield(.messages(produced)); lastYield = now }
-                                }
-                            } catch let e as ProviderError where again && e.status == 400 {
-                                // its thinking can't be switched off
-                                throw ProviderError(silence(produced[idx], modelLabel))
-                            }
-                            try Task.checkCancellation()
-                            continuation.yield(.messages(produced))
-                            // a picture, a song or an artifact made just before can stand without words
-                            let shown = idx > 0 && produced[idx - 1].parts.contains {
-                                switch $0 { case .generatedImage, .artifact: return true; case .toolResult(let r): return SongNote.id(in: r.content) != nil; default: return false }
-                            }
-                            if stop == .cancelled || shown || !produced[idx].saysNothing { break }
-                            if again { throw ProviderError(silence(produced[idx], modelLabel)) }
-                        }
                         }
                         var calls = produced[idx].toolCalls
                         var cut: String?, lost = false   // the call that was cut off, and whether nothing of it can be used

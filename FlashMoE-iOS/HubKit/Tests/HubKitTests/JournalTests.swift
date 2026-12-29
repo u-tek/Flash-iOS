@@ -2,7 +2,7 @@ import XCTest
 @testable import HubKit
 
 final class JournalTests: XCTestCase {
-    private var c: Calendar = { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "Australia/Sydney")!; return c }()
+    private let c = Calendar.gregorian("Australia/Sydney")
     private func at(_ d: Int, _ h: Int = 22, month: Int = 12) -> Date { c.date(from: DateComponents(year: 2026, month: month, day: d, hour: h))! }
 
     func testReadsOnlyWhatTheEntrySays() {

@@ -36,7 +36,7 @@ final class GoingOnTests: XCTestCase {
     }
 
     func testMarksAReplyThatGotTooLong() async throws {
-        let p = Script([[.text("A heat pump moves heat from the air outsi"), .done(.maxTokens)], [.text("outside to the rooms."), .done(.endTurn)]])
+        let p = ScriptedProvider([[.text("A heat pump moves heat from the air outsi"), .done(.maxTokens)], [.text("outside to the rooms."), .done(.endTurn)]])
         let ask = [Message.user("How?")]
         let half = try await run(p, ask)
         XCTAssertEqual(half.last?.trouble?.kind, .limit)
@@ -46,20 +46,20 @@ final class GoingOnTests: XCTestCase {
         XCTAssertEqual(whole.last?.id, half.last?.id)
         XCTAssertEqual(whole.last?.text, "A heat pump moves heat from the air outside to the rooms.")
         XCTAssertNil(whole.last?.trouble)
-        XCTAssertEqual(p.asked[1].messages.map(\.role), [.user, .assistant, .user])
-        XCTAssertFalse(p.asked[1].goesOn)
+        XCTAssertEqual(p.requests[1].messages.map(\.role), [.user, .assistant, .user])
+        XCTAssertFalse(p.requests[1].goesOn)
     }
 
     func testHandsTheHalfReplyToAModelThatCanGoOn() async throws {
-        let p = Script([[.text("side to the rooms."), .done(.maxTokens)]], goesOn: true)
+        let p = Script([[.text("side to the rooms."), .done(.maxTokens)]])
         var half = Message(role: .assistant, parts: [.reasoning("hm", signature: nil), .text("A heat pump moves heat from the air out")], error: "x")
         half.trouble = Trouble(.pcOff, name: "Studio PC")
         let whole = try await run(p, [.user("How?")], goingOn: half)
         XCTAssertEqual(whole.last?.text, "A heat pump moves heat from the air outside to the rooms.")
         XCTAssertEqual(whole.last?.trouble?.kind, .limit, "and it can get too long again")
         XCTAssertNil(whole.last?.error)
-        XCTAssertTrue(p.asked[0].goesOn)
-        XCTAssertEqual(p.asked[0].messages.last?.text, half.text)
+        XCTAssertTrue(p.requests[0].goesOn)
+        XCTAssertEqual(p.requests[0].messages.last?.text, half.text)
     }
 
     func testTroubleKeepsOldAndNewerChatsReadable() throws {
@@ -72,7 +72,7 @@ final class GoingOnTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(Message.self, from: JSONEncoder().encode(m)), m)
     }
 
-    private func run(_ p: Script, _ messages: [Message], goingOn: Message? = nil) async throws -> [Message] {
+    private func run(_ p: ScriptedProvider, _ messages: [Message], goingOn: Message? = nil) async throws -> [Message] {
         var out: [Message] = []
         for try await ev in Agent.run(provider: p, request: ChatRequest(model: "m", messages: messages), tools: [], modelLabel: "M", context: ToolContext(conversationId: UUID()),
                                       goingOn: goingOn, saveImage: { _, _ in nil }, approve: { _ in true }) {
@@ -82,15 +82,6 @@ final class GoingOnTests: XCTestCase {
     }
 }
 
-private final class Script: ChatProvider, GoesOnWriting, @unchecked Sendable {
-    var replies: [[ChatEvent]]
-    var asked: [ChatRequest] = []
-    let goesOn: Bool
-    init(_ r: [[ChatEvent]], goesOn: Bool = false) { replies = r; self.goesOn = goesOn }
-    func canGoOn(_ request: ChatRequest) -> Bool { goesOn }
-    func stream(_ request: ChatRequest) -> AsyncThrowingStream<ChatEvent, Error> {
-        asked.append(request)
-        let r = replies.removeFirst()
-        return AsyncThrowingStream { c in for e in r { c.yield(e) }; c.finish() }
-    }
+private final class Script: ScriptedProvider, GoesOnWriting, @unchecked Sendable {
+    func canGoOn(_ request: ChatRequest) -> Bool { true }
 }

@@ -138,22 +138,8 @@ public enum PCScreen {
 
     /// The first whole JSON object in what it wrote, past its thinking.
     static func object(_ reply: String) -> JSONValue? {
-        var text = Substring(reply)
-        if let end = text.range(of: "</think>", options: .backwards) { text = text[end.upperBound...] }
-        while let a = text.firstIndex(of: "{") {
-            var depth = 0, quoted = false, escaped = false
-            var end: Substring.Index?
-            for i in text[a...].indices {
-                let c = text[i]
-                if escaped { escaped = false; continue }
-                if quoted { if c == "\\" { escaped = true } else if c == "\"" { quoted = false }; continue }
-                if c == "\"" { quoted = true } else if c == "{" { depth += 1 } else if c == "}" { depth -= 1; if depth == 0 { end = i; break } }
-            }
-            guard let end else { return nil }
-            if let v = try? JSONDecoder().decode(JSONValue.self, from: Data(text[a...end].utf8)), v["do"] != nil { return v }
-            text = text[text.index(after: a)...]
-        }
-        return nil
+        let text = reply.range(of: "</think>", options: .backwards).map { String(reply[$0.upperBound...]) } ?? reply
+        return JSONValue.object(in: text, inside: true) { $0["do"] != nil }
     }
 
     /// It does the same thing over and over, and nothing comes of it.

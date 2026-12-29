@@ -8,25 +8,6 @@ final class WordsRealTests: XCTestCase {
         return LanguageStudy(LanguagePacks.pack(id)!, words: try WordsFile(URL(fileURLWithPath: folder).appendingPathComponent(file)))
     }
 
-    func testCutsALine() throws {
-        let s = try Self.study()
-        guard let path = ProcessInfo.processInfo.environment["WORDS_LINES"] else { return }
-        let lines = try String(contentsOfFile: path, encoding: .utf8).split(separator: "\n")
-        var out = ""
-        let t = Date()
-        for l in lines {
-            let w = s.seen(String(l))
-            for p in w {
-                guard p.piece.isWord else { out += p.text + " "; continue }
-                let more = p.spoken.isEmpty ? "" : ">" + p.spoken
-                out += p.text + (p.piece.isName ? "*" : "") + "[" + p.reading + more + "] "
-            }
-            out += "\n"
-        }
-        print("TIME", Date().timeIntervalSince(t), lines.count)
-        try out.write(toFile: path + ".out", atomically: true, encoding: .utf8)
-    }
-
     /// The files as they're uploaded, with how long they take.
     func testTheRealFiles() throws {
         guard let folder = ProcessInfo.processInfo.environment["LANGUAGE_DATA"].map({ URL(fileURLWithPath: $0) }) else { throw XCTSkip("no LANGUAGE_DATA") }
@@ -64,8 +45,7 @@ final class WordsRealTests: XCTestCase {
             print("SAY", w, r.map { $0.text + " " + $0.meaning }); XCTAssertFalse(r.isEmpty)
         }
         let story = "小明今天很高兴。他早上去公园跑步，看见一只漂亮的小猫。小猫没有家，小明把它带回家，给它喝牛奶。妈妈回来以后吓了一跳，可是她也喜欢小猫。从那天起，小猫就住在他们家里了。"
-        let l = time("level") { s.level(of: story) }
-        print("SAY", l.share, l.how, l.new.map { $0.text + ($0.isHard ? "!" : "") }); print("SAY", ["愉快", "美丽", "迅速", "父亲"].map { ($0, s.easier($0).map(\.text)) })
+        print("SAY", time("fit") { s.fit(story) }.share, ["愉快", "美丽", "迅速", "父亲"].map { ($0, s.easier($0).map(\.text)) })
         let line = LanguageStudy(LanguagePacks.pack("es")!, words: es)
         print("SAY", line.seen("Quiero que vengas a mi casa mañana por la tarde.").filter(\.piece.isWord).map { $0.text + "=" + ($0.word?.text ?? "?") + ":" + ($0.word?.meaning ?? "") })
         let c = WordsCheck.check("Yo quiere un café.", ["Yo quiero un café."], line); print("SAY", c.how, c.places)

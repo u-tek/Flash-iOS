@@ -168,8 +168,7 @@ final class AppProfileTests: XCTestCase {
     }
 
     func testWhenARuleIsDue() {
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone(identifier: "UTC")!
+        let cal = Calendar.gregorian()
         let monday = cal.date(from: DateComponents(year: 2026, month: 12, day: 28, hour: 22))!
         let r = AppProfile.Rule(id: "r", when: .time(21 * 60, days: []), does: .open("journal"))
         XCTAssertEqual(r.next(after: monday, calendar: cal), cal.date(from: DateComponents(year: 2026, month: 12, day: 29, hour: 21)))

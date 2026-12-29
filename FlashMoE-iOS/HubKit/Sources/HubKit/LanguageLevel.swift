@@ -136,9 +136,6 @@ public struct LanguageLevel: Hashable, Sendable {
 
     /// Nothing at all, or as good as nothing.
     public var isNew: Bool { words < 12 }
-
-    /// For a model: "about 340 of the most common words".
-    public var line: String { isNew ? "no words yet" : "about \(words < 100 ? words : (words / 10) * 10) of the most common words" }
 }
 
 /// All words that were seen, counted by how common they are, by what their answers say and by what was done with them in texts.

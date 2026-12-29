@@ -26,7 +26,6 @@ public struct Quantity: Hashable, Sendable {
         public var year: Int?
         public var month: Int?
         public var day: Int?
-        public init(year: Int? = nil, month: Int? = nil, day: Int? = nil) { self.year = year; self.month = month; self.day = day }
     }
 
     public var text: String

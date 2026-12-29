@@ -2,7 +2,6 @@ import Foundation
 
 /// Google Gemini API (generativelanguage.googleapis.com, v1beta streamGenerateContent).
 public struct GeminiWire: WireFormat {
-    public init() {}
 
     static func thinkingBudget(_ r: ReasoningEffort?) -> Int? {
         switch r {

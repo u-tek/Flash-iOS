@@ -72,17 +72,6 @@ public enum ReplyMarkup {
         link(text, known: known, doubts: doubts.map { $0 ?? Doubt(text: "\u{1}", occurrence: 0, confidence: 1, nearly: [], sentence: "") }, firstCite: firstCite)
     }
 
-    /// The numbers of the links with this scheme in some linked text.
-    public static func targets(_ scheme: String, in text: String) -> [Int] {
-        var out: [Int] = [], from = text.startIndex
-        while let r = text.range(of: "](\(scheme):", range: from..<text.endIndex) {
-            let digits = text[r.upperBound...].prefix { $0.isNumber }
-            if let n = Int(digits) { out.append(n) }
-            from = r.upperBound
-        }
-        return out
-    }
-
     private static let numbered = try? NSRegularExpression(pattern: #"\[(\d+(?:,\s*\d+)*)\](?!\()"#)
     private static let codeMarks = try? NSRegularExpression(pattern: "```[\\s\\S]*?(?:```|$)|`[^`\n]*`")
 

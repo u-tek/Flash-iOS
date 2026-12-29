@@ -2,11 +2,7 @@ import XCTest
 @testable import HubKit
 
 final class InboxTests: XCTestCase {
-    private let cal: Calendar = {
-        var c = Calendar(identifier: .gregorian)
-        c.timeZone = TimeZone(identifier: "Australia/Sydney")!
-        return c
-    }()
+    private let cal = Calendar.gregorian("Australia/Sydney")
     private func at(_ y: Int, _ mo: Int, _ d: Int, _ h: Int = 0, _ mi: Int = 0) -> Date {
         cal.date(from: DateComponents(year: y, month: mo, day: d, hour: h, minute: mi))!
     }

@@ -27,7 +27,6 @@ public struct PCAct: Codable, Equatable, Sendable {
     public init(_ what: Do, x: Double = 0, y: Double = 0, x2: Double = 0, y2: Double = 0, by: Int = 0, text: String = "", keys: String = "", says: String = "", unsure: Bool = false, screen: Int = 0) {
         `do` = what; self.x = x; self.y = y; self.x2 = x2; self.y2 = y2; self.by = by; self.text = text; self.keys = keys; self.says = says; self.unsure = unsure; self.screen = screen
     }
-    private enum CodingKeys: String, CodingKey { case `do`, screen, x, y, x2, y2, by, text, keys, says, unsure }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         `do` = try c.decode(Do.self, forKey: .do)
@@ -56,7 +55,6 @@ public struct PCSpot: Codable, Equatable, Sendable {
     public init(app: String = "", title: String = "", name: String = "", id: String = "", kind: String = "", password: Bool = false, known: Bool = false) {
         self.app = app; self.title = title; self.name = name; self.id = id; self.kind = kind; self.password = password; self.known = known
     }
-    private enum CodingKeys: String, CodingKey { case app, title, name, id, kind, password, known }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         app = try c.decodeIfPresent(String.self, forKey: .app) ?? ""

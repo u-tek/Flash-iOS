@@ -2,7 +2,7 @@ import XCTest
 @testable import HubKit
 
 final class JournalYearsTests: XCTestCase {
-    private let c: Calendar = { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "Europe/Berlin")!; return c }()
+    private let c = Calendar.gregorian("Europe/Berlin")
     private func at(_ y: Int, _ m: Int, _ d: Int, _ h: Int = 21) -> Date { c.date(from: DateComponents(year: y, month: m, day: d, hour: h))! }
 
     func testTheSameDayInOtherYears() {

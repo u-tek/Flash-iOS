@@ -53,7 +53,6 @@ public struct ShieldEntity: Hashable, Sendable, Codable {
 public struct ShieldSpan: Sendable {
     public var range: Range<String.Index>
     public var kind: ShieldKind
-    public init(range: Range<String.Index>, kind: ShieldKind) { self.range = range; self.kind = kind }
 }
 
 /// One request's two-way mapping between personal details and placeholders.
@@ -157,7 +156,7 @@ public final class ShieldVault: @unchecked Sendable {
         let startsWord = value.first.map { $0.isLetter || $0.isNumber } ?? false
         let endsWord = value.last.map { $0.isLetter || $0.isNumber } ?? false
         let pattern = (startsWord ? "(?<![\\p{L}\\p{N}])" : "") + escaped + (endsWord ? "(?![\\p{L}\\p{N}])" : "")
-        guard let re = try? NSRegularExpression(pattern: pattern) else { return text.replacingOccurrences(of: value, with: replacement) }
+        guard let re = NSRegularExpression.of(pattern) else { return text.replacingOccurrences(of: value, with: replacement) }
         return re.stringByReplacingMatches(in: text, range: NSRange(location: 0, length: (text as NSString).length),
                                            withTemplate: NSRegularExpression.escapedTemplate(for: replacement))
     }

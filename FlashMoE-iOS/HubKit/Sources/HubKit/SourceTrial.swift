@@ -203,9 +203,7 @@ public struct AnswerLine: Codable, Hashable, Sendable, Identifiable {
     public var text: String
     /// Sentences with the same number stand in one paragraph.
     public var paragraph: Int
-    public var place: Place
-
-    public init(id: Int, text: String, paragraph: Int, place: Place = .text) { self.id = id; self.text = text; self.paragraph = paragraph; self.place = place }
+    public var place: Place = .text
 
     /// The sentences of an answer in Markdown; code, sums and rules are left out, a table's
     /// row is one line.

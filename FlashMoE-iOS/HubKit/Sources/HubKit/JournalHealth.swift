@@ -13,7 +13,6 @@ public struct JournalHealth: Equatable, Sendable {
         /// Hours in bed, where Health knows no more than that.
         public var inBed: Double?
         public var steps: Int?
-        public init(slept: Double? = nil, inBed: Double? = nil, steps: Int? = nil) { self.slept = slept; self.inBed = inBed; self.steps = steps }
     }
 
     /// One stretch as Health has it. Watch and phone each write their own, and they overlap.

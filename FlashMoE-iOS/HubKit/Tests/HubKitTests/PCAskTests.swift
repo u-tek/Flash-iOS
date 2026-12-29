@@ -2,11 +2,7 @@ import XCTest
 @testable import HubKit
 
 final class PCAskTests: XCTestCase {
-    private var calendar: Calendar = {
-        var c = Calendar(identifier: .gregorian)
-        c.timeZone = TimeZone(identifier: "Europe/Amsterdam")!
-        return c
-    }()
+    private let calendar = Calendar.gregorian("Europe/Amsterdam")
     private let english = Locale(identifier: "en_GB")
     /// Monday 28 December 2026, 15:00
     private var now: Date { calendar.date(from: DateComponents(year: 2026, month: 12, day: 28, hour: 15))! }
@@ -80,8 +76,7 @@ final class PCAskTests: XCTestCase {
     }
 
     func testWhatTheCalendarSays() {
-        var c = Calendar(identifier: .gregorian)
-        c.timeZone = TimeZone(identifier: "UTC")!
+        let c = Calendar.gregorian()
         func at(_ d: Int, _ h: Int, _ m: Int) -> Date { c.date(from: DateComponents(year: 2026, month: 1, day: d, hour: h, minute: m))! }
         XCTAssertEqual(PCAsk.line("Dentist", from: at(5, 9, 5), to: at(5, 10, 0), allDay: false, place: "Main Street\n12", calendar: c), "2026-01-05 09:05–10:00 Dentist @ Main Street, 12")
         XCTAssertEqual(PCAsk.line("Night train", from: at(5, 22, 0), to: at(6, 7, 30), allDay: false, place: nil, calendar: c), "2026-01-05 22:00–2026-01-06 07:30 Night train")

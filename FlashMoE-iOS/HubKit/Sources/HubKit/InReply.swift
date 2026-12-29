@@ -200,12 +200,11 @@ public enum InReply {
     /// The user wants to read the code itself, so it's not hidden behind what it makes.
     public static func wantsCode(_ asked: String?) -> Bool {
         guard let a = asked else { return false }
-        func has(_ p: String) -> Bool { a.range(of: "(?i)" + p, options: .regularExpression) != nil }
-        if has(#"\b(source|markup|snippets?|quell(code|text)|syntax)\b|(?<!\b(qr|bar|morse|dress|zip|area|colou?r|promo|secret)[ -])\bcode\b|</?[a-z][a-z0-9]*[\s>/]"#) { return true }
+        if has(a, #"\b(source|markup|snippets?|quell(code|text)|syntax)\b|(?<!\b(qr|bar|morse|dress|zip|area|colou?r|promo|secret)[ -])\bcode\b|</?[a-z][a-z0-9]*[\s>/]"#) { return true }
         // "how do I center a div?" wants to be told how; "show me how a pendulum swings" wants to see it
-        return has(#"^\W*((so|ok|okay|hey|hi|and|und|also)\W+)*(how|what|why|when|which|explain|wie|was|warum|wann|welche\w*|erklär\w*)\b"#)
-            && has(#"\b(html|css|javascript|js|svgs?|divs?|span|flexbox|css ?grid|selectors?|dom|stylesheets?|viewbox|canvas|mermaid|elements?|tags?|attributes?|event ?listeners?)\b"#)
-            && !has(#"\b(demo|interactive|interaktiv\w*|play with|show me|zeig\w*)\b"#)
+        return has(a, #"^\W*((so|ok|okay|hey|hi|and|und|also)\W+)*(how|what|why|when|which|explain|wie|was|warum|wann|welche\w*|erklär\w*)\b"#)
+            && has(a, #"\b(html|css|javascript|js|svgs?|divs?|span|flexbox|css ?grid|selectors?|dom|stylesheets?|viewbox|canvas|mermaid|elements?|tags?|attributes?|event ?listeners?)\b"#)
+            && !has(a, #"\b(demo|interactive|interaktiv\w*|play with|show me|zeig\w*)\b"#)
     }
 
     // MARK: What's in a reply
@@ -252,8 +251,8 @@ public enum InReply {
     /// What a diagram is called.
     public static func diagramTitle(_ code: String) -> String {
         for p in [#"(?im)^\s*title\s*:?\s+(\S.*)$"#, #"(?im)^\s*accTitle\s*:\s*(\S.*)$"#, #"(?im)^\s*pie\s+(?:showData\s+)?title\s+(\S.*)$"#] {
-            guard let re = try? NSRegularExpression(pattern: p), let m = re.firstMatch(in: code, range: NSRange(code.startIndex..., in: code)), let r = Range(m.range(at: 1), in: code) else { continue }
-            let t = code[r].trimmingCharacters(in: CharacterSet(charactersIn: " \"'\t"))
+            guard let g = code.groups(p).first else { continue }
+            let t = g[1].trimmingCharacters(in: CharacterSet(charactersIn: " \"'\t"))
             if !t.isEmpty { return String(t.prefix(80)) }
         }
         let first = code.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty && !$0.hasPrefix("%%") && !$0.hasPrefix("---") }?.lowercased() ?? ""
@@ -271,7 +270,7 @@ public enum InReply {
             lines.insert("flowchart TD", at: 0)
         }
         // id[words], id{words}, id(words): the words in quotes when there's something in them that means more to Mermaid
-        guard let re = try? NSRegularExpression(pattern: #"(\b\w+)(?:\[(?![\[(/\\"])([^\]\n]*)\]|\{(?![{"])([^}\n]*)\}|\((?![(\["])((?:[^()\n]|\([^()\n]*\))*)\))"#) else { return code }
+        guard let re = NSRegularExpression.of(#"(\b\w+)(?:\[(?![\[(/\\"])([^\]\n]*)\]|\{(?![{"])([^}\n]*)\}|\((?![(\["])((?:[^()\n]|\([^()\n]*\))*)\))"#) else { return code }
         return lines.map { line in
             let t = line.trimmingCharacters(in: .whitespaces)
             guard !["style ", "classDef ", "class ", "linkStyle ", "click ", "%%", "subgraph "].contains(where: t.hasPrefix) else { return line }

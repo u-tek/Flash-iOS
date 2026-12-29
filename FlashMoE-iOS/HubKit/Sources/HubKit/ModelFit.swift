@@ -61,17 +61,6 @@ public enum QuantQuality: Int, Sendable, Comparable, CaseIterable {
     case heavyLoss, bigLoss, someLoss, good, nearFull, full
 
     public static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
-
-    public var label: String {
-        switch self {
-        case .full: return "Full quality"
-        case .nearFull: return "Near full quality"
-        case .good: return "Good quality"
-        case .someLoss: return "Some quality loss"
-        case .bigLoss: return "Big quality loss"
-        case .heavyLoss: return "Heavy quality loss"
-        }
-    }
 }
 
 /// What is known about a model, from its name, tags and files.
@@ -305,24 +294,18 @@ public enum ModelFit {
     /// "Mixtral-8x7B" → (~45e9, ~13e9).
     public static func params(fromName raw: String) -> (total: Double?, active: Double?) {
         let name = raw.split(separator: "/").last.map(String.init) ?? raw
-        func groups(_ pattern: String) -> [String]? {
-            guard let re = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
-                  let m = re.firstMatch(in: name, range: NSRange(name.startIndex..., in: name)) else { return nil }
-            return (1..<m.numberOfRanges).map { i in
-                Range(m.range(at: i), in: name).map { String(name[$0]) } ?? ""
-            }
-        }
+        func groups(_ pattern: String) -> [String]? { name.groups(pattern, .caseInsensitive).first }
         let num = "(\\d+(?:\\.\\d+)?)"
         if let g = groups("(?<![a-z0-9.])\(num)b[-_]a\(num)b(?![a-z])"),
-           let t = Double(g[0]), let a = Double(g[1]) {
+           let t = Double(g[1]), let a = Double(g[2]) {
             return (t * 1e9, a * 1e9)
         }
         if let g = groups("(?<![a-z0-9.])(\\d+)x\(num)b(?![a-z])"),
-           let n = Double(g[0]), let s = Double(g[1]) {
+           let n = Double(g[1]), let s = Double(g[2]) {
             return (n * s * 0.8 * 1e9, s * 1.85 * 1e9)
         }
-        if let g = groups("(?<![a-z0-9.])\(num)([bm])(?![a-z])"), let v = Double(g[0]) {
-            return (v * (g[1].lowercased() == "m" ? 1e6 : 1e9), nil)
+        if let g = groups("(?<![a-z0-9.])\(num)([bm])(?![a-z])"), let v = Double(g[1]) {
+            return (v * (g[2].lowercased() == "m" ? 1e6 : 1e9), nil)
         }
         return (nil, nil)
     }
@@ -377,10 +360,7 @@ public enum ModelFit {
     /// The quant type in a GGUF file name: "Qwen3-8B-Q4_K_M.gguf" → "Q4_K_M".
     public static func ggufQuant(_ fileName: String) -> String? {
         let pattern = "(?<![A-Za-z0-9])((?:UD-)?(?:IQ\\d_[A-Z]+|Q\\d_K_[A-Z]+|Q\\d_K|Q\\d_\\d|TQ\\d_\\d|MXFP4|BF16|F16|F32))(?![A-Za-z0-9])"
-        guard let re = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return nil }
-        let matches = re.matches(in: fileName, range: NSRange(fileName.startIndex..., in: fileName))
-        guard let last = matches.last, let r = Range(last.range(at: 1), in: fileName) else { return nil }
-        return fileName[r].uppercased()
+        return fileName.groups(pattern, .caseInsensitive).last?[1].uppercased()
     }
 
     /// The runtime that would run a Hugging Face repo, from its tags and name.

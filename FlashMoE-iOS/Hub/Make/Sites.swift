@@ -77,7 +77,11 @@ struct BuildWebsiteTool: AgentTool {
 @MainActor @Observable
 final class SiteShelf {
     static let shared = SiteShelf()
-    private(set) var sites: [Site] = []
+    private(set) var sites: [Site] {
+        get { kept.value }
+        set { kept.value = newValue }
+    }
+    private let kept = KeptFile(HubPaths.dir("sites").appendingPathComponent("sites.json"), "sites", [Site]())
     /// What's being done to each one now.
     private(set) var stages: [UUID: SiteDesk.Stage] = [:]
     /// The files as far as they're written, and how often that changed.
@@ -87,11 +91,8 @@ final class SiteShelf {
     struct Said { var site: UUID; var part: SitePart? }
     @ObservationIgnored private var said: [UUID: [String: Said]] = [:]
     @ObservationIgnored private var looks: [UUID: SiteLook] = [:]
-    private let file = HubPaths.dir("sites").appendingPathComponent("sites.json")
 
-    private init() {
-        if let d = try? Data(contentsOf: file), let s = try? JSONDecoder().decode([Site].self, from: d) { sites = s }
-    }
+    private init() { sites.removeAll { $0.versions.isEmpty } }
 
     func site(_ id: UUID?) -> Site? { sites.first { $0.id == id } }
     /// The newest one of a chat.
@@ -111,7 +112,7 @@ final class SiteShelf {
     func move(_ id: UUID, to chat: UUID) {
         guard let i = sites.firstIndex(where: { $0.id == id }) else { return }
         sites[i].chat = chat
-        save()
+        kept.save()
     }
 
     /// Where this answer's site is made: the one the chat is about, or a new one.
@@ -181,7 +182,7 @@ final class SiteShelf {
         if same { sites[i].versions[sites[i].versions.count - 1].at = Date() } else { sites[i].versions.append(.init(id: n, at: Date(), run: run, asked: asked.isEmpty ? nil : String(asked.prefix(200)))) }
         copy(sites[i].url, to: place(id, n))
         while sites[i].versions.count > 30 { try? FileManager.default.removeItem(at: place(id, sites[i].versions.removeFirst().id)) }
-        save()
+        kept.save()
     }
 
     /// Goes back to an earlier version, which becomes the newest.
@@ -194,7 +195,7 @@ final class SiteShelf {
         sites[i].at = Date()
         sites[i].problems = []
         if let t = SiteDesk.read(sites[i].url)["index.html"].flatMap(PageWriting.title) { sites[i].title = t }
-        save()
+        kept.save()
     }
 
     /// How a version looked.
@@ -211,8 +212,6 @@ final class SiteShelf {
         try? fm.removeItem(at: to)
         try? fm.moveItem(at: half, to: to)
     }
-
-    private func save() { try? JSONEncoder().encode(sites.filter { !$0.versions.isEmpty }).write(to: file, options: .atomic) }
 
     /// Small enough for a page; nil when it isn't a picture.
     nonisolated static func shrink(_ d: Data) -> Data? {

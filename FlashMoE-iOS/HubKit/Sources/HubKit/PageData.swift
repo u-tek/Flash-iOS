@@ -418,10 +418,7 @@ public enum PageData {
     /// a reminder isn't among it: that's asked every time.
     public static func kinds(in code: String) -> Set<Kind> {
         var out: Set<Kind> = []
-        func all(_ pattern: String) -> [String] {
-            guard let r = try? NSRegularExpression(pattern: pattern) else { return [] }
-            return r.matches(in: code, range: NSRange(code.startIndex..., in: code)).compactMap { Range($0.range(at: 1), in: code).map { String(code[$0]) } }
-        }
+        func all(_ pattern: String) -> [String] { code.groups(pattern).map { $0[1] } }
         for s in all(#"\bdata\s*\(\s*["'`]([A-Za-z ]+)["'`]"#) { if let k = Kind(called: s) { out.insert(k) } }
         for s in all(#"\btool\s*\(\s*["'`]([a-z_]+)["'`]"#) where s != "reminders_add" { if let k = kind(ofTool: s) { out.insert(k) } }
         if code.range(of: #"\bhub\s*\.\s*file\s*\("#, options: .regularExpression) != nil { out.insert(.files) }

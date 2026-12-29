@@ -48,8 +48,7 @@ final class AlarmTimesTests: XCTestCase {
     }
 
     func testMoments() throws {
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = try XCTUnwrap(TimeZone(identifier: "Australia/Sydney"))
+        let cal = Calendar.gregorian("Australia/Sydney")
         // Wednesday 23 December 2026, 16:20
         let now = try XCTUnwrap(cal.date(from: DateComponents(year: 2026, month: 12, day: 23, hour: 16, minute: 20)))
         func at(_ s: String) -> String? {

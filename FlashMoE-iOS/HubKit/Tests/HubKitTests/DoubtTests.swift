@@ -2,11 +2,6 @@ import XCTest
 @testable import HubKit
 
 final class DoubtTests: XCTestCase {
-    typealias R = TokenScore.Rival
-    func t(_ s: String, _ p: Double = 0.99, _ rivals: [(String, Double)] = []) -> TokenScore {
-        TokenScore(s, p, rivals: rivals.map { R($0.0, $0.1) })
-    }
-
     func testDoubtfulYear() {
         let toks = [t("It"), t(" opened"), t(" in"), t(" "), t("1"), t("9"), t("5", 0.5, [("6", 0.4), ("4", 0.05)]), t("6"), t(" in"), t(" Kyoto"), t(".")]
         let d = DoubtFinder.find(in: "It opened in 1956 in Kyoto.", tokens: toks)
@@ -57,14 +52,6 @@ final class DoubtTests: XCTestCase {
         XCTAssertEqual(DoubtFinder.afterThinking(a, startsInside: true).map(\.text), ["\n\n", "Seven"])
         XCTAssertEqual(DoubtFinder.afterThinking([t("hm")], startsInside: true), [])
         XCTAssertEqual(DoubtFinder.afterThinking([t("Hi")], startsInside: false).count, 1)
-    }
-
-    func testRangesInShownText() {
-        let d = [Doubt(text: "21", occurrence: 1, confidence: 0.5, nearly: [], sentence: "")]
-        let shown = "21 cats and 21 dogs and 21 birds"
-        let r = Doubt.ranges(d, in: shown)
-        XCTAssertEqual(shown.distance(from: shown.startIndex, to: r[0].range.lowerBound), 12)
-        XCTAssertEqual(Doubt.ranges([Doubt(text: "gone", occurrence: 0, confidence: 0, nearly: [], sentence: "")], in: shown).count, 0)
     }
 
     func testKeepsTheStrongest() {

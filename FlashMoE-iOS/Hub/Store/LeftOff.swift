@@ -26,39 +26,38 @@ final class LeftOff {
         var outside: Bool?
     }
 
-    private var entries: [UUID: Entry] = [:]
+    private let kept = KeptFile(HubPaths.root.appendingPathComponent("leftoff.plist"), "left off", [UUID: Entry]())
+    private var entries: [UUID: Entry] {
+        get { kept.value }
+        set { kept.value = newValue }
+    }
     /// Being written by this app right now.
     private var live: Set<UUID> = []
     /// Not at the start: iOS also starts the app in the background, when something arrives.
     private var isHere = false
     private var leftAt = Date.distantPast, backAt = Date.distantPast
     private var opened = false
-    private static let file = HubPaths.root.appendingPathComponent("leftoff.plist")
 
-    private init() {
-        if let d = try? Data(contentsOf: Self.file), let e = try? PropertyListDecoder().decode([UUID: Entry].self, from: d) { entries = e }
-    }
-
-    private func save() { try? PropertyListEncoder().encode(entries).write(to: Self.file, options: .atomic) }
+    private init() {}
 
     // MARK: what's being written
 
     func began(_ chat: UUID, model: ModelRef?, focus: String? = nil, picture: Bool = false) {
         entries[chat] = Entry(model: model, left: !isHere, tries: live.contains(chat) ? entries[chat]?.tries ?? 0 : 0, focus: focus, picture: picture, outside: AppTools.startedOutside ? true : nil)
         live.insert(chat)
-        save()
+        kept.save()
     }
 
     func ended(_ chat: UUID) {
         live.remove(chat)
-        if entries.removeValue(forKey: chat) != nil { save() }
+        if entries.removeValue(forKey: chat) != nil { kept.save() }
     }
 
     /// A message that came in while nothing could answer it: it's answered when the app is next opened.
     func owes(_ chat: UUID, model: ModelRef?) {
         guard !live.contains(chat) else { return }
         entries[chat] = Entry(model: model, left: true)
-        save()
+        kept.save()
     }
 
     // MARK: leaving and coming back
@@ -69,7 +68,7 @@ final class LeftOff {
         isHere = phase == .active
         guard !entries.isEmpty else { return }
         for k in entries.keys where live.contains(k) { entries[k]?.left = !isHere }
-        save()
+        kept.save()
     }
 
     /// The app was in the background at some time since then: a broken connection is no surprise.
@@ -104,7 +103,7 @@ final class LeftOff {
             live.insert(chat)
             entries[chat]?.tries += 1
             entries[chat]?.left = !isHere
-            save()
+            kept.save()
             DiagnosticsCenter.shared.log("left off: goes on, \(job != nil ? "from the PC" : e.focus != nil ? "a search" : conv.messages.last?.canGoOn == true ? "from its last word" : "asked again")")
             var page: AppPage = conv.companionId.map { .companion($0) } ?? .chat(chat)
             if let f = e.focus {

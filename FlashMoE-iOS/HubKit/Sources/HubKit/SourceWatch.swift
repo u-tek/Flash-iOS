@@ -13,7 +13,6 @@ public enum SourceWatch {
         /// The closest thing the page says now, or nil when nothing like it is left.
         public var now: String?
         public var id: Int { claim }
-        public init(claim: Int, page: Int, was: String, now: String?) { self.claim = claim; self.page = page; self.was = was; self.now = now }
     }
 
     /// Pages worth checking: the ones the report quotes.

@@ -34,11 +34,8 @@ public enum TableNumbers {
     public static func read(_ cell: String) -> (value: Double, unit: String)? {
         let s = AnswerShape.plain(cell).replacingOccurrences(of: "\u{A0}", with: " ").trimmingCharacters(in: CharacterSet(charactersIn: " ~≈"))
         let pattern = #"^([$€£¥]?)\s?(-?\d{1,3}(?:,\d{3})+(?:\.\d+)?|-?\d+(?:\.\d+)?)\s?([^\d]{0,14})$"#
-        guard let re = try? NSRegularExpression(pattern: pattern),
-              let m = re.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) else { return nil }
-        func part(_ i: Int) -> String { Range(m.range(at: i), in: s).map { String(s[$0]) } ?? "" }
-        guard let v = Double(part(2).replacingOccurrences(of: ",", with: "")) else { return nil }
-        return (v, (part(1) + part(3)).trimmingCharacters(in: .whitespaces).lowercased())
+        guard let g = s.groups(pattern).first, let v = Double(g[2].replacingOccurrences(of: ",", with: "")) else { return nil }
+        return (v, (g[1] + g[3]).trimmingCharacters(in: .whitespaces).lowercased())
     }
 
     /// Whether a column of cells lines up on the right.
