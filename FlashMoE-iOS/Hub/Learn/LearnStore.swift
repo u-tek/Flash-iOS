@@ -20,14 +20,17 @@ final class LearnStore {
         var voices: [String: String] = [:]
         /// The model that teaches; nil: the best on the phone or the PC.
         var model: ModelRef?
+        /// How high and how wide the learner's voice goes, so its tones are heard from the first word on.
+        var tone: ToneVoice?
 
         init() {}
-        private enum CodingKeys: String, CodingKey { case language, voices, model }
+        private enum CodingKeys: String, CodingKey { case language, voices, model, tone }
         init(from d: Decoder) throws {
             let c = try d.container(keyedBy: CodingKeys.self)
             language = (try? c.decodeIfPresent(String.self, forKey: .language)) ?? nil
             voices = ((try? c.decodeIfPresent([String: String].self, forKey: .voices)) ?? nil) ?? [:]
             model = (try? c.decodeIfPresent(ModelRef.self, forKey: .model)) ?? nil
+            tone = (try? c.decodeIfPresent(ToneVoice.self, forKey: .tone)) ?? nil
         }
     }
 
@@ -79,6 +82,7 @@ final class LearnStore {
         open()
     }
     func choose(voice: String?) { if let l = choices.language { choices.voices[l] = voice; keep(choices, "choices.json") } }
+    func heard(_ v: ToneVoice) { choices.tone = v; keep(choices, "choices.json") }
     func choose(model: ModelRef?) { choices.model = model; keep(choices, "choices.json") }
 
     // MARK: what happens
@@ -148,6 +152,14 @@ final class LearnStore {
 
 // MARK: - the language's own data
 
+/// A language's words, what its characters are made of, sentences people wrote with them, and how they're written.
+struct LearnShelf: Sendable {
+    var words: WordsFile?
+    var parts: WordsParts?
+    var sentences: ReadingSentences?
+    var strokes: StrokeBook?
+}
+
 /// The files a language is learned with: the dictionary, and whatever else its pack lists with a size and a checksum.
 @MainActor @Observable
 final class LearnData {
@@ -170,12 +182,14 @@ final class LearnData {
         files(p).filter { d in ((try? FileManager.default.attributesOfItem(atPath: place(d, p).path))?[.size] as? Int) != d.bytes }
     }
 
-    /// The dictionary, if it's on the phone. The words+reading part has a reader for its own file, which takes the place of this
-    /// list: whatever it is, it's a LanguageLexicon, and nothing else here has to know.
-    nonisolated static func lexicon(_ p: LanguagePack) -> (any LanguageLexicon)? {
-        guard let d = files(p).first(where: { $0.part == .words }), let data = try? Data(contentsOf: place(d, p)),
-              let all = try? JSONDecoder().decode([LanguageWord].self, from: data), !all.isEmpty else { return nil }
-        return LanguageWordList(all)
+    /// What's on the phone of it, opened. The files are searched where they lie, not read into memory.
+    nonisolated static func shelf(_ p: LanguagePack) -> LearnShelf {
+        func file(_ part: LanguageNeed) -> URL? {
+            files(p).first { $0.part == part }.map { place($0, p) }.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
+        }
+        return LearnShelf(words: file("words").flatMap { try? WordsFile($0) }, parts: file("parts").flatMap { try? WordsParts($0) },
+                          sentences: file("sentences").flatMap { try? ReadingSentences($0) },
+                          strokes: file("strokes").flatMap { try? Data(contentsOf: $0, options: .mappedIfSafe) }.flatMap { try? StrokeBook($0) })
     }
 
     func get(_ p: LanguagePack, done: @escaping @MainActor () -> Void) {

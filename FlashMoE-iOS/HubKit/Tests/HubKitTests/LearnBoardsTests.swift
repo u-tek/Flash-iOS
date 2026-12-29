@@ -37,6 +37,16 @@ final class LearnBoardsTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(LearnStory.self, from: JSONEncoder().encode(b)), b)
     }
 
+    func testStopsStandAgainstTheirWord() {
+        let s = study(), t = LearnToken.all(s.seen("我说：“喝茶！”\n他喝水。"))
+        XCTAssertEqual(t.map { $0.before + $0.text + $0.after }.joined(), "我说：“喝茶！”他喝水。")
+        XCTAssertTrue(t.allSatisfy { !"：！。”".contains($0.before.first ?? "a") }); XCTAssertEqual(t.filter(\.isLast).count, 1)
+        XCTAssertEqual(t.first { $0.text.hasPrefix("喝") }?.before, "“"); XCTAssertEqual(LearnToken.all([]), [])
+        let e = LearnToken.all(LanguageStudy(es, words: LanguageWordList([LanguageWord("dónde", meanings: ["where"], rank: 1)])).seen("¿Dónde está? Aquí."))
+        XCTAssertEqual(e.map { $0.before + $0.text + $0.after }, ["¿Dónde", "está?", "Aquí."])
+        XCTAssertEqual(LearnCount.words(3), "three"); XCTAssertEqual(LearnCount.words(14), "14")
+    }
+
     // MARK: talks
 
     func testATalkEnds() throws {

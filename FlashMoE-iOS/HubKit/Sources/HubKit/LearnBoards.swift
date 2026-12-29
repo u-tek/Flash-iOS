@@ -294,3 +294,39 @@ public extension LanguageActivity {
         LearnAccent(item.text).map { LanguageTask("accent", item, .writing, ask: $0.plain, say: item.text, answer: $0.word) }
     })
 }
+
+// MARK: - a text, word by word
+
+/// A word of a text with the stops that stand against it, so no line begins with one.
+public struct LearnToken: Hashable, Sendable, Identifiable {
+    public let id: Int
+    public var before: String, after: String
+    public let seen: WordsSeen
+    /// A line of the text ends behind it.
+    public var isLast: Bool
+    public var text: String { seen.text }
+    /// It can be tapped.
+    public var isWord: Bool { seen.word != nil }
+
+    public static func all(_ seen: [WordsSeen]) -> [LearnToken] {
+        var out: [LearnToken] = [], open = "", last: Character = " "
+        for s in seen {
+            if s.piece.isWord { out.append(LearnToken(id: out.count, before: open, after: "", seen: s, isLast: false)); open = ""; last = s.text.last ?? last; continue }
+            for c in s.text {
+                defer { last = c }
+                if c.isNewline { if !out.isEmpty { out[out.count - 1].isLast = true }; continue }
+                if c.isWhitespace { continue }
+                let opens = "“‘«¿¡([《「『（【".contains(c) || "\"'".contains(c) && (last.isWhitespace || "：:".contains(last))
+                if opens || out.isEmpty || !open.isEmpty { open.append(c) } else { out[out.count - 1].after.append(c) }
+            }
+        }
+        if !open.isEmpty, !out.isEmpty { out[out.count - 1].after += open }
+        return out
+    }
+}
+
+/// Small numbers the way they're said.
+public enum LearnCount {
+    private static let names = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"]
+    public static func words(_ n: Int) -> String { names.indices.contains(n) ? names[n] : "\(n)" }
+}

@@ -23,6 +23,19 @@ struct LearnAboutView: View {
                 if let p = desk.pack { UnfoldRow(id: "learn.voice", title: "Voice", value: LearnVoice.chosen(p).map(Self.name)) { voices(p) } }
                 UnfoldRow(id: "learn.model", title: "Model", value: model.map { ModelTitle.short(providers.label($0)) } ?? "None") { models }
             }
+            if desk.pack?.short == "zh" {
+                RowGroup(title: "Hearing tones") {
+                    PackRow(pack: MandarinEar.pack) {
+                        ActRow(title: "Delete, \(MandarinEar.size)", symbol: "trash", danger: true) { MandarinEar.delete() }
+                    }
+                    VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                        link("Paraformer-large, Core ML", MandarinEar.page).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text)
+                        Text("FunASR, Alibaba DAMO Academy; converted by FluidInference").font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary)
+                    }
+                    .padding(.horizontal, Theme.Space.l).padding(.vertical, Theme.Space.m)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
             if let notes = desk.study?.learner.notes, !notes.isEmpty {
                 RowGroup(title: "Notes") {
                     ForEach(notes) { n in
@@ -41,7 +54,13 @@ struct LearnAboutView: View {
                 }
             }
             if let p = desk.pack, !p.data.isEmpty {
-                RowGroup(title: "Word data") { ForEach(Array(p.data.enumerated()), id: \.offset) { _, d in made(d) } }
+                RowGroup(title: "Word data") {
+                    ForEach(Array(p.data.enumerated()), id: \.offset) { _, d in made(d) }
+                    // whoever passes the strokes on has to pass on the whole licence
+                    if let a = desk.shelf.strokes?.about, !a.licence.isEmpty {
+                        UnfoldRow(id: "learn.licence", title: a.licenceName) { Text(a.licence).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary).padding(.horizontal, Theme.Space.l).padding(.vertical, Theme.Space.m) }
+                    }
+                }
             }
         }
         .confirmationDialog("Delete everything learned in \(desk.pack?.name ?? "this language")?", isPresented: $asking, titleVisibility: .visible) {

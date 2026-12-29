@@ -46,6 +46,7 @@ final class LearnDesk {
     @ObservationIgnored private var byHerself: LanguageMove?
     /// The language's own words, and what there was to learn with when `study` was made.
     @ObservationIgnored private var words: any LanguageLexicon = LanguageWordList()
+    @ObservationIgnored private(set) var shelf = LearnShelf()
     @ObservationIgnored private var had: Set<LanguageNeed> = []
     /// The word list was put off, for as long as the app runs.
     @ObservationIgnored private var without: Set<String> = []
@@ -54,11 +55,13 @@ final class LearnDesk {
     private init() {}
 
     var exercise: (any LearnExercise)? { if case .exercise(let e) = board { return e }; return nil }
+    /// What the board goes back to, if that's an exercise.
+    private var beneath: (any LearnExercise)? { if let u = under, case .exercise(let e) = u.board { return e }; return nil }
     /// There's somebody to talk to.
     var hasAsk: Bool { visit != nil || isDown }
     var canGoBack: Bool { under != nil }
     var canGoOn: Bool {
-        if under == nil, let e = exercise { return e.goesOn }
+        if let e = exercise { return e.goesOn && !isThinking }
         return offered != nil && !isThinking
     }
     /// The word that stands on the board, large.
@@ -81,19 +84,22 @@ final class LearnDesk {
         store.lookAgain()
         guard let p = store.pack else { return choose() }
         // half an hour away: whatever hung on the board goes on, else she looks again what's next
-        if pack?.id == p.id, study != nil { if exercise == nil, under == nil, let s = left, Date().timeIntervalSince(s) > 1800 { enter() }; left = nil; return }
+        if pack?.id == p.id, study != nil { if exercise == nil, under == nil, let s = left, Date().timeIntervalSince(s) > 1800 { enter() }; left = nil; exercise?.wake(); beneath?.wake(); return }
         begin(p)
     }
     @ObservationIgnored private var left: Date?
     func leave() {
         left = Date()
+        exercise?.rest(); beneath?.rest()
         LearnVoice.rest()
+        MandarinEar.pack.letGo()
         // the model is somebody else's now; what she was asked is still answered
         if let m = byHerself, isThinking { plainly(m) }
         if !isThinking { moves?.cancel() }
     }
 
     private func choose() {
+        exercise?.rest(); beneath?.rest()
         isDown = false; byHerself = nil
         pack = nil; study = nil; visit = nil; offered = nil; under = nil
         board = .languages
@@ -111,6 +117,7 @@ final class LearnDesk {
 
     private func begin(_ p: LanguagePack) {
         work?.cancel()
+        exercise?.rest(); beneath?.rest()
         isDown = false; byHerself = nil   // there's nothing under the sheet until it's read
         pack = p; study = nil; visit = nil; offered = nil; under = nil; kept = []; earlier = []; you = ""
         store.readDays()
@@ -133,7 +140,7 @@ final class LearnDesk {
         work = Task {
             await store.settled()
             let files = store.files
-            let (got, list) = await Task.detached(priority: .userInitiated) { (Result { try files.read(p.id) }, LearnData.lexicon(p)) }.value
+            let (got, there) = await Task.detached(priority: .userInitiated) { (Result { try files.read(p.id) }, LearnData.shelf(p)) }.value
             await LearnMind.look()
             guard !Task.isCancelled, pack?.id == p.id else { return }
             isThinking = false
@@ -142,22 +149,32 @@ final class LearnDesk {
                 say([LearnPart("What you know can’t be opened now. "), LearnPart("Try again", .act("open"))])
                 return
             }
-            words = list ?? LanguageWordList()
+            shelf = there
+            if let w = there.words { words = w } else { words = LanguageWordList() }
             let s = made(p, learner)
             study = s
             if s.learner.started == nil, s.hasList {
-                let r = store.round.flatMap { $0.step.activity == LearnFirst.id ? $0 : nil } ?? LearnRound(LanguageStep(LearnFirst.id))
-                hang(LearnFirst(self, r, s))
+                if let r = store.round, r.step.activity == LearnFirst.id { hang(LearnFirst(self, r, s)) }
+                else if let hello = LearnWriting.hello(self) { hang(hello) }
+                else if let hello = LearnAccents.hello(self, s) { hang(hello) }
+                else { greeted() }
             } else { enter() }
         }
     }
 
+    /// She has said who she is: now the short start.
+    func greeted() {
+        guard let s = study else { return }
+        hang(LearnFirst(self, LearnRound(LanguageStep(LearnFirst.id)), s))
+    }
+
     private func made(_ p: LanguagePack, _ learner: LanguageLearner?) -> LanguageStudy {
-        had = LearnEar.needs(p)
+        had = LearnEar.needs(p, shelf)
         var s = LanguageStudy(p, words: words, learner: learner, phone: had, activities: LearnExercises.activities)
         let code = p.short
         s.tokens = { t in LearnDesk.cut(t, code) }
         s.tells = { t in NLLanguageRecognizer.dominantLanguage(for: t)?.rawValue }
+        if let book = shelf.strokes { s.ahead = s.charactersToWrite(book) }
         return s
     }
 
@@ -165,7 +182,7 @@ final class LearnDesk {
     /// asked follow that.
     private func refresh() {
         guard let p = pack, let s = study else { return }
-        let isNew = LearnEar.needs(p) != had
+        let isNew = LearnEar.needs(p, shelf) != had
         if isNew { study = made(p, s.learner) }
         guard let now = study, let v = visit else { return }
         guard isNew || v.hasTools != LearnMind.takesTools else { visit?.hasModel = LearnMind.hasModel; return }
@@ -242,11 +259,18 @@ final class LearnDesk {
         }
     }
 
+    /// An exercise waits for a model: she breathes, and the button in the ask box stops it.
+    func thinks(_ on: Bool) { isThinking = on }
+
+    /// Under a finger she's there at once.
+    func follows(_ a: LearnAim) { moves?.cancel(); aim = a }
+
     func speak(_ text: String?) { if let pack, let text { LearnVoice.say(text, pack) } }
 
     // MARK: exercises
 
     private func hang(_ e: any LearnExercise) {
+        exercise?.rest(); beneath?.rest()
         offered = nil; under = nil
         withAnimation(Theme.Motion.page) { board = .exercise(e) }
         e.begin()
@@ -269,6 +293,7 @@ final class LearnDesk {
     /// What was answered in a round that's put away counts; the rest is left.
     private func settle() {
         guard let r = store.round, r.step.activity != LearnFirst.id else { return }
+        if let e = exercise ?? beneath, e.round.step == r.step, let day = e.event { store.add(day) }
         guard !r.results.isEmpty, var s = study else { store.half(nil); return }
         s.finish(r.step, r.results, seconds: r.seconds, about: r.step.about, at: r.at)
         study = s; store.keep(s.learner); store.add(r.results, s)
@@ -283,8 +308,10 @@ final class LearnDesk {
     func finished(_ e: any LearnExercise) {
         let r = e.round
         refresh()
-        guard let m = turn({ v, s in v.finished(r.step, r.results, seconds: r.seconds, about: r.step.about, &s) }), let s = study else { return }
+        e.rest()
+        guard let m = turn({ v, s in e.taken(&s); return v.finished(r.step, r.results, seconds: r.seconds, about: r.step.about, &s) }), let s = study else { return }
         store.add(r.results, s)
+        if let day = e.event { store.add(day) }
         store.half(nil)
         withAnimation(Theme.Motion.page) { board = .rest; under = nil }
         look()
@@ -301,13 +328,56 @@ final class LearnDesk {
         withAnimation(Theme.Motion.pane) { isDown = true }
     }
 
+    /// A small exercise beside what hangs on the board: back to that when it's done.
+    func aside(_ e: any LearnExercise) {
+        over(.exercise(e)); offered = nil
+        e.begin()
+    }
+    /// It's done: what was answered counts.
+    func ended(_ e: any LearnExercise) {
+        e.rest()
+        if var s = study {
+            let was = s.learner
+            e.taken(&s)
+            s.take(e.round.results)
+            study = s; store.add(e.round.results, s)
+            if s.learner != was { store.keep(s.learner); look() }
+        }
+        back()
+    }
+    /// It isn't in the way of anything: the board goes back to something when it's done.
+    func isAside(_ e: any LearnExercise) -> Bool { under != nil && exercise === e }
+
+    /// A word of a text is one to learn from now on: it's in today's part of the column, and it comes back.
+    func keep(_ w: LanguageWord, _ met: WordsMet) {
+        guard var s = study else { return }
+        let isNew = s.words.entry(w.item) == nil, r = LanguageResult("meet", w.item, .meaning, .met)
+        s.change { l in if isNew { l.found(w) }; l.met(w.item, met) }
+        s.take([r])
+        study = s; store.keep(s.learner); store.add([r], s)
+        Feel.done()
+        look()
+    }
+    /// They're learning it already, or know it.
+    func has(_ w: LanguageWord) -> Bool { study.map { $0.learner.mark(w.item) != nil || $0.known(w.item).isKnown } ?? false }
+
+    /// Asked for by an exercise, as if it had been typed: "why 两 and not 二?"
+    func wonder(_ text: String) { ask(text, spoken: false) }
+    /// What's to do next to what she explains.
+    private func more() -> [LearnPart] {
+        if case .fix(let r) = board, !r.isSame { return [LearnPart(" "), LearnPart("Say it again", .act("repeat"))] }
+        if case .pair = board, let t = beneath as? LearnTalking, t.gap != nil { return [LearnPart(" "), LearnPart("Try one", .act("try"))] }
+        return []
+    }
+
     func goOn() {
-        if under == nil, let e = exercise { e.goOn() } else if let s = offered { Feel.send(); begin(s) }
+        if let e = exercise { e.goOn() } else if let s = offered { Feel.send(); begin(s) }
     }
 
     /// Back to what was on the board before a word was looked at.
     func back() {
         guard let u = under else { return }
+        if let e = exercise { e.rest(); if let day = e.event { store.add(day) } }
         moves?.cancel()
         under = nil
         offered = u.offered
@@ -316,6 +386,7 @@ final class LearnDesk {
     }
 
     private func over(_ b: LearnBoard) {
+        exercise?.hush()
         if under == nil { under = (board, line, offered) }
         withAnimation(Theme.Motion.page) { board = b }
     }
@@ -328,7 +399,9 @@ final class LearnDesk {
         case .act("words"): if let p = pack { without.remove(p.id); begin(p) }
         case .act("first"): firstWords()
         case .act("open"): if let p = pack { begin(p) }
-        case .act(let a): exercise?.tap(a)
+        case .act("repeat"): if case .fix(let r) = board { aside(LearnAgain(self, r)) }
+        case .act("back"): back()
+        case .act(let a): (exercise ?? beneath)?.tap(a)
         }
     }
 
@@ -377,11 +450,12 @@ final class LearnDesk {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty, visit != nil else { return }
         LearnVoice.stop()
+        if exercise == nil, let r = LearnReading.pasted(self, t) { aside(r); return }
         if let e = exercise, e.asks, e.take(t, spoken: spoken) { you = t; return }
         ask(t, spoken: spoken)
     }
 
-    func stop() { work?.cancel(); isThinking = false; if line.isEmpty, let l = visit?.plan { say(l.why.words, step: l.step) } }
+    func stop() { work?.cancel(); isThinking = false; exercise?.rest(); if exercise?.isStuck == true { say([LearnPart("Try again", .act("retry"))]); return }; if line.isEmpty, let l = visit?.plan { say(l.why.words, step: l.step) } }
 
     private func ask(_ text: String, spoken: Bool) {
         refresh()
@@ -471,14 +545,14 @@ final class LearnDesk {
                 // the checked text takes the place of what was streamed, without coming in again
                 guard let s = study else { return }
                 offered = step
-                let parts = LearnLine.parts(h.spoken.text, step: step, s)
+                let parts = LearnLine.parts(h.spoken.text, step: step, s) + more()
                 if isShown { withAnimation(Theme.Motion.quick) { line = parts } } else { say(parts) }
                 isShown = true; plain = ""
                 if let w = h.spoken.beside.first, exercise == nil, under == nil { over(.card(w)) }
             }
         }
         guard !Task.isCancelled else { return }
-        if !plain.isEmpty { say(plain, step: step) }
+        if !plain.isEmpty { say(plain, step: step); line += more() }
     }
 
     /// One turn of the visit; what it changed about the learner is written down.
@@ -513,7 +587,9 @@ final class LearnDesk {
         x.begin()
     }
     /// Stories, talks and photos are opened again by whatever made them.
-    static var opens: [String: @MainActor (LearnDesk, LearnEvent) -> (any LearnExercise)?] = [:]
+    static var opens: [String: @MainActor (LearnDesk, LearnEvent) -> (any LearnExercise)?] = [
+        LearnEvent.What.story.rawValue: { LearnReading($0, $1) }, LearnEvent.What.talk.rawValue: { LearnTalking($0, $1) }, LearnEvent.What.photo.rawValue: { LearnSign($0, $1) },
+    ]
 
     // MARK: notes, and starting over
 
@@ -537,8 +613,8 @@ final class LearnDesk {
 
     /// For Home: an exercise with some of its answers.
     static func halfDone(_ now: Date) -> Resume.Line? {
-        guard let r = LearnStore.shared.round, r.isFresh(now), !r.results.isEmpty, let p = LearnStore.shared.pack else { return nil }
-        let name = LanguageActivity.all.first { $0.id == r.step.activity }?.name ?? NavItem.learn.title
-        return Resume.Line(text: "\(p.name): \(name)", note: r.step.items.isEmpty ? nil : "\(r.results.count) of \(r.step.items.count)", opens: .learn, symbol: NavItem.learn.symbol)
+        guard let r = LearnStore.shared.round, r.isFresh(now), r.step.activity != LearnFirst.id, !r.results.isEmpty || !r.kept.isEmpty, let p = LearnStore.shared.pack else { return nil }
+        let name = (LanguageActivity.all + LearnExercises.own).first { $0.id == r.step.activity }?.name ?? NavItem.learn.title
+        return Resume.Line(text: "\(p.name): \(name)", note: r.results.isEmpty || r.step.items.isEmpty ? nil : "\(r.results.count) of \(r.step.items.count)", opens: .learn, symbol: NavItem.learn.symbol)
     }
 }

@@ -83,11 +83,13 @@ public struct ToneWord: Hashable, Sendable {
     }
 
     /// "ní hǎo": as it's said, for the ones that change.
-    public func line(_ pack: LanguagePack) -> String {
+    public func line(_ pack: LanguagePack) -> String { sounds(pack).joined(separator: " ") }
+    /// The same, syllable by syllable. `written`: as it's in the dictionary.
+    public func sounds(_ pack: LanguagePack, written: Bool = false) -> [String] {
         syllables.map { s in
-            guard let t = pack.tones.first(where: { $0.number == s.said }), !t.mark.isEmpty else { return s.letters }
+            guard let t = pack.tones.first(where: { $0.number == (written ? s.written : s.said) }), !t.mark.isEmpty else { return s.letters }
             return Self.mark(s.letters, t.mark)
-        }.joined(separator: " ")
+        }
     }
 
     /// The mark goes over a or e, over the o of ou, and otherwise over the last vowel.

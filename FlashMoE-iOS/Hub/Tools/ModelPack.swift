@@ -127,6 +127,12 @@ final class ModelPack {
         unload()
     }
 
+    /// Its files were deleted.
+    func gone() {
+        if state == .ready { unload() }
+        state = onPhone() ? .stored : .missing
+    }
+
     /// Wi-Fi or a cable, without Low Data Mode.
     static func onFreeNetwork() async -> Bool {
         for await p in NWPathMonitor() { return p.status == .satisfied && !p.isExpensive && !p.isConstrained }

@@ -46,6 +46,8 @@ struct LearnPage: View {
             .onAppear { fill(); desk.open() }
             .onDisappear { desk.leave() }
             .onChange(of: desk.prompt) { fill() }
+            .onChange(of: desk.study != nil) { fill() }
+            .onChange(of: ask.attachments.map(\.id)) { photo() }
             .onChange(of: dictation.isOn(ask)) { _, on in if on { wasSpoken = true; LearnVoice.stop() } }
             .onChange(of: ask.isEmpty) { _, empty in if empty, !dictation.isOn(ask) { wasSpoken = false } }
             .onChange(of: desk.isDown) { _, down in
@@ -181,6 +183,8 @@ struct LearnPage: View {
                     .opacity(desk.exercise?.faint ?? 1)
                     .accessibilityHidden(true)
                     .transition(.opacity)
+            } else if let v = desk.exercise?.left() {
+                v.frame(width: r.left).frame(maxHeight: max(120, r.size.height - r.edge - 330)).padding(.top, Theme.Space.l)
             }
         }
     }
@@ -205,7 +209,7 @@ struct LearnPage: View {
     // MARK: what's in both
 
     private var arrow: some View {
-        let isReady = desk.exercise == nil || desk.exercise?.asks != true
+        let isReady = desk.exercise == nil || desk.exercise?.asks != true && desk.exercise?.isListening != true
         return Button { desk.goOn() } label: {
             Image(systemName: "arrow.right").font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(isReady ? Theme.Palette.onProminent : Theme.Palette.text)
@@ -261,7 +265,10 @@ struct LearnPage: View {
             a.modes = [.chat]
             a.mode = .chat
             a.placeholder = desk.prompt
-            a.allowsAttachments = false
+            a.allowsAttachments = desk.study != nil && !desk.isDown
+            a.photosOnly = true
+            a.onMic = { LearnDesk.shared.exercise?.listen() ?? false }
+            a.isListening = { LearnDesk.shared.exercise?.isListening == true }
             a.glow = LearnLook.glow(desk.pack)
             a.hears = { LearnDesk.shared.exercise?.hears == true ? LearnDesk.shared.pack?.hears : nil }
             a.light = { LearnDesk.shared.isThinking ? .thinking : .rest }
@@ -271,6 +278,17 @@ struct LearnPage: View {
             a.onStop = { LearnDesk.shared.stop() }
             a.onSend = send
         }
+    }
+
+    /// A photo of something written: it goes on the board at once.
+    private func photo() {
+        guard let a = ask.attachments.first else { return }
+        ask.attachments = []
+        stage.sent()
+        let data = AttachmentStore.data(a)
+        try? FileManager.default.removeItem(at: AttachmentStore.url(a))   // it has a copy of its own with the language
+        guard let data, let s = LearnSign(desk, photo: data) else { return }
+        desk.aside(s)
     }
 
     private func send() {

@@ -133,8 +133,10 @@ enum LearnEar {
     }
 
     /// What there is to learn with, for the planner.
-    static func needs(_ p: LanguagePack) -> Set<LanguageNeed> {
+    static func needs(_ p: LanguagePack, _ shelf: LearnShelf) -> Set<LanguageNeed> {
         var out: Set<LanguageNeed> = [.finger]
+        if shelf.strokes != nil { out.insert(.strokes) }
+        if LearnAccent.fits(p) { out.insert(.accents) }
         if LearnVoice.has(p) { out.insert(.voice) }
         if mayListen { out.insert(.microphone); if knows(p) { out.insert(.listener) } }
         if LearnMind.hasModel { out.insert(.model) }

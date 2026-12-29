@@ -106,6 +106,8 @@ enum LearnAim: Equatable {
     /// On the edge of the sheet, while it's pulled down.
     case edge
     case under(String), strike(String), ring(String)
+    /// She's this line: a stroke, a curve. Its points count from 0 to 1 in what has the name, and so does its width.
+    case along(String, [StrokePoint], Double)
 }
 
 /// Where the things on the page are that she can go to, in the page's own space.
@@ -230,6 +232,7 @@ struct TeacherView: View {
         case .under(let id): return at(id) { .under($0, $1, $2, $3) } ?? beside
         case .strike(let id): return at(id) { .strike($0, $1, $2, $3) } ?? beside
         case .ring(let id): return at(id) { .ring($0, $1, $2, $3) } ?? beside
+        case .along(let id, let line, let wide): return at(id) { x, y, w, h in .along(line.map { (x: x + $0.x * w, y: y + $0.y * h) }, width: wide * min(w, h)) } ?? beside
         }
     }
 }

@@ -67,6 +67,9 @@ final class AskModel {
     @ObservationIgnored var light: () -> LightState = { .rest }
     /// the language the microphone listens for, such as "zh-CN"; nil: your own
     @ObservationIgnored var hears: () -> String? = { nil }
+    /// the page listens itself just now: the microphone's button begins and ends that. False: it's dictation's
+    @ObservationIgnored var onMic: () -> Bool = { false }
+    @ObservationIgnored var isListening: () -> Bool = { false }
     @ObservationIgnored var isRunning: () -> Bool = { false }
     @ObservationIgnored var canSend: () -> Bool = { true }
     @ObservationIgnored var canTalk: () -> Bool = { true }

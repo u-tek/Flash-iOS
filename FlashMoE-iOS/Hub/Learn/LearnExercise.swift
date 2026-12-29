@@ -55,6 +55,21 @@ protocol LearnExercise: AnyObject {
     /// Something in her line that this exercise put there.
     func tap(_ act: String)
     func board(_ place: LearnPlace) -> AnyView
+    /// What stands in the upper left of the open phone, across the fold from the board.
+    func left() -> AnyView?
+    /// It listens with a microphone of its own. `listen`: the button in the ask box, to begin and to end; false: that's for dictation.
+    var isListening: Bool { get }
+    func listen() -> Bool
+    /// Something else is looked at for a moment: no sound in or out.
+    func hush()
+    /// The page is shut, or something else hangs here now: the model is let go of too. `wake`: it's back.
+    func rest()
+    func wake()
+    /// What was asked of a model was stopped: "retry" goes on.
+    var isStuck: Bool { get }
+    /// What the learner takes in beside the answers, once it's over, and what's left of it in the column of days.
+    func taken(_ s: inout LanguageStudy)
+    var event: LearnEvent? { get }
 }
 
 extension LearnExercise {
@@ -65,6 +80,15 @@ extension LearnExercise {
     var goesOn: Bool { true }
     func take(_ text: String, spoken: Bool) -> Bool { false }
     func tap(_ act: String) {}
+    func left() -> AnyView? { nil }
+    var isListening: Bool { false }
+    func listen() -> Bool { false }
+    func hush() {}
+    func rest() { hush() }
+    func wake() {}
+    var isStuck: Bool { false }
+    func taken(_ s: inout LanguageStudy) {}
+    var event: LearnEvent? { nil }
 }
 
 @MainActor
@@ -73,9 +97,12 @@ enum LearnExercises {
     /// One for each activity that has a board. Nil: it has nothing to ask just now.
     static var makes: [String: Make] = [
         "meet": { LearnCards($0, $1) }, "recognise": { LearnCards($0, $1) }, "recall": { LearnCards($0, $1) }, "hear": { LearnCards($0, $1) }, "say": { LearnCards($0, $1) },
+        "tone": { LearnCards($0, $1) }, "saytones": { LearnTones($0, $1) },
+        "trace": { LearnWriting($0, $1) }, "write": { LearnWriting($0, $1) }, "accent": { LearnAccents($0, $1) },
+        "read": { LearnReading($0, $1) }, "talk": { LearnTalking($0, $1) },
     ]
     /// Activities that aren't among the framework's own.
-    static var own: [LanguageActivity] = []
+    static var own: [LanguageActivity] = [.sayTones, .trace, .accent]
     /// What the planner may choose from.
     static var activities: [LanguageActivity] { (LanguageActivity.all + own).filter { makes[$0.id] != nil } }
 }
@@ -100,7 +127,8 @@ final class LearnCards: LearnExercise {
 
     init?(_ desk: LearnDesk, _ round: LearnRound) {
         guard let s = desk.study else { return nil }
-        let all = s.tasks(round.step)
+        // which tone it was can only be chosen for one syllable
+        let all = s.tasks(round.step).filter { round.step.activity != "tone" || !$0.choices.isEmpty }
         guard !all.isEmpty else { return nil }
         self.desk = desk; self.round = round; tasks = all
     }
@@ -109,7 +137,7 @@ final class LearnCards: LearnExercise {
     var word: LanguageWord? { task.flatMap { desk.study?.word($0.item) } }
     private var isMeeting: Bool { round.step.activity == "meet" }
     /// The word itself is to be seen: always, except where it's what's asked for.
-    var isShown: Bool { step != .asking || !["recall", "hear"].contains(round.step.activity) }
+    var isShown: Bool { step != .asking || !["recall", "hear", "tone"].contains(round.step.activity) }
 
     var screen: LanguageScreen { LanguageScreen(step: round.step, task: task, text: "", focus: isShown ? task?.item.text ?? "" : "", said: picked ?? "", how: how) }
     private var how: LanguageResult.How? { step == .right ? .right : step == .almost ? .almost : step == .wrong ? .wrong : nil }
@@ -132,6 +160,7 @@ final class LearnCards: LearnExercise {
         case "recognise": desk.say([LearnPart("What is it? "), LearnPart("Tell me", .act("tell"))])
         case "recall": desk.say([LearnPart("How do you say it? "), LearnPart("Tell me", .act("tell"))])
         case "hear": desk.say([LearnPart("What did you hear? "), LearnPart("Again", .act("again"))]); desk.speak(t.say)
+        case "tone": desk.say([LearnPart("Which tone? "), LearnPart("Again", .act("again"))]); desk.speak(t.say)
         default: desk.say([LearnPart("Say it. "), LearnPart("Let me hear it", .act("again"))])
         }
     }
@@ -217,7 +246,7 @@ private struct LearnCardBoard: View {
                     if round.step != .asking || round.round.step.activity == "meet" {
                         LearnMeaning(reading: round.word?.reading ?? "", meaning: (round.word?.meanings ?? [t.answer]).prefix(3).joined(separator: ", "))
                     }
-                } else if round.round.step.activity == "hear" {
+                } else if ["hear", "tone"].contains(round.round.step.activity) {
                     Button { round.tap("again") } label: {
                         Image(systemName: "speaker.wave.2").font(.system(size: 54, weight: .light)).foregroundStyle(Theme.Palette.text)
                             .frame(width: 140, height: 140).background(LearnLook.button, in: Circle()).contentShape(Circle())
@@ -308,6 +337,7 @@ final class LearnFading: LearnExercise {
     var big: String? { word.text }
     var faint: Double { isShown ? 1 : max(0.3, how) }
 
+    var goesOn: Bool { false }
     func begin() { desk.say([LearnPart("Do you still know it?")]) }
     func goOn() { if isShown { end(saidYes) } else { answer(false) } }
 
@@ -445,15 +475,35 @@ struct LearnKnow: View {
 struct LearnCard: View {
     let word: LanguageWord
     let place: LearnPlace
+    /// Somebody's sentence with it, one they can read if there is one.
+    @State private var example: ReadingSentence?
     private var desk: LearnDesk { .shared }
     var body: some View {
         VStack(spacing: Theme.Space.l) {
             Spacer(minLength: 0)
             LearnGlyphs(text: word.text, place: place).learnSpot("word").onTapGesture { desk.speak(word.text) }
             LearnMeaning(reading: word.reading, meaning: word.meanings.prefix(4).joined(separator: ", "))
+            if let e = example {
+                VStack(spacing: Theme.Space.xs) {
+                    Text(e.text).font(LearnLook.letters(24, desk.pack)).foregroundStyle(Theme.Palette.text)
+                    Text(e.meaning).font(LearnLook.words(15)).foregroundStyle(Theme.Palette.textSecondary)
+                    // whoever wrote them has to be named
+                    Text("Tatoeba: " + Array(Set([e.by, e.meaningBy])).filter { !$0.isEmpty }.sorted().joined(separator: ", ")).font(LearnLook.words(12)).foregroundStyle(Theme.Palette.textTertiary)
+                }
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, Theme.Space.xl)
+                .onTapGesture { desk.speak(e.text) }
+                .transition(.opacity)
+            }
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .task(id: word.item) {
+            example = nil
+            guard let all = desk.shelf.sentences, let s = desk.study else { return }
+            let w = word, one = await Task.detached(priority: .userInitiated) { all.find(w.text, reading: w.reading, s, most: 1).first }.value
+            if !Task.isCancelled { withAnimation(Theme.Motion.page) { example = one } }
+        }
     }
 }
 
@@ -522,7 +572,7 @@ struct LearnFix: View {
                     }
                 }
             }
-            Text(repair.better).font(LearnLook.letters(24, desk.pack)).foregroundStyle(Theme.Palette.text).multilineTextAlignment(.center)
+            Text(repair.better).font(LearnLook.letters(24, desk.pack)).foregroundStyle(Theme.Palette.text).multilineTextAlignment(.center).learnSpot("better")
                 .onTapGesture { desk.speak(repair.better) }
         }
         .padding(.horizontal, Theme.Space.l)
@@ -531,8 +581,10 @@ struct LearnFix: View {
         .accessibilityLabel(repair.better)
     }
 
-    private struct MaybeSpot: ViewModifier {
-        let id: String?
-        func body(content: Content) -> some View { if let id { content.learnSpot(id) } else { content } }
-    }
+}
+
+/// She can go here, if it's the one.
+struct MaybeSpot: ViewModifier {
+    let id: String?
+    func body(content: Content) -> some View { if let id { content.learnSpot(id) } else { content } }
 }
