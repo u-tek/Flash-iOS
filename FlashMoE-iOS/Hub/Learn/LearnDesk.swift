@@ -299,7 +299,7 @@ final class LearnDesk {
     /// Under a finger she's there at once.
     func follows(_ a: LearnAim) { moves?.cancel(); aim = a }
 
-    func speak(_ text: String?) { if let pack, let text { LearnVoice.say(text, pack) } }
+    func speak(_ text: String?) { if let pack, let text, !cannot.contains(.voice) { LearnVoice.say(text, pack) } }
 
     // MARK: exercises
 
@@ -433,7 +433,7 @@ final class LearnDesk {
     func wonder(_ text: String) { ask(text, spoken: false) }
     /// What's to do next to what she explains.
     private func more() -> [LearnPart] {
-        if case .fix(let r) = board, !r.isSame { return [LearnPart(" "), LearnPart("Say it again", .act("repeat"))] }
+        if case .fix(let r) = board, !r.isSame { return [LearnPart(" "), LearnPart(cantTalk ? "Write it again" : "Say it again", .act("repeat"))] }
         if case .pair = board, let t = beneath as? LearnTalking, t.gap != nil { return [LearnPart(" "), LearnPart("Try one", .act("try"))] }
         return []
     }
@@ -510,7 +510,7 @@ final class LearnDesk {
     }
     /// What a word can be said with, and written: its tones where it has some, and the characters there are strokes for.
     private func saying(_ w: LanguageWord) -> LanguageStep? {
-        guard let s = study else { return nil }
+        guard let s = study, !cantTalk else { return nil }
         for id in ["saytones", "say"] where s.possible.contains(where: { $0.id == id }) {
             let step = LanguageStep(id, [w.item])
             if !s.tasks(step).isEmpty { return step }
@@ -561,9 +561,38 @@ final class LearnDesk {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty, visit != nil else { return }
         LearnVoice.stop()
-        if exercise?.hears != true, let r = LearnReading.pasted(self, t) { aside(r); return }
-        if let e = exercise, e.asks, e.take(t, spoken: spoken) { you = t; return }
+        if let w = quiet(t) { if stays(t, w, spoken: spoken) { return } } else {
+            if exercise?.hears != true, let r = LearnReading.pasted(self, t) { aside(r); return }
+            if let e = exercise, e.asks, e.take(t, spoken: spoken) { you = t; return }
+        }
         ask(t, spoken: spoken)
+    }
+
+    /// What can't be asked of them for this visit.
+    var cannot: Set<LanguageNeed> { visit?.cannot ?? [] }
+    var cantTalk: Bool { cannot.contains(.microphone) }
+    /// "I can't talk right now", or that they can again. Not where it's the answer: "be quiet".
+    private func quiet(_ t: String) -> LanguageWish? {
+        guard let s = study, !LanguageRule.asksWhy(t), let w = LanguageWish.read(t, s.activities), !w.taken.isEmpty else { return nil }
+        if let k = exercise?.screen.task, let how = LanguageTasks.judge(t, k, s.pack), how == .right || how == .almost { return nil }
+        return w
+    }
+    /// What hangs there stays if it can be done like that. Else it's put away, with what was answered in it, and she offers something else.
+    private func stays(_ t: String, _ w: LanguageWish, spoken: Bool) -> Bool {
+        guard let s = study, let v = visit else { return false }
+        let there = s.there.subtracting(v.wish.and(w).cannot)
+        guard hanging.allSatisfy({ e in s.activity(e.round.step.activity)?.missing(there).isEmpty ?? true }) else {
+            restAll(); settle()
+            offered = nil; under = []
+            withAnimation(Theme.Motion.page) { board = .rest }
+            return false
+        }
+        guard exercise != nil, w.isOnlyQuiet else { return false }
+        let was = line
+        _ = turn { v, s in v.say(t, &s, wasSpoken: spoken) }
+        you = t
+        say([LearnPart(w.taken + " ")] + was)
+        return true
     }
 
     func stop() { work?.cancel(); isThinking = false; exercise?.rest(); if exercise?.isStuck == true { say([LearnPart("Try again", .act("retry"))]); return }; if line.isEmpty, let l = visit?.plan { say(l.why.words, step: l.step) } }

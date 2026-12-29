@@ -430,7 +430,7 @@ private struct LearnApartBoard: View {
     private var desk: LearnDesk { .shared }
 
     var body: some View {
-        Group {
+        ZStack {
             if it.step == .shown {
                 if it.made != nil { GeometryReader { g in LearnApartStage(it: it, room: .shut(g.size)) } } else { LearnGlyphs(text: it.task?.item.text ?? "", place: LearnPlace(), most: 290) }
             } else if let t = it.task {

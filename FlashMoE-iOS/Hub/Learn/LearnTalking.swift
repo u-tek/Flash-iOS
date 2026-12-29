@@ -127,7 +127,7 @@ final class LearnTalking: LearnExercise {
         if why { out += [LearnPart("Why?", .act("why")), LearnPart(" ")] }
         if talk.isDone {
             // the talk ends with the sentence that was put right
-            if !talk.now.isEmpty, !isMended { out += [LearnPart("You said \(talk.was). "), LearnPart("Say it again", .act("mend"))] }
+            if !talk.now.isEmpty, !isMended { out += [LearnPart("You said \(talk.was). "), LearnPart(desk.cantTalk ? "Write it again" : "Say it again", .act("mend"))] }
             else if out.isEmpty { out = [LearnPart("That was all of it.")] }
         } else {
             if talk.turns.count == 1 { out.append(LearnPart("\(scene.title). You’re \(scene.learner). ")) }
@@ -179,7 +179,7 @@ final class LearnTalking: LearnExercise {
             out.append(LearnPart(p, w == nil ? nil : .word(p)))
             if let w { out.append(LearnPart(" " + [w.reading, w.meaning].filter { !$0.isEmpty }.joined(separator: ", "))) }
         }
-        desk.say(out.isEmpty ? [LearnPart("Say it in your own words, I’ll put it right.")] : out)
+        desk.say(out.isEmpty ? [LearnPart(desk.cantTalk ? "Write it in your own words, I’ll put it right." : "Say it in your own words, I’ll put it right.")] : out)
     }
 
     private func mend() {
@@ -401,7 +401,7 @@ final class LearnAgain: LearnExercise {
     var asks: Bool { !isDone }
     var hears: Bool { !isDone }
     func begin() {
-        desk.say([LearnPart("Say it again. "), LearnPart("Let me hear it", .act("again"))])
+        desk.say([LearnPart(desk.cantTalk ? "Write it again. " : "Say it again. "), LearnPart("Let me hear it", .act("again"))])
         desk.goes(to: .strike(LearnFix.spot))
     }
 

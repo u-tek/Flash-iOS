@@ -29,6 +29,16 @@ final class DrillTalkTests: XCTestCase {
         XCTAssertEqual(LanguageWish.read("let's talk")?.only, ["talk"])
     }
 
+    func testItIsTakenUpInAFewWords() throws {
+        XCTAssertEqual(LanguageWish.read("I can't talk right now")?.taken, "No talking, then."); XCTAssertEqual(LanguageWish.read("I'm in the library")?.taken, "Quietly, then.")
+        XCTAssertEqual(LanguageWish.read("no sound please")?.taken, "No sound, then."); XCTAssertEqual(LanguageWish.read("I can talk again")?.taken, "Good.")
+        XCTAssertEqual(LanguageWish.read("something to read")?.taken, "")
+        XCTAssertEqual(LanguageWish.read("I can't talk right now")?.isOnlyQuiet, true); XCTAssertEqual(LanguageWish.read("can't talk, something to read")?.isOnlyQuiet, false); XCTAssertEqual(LanguageWish.read("something to read")?.isOnlyQuiet, false)
+        var s = s, v = LanguageVisit(s, hasModel: false, at: now)
+        XCTAssertTrue(v.say("I can't talk right now", &s, at: now).plain.hasPrefix("No talking, then.\n"))
+        XCTAssertFalse(v.say("something else", &s, at: now).plain.contains("No talking"))
+    }
+
     func testItHoldsUntilTheVisitEnds() throws {
         var s = s, v = LanguageVisit(s, hasModel: true, at: now)
         _ = v.say("I'm on the train", &s, at: now)

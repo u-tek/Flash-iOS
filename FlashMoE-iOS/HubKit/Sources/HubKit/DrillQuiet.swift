@@ -85,3 +85,15 @@ extension LanguageWish {
         }
     }
 }
+
+public extension LanguageWish {
+    /// In a few words, that it was understood. Empty: it wasn't about what they can or can't do just now.
+    var taken: String {
+        if cannot.contains(.microphone) { return cannot.contains(.voice) ? "Quietly, then." : "No talking, then." }
+        if cannot.contains(.voice) { return "No sound, then." }
+        if cannot.contains(.finger) { return "No writing, then." }
+        return can.isEmpty ? "" : "Good."
+    }
+    /// It was about that and nothing else.
+    var isOnlyQuiet: Bool { var w = self; w.cannot = []; w.can = []; return w.isEmpty && !(cannot.isEmpty && can.isEmpty) }
+}
