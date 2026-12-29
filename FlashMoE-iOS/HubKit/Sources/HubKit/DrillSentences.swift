@@ -80,7 +80,20 @@ public extension LanguageSide {
 
 public struct DrillSentences: Sendable {
     public let book: ReadingSentences
+    private let parsed = Parsed()
     public init(_ book: ReadingSentences) { self.book = book }
+
+    /// What was read of the book so far: the planner asks for the same words again after every answer.
+    private final class Parsed: @unchecked Sendable {
+        private let lock = NSLock()
+        private var all: [Int: DrillParse?] = [:]
+        func get(_ i: Int, _ make: () -> DrillParse?) -> DrillParse? {
+            lock.lock(); if let p = all[i] { lock.unlock(); return p }; lock.unlock()
+            let p = make()
+            lock.lock(); if all.count > 6_000 { all = [:] }; all[i] = .some(p); lock.unlock()
+            return p
+        }
+    }
 
     /// The words that can be put in, and those that can be one too many.
     public static let placed = ["吗", "很", "不", "是", "也", "都", "了", "在", "的", "没", "会", "能", "可以", "得", "比"]
@@ -116,9 +129,10 @@ public struct DrillSentences: Sendable {
         for k in all.indices {
             guard read < 1_200, cut < 160, found < 8 else { break }
             read += 1
-            guard let x = book[all[(from + k) % all.count]], x.text.count <= 15, x.text.contains(text), !x.meaning.isEmpty else { continue }
+            let i = all[(from + k) % all.count]
+            guard let x = book[i], x.text.count <= 15, x.text.contains(text), !x.meaning.isEmpty else { continue }
             cut += 1
-            guard let p = DrillParse.read(x.text, s), p.words.contains(text), let made = make(p, DrillSentence(x.text, meaning: x.meaning, source: x)) else { continue }
+            guard let p = parsed.get(i, { DrillParse.read(x.text, s) }), p.words.contains(text), let made = make(p, DrillSentence(x.text, meaning: x.meaning, source: x)) else { continue }
             found += 1
             let score = Double(s.fit(x.text, with: [text], at: now).outside) * 3 + Double(abs(p.words.count - 5)) * 0.3 + Double(found) * 0.05
             if best == nil || score < best!.score { best = (score, made) }
