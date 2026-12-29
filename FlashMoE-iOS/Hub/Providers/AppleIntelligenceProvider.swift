@@ -7,9 +7,7 @@
 
 import Foundation
 import HubKit
-#if canImport(FoundationModels)
 import FoundationModels
-#endif
 
 enum AppleIntelligence {
     /// Prompt and reply together.
@@ -19,7 +17,6 @@ enum AppleIntelligence {
 
     /// nil when available, otherwise why not.
     static var unavailableReason: String? {
-#if canImport(FoundationModels)
         switch SystemLanguageModel.default.availability {
         case .available: return nil
         case .unavailable(let reason):
@@ -30,9 +27,6 @@ enum AppleIntelligence {
             @unknown default: return "Apple Intelligence is unavailable."
             }
         }
-#else
-        return "Needs iOS 26."
-#endif
     }
 }
 
@@ -40,7 +34,6 @@ struct AppleIntelligenceProvider: ChatProvider {
     func stream(_ request: ChatRequest) -> AsyncThrowingStream<ChatEvent, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
-#if canImport(FoundationModels)
                 do {
                     if let why = AppleIntelligence.unavailableReason { throw ProviderError(why) }
                     let prompt = request.messages.last.map { LocalEngineProvider.userText($0) } ?? ""
@@ -77,9 +70,6 @@ struct AppleIntelligenceProvider: ChatProvider {
                 } catch {
                     continuation.finish(throwing: error)
                 }
-#else
-                continuation.finish(throwing: ProviderError("Apple Intelligence needs iOS 26."))
-#endif
             }
             continuation.onTermination = { _ in task.cancel() }
         }

@@ -113,7 +113,7 @@ final class BackgroundWork: @unchecked Sendable {
 
     /// Progress of the running job, 0...1 (shown on the system's card).
     @MainActor private func progressNow(_ fraction: Double, subtitle: String?) {
-        guard #available(iOS 26.0, *), let t = task as? BGContinuedProcessingTask else { return }
+        guard let t = task as? BGContinuedProcessingTask else { return }
         t.progress.totalUnitCount = 1000
         t.progress.completedUnitCount = Int64(max(0, min(1, fraction)) * 1000)
         if let subtitle { t.updateTitle(t.title, subtitle: subtitle) }
@@ -131,7 +131,6 @@ final class BackgroundWork: @unchecked Sendable {
     }
 
     @MainActor private func submit(title: String) {
-        guard #available(iOS 26.0, *) else { return }
         let bundle = Bundle.main.bundleIdentifier ?? "app"
         let id = "\(bundle).work.\(UUID().uuidString)"
         let req = BGContinuedProcessingTaskRequest(identifier: id, title: title, subtitle: "Keeps going if you leave the app")

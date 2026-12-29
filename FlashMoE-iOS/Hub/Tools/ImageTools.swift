@@ -8,9 +8,7 @@
 import Foundation
 import UIKit
 import HubKit
-#if canImport(ImagePlayground)
 import ImagePlayground
-#endif
 
 enum ImageGen {
     static let sourceKey = "hub.imageSource"   // "apple" or a provider UUID
@@ -213,7 +211,6 @@ enum ImageGen {
 
     @MainActor
     static func apple(_ prompt: String) async throws -> (Data, String) {
-#if canImport(ImagePlayground)
         do {
             let creator = try await ImageCreator()
             let style = creator.availableStyles.first ?? .illustration
@@ -224,9 +221,6 @@ enum ImageGen {
         } catch let e as ImageCreator.Error {
             throw ProviderError("Image Playground: \(e.localizedDescription). Add an image model (OpenAI or Gemini) under Settings → Tools.")
         }
-#else
-        throw ProviderError("No image generator: add an OpenAI or Gemini provider with an image model.")
-#endif
     }
 }
 

@@ -7,9 +7,7 @@
 
 import Foundation
 import HubKit
-#if canImport(FoundationModels)
 import FoundationModels
-#endif
 
 @MainActor
 enum TitleMaker {
@@ -38,7 +36,6 @@ enum TitleMaker {
         guard enabled, !Task.isCancelled else { return }
         let hub = HubServices.shared, store = hub.store
         for c in store.conversations where isOurs(c) { _ = calledPlainly(c, store) }
-#if canImport(FoundationModels)
         guard AppleIntelligence.unavailableReason == nil else { return }
         let triedKey = "hub.titlesTried"
         var tried = UserDefaults.standard.stringArray(forKey: triedKey) ?? []
@@ -52,7 +49,6 @@ enum TitleMaker {
             let plain = c.title
             store.update(c.id, touch: false) { c in if c.title == plain { c.title = name } }
         }
-#endif
     }
 
     // MARK: whose name it is
@@ -95,18 +91,14 @@ enum TitleMaker {
         return "<chat>\nFirst person: \(s.prefix(600))\n\nSecond person: \(InReply.plain(reply.text).prefix(600))\n</chat>\n\nName this chat in 2 to 6 words. Write only the name."
     }
 
-#if canImport(FoundationModels)
     private static func appleName(_ about: String) async -> String? {
         let session = LanguageModelSession(instructions: instruction)
         guard let r = try? await session.respond(to: about) else { return nil }
         return ChatTitle.named(r.content)
     }
-#endif
 
     private static func generate(_ about: String, provider: ChatProvider, model: String) async -> String? {
-#if canImport(FoundationModels)
         if AppleIntelligence.unavailableReason == nil, let name = await appleName(about) { return name }
-#endif
         var provider = provider
         if var pc = provider as? PCProvider {
             pc.job = nil   // a question on the side, not the chat's reply

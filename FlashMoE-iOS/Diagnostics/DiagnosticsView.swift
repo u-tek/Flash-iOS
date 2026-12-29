@@ -7,9 +7,7 @@
 
 import SwiftUI
 import Charts
-#if canImport(UIKit)
 import UIKit
-#endif
 
 struct DiagnosticsView: View {
     @Environment(FlashMoEEngine.self) private var engine
@@ -197,9 +195,7 @@ struct DiagnosticsView: View {
 
     private func copyReport() {
         let report = diag.buildReport(engine: engine, downloads: downloads)
-        #if canImport(UIKit)
         UIPasteboard.general.string = report
-        #endif
         diag.log("report copied (\(report.count) chars)")
         copied = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { copied = false }

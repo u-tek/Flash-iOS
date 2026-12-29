@@ -12,9 +12,7 @@
 import Foundation
 import HubKit
 import LocalEngines
-#if canImport(FoundationModels)
 import FoundationModels
-#endif
 
 /// What a model on this phone has to work with.
 struct PhoneModel: Sendable {
@@ -111,15 +109,11 @@ actor LightReader {
     private static func ask(_ prompt: String, _ kind: Kind) async throws -> String {
         switch kind {
         case .apple:
-#if canImport(FoundationModels)
             // news is full of things it won't write about, but may choose from
             let model = SystemLanguageModel(useCase: .general, guardrails: .permissiveContentTransformations)
             let session = LanguageModelSession(model: model, instructions: LightReading.system)
             let options = GenerationOptions(sampling: .greedy, maximumResponseTokens: LightReading.replyTokens)
             return try await session.respond(to: prompt, options: options).content
-#else
-            throw ProviderError("Needs iOS 26.")
-#endif
         case .gguf(let path, let settings):
             try await LlamaRunner.reader.load(path, contextTokens: 4096, settings: settings)
             let out = Said()

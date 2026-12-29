@@ -12,9 +12,7 @@ import Foundation
 import Observation
 import MetricKit
 import OSLog
-#if canImport(UIKit)
 import UIKit
-#endif
 
 // MARK: - Records
 
@@ -380,7 +378,6 @@ final class DiagnosticsCenter: @unchecked Sendable {
     }
 
     private func installObservers() {
-        #if canImport(UIKit)
         let nc = NotificationCenter.default
         nc.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak self] _ in
             guard let self else { return }
@@ -424,7 +421,6 @@ final class DiagnosticsCenter: @unchecked Sendable {
         nc.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { [weak self] _ in
             self?.log("low power mode: \(ProcessInfo.processInfo.isLowPowerModeEnabled)")
         }
-        #endif
         // the phone running out, which can end the app long before its own limit
         let p = DispatchSource.makeMemoryPressureSource(eventMask: [.normal, .warning, .critical], queue: queue)
         p.setEventHandler { [weak self, weak p] in
@@ -720,11 +716,7 @@ final class DiagnosticsCenter: @unchecked Sendable {
         r.append("=== FlashMoE diagnostics report ===")
         r.append("generated: \(iso.string(from: Date()))  uptime: \(Int(Date().timeIntervalSince(launchDate)))s  phase: \(phase)")
         r.append("app: \(appVersion)  git: \(gitSHA)  bundle: \(signing.bundleID)")
-        #if canImport(UIKit)
         let os = "\(UIDevice.current.systemName) \(UIDevice.current.systemVersion)"
-        #else
-        let os = pi.operatingSystemVersionString
-        #endif
         r.append("device: \(Self.deviceModelIdentifier())  \(os)  RAM \(f1(ramGB)) GiB  cpus \(pi.activeProcessorCount)  " +
                  "thermal \(Self.thermalString(pi.thermalState))  lowPower \(pi.isLowPowerModeEnabled)")
         r.append("model fit profile: \(DeviceProfile.summary)")

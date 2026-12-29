@@ -13,9 +13,7 @@
 
 import Foundation
 import HubKit
-#if canImport(UIKit)
 import UIKit
-#endif
 
 struct UserShortcut: Codable, Identifiable, Hashable {
     var id = UUID()
@@ -77,11 +75,7 @@ enum ShortcutRunner {
         return await withCheckedContinuation { (c: CheckedContinuation<Outcome, Never>) in
             waiting[id] = c
             Task { @MainActor in
-                #if canImport(UIKit)
                 let opened = await UIApplication.shared.open(url)
-                #else
-                let opened = false
-                #endif
                 if !opened { finish(id, .noShortcutsApp); return }
                 try? await Task.sleep(for: .seconds(timeout))
                 finish(id, .timedOut)
