@@ -245,7 +245,7 @@ public struct DrillSentences: Sendable {
         var dice = DrillDice(seed), mixed = dice.mix(t)
         for _ in 0..<5 where right.contains(where: { o in o.map { t[$0] } == mixed }) { mixed = dice.mix(t) }
         func words(_ o: [Int]) -> [String] { o.map { t[$0] } }
-        return DrillOrder(tiles: mixed, right: right.map(words), unsure: unsure.map(words).filter { u in !right.map(words).contains(u) }, sentence: x)
+        return DrillOrder(tiles: mixed, right: right.map(words), unsure: unsure.map(words).reduce(into: []) { if !right.map(words).contains($1), !$0.contains($1) { $0.append($1) } }, sentence: x)
     }
 }
 

@@ -75,7 +75,7 @@ struct DrillParse: Hashable, Sendable {
     static let staying: Set<String> = ["住", "坐", "站", "放", "写", "生活", "工作", "出生", "躺", "睡", "停", "死", "留", "睡觉", "长大", "发生"]
 
     /// What a dictionary calls a noun or an adjective and a sentence uses for something else.
-    private static let odd: Set<String> = ["起码", "有关", "以上", "以下", "左右", "上下", "的话", "地", "着", "被"]
+    private static let odd: Set<String> = ["起码", "总会", "有关", "以上", "以下", "左右", "上下", "的话", "地", "着", "被"]
 
     // MARK: reading one
 
@@ -136,7 +136,7 @@ struct DrillParse: Hashable, Sendable {
             }
             if asks, ["什么", "谁", "哪里", "哪儿", "多少"].contains(small(i)) { return t[i] == "什么" || t[i] == "多少" ? (noun(i + 1) ?? i + 1, false, false) : (i + 1, false, false) }
             if case .thisOne = k[i] { isMany = many.contains(t[i]) || t[i].hasSuffix("些"); i += 1; hasCount = true }
-            else if case .this = k[i] { i += 1; hasCount = true; if i < n, case .number = k[i] { i += 1; isMany = true }; if i < n, measures.contains(t[i]) { i += 1 } else if i >= n || k[i].isVerbLike { return (i, false, false) } }
+            else if case .this = k[i] { i += 1; hasCount = true; if i < n, case .number = k[i] { i += 1; isMany = true }; if i < n, measures.contains(t[i]) { i += 1 } else if i >= n || k[i].isVerbLike || ["是", "不是"].contains(small(i)) { return i == from + 1 && ["这", "那"].contains(t[from]) ? (i, false, false) : nil } }
             else if case .number = k[i] { isMany = t[i] != "一"; i += 1; guard i < n, measures.contains(t[i]) else { return nil }; i += 1; hasCount = true }
             if i < n, case .like = k[i] { i += 1; if small(i) == "的" { i += 1 } else if t[i - 1].count > 1 { return nil } }
             else if i + 1 < n, case .noun = k[i], small(i + 1) == "的" { i += 2 }

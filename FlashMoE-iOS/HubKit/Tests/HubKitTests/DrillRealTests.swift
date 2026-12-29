@@ -131,4 +131,18 @@ final class DrillRealTests: XCTestCase {
             if let d = r.low, t - d.at > 2.2 { k += 1; if k % 4 != 0 { r.tap(k % 7 == 0 ? (d.right + 1) % 4 : d.right, at: t); log.append(String(format: "%.1f", t) + " tapped \(d.word.text) \(d.falls)") } else if t - d.at < d.falls { k -= 1; t += 0.4 } } }
         print("COUNT minute", r.caught, r.missed, t); print(log.suffix(40).joined(separator: "\n"))
     }
+
+    func testLessons() throws {
+        let s = try Self.study(400), book = try ReadingSentences(Self.file("zh-sentences.bin")), top = s.words.common(from: 1, count: 1000)
+        let story = "小明有一只小猫。小猫很喜欢吃鱼。昨天小明去超市买鱼。超市里没有鱼。小明买了一个面包。小猫不喜欢面包。今天小明的朋友来了。朋友带了一条大鱼。小猫高兴极了。"
+        let fits = top.filter { DrillLesson([$0.item], s) != nil }
+        print("COUNT lesson words", fits.count, "with a sentence", Self.some(fits, 60).filter { !(DrillLesson([$0.item], s, sentences: book)?.sources.isEmpty ?? true) }.count, "of 60")
+        var out: [String] = []
+        for k in 0..<6 {
+            let l = try XCTUnwrap(DrillLesson(Self.some(Array(top[(k * 100 + 200)..<(k * 100 + 300)]), 3 + k).map(\.item), story: k == 1 ? nil : story, s, sentences: book))
+            print("COUNT lesson", k, "seconds", Int(l.seconds), "lines", l.lines.count)
+            out += ["# \(k)"] + l.lines.map { x in (x.who == 0 ? "A " : "B ") + x.pieces.map { "[\($0.language)] \($0.text)" }.joined(separator: " ") + (x.gap > 1 ? "  (\(x.gap))" : "") }
+        }
+        try Self.write("lesson.txt", out)
+    }
 }
