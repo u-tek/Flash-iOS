@@ -704,13 +704,6 @@ void flashmoe_unload(FlashMoEContext *ctx) {
             g_metal->gguf_lm_head_buf = nil;
             for (int i = 0; i < MAX_BATCH_SLOTS; i++)
                 g_metal->batch_out[i] = nil;
-            // Legacy single-expert buffers
-            g_metal->buf_expert_data = nil;
-            g_metal->buf_expert_input = nil;
-            g_metal->buf_expert_gate = nil;
-            g_metal->buf_expert_up = nil;
-            g_metal->buf_expert_act = nil;
-            g_metal->buf_expert_out = nil;
             // Multi-expert buffers
             g_metal->buf_multi_expert_input = nil;
             for (int k = 0; k < MAX_K; k++) {
