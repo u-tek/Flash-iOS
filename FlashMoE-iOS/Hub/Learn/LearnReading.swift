@@ -58,7 +58,6 @@ struct LearnText: View {
         .onTapGesture { if t.isWord { tap(t) } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(t.text)
-        .accessibilityAddTraits(t.isWord ? .isButton : [])
         .accessibilityAddTraits(t.isWord ? .isButton : .isStaticText)
     }
 }
