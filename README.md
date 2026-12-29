@@ -83,7 +83,7 @@ from. Everything was written and shipped from Linux, **without a Mac or Xcode**.
 
 - **Learning a language with a teacher** (`Hub/Learn/Learn*.swift`, `HubKit/Language*.swift`, `Words*`, `Reading*`, `Tone*`, `Stroke*`, `LearnBoards`): Diǎn for Mandarin, Tilde for Spanish. She finds out
   what somebody knows without asking for a level, opens with the one thing to do, and her exercises are new words, recalling, hearing, saying (with the pitch curve, never a mark), writing
-  characters, stories, talks in a scene, gaps from one's own mistakes, and words in a photo. Pulled down it shows the days and every known word, fading as it's forgotten. Code checks what a
+  characters, stories, talks in a scene, gaps from one's own mistakes, and words in a photo. Merged since, never compiled yet: the ear for tones, characters taken apart with the hinge, sentences by hand, a minute of word rain, a talk heard again in one's own voice, and an audio lesson for the walk (`Learn*.swift`, `HubKit/Drill*.swift`). Pulled down it shows the days and every known word, fading as it's forgotten. Code checks what a
   model says: readings, meanings and tones come from the dictionary, grammar from short rules in the language's pack. She only uses a model on the phone or the PC unless a cloud one is picked
   there. The word data is made by `tools/language`, lies in `language-data` with its credits and is downloaded when asked for (Mandarin 23 MB, Spanish 13 MB). The HSK list isn't in it, because nobody says who may pass it on
 
@@ -458,6 +458,7 @@ Don't loosen these without the owner asking for exactly that, and some not even 
 - **A locked phone:** the journal can only be added to, "Remember" asks to unlock, and a question through Siri gets no memories, files, photos, contacts or computers (`PhoneLock`, `SiriWords.isKept`).
 - **What leaves is written down.** A request with something of the user's in it goes out through `URLRequest.leaving(...)` or is noted with `SentLog.shared.leaves(...)`. Only
   the outbox's own page reads it: no model, no tool, not Diagnostics. Keys are struck out before anything is written.
+- **The learner's voice stays on the phone.** Recordings of a talk lie in protected files outside the backup (`LearnTakes`), are never sent or given to a model, and are deleted when the talk is put away unless they were kept.
 - **Sealed chats:** where one may go is decided by `Sealing.may` and nowhere else. Work done for a chat runs in `Seal.work(chat)`; a row or picture that shows a sealed chat's
   words gets a `SealedMark`; a new tool isn't given to sealed chats until it's on the list there. The app and its models can seal a chat, only the switch in its menu unseals it.
   What an After dark chat may do is `Sealing.may(_:dark:_:)`, its tools are `darkTools`. Anything new that shows, keeps or hands on a chat's words asks `isDark`, and anything new that draws in a reply checks `isAfterDark`.
