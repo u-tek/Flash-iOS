@@ -1,8 +1,13 @@
 Try first
-• In a chat, tap the model's name, then System prompt: write one, or save it under a name and pick it in other chats. Settings, Answers has the one for every chat
-• Replace the app's own: only what you wrote is sent, with how the tools work if they're on
+• Learn, on Home (the red drop): pick Chinese, download the words, then tap which words you know
+• Do what Diǎn offers, then ask her something, typed or spoken
+• Say a word and look at your curve over hers. This needs a second download, about 220 MB
+• Write a character with your finger, read a story and tap its words, talk in the café, take a photo of a menu
+• Pull the page down: your days, and every word you know, fading as you forget it. Tap a faint one
+• Open and close the Duo while you're in there
 
 Still to hear about
+• System prompts of your own
 • Opening the Duo in a chat, half open like a laptop or a book, the back screen, closing the phone over a song, After dark
 • The new voice, drawings in replies, search by meaning, quizzes, mood sliders
 • Songs, installing for Python, ChatGPT sign-in, profiles after reopening the app

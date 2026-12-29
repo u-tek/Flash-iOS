@@ -23,7 +23,7 @@ from. Everything was written and shipped from Linux, **without a Mac or Xcode**.
 |---|---|
 | Newest build on TestFlight | **1081** (commit `2cde2fc`), out since 29 December, from [u-tek/Flash-iOS](https://github.com/u-tek/Flash-iOS) |
 | Newest code | **`main` here**; finished features are gathered on a branch until they compile, then go to `main` |
-| Does `main` compile? | Yes: `2cde2fc`, the code of build 1081, with Xcode 27 |
+| Does `main` compile? | Yes: `8e5b6b5`, build 1081 with language learning, with Xcode 27 |
 | Logic tests | 1,129 pass on Linux, 2 are skipped |
 | PC app | 1.9, on Flash-iOS's [pc-app release](https://github.com/u-tek/Flash-iOS/releases/tag/pc-app) |
 
