@@ -1,8 +1,9 @@
 > The original engine this app grew out of (a Mac command line program), as its makers described it. For the app, start with the [README](../README.md).
+> The scripts, the chat, the logs and the paper it names aren't in this repository: they are in [flash-moe](https://github.com/Alexintosh/flash-moe).
 
 # Flash-MoE: Running Massive MoE Models on a Laptop
 
-> **[Read the paper](../paper/flash_moe.pdf)** — Full technical details, 90+ experiments, and the story of how an AI and a human built this in 24 hours.
+> **The paper** (`paper/flash_moe.pdf` in [flash-moe](https://github.com/Alexintosh/flash-moe)) — Full technical details, 90+ experiments, and the story of how an AI and a human built this in 24 hours.
 
 Pure C/Metal inference engine for **Qwen3.5 Mixture-of-Experts** models on Apple Silicon. Runs models from 35B to 397B parameters on machines with as little as 24GB RAM, streaming expert weights from SSD through a custom Metal compute pipeline.
 
@@ -25,8 +26,6 @@ The engine auto-detects architecture, dimensions, expert counts, quantization, a
 
 ## Results
 
-![Progress](../progress.png)
-
 Results below are for Qwen3.5-397B-A17B on MacBook Pro M3 Max (48GB):
 
 | Configuration | tok/s | Quality | Notes |
@@ -39,7 +38,7 @@ Results below are for Qwen3.5-397B-A17B on MacBook Pro M3 Max (48GB):
 
 *2-bit quantization produces `\name\` instead of `"name"` in JSON output, making tool calling unreliable. 4-bit is the production configuration.
 
-**Tiered mode** keeps frequently-activated experts (top ~25%) at 4-bit quality while requantizing cold experts to 2-bit — reducing disk footprint by ~34% without quality loss. Hot experts are profiled from real workloads. See [tiered-expert-quantization.md](tiered-expert-quantization.md) for the full experiment writeup.
+**Tiered mode** keeps frequently-activated experts (top ~25%) at 4-bit quality while requantizing cold experts to 2-bit — reducing disk footprint by ~34% without quality loss. Hot experts are profiled from real workloads.
 
 ## Hardware
 

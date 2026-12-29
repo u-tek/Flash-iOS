@@ -42,20 +42,6 @@ The release job **fails before uploading** if `increased-memory-limit` or
 `extended-virtual-addressing` is missing from the signed app or its provisioning
 profile; the job summary shows a table of both.
 
-## On the phone
-
-1. Open TestFlight → Flash-MoE → Install.
-2. In the app: *Download from HuggingFace* → **Qwen 3.5 35B-A3B Tiered** (13.4 GB) or
-   4-bit (19.5 GB). Wi-Fi only by default; resumes after interruptions and restarts.
-3. Tap the model to load it, then the **stethoscope** button → Diagnostics →
-   **Run benchmark** → **Copy report**, and paste the report back.
-
-The report contains: memory limit actually granted (`os_proc_available_memory` +
-footprint), the entitlements read back from the installed binary's own code
-signature, reservable address space, benchmark tok/s with a sample of the
-output, download state, errors, and the log tail of this run and of the previous
-run (useful after an out-of-memory kill).
-
 ## Fallback: ad hoc install from Windows
 
 If TestFlight builds don't get the higher memory limit:
