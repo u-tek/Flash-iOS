@@ -61,7 +61,7 @@ public struct DrillLesson: Codable, Hashable, Sendable {
         func me(_ t: String) -> Piece { Piece(t, own) }
         func it(_ t: String) -> Piece { Piece(t, language) }
         func full(_ t: String) -> String { t.last.map { ".?!".contains($0) } ?? true ? t : t + "." }
-        func meaning(_ w: LanguageWord) -> String { DrillPieces.short(w.meaning) }
+        func meaning(_ w: LanguageWord) -> String { Self.forTheEar(w.meaning) }
 
         opening = [Line(who: 0, [me(words.isEmpty ? "Here is today's story." : parts.isEmpty ? "Here are today's words." : "Here are today's words, and a story with them.")])]
         var blocks: [[Line]] = []
@@ -101,8 +101,28 @@ public struct DrillLesson: Codable, Hashable, Sendable {
         if !talked.isEmpty, long + Self.seconds(talked) <= Self.longest { lines += talked }
         else if !again.isEmpty, long + Self.seconds(again) <= Self.longest { lines += again }
         lines += closing
-        // still short: the words once more
+        // still short: the words once more, and with only a few of them asked for once more at the end
         if Self.seconds(lines) < Self.shortest, !drill.isEmpty, Self.seconds(lines + drill) <= Self.longest { lines.insert(contentsOf: [Line(who: 0, [Piece("The words once more.", own)])] + drill, at: lines.count - closing.count) }
+        if Self.seconds(lines) < Self.shortest, !closing.isEmpty, words.count > 1, Self.seconds(lines + closing) <= Self.longest {
+            // the other way round, so it isn't the order that's remembered
+            let pairs = stride(from: 1, to: closing.count - 1, by: 2).map { Array(closing[$0...($0 + 1)]) }
+            lines += [Line(who: 0, [Piece("And once more.", own)])] + pairs.reversed().flatMap { $0 }
+        }
+    }
+
+    /// A meaning as it's said: "to know, a fact" for "to know (a fact)", and nothing of the other language in it.
+    static func forTheEar(_ m: String) -> String {
+        func has(_ t: String) -> Bool { t.unicodeScalars.contains { $0.value >= 0x2E80 && $0.properties.isAlphabetic } }
+        var out = "", rest = DrillPieces.short(m)[...]
+        while let a = rest.firstIndex(of: "("), let b = rest[a...].firstIndex(of: ")") {
+            out += rest[..<a].trimmingCharacters(in: .whitespaces)
+            let inside = rest[rest.index(after: a)..<b]
+            if !has(String(inside)) { out += (out.isEmpty ? "" : out.hasSuffix("?") ? " " : ", ") + inside }
+            rest = rest[rest.index(after: b)...]
+        }
+        out += rest
+        // "a sleep, as in 睡觉"
+        return out.components(separatedBy: ", ").filter { !has($0) }.joined(separator: ", ")
     }
 
     // MARK: the talk about the story

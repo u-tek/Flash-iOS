@@ -56,6 +56,11 @@ final class DrillTests: XCTestCase {
         XCTAssertEqual(q.result(wrong).want, "3")
     }
 
+    func testTheEarLeavesOutWhatsSaidLightlyOrCalledOut() {
+        let words = LanguageWordList([("看见", "kàn jiàn"), ("父亲", "fù qīn"), ("慢慢", "màn màn"), ("嘿", "hēi"), ("嘘", "xū"), ("山", "shān"), ("学习", "xué xí")].enumerated().map { LanguageWord($1.0, reading: $1.1, meanings: ["…"], kind: "noun", rank: $0 + 1) })
+        XCTAssertEqual(DrillSounds(s.pack, words).all.map(\.word.text), ["山", "学习"])
+    }
+
     // MARK: pieces
 
     private func syllable(_ l: String, _ tone: Int) -> WordsSyllable { WordsSyllable(l, tone) }
@@ -169,8 +174,10 @@ final class DrillTests: XCTestCase {
         // written, read, forgotten
         let back = try JSONDecoder().decode(LanguageLearner.self, from: JSONEncoder().encode(s.learner))
         XCTAssertEqual(back.mended, s.learner.mended)
+        s.take([m.result(!m.isRight, at: later)])
+        XCTAssertEqual(s.learner.slips.map(\.item), [m.mended.item])
         s.change(at: now) { l in l.forget(mended: l.mended[0].id) }
-        XCTAssertTrue(s.learner.mended.isEmpty)
+        XCTAssertTrue(s.learner.mended.isEmpty); XCTAssertTrue(s.learner.slips.isEmpty, "nothing of the sentence is left anywhere"); XCTAssertFalse(String(decoding: try JSONEncoder().encode(s.learner), as: UTF8.self).contains("两本书"))
         // a file from before has none
         XCTAssertTrue(try JSONDecoder().decode(LanguageLearner.self, from: Data(#"{"version":1,"language":"zh-Hans"}"#.utf8)).mended.isEmpty)
     }
@@ -178,6 +185,9 @@ final class DrillTests: XCTestCase {
     func testOnlyASureMistakeIsCalledOne() {
         XCTAssertTrue(DrillMine.isSure("我买二本书。", "我买两本书。", s)); XCTAssertTrue(DrillMine.isSure("三张书", "三本书", s))
         XCTAssertFalse(DrillMine.isSure("我买书。", "我买书。", s))
+        for (a, b) in [("我去学校昨天。", "我昨天去学校。"), ("三个书", "三本书"), ("我不去过学校。", "我没去过学校。")] { XCTAssertTrue(DrillMine.isSure(a, b, s), a) }
+        // only another way to say it, or something else that's as right
+        for (a, b) in [("我喜欢喝茶。", "我喜欢茶。"), ("我买书了。", "我买了书。"), ("我在北京住。", "我住在北京。"), ("他跑得也很快。", "他也跑得很快。"), ("明天我去学校。", "我明天去学校。"), ("三杯水", "三只猫"), ("我喜欢猫。", "我喜欢狗。")] { XCTAssertFalse(DrillMine.isSure(a, b, s), a) }
         var l = LanguageLearner("zh-Hans")
         for i in 0..<80 { l.mended("我买了\(i)本书", better: "我买过\(i)本书", isPrivate: false, at: now) }
         XCTAssertEqual(l.mended.count, LanguageLearner.mostMended)

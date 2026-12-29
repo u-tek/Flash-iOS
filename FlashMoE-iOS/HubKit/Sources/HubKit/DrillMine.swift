@@ -49,15 +49,32 @@ public struct DrillMine: Hashable, Sendable {
         LanguageResult("mine", mended.item, .use, saysRight == isRight ? .right : .wrong, said: saysRight ? "right" : "wrong", want: isRight ? "right" : "wrong", seconds: seconds, at: at)
     }
 
-    /// Whether code sees that it was wrong, and not only said another way.
+    /// Whether code sees that it was wrong, and not only said another way: 我喜欢喝茶 put right as 我喜欢茶 was no mistake, whatever a model thought.
     static func isSure(_ said: String, _ better: String, _ s: LanguageStudy) -> Bool {
         let c = WordsCheck.check(said, [better], s)
-        if [.wrongWord, .wrongOrder, .wrongForm].contains(c.how) { return true }
-        // 二杯 for 两杯, 三张书 for 三本书, 不去过 for 没去过
-        guard c.places.count == 1, s.pack.short == "zh" else { return false }
+        func words(_ t: String) -> [String] { s.seen(t).filter(\.piece.isWord).map(\.text) }
+        if c.how == .wrongForm {
+            // yo habla: who it is stands right before it, and it's the form for somebody else
+            let w = words(better).map { $0.lowercased() }
+            return !c.places.isEmpty && c.places.allSatisfy { p in w.firstIndex(of: p.want.lowercased()).map { $0 > 0 && who.contains(w[$0 - 1]) } == true && person(p.saidForm) != person(p.wantForm) && tense(p.saidForm) == tense(p.wantForm) }
+        }
+        guard s.pack.short == "zh" else { return false }
+        if c.how == .wrongOrder { return DrillSentences.order(DrillSentence(better, meaning: "…"), s)?.judge(words(said)) == .wrong }
+        // 二杯 for 两杯, 三个书 for 三本书, 不去过 for 没去过
+        guard c.places.count == 1 else { return false }
         let a = c.places[0].said, b = c.places[0].want
-        return a == "二" && b == "两" || a == "不" && b == "没" && better.contains("过") || a != b && DrillParse.measures.isSuperset(of: [a, b]) && b != "个"
+        if a == "二" && b == "两" || a == "不" && b == "没" && better.contains("过") { return true }
+        guard a != b, DrillParse.measures.isSuperset(of: [a, b]), !amounts.contains(a), !alsoFine.contains(where: { $0.contains(a) && $0.contains(b) }) else { return false }
+        let w = words(better)
+        return w.firstIndex(of: b).map { $0 + 1 < w.count && s.words.entries(w[$0 + 1]).first?.with == b } ?? false
     }
+    private static let who: Set<String> = ["yo", "tú", "él", "ella", "usted", "nosotros", "nosotras", "ellos", "ellas", "ustedes"]
+    private static func person(_ f: String) -> String { String(f.prefix { $0 != "," }) }
+    private static func tense(_ f: String) -> String { String(f.drop { $0 != "," }) }
+    /// How much of it, which only they know: 三套书 is as right as 三本书.
+    private static let amounts: Set<String> = ["杯", "瓶", "碗", "块", "片", "份", "种", "群", "双", "套", "节", "场", "顿"]
+    /// Measure words that are both said of the same things.
+    private static let alsoFine = ["只条头匹", "辆台部", "张把", "个位家座间件部台首句", "支条"]
 }
 
 public extension LanguageStudy {

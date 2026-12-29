@@ -79,12 +79,16 @@ final class DrillTalkTests: XCTestCase {
 
     private let story = "我有一只猫。猫很漂亮。昨天我买了一本书。猫也喜欢书。"
 
+    func testAMeaningIsWrittenForTheEar() {
+        for (a, b) in [("to know (a fact)", "to know, a fact"), ("hello? (on the phone)", "hello? on the phone"), ("even (with 都 or 也)", "even"), ("a sleep, as in 睡觉", "a sleep"), ("water", "water"), ("(of water) clear", "of water clear"), ("open (", "open (")] { XCTAssertEqual(DrillLesson.forTheEar(a), b) }
+    }
+
     func testALessonNeedsNoModel() throws {
         let items = ["茶", "学校", "朋友", "天气"].map { LanguageItem.word($0) }, l = try XCTUnwrap(DrillLesson(items, story: story, s, at: now))
         XCTAssertGreaterThan(l.seconds, 80); XCTAssertLessThanOrEqual(l.seconds, DrillLesson.longest)
         for x in l.lines { for p in x.pieces { XCTAssertEqual(p.language, p.text.contains { s.pack.way.has($0) } ? "zh-Hans" : "en", p.text) } }
         XCTAssertTrue(l.lines.filter { $0.who == 1 }.allSatisfy { $0.pieces.allSatisfy { $0.language == "zh-Hans" } })
-        XCTAssertTrue(l.lines.contains { $0.text == "weather." }); XCTAssertEqual(l.lines.last?.text, "天气"); XCTAssertNil(DrillLesson([], s)); XCTAssertNil(DrillLesson([], story: "Only English here.", s))
+        XCTAssertTrue(l.lines.contains { $0.text == "weather." }); XCTAssertEqual(l.lines.last?.text, l.lines.contains { $0.text == "And once more." } ? "茶" : "天气"); XCTAssertNil(DrillLesson([], s)); XCTAssertNil(DrillLesson([], story: "Only English here.", s))
         XCTAssertEqual(try JSONDecoder().decode(DrillLesson.self, from: JSONEncoder().encode(l)), l)
         let many = try XCTUnwrap(DrillLesson(DrillTests.words.all.map(\.item), story: String(repeating: story, count: 4), s, at: now)); XCTAssertLessThanOrEqual(many.seconds, DrillLesson.longest)
     }

@@ -53,7 +53,9 @@ public struct DrillSounds: Sendable {
         let read = Set(words.entries(w.text).map { $0.reading.lowercased() })
         guard pack.short == "zh" else { return read.count == 1 }
         // 早上, 知道, 回来: the second half is said lightly as often as not, whatever the dictionary has
-        if w.text.count == 2, let last = w.text.last, "里上下来去子头们个道候处边面家気气起".contains(last) { return false }
+        if w.text.count == 2, let last = w.text.last, "里上下来去子头们个道候处边面家気气起亲晨净算".contains(last) || ["看见", "听见", "遇见", "碰见", "玩意"].contains(w.text) || w.text.first == last { return false }
+        // what's called out has the tone of the moment
+        if w.text.count == 1, "嗨呃哎唉唔嘘砰呦哟嘿噢哦嗯喔哇诶咦哼啊呀嘛呢吧喂哈呵咳呸啦".contains(w.text) { return false }
         // the other readings of these are never what the character alone is taken for
         return read.count == 1 || usual[w.text] == w.reading
     }

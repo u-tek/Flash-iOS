@@ -358,7 +358,7 @@ public struct LanguageLearner: Hashable, Sendable {
         guard !isPrivate, (3...80).contains(a.count), (3...80).contains(b.count), LanguageText.bare(a) != LanguageText.bare(b), !Remembering.isSecret(a), !Remembering.isSecret(b) else { return }
         mended = (mended.filter { $0.said != a && $0.better != b } + [DrillMended(said: a, better: b, at: now)]).suffix(Self.mostMended)
     }
-    public mutating func forget(mended id: UUID) { if let m = mended.first(where: { $0.id == id }) { marks[m.item] = nil }; mended.removeAll { $0.id == id } }
+    public mutating func forget(mended id: UUID) { if let m = mended.first(where: { $0.id == id }) { forget(m.item) }; mended.removeAll { $0.id == id } }
 
     /// Everything about one item: what they know of it, where it was met, what went wrong.
     public mutating func forget(_ item: LanguageItem) { marks[item] = nil; met[item] = nil; slips.removeAll { $0.item == item }; found.removeAll { $0.item == item } }
@@ -428,6 +428,7 @@ public struct LanguageLearner: Hashable, Sendable {
         mended.removeAll { m in now.timeIntervalSince(m.at) > 120 * 86_400 }
         let left = Set(mended.map(\.item))
         marks = marks.filter { $0.key.kind != .sentence || $0.value[.use] == nil || left.contains($0.key) }
+        slips.removeAll { $0.item.kind == .sentence && $0.side == .use && !left.contains($0.item) }
     }
 }
 
