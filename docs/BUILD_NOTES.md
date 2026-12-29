@@ -4,6 +4,22 @@ The notes testers saw with every build that went out from u-tek/Flash-iOS, newes
 `ci/whats_new.txt` as it was at each build's commit). Builds that only repeated the notes of the
 one before are left out. "Not tried on a phone" means just that: nobody has reported back on it.
 
+## Build 1085 (2026-12-29, `d9931fb`)
+
+A cleanup: 385 files, 2,041 lines added and 6,443 deleted, so 4,402 fewer.
+
+- **Gone, and nobody could reach or use it:** the screenshot mode with its samples, workflow and scripts; the app's own updater from GitHub;
+  views nothing opened; branches for phones before iOS 26; the switches Paid web search and Chat template; two settings nothing ever set.
+- **Gone, and it worked:** the JavaScript tool for models (Python does the same) and the old Tones exercise (Ear for tones replaced it).
+- **Written once instead of several times:** starting a reply on the phone, reading a reply, downloads that fail, calls and headphones and the
+  lock screen for sound (`PhoneSound.swift`), Create's pages, and 18 stores with one file each (`KeptFile.swift`).
+- **Fixed on the way:** most stores took a file that couldn't be opened yet for an empty list and then wrote over it. Pictures asked for in a
+  chat used the first installed picture model, not the one picked in Create. A LoRA for Qwen-Image was copied and never shown.
+- **Easier to use without a new look:** one word per action everywhere, larger tap areas, darker colours in light mode, names for VoiceOver,
+  everything a long press did on Models is in the opened row, and explaining texts are gone.
+
+Tested: 1,330 logic tests on Linux, one compile. Nothing on a phone.
+
 ## Build 1084 (2026-12-29, `5d2b6ad`)
 
 Try first
