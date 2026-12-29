@@ -136,7 +136,7 @@ struct ModelsPage: View {
             if !words.isEmpty { try? await Task.sleep(for: .milliseconds(300)) }
             if !Task.isCancelled { await shelf.search(query) }
         }
-        .onChange(of: Key(here: providers.localModels.map(\.key), active: downloads.activeDownload?.catalogId, status: downloads.activeDownload?.status,
+        .onChange(of: Key(here: (providers.localModels + providers.leftModels).map(\.key), active: downloads.activeDownload?.catalogId, status: downloads.activeDownload?.status,
                           queue: downloads.queue.map(\.id))) { was, now in
             shelf.refresh(providers)
             if let id = now.active, Moments.hasLanded(was: was.active == id && was.status != nil && was.status != .complete, isDone: now.status == .complete) {
@@ -196,7 +196,7 @@ struct ModelsPage: View {
             if !all.isEmpty || words.isEmpty {
                 RowGroup(title: "On this phone") {
                     ForEach(all) { row($0, f) }
-                    if words.isEmpty { StorageLine(models: shelf.here.compactMap { m in m.local.map { (id: m.id, bytes: $0.sizeBytes) } }, free: shelf.device.freeDiskBytes) }
+                    if words.isEmpty { StorageLine(models: shelf.here.compactMap { m in m.folder.map { (id: m.id, bytes: $0.sizeBytes) } }, free: shelf.device.freeDiskBytes) }
                 }
             }
         }
@@ -230,7 +230,7 @@ struct ModelsPage: View {
                  unfold: { withAnimation(Theme.Motion.grow) { open = open == m.id ? nil : m.id } },
                  choose: { choose(m) },
                  get: { problems[m.id] = await shelf.get(m) },
-                 delete: { if let l = m.local { shelf.delete(l, name: m.listing.name) }; open = nil })
+                 delete: { if let l = m.folder { shelf.delete(l, name: m.listing.name) }; open = nil })
             .setting(m.local.map { "local.\($0.key)" } ?? (m.id == "apple" ? "model.apple" : "model.\(m.id)"))
     }
 

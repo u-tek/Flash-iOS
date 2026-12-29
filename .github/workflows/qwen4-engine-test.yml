@@ -140,7 +140,7 @@ jobs:
           cd metal_infer
           for n in 262144 64 8; do   # attention on the GPU as on the iPhone; on the CPU past 64 or 8 tokens
             clang -O2 -fobjc-arc -DACCELERATE_NEW_LAPACK -DGPU_KV_SEQ=$n -Wno-everything infer.m -o infer_kv$n \
-              -framework Metal -framework Foundation -framework Accelerate -lcompression -lpthread
+              -framework Metal -framework Foundation -framework Accelerate -lpthread
           done
           bad=0
           check() {  # name, program, model, reference
@@ -192,7 +192,7 @@ jobs:
           clang -O2 -fobjc-arc -DACCELERATE_NEW_LAPACK -Wno-everything \
             -I metal_infer -I FlashMoE-iOS/FlashMoEEngine \
             FlashMoE-iOS/FlashMoEEngine/FlashMoEEngine.m tools/qwen4/app_engine_harness.m \
-            -framework Metal -framework Foundation -framework Accelerate -lcompression -lpthread \
+            -framework Metal -framework Foundation -framework Accelerate -lpthread \
             -o metal_infer/app_harness
           # next to shaders.metal: runtime shader compiles resolve its #include from the
           # executable's directory (the iOS app uses Xcode's precompiled default.metallib)

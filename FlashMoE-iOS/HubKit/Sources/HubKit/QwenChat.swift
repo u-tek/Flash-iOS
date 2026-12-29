@@ -1,20 +1,10 @@
 import Foundation
 
-/// Which on-device Qwen chat template to follow.
-public enum QwenStyle: String, Sendable {
-    /// Qwen3.5 MoE (its Hugging Face chat_template.jinja).
-    case qwen35
-    /// Qwen4 (the reference encoder, encoding_qwen4.py).
-    case qwen4
-}
-
-/// Prompt text for Qwen models run by the on-device engine, written the way their
-/// chat templates write it: system turn, tool definitions, past tool calls and tool
-/// results, and the generation prompt.
+/// Prompt text for Qwen4 on the phone, written the way its reference encoder
+/// (encoding_qwen4.py) writes it: system turn, tool definitions, past tool calls and
+/// tool results, and the generation prompt.
 public struct QwenChatFormat: Sendable {
-    public var style: QwenStyle
-    /// "off", "low", "high" or "xhigh". Qwen4 states it in the first system turn;
-    /// for Qwen3.5 only "off" matters (thinking disabled).
+    /// "off", "low", "high" or "xhigh", stated in the first system turn.
     public var effort: String
     public var system: String?
     public var tools: [ToolSpec]
@@ -23,9 +13,9 @@ public struct QwenChatFormat: Sendable {
     /// The text the model sees for a user message (lets the app inline text files).
     public var userText: @Sendable (Message) -> String
 
-    public init(style: QwenStyle, effort: String, system: String?, tools: [ToolSpec] = [],
+    public init(effort: String, system: String?, tools: [ToolSpec] = [],
                 toolResultLimit: Int = 6000, userText: @escaping @Sendable (Message) -> String = { $0.text }) {
-        self.style = style; self.effort = effort; self.system = system; self.tools = tools
+        self.effort = effort; self.system = system; self.tools = tools
         self.toolResultLimit = toolResultLimit; self.userText = userText
     }
 
@@ -36,21 +26,13 @@ public struct QwenChatFormat: Sendable {
     /// The prompt for a conversation, ending with the assistant generation prompt.
     public func prompt(_ messages: [Message]) -> String {
         var p = header()
-        let lastQuery = messages.lastIndex { $0.role == .user } ?? -1
-        var i = 0
-        while i < messages.count {
-            let m = messages[i]
+        for m in messages {
             switch m.role {
             case .user: p += user(m)
-            case .assistant: p += assistant(m, afterLastQuery: i > lastQuery)
-            case .tool:
-                // Qwen3.5 puts a run of tool results in one user turn.
-                var run = [m]
-                while style == .qwen35, i + 1 < messages.count, messages[i + 1].role == .tool { i += 1; run.append(messages[i]) }
-                p += toolTurns(run)
+            case .assistant: p += assistant(m)
+            case .tool: p += toolTurns(m)
             case .system: break
             }
-            i += 1
         }
         return p + generationPrompt
     }
@@ -60,29 +42,16 @@ public struct QwenChatFormat: Sendable {
     /// `newMessages` (user or tool messages) and the generation prompt.
     public func continuation(_ newMessages: [Message]) -> String {
         var p = "<|im_end|>\n"
-        var i = 0
-        while i < newMessages.count {
-            let m = newMessages[i]
-            if m.role == .user { p += user(m) }
-            else if m.role == .tool {
-                var run = [m]
-                while style == .qwen35, i + 1 < newMessages.count, newMessages[i + 1].role == .tool { i += 1; run.append(newMessages[i]) }
-                p += toolTurns(run)
-            }
-            i += 1
+        for m in newMessages {
+            if m.role == .user { p += user(m) } else if m.role == .tool { p += toolTurns(m) }
         }
         return p + generationPrompt
     }
 
-    public var generationPrompt: String {
-        switch style {
-        case .qwen4: return "<|im_start|>assistant\n" + (thinkingOff ? "<think></think>" : "<think>")
-        case .qwen35: return "<|im_start|>assistant\n" + (thinkingOff ? "<think>\n\n</think>\n\n" : "<think>\n")
-        }
-    }
+    public var generationPrompt: String { "<|im_start|>assistant\n" + (thinkingOff ? "<think></think>" : "<think>") }
 
     /// Ends a think block that was stopped halfway; goes before the `continuation`.
-    public var thinkEnd: String { style == .qwen4 ? "</think>" : "\n</think>\n\n" }
+    public var thinkEnd: String { "</think>" }
 
     /// Whether generated text starts inside a think block.
     public var startsInsideThink: Bool { !thinkingOff }
@@ -91,58 +60,27 @@ public struct QwenChatFormat: Sendable {
 
     func header() -> String {
         let sys = (system ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        switch style {
-        case .qwen4:
-            var p = "<|im_start|>system\nReasoning effort is set to \(effort)."
-            if !tools.isEmpty { p += "\n\n" + Self.toolsBlock4(tools) }
-            p += "<|im_end|>\n"
-            if !sys.isEmpty { p += "<|im_start|>system\n\(sys)<|im_end|>\n" }
-            return p
-        case .qwen35:
-            if tools.isEmpty { return sys.isEmpty ? "" : "<|im_start|>system\n\(sys)<|im_end|>\n" }
-            var p = "<|im_start|>system\n" + Self.toolsBlock35(tools)
-            if !sys.isEmpty { p += "\n\n" + sys }
-            return p + "<|im_end|>\n"
-        }
+        var p = "<|im_start|>system\nReasoning effort is set to \(effort)."
+        if !tools.isEmpty { p += "\n\n" + Self.toolsBlock(tools) }
+        p += "<|im_end|>\n"
+        if !sys.isEmpty { p += "<|im_start|>system\n\(sys)<|im_end|>\n" }
+        return p
     }
 
-    func user(_ m: Message) -> String {
-        var t = userText(m)
-        if style == .qwen35 { t = t.trimmingCharacters(in: .whitespacesAndNewlines) }
-        return "<|im_start|>user\n\(t)<|im_end|>\n"
-    }
+    func user(_ m: Message) -> String { "<|im_start|>user\n\(userText(m))<|im_end|>\n" }
 
-    func assistant(_ m: Message, afterLastQuery: Bool) -> String {
+    func assistant(_ m: Message) -> String {
         let content = m.text.trimmingCharacters(in: .whitespacesAndNewlines)
         let reasoning = m.reasoning.trimmingCharacters(in: .whitespacesAndNewlines)
         let calls = m.toolCalls
         if content.isEmpty && reasoning.isEmpty && calls.isEmpty { return "" }
-        switch style {
-        case .qwen4:
-            var p = "<|im_start|>assistant\n<think>\(reasoning)</think>\(content)"
-            for c in calls { p += "<tool_call>\n" + Self.callBody(c) + "</tool_call>" }
-            return p + "<|im_end|>\n"
-        case .qwen35:
-            var p = "<|im_start|>assistant\n"
-            if afterLastQuery { p += "<think>\n\(reasoning)\n</think>\n\n" }
-            p += content
-            for (k, c) in calls.enumerated() {
-                if k == 0 { p += content.isEmpty ? "<tool_call>\n" : "\n\n<tool_call>\n" } else { p += "\n<tool_call>\n" }
-                p += Self.callBody(c) + "</tool_call>"
-            }
-            return p + "<|im_end|>\n"
-        }
+        var p = "<|im_start|>assistant\n<think>\(reasoning)</think>\(content)"
+        for c in calls { p += "<tool_call>\n" + Self.callBody(c) + "</tool_call>" }
+        return p + "<|im_end|>\n"
     }
 
-    func toolTurns(_ messages: [Message]) -> String {
-        let results = messages.flatMap(\.toolResults)
-        guard !results.isEmpty else { return "" }
-        switch style {
-        case .qwen4:
-            return results.map { "<|im_start|>tool\n\(clip($0.content))\n<|im_end|>\n" }.joined()
-        case .qwen35:
-            return "<|im_start|>user" + results.map { "\n<tool_response>\n\(clip($0.content))\n</tool_response>" }.joined() + "<|im_end|>\n"
-        }
+    func toolTurns(_ m: Message) -> String {
+        m.toolResults.map { "<|im_start|>tool\n\(clip($0.content))\n<|im_end|>\n" }.joined()
     }
 
     func clip(_ s: String) -> String {
@@ -157,19 +95,12 @@ public struct QwenChatFormat: Sendable {
         "{\"type\": \"function\", \"function\": {\"name\": \(PyJSON.string(t.name)), \"description\": \(PyJSON.string(t.description)), \"parameters\": \(PyJSON.dump(t.parameters))}}"
     }
 
-    static func toolsBlock4(_ tools: [ToolSpec]) -> String {
+    static func toolsBlock(_ tools: [ToolSpec]) -> String {
         "# Tools\n\nYou may call one or more functions to assist with the user query.\n\n"
         + "You are provided with function signatures within <tools></tools> XML tags:\n<tools>\n"
         + tools.map { toolJSON($0) + "\n" }.joined()
         + "</tools>\n\nIf you choose to call a function, use exactly this format:\n"
         + "<tool_call>\n<function={function-name}>\n<parameter={parameter-name}>\n{parameter-value}\n</parameter>\n</function>\n</tool_call>"
-    }
-
-    static func toolsBlock35(_ tools: [ToolSpec]) -> String {
-        "# Tools\n\nYou have access to the following functions:\n\n<tools>"
-        + tools.map { "\n" + toolJSON($0) }.joined()
-        + "\n</tools>"
-        + "\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT>"
     }
 
     /// "<function=name>\n<parameter=k>\nv\n</parameter>\n…</function>\n"

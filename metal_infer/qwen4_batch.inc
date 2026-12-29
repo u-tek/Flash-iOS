@@ -102,8 +102,8 @@ static int q4b_env(const char *name, int otherwise) {
 
 // Only the plain case is handled here: 4-bit weights, experts straight from their files.
 static int q4b_supported(int K) {
-    if (g_use_2bit || g_use_q3_experts || g_use_tiered || g_use_lz4 || g_malloc_cache || g_expert_cache ||
-        g_pred_enabled || g_routing_log || linear_attn_bypass || !gpu_linear_attn_enabled) return 0;
+    if (g_use_q3_experts || g_malloc_cache || g_expert_cache ||
+        g_pred_enabled || !gpu_linear_attn_enabled) return 0;
     if (K < 1 || K > MAX_K || HEAD_DIM != 256 || LINEAR_KEY_DIM != 128 || LINEAR_VALUE_DIM != 128 ||
         CONV_KERNEL_SIZE != 4 || GROUP_SIZE != 64 || (g_hc.lr + g_hc.hc) % 4) return 0;
     if (!g_metal->gated_rms_norm || !g_metal->delta_net_step || !g_metal->attn_scores_pipe ||
@@ -836,7 +836,7 @@ static int q4b_read(WeightFile *wf, const uint32_t *ids, int n, int pos, KVCache
                     int (^tick)(int layers)) {
     int wanted = q4b_env("FLASH_MOE_PROMPT_BATCH", -1), least = wanted > 0 ? 1 : 2;
     n = MIN(n, q4b_env("FLASH_MOE_PROMPT_UNTIL", INT_MAX) - pos);
-    if (!hc_enabled() || wanted == 0 || n < least || g_q4b.off) return 0;
+    if (wanted == 0 || n < least || g_q4b.off) return 0;
     init_layer_scratch();
     if (!layer_cache_built) build_layer_cache(wf);
     if (!g_hc.ready || !g_metal || !q4b_init(K)) return 0;

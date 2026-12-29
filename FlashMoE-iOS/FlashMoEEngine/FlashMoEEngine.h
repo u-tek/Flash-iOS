@@ -2,9 +2,9 @@
 //  FlashMoEEngine.h
 //  Flash-MoE inference engine — C API for iOS integration
 //
-//  Wraps the Metal compute pipeline for Qwen3.5 MoE models.
+//  Wraps the Metal compute pipeline for the Qwen4 MoE model.
 //  Expert weights stream from SSD via pread(); only K active experts
-//  are loaded per layer. Works with 4-bit and tiered (4-bit/2-bit) quantization.
+//  are loaded per layer, in 4 bits.
 //
 
 #ifndef FLASHMOE_ENGINE_H
@@ -35,8 +35,6 @@ typedef struct {
     const char *model_path;     // Path to model directory (contains config.json, packed_experts/, etc.)
     int max_context;            // Max sequence length (0 = use model default)
     int think_budget;           // Max thinking tokens (0 = unlimited)
-    int use_tiered;             // 1 = use tiered quantization if available, 0 = auto-detect
-    int use_2bit;               // 1 = use 2-bit experts (packed_experts_2bit/)
     int cache_io_split;         // >1 = split each expert pread into N page-aligned chunks (fanout), 0/1 = disabled
     int verbose;                // 1 = log to stderr, 0 = quiet
 } FlashMoEConfig;
@@ -56,7 +54,7 @@ typedef struct {
     int num_kv_heads;
     int head_dim;
     int moe_intermediate;
-    int expert_quant_bits;      // 2, 3, or 4
+    int expert_quant_bits;      // 3 or 4
     int dense_quant_bits;       // dense/shared expert quantization (typically 4)
     float dense_avg_bits;       // effective avg bits/param for dense weights
     int is_smoke_test;          // 1 if num_experts < 512
@@ -72,10 +70,6 @@ typedef struct {
     size_t expert_file_bytes;   // Total expert data on disk
     size_t metal_buffer_bytes;  // GPU buffer allocation
     size_t expert_size_each;    // Single expert size in bytes
-
-    // Prompt format: 0 = Qwen3.5 ChatML, 1 = Qwen4 (reasoning-effort system
-    // turn, assistant turn pre-filled with <think>)
-    int prompt_style;
 } FlashMoEStats;
 
 // ---- Lifecycle ----

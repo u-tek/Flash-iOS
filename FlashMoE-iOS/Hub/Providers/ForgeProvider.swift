@@ -161,7 +161,7 @@ final class ForgeProvider: ChatProvider, GoesOnWriting, @unchecked Sendable {
     private func written(_ request: ChatRequest, showing shown: Set<Attachment.ID>) -> QwenChatFormat {
         let e = request.reasoning == .off ? "off" : QwenPrompt.normalizedEffort(effort)
         let room = ContextChoice.documentRoom(contextTokens, tools: !request.tools.isEmpty)
-        return QwenChatFormat(style: .qwen4, effort: e, system: request.system, tools: request.tools, userText: { m in
+        return QwenChatFormat(effort: e, system: request.system, tools: request.tools, userText: { m in
             let i = request.messages.firstIndex { $0.id == m.id } ?? request.messages.endIndex
             let text = BookShelf.text(m, after: request.messages[..<i], room: room, skip: { shown.contains($0.id) })
                 .replacingOccurrences(of: ForgeRunner.imageMark, with: "")

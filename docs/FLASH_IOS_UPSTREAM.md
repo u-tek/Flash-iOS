@@ -1,4 +1,5 @@
 > The original engine this app grew out of (a Mac command line program), as its makers described it. For the app, start with the [README](../README.md).
+> The copy script it names isn't in this repository: it is in [Flash-iOS](https://github.com/Anemll/Flash-iOS).
 
 # Flash-iOS
 

@@ -21,17 +21,15 @@ final class ReadAheadTests: XCTestCase {
     }
 
     func testOpeningIsAPrefixOfTheRealPrompt() {
-        for style in [QwenStyle.qwen4, .qwen35] {
-            for effort in ["off", "low"] {
-                let f = QwenChatFormat(style: style, effort: effort, system: "Be brief.", tools: [], userText: { $0.text })
-                let history: [Message] = [.user("Hi"), Message(role: .assistant, parts: [.text("Hello!")])]
-                let typed = history + [.user("How tall is the")], sent = history + [.user("How tall is the Eiffel Tower?")]
-                let o = f.opening(typed, continuing: false)!
-                XCTAssertEqual(o.typed, "How tall is the")
-                XCTAssertTrue(f.prompt(sent).hasPrefix(o.head + o.typed))
-                let c = f.opening([typed.last!], continuing: true)!
-                XCTAssertTrue(f.continuation([sent.last!]).hasPrefix(c.head + c.typed))
-            }
+        for effort in ["off", "low"] {
+            let f = QwenChatFormat(effort: effort, system: "Be brief.", tools: [], userText: { $0.text })
+            let history: [Message] = [.user("Hi"), Message(role: .assistant, parts: [.text("Hello!")])]
+            let typed = history + [.user("How tall is the")], sent = history + [.user("How tall is the Eiffel Tower?")]
+            let o = f.opening(typed, continuing: false)!
+            XCTAssertEqual(o.typed, "How tall is the")
+            XCTAssertTrue(f.prompt(sent).hasPrefix(o.head + o.typed))
+            let c = f.opening([typed.last!], continuing: true)!
+            XCTAssertTrue(f.continuation([sent.last!]).hasPrefix(c.head + c.typed))
         }
     }
 }

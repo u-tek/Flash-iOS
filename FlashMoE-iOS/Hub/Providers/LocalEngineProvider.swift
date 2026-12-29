@@ -1,5 +1,5 @@
 /*
- * LocalEngineProvider.swift — the on-device Flash-MoE engine (Qwen3.5 / Qwen4) as a
+ * LocalEngineProvider.swift — the on-device Flash-MoE engine (Qwen4) as a
  * chat provider. Loads the chosen model if needed, renders the chat (tools included)
  * in the model's own template, picks tool calls out of the reply, and reuses the KV
  * cache when a request only adds messages (a user follow-up, or tool results).
@@ -28,7 +28,7 @@ enum LocalKVState {
 
     static func fingerprint(_ messages: [Message], format f: QwenChatFormat) -> [String] {
         let tools = f.tools.map { QwenChatFormat.toolJSON($0) }.joined(separator: "\n")
-        return ["H:\(f.style.rawValue)|\(f.effort)|\(f.system ?? "")|\(tools)"] + messages.map { m in
+        return ["H:\(f.effort)|\(f.system ?? "")|\(tools)"] + messages.map { m in
             var s = "\(m.role.rawValue):\(m.role == .user ? f.userText(m) : m.text)"
             for c in m.toolCalls { s += "|call:\(c.name):\(c.arguments.jsonString)" }
             for r in m.toolResults { s += "|result:\(r.content)" }
@@ -85,8 +85,6 @@ final class LocalEngineProvider: ChatProvider, GoesOnWriting, @unchecked Sendabl
         defer { LocalKVState.status = nil }
         let free = MemoryRoom.free
         try await engine.loadModel(at: model.path, maxContext: context,
-                                   useTiered: model.hasTiered,
-                                   use2bit: model.has2bit && !model.hasTiered && !model.has4bit,
                                    cacheIOSplit: UserDefaults.standard.object(forKey: "cacheIOSplit") as? Int ?? 1,
                                    verbose: false)
         // the engine publishes .ready on the main queue just after load returns
@@ -197,7 +195,7 @@ final class LocalEngineProvider: ChatProvider, GoesOnWriting, @unchecked Sendabl
             if Task.isCancelled { LocalKVState.cut = thinking ? .thinking : .writing }
         }
         if let chat = request.draws, let used = await engine.expertsUsed() {
-            ExpertShelf.shared.wrote(used, in: chat, by: engine.modelInfo?.isQwen4 == true ? "qwen4" : "qwen3.5")
+            ExpertShelf.shared.wrote(used, in: chat, by: "qwen4")
         }
         continuation.yield(.done(Task.isCancelled ? .cancelled
                                  : calledTools ? .toolUse
@@ -207,17 +205,15 @@ final class LocalEngineProvider: ChatProvider, GoesOnWriting, @unchecked Sendabl
     /// How this request is written out for the model.
     @MainActor
     func chatFormat(_ request: ChatRequest, typing: Bool = false) -> QwenChatFormat {
-        let isQwen4 = engine.modelInfo?.isQwen4 ?? false
         let e = request.reasoning == .off ? "off" : QwenPrompt.normalizedEffort(effort)
-        if isQwen4 { flashmoe_set_reasoning_off(e == "off" ? 1 : 0) }
+        flashmoe_set_reasoning_off(e == "off" ? 1 : 0)
         let room = ContextChoice.documentRoom(engine.loadedContext, tools: !request.tools.isEmpty)
-        return QwenChatFormat(style: isQwen4 ? .qwen4 : .qwen35, effort: e, system: request.system,
-                              tools: request.tools, userText: { m in
-                                  // passages are looked up once the question is whole; they follow it
-                                  if typing, m.id == request.messages.last?.id { return m.text }
-                                  let i = request.messages.firstIndex { $0.id == m.id } ?? request.messages.endIndex
-                                  return BookShelf.text(m, after: request.messages[..<i], room: room)
-                              })
+        return QwenChatFormat(effort: e, system: request.system, tools: request.tools, userText: { m in
+            // passages are looked up once the question is whole; they follow it
+            if typing, m.id == request.messages.last?.id { return m.text }
+            let i = request.messages.firstIndex { $0.id == m.id } ?? request.messages.endIndex
+            return BookShelf.text(m, after: request.messages[..<i], room: room)
+        })
     }
 
     /// The messages the engine hasn't read, when it holds the rest of this conversation.

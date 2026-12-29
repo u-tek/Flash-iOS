@@ -151,8 +151,7 @@ int main(int argc, char **argv) {
         FlashMoEStats st;
         memset(&st, 0, sizeof(st));
         flashmoe_get_stats(ctx, &st);
-        CHECK(st.prompt_style == 1, "stats: prompt_style %d (Qwen4 = 1), vocab %d, layers %d",
-              st.prompt_style, st.vocab_size, st.num_layers);
+        CHECK(st.vocab_size > 0 && st.num_layers > 0, "stats: vocab %d, layers %d", st.vocab_size, st.num_layers);
 
         // 1. fresh conversation
         Gen a = {0};

@@ -363,15 +363,11 @@ public enum SettingsIndex {
         s("companions", "Companions’ settings", .companions, .page,
           "personality photos voice portrait skills writes first messages me how often prompts"),
         // Developer
-        s("dev.speed", "Speed test", .developer, .page,
-          "benchmark diagnostics tokens per second tok/s slow performance how fast heat memory battery"),
-        s("dev.details", "Measurements", .developer, .page,
-          "memory ram footprint address space entitlements signature storage heat diagnostics"),
         s("dev.logs", "Logs", .developer, .page,
-          "crash error problem report bug debug copy log something wrong"),
+          "crash error problem report bug debug copy log something wrong diagnostics slow performance heat memory ram battery"),
         s("dev.io", "Split reads", .developer, .pick,
           "expert i/o fanout read chunks pread flash moe split storage"),
-        s("dev.clear", "Clear tests and errors", .developer, .action,
-          "benchmark errors reset diagnostics"),
+        s("dev.clear", "Clear errors", .developer, .action,
+          "reset diagnostics"),
     ]
 }
