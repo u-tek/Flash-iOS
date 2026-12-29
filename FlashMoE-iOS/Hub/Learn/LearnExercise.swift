@@ -104,7 +104,12 @@ enum LearnExercises {
     /// Activities that aren't among the framework's own.
     static var own: [LanguageActivity] = [.sayTones, .trace, .accent]
     /// What the planner may choose from.
-    static var activities: [LanguageActivity] { (LanguageActivity.all + own).filter { makes[$0.id] != nil } }
+    static func activities(_ drills: Drills?) -> [LanguageActivity] { (LanguageActivity.all + own + (drills?.activities ?? [])).filter { makes[$0.id] != nil } }
+    /// Where nobody has opened the language's data yet.
+    static func name(_ id: String) -> String? {
+        (LanguageActivity.all + own + [.rain, .mine]).first { $0.id == id }?.name
+            ?? ["ear": "Ear for tones", "missingpiece": "The missing piece", "aboutwhat": "What it’s about", "soundandmeaning": "Sound and meaning", "putin": "Put it in", "onetoomany": "One too many", "build": "Build it"][id]
+    }
 }
 
 // MARK: - words, one after another

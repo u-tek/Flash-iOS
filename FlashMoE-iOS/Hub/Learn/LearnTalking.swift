@@ -113,7 +113,7 @@ final class LearnTalking: LearnExercise {
         guard let r else { line(""); return }
         talk.mended(r.better)
         guard !r.isSame else { write(); line("Right. "); return }
-        talk.take(r, s)
+        talk.take(r, s); desk.mended(r)
         gap = LearnGap.from(r, s)
         write()
         let gone = r.parts.first { $0.how == .gone }?.text ?? ""

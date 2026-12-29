@@ -158,6 +158,8 @@ struct LearnShelf: Sendable {
     var parts: WordsParts?
     var sentences: ReadingSentences?
     var strokes: StrokeBook?
+    /// What's asked with them. It takes a moment to make, so it's made once, with the files.
+    var drills: Drills?
 }
 
 /// The files a language is learned with: the dictionary, and whatever else its pack lists with a size and a checksum.
@@ -187,9 +189,13 @@ final class LearnData {
         func file(_ part: LanguageNeed) -> URL? {
             files(p).first { $0.part == part }.map { place($0, p) }.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
         }
-        return LearnShelf(words: file("words").flatMap { try? WordsFile($0) }, parts: file("parts").flatMap { try? WordsParts($0) },
+        var all = LearnShelf(words: file("words").flatMap { try? WordsFile($0) }, parts: file("parts").flatMap { try? WordsParts($0) },
                           sentences: file("sentences").flatMap { try? ReadingSentences($0) },
                           strokes: file("strokes").flatMap { try? Data(contentsOf: $0, options: .mappedIfSafe) }.flatMap { try? StrokeBook($0) })
+        var words: any LanguageLexicon = LanguageWordList()
+        if let w = all.words { words = w }
+        all.drills = Drills(p, words, parts: all.parts, strokes: all.strokes, sentences: all.sentences)
+        return all
     }
 
     func get(_ p: LanguagePack, done: @escaping @MainActor () -> Void) {

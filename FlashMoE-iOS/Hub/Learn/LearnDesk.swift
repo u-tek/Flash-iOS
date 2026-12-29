@@ -48,6 +48,8 @@ final class LearnDesk {
     /// The language's own words, and what there was to learn with when `study` was made.
     @ObservationIgnored private var words: any LanguageLexicon = LanguageWordList()
     @ObservationIgnored private(set) var shelf = LearnShelf()
+    /// Whose it is, once it was opened: it stays open.
+    @ObservationIgnored private var shelfOf: String?
     @ObservationIgnored private var had: Set<LanguageNeed> = []
     /// The word list was put off, for as long as the app runs.
     @ObservationIgnored private var without: Set<String> = []
@@ -139,16 +141,18 @@ final class LearnDesk {
 
     func download() {
         guard let p = pack else { return }
-        LearnData.shared.get(p) { [weak self] in guard let self, self.pack?.id == p.id, self.study == nil else { return }; withAnimation(Theme.Motion.page) { self.begin(p) } }
+        LearnData.shared.get(p) { [weak self] in guard let self else { return }; self.shelfOf = nil; guard self.pack?.id == p.id, self.study == nil else { return }; withAnimation(Theme.Motion.page) { self.begin(p) } }
     }
 
     private func read(_ p: LanguagePack) {
         isThinking = true
+        let open = shelfOf == p.id ? shelf : nil
         work = Task {
             await store.settled()
             let files = store.files
-            let (got, there) = await Task.detached(priority: .userInitiated) { (Result { try files.read(p.id) }, LearnData.shelf(p)) }.value
+            let opening = Task.detached(priority: .userInitiated) { (Result { try files.read(p.id) }, open ?? LearnData.shelf(p)) }
             await LearnMind.look()
+            let (got, there) = await opening.value
             guard !Task.isCancelled, pack?.id == p.id else { return }
             isThinking = false
             // it's there and can't be opened: nobody is asked from the beginning, and nothing is written over it
@@ -156,7 +160,7 @@ final class LearnDesk {
                 say([LearnPart("What you know can’t be opened now. "), LearnPart("Try again", .act("open"))])
                 return
             }
-            shelf = there
+            shelf = there; shelfOf = p.id
             if let w = there.words { words = w } else { words = LanguageWordList() }
             let s = made(p, learner)
             study = s
@@ -175,14 +179,23 @@ final class LearnDesk {
         hang(LearnFirst(self, LearnRound(LanguageStep(LearnFirst.id)), s))
     }
 
-    private func made(_ p: LanguagePack, _ learner: LanguageLearner?) -> LanguageStudy {
+    private func made(_ p: LanguagePack, _ learner: LanguageLearner?, ahead: [LanguageItem] = []) -> LanguageStudy {
         had = LearnEar.needs(p, shelf)
-        var s = LanguageStudy(p, words: words, learner: learner, phone: had, activities: LearnExercises.activities)
+        var s = LanguageStudy(p, words: words, learner: learner, phone: had, activities: LearnExercises.activities(shelf.drills), ahead: ahead)
         let code = p.short
         s.tokens = { t in LearnDesk.cut(t, code) }
         s.tells = { t in NLLanguageRecognizer.dominantLanguage(for: t)?.rawValue }
-        if let book = shelf.strokes { s.ahead = s.charactersToWrite(book) }
         return s
+    }
+    /// The characters that come next: to write and to take apart in turn, or the ones to take apart would wait behind all the others.
+    nonisolated private static func ahead(_ s: LanguageStudy, _ shelf: LearnShelf) -> [LanguageItem] {
+        let write = shelf.strokes.map { s.charactersToWrite($0) } ?? [], apart = shelf.drills?.pieces?.toTakeApart(s) ?? []
+        var had = Set<LanguageItem>(), out: [LanguageItem] = []
+        for i in 0..<max(write.count, apart.count) {
+            if apart.indices.contains(i), had.insert(apart[i]).inserted { out.append(apart[i]) }
+            if write.indices.contains(i), had.insert(write[i]).inserted { out.append(write[i]) }
+        }
+        return out
     }
 
     /// The PC is found a moment after the app was opened, a model comes onto the phone or is chosen: what can be done and who's
@@ -190,7 +203,7 @@ final class LearnDesk {
     private func refresh() {
         guard let p = pack, let s = study else { return }
         let isNew = LearnEar.needs(p, shelf) != had
-        if isNew { study = made(p, s.learner) }
+        if isNew { study = made(p, s.learner, ahead: s.ahead) }
         guard let now = study, let v = visit else { return }
         guard isNew || v.hasTools != LearnMind.takesTools else { visit?.hasModel = LearnMind.hasModel; return }
         var next = LanguageVisit(now, hasModel: LearnMind.hasModel, hasTools: LearnMind.takesTools, wish: v.wish)
@@ -224,12 +237,25 @@ final class LearnDesk {
             if r.isFresh(), was.possible.contains(where: { $0.id == r.step.activity }) { again = r } else { settle() }
         }
         guard let s = study else { return }
-        var v = LanguageVisit(s, hasModel: LearnMind.hasModel, hasTools: LearnMind.takesTools)
-        let m = v.open(s)
-        visit = v
-        look()
-        if let again, let e = LearnExercises.makes[again.step.activity]?(self, again) { hang(e); return }
-        follow(m, asked: false)
+        // the first plan goes through everything there is to learn
+        let hasModel = LearnMind.hasModel, hasTools = LearnMind.takesTools, there = shelf
+        work?.cancel()
+        isThinking = true; offered = nil
+        work = Task {
+            let (v, m, ahead) = await Task.detached(priority: .userInitiated) { () -> (LanguageVisit, LanguageMove, [LanguageItem]) in
+                var s = s
+                s.ahead = LearnDesk.ahead(s, there)
+                var v = LanguageVisit(s, hasModel: hasModel, hasTools: hasTools)
+                let m = v.open(s)
+                return (v, m, s.ahead)
+            }.value
+            guard !Task.isCancelled, study != nil else { return }
+            isThinking = false
+            study?.ahead = ahead; visit = v
+            look()
+            if let again, let e = LearnExercises.makes[again.step.activity]?(self, again) { hang(e); return }
+            follow(m, asked: false)
+        }
     }
 
     // MARK: her line
@@ -390,6 +416,12 @@ final class LearnDesk {
         study = s; store.keep(s.learner); store.add([r], s)
         Feel.done()
         look()
+    }
+    /// A sentence of theirs that was put right: a week later they're asked whether it's right.
+    func mended(_ r: LanguageRepair) {
+        guard !r.isSame, !r.mayMeanOther, var s = study, let v = visit else { return }
+        s.change { $0.mended(r.said, better: r.better, isPrivate: v.isPrivate) }
+        study = s; store.keep(s.learner)
     }
     /// They're learning it already.
     func isLearning(_ w: LanguageWord) -> Bool { study.map { LearnKept.isLearned(w.item, $0) } ?? false }
@@ -608,7 +640,7 @@ final class LearnDesk {
             if let q = h.repair, let s = study {
                 let a = await LearnMind.run(q, s)
                 guard !Task.isCancelled, let n = turn({ v, s in v.repaired(a, &s) }) else { return }
-                if let r = a?.repair, !r.isSame { over(.fix(r)); goes(to: .strike(LearnFix.spot)) }
+                if let r = a?.repair, !r.isSame { mended(r); over(.fix(r)); goes(to: .strike(LearnFix.spot)) }
                 next = n.request
                 if !n.plain.isEmpty { plain = n.plain }
                 continue
@@ -687,7 +719,7 @@ final class LearnDesk {
     /// For Home: an exercise with some of its answers.
     static func halfDone(_ now: Date) -> Resume.Line? {
         guard let r = LearnStore.shared.round, r.isFresh(now), r.step.activity != LearnFirst.id, !r.results.isEmpty || !r.kept.isEmpty, let p = LearnStore.shared.pack else { return nil }
-        let name = (LanguageActivity.all + LearnExercises.own).first { $0.id == r.step.activity }?.name ?? NavItem.learn.title
+        let name = LearnExercises.name(r.step.activity) ?? NavItem.learn.title
         return Resume.Line(text: "\(p.name): \(name)", note: r.results.isEmpty || r.step.items.isEmpty ? nil : "\(r.results.count) of \(r.step.items.count)", opens: .learn, symbol: NavItem.learn.symbol)
     }
 }
