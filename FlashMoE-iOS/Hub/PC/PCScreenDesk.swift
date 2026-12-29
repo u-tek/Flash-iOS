@@ -53,6 +53,8 @@ final class PCScreenDesk {
     private(set) var isWorking = false
     /// What's typed goes to the PC, not to the model.
     var types = false
+    /// The next tap on the screen is the right button.
+    var clicksRight = false
     /// Where the arrow is that the trackpad moves (PCDeck). The PC hears of it when it's clicked there.
     private(set) var pointer = PCPointer()
 

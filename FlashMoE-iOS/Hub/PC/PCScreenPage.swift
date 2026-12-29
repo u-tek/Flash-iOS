@@ -83,9 +83,15 @@ struct PCScreenPage: View {
         }
     }
 
+    private func tapped(_ a: PCAct) {
+        guard desk.clicksRight, a.do == .click else { desk.hand(a); return }
+        desk.clicksRight = false
+        desk.hand(PCAct(.right, x: a.x, y: a.y))
+    }
+
     private func screen(arrow: PCPointer?) -> some View {
         ZStack {
-            PCPad(picture: desk.picture, arrow: arrow, act: { desk.hand($0) }, near: { desk.near($0) })
+            PCPad(picture: desk.picture, arrow: arrow, act: tapped, near: { desk.near($0) })
             if let note = desk.note {
                 Text(note).font(Theme.Typography.line).foregroundStyle(Theme.Palette.text).multilineTextAlignment(.center)
                     .padding(.horizontal, Theme.Space.xl).padding(.vertical, Theme.Space.l)
@@ -134,6 +140,7 @@ struct PCScreenPage: View {
                 var out: [AskChip] = []
                 if desk.asks || desk.types && desk.isWorking { out.append(AskChip(title: "Stop", symbol: "stop.fill") { desk.stop() }) }
                 out.append(AskChip(title: "Type there", symbol: "keyboard", isOn: desk.types) { desk.types.toggle() })
+                out.append(AskChip(title: "Right click", symbol: "cursorarrow.click", isOn: desk.clicksRight) { desk.clicksRight.toggle() })
                 if desk.types {
                     for k in Self.keys { out.append(AskChip(title: k.title, starts: k.keys == "enter") { desk.hand(PCAct(.key, keys: k.keys)) }) }
                 }

@@ -354,7 +354,7 @@ private struct RoutineSentence: View {
 
 /// A part of the sentence that changes with a tap.
 private struct Part: View {
-    static let height: CGFloat = 40
+    static let height = Theme.Size.iconButton
     let text: String
     let lit: Bool
     let turn: Int

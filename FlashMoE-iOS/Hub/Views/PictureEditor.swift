@@ -1,6 +1,6 @@
 /*
  * PictureEditor.swift — the page a picture is changed on: say what to change in the ask box,
- * paint over a part, drag the frame in or out, slide through styles, cut out what's in front, or
+ * paint over a part, crop it or make it larger, slide through styles, cut out what's in front, or
  * sharpen it. The picture stays where it is; the tools change in their bar under it. Every change
  * is a version to go back to, with the one before under its left edge. On the Duo standing like a
  * laptop the picture has the upper half and is there to be painted on. Open like a book the
@@ -164,11 +164,11 @@ struct PictureEditorView: View {
     }
 
     @ToolbarContentBuilder private var buttons: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            Button("Undo", systemImage: "arrow.uturn.backward", action: undo)
+                .disabled(session.isBusy || peek != nil || strokes.isEmpty && earlier == nil)
+        }
         if standing {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("Undo", systemImage: "arrow.uturn.backward", action: undo)
-                    .disabled(session.isBusy || strokes.isEmpty && earlier == nil)
-            }
             ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
         } else {
             ToolbarItem(placement: .topBarTrailing) { ShareLink(item: AttachmentStore.url(seen.picture)) }
@@ -365,17 +365,13 @@ struct PictureEditorView: View {
                 default: if hasKlein { brushes }
                 }
                 HStack(spacing: Theme.Space.m) {
-                    tile("Take out", "eraser", off: strokes.isEmpty) { let s = strokes; close(); session.redraw(s, as: nil) }
+                    tile("Remove", "eraser", off: strokes.isEmpty) { let s = strokes; close(); session.redraw(s, as: nil) }
                     tile("Fill in", "paintbrush.pointed", off: strokes.isEmpty) { stage.putCursorIn() }
-                    Menu {
-                        ForEach(PictureLight.allCases) { l in Button(l.rawValue) { close(); session.change(l.words, name: l.rawValue) } }
-                    } label: { tileFace("Light", "sun.max", off: session.isBusy || !hasKlein) }
-                        .buttonStyle(.press)
-                        .disabled(session.isBusy || !hasKlein)
+                    light { tileFace("Light", "sun.max", off: $0) }
                     tile("Crop", "crop", off: false, needsKlein: false) { open(.frame) }
                 }
                 HStack(spacing: Theme.Space.m) {
-                    ForEach(tools.filter { !["Paint", "Frame"].contains($0.title) }) { t in
+                    ForEach(tools.filter { !["Paint", "Crop"].contains($0.title) }) { t in
                         Button(t.title) { Feel.tick(); t.run() }.disabled(off(t))
                     }
                 }
@@ -437,7 +433,7 @@ struct PictureEditorView: View {
 
     private var tools: [ToolItem] {
         [ToolItem(title: "Paint", symbol: "paintbrush.pointed", run: { open(.paint) }, needsKlein: true),
-         ToolItem(title: "Frame", symbol: "crop", run: { open(.frame) }),
+         ToolItem(title: "Crop", symbol: "crop", run: { open(.frame) }),
          ToolItem(title: "Style", symbol: "paintpalette", run: { open(.style) }, needsKlein: true),
          ToolItem(title: "Cut out", symbol: "person.and.background.dotted", run: { session.cutOut() }),
          ToolItem(title: "Sharpen", symbol: "sparkle", run: { session.sharpen() })]
@@ -466,23 +462,34 @@ struct PictureEditorView: View {
     private var toolRow: some View {
         HStack(spacing: 0) {
             ForEach(tools) { t in
-                Button { Feel.tick(); t.run() } label: {
-                    VStack(spacing: Theme.Space.xs + 2) {
-                        Image(systemName: t.symbol).font(.system(size: 19)).frame(height: 22)
-                        Text(t.title).font(Theme.Typography.label).lineLimit(1).minimumScaleFactor(0.8)
-                    }
-                    .foregroundStyle(Theme.Palette.text)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: Self.barHeight)
-                    .contentShape(Rectangle())
-                    .opacity(off(t) ? 0.35 : 1)
-                }
-                .buttonStyle(.press)
-                .disabled(off(t))
+                Button { Feel.tick(); t.run() } label: { toolFace(t.title, t.symbol, off: off(t)) }.buttonStyle(.press).disabled(off(t))
             }
+            light { toolFace("Light", "sun.max", off: $0) }
         }
         .padding(.horizontal, Theme.Space.xs)
         .glassPane(Theme.Radius.tile)
+    }
+
+    private func toolFace(_ title: String, _ symbol: String, off: Bool) -> some View {
+        VStack(spacing: Theme.Space.xs + 2) {
+            Image(systemName: symbol).font(.system(size: 19)).frame(height: 22)
+            Text(title).font(Theme.Typography.label).lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .foregroundStyle(Theme.Palette.text)
+        .frame(maxWidth: .infinity)
+        .frame(height: Self.barHeight)
+        .contentShape(Rectangle())
+        .opacity(off ? 0.35 : 1)
+    }
+
+    /// Another light on the whole picture.
+    private func light(_ face: (Bool) -> some View) -> some View {
+        let no = session.isBusy || !hasKlein
+        return Menu {
+            ForEach(PictureLight.allCases) { l in Button(l.rawValue) { close(); session.change(l.words, name: l.rawValue) } }
+        } label: { face(no) }
+            .buttonStyle(.press)
+            .disabled(no)
     }
 
     private func open(_ t: Tool) {
@@ -872,7 +879,7 @@ private struct FrameCanvas: View {
         }
         .onAppear { if canGrow { withAnimation(Theme.Motion.page) { air = 0.28 } } }
         .accessibilityElement()
-        .accessibilityLabel("Frame")
+        .accessibilityLabel("Crop")
         .accessibilityValue("\(Int((frame.width * 100).rounded()))% wide, \(Int((frame.height * 100).rounded()))% tall")
     }
 
