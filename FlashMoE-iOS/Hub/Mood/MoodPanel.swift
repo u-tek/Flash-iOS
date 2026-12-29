@@ -201,7 +201,8 @@ private struct MoodTrack: View {
                     .blendMode(.destinationOut)   // the line ends just before the knob
                 Circle().fill(Theme.Palette.prominent).frame(width: Self.knob, height: Self.knob).offset(x: at - Self.knob / 2)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            // never wider than its place: the line reaches past the stops, and at the very ends that's more than `width`
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             .compositingGroup()
             .frame(height: Theme.Size.iconButton)
             .contentShape(Rectangle())

@@ -60,7 +60,7 @@ struct SongWaveView: View {
         let now = player.time(face.id), lid = (player.lid * 12).rounded() / 12   // no new bars for every tremble
         SongBarsView(levels: SongWave.muffled(SongWave.spread(face.bars, of: face.whole, to: n), by: lid), lit: SongWave.lit(now, of: face.long, n), gap: gap, low: low, rise: rise)
             .equatable()
-            .frame(maxWidth: .infinity)
+            .frame(minWidth: 0, maxWidth: .infinity)
             .frame(height: low + rise)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .contentShape(Rectangle())

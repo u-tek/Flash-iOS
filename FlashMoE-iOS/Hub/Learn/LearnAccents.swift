@@ -124,7 +124,7 @@ private struct LearnAccentBoard: View {
                 Spacer(minLength: 0)
                 Color.clear.frame(height: 40)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
             .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
             .contentShape(Rectangle())
             .learnSpot("accents")

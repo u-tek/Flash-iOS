@@ -93,7 +93,7 @@ struct DayMarks: View {
                 Rectangle().fill(Theme.Palette.hairlineStrong).frame(width: 1, height: Self.height).offset(x: p.x)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .topLeading)
         .frame(height: Self.height, alignment: .topLeading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .contentShape(Rectangle())

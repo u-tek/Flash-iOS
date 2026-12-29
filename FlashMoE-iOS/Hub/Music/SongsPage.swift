@@ -93,7 +93,7 @@ struct SongsPage: View {
         ZStack(alignment: .top) {
             if let face = standing { stand(face) } else if wide { columns } else { column }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { room = $0 }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if maker.isReady, !maker.isBusy, standing == nil { chips.transition(.opacity.combined(with: .offset(y: 16))) }

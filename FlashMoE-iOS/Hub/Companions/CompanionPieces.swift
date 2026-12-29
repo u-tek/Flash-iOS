@@ -437,7 +437,7 @@ struct DayLine: View {
             Pill().fill(Theme.Palette.prominent).frame(width: max(0, x(hours.upperBound) - x(hours.lowerBound)), height: 6).offset(x: x(hours.lowerBound), y: 39)
             knob(first: true); knob(first: false)
         }
-        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .topLeading)
         .frame(height: 60)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = max(1, $0) }
         .slidesItself()
