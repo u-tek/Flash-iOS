@@ -281,11 +281,12 @@ struct LearnPage: View {
 
     /// A photo of something written: it goes on the board at once.
     private func photo() {
-        guard let a = ask.attachments.first else { return }
+        let all = ask.attachments
+        guard let a = all.first else { return }
         ask.attachments = []
         stage.sent()
         let data = AttachmentStore.data(a)
-        try? FileManager.default.removeItem(at: AttachmentStore.url(a))   // it has a copy of its own with the language
+        for a in all { try? FileManager.default.removeItem(at: AttachmentStore.url(a)) }   // it has a copy of its own with the language
         guard let data, let s = LearnSign(desk, photo: data) else { return }
         desk.aside(s)
     }

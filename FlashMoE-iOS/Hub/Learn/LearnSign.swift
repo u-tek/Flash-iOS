@@ -47,7 +47,7 @@ final class LearnSign: LearnExercise {
     }
 
     private var url: URL { LearnStore.shared.folder.appendingPathComponent(file) }
-    var screen: LanguageScreen { LanguageScreen(text: String(lines.joined(separator: "\n").prefix(1500)), focus: word?.entry.text ?? "") }
+    var screen: LanguageScreen { LanguageScreen(text: String(lines.joined(separator: "\n").prefix(1500)), focus: word?.entry.text ?? "", isOutside: true) }
     var word: Word? { picked.flatMap { p in words.first { $0.id == p } } }
     var goesOn: Bool { false }
     func goOn() {}
@@ -79,6 +79,7 @@ final class LearnSign: LearnExercise {
             }
             known = Set(out.map(\.entry.item).filter { s.known($0).isKnown })
             withAnimation(Theme.Motion.page) { image = seen; words = out }
+            if !isOld { desk.note(self) }
             guard !out.isEmpty else { desk.say([LearnPart("There’s nothing on it I can read in \(s.pack.name).")]); return }
             let n = known.count
             desk.say([LearnPart("You know \(n == 0 ? "none" : n == Set(out.map(\.entry.item)).count ? "all" : LearnCount.words(n)) of these.")])
@@ -157,24 +158,25 @@ private struct LearnSignBoard: View {
                 Image(uiImage: i).resizable()
                     .frame(width: w, height: h)
                     .overlay(alignment: .topLeading) {
-                        ForEach(it.words) { word in
-                            let b = word.box
-                            Color.clear
-                                .overlay(alignment: .bottom) {
-                                    if it.known.contains(word.entry.item) || desk.has(word.entry) { Capsule().fill(LearnLook.hers(desk.pack)).frame(height: 3).offset(y: 3) }
-                                }
-                                .frame(width: max(18, b.width * w), height: max(18, b.height * h))
-                                .modifier(MaybeSpot(id: word.id == it.picked ? "picked" : nil))
-                                .contentShape(Rectangle())
-                                .onTapGesture { it.tap(word) }
-                                .accessibilityElement().accessibilityLabel(word.entry.text).accessibilityAddTraits(.isButton)
-                                .offset(x: b.minX * w, y: b.minY * h)
-                        }
+                        ForEach(it.words) { place($0, w, h) }
                     }
                     .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
                     .frame(width: g.size.width, height: g.size.height)
                     .transition(.opacity)
             }
         }
+    }
+
+    /// A word where it stands on a picture this large; the ones they know have her line under them.
+    private func place(_ word: LearnSign.Word, _ w: CGFloat, _ h: CGFloat) -> some View {
+        let b = word.box, wide: CGFloat = max(18, b.width * w), tall: CGFloat = max(18, b.height * h), isKnown = it.known.contains(word.entry.item) || desk.has(word.entry)
+        return Color.clear
+            .overlay(alignment: .bottom) { if isKnown { Capsule().fill(LearnLook.hers(desk.pack)).frame(height: 3).offset(y: 3) } }
+            .frame(width: wide, height: tall)
+            .modifier(MaybeSpot(id: word.id == it.picked ? "picked" : nil))
+            .contentShape(Rectangle())
+            .onTapGesture { it.tap(word) }
+            .accessibilityElement().accessibilityLabel(word.entry.text).accessibilityAddTraits(.isButton)
+            .offset(x: b.minX * w, y: b.minY * h)
     }
 }

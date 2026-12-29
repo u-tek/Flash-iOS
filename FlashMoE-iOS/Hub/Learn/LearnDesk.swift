@@ -37,8 +37,9 @@ final class LearnDesk {
     var isDown = false
     private(set) var kept: [LearnKept] = []
 
-    /// What the board goes back to.
-    private var under: (board: LearnBoard, line: [LearnPart], offered: LanguageStep?)?
+    /// What the board goes back to, the last put away at the end: a word lies on a text, and the text on today's exercise.
+    private struct Under { let board: LearnBoard, line: [LearnPart], offered: LanguageStep? }
+    private var under: [Under] = []
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private var moves: Task<Void, Never>?
     @ObservationIgnored private var reads: Task<Void, Never>?
@@ -56,10 +57,16 @@ final class LearnDesk {
 
     var exercise: (any LearnExercise)? { if case .exercise(let e) = board { return e }; return nil }
     /// What the board goes back to, if that's an exercise.
-    private var beneath: (any LearnExercise)? { if let u = under, case .exercise(let e) = u.board { return e }; return nil }
+    private var beneath: (any LearnExercise)? { if let u = under.last, case .exercise(let e) = u.board { return e }; return nil }
+    /// Every exercise that hangs there, the one on top first.
+    private var hanging: [any LearnExercise] {
+        ([board] + under.reversed().map(\.board)).compactMap { b in if case .exercise(let e) = b { return e }; return nil }
+    }
+    /// All of them are let go of: the microphone, her voice, the model.
+    private func restAll() { for e in hanging { e.rest() } }
     /// There's somebody to talk to.
     var hasAsk: Bool { visit != nil || isDown }
-    var canGoBack: Bool { under != nil }
+    var canGoBack: Bool { !under.isEmpty }
     var canGoOn: Bool {
         if let e = exercise { return e.goesOn && !isThinking }
         return offered != nil && !isThinking
@@ -84,13 +91,13 @@ final class LearnDesk {
         store.lookAgain()
         guard let p = store.pack else { return choose() }
         // half an hour away: whatever hung on the board goes on, else she looks again what's next
-        if pack?.id == p.id, study != nil { if exercise == nil, under == nil, let s = left, Date().timeIntervalSince(s) > 1800 { enter() }; left = nil; exercise?.wake(); beneath?.wake(); return }
+        if pack?.id == p.id, study != nil { if exercise == nil, under.isEmpty, let s = left, Date().timeIntervalSince(s) > 1800 { enter() }; left = nil; exercise?.wake(); return }
         begin(p)
     }
     @ObservationIgnored private var left: Date?
     func leave() {
         left = Date()
-        exercise?.rest(); beneath?.rest()
+        restAll()
         LearnVoice.rest()
         MandarinEar.pack.letGo()
         // the model is somebody else's now; what she was asked is still answered
@@ -99,9 +106,9 @@ final class LearnDesk {
     }
 
     private func choose() {
-        exercise?.rest(); beneath?.rest()
+        restAll()
         isDown = false; byHerself = nil
-        pack = nil; study = nil; visit = nil; offered = nil; under = nil
+        pack = nil; study = nil; visit = nil; offered = nil; under = []
         board = .languages
         say([LearnPart("Which language?")])
     }
@@ -117,9 +124,9 @@ final class LearnDesk {
 
     private func begin(_ p: LanguagePack) {
         work?.cancel()
-        exercise?.rest(); beneath?.rest()
+        restAll()
         isDown = false; byHerself = nil   // there's nothing under the sheet until it's read
-        pack = p; study = nil; visit = nil; offered = nil; under = nil; kept = []; earlier = []; you = ""
+        pack = p; study = nil; visit = nil; offered = nil; under = []; kept = []; earlier = []; you = ""
         store.readDays()
         guard LearnData.missing(p).isEmpty || without.contains(p.id) else {
             board = .download
@@ -211,7 +218,7 @@ final class LearnDesk {
     private func enter() {
         refresh()
         guard let was = study else { return }
-        board = .rest; under = nil; line = []; earlier = []; you = ""
+        board = .rest; under = []; line = []; earlier = []; you = ""
         var again: LearnRound?
         if let r = store.round, r.step.activity != LearnFirst.id {
             if r.isFresh(), was.possible.contains(where: { $0.id == r.step.activity }) { again = r } else { settle() }
@@ -270,8 +277,8 @@ final class LearnDesk {
     // MARK: exercises
 
     private func hang(_ e: any LearnExercise) {
-        exercise?.rest(); beneath?.rest()
-        offered = nil; under = nil
+        restAll()
+        offered = nil; under = []
         withAnimation(Theme.Motion.page) { board = .exercise(e) }
         e.begin()
     }
@@ -279,8 +286,8 @@ final class LearnDesk {
     private func begin(_ step: LanguageStep) {
         you = ""
         // what's going on already is gone on with
-        if let u = under, case .exercise(let e) = u.board, e.round.step == step { back(); return }
-        if under == nil, let e = exercise, e.round.step == step { e.begin(); return }
+        if let u = under.first, case .exercise(let e) = u.board, e.round.step == step { putAway(); say(u.line); e.wake(); return }
+        if under.isEmpty, let e = exercise, e.round.step == step { e.begin(); return }
         settle()
         guard let e = LearnExercises.makes[step.activity]?(self, LearnRound(step)) else {
             // nothing to ask in it after all
@@ -293,7 +300,15 @@ final class LearnDesk {
     /// What was answered in a round that's put away counts; the rest is left.
     private func settle() {
         guard let r = store.round, r.step.activity != LearnFirst.id else { return }
-        if let e = exercise ?? beneath, e.round.step == r.step, let day = e.event { store.add(day) }
+        // a story or a talk of a day before hangs nowhere, and what was read and said in it is in the round
+        if let e = hanging.last.flatMap({ $0.round.step == r.step ? $0 : nil }) ?? (r.kept.isEmpty ? nil : LearnExercises.makes[r.step.activity]?(self, r)) {
+            note(e)
+            if var s = study {
+                let was = s.learner
+                e.taken(&s)
+                if s.learner != was { study = s; store.keep(s.learner); look() }
+            }
+        }
         guard !r.results.isEmpty, var s = study else { store.half(nil); return }
         s.finish(r.step, r.results, seconds: r.seconds, about: r.step.about, at: r.at)
         study = s; store.keep(s.learner); store.add(r.results, s)
@@ -311,9 +326,9 @@ final class LearnDesk {
         e.rest()
         guard let m = turn({ v, s in e.taken(&s); return v.finished(r.step, r.results, seconds: r.seconds, about: r.step.about, &s) }), let s = study else { return }
         store.add(r.results, s)
-        if let day = e.event { store.add(day) }
+        note(e)
         store.half(nil)
-        withAnimation(Theme.Motion.page) { board = .rest; under = nil }
+        withAnimation(Theme.Motion.page) { board = .rest; under = [] }
         look()
         follow(m, asked: false)
     }
@@ -346,7 +361,24 @@ final class LearnDesk {
         back()
     }
     /// It isn't in the way of anything: the board goes back to something when it's done.
-    func isAside(_ e: any LearnExercise) -> Bool { under != nil && exercise === e }
+    func isAside(_ e: any LearnExercise) -> Bool {
+        guard let u = under.first else { return false }
+        if case .exercise(let first) = u.board { return first !== e }
+        return true
+    }
+    /// What it made goes into the column of days, there to stay when the app is closed.
+    func note(_ e: any LearnExercise) { if let day = e.event, !gone.contains(day.id) { store.add(day) } }
+    /// Taken out of the column while it lay on the board.
+    @ObservationIgnored private var gone: Set<UUID> = []
+    /// Out of the column, and out of where its words were met.
+    func remove(_ e: LearnEvent) {
+        gone.insert(e.id)
+        store.remove(e)
+        guard var s = study else { return }
+        let was = s.learner
+        s.change { $0.forgetMet(of: e.id.uuidString) }
+        if s.learner != was { study = s; store.keep(s.learner) }
+    }
 
     /// A word of a text is one to learn from now on: it's in today's part of the column, and it comes back.
     func keep(_ w: LanguageWord, _ met: WordsMet) {
@@ -378,18 +410,32 @@ final class LearnDesk {
 
     /// Back to what was on the board before a word was looked at.
     func back() {
-        guard let u = under else { return }
-        if let e = exercise { e.rest(); if let day = e.event { store.add(day) } }
+        guard let u = under.last else { return }
+        if let e = exercise { e.rest(); note(e) }
         moves?.cancel()
-        under = nil
+        under.removeLast()
         offered = u.offered
         withAnimation(Theme.Motion.page) { board = u.board }
         say(u.line)
+        exercise?.wake()
     }
 
+    /// Everything that was only looked at is put away: today's exercise is on the board again, or nothing.
+    private func putAway() {
+        guard let u = under.first else { return }
+        for e in hanging where isAside(e) { e.rest(); note(e) }
+        under = []; offered = u.offered
+        withAnimation(Theme.Motion.page) { board = u.board }
+    }
+
+    /// `b` goes on the board, over what's there. What's under it neither speaks nor asks a model till it's seen again.
     private func over(_ b: LearnBoard) {
-        exercise?.hush()
-        if under == nil { under = (board, line, offered) }
+        if isDown { let l = under.first?.line; putAway(); if let l { line = l } }
+        exercise?.rest()
+        switch board {
+        case .rest, .exercise: under.append(Under(board: board, line: line, offered: offered))
+        default: break   // a word on a word: the first one isn't gone back to
+        }
         withAnimation(Theme.Motion.page) { board = b }
     }
 
@@ -452,7 +498,7 @@ final class LearnDesk {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty, visit != nil else { return }
         LearnVoice.stop()
-        if exercise == nil, let r = LearnReading.pasted(self, t) { aside(r); return }
+        if exercise?.hears != true, let r = LearnReading.pasted(self, t) { aside(r); return }
         if let e = exercise, e.asks, e.take(t, spoken: spoken) { you = t; return }
         ask(t, spoken: spoken)
     }
@@ -550,7 +596,7 @@ final class LearnDesk {
                 let parts = LearnLine.parts(h.spoken.text, step: step, s) + more()
                 if isShown { withAnimation(Theme.Motion.quick) { line = parts } } else { say(parts) }
                 isShown = true; plain = ""
-                if let w = h.spoken.beside.first, exercise == nil, under == nil { over(.card(w)) }
+                if let w = h.spoken.beside.first, exercise == nil, under.isEmpty { over(.card(w)) }
             }
         }
         guard !Task.isCancelled else { return }

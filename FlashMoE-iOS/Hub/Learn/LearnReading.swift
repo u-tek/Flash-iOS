@@ -24,11 +24,13 @@ struct LearnText: View {
     private var desk: LearnDesk { .shared }
 
     var body: some View {
-        let isTall = tokens.contains(where: reading)
-        VStack(alignment: side, spacing: size * 0.3) {
-            ForEach(Array(lines.enumerated()), id: \.offset) { _, l in
-                Wrap(gap: desk.pack?.hasSpaces == false ? 0 : size * 0.27) { ForEach(l) { word($0, isTall) } }
-            }
+        let isTall = tokens.contains(where: reading), all = lines
+        // a long one that was pasted is only drawn as far as it's seen
+        if all.count > 12 { LazyVStack(alignment: side, spacing: size * 0.3) { rows(all, isTall) } } else { VStack(alignment: side, spacing: size * 0.3) { rows(all, isTall) } }
+    }
+    private func rows(_ all: [[LearnToken]], _ isTall: Bool) -> some View {
+        ForEach(Array(all.enumerated()), id: \.offset) { _, l in
+            Wrap(gap: desk.pack?.hasSpaces == false ? 0 : size * 0.27) { ForEach(l) { word($0, isTall) } }
         }
     }
 
@@ -98,26 +100,29 @@ final class LearnReading: LearnExercise {
     @ObservationIgnored private var isWide = false
     /// It was read on an earlier day.
     @ObservationIgnored private let isOld: Bool
-    @ObservationIgnored private var id = UUID()
     @ObservationIgnored private var at = Date()
     @ObservationIgnored private var work: Task<Void, Never>?
     /// The question is still being written; it's waited for once they've read to the end.
     @ObservationIgnored private var isWaiting = false
     @ObservationIgnored private var isAsking = false
+    /// It was asked about once: it isn't again by itself.
+    @ObservationIgnored private var isTried = false
+    /// They came to its end.
+    @ObservationIgnored private var isThrough = false
 
     init?(_ desk: LearnDesk, _ round: LearnRound) {
         guard desk.study != nil else { return nil }
         self.desk = desk; self.round = round; isOld = false
-        if let d = round.kept.data(using: .utf8), let s = try? JSONDecoder().decode(LearnStory.self, from: d) { story = s }
+        if let d = round.kept.data(using: .utf8), let s = try? JSONDecoder().decode(LearnStory.self, from: d) { story = s; at = round.at }
     }
     /// One of an earlier day.
     init?(_ desk: LearnDesk, _ e: LearnEvent) {
         guard desk.study != nil, !e.text.isEmpty else { return nil }
         self.desk = desk; round = LearnRound(LanguageStep("read"))
         var s = LearnStory(e.text, title: e.title, own: e.own)
-        s.isAsked = true
+        s.isAsked = true; s.id = e.id
         isOld = true
-        story = s; id = e.id; at = e.at
+        story = s; at = e.at
     }
     private init(_ desk: LearnDesk, _ text: String) {
         self.desk = desk; round = LearnRound(LanguageStep("read"))
@@ -126,7 +131,7 @@ final class LearnReading: LearnExercise {
     }
     /// What's in the ask box is a text to read, not something to ask: a few sentences in the language.
     static func pasted(_ desk: LearnDesk, _ text: String) -> LearnReading? {
-        guard let s = desk.study, text.count >= (s.pack.hasSpaces ? 140 : 40), text.count < 20_000, Sentences.split(text).count > 1, s.isInLanguage(text) else { return nil }
+        guard let s = desk.study, text.count >= (s.pack.hasSpaces ? 140 : 40), text.count < (s.pack.hasSpaces ? 20_000 : 8_000), Sentences.split(text).count > 1, s.isInLanguage(text) else { return nil }
         return LearnReading(desk, text)
     }
 
@@ -136,7 +141,7 @@ final class LearnReading: LearnExercise {
         return pages[page].map { $0.before + $0.text + $0.after }.joined(separator: desk.pack?.hasSpaces == false ? "" : " ")
     }
     var screen: LanguageScreen {
-        LanguageScreen(step: round.step, text: String(shown.prefix(1500)), focus: token?.text ?? "")
+        LanguageScreen(step: round.step, text: String(shown.prefix(1500)), focus: token?.text ?? "", isOutside: isOld || story?.from == .pasted)
     }
     var asks: Bool { step == .asking }
     var goesOn: Bool { step != .yours && step != .making }
@@ -174,6 +179,7 @@ final class LearnReading: LearnExercise {
         fresh = Set(whole.compactMap { t in t.seen.item.flatMap { s.known($0).isKnown ? nil : $0 } })
         withAnimation(Theme.Motion.page) { step = .reading }
         write()
+        if desk.isAside(self), !isOld { desk.note(self) }
         let n = fresh.count
         desk.say([LearnPart(n == 0 ? "" : "\(LearnCount.words(n).capitalized) new word\(n == 1 ? "" : "s"). "), LearnPart("Read it to me", .act("aloud"))].filter { !$0.text.isEmpty })
         if !st.isAsked, st.question.isEmpty { ask(s) }
@@ -181,13 +187,13 @@ final class LearnReading: LearnExercise {
 
     /// Its title and one question, while they read. With no model there is none.
     private func ask(_ s: LanguageStudy) {
-        guard LearnMind.hasModel, let st = story, st.text.count < 4_000 else { return }
+        guard LearnMind.hasModel, !isTried, let st = story, st.text.count < 4_000 else { return }
         isAsking = true
         work = Task {
             let a = await LearnMind.run(LanguageAsking.question(st.text, s), s)
             guard !Task.isCancelled else { return }
-            isAsking = false
-            if let a { story?.take(a.text, s); write() }
+            isAsking = false; isTried = true
+            if let a { story?.take(a.text, s); write(); if desk.isAside(self) { desk.note(self) } }
             if isWaiting { isWaiting = false; desk.thinks(false); goOn() }
         }
     }
@@ -273,7 +279,7 @@ final class LearnReading: LearnExercise {
         case "aloud": desk.speak(shown)
         case "keep":
             guard let w = token?.seen.word, let s = story else { return }
-            desk.keeps(w, WordsMet(.story, of: id.uuidString, sentence: WordsMet.sentence(w.text, in: s.text), isPrivate: false))
+            desk.keeps(w, WordsMet(.story, of: s.id.uuidString, sentence: WordsMet.sentence(w.text, in: s.text), isPrivate: false))
         case "tell": if step == .asking { tell() }
         case "right", "wrong": if step == .yours { end() }
         case "retry": if step == .stopped { make() }
@@ -281,15 +287,14 @@ final class LearnReading: LearnExercise {
         }
     }
 
-    private func end() { if desk.isAside(self) { desk.ended(self) } else { desk.finished(self) } }
+    private func end() { isThrough = true; if desk.isAside(self) { desk.ended(self) } else { desk.finished(self) } }
 
     // MARK: what's left of it
 
     func taken(_ s: inout LanguageStudy) {
-        guard let story, !isOld else { return }
-        s.read(story.text, looked: story.looked)
+        if !isOld { story?.read(&s, isWhole: isThrough) }
     }
-    var event: LearnEvent? { story.map { LearnEvent(id: id, .story, $0.named, own: $0.own, text: $0.text, at: at) } }
+    var event: LearnEvent? { story.map { LearnEvent(id: $0.id, .story, $0.named, own: $0.own, text: $0.text, at: at) } }
 
     func hush() { LearnVoice.stop() }
     func rest() {
@@ -358,7 +363,7 @@ private struct LearnStoryBoard: View {
             .transition(.opacity)
             if it.pages.count > 1 {
                 VStack(spacing: 0) {
-                    ForEach(it.pages.indices, id: \.self) { i in
+                    ForEach(near, id: \.self) { i in
                         Button { it.turn(to: i) } label: {
                             Circle().fill(i == it.page ? Theme.Palette.text : Theme.Palette.textTertiary).frame(width: 7, height: 7)
                                 .frame(width: 30, height: 22).contentShape(Rectangle())
@@ -372,6 +377,12 @@ private struct LearnStoryBoard: View {
         }
         .padding(.leading, Theme.Space.page).padding(.trailing, Theme.Space.s)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// The pages there are dots for: those around this one, where there are more than fit.
+    private var near: Range<Int> {
+        let n = it.pages.count, most = 9, first = max(0, min(it.page - most / 2, n - most))
+        return first..<min(n, first + most)
     }
 
     @ViewBuilder private var title: some View {

@@ -29,17 +29,16 @@ final class LearnTalking: LearnExercise {
     private(set) var gap: LearnGap?
     /// It's one of an earlier day: only to read.
     let isOld: Bool
-    @ObservationIgnored private var looked: [String] = []
-    @ObservationIgnored private var said: [(text: String, better: String?, spoken: Bool)] = []
-    @ObservationIgnored private var id = UUID()
     @ObservationIgnored private var at = Date()
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private var isMended = false
 
     init?(_ desk: LearnDesk, _ round: LearnRound) {
-        guard let s = desk.study, LearnMind.hasModel else { return nil }
+        let kept = round.kept.isEmpty ? nil : round.kept.data(using: .utf8).flatMap { try? JSONDecoder().decode(LearnTalked.self, from: $0) }
+        // what was said already is there without a model too
+        guard let s = desk.study, kept != nil || LearnMind.hasModel else { return nil }
         self.desk = desk; self.round = round; isOld = false
-        let kept = round.kept.data(using: .utf8).flatMap { try? JSONDecoder().decode(LearnTalked.self, from: $0) }
+        if kept != nil { at = round.at }
         let about = round.step.items.first { $0.kind == .scene }?.text ?? round.step.about
         let had = LearnStore.shared.days.events.filter { $0.what == .talk }.map(\.title)
         scene = kept.map { s.pack.scene($0.scene) } ?? LearnTalked.scene(about, s, had: had)
@@ -50,7 +49,7 @@ final class LearnTalking: LearnExercise {
         self.desk = desk; round = LearnRound(LanguageStep("talk")); isOld = true
         scene = s.pack.scenes.first { $0.title == e.title } ?? s.pack.scene(nil)
         talk = LearnTalked(scene.id, turns: e.turns, was: e.was, now: e.now)
-        id = e.id; at = e.at
+        talk.id = e.id; at = e.at
     }
 
     var screen: LanguageScreen { LanguageScreen(step: round.step, text: talk.theirs, focus: picked.flatMap { theirs.indices.contains($0) ? theirs[$0].text : nil } ?? "", said: talk.mine) }
@@ -112,8 +111,8 @@ final class LearnTalking: LearnExercise {
     /// What she says to their last sentence, under the word that was off.
     private func correct(_ r: LanguageRepair?, _ s: LanguageStudy) {
         guard let r else { line(""); return }
-        guard !r.isSame else { if !said.isEmpty { said[said.count - 1].better = r.better }; line("Right. "); return }
-        if !said.isEmpty { said[said.count - 1].better = r.better }
+        talk.mended(r.better)
+        guard !r.isSame else { write(); line("Right. "); return }
         talk.take(r, s)
         gap = LearnGap.from(r, s)
         write()
@@ -141,8 +140,7 @@ final class LearnTalking: LearnExercise {
 
     func take(_ text: String, spoken: Bool) -> Bool {
         guard asks, let s = desk.study, s.isInLanguage(text) else { return false }
-        talk.turns.append(LanguageTurn(isLearner: true, text))
-        said.append((text, nil, spoken))
+        talk.say(text, isSpoken: spoken)
         gap = nil; off = nil
         withAnimation(Theme.Motion.page) { mine = LearnToken.all(s.seen(text)) }
         write()
@@ -153,7 +151,7 @@ final class LearnTalking: LearnExercise {
     func tap(_ t: LearnToken) {
         guard let w = t.seen.word else { return }
         picked = t.id
-        looked.append(t.text)
+        if !isOld, !talk.looked.contains(t.text) { talk.looked.append(t.text); write() }
         desk.points(at: w)
     }
 
@@ -165,7 +163,7 @@ final class LearnTalking: LearnExercise {
         case "mend": mend()
         case "keep":
             guard let p = picked, theirs.indices.contains(p), let w = theirs[p].seen.word else { return }
-            desk.keeps(w, WordsMet(.talk, of: id.uuidString, sentence: WordsMet.sentence(w.text, in: talk.theirs), isPrivate: false))
+            desk.keeps(w, WordsMet(.talk, of: talk.id.uuidString, sentence: WordsMet.sentence(w.text, in: talk.theirs), isPrivate: false))
         case "retry": if step == .stopped { reply() }
         default: break
         }
@@ -185,7 +183,7 @@ final class LearnTalking: LearnExercise {
     }
 
     private func mend() {
-        guard !isMended, let s = desk.study, !talk.now.isEmpty else { return }
+        guard let s = desk.study, !talk.now.isEmpty else { return }
         isMended = true
         desk.aside(LearnAgain(desk, LanguageAsking.compare(talk.was, talk.now, s)))
     }
@@ -201,13 +199,11 @@ final class LearnTalking: LearnExercise {
     // MARK: what's left of it
 
     func taken(_ s: inout LanguageStudy) {
-        guard !isOld else { return }
-        for x in said { s.said(x.text, better: x.better, wasSpoken: x.spoken) }
-        s.read(talk.turns.filter { !$0.isLearner }.map(\.text).joined(separator: "\n"), looked: looked)
+        if !isOld { talk.read(&s) }
     }
     var event: LearnEvent? {
         guard talk.said > 0 else { return nil }
-        return LearnEvent(id: id, .talk, scene.title, turns: talk.turns, was: talk.was, now: talk.now, at: at)
+        return LearnEvent(id: talk.id, .talk, scene.title, turns: talk.turns, was: talk.was, now: talk.now, at: at)
     }
 
     func hush() { LearnVoice.stop() }
@@ -364,23 +360,25 @@ private struct LearnGapBoard: View {
             .padding(.horizontal, Theme.Space.page)
             Spacer(minLength: 0)
             HStack(spacing: Theme.Space.xl) {
-                ForEach(g.choices, id: \.self) { c in
-                    Button { it.pick(c) } label: {
-                        Text(c).font(LearnLook.letters(isOne ? 72 : 38, desk.pack)).foregroundStyle(Theme.Palette.text).lineLimit(1).minimumScaleFactor(0.5)
-                            .learnSpot("choice-\(c)")
-                            .frame(maxWidth: .infinity, minHeight: 124)
-                            .opacity(it.isDone && c != g.right || it.picked == c && c != g.right ? 0.35 : 1)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.press)
-                    .disabled(it.isDone)
-                }
+                ForEach(g.choices, id: \.self) { choice($0, size: isOne ? 72 : 38) }
             }
             .padding(.horizontal, Theme.Space.l)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(Rectangle())
         .onTapGesture { it.goOn() }
+    }
+    private func choice(_ c: String, size: CGFloat) -> some View {
+        let isOut = c != it.gap.right && (it.isDone || it.picked == c)
+        return Button { it.pick(c) } label: {
+            Text(c).font(LearnLook.letters(size, desk.pack)).foregroundStyle(Theme.Palette.text).lineLimit(1).minimumScaleFactor(0.5)
+                .learnSpot("choice-\(c)")
+                .frame(maxWidth: .infinity, minHeight: 124)
+                .opacity(isOut ? 0.35 : 1)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.press)
+        .disabled(it.isDone)
     }
     private func pieces(_ t: String, _ isOne: Bool) -> [String] { isOne ? t.map { String($0) } : t.split(separator: " ").map { String($0) } }
 }

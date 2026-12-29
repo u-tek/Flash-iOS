@@ -130,14 +130,14 @@ struct LearnWall: View {
                         }
                         .buttonStyle(.press).opacity(fits(e, d, find) ? d.isMonth ? 0.7 : 1 : 0.13)
                         .accessibilityHint(e.own)
-                        .contextMenu { Button("Delete", systemImage: "trash", role: .destructive) { store.remove(e) } }
+                        .contextMenu { Button("Delete", systemImage: "trash", role: .destructive) { desk.remove(e) } }
                     }
                 }
             }
             ForEach(rest) { e in
                 Button { desk.open(e) } label: { card(e) }
                     .buttonStyle(.press).opacity(fits(e, d, find) ? 1 : 0.13)
-                    .contextMenu { Button("Delete", systemImage: "trash", role: .destructive) { store.remove(e) } }
+                    .contextMenu { Button("Delete", systemImage: "trash", role: .destructive) { desk.remove(e) } }
             }
         }
         .padding(.bottom, Theme.Space.xl)

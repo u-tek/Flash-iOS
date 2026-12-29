@@ -166,6 +166,10 @@ private struct LearnToneBoard: View {
     let it: LearnTones
     let place: LearnPlace
     private var desk: LearnDesk { .shared }
+    private func isUnsure(_ k: Int) -> Bool {
+        guard let h = it.heard, h.syllables.indices.contains(k) else { return false }
+        return h.syllables[k].verdict == .unsure
+    }
 
     var body: some View {
         if let w = it.word {
@@ -176,7 +180,7 @@ private struct LearnToneBoard: View {
                             Text(it.sounds.indices.contains(k) ? it.sounds[k] : s.letters).font(LearnLook.words(25)).foregroundStyle(LearnLook.reading)
                             if !s.character.isEmpty { Text(s.character).font(LearnLook.letters(w.syllables.count > 3 ? 58 : 88, desk.pack)).foregroundStyle(Theme.Palette.text) }
                         }
-                        .opacity(it.heard.map { $0.syllables.indices.contains(k) && $0.syllables[k].verdict == .unsure ? 0.5 : 1 } ?? 1)
+                        .opacity(isUnsure(k) ? 0.5 : 1)
                         .frame(maxWidth: .infinity)
                     }
                 }

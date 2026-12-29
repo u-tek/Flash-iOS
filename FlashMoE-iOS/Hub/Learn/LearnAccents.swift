@@ -127,18 +127,26 @@ private struct LearnAccentBoard: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
             .contentShape(Rectangle())
-            .coordinateSpace(.named(Self.space))
             .learnSpot("accents")
             .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .named(Self.space))
                 .onChanged { it.drag($0.location, size) }
-                .onEnded { v in
-                    let near = letters.filter { $0.key < shown.count && abs($0.value.midY - v.location.y) < $0.value.height * 0.9 }.min { abs($0.value.midX - v.location.x) < abs($1.value.midX - v.location.x) }
-                    it.put(near.flatMap { abs($0.value.midX - v.location.x) < max(34, $0.value.width) ? $0.key : nil })
-                })
+                .onEnded { it.put(letter(at: $0.location, of: shown.count)) })
             .onTapGesture { if it.isDone { it.goOn() } }
+            .coordinateSpace(.named(Self.space))   // outside of the finger: it only knows the spaces it's in
             .id(it.at)
             .transition(.opacity)
         }
+    }
+
+    /// The letter she was let go of over, or close enough to.
+    private func letter(at p: CGPoint, of count: Int) -> Int? {
+        var best: Int?, least = CGFloat.infinity
+        for (i, f) in letters where i < count {
+            let far = abs(f.midX - p.x)
+            guard abs(f.midY - p.y) < f.height * 0.9, far < max(34, f.width), far < least else { continue }
+            best = i; least = far
+        }
+        return best
     }
 }
 

@@ -90,6 +90,7 @@ final class LearnMic {
     /// Reads along, away from the screen, till they've stopped talking.
     private func listen(_ ear: ToneListener?, _ voice: ToneVoice) async -> Said? {
         let keeper = sound
+        let began = Date()
         var pitch = ToneEar(rate: SpeechModel.rate), read = 0, isDone = false
         while !isDone {
             try? await Task.sleep(for: .milliseconds(45))
@@ -102,7 +103,8 @@ final class LearnMic {
                 return (p, all.count, ear?.live(p.track, voice: voice) ?? [], LearnMic.isOver(all))
             }.value
             pitch = now; read = count; live = curve
-            isDone = isOver || isEnough || Double(read) / SpeechModel.rate > 6
+            // by the clock too: headphones that are pulled out stop the microphone without a word
+            isDone = isOver || isEnough || Double(read) / SpeechModel.rate > 6 || Date().timeIntervalSince(began) > 8
         }
         pitch.end()
         return Said(sound: keeper.all, track: pitch.track)
