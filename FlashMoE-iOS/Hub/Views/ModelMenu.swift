@@ -113,7 +113,7 @@ struct ModelMenu: View {
         .scrollBounceBehavior(.basedOnSize)
         .frame(width: 330)
         .frame(idealHeight: height, maxHeight: height)
-        .task { await providers.refreshLocalModels() }
+        .task { if providers.localModels.isEmpty { await providers.refreshLocalModels() } }
     }
 
     private var models: [ModelRef] {
@@ -138,8 +138,10 @@ struct ModelMenu: View {
                 Image(systemName: "sparkle").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.Palette.textSecondary).frame(width: 7)
                 VStack(alignment: .leading, spacing: Theme.Space.xxs) {
                     Text("Auto").font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text)
-                    Text(on ? why ?? "The smallest model that will do" : "The smallest model that will do").font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
-                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    if on, let why {
+                        Text(why).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
+                            .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 Spacer(minLength: 0)
             }
@@ -163,6 +165,7 @@ struct ModelMenu: View {
         } label: {
             HStack(spacing: Theme.Space.m) {
                 Circle().fill(goes.leaves && !pc.runs(ref) ? Theme.Palette.cloudDot : Theme.Palette.phoneDot).frame(width: 7, height: 7)
+                    .accessibilityLabel(goes.leaves ? providers.provider(ref.providerId)?.name ?? "Cloud" : "On this phone")
                 Text(goes.name).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text)
                 Spacer(minLength: Theme.Space.s)
                 if let d = detail(ref, goes) { Text(d).font(Theme.Typography.line).monospacedDigit().foregroundStyle(Theme.Palette.textSecondary).fixedSize() }

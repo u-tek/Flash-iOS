@@ -8,6 +8,7 @@
 import SwiftUI
 import Charts
 import UIKit
+import HubKit
 
 struct DiagnosticsView: View {
     @Environment(FlashMoEEngine.self) private var engine
@@ -26,7 +27,7 @@ struct DiagnosticsView: View {
             PageColumns {
                 HStack(alignment: .top, spacing: 0) {
                     VStack(alignment: .leading, spacing: Theme.Space.xl) {
-                        speed
+                        if let last = diag.benchmarks.last { speed(last) }
                         freeMemory
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -54,45 +55,41 @@ struct DiagnosticsView: View {
 
     // MARK: pieces
 
-    /// The last test's speed on a ring, with its first-word time and peak memory beside it.
-    private var speed: some View {
-        let last = diag.benchmarks.last
-        return HStack(alignment: .center, spacing: Theme.Space.xl) {
-            HaloGauge(value: last.map { String(format: "%.1f", $0.decodeTokPerSec) } ?? "–", unit: "tok/s", label: "Speed",
-                      fraction: last.map { min(1, $0.decodeTokPerSec / 30) }, active: diag.benchmarkRunning)
-                .frame(width: 168, height: 168)
-            VStack(alignment: .leading, spacing: Theme.Space.l) {
-                Figure(label: "First word", value: last.map { String(format: "%.0f", $0.ttftMs) } ?? "–", unit: "ms")
-                Figure(label: "Peak memory", value: last.map { String(format: "%.1f", $0.peakFootprintMB / 1024) } ?? "–", unit: "GB")
+    /// The last test: its speed, how long its first word took and the most memory.
+    private func speed(_ last: BenchmarkResult) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Space.l) {
+            big(last.decodeTokPerSec, "tok/s", "Speed")
+            HStack(alignment: .top, spacing: Theme.Space.xxl) {
+                Figure(label: "First word", value: String(format: "%.0f", last.ttftMs), unit: "ms")
+                Figure(label: "Peak memory", value: String(format: "%.1f", last.peakFootprintMB / 1024), unit: "GB")
             }
         }
-        .padding(.leading, -Theme.Space.s)   // the ring's soft edge, not its box, lines up with the text
     }
 
     private var freeMemory: some View {
-        let m = diag.memory
-        return VStack(alignment: .leading, spacing: 0) {
+        big(diag.memory.availableMB / 1024, "GB", String(format: "free of %.1f GB", diag.memory.limitMB / 1024))
+    }
+
+    private func big(_ value: Double, _ unit: String, _ line: String) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
-                Text(String(format: "%.1f", m.availableMB / 1024)).font(Theme.Typography.heroSmall).tracking(-1)
-                    .rolling(Int(m.availableMB / 100))
-                Text("GB").font(.system(size: 24, weight: .light)).foregroundStyle(Theme.Palette.textSecondary)
+                Text(String(format: "%.1f", value)).font(Theme.Typography.heroSmall).tracking(-1).rolling(Int(value * 10))
+                Text(unit).font(.system(size: 24, weight: .light)).foregroundStyle(Theme.Palette.textSecondary)
             }
             .foregroundStyle(Theme.Palette.text)
-            Text(String(format: "free of %.1f GB", m.limitMB / 1024))
-                .font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
+            Text(line).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
         }
         .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder private var rings: some View {
-        let m = diag.memory
+        let m = diag.memory, heat = HeatWatch.shared.heat
         RingGauge(fraction: m.limitMB > 0 ? m.footprintMB / m.limitMB : 0, color: Theme.Glows.reading.a,
                   symbol: "memorychip", label: "Memory used", onPage: wide)
         if wide { Spacer(minLength: 0) }
         RingGauge(fraction: diskUsed, color: Theme.Glows.teal.a, symbol: "internaldrive", label: "Storage used", onPage: wide)
         if wide { Spacer(minLength: 0) }
-        RingGauge(fraction: heat.0, color: heat.0 > 0.5 ? Theme.Glows.error.a : Theme.Glows.ready.a,
-                  symbol: "thermometer.medium", caption: heat.1, label: "Heat", onPage: wide)
+        RingGauge(fraction: Double(heat.level), color: heat.color, symbol: "thermometer.medium", caption: heat.word, label: "Heat", onPage: wide)
         if wide { Spacer(minLength: 0) }
         RingGauge(fraction: Double(min(diag.memoryWarnings, 5)) / 5, color: Theme.Glows.loading.a,
                   symbol: "exclamationmark.triangle", caption: "\(diag.memoryWarnings)", label: "Memory warnings", onPage: wide)
@@ -140,7 +137,7 @@ struct DiagnosticsView: View {
                     Label(copied ? "Copied" : "Copy report", systemImage: copied ? "checkmark" : "doc.on.doc")
                 }
                 .buttonStyle(.wideMain)
-                Button(diag.benchmarkRunning ? "Running" : "Run test") {
+                Button(diag.benchmarkRunning ? "Running" : "Qwen speed test") {
                     Task { await diag.runBenchmark(engine: engine, maxTokens: benchTokens, ioSplit: cacheIOSplit) }
                 }
                 .buttonStyle(.wideQuiet)
@@ -148,8 +145,6 @@ struct DiagnosticsView: View {
             }
             if diag.benchmarkRunning {
                 StatusLine(text: diag.benchmarkProgress.isEmpty ? "Starting" : diag.benchmarkProgress, color: Theme.Glows.writing.a)
-            } else if engine.state != .ready {
-                Text("Needs a Qwen model").font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
             }
         }
         .animation(Theme.Motion.quick, value: diag.benchmarkRunning)
@@ -176,20 +171,8 @@ struct DiagnosticsView: View {
     }
 
     private var diskUsed: Double {
-        let v = try? URL(fileURLWithPath: NSHomeDirectory())
-            .resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeTotalCapacityKey])
-        guard let total = v?.volumeTotalCapacity, total > 0, let free = v?.volumeAvailableCapacityForImportantUsage else { return 0 }
-        return 1 - Double(free) / Double(total)
-    }
-
-    private var heat: (Double, String) {
-        switch ProcessInfo.processInfo.thermalState {
-        case .nominal: return (0.25, "Cool")
-        case .fair: return (0.5, "Warm")
-        case .serious: return (0.75, "Hot")
-        case .critical: return (1, "Too hot")
-        @unknown default: return (0, "?")
-        }
+        let d = DiagnosticsCenter.diskFree()
+        return d.total > 0 && d.important >= 0 ? 1 - Double(d.important) / Double(d.total) : 0
     }
 
     private func copyReport() {
@@ -231,19 +214,19 @@ struct DiagnosticsDetails: View {
             }
 
             Section("Memory (live)") {
-                row("Available (os_proc_available_memory)", mb(diag.memory.availableMB))
-                row("Footprint now / peak", "\(mb(diag.memory.footprintMB)) / \(mb(diag.memory.peakFootprintMB))")
-                row("Limit ≈ footprint + available", "\(mb(diag.memory.limitMB)) (\(percentOfRAM(diag.memory.limitMB)))")
-                row("Physical RAM", String(format: "%.1f GiB", Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824))
+                row("Free", mb(diag.memory.availableMB))
+                row("Used now / at most", "\(mb(diag.memory.footprintMB)) / \(mb(diag.memory.peakFootprintMB))")
+                row("Limit", "\(mb(diag.memory.limitMB)) (\(percentOfRAM(diag.memory.limitMB)))")
+                row("The phone's memory", String(format: "%.1f GiB", Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824))
                 if let vm = diag.vmProbe {
-                    row("Reservable address space", String(format: "%.0f GiB (largest block %.0f GiB)", vm.totalGB, vm.largestGB))
+                    row("Address space", String(format: "%.0f GiB (largest block %.0f GiB)", vm.totalGB, vm.largestGB))
                 }
                 row("Memory warnings", "\(diag.memoryWarnings)")
-                Button("Re-run address-space probe") { diag.runVMProbe() }
+                Button("Measure the address space again") { diag.runVMProbe() }
                     .disabled(engine.state == .loading || engine.state == .generating)
             }
 
-            Section("Entitlements in installed signature") {
+            Section("Signature") {
                 row("Channel", diag.signing.channel)
                 row("Signer", diag.signing.signer)
                 ForEach(SigningInfo.memoryKeys, id: \.self) { key in
@@ -275,15 +258,15 @@ struct DiagnosticsDetails: View {
                             Text(diag.benchmarkProgress).font(.caption.monospacedDigit())
                         }
                     } else {
-                        Label("Run benchmark", systemImage: "speedometer")
+                        Label("Qwen speed test", systemImage: "speedometer")
                     }
                 }
                 .disabled(engine.state != .ready || diag.benchmarkRunning)
                 ForEach(diag.benchmarks.suffix(5).reversed()) { b in
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(String(format: "%.2f tok/s · %d tok · TTFT %.0f ms", b.decodeTokPerSec, b.tokensGenerated, b.ttftMs))
+                        Text(String(format: "%.2f tok/s · %d tok · first word %.0f ms", b.decodeTokPerSec, b.tokensGenerated, b.ttftMs))
                             .font(.callout.monospacedDigit().bold())
-                        Text(String(format: "peak %.0f MB · min avail %.0f MB · fanout %d · %@", b.peakFootprintMB, b.minAvailableMB, b.ioSplit, b.thermalAtEnd))
+                        Text(String(format: "at most %.0f MB · at least %.0f MB free · reads split %d · %@", b.peakFootprintMB, b.minAvailableMB, b.ioSplit, b.thermalAtEnd))
                             .font(.caption2.monospacedDigit())
                             .foregroundStyle(.secondary)
                         Text(b.sample)
@@ -293,7 +276,7 @@ struct DiagnosticsDetails: View {
                     }
                 }
             } header: {
-                Text("Benchmark")
+                Text("Speed test")
             }
 
             Section("Errors") {
@@ -308,7 +291,7 @@ struct DiagnosticsDetails: View {
                     }
                 }
                 if !diag.errors.isEmpty || !diag.benchmarks.isEmpty {
-                    Button("Clear history", role: .destructive) { diag.clearHistory() }
+                    Button(SettingsDesk.name("dev.clear"), role: .destructive) { diag.clearHistory() }
                 }
             }
 

@@ -26,8 +26,6 @@ struct ServiceSheet: View {
             VStack(spacing: Theme.Space.xl) {
                 BrandHead(brand: brand)
                 VStack(alignment: .leading, spacing: Theme.Space.l) {
-                    Text(about).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text).fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, Theme.Space.s)
                     if signsIn, !byKey {
                         Button { signIn() } label: {
                             ZStack {
@@ -37,7 +35,7 @@ struct ServiceSheet: View {
                         }
                         .buttonStyle(BrandButtonStyle(brand: brand)).disabled(isBusy)
                         if let wrong { ErrorNotice(text: wrong).padding(.horizontal, Theme.Space.s).transition(TroubleLine.comes) }
-                        Button("Use a key") { withAnimation(Theme.Motion.page) { byKey = true; wrong = nil } }.buttonStyle(.wideQuiet)
+                        Button(brand.id == "chatgpt" ? "Use a key, paid by use" : "Use a key") { withAnimation(Theme.Motion.page) { byKey = true; wrong = nil } }.buttonStyle(.wideQuiet)
                     } else {
                         AddAccount(service: service, shows: .service, done: done)
                     }
@@ -57,18 +55,6 @@ struct ServiceSheet: View {
     /// the preset its key belongs to
     private var service: String {
         switch brand.id { case "chatgpt": "openai"; case "lmstudio", "ollama": "local"; default: brand.id }
-    }
-
-    private var about: String {
-        switch brand.id {
-        case "chatgpt": byKey ? "A key from OpenAI’s platform is paid by use, apart from a ChatGPT plan." : "Uses your ChatGPT Plus or Pro plan. No key needed."
-        case "anthropic": "Claude needs a key from Anthropic’s console. A Claude plan only works in Anthropic’s own apps."
-        case "openrouter": "One account for nearly every model there is."
-        case "huggingface": "Many open models, and downloads of ones that need a sign-in."
-        case "lmstudio": "Turn on the server in LM Studio’s developer tab, then type your computer’s address."
-        case "ollama": "Ollama has to be open to your network. Type your computer’s address."
-        default: "Needs a key from \(brand.name)."
-        }
     }
 
     private func signIn() {

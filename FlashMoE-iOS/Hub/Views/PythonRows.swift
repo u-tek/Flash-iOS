@@ -31,12 +31,7 @@ struct PythonRows: View {
     private func row(_ p: PythonPackages.Item) -> some View {
         HStack(spacing: 0) {
             RowLine(title: p.name, value: Workspace.byteString(p.bytes)) { EmptyView() }
-            Button { remove(p.name) } label: {
-                Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.Palette.textTertiary)
-                    .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton).contentShape(Rectangle())
-            }
-            .buttonStyle(.press)
-            .accessibilityLabel("Delete \(p.name)")
+            CrossButton(label: "Delete \(p.name)", quiet: true) { remove(p.name) }
         }
     }
 

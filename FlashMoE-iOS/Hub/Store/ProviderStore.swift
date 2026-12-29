@@ -119,7 +119,8 @@ final class ProviderStore {
     }
 
     func refreshLocalModels() async {
-        localModels = await ModelScanner.scanLocalModels()
+        let found = await ModelScanner.scanLocalModels()
+        if found != localModels { localModels = found }
     }
 
     /// Models to offer for a provider (local ones come from disk).

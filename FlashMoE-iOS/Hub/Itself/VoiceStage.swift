@@ -93,8 +93,8 @@ struct FloatingBar: View {
         .animation(Theme.Motion.pop, value: asking?.id)
         .animation(Theme.Motion.pane, value: touch.working)
         .onChange(of: runner.isRunning) { _, on in if !on { touch.done() } }
-        .alert("What should I call it?", isPresented: Binding(get: { desk.naming != nil }, set: { if !$0 { desk.naming = nil } })) {
-            TextField("Bedtime", text: $naming)
+        .alert("Name", isPresented: Binding(get: { desk.naming != nil }, set: { if !$0 { desk.naming = nil } })) {
+            TextField("Name", text: $naming)
             Button("Save") { if let s = desk.naming { desk.keep(s, as: naming) }; naming = "" }
             Button("Cancel", role: .cancel) { naming = "" }
         } message: { Text((desk.naming ?? []).map(desk.line).filter { !$0.isEmpty }.joined(separator: ", ")) }
@@ -174,7 +174,7 @@ struct FloatingBar: View {
     private var watching: some View {
         HStack(spacing: Theme.Space.m) {
             GlowDot(color: Theme.Palette.danger)
-            Text(desk.seen.last.map { "\(desk.line($0))" } ?? "Show me: I’m watching")
+            Text(desk.seen.last.map { "\(desk.line($0))" } ?? "Watching")
                 .font(Theme.Typography.line.weight(.medium)).foregroundStyle(Theme.Palette.text).lineLimit(1)
                 .contentTransition(.opacity)
                 .frame(maxWidth: .infinity, alignment: .leading)

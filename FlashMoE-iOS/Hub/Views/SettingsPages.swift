@@ -164,7 +164,7 @@ struct ConnectionsPage: View {
     @State private var copied: String?
 
     private enum Sheet: Identifiable, Hashable {
-        case agents, server(UUID), pictures(ImageServer), shortcut(UserShortcut)
+        case agents, server(UUID), pictures(ImageServer)
         var id: Self { self }
     }
 
@@ -183,26 +183,25 @@ struct ConnectionsPage: View {
             RowGroup(title: SettingsDesk.name("connect.pictures")) {
                 ForEach(servers) { s in
                     GoRow(title: s.name) { sheet = .pictures(s) }.setting("pictures.\(s.id.uuidString)")
-                        .contextMenu { Button("Remove", systemImage: "trash", role: .destructive) { ImageServers.remove(s.id); reload() } }
                 }
-                ActRow(title: "Add a server", symbol: "plus") { adding = .pictures }.setting("connect.pictures")
+                ActRow(title: "Add a picture server", symbol: "plus") { adding = .pictures }.setting("connect.pictures")
             }
             RowGroup(title: SettingsDesk.name("connect.mcp")) {
                 ForEach(mcp.servers) { s in
                     GoRow(title: s.name, value: mcp.status[s.id] ?? "Not connected") { sheet = .server(s.id) }.setting("server.\(s.id.uuidString)")
                 }
-                ActRow(title: "Add a server", symbol: "plus") { adding = .server }.setting("connect.mcp")
+                ActRow(title: "Add an MCP server", symbol: "plus") { adding = .server }.setting("connect.mcp")
             }
             RowGroup(title: SettingsDesk.name("connect.shortcuts")) {
                 ForEach(shortcuts) { s in
-                    GoRow(title: s.name) { sheet = .shortcut(s) }.setting("shortcut.\(s.id.uuidString)")
-                        .contextMenu { Button("Remove", systemImage: "trash", role: .destructive) { UserShortcuts.all.removeAll { $0.id == s.id }; reload() } }
+                    UnfoldRow(id: "shortcut.\(s.id.uuidString)", title: s.name) {
+                        TypedRow(title: "Name", value: s.name, capitals: .never) { n in if !n.isEmpty { change(s.id) { $0.name = n } } }
+                        TypedRow(title: "What it does", value: s.about, capitals: .sentences) { a in change(s.id) { $0.about = a } }
+                        ShortcutTry(name: s.name)
+                        ActRow(title: "Remove", danger: true) { UserShortcuts.all.removeAll { $0.id == s.id }; reload() }
+                    }
                 }
                 ActRow(title: "Add a shortcut", symbol: "plus") { adding = .shortcut }.setting("connect.shortcuts")
-            }
-            RowGroup(title: SettingsDesk.name("connect.github")) {
-                SecretField(prompt: "Personal access token", account: GitHub.tokenAccount).padding(.top, RowSpace.side).padding(.bottom, Theme.Space.s).setting("connect.github")
-                Link(destination: GitHub.newTokenURL) { RowLine(title: "Create a token") { Image(systemName: "arrow.up.right").foregroundStyle(Theme.Palette.textSecondary) } }.buttonStyle(RowStyle())
             }
         }
         .onAppear(perform: reload)
@@ -212,11 +211,14 @@ struct ConnectionsPage: View {
             case .agents: SettingsSheet { PCAgentsView() }
             case .server(let id): SettingsSheet { MCPServerDetail(serverId: id) }
             case .pictures(let s): SettingsSheet { ImageServerEditor(server: s) }
-            case .shortcut(let s): ShortcutEditor(shortcut: s) { new in
-                if let i = UserShortcuts.all.firstIndex(where: { $0.id == new.id }) { UserShortcuts.all[i] = new }
-            }
             }
         }
+    }
+
+    private func change(_ id: UUID, _ how: (inout UserShortcut) -> Void) {
+        guard let i = UserShortcuts.all.firstIndex(where: { $0.id == id }) else { return }   // it was removed
+        how(&UserShortcuts.all[i])
+        reload()
     }
 
     private func reload() {

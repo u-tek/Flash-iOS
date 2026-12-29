@@ -45,7 +45,7 @@ struct WidgetLook {
         track = dark ? .white.opacity(0.17) : .black.opacity(0.12)
         solid = Color(widget: dark ? 0xF5F5F5 : 0x10121A)
         onSolid = Color(widget: dark ? 0x0B0B0C : 0xFFFFFF)
-        good = Color(widget: dark ? 0x5BE38A : 0x1C8F4C)
+        good = Color(widget: dark ? 0x5BE38A : 0x197F44)
     }
 
     /// A named colour for a line, a bar or a dot.

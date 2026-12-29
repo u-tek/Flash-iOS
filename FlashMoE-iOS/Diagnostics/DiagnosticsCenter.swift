@@ -285,6 +285,9 @@ final class DiagnosticsCenter: @unchecked Sendable {
             self.session?.phase = now
             self.session?.phaseSince = Date()
             self.writeSession(force: true)
+            // nothing going on: a look at the memory every two seconds will do
+            let rests = now == "model ready" || now.hasPrefix("idle")
+            self.timer?.schedule(deadline: .now(), repeating: rests ? .seconds(2) : .milliseconds(250))
         }
     }
 

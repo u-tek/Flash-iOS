@@ -60,16 +60,7 @@ struct AddSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.l) {
-                HStack {
-                    Text(kind.title).font(Theme.Typography.title).foregroundStyle(Theme.Palette.text).accessibilityAddTraits(.isHeader)
-                    Spacer(minLength: Theme.Space.m)
-                    Button { dismiss() } label: {
-                        Image(systemName: "xmark").font(.system(size: 17)).foregroundStyle(Theme.Palette.text)
-                            .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton).contentShape(Circle())
-                    }
-                    .buttonStyle(.press)
-                    .accessibilityLabel("Close")
-                }
+                SheetHead(title: kind.title)
                 .padding(.leading, Theme.Space.xs).padding(.trailing, -Theme.Space.s)
                 switch kind {
                 case .account: AddAccount(done: done)

@@ -15,6 +15,8 @@ struct AccountsPage: View {
     @State private var adding: AddKind?
     /// how each account answered just now
     @State private var health: [UUID: Health] = [:]
+    /// those that answered in the last five minutes aren't asked again
+    private static var answered: [UUID: Date] = [:]
     @State private var keys = 0   // a key was saved or taken out
     private let pc = PCLink.shared
 
@@ -41,16 +43,14 @@ struct AccountsPage: View {
             tiles(mine.isEmpty ? "Connect" : "Add", others.map { b in Tile(id: b.id, name: b.name, brand: b) { sheet = .service(b.id) } })
             tiles("At home", atHome)
             RowGroup(title: "Other keys") {
-                KeyRow(id: "keys.github", name: "GitHub", brand: "github", account: GitHub.tokenAccount, link: GitHub.newTokenURL) { keys += 1 }
-                KeyRow(id: "keys.huggingface", name: "Hugging Face downloads", brand: "huggingface", account: HuggingFace.tokenAccount,
+                KeyRow(id: "connect.github", name: "GitHub", brand: "github", account: GitHub.tokenAccount, link: GitHub.newTokenURL) { keys += 1 }
+                KeyRow(id: "model.token", name: "Hugging Face token", brand: "huggingface", account: HuggingFace.tokenAccount,
                        link: URL(string: "https://huggingface.co/settings/tokens")) { keys += 1 }
                 KeyRow(id: "keys.brave", name: "Brave Search", brand: "brave", account: SearchBackend.brave.keyAccount,
                        link: URL(string: "https://api-dashboard.search.brave.com/app/keys")) { keys += 1 }
                 KeyRow(id: "keys.tavily", name: "Tavily Search", brand: "tavily", account: SearchBackend.tavily.keyAccount,
                        link: URL(string: "https://app.tavily.com/home")) { keys += 1 }
             }
-            Label("Keys stay in this phone’s Keychain", systemImage: "lock")
-                .font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary).padding(.leading, Theme.Space.s)
         }
         .animation(Theme.Motion.pane, value: mine.map(\.id))
         .task(id: mine.map(\.id)) { await look() }
@@ -87,6 +87,7 @@ struct AccountsPage: View {
     private func look() async {
         await withTaskGroup(of: (UUID, Health).self) { g in
             for a in mine where health[a.id] == nil {
+                if let at = Self.answered[a.id], at.timeIntervalSinceNow > -300 { health[a.id] = .good; continue }
                 let store = providers
                 g.addTask {
                     do {
@@ -95,7 +96,10 @@ struct AccountsPage: View {
                     } catch { return (a.id, Reach.isRefusal(error) || a.isPlan && error is ProviderError ? .refused : .away) }
                 }
             }
-            for await (id, h) in g { withAnimation(Theme.Motion.quick) { health[id] = h } }
+            for await (id, h) in g {
+                withAnimation(Theme.Motion.quick) { health[id] = h }
+                Self.answered[id] = h == .good ? Date() : nil
+            }
         }
     }
 

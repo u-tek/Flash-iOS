@@ -170,9 +170,11 @@ struct ModelsPage: View {
                 if let name = pc.pc?.name, bandwidth != nil {
                     Seg(all: [(value: false, name: "Phone"), (value: true, name: name)], picked: onPC) { onPC = $0 }
                 } else { Spacer(minLength: 0) }
-                Button { Feel.tick(); order = order.next } label: {
+                Menu {
+                    Picker("Sort by", selection: $order) { ForEach(ModelOrder.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
+                } label: {
                     HStack(spacing: Theme.Space.s) {
-                        Text(order.rawValue).id(order).transition(.push(from: .bottom).combined(with: .opacity))
+                        Text(order.rawValue)
                         Image(systemName: "arrow.up.arrow.down").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.Palette.textSecondary)
                     }
                     .font(Theme.Typography.label).foregroundStyle(Theme.Palette.text)
@@ -180,7 +182,7 @@ struct ModelsPage: View {
                     .background(Theme.Palette.surface, in: Pill())
                     .contentShape(Pill())
                 }
-                .buttonStyle(.press)
+                .menuStyle(.button).buttonStyle(.press)
                 .accessibilityLabel("Sorted by \(order.rawValue)")
             }
         }
@@ -252,11 +254,12 @@ struct ModelsPage: View {
     private func speedThere(_ m: ModelItem, _ f: Facts) -> Double? { f.bandwidth.flatMap { b in m.spec.flatMap { ModelFit.speed($0, at: b) } } }
     private func isAbout(_ m: ModelItem) -> Bool { onPC || m.fit?.measured != true }
 
-    /// The phone next to the PC, writing.
-    private func lanes(_ m: ModelItem, _ f: Facts) -> [WritingLane] {
-        var all: [WritingLane] = []
-        if let s = m.listing.speed { all.append(WritingLane(symbol: "iphone", speed: s, about: m.fit?.measured != true)) }
-        if let s = speedThere(m, f) { all.append(WritingLane(symbol: "desktopcomputer", speed: s, about: true)) }
+    /// The phone next to the PC.
+    private func lanes(_ m: ModelItem, _ f: Facts) -> [(name: String, speed: String)] {
+        guard let there = speedThere(m, f), let name = pc.pc?.name else { return [] }
+        var all: [(name: String, speed: String)] = []
+        if let here = m.listing.speed { all.append((name: "On this phone", speed: "\(m.fit?.measured == true ? "" : "~")\(ModelFit.formatSpeed(here)) tok/s")) }
+        all.append((name: name, speed: "~\(ModelFit.formatSpeed(there)) tok/s"))
         return all
     }
 
@@ -358,7 +361,6 @@ struct ModelsPage: View {
                     RowLine(title: SettingsDesk.name("model.apple"), value: "Off").setting("model.apple")
                     ErrorNotice(text: why).padding(.horizontal, RowSpace.side).padding(.vertical, Theme.Space.s)
                 }
-                UnfoldRow(id: "model.token") { SecretField(prompt: "hf_…", account: HuggingFace.tokenAccount) }
             }
         }
     }

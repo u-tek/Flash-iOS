@@ -38,11 +38,11 @@ struct LogsView: View {
                 ScrollView([.vertical]) {
                     LazyVStack(alignment: .leading, spacing: 2) {
                         if shown.isEmpty {
-                            Text(lines.isEmpty ? "Nothing logged yet." : "No lines match.").foregroundStyle(.secondary).padding()
+                            Text(lines.isEmpty ? "Empty" : "No matches").foregroundStyle(.secondary).padding()
                         }
                         ForEach(Array(shown.enumerated()), id: \.offset) { i, line in
                             Text(line)
-                                .font(.system(size: 11, design: .monospaced))
+                                .font(.caption.monospaced())
                                 .foregroundStyle(Self.isError(line) ? Color.red : Color.primary)
                                 .textSelection(.enabled)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -71,7 +71,7 @@ struct LogsView: View {
                     .accessibilityLabel("Earlier runs")
                 }
                 Button(copied ? "Copied" : "Copy") { copy() }
-                ShareLink(item: shareText()) { Image(systemName: "square.and.arrow.up") }
+                ShareLink(item: shareText()) { Label("Share", systemImage: "square.and.arrow.up") }
             }
         }
         .task(id: "\(source.rawValue) \(run)") {

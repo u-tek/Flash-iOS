@@ -86,7 +86,7 @@ struct LiveCallRow: View {
                     }
                     .font(Theme.Typography.meta)
                     .foregroundStyle(Theme.Palette.textSecondary)
-                    .frame(minHeight: 36)
+                    .frame(minHeight: Theme.Size.iconButton)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.press)

@@ -282,7 +282,7 @@ private struct BlockView: View {
             DrawnBlock(language: lang, code: code, closed: closed, onPreview: onPreview)
         case .code(let lang, let code, let closed) where !isAfterDark && TouchCard.isCard(lang) && (!closed || TouchCard(code) != nil):
             if closed, let card = TouchCard(code) { TouchCardView(card: card, code: code).transition(.opacity) }
-            else { StatusLine(text: "Making something to touch", color: Theme.Glows.writing.a) }
+            else { StatusLine(text: "Drawing", color: Theme.Glows.writing.a) }
         case .code(let lang, let code, let closed):
             CodeBlockView(language: lang, code: code, closed: closed, onPreview: isAfterDark ? nil : onPreview)
         case .list(let items):
@@ -345,7 +345,7 @@ struct CodeBlockView: View {
                 Text(language.isEmpty ? "code" : language).font(.caption.monospaced()).foregroundStyle(.secondary)
                 Spacer()
                 if Markdown.isPreviewable(language: language), closed, let onPreview {
-                    Button { onPreview(language, code) } label: { Label("Preview", systemImage: "play.rectangle") }
+                    Button { onPreview(language, code) } label: { Label("Preview", systemImage: "play.rectangle").frame(minHeight: Theme.Size.iconButton).contentShape(Rectangle()) }
                         .font(.caption.bold())
                 }
                 Button {
@@ -354,11 +354,12 @@ struct CodeBlockView: View {
                     Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
                 } label: {
                     Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
+                        .frame(minHeight: Theme.Size.iconButton).contentShape(Rectangle())
                 }
                 .font(.caption)
             }
             .labelStyle(.titleAndIcon)
-            .padding(.horizontal, Theme.Space.l).padding(.top, Theme.Space.m)
+            .padding(.horizontal, Theme.Space.l).padding(.bottom, -Theme.Space.m)
             .foregroundStyle(Theme.Palette.textSecondary)
             ScrollView(.horizontal, showsIndicators: false) {
                 Text(code.isEmpty ? " " : code)

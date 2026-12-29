@@ -159,8 +159,7 @@ private struct ComputerLogin: View {
                 AddCard {
                     AddHead(name: up.name, value: up.system)
                     ForEach($runs) { $t in
-                        Toggle(t.title, isOn: $t.isOn).toggleStyle(InkSwitch()).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text)
-                            .padding(.horizontal, RowSpace.side).frame(minHeight: 48)
+                        ToggleRow(title: t.title, isOn: $t.isOn)
                     }
                 }
                 Button("Done") { add(up) }.buttonStyle(.wideMain)

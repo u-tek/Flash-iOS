@@ -18,19 +18,8 @@ import Forge
 
 @MainActor
 enum OnDeviceRuntimes {
-    /// Frees whatever the MLX and llama.cpp runners hold.
-    static func unloadAll() async {
-        await LivelyVoice.shared.giveWay()
-        await WorkAhead.shared.giveWay()
-        await CompanionPictures.shared.giveWay()
-        await SongMaker.shared.giveWay()
-        LocalDiffusion.shared.unload()
-        EngineModels.shared.unloadAll()   // Z-Image / MOSS-Image
-        await ForgeRunner.shared.unload()
-        await MLXRunner.shared.unload()
-        await LlamaRunner.shared.unload()
-        await LlamaRunner.reader.unload()
-    }
+    /// Frees all but Flash-MoE.
+    static func unloadAll() async { await unloadAll(except: .flashMoE, engine: HubServices.shared.engine) }
 
     /// Frees everything, Flash-MoE included (before loading another model).
     static func unloadAll(except keep: ModelRuntime, engine: FlashMoEEngine) async {
@@ -48,6 +37,34 @@ enum OnDeviceRuntimes {
     }
 }
 
+/// The replies of the models on the phone, one after the other: a stopped one still has a token
+/// to finish, and one model can't write two at a time.
+final class OneAtATime: Sendable {
+    private let last = OSAllocatedUnfairLock<Task<Void, Never>?>(initialState: nil)
+
+    func stream(priority: TaskPriority? = nil, _ run: @escaping @Sendable (AsyncThrowingStream<ChatEvent, Error>.Continuation) async throws -> Void) -> AsyncThrowingStream<ChatEvent, Error> {
+        AsyncThrowingStream { continuation in
+            let before = last.withLock { $0 }
+            let task = Task(priority: priority) {
+                await WorkAhead.shared.giveWay()   // what's before it may be work done ahead
+                await before?.value
+                do {
+                    try Task.checkCancellation()
+                    try await run(continuation)
+                    continuation.finish()
+                } catch is CancellationError {
+                    continuation.yield(.done(.cancelled))
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            last.withLock { $0 = task }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+}
+
 final class LocalModelProvider: ChatProvider, GoesOnWriting, @unchecked Sendable {
     let model: LocalModel
     let engine: FlashMoEEngine
@@ -62,30 +79,10 @@ final class LocalModelProvider: ChatProvider, GoesOnWriting, @unchecked Sendable
     func canGoOn(_ request: ChatRequest) -> Bool { supportsTools }
     var supportsTools: Bool { model.engine == .mlx || model.engine == .gguf }
 
-    /// The reply before this one. A stopped one still has a token to finish, and one model
-    /// can't write two at a time.
-    private static let last = OSAllocatedUnfairLock<Task<Void, Never>?>(initialState: nil)
+    private static let line = OneAtATime()
 
     func stream(_ request: ChatRequest) -> AsyncThrowingStream<ChatEvent, Error> {
-        AsyncThrowingStream { continuation in
-            let before = Self.last.withLock { $0 }
-            let task = Task {
-                await WorkAhead.shared.giveWay()   // what's before it may be work done ahead
-                await before?.value
-                do {
-                    try Task.checkCancellation()
-                    try await self.run(request, continuation)
-                    continuation.finish()
-                } catch is CancellationError {
-                    continuation.yield(.done(.cancelled))
-                    continuation.finish()
-                } catch {
-                    continuation.finish(throwing: error)
-                }
-            }
-            Self.last.withLock { $0 = task }
-            continuation.onTermination = { _ in task.cancel() }
-        }
+        Self.line.stream { try await self.run(request, $0) }
     }
 
     /// Collects a reply's events from the runner's callback.

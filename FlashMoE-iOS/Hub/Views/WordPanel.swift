@@ -232,12 +232,7 @@ struct WordPanel: View {
                     .lineLimit(1).truncationMode(.head)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityAddTraits(.isHeader)
-                Button { desk.close() } label: {
-                    Image(systemName: "xmark").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.Palette.text)
-                        .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton).contentShape(Rectangle())
-                }
-                .buttonStyle(.press)
-                .accessibilityLabel("Close")
+                CrossButton { desk.close() }
             }
             .padding(.leading, Theme.Space.askBox)
             ForEach(Array(zip(o.options, shares)), id: \.0.id) { option, much in row(option, much) }

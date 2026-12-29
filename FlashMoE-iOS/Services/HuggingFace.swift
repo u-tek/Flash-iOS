@@ -69,13 +69,13 @@ enum HuggingFace {
     static func describe(status: Int, file: String, source: String = "Hugging Face") -> String {
         switch status {
         case 401, 404:
-            return "This model isn't on \(source) (\(file) not found). It may not be uploaded yet, or it's private."
+            return "\(file) isn't on \(source), or it's private."
         case 403:
-            return "Hugging Face wants permission for this model: accept its terms on huggingface.co and save your token in Find on Hugging Face."
+            return "Accept this model's terms on huggingface.co and save your Hugging Face token in Settings, Accounts."
         case 429:
-            return "Hugging Face is limiting downloads right now. Wait a minute, then tap Retry."
+            return "Hugging Face is limiting downloads. Try again in a minute."
         case 500...599:
-            return "Hugging Face is having trouble (error \(status)). Tap Retry in a bit."
+            return "Hugging Face has a problem (\(status)). Try again later."
         default:
             return "Downloading \(file) failed (HTTP \(status))."
         }
@@ -86,7 +86,7 @@ enum HuggingFace {
         guard let http = resp as? HTTPURLResponse else { throw ProviderError("No response from Hugging Face.") }
         guard http.statusCode == 200 else {
             if http.statusCode == 401 || http.statusCode == 403 {
-                throw ProviderError(status: http.statusCode, "This repository needs a Hugging Face token with access to it (Settings → Models → Hugging Face token).")
+                throw ProviderError(status: http.statusCode, "Needs a Hugging Face token with access to it, in Settings, Accounts.")
             }
             if http.statusCode == 404 { throw ProviderError(status: 404, "No such repository on Hugging Face.") }
             throw ProviderError(status: http.statusCode, "Hugging Face answered \(http.statusCode).")

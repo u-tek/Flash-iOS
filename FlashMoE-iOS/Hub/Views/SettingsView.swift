@@ -269,16 +269,18 @@ private struct OwnCommands: View {
 
     var body: some View {
         ForEach(desk.commands) { c in
-            Button { desk.play(c) } label: {
-                VStack(alignment: .leading, spacing: Theme.Space.xxs) {
-                    Text(c.name).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text)
-                    Text(c.steps.map(desk.line).filter { !$0.isEmpty }.joined(separator: ", ")).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary).lineLimit(3)
+            HStack(spacing: 0) {
+                Button { desk.play(c) } label: {
+                    VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+                        Text(c.name).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text)
+                        Text(c.steps.map(desk.line).filter { !$0.isEmpty }.joined(separator: ", ")).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary).lineLimit(3)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, RowSpace.side).padding(.vertical, Theme.Space.m)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, RowSpace.side).padding(.vertical, Theme.Space.m)
+                .buttonStyle(RowStyle())
+                CrossButton(label: "Forget \(c.name)", quiet: true) { withAnimation(Theme.Motion.quick) { desk.forget(c) } }.padding(.trailing, Theme.Space.xs)
             }
-            .buttonStyle(RowStyle())
-            .contextMenu { Button("Forget", systemImage: "trash", role: .destructive) { withAnimation(Theme.Motion.quick) { desk.forget(c) } } }
         }
     }
 }

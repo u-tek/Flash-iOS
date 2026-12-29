@@ -178,19 +178,29 @@ struct RowStyle: ButtonStyle {
     }
 }
 
-/// A switch.
+/// A setting's switch.
 struct SwitchRow: View {
     let id: String
     var title: String? = nil
     private var desk: SettingsDesk { .shared }
 
     var body: some View {
-        Toggle(title ?? SettingsDesk.name(id), isOn: Binding(get: { desk.isOn(id) }, set: { desk.set(id, $0) }))
+        ToggleRow(title: title ?? SettingsDesk.name(id), isOn: Binding(get: { desk.isOn(id) }, set: { desk.set(id, $0) }))
+            .setting(id)
+    }
+}
+
+/// Any other switch.
+struct ToggleRow: View {
+    let title: String
+    @Binding var isOn: Bool
+
+    var body: some View {
+        Toggle(title, isOn: $isOn)
             .toggleStyle(InkSwitch())
             .font(Theme.Typography.body).foregroundStyle(Theme.Palette.text)
             .padding(.horizontal, RowSpace.side).padding(.vertical, Theme.Space.s)
             .frame(minHeight: RowSpace.height)
-            .setting(id)
     }
 }
 

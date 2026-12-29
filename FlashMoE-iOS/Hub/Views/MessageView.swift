@@ -93,7 +93,7 @@ struct MessageView: View {
         .contextMenu {
             Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }
             if let onEdit { Button("Edit and resend", systemImage: "pencil", action: onEdit) }
-            if let onBranch { Button("Ask it another way", systemImage: "arrow.triangle.branch", action: onBranch) }
+            if let onBranch { Button("Split from here", systemImage: "arrow.triangle.branch", action: onBranch) }
         }
     }
 
@@ -141,13 +141,13 @@ struct MessageView: View {
             Section(metaLine) {
                 Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = words }
                 if !message.text.isEmpty, !isAfterDark { ShareLink(item: words) { Label("Share", systemImage: "square.and.arrow.up") } }
-                if let onRegenerate { Button("Regenerate", systemImage: "arrow.clockwise", action: onRegenerate) }
-                if let onRegenerateWith { Button("Regenerate with another model…", systemImage: "arrow.up.arrow.down", action: onRegenerateWith) }
+                if let onRegenerate { Button("Rewrite", systemImage: "arrow.clockwise", action: onRegenerate) }
+                if let onRegenerateWith { Button("Rewrite with another model…", systemImage: "arrow.up.arrow.down", action: onRegenerateWith) }
                 if let onSide, !isAfterDark { Button("Ask on the side", systemImage: "text.bubble", action: onSide) }
                 if let onQuiz, !isAfterDark { Button("Quiz me on this", systemImage: "questionmark.square", action: onQuiz) }
                 if let f = checks.trial, !isAfterDark { Button("What made it say that", systemImage: "text.magnifyingglass", action: f) }
                 if let f = checks.opinion, !isAfterDark { Button("Second opinion", systemImage: "books.vertical", action: f) }
-                if let onBranch { Button("Branch from here", systemImage: "arrow.triangle.branch", action: onBranch) }
+                if let onBranch { Button("Split from here", systemImage: "arrow.triangle.branch", action: onBranch) }
                 if MyStyle.shared.trained != nil, !isAfterDark, (1...1500).contains(message.text.count) { Button("Say it my way", systemImage: "pencil.line") { likeMe = true } }
                 if usesMemories { Button("Memories used", systemImage: "brain.head.profile") { showsMemories = true } }
                 Button("Read aloud", systemImage: "speaker.wave.2") { Speech.shared.speak(message.text, sealed: isSealed) }
@@ -311,7 +311,7 @@ struct ReasoningView: View {
                     }
                     .font(Theme.Typography.line)
                     .foregroundStyle(Theme.Palette.textSecondary)
-                    .frame(minHeight: 36)
+                    .frame(minHeight: Theme.Size.iconButton)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.press)
@@ -379,17 +379,16 @@ struct ToolCallView: View {
                 }
                 .font(Theme.Typography.meta)
                 .foregroundStyle(Theme.Palette.textSecondary)
+                .frame(minHeight: Theme.Size.iconButton)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityHint(expanded ? "Closes" : "Opens")
             if expanded {
                 VStack(alignment: .leading, spacing: 6) {
-                    let wrote = LiveDraft.call(call.argumentsJSON)
-                    if wrote.file != nil, let t = wrote.text {
+                    if let t = LiveDraft.call(call.argumentsJSON).text {
                         Text(t.count > 12_000 ? String(t.prefix(12_000)) + "…" : t).font(Theme.Typography.code)
                             .foregroundStyle(Theme.Palette.textSecondary).textSelection(.enabled)
-                    } else {
-                        Text(call.argumentsJSON).font(Theme.Typography.code).foregroundStyle(Theme.Palette.textSecondary)
                     }
                     if let r = result {
                         Text(r.content.count > 4000 ? String(r.content.prefix(4000)) + "…" : r.content)

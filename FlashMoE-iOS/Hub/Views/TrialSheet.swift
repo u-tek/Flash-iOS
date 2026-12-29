@@ -277,16 +277,7 @@ struct TrialLine: View {
 
     var body: some View {
         if desk.known.contains(spot.id) {
-            Button(action: open) {
-                HStack(spacing: Theme.Space.s) {
-                    Image(systemName: "text.magnifyingglass").font(.system(size: 13)).frame(width: 18)
-                    Text(words).monospacedDigit().lineLimit(1)
-                    Image(systemName: "chevron.forward").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.Palette.textTertiary)
-                }
-                .font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
-                .frame(minHeight: 36).contentShape(Rectangle())
-            }
-            .buttonStyle(.press)
+            UnderLine(symbol: "text.magnifyingglass", text: words, open: open)
             .task(id: spot.id) { await desk.open(spot.id) }
         }
     }

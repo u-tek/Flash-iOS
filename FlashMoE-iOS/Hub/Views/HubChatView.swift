@@ -74,21 +74,21 @@ struct HubChatView: View {
     private var fallbackStatus: String { ChatsNow.doing(runner, writing: isWriting) }
 
     var body: some View {
-        let msgs = conversation?.messages ?? [], stop = foundStop(msgs)
+        // worked out once for the whole page, not for each question on it
+        let msgs = conversation?.messages ?? [], turns = ChatTurn.split(msgs), stop = foundStop(msgs, turns)
+        let newest = Self.newestSites(msgs), newestProfile = msgs.last { $0.toolCalls.contains { $0.name == ProfileEditTool.name } }?.id
         Group {
-            if msgs.isEmpty, widget != nil || conversation?.waiting.isEmpty == false {
+            if msgs.isEmpty {
                 Color.clear
-            } else if msgs.isEmpty {
-                EmptyChatView()
             } else {
-                TurnsScroll(turns: ChatTurn.split(msgs), running: isActive, question: { msgs[$0.range.lowerBound].text },
+                TurnsScroll(turns: turns, running: isActive, question: { msgs[$0.range.lowerBound].text },
                             stop: stop, onStop: { ChatStop.shared.arrived(stop?.id) },
                             onCurrent: { reading = $0 },
                             onPastEnd: widget == nil && !isActive && router.path.count == 1 ? { router.newChat() } : nil) { turn in
-                    turnView(turn, msgs)
+                    turnView(turn, msgs, newest, newestProfile)
                 }
                 .padding(.trailing, ask.column)
-                .onChange(of: shownSources(msgs), initial: true) { _, s in ask.sources = s }
+                .onChange(of: shownSources(msgs, turns), initial: true) { _, s in ask.sources = s }
                 .modifier(GoesWith(ask: ask, kinds: goesWith(msgs), report: isActive || isDark ? nil : msgs.last { $0.research != nil },
                                     newest: isActive ? nil : conversation.flatMap { BesideChat.aside($0) }))
             }
@@ -146,7 +146,7 @@ struct HubChatView: View {
         .linkSheet($opened)
         .sheet(item: $side) { SideSheet(spot: $0) }
         .modifier(ReplyCheckSheets(trial: $trial, opinion: $opinion))
-        .task { await providers.refreshLocalModels() }
+        .task { if providers.localModels.isEmpty { await providers.refreshLocalModels() } }
         .onAppear {
             fillAskBox()
             store.opened(conversationId)
@@ -203,9 +203,9 @@ struct HubChatView: View {
     // MARK: messages
 
     /// Where a search led to in this chat (ChatRows).
-    private func foundStop(_ msgs: [Message]) -> TurnStop<UUID>? {
+    private func foundStop(_ msgs: [Message], _ turns: [ChatTurn]) -> TurnStop<UUID>? {
         guard let s = ChatStop.shared.waits(in: conversationId), let m = msgs.first(where: { $0.id == s.message }),
-              let turn = ChatTurn.split(msgs).first(where: { t in msgs[t.range].contains { $0.id == s.message } }) else { return nil }
+              let turn = turns.first(where: { t in msgs[t.range].contains { $0.id == s.message } }) else { return nil }
         let first = msgs[turn.range.lowerBound]
         let block = ChatStop.block(of: m, asked: first.role == .user ? first.text : nil, words: s.words)
         return TurnStop(id: s.id, turn: turn.id, spot: block.map { ReadingPlace.Spot(reply: m.id, block: $0) })
@@ -218,12 +218,11 @@ struct HubChatView: View {
     }
 
     /// A question, what the model is doing about it, and the reply.
-    private func turnView(_ turn: ChatTurn, _ msgs: [Message]) -> some View {
+    private func turnView(_ turn: ChatTurn, _ msgs: [Message], _ newest: [UUID: UUID], _ newestProfile: UUID?) -> some View {
         let isLast = turn.range.upperBound == msgs.count, fix = isLast ? conversation.flatMap { Fixes.fix(for: $0) } : nil
         let first = msgs[turn.range.lowerBound]
         let asked = first.role == .user ? first.text : nil
-        let newest = Self.newestSites(msgs), splits = store.splits[conversationId] ?? [:]
-        let newestProfile = msgs.last { $0.toolCalls.contains { $0.name == ProfileEditTool.name } }?.id
+        let splits = store.splits[conversationId] ?? [:]
         return VStack(alignment: .leading, spacing: Theme.Space.l) {
             ForEach(turn.range.map { msgs[$0] }.enumerated().map { (i: turn.range.lowerBound + $0.offset, m: $0.element) }, id: \.m.id) { i, m in
                 let last = i == msgs.count - 1, running = runner.isRunning
@@ -294,10 +293,7 @@ struct HubChatView: View {
         var out = ReplyChecks()
         guard m.role == .assistant, !m.text.isEmpty, widget == nil, profile == nil, conversation?.companionId == nil else { return out }
         if TrialDesk.canTry(i, in: msgs) { out.trial = { trial = TrialDesk.spot(conversationId, i, msgs) } }
-        out.opinion = {
-            guard BookOpinion.mayLook else { router.push(.offline); return }
-            opinion = OpinionSpot(id: m.id.uuidString, reply: m.text, question: asked ?? "")
-        }
+        if BookOpinion.mayLook { out.opinion = { opinion = OpinionSpot(id: m.id.uuidString, reply: m.text, question: asked ?? "") } }
         return out
     }
 
@@ -305,7 +301,7 @@ struct HubChatView: View {
     private func askAside(_ message: UUID) {
         let spot = SideSpot(chat: conversationId, message: message)
         guard room, crease.way == .book else { side = spot; return }
-        withAnimation(Theme.Motion.page) { ask.site = nil; ask.beside = nil; ask.drawn = nil; ask.stop = nil; ask.cameByOpening = false; ask.aside = spot }
+        withAnimation(Theme.Motion.page) { ask.alone(); ask.aside = spot }
     }
 
     /// What there is to choose from beside the chat.
@@ -347,9 +343,8 @@ struct HubChatView: View {
 
     /// The sources of the reply being read (or the last that has some), for the column beside
     /// the page.
-    private func shownSources(_ msgs: [Message]) -> [AnswerSource] {
+    private func shownSources(_ msgs: [Message], _ turns: [ChatTurn]) -> [AnswerSource] {
         guard room, !isActive else { return ask.sources }
-        let turns = ChatTurn.split(msgs)
         func of(_ t: ChatTurn) -> [AnswerSource] {
             guard let i = t.range.last(where: { msgs[$0].role == .assistant && !msgs[$0].text.isEmpty }) else { return [] }
             if let r = msgs[i].research.flatMap({ ResearchFiles.report($0) }) { return ReportText.sources(r) }
@@ -466,8 +461,8 @@ struct HubChatView: View {
         }
         // not while it streams: the export is the whole chat
         if let conv = conversation, !conv.messages.isEmpty, !isActive {
-            if !isDark { out.append(ComposerAction(title: "Share", symbol: "square.and.arrow.up", kind: .share(ChatExport.markdown(conv)))) }
-            out.append(ComposerAction(title: "Copy", symbol: "doc.on.doc", kind: .button({ UIPasteboard.general.string = ChatExport.markdown(conv); stage.say("Copied") })))
+            if !isDark { out.append(ComposerAction(title: "Share chat", symbol: "square.and.arrow.up", kind: .share(ChatExport.markdown(conv)))) }
+            out.append(ComposerAction(title: "Copy chat", symbol: "doc.on.doc", kind: .button({ UIPasteboard.general.string = ChatExport.markdown(conv); stage.say("Copied") })))
         }
         return out
     }
@@ -519,19 +514,6 @@ private struct ChatTurn: Identifiable {
         return starts.enumerated().map { k, s in
             ChatTurn(id: msgs[s].id, range: s..<(k + 1 < starts.count ? starts[k + 1] : msgs.count))
         }
-    }
-}
-
-/// A chat with nothing in it yet: the greeting, just above the ask box like on Home.
-private struct EmptyChatView: View {
-    var body: some View {
-        Text(HomeWords.greeting(Skin.shared.profile)).font(Theme.Typography.statement(33)).tracking(-0.9)
-            .foregroundStyle(Theme.Palette.text)
-            .lineLimit(1).minimumScaleFactor(0.6)
-            .padding(.horizontal, Theme.Space.page).padding(.bottom, Theme.Space.l)
-            .frame(maxWidth: 680, alignment: .leading)
-            .clearOfFold(.looks, margin: Theme.Space.page)
-            .roomForAskBox()
     }
 }
 

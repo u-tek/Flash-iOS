@@ -10,9 +10,7 @@ import HubKit
 
 @main
 struct FlashMoEApp: App {
-#if os(iOS)
     @UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
-#endif
     @State private var engine: FlashMoEEngine
     @State private var store: ConversationStore
     @State private var providers: ProviderStore

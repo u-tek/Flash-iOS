@@ -53,17 +53,7 @@ struct WhereItGoesSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.xs) {
-                HStack {
-                    Text(title).font(Theme.Typography.title).foregroundStyle(Theme.Palette.text)
-                        .accessibilityAddTraits(.isHeader)
-                    Spacer()
-                    Button { dismiss() } label: {
-                        Image(systemName: "xmark").font(.system(size: 17)).foregroundStyle(Theme.Palette.text)
-                            .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton).contentShape(Circle())
-                    }
-                    .buttonStyle(.press)
-                    .accessibilityLabel("Close")
-                }
+                SheetHead(title: title)
                 .padding(.leading, Theme.Space.l)
                 ForEach(choices) { row($0) }
                 if let onMore {
@@ -93,10 +83,10 @@ struct WhereItGoesSheet: View {
         let on = c.id == selected
         return Button { onPick(c); dismiss() } label: {
             HStack(spacing: Theme.Space.l) {
-                Circle().fill(c.leaves ? Theme.Palette.cloudDot : Theme.Palette.phoneDot).frame(width: 7, height: 7)
+                Circle().fill(c.leaves ? Theme.Palette.cloudDot : Theme.Palette.phoneDot).frame(width: 7, height: 7).accessibilityLabel(c.leaves ? "Cloud" : "Phone")
                 VStack(alignment: .leading, spacing: Theme.Space.xxs) {
                     Text(c.name).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text)
-                    Text(c.detail).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
+                    if !c.detail.isEmpty { Text(c.detail).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary) }
                 }
                 .lineLimit(1)
                 Spacer(minLength: 0)

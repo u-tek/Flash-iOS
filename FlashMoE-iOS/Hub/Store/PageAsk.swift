@@ -407,13 +407,7 @@ struct PageAnswer: View {
         .padding(.horizontal, Theme.Space.xl).padding(.vertical, Theme.Space.l)
         .frame(maxWidth: .infinity, alignment: .leading)
         .overlay(alignment: .topTrailing) {
-            Button(action: onClose) {
-                Image(systemName: "xmark").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.Palette.text)
-                    .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton).contentShape(Rectangle())
-            }
-            .buttonStyle(.press)
-            .padding(Theme.Space.xs)
-            .accessibilityLabel("Close")
+            CrossButton(action: onClose).padding(Theme.Space.xs)
         }
         .glassPane(Theme.Radius.askBox)
     }

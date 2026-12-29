@@ -8,14 +8,6 @@
 import SwiftUI
 import HubKit
 
-/// Something that writes with a model, and how fast.
-struct WritingLane: Identifiable, Equatable {
-    let symbol: String
-    let speed: Double
-    let about: Bool
-    var id: String { symbol }
-}
-
 struct ModelRow: View {
     let item: ModelItem
     let isOpen: Bool
@@ -29,7 +21,7 @@ struct ModelRow: View {
     /// tapping it picks it
     let picks: Bool
     let onPC: Bool
-    let lanes: [WritingLane]
+    let lanes: [(name: String, speed: String)]
     let problem: String?
     let unfold: () -> Void
     let choose: () -> Void
@@ -75,11 +67,6 @@ struct ModelRow: View {
             }
         }
         .clipped()
-        .contextMenu {
-            if item.isHere, !isOn { Button(picks ? "Use here" : "Use for new chats", systemImage: "checkmark", action: choose) }
-            if let repo = item.repo, let url = URL(string: "https://huggingface.co/\(repo)") { Link(destination: url) { Label("Model page", systemImage: "arrow.up.right") } }
-            if item.local != nil { Button("Delete", systemImage: "trash", role: .destructive, action: delete) }
-        }
     }
 
     // MARK: its square
@@ -186,7 +173,7 @@ private struct ModelLine: View {
 
 private struct ModelInside: View {
     let item: ModelItem
-    let lanes: [WritingLane]
+    let lanes: [(name: String, speed: String)]
     let coming: Coming?
     let isOn: Bool
     let picks: Bool
@@ -201,18 +188,8 @@ private struct ModelInside: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            VStack(spacing: Theme.Space.s) {
-                if item.listing.runs == false {
-                    HStack(spacing: Theme.Space.m) {
-                        Image(systemName: "iphone").frame(width: 22).foregroundStyle(Theme.Palette.textSecondary)
-                        Text(tooBig).foregroundStyle(Theme.Palette.danger)
-                        Spacer(minLength: 0)
-                    }
-                    .font(Theme.Typography.line)
-                }
-                ForEach(lanes) { LaneLine(lane: $0) }
-            }
-            .padding(.horizontal, RowSpace.side).padding(.bottom, Theme.Space.s)
+            if item.listing.runs == false { RowLine(title: tooBig, danger: true) }
+            ForEach(lanes, id: \.name) { RowLine(title: $0.name, value: $0.speed) }
             if !item.listing.goodFor.isEmpty { RowLine(title: "Good for", value: item.listing.goodFor.joined(separator: ", ")) }
             RowLine(title: "Format", value: item.format)
             if let r = item.fit?.ramBytes { RowLine(title: "Memory", value: Bytes.text(UInt64(r))) }
@@ -273,44 +250,6 @@ private struct ModelInside: View {
         if case .pick(let m) = item.kind { return m.size }
         if case .found = item.kind { return nil }   // which of its files comes is found out first
         return item.listing.bytes.map { Bytes.text(UInt64($0)) }
-    }
-}
-
-/// A line that's written as fast as the model would write it.
-private struct LaneLine: View {
-    let lane: WritingLane
-    @State private var began = Date()
-    @State private var isDone = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private static let words = """
-        The sourdough needs one more fold, then forty minutes on the counter. After that it goes into the cold until tomorrow, \
-        and you bake it straight from the fridge in a hot pot with the lid on for the first half hour.
-        """.split(separator: " ").map(String.init)
-
-    var body: some View {
-        HStack(spacing: Theme.Space.m) {
-            Image(systemName: lane.symbol).frame(width: 22).foregroundStyle(Theme.Palette.textSecondary)
-            TimelineView(.animation(minimumInterval: 1 / 30, paused: isDone || reduceMotion)) { t in
-                Text(written(at: t.date)).lineLimit(1).truncationMode(.head).foregroundStyle(Theme.Palette.text)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .accessibilityHidden(true)
-            Text("\(lane.about ? "~" : "")\(ModelFit.formatSpeed(lane.speed)) tok/s").fontWeight(.semibold).monospacedDigit().foregroundStyle(Theme.Palette.text).fixedSize()
-        }
-        .font(Theme.Typography.line)
-        .frame(minHeight: 30)
-        .task {
-            began = Date()
-            try? await Task.sleep(for: .seconds(5))
-            isDone = true
-        }
-    }
-
-    /// A word is about 1.35 tokens.
-    private func written(at now: Date) -> String {
-        let past = isDone || reduceMotion ? 5 : max(0, now.timeIntervalSince(began))
-        return Self.words.prefix(max(1, Int(past * lane.speed / 1.35))).joined(separator: " ")
     }
 }
 

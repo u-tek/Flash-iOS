@@ -13,9 +13,6 @@ struct ProfilesView: View {
     @State private var shelf = ProfileShelf.shared
     @State private var stage = AskStage.shared
     @State private var importing = false
-    @State private var naming: AppProfile?
-    @State private var name = ""
-    @State private var deleting: AppProfile?
     @Environment(AppRouter.self) private var router
     @Environment(\.isCover) private var cover
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -27,13 +24,7 @@ struct ProfilesView: View {
             FoldGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Theme.Space.l), count: across), count: across, gap: Theme.Space.l, spacing: Theme.Space.xl) {
                 card(nil)
                 ForEach(shelf.all) { p in
-                    card(p).contextMenu {
-                        Button("Change", systemImage: "wand.and.stars") { ProfileChat.open(p.id) }
-                        Button("Rename", systemImage: "pencil") { name = p.name; naming = p }
-                        Button("Duplicate", systemImage: "plus.square.on.square") { shelf.copy(p.id) }
-                        if let f = shelf.file(p.id) { ShareLink(item: f) { Label("Share", systemImage: "square.and.arrow.up") } }
-                        Button("Delete", systemImage: "trash", role: .destructive) { deleting = p }
-                    }
+                    card(p)
                 }
             }
             .padding(.horizontal, Theme.Space.page).padding(.top, Theme.Space.m)
@@ -55,14 +46,6 @@ struct ProfilesView: View {
             defer { if open { u.stopAccessingSecurityScopedResource() } }
             stage.say(shelf.take(u) == nil ? "That isn’t a profile" : "Added")
         }
-        .alert("Name", isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
-            TextField("Name", text: $name)
-            Button("Save") { if let p = naming { shelf.rename(p.id, name) } }
-            Button("Cancel", role: .cancel) {}
-        }
-        .confirmationDialog("Delete \(deleting?.name ?? "")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
-            Button("Delete", role: .destructive) { if let p = deleting { withAnimation(Theme.Motion.page) { shelf.delete(p.id) } } }
-        } message: { Text("Its pages and what they keep go too.") }
         .onAppear(perform: fillAskBox)
     }
 
@@ -121,7 +104,7 @@ struct ProfilesView: View {
                     Spacer(minLength: 0)
                     if p != nil { Image(systemName: "ellipsis").foregroundStyle(Theme.Palette.textSecondary).accessibilityHidden(true) }
                 }
-                .frame(minHeight: 32).contentShape(Rectangle())
+                .frame(minHeight: Theme.Size.iconButton).contentShape(Rectangle())
             }
             .buttonStyle(.press)
             .accessibilityHint(p == nil ? "" : "Shows what it changes")
@@ -264,9 +247,7 @@ struct ProfilePage: View {
                 RowGroup(title: "What it may use") {
                     ForEach(uses, id: \.self) { w in
                         let n = ProfileShelf.named(w)
-                        Toggle(n.prefix(1).uppercased() + n.dropFirst(), isOn: Binding(get: { shelf.isAllowed(w, id) }, set: { shelf.setAllowed(w, id, $0) }))
-                            .toggleStyle(InkSwitch()).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text)
-                            .padding(.horizontal, RowSpace.side).padding(.vertical, Theme.Space.s).frame(minHeight: RowSpace.height)
+                        ToggleRow(title: n.prefix(1).uppercased() + n.dropFirst(), isOn: Binding(get: { shelf.isAllowed(w, id) }, set: { shelf.setAllowed(w, id, $0) }))
                     }
                 }
             }
@@ -281,6 +262,7 @@ struct ProfilePage: View {
             }
             let had = shelf.earlier(id)
             RowGroup {
+                TypedRow(title: "Name", value: p.name) { shelf.rename(id, $0) }
                 if !had.isEmpty {
                     ActRow(title: "Take back the last change", symbol: "arrow.uturn.backward") { if shelf.goBack(id) { stage.say("Back") } }
                     GoRow(title: "Earlier", value: "\(had.count)") { showsEarlier = true }
@@ -300,9 +282,7 @@ struct ProfilePage: View {
     private func sees(_ u: PageUser) -> some View {
         RowGroup(title: "What “\(u.title)” may see") {
             ForEach(u.kinds, id: \.self) { k in
-                Toggle(k.name, isOn: Binding(get: { shelf.isAllowed(k.rawValue, id, who: u.id) }, set: { shelf.flip(k, id, who: u.id, $0) }))
-                    .toggleStyle(InkSwitch()).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text)
-                    .padding(.horizontal, RowSpace.side).padding(.vertical, Theme.Space.s).frame(minHeight: RowSpace.height)
+                ToggleRow(title: k.name, isOn: Binding(get: { shelf.isAllowed(k.rawValue, id, who: u.id) }, set: { shelf.flip(k, id, who: u.id, $0) }))
             }
         }
     }

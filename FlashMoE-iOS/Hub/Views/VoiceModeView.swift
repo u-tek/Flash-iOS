@@ -741,11 +741,13 @@ struct VoiceModeView: View {
                 .buttonStyle(.press)
                 .accessibilityLabel("Switch camera")
             }
-            Text(hint).font(Theme.Typography.body).foregroundStyle(Theme.Palette.placeholder).lineLimit(1)
-                .padding(.leading, Theme.Space.xxs)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
+            Button { session?.tap() } label: {
+                Text(act).font(Theme.Typography.body).lineLimit(1)
+                    .padding(.leading, Theme.Space.xxs)
+                    .frame(maxWidth: .infinity, minHeight: Theme.Size.iconButton, alignment: .leading).contentShape(Rectangle())
+            }
+            .buttonStyle(.press)
+            .disabled(act.isEmpty).accessibilityHidden(act.isEmpty)
             Button { voice.end() } label: {
                 Image(systemName: "stop.fill").font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(Theme.Palette.onProminent)
@@ -771,11 +773,13 @@ struct VoiceModeView: View {
         }
     }
 
-    private var hint: String {
+    /// What a tap does now.
+    private var act: String {
         switch phase {
-        case .listening: return session?.heard.isEmpty == false ? "Tap to send" : ""
-        case .thinking, .speaking: return "Tap to interrupt"
-        case .stopped: return "Tap to try again"
+        case .listening: return session?.heard.isEmpty == false ? "Send" : ""
+        case .thinking: return "Stop"
+        case .speaking: return "Stop talking"
+        case .stopped: return "Try again"
         case .starting: return ""
         }
     }
