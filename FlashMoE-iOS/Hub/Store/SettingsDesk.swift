@@ -133,7 +133,7 @@ final class SettingsDesk {
     private static let inFront: Set<String> = ["model.default", "model.thinking", "privacy"]
     /// What has to be unfolded for a setting to be seen.
     private static let folds: [String: String] = [
-        "look.size": "text", "look.font": "text", "look.messages": "text", "look.compact": "text", "look.glow": "text", "look.reset": "text", "look.opening": "text",
+        "look.size": "text", "look.font": "text", "look.messages": "text", "look.compact": "text", "look.glow": "text", "look.reset": "text",
         "answers.names": "app.chats", "app.import": "app.chats", "app.delete": "app.chats",
     ]
     /// Rows that unfold themselves.

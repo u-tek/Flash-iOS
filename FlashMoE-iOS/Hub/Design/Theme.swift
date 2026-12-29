@@ -267,7 +267,7 @@ enum Theme {
         static var rowDetail: Font { Skin.shared.type(.subheadline, .regular) }
         /// Home's greeting: large and light
         static func display(_ size: CGFloat = 36) -> Font { Skin.shared.type(size: size, .light) }
-        /// the few words of the opening: large and solid
+        /// a few words of a page's own: large and solid
         static func statement(_ size: CGFloat = 34) -> Font { Skin.shared.type(size: size, .semibold) }
         /// a group's name in a list ("Pinned", "December"): solid, not thin
         static var groupTitle: Font { Skin.shared.type(.title3, .semibold) }

@@ -305,8 +305,6 @@ public enum SettingsIndex {
           "dense tight space messages closer"),
         s("look.reset", "Back to the default look", .app, .action,
           "reset appearance undo restore"),
-        s("look.opening", "Play the opening", .app, .action,
-          "intro first launch welcome animation onboarding"),
         s("app.profiles", "Profiles", .app, .page,
           "customize customise change the app theme skin version personal design layout home redesign make your own"),
         s("app.changes", "Changes to the app", .app, .page,
