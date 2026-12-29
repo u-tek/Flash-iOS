@@ -85,7 +85,7 @@ from. Everything was written and shipped from Linux, **without a Mac or Xcode**.
   what somebody knows without asking for a level, opens with the one thing to do, and her exercises are new words, recalling, hearing, saying (with the pitch curve, never a mark), writing
   characters, stories, talks in a scene, gaps from one's own mistakes, and words in a photo. Pulled down it shows the days and every known word, fading as it's forgotten. Code checks what a
   model says: readings, meanings and tones come from the dictionary, grammar from short rules in the language's pack. She only uses a model on the phone or the PC unless a cloud one is picked
-  there. The word data is made by `tools/language`. The HSK list isn't in it, because nobody says who may pass it on
+  there. The word data is made by `tools/language`, lies in `language-data` with its credits and is downloaded when asked for (Mandarin 23 MB, Spanish 13 MB). The HSK list isn't in it, because nobody says who may pass it on
 
 What every earlier build brought is in [docs/BUILD_NOTES.md](docs/BUILD_NOTES.md).
 
@@ -98,7 +98,7 @@ What every earlier build brought is in [docs/BUILD_NOTES.md](docs/BUILD_NOTES.md
 4. Fetch before you start and before you push: more than one session may be at work.
 
 **The two repositories.** This one has the newest code. **Flash-iOS is still needed**: the app downloads from
-its releases, so don't rename, empty or delete it.
+its releases and from its code, so don't rename, empty or delete it, and don't rewrite its history.
 
 | What | Where it's fetched from | Named in |
 |---|---|---|
@@ -106,6 +106,7 @@ its releases, so don't rename, empty or delete it.
 | Z-Image, MOSS-Image, FLUX.2 klein in 4 bits | release `models-comfy-4bit` | `Hub/Diffusion/ComfyUIScreen.swift` |
 | llama.cpp with Dory's patch | release `llama-b13361-dory2` | `LocalEngines/Package.swift` (with its checksum) |
 | The PC app | release `pc-app` | `Hub/PC/PCViews.swift` |
+| Words for learning Mandarin and Spanish | the folder `language-data`, at one fixed commit | `HubKit/LanguageMandarin.swift`, `LanguageSpanish.swift` (with size and checksum) |
 | Updates for sideloaded copies | the repo's `ota-N` releases | `Hub/Store/AppUpdater.swift` |
 
 ## Building and shipping

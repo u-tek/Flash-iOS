@@ -20,7 +20,7 @@ The licence is part of the file, unaltered, and so is a note saying how and when
 """
 import collections, datetime, hashlib, json, math, os, re, struct, sys
 
-BASE = "https://github.com/u-tek/Flash-iOS/releases/download/language-zh/"
+BASE = "https://raw.githubusercontent.com/u-tek/Flash-iOS/<commit>/language-data/"   # the commit that brings the file
 NEEDS = {"M": 1, "L": 1, "Q": 2, "C": 3, "Z": 0}
 KIND = {"M": 0, "L": 1, "Q": 2, "C": 3, "Z": 4}
 

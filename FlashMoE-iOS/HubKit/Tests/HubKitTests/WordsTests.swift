@@ -163,8 +163,9 @@ final class WordsTests: XCTestCase {
 
     func testThePacksSayWhereTheirDataIs() {
         for p in ["zh", "es"].map({ LanguagePacks.pack($0)! }) {
-            for d in p.data where d.part != "strokes" {
-                XCTAssertTrue(d.file.hasPrefix("https://github.com/u-tek/Flash-iOS/releases/download/language-" + p.short + "/"), d.name); XCTAssertEqual(d.sha256.count, 64); XCTAssertGreaterThan(d.bytes, 100_000)
+            for d in p.data {
+                // one fixed commit: the app compares size and checksum, so the file there may never change
+                XCTAssertNotNil(d.file.range(of: "^https://raw.githubusercontent.com/u-tek/Flash-iOS/[0-9a-f]{40}/language-data/" + p.short + "-[a-z]+\\.bin$", options: .regularExpression), d.name); XCTAssertEqual(d.sha256.count, 64); XCTAssertGreaterThan(d.bytes, 100_000)
             }
         }
     }

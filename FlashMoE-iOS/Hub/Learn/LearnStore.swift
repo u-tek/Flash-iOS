@@ -174,7 +174,7 @@ final class LearnData {
         p.data.filter { !$0.file.isEmpty && $0.bytes > 0 && $0.sha256.count == 64 }.reduce(into: []) { out, d in if !out.contains(where: { $0.file == d.file }) { out.append(d) } }
     }
     nonisolated static func address(_ d: LanguageData, _ p: LanguagePack) -> URL? {
-        d.file.hasPrefix("https://") ? URL(string: d.file) : URL(string: "https://github.com/u-tek/Flash-iOS/releases/download/language-\(p.short)/\(d.file)")
+        d.file.hasPrefix("https://") ? URL(string: d.file) : nil
     }
     nonisolated static func place(_ d: LanguageData, _ p: LanguagePack) -> URL { folder(p).appendingPathComponent((d.file as NSString).lastPathComponent) }
     /// By size: the checksum was compared when it came.
