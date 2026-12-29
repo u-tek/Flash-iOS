@@ -36,7 +36,6 @@ enum CompanionChat {
         if c.explicit { DiagnosticsCenter.shared.log("companion: explicit \(explicit ? "on" : "off, " + (minor ? "the talk is about someone young" : c.explicitBlock(adult: adult, onPhone: onPhone)?.lowercased() ?? ""))") }
         request.system = Prompts.companion(c, now: day.string(from: Date()), said: topics, explicit: explicit, spoken: spoken)
         request.tools = tools.map(\.spec)
-        request.nativeWebSearch = false
         request.lively = true
         let knows = Remembering.fitting(c.memories, to: said.last ?? "", today: Date(), most: onPhone ? 10 : 20)
             + (onPhone ? JournalMind.shared.forCompanions(said.last ?? "") : [])

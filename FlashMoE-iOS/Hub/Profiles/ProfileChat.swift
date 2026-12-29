@@ -226,7 +226,6 @@ enum ProfileChat {
         }
         request.system = system
         request.tools = tools.map(\.spec)
-        request.nativeWebSearch = false
         guard let k = request.messages.lastIndex(where: { $0.role == .user }) else { return }
         var state = Self.state(p)
         // to change a page it has to see it

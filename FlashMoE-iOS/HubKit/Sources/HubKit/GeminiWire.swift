@@ -43,8 +43,6 @@ public struct GeminiWire: WireFormat {
             body["tools"] = [["functionDeclarations": .array(Wire.ordered(req.tools).map { t in
                 ["name": .string(t.name), "description": .string(t.description), "parameters": Self.sanitizeSchema(t.parameters)]
             })]]
-        } else if req.nativeWebSearch {
-            body["tools"] = [["googleSearch": [:]]]
         }
         var gen: [String: JSONValue] = [:]
         if let m = req.maxTokens { gen["maxOutputTokens"] = .number(Double(m)) }

@@ -466,7 +466,7 @@ extension AppStep {
 /// What the app may not do by itself, whoever asks: these are opened for the user to tap.
 public enum AppGuard {
     private static let keepOn: Set<String> = ["tools.ask.browser", "tools.ask.shortcuts", "tools.ask.computer", "privacy", "journal.lock"]
-    private static let keepOff: Set<String> = ["tools.shortcuts.any", "journal.companions", "journal.health", "tools.paid", "model.autoCloud"]
+    private static let keepOff: Set<String> = ["tools.shortcuts.any", "journal.companions", "journal.health", "model.autoCloud"]
     /// Only ever turned by hand, either way: what's switched off by the app could be switched on again as "undo".
     private static let byHand: Set<String> = [AfterDark.setting]
 

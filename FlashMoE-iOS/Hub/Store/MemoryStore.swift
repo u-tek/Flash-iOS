@@ -98,8 +98,7 @@ final class MemoryStore {
 
     /// The memories the last reply leans on, of those in the prompt. Nil: none that it shows.
     func leans(_ messages: [Message], on request: ChatRequest, before: Date? = nil) async -> [UUID]? {
-        // what its provider's own search found isn't there to compare with
-        guard let system = request.system, !request.nativeWebSearch else { return nil }
+        guard let system = request.system else { return nil }
         let prompt = system + "\n" + request.messages.allTold
         let given = memories.given(in: prompt).filter { m in before.map { m.learned < $0 } ?? true }
         guard !given.isEmpty else { return nil }

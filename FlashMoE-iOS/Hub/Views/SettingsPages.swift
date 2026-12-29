@@ -57,7 +57,6 @@ struct ToolsPage: View {
                     withAnimation(Theme.Motion.grow) { searchBackend = b.rawValue }
                 }
                 if search != .duckduckgo { SecretField(prompt: "\(search.title) key", account: search.keyAccount).id(search) }
-                SwitchRow(id: "tools.paid")
             }
             RowGroup(title: "Pictures") {
                 HStack {

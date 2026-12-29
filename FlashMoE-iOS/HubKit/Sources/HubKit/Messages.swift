@@ -213,8 +213,6 @@ public struct ChatRequest: Sendable {
     public var maxTokens: Int?
     public var temperature: Double?
     public var reasoning: ReasoningEffort?
-    /// Ask the provider to use its own web search (Gemini grounding, etc.) when it has one.
-    public var nativeWebSearch: Bool
     /// Talk, not answers: models on the phone pick words more freely and don't reuse them.
     public var lively = false
     /// The last message is a reply that was cut off: write on from its last word (`GoesOnWriting`).
@@ -235,10 +233,9 @@ public struct ChatRequest: Sendable {
     public var onScores: (@Sendable ([TokenScore]) -> Void)?
 
     public init(model: String, system: String? = nil, messages: [Message], tools: [ToolSpec] = [],
-                maxTokens: Int? = nil, temperature: Double? = nil, reasoning: ReasoningEffort? = nil, nativeWebSearch: Bool = false) {
+                maxTokens: Int? = nil, temperature: Double? = nil, reasoning: ReasoningEffort? = nil) {
         self.model = model; self.system = system; self.messages = messages; self.tools = tools
         self.maxTokens = maxTokens; self.temperature = temperature; self.reasoning = reasoning
-        self.nativeWebSearch = nativeWebSearch
     }
 }
 

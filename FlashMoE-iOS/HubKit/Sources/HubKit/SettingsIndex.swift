@@ -239,8 +239,6 @@ public enum SettingsIndex {
           "calendar reminders weather maps contacts python code files widgets scan translate alarms email messages javascript"),
         s("tools.search", "Search with", .tools, .pick,
           "web search engine duckduckgo brave tavily key google internet"),
-        s("tools.paid", "Paid web search", .tools, .saved("hub.nativeSearch", false),
-          "native provider search cost openai anthropic internet"),
         s("tools.ask.browser", "Ask before it clicks or types", .tools, .saved("hub.browserAsk", true),
           "browser permission confirm approve allow asking website"),
         s("tools.ask.shortcuts", "Ask before running a shortcut", .tools, .saved("hub.shortcutsAsk", true),
@@ -373,8 +371,6 @@ public enum SettingsIndex {
           "crash error problem report bug debug copy log something wrong"),
         s("dev.io", "Expert I/O fanout", .developer, .pick,
           "read chunks pread flash moe split storage"),
-        s("dev.template", "Chat template", .developer, .saved("chatTemplateEnabled", true),
-          "raw prompt format"),
         s("dev.clear", "Clear test history", .developer, .action,
           "benchmark errors reset diagnostics"),
     ]

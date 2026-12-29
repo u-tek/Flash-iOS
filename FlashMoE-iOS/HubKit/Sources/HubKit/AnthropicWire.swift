@@ -65,8 +65,6 @@ public struct AnthropicWire: WireFormat {
         var tools: [JSONValue] = Wire.ordered(closed ? req.closedTools : req.tools).map { t in
             ["name": .string(t.name), "description": .string(t.description), "input_schema": t.parameters]
         }
-        // later versions of it write code to sift what they find, which this app has no use for
-        if req.nativeWebSearch { tools.append(["type": "web_search_20250305", "name": "web_search", "max_uses": 5]) }
 
         var sum = Sum()
         sum.add(req.system ?? "")

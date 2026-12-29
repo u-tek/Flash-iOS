@@ -545,8 +545,6 @@ final class ChatRunner {
         request.stopsCircles = PhoneModel(resolved.provider) != nil
         if conv.companionId == nil, !conv.isDark { request.draws = conv.id }
         request.messages = ToolRoom.fitting(request, provider: resolved.provider)
-        request.nativeWebSearch = conv.toolsEnabled && !conv.sealed && agentTools.isEmpty && resolved.supportsTools
-            && UserDefaults.standard.bool(forKey: "hub.nativeSearch")
         if conv.widgetId != nil {
             WidgetChat.shape(conv, &request, &agentTools, canCall: resolved.supportsTools, onPhone: small)
         } else if conv.profileId != nil {

@@ -171,7 +171,6 @@ struct DiagnosticsView: View {
             }
             RowGroup {
                 SegRow(id: "dev.io", all: [(1, "Off"), (2, "2"), (4, "4"), (8, "8")], picked: cacheIOSplit) { cacheIOSplit = $0 }
-                SwitchRow(id: "dev.template")
             }
         }
     }

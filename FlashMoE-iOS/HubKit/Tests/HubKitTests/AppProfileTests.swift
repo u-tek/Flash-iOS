@@ -61,9 +61,9 @@ final class AppProfileTests: XCTestCase {
 
     /// What guards you can't be turned off by a profile, and Settings can't be hidden.
     func testGuards() {
-        let r = make(#"{"settings": {"privacy": false, "look.compact": true, "tools.paid": true}, "places": {"hide": ["settings", "browser"]}}"#)
+        let r = make(#"{"settings": {"privacy": false, "look.compact": true, "tools.shortcuts.any": true}, "places": {"hide": ["settings", "browser"]}}"#)
         XCTAssertNil(r.profile.settings["privacy"])
-        XCTAssertNil(r.profile.settings["tools.paid"])
+        XCTAssertNil(r.profile.settings["tools.shortcuts.any"])
         XCTAssertEqual(r.profile.settings["look.compact"], true)
         XCTAssertEqual(r.profile.places.hide, ["browser"])
         XCTAssertEqual(r.problems.count, 3)

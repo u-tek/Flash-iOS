@@ -16,7 +16,7 @@ final class AnthropicTests: XCTestCase {
             Message.user("and?"),
             Message(role: .assistant, parts: [], error: "failed"),
         ], tools: [ToolSpec(name: "a", description: "A", parameters: ["type": "object"])], maxTokens: 1000,
-           temperature: 0.5, reasoning: .medium, nativeWebSearch: true)
+           temperature: 0.5, reasoning: .medium)
         // a thought goes back only when it's known what it was thought behind
         let bare = JSONValue.parse(try AnthropicWire().makeRequest(req, endpoint: ep, loader: { _ in Data("%PDF".utf8) }).httpBody!)!
         XCTAssertEqual(bare["messages"]?[1]?["content"]?[0]?["type"], "text")
@@ -37,7 +37,6 @@ final class AnthropicTests: XCTestCase {
         XCTAssertEqual(b["thinking"]?["budget_tokens"], 8192)
         XCTAssertEqual(b["max_tokens"], 16384)          // raised above the thinking budget
         XCTAssertNil(b["temperature"])                     // not allowed with thinking
-        XCTAssertEqual(b["tools"]?[1]?["type"], "web_search_20250305")
         let msgs = b["messages"]!.arrayValue!
         XCTAssertEqual(msgs.map { $0["role"]!.stringValue! }, ["user", "assistant", "user"])
         XCTAssertEqual(msgs[0]["content"]?[0]?["type"], "document")
