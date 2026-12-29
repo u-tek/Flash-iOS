@@ -474,7 +474,10 @@ final class LearnDesk {
     /// Today's words and story, to listen to.
     private func lesson() {
         guard let p = pack, LearnVoice.has(p) else { say([LearnPart("There’s no voice for it on this phone.")]); return }
-        guard let l = LearnLesson(self) else { say([LearnPart("There’s nothing to listen to yet.")]); return }
+        // the one that was made today, unless something was learned since
+        let had = store.days.events.last { $0.what == .lesson && Calendar.current.isDateInToday($0.at) }
+        let again = store.days.toHear(hasSpaces: p.hasSpaces).isNew ? nil : had.flatMap { LearnLesson(self, $0) }
+        guard let l = again ?? LearnLesson(self) else { say([LearnPart("There’s nothing to listen to yet.")]); return }
         Feel.send()
         aside(l)
     }
