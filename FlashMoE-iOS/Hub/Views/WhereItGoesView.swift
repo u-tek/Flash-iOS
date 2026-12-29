@@ -53,17 +53,7 @@ struct WhereItGoesSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.xs) {
-                HStack {
-                    Text(title).font(Theme.Typography.title).foregroundStyle(Theme.Palette.text)
-                        .accessibilityAddTraits(.isHeader)
-                    Spacer()
-                    Button { dismiss() } label: {
-                        Image(systemName: "xmark").font(.system(size: 17)).foregroundStyle(Theme.Palette.text)
-                            .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton).contentShape(Circle())
-                    }
-                    .buttonStyle(.press)
-                    .accessibilityLabel("Close")
-                }
+                SheetHead(title: title)
                 .padding(.leading, Theme.Space.l)
                 ForEach(choices) { row($0) }
                 if let onMore {

@@ -162,27 +162,21 @@ enum Theme {
     /// What each state and mode glows in. The ask box shows the model's state while it
     /// works and the mode's colour at rest.
     enum Glows {
+        /// The colour of the profile that's on, or else the app's own.
+        private static func own(_ state: String, _ base: Glow) -> Glow { Skin.shared.states[state] ?? base }
         // model states
         static let ready = Glow(0x5BE38A, 0x2ED3C6)
         static let sending = Glow(0x8FE9FF, 0x2E6BFF)
-        private static let ownLoading = Glow(0xFF8A3D, 0xFFC24D)
-        static var loading: Glow { Skin.shared.states["loading"] ?? ownLoading }
-        private static let ownReading = Glow(0xFF4FA3, 0xFF8A5C)
-        static var reading: Glow { Skin.shared.states["reading"] ?? ownReading }
-        private static let ownThinking = Glow(0x2E6BFF, 0x7CC4FF)
-        static var thinking: Glow { Skin.shared.states["thinking"] ?? ownThinking }
-        private static let ownWriting = Glow(0x2ED3C6, 0x5BE38A)
-        static var writing: Glow { Skin.shared.states["writing"] ?? ownWriting }
+        static var loading: Glow { own("loading", Glow(0xFF8A3D, 0xFFC24D)) }
+        static var reading: Glow { own("reading", Glow(0xFF4FA3, 0xFF8A5C)) }
+        static var thinking: Glow { own("thinking", Glow(0x2E6BFF, 0x7CC4FF)) }
+        static var writing: Glow { own("writing", Glow(0x2ED3C6, 0x5BE38A)) }
         static let done = Glow(0x5BE38A, 0x2ED3C6)
-        private static let ownError = Glow(0xFF5A5A, 0xFF7A4D)
-        static var error: Glow { Skin.shared.states["error"] ?? ownError }
-        private static let ownVoice = Glow(0x7CC4FF, 0x2ED3C6)
-        static var voice: Glow { Skin.shared.states["voice"] ?? ownVoice }
+        static var error: Glow { own("error", Glow(0xFF5A5A, 0xFF7A4D)) }
+        static var voice: Glow { own("voice", Glow(0x7CC4FF, 0x2ED3C6)) }
         // modes, at rest (search and chat rest in the colour picked in Appearance)
-        private static let ownResearch = Glow(0xFF4FA3, 0xFF8A5C)
-        static var research: Glow { Skin.shared.states["research"] ?? ownResearch }
-        private static let ownImage = Glow(0xFFC24D, 0xFF4FA3)
-        static var image: Glow { Skin.shared.states["image"] ?? ownImage }
+        static var research: Glow { own("research", Glow(0xFF4FA3, 0xFF8A5C)) }
+        static var image: Glow { own("image", Glow(0xFFC24D, 0xFF4FA3)) }
         /// how a day was, rough to great
         static var moods: [Glow] { [thinking, voice, writing, image, reading] }
         // the colours to pick from (the app icons are drawn from these: tools/icons/make_icons.py)

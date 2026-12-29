@@ -24,30 +24,11 @@ final class ForgeProvider: ChatProvider, GoesOnWriting, @unchecked Sendable {
 
     func canGoOn(_ request: ChatRequest) -> Bool { true }
 
-    /// The reply before this one: one model can't write two at a time.
-    private static let last = OSAllocatedUnfairLock<Task<Void, Never>?>(initialState: nil)
+    private static let line = OneAtATime()
 
     func stream(_ request: ChatRequest) -> AsyncThrowingStream<ChatEvent, Error> {
-        AsyncThrowingStream { continuation in
-            let before = Self.last.withLock { $0 }
-            // on the slow cores the engine waits twice as long for the graphics chip
-            let task = Task(priority: .high) {
-                await WorkAhead.shared.giveWay()
-                await before?.value
-                do {
-                    try Task.checkCancellation()
-                    try await self.run(request, continuation)
-                    continuation.finish()
-                } catch is CancellationError {
-                    continuation.yield(.done(.cancelled))
-                    continuation.finish()
-                } catch {
-                    continuation.finish(throwing: error)
-                }
-            }
-            Self.last.withLock { $0 = task }
-            continuation.onTermination = { _ in task.cancel() }
-        }
+        // on the slow cores the engine waits twice as long for the graphics chip
+        Self.line.stream(priority: .high) { try await self.run(request, $0) }
     }
 
     /// Loads the model for a message that's still being typed. It reads so quickly that

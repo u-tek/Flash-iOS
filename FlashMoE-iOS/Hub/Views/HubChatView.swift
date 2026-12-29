@@ -303,7 +303,7 @@ struct HubChatView: View {
     private func askAside(_ message: UUID) {
         let spot = SideSpot(chat: conversationId, message: message)
         guard room, crease.way == .book else { side = spot; return }
-        withAnimation(Theme.Motion.page) { ask.site = nil; ask.beside = nil; ask.drawn = nil; ask.stop = nil; ask.cameByOpening = false; ask.aside = spot }
+        withAnimation(Theme.Motion.page) { ask.alone(); ask.aside = spot }
     }
 
     /// What there is to choose from beside the chat.

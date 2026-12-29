@@ -266,8 +266,6 @@ struct CompareView: View {
     @State private var stage = AskStage.shared
     /// the answer that's being kept: the others leave
     @State private var kept: UUID?
-    /// open like a book: the better one of the two, kept when the page is left
-    @State private var better: UUID?
     @State private var changing: UUID?
     @State private var picking = false
     @State private var picked: ModelRef?
@@ -295,7 +293,7 @@ struct CompareView: View {
                     .sharedBackgroundVisibility(.hidden)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Ask both again", systemImage: "arrow.clockwise") { better = nil; Feel.send(); session.againAll() }
+                    Button("Ask both again", systemImage: "arrow.clockwise") { Feel.send(); session.againAll() }
                         .disabled(session.isRunning)
                 }
             }
@@ -314,7 +312,7 @@ struct CompareView: View {
         }
         .onChange(of: session.columns.count) { fillAskBox() }
         .onAppear(perform: begin)
-        .onDisappear(perform: leave)
+        .onDisappear { if !router.path.contains(.compare(chat)) { CompareSession.close(chat) } }
     }
 
     private var flat: some View {
@@ -358,29 +356,15 @@ struct CompareView: View {
 
     private func card(_ c: CompareSession.Column, isPage: Bool = false) -> some View {
         CompareCard(column: c, asked: session.question?.asked.text, isKept: kept == c.id,
-                    isBetter: isPage ? better == c.id : nil,
+                    isPage: isPage,
                     choices: { choices { session.change(c.id, to: $0) } onAll: { changing = c.id } },
                     onAgain: { session.again(c.id) },
                     onPreview: { lang, code in preview = ArtifactContent(title: InReply.name(lang, code) ?? "Page", language: lang, code: code) },
-                    onKeep: {
-                        guard isPage else { return keep(c) }
-                        Feel.tick()
-                        withAnimation(Theme.Motion.quick) { better = better == c.id ? nil : c.id }
-                    }) {
+                    onKeep: { keep(c) }) {
             if isPage, c.id == session.columns.last?.id, session.judging != .off {
                 VerdictCard(state: session.judging, columns: session.columns) { session.compareAnswers() }.padding(.top, Theme.Space.l)
             }
         }
-    }
-
-    /// Going back with a better one marked: that's the one the chat goes on with.
-    private func leave() {
-        guard !router.path.contains(.compare(chat)) else { return }
-        if kept == nil, let c = session.columns.first(where: { $0.id == better && $0.state == .done }), let back = session.keep(c) {
-            store.update(chat, touch: false) { $0.model = c.ref }
-            stage.say("Kept", undo: back)
-        }
-        CompareSession.close(chat)
     }
 
     private func begin() {
@@ -403,7 +387,6 @@ struct CompareView: View {
             a.onSend = {
                 let text = a.text.trimmingCharacters(in: .whitespacesAndNewlines), files = a.attachments
                 a.text = ""; a.attachments = []
-                better = nil
                 stage.takeCursorOut(); stage.sent()
                 withAnimation(Theme.Motion.page) { session.ask(text, files) }
             }
@@ -500,8 +483,8 @@ private struct CompareCard<Choices: View, More: View>: View {
     let column: CompareSession.Column
     let asked: String?
     let isKept: Bool
-    /// it's a page of the open book and marked or not; nil for a card
-    let isBetter: Bool?
+    /// it's a page of the open book, not a card
+    let isPage: Bool
     @ViewBuilder let choices: () -> Choices
     let onAgain: () -> Void
     let onPreview: (String, String) -> Void
@@ -511,9 +494,8 @@ private struct CompareCard<Choices: View, More: View>: View {
     @Environment(ProviderStore.self) private var providers
 
     var body: some View {
-        let isCard = isBetter == nil
-        let side: CGFloat = isCard ? Theme.Space.xl + 2 : 0, top: CGFloat = isCard ? Theme.Space.m : 0, foot: CGFloat = isCard ? Theme.Space.l : Theme.Space.s
-        let least: CGFloat? = isCard ? 340 : nil
+        let side: CGFloat = isPage ? 0 : Theme.Space.xl + 2, top: CGFloat = isPage ? 0 : Theme.Space.m, foot: CGFloat = isPage ? Theme.Space.s : Theme.Space.l
+        let least: CGFloat? = isPage ? nil : 340
         VStack(alignment: .leading, spacing: Theme.Space.m) {
             HStack(spacing: Theme.Space.s) {
                 Menu { choices() } label: {
@@ -529,34 +511,28 @@ private struct CompareCard<Choices: View, More: View>: View {
                 Spacer(minLength: Theme.Space.s)
                 time
             }
-            if isCard {
-                answer
-                Spacer(minLength: 0)
-            } else {
+            if isPage {
                 ScrollView {
                     VStack(alignment: .leading, spacing: Theme.Space.m) { answer }.frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .scrollIndicators(.hidden)
+            } else {
+                answer
+                Spacer(minLength: 0)
             }
             if column.state == .done, column.reply?.saysNothing == false, column.error == nil, !isKept {
-                if let isBetter {
-                    Button(isBetter ? "Better" : "This one", action: onKeep)
-                        .buttonStyle(WideButtonStyle(main: isBetter))
-                        .accessibilityAddTraits(isBetter ? .isSelected : [])
-                } else {
-                    HStack(spacing: Theme.Space.m) {
-                        Button("Keep", action: onKeep).buttonStyle(.pillMain)
-                        if let c = column.cost {
-                            Text(SendPlan.money(c)).font(Theme.Typography.line).monospacedDigit().foregroundStyle(Theme.Palette.textSecondary)
-                        }
+                HStack(spacing: Theme.Space.m) {
+                    Button("Keep", action: onKeep).buttonStyle(.pillMain)
+                    if let c = column.cost {
+                        Text(SendPlan.money(c)).font(Theme.Typography.line).monospacedDigit().foregroundStyle(Theme.Palette.textSecondary)
                     }
-                    .transition(.opacity.combined(with: .offset(y: Theme.Space.m)))
                 }
+                .transition(.opacity.combined(with: .offset(y: Theme.Space.m)))
             }
         }
         .padding(.horizontal, side).padding(.top, top).padding(.bottom, foot)
         .frame(minHeight: least, maxHeight: .infinity, alignment: .topLeading)
-        .background(Theme.Palette.surface.opacity(isKept || !isCard ? 0 : 1), in: RoundedRectangle(cornerRadius: Theme.Radius.group + 2, style: .continuous))
+        .background(Theme.Palette.surface.opacity(isKept || isPage ? 0 : 1), in: RoundedRectangle(cornerRadius: Theme.Radius.group + 2, style: .continuous))
         .animation(Theme.Motion.quick, value: column.state)
     }
 

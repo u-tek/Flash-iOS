@@ -322,11 +322,7 @@ private struct BesidePage: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: Theme.Space.s) {
-                Button(action: close) {
-                    Image(systemName: "xmark").font(.system(size: 16, weight: .medium)).frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton).contentShape(Rectangle())
-                }
-                .buttonStyle(.press)
-                .accessibilityLabel("Close")
+                CrossButton(action: close)
                 Text(name).font(Theme.Typography.rowTitle).lineLimit(1).truncationMode(.middle).frame(maxWidth: .infinity)
                 Group {
                     switch page {
@@ -430,10 +426,10 @@ private struct SourceColumn: View {
                 Text(s.source.domain).font(Theme.Typography.aside).foregroundStyle(Color.black.opacity(0.7)).lineLimit(1)
                 Spacer(minLength: 0)
                 if let url = URL(string: s.source.url), url.scheme?.hasPrefix("http") == true {
-                    Link(destination: url) { Image(systemName: "safari").frame(width: 40, height: 40) }
+                    Link(destination: url) { Image(systemName: "safari").frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton).contentShape(Rectangle()) }
                         .accessibilityLabel("Open in Safari")
                 }
-                Button { stop = nil } label: { Image(systemName: "xmark").frame(width: 40, height: 40).contentShape(Rectangle()) }
+                Button { stop = nil } label: { Image(systemName: "xmark").frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton).contentShape(Rectangle()) }
                     .buttonStyle(.press)
                     .accessibilityLabel("Close the page")
             }

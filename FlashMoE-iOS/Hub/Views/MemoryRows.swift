@@ -24,12 +24,7 @@ struct KnownRow: View {
                 if let chat = MemoryStore.chat(memory.chat) { source(chat) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Button(action: forget) {
-                Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.Palette.textTertiary)
-                    .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton).contentShape(Rectangle())
-            }
-            .buttonStyle(.press)
-            .accessibilityLabel("Forget \(memory.text)")
+            CrossButton(label: "Forget \(memory.text)", quiet: true, action: forget)
         }
         .padding(.leading, RowSpace.side).padding(.trailing, Theme.Space.xs).padding(.vertical, Theme.Space.xs)
         .onChange(of: memory.text, initial: true) { _, t in if !typing { text = t } }

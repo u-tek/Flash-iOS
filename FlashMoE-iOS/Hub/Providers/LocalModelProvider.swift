@@ -18,19 +18,8 @@ import Forge
 
 @MainActor
 enum OnDeviceRuntimes {
-    /// Frees whatever the MLX and llama.cpp runners hold.
-    static func unloadAll() async {
-        await LivelyVoice.shared.giveWay()
-        await WorkAhead.shared.giveWay()
-        await CompanionPictures.shared.giveWay()
-        await SongMaker.shared.giveWay()
-        LocalDiffusion.shared.unload()
-        EngineModels.shared.unloadAll()   // Z-Image / MOSS-Image
-        await ForgeRunner.shared.unload()
-        await MLXRunner.shared.unload()
-        await LlamaRunner.shared.unload()
-        await LlamaRunner.reader.unload()
-    }
+    /// Frees all but Flash-MoE.
+    static func unloadAll() async { await unloadAll(except: .flashMoE, engine: HubServices.shared.engine) }
 
     /// Frees everything, Flash-MoE included (before loading another model).
     static func unloadAll(except keep: ModelRuntime, engine: FlashMoEEngine) async {
@@ -48,6 +37,34 @@ enum OnDeviceRuntimes {
     }
 }
 
+/// The replies of the models on the phone, one after the other: a stopped one still has a token
+/// to finish, and one model can't write two at a time.
+final class OneAtATime: Sendable {
+    private let last = OSAllocatedUnfairLock<Task<Void, Never>?>(initialState: nil)
+
+    func stream(priority: TaskPriority? = nil, _ run: @escaping @Sendable (AsyncThrowingStream<ChatEvent, Error>.Continuation) async throws -> Void) -> AsyncThrowingStream<ChatEvent, Error> {
+        AsyncThrowingStream { continuation in
+            let before = last.withLock { $0 }
+            let task = Task(priority: priority) {
+                await WorkAhead.shared.giveWay()   // what's before it may be work done ahead
+                await before?.value
+                do {
+                    try Task.checkCancellation()
+                    try await run(continuation)
+                    continuation.finish()
+                } catch is CancellationError {
+                    continuation.yield(.done(.cancelled))
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            last.withLock { $0 = task }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+}
+
 final class LocalModelProvider: ChatProvider, GoesOnWriting, @unchecked Sendable {
     let model: LocalModel
     let engine: FlashMoEEngine
@@ -62,126 +79,10 @@ final class LocalModelProvider: ChatProvider, GoesOnWriting, @unchecked Sendable
     func canGoOn(_ request: ChatRequest) -> Bool { supportsTools }
     var supportsTools: Bool { model.engine == .mlx || model.engine == .gguf }
 
-    /// The reply before this one. A stopped one still has a token to finish, and one model
-    /// can't write two at a time.
-    private static let last = OSAllocatedUnfairLock<Task<Void, Never>?>(initialState: nil)
+    private static let line = OneAtATime()
 
     func stream(_ request: ChatRequest) -> AsyncThrowingStream<ChatEvent, Error> {
-        AsyncThrowingStream { continuation in
-            let before = Self.last.withLock { $0 }
-            let task = Task {
-                await WorkAhead.shared.giveWay()   // what's before it may be work done ahead
-                await before?.value
-                do {
-                    try Task.checkCancellation()
-                    try await self.run(request, continuation)
-                    continuation.finish()
-                } catch is CancellationError {
-                    continuation.yield(.done(.cancelled))
-                    continuation.finish()
-                } catch {
-                    continuation.finish(throwing: error)
-                }
-            }
-            Self.last.withLock { $0 = task }
-            continuation.onTermination = { _ in task.cancel() }
-        }
-    }
-
-    /// Collects a reply's events from the runner's callback.
-    private final class Collector: @unchecked Sendable {
-        let continuation: AsyncThrowingStream<ChatEvent, Error>.Continuation
-        var splitter = ThinkSplitter()
-        var calledTools = false
-        var generated = 0
-        var prompt = 0
-        var tps = 0.0
-        var lastSpeed = Date.distantPast
-        var chunks = 0
-        /// The visible reply so far, and every token's certainty (at the end).
-        var reply = ""
-        var scores: [TokenScore] = []
-        var startedInThink = false
-        var onScores: (@Sendable ([TokenScore]) -> Void)?
-        private var thinks = false
-        /// The tool call being written, and how much of it was passed on.
-        private var held = "", passed = 0
-        /// When the first words came: loading and reading aren't writing.
-        private var began: Date?
-        private let counts: Bool
-
-        init(_ c: AsyncThrowingStream<ChatEvent, Error>.Continuation, counts: Bool) { continuation = c; self.counts = counts }
-
-        func handle(_ ev: LocalEvent) {
-            switch ev {
-            case .text(let s):
-                thinks = false
-                held = ""; passed = 0
-                for e in splitter.feed(s) { pass(e) }
-                counted()
-            case .reasoning(let s):
-                thinks = true
-                continuation.yield(.reasoning(s))
-                counted()
-            case .progress(let n, let perSecond):
-                if perSecond > 0 { continuation.yield(.speed(perSecond)) }
-                ModelActivity.generating(thinking: thinks || splitter.inThink, tokens: n, tokensPerSecond: perSecond)
-            case .toolCall(let c):
-                calledTools = true
-                held = ""; passed = 0
-                continuation.yield(.toolCall(ToolCall(id: c.id ?? "call_\(UUID().uuidString.prefix(8))", name: c.name, argumentsJSON: c.argumentsJSON)))
-            case .held(let s):
-                held += s
-                guard held.utf8.count - passed >= 80 else { return }
-                passed = held.utf8.count
-                continuation.yield(.toolDraft(name: "", json: held))
-            case .stats(let p, let g, let t):
-                prompt = p; generated = g; tps = t
-            case .scores(let list):
-                scores = list.map { s in TokenScore(s.text, s.probability, rivals: s.rivals.map { .init($0.text, $0.probability) }) }
-            }
-        }
-
-        /// For the engine that doesn't count its tokens while writing: about one a piece.
-        private func counted() {
-            guard counts else { return }
-            chunks += 1
-            let first = began ?? Date()
-            began = first
-            let secs = Date().timeIntervalSince(first)
-            guard Date().timeIntervalSince(lastSpeed) > 0.5 else { return }
-            lastSpeed = Date()
-            let perSecond = chunks > 1 && secs > 0 ? Double(chunks - 1) / secs : 0
-            if perSecond > 0 { continuation.yield(.speed(perSecond)) }
-            ModelActivity.generating(thinking: thinks || splitter.inThink, tokens: chunks, tokensPerSecond: perSecond)
-        }
-
-        private func pass(_ e: ChatEvent) {
-            reply.collect(e)
-            continuation.yield(e)
-        }
-
-        func finish() {
-            for e in splitter.finish() { pass(e) }
-            guard !scores.isEmpty else { return }
-            let answer = DoubtFinder.afterThinking(scores, startsInside: startedInThink)
-            if HubSettings.showDoubt { continuation.yield(.doubts(DoubtFinder.find(in: reply, tokens: answer))) }
-            onScores?(answer)
-        }
-    }
-
-    /// Whether the model's chat template starts the reply inside a think block
-    /// (Qwen3.5 and later write "<think>\n" into the prompt), so the reply's first
-    /// words are its reasoning even though no opening tag arrives. With thinking off, only
-    /// templates that can't switch it off still do.
-    static func templateOpensThink(_ folder: String, thinking: Bool) -> Bool {
-        let dir = URL(fileURLWithPath: folder)
-        var template = (try? String(contentsOf: dir.appendingPathComponent("chat_template.jinja"), encoding: .utf8)) ?? ""
-        if template.isEmpty, let d = try? Data(contentsOf: dir.appendingPathComponent("tokenizer_config.json")),
-           let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
-            template = j["chat_template"] as? String ?? ""
-        }
-        return template.contains("'<think>\\n'") && (thinking || !template.contains("enable_thinking"))
+        Self.line.stream { try await self.run(request, $0) }
     }
 
     private func run(_ request: ChatRequest, _ continuation: AsyncThrowingStream<ChatEvent, Error>.Continuation) async throws {

@@ -934,6 +934,36 @@ struct Grain: View {
     }
 }
 
+/// A cross: it shuts what it stands on, or (quiet) takes a row away.
+struct CrossButton: View {
+    var label = "Close"
+    var quiet = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "xmark").font(.system(size: quiet ? 13 : 16, weight: .semibold)).foregroundStyle(quiet ? Theme.Palette.textTertiary : Theme.Palette.text)
+                .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton).contentShape(Rectangle())
+        }
+        .buttonStyle(.press)
+        .accessibilityLabel(label)
+    }
+}
+
+/// The top of a small sheet: what it is, and a cross.
+struct SheetHead: View {
+    let title: String
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        HStack {
+            Text(title).font(Theme.Typography.title).foregroundStyle(Theme.Palette.text).accessibilityAddTraits(.isHeader)
+            Spacer(minLength: Theme.Space.m)
+            CrossButton { dismiss() }
+        }
+    }
+}
+
 /// Two halves of a page: side by side when there's room (the unfolded Duo), one under the
 /// other on a phone.
 struct PageColumns<A: View, B: View>: View {

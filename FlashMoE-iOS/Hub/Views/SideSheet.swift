@@ -290,8 +290,8 @@ struct SideLines: View {
         let n = notes.notes(spot.message).count
         if n > 0 || !splits.isEmpty || from != nil {
             VStack(alignment: .leading, spacing: 0) {
-                if n > 0 { line("text.bubble", n == 1 ? "1 question on the side" : "\(n) questions on the side", onSide) }
-                ForEach(splits.prefix(4)) { c in line("arrow.triangle.branch", next(c), { open(c.id) }) }
+                if n > 0 { UnderLine(symbol: "text.bubble", text: n == 1 ? "1 question on the side" : "\(n) questions on the side", open: onSide) }
+                ForEach(splits.prefix(4)) { c in UnderLine(symbol: "arrow.triangle.branch", text: next(c)) { open(c.id) } }
                 if let from {
                     HStack(spacing: Theme.Space.m) {
                         Hairline()
@@ -313,15 +313,23 @@ struct SideLines: View {
         return TitleMaker.plainTitle(q.text)
     }
 
-    private func line(_ symbol: String, _ text: String, _ run: @escaping () -> Void) -> some View {
-        Button(action: run) {
+}
+
+/// A line under a reply that opens what belongs to it.
+struct UnderLine: View {
+    let symbol: String
+    let text: String
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
             HStack(spacing: Theme.Space.s) {
                 Image(systemName: symbol).font(.system(size: 13)).frame(width: 18)
-                Text(text).lineLimit(1)
+                Text(text).monospacedDigit().lineLimit(1)
                 Image(systemName: "chevron.forward").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.Palette.textTertiary)
             }
             .font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
-            .frame(minHeight: 36).contentShape(Rectangle())
+            .frame(minHeight: Theme.Size.iconButton).contentShape(Rectangle())
         }
         .buttonStyle(.press)
     }

@@ -232,6 +232,29 @@ final class FlashMoEEngine: @unchecked Sendable {
 
     /// Generate tokens from a prompt, returning an AsyncStream of tokens
     func generate(prompt: String, maxTokens: Int = 200) -> AsyncStream<GenerationToken> {
+        write(prompt) { ctx, text, callback, user in
+            let result = flashmoe_generate(ctx, text, Int32(maxTokens), callback, user)
+            guard result == -1 else { return result }
+            // most likely iOS took the GPU away as the app was left: once more from the start
+            DiagnosticsCenter.shared.log("[engine] \(String(cString: flashmoe_last_error(ctx))); trying again")
+            BackgroundWork.pausePoint()
+            flashmoe_reset(ctx)
+            return flashmoe_generate(ctx, text, Int32(maxTokens), callback, user)
+        }
+    }
+
+    /// Continue the cached context with text written by the caller (see
+    /// flashmoe_generate_continuation_raw). An empty stream means the context is full.
+    /// `aside`: a few words beside a chat, not a reply. iOS isn't told of them.
+    func generateContinuation(rawText: String, maxTokens: Int = 200, aside: Bool = false) -> AsyncStream<GenerationToken> {
+        write(rawText, aside: aside) { ctx, text, callback, user in
+            flashmoe_generate_continuation_raw(ctx, text, Int32(maxTokens), callback, user)
+        }
+    }
+
+    /// Both of the above: `run` is the engine's own call.
+    private func write(_ prompt: String, aside: Bool = false,
+                       _ run: @escaping @Sendable (OpaquePointer, String, @escaping FlashMoETokenCallback, UnsafeMutableRawPointer) -> Int32) -> AsyncStream<GenerationToken> {
         AsyncStream { continuation in
             guard let ctx = context, state == .ready else {
                 continuation.finish()
@@ -244,7 +267,7 @@ final class FlashMoEEngine: @unchecked Sendable {
                 self.tokensGenerated = 0
                 self.tokensPerSecond = 0
                 self.isGenerating = true
-                BackgroundWork.shared.begin("chat", title: "Writing a reply")
+                if !aside { BackgroundWork.shared.begin("chat", title: "Writing a reply") }
             }
 
             // Set up cancellation
@@ -288,127 +311,29 @@ final class FlashMoEEngine: @unchecked Sendable {
                 // NFC first: the tokenizer's normalizer does this, and the engine's C tokenizer doesn't
                 let text = prompt.precomposedStringWithCanonicalMapping
                 BackgroundWork.pausePoint()
-                var result = flashmoe_generate(ctx, text, Int32(maxTokens), callback, userDataPtr)
-                if result == -1 {
-                    // most likely iOS took the GPU away as the app was left: once more from the start
-                    DiagnosticsCenter.shared.log("[engine] \(String(cString: flashmoe_last_error(ctx))); trying again")
-                    BackgroundWork.pausePoint()
-                    flashmoe_reset(ctx)
-                    result = flashmoe_generate(ctx, text, Int32(maxTokens), callback, userDataPtr)
-                }
+                let result = run(ctx, text, callback, userDataPtr)
 
                 // Clean up
                 Unmanaged<TokenCallbackContext>.fromOpaque(userDataPtr).release()
 
-                // Get final stats
+                // -2: the context is full. Nothing was written, and the caller starts anew
+                let isFull = result == -2
                 var stats = FlashMoEStats()
                 flashmoe_get_stats(ctx, &stats)
 
                 let failure = result == -1 ? String(cString: flashmoe_last_error(ctx)) : nil
                 DispatchQueue.main.async {
-                    self?.failure = failure
-                    self?.timeToFirstToken = stats.ttft_ms
-                    self?.tokensPerSecond = stats.tokens_per_second
-                    self?.tokensGenerated = Int(stats.tokens_generated)
-                    self?.state = .ready
-                    self?.isGenerating = false
-                    BackgroundWork.shared.end("chat")
-                }
-                if result < 0 {
-                    DiagnosticsCenter.shared.recordError("engine.generate", "generate returned \(result): \(String(cString: flashmoe_last_error(ctx)))")
-                }
-                DiagnosticsCenter.shared.setPhase("model ready")
-
-                continuation.finish()
-            }
-        }
-    }
-
-    /// Continue the cached context with text written by the caller (see
-    /// flashmoe_generate_continuation_raw). An empty stream means the context is full.
-    /// `aside`: a few words beside a chat, not a reply. iOS isn't told of them.
-    func generateContinuation(rawText: String, maxTokens: Int = 200, aside: Bool = false) -> AsyncStream<GenerationToken> {
-        AsyncStream { continuation in
-            guard let ctx = context, state == .ready else {
-                continuation.finish()
-                return
-            }
-
-            DiagnosticsCenter.shared.setPhase("generating")
-            DispatchQueue.main.async {
-                self.state = .generating
-                self.tokensGenerated = 0
-                self.tokensPerSecond = 0
-                self.isGenerating = true
-                if !aside { BackgroundWork.shared.begin("chat", title: "Writing a reply") }
-            }
-
-            nonisolated(unsafe) let ctxForCancel = ctx
-            continuation.onTermination = { @Sendable _ in
-                flashmoe_cancel(ctxForCancel)
-            }
-
-            engineQueue.async { [weak self] in
-                let userDataPtr = Unmanaged.passRetained(
-                    TokenCallbackContext(continuation: continuation, engine: self, ctx: ctx)
-                ).toOpaque()
-
-                let callback: FlashMoETokenCallback = { tokenText, tokenId, tokensGenerated, tokensPerSecond, userData -> Int32 in
-                        BackgroundWork.pausePoint()
-                        guard let userData else { return 1 }
-                        let context = Unmanaged<TokenCallbackContext>.fromOpaque(userData)
-                            .takeUnretainedValue()
-
-                        guard let text = tokenText else { return 0 }
-                        let token = GenerationToken(
-                            text: String(cString: text),
-                            tokenId: Int(tokenId),
-                            tokensGenerated: Int(tokensGenerated),
-                            tokensPerSecond: tokensPerSecond,
-                            score: context.score(of: String(cString: text))
-                        )
-
-                        if let engine = context.engine {
-                            DispatchQueue.main.async {
-                                engine.tokensGenerated = Int(tokensGenerated)
-                                engine.tokensPerSecond = tokensPerSecond
-                            }
-                        }
-
-                        context.continuation.yield(token)
-                        return 0
+                    if !isFull {
+                        self?.failure = failure
+                        self?.timeToFirstToken = stats.ttft_ms
+                        self?.tokensPerSecond = stats.tokens_per_second
+                        self?.tokensGenerated = Int(stats.tokens_generated)
                     }
-                let text = rawText.precomposedStringWithCanonicalMapping
-                BackgroundWork.pausePoint()
-                let result = flashmoe_generate_continuation_raw(ctx, text, Int32(maxTokens), callback, userDataPtr)
-
-                Unmanaged<TokenCallbackContext>.fromOpaque(userDataPtr).release()
-
-                // -2 = context full, signal via empty stream (caller handles reset)
-                if result == -2 {
-                    DispatchQueue.main.async {
-                        self?.state = .ready
-                        self?.isGenerating = false
-                    if !aside { BackgroundWork.shared.end("chat") }
-                    }
-                    continuation.finish()
-                    return
-                }
-
-                var stats = FlashMoEStats()
-                flashmoe_get_stats(ctx, &stats)
-
-                let failure = result == -1 ? String(cString: flashmoe_last_error(ctx)) : nil
-                DispatchQueue.main.async {
-                    self?.failure = failure
-                    self?.timeToFirstToken = stats.ttft_ms
-                    self?.tokensPerSecond = stats.tokens_per_second
-                    self?.tokensGenerated = Int(stats.tokens_generated)
                     self?.state = .ready
                     self?.isGenerating = false
                     if !aside { BackgroundWork.shared.end("chat") }
                 }
-                if result < 0 {
+                if result < 0, !isFull {
                     DiagnosticsCenter.shared.recordError("engine.generate", "generate returned \(result): \(String(cString: flashmoe_last_error(ctx)))")
                 }
                 DiagnosticsCenter.shared.setPhase("model ready")

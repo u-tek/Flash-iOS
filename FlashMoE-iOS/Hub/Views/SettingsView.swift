@@ -279,12 +279,7 @@ private struct OwnCommands: View {
                     .padding(.horizontal, RowSpace.side).padding(.vertical, Theme.Space.m)
                 }
                 .buttonStyle(RowStyle())
-                Button { withAnimation(Theme.Motion.quick) { desk.forget(c) } } label: {
-                    Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.Palette.textTertiary)
-                        .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton).contentShape(Rectangle())
-                }
-                .buttonStyle(.press).padding(.trailing, Theme.Space.xs)
-                .accessibilityLabel("Forget \(c.name)")
+                CrossButton(label: "Forget \(c.name)", quiet: true) { withAnimation(Theme.Motion.quick) { desk.forget(c) } }.padding(.trailing, Theme.Space.xs)
             }
         }
     }
