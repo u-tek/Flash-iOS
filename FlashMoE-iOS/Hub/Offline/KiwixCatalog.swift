@@ -15,7 +15,6 @@ import Observation
 struct KiwixBook: Identifiable, Hashable, Sendable {
     var id: String
     var title = ""
-    var summary = ""
     var language = ""
     var name = ""
     var flavour = ""
@@ -141,7 +140,6 @@ private final class OPDSParser: NSObject, XMLParserDelegate {
         case "author", "publisher": depth = max(0, depth - 1)
         case "id": cur?.id = t.replacingOccurrences(of: "urn:uuid:", with: "")
         case "title": cur?.title = t
-        case "summary": cur?.summary = t
         case "language": cur?.language = t
         case "name": if depth == 0 { cur?.name = t }
         case "flavour": cur?.flavour = t

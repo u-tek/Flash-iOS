@@ -336,7 +336,7 @@ enum DiffusionCatalog {
         case .compiled:
             m.resources = m.path
         case .zip:
-            status("Unpacking the model (one time)…")
+            status("Unpacking")
             let zip = base.appendingPathComponent(m.path)
             let out = base.appendingPathComponent("unpacked")
             try? fm.removeItem(at: out)
@@ -352,11 +352,11 @@ enum DiffusionCatalog {
             let out = base.appendingPathComponent("compiled")
             try fm.createDirectory(at: out, withIntermediateDirectories: true)
             let pkgs = ((try? fm.contentsOfDirectory(at: src, includingPropertiesForKeys: nil)) ?? []).filter { $0.pathExtension == "mlpackage" }
-            for (i, pkg) in pkgs.enumerated() {
+            status("Getting it ready")
+            for pkg in pkgs {
                 guard let name = canonicalName(pkg.lastPathComponent) else { continue }
                 let dest = out.appendingPathComponent(name + ".mlmodelc")
                 if fm.fileExists(atPath: dest.path) { continue }
-                status("Compiling the model for this phone (\(i + 1) of \(pkgs.count), one time)…")
                 let compiled = try await MLModel.compileModel(at: pkg)
                 try? fm.removeItem(at: dest)
                 try fm.moveItem(at: compiled, to: dest)

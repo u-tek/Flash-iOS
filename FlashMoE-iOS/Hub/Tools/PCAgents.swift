@@ -26,15 +26,6 @@ enum PCAgentKind: String, Codable, CaseIterable, Identifiable {
         }
     }
 
-    var install: String {
-        switch self {
-        case .claude: return "npm install -g @anthropic-ai/claude-code"
-        case .codex: return "npm install -g @openai/codex"
-        case .gemini: return "npm install -g @google/gemini-cli"
-        case .aider: return "python -m pip install aider-install && aider-install"
-        }
-    }
-
     /// The command line; the task arrives on standard input (or as a file for Aider).
     func command(taskFile: String, fullAccess: Bool) -> String {
         switch self {

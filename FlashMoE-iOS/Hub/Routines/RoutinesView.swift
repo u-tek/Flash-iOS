@@ -29,10 +29,7 @@ final class RoutineDesk {
 
     static let ideas = ["My calendar, reminders and the weather every morning at 7:30",
                         "The three biggest news stories on weekdays at 8",
-                        "Pull requests and failed builds on my GitHub on weekdays at 9",
-                        "One question about my day every evening at 9",
-                        "What I should know 10 minutes before every meeting",
-                        "What’s left on my list when I plug in the phone"]
+                        "What I should know 10 minutes before every meeting"]
 
     func write() {
         withAnimation(Theme.Motion.page) { isWriting = true }
@@ -477,7 +474,7 @@ private struct RoutineStartMore: View {
             if lacksCalendar {
                 Button("Allow the calendar") { allow() }.buttonStyle(.pillQuiet)
             }
-            if start.automation != nil || !start.when.isSeen {
+            if !start.when.isSeen {
                 Text(start.recipe(name)).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Button("Open Shortcuts") { if let u = URL(string: "shortcuts://") { UIApplication.shared.open(u) } }.buttonStyle(.pillQuiet)

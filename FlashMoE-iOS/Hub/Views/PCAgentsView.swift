@@ -35,14 +35,6 @@ struct PCAgentsView: View {
                     }
                 }
             }
-            SettingsGroup(title: "Installing an agent") {
-                ForEach(PCAgentKind.allCases) { a in
-                    VStack(alignment: .leading, spacing: Theme.Space.xxs) {
-                        Text(a.name)
-                        Text(a.install).font(Theme.Typography.code).foregroundStyle(Theme.Palette.textSecondary).textSelection(.enabled)
-                    }
-                }
-            }
         }
         .settingsPage()
         .navigationTitle("Coding agents")
@@ -128,7 +120,7 @@ struct PCJobView: View {
                 }
             }
             if let out = job?.output, !out.isEmpty {
-                ToolbarItem(placement: .topBarTrailing) { ShareLink(item: out) { Image(systemName: "square.and.arrow.up") } }
+                ToolbarItem(placement: .topBarTrailing) { ShareLink(item: out) { Image(systemName: "square.and.arrow.up") }.accessibilityLabel("Share") }
             }
         }
         .task {
@@ -165,7 +157,7 @@ private struct NewPCJobView: View {
                     Picker("Agent", selection: $agentRaw) {
                         ForEach(PCAgentKind.allCases) { Text($0.name).tag($0.rawValue) }
                     }
-                    TextField("Folder (e.g. ~/code/app)", text: $folder)
+                    TextField("Folder", text: $folder)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                 }
                 SettingsGroup(title: "Task") {

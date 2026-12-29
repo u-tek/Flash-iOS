@@ -133,7 +133,7 @@ final class BackgroundWork: @unchecked Sendable {
     @MainActor private func submit(title: String) {
         let bundle = Bundle.main.bundleIdentifier ?? "app"
         let id = "\(bundle).work.\(UUID().uuidString)"
-        let req = BGContinuedProcessingTaskRequest(identifier: id, title: title, subtitle: "Keeps going if you leave the app")
+        let req = BGContinuedProcessingTaskRequest(identifier: id, title: title, subtitle: "")
         req.strategy = .fail
         let gpu = BGTaskScheduler.supportedResources.contains(.gpu)
         if gpu { req.requiredResources = .gpu }

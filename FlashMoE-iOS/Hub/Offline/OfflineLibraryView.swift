@@ -223,10 +223,6 @@ private struct CatalogRow: View {
                     TagPill(text: KiwixDownloader.bytes(Int64(book.size)))
                     if book.articleCount > 0 { TagPill(text: "\(book.articleCount.formatted(.number.notation(.compactName))) articles") }
                 }
-                if !book.summary.isEmpty {
-                    Text(book.summary).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary).lineLimit(2)
-                }
-                if !book.date.isEmpty { Text(book.date).font(Theme.Typography.tiny).foregroundStyle(Theme.Palette.textSecondary) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             switch state {
