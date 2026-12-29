@@ -221,6 +221,10 @@ final class CompanionTests: XCTestCase {
         let back = try JSONDecoder().decode(Companion.self, from: JSONEncoder().encode(c)); XCTAssertEqual(back, c)
         let old = #"{"id":"6F1D2C3B-0000-4000-8000-000000000001","name":"Mara","age":29,"skills":["cook","flying"]}"#
         XCTAssertEqual(try JSONDecoder().decode(Companion.self, from: Data(old.utf8)).skills, [.cook])
+        for (was, now) in ["af_heart": "en_us_Zoey", "am_puck": "en_us_Miles", "bf_emma": "en_gb_Maeve", "bm_george": "en_gb_Alfie", "en_gb_Hugh": "en_gb_Hugh", "Liesel_de_F_1": "Liesel_de_F_1"] {
+            c.voice = was
+            XCTAssertEqual(try JSONDecoder().decode(Companion.self, from: JSONEncoder().encode(c)).voice, now)
+        }
     }
 
     func testAModelCanReadAChatTheyStarted() {

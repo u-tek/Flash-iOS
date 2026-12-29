@@ -248,19 +248,12 @@ public enum TwoVoices {
 
     // MARK: who talks
 
-    /// Voices of men, by the last part of their id ("en_us_Easton"). Kokoro's say it themselves ("am_michael").
+    /// Voices of men, by the last part of their id ("en_us_Easton").
     private static let men: Set<String> = ["Easton", "Micah", "Trevor", "Russell", "Preston", "Miles", "Alfie", "Hugh", "Edwin", "Spencer", "Toby", "Teddy"]
 
-    public static func isMan(_ id: String) -> Bool {
-        let p = id.split(separator: "_")
-        if p.count == 2, p[0].count == 2 { return p[0].last == "m" }
-        return p.last.map { men.contains(String($0)) } ?? false
-    }
+    static func isMan(_ id: String) -> Bool { id.split(separator: "_").last.map { men.contains(String($0)) } ?? false }
 
-    private static func accent(_ id: String) -> Substring {
-        let p = id.split(separator: "_")
-        return p.count == 2 ? p[0].prefix(1) : p.dropFirst().first ?? ""
-    }
+    private static func accent(_ id: String) -> Substring { id.split(separator: "_").dropFirst().first ?? "" }
 
     /// Two voices nobody mixes up: the one that's picked, and the first one that sounds different, from the same place if there is one.
     public static func pair(_ ids: [String], picked: String?) -> (String, String)? {

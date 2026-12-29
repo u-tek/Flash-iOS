@@ -274,7 +274,7 @@ enum CompanionVoices {
 
     static func name(_ id: String?) -> String {
         if let v = LivelyVoices.known(id) { return v.name }
-        return (PhononVoice.voices + KokoroVoice.voices).first { $0.id == id }.map(short) ?? short(PhononVoice.voices[0])
+        return PhononVoice.voices.first { $0.id == id }.map(short) ?? short(PhononVoice.voices[0])
     }
 
     /// All of them, the likely ones for who it is first. The lively ones lead once they're on the phone.
@@ -589,7 +589,7 @@ private struct PackCard: View {
                 if ComfyPacks.isInstalled(pack) {
                     ProgressView().frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton)   // its add-on is on the way
                 } else {
-                    DownloadBadge(id: pack.id, name: pack.name, isHere: false, problem: $problem) { try await DiffusionCatalog.download(pack.model) }
+                    DownloadBadge(id: pack.id, name: pack.name, isHere: false, problem: $problem) { try await DiffusionCatalog.download(pack) }
                 }
             }
             DownloadLine(id: pack.id, problem: $problem)

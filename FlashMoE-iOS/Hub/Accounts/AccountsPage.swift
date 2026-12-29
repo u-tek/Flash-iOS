@@ -38,7 +38,7 @@ struct AccountsPage: View {
 
     var body: some View {
         SettingsPage(title: "Accounts") {
-            AddAccount(shows: .field, done: done).setting("account.add")
+            AddAccount(done: done).setting("account.add")
             if !mine.isEmpty { connected.transition(.opacity) }
             tiles(mine.isEmpty ? "Connect" : "Add", others.map { b in Tile(id: b.id, name: b.name, brand: b) { sheet = .service(b.id) } })
             tiles("At home", atHome)

@@ -119,18 +119,31 @@ final class Appearance {
     }
 }
 
+/// The app's icon, in the light's colour.
+@MainActor
+enum AppIcon {
+    /// iOS says so in a message of its own, so call this once the colour is settled on.
+    static func match(_ c: Appearance.GlowColour) {
+        let app = UIApplication.shared
+        let want = c == .teal ? nil : "AppIcon-\(c.name)"
+        guard app.supportsAlternateIcons, app.alternateIconName != want else { return }
+        app.setAlternateIconName(want) { e in
+            if let e { DiagnosticsCenter.shared.log("icon: \(e.localizedDescription)") }
+        }
+    }
+}
+
 /// Applies the appearance choices to everything inside (the app's root view).
 struct Themed<Content: View>: View {
     @ViewBuilder var content: Content
     @State private var look = Appearance.shared
-    @State private var start = FirstLaunch.shared
 
     var body: some View {
         let base = content
             .tint(Theme.Palette.accent)
             .toggleStyle(InkSwitch())
             .fontDesign(look.font.design)
-            .preferredColorScheme(start.phase == .showing ? .dark : look.scheme.colorScheme)   // the opening is dark
+            .preferredColorScheme(look.scheme.colorScheme)
         TextSteps(own: look.textSize.size, steps: Skin.shared.typeSteps) { base }.modifier(KnowsFold())
     }
 }

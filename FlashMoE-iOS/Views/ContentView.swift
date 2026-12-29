@@ -23,15 +23,12 @@ struct ContentView: View {
     /// the Duo unfolded: how far the clock's column reaches in from the right, and the top inset
     @State private var corner = CGSize.zero
     @State private var stage = AskStage.shared
-    @State private var start = FirstLaunch.shared
 
     private var wide: Bool { sizeClass == .regular }
     private var roomForSide: Bool { width >= Theme.Size.sideNeeds }
 
     var body: some View {
         pages
-            .accessibilityHidden(start.phase == .showing)
-            .overlay { if start.isUp { StartView().transition(.opacity) } }
             .background(ArrivalWatcher())
             .fullScreenCover(isPresented: $voice.isFull) { if let id = voice.chat { VoiceModeView(conversationId: id) } }
             .modifier(ProfileAsks())
@@ -59,7 +56,6 @@ struct ContentView: View {
             if showsSide {
                 SideChats(list: inbox)
                     .overlay { dim }
-                    .offset(x: start.phase == .showing ? -Theme.Size.sideList : 0)   // slides in after the opening
                     .transition(.move(edge: .leading).combined(with: .opacity))
             }
             if wide, roomForSide, sideOpen, let c = router.path.last?.companion {
@@ -90,7 +86,6 @@ struct ContentView: View {
         .animation(Theme.Motion.page, value: sideOpen && router.path.last?.isJournal == true)
         .animation(Theme.Motion.page, value: years)
         .animation(Theme.Motion.page, value: SettingsSide.shows(on: router.path))
-        .animation(Theme.Motion.page, value: start.phase == .showing)
         .background { if wide { Theme.Palette.background.ignoresSafeArea() } }
         .modifier(UnfoldedScale(on: wide))   // big screen, bigger type
         .overlay { CoverStatus(enabled: !wide) }
@@ -113,7 +108,6 @@ struct ContentView: View {
                 clock: clockAbove ? max(0, Theme.Size.clockColumn - corner.height) : nil)
             .frame(width: railReach, alignment: .trailing)
             .overlay { dim }
-            .offset(x: start.phase == .showing ? BezelRail<EmptyView>.width * 2 : 0)
             .frame(width: clockAbove ? Self.railGap : railReach, alignment: .leading)   // the rest is outside the safe area
             .layoutPriority(1)
             .ignoresSafeArea(edges: clockAbove ? [] : .trailing)

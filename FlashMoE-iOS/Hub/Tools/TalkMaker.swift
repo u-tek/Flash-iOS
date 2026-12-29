@@ -306,21 +306,14 @@ final class TalkMaker {
         needsVoices = true
         defer { needsVoices = false }
         var cast = Cast(), names: [String] = []
-        let saved = UserDefaults.standard, isKokoro = NaturalVoice.source == NaturalVoice.kokoroSource
-        if job.language == nil {
-            let all = isKokoro ? KokoroVoice.voices : PhononVoice.voices
-            if let p = TwoVoices.pair(all.map(\.id), picked: saved.string(forKey: isKokoro ? NaturalVoice.kokoroVoiceKey : NaturalVoice.phononVoiceKey)) {
-                var isThere = false
-                if isKokoro {
-                    do { try await KokoroVoice.shared.prepare(); isThere = true } catch { DiagnosticsCenter.shared.log("[talk] \(error.localizedDescription)") }
-                } else if NaturalVoice.source == NaturalVoice.phononSource || PhononVoice.isOnPhone {
-                    isThere = await VoicePack.shared.ready(asked: PhononVoice.isOnPhone)   // a download only on Wi-Fi
-                }
-                try Task.checkCancellation()
-                if isThere {
-                    cast.natural = isKokoro ? [.kokoro(p.0), .kokoro(p.1)] : [.phonon(p.0), .phonon(p.1)]
-                    names = [p.0, p.1].map { id in TwoVoices.firstName(all.first { $0.id == id }?.name ?? "") }
-                }
+        let all = PhononVoice.voices
+        if job.language == nil, NaturalVoice.source == NaturalVoice.phononSource || PhononVoice.isOnPhone,
+           let p = TwoVoices.pair(all.map(\.id), picked: UserDefaults.standard.string(forKey: NaturalVoice.phononVoiceKey)) {
+            let isThere = await VoicePack.shared.ready(asked: PhononVoice.isOnPhone)   // a download only on Wi-Fi
+            try Task.checkCancellation()
+            if isThere {
+                cast.natural = [.phonon(p.0), .phonon(p.1)]
+                names = [p.0, p.1].map { id in TwoVoices.firstName(all.first { $0.id == id }?.name ?? "") }
             }
         }
         cast.phone = SystemVoice.two(job.language)

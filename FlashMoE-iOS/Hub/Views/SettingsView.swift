@@ -167,7 +167,6 @@ struct SettingsList: View {
                 SegRow(id: "look.messages", all: Appearance.MessageStyle.allCases.map { ($0, $0.name) }, picked: look.messageStyle) { look.messageStyle = $0 }
                 SwitchRow(id: "look.compact")
                 SwitchRow(id: "look.glow")
-                ActRow(title: SettingsDesk.name("look.opening")) { router.home(); FirstLaunch.shared.again() }.setting("look.opening")
                 ActRow(title: SettingsDesk.name("look.reset")) { withAnimation(Theme.Motion.quick) { look.reset() } }.setting("look.reset")
             }
             SwitchRow(id: "app.itself")

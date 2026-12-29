@@ -51,7 +51,7 @@ final class TouchSay {
 
     func held(_ at: CGPoint, in w: UIWindow) {
         if HubServices.shared.router.path.last?.isOutbox == true { return }   // no model reads that
-        guard Self.isOn, thing == nil, FirstLaunch.shared.phase != .showing, !(HubServices.shared.router.path.last?.isJournal ?? false) || !JournalLock.shared.isShut else { return }
+        guard Self.isOn, thing == nil, !(HubServices.shared.router.path.last?.isJournal ?? false) || !JournalLock.shared.isShut else { return }
         Feel.send()
         let sealed = SealedMark.frames(in: w, of: w)
         let picture = UIGraphicsImageRenderer(bounds: w.bounds).image { c in

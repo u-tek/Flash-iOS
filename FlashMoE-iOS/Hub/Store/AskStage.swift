@@ -158,11 +158,10 @@ final class AskStage {
     private(set) var focusTick = 0
     private(set) var blurTick = 0
 
-    /// the box on screen: the opening's button turns into it, and stands in for it while `opening`
+    /// the box on screen
     @ObservationIgnored var boxFrame = CGRect.null
     /// what voice mode grows out of: the round button, "go" in this space
     @ObservationIgnored var goSpace: Namespace.ID?
-    var opening = false
 
     /// one per page that has the box; nil is Home
     @ObservationIgnored private var models: [AppPage?: AskModel] = [:]

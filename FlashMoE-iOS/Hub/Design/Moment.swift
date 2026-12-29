@@ -1,8 +1,7 @@
 /*
  * Moment.swift — the few small shows, each played once on things that are on the page anyway:
  * a model that has come in, a report that's done, a companion's first picture. (Days in a row
- * are in JournalPieces.swift, the first launch in StartView.swift.) When one is due is worked
- * out in HubKit's Moments.
+ * are in JournalPieces.swift.) When one is due is worked out in HubKit's Moments.
  */
 
 import Observation

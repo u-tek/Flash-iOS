@@ -343,7 +343,7 @@ struct PictureEditorView: View {
                 Spacer(minLength: 0)
                 Text(ByteCountFormatter.string(fromByteCount: Int64(p.approxBytes), countStyle: .file))
                     .font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
-                DownloadBadge(id: p.id, name: p.name, isHere: false, problem: $downloadProblem) { try await DiffusionCatalog.download(p.model) }
+                DownloadBadge(id: p.id, name: p.name, isHere: false, problem: $downloadProblem) { try await DiffusionCatalog.download(p) }
             }
             DownloadLine(id: p.id, problem: $downloadProblem)
         }

@@ -1,10 +1,10 @@
 /*
  * ImageStudioView.swift — Create: describe a picture in the ask box and the phone makes it
- * with Z-Image, MOSS-Image, FLUX.2 klein or Stable Diffusion, sharpening step by step. The
- * knobs ComfyUI and the WebUIs expose (negative prompt, steps, guidance, sampler, seed, batch)
- * open out of the model's name (PictureMenu); shape, look and LoRAs are over the ask box
- * (PictureChips). Getting models is DiffusionModelsView, LoRAs PictureLoras. Every picture is kept
- * in an "Image Studio" chat, so it also shows under Files → Images, and its settings can be used again.
+ * with Z-Image, MOSS-Image or FLUX.2 klein, sharpening step by step. The knobs ComfyUI and the
+ * WebUIs expose (negative prompt, steps, guidance, seed, batch) open out of the model's name
+ * (PictureMenu); shape, look and LoRAs are over the ask box (PictureChips). Getting models is
+ * DiffusionModelsView, LoRAs PictureLoras. Every picture is kept in an "Image Studio" chat, so
+ * it also shows under Files → Images, and its settings can be used again.
  *
  * Layout and colours come from Theme / Components like the rest of the app.
  */
@@ -26,7 +26,6 @@ struct ImageStudioView: View {
     @AppStorage("studio.guidance") private var guidance = -1.0
     /// The model those two were set for: another one draws with its own.
     @AppStorage("studio.tuned") private var tuned = ""
-    @AppStorage("studio.scheduler") private var scheduler = DiffusionRequest.Scheduler.dpm.rawValue
     @AppStorage("studio.count") private var count = 1
     @AppStorage("studio.previews") private var previews = true
     @AppStorage("studio.negative") private var negative = ""
@@ -40,7 +39,7 @@ struct ImageStudioView: View {
     /// Another shape than the photo it starts from (nil: the photo's).
     @State private var newShape: PictureShape?
     @State private var startSize: CGSize?
-    @State private var installed: [DiffusionModel] = []
+    @State private var installed: [ComfyPack] = []
     @State private var showModels = false
     @State private var showMenu = false
     @State private var showLoras = false
@@ -65,7 +64,7 @@ struct ImageStudioView: View {
     @State private var reshaped = false
     @State private var pulling = false
 
-    private var model: DiffusionModel? { (installed.first { $0.id == modelId } ?? installed.first).map { $0.pack?.model ?? $0 } }
+    private var model: ComfyPack? { installed.first { $0.id == modelId } ?? installed.first }
     private var isTuned: Bool { model.map { $0.tuning == tuned } ?? false }
     /// 0 and -1: the model's own.
     private var stepsSet: Binding<Int> {
@@ -74,7 +73,7 @@ struct ImageStudioView: View {
     private var guidanceSet: Binding<Double> {
         Binding(get: { isTuned ? guidance : -1 }, set: { tune(model, steps: isTuned ? steps : 0, guidance: $0) })
     }
-    private func tune(_ m: DiffusionModel?, steps: Int, guidance: Double) {
+    private func tune(_ m: ComfyPack?, steps: Int, guidance: Double) {
         self.steps = steps; self.guidance = guidance
         tuned = m?.tuning ?? ""
     }
@@ -123,9 +122,9 @@ struct ImageStudioView: View {
         }
         .sheet(isPresented: $showModels, onDismiss: reload) { DiffusionModelsView() }
         .sheet(isPresented: $showLoras) {
-            if let pack = model?.pack {
+            if let model {
                 NavigationStack {
-                    PictureLorasPage(pack: pack)
+                    PictureLorasPage(pack: model)
                         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showLoras = false } } }
                 }
             }
@@ -139,10 +138,7 @@ struct ImageStudioView: View {
             reload()
             fillAskBox()
         }
-        .onChange(of: model?.id) {
-            if let model, !model.canEdit { ask.attachments = [] }
-            fillAskBox()
-        }
+        .onChange(of: model?.id) { fillAskBox() }
         .onChange(of: startPicture?.id) {
             newShape = nil
             startSize = startPicture.flatMap { PictureFiles.image($0)?.size }
@@ -154,14 +150,14 @@ struct ImageStudioView: View {
     private var chips: some View {
         PictureChips(shape: Binding(get: { startPicture == nil ? shape : newShape },
                                     set: { v in if startPicture != nil { newShape = v } else if let v { shape = v } }),
-                     shaped: model?.sides.isEmpty == false, fromPhoto: startPicture != nil, look: $look,
-                     loras: model?.pack.flatMap { p in p.loraBases.isEmpty ? nil : loras.on(for: p.id).map(\.name) },
+                     fromPhoto: startPicture != nil, look: $look,
+                     loras: model.map { loras.on(for: $0.id).map(\.name) } ?? [],
                      onLoras: { stage.takeCursorOut(); showLoras = true }, onHelp: help)
     }
 
     private var menu: some View {
-        PictureMenu(installed: installed.map { $0.pack?.model ?? $0 }, model: model, took: took,
-                    knobs: PictureKnobs(steps: stepsSet, guidance: guidanceSet, count: $count, side: $side, scheduler: $scheduler, negative: $negative,
+        PictureMenu(installed: installed, model: model, took: took,
+                    knobs: PictureKnobs(steps: stepsSet, guidance: guidanceSet, count: $count, side: $side, negative: $negative,
                                         strength: $strength, fixedSeed: $fixedSeed, seed: $seedText, previews: $previews),
                     fromPhoto: startPicture != nil, onModel: { DiffusionCatalog.choose($0) },
                     onMore: { showModels = true }, onComfy: { router.push(.comfy) })
@@ -176,19 +172,16 @@ struct ImageStudioView: View {
         return out
     }
 
-    /// What the next picture will measure, or nil when the model has only its own square.
-    private func size(_ m: DiffusionModel) -> PictureSize? {
-        m.sides.isEmpty ? nil : size(m.sides.contains(side) ? side : m.side)
-    }
-    private func size(_ px: Int) -> PictureSize {
-        guard startPicture != nil, let from = startSize else { return shape.size(px) }
-        return newShape?.size(px) ?? PictureSize.fitting(width: from.width, height: from.height, side: px)
+    /// What the next picture will measure.
+    private var nextSize: PictureSize {
+        guard startPicture != nil, let from = startSize else { return shape.size(side) }
+        return newShape?.size(side) ?? PictureSize.fitting(width: from.width, height: from.height, side: side)
     }
 
     /// The canvas takes the shape of what's on it.
     private func ratio(_ current: Recent?) -> CGFloat {
         if diffusion.isBusy, let p = making?.ratio ?? diffusion.preview.map({ $0.size.width / max(1, $0.size.height) }) { return p }
-        if reshaped, let m = model, let s = size(m) { return s.ratio }
+        if reshaped, model != nil { return nextSize.ratio }
         if current != nil, let s = canvasImage?.size, s.height > 0 { return s.width / s.height }
         return 1
     }
@@ -198,7 +191,7 @@ struct ImageStudioView: View {
         ask.configure { a in
             a.modes = [.image]
             a.mode = .image
-            a.allowsAttachments = model?.canEdit == true
+            a.allowsAttachments = model != nil
             a.photosOnly = true
             a.actions = { pictureActions }
             a.light = {
@@ -265,8 +258,8 @@ struct ImageStudioView: View {
             }
         }
         .overlay {
-            if pulling, let m = model, let px = size(m) {
-                Text("\(nextShape.rawValue)  \(px.text)").font(Theme.Typography.line.weight(.semibold)).monospacedDigit()
+            if pulling, model != nil {
+                Text("\(nextShape.rawValue)  \(nextSize.text)").font(Theme.Typography.line.weight(.semibold)).monospacedDigit()
                     .foregroundStyle(Theme.Palette.text)
                     .padding(.horizontal, Theme.Space.l).frame(height: 38)
                     .glassPane(19)
@@ -284,7 +277,7 @@ struct ImageStudioView: View {
         .frame(width: size.width, height: size.height)
         .contentShape(shape)
         .overlay(alignment: .bottomTrailing) {
-            if !busy, model?.sides.isEmpty == false {
+            if !busy, model != nil {
                 ShapeCorner(size: size, shape: startPicture == nil ? self.shape : newShape ?? .nearest(width: size.width, height: size.height), pulling: $pulling) { s in
                     if startPicture == nil { self.shape = s } else { newShape = s }
                 }
@@ -330,8 +323,7 @@ struct ImageStudioView: View {
     private var gettingStarted: some View {
         VStack(alignment: .leading, spacing: Theme.Space.l) {
             Spacer(minLength: 0)
-            if let d = downloads.activeDownload, d.status != .complete,
-               d.catalogId.hasPrefix("sd-") || ComfyPacks.pack(d.catalogId) != nil {
+            if let d = downloads.activeDownload, d.status != .complete, ComfyPacks.pack(d.catalogId) != nil {
                 StatusLine(text: d.status == .failed ? (d.errorMessage ?? "The download failed")
                                : "\(d.status == .paused ? "Paused" : "Downloading"), \(Int(downloads.overallProgress * 100))%",
                            color: d.status == .failed ? Theme.Palette.danger : Theme.Glows.loading.a)
@@ -352,7 +344,7 @@ struct ImageStudioView: View {
     @ViewBuilder private func menuItems(_ item: Recent) -> some View {
         Button("Edit", systemImage: "paintbrush.pointed") { router.edit(item.attachment) }
         Button("Use these settings", systemImage: "arrow.uturn.backward") { reuse(item) }
-        if model?.canEdit == true {
+        if model != nil {
             Button("Start from this picture", systemImage: "photo") { startFrom(item) }
         }
         if PCLink.shared.pc != nil { Button("Make a video", systemImage: "film") { router.film(item.attachment) } }
@@ -368,7 +360,7 @@ struct ImageStudioView: View {
         var out = [ComposerAction(title: "Edit", symbol: "paintbrush.pointed", kind: .button({ router.edit(item.attachment) })),
                    ComposerAction(title: "Save to Photos", symbol: "square.and.arrow.down", kind: .button({ save(item) })),
                    ComposerAction(title: "Use these settings", symbol: "arrow.uturn.backward", kind: .button({ reuse(item) }))]
-        if model?.canEdit == true {
+        if model != nil {
             out.append(ComposerAction(title: "Start from this", symbol: "photo", kind: .button({ startFrom(item) })))
         }
         if PCLink.shared.pc != nil { out.append(ComposerAction(title: "Make a video", symbol: "film", kind: .button({ router.film(item.attachment) }))) }
@@ -407,12 +399,11 @@ struct ImageStudioView: View {
     /// A few questions about what's in the box (or about nothing yet), and a prompt for this model.
     private func help() {
         stage.takeCursorOut()
-        talk = PromptTalk(.picture(sentences: model?.pack != nil), idea: ask.text.trimmingCharacters(in: .whitespacesAndNewlines))
+        talk = PromptTalk(.picture, idea: ask.text.trimmingCharacters(in: .whitespacesAndNewlines))
     }
     private func use(_ b: PromptBuilder.Built) {
         ask.text = b.prompt
         if let s = b.shape { if startPicture == nil { shape = s } else { newShape = s } }
-        if !b.leaveOut.isEmpty, model?.takesGuidance == true { negative = b.leaveOut }
         look = ""   // the prompt says how it looks
     }
 
@@ -422,25 +413,23 @@ struct ImageStudioView: View {
         guard let m = model else { showModels = true; return }
         let text = ask.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
-        let start = startPicture.flatMap(PictureFiles.image), size = size(m)
+        let start = startPicture.flatMap(PictureFiles.image), size = nextSize
         ask.text = ""
         ask.attachments = []
         stage.takeCursorOut()
         stage.sent()
         error = nil
         let full = style.map { text + ", " + $0.suffix } ?? text
-        let neg = m.takesGuidance ? [negative, style?.negative ?? ""].filter { !$0.isEmpty }.joined(separator: ", ") : ""
+        let neg = m.usual.guided ? [negative, style?.negative ?? ""].filter { !$0.isEmpty }.joined(separator: ", ") : ""
         var req = DiffusionRequest(prompt: full, negative: neg,
-                                   steps: stepsSet.wrappedValue > 0 ? stepsSet.wrappedValue : m.steps,
-                                   guidance: guidanceSet.wrappedValue >= 0 && m.takesGuidance ? Float(guidanceSet.wrappedValue) : m.guidance)
+                                   steps: stepsSet.wrappedValue > 0 ? stepsSet.wrappedValue : m.usual.steps,
+                                   guidance: Float(guidanceSet.wrappedValue >= 0 && m.usual.guided ? guidanceSet.wrappedValue : m.usual.guidance), size: size)
         req.count = count
-        req.size = size
         making = size
-        req.loras = m.pack.map { PictureLoras.shared.on(for: $0.id) } ?? []
-        req.scheduler = DiffusionRequest.Scheduler(rawValue: scheduler) ?? .dpm
+        req.loras = PictureLoras.shared.on(for: m.id)
         req.previews = previews
         if fixedSeed, let s = UInt32(seedText) { req.seed = s }
-        if m.canEdit, let img = start { req.start = img; req.strength = Float(strength) }
+        if let img = start { req.start = img; req.strength = Float(strength) }
         UIApplication.shared.isIdleTimerDisabled = true
         Task {
             defer { UIApplication.shared.isIdleTimerDisabled = false }
@@ -459,7 +448,7 @@ struct ImageStudioView: View {
     }
 
     /// The "Image Studio" chat: one message per run, so pictures show in Library too.
-    private func keep(_ results: [DiffusionResult], prompt: String, request: DiffusionRequest, model: DiffusionModel) {
+    private func keep(_ results: [DiffusionResult], prompt: String, request: DiffusionRequest, model: ComfyPack) {
         let id = store.conversations.first(where: \.isPictureStudio)?.id
             ?? store.add(Conversation(title: Conversation.pictureStudio, toolsEnabled: false))
         let parts: [ContentPart] = results.compactMap { r in
@@ -468,9 +457,8 @@ struct ImageStudioView: View {
         let seeds = results.map { String($0.seed) }.joined(separator: ", ")
         let secs = results.map(\.seconds).reduce(0, +) / Double(max(results.count, 1))
         var said = [model.name, "\(request.steps) steps"]
-        if model.takesGuidance { said.append("guidance \(String(format: "%.1f", request.guidance))") }
-        if model.takesSampler { said.append(request.scheduler.rawValue) }
-        if let size = request.size { said.append("\(size.text) px") }
+        if model.usual.guided { said.append("guidance \(String(format: "%.1f", request.guidance))") }
+        said.append("\(request.size.text) px")
         said += request.loras.map { "LoRA \($0.name) \(Int(($0.strength * 100).rounded()))%" }
         said += ["seed \(seeds)", "\(String(format: "%.0f", secs)) s"]
         let label = said.joined(separator: " · ")
@@ -488,7 +476,7 @@ struct ImageStudioView: View {
         var attachment: Attachment
         var id: UUID { attachment.id }
         var prompt: String
-        /// "Model · 20 steps · guidance 7.0 · DPM++ 2M · seed 123 · 9 s"
+        /// "Model · 20 steps · guidance 3.0 · 1152 × 864 px · seed 123 · 9 s"
         var label: String
         var title: String { prompt.components(separatedBy: "\n").first ?? prompt }
         var model: String { label.components(separatedBy: " · ").first ?? "" }
@@ -508,22 +496,22 @@ struct ImageStudioView: View {
     private func reuse(_ item: Recent) {
         let lines = item.prompt.components(separatedBy: "\n")
         ask.text = lines.first ?? item.prompt
-        // "Model · 20 steps · guidance 7.0 · DPM++ 2M · 1152 × 864 px · LoRA Pixel art 80% · seed 123 · 9 s"
+        // "Model · 20 steps · guidance 3.0 · 1152 × 864 px · LoRA Pixel art 80% · seed 123 · 9 s"
         let pieces = item.label.components(separatedBy: " · ")
-        if let pack = installed.first(where: { $0.name == pieces.first })?.pack {
+        // one whose model isn't here is drawn by Create's, the way that one draws
+        if let pack = installed.first(where: { $0.name == pieces.first }) {
+            modelId = pack.id
             var used: [String: Double] = [:]
             for p in pieces where p.hasPrefix("LoRA ") && p.hasSuffix("%") {
                 let words = p.dropFirst(5).dropLast().split(separator: " ")
                 if let k = words.last.flatMap({ Double($0) }) { used[words.dropLast().joined(separator: " ")] = k / 100 }
             }
             PictureLoras.shared.use(used, for: pack.id)
-        }
-        let used = installed.first { $0.name == pieces.first } ?? model
-        if let used { modelId = used.id }
-        let g = pieces.first { $0.hasPrefix("guidance ") }.flatMap { Double($0.dropFirst(9)) }
-        // the steps belong with the guidance: a model that has learned to do without draws in fewer
-        if let used, used.takesGuidance == (g != nil) {
-            tune(used, steps: pieces.first { $0.hasSuffix(" steps") }.flatMap { Int($0.dropLast(6)) } ?? 0, guidance: g ?? -1)
+            let g = pieces.first { $0.hasPrefix("guidance ") }.flatMap { Double($0.dropFirst(9)) }
+            // the steps belong with the guidance: a model that has learned to do without draws in fewer
+            if pack.usual.guided == (g != nil) {
+                tune(pack, steps: pieces.first { $0.hasSuffix(" steps") }.flatMap { Int($0.dropLast(6)) } ?? 0, guidance: g ?? -1)
+            }
         }
         for piece in pieces {
             if piece.hasSuffix(" px") {
@@ -531,11 +519,10 @@ struct ImageStudioView: View {
                 if let was {
                     shape = .nearest(width: Double(was.width), height: Double(was.height))
                     let px = Double(was.width * was.height).squareRoot()
-                    side = [512, 768, 1024].min { abs(Double($0) - px) < abs(Double($1) - px) } ?? 768
+                    side = ComfyPacks.sides.min { abs(Double($0) - px) < abs(Double($1) - px) } ?? 768
                 }
             }
             if piece.hasPrefix("seed "), let s = piece.dropFirst(5).components(separatedBy: ", ").first { seedText = s; fixedSeed = true }
-            if let s = DiffusionRequest.Scheduler(rawValue: piece) { scheduler = s.rawValue }
         }
     }
 }
