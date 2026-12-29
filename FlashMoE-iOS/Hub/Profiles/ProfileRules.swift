@@ -55,7 +55,7 @@ final class ProfileRules {
         Task {
             let old = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix(Self.prefix) }
             center.removePendingNotificationRequests(withIdentifiers: old)
-            guard let p, !UIDemo.isOn else { return }
+            guard let p else { return }
             let timed = p.rules.filter { if case .time = $0.when { return true }; return false }
             guard !timed.isEmpty, (try? await center.requestAuthorization(options: [.alert, .sound])) == true else { return }
             for r in timed {

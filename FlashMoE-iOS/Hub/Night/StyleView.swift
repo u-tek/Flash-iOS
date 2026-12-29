@@ -71,7 +71,6 @@ struct StyleView: View {
         .sheet(isPresented: $gettingModel) { ModelsSheet() }
         .animation(Theme.Motion.quick, value: style.usesFiles)
         .task(id: Sources(chats: style.usesChats, files: style.usesFiles ? style.files.map(\.id) : [], models: HubServices.shared.providers.localModels.count)) {
-            if UIDemo.isOn { messages = 412; seconds = 3700; return }
             messages = style.messageCount()
             why = style.cannot
             seconds = style.seconds()

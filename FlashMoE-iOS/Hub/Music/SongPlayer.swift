@@ -226,7 +226,6 @@ final class SongPlayer {
     // MARK: playing
 
     private func load(_ id: UUID, toPlay: Bool = false) -> Bool {
-        if UIDemo.isOn { return false }
         if current == id, let source, isPlaying || !isShort(source, id) { return true }
         let from: Source, before = current == id ? at : 0
         if SongMaker.shared.id == id {
@@ -426,7 +425,7 @@ final class SongPlayer {
     // MARK: the lock screen
 
     private func tellPhone() {
-        guard let id = current, !UIDemo.isOn else { return }
+        guard let id = current else { return }
         setUpCommands()
         let title = SongShelf.shared.song(id)?.title ?? SongMaker.shared.title
         MPNowPlayingInfoCenter.default().nowPlayingInfo = [

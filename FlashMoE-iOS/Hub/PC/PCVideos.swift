@@ -39,7 +39,6 @@ final class VideoMaker {
     private static let asked = HubPaths.dir("videos").appendingPathComponent("asked.json")
 
     private init() {
-        guard !UIDemo.isOn else { return }
         videos = (try? Data(contentsOf: Self.list)).flatMap { try? JSONDecoder().decode([KeptVideo].self, from: $0) } ?? []
         waiting = (try? Data(contentsOf: Self.asked)).flatMap { try? JSONDecoder().decode(Waiting.self, from: $0) }
     }
@@ -53,7 +52,7 @@ final class VideoMaker {
 
     /// Asks it what's there.
     func look() async {
-        guard PCLink.shared.pc != nil, PCLink.shared.use, !UIDemo.isOn else { return }
+        guard PCLink.shared.pc != nil, PCLink.shared.use else { return }
         do {
             let r = try await PCLink.shared.call("GET", "pc/video")
             guard r.code == 200, let f = try? JSONDecoder().decode(PCVideo.Films.self, from: r.data) else { trouble = PCSaid.problem(r.code, r.data); return }
@@ -135,7 +134,7 @@ final class VideoMaker {
 
     /// Asks every few seconds, for as long as one is being made.
     func follow() {
-        guard waiting != nil, sending == nil, follows == nil, !UIDemo.isOn else { return }
+        guard waiting != nil, sending == nil, follows == nil else { return }
         follows = Task { [weak self] in
             while !Task.isCancelled, let self, let w = self.waiting {
                 await self.check(w)

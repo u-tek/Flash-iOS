@@ -257,7 +257,7 @@ enum ProfileChat {
 
     /// Opens a page where nobody sees it and presses its buttons.
     private static func tryOut(_ page: String, _ id: UUID) async -> [String] {
-        guard let html = ProfileShelf.shared.html(page, id), !UIDemo.isOn else { return [] }
+        guard let html = ProfileShelf.shared.html(page, id) else { return [] }
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("page-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

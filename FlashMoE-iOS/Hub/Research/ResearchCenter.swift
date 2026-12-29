@@ -48,7 +48,6 @@ enum ResearchFiles {
     /// The research behind a report on screen: asked for again with every redraw, so it's
     /// kept once read (nil: there's none).
     static func report(_ id: UUID) -> ResearchRun? {
-        if UIDemo.isOn, id == UIDemo.report.id { return UIDemo.report }
         if let r = opened[id] { return r }
         let r = load(id).flatMap { $0.job.isDone ? $0 : nil }
         opened[id] = .some(r)
@@ -87,7 +86,7 @@ final class ResearchCenter {
 
     /// Finds a job the app was closed on.
     func restore() async {
-        guard run == nil, !UIDemo.isOn, let was = await ResearchFiles.unfinished(), run == nil else { return }
+        guard run == nil, let was = await ResearchFiles.unfinished(), run == nil else { return }
         run = was
     }
 

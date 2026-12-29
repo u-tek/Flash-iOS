@@ -91,7 +91,7 @@ struct BedsideView: View {
     private func left(_ now: Date) -> Double? {
         let k = tonight.progress
         if let b = tonight.began, let s = NightPlan.remaining(progress: k, seconds: now.timeIntervalSince(b)) { return s }
-        let all = UIDemo.isOn ? 348 * 60 : tonight.seconds
+        let all = tonight.seconds
         return all > 0 ? all * (1 - k) : nil
     }
 
@@ -231,7 +231,6 @@ struct BedsideView: View {
         restore()
         awake = true
         dozing?.cancel()
-        guard !UIDemo.isOn else { return }
         dozing = Task {
             try? await Task.sleep(for: .seconds(isOver ? 20 : 6))
             guard !Task.isCancelled, !stopping else { return }

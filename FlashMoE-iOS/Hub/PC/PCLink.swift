@@ -72,11 +72,6 @@ final class PCLink {
     private static let file = HubPaths.dir("pc").appendingPathComponent("box.plist")
 
     private init() {
-        if UIDemo.scene == "pc" {
-            box.pc = PC(provider: UUID(), name: "DESKTOP", base: URL(string: "http://100.64.0.1:8799")!, model: "Qwen3.5-9B-Q4_K_M", pictures: true, speed: 52)
-            answers = true
-            return
-        }
         if let d = try? Data(contentsOf: Self.file), let b = try? PropertyListDecoder().decode(Box.self, from: d) { box = b }
         told()
     }
@@ -416,7 +411,7 @@ final class PCLink {
 
     /// The app is in front: it waits by itself.
     func listen() {
-        guard use, box.pc != nil, listening == nil, !UIDemo.isOn else { return }
+        guard use, box.pc != nil, listening == nil else { return }
         PCPost.shared.disarm()
         VideoMaker.shared.follow()
         listening = Task { [weak self] in

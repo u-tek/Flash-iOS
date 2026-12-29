@@ -70,7 +70,6 @@ final class ProfileShelf {
     func html(_ page: String, _ id: UUID) -> String? { try? String(contentsOf: pageFile(page, id), encoding: .utf8) }
 
     private init() {
-        guard !UIDemo.isOn else { return }   // screenshot mode brings its own
         if let d = try? Data(contentsOf: Self.list), let s = try? JSONDecoder().decode(Saved.self, from: d) { saved = s }
         all = saved.order.compactMap { id in
             guard let d = try? Data(contentsOf: folder(id).appendingPathComponent("profile.json")), let doc = JSONValue.parse(String(decoding: d, as: UTF8.self)) else { return nil }
@@ -120,7 +119,7 @@ final class ProfileShelf {
     /// Once the first screen is there: to the page it starts with, unless something else was opened.
     func greet() {
         let r = HubServices.shared.router
-        if let s = current?.home.start, s != "home", r.path.isEmpty, r.pending == nil, !UIDemo.isOn { ProfileDeeds.open(s) }
+        if let s = current?.home.start, s != "home", r.path.isEmpty, r.pending == nil { ProfileDeeds.open(s) }
         if let id = leftOff, let p = profile(id) {
             leftOff = nil
             AskStage.shared.say("\(p.name) is off: the app closed with it") { [weak self] in self?.wear(id) }
@@ -289,7 +288,6 @@ final class ProfileShelf {
         try? p.doc.jsonString.write(to: folder(p.id).appendingPathComponent("profile.json"), atomically: true, encoding: .utf8)
     }
     private func save() {
-        guard !UIDemo.isOn else { return }
         saved.order = all.map(\.id); saved.active = active
         try? JSONEncoder().encode(saved).write(to: Self.list, options: .atomic)
     }
@@ -354,7 +352,7 @@ final class ProfileShelf {
 
     /// Has the picture made that it says is behind the pages.
     private func paint(_ p: AppProfile) {
-        guard let b = p.look.backdrop, b.kind == .picture, let about = b.picture, !painting.contains(p.id), !UIDemo.isOn else { return }
+        guard let b = p.look.backdrop, b.kind == .picture, let about = b.picture, !painting.contains(p.id) else { return }
         guard (try? String(contentsOf: folder(p.id).appendingPathComponent("picture.txt"), encoding: .utf8)) != about, about != Self.theirs else { return }
         painting.insert(p.id)
         Task {

@@ -11,7 +11,7 @@ import HubKit
 struct TonightView: View {
     @Environment(AppRouter.self) private var router
     @State private var tonight = Tonight.shared
-    @State private var bedside = ["bedside", "morning"].contains(UIDemo.scene)
+    @State private var bedside = false
     @State private var asking = false
     @State private var question = ""
     @State private var importing = false
@@ -171,11 +171,6 @@ struct TonightView: View {
     }
 
     private func work(out jobs: [NightJob]) async {
-        if UIDemo.isOn {
-            let lines = [("Research, 2 h 58 min", 178.0), ("Read 214 pages, 1 h 36 min", 96), ("412 messages, 1 h 14 min", 74)]
-            for (j, l) in zip(jobs, lines) { facts[j.id] = Fact(line: l.0, seconds: l.1 * 60) }
-            return
-        }
         for j in jobs where facts[j.id] == nil {
             var kind: String
             switch j.work {
@@ -202,7 +197,7 @@ struct TonightView: View {
 
     private var footer: some View {
         VStack(alignment: .leading, spacing: Theme.Space.m + 2) {
-            if !PhoneState.now.charging, !UIDemo.isOn {
+            if !PhoneState.now.charging {
                 Text("Plug in to start").font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
                     .padding(.horizontal, Theme.Space.m + 2)
             }

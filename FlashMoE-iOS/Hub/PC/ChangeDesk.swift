@@ -40,7 +40,7 @@ final class ChangeDesk {
 
     private init() {}
 
-    private var isThere: Bool { PCLink.shared.pc != nil && PCLink.shared.use && !UIDemo.isOn }
+    private var isThere: Bool { PCLink.shared.pc != nil && PCLink.shared.use }
     var canSend: Bool { isThere && !isSending && tools != nil && tools?.problem == nil }
     /// Claude Code is signed in there with a key that's billed by use.
     var costs: Bool { tools?.paid == true }

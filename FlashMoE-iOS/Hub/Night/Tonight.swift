@@ -55,12 +55,10 @@ final class Tonight {
     private var file: URL { HubPaths.root.appendingPathComponent("tonight.json") }
 
     private init() {
-        guard !UIDemo.isOn else { return }
         jobs = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([NightJob].self, from: $0) } ?? []
     }
 
     private func save() {
-        guard !UIDemo.isOn else { return }
         do { try JSONEncoder().encode(jobs).write(to: file, options: .atomic) }
         catch { DiagnosticsCenter.shared.recordError("Tonight", "Couldn't save the list: \(error.localizedDescription)") }
     }

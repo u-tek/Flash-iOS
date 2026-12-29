@@ -30,12 +30,11 @@ final class RoutineWatch {
     private var pcOn = Date.distantPast
 
     private init() {
-        guard !UIDemo.isOn, let d = try? Data(contentsOf: Self.file) else { return }
+        guard let d = try? Data(contentsOf: Self.file) else { return }
         log = (try? JSONDecoder().decode(RoutineLog.self, from: d)) ?? RoutineLog()
     }
 
     private func save() {
-        guard !UIDemo.isOn else { return }
         do { try JSONEncoder().encode(log).write(to: Self.file, options: .atomic) }
         catch { DiagnosticsCenter.shared.recordError("routines", "saving failed (\((error as NSError).code))") }
     }
@@ -47,7 +46,7 @@ final class RoutineWatch {
 
     /// Once, when there's a window.
     func start() {
-        guard observers.isEmpty, !UIDemo.isOn else { return }
+        guard observers.isEmpty else { return }
         for n in [UIDevice.batteryStateDidChangeNotification, UIDevice.batteryLevelDidChangeNotification] {
             observers.append(NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main) { _ in
                 Task { @MainActor in RoutineWatch.shared.power() }
@@ -61,7 +60,6 @@ final class RoutineWatch {
 
     /// The app came to the front.
     func opened() {
-        guard !UIDemo.isOn else { return }
         if let t = log.opens(Date()) { happened(t) }
         look()
         go()
@@ -98,7 +96,6 @@ final class RoutineWatch {
     }
 
     private func happened(_ t: RoutineThing, to some: [RoutineWaiter]? = nil) {
-        guard !UIDemo.isOn else { return }
         let starts = log.happened(t, to: some ?? waiters, during: RoutineStore.shared.running != nil)
         save()
         guard starts else { return }
@@ -115,7 +112,6 @@ final class RoutineWatch {
 
     /// A routine, or the calendar, was changed.
     func changed() {
-        guard !UIDemo.isOn else { return }
         looksAgain?.cancel()
         looksAgain = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(600))

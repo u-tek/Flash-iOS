@@ -273,7 +273,7 @@ private struct JournalCover: ViewModifier {
 
     func body(content: Content) -> some View {
         content.overlay {
-            if phase != .active, store.settings.locked, !UIDemo.isOn, ProfileShelf.shared.isAllowed(PageData.Kind.journal.rawValue, profile, who: page) { Theme.Palette.background.ignoresSafeArea() }
+            if phase != .active, store.settings.locked, ProfileShelf.shared.isAllowed(PageData.Kind.journal.rawValue, profile, who: page) { Theme.Palette.background.ignoresSafeArea() }
         }
     }
 }

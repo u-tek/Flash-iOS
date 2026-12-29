@@ -139,7 +139,6 @@ struct ReportText: View {
         })
         .onChange(of: numbers, initial: true) { _, n in
             desk.quotes = n.map { quote(report, $0) }
-            if UIDemo.scene == "report" { desk.open = 0 }
         }
         .onAppear {
             watching = run.watch != nil

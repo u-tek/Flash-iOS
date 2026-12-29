@@ -80,7 +80,6 @@ final class SongShelf {
     }
 
     private func save() {
-        guard !UIDemo.isOn else { return }
         try? JSONEncoder().encode(songs).write(to: index, options: .atomic)
     }
 
@@ -156,7 +155,7 @@ final class SongMaker {
 
     /// After a download, or once the model is deleted.
     func refresh() {
-        let here = UIDemo.isOn ? hasModel : SongModel.isHere
+        let here = SongModel.isHere
         if here != hasModel { hasModel = here }
     }
 
@@ -164,7 +163,7 @@ final class SongMaker {
     /// song begins with it.
     func prepare() {
         refresh()
-        guard hasModel, !UIDemo.isOn, !SongModel.isPacked, !PhoneWork.isMaking, !HubServices.shared.runner.isRunning, !Tonight.shared.isRunning,
+        guard hasModel, !SongModel.isPacked, !PhoneWork.isMaking, !HubServices.shared.runner.isRunning, !Tonight.shared.isRunning,
               !WorkAhead.shared.isBusy, ModelActivity.shared.phase == nil, UIApplication.shared.applicationState == .active else { return }
         isPreparing = true
         problem = nil

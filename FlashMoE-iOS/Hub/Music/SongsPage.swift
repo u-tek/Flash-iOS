@@ -356,7 +356,6 @@ struct SongsPage: View {
         fillAskBox()
         if let id = shelf.opens { picked = id; shelf.opens = nil } else if picked == nil, player.isPlaying { picked = player.current }
         if let p = maker.problem { problem = p }
-        if UIDemo.scene == "songs-lyrics" { lyrics = shelf.songs.first?.lyrics ?? ""; writing = true }
     }
 
     /// What the ask box does on this page.
@@ -401,7 +400,7 @@ private struct SongShare: View {
         ShareLink(item: file ?? SongShelf.shared.url(song)) { ActionIcon.icon("square.and.arrow.up") }
             .buttonStyle(.press)
             .accessibilityLabel("Share")
-            .task(id: song.id.uuidString + song.title) { file = UIDemo.isOn ? nil : SongShelf.shared.named(song) }
+            .task(id: song.id.uuidString + song.title) { file = SongShelf.shared.named(song) }
     }
 }
 
@@ -414,7 +413,7 @@ private struct SongChips: View {
     let onLyrics: () -> Void
     /// asks what it should be, and writes all of it
     let onHelp: () -> Void
-    @State private var unfolded = UIDemo.scene == "songs-length"
+    @State private var unfolded = false
     private static let height: CGFloat = 38
 
     var body: some View {

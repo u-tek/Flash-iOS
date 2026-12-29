@@ -19,7 +19,7 @@ enum SourceWatcher {
 
     /// Checks the reports that are due. Only fetches pages; no model is used.
     static func checkDue() {
-        guard task == nil, !UIDemo.isOn, !HubServices.shared.runner.isRunning else { return }
+        guard task == nil, !HubServices.shared.runner.isRunning else { return }
         task = Task {
             for r in await ResearchFiles.watched() where Date().timeIntervalSince(r.watch?.checked ?? r.job.created) > every {
                 if Task.isCancelled { break }
