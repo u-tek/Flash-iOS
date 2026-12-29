@@ -105,29 +105,37 @@ public struct DrillPieces: Sendable {
     /// Whether they've learned a word it's in.
     func isKnown(_ x: String, _ s: LanguageStudy, _ now: Date) -> Bool { all[x].map { k in k.words.contains { s.known($0, at: now).isKnown } || s.known(.init(.character, x), at: now).isKnown } ?? false }
 
-    /// How a piece is read by itself: not a reading only old books have, but 只 has two everybody uses.
-    private func spoken(_ p: String, near mine: WordsSyllable) -> WordsSyllable? {
-        let all = readings(p)
-        return p == "只" ? all.first { DrillNear.of($0, mine).isAlike } ?? all.first : all.first
+    /// How a piece is read by itself, and how close that is: not a reading only old books have (句 as gōu), but some have two everybody uses.
+    private func spoken(_ p: String, near mine: WordsSyllable) -> (reading: WordsSyllable, near: DrillNear)? {
+        let all = Self.unsaid[p].map { [$0] } ?? (Self.twoReadings.contains(p) ? readings(p) : Array(readings(p).prefix(1)))
+        return all.map { ($0, DrillNear.of($0, mine)) }.enumerated().min { (rank($0.element.1), $0.offset) < (rank($1.element.1), $1.offset) }?.element
     }
+    private static let twoReadings: Set<String> = ["只", "曾", "长", "相"]
+    /// Pieces nobody writes alone any more, and how they're read as one.
+    private static let unsaid: [String: WordsSyllable] = ["礻": .init("shi", 4), "畐": .init("fu", 2), "㐬": .init("liu", 2), "昷": .init("wen", 1), "並": .init("bing", 4), "敖": .init("ao", 2), "呙": .init("guo", 1)]
+    private func own(_ x: String) -> WordsSyllable? { Self.mostSaid[x]?.0 ?? readings(x).first }
     private func readings(_ x: String) -> [WordsSyllable] { all[x]?.readings ?? words.entries(x).filter { $0.text == x && !$0.meanings.allSatisfy { $0.hasPrefix("surname ") } }.compactMap { $0.syllables.count == 1 ? $0.syllables.first : nil } }
+
+    /// The characters they know that can be taken apart, the most common first, for `LanguageStudy.ahead`: the three exercises are
+    /// about characters, and only offered for those the app names.
+    public func toTakeApart(_ s: LanguageStudy, most: Int = 60, at now: Date = Date()) -> [LanguageItem] {
+        Array(order.lazy.filter { x in let c = all[x]!.c; return c.parts.count > 1 && c.how != .picture && !Self.misdrawn.contains(x) && isKnown(x, s, now) }.prefix(most)).map { .init(.character, $0) }
+    }
 
     // MARK: apart
 
     /// Nil: the file doesn't have it, or it's of one piece.
     public func apart(_ x: String, _ s: LanguageStudy, at now: Date = Date()) -> DrillApart? {
         // what's a picture has no pieces, only lines
-        guard let c = all[x]?.c ?? parts.character(x), c.parts.count > 1, c.how != .picture else { return nil }
-        let mine = readings(x), strokes = strokes(x, c)
+        guard let c = all[x]?.c ?? parts.character(x), c.parts.count > 1, c.how != .picture, !Self.misdrawn.contains(x) else { return nil }
+        let mine = own(x), strokes = strokes(x, c)
         let pieces = c.parts.enumerated().map { i, p -> DrillApart.Piece in
-            let role = role(p, i, c)
-            // the reading that's closest: 长 is zhǎng in 张
-            let near = readings(p).compactMap { r in mine.first.map { (r, DrillNear.of(r, $0)) } }.enumerated().min { (rank($0.element.1), $0.offset) < (rank($1.element.1), $1.offset) }?.element
-            let others = role == .neither ? [] : alike(p, role).filter { y in y != x && (role == .meaning || readings(y).prefix(1).contains { r in readings(p).contains { DrillNear.of($0, r) != .no } }) && isKnown(y, s, now) }
-            return .init(text: p, role: role, gloss: gloss(p), reading: (role == .sound ? near?.0 : readings(p).first)?.marked ?? "", sound: role == .sound ? near?.1 : nil, strokes: strokes[i], others: Array(others.prefix(8)))
+            let role = role(p, c), near = mine.flatMap { spoken(p, near: $0) }
+            let others = role == .neither ? [] : alike(p, role).filter { y in y != x && (role == .meaning || own(y).flatMap { spoken(p, near: $0) }.map { $0.near != .no } == true) && isKnown(y, s, now) }
+            return .init(text: p, role: role, gloss: gloss(p, role), reading: near?.reading.marked ?? "", sound: role == .sound ? near?.near : nil, strokes: strokes[i], others: Array(others.prefix(8)))
         }
         let isSideways = "⿰⿲".contains(c.shape.first ?? " ")
-        return DrillApart(text: x, reading: mine.first?.marked ?? "", meaning: Self.short(words.entries(x).first { $0.text == x }?.meaning ?? c.meaning), pieces: pieces, isSideways: isSideways, left: [0], right: Array(1..<pieces.count))
+        return DrillApart(text: x, reading: mine?.marked ?? "", meaning: meaning(x, c), pieces: pieces, isSideways: isSideways, left: [0], right: Array(1..<pieces.count))
     }
 
     /// Without what a dictionary only says about itself.
@@ -135,28 +143,68 @@ public struct DrillPieces: Sendable {
 
     private func rank(_ n: DrillNear) -> Int { switch n { case .same: 0; case .otherTone: 1; case .rhymes: 2; case .no: 3 } }
 
-    /// Where the file gives a sound to a piece that's there for what it means.
-    private static let wrong: Set<String> = ["否", "量"]
-    private func role(_ p: String, _ i: Int, _ c: WordsCharacter) -> DrillApart.Role {
-        guard c.how == .meaningAndSound, c.meaningPart != c.soundPart, !Self.wrong.contains(c.text) else { return .neither }
-        return p == c.meaningPart ? .meaning : p == c.soundPart ? .sound : .neither
+    // Make Me a Hanzi names a piece for the sound wherever the other one is for the meaning, also where nobody hears it and where a
+    // simplified stroke or two took the place of it (又 in 难, 不 in 环). These were gone through by hand.
+    private static func set(_ s: String) -> Set<String> { Set(s.map(String.init)) }
+    /// What it means is told by its piece, how it sounds isn't.
+    private static let notSound = set("拿意活热继续计办赛轻经径坏保教厨树雪绝急辣制铅顾礼饮联括适刮建沙软产际肥怀规省追设显环吹投独触恋细烦没觉家悉退质锁逐疾劫配宁陆伊势绳献玫宫刘登鼓御潜赞猎湿烛蜡岂珍吼畜")
+    /// The other way round.
+    private static let notMeaning = set("旁冲净减胜尝毕养党华丛头商")
+    /// Neither is sure.
+    private static let neither = set("就可穿医准却此参静原厌属仍寻朝尤灵袭协彻耶贼扩荒毒颗否量")
+    /// The file has other pieces than what's drawn: 居 is 尸 over 古.
+    private static let misdrawn: Set<String> = ["居"]
+    func role(_ p: String, _ c: WordsCharacter) -> DrillApart.Role {
+        guard c.how == .meaningAndSound, c.meaningPart != c.soundPart, !Self.neither.contains(c.text) else { return .neither }
+        if p == c.meaningPart { return Self.notMeaning.contains(c.text) ? .neither : .meaning }
+        guard p == c.soundPart, !Self.notSound.contains(c.text) else { return .neither }
+        // of the rare ones only what can still be heard
+        return all[c.text] != nil || own(c.text).flatMap { spoken(p, near: $0) }.map { $0.near != .no } == true ? .sound : .neither
     }
     /// Characters where a piece plays that part, the most common first.
-    private func alike(_ p: String, _ r: DrillApart.Role) -> [String] {
-        order.filter { x in let c = all[x]!.c; return c.how == .meaningAndSound && c.meaningPart != c.soundPart && c.parts.contains(p) && (r == .meaning ? c.meaningPart : c.soundPart) == p }
-    }
+    private func alike(_ p: String, _ r: DrillApart.Role) -> [String] { order.filter { x in let c = all[x]!.c; return c.parts.contains(p) && role(p, c) == r } }
 
     /// What a piece means, in a word or two.
-    func gloss(_ p: String) -> String {
+    func gloss(_ p: String, _ role: DrillApart.Role = .meaning) -> String {
+        if role == .meaning, let g = Self.asPiece[p] { return g }
+        if p == "王", role != .meaning { return "king" }
         if let t = DrillTopic.of(p) { return t.gloss }
-        if let m = words.entries(p).first(where: { $0.text == p })?.meanings.first(where: { !$0.hasPrefix("surname ") && !$0.hasPrefix("(") && !["variant", "radical", "see also", "kwukyel", "component"].contains(where: $0.contains) && $0.count <= 30 }) { return m }
-        return (parts.character(p)?.meaning.split(whereSeparator: { ";,".contains($0) }).first).map { $0.trimmingCharacters(in: .whitespaces) }.flatMap { $0.count <= 30 ? $0 : nil } ?? ""
+        func isOdd(_ m: String) -> Bool { ["variant", "radical", "see also", "kwukyel", "component"].contains(where: m.contains) || m.count > 30 }
+        if let m = words.entries(p).first(where: { $0.text == p })?.meanings.first(where: { !$0.hasPrefix("surname ") && !$0.hasPrefix("(") && !isOdd($0) }) { return m }
+        return (parts.character(p)?.meaning.split(whereSeparator: { ";,".contains($0) }).first).map { $0.trimmingCharacters(in: .whitespaces) }.flatMap { isOdd($0) ? nil : $0 } ?? ""
     }
+    /// What these mean where they stand for the meaning, not what they mean as words today.
+    private static let asPiece = ["厂": "a cliff", "自": "the nose", "行": "a road", "辛": "bitter", "匕": "a spoon", "欠": "to yawn", "覀": "a cover", "里": "a village", "昜": "bright"]
+
+    // MARK: what a character means
+
+    /// The dictionary begins with the oldest meaning of what's hardly ever said alone (望 as "full moon"), so here's the one they'll meet.
+    private func meaning(_ x: String, _ c: WordsCharacter) -> String {
+        if let m = Self.mostSaid[x]?.1 { return m }
+        let e = words.entries(x).filter { $0.text == x }
+        if let m = e.first?.meaning, m.hasPrefix("used in "), let w = m.dropFirst(8).split(separator: " ").first.map(String.init), let o = words.entries(w).first(where: { $0.text == w })?.meaning, !o.hasPrefix("(") { return "\(Self.short(o)), in \(w)" }
+        let m = e.first?.meanings.first { !($0.hasPrefix("(") && $0.hasSuffix(")") || $0.hasPrefix("surname ") || ["variant of", "used in", "phonetic", "see "].contains(where: $0.contains)) }
+        return Self.short(m ?? c.meaning.split(whereSeparator: { ";,".contains($0) }).first.map(String.init) ?? "")
+    }
+    private static let mostSaid: [String: (WordsSyllable?, String)] = Dictionary("""
+        咳 ké to cough;钥 yào key;仆 pú servant;望 to hope;愿 to wish;午 noon;店 shop;语 language;胞 womb;系 system;视 to look at;钟 clock;喜 happy;欢 happy;告 to tell;诉 to tell;然 so, like that;文 writing;兴 interest;医 medicine;睛 eyeball;影 shadow
+        世 world;啡 coffee;担 to carry;奶 milk;苹 apple;租 to rent;况 situation;汉 Chinese;解 to untie;划 to plan;确 certain;突 sudden;单 single;戏 play;附 to attach;议 to discuss;化 to change;烦 annoyed;麻 hemp;否 no;阳 sun;证 proof
+        末 end;园 garden;厕 toilet;理 reason;泳 to swim;考 to test;志 will;裤 trousers;表 to show;士 scholar;咱 we;衫 shirt;衬 lining;消 to disappear;政 politics;务 business;员 member;步 step;济 to help;讨 to ask for;幸 luck;响 sound
+        姑 aunt;森 forest;贝 shell;毕 to finish;括 to include;巧 skilful;码 number;博 wide;置 to place;排 row;绩 achievement;伟 great;严 strict;韩 Korea;合 to join;获 to get;沙 sand;迷 to confuse;治 to govern;戚 relative;导 to lead;琴 zither
+        淋 to drench;豆 bean;厅 hall;莓 berry;谅 to forgive;录 to record;拒 to refuse;旦 dawn;纪 record;充 full;规 rule;订 to order;论 discussion;程 journey;乒 ping-pong;乓 ping-pong;尺 ruler;显 to show;案 case;恐 to fear;艺 art;专 special
+        创 to create;构 to build;惯 used to;寓 residence;尤 especially;堂 hall;宙 all of time;态 attitude;谎 lie;谓 to say;尊 to honour;踪 track;忆 to remember;祈 to pray;战 war;痴 silly;灵 spirit;凶 fierce;楷 regular script;致 to cause;团 group
+        效 effect;批 batch;挑 to choose;恋 love;丰 plentiful;启 to open;冠 crown;悉 to know;判 to judge;暴 violent;孤 alone;损 to harm;宗 clan;施 to carry out;绪 mood;架 frame;漫 to overflow;质 nature;爵 nobleman;圣 holy;档 files;升 to rise
+        顶 top;略 rough;访 to visit;配 to match;胡 reckless;璃 glass;唐 Tang;傅 teacher;伊 he or she;械 tool;阵 row of troops;驶 to drive;驾 to drive;挡 to block;素 plain;操 to handle;偶 by chance;款 funds;航 to sail;姆 nanny;陈 to display
+        余 surplus;币 coin;泛 to float;核 core;玫 rose;瑰 rose;氛 atmosphere;抵 to resist;岸 shore;摔 to fall;讯 news;届 session
+        """.split(whereSeparator: { "\n;".contains($0) }).map { row in
+            let f = row.trimmingCharacters(in: .whitespaces).split(separator: " ", maxSplits: 2).map(String.init), r = f[1].contains { !$0.isASCII } ? WordsPinyin.read(f[1])?.first : nil
+            return (f[0], (r, f.dropFirst(r == nil ? 1 : 2).joined(separator: " ")))
+        }, uniquingKeysWith: { a, _ in a })
 
     // MARK: strokes
 
     /// Strokes are written piece by piece, so how many each has says which are whose. Checked against Make Me a Hanzi's own list of
-    /// them: right in 2,452 of 2,459 of the most common characters, and the other seven are these.
+    /// them: right in 2,452 of 2,459 of the most common characters, and the others are these.
     private static let mixed: Set<String> = ["我", "成", "命", "式", "戒", "叉", "戚", "第", "舞", "弄", "修", "益", "豪"]
     private func strokes(_ x: String, _ c: WordsCharacter) -> [[Int]] {
         let none = [[Int]](repeating: [], count: c.parts.count)
@@ -194,7 +242,7 @@ public struct DrillPieces: Sendable {
         var others: [String] = []
         // pieces that stand in the same place in characters about as common
         let near = dice.mix(order.filter { abs(all[$0]!.place - k.place) < 500 || all[$0]!.place < 300 }.compactMap { y -> String? in let c = all[y]!.c; return c.parts.count == 2 && c.shape.first == k.c.shape.first ? c.parts[i] : nil })
-        for p in near where others.count < 3 && p != stays && !Self.isSame(p, out) && !real.contains(p) && !others.contains(where: { Self.isSame($0, p) }) { others.append(p) }
+        for p in near where others.count < 3 && p != stays && !Self.isSame(p, out) && !Self.lines.contains(p) && !real.contains(p) && !others.contains(where: { Self.isSame($0, p) }) { others.append(p) }
         guard others.count == 3 else { return nil }
         let (choices, at) = dice.place(out, among: others)
         return DrillMissing(character: a, missing: i, choices: choices, right: at)
@@ -204,7 +252,7 @@ public struct DrillPieces: Sendable {
 
     /// Whether a character is about it today, by its piece and by what the dictionary says it means.
     private func isAbout(_ x: String, _ t: DrillTopic) -> Bool {
-        guard let k = all[x], k.c.how == .meaningAndSound, k.c.meaningPart != k.c.soundPart, k.c.parts.contains(k.c.meaningPart), t.pieces.contains(k.c.meaningPart) else { return false }
+        guard let k = all[x], role(k.c.meaningPart, k.c) == .meaning, k.c.parts.contains(k.c.meaningPart), t.pieces.contains(k.c.meaningPart) else { return false }
         return words.entries(x).filter { $0.text == x }.prefix(1).contains { $0.meanings.prefix(2).contains { t.isNamed(in: $0, exactly: true) } }
     }
     /// Whether nothing about it speaks for that: neither its pieces, nor a piece's pieces, nor any of its meanings, nor something close to it.
@@ -226,8 +274,8 @@ public struct DrillPieces: Sendable {
 
     /// "It sounds like 青 and has to do with the sun": 晴.
     func soundAndMeaning(_ x: String, _ s: LanguageStudy, at now: Date = Date()) -> LanguageTask? {
-        guard let k = all[x], let t = DrillTopic.of(k.c.meaningPart), isAbout(x, t), k.c.parts.contains(k.c.soundPart), let mine = k.readings.first,
-              let r = spoken(k.c.soundPart, near: mine), DrillNear.of(r, mine).isAlike else { return nil }
+        guard let k = all[x], let t = DrillTopic.of(k.c.meaningPart), isAbout(x, t), k.c.parts.contains(k.c.soundPart), role(k.c.soundPart, k.c) == .sound, let mine = own(x),
+              let (r, near) = spoken(k.c.soundPart, near: mine), near.isAlike else { return nil }
         var dice = DrillDice("both" + x + "\(s.learner.mark(.init(.character, x))?.asked ?? 0)")
         // the same piece for the sound, about something else; and about the same, with another sound
         var others = choose(2, near: k.place, s, now, &dice) { $0 != x && all[$0]!.c.soundPart == k.c.soundPart && isApart($0, t) }

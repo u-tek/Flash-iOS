@@ -60,15 +60,31 @@ final class DrillTests: XCTestCase {
 
     private func syllable(_ l: String, _ tone: Int) -> WordsSyllable { WordsSyllable(l, tone) }
 
+    private static let family = LanguageWordList([("妈", "mā", "mum"), ("马", "mǎ", "horse"), ("女", "nǚ", "woman"), ("京", "jīng", "capital")].enumerated().map { LanguageWord($1.0, reading: $1.1, meanings: [$1.2], kind: "noun", rank: $0 + 1) })
+
     func testACharacterComesApart() throws {
-        let words = try WordsFile(WordsBox(data: WordsSample.zh)), parts = try WordsParts(WordsBox(data: WordsSample.parts)), s = LanguageStudy(LanguagePacks.pack("zh")!, words: words)
+        let words = Self.family, parts = try WordsParts(WordsBox(data: WordsSample.parts)), s = LanguageStudy(LanguagePacks.pack("zh")!, words: words)
         let p = DrillPieces(parts, nil, words), a = try XCTUnwrap(p.apart("妈", s))
+        XCTAssertEqual(a.pieces[1].sound, .otherTone); XCTAssertEqual(a.pieces[1].reading, "mǎ"); XCTAssertEqual(a.pieces[1].gloss, "horse")
         XCTAssertEqual(a.pieces.map(\.text), ["女", "马"]); XCTAssertEqual(a.pieces.map(\.role), [.meaning, .sound]); XCTAssertTrue(a.isSideways)
         XCTAssertTrue(a.pieces.allSatisfy { $0.strokes.isEmpty }, "without the strokes nothing is claimed about them")
         XCTAssertNil(p.apart("女", s), "a picture has no pieces"); XCTAssertNil(p.apart("天", s))
         XCTAssertNil(p.missing("妈", s), "too few others to choose from")
+        XCTAssertEqual(p.toTakeApart(s), [], "only what they know")
         XCTAssertEqual(DrillNear.of(syllable("ma", 3), syllable("ma", 1)), .otherTone)
         XCTAssertFalse(DrillNear.of(syllable("gong", 1), syllable("jiang", 1)).isAlike)
+    }
+
+    func testAPieceOnlyGetsAPartThatHoldsToday() throws {
+        let p = DrillPieces(try WordsParts(WordsBox(data: WordsSample.parts)), nil, Self.family)
+        func c(_ x: String, _ meaning: String, _ sound: String) -> WordsCharacter { .init(text: x, parts: [meaning, sound], shape: "⿰", radical: meaning, how: .meaningAndSound, story: "", meaningPart: meaning, soundPart: sound, isIn: [], meaning: "") }
+        // 又 took the place of a piece for the sound, and 就 isn't sure at all
+        XCTAssertEqual(p.role("手", c("拿", "手", "合")), .meaning); XCTAssertEqual(p.role("合", c("拿", "手", "合")), .neither)
+        XCTAssertEqual(p.role("京", c("就", "京", "尤")), .neither); XCTAssertEqual(p.role("尤", c("就", "京", "尤")), .neither)
+        XCTAssertEqual(p.role("冫", c("净", "冫", "争")), .neither)
+        XCTAssertEqual(p.role("马", c("妈", "女", "马")), .sound)
+        XCTAssertEqual(p.role("女", c("嬷", "女", "麼")), .meaning); XCTAssertEqual(p.role("麼", c("嬷", "女", "麼")), .neither, "nobody can say how it's read")
+        XCTAssertEqual(p.gloss("行"), "a road"); XCTAssertEqual(p.gloss("王"), "jade"); XCTAssertEqual(p.gloss("王", .neither), "king")
     }
 
     // MARK: sentences
