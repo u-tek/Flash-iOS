@@ -67,7 +67,9 @@ public struct DrillRain: Sendable {
             guard m.isBack(now) || c > 0.15 else { continue }
             all.append((m.isBack(now) ? -1 - min(0.9, now.timeIntervalSince(m.at) / 86_400 / 1_000) : c, w))
         }
-        return all.sorted { ($0.0, $0.1.item.id) < ($1.0, $1.1.item.id) }
+        // two marks can lead to one word, when it was met before anybody knew which of two it is
+        var had = Set<LanguageItem>()
+        return all.sorted { ($0.0, $0.1.item.id) < ($1.0, $1.1.item.id) }.filter { had.insert($0.1.item).inserted }
     }
     /// Words that mean something one can tap.
     static func fits(_ w: LanguageWord, _ s: LanguageStudy) -> Bool { !["particle", ""].contains(w.kind) && !s.pack.small.contains(w.text) && DrillMeanings.isShort(w.meaning) }

@@ -103,8 +103,10 @@ final class LearnStore {
     /// The learner's voice goes with the talk that's put away; what they kept, and what's going on, stays.
     func tidyTakes() {
         guard let l = choices.language, hasDays, !shut.contains(name("round")) else { return }
-        let now = round.flatMap { try? JSONDecoder().decode(LearnTalked.self, from: Data($0.kept.utf8)) }.map { [$0.id] } ?? []
-        LearnTakes.tidy(l, but: Set(days.events.filter { $0.tape != nil }.map(\.id) + now))
+        var kept: [UUID: Set<String>] = [:]
+        for e in days.events { if let t = e.tape { kept[e.id, default: []].formUnion(t.turns.flatMap(\.takes).map(\.id)) } }
+        if let r = round, let t = try? JSONDecoder().decode(LearnTalked.self, from: Data(r.kept.utf8)) { kept[t.id, default: []].formUnion(t.told.flatMap { $0.takes ?? [] }.map(\.id)) }
+        LearnTakes.tidy(l, but: kept)
     }
     /// Written down after every answer.
     func half(_ r: LearnRound?) {
@@ -119,7 +121,7 @@ final class LearnStore {
         for e in days.events where !e.file.isEmpty { try? FileManager.default.removeItem(at: folder.appendingPathComponent(e.file)) }
         days = LearnDays(); round = nil
         begun.removeAll { $0 == l }
-        LearnTakes.tidy(l, but: [])
+        LearnTakes.tidy(l, but: [:])
         let all = files, own = [name("days"), name("round")].map { folder.appendingPathComponent($0) }, gone = own + own.map(HubPaths.aside)
         later { all.delete(l); for f in gone { try? FileManager.default.removeItem(at: f) } }
     }

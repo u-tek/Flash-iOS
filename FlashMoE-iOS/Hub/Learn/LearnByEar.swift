@@ -209,9 +209,10 @@ private struct LearnEarStage: View {
     private func words(_ q: DrillTone) -> some View {
         let two = [q.right] + (it.beside == q.right ? [] : [it.beside]), inner = room.all.insetBy(dx: Self.inset / 2, dy: 4), z = q.word.text.count > 1 ? room.letters * 0.66 : room.letters
         let sizes = two.map { j -> CGSize in q.choices[j].word == nil ? CGSize(width: 110, height: 44) : CGSize(width: max(108, z * CGFloat(q.word.text.count) + 14), height: z + 58) }
-        let dx = Self.inset / 2, dy = Self.inset - 4
-        let lines = two.map { j in LearnCurve.lines(q.choices[j].curves).flatMap { $0.map { CGPoint(x: dx + $0.x * (inner.width - 2 * dx), y: dy + $0.y * (inner.height - 2 * dy)) } } }
-        let (at, scale) = LearnCurve.places(sizes, in: inner.size, lines: lines, near: Array(two.indices))
+        let dx = Self.inset / 2, dy = Self.inset - 4, wide = inner.width - 2 * dx, high = inner.height - 2 * dy
+        func dot(_ p: StrokePoint) -> CGPoint { CGPoint(x: dx + CGFloat(p.x) * wide, y: dy + CGFloat(p.y) * high) }
+        let lines: [[CGPoint]] = two.map { j in LearnCurve.lines(q.choices[j].curves).flatMap { l in l.map { dot($0) } } }
+        let found = LearnCurve.places(sizes, in: inner.size, lines: lines, near: Array(two.indices)), at = found.at, scale = CGFloat(found.scale)
         return ForEach(Array(two.enumerated()), id: \.element) { k, j in
             if at.indices.contains(k) {
                 let c = q.choices[j], isRight = j == q.right, w = sizes[k].width * scale, h = sizes[k].height * scale

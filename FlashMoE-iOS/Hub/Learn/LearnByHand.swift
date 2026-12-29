@@ -63,9 +63,9 @@ final class LearnByHand: LearnExercise {
     var screen: LanguageScreen {
         let task: LanguageTask? = ask.map { a in
             switch a.kind {
-            case .gap(let g): LanguageTask("putin", a.item, .use, ask: g.words.joined(separator: " ") + g.sentence.end + " + " + g.word + " (" + g.sentence.meaning + ")", answer: g.text(g.places.first ?? 0), also: g.places.dropFirst().map(g.text))
-            case .extra(let e): LanguageTask("onetoomany", a.item, .use, ask: e.words.joined(separator: " ") + e.sentence.end + " (" + e.sentence.meaning + ")", answer: e.words[e.extra])
-            case .order(let o): LanguageTask("build", a.item, .use, ask: o.sentence.meaning + " (" + o.tiles.joined(separator: " / ") + ")", answer: o.right.first?.joined() ?? "")
+            case .gap(let g): LanguageTask("putin", a.item, .use, ask: "\(g.words.joined(separator: " "))\(g.sentence.end) + \(g.word) (\(g.sentence.meaning))", answer: g.text(g.places.first ?? 0), also: g.places.dropFirst().map(g.text))
+            case .extra(let e): LanguageTask("onetoomany", a.item, .use, ask: "\(e.words.joined(separator: " "))\(e.sentence.end) (\(e.sentence.meaning))", answer: e.words[e.extra])
+            case .order(let o): LanguageTask("build", a.item, .use, ask: "\(o.sentence.meaning) (\(o.tiles.joined(separator: " / ")))", answer: o.right.first?.joined() ?? "")
             case .mine(let m): LanguageTask("mine", a.item, .use, ask: m.text, answer: m.isRight ? "right" : "wrong")
             }
         }
@@ -334,7 +334,13 @@ private struct LearnByHandBoard: View {
         .accessibilityLabel(g.words.indices.contains(i) ? "Before \(g.words[i])" : "At the end")
     }
     private func nearest(_ p: CGPoint, _ n: Int) -> Int? {
-        (0..<n).compactMap { i in spots?.frames["slot-\(i)"].map { (i, hypot($0.midX - p.x, ($0.midY - p.y) * 1.3)) } }.filter { $0.1 < 70 }.min { $0.1 < $1.1 }?.0
+        var best: Int?, least: CGFloat = 70
+        for i in 0..<n {
+            guard let f = spots?.frames["slot-\(i)"] else { continue }
+            let far = hypot(f.midX - p.x, (f.midY - p.y) * 1.3)
+            if far < least { best = i; least = far }
+        }
+        return best
     }
 
     // MARK: one too many

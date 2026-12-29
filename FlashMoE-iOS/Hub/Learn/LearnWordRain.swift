@@ -61,6 +61,8 @@ final class LearnWordRain: LearnExercise {
 
     func begin() {
         guard !isOver, round.kept != Self.done else { desk.finished(self); return }
+        // left in the middle of it another time: it doesn't rain on them as the page opens
+        if !hasBegun, !round.results.isEmpty { off.insert(.left) }
         hasBegun = true
         if passed == 0 { began = Date() }
         desk.say([LearnPart("Catch what’s fading. "), LearnPart("Stop", .act("stop"))])
@@ -127,11 +129,14 @@ final class LearnWordRain: LearnExercise {
         settled(d, ok, at: t); look(t)
     }
     func take(_ text: String, spoken: Bool) -> Bool {
-        guard isRunning, let p = desk.pack else { return false }
+        guard isRunning, let s = desk.study else { return false }
         let t = time(Date())
         if let d = rain.say(text, at: t) { settled(d, true, at: t); look(t); return true }
+        let word = text.lowercased().filter { $0.isLetter || $0.isWhitespace }
+        if ["stop", "enough"].contains(word) { over(); return true }
         // a word that isn't falling is still a try, not a question
-        return text.count < 9 && text.first { $0.isLetter }.map { p.way.has($0) } ?? false && !p.hasSpaces
+        if s.pack.hasSpaces { return !word.contains(" ") && !s.words.entries(word).isEmpty }
+        return text.count < 9 && text.first { $0.isLetter }.map { s.pack.way.has($0) } ?? false
     }
 
     private func settled(_ d: DrillRain.Drop, _ isCaught: Bool, at t: Double) {
@@ -335,8 +340,13 @@ private struct LearnRainStage: View {
         }
         .buttonStyle(.press)
         .accessibilityLabel(it.isOver ? "Once more" : "Go on")
-        .position(x: room.isOpen ? room.hand.midX : room.size.width / 2, y: it.isOver ? room.size.height - (room.isOpen ? 46 : 40) : room.isOpen ? room.hand.midY : (room.top + room.ground) / 2)
+        .position(middle)
         .transition(.opacity)
+    }
+    private var middle: CGPoint {
+        let x = room.isOpen ? room.hand.midX : room.size.width / 2
+        if it.isOver { return CGPoint(x: x, y: room.size.height - (room.isOpen ? 46 : 40)) }
+        return CGPoint(x: x, y: room.isOpen ? room.hand.midY : (room.top + room.ground) / 2)
     }
 
     /// The last ones that got away.

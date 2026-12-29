@@ -319,6 +319,7 @@ final class LearnLesson: LearnExercise {
     var line: Int { hosts.id == id ? hosts.line : 0 }
     var row: Int { let n = line; return starts.lastIndex { $0 <= n } ?? 0 }
     var isPlaying: Bool { hosts.id == id && hosts.isPlaying }
+    var isToday: Bool { Calendar.current.isDateInToday(at) }
     var screen: LanguageScreen {
         let l = lesson.flatMap { $0.lines.indices.contains(line) ? $0.lines[line].text : nil } ?? ""
         return LanguageScreen(text: l)
@@ -392,14 +393,15 @@ final class LearnLesson: LearnExercise {
         hosts.play(from: n)
     }
     func toggle() {
-        if isDone { play(from: 0) } else { takeHosts(); hosts.toggle(); if !hosts.isPlaying { desk.goes(to: .line) } }
+        if isDone, !isPlaying { play(from: 0) } else { takeHosts(); hosts.toggle(); if !hosts.isPlaying { desk.goes(to: .line) } }
     }
     func tap(_ act: String) { if act == "again" { play(from: 0) } }
     func goOn() { desk.ended(self) }
     func hush() { if hosts.id == id { hosts.pause() } }
     func rest() {
         if hosts.id == id { hosts.makeWay() }
-        if lesson == nil { work?.cancel(); desk.thinks(false) }
+        work?.cancel()   // the model isn't asked behind something else
+        if lesson == nil { desk.thinks(false) }
     }
     /// The page is left while it plays: that goes on, and the model is somebody else's.
     func letGo() { if lesson != nil { work?.cancel() } }
@@ -523,7 +525,7 @@ private struct LearnLessonRun: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { it.grew(r.id, $0, isWide: shows != .both) }
         .frame(height: tall(i))
-        .opacity(isNow || it.isDone ? 1 : 0.34)
+        .opacity(isNow || it.isDone && !it.isPlaying ? 1 : 0.34)
         .animation(still ? nil : .easeOut(duration: 0.4), value: isNow)
     }
 
@@ -568,11 +570,13 @@ private struct LearnLessonLine: View {
 
     private func words(_ all: [DrillLesson.Word], _ isTheirs: Bool) -> some View {
         let hasSpaces = LearnDesk.shared.pack?.hasSpaces == true, letters = all.reduce(0) { $0 + $1.text.count }, isLong = isTheirs && letters > (hasSpaces ? 60 : 16)
-        let theirs: CGFloat = (isOpen ? 52 : 44) * (hasSpaces ? 0.7 : 1) * (isLong ? 0.66 : 1), own: CGFloat = isOpen ? 30 : 25, bright = lit(all), isHere = n == it.line
-        return Wrap(gap: isTheirs && !hasSpaces ? 0 : (isTheirs ? theirs : own) * 0.26) {
+        var size: CGFloat = isOpen ? 30 : 25
+        if isTheirs { size = isOpen ? 52 : 44; if hasSpaces { size *= 0.7 }; if isLong { size *= 0.66 } }
+        let letter = size, gap: CGFloat = isTheirs && !hasSpaces ? 0 : letter * 0.26, bright = lit(all), isHere = n == it.line
+        return Wrap(gap: gap) {
             ForEach(all) { w in
                 Text(w.text)
-                    .font(.system(size: isTheirs ? theirs : own, weight: w.isOther ? .semibold : .light))
+                    .font(.system(size: letter, weight: w.isOther ? .semibold : .light))
                     .foregroundStyle(w.isOther ? Theme.Palette.text : LearnLook.reading)
                     .opacity(w.id <= bright ? 1 : 0.42)
                     .modifier(MaybeSpot(id: isHere ? LearnLesson.spot(n, w.id) : nil))

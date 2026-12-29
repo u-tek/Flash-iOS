@@ -238,6 +238,17 @@ final class DrillTests: XCTestCase {
         XCTAssertEqual(LanguagePlanner.next(learned(8), wish: LanguageWish(only: ["rain"]), at: later).step?.activity, "rain")
     }
 
+    /// A word that was met once with its sense and once without is one word: it neither falls twice nor stops the app.
+    func testRainTakesAWordWithTwoMarksOnce() {
+        var s = LanguageStudy(LanguagePacks.pack("zh")!, words: Self.words, activities: LanguageActivity.all + [.rain], now: now)
+        let later = now.addingTimeInterval(20 * 86_400), some = ["茶", "猫", "狗", "水", "书", "灯", "高", "冷"].filter { Self.words.has($0) }
+        for t in some { for sense in ["", "met without knowing which"] { s.take([LanguageResult("meet", .word(t, of: sense), .meaning, .met, at: now)]) } }
+        XCTAssertNotNil(DrillRain(s, seed: 1, at: later))
+        let all = DrillRain.waiting(s, at: later)
+        XCTAssertGreaterThanOrEqual(all.count, DrillRain.least)
+        XCTAssertEqual(Set(all).count, all.count)
+    }
+
     func testRainCanBeSaid() throws {
         var r = try XCTUnwrap(rainy(2)); _ = r.tick(0.6)
         let d = try XCTUnwrap(r.low)

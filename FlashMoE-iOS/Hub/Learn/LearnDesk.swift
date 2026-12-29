@@ -66,8 +66,6 @@ final class LearnDesk {
     }
     /// All of them are let go of: the microphone, her voice, the model.
     private func restAll() { for e in hanging { e.rest() } }
-    /// What they said they can't do in this visit.
-    var cannotNow: Set<LanguageNeed> { visit?.cannot ?? [] }
     /// There's somebody to talk to.
     var hasAsk: Bool { visit != nil || isDown }
     var canGoBack: Bool { !under.isEmpty }
@@ -285,7 +283,7 @@ final class LearnDesk {
     private func toHear(_ step: LanguageStep?) -> [LearnPart] {
         guard mayListen, case .rest = board else { return [] }
         mayListen = false
-        guard let s = study, !cannotNow.contains(.voice), LearnLesson.isWorthIt(s) else { return [] }
+        guard let s = study, !cannot.contains(.voice), LearnLesson.isWorthIt(s) else { return [] }
         return [LearnPart(step == nil ? " " : " Or "), LearnPart(step == nil ? "Listen to today’s lesson" : "listen to today’s lesson", .act("lesson"))]
     }
     /// On an empty board she is the board; else she's beside her words.
@@ -508,6 +506,7 @@ final class LearnDesk {
     /// Today's words and story, to listen to.
     private func lesson() {
         guard let p = pack, LearnVoice.has(p) else { say([LearnPart("There’s no voice for it on this phone.")]); return }
+        if let l = exercise as? LearnLesson, l.isToday { if !l.isPlaying { Feel.send(); l.toggle() }; return }
         // the one that was made today, unless something was learned since
         let had = store.days.events.last { $0.what == .lesson && Calendar.current.isDateInToday($0.at) }
         let again = store.days.toHear(hasSpaces: p.hasSpaces).isNew ? nil : had.flatMap { LearnLesson(self, $0) }
@@ -612,7 +611,8 @@ final class LearnDesk {
     private func stays(_ t: String, _ w: LanguageWish, spoken: Bool) -> Bool {
         guard let s = study, let v = visit else { return false }
         let there = s.there.subtracting(v.wish.and(w).cannot)
-        guard hanging.allSatisfy({ e in s.activity(e.round.step.activity)?.missing(there).isEmpty ?? true }) else {
+        // a sentence that's said again can be written again
+        guard hanging.allSatisfy({ e in e is LearnAgain || s.activity(e.round.step.activity)?.missing(there).isEmpty ?? true }) else {
             restAll(); settle()
             offered = nil; under = []
             withAnimation(Theme.Motion.page) { board = .rest }
@@ -622,7 +622,10 @@ final class LearnDesk {
         let was = line
         _ = turn { v, s in v.say(t, &s, wasSpoken: spoken) }
         you = t
-        say([LearnPart(w.taken + " ")] + was)
+        if cannot.contains(.voice) { exercise?.hush() }   // a talk or a lesson that's playing
+        if let r = exercise as? LearnReplay, r.asks, cantTalk { r.quieter(w.taken); return true }
+        let (no, yes) = cantTalk ? ("Say it again", "Write it again") : ("Write it again", "Say it again")
+        say([LearnPart(w.taken + " ")] + was.map { LearnPart($0.text.replacingOccurrences(of: no, with: yes), $0.link) })
         return true
     }
 

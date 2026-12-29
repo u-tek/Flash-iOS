@@ -62,11 +62,14 @@ enum LearnTakes {
     }
 
     static func delete(_ talk: UUID, _ language: String) { try? FileManager.default.removeItem(at: folder(language).appendingPathComponent(talk.uuidString, isDirectory: true)) }
-    /// Every talk's but those.
-    static func tidy(_ language: String, but kept: Set<UUID>) {
-        let all = (try? FileManager.default.contentsOfDirectory(atPath: folder(language).path)) ?? []
-        guard !all.isEmpty else { return }
-        for name in all where !(UUID(uuidString: name).map { kept.contains($0) } ?? false) { try? FileManager.default.removeItem(at: folder(language).appendingPathComponent(name, isDirectory: true)) }
+    /// Everything but these recordings of these talks: one that wasn't right when a line was said again goes too.
+    static func tidy(_ language: String, but kept: [UUID: Set<String>]) {
+        let files = FileManager.default, base = folder(language)
+        for name in (try? files.contentsOfDirectory(atPath: base.path)) ?? [] {
+            let one = base.appendingPathComponent(name, isDirectory: true)
+            guard let id = UUID(uuidString: name), let takes = kept[id] else { try? files.removeItem(at: one); continue }
+            for f in (try? files.contentsOfDirectory(atPath: one.path)) ?? [] where f.hasSuffix(".wav") && !takes.contains(String(f.dropLast(4))) { try? files.removeItem(at: one.appendingPathComponent(f)) }
+        }
     }
 }
 
@@ -281,7 +284,7 @@ final class LearnReplay: LearnExercise {
 
     /// The first line that was put right and that nobody has said right yet.
     private var toSay: DrillTalk.Line? {
-        guard talking != nil, let p = desk.pack, LearnEar.mayListen, LearnEar.knows(p), !desk.cannotNow.contains(.microphone) else { return nil }
+        guard talking != nil, let p = desk.pack, LearnEar.mayListen, LearnEar.knows(p), !desk.cantTalk else { return nil }
         let turns = now.turns
         return script.first { l in l.isLearner && l.toSay != nil && turns.indices.contains(l.turn) && turns[l.turn].better != nil && !skipped.contains(l.turn) }
     }
@@ -296,9 +299,16 @@ final class LearnReplay: LearnExercise {
             play(from: 0)
         }
     }
+    /// They can't talk just now: nothing is to be said again, it only plays.
+    func quieter(_ taken: String) {
+        guard step == .saying, desk.cantTalk else { return }
+        step = .there
+        name(taken + " ")
+        if !desk.cannot.contains(.voice) { play(from: 0) }
+    }
     /// Its name, and whether it stays.
-    private func name() {
-        var out = [LearnPart("\(title), with your voice.")]
+    private func name(_ before: String = "") {
+        var out = [LearnPart("\(before)\(title), with your voice.")]
         if let t = talking, !t.talk.isKept { out += [LearnPart(" "), LearnPart("Keep it", .act("keep"))] }
         desk.say(out)
     }
