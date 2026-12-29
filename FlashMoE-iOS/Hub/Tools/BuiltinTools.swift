@@ -17,8 +17,6 @@ enum BuiltinTools {
                           status: { "Reading \(URL(string: $0["url"]?.stringValue ?? "")?.host() ?? "page")…" })
         registry.register(RunPythonTool(), title: "Python", detail: "Calculations, data and charts (sandboxed)", symbol: "chevron.left.forwardslash.chevron.right",
                           status: { _ in "Running Python…" })
-        registry.register(RunJavaScriptTool(), title: "JavaScript", detail: "Quick scripts (sandboxed)", symbol: "curlybraces",
-                          status: { _ in "Running JavaScript…" })
         registry.register(GenerateImageTool(providers: providers), title: "Image generation", detail: "OpenAI, Gemini, your computer or Image Playground",
                           symbol: "photo.badge.plus", status: { _ in "Creating an image…" })
         registry.register(MakeSongTool(), title: "Songs", detail: "Make a song on this phone when you ask for one", symbol: "music.note",

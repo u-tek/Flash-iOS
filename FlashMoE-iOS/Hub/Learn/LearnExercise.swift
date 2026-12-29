@@ -114,7 +114,7 @@ enum LearnExercises {
     /// One for each activity that has a board. Nil: it has nothing to ask just now.
     static var makes: [String: Make] = [
         "meet": { LearnCards($0, $1) }, "recognise": { LearnCards($0, $1) }, "recall": { LearnCards($0, $1) }, "hear": { LearnCards($0, $1) }, "say": { LearnCards($0, $1) },
-        "tone": { LearnCards($0, $1) }, "saytones": { LearnTones($0, $1) },
+        "saytones": { LearnTones($0, $1) },
         "trace": { LearnWriting($0, $1) }, "write": { LearnWriting($0, $1) }, "accent": { LearnAccents($0, $1) },
         "read": { LearnReading($0, $1) }, "talk": { LearnTalking($0, $1) },
         "ear": { LearnByEar($0, $1) },
@@ -153,8 +153,7 @@ final class LearnCards: LearnExercise {
 
     init?(_ desk: LearnDesk, _ round: LearnRound) {
         guard let s = desk.study else { return nil }
-        // which tone it was can only be chosen for one syllable
-        let all = s.tasks(round.step).filter { round.step.activity != "tone" || !$0.choices.isEmpty }
+        let all = s.tasks(round.step)
         guard !all.isEmpty else { return nil }
         self.desk = desk; self.round = round; tasks = all
     }
@@ -163,7 +162,7 @@ final class LearnCards: LearnExercise {
     var word: LanguageWord? { task.flatMap { desk.study?.word($0.item) } }
     private var isMeeting: Bool { round.step.activity == "meet" }
     /// The word itself is to be seen: always, except where it's what's asked for.
-    var isShown: Bool { step != .asking || !["recall", "hear", "tone"].contains(round.step.activity) }
+    var isShown: Bool { step != .asking || !["recall", "hear"].contains(round.step.activity) }
 
     var screen: LanguageScreen { LanguageScreen(step: round.step, task: task, text: "", focus: isShown ? task?.item.text ?? "" : "", said: picked ?? "", how: how) }
     private var how: LanguageResult.How? { step == .right ? .right : step == .almost ? .almost : step == .wrong ? .wrong : nil }
@@ -186,7 +185,6 @@ final class LearnCards: LearnExercise {
         case "recognise": desk.say([LearnPart("What is it? "), LearnPart("Tell me", .act("tell"))])
         case "recall": desk.say([LearnPart("How do you say it? "), LearnPart("Tell me", .act("tell"))])
         case "hear": desk.say([LearnPart("What did you hear? "), LearnPart("Again", .act("again"))]); desk.speak(t.say)
-        case "tone": desk.say([LearnPart("Which tone? "), LearnPart("Again", .act("again"))]); desk.speak(t.say)
         default: desk.say([LearnPart("Say it. "), LearnPart("Let me hear it", .act("again"))])
         }
     }
@@ -272,7 +270,7 @@ private struct LearnCardBoard: View {
                     if round.step != .asking || round.round.step.activity == "meet" {
                         LearnMeaning(reading: round.word?.reading ?? "", meaning: (round.word?.meanings ?? [t.answer]).prefix(3).joined(separator: ", "))
                     }
-                } else if ["hear", "tone"].contains(round.round.step.activity) {
+                } else if round.round.step.activity == "hear" {
                     Button { round.tap("again") } label: {
                         Image(systemName: "speaker.wave.2").font(.system(size: 54, weight: .light)).foregroundStyle(Theme.Palette.text)
                             .frame(width: 140, height: 140).background(LearnLook.button, in: Circle()).contentShape(Circle())

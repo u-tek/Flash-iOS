@@ -1,7 +1,7 @@
 /*
- * CodeTools.swift — run_javascript and run_python.
+ * CodeTools.swift — run_python.
  *
- * Both run inside WebKit's sandboxed web process. Python is Pyodide (CPython compiled to
+ * It runs inside WebKit's sandboxed web process: Pyodide (CPython compiled to
  * WebAssembly). It and its packages are kept on the phone (PythonShelf), and its state persists
  * between calls like a notebook. A package it doesn't have is installed once the user says yes.
  */
@@ -280,58 +280,5 @@ struct RunPythonTool: AgentTool {
         if text.count > 20_000 { text = String(text.prefix(20_000)) + "\n…[truncated]" }
         if !atts.isEmpty { text += "\n[\(atts.count) figure(s) shown to the user]" }
         return ToolOutput(text, isError: out.contains("Traceback"), images: atts)
-    }
-}
-
-struct RunJavaScriptTool: AgentTool {
-    var spec: ToolSpec {
-        ToolSpec(name: "run_javascript", description: "Run JavaScript in a sandboxed browser engine and return console output and the result. Supports await.",
-                 parameters: ["type": "object",
-                              "properties": ["code": ["type": "string", "description": "JavaScript source"]],
-                              "required": ["code"]])
-    }
-
-    func run(_ arguments: JSONValue, context: ToolContext) async throws -> ToolOutput {
-        guard let code = arguments["code"]?.stringValue else { return .error("Missing code") }
-        let raw = try await RunJavaScriptTool.evaluate(code)
-        let j = JSONValue.parse(raw) ?? .object([:])
-        var text = j["logs"]?.stringValue ?? ""
-        if let r = j["result"]?.stringValue { text += (text.isEmpty ? "" : "\n") + "=> " + r }
-        if let e = j["error"]?.stringValue { text += (text.isEmpty ? "" : "\n") + "Error: " + e }
-        return ToolOutput(text.isEmpty ? "(no output)" : String(text.prefix(20_000)), isError: j["error"]?.stringValue != nil)
-    }
-}
-
-extension RunJavaScriptTool {
-    /// A fresh blank web view per run: no state carries over between runs.
-    @MainActor
-    static func evaluate(_ code: String, timeout: Double = 30) async throws -> String {
-        let webView = HeadlessWeb.makeWebView()
-        let script = """
-        const logs = [];
-        const fmt = a => { try { return typeof a === 'string' ? a : JSON.stringify(a); } catch (e) { return String(a); } };
-        for (const k of ['log', 'info', 'warn', 'error', 'debug']) console[k] = (...a) => logs.push(a.map(fmt).join(' '));
-        let result, error = null;
-        try {
-          try { result = (0, eval)(code); }
-          catch (e) {
-            if (!(e instanceof SyntaxError)) throw e;
-            const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
-            result = new AsyncFunction(code)();
-          }
-          if (result instanceof Promise) result = await result;
-        } catch (e) { error = String(e && e.stack ? e.stack : e); }
-        let shown = null;
-        if (result !== undefined) { try { shown = typeof result === 'string' ? result : JSON.stringify(result); } catch (e) { shown = String(result); } }
-        return JSON.stringify({ logs: logs.join('\\n'), result: shown, error });
-        """
-        do {
-            return try await withTimeout(timeout) {
-                try await webView.callAsyncJavaScript(script, arguments: ["code": code], in: nil, contentWorld: .page) as? String ?? "{}"
-            }
-        } catch is TimeoutError {
-            webView.stopLoading()
-            throw ProviderError("JavaScript timed out after \(Int(timeout)) s.")
-        }
     }
 }

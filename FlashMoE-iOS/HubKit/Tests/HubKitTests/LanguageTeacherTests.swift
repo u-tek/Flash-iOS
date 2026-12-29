@@ -13,7 +13,7 @@ final class LanguageTeacherTests: XCTestCase {
         let r = LanguageAction.read("Let's do something shorter then.\n[[next: 5 minutes, only reading]]")
         XCTAssertEqual(r.said, "Let's do something shorter then."); XCTAssertEqual(r.actions, [.next(LanguageWish(minutes: 5, only: ["read"]))])
         XCTAssertEqual(read("[[next]]"), [.next(LanguageWish())]); XCTAssertEqual(read("[[next: easier, no new words, about cats]]"), [.next(LanguageWish(ease: -1, new: false, about: "cats"))]); XCTAssertEqual(read("[[next: 10]]"), [.next(LanguageWish(minutes: 10))])
-        XCTAssertEqual(read("[[exercise: recall 天气, 朋友]]"), [.exercise("recall", words: ["天气", "朋友"], about: nil)]); XCTAssertEqual(read("[[exercise: tones]]"), [.exercise("tone", words: [], about: nil)])
+        XCTAssertEqual(read("[[exercise: recall 天气, 朋友]]"), [.exercise("recall", words: ["天气", "朋友"], about: nil)])
         XCTAssertEqual(read("[[exercise: read about two cats]]"), [.exercise("read", words: [], about: "two cats")]); XCTAssertEqual(read("[[exercise: flashcards 天气 朋友]]"), [.exercise("recognise", words: ["天气", "朋友"], about: nil)])
         XCTAssertEqual(read("[[look up: 天气、鸟]]"), [.lookUp(["天气", "鸟"])]); XCTAssertEqual(read("[[check: 我要二杯茶。]]"), [.check("我要二杯茶。")])
         XCTAssertEqual(read("[[note: going to Taiwan in March]] [[forget: Japan]]"), [.note("going to Taiwan in March"), .forget("Japan")])
@@ -134,7 +134,7 @@ final class LanguageTeacherTests: XCTestCase {
         v.screen.said = "park"; v.screen.how = .wrong
         m = v.say("ok", &s, at: now, calendar: cal); told = m.request!.turns.last!.text
         XCTAssertFalse(m.begins, "ok is no start while an exercise is on"); XCTAssertTrue(told.contains("They answered park: wrong."))
-        v.screen = LanguageScreen(step: LanguageStep("tone"), detail: ["Their tone: began at 2 of 5 and rose to 5. The word's tone is the fourth: it falls."])
+        v.screen = LanguageScreen(step: LanguageStep("saytones"), detail: ["Their tone: began at 2 of 5 and rose to 5. The word's tone is the fourth: it falls."])
         XCTAssertTrue(v.say("what was wrong with it?", &s, at: now, calendar: cal).request!.turns.last!.text.contains("Their tone: began at 2 of 5"))
     }
 

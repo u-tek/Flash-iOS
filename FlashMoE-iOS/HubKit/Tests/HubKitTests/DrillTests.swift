@@ -42,6 +42,9 @@ final class DrillTests: XCTestCase {
         }
         XCTAssertEqual(ear.round(12, seed: 3), round, "the same seed, the same round")
         XCTAssertNil(ear.question(.word("的")), "a light one isn't asked for")
+        let named = LanguageActivity.all + [.sayTones, .ear(sounds)]
+        XCTAssertEqual(LanguageAction.read("[[exercise: tones]]", named).actions, [.exercise("ear", words: [], about: nil)])
+        XCTAssertEqual(LanguageWish.read("I want to practise tones", named)?.only.contains("ear"), true)
     }
 
     func testTheEarKnowsWhatWentWrong() throws {

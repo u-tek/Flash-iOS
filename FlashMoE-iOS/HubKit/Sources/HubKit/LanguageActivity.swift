@@ -113,7 +113,7 @@ public struct LanguageActivity: Identifiable, Sendable {
     // MARK: the ones there are
 
     /// Those that come with the app. A list with more is just as good.
-    public static let all: [LanguageActivity] = [meet, recognise, recall, hear, say, tone, write, read, talk]
+    public static let all: [LanguageActivity] = [meet, recognise, recall, hear, say, write, read, talk]
 
     /// A word for the first time: how it sounds, what it means. "I know this one" is an answer too.
     public static let meet = LanguageActivity(id: "meet", name: "New words", called: ["new", "new word", "learn"], family: "words", needs: [[.words]], seconds: 15, isMeeting: true,
@@ -132,9 +132,6 @@ public struct LanguageActivity: Identifiable, Sendable {
         needs: [[.words], [.microphone], [.listener]], seconds: 10, line: { "Say \(count($0.items))" }, task: { item, s in
         s.word(item).map { w in LanguageTask("say", item, .sound, ask: item.text, answer: item.text, also: w.also + (w.reading.isEmpty ? [] : [w.reading])) }
     })
-    /// Which tone it was. Its page may draw more than this.
-    public static let tone = LanguageActivity(id: "tone", name: "Tones", called: ["tones", "hear tones"], family: "listening", takes: [.tone, .word], side: .tone, needs: [[.tones], [.voice]],
-        seconds: 6, guess: 0.25, line: { "Tell the tones of \(count($0.items)) apart" }, task: { LanguageTasks.tones($0, $1) })
     public static let write = LanguageActivity(id: "write", name: "Write", called: ["draw", "strokes", "handwriting"], family: "writing", takes: [.character], side: .writing, depth: 1,
         needs: [[.characters], [.finger], [.strokes]], seconds: 25, isExtra: true, task: { item, s in
         LanguageTask("write", item, .writing, ask: s.word(.word(item.text)).map { $0.meaning.isEmpty ? $0.reading : $0.meaning } ?? item.text, answer: item.text)
@@ -163,20 +160,6 @@ public enum LanguageTasks {
         }
         let all = others.count < 2 ? [] : place(right, among: others, next(seed))
         return LanguageTask(id, item, isHeard ? .sound : .meaning, ask: isHeard ? "" : item.text, say: isHeard ? item.text : nil, answer: right, also: Array(w.meanings.dropFirst()), choices: all)
-    }
-
-    static func tones(_ item: LanguageItem, _ s: LanguageStudy) -> LanguageTask? {
-        let reading = item.kind == .tone ? item.text : s.word(item).map(s.sounds) ?? "", plain = s.pack.plainTone
-        // syllable by syllable: one without a mark counts as well
-        let all = reading.split(whereSeparator: \.isWhitespace).flatMap { p -> [Int] in
-            let t = LanguageReading.sound(String(p), s.pack).tones
-            return t.isEmpty ? [plain].compactMap { $0 } : t
-        }
-        guard let last = all.last, all.count == 1 || item.kind == .tone else { return nil }
-        guard all.count == 1 else { return LanguageTask("tone", item, .tone, ask: "", say: item.text, answer: all.map(String.init).joined(separator: " ")) }
-        let asked = s.pack.askedTones
-        guard let right = asked.first(where: { $0.number == last }) else { return nil }
-        return LanguageTask("tone", item, .tone, ask: "", say: item.text, answer: right.name, choices: asked.map(\.name))
     }
 
     /// Whether an answer is right, by code. Nil: somebody has to say, the learner or a model.

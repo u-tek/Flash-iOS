@@ -88,15 +88,8 @@ final class LanguageFrameworkTests: XCTestCase {
     // MARK: tones without a reading beside the word
 
     func testTonesOfALanguageThatWritesThem() {
-        let s = vi, tone = LanguageActivity.tone
-        XCTAssertTrue(s.possible.contains { $0.id == "tone" })
-        XCTAssertEqual(tone.task(.word("mà"), s)?.answer, "huyền"); XCTAssertEqual(tone.task(.word("ma"), s)?.answer, "ngang", "the one without a mark is a tone as well")
-        XCTAssertEqual(tone.task(.word("mà"), s)?.choices, ["ngang", "huyền", "sắc", "hỏi", "ngã", "nặng"]); XCTAssertNil(tone.task(.word("cảm ơn"), s), "two syllables")
-        XCTAssertEqual(tone.task(LanguageItem(.tone, "ma mà"), s)?.answer, "1 2")
+        let s = vi
         XCTAssertEqual(LanguageTeacher.check("“mà” is in the sắc tone.", s, at: on(1)).untrue, ["mà is huyền"]); XCTAssertEqual(LanguageTeacher.check("“mà” is in the huyền tone.", s, at: on(1)).untrue, [])
-        // Mandarin's light syllable isn't asked for, neither by itself nor behind another
-        let zh = LanguageStudy(LanguagePacks.pack("zh")!, words: LanguageWordList([LanguageWord("吗", reading: "ma", meanings: ["(question)"], rank: 1), LanguageWord("朋友", reading: "péng you", meanings: ["friend"], rank: 2), LanguageWord("猫", reading: "māo", meanings: ["cat"], rank: 3)]), phone: everything, now: on(1))
-        XCTAssertNil(tone.task(.word("吗"), zh)); XCTAssertNil(tone.task(.word("朋友"), zh)); XCTAssertEqual(tone.task(.word("猫"), zh)?.choices.count, 4); XCTAssertEqual(tone.task(LanguageItem(.tone, "péng you"), zh)?.answer, "2 5")
     }
 
     // MARK: kinds of exercise that came later
@@ -156,8 +149,6 @@ final class LanguageFrameworkTests: XCTestCase {
         """#)!
         let s = LanguageStudy(yue, words: LanguageWordList([LanguageWord("好", reading: "hou2", meanings: ["good"], rank: 1), LanguageWord("水", reading: "seoi2", meanings: ["water"], rank: 2), LanguageWord("多謝", reading: "do1 ze6", meanings: ["thanks"], rank: 3)]), phone: everything, now: on(1))
         XCTAssertEqual(LanguageReading.compare("hou2", to: "hou2", yue), .same); XCTAssertEqual(LanguageReading.compare("hou3", to: "hou2", yue), .otherTone); XCTAssertEqual(LanguageReading.compare("hai2", to: "hou2", yue), .otherSound)
-        let t = LanguageActivity.tone.task(.word("好"), s); XCTAssertEqual(t?.answer, "mid rising"); XCTAssertEqual(t?.choices.count, 6)
-        XCTAssertEqual(LanguageActivity.tone.task(LanguageItem(.tone, "do1 ze6"), s)?.answer, "1 6")
         XCTAssertEqual(LanguageTasks.judge("do1 ze6", LanguageTask("recall", .word("多謝"), ask: "thanks", answer: "多謝", also: ["do1 ze6"]), yue), .right); XCTAssertEqual(LanguageTasks.judge("do1 ze3", LanguageTask("recall", .word("多謝"), ask: "thanks", answer: "多謝", also: ["do1 ze6"]), yue), .almost)
         XCTAssertEqual(s.pieces("多謝，水好！").filter(\.isWord).map(\.text), ["多謝", "水", "好"])
     }

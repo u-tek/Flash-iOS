@@ -34,7 +34,7 @@ final class AfterDarkTests: XCTestCase {
             }
             for p in SentPlace.allCases { XCTAssertFalse(Sealing.may(sealed, dark: true, .picture(p))) }
             for a in [Sealing.Act.share, .remember(open: true), .remember(open: false)] { XCTAssertFalse(Sealing.may(sealed, dark: true, a)) }
-            for t in ["generate_image", "make_video", "make_song", "build_website", "widget_edit", "run_python", "run_javascript", "message_draft", "email_draft", "write_file", "remember", "skill_save", "skill_read",
+            for t in ["generate_image", "make_video", "make_song", "build_website", "widget_edit", "run_python", "message_draft", "email_draft", "write_file", "remember", "skill_save", "skill_read",
                       "quiz_me", "app_chat", "app_set", "alarm_set", "timer_start", "profile_edit", "web_search", "search_photos", "contacts_search", "draw_something_new"] {
                 XCTAssertFalse(Sealing.may(sealed, dark: true, .tool(t)), t)
             }

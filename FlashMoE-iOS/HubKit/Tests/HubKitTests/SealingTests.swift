@@ -18,7 +18,7 @@ final class SealingTests: XCTestCase {
 
     func testToolsThatReachTheInternetAreLeftOut() {
         for t in ["web_search", "fetch_page", "browser_open", "browser_read", "browser_click", "browser_type", "github_api", "github_push", "github_clone", "ssh_run", "ssh_upload", "pc_agent_start",
-                  "run_shortcut", "weather", "places_search", "directions", "message_draft", "email_draft", "calendar_add", "reminders_add", "run_python", "run_javascript", "build_website",
+                  "run_shortcut", "weather", "places_search", "directions", "message_draft", "email_draft", "calendar_add", "reminders_add", "run_python", "build_website",
                   "generate_image", "widget_edit", "write_file", "edit_file", "scan_document", "server__tool", "profile_make", "something_new"] {
             XCTAssertFalse(Sealing.may(true, .tool(t)), t)
         }
