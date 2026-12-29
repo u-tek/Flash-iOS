@@ -63,7 +63,7 @@ final class HealthDays {
 
     /// When the journal opens.
     func read() {
-        guard JournalStore.shared.settings.health, Self.isThere, !UIDemo.isOn, Date().timeIntervalSince(readAt) > 120 else { return }
+        guard JournalStore.shared.settings.health, Self.isThere, Date().timeIntervalSince(readAt) > 120 else { return }
         readAt = Date()
         reading?.cancel()
         let c = Calendar.current, today = c.startOfDay(for: Date())

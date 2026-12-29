@@ -77,7 +77,7 @@ final class LearnHosts {
 
     /// From a line, or on from the one it stopped in.
     func play(from n: Int? = nil) {
-        guard !UIDemo.isOn, let l = lesson, !l.lines.isEmpty, !RecordingNow.isOn, !LearnMic.isUsed else { return }
+        guard let l = lesson, !l.lines.isEmpty, !RecordingNow.isOn, !LearnMic.isUsed else { return }
         if Dictation.shared.phase == .listening {   // what was said stays in the box
             Task { await Dictation.shared.finish(); play(from: n) }
             return
@@ -234,7 +234,7 @@ final class LearnHosts {
     // MARK: the lock screen
 
     private func tellPhone() {
-        guard let l = lesson, !UIDemo.isOn else { return }
+        guard let l = lesson else { return }
         if targets.isEmpty {
             let c = MPRemoteCommandCenter.shared()
             targets = [(c.playCommand, c.playCommand.addTarget(handler: Self.does { $0.play() })), (c.pauseCommand, c.pauseCommand.addTarget(handler: Self.does { $0.pause() })),

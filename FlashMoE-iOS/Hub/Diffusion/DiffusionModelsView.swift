@@ -73,8 +73,7 @@ struct ImageModelRow: View {
         downloads.activeDownload.flatMap { $0.catalogId == model.id && $0.status != .complete ? $0 : nil }
     }
     private var tooBig: Bool {
-        let ram = UIDemo.isOn ? UIDemo.device.ramBytes : ProcessInfo.processInfo.physicalMemory
-        return Double(ram) / 1_073_741_824 + 0.5 < model.minRAMGB
+        Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824 + 0.5 < model.minRAMGB
     }
 
     var body: some View {

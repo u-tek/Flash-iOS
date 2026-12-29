@@ -172,7 +172,7 @@ struct JournalWriteView: View {
         guard w.step == nil else { fillAskBox(); return }
         if box.text.isEmpty { box.text = store.entry(id)?.text ?? "" }
         box.context = { store.known.map(\.text).joined(separator: ". ") }
-        if store.talks { store.talks = false; dictation.start(box) } else if !UIDemo.isOn { typing = true }
+        if store.talks { store.talks = false; dictation.start(box) } else { typing = true }
     }
 
     private func finishTalking() {
@@ -282,7 +282,6 @@ struct JournalWriteView: View {
 
     /// Into the box once the question stands there.
     private func cursorIn(_ s: JournalStep) {
-        guard !UIDemo.isOn else { return }
         Task { try? await Task.sleep(for: .seconds(0.5)); if w.step == s, router.path.last == .journalWrite(id) { stage.putCursorIn() } }
     }
 

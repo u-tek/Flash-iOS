@@ -38,7 +38,6 @@ final class QuizStore {
     private static var half: URL { HubPaths.root.appendingPathComponent("quizzes-half.json") }
 
     private init() {
-        guard !UIDemo.isOn else { return }
         if let d = try? Data(contentsOf: Self.file) {
             do { quizzes = try Quizzes.read(d) }
             catch {
@@ -52,14 +51,12 @@ final class QuizStore {
     }
 
     private func save() {
-        guard !UIDemo.isOn else { return }
         do { try JSONEncoder().encode(quizzes).write(to: Self.file, options: .atomic) }
         catch { DiagnosticsCenter.shared.recordError("Quiz", "Couldn't save the quizzes: \(error.localizedDescription)") }
         remind()
     }
 
     private func saveHalf() {
-        guard !UIDemo.isOn else { return }
         let all = making.filter { $0.value.words != nil }
         guard !all.isEmpty else { try? FileManager.default.removeItem(at: Self.half); return }
         do { try JSONEncoder().encode(all).write(to: Self.half, options: .atomic) }
@@ -207,7 +204,6 @@ final class QuizStore {
 
     /// One a day at the most, without a sound, and it only says how many.
     private func remind() {
-        guard !UIDemo.isOn else { return }
         let center = UNUserNotificationCenter.current(), c = Calendar.current, most = 10
         center.removePendingNotificationRequests(withIdentifiers: (0..<most).map { "quiz-\($0)" })
         guard reminds else { return }

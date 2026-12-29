@@ -125,7 +125,7 @@ struct CompanionSetupView: View {
                     Swatches(all: CompanionChoices.hairColours, pick: seen(look.hairColour))
                     Pills(CompanionChoices.hairLengths, one: seen(look.hairLength.small))
                     if c.portrait.hairLength != "shaved" { Pills(CompanionChoices.curls, one: seen(look.hairCurl.small)) }
-                    if CompanionPictures.painter == nil, !UIDemo.isOn { GetPainter() }
+                    if CompanionPictures.painter == nil { GetPainter() }
                 case .voice: VoiceTiles(id: id) { CompanionStore.shared.update(id) { $0.answered.insert(.voice) } }
                 default:
                     let own = q == .traits ? c.traits.filter { t in !CompanionChoices.traits.contains(t) } : []

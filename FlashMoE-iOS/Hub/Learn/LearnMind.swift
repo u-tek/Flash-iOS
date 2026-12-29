@@ -94,7 +94,7 @@ enum LearnVoice {
     }
 
     static func say(_ text: String, _ p: LanguagePack, slow: Bool = false, by one: AVSpeechSynthesisVoice? = nil) {
-        guard !text.isEmpty, !UIDemo.isOn, Dictation.shared.phase == .off, !LearnMic.isUsed else { return }
+        guard !text.isEmpty, Dictation.shared.phase == .off, !LearnMic.isUsed else { return }
         Speech.shared.stop()
         SongPlayer.makeWay()
         do {

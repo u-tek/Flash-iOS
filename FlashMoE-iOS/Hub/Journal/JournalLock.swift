@@ -16,7 +16,7 @@ final class JournalLock {
     /// It came up by itself already: after a cancel, only the button asks again.
     @ObservationIgnored private var offered = false
 
-    var isShut: Bool { JournalStore.shared.settings.locked && !isUnlocked && !UIDemo.isOn }
+    var isShut: Bool { JournalStore.shared.settings.locked && !isUnlocked }
 
     static var name: String {
         let c = LAContext()
@@ -60,7 +60,7 @@ struct JournalDoor: ViewModifier {
             if lock.isShut || !store.isOpen { shut } else { content }
         }
         // what the app switcher shows
-        .overlay { if store.settings.locked, phase != .active, !UIDemo.isOn { Theme.Palette.background.ignoresSafeArea() } }
+        .overlay { if store.settings.locked, phase != .active { Theme.Palette.background.ignoresSafeArea() } }
         .onChange(of: phase, initial: true) { _, p in
             if p == .background { lock.shut() }
             if p == .active { store.open(); lock.offer() }

@@ -90,7 +90,7 @@ final class JournalStore {
     // MARK: reading and writing the files
 
     func open() {
-        guard !UIDemo.isOn, UIApplication.shared.isProtectedDataAvailable else { return }
+        guard UIApplication.shared.isProtectedDataAvailable else { return }
         if isOpen { takeIn(); return }
         let d = JSONDecoder()
         d.dateDecodingStrategy = .iso8601
@@ -121,7 +121,7 @@ final class JournalStore {
     /// waits in a file that can be written then, but not read, until the journal is opened.
     func add(_ text: String) -> Bool {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty, !UIDemo.isOn else { return false }
+        guard !t.isEmpty else { return false }
         let e = JournalEntry(at: Date(), text: t), coder = JSONEncoder()
         coder.dateEncodingStrategy = .iso8601
         do {
@@ -160,7 +160,7 @@ final class JournalStore {
     }
 
     private func write<T: Encodable>(_ value: T, to file: URL) {
-        guard isOpen, !UIDemo.isOn else { return }
+        guard isOpen else { return }
         let e = JSONEncoder()
         e.dateEncodingStrategy = .iso8601
         do { try e.encode(value).write(to: file, options: [.atomic, .completeFileProtection]) }
@@ -389,7 +389,6 @@ final class JournalStore {
     /// One notification a day for the next two weeks, none on a day that's written already.
     /// It never says what's in the journal.
     private func schedule() {
-        guard !UIDemo.isOn else { return }
         let center = UNUserNotificationCenter.current(), c = Calendar.current, days = 0..<14
         center.removePendingNotificationRequests(withIdentifiers: days.map { "journal-\($0)" })
         guard let at = settings.asksAt else { return }

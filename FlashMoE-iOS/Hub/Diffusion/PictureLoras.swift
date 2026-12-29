@@ -55,7 +55,7 @@ final class PictureLoras {
         return (missing + [text]).joined(separator: ", ")
     }
 
-    func isHere(_ l: PictureLora) -> Bool { UIDemo.isOn || Self.marked(l.id) }
+    func isHere(_ l: PictureLora) -> Bool { Self.marked(l.id) }
 
     /// The ones for a model that are on the phone.
     func here(for pack: String) -> [PictureLora] { all.filter { $0.pack == pack && isHere($0) } }
@@ -63,7 +63,6 @@ final class PictureLoras {
 
     /// Reads the folders again: a download may have finished.
     func refresh() {
-        if UIDemo.isOn { if all.isEmpty { all = UIDemo.loras }; return }
         all = Self.names().compactMap { id in
             guard let d = try? Data(contentsOf: DiffusionCatalog.folder(id).appendingPathComponent(Self.infoFile)),
                   var l = try? JSONDecoder().decode(PictureLora.self, from: d) else { return nil }
@@ -100,7 +99,6 @@ final class PictureLoras {
     }
 
     private func save(_ l: PictureLora) {
-        guard !UIDemo.isOn else { return }
         let dir = DiffusionCatalog.folder(l.id)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         try? JSONEncoder().encode(l).write(to: dir.appendingPathComponent(Self.infoFile), options: .atomic)
@@ -118,7 +116,6 @@ final class PictureLoras {
     }
 
     nonisolated static func search(_ query: String, for pack: ComfyPack) async throws -> [LoraListing] {
-        if UIDemo.isOn { return UIDemo.loraListings }
         var out: [LoraListing] = []
         for base in pack.loraBases {
             guard let url = LoraListing.searchURL(base: base, query: query) else { continue }
@@ -356,7 +353,6 @@ enum WebThumbs {
     private static let kept = NSCache<NSString, UIImage>()
 
     static func load(_ address: String, px: CGFloat) async -> UIImage? {
-        if let n = UIDemo.isOn ? Int(address) : nil { return await UIDemo.picture(n) }
         if let img = kept.object(forKey: address as NSString) { return img }
         guard let url = URL(string: address), url.scheme == "https" else { return nil }
         var r = URLRequest(url: url)

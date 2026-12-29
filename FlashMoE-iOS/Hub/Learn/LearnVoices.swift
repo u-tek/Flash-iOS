@@ -107,7 +107,7 @@ final class LearnTape {
     }
 
     private func go(_ n: Int?) {
-        guard !UIDemo.isOn, !RecordingNow.isOn, !LearnMic.isUsed, Dictation.shared.phase == .off, !clips.isEmpty else { return }
+        guard !RecordingNow.isOn, !LearnMic.isUsed, Dictation.shared.phase == .off, !clips.isEmpty else { return }
         halt()
         if let n { line = max(0, n); at = 0 }
         if line >= clips.count { line = 0; at = 0 }

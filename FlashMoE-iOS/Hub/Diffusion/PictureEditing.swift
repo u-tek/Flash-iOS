@@ -277,12 +277,8 @@ final class PictureSession: Identifiable {
     nonisolated private static func front(_ p: ComfyImage) throws -> [Float] {
         guard let cg = ImageCodec.cgImage(p) else { throw DiffusionError("That picture couldn't be read.") }
         let ask = VNGenerateForegroundInstanceMaskRequest(), handler = VNImageRequestHandler(cgImage: cg)
-        do { try handler.perform([ask]) } catch {
-            if UIDemo.isOn { return standIn(p.width, p.height) }   // the simulator can't
-            throw error
-        }
+        try handler.perform([ask])
         guard let found = ask.results?.first, !found.allInstances.isEmpty else {
-            if UIDemo.isOn { return standIn(p.width, p.height) }
             throw DiffusionError("Nothing stands out in this picture.")
         }
         let buffer = try found.generateScaledMaskForImage(forInstances: found.allInstances, from: handler)
@@ -298,13 +294,6 @@ final class PictureSession: Identifiable {
             for x in 0..<w { m.values[y * w + x] = line[x] }
         }
         return w == p.width && h == p.height ? m.values : PictureEdit.scale(m, p.width, p.height).values
-    }
-
-    nonisolated private static func standIn(_ w: Int, _ h: Int) -> [Float] {
-        (0..<(w * h)).map { i in
-            let x = (Double(i % w) / Double(w) - 0.5) / 0.3, y = (Double(i / w) / Double(h) - 0.5) / 0.36
-            return Float(min(1, max(0, (1 - x * x - y * y) * 40)))
-        }
     }
 
     /// The part that's being drawn, as an image to show it through.

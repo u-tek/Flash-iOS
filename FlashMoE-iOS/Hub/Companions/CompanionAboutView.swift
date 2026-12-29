@@ -89,10 +89,6 @@ struct CompanionAboutView: View {
         .confirmationDialog("Delete \(companions.companion(id)?.name ?? "")?", isPresented: $deleting, titleVisibility: .visible) {
             Button("Delete", role: .destructive) { router.open(.companions); companions.remove(id) }
         } message: { Text("Your chat, their photos and what they remember go too.") }
-        .onAppear {
-            if UIDemo.scene == "companion-age" { askingAge = true }
-            if UIDemo.scene == "companion-portrait" { showsLook = true }
-        }
     }
 
     private func title(_ t: String) -> some View {

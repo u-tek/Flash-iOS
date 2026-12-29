@@ -27,7 +27,7 @@ final class ExamStore {
     private static var file: URL { HubPaths.root.appendingPathComponent("exam.json") }
 
     private init() {
-        guard !UIDemo.isOn, let d = try? Data(contentsOf: Self.file) else { return }
+        guard let d = try? Data(contentsOf: Self.file) else { return }
         do { book = try JSONDecoder().decode(ExamBook.self, from: d) }
         catch {
             DiagnosticsCenter.shared.recordError("Exam", "Couldn't read the exams: \(error.localizedDescription)")
@@ -36,7 +36,6 @@ final class ExamStore {
     }
 
     private func save() {
-        guard !UIDemo.isOn else { return }
         do { try JSONEncoder().encode(book).write(to: Self.file, options: .atomic) }
         catch { DiagnosticsCenter.shared.recordError("Exam", "Couldn't save the exams: \(error.localizedDescription)") }
     }
@@ -93,7 +92,7 @@ final class ExamStore {
 
     /// The free places are filled from the chats. Who and what is named in them is looked at off the main thread.
     func pick() async {
-        guard !isPicking, !UIDemo.isOn else { return }
+        guard !isPicking else { return }
         isPicking = true
         defer { isPicking = false }
         let all = hub.store.conversations.compactMap { asked($0) }.filter { Exam.fits($0) }.sorted { $0.at > $1.at }.prefix(300)

@@ -41,9 +41,9 @@ struct ImageStudioView: View {
     @State private var newShape: PictureShape?
     @State private var startSize: CGSize?
     @State private var installed: [DiffusionModel] = []
-    @State private var showModels = UIDemo.scene == "imagemodels"
-    @State private var showMenu = UIDemo.scene == "options"
-    @State private var showLoras = UIDemo.scene == "loras"
+    @State private var showModels = false
+    @State private var showMenu = false
+    @State private var showLoras = false
     @State private var loras = PictureLoras.shared
     /// the questions that end in a prompt
     @State private var talk: PromptTalk?
@@ -174,8 +174,6 @@ struct ImageStudioView: View {
         .onAppear {
             reload()
             fillAskBox()
-            if UIDemo.scene == "describe" || UIDemo.scene == "described" { let t = PromptTalk(.picture(sentences: true)); t.demo(UIDemo.scene == "describe" ? .asking(0) : .done); talk = t }
-            if UIDemo.scene == "viewer", let first = items.dropFirst().first { show = PictureShow(items.map(\.attachment), first: first.attachment.id) }
         }
         .onChange(of: model?.id) {
             if let model, !model.canEdit { ask.attachments = [] }

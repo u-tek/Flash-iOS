@@ -94,7 +94,7 @@ final class JournalMind {
 
     /// Reads an entry that was just finished, while the user answers how the day was.
     func read(_ id: UUID) {
-        guard let e = store.entry(id), !UIDemo.isOn else { return }
+        guard let e = store.entry(id) else { return }
         if JournalReading.isWorrying(e.text) { worries.insert(id) }
         guard !e.text.isEmpty else { reading[id] = .done; return }
         reading[id] = .waiting
@@ -104,7 +104,7 @@ final class JournalMind {
     /// Goes through what was never read (the app was closed, or there was no model), and finds
     /// today's question. Quietly, and only when the phone is fit for it.
     func catchUp() {
-        guard store.isOpen, !UIDemo.isOn else { return }
+        guard store.isOpen else { return }
         let left = store.unread.filter { reading[$0] != .waiting }.suffix(5)
         let due = store.hasQuestion || store.counts.wroteToday ? nil : JournalQuestions.prompt(store.known, last: store.entries.first)
         guard !left.isEmpty || due != nil else { return }
@@ -285,7 +285,7 @@ final class JournalMind {
 
     /// A few words about a month, once for what's written in it. Without a model here there are none.
     func tell(_ m: JournalMonth, made: [String]) async {
-        guard !UIDemo.isOn, m.isWorthTelling, store.words(about: m) == nil, !untold.contains(m.key + m.stamp) else { return }
+        guard m.isWorthTelling, store.words(about: m) == nil, !untold.contains(m.key + m.stamp) else { return }
         if hub.providers.localModels.isEmpty { await hub.providers.refreshLocalModels() }
         let s = PhoneState.now
         guard model != nil, s.heat < .hot, !s.lowPower else { return }

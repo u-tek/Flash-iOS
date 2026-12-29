@@ -123,8 +123,7 @@ enum DiffusionCatalog {
 
     /// Everything Create can draw with: the packs, then the Core ML models.
     static func onThisPhone() -> [DiffusionModel] {
-        if UIDemo.isOn { return [UIDemo.imageModel] }
-        return ComfyPacks.listed.filter(ComfyPacks.isInstalled).map(\.model) + installed()
+        ComfyPacks.listed.filter(ComfyPacks.isInstalled).map(\.model) + installed()
     }
 
     /// The Core ML models that are downloading or waiting to.
@@ -136,7 +135,7 @@ enum DiffusionCatalog {
     }
 
     static func isInstalled(_ id: String) -> Bool {
-        UIDemo.isOn ? id == UIDemo.imageModel.id : LocalModelMarker.read(folder(id).path) != nil
+        LocalModelMarker.read(folder(id).path) != nil
     }
 
     /// Makes a model Create's model. One that's still downloading takes over once it's ready.

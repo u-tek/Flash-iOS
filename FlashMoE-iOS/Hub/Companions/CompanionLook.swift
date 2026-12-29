@@ -101,10 +101,10 @@ struct LookPicks: View {
                     }
                     .scrollIndicators(.hidden)
                     .slidesItself()
-                    if CompanionPictures.painter != nil || UIDemo.isOn { drawButton(c) }
+                    if CompanionPictures.painter != nil { drawButton(c) }
                 }
                 if let p = pictures.problems[id] { ErrorNotice(text: p) }
-                if CompanionPictures.painter == nil, !UIDemo.isOn { GetPainter() }
+                if CompanionPictures.painter == nil { GetPainter() }
                 PortraitPicks(portrait: CompanionStore.shared.binding(id).portrait)
                 if CompanionPictures.painter != nil { PainterPick(id: id, photos: false) }
                 UnfoldText(id: "companion.look.prompt", title: "Prompt") {

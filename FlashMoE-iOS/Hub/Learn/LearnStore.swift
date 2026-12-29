@@ -39,8 +39,7 @@ final class LearnStore {
     private(set) var days = LearnDays()
     private(set) var round: LearnRound?
 
-    /// The screenshots have a folder of their own.
-    @ObservationIgnored let folder = UIDemo.isOn ? FileManager.default.temporaryDirectory.appendingPathComponent("learn", isDirectory: true) : HubPaths.dir("learn")
+    @ObservationIgnored let folder = HubPaths.dir("learn")
     var files: LanguageFiles { LanguageFiles(folder) }
     var pack: LanguagePack? { choices.language.flatMap { LanguagePacks.pack($0) } }
     /// The languages somebody began with.

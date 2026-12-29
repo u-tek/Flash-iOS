@@ -110,12 +110,11 @@ struct CompanionTalkView: View {
             chat = CompanionStore.shared.chat(with: id)
             if let chat { store.opened(chat) }
             fillAskBox()
-            if let companion, companion.textsFirst, companion.writes != .never, UIDemo.scene == nil { BackgroundRun.requestNotifications() }
+            if let companion, companion.textsFirst, companion.writes != .never { BackgroundRun.requestNotifications() }
             if flight.greeting != id {
                 // the app was closed before they said hello
                 if let companion, companion.owesPhoto, conversation?.messages.isEmpty == true { flight.start(companion) } else { pictures.first(id) }
             }
-            if UIDemo.scene == "companion-photo" { asking = Asking(said: "") }
         }
         .onDisappear { if let chat { store.closed(chat) } }
     }
@@ -245,7 +244,7 @@ struct CompanionTalkView: View {
 
     // MARK: asking for a photo
 
-    private func canSend(_ c: Companion) -> Bool { c.face != nil && CompanionPictures.canSend(c) || UIDemo.isOn }
+    private func canSend(_ c: Companion) -> Bool { c.face != nil && CompanionPictures.canSend(c) }
 
     /// Over the box, with the cursor in it: "Send me a photo" while it's empty, then what kind. While a photo is being
     /// asked for in words, what kind and where go along with it.
@@ -486,7 +485,7 @@ struct PhotoAskSheet: View {
             .safeAreaInset(edge: .bottom) {
                 Group {
                     if companion.face == nil { Text("\(companion.name) needs a portrait first").font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary) }
-                    else if !CompanionPictures.canSend(CompanionStore.shared.companion(id) ?? companion), !UIDemo.isOn { GetPainter() }
+                    else if !CompanionPictures.canSend(CompanionStore.shared.companion(id) ?? companion) { GetPainter() }
                     else {
                         HStack(spacing: Theme.Space.m) {
                             Button(showsPrompt ? "Hide prompt" : "Prompt") { withAnimation(Theme.Motion.quick) { showsPrompt.toggle() } }.buttonStyle(.wideQuiet).frame(width: 136)

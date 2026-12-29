@@ -34,7 +34,7 @@ struct PictureMenu: View {
     let onMore: () -> Void
     let onComfy: () -> Void
     @Environment(\.dismiss) private var dismiss
-    @State private var details = UIDemo.scene == "options"
+    @State private var details = false
     @State private var height: CGFloat = 340
 
     private var steps: Int { knobs.steps.wrappedValue > 0 ? knobs.steps.wrappedValue : (model?.steps ?? 20) }
