@@ -122,7 +122,6 @@ let clean = token.text
 - **ChatView** — Streaming chat with thinking block disclosure, text selection, braille spinner
 - **ModelListView** — On-device models + downloadable catalog
 - **ModelDownloadRow** — Per-model download progress with pause/resume/delete
-- **ProfilerView** — Resource monitoring overlay
 
 ### Model Management
 

@@ -28,7 +28,7 @@ for f,s in src.items():
             elif ch=='}':
                 if stack and stack[-1][1]==depth: stack.pop()
                 depth-=1
-own={'providers':'ProviderStore','tools':'ToolRegistry','router':'AppRouter','runner':'ChatRunner','mcp':'MCPStore','desk':'SettingsDesk','look':'Appearance','updater':'AppUpdater','downloads':'DownloadManager','downloadManager':'DownloadManager','link':'PCLink','panel':'PanelState','list':'InboxState','projects':'ProjectStore','engine':'FlashMoEEngine','photos':'PhotoIndexer','shield':'PrivacyShieldStatus','pack':'ModelPack','stage':'AskStage','now':'ChatsNow','diag':'DiagnosticsCenter','store':'ConversationStore'}
+own={'providers':'ProviderStore','tools':'ToolRegistry','router':'AppRouter','runner':'ChatRunner','mcp':'MCPStore','desk':'SettingsDesk','look':'Appearance','downloads':'DownloadManager','downloadManager':'DownloadManager','link':'PCLink','panel':'PanelState','list':'InboxState','projects':'ProjectStore','engine':'FlashMoEEngine','photos':'PhotoIndexer','shield':'PrivacyShieldStatus','pack':'ModelPack','stage':'AskStage','now':'ChatsNow','diag':'DiagnosticsCenter','store':'ConversationStore'}
 bad=set()
 for f in sys.argv[1:]:
     s=re.sub(r"//[^\n]*","",src[f])
