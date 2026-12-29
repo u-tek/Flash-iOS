@@ -39,7 +39,7 @@ enum LearnMind {
         return m.isReady && JournalMind.isPrivate(m.ref)
     }
     /// The phone's model is in use by a chat, or it's making something.
-    private static var isBusy: Bool { hub.runner.isRunning || PhoneWork.isMaking }
+    static var isBusy: Bool { hub.runner.isRunning || PhoneWork.isMaking }
 
     static func look() async { if hub.providers.localModels.isEmpty { await hub.providers.refreshLocalModels() } }
 
@@ -107,12 +107,28 @@ enum LearnVoice {
     }
     static func stop() { SystemVoice.shared.stop() }
 
+    /// Another one for what the learner only typed; with a single voice on the phone it's that one, lower.
+    static func second(_ p: LanguagePack) -> (voice: AVSpeechSynthesisVoice?, pitch: Float) {
+        guard let first = chosen(p) else { return (nil, 0.75) }
+        let others = all(p).filter { $0.identifier != first.identifier && $0.name != first.name }
+        guard let other = others.first(where: { $0.gender != first.gender }) ?? others.first else { return (first, 0.75) }
+        return (other, 1)
+    }
+
+    /// For whatever this page plays.
+    static func takeSound() throws {
+        try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
+        try AVAudioSession.sharedInstance().setActive(true)
+        hasSound = true
+    }
+
     /// The sound was taken for her, and hasn't been given back.
     private static var hasSound = false
     /// The page is left: a song of another app goes on.
     static func rest() {
         stop()
-        guard hasSound else { return }
+        // a lesson that goes on has it now
+        guard hasSound, LearnHosts.now?.isPlaying != true else { return }
         hasSound = false
         let s = AVAudioSession.sharedInstance()
         // unless somebody else has set it up for themselves by now

@@ -72,6 +72,8 @@ protocol LearnExercise: AnyObject {
     /// It listens with a microphone of its own. `listen`: the button in the ask box, to begin and to end; false: that's for dictation.
     var isListening: Bool { get }
     func listen() -> Bool
+    /// It wants the learner's voice, not only the words: what was dictated, its sound, whether it goes on from words in the box.
+    var onSound: ((String, [Float], Bool) -> Void)? { get }
     /// Something else is looked at for a moment: no sound in or out.
     func hush()
     /// The page is shut, or something else hangs here now: the model is let go of too. `wake`: it's back.
@@ -97,6 +99,7 @@ extension LearnExercise {
     func both(_ span: LearnSpan) -> AnyView { AnyView(EmptyView()) }
     var isListening: Bool { false }
     func listen() -> Bool { false }
+    var onSound: ((String, [Float], Bool) -> Void)? { nil }
     func hush() {}
     func rest() { hush() }
     func wake() {}

@@ -422,8 +422,10 @@ final class SystemVoice: NSObject, AVSpeechSynthesizerDelegate {
     private var spoken: CheckedContinuation<Void, Never>?
     private var writing: AsyncStream<[Float]>.Continuation?
     private var current: ObjectIdentifier?
+    /// Where it is in what `speak` says, as far as the voice tells.
+    var onWord: ((NSRange) -> Void)?
 
-    /// `shared` talks; a talk that's being made has one of its own (TalkMaker).
+    /// `shared` talks; a talk that's being made has one of its own (TalkMaker), and so has a lesson (LearnHosts).
     override init() {
         super.init()
         synth.delegate = self
@@ -504,6 +506,11 @@ final class SystemVoice: NSObject, AVSpeechSynthesizerDelegate {
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
         let id = ObjectIdentifier(utterance)
         Task { @MainActor in self.finished(id) }
+    }
+
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, willSpeakRangeOfSpeechString characterRange: NSRange, utterance: AVSpeechUtterance) {
+        let id = ObjectIdentifier(utterance)
+        Task { @MainActor in if self.current == id { self.onWord?(characterRange) } }
     }
 
     private func finished(_ id: ObjectIdentifier) {

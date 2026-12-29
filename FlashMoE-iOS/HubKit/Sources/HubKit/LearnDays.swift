@@ -20,6 +20,8 @@ public struct LearnEvent: Codable, Hashable, Sendable, Identifiable {
         public static let story: Self = "story"
         public static let talk: Self = "talk"
         public static let photo: Self = "photo"
+        /// An audio lesson: its script is in `text`.
+        public static let lesson: Self = "lesson"
     }
     public var id: UUID
     public var what: What
@@ -39,23 +41,27 @@ public struct LearnEvent: Codable, Hashable, Sendable, Identifiable {
     public var now: String
     /// A photo's file, in the folder of the language.
     public var file: String
+    /// A talk that was kept with the learner's voice; the recordings lie beside it.
+    public var tape: DrillTalk?
 
-    public init(id: UUID = UUID(), _ what: What, _ title: String, own: String = "", sense: String = "", text: String = "", turns: [LanguageTurn] = [], was: String = "", now: String = "", file: String = "", at: Date = Date()) {
+    public init(id: UUID = UUID(), _ what: What, _ title: String, own: String = "", sense: String = "", text: String = "", turns: [LanguageTurn] = [], was: String = "", now: String = "", file: String = "", tape: DrillTalk? = nil, at: Date = Date()) {
         self.id = id; self.what = what; self.at = at; self.title = title; self.own = own; self.sense = sense; self.text = text; self.turns = turns
-        self.was = was; self.now = now; self.file = file
+        self.was = was; self.now = now; self.file = file; self.tape = tape
     }
-    private enum CodingKeys: String, CodingKey { case id, what, at, title, own, sense, text, turns, was, now, file }
+    private enum CodingKeys: String, CodingKey { case id, what, at, title, own, sense, text, turns, was, now, file, tape }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         what = try c.decode(What.self, forKey: .what); title = try c.decode(String.self, forKey: .title)
         id = c.or(.id, UUID()); at = c.or(.at, .distantPast); own = c.or(.own, ""); sense = c.or(.sense, ""); text = c.or(.text, "")
         turns = c.each(.turns); was = c.or(.was, ""); now = c.or(.now, ""); file = c.or(.file, "")
+        tape = (try? c.decodeIfPresent(DrillTalk.self, forKey: .tape)) ?? nil
     }
     public func encode(to e: Encoder) throws {
         var c = e.container(keyedBy: CodingKeys.self)
         try c.encode(id, forKey: .id); try c.encode(what, forKey: .what); try c.encode(at, forKey: .at); try c.encode(title, forKey: .title)
         for (k, v) in [(CodingKeys.own, own), (.sense, sense), (.text, text), (.was, was), (.now, now), (.file, file)] where !v.isEmpty { try c.encode(v, forKey: k) }
         if !turns.isEmpty { try c.encode(turns, forKey: .turns) }
+        try c.encodeIfPresent(tape, forKey: .tape)
     }
 
     public var item: LanguageItem { .word(title, of: sense) }
