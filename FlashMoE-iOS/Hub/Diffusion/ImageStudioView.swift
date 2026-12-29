@@ -56,9 +56,7 @@ struct ImageStudioView: View {
     @State private var deleting: Attachment?
     /// the shape of the one being made
     @State private var making: PictureSize?
-    @State private var room = CGSize.zero
-    /// the Duo partly folded: the canvas has the left side
-    @State private var fold = Fold.none
+    @State private var room = CanvasRoom()
     /// how many of the pictures are across; 0: one, on the canvas
     @State private var across = 0
     @State private var pinched: CGFloat = 1
@@ -94,44 +92,12 @@ struct ImageStudioView: View {
                     if let i = items.first(where: { $0.attachment.id == a.id }) { menuItems(i) }
                 }
                 .transition(.opacity)
-            } else if wide {
-                TwoSides(AnyLayout(HStackLayout(alignment: .top, spacing: Theme.Space.xxl)), at: .top) { _ in
-                    canvas(current, ratio)
-                } second: { _ in
-                    VStack(alignment: .leading, spacing: Theme.Space.m) {
-                        caption(current)
-                        ScrollView {
-                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), spacing: Theme.Space.m)], spacing: Theme.Space.m) {
-                                ForEach(items, id: \.attachment.id) { thumb($0, chosen: current) }
-                            }
-                            .padding(3)   // the ring around the chosen one
-                        }
-                        .scrollIndicators(.hidden)
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-                .padding(.horizontal, Theme.Space.page)
-                .padding(.top, Theme.Space.m)
-                .frame(maxHeight: .infinity, alignment: .top)
             } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: Theme.Space.l) {
-                        canvas(current, ratio).frame(maxWidth: .infinity)
-                        caption(current)
-                        if items.count > 1 { strip(items, chosen: current) }
-                    }
-                    .padding(.horizontal, Theme.Space.page)
-                    .padding(.top, Theme.Space.s)
-                    .padding(.bottom, Theme.Space.l)
-                }
-                .scrollBounceBehavior(.basedOnSize)
-                .scrollDisabled(pulling)
-                .softTop()
-                .scrollDismissesKeyboard(.interactively)
+                CreateFrame(items: items, isHeld: pulling) { canvas(current, ratio) } words: { caption(current) } thumb: { thumb($0, chosen: current) }
             }
         }
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { room = $0 }
-        .seesFold { fold = $0 }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { room.size = $0 }
+        .seesFold { room.fold = $0 }
         .safeAreaInset(edge: .bottom, spacing: 0) { if model != nil, !diffusion.isBusy, across == 0 { chips.transition(.opacity.combined(with: .offset(y: 16))) } }
         .animation(Theme.Motion.pop, value: diffusion.isBusy)
         .background { watches }
@@ -297,7 +263,7 @@ struct ImageStudioView: View {
                 gettingStarted
             } else {
                 Image(systemName: "paintbrush.pointed").font(.system(size: 44, weight: .light)).foregroundStyle(Theme.Palette.textTertiary)
-                    .symbolEffect(.wiggle, options: .nonRepeating, value: room)
+                    .symbolEffect(.wiggle, options: .nonRepeating, value: room.size)
             }
         }
         .overlay {
@@ -315,7 +281,7 @@ struct ImageStudioView: View {
 
     private func canvas(_ current: Recent?, _ ratio: CGFloat) -> some View {
         let shape = RoundedRectangle(cornerRadius: Theme.Radius.canvas, style: .continuous)
-        let busy = diffusion.isBusy, size = canvasSize(ratio)
+        let busy = diffusion.isBusy, size = room.fits(ratio, wide: wide)
         return face(current)
         .frame(width: size.width, height: size.height)
         .contentShape(shape)
@@ -349,7 +315,7 @@ struct ImageStudioView: View {
         .animation(Theme.Motion.quick, value: busy)
         .accessibilityElement(children: installed.isEmpty ? .contain : .ignore)
         .accessibilityLabel(busy ? "Making the picture" : current.map { "Picture: \($0.title)" } ?? "No picture yet")
-        .accessibilityAddTraits(.isImage)
+        .accessibilityAddTraits(busy || current == nil ? .isImage : [.isImage, .isButton])
     }
 
     private static let none = UUID()
@@ -360,16 +326,6 @@ struct ImageStudioView: View {
         stage.takeCursorOut()
         Feel.notch()
         withAnimation(Theme.Motion.page) { across = 3; pinched = 1 }
-    }
-
-    /// As big as fits: a tall picture leaves room for the ones under it, a wide one for the ones beside it.
-    private func canvasSize(_ ratio: CGFloat) -> CGSize {
-        let across = max(1, room.width - 2 * Theme.Space.page)
-        let side = fold.way == .book ? fold.sides(of: CGRect(origin: .zero, size: room)).map { $0.first.width - Theme.Space.page } : nil
-        let most = wide ? CGSize(width: side ?? (across - Theme.Space.xxl) * 0.62, height: max(1, room.height - Theme.Space.xxl))
-                        : CGSize(width: across, height: min(max(across, room.height * 0.62), max(220, room.height - 156)))   // what's under it shows too
-        let w = min(most.width, most.height * ratio)
-        return CGSize(width: w, height: w / ratio)
     }
 
     /// No model yet: what it takes, and the button to get one.
@@ -388,33 +344,11 @@ struct ImageStudioView: View {
         .padding(Theme.Space.xxl)
     }
 
-    private func strip(_ items: [Recent], chosen: Recent?) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            LazyHStack(spacing: Theme.Space.s + 2) {
-                ForEach(items, id: \.attachment.id) { thumb($0, chosen: chosen).frame(width: 80, height: 80) }
-            }
-            .padding(.vertical, 3)
-        }
-        .contentMargins(.horizontal, Theme.Space.page, for: .scrollContent)
-        .frame(height: 86)
-        .clipped()   // not under the clock on the Duo's cover
-        .padding(.horizontal, -Theme.Space.page)
-    }
-
     private func thumb(_ item: Recent, chosen: Recent?) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-        let on = item.attachment.id == chosen?.attachment.id
-        return Button { withAnimation(Theme.Motion.quick) { shown = item.attachment.id } } label: {
+        CreateThumb(title: item.title, isOn: item.id == chosen?.id, space: space) { shown = item.id } picture: {
             AttachmentThumb(attachment: item.attachment, side: 140)
-                .aspectRatio(1, contentMode: .fit)
-                .clipShape(shape)
-                .overlay { if on { shape.inset(by: -2).stroke(Theme.Palette.text, lineWidth: 2).matchedGeometryEffect(id: "ring", in: space) } }
-                .contentShape(shape)
         }
-        .buttonStyle(.press)
         .contextMenu { menuItems(item) }
-        .accessibilityLabel(item.title)
-        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     @ViewBuilder private func menuItems(_ item: Recent) -> some View {
@@ -552,8 +486,9 @@ struct ImageStudioView: View {
         if case .generatedImage(let a)? = parts.first { RoutineWatch.shared.picture(a, of: prompt) }
     }
 
-    struct Recent {
+    struct Recent: Identifiable {
         var attachment: Attachment
+        var id: UUID { attachment.id }
         var prompt: String
         /// "Model · 20 steps · guidance 7.0 · DPM++ 2M · seed 123 · 9 s"
         var label: String
