@@ -4,6 +4,15 @@ The notes testers saw with every build that went out from u-tek/Flash-iOS, newes
 `ci/whats_new.txt` as it was at each build's commit). Builds that only repeated the notes of the
 one before are left out. "Not tried on a phone" means just that: nobody has reported back on it.
 
+## Build 1083 (2026-12-29, `4480079`)
+
+Fixed
+
+- Tapping Mood froze the app when After dark was on
+- Saying "After dark" in a chat brings out its slider. The model no longer takes it for dark mode
+
+The rest of its notes are 1082's. Not tried on a phone yet.
+
 ## Build 1082 (2026-12-29, `6445527`)
 
 Try first
