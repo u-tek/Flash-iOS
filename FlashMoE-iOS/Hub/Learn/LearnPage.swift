@@ -45,8 +45,7 @@ struct LearnPage: View {
             }
             .onAppear { fill(); desk.open() }
             .onDisappear { desk.leave() }
-            .onChange(of: desk.prompt) { fill() }
-            .onChange(of: desk.study != nil) { fill() }
+            .onChange(of: "\(desk.prompt) \(desk.study != nil)") { fill() }
             .onChange(of: ask.attachments.map(\.id)) { photo() }
             .onChange(of: dictation.isOn(ask)) { _, on in if on { wasSpoken = true; LearnVoice.stop() } }
             .onChange(of: ask.isEmpty) { _, empty in if empty, !dictation.isOn(ask) { wasSpoken = false } }

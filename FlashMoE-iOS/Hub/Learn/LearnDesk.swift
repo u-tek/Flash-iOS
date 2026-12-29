@@ -358,8 +358,10 @@ final class LearnDesk {
         Feel.done()
         look()
     }
-    /// They're learning it already, or know it.
-    func has(_ w: LanguageWord) -> Bool { study.map { $0.learner.mark(w.item) != nil || $0.known(w.item).isKnown } ?? false }
+    /// They're learning it already.
+    func isLearning(_ w: LanguageWord) -> Bool { study.map { LearnKept.isLearned(w.item, $0) } ?? false }
+    /// Or know it, as far as anybody can tell.
+    func has(_ w: LanguageWord) -> Bool { study.map { LearnKept.has(w.item, $0) } ?? false }
 
     /// Asked for by an exercise, as if it had been typed: "why 两 and not 二?"
     func wonder(_ text: String) { ask(text, spoken: false) }

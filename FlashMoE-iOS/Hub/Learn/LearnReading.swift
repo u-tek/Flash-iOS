@@ -65,11 +65,11 @@ extension LearnDesk {
     func points(at w: LanguageWord) {
         Feel.tick()
         speak(w.text)
-        say([LearnPart(w.line + ". ")] + (has(w) ? [] : [LearnPart("Keep it", .act("keep"))]))
+        say([LearnPart(w.line + ". ")] + (isLearning(w) ? [] : [LearnPart("Keep it", .act("keep"))]))
         goes(to: .under("picked"))
     }
     func keeps(_ w: LanguageWord, _ met: WordsMet) {
-        guard !has(w) else { return }
+        guard !isLearning(w) else { return }
         keep(w, met)
         say([LearnPart("\(w.text) comes back tomorrow.")])
         goes(to: .under("picked"))

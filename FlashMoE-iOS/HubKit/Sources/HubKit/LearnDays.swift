@@ -122,12 +122,16 @@ public struct LearnKept: Hashable, Sendable, Identifiable {
         self.item = item; self.reading = reading; self.meaning = meaning; self.how = how; self.isFading = isFading
     }
 
+    /// They know it, as far as can be told, or are learning it.
+    public static func has(_ i: LanguageItem, _ s: LanguageStudy, at now: Date = Date()) -> Bool { s.known(i, at: now).isKnown || isLearned(i, s) }
+    /// It was taught or asked. Having stood in a text they read isn't enough.
+    public static func isLearned(_ i: LanguageItem, _ s: LanguageStudy) -> Bool { s.learner.mark(i).map { $0.wasTaught || $0.asked > $0.missed } ?? false }
+
     /// All the words they know or knew, the most common first. Goes through the common ones until none of them is known any more: do it off the main thread.
     public static func all(_ s: LanguageStudy, most: Int = 12_000, at now: Date = Date()) -> [LearnKept] {
         var out: [LearnKept] = [], seen: Set<LanguageItem> = [], from = 1
         func add(_ w: LanguageWord?, _ i: LanguageItem, _ how: LanguageKnown) -> Bool {
-            let m = s.learner.mark(i), was = m.map { $0.wasTaught || $0.passed > 0 || $0.asked > $0.missed } ?? false
-            guard how.isKnown || was else { return false }
+            guard how.isKnown || isLearned(i, s) || (s.learner.mark(i)?.passed ?? 0) > 0 else { return false }
             out.append(LearnKept(i, reading: w?.reading ?? "", meaning: w?.meaning ?? "", how: how.chance, isFading: !how.isKnown))
             return true
         }

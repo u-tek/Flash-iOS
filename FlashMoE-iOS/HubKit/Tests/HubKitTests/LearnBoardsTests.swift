@@ -47,6 +47,16 @@ final class LearnBoardsTests: XCTestCase {
         XCTAssertEqual(LearnCount.words(3), "three"); XCTAssertEqual(LearnCount.words(14), "14")
     }
 
+    func testAWordThatWasReadIsNotYetLearned() {
+        var s = LanguageAskingTests.study(3)
+        let new = s.words.common(from: 30, count: 1)[0]
+        XCTAssertFalse(LearnKept.has(new.item, s))
+        s.read(new.text + "。")
+        XCTAssertFalse(LearnKept.isLearned(new.item, s), "it only stood there")
+        s.take([LanguageResult("meet", new.item, .meaning, .met)])
+        XCTAssertTrue(LearnKept.isLearned(new.item, s)); XCTAssertTrue(LearnKept.has(new.item, s))
+    }
+
     // MARK: talks
 
     func testATalkEnds() throws {

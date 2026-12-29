@@ -27,7 +27,7 @@ final class LanguagePackTests: XCTestCase {
         XCTAssertEqual(es.has, [.spaces, .forms]); XCTAssertNil(es.aid); XCTAssertTrue(es.tones.isEmpty); XCTAssertEqual(es.script, "Latn")
         XCTAssertEqual(ja.has, [.readingAid, .characters, .forms]); XCTAssertTrue(ja.tones.isEmpty)
         XCTAssertTrue(zh.data.allSatisfy { !$0.licence.isEmpty && !$0.credit.isEmpty && $0.link.hasPrefix("https://") }); XCTAssertEqual(zh.data.count, 4)
-        XCTAssertEqual(zh.scene("restaurant").partner, LanguageScene.usual[1].partner, "a pack may only add the words")
+        XCTAssertEqual(zh.scene("restaurant").partner, LanguageScene.usual.first { $0.id == "restaurant" }?.partner, "a pack may only add the words")
         XCTAssertTrue(zh.scene("restaurant").phrases.contains("服务员"))
     }
 
