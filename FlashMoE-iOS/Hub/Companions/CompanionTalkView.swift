@@ -130,18 +130,19 @@ struct CompanionTalkView: View {
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { flight.to = $0 }
                     VStack(alignment: .leading, spacing: 0) {
                         HStack(spacing: Theme.Space.s) {
-                            Text(companion.name).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.Palette.text)
+                            Text(companion.name).font(Theme.Typography.rowTitle.weight(.semibold)).foregroundStyle(Theme.Palette.text)
                             if companion.explicit, CompanionStore.shared.isAdult {
-                                Text("18+").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.Palette.textSecondary)
+                                Text("18+").font(Theme.Typography.tiny.weight(.bold)).foregroundStyle(Theme.Palette.textSecondary)
                                     .padding(.horizontal, 5).padding(.vertical, 1).overlay { Pill().strokeBorder(Theme.Palette.hairlineStrong) }
                                     .accessibilityLabel("Explicit is on")
                             }
                         }
                         TimelineView(.everyMinute) { t in
-                            Text(isActive ? "Typing" : companion.doing(at: t.date)).font(.system(size: 14)).foregroundStyle(Theme.Palette.textSecondary)
+                            Text(isActive ? "Typing" : companion.doing(at: t.date)).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary)
                         }
                     }
                     .lineLimit(1).fixedSize()
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)   // the bar has no room for more
                 }
             }
             .frame(minHeight: Theme.Size.iconButton)
@@ -392,6 +393,7 @@ private struct VoiceNote: View {
             Button(action: toggle) {
                 Image(systemName: playing ? "stop.fill" : "play.fill").font(.system(size: 15)).foregroundStyle(Theme.Palette.onProminent)
                     .frame(width: 36, height: 36).background(Theme.Palette.prominent, in: Circle())
+                    .contentShape(Circle().inset(by: -4))
             }
             .buttonStyle(.press)
             .accessibilityLabel(playing ? "Stop" : "Play voice note")

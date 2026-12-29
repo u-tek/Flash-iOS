@@ -284,8 +284,6 @@ private struct LearnCardBoard: View {
                 if !t.choices.isEmpty { LearnChoices(all: t.choices, right: round.step == .asking ? nil : t.answer, picked: round.picked) { round.pick($0) } }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .contentShape(Rectangle())
-            .onTapGesture { if round.step != .asking { round.goOn() } }
             .id("\(round.at)")
             .transition(.opacity)
         }
@@ -517,6 +515,7 @@ struct LearnCard: View {
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, Theme.Space.xl)
                 .onTapGesture { desk.speak(e.text) }
+                .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton)
                 .transition(.opacity)
             }
             Spacer(minLength: 0)
@@ -603,6 +602,8 @@ struct LearnFix: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(repair.better)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { desk.speak(repair.better) }
     }
 
 }

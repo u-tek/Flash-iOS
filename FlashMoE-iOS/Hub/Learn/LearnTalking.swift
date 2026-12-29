@@ -304,6 +304,7 @@ private struct LearnTalkBoard: View {
                         .multilineTextAlignment(t.isLearner ? .trailing : .leading)
                         .frame(maxWidth: .infinity, alignment: t.isLearner ? .trailing : .leading)
                         .onTapGesture { desk.speak(t.text) }
+                        .accessibilityAddTraits(.isButton)
                 }
             }
             .padding(.horizontal, Theme.Space.page).padding(.top, 56).padding(.bottom, Theme.Space.l)

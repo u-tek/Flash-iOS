@@ -58,6 +58,7 @@ struct LearnText: View {
         .onTapGesture { if t.isWord { tap(t) } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(t.text)
+        .accessibilityAddTraits(t.isWord ? .isButton : [])
         .accessibilityAddTraits(t.isWord ? .isButton : .isStaticText)
     }
 }
@@ -366,7 +367,8 @@ private struct LearnStoryBoard: View {
                     ForEach(near, id: \.self) { i in
                         Button { it.turn(to: i) } label: {
                             Circle().fill(i == it.page ? Theme.Palette.text : Theme.Palette.textTertiary).frame(width: 7, height: 7)
-                                .frame(width: 30, height: 22).contentShape(Rectangle())
+                                .frame(width: 30, height: 30).frame(width: Theme.Size.iconButton, alignment: .trailing).contentShape(Rectangle())
+                                .padding(.leading, 30 - Theme.Size.iconButton)   // to be hit, not to be seen
                         }
                         .buttonStyle(.press).accessibilityLabel("Page \(i + 1)").accessibilityAddTraits(i == it.page ? .isSelected : [])
                     }
