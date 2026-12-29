@@ -41,7 +41,7 @@ struct JournalYearsSide: View {
         }
         .scrollIndicators(.hidden)
         .modifier(JournalDoor())
-        .modifier(SidePane(folds: false))
+        .modifier(SidePane())
     }
 
     @ViewBuilder private func entry(_ e: JournalEntry) -> some View {

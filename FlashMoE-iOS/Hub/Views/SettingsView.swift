@@ -43,7 +43,7 @@ struct SettingsSide: View {
                 .padding(.leading, Theme.Space.wideEdge).padding(.top, Theme.Space.xl).padding(.bottom, Theme.Space.s)
                 .background { Backdrop().ignoresSafeArea() }
         }
-        .modifier(SidePane(folds: false))
+        .modifier(SidePane())
     }
 }
 

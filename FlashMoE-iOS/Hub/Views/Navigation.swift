@@ -480,80 +480,14 @@ struct NavRail: View {
     }
 }
 
-/// How wide the list down the left is.
-@MainActor
-@Observable
-final class SideRoom {
-    static let shared = SideRoom()
-    private static let key = "hub.sideWidth"
-    var width: CGFloat
-
-    private init() {
-        let w = UserDefaults.standard.double(forKey: Self.key)
-        width = Theme.Size.sideListRange.contains(w) ? w : Theme.Size.sideList
-    }
-
-    func keep() { UserDefaults.standard.set(Double(width), forKey: Self.key) }
-}
-
-/// The list down the left: as wide as you drag its edge, and put away when that's dragged
-/// far to the left.
+/// The list down the left: as wide as its half of the open phone.
 struct SidePane: ViewModifier {
-    /// it can be put away (Settings' can't: it's the way around in there)
-    var folds = true
-    @AppStorage(SideListButton.key) private var out = true
-    @State private var room = SideRoom.shared
-    /// its width while the finger is on the edge, and before
-    @State private var held: CGFloat?
-    @State private var from: CGFloat = 0
-    @State private var folding = false
-    /// the Duo partly folded: it ends on the fold, and stays there
-    @Environment(\.foldPane) private var atFold
+    @Environment(\.foldPane) private var half
 
     func body(content: Content) -> some View {
-        let w = atFold ?? held ?? room.width, least = Theme.Size.sideListRange.lowerBound
         content
-            .frame(width: max(w, least))
-            .opacity(folding ? 0.35 : 1)
-            .frame(width: w, alignment: .leading)
+            .frame(width: half ?? Theme.Size.sideList)
             .overlay(alignment: .trailing) { Theme.Palette.hairline.frame(width: 1).ignoresSafeArea() }
-            .overlay(alignment: .trailing) { if atFold == nil { edge } }
-    }
-
-    private var edge: some View {
-        Pill().fill(held == nil ? Theme.Palette.textTertiary.opacity(0.5) : Theme.Palette.text)
-            .frame(width: 4, height: held == nil ? 34 : 52)
-            .padding(.trailing, Theme.Space.s)
-            .frame(width: 22, alignment: .trailing)
-            .frame(maxHeight: .infinity)
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 2, coordinateSpace: .global)
-                    .onChanged { g in
-                        if held == nil { from = room.width; Feel.ready() }
-                        let to = from + g.translation.width, range = Theme.Size.sideListRange
-                        held = to > range.upperBound ? range.upperBound + (to - range.upperBound) * 0.12
-                            : folds ? max(60, to) : max(range.lowerBound - 10, to)
-                        let f = folds && to < Theme.Size.sideListFolds
-                        if f != folding { Feel.notch(); withAnimation(Theme.Motion.quick) { folding = f } }
-                    }
-                    .onEnded { _ in
-                        let range = Theme.Size.sideListRange
-                        let away = folding
-                        withAnimation(Theme.Motion.page) {
-                            if away { out = false } else { room.width = min(range.upperBound, max(range.lowerBound, held ?? room.width)) }
-                            held = nil; folding = false
-                        }
-                        room.keep()
-                    }
-            )
-            .accessibilityElement()
-            .accessibilityLabel("Width of the list")
-            .accessibilityAdjustableAction { d in
-                let by: CGFloat = d == .increment ? 30 : -30
-                room.width = min(Theme.Size.sideListRange.upperBound, max(Theme.Size.sideListRange.lowerBound, room.width + by))
-                room.keep()
-            }
     }
 }
 

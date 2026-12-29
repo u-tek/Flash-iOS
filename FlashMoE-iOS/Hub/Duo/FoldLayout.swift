@@ -127,10 +127,12 @@ extension GeometryProxy {
 ///     }
 ///
 /// Both are told how it's folded, so that a width of their own goes when they have a side.
+/// `open`: they have their sides on the open phone as well when it lies flat.
 struct TwoSides<First: View, Second: View>: View {
     private let flat: AnyLayout
     /// one above the other when it's folded like a laptop; else that leaves it as it is
     private let laptop: Bool
+    private let open: Bool
     /// they meet on the fold itself, for pages with a colour of their own; else the strip stays free
     private let meets: Bool
     private let place: UnitPoint
@@ -140,10 +142,11 @@ struct TwoSides<First: View, Second: View>: View {
     /// none unless it's split
     @State private var here = Fold.none
 
-    init(_ flat: AnyLayout = AnyLayout(HStackLayout(spacing: 0)), laptop: Bool = false, meets: Bool = false, at place: UnitPoint = .center,
+    init(_ flat: AnyLayout = AnyLayout(HStackLayout(spacing: 0)), laptop: Bool = false, open: Bool = false, meets: Bool = false, at place: UnitPoint = .center,
          least: CGSize = Fold.least, @ViewBuilder first: @escaping (Fold.Way) -> First, @ViewBuilder second: @escaping (Fold.Way) -> Second) {
         self.flat = flat
         self.laptop = laptop
+        self.open = open
         self.meets = meets
         self.place = place
         self.least = least
@@ -158,7 +161,7 @@ struct TwoSides<First: View, Second: View>: View {
             first(here.way).layoutValue(key: SideKey.self, value: .first)
             second(here.way).layoutValue(key: SideKey.self, value: .second)
         }
-        .fromFold(Fold.self, { [laptop, least] own, size in
+        .fromFold(Fold.self, flat: open, { [laptop, least] own, size in
             (own.way == .book || laptop) && own.sides(of: CGRect(origin: .zero, size: size), least: least) != nil ? own : .none
         }, to: { here = $0 })
         .movesWithFold(here)

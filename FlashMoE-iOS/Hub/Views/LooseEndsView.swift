@@ -146,7 +146,7 @@ private struct LooseRow: View {
     }
 
     private var more: some View {
-        Menu {
+        MoreMenu {
             Button("Make a reminder", systemImage: "checklist", action: remind)
             Menu("Later", systemImage: "clock") {
                 Button("Tomorrow") { later(1) }
@@ -154,12 +154,7 @@ private struct LooseRow: View {
                 Button("In a month") { later(30) }
             }
             Button("Not mine", systemImage: "xmark") { finish(.notMine, "Removed") }
-        } label: {
-            Image(systemName: "ellipsis").font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.Palette.textTertiary)
-                .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton).contentShape(Rectangle())
         }
-        .buttonStyle(.press)
-        .accessibilityLabel("More")
     }
 
     /// Where it was said, by the name that has now.
