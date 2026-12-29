@@ -7,7 +7,7 @@ extension LanguagePacks {
     static let spanish = #"""
     {
       "id": "es", "name": "Spanish", "own": "español", "has": ["spaces", "forms"],
-      "voice": "es-ES", "hears": "es-ES", "translates": "es",
+      "voice": "es-ES", "hears": "es-ES",
       "names": ["Ana", "Luis", "Marta", "Pablo", "Lucía", "Carlos"],
       "always": ["hola", "gracias", "por favor", "de nada", "adiós", "buenos días", "buenas tardes", "sí", "no", "vale", "perdón", "hasta luego"],
       "small": ["el", "la", "los", "las", "un", "una", "unos", "unas", "de", "del", "a", "al", "en", "que", "yo", "me", "te", "se", "le", "les", "lo", "nos"],

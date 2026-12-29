@@ -208,8 +208,6 @@ public struct RoutineLog: Codable, Equatable, Sendable {
     /// Started by itself less than two minutes ago: an automation for the same thing has nothing to add.
     public func justRan(_ id: UUID, now: Date) -> Bool { entries[id]?.ran.last.map { now.timeIntervalSince($0) < 120 } ?? false }
 
-    public func isWaiting(_ id: UUID) -> Bool { entries[id]?.waiting.isEmpty == false }
-
     /// When something that waits may go, so the app can ask iOS to be woken then.
     public func nextTry(_ now: Date) -> Date? { entries.values.filter { e in e.waiting.contains { $0.until > now } }.map { max(now, Self.free($0)) }.min() }
 

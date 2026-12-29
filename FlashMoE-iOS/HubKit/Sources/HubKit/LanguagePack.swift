@@ -1,7 +1,7 @@
 /*
  * LanguagePack.swift — what the app knows about a language before it knows a single word of it: its name,
  * its script, what it has (a reading aid, tones, characters, words that change form), the codes the phone's
- * voice, recogniser and translator go by, short notes on its rules, and where its word data comes from.
+ * voice and recogniser go by, short notes on its rules, and where its word data comes from.
  * It's data, read from JSON: another language is another pack, not other code. A language nobody made a pack
  * for gets a bare one from its code, which is enough for reading and talking.
  */
@@ -45,14 +45,13 @@ public struct LanguageNeed: RawRepresentable, Hashable, Codable, Sendable, Expre
     public static let listener: Self = "listener"
     public static let model: Self = "model"
     public static let finger: Self = "finger"
-    public static let translator: Self = "translator"
 
     /// "a voice", for saying what's missing.
     public var words: String {
         ["readingAid": "a reading aid", "tones": "tones", "characters": "characters to write", "spaces": "spaces between words", "forms": "words that change form",
          "words": "a word list", "sentences": "example sentences", "texts": "texts", "parts": "the parts of its characters", "strokes": "its characters' strokes",
          "microphone": "the microphone", "voice": "a voice that speaks it", "listener": "something that writes down speech", "model": "a language model",
-         "finger": "a finger", "translator": "a translator"][rawValue] ?? rawValue
+         "finger": "a finger"][rawValue] ?? rawValue
     }
 }
 
@@ -285,10 +284,9 @@ public struct LanguagePack: Codable, Hashable, Sendable, Identifiable {
     public var aid: LanguageAid?
     public var tones: [LanguageTone]
     public var toneChanges: [LanguageToneChange]
-    /// Codes: for the phone's voice, its recogniser and its translator.
+    /// Codes: for the phone's voice and its recogniser.
     public var voice: String
     public var hears: String
-    public var translates: String
     /// People in stories. They're nobody's unknown words.
     public var names: [String]
     /// Set phrases that may be used from the first day: hello, thank you, no problem.
@@ -318,7 +316,7 @@ public struct LanguagePack: Codable, Hashable, Sendable, Identifiable {
         if way.isRightToLeft { has.insert(.rightToLeft) }
         if way.hasCharacters { has.insert(.characters) }
         aid = nil; tones = []; toneChanges = []
-        voice = code; hears = code; translates = code
+        voice = code; hears = code
         names = []; always = []; small = []; starts = []; endings = []; scenes = LanguageScene.usual; rules = []; madeUp = []; data = []
     }
 
@@ -338,7 +336,7 @@ public struct LanguagePack: Codable, Hashable, Sendable, Identifiable {
         has = c.or(.has, has)
         aid = try? c.decodeIfPresent(LanguageAid.self, forKey: .aid)
         tones = c.each(.tones); toneChanges = c.each(.toneChanges)
-        voice = c.or(.voice, voice); hears = c.or(.hears, hears); translates = c.or(.translates, translates)
+        voice = c.or(.voice, voice); hears = c.or(.hears, hears)
         names = c.or(.names, []); always = c.or(.always, []); small = c.or(.small, []); starts = c.or(.starts, []); endings = c.or(.endings, []); rules = c.each(.rules); madeUp = c.or(.madeUp, []); data = c.each(.data)
         // its own scenes first, then the usual ones it says nothing about
         let mine: [LanguageScene] = c.each(.scenes)

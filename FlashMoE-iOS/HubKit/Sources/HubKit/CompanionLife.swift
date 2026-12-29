@@ -42,11 +42,6 @@ public struct Portrait: Codable, Hashable, Sendable {
 
     /// Whether that's still the same person, so the face can be drawn from the picture that's there.
     public func isSamePerson(as p: Portrait) -> Bool { kind == p.kind && skin == p.skin && own == p.own }
-
-    /// Changes that keep the face are drawn from the portrait that's there; others start again.
-    public static func change(_ what: String, age: Int) -> String? {
-        CompanionPhoto.checked("The same person as in the reference picture, same face, same pose, same place and light, but \(what.trimmingCharacters(in: .whitespacesAndNewlines)). Natural skin", age: age, user: what)
-    }
 }
 
 // MARK: - Photos

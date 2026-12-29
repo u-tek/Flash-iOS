@@ -244,8 +244,6 @@ public struct LanguageLearner: Hashable, Sendable {
     public private(set) var mended: [DrillMended] = []
     /// How long they usually take for one item of an activity.
     public private(set) var pace: [String: Double] = [:]
-    /// Activities they don't want: "write".
-    public var without: Set<String> = []
     /// When the start was gone through or skipped; nil: not yet.
     public private(set) var started: Date?
     /// Made-up words they were shown, and how many of those they "knew".
@@ -358,11 +356,6 @@ public struct LanguageLearner: Hashable, Sendable {
         guard !isPrivate, (3...80).contains(a.count), (3...80).contains(b.count), LanguageText.bare(a) != LanguageText.bare(b), !Remembering.isSecret(a), !Remembering.isSecret(b) else { return }
         mended = (mended.filter { $0.said != a && $0.better != b } + [DrillMended(said: a, better: b, at: now)]).suffix(Self.mostMended)
     }
-    public mutating func forget(mended id: UUID) { if let m = mended.first(where: { $0.id == id }) { forget(m.item) }; mended.removeAll { $0.id == id } }
-
-    /// Everything about one item: what they know of it, where it was met, what went wrong.
-    public mutating func forget(_ item: LanguageItem) { marks[item] = nil; met[item] = nil; slips.removeAll { $0.item == item }; found.removeAll { $0.item == item } }
-
     // MARK: asking it
 
     public func mark(_ item: LanguageItem, _ side: LanguageSide = .meaning) -> LanguageMark? { marks[item]?[side] }
@@ -435,7 +428,7 @@ public struct LanguageLearner: Hashable, Sendable {
 // MARK: - its file
 
 extension LanguageLearner: Codable {
-    private enum CodingKeys: String, CodingKey { case version, language, marks, done, slips, topics, notes, found, pace, without, started, madeUp, fooled, taps, met, mended }
+    private enum CodingKeys: String, CodingKey { case version, language, marks, done, slips, topics, notes, found, pace, started, madeUp, fooled, taps, met, mended }
 
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -450,7 +443,7 @@ extension LanguageLearner: Codable {
             met[item] = all
         }
         done = c.each(.done); slips = c.each(.slips); topics = c.each(.topics); notes = c.each(.notes); found = c.each(.found); mended = c.each(.mended)
-        pace = c.or(.pace, [:]); without = c.or(.without, []); started = try? c.decodeIfPresent(Date.self, forKey: .started)
+        pace = c.or(.pace, [:]); started = try? c.decodeIfPresent(Date.self, forKey: .started)
         madeUp = c.or(.madeUp, 0); fooled = c.or(.fooled, 0); taps = c.or(.taps, LanguageTally.usualTaps)
     }
 
@@ -462,7 +455,7 @@ extension LanguageLearner: Codable {
         if !mended.isEmpty { try c.encode(mended, forKey: .mended) }
         if !met.isEmpty { try c.encode(Dictionary(uniqueKeysWithValues: met.map { ($0.key.id, $0.value) }), forKey: .met) }
         try c.encode(done, forKey: .done); try c.encode(slips, forKey: .slips); try c.encode(topics, forKey: .topics); try c.encode(notes, forKey: .notes)
-        try c.encode(found, forKey: .found); try c.encode(pace, forKey: .pace); try c.encode(without.sorted(), forKey: .without)
+        try c.encode(found, forKey: .found); try c.encode(pace, forKey: .pace)
         try c.encodeIfPresent(started, forKey: .started); try c.encode(madeUp, forKey: .madeUp); try c.encode(fooled, forKey: .fooled); try c.encode(taps, forKey: .taps)
     }
 
@@ -506,10 +499,5 @@ public struct LanguageFiles: Sendable {
     public func delete(_ language: String) {
         try? FileManager.default.removeItem(at: file(language))
         for a in Self.asides { try? FileManager.default.removeItem(at: file(language).appendingPathExtension(a)) }
-    }
-    /// The languages there's a file for.
-    public var all: [String] {
-        ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).filter { $0.hasPrefix("language-") && $0.hasSuffix(".json") }
-            .compactMap { n in (try? Data(contentsOf: folder.appendingPathComponent(n))).flatMap { try? LanguageLearner.read($0) }?.language }.sorted()
     }
 }

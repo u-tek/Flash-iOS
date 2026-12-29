@@ -24,8 +24,6 @@ public struct WordsSyllable: Hashable, Sendable {
     }
     /// "nǐ", "diǎnr"
     public var marked: String { WordsPinyin.mark(letters, tone) + (isErhua ? "r" : "") }
-    /// "ni3", "dian3r"
-    public var numbered: String { letters + (tone == 0 ? "" : String(tone)) + (isErhua ? "r" : "") }
 }
 
 public enum WordsPinyin {
@@ -58,25 +56,6 @@ public enum WordsPinyin {
         c[at] = c[at] == low[at] ? v : Character(v.uppercased())
         return String(c)
     }
-
-    /// "ni3 hao3" as "nǐ hǎo", "lu:4" as "lǜ", "na3r5" as "nǎr". What isn't pinyin with numbers stays as it is.
-    public static func marked(_ s: String) -> String {
-        let t = s.replacingOccurrences(of: "u:", with: "ü").replacingOccurrences(of: "U:", with: "Ü").replacingOccurrences(of: "([nlNL])v", with: "$1ü", options: .regularExpression)
-        guard let find = try? NSRegularExpression(pattern: "([A-Za-zÜü]{1,6})([0-5])( ?r5?(?![A-Za-z0-9ü]))?") else { return s }
-        var out = t
-        for m in find.matches(in: t, range: NSRange(t.startIndex..., in: t)).reversed() {
-            guard let all = Range(m.range, in: t), let l = Range(m.range(at: 1), in: t), let n = Range(m.range(at: 2), in: t) else { continue }
-            // several syllables with one number at the end: nihao3
-            let letters = String(t[l]), parts = splits(letters.lowercased()).first ?? [letters]
-            let last = parts.last?.count ?? letters.count
-            guard legal.contains(letters.suffix(last).lowercased()) else { continue }
-            out.replaceSubrange(all, with: letters.dropLast(last) + mark(String(letters.suffix(last)), Int(t[n]) ?? 0) + (m.range(at: 3).location == NSNotFound ? "" : "r"))
-        }
-        return out
-    }
-
-    /// "nǐ hǎo" as "ni3 hao3". Nil: that isn't pinyin.
-    public static func numbered(_ s: String) -> String? { read(s).map { $0.map { WordsSyllable($0.letters, $0.tone == 0 ? 5 : $0.tone, isErhua: $0.isErhua).numbered }.joined(separator: " ") } }
 
     /// As it's spelled when a word is written in one: xī'ān, nǚ'ér.
     public static func joined(_ all: [WordsSyllable]) -> String {

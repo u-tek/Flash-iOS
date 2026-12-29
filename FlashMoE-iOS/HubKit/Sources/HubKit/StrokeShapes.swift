@@ -123,8 +123,6 @@ public struct StrokeBook: Sendable {
         return nil
     }
     public func has(_ c: Character) -> Bool { place(c) != nil }
-    /// Every character in it.
-    public var all: [Character] { (0..<about.count).compactMap { Unicode.Scalar(UInt32(Self.number(data, index + $0 * 8))).map(Character.init) } }
 
     public subscript(_ c: Character) -> StrokeCharacter? {
         guard let at = place(c) else { return nil }

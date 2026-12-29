@@ -22,9 +22,4 @@ final class VideoRulesTests: XCTestCase {
         XCTAssertFalse(ask("She waves", "a woman in lingerie").isAllowed)
         XCTAssertFalse(ask("She takes off her coat and her shirt", "a woman in a winter coat").isAllowed)
     }
-
-    func testSomeoneIsInIt() {
-        XCTAssertTrue(VideoRules.hasSomeone("A dancer spins"))
-        XCTAssertFalse(VideoRules.hasSomeone("A fox runs"))
-    }
 }

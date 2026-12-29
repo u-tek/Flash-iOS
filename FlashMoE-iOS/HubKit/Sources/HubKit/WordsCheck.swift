@@ -24,7 +24,6 @@ public struct WordsCheck: Hashable, Sendable {
     public let places: [Place]
     /// The sentence it was held against.
     public let want: String
-    public var needsModel: Bool { how == .otherWay }
 
     /// `want`: the sentence and others that are just as right. `isSpoken`: what was heard, where a word that sounds the same
     /// may have been written with other characters.

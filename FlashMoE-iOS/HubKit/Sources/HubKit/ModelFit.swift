@@ -61,17 +61,6 @@ public enum QuantQuality: Int, Sendable, Comparable, CaseIterable {
     case heavyLoss, bigLoss, someLoss, good, nearFull, full
 
     public static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
-
-    public var label: String {
-        switch self {
-        case .full: return "Full quality"
-        case .nearFull: return "Near full quality"
-        case .good: return "Good quality"
-        case .someLoss: return "Some quality loss"
-        case .bigLoss: return "Big quality loss"
-        case .heavyLoss: return "Heavy quality loss"
-        }
-    }
 }
 
 /// What is known about a model, from its name, tags and files.

@@ -59,14 +59,6 @@ final class DoubtTests: XCTestCase {
         XCTAssertEqual(DoubtFinder.afterThinking([t("Hi")], startsInside: false).count, 1)
     }
 
-    func testRangesInShownText() {
-        let d = [Doubt(text: "21", occurrence: 1, confidence: 0.5, nearly: [], sentence: "")]
-        let shown = "21 cats and 21 dogs and 21 birds"
-        let r = Doubt.ranges(d, in: shown)
-        XCTAssertEqual(shown.distance(from: shown.startIndex, to: r[0].range.lowerBound), 12)
-        XCTAssertEqual(Doubt.ranges([Doubt(text: "gone", occurrence: 0, confidence: 0, nearly: [], sentence: "")], in: shown).count, 0)
-    }
-
     func testKeepsTheStrongest() {
         var toks: [TokenScore] = [], reply = ""
         for i in 0..<30 { toks += [t("a "), t("\(i % 9 + 1)", 0.5 - Double(i) * 0.01, [("0", 0.5)]), t(" ")]; reply += "a \(i % 9 + 1) " }

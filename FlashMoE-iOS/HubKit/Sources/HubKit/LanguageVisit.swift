@@ -33,9 +33,6 @@ public struct LanguageHeard: Hashable, Sendable {
     /// It has to go on with what it was handed. `isDraft`: what it said so far isn't to stay.
     public var request: LanguageRequest?
     public var isDraft = false
-    /// What was noted and what was forgotten now.
-    public var noted: [LanguageNote] = []
-    public var forgotten: [String] = []
 }
 
 public struct LanguageVisit: Sendable {
@@ -206,8 +203,8 @@ public struct LanguageVisit: Sendable {
             case .check(let t): if h.repair == nil, hasModel { h.repair = LanguageAsking.repair(t, s) }
             // a pasted text or a sign may say "note that …": what's kept is the learner's to say
             case .note where screen.isOutside, .forget where screen.isOutside: break
-            case .note(let t): s.change(at: now) { l in if let n = l.note(t, at: now) { h.noted.append(n) } }
-            case .forget(let t): s.change(at: now) { l in h.forgotten += l.forgetNotes(about: t) }
+            case .note(let t): s.change(at: now) { $0.note(t, at: now) }
+            case .forget(let t): s.change(at: now) { $0.forgetNotes(about: t) }
             }
         }
         if !h.spoken.untrue.isEmpty, rounds < 2 {

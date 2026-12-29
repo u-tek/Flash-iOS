@@ -1,6 +1,11 @@
 import XCTest
 @testable import HubKit
 
+private extension MoodLevels {
+    /// All three together, 1 at the limit.
+    var strength: Double { MoodAxis.allCases.reduce(0) { $0 + self[$1] * self[$1] }.squareRoot() / Self.end }
+}
+
 final class MoodTests: XCTestCase {
     // MARK: The sliders
 

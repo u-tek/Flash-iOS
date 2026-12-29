@@ -9,7 +9,7 @@ extension LanguagePacks {
     {
       "id": "zh-Hans", "name": "Mandarin Chinese", "own": "中文", "script": "Hans",
       "has": ["readingAid", "tones", "characters"],
-      "voice": "zh-CN", "hears": "zh-CN", "translates": "zh-Hans",
+      "voice": "zh-CN", "hears": "zh-CN",
       "aid": { "name": "pinyin", "same": { "u:": "ü", "v": "ü" } },
       "tones": [
         { "number": 1, "name": "first tone", "mark": "\u0304", "course": [5, 5] },

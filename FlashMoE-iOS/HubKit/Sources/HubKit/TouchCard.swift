@@ -97,7 +97,6 @@ public struct TouchCard: Equatable, Sendable {
 
     // MARK: reading it
 
-    public static let language = "touch"
     /// The block goes by one of these.
     public static func isCard(_ language: String) -> Bool { GraphFigure.isGraph(language) || ["touch", "json touch", "interactive", "ui"].contains(language.lowercased().trimmingCharacters(in: .whitespaces)) }
 

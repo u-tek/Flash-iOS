@@ -131,7 +131,6 @@ public struct PCChanges: Decodable, Equatable, Sendable {
     }
     public var tools: Tools
     public var changes: [PCChange]
-    public var busy: String?
 }
 
 // MARK: - a diff

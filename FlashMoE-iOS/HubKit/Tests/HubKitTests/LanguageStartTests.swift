@@ -87,11 +87,7 @@ final class LanguageStartTests: XCTestCase {
         XCTAssertLessThan(all.words[all.words.count / 2], 60, "a yes to every made-up word is worth little")
     }
 
-    func testItCanBeSkippedAndGoesFromCommonToRare() {
-        var s = LanguageStart(Self.words, madeUp: Self.madeUp)
-        s.answer(true); s.skip()
-        XCTAssertNil(s.ask); XCTAssertEqual(s.answers.count, 1)
-        s.answer(true); XCTAssertEqual(s.answers.count, 1, "nothing is asked any more")
+    func testItGoesFromCommonToRare() {
         var t = LanguageStart(Self.words, madeUp: Self.madeUp), ranks: [Int] = []
         while let a = t.ask, ranks.count < 4 { if !a.isMadeUp { ranks.append(a.word.rank!) }; t.answer(!a.isMadeUp) }
         XCTAssertEqual(ranks, ranks.sorted(), "from common to rare for somebody who knows them")

@@ -147,7 +147,6 @@ public struct StrokeWriting: Sendable {
 
     /// Shows the next stroke and counts it as written: "I don't know".
     public mutating func show() { if !isDone { shown.insert(next); next += 1 } }
-    public mutating func again() { next = 0; slips = []; shown = []; moved = [] }
 
     /// What a stroke is, without taking it.
     public func judge(_ drawn: [StrokePoint]) -> StrokeFound {
@@ -194,59 +193,5 @@ public struct StrokeWriting: Sendable {
         guard moved.count > 1 else { return nil }
         let x = moved.map(\.x).sorted(), y = moved.map(\.y).sorted()
         return StrokePoint(x[x.count / 2], y[y.count / 2])
-    }
-
-    // MARK: all at once
-
-    /// A character that was written without being told anything in between.
-    public struct Whole: Hashable, Sendable {
-        /// For each drawn stroke the one it is, counted from 0; nil: none of them.
-        public var found: [Int?]
-        /// Those that aren't there.
-        public var missing: [Int]
-        /// Drawn from the end, and drawn before one that comes first.
-        public var backwards: [Int], early: [Int]
-        public var isRight: Bool { missing.isEmpty && backwards.isEmpty && early.isEmpty && found.allSatisfy { $0 != nil } }
-    }
-
-    /// Finds out which stroke is which, wherever the whole was drawn and however large.
-    public static func whole(_ drawn: [[StrokePoint]], of c: StrokeCharacter, strict: Double = 0.3) -> Whole {
-        let lines = drawn.map { $0.filter { $0.x.isFinite && $0.y.isFinite } }, all = lines.flatMap { $0 }, right = c.strokes.flatMap(\.middle)
-        guard !all.isEmpty, !right.isEmpty else { return Whole(found: [], missing: Array(c.strokes.indices), backwards: [], early: []) }
-        // as it lies there, and laid over the right one: whichever fits more of them
-        func box(_ p: [StrokePoint]) -> (StrokePoint, Double) {
-            let x = p.map(\.x), y = p.map(\.y)
-            return (StrokePoint((x.min()! + x.max()!) / 2, (y.min()! + y.max()!) / 2), max(x.max()! - x.min()!, y.max()! - y.min()!, 0.05))
-        }
-        let (ca, sa) = box(all), (cb, sb) = box(right), k = max(0.5, min(3, sb / sa))
-        let tries = [lines, lines.map { $0.map { ($0 - ca) * k + cb } }].map { match($0, c, strict) }
-        return tries.max { score($0) < score($1) }!
-    }
-    private static func score(_ w: Whole) -> Int { w.found.compactMap { $0 }.count * 3 - w.missing.count - w.early.count - w.backwards.count }
-
-    private static func match(_ lines: [[StrokePoint]], _ c: StrokeCharacter, _ strict: Double) -> Whole {
-        var pairs: [(drawn: Int, stroke: Int, off: Double, isBack: Bool)] = []
-        for (i, l) in lines.enumerated() {
-            for (j, s) in c.strokes.enumerated() {
-                guard let first = l.first else { continue }
-                let isTap = Stroke.length(l) < 0.02
-                if isTap && !StrokeMatch.isTapped(s) { continue }
-                let d = isTap ? s.middle.map { $0 - middle(s.middle) + first } : l
-                let f = StrokeMatch.fit(d, s.middle), b = StrokeMatch.fit(d.reversed(), s.middle)
-                if StrokeMatch.passes(f, s.length, strict) { pairs.append((i, j, StrokeMatch.off(f), false)) }
-                else if StrokeMatch.passes(b, s.length, strict) { pairs.append((i, j, StrokeMatch.off(b) + 0.05, true)) }
-            }
-        }
-        var found = [Int?](repeating: nil, count: lines.count), back = Set<Int>(), taken = Set<Int>()
-        for p in pairs.sorted(by: { ($0.off, $0.stroke) < ($1.off, $1.stroke) }) where found[p.drawn] == nil && !taken.contains(p.stroke) {
-            found[p.drawn] = p.stroke; taken.insert(p.stroke)
-            if p.isBack { back.insert(p.stroke) }
-        }
-        // out of turn: those that have to be taken out for the rest to be in order, as few as possible
-        let order = found.compactMap { $0 }
-        var best = order.map { [$0] }
-        for i in order.indices { for j in 0..<i where order[j] < order[i] && best[j].count + 1 > best[i].count { best[i] = best[j] + [order[i]] } }
-        let inTurn = Set(best.max { $0.count < $1.count } ?? [])
-        return Whole(found: found, missing: c.strokes.indices.filter { !taken.contains($0) }, backwards: back.sorted(), early: order.filter { !inTurn.contains($0) }.sorted())
     }
 }

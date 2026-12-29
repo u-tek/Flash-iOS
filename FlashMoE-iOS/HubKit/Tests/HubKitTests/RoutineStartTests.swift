@@ -253,7 +253,6 @@ final class RoutineLogTests: XCTestCase {
         let w = [RoutineWaiter(id: a, start: .init(.song)), RoutineWaiter(id: b, start: .init(.song))]
         l.happened(song("x", 0), to: w)
         XCTAssertEqual(l.next(at(0), routines: w, may: { $0 == self.b })?.id, b)
-        XCTAssertTrue(l.isWaiting(a))
         XCTAssertEqual(l.next(at(1), routines: w)?.id, a)
     }
 
@@ -360,7 +359,6 @@ final class RoutineLogTests: XCTestCase {
         _ = l.pc(true, session: 5, now: at(0))
         let back = try JSONDecoder().decode(RoutineLog.self, from: JSONEncoder().encode(l))
         XCTAssertEqual(back, l)
-        XCTAssertTrue(back.isWaiting(a))
     }
 
     func testWhatItsTold() {

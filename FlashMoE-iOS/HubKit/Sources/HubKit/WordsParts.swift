@@ -46,10 +46,4 @@ public struct WordsParts: Sendable {
             return WordsCharacter(text: text, parts: parts == [text] ? [] : parts, shape: parts == [text] ? "" : shape, radical: radical == text ? "" : radical, how: .init(rawValue: how), story: hint, meaningPart: meaning, soundPart: sound, isIn: others.map(String.init), meaning: means)
         }
     }
-
-    /// The characters of a word, each once.
-    public func characters(_ word: String) -> [WordsCharacter] {
-        var had = Set<Character>()
-        return word.filter { had.insert($0).inserted }.compactMap { character(String($0)) }
-    }
 }

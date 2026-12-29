@@ -50,9 +50,6 @@ public struct MoodLevels: Hashable, Sendable, Codable {
     /// All in the middle: the model writes as it always does.
     public var isResting: Bool { values.allSatisfy { $0 == 0 } }
 
-    /// All three together, 1 at the limit.
-    public var strength: Double { (values.reduce(0) { $0 + $1 * $1 }).squareRoot() / Self.end }
-
     /// How far this slider can go either way, with the others where they are.
     public func stop(_ m: MoodAxis) -> Double {
         let others = MoodAxis.allCases.reduce(0.0) { $1 == m ? $0 : $0 + self[$1] * self[$1] }

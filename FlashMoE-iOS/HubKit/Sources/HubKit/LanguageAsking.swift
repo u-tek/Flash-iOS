@@ -18,7 +18,7 @@ public struct LanguageTurn: Codable, Hashable, Sendable {
 }
 
 public struct LanguageRequest: Hashable, Sendable {
-    public enum Kind: String, Codable, Sendable { case story, reply, repair, explain, examples, meaning, words, opening, teacher, question }
+    public enum Kind: String, Codable, Sendable { case story, reply, repair, words, opening, teacher, question }
     public let kind: Kind
     /// The same from one request to the next, as far as it can be.
     public var system: String
@@ -68,8 +68,6 @@ public struct LanguageAnswer: Hashable, Sendable {
     /// For a text in the language: its words, and which of them aren't known yet.
     public var fit: LanguageFit?
     public var repair: LanguageRepair?
-    /// Example sentences with their meaning.
-    public var examples: [LanguageRule.Example] = []
     /// What a word means, by the model alone.
     public var words: [LanguageWord] = []
 
@@ -178,34 +176,6 @@ public enum LanguageAsking {
                                maxTokens: max(40, (t.unicodeScalars.contains { $0.value >= 0x2E80 } ? t.count : t.count / 2) * 2 + 30), temperature: 0, source: t)
     }
 
-    // MARK: a rule put into words
-
-    /// Why something is so, from the pack's notes. Nil: there's no note about it, and nobody makes one up.
-    public static func explain(_ question: String, focus: String = "", near: String = "", _ s: LanguageStudy) -> LanguageRequest? {
-        let notes = s.pack.rules(for: question, focus: focus, near: near, most: 2)
-        guard let first = notes.first else { return nil }
-        let note = notes.map { "\($0.title): \($0.note)" + ($0.right.first.map { " Example: \($0.text) (\($0.meaning))" } ?? "") }.joined(separator: "\n")
-        let ask = question.trimmingCharacters(in: .whitespacesAndNewlines) + (near.isEmpty ? "" : "\nThe sentence: \(near)")
-        return LanguageRequest(.explain, system: "You are a kind \(name(s)) teacher. The learner speaks \(own(s)). Answer in \(own(s)) in at most three short sentences, then give one \(name(s)) example with its meaning. "
-                                + "The answer is in this note, which is right; say it in your own words and add no other rule.\n\nNote: \(note)", ask, maxTokens: 200, temperature: 0.3, sentences: 1...5, source: focus, plain: first.plain)
-    }
-
-    // MARK: sentences and words where nothing else has them
-
-    /// `count` short sentences with a word, each with its meaning.
-    public static func examples(_ word: LanguageItem, count: Int = 2, _ s: LanguageStudy, at now: Date = Date()) -> LanguageRequest {
-        let k = knows(s, at: now), meaning = s.word(word).map(\.meaning) ?? ""
-        return LanguageRequest(.examples, system: "You write practice for someone who is learning \(name(s)). \(k.line)",
-                               "Write \(count) short sentences in \(name(s)) with \(word.text)\(meaning.isEmpty ? "" : " (\(meaning))"), one per line, like this: the sentence | its meaning in \(own(s)). Nothing else, \(noAid(s))no numbers.",
-                               maxTokens: count * 60 + 40, temperature: 0.3, allowed: [word.text], wanted: [word], sentences: 1...count, source: word.text)
-    }
-
-    /// What a word in a sentence means, for a language nobody has a dictionary of here and no translator either.
-    public static func meaning(_ word: String, in sentence: String, _ s: LanguageStudy) -> LanguageRequest {
-        LanguageRequest(.meaning, system: "", "In this \(name(s)) sentence: \(sentence)\nWhat does \"\(word)\" mean there? Answer on one line and nothing else: the form a dictionary has | its meaning in \(own(s)), one to three words | noun, verb, adjective or other",
-                        maxTokens: 40, temperature: 0, source: word)
-    }
-
     /// Words to begin with, for a language without a list.
     public static func firstWords(_ count: Int = 8, _ s: LanguageStudy, at now: Date = Date()) -> LanguageRequest {
         let had = s.learner.found.map(\.text).suffix(60)
@@ -245,7 +215,7 @@ public enum LanguageAsking {
             let kept = x.parts.filter { $0.how == .same }.reduce(0) { $0 + LanguageText.bare($1.text).count }
             guard kept * 10 >= LanguageText.bare(r.source).count * 3 else { return only(.unreadable, line) }
             return LanguageAnswer(text: line, troubles: [], fit: s.fit(line, at: now), repair: x)
-        case .explain, .opening, .teacher:
+        case .opening, .teacher:
             let spoken = LanguageTeacher.check(text, s, at: now)
             var a = LanguageAnswer(text: spoken.text, troubles: spoken.untrue.isEmpty ? [] : [.untrue(spoken.untrue)])
             let n = Sentences.split(spoken.text).count
@@ -254,23 +224,6 @@ public enum LanguageAsking {
         case .question:
             // read by LearnStory.told, which holds it against the story
             return LanguageAnswer(text: text, troubles: LearnStory.told(text, of: r.source, s) == nil ? [.unreadable] : [])
-        case .examples:
-            let all = rows(withoutReadings(text, s)).compactMap { p -> LanguageRule.Example? in
-                guard p.count > 1, s.isInLanguage(p[0]) else { return nil }
-                return .init(p[0], p.last!)
-            }.filter { x in s.pieces(x.text).contains { $0.isWord && (LanguageText.fold($0.text) == LanguageText.fold(r.source) || $0.base.map(LanguageText.fold) == LanguageText.fold(r.source)) } || LanguageText.fold(x.text).contains(LanguageText.fold(r.source)) }
-            guard !all.isEmpty else { return only(.unreadable, text) }
-            let kept = Array(all.prefix(r.sentences.upperBound))
-            var a = LanguageAnswer(text: kept.map(\.text).joined(separator: "\n"), troubles: [])
-            a.examples = kept; a.fit = s.fit(a.text, with: r.allowed, at: now)
-            return a
-        case .meaning:
-            guard let p = rows(text).first(where: { $0.count > 1 }), !p[1].isEmpty, p[1].count <= 60, s.pack.way.has(p[0].first ?? "1") else { return only(.unreadable, text) }
-            // the dictionary's form has something in common with the word that was tapped
-            let form = p[0].count <= max(12, r.source.count * 2) && (p[0].first.map { LanguageTasks.plain(String($0)).lowercased() } == r.source.first.map { LanguageTasks.plain(String($0)).lowercased() } || p[0].contains(r.source)) ? p[0] : r.source
-            var a = LanguageAnswer(text: p[1], troubles: [])
-            a.words = [LanguageWord(LanguageText.fold(form), meanings: meanings(p[1]), also: LanguageText.fold(form) == LanguageText.fold(r.source) ? [] : [LanguageText.fold(r.source)], kind: p.count > 2 && p[2].lowercased() != "other" ? p[2].lowercased() : "", source: .model)]
-            return a
         case .words:
             var had = Set(s.learner.found.map { LanguageText.fold($0.text) })
             let all = rows(text).filter { $0.count > 1 && $0[0].count <= 30 && $0[1].count <= 60 && !$0[1].isEmpty && s.pack.way.has($0[0].first ?? "1") && had.insert(LanguageText.fold($0[0])).inserted }

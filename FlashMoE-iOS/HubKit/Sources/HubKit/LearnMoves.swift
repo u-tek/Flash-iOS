@@ -84,7 +84,6 @@ public struct LearnParting: Hashable, Sendable {
     public struct Half: Hashable, Sendable {
         public var x0, y0, x1, y1: Double
         public init(_ x0: Double, _ y0: Double, _ x1: Double, _ y1: Double) { self.x0 = x0; self.y0 = y0; self.x1 = x1; self.y1 = y1 }
-        public static let whole = Half(0, 0, 1, 1)
         public init(_ strokes: [Stroke]) {
             let b = strokes.map(\.bounds)
             self.init(b.map(\.low.x).min() ?? 0, b.map(\.low.y).min() ?? 0, b.map(\.high.x).max() ?? 1, b.map(\.high.y).max() ?? 1)

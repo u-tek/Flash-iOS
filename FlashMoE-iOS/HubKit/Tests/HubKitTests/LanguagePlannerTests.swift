@@ -95,8 +95,6 @@ final class LanguagePlannerTests: XCTestCase {
         let a = next(s).step!
         s.skip(a, at: on(10)); s.skip(a, at: on(10))
         XCTAssertNotEqual(next(s).step?.activity, a.activity)
-        s.change(at: on(10)) { $0.without = ["write", "talking"] }
-        XCTAssertFalse(s.possible.contains { ["write", "talk"].contains($0.id) })
     }
 
     func testOnlyWhatWorksHere() {
@@ -159,12 +157,11 @@ final class LanguagePlannerTests: XCTestCase {
     // MARK: odd states
 
     func testWhatCantBeAskedHereHoldsNothingUp() {
-        // sixty characters wait to be written, and writing was switched off since
+        // sixty characters wait to be written, and nothing can be written here
         var l = knows(600)
         l.take((0..<60).map { LanguageSign(LanguageItem(.character, "字\($0)"), .writing, .met) }, at: on(8), calendar: cal)
         XCTAssertEqual(study(l).due(at: on(10)).count, 60)
-        l.without = ["write"]
-        let s = study(l, phone: [.finger, .strokes])
+        let s = study(l, phone: [.strokes])
         XCTAssertEqual(next(s).step?.activity, "meet"); XCTAssertEqual(next(s).why.words, "Nothing is waiting, so there's room for new ones.")
         XCTAssertEqual(s.due(at: on(10)), []); XCTAssertFalse(LanguageTeacher.today(s, at: on(10), calendar: cal).contains { $0.contains("come back") })
     }

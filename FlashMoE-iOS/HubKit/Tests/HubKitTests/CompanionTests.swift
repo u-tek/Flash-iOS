@@ -102,8 +102,6 @@ final class CompanionTests: XCTestCase {
         XCTAssertEqual(CompanionPhoto.portrait(c), "Black and white film photo of a woman in a wool coat. An adult aged 29, fully dressed.")
         c.portrait.own = "a naked woman"; XCTAssertNil(CompanionPhoto.portrait(c))
         c.portrait.own = "a 16 year old"; XCTAssertNil(CompanionPhoto.portrait(c)); XCTAssertNotNil(c.problem)
-        XCTAssertTrue(Portrait.change("her hair is copper red", age: 29)!.contains("same face"))
-        XCTAssertNil(Portrait.change("remove the shirt, topless", age: 29))
     }
 
     func testAskingForAPhoto() {

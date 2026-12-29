@@ -117,26 +117,8 @@ final class LanguageAskingTests: XCTestCase {
 
     // MARK: the rest
 
-    func testARuleIsPutIntoWordsNotMadeUp() {
-        let s = Self.study()
-        let r = LanguageAsking.explain("Why is it 两个人 and not 二个人?", s)!
-        XCTAssertTrue(r.system.contains("Before a measure word, two is 两")); XCTAssertTrue(r.system.contains("add no other rule")); XCTAssertTrue(r.plain.hasPrefix("Before a measure word")); XCTAssertEqual(r.temperature, 0.3)
-        XCTAssertNil(LanguageAsking.explain("Why is the moon called 月亮?", s), "no note: nobody makes one up")
-        let a = LanguageAsking.check("Before a measure word you say 两 (liáng).", r, s, at: now); XCTAssertEqual(a.text, "Before a measure word you say 两 (liǎng).")
-    }
-
-    func testSentencesAndWordsFromAModel() {
-        let s = Self.study()
-        let r = LanguageAsking.examples(.word("天气"), s, at: now)
-        let a = LanguageAsking.check("1. 今天天气很好。 | The weather is good today.\n2. 我喜欢你。 | I like you.\n- 明天的天气不好 (míngtiān) | Tomorrow's weather is bad.", r, s, at: now)
-        XCTAssertEqual(a.examples, [.init("今天天气很好。", "The weather is good today."), .init("明天的天气不好", "Tomorrow's weather is bad.")], "the one without the word is left out")
-        XCTAssertEqual(LanguageAsking.check("I can't do that.", r, s, at: now).troubles, [.unreadable])
-
+    func testFirstWordsFromAModel() {
         let it = LanguageStudy(LanguagePacks.pack("Italian")!, phone: [.model], now: now)
-        let m = LanguageAsking.check("dormire | to sleep | verb", LanguageAsking.meaning("dorme", in: "Il gatto dorme.", it), it, at: now)
-        XCTAssertEqual(m.words, [LanguageWord("dormire", meanings: ["to sleep"], also: ["dorme"], kind: "verb", source: .model)])
-        XCTAssertEqual(LanguageAsking.check("sofa", LanguageAsking.meaning("divano", in: "", it), it, at: now).troubles, [.unreadable])
-        XCTAssertEqual(LanguageAsking.check("letto | bed", LanguageAsking.meaning("divano", in: "", it), it, at: now).words.first?.text, "divano", "another word's form isn't taken")
         let f = LanguageAsking.check("ciao | hello\nacqua – water\nciao | hi\n**grazie** | thank you", LanguageAsking.firstWords(3, it, at: now), it, at: now)
         XCTAssertEqual(f.words.map(\.text), ["ciao", "acqua", "grazie"]); XCTAssertTrue(f.words.allSatisfy { $0.source == .model })
         // a language nobody has any data for gets going like that
@@ -150,7 +132,7 @@ final class LanguageAskingTests: XCTestCase {
         let s = LanguageStudy(v, words: w, phone: [.model, .voice, .finger, .strokes], now: now)
         XCTAssertTrue(s.possible.map(\.id).contains("tone")); XCTAssertTrue(s.possible.map(\.id).contains("write"))
         XCTAssertTrue(LanguageAsking.story(s, at: now).turns[0].text.contains("no latin, no translation"))
-        XCTAssertEqual(LanguageTeacher.check("ბა (bà) means thing.", s, at: now).text, "ბა (bá) means thing."); XCTAssertEqual(LanguageTeacher.check("ბა (bá)", s, at: now).mended, [])
+        XCTAssertEqual(LanguageTeacher.check("ბა (bà) means thing.", s, at: now).text, "ბა (bá) means thing.")
         XCTAssertEqual(LanguageAsking.reply(s, scene: v.scene("market"), turns: [], at: now).system.contains("a loud fishmonger"), true)
     }
 

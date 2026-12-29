@@ -68,7 +68,7 @@ final class ToneTests: XCTestCase {
                 for (i, m) in t.moments.enumerated() {
                     guard let h = m.hertz else { continue }
                     let near = (max(0, i - 2)...min(v.truth.count - 1, i + 6)).compactMap { v.truth[$0] }.map { abs(12 * log2(h / $0)) }
-                    guard let d = near.min() else { XCTAssertLessThan(m.loud, t.peak - 8, "a pitch where there's no voice"); continue }
+                    guard let d = near.min() else { XCTAssertLessThan(m.loud, t.moments.map(\.loud).max()! - 8, "a pitch where there's no voice"); continue }
                     off.append(d); if d > 3 { jumps += 1 }
                 }
                 XCTAssertGreaterThan(off.count, 28, "\(middle) \(course)")
@@ -85,7 +85,7 @@ final class ToneTests: XCTestCase {
         while at < v.samples.count { let e = min(v.samples.count, at + size); ear.hear(Array(v.samples[at..<e])); at = e; size = size * 7 % 2051 + 1 }
         ear.end()
         XCTAssertEqual(ear.track, ToneTrack.of(v.samples, rate: 24000))
-        XCTAssertEqual(ear.seconds, Double(v.samples.count) / 24000, accuracy: 0.1)
+        XCTAssertEqual(ear.track.seconds, Double(v.samples.count) / 24000, accuracy: 0.1)
     }
 
     func testNothingAndNoiseHaveNoPitch() {
@@ -101,7 +101,7 @@ final class ToneTests: XCTestCase {
         XCTAssertEqual(ToneTrack.of([Float](repeating: 0.1, count: 4000), rate: .nan).voiced, 0)
         var ear = ToneEar(rate: 8000)
         for _ in 0..<70 { ear.hear([Float](repeating: 0, count: 8000)) }
-        XCTAssertLessThanOrEqual(ear.seconds, 62)
+        XCTAssertLessThanOrEqual(ear.track.seconds, 62)
     }
 
     func testStillFollowsThroughNoise() {
@@ -369,8 +369,6 @@ final class ToneTests: XCTestCase {
         XCTAssertTrue(zh.possible.contains { $0.id == "saytones" }); XCTAssertFalse(es.possible.contains { $0.id == "saytones" })
         let task = try XCTUnwrap(LanguageActivity.sayTones.task(.word("你好"), zh))
         XCTAssertEqual(task.answer, "ní hǎo"); XCTAssertEqual(task.side, .tone)
-        XCTAssertEqual(zh.words(tones: [2, 3]).map(\.text), ["你好"]); XCTAssertEqual(zh.words(tones: [3, 1]).map(\.text), ["老师"])
-        XCTAssertEqual(es.words(tones: [2, 3]), [])
         var v = MadeVoice(middle: 200); v.hiss(0.03); v.vowel([5, 4, 0, -4], 0.4); v.quiet(0.2)
         let r = try XCTUnwrap(hear(v, "dá", "答", voice: ToneVoice(middle: 200)).result("saytones", .word("答")))
         XCTAssertEqual(r.how, .wrong); XCTAssertEqual(r.said, "4"); XCTAssertEqual(r.want, "2"); XCTAssertEqual(r.side, .tone)

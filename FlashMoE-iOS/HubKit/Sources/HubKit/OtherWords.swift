@@ -332,8 +332,6 @@ public struct OtherWords: Hashable, Sendable {
     public let isFirst: Bool
     public private(set) var options: [Option]
 
-    /// Everything that isn't listed.
-    public var rest: Double { max(0, 1 - options.reduce(0) { $0 + $1.share }) }
     /// What only its beginning is known of.
     public var begun: [Option] { options.filter { !$0.isWhole } }
 

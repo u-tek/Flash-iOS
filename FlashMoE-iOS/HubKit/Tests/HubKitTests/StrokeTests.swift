@@ -47,7 +47,7 @@ final class StrokeTests: XCTestCase {
 
     func testReadsTheFile() throws {
         let book = try StrokeBook(file())
-        XCTAssertEqual(book.count, 5); XCTAssertEqual(book.about.licence, "all of it"); XCTAssertEqual(Set(book.all), Set(middles.keys))
+        XCTAssertEqual(book.count, 5); XCTAssertEqual(book.about.licence, "all of it")
         XCTAssertTrue(book.has("三")); XCTAssertFalse(book.has("四")); XCTAssertNil(book["a"]); XCTAssertNil(book["👩‍👩‍👧"])
         let small = try XCTUnwrap(book["小"])
         XCTAssertEqual(small.strokes.count, 3); XCTAssertEqual(small.dots, [2])
@@ -113,7 +113,6 @@ final class StrokeTests: XCTestCase {
         pen.show(); XCTAssertEqual(pen.shown, [1]); pen.draw(finger(m[2])); XCTAssertTrue(pen.isDone)
         XCTAssertNotEqual(pen.result().how, .right)
         XCTAssertEqual(pen.draw(finger(m[2])), .again(2))
-        pen.again(); XCTAssertEqual(pen.next, 0); XCTAssertTrue(pen.slips.isEmpty)
     }
 
     func testABendCountsAndADotCanBeATap() throws {
@@ -145,9 +144,7 @@ final class StrokeTests: XCTestCase {
     func testBrokenDrawingsAndAnEmptyCharacter() throws {
         let c = try character("口"), odd: [[StrokePoint]] = [[], [StrokePoint(.nan, 0.2)], [StrokePoint(.infinity, 0), StrokePoint(0.2, 0.2)], [StrokePoint](repeating: StrokePoint(0.5, 0.5), count: 9000), [StrokePoint(-5, 3), StrokePoint(900, -1e300)]]
         for o in odd { XCTAssertNotEqual(StrokeWriting(c).judge(o), .right) }
-        XCTAssertEqual(StrokeWriting.whole(odd, of: c).missing, [0, 1, 2])
-        let none = StrokeCharacter("x", [])
-        XCTAssertTrue(StrokeWriting(none).isDone); XCTAssertEqual(StrokeWriting.whole([[StrokePoint(0, 0), StrokePoint(1, 1)]], of: none).missing, [])
+        XCTAssertTrue(StrokeWriting(StrokeCharacter("x", [])).isDone)
     }
 
     func testStricterOnceItIsKnown() throws {
@@ -156,16 +153,6 @@ final class StrokeTests: XCTestCase {
         XCTAssertEqual(StrokeWriting(c, strict: 1).judge(off), .place)
         XCTAssertLessThan(StrokeWriting.strict(LanguageKnown(chance: 0.1, sure: 0.1)), 0.1)
         XCTAssertGreaterThan(StrokeWriting.strict(LanguageKnown(chance: 0.95, sure: 0.9)), 0.8)
-    }
-
-    func testAWholeCharacterAtOnce() throws {
-        let c = try character("口"), all = c.strokes.map { finger($0.middle, shake: 0.006).map { StrokePoint($0.x * 0.5 + 0.4, $0.y * 0.5 + 0.1) } }   // small, in a corner
-        XCTAssertTrue(StrokeWriting.whole(all, of: c).isRight)
-        XCTAssertEqual(StrokeWriting.whole([all[0], all[2]], of: c).missing, [1])
-        let order = StrokeWriting.whole([all[0], all[2], all[1]], of: c)
-        XCTAssertEqual(order.missing, []); XCTAssertEqual(order.early.count, 1); XCTAssertFalse(order.isRight)
-        XCTAssertEqual(StrokeWriting.whole([all[0], all[1], all[2].reversed()], of: c).backwards, [2])
-        XCTAssertEqual(StrokeWriting.whole([], of: c).missing, [0, 1, 2])
     }
 
     func testOnlyForALanguageWithCharacters() throws {

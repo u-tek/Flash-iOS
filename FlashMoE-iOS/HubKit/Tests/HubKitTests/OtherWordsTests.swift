@@ -27,7 +27,6 @@ final class OtherWordsTests: XCTestCase {
         XCTAssertEqual(names(opened), ["opened", "began…", "was…", "Op…"])
         XCTAssertEqual(opened.before, "It")
         XCTAssertEqual(opened.lead, "It")
-        XCTAssertEqual(opened.rest, 0.02, accuracy: 0.001)
         XCTAssertTrue(opened.options[0].isCurrent)
 
         // the digits are written one by one: it was open from the third on
@@ -75,7 +74,6 @@ final class OtherWordsTests: XCTestCase {
         XCTAssertEqual(names(o), ["Kyoto", "Kyiv", "Osaka"])
         XCTAssertEqual(o.options[1].piece, " Kyiv")
         XCTAssertEqual(o.options[1].share, 0.2)
-        XCTAssertEqual(o.rest, 0.2, accuracy: 0.001)
         XCTAssertEqual(o.begun, [])
         // a word that may only turn out the same isn't marked for it
         XCTAssertFalse(w.words[2].isOpen)

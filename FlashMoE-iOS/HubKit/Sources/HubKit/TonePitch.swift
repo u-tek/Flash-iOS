@@ -32,8 +32,6 @@ public struct ToneTrack: Hashable, Sendable {
     public init(_ moments: [Moment], quiet: Double = -70) { self.moments = moments; self.quiet = quiet }
 
     public var seconds: Double { Double(moments.count) * Self.step }
-    /// The loudest there is.
-    public var peak: Double { moments.map(\.loud).max() ?? quiet }
     /// How far the voice is above the noise, in decibels.
     public var above: Double {
         let v = moments.filter { $0.hertz != nil }.map(\.loud).sorted()
@@ -87,7 +85,6 @@ public struct ToneEar: Sendable {
 
     /// The track so far. Cheap enough to ask for after every piece.
     public var track: ToneTrack { Self.path(heard) }
-    public var seconds: Double { Double(heard.count) * ToneTrack.step }
 
     public mutating func hear(_ samples: [Float]) {
         // a minute is more than any word: a microphone nobody turned off doesn't fill the memory

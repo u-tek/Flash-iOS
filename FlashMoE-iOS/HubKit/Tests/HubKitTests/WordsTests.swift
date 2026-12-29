@@ -81,9 +81,6 @@ final class WordsTests: XCTestCase {
     }
 
     func testPinyin() {
-        XCTAssertEqual(WordsPinyin.marked("ni3 hao3"), "nǐ hǎo"); XCTAssertEqual(WordsPinyin.marked("lu:4 se4"), "lǜ sè"); XCTAssertEqual(WordsPinyin.marked("nv3"), "nǚ")
-        XCTAssertEqual(WordsPinyin.numbered("nǐ hǎo"), "ni3 hao3"); XCTAssertEqual(WordsPinyin.numbered("dōng xi"), "dong1 xi5")
-        XCTAssertEqual(WordsPinyin.marked("gui4"), "guì"); XCTAssertEqual(WordsPinyin.marked("liu2"), "liú"); XCTAssertEqual(WordsPinyin.marked("xue2"), "xué")
         XCTAssertEqual(WordsPinyin.read("yīdiǎnr")?.map(\.marked), ["yī", "diǎnr"]); XCTAssertEqual(WordsPinyin.read("xī'ān")?.count, 2); XCTAssertNil(WordsPinyin.read("hello"))
         XCTAssertTrue(WordsPinyin.splits("xian").contains(["xian"])); XCTAssertTrue(WordsPinyin.splits("xian").contains(["xi", "an"]))
         XCTAssertTrue(WordsPinyin.legal.contains("zhuang")); XCTAssertFalse(WordsPinyin.legal.contains("bong")); XCTAssertGreaterThan(WordsPinyin.legal.count, 395)
@@ -131,17 +128,12 @@ final class WordsTests: XCTestCase {
     func testAPartAndASentence() throws {
         let p = try WordsParts(WordsBox(data: WordsSample.parts))
         XCTAssertEqual(p.character("好")?.parts, ["女", "子"]); XCTAssertEqual(p.character("妈")?.soundPart, "马"); XCTAssertEqual(p.character("女")?.isIn, ["好", "妈"]); XCTAssertNil(p.character("x"))
-        XCTAssertEqual(p.characters("好好").count, 1)
         let r = try ReadingSentences(WordsBox(data: WordsSample.sentences)), s = try study(knowing: 40)
         XCTAssertEqual(r.count, 3); XCTAssertEqual(r.find("猫", s).first?.by, "anna"); XCTAssertEqual(r.find("猫", s).first?.meaningBy, "bert"); XCTAssertEqual(r.find("茶", s), [])
         XCTAssertEqual(r.find("长", reading: "cháng", s), []); XCTAssertNil(r[3])
     }
 
-    func testHowATextFits() throws {
-        let s = try study(knowing: 36)
-        let l = s.level(of: "他很高兴，我很愉快，这个氛围好。")
-        XCTAssertEqual(Set(l.new.map(\.text)), Set(l.fit.unknown)); XCTAssertTrue(l.new.contains { $0.text == "氛围" })
-        XCTAssertEqual(s.level(of: "我去看书").how, .easy); XCTAssertEqual(s.level(of: "").how, .easy)
+    func testEasierWords() throws {
         let known = try study(knowing: 42)
         XCTAssertEqual(known.easier("愉快").map(\.text), ["高兴"]); XCTAssertEqual(LanguageAsking.named(["愉快", "氛围"], known), "愉快 (say 高兴), 氛围")
     }
@@ -154,7 +146,6 @@ final class WordsTests: XCTestCase {
         let back = try LanguageLearner.read(l.data())
         XCTAssertEqual(back.met.mapValues { $0.map(\.place) }, [w: [.chat, .chat]])
         l.forgetMet(of: "a"); XCTAssertEqual(l.met[w]?.count, 1)
-        l.forget(w); XCTAssertNil(l.met[w])
         XCTAssertEqual(try LanguageLearner.read(Data(#"{"language":"zh"}"#.utf8)).met, [:])
         XCTAssertEqual(try LanguageLearner.read(Data(#"{"language":"zh","met":{"word||猫":[{"place":"sign"},{"at":1},7]}}"#.utf8)).met[w]?.count, 1)
         for _ in 0..<9 { l.met(w, WordsMet(.sign, of: UUID().uuidString, isPrivate: false)) }
