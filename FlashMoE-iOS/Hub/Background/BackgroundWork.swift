@@ -89,14 +89,11 @@ final class BackgroundWork: @unchecked Sendable {
         ForgeHooks.log = { DiagnosticsCenter.shared.log($0) }
         ForgeHooks.heldBack = { MemoryRoom.heldBack }
         EngineHooks.heldBack = { Int(MemoryRoom.heldBack) }
-        #if !targetEnvironment(simulator)   // MLX doesn't run there
         DiagnosticsCenter.shared.gpuMemory = {
             if LocalEngineHooks.usesMLX { EngineHooks.inUse = true }
             return EngineHooks.gpuMemory()
         }
-        #endif
     }
-
 
     /// A job started: keep the screen awake and ask iOS to let it finish in the background.
     func begin(_ id: String, title: String) { onMain { $0.beginNow(id, title: title) } }

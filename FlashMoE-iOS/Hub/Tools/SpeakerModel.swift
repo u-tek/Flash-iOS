@@ -73,13 +73,11 @@ enum SpeakerPack {
             return nil
         }
         defer { shared.letGo() }
-        #if !targetEnvironment(simulator)
         let left = Int(os_proc_available_memory() / 1_048_576), needed = 300 + Int(200 * length / 3600)
         guard left > needed else {
             DiagnosticsCenter.shared.log("[speakers] no room: \(left) MB left, \(needed) needed")
             throw ProviderError("Not enough memory for that now")
         }
-        #endif
         isListening = true
         defer { isListening = false }   // before the one above
         DiagnosticsCenter.shared.doing("voice", "telling speakers apart")

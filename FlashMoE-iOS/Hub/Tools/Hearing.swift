@@ -49,15 +49,11 @@ enum DictationPack {
     private static var fits: Bool {
         if shared.state == .ready { return true }
         let left = leftMB
-        #if targetEnvironment(simulator)
-        return true
-        #else
         if left < SpeechModel.memoryMB + 400 {
             DiagnosticsCenter.shared.log("[dictation] no room for the speech model: \(left) MB left")
             return false
         }
         return true
-        #endif
     }
 
     /// `language`: one that's being learned, which only the iPhone's own recognizer knows.
