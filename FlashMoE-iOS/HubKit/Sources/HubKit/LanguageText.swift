@@ -73,6 +73,10 @@ public enum LanguageText {
                     else { add(from..<i, word: true, name: people.contains(t)) }
                 } else {
                     while i < c.count, way.has(c[i]) { i += 1 }
+                    if let mine = words.cut(Array(c[from..<i]), with: people) {
+                        for m in mine { let r = (from + m.range.lowerBound)..<(from + m.range.upperBound); add(r, word: true, name: m.isName || people.contains(fold(String(c[r])))) }
+                        continue
+                    }
                     for r in cut(Array(c[from..<i]), words, people, tokens) { add((from + r.lowerBound)..<(from + r.upperBound), word: true, name: people.contains(fold(String(c[(from + r.lowerBound)..<(from + r.upperBound)])))) }
                 }
             } else if c[i].isLetter || c[i].isNumber {

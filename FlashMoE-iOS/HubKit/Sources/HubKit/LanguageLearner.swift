@@ -238,6 +238,8 @@ public struct LanguageLearner: Hashable, Sendable {
     public private(set) var notes: [LanguageNote] = []
     /// Words they looked up that no dictionary here has, with what a translator or a model said.
     public private(set) var found: [LanguageWord] = []
+    /// Where words were met, the newest last.
+    public private(set) var met: [LanguageItem: [WordsMet]] = [:]
     /// How long they usually take for one item of an activity.
     public private(set) var pace: [String: Double] = [:]
     /// Activities they don't want: "write".
@@ -334,8 +336,20 @@ public struct LanguageLearner: Hashable, Sendable {
         return gone.map(\.text)
     }
 
-    /// Everything about one item: what they know of it, what went wrong.
-    public mutating func forget(_ item: LanguageItem) { marks[item] = nil; slips.removeAll { $0.item == item }; found.removeAll { $0.item == item } }
+    /// Where a word was met: the last three places are kept.
+    public mutating func met(_ item: LanguageItem, _ m: WordsMet) {
+        met[item] = ((met[item] ?? []).filter { !($0.place == m.place && $0.of == m.of && $0.sentence == m.sentence) } + [m]).suffix(3)
+        // the words met longest ago go first
+        if met.count > 3_000, let old = met.min(by: { ($0.value.last?.at ?? .distantPast, $0.key.id) < ($1.value.last?.at ?? .distantPast, $1.key.id) }) { met[old.key] = nil }
+    }
+    /// A chat or a story is gone: so is what was kept from it.
+    public mutating func forgetMet(of id: String) {
+        guard !id.isEmpty else { return }
+        met = met.mapValues { $0.filter { $0.of != id } }.filter { !$0.value.isEmpty }
+    }
+
+    /// Everything about one item: what they know of it, where it was met, what went wrong.
+    public mutating func forget(_ item: LanguageItem) { marks[item] = nil; met[item] = nil; slips.removeAll { $0.item == item }; found.removeAll { $0.item == item } }
 
     // MARK: asking it
 
@@ -404,7 +418,7 @@ public struct LanguageLearner: Hashable, Sendable {
 // MARK: - its file
 
 extension LanguageLearner: Codable {
-    private enum CodingKeys: String, CodingKey { case version, language, marks, done, slips, topics, notes, found, pace, without, started, madeUp, fooled, taps }
+    private enum CodingKeys: String, CodingKey { case version, language, marks, done, slips, topics, notes, found, pace, without, started, madeUp, fooled, taps, met }
 
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -413,6 +427,10 @@ extension LanguageLearner: Codable {
             guard let item = LanguageItem(id: id), let sides = sides.value else { continue }
             let read = Dictionary(uniqueKeysWithValues: sides.compactMap { k, m in m.value.map { (LanguageSide(rawValue: k), $0) } })
             if !read.isEmpty { marks[item] = read }
+        }
+        for (id, all) in c.or(.met, [String: Kept<[Kept<WordsMet>]>]()) {
+            guard let item = LanguageItem(id: id), let all = all.value?.compactMap(\.value), !all.isEmpty else { continue }
+            met[item] = all
         }
         done = c.each(.done); slips = c.each(.slips); topics = c.each(.topics); notes = c.each(.notes); found = c.each(.found)
         pace = c.or(.pace, [:]); without = c.or(.without, []); started = try? c.decodeIfPresent(Date.self, forKey: .started)
@@ -424,6 +442,7 @@ extension LanguageLearner: Codable {
         try c.encode(Self.version, forKey: .version)
         try c.encode(language, forKey: .language)
         try c.encode(Dictionary(uniqueKeysWithValues: marks.map { ($0.key.id, Dictionary(uniqueKeysWithValues: $0.value.map { ($0.key.rawValue, $0.value) })) }), forKey: .marks)
+        if !met.isEmpty { try c.encode(Dictionary(uniqueKeysWithValues: met.map { ($0.key.id, $0.value) }), forKey: .met) }
         try c.encode(done, forKey: .done); try c.encode(slips, forKey: .slips); try c.encode(topics, forKey: .topics); try c.encode(notes, forKey: .notes)
         try c.encode(found, forKey: .found); try c.encode(pace, forKey: .pace); try c.encode(without.sorted(), forKey: .without)
         try c.encodeIfPresent(started, forKey: .started); try c.encode(madeUp, forKey: .madeUp); try c.encode(fooled, forKey: .fooled); try c.encode(taps, forKey: .taps)

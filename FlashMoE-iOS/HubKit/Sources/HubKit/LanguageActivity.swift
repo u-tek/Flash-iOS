@@ -205,7 +205,7 @@ public enum LanguageTasks {
     /// The words of a meaning that carry it: "to eat (a meal)" is eat.
     static func tokens(_ s: String) -> [String] {
         let bare = s.replacingOccurrences(of: "\\([^)]*\\)", with: "", options: .regularExpression).lowercased()
-        let all = bare.split { !$0.isLetter && !$0.isNumber }.map(String.init), kept = all.filter { !["to", "a", "an", "the", "be", "of", "sth", "sb", "one", "s"].contains($0) }
+        let all = bare.split { !$0.isLetter && !$0.isNumber }.map(String.init), kept = all.filter { !["to", "a", "an", "the", "be", "of", "sth", "sb", "someone", "something", "somebody", "one", "s"].contains($0) }
         return kept.isEmpty ? all : kept
     }
     static func plain(_ s: String) -> String { s.folding(options: .diacriticInsensitive, locale: nil) }
