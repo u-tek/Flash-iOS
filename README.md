@@ -72,10 +72,10 @@ from. Everything was written and shipped from Linux, **without a Mac or Xcode**.
   a page each and a song its lines; standing like a laptop, voice mode, songs, the PC's screen and pictures have their controls on the lower half (`Hub/Views/SourceColumn.swift`, `HubKit/Beside.swift`)
 - **The Duo's back screen and its hinge:** large words, a picture, a code or a quiz for somebody opposite (needs iOS 27.1, a fully open phone and a running camera). Closing the phone muffles a song, and goes
   through a picture's versions (`Hub/Duo/BackDesk.swift`, `BackPages.swift`)
-- **After dark** (`Hub/Mood/DarkDesk.swift`, `HubKit/AfterDark.swift`): a slider from Reserved to Flirty in normal chats, words only, for models on the phone and the owner's PC. Off at first
-
-**New in build 1081, never tried on a phone either:**.
+- **After dark** (`Hub/Mood/DarkDesk.swift`, `HubKit/AfterDark.swift`): a slider from Reserved to Flirty in normal chats, words only, for models on the phone and the owner's PC. Off at first.
   With the switch on, saying so in a chat ("After dark") brings its slider out (`AfterDark.isWanted`); models are only told what it is, never how it stands. In 1080 and 1081 Mood froze the app as soon as it was on
+
+**New in build 1081, never tried on a phone either:**
 - **System prompts of your own:** for one chat or for every chat, kept under a name, and with a switch they stand in for the app's own (`Hub/Views/SystemPromptSheet.swift`,
   `Hub/Store/PromptShelf.swift`, `HubKit/SavedPrompts.swift`)
 
