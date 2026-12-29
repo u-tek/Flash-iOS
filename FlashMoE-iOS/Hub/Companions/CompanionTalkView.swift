@@ -484,7 +484,14 @@ struct PhotoAskSheet: View {
             .scrollDismissesKeyboard(.interactively)
             .safeAreaInset(edge: .bottom) {
                 Group {
-                    if companion.face == nil { Text("\(companion.name) needs a portrait first").font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary) }
+                    if companion.face == nil {
+                        Button("Make a portrait") {
+                            dismiss()
+                            HubServices.shared.router.push(.companionAbout(id))
+                            if CompanionPictures.painter != nil { CompanionPictures.shared.portrait(id, newFace: true) }
+                        }
+                        .buttonStyle(.wideMain)
+                    }
                     else if !CompanionPictures.canSend(CompanionStore.shared.companion(id) ?? companion) { GetPainter() }
                     else {
                         HStack(spacing: Theme.Space.m) {

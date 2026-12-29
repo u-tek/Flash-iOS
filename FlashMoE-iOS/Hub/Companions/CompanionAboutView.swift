@@ -59,7 +59,7 @@ struct CompanionAboutView: View {
                 }
             }
             .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 230 } action: { _, now in withAnimation(Theme.Motion.quick) { isPast = now } }
-            .onAppear { fillAskBox { withAnimation(Theme.Motion.page) { page.scrollTo("remembers", anchor: .top) } } }
+            .onAppear { if companions.companion(id)?.face == nil { showsLook = true }; fillAskBox { withAnimation(Theme.Motion.page) { page.scrollTo("remembers", anchor: .top) } } }
         }
         .softTop()
         .scrollDismissesKeyboard(.interactively)
@@ -87,8 +87,8 @@ struct CompanionAboutView: View {
         .pictureViewer($show, from: space)
         .sheet(isPresented: $askingAge) { AgeSheet { companions.update(id) { $0.explicit = true } } }
         .confirmationDialog("Delete \(companions.companion(id)?.name ?? "")?", isPresented: $deleting, titleVisibility: .visible) {
-            Button("Delete", role: .destructive) { router.open(.companions); companions.remove(id) }
-        } message: { Text("Your chat, their photos and what they remember go too.") }
+            Button("Delete with chat and photos", role: .destructive) { router.open(.companions); companions.remove(id) }
+        }
     }
 
     private func title(_ t: String) -> some View {

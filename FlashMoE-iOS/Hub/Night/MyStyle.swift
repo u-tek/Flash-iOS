@@ -65,10 +65,26 @@ final class MyStyle {
 
     /// Their own writing worth learning from: the files they picked for it, then their
     /// messages, newest first.
-    func samples() -> [String] { WritingSamples.pick(from: (usesFiles ? files.compactMap(Self.text) : []) + (usesChats ? messages() : [])) }
+    private func samples(_ messages: [String]) -> [String] { WritingSamples.pick(from: (usesFiles ? files.compactMap(Self.text) : []) + (usesChats ? messages : [])) }
 
-    /// Messages in this app it could learn from.
-    func messageCount() -> Int { WritingSamples.pick(from: messages()).count }
+    /// What there is to learn from. It goes through every chat: a page asks once and keeps it.
+    struct Stock {
+        /// Messages in this app it could learn from, and all of what's picked.
+        var messages: Int, all: Int
+        /// Seconds it would take. Nil: too little to learn from, or no model for it.
+        var seconds: Double?
+        var missing: String? { all < WritingSamples.fewest ? "\(all) of \(WritingSamples.fewest) messages" : nil }
+    }
+
+    func stock() -> Stock {
+        let mine = messages(), own = WritingSamples.pick(from: mine).count
+        var s = Stock(messages: own, all: usesChats && !usesFiles ? own : samples(mine).count)
+        if s.missing == nil, let m = model() {
+            let tps = ModelSpeeds.measured(m.speedKey) ?? ModelFit.tokensPerSecond(m.spec, on: DeviceProfile.current) ?? 0
+            s.seconds = WritingSamples.seconds(messages: s.all, tokensPerSecond: tps)
+        }
+        return s
+    }
 
     private func messages() -> [String] {
         let chats = HubServices.shared.store.conversations.filter { !$0.isDark }.sorted { $0.updatedAt > $1.updatedAt }
@@ -78,14 +94,6 @@ final class MyStyle {
     private static func text(_ a: Attachment) -> String? {
         guard a.kind == .pdf else { return AttachmentStore.data(a).map { String(decoding: $0, as: UTF8.self) } }
         return BookShelf.book(a)?.parts.map { $0.text }.joined(separator: "\n")
-    }
-
-    /// Why it can't learn yet, or nil when it can.
-    var cannot: String? {
-        if !usesChats, !usesFiles { return "Choose something to learn from." }
-        let n = samples().count
-        if n < WritingSamples.fewest { return "It needs \(WritingSamples.fewest) messages of yours to learn from. There \(n == 1 ? "is" : "are") \(n) so far." }
-        return model() == nil ? "It needs a small MLX model on this phone, with 1 to 4 billion parameters." : nil
     }
 
     /// The model to teach: the largest MLX one that leaves room to train.
@@ -101,14 +109,6 @@ final class MyStyle {
             .max { ($0.spec.totalParams ?? 0) < ($1.spec.totalParams ?? 0) }
     }
 
-    /// Seconds it would take, or nil when there's too little to learn from or no model for it.
-    func seconds() -> Double? {
-        let n = samples().count
-        guard n >= WritingSamples.fewest, let m = model() else { return nil }
-        let tps = ModelSpeeds.measured(m.speedKey) ?? ModelFit.tokensPerSecond(m.spec, on: DeviceProfile.current) ?? 0
-        return WritingSamples.seconds(messages: n, tokensPerSecond: tps)
-    }
-
     // MARK: Learning
 
     private struct Pairs: Codable { var modelKey: String; var tried: [String]; var good: [WritingPair] }
@@ -118,7 +118,7 @@ final class MyStyle {
     /// as it goes; training that's interrupted starts over (it's the short part).
     func learn(ready: @escaping @MainActor @Sendable () async throws -> Void, progress: @escaping @MainActor @Sendable (Double, String) -> Void) async throws {
         guard let m = model() else { throw ProviderError("Download a small MLX model first (1 to 4 billion parameters).") }
-        let texts = samples()
+        let texts = samples(messages())
         guard texts.count >= WritingSamples.fewest else {
             throw ProviderError("There isn't enough of your writing here yet: \(texts.count) messages of at least \(WritingSamples.fewest).")
         }

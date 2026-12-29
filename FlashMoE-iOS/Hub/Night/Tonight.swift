@@ -115,7 +115,7 @@ final class Tonight {
         case .read(let a):
             guard let m = readingModel(), let b = BookShelf.book(a) else { return nil }
             return b.seconds(at: m.pace)
-        case .learn: return MyStyle.shared.seconds()
+        case .learn: return MyStyle.shared.stock().seconds
         case .exam(let id): return ExamStore.shared.seconds(id)
         }
     }

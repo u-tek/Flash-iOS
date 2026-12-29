@@ -48,19 +48,19 @@ struct BedsideView: View {
             TwoSides(laptop: true) { _ in
                 clock(now, size: 148).frame(maxWidth: .infinity)
             } second: { way in
-                list(now, most: way == .laptop ? 3 : 5).frame(maxWidth: 420, alignment: .leading).padding(.horizontal, way == .none ? 48 : Theme.Space.page).frame(maxWidth: .infinity)
+                list(most: way == .laptop ? 3 : 5).frame(maxWidth: 420, alignment: .leading).padding(.horizontal, way == .none ? 48 : Theme.Space.page).frame(maxWidth: .infinity)
             }
             .padding(.bottom, 40)
         } else {
             VStack(spacing: 0) {
                 clock(now, size: 112).frame(maxHeight: .infinity)
-                list(now).padding(.horizontal, Theme.Space.page).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                list().padding(.horizontal, Theme.Space.page).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
         }
     }
 
-    private func list(_ now: Date, most: Int = 5) -> some View {
-        jobs(now, most: most).opacity(awake ? 1 : 0).allowsHitTesting(awake).accessibilityHidden(!awake)
+    private func list(most: Int = 5) -> some View {
+        jobs(most: most).opacity(awake ? 1 : 0).allowsHitTesting(awake).accessibilityHidden(!awake)
     }
 
     // MARK: the clock
@@ -111,11 +111,10 @@ struct BedsideView: View {
 
     // MARK: the list
 
-    private func jobs(_ now: Date, most: Int) -> some View {
-        let morning = (4..<12).contains(Calendar.current.component(.hour, from: now))
+    private func jobs(most: Int) -> some View {
         let ran = tonight.jobs.filter { $0.isOn }
         return VStack(alignment: .leading, spacing: 0) {
-            Text(!isOver ? "Working" : morning ? "Good morning" : "All done")
+            Text(isOver ? "All done" : "Working")
                 .font(.system(size: 30, weight: .semibold)).tracking(-0.8)
                 .padding(.bottom, Theme.Space.l)
                 .accessibilityAddTraits(.isHeader)

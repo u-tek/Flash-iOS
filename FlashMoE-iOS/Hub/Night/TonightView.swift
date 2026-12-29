@@ -35,7 +35,9 @@ struct TonightView: View {
 
     private var list: some View {
         List {
-            header.listRowSeparator(.hidden).listRowBackground(Color.clear).listRowInsets(.horizontal, Theme.Space.page)
+            if tonight.isRunning || total > 0 {
+                header.listRowSeparator(.hidden).listRowBackground(Color.clear).listRowInsets(.horizontal, Theme.Space.page)
+            }
             ForEach(tonight.jobs) { j in
                 row(j).pageRow(margin: Theme.Space.page)
                     .swipeActions {
@@ -59,7 +61,7 @@ struct TonightView: View {
         .scrollDismissesKeyboard(.interactively)
         .softTop()
         .readableWidth()
-        .pageFoot { if routines.isWriting { Color.clear.frame(height: AskStage.shared.height) } else { footer } }
+        .pageFoot(fades: !routines.isWriting) { if routines.isWriting { Color.clear.frame(height: AskStage.shared.height) } else { footer } }
         .screenBackground()
         .navigationTitle(NavItem.tonight.title)
         .navigationBarTitleDisplayMode(.inline)
@@ -94,7 +96,7 @@ struct TonightView: View {
         var out = [Add(title: "Research a question", symbol: "magnifyingglass", run: { asking = true }),
                    Add(title: "Read a book or PDF", symbol: "book", run: { importing = true })]
         if !tonight.jobs.contains(where: { $0.work == .learn && $0.state == .waiting }) {
-            out.append(Add(title: "Learn how I write", symbol: "pencil.line", run: { tonight.add(.learn) }))
+            out.append(Add(title: SettingsDesk.name("style"), symbol: "pencil.line", run: { tonight.add(.learn) }))
         }
         if let m = ExamStore.shared.untried {
             out.append(Add(title: "Examine \(ExamStore.shared.name(m))", symbol: "checklist", run: { ExamStore.shared.examine(m) }))
@@ -120,7 +122,6 @@ struct TonightView: View {
 
     private func headline(_ left: Double) -> String {
         if tonight.isRunning { return "Working, done by \(clock(Date().addingTimeInterval(left)))" }
-        guard total > 0 else { return "Nothing chosen" }
         let start = NightPlan.start(from: Date())
         return "Start \(start.timeIntervalSinceNow < 60 ? "now" : "at \(clock(start))"), done by \(clock(start.addingTimeInterval(left)))"
     }
@@ -170,6 +171,8 @@ struct TonightView: View {
         router.push(page)
     }
 
+    private static let noModel = "Needs a model on this phone"
+
     private func work(out jobs: [NightJob]) async {
         for j in jobs where facts[j.id] == nil {
             var kind: String
@@ -180,14 +183,15 @@ struct TonightView: View {
                 guard let b else { facts[j.id] = Fact(line: "No text to read"); continue }
                 kind = b.hasPages ? "Read \(b.pages) page\(b.pages == 1 ? "" : "s")" : "Read"
             case .learn:
-                if let why = MyStyle.shared.cannot { facts[j.id] = Fact(line: why); continue }
-                kind = "\(MyStyle.shared.samples().count) messages"
+                let s = MyStyle.shared.stock()
+                facts[j.id] = Fact(line: s.missing ?? s.seconds.map { "\(s.all) messages, \(NightPlan.length($0))" } ?? Self.noModel, seconds: s.seconds)
+                continue
             case .exam(let id):
                 guard let r = ExamStore.shared.round(id) else { facts[j.id] = Fact(line: "This exam was deleted"); continue }
                 kind = "\(r.pairs.count * 2 - r.answers) answers"
             }
             if let s = tonight.seconds(j) { facts[j.id] = Fact(line: "\(kind), \(NightPlan.length(s))", seconds: s) }
-            else { facts[j.id] = Fact(line: "Needs a model on this phone") }
+            else { facts[j.id] = Fact(line: Self.noModel) }
         }
     }
 
@@ -198,7 +202,7 @@ struct TonightView: View {
     private var footer: some View {
         VStack(alignment: .leading, spacing: Theme.Space.m + 2) {
             if !PhoneState.now.charging {
-                Text("Plug in to start").font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
+                Text("Not charging").font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
                     .padding(.horizontal, Theme.Space.m + 2)
             }
             Button { tonight.start(); bedside = true } label: {
@@ -207,12 +211,8 @@ struct TonightView: View {
             .buttonStyle(.wideMain)
             .disabled(!tonight.isRunning && total == 0)
         }
-        .padding(.horizontal, Theme.Space.askBox).padding(.top, Theme.Space.xxl)
+        .padding(.horizontal, Theme.Space.askBox).padding(.top, Theme.Space.m)
         .readableOffFold(margin: Theme.Space.askBox)
-        .background(alignment: .bottom) {
-            LinearGradient(colors: [Theme.Palette.background.opacity(0), Theme.Palette.background, Theme.Palette.background], startPoint: .top, endPoint: .bottom)
-                .ignoresSafeArea().allowsHitTesting(false)
-        }
     }
 }
 
@@ -262,8 +262,8 @@ enum NightResult {
             guard let r = id.flatMap({ ResearchFiles.report($0) }) else { return "Report ready" }
             let n = Report(r.job).checked
             return "Report ready, \(n) quote\(n == 1 ? "" : "s") checked"
-        case .read: return "Read, ask it anything"
-        case .learn: return "Learned, try it"
+        case .read: return "Read"
+        case .learn: return "Learned"
         case .exam: return "Ready to judge"
         }
     }
