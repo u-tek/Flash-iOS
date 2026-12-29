@@ -24,7 +24,6 @@ struct ContentView: View {
     /// the Duo unfolded: how far the clock's column reaches in from the right, and the top inset
     @State private var corner = CGSize.zero
     @State private var stage = AskStage.shared
-    @State private var updater = AppUpdater.shared
     @State private var start = FirstLaunch.shared
 
     private var wide: Bool { sizeClass == .regular }
@@ -38,7 +37,6 @@ struct ContentView: View {
             .fullScreenCover(isPresented: $voice.isFull) { if let id = voice.chat { VoiceModeView(conversationId: id) } }
             .modifier(ProfileAsks())
             .onChange(of: router.pending, initial: true) { handleRoute() }
-            .task { await updater.check() }
             .task { await catchUpWhenQuiet() }
             .task { await TitleMaker.tidy() }
             .confirmationDialog(incomingTitle, isPresented: hasIncoming, titleVisibility: .visible, presenting: router.incoming) { file in
@@ -47,12 +45,6 @@ struct ContentView: View {
                 }
                 Button("Ask about it in a new chat") { importToChat(file) }
                 Button("Cancel", role: .cancel) { router.incoming = nil }
-            }
-            .alert("Update ready", isPresented: hasUpdate, presenting: updater.promptable) { u in
-                Button("Install") { updater.install(u); updater.dismissPrompt() }
-                Button("Later", role: .cancel) { updater.dismissPrompt() }
-            } message: { u in
-                Text(u.tag)
             }
     }
 
@@ -134,9 +126,6 @@ struct ContentView: View {
     private var incomingTitle: String { router.incoming.map { "“\($0.name)”" } ?? "" }
     private var hasIncoming: Binding<Bool> {
         Binding(get: { router.incoming != nil }, set: { if !$0 { router.incoming = nil } })
-    }
-    private var hasUpdate: Binding<Bool> {
-        Binding(get: { updater.promptable != nil && !start.isUp }, set: { if !$0 { updater.dismissPrompt() } })
     }
 
     /// Watchers that repeat hourly: run on time while the app is open, when you haven't typed

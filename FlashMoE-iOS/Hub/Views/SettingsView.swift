@@ -58,7 +58,6 @@ struct SettingsList: View {
     @AppStorage(HubSettings.systemPromptKey) private var instructions = ""
     @Bindable private var desk = SettingsDesk.shared
     @State private var look = Appearance.shared
-    @State private var updater = AppUpdater.shared
     @State private var thinking = Thinking.now
     @State private var pickingModel = false
     @State private var writingPrompt = false
@@ -80,7 +79,6 @@ struct SettingsList: View {
         .onAppear { thinking = Thinking.now }
         .onDisappear { desk.query = "" }
         .task { if providers.localModels.isEmpty { await providers.refreshLocalModels() } }
-        .task { await updater.check() }
         .sheet(isPresented: $writingPrompt) { SystemPromptSheet(chat: nil) }
         .sheet(isPresented: $pickingModel) {
             ModelsSheet(selection: Binding(get: { providers.defaultModel }, set: { providers.defaultModel = $0 }))
@@ -246,31 +244,22 @@ private struct FoundSettings: View {
     }
 }
 
-/// This build, and a newer one when there is one.
+/// This build, and the way to a newer one.
 private struct Updates: View {
-    @State private var updater = AppUpdater.shared
-
     var body: some View {
-        UnfoldRow(id: "app.updates", value: updater.update != nil && updater.canInstallOTA ? "New" : build) {
-            RowLine(title: "This build", value: "\(build), \(updater.currentSHA)")
-            if let t = updater.buildTime { RowLine(title: "Made", value: t.formatted(date: .abbreviated, time: .shortened)) }
-            if updater.canInstallOTA {
-                if let u = updater.update {
-                    ActRow(title: "Install \(u.tag)", symbol: "arrow.down.app") { updater.install(u) }
-                } else {
-                    ActRow(title: updater.checking ? "Checking" : updater.lastChecked == nil ? "Check now" : "Up to date, check again") { Task { await updater.check(force: true) } }
-                        .disabled(updater.checking)
-                }
-                if let s = updater.sideload, let ipa = s.ipa {
-                    ShareLink(item: ipa) { RowLine(title: "Share \(s.tag)") { Image(systemName: "square.and.arrow.up").foregroundStyle(Theme.Palette.textSecondary) } }.buttonStyle(RowStyle())
-                }
-            } else if let testFlight = URL(string: "itms-beta://") {
+        UnfoldRow(id: "app.updates", value: build) {
+            RowLine(title: "This build", value: "\(build), \(DiagnosticsCenter.shared.gitSHA)")
+            if let made { RowLine(title: "Made", value: made.formatted(date: .abbreviated, time: .shortened)) }
+            if let testFlight = URL(string: "itms-beta://") {
                 Link(destination: testFlight) { RowLine(title: "Open TestFlight") { Image(systemName: "arrow.up.right").foregroundStyle(Theme.Palette.textSecondary) } }.buttonStyle(RowStyle())
             }
-            if let e = updater.lastError { ErrorNotice(text: e).padding(.horizontal, RowSpace.side).padding(.vertical, Theme.Space.m) }
         }
     }
 
+    private var made: Date? {
+        guard let s = Bundle.main.object(forInfoDictionaryKey: "FMBuildTime") as? String, let t = TimeInterval(s), t > 0 else { return nil }
+        return Date(timeIntervalSince1970: t)
+    }
     private var build: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?" }
 }
 
