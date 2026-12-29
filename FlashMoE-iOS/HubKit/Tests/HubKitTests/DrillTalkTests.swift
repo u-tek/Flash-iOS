@@ -14,6 +14,12 @@ final class DrillTalkTests: XCTestCase {
         for t in ["no writing", "one hand", "I only have one hand free", "I can't write right now", "my hands are full", "no writing today please"] { XCTAssertEqual(LanguageWish.read(t)?.cannot, hand, t); XCTAssertEqual(LanguageWish.read(t)?.only ?? [], [], t) }
         for t in ["I can't listen now", "no sound please", "I forgot my headphones", "sound is off"] { XCTAssertEqual(LanguageWish.read(t)?.cannot, [.voice], t) }
         for t in ["I'm in the library", "in a meeting", "I'm stuck in a meeting", "the baby is asleep"] { XCTAssertEqual(LanguageWish.read(t)?.cannot, [.voice, .microphone], t) }
+        for t in ["i cannot talk atm", "my voice is gone", "nothing out loud", "not aloud", "I don't feel like talking", "there are people around", "people are listening", "don't make me talk", "please don't ask me to speak", "stop asking me to speak",
+                  "I can't do speaking exercises right now", "let's not talk", "not speaking today", "I can't use my mic"] { XCTAssertEqual(LanguageWish.read(t)?.cannot, talk, t); XCTAssertEqual(LanguageWish.read(t)?.only ?? [], [], t) }
+        for t in ["be quiet", "Quiet, please", "shh"] { XCTAssertEqual(LanguageWish.read(t)?.cannot, [.voice, .microphone], t) }
+        for t in ["I can't use my finger", "holding the baby"] { XCTAssertEqual(LanguageWish.read(t)?.cannot, hand, t) }
+        XCTAssertEqual(LanguageWish.read("can't talk, something to read")?.cannot, talk); XCTAssertEqual(LanguageWish.read("can't talk, something to read")?.only, ["read"])
+        for t in ["I'm on the train to China next week", "I'm in the office tomorrow", "on the train to Beijing, what do I say?", "I'm in class 3", "she can't talk", "let's not talk about politics", "people are listening to music"] { XCTAssertEqual(LanguageWish.read(t)?.cannot ?? [], [], t) }
         XCTAssertEqual(LanguageWish.read("I can talk again")?.can, [.microphone, .voice]); XCTAssertEqual(LanguageWish.read("I can talk now")?.cannot, [])
         // with something else in the same breath
         let w = LanguageWish.read("I'm on the train, I have ten minutes, only reading")
