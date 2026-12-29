@@ -18,7 +18,7 @@ public struct LanguageTurn: Codable, Hashable, Sendable {
 }
 
 public struct LanguageRequest: Hashable, Sendable {
-    public enum Kind: String, Codable, Sendable { case story, reply, repair, explain, examples, meaning, words, opening, teacher }
+    public enum Kind: String, Codable, Sendable { case story, reply, repair, explain, examples, meaning, words, opening, teacher, question }
     public let kind: Kind
     /// The same from one request to the next, as far as it can be.
     public var system: String
@@ -251,6 +251,9 @@ public enum LanguageAsking {
             let n = Sentences.split(spoken.text).count
             if n > r.sentences.upperBound + 2 { a.troubles.append(.tooLong(n)) }
             return a
+        case .question:
+            // read by LearnStory.told, which holds it against the story
+            return LanguageAnswer(text: text, troubles: LearnStory.told(text, of: r.source, s) == nil ? [.unreadable] : [])
         case .examples:
             let all = rows(withoutReadings(text, s)).compactMap { p -> LanguageRule.Example? in
                 guard p.count > 1, s.isInLanguage(p[0]) else { return nil }
@@ -419,7 +422,7 @@ public enum LanguageAsking {
     private static func join(_ lines: [String], _ s: LanguageStudy) -> String { lines.joined(separator: s.pack.hasSpaces ? " " : "") }
 
     /// "word | meaning | kind", one row a line, however it's numbered.
-    private static func rows(_ text: String) -> [[String]] {
+    static func rows(_ text: String) -> [[String]] {
         text.components(separatedBy: "\n").map { l in
             let bare = l.replacingOccurrences(of: "^\\s*([-•*]|\\d+[.)])\\s+", with: "", options: .regularExpression)
             let by: (String) -> [String] = { x in bare.components(separatedBy: x) }

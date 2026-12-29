@@ -230,6 +230,7 @@ public struct LanguageScene: Codable, Hashable, Sendable, Identifiable {
 
     /// Scenes any language has. A pack adds its phrases, or scenes of its own.
     public static let usual: [LanguageScene] = [
+        .init(id: "cafe", title: "At the café", partner: "a friendly waiter in a small café", learner: "a guest"),
         .init(id: "meeting", title: "Meeting someone", partner: "someone friendly who has just met the learner", learner: "someone new in town"),
         .init(id: "restaurant", title: "In a restaurant", partner: "a friendly waiter in a small restaurant", learner: "a guest"),
         .init(id: "shop", title: "Buying something", partner: "a shopkeeper in a small shop", learner: "a customer"),
@@ -350,7 +351,7 @@ public struct LanguagePack: Codable, Hashable, Sendable, Identifiable {
     /// The language's first subtag: "zh"
     public var short: String { String(id.prefix { $0 != "-" && $0 != "_" }).lowercased() }
 
-    public func scene(_ id: String?) -> LanguageScene { scenes.first { $0.id == id } ?? scenes.last ?? LanguageScene.usual[7] }
+    public func scene(_ id: String?) -> LanguageScene { scenes.first { $0.id == id } ?? scenes.last ?? LanguageScene.usual[LanguageScene.usual.count - 1] }
 
     /// The rules a question is about, the closest first. `focus`: the word it's asked at; `near`: the sentence around it.
     public func rules(for question: String, focus: String = "", near: String = "", most: Int = 2) -> [LanguageRule] {

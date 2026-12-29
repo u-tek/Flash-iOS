@@ -13,6 +13,7 @@ extension LanguagePacks {
       "small": ["el", "la", "los", "las", "un", "una", "unos", "unas", "de", "del", "a", "al", "en", "que", "yo", "me", "te", "se", "le", "les", "lo", "nos"],
       "madeUp": ["morviera", "pelestos", "pueraña", "hijarada", "lameancia", "cabagino", "golestos", "votuno", "profones", "ponales", "jerele", "gririllos", "monsión", "tritadora"],
       "scenes": [
+        { "id": "cafe", "phrases": ["quiero", "un café", "un té", "para tomar aquí", "para llevar", "la cuenta", "cuánto es"] },
         { "id": "restaurant", "phrases": ["la carta", "la cuenta", "para beber", "para comer", "euros", "camarero", "camarera", "bocadillo", "café"] },
         { "id": "shop", "phrases": ["cuánto cuesta", "euros", "talla", "barato", "caro", "algo más"] },
         { "id": "way", "phrases": ["a la derecha", "a la izquierda", "todo recto", "cerca", "lejos", "la calle"] },

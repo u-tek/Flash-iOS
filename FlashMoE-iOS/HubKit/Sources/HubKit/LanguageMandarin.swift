@@ -31,6 +31,7 @@ extension LanguagePacks {
       "small": ["的", "了", "是", "得", "地", "很", "吗", "呢", "吧", "啊", "个", "在", "着", "和", "跟", "把"],
       "madeUp": ["害势", "逃府", "总治", "左理", "果解", "讽场", "疾思", "荣种", "拿律", "恐志", "例目", "组洲", "抢察", "误夫", "曾价", "魅民"],
       "scenes": [
+        { "id": "cafe", "phrases": ["我要", "一杯", "两杯", "咖啡", "茶", "在这儿喝", "带走", "多少钱"] },
         { "id": "restaurant", "phrases": ["服务员", "欢迎光临", "菜单", "点菜", "买单", "元", "块", "杯", "碗", "慢用"] },
         { "id": "shop", "phrases": ["欢迎光临", "多少钱", "块", "元", "贵", "便宜", "一共"] },
         { "id": "way", "phrases": ["怎么走", "往前走", "左边", "右边", "路口", "地铁站", "附近"] },
@@ -109,7 +110,9 @@ extension LanguagePacks {
           "changed": "another file format; each part knows the characters it stands in",
           "file": "https://github.com/u-tek/Flash-iOS/releases/download/language-zh/zh-parts.bin", "bytes": 1043674, "sha256": "208549b68166bac375fb3ac530e3a347a75b62020d33fb9dba4c5bf3371cb16b" },
         { "part": "strokes", "name": "Make Me a Hanzi, graphics.txt", "link": "https://github.com/skishore/makemeahanzi", "licence": "Arphic Public License",
-          "licenceLink": "https://www.freedesktop.org/wiki/Arphic_Public_License/", "credit": "Make Me a Hanzi, from fonts by Arphic Technology" }
+          "licenceLink": "https://www.freedesktop.org/wiki/Arphic_Public_License/", "credit": "Make Me a Hanzi, from fonts by Arphic Technology",
+          "version": "2026-12-29", "changed": "the 4356 most common characters, packed; the file says how, and has the licence in it",
+          "file": "https://github.com/u-tek/Flash-iOS/releases/download/language-zh/zh-strokes.bin", "bytes": 3577332, "sha256": "d4fa903aacc575d6005f3631307bff46641e22b2c8d14ccd592f329edc94663a" }
       ]
     }
     """#
