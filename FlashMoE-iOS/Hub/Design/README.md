@@ -21,7 +21,7 @@ screen.
     `CopyIcon`, `RoundIcon`, `Chip`
   - status: `StatusLine`, `ProgressLine`, `GlowDot`
   - answers: `SourcesSection` / `SourceChip`, `RelatedSection`, `SuggestionRow`
-  - readouts: `RingGauge`, `BezelRail` (placed with `bezelRail` +
+  - readouts: `HaloGauge`, `RingGauge`, `BezelRail` (placed with `bezelRail` +
     `BezelRailSpace`), `Figure`, `rolling()` (numbers roll when they change), `TagPill`
 
 - **ReplyParts.swift**: what replies are made of: the short answer in large type
