@@ -55,7 +55,7 @@ static void expert_ram_free(void) {
 // cold_fds must stay there until expert_ram_free.
 static void expert_ram_init(const int *cold_fds) {
     expert_ram_free();
-    if (g_use_2bit || g_use_q3_experts || g_use_tiered || g_use_lz4) return;  // blocks of one size only
+    if (g_use_q3_experts || g_use_lz4) return;  // blocks of one size only
     const char *mb = getenv("FLASH_MOE_EXPERT_RAM_MB");
     g_ram.set = mb && *mb;
     g_ram.most = g_ram.set ? (size_t)MAX(atol(mb), 0) << 20 : EXPERT_RAM_MOST;

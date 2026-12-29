@@ -86,7 +86,7 @@ struct FlashMoEContext {
     char last_error[512];
 };
 
-static uint64_t prefix_model_key(const char *model_path, const FlashMoEConfig *config);
+static uint64_t prefix_model_key(const char *model_path);
 static int s_turn_im;   // prompt cache: token id of <|im_start|> (-2 = look up again)
 
 // ============================================================================
@@ -340,10 +340,6 @@ int flashmoe_load(FlashMoEContext *ctx, const FlashMoEConfig *config) {
             g_think_budget = config->think_budget;
         }
 
-        // Set quantization mode
-        g_use_tiered = config->use_tiered;
-        g_use_2bit = config->use_2bit;
-
         // Set cache I/O split (fanout mode): >1 = split expert preads into N chunks
         if (config->cache_io_split > 1) {
             g_cache_io_split = config->cache_io_split;
@@ -418,24 +414,6 @@ int flashmoe_load(FlashMoEContext *ctx, const FlashMoEConfig *config) {
         // ---- Initialize tokenizer ----
         init_tokenizer();
 
-        // ---- Auto-detect/load tiered manifest ----
-        if (!g_use_2bit && !g_use_tiered) {
-            char probe[1024];
-            snprintf(probe, sizeof(probe), "%s/packed_experts_tiered/tiered_manifest.json", model_path);
-            if (access(probe, F_OK) == 0) {
-                if (load_tiered_manifest(model_path)) {
-                    g_use_tiered = 1;
-                }
-            }
-        }
-        if (g_use_tiered && !g_tiered_manifest) {
-            if (!load_tiered_manifest(model_path)) {
-                snprintf(ctx->last_error, sizeof(ctx->last_error),
-                         "Tiered mode requested but no manifest found");
-                return -1;
-            }
-        }
-
         // ---- Open packed expert files ----
         ctx->layer_fds = calloc(g_cfg.num_layers, sizeof(int));
         ctx->layer_fds_cold_local = calloc(g_cfg.num_layers, sizeof(int));
@@ -452,20 +430,13 @@ int flashmoe_load(FlashMoEContext *ctx, const FlashMoEConfig *config) {
         memset(g_expert_seen, 0, sizeof(g_expert_seen));
         // Initialize per-layer quant arrays to match the global mode
         // (CLI main() does this during fd open; iOS must do it explicitly)
-        memset(g_layer_is_2bit, 0, sizeof(g_layer_is_2bit));
         memset(g_layer_is_q3_hybrid, 0, sizeof(g_layer_is_q3_hybrid));
         memset(g_layer_is_q3_outlier, 0, sizeof(g_layer_is_q3_outlier));
 
         for (int i = 0; i < g_cfg.num_layers; i++) {
             char path[1024];
-            snprintf(path, sizeof(path), "%s/%s/layer_%02d.bin", model_path,
-                     g_use_tiered ? "packed_experts_tiered" :
-                     g_use_2bit ? "packed_experts_2bit" : "packed_experts", i);
+            snprintf(path, sizeof(path), "%s/packed_experts/layer_%02d.bin", model_path, i);
             ctx->layer_fds[i] = open(path, O_RDONLY);
-            // Set per-layer quant flag so fused_layer_forward uses correct expert size
-            if (ctx->layer_fds[i] >= 0) {
-                if (g_use_2bit) g_layer_is_2bit[i] = 1;
-            }
             ctx->layer_fds_cold_local[i] = open(path, O_RDONLY);
             if (ctx->layer_fds_cold_local[i] >= 0) {
                 fcntl(ctx->layer_fds_cold_local[i], F_NOCACHE, 1);
@@ -560,7 +531,7 @@ int flashmoe_load(FlashMoEContext *ctx, const FlashMoEConfig *config) {
         ctx->current_pos = 0;
         ctx->turn_count = 0;
         ctx->last_token = -1;
-        ctx->prefix_key = prefix_model_key(model_path, config);
+        ctx->prefix_key = prefix_model_key(model_path);
         s_turn_im = -2;   // the turn tokens belong to this model's tokenizer
         if (config->verbose) {
             NSLog(@"[FlashMoE] Model loaded: %d layers, %d experts (K=%d), hidden=%d",
@@ -661,13 +632,6 @@ void flashmoe_unload(FlashMoEContext *ctx) {
         layer_cache_built = 0;
         hc_release();  // Qwen4 GPU buffers + n-gram file descriptors
 
-        // Free tiered manifest
-        if (g_tiered_manifest) {
-            free(g_tiered_manifest);
-            g_tiered_manifest = NULL;
-            g_use_tiered = 0;
-        }
-
         // Reset KV cache limit
         g_kv_seq_len = MAX_SEQ_LEN;
 
@@ -696,7 +660,6 @@ void flashmoe_unload(FlashMoEContext *ctx) {
             g_metal->matvec_v3 = nil;
             g_metal->matvec_v5 = nil;
             g_metal->matvec_fast = nil;
-            g_metal->matvec_2bit = nil;
             g_metal->matvec_iq3_xxs = nil;
             g_metal->matvec_iq4_xs = nil;
             g_metal->matvec_q5_k = nil;
@@ -848,7 +811,7 @@ static uint64_t prefix_hash(uint64_t h, const void *data, size_t n) {
     return h;
 }
 
-static uint64_t prefix_model_key(const char *model_path, const FlashMoEConfig *config) {
+static uint64_t prefix_model_key(const char *model_path) {
     uint64_t h = 0xcbf29ce484222325ull;
     // Its folder's name, not the whole path: the app's own folder moves with an update, and
     // everything that was read would have to be read again.
@@ -863,7 +826,8 @@ static uint64_t prefix_model_key(const char *model_path, const FlashMoEConfig *c
         int64_t v[2] = { (int64_t)st.st_size, (int64_t)st.st_mtime };
         h = prefix_hash(h, v, sizeof(v));
     }
-    int32_t f[8] = { config->use_tiered, config->use_2bit, g_cfg.num_layers, HIDDEN_DIM,
+    // The two zeros keep the names of what is saved on the phone already.
+    int32_t f[8] = { 0, 0, g_cfg.num_layers, HIDDEN_DIM,
                      NUM_KV_HEADS, HEAD_DIM, g_cfg.num_linear_layers, (int32_t)PREFIX_VERSION };
     return prefix_hash(h, f, sizeof(f));
 }
@@ -1656,9 +1620,8 @@ void flashmoe_get_stats(FlashMoEContext *ctx, FlashMoEStats *stats) {
         stats->prompt_style = (g_cfg.hc_count > 1) ? 1 : 0;
 
         // Determine expert quantization bits
-        if (g_use_2bit)          stats->expert_quant_bits = 2;
-        else if (g_use_q3_experts) stats->expert_quant_bits = 3;
-        else                      stats->expert_quant_bits = 4;
+        if (g_use_q3_experts) stats->expert_quant_bits = 3;
+        else                  stats->expert_quant_bits = 4;
 
         // Dense weights are MLX 4-bit (group_size=64) with BF16 scales+biases
         // Effective bits/param: 4 (weight) + 16/64 (scale) + 16/64 (bias) = 4.5 bits/param
@@ -1706,15 +1669,7 @@ int flashmoe_validate_model(const char *model_path) {
 
     // Check for at least one expert layer file
     snprintf(path, sizeof(path), "%s/packed_experts/layer_00.bin", model_path);
-    int has_4bit = (access(path, R_OK) == 0);
-
-    snprintf(path, sizeof(path), "%s/packed_experts_tiered/layer_00.bin", model_path);
-    int has_tiered = (access(path, R_OK) == 0);
-
-    snprintf(path, sizeof(path), "%s/packed_experts_2bit/layer_00.bin", model_path);
-    int has_2bit = (access(path, R_OK) == 0);
-
-    if (!has_4bit && !has_tiered && !has_2bit) return -1;
+    if (access(path, R_OK) != 0) return -1;
 
     // A download in progress already has layer_00: require every expert layer, and for
     // Qwen4 every n-gram file, so a half-downloaded model is not offered for loading.
@@ -1725,9 +1680,8 @@ int flashmoe_validate_model(const char *model_path) {
         if (![root isKindOfClass:[NSDictionary class]]) return -1;
         NSDictionary *tc = [root[@"text_config"] isKindOfClass:[NSDictionary class]] ? root[@"text_config"] : root;
         int layers = [tc[@"num_hidden_layers"] intValue];
-        const char *dir = has_4bit ? "packed_experts" : has_tiered ? "packed_experts_tiered" : "packed_experts_2bit";
         for (int i = 1; i < layers; i++) {
-            snprintf(path, sizeof(path), "%s/%s/layer_%02d.bin", model_path, dir, i);
+            snprintf(path, sizeof(path), "%s/packed_experts/layer_%02d.bin", model_path, i);
             if (access(path, R_OK) != 0) return -1;
         }
         NSDictionary *fm = [root[@"flashmoe"] isKindOfClass:[NSDictionary class]] ? root[@"flashmoe"] : nil;

@@ -121,11 +121,6 @@ typedef struct {
     size_t up_w_off_4, up_s_off_4, up_b_off_4;
     size_t down_w_off_4, down_s_off_4, down_b_off_4;
     size_t expert_size_computed;
-    // 2-bit expert component offsets
-    size_t gate_w_off_2, gate_s_off_2, gate_b_off_2;
-    size_t up_w_off_2, up_s_off_2, up_b_off_2;
-    size_t down_w_off_2, down_s_off_2, down_b_off_2;
-    size_t expert_size_2bit_computed;
 } ModelConfig;
 
 static ModelConfig g_cfg = {0};
@@ -183,45 +178,29 @@ static void config_update_derived(void) {
     int hid = g_cfg.hidden_dim;
     int gs = g_cfg.group_size;
 
-    for (int b = 4; b >= 2; b -= 2) {
-        int vals_per_u32 = 32 / b;
-        // gate_proj [mid, hid]
-        size_t gw = (size_t)mid * ((hid + vals_per_u32 - 1) / vals_per_u32) * 4;
-        size_t gs_sz = (size_t)mid * ((hid + gs - 1) / gs) * 2;
-        size_t gb = gs_sz;
-        // up_proj [mid, hid] — same shape
-        size_t uw = gw, us = gs_sz, ub = gb;
-        // down_proj [hid, mid]
-        size_t dw = (size_t)hid * ((mid + vals_per_u32 - 1) / vals_per_u32) * 4;
-        size_t ds = (size_t)hid * ((mid + gs - 1) / gs) * 2;
-        size_t db = ds;
+    int vals_per_u32 = 8;  // 4 bits each
+    // gate_proj [mid, hid]
+    size_t gw = (size_t)mid * ((hid + vals_per_u32 - 1) / vals_per_u32) * 4;
+    size_t gs_sz = (size_t)mid * ((hid + gs - 1) / gs) * 2;
+    size_t gb = gs_sz;
+    // up_proj [mid, hid] — same shape
+    size_t uw = gw, us = gs_sz, ub = gb;
+    // down_proj [hid, mid]
+    size_t dw = (size_t)hid * ((mid + vals_per_u32 - 1) / vals_per_u32) * 4;
+    size_t ds = (size_t)hid * ((mid + gs - 1) / gs) * 2;
+    size_t db = ds;
 
-        size_t off = 0;
-        if (b == 4) {
-            g_cfg.gate_w_off_4 = off; off += gw;
-            g_cfg.gate_s_off_4 = off; off += gs_sz;
-            g_cfg.gate_b_off_4 = off; off += gb;
-            g_cfg.up_w_off_4   = off; off += uw;
-            g_cfg.up_s_off_4   = off; off += us;
-            g_cfg.up_b_off_4   = off; off += ub;
-            g_cfg.down_w_off_4 = off; off += dw;
-            g_cfg.down_s_off_4 = off; off += ds;
-            g_cfg.down_b_off_4 = off; off += db;
-            g_cfg.expert_size_computed = off;
-        } else {
-            g_cfg.gate_w_off_2 = off; off += gw;
-            g_cfg.gate_s_off_2 = off; off += gs_sz;
-            g_cfg.gate_b_off_2 = off; off += gb;
-            g_cfg.up_w_off_2   = off; off += uw;
-            g_cfg.up_s_off_2   = off; off += us;
-            g_cfg.up_b_off_2   = off; off += ub;
-            g_cfg.down_w_off_2 = off; off += dw;
-            g_cfg.down_s_off_2 = off; off += ds;
-            g_cfg.down_b_off_2 = off; off += db;
-            g_cfg.expert_size_2bit_computed = off;
-        }
-    }
-    // expert_size_computed is already set above
+    size_t off = 0;
+    g_cfg.gate_w_off_4 = off; off += gw;
+    g_cfg.gate_s_off_4 = off; off += gs_sz;
+    g_cfg.gate_b_off_4 = off; off += gb;
+    g_cfg.up_w_off_4   = off; off += uw;
+    g_cfg.up_s_off_4   = off; off += us;
+    g_cfg.up_b_off_4   = off; off += ub;
+    g_cfg.down_w_off_4 = off; off += dw;
+    g_cfg.down_s_off_4 = off; off += ds;
+    g_cfg.down_b_off_4 = off; off += db;
+    g_cfg.expert_size_computed = off;
 }
 
 // Backward-compatible #defines that reference g_cfg (for gradual migration)
@@ -260,18 +239,6 @@ static void config_update_derived(void) {
 // Expert packed binary layout (from existing code)
 // Expert size — computed from config, or auto-detected from packed_experts/layer_00.bin
 #define EXPERT_SIZE         ((int)g_cfg.expert_size_computed)
-
-// 2-bit expert layout — computed dynamically from config
-#define EXPERT_SIZE_2BIT    ((int)g_cfg.expert_size_2bit_computed)
-#define GATE_W_OFF_2  ((int)g_cfg.gate_w_off_2)
-#define GATE_S_OFF_2  ((int)g_cfg.gate_s_off_2)
-#define GATE_B_OFF_2  ((int)g_cfg.gate_b_off_2)
-#define UP_W_OFF_2    ((int)g_cfg.up_w_off_2)
-#define UP_S_OFF_2    ((int)g_cfg.up_s_off_2)
-#define UP_B_OFF_2    ((int)g_cfg.up_b_off_2)
-#define DOWN_W_OFF_2  ((int)g_cfg.down_w_off_2)
-#define DOWN_S_OFF_2  ((int)g_cfg.down_s_off_2)
-#define DOWN_B_OFF_2  ((int)g_cfg.down_b_off_2)
 
 // Streamed Q3 expert layout for normal layers:
 //   gate/up   = exact GGUF IQ3_XXS bytes
@@ -424,87 +391,6 @@ static int g_use_lz4 = 0;                        // auto-detected from packed_ex
 
 static int g_expert_freq[MAX_LAYERS][MAX_EXPERTS];  // activation count per (layer, expert)
 static int g_freq_tracking = 0;  // enabled by --freq flag
-static int g_use_2bit = 0;       // enabled by --2bit flag: use packed_experts_2bit/ + 2-bit kernel
-static int g_layer_is_2bit[MAX_LAYERS];  // per-layer quant: 1=2-bit, 0=4-bit (for mixed quant)
-
-// ============================================================================
-// Tiered quantization: per-expert 2-bit or 4-bit within the same layer file
-// ============================================================================
-
-typedef struct {
-    size_t offset;   // byte offset in layer_XX.bin
-    size_t size;     // bytes to read
-    int bits;        // 2 or 4
-} TieredExpertInfo;
-
-static TieredExpertInfo *g_tiered_manifest = NULL;  // [num_layers * num_experts]
-static int g_use_tiered = 0;
-
-#define TIERED(l, e) g_tiered_manifest[(l) * g_cfg.num_experts + (e)]
-
-static int load_tiered_manifest(const char *model_path) {
-    @autoreleasepool {
-        char manifest_path[1024];
-        snprintf(manifest_path, sizeof(manifest_path),
-                 "%s/packed_experts_tiered/tiered_manifest.json", model_path);
-
-        NSData *data = [NSData dataWithContentsOfFile:
-            [NSString stringWithUTF8String:manifest_path]];
-        if (!data) return 0;
-
-        NSError *err = nil;
-        NSDictionary *root = [NSJSONSerialization JSONObjectWithData:data options:0 error:&err];
-        if (!root || err) {
-            fprintf(stderr, "[tiered] Failed to parse %s\n", manifest_path);
-            return 0;
-        }
-
-        int num_layers = [root[@"num_layers"] intValue];
-        int num_experts = [root[@"num_experts"] intValue];
-
-        if (num_layers != g_cfg.num_layers || num_experts != g_cfg.num_experts) {
-            fprintf(stderr, "[tiered] Manifest mismatch: %dx%d vs config %dx%d\n",
-                    num_layers, num_experts, g_cfg.num_layers, g_cfg.num_experts);
-            return 0;
-        }
-
-        g_tiered_manifest = calloc(num_layers * num_experts, sizeof(TieredExpertInfo));
-
-        NSDictionary *layers = root[@"layers"];
-        int hot = 0, cold = 0;
-        for (int l = 0; l < num_layers; l++) {
-            NSString *lk = [NSString stringWithFormat:@"%d", l];
-            NSDictionary *layer_info = layers[lk];
-            NSArray *experts = layer_info[@"experts"];
-            if (!experts || (int)[experts count] != num_experts) {
-                // No per-expert info — assume uniform 4-bit
-                for (int e = 0; e < num_experts; e++) {
-                    TIERED(l, e).offset = (size_t)e * g_cfg.expert_size_computed;
-                    TIERED(l, e).size = g_cfg.expert_size_computed;
-                    TIERED(l, e).bits = 4;
-                    hot++;
-                }
-                continue;
-            }
-            for (int e = 0; e < num_experts; e++) {
-                NSDictionary *exp = experts[e];
-                int bits = [exp[@"bits"] intValue];
-                if (bits != 2 && bits != 4) {
-                    fprintf(stderr, "[tiered] ERROR: layer %d expert %d has invalid bits=%d\n", l, e, bits);
-                    bits = 4;
-                }
-                TIERED(l, e).offset = [exp[@"offset"] unsignedLongLongValue];
-                TIERED(l, e).size = [exp[@"size"] unsignedLongLongValue];
-                TIERED(l, e).bits = bits;
-                if (bits == 4) hot++; else cold++;
-            }
-        }
-
-        printf("[tiered] Loaded manifest: %d hot (4-bit), %d cold (2-bit), %.1f%% hot\n",
-               hot, cold, 100.0 * hot / (hot + cold));
-        return 1;
-    }
-}
 static int g_use_q3_experts = 0;         // enabled by --q3-experts flag: use packed_experts_Q3/ with exact GGUF routed experts
 static int g_layer_is_q3_hybrid[MAX_LAYERS];  // per-layer quant: 1=Q3 hybrid, 0=4-bit
 static int g_use_q3_outlier = 0;  // active layer override: exact layer-27 IQ4_XS gate/up + Q5_K down
@@ -537,7 +423,6 @@ static inline int expert_pick_fd(int layer, int expert, int warm_fd) {
 
 typedef enum {
     EXPERT_QUANT_4BIT = 0,
-    EXPERT_QUANT_2BIT = 1,
     EXPERT_QUANT_Q3_HYBRID = 2,
     EXPERT_QUANT_Q3_OUTLIER = 3,
 } ExpertQuantKind;
@@ -562,37 +447,17 @@ typedef struct {
 static inline ExpertQuantKind active_expert_quant_kind(void) {
     if (g_use_q3_outlier) return EXPERT_QUANT_Q3_OUTLIER;
     if (g_use_q3_experts) return EXPERT_QUANT_Q3_HYBRID;
-    if (g_use_2bit) return EXPERT_QUANT_2BIT;
     return EXPERT_QUANT_4BIT;
 }
 
 static inline ExpertQuantKind layer_expert_quant_kind(int layer) {
     if (g_layer_is_q3_outlier[layer]) return EXPERT_QUANT_Q3_OUTLIER;
     if (g_layer_is_q3_hybrid[layer]) return EXPERT_QUANT_Q3_HYBRID;
-    if (g_layer_is_2bit[layer]) return EXPERT_QUANT_2BIT;
     return EXPERT_QUANT_4BIT;
-}
-
-// Per-expert quant kind for tiered mode
-static inline ExpertQuantKind tiered_expert_quant_kind(int layer, int expert) {
-    if (g_use_tiered && g_tiered_manifest) {
-        return (TIERED(layer, expert).bits == 2) ? EXPERT_QUANT_2BIT : EXPERT_QUANT_4BIT;
-    }
-    return layer_expert_quant_kind(layer);
 }
 
 static inline ExpertLayout expert_layout_for_kind(ExpertQuantKind kind) {
     switch (kind) {
-        case EXPERT_QUANT_2BIT:
-            return (ExpertLayout) {
-                .expert_size = EXPERT_SIZE_2BIT,
-                .gate_w_off = GATE_W_OFF_2, .gate_s_off = GATE_S_OFF_2, .gate_b_off = GATE_B_OFF_2,
-                .up_w_off   = UP_W_OFF_2,   .up_s_off   = UP_S_OFF_2,   .up_b_off   = UP_B_OFF_2,
-                .down_w_off = DOWN_W_OFF_2, .down_s_off = DOWN_S_OFF_2, .down_b_off = DOWN_B_OFF_2,
-                .gate_kind = EXPERT_PROJ_AFFINE,
-                .up_kind = EXPERT_PROJ_AFFINE,
-                .down_kind = EXPERT_PROJ_AFFINE,
-            };
         case EXPERT_QUANT_Q3_HYBRID:
             return (ExpertLayout) {
                 .expert_size = EXPERT_SIZE_Q3_HYBRID,
@@ -629,7 +494,6 @@ static inline ExpertLayout expert_layout_for_kind(ExpertQuantKind kind) {
 
 static inline const char *expert_quant_label(ExpertQuantKind kind) {
     switch (kind) {
-        case EXPERT_QUANT_2BIT: return "2-bit";
         case EXPERT_QUANT_Q3_HYBRID: return "Q3-GGUF";
         case EXPERT_QUANT_Q3_OUTLIER: return "Q3-outlier";
         case EXPERT_QUANT_4BIT:
@@ -638,9 +502,7 @@ static inline const char *expert_quant_label(ExpertQuantKind kind) {
 }
 
 static inline const char *requested_expert_quant_label(void) {
-    if (g_use_tiered) return "tiered (4/2-bit)";
     if (g_use_q3_experts) return "Q3-GGUF";
-    if (g_use_2bit) return "2-bit";
     return "4-bit";
 }
 
@@ -2530,7 +2392,6 @@ typedef struct {
     id<MTLComputePipelineState> matvec_v3;
     id<MTLComputePipelineState> matvec_v5;  // LUT dequant variant
     id<MTLComputePipelineState> matvec_fast;  // for in_dim > 4096
-    id<MTLComputePipelineState> matvec_2bit;  // 2-bit expert dequant kernel
     id<MTLComputePipelineState> matvec_iq3_xxs; // GGUF IQ3_XXS streamed expert kernel
     id<MTLComputePipelineState> matvec_iq4_xs; // GGUF IQ4_XS streamed expert kernel
     id<MTLComputePipelineState> matvec_q5_k; // GGUF Q5_K streamed expert kernel
@@ -2711,7 +2572,6 @@ static MetalCtx *metal_setup(void) {
     ctx->matvec_v3     = makePipe(@"dequant_matvec_4bit_v3");
     ctx->matvec_v5     = makePipe(@"dequant_matvec_4bit_v5");  // LUT variant (no uint→float conversions)
     ctx->matvec_fast   = makePipe(@"dequant_matvec_4bit_fast");
-    ctx->matvec_2bit   = makePipe(@"dequant_matvec_2bit");
     ctx->matvec_iq3_xxs = makePipe(@"dequant_matvec_iq3_xxs");
     ctx->matvec_iq4_xs = makePipe(@"dequant_matvec_iq4_xs");
     ctx->matvec_q5_k   = makePipe(@"dequant_matvec_q5_k");
@@ -3622,13 +3482,11 @@ static void gpu_encode_dequant_matvec_with_io_bufs(
 
 static inline id<MTLComputePipelineState> expert_pipe_for_projection(
     MetalCtx *ctx,
-    ExpertQuantKind kind,
     ExpertProjectionKind proj_kind
 ) {
     if (proj_kind == EXPERT_PROJ_IQ3_XXS) return ctx->matvec_iq3_xxs;
     if (proj_kind == EXPERT_PROJ_IQ4_XS) return ctx->matvec_iq4_xs;
     if (proj_kind == EXPERT_PROJ_Q5_K) return ctx->matvec_q5_k;
-    if (kind == EXPERT_QUANT_2BIT) return ctx->matvec_2bit;
     return ctx->matvec_v3;
 }
 
@@ -3683,9 +3541,9 @@ static void gpu_encode_expert_forward_slot(
 ) {
     ExpertQuantKind quant_kind = active_expert_quant_kind();
     ExpertLayout layout = expert_layout_for_kind(quant_kind);
-    id<MTLComputePipelineState> gate_pipe = expert_pipe_for_projection(ctx, quant_kind, layout.gate_kind);
-    id<MTLComputePipelineState> up_pipe = expert_pipe_for_projection(ctx, quant_kind, layout.up_kind);
-    id<MTLComputePipelineState> down_pipe = expert_pipe_for_projection(ctx, quant_kind, layout.down_kind);
+    id<MTLComputePipelineState> gate_pipe = expert_pipe_for_projection(ctx, layout.gate_kind);
+    id<MTLComputePipelineState> up_pipe = expert_pipe_for_projection(ctx, layout.up_kind);
+    id<MTLComputePipelineState> down_pipe = expert_pipe_for_projection(ctx, layout.down_kind);
 
     uint32_t gate_up_out = MOE_INTERMEDIATE;
     uint32_t gate_up_in  = HIDDEN_DIM;
@@ -3765,9 +3623,9 @@ static void gpu_encode_expert_forward_slot_buf(
 ) {
     ExpertQuantKind quant_kind = active_expert_quant_kind();
     ExpertLayout layout = expert_layout_for_kind(quant_kind);
-    id<MTLComputePipelineState> gate_pipe = expert_pipe_for_projection(ctx, quant_kind, layout.gate_kind);
-    id<MTLComputePipelineState> up_pipe = expert_pipe_for_projection(ctx, quant_kind, layout.up_kind);
-    id<MTLComputePipelineState> down_pipe = expert_pipe_for_projection(ctx, quant_kind, layout.down_kind);
+    id<MTLComputePipelineState> gate_pipe = expert_pipe_for_projection(ctx, layout.gate_kind);
+    id<MTLComputePipelineState> up_pipe = expert_pipe_for_projection(ctx, layout.up_kind);
+    id<MTLComputePipelineState> down_pipe = expert_pipe_for_projection(ctx, layout.down_kind);
 
     uint32_t gate_up_out = MOE_INTERMEDIATE;
     uint32_t gate_up_in  = HIDDEN_DIM;
@@ -3846,16 +3704,13 @@ static void gpu_encode_experts_batched(
     id<MTLCommandBuffer> cmdbuf,
     int K,                       // number of experts to encode
     const int *valid,            // which experts are valid [MAX_K]
-    id<MTLBuffer> __strong *expert_bufs,  // per-expert weight data buffers [MAX_K]
-    int layer_idx,               // layer index (for tiered per-expert quant)
-    const int *expert_indices    // expert indices (for tiered per-expert quant)
+    id<MTLBuffer> __strong *expert_bufs  // per-expert weight data buffers [MAX_K]
 ) {
-    // Default quant kind (used when not tiered, or for initial pipe selection)
     ExpertQuantKind quant_kind = active_expert_quant_kind();
     ExpertLayout layout = expert_layout_for_kind(quant_kind);
-    id<MTLComputePipelineState> gate_pipe = expert_pipe_for_projection(ctx, quant_kind, layout.gate_kind);
-    id<MTLComputePipelineState> up_pipe = expert_pipe_for_projection(ctx, quant_kind, layout.up_kind);
-    id<MTLComputePipelineState> down_pipe = expert_pipe_for_projection(ctx, quant_kind, layout.down_kind);
+    id<MTLComputePipelineState> gate_pipe = expert_pipe_for_projection(ctx, layout.gate_kind);
+    id<MTLComputePipelineState> up_pipe = expert_pipe_for_projection(ctx, layout.up_kind);
+    id<MTLComputePipelineState> down_pipe = expert_pipe_for_projection(ctx, layout.down_kind);
 
     uint32_t gate_up_out = MOE_INTERMEDIATE;
     uint32_t gate_up_in  = HIDDEN_DIM;
@@ -3869,18 +3724,6 @@ static void gpu_encode_experts_batched(
     // Within each encoder, operations serialize (gate then up, SwiGLU then down).
     for (int k = 0; k < K; k++) {
         if (!valid[k]) continue;
-
-        // Per-expert quant override for tiered mode
-        if (g_use_tiered && g_tiered_manifest && expert_indices) {
-            ExpertQuantKind ek = tiered_expert_quant_kind(layer_idx, expert_indices[k]);
-            if (ek != quant_kind) {
-                layout = expert_layout_for_kind(ek);
-                gate_pipe = expert_pipe_for_projection(ctx, ek, layout.gate_kind);
-                up_pipe = expert_pipe_for_projection(ctx, ek, layout.up_kind);
-                down_pipe = expert_pipe_for_projection(ctx, ek, layout.down_kind);
-                quant_kind = ek;
-            }
-        }
 
         // Encoder A: gate_proj + up_proj (both read same input, write different outputs)
         {
@@ -3943,9 +3786,9 @@ static void gpu_encode_expert_forward(
 ) {
     ExpertQuantKind quant_kind = active_expert_quant_kind();
     ExpertLayout layout = expert_layout_for_kind(quant_kind);
-    id<MTLComputePipelineState> gate_pipe = expert_pipe_for_projection(ctx, quant_kind, layout.gate_kind);
-    id<MTLComputePipelineState> up_pipe = expert_pipe_for_projection(ctx, quant_kind, layout.up_kind);
-    id<MTLComputePipelineState> down_pipe = expert_pipe_for_projection(ctx, quant_kind, layout.down_kind);
+    id<MTLComputePipelineState> gate_pipe = expert_pipe_for_projection(ctx, layout.gate_kind);
+    id<MTLComputePipelineState> up_pipe = expert_pipe_for_projection(ctx, layout.up_kind);
+    id<MTLComputePipelineState> down_pipe = expert_pipe_for_projection(ctx, layout.down_kind);
 
     uint32_t gate_up_out = MOE_INTERMEDIATE;
     uint32_t gate_up_in  = HIDDEN_DIM;
@@ -4069,9 +3912,9 @@ static void gpu_expert_forward(
 ) {
     ExpertQuantKind quant_kind = active_expert_quant_kind();
     ExpertLayout layout = expert_layout_for_kind(quant_kind);
-    id<MTLComputePipelineState> gate_pipe = expert_pipe_for_projection(ctx, quant_kind, layout.gate_kind);
-    id<MTLComputePipelineState> up_pipe = expert_pipe_for_projection(ctx, quant_kind, layout.up_kind);
-    id<MTLComputePipelineState> down_pipe = expert_pipe_for_projection(ctx, quant_kind, layout.down_kind);
+    id<MTLComputePipelineState> gate_pipe = expert_pipe_for_projection(ctx, layout.gate_kind);
+    id<MTLComputePipelineState> up_pipe = expert_pipe_for_projection(ctx, layout.up_kind);
+    id<MTLComputePipelineState> down_pipe = expert_pipe_for_projection(ctx, layout.down_kind);
 
     // Copy expert weights into Metal buffer only if not already there
     if (!expert_data_already_in_buffer) {
@@ -5411,14 +5254,13 @@ typedef struct {
     int chunks_per_expert;
     int generation;
     int valid[MAX_K];
-    size_t expected[MAX_K];  // bytes each expert should read (tiered: its own 4- or 2-bit size)
+    size_t expected[MAX_K];  // bytes each expert should read
     int active;
 } AsyncPreadState;
 static AsyncPreadState g_async_pread = {0};
 
 static void async_pread_start(int packed_fd, int *expert_indices, int K,
-                               id<MTLBuffer> __strong *dst_bufs, const void *mmap_base,
-                               int layer_idx) {
+                               id<MTLBuffer> __strong *dst_bufs, const void *mmap_base) {
     (void)mmap_base;
     size_t esz = active_expert_size();
     int chunks = active_cache_io_split(esz);
@@ -5430,25 +5272,15 @@ static void async_pread_start(int packed_fd, int *expert_indices, int K,
     g_async_pread.active = 1;
 
     for (int k = 0; k < K; k++) {
-        // Per-expert offset and size (tiered: variable, uniform: computed from index)
-        size_t this_esz;
-        off_t this_offset;
-        if (g_use_tiered && g_tiered_manifest) {
-            TieredExpertInfo *ti = &TIERED(layer_idx, expert_indices[k]);
-            this_esz = ti->size;
-            this_offset = (off_t)ti->offset;
-        } else {
-            this_esz = esz;
-            this_offset = (off_t)expert_indices[k] * esz;
-        }
-        g_async_pread.expected[k] = this_esz;
+        off_t this_offset = (off_t)expert_indices[k] * esz;
+        g_async_pread.expected[k] = esz;
 
-        size_t total_pages = (chunks > 1) ? (this_esz / page_bytes) : 0;
+        size_t total_pages = (chunks > 1) ? (esz / page_bytes) : 0;
         char *dst_base = (char *)[dst_bufs[k] contents];
         size_t page_cursor = 0;
         for (int c = 0; c < chunks; c++) {
             size_t chunk_off = 0;
-            size_t chunk_sz = this_esz;
+            size_t chunk_sz = esz;
             if (chunks > 1) {
                 size_t pages_this_chunk = total_pages / (size_t)chunks;
                 if ((size_t)c < (total_pages % (size_t)chunks)) pages_this_chunk++;
@@ -6475,10 +6307,8 @@ static void fused_layer_forward(
     int packed_fd            // fd for packed expert file
 ) {
     // Per-layer quant: temporarily switch to the per-layer expert format
-    int saved_use_2bit = g_use_2bit;
     int saved_use_q3_experts = g_use_q3_experts;
     int saved_use_q3_outlier = g_use_q3_outlier;
-    if (saved_use_2bit) g_use_2bit = g_layer_is_2bit[layer_idx];
     if (saved_use_q3_experts) {
         g_use_q3_outlier = g_layer_is_q3_outlier[layer_idx];
         g_use_q3_experts = g_layer_is_q3_hybrid[layer_idx] || g_layer_is_q3_outlier[layer_idx];
@@ -6722,7 +6552,7 @@ static void fused_layer_forward(
             g_metal->buf_multi_expert_data_B[0] && g_pred_count[layer_idx] > 0) {
             async_pread_start(packed_fd, g_pred_experts[layer_idx],
                               g_pred_count[layer_idx],
-                              g_metal->buf_multi_expert_data_B, mmap_base, layer_idx);
+                              g_metal->buf_multi_expert_data_B, mmap_base);
             pred_started = 1;
         }
         // Set up residual for CMD2 (residual = hidden before this layer's attention)
@@ -7868,7 +7698,7 @@ static void fused_layer_forward(
         } else {
             // ---- No cache, no prediction, no LZ4: ASYNC parallel pread ----
             async_pread_start(packed_fd, expert_indices, actual_K,
-                              g_metal->buf_multi_expert_data, mmap_base, layer_idx);
+                              g_metal->buf_multi_expert_data, mmap_base);
             for (int k = 0; k < actual_K; k++) {
                 expert_bufs[k] = g_metal->buf_multi_expert_data[k];
             }
@@ -7924,8 +7754,7 @@ static void fused_layer_forward(
         // (vs. 4*K + 2 = 18 with old per-expert encoding).
         id<MTLCommandBuffer> cmd_experts = [g_metal->queue commandBuffer];
 
-        gpu_encode_experts_batched(g_metal, cmd_experts, actual_K, valid, expert_bufs,
-                                   layer_idx, expert_indices);
+        gpu_encode_experts_batched(g_metal, cmd_experts, actual_K, valid, expert_bufs);
 
         // Shared expert SwiGLU + down_proj (2 more encoders)
         // Note: shared_gate/up already copied to GPU buffers above (before async pread wait)
@@ -8092,7 +7921,6 @@ static void fused_layer_forward(
         // Return immediately — GPU experts are running async.
         // The next call to fused_layer_forward() or complete_deferred_experts()
         // will wait for the GPU and apply the final combine.
-        g_use_2bit = saved_use_2bit;
         g_use_q3_outlier = saved_use_q3_outlier;
         g_use_q3_experts = saved_use_q3_experts;
         return;
@@ -8165,7 +7993,6 @@ static void fused_layer_forward(
     // are all static scratch buffers — no free needed.
 
     // Restore global expert quant flag(s)
-    g_use_2bit = saved_use_2bit;
     g_use_q3_outlier = saved_use_q3_outlier;
     g_use_q3_experts = saved_use_q3_experts;
 }
@@ -9165,7 +8992,6 @@ static void print_usage(const char *prog) {
     printf("  --freq               Enable expert frequency tracking + analysis\n");
     printf("  --cache-telemetry    Report cold vs eviction misses and reuse distance\n");
     printf("  --cache-io-split N   Experimental: split each routed expert pread into N page-aligned chunks\n");
-    printf("  --2bit               Use 2-bit quantized experts (packed_experts_2bit/)\n");
     printf("  --q3-experts         Use hybrid Q3 streamed experts (packed_experts_Q3/)\n");
     printf("  --gpu-linear         Alias for the fused GPU delta-net path (default)\n");
     printf("  --predict            Enable temporal expert prediction (prefetch during CMD1_wait)\n");
@@ -9235,8 +9061,6 @@ int main(int argc, char **argv) {
             {"freq",          no_argument,       0, 'F'},
             {"cache-telemetry", no_argument,     0, 'E'},
             {"cache-io-split", required_argument, 0, 'W'},
-            {"2bit",          no_argument,       0, '2'},
-            {"tiered",        no_argument,       0, '4'},
             {"q3-experts",    no_argument,       0, '3'},
             {"gpu-linear",    no_argument,       0, 'G'},
             {"think-budget",  required_argument, 0, 'B'},
@@ -9252,7 +9076,7 @@ int main(int argc, char **argv) {
         };
 
         int c;
-        while ((c = getopt_long(argc, argv, "m:w:j:I:A:N:J:K:U:V:Y:H:i:v:p:P:t:k:C:M:R:B:LSTFEW:23Gh", long_options, NULL)) != -1) {
+        while ((c = getopt_long(argc, argv, "m:w:j:I:A:N:J:K:U:V:Y:H:i:v:p:P:t:k:C:M:R:B:LSTFEW:3Gh", long_options, NULL)) != -1) {
             switch (c) {
                 case 'm': model_path = optarg; break;
                 case 'w': weights_path = optarg; break;
@@ -9280,8 +9104,6 @@ int main(int argc, char **argv) {
                 case 'F': g_freq_tracking = 1; break;
                 case 'E': g_cache_telemetry_enabled = 1; break;
                 case 'W': g_cache_io_split = atoi(optarg); break;
-                case '2': g_use_2bit = 1; break;
-                case '4': g_use_tiered = 1; break;
                 case '3': g_use_q3_experts = 1; break;
                 case 'G': gpu_linear_attn_enabled = 1; break;
                 case 'D': g_pred_enabled = 1; break;
@@ -9303,10 +9125,6 @@ int main(int argc, char **argv) {
             }
         }
 
-        if (g_use_2bit && g_use_q3_experts) {
-            fprintf(stderr, "ERROR: --2bit and --q3-experts are mutually exclusive for now\n");
-            return 1;
-        }
 
         // Build default paths — check <model_path>/ first, then legacy locations
         char default_weights[1024], default_manifest[1024], default_vocab[1024];
@@ -9534,41 +9352,6 @@ int main(int argc, char **argv) {
             printf("\n");
         }
 
-        // ---- Auto-detect tiered experts ----
-        if (!g_use_2bit && !g_use_q3_experts && !g_use_tiered) {
-            char probe[1024];
-            snprintf(probe, sizeof(probe), "%s/packed_experts_tiered/tiered_manifest.json", model_path);
-            if (access(probe, F_OK) == 0) {
-                if (load_tiered_manifest(model_path)) {
-                    g_use_tiered = 1;
-                }
-            }
-        }
-        if (g_use_tiered && !g_tiered_manifest) {
-            if (!load_tiered_manifest(model_path)) {
-                fprintf(stderr, "ERROR: Tiered mode requested but no manifest found\n");
-                return 1;
-            }
-        }
-
-        // ---- Auto-detect 2-bit experts ----
-        if (!g_use_2bit && !g_use_q3_experts && !g_use_tiered) {
-            char probe[1024];
-            snprintf(probe, sizeof(probe), "%s/packed_experts_2bit/layer_00.bin", model_path);
-            int pfd = open(probe, O_RDONLY);
-            if (pfd >= 0) {
-                close(pfd);
-                snprintf(probe, sizeof(probe), "%s/packed_experts/layer_00.bin", model_path);
-                int pfd4 = open(probe, O_RDONLY);
-                if (pfd4 < 0) {
-                    g_use_2bit = 1;
-                    printf("[auto] Using 2-bit experts (4-bit not found)\n");
-                } else {
-                    close(pfd4);
-                }
-            }
-        }
-
         // ---- Open + mmap packed expert files ----
         // Tiered I/O: two fds per layer file.
         //   layer_fds[i]      = warm fd (page cached) — for experts seen before
@@ -9603,8 +9386,7 @@ int main(int argc, char **argv) {
         // Reset the global seen-expert bitset
         memset(g_expert_seen, 0, sizeof(g_expert_seen));
 
-        int layers_2bit = 0, layers_q3 = 0, layers_q3_outlier = 0, layers_4bit = 0;
-        memset(g_layer_is_2bit, 0, sizeof(g_layer_is_2bit));
+        int layers_q3 = 0, layers_q3_outlier = 0, layers_4bit = 0;
         memset(g_layer_is_q3_hybrid, 0, sizeof(g_layer_is_q3_hybrid));
         memset(g_layer_is_q3_outlier, 0, sizeof(g_layer_is_q3_outlier));
 
@@ -9612,10 +9394,7 @@ int main(int argc, char **argv) {
             char path[1024];
             layer_fds[i] = -1;
 
-            if (g_use_tiered) {
-                snprintf(path, sizeof(path), "%s/packed_experts_tiered/layer_%02d.bin", model_path, i);
-                layer_fds[i] = open(path, O_RDONLY);
-            } else if (g_use_q3_experts) {
+            if (g_use_q3_experts) {
                 snprintf(path, sizeof(path), "%s/packed_experts_Q3/layer_%02d.bin", model_path, i);
                 layer_fds[i] = open(path, O_RDONLY);
                 if (layer_fds[i] >= 0) {
@@ -9631,22 +9410,6 @@ int main(int argc, char **argv) {
                     layer_fds[i] = open(path, O_RDONLY);
                     if (layer_fds[i] >= 0) {
                         g_layer_is_q3_hybrid[i] = 0;
-                        layers_4bit++;
-                    }
-                }
-            } else if (g_use_2bit) {
-                // Try 2-bit first
-                snprintf(path, sizeof(path), "%s/packed_experts_2bit/layer_%02d.bin", model_path, i);
-                layer_fds[i] = open(path, O_RDONLY);
-                if (layer_fds[i] >= 0) {
-                    g_layer_is_2bit[i] = 1;
-                    layers_2bit++;
-                } else {
-                    // Fall back to 4-bit for this layer
-                    snprintf(path, sizeof(path), "%s/packed_experts/layer_%02d.bin", model_path, i);
-                    layer_fds[i] = open(path, O_RDONLY);
-                    if (layer_fds[i] >= 0) {
-                        g_layer_is_2bit[i] = 0;
                         layers_4bit++;
                     }
                 }
@@ -9690,15 +9453,13 @@ int main(int argc, char **argv) {
         } else if (g_use_q3_experts && layers_q3_outlier > 0) {
             printf("[mixed-quant] %d layers at Q3-GGUF, %d layers at Q3-outlier\n",
                    layers_q3, layers_q3_outlier);
-        } else if (g_use_2bit && layers_4bit > 0) {
-            printf("[mixed-quant] %d layers at 2-bit, %d layers at 4-bit\n", layers_2bit, layers_4bit);
         }
 
         // ---- LZ4 compressed experts: auto-detect and load ----
         {
             char lz4_probe[1024];
             snprintf(lz4_probe, sizeof(lz4_probe), "%s/packed_experts_lz4/layer_00.bin", model_path);
-            if (!g_use_2bit && !g_use_q3_experts && access(lz4_probe, R_OK) == 0) {
+            if (!g_use_q3_experts && access(lz4_probe, R_OK) == 0) {
                 int lz4_layers = 0;
                 for (int i = 0; i < NUM_LAYERS; i++) {
                     char lz4_path[1024];
