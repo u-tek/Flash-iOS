@@ -316,11 +316,12 @@ final class LearnDesk {
         look()
     }
 
-    /// An answer: written down at once.
-    func took(_ e: any LearnExercise) { store.half(e.round) }
+    /// An answer: written down at once. What lies over today's exercise doesn't take its place.
+    func took(_ e: any LearnExercise) { if !isAside(e) { store.half(e.round) } }
 
     /// `e` is over: the learner takes it in, and she says what's next.
     func finished(_ e: any LearnExercise) {
+        guard !isAside(e) else { ended(e); return }
         let r = e.round
         refresh()
         e.rest()
@@ -448,6 +449,8 @@ final class LearnDesk {
         case .act("first"): firstWords()
         case .act("open"): if let p = pack { begin(p) }
         case .act("repeat"): if case .fix(let r) = board { aside(LearnAgain(self, r)) }
+        case .act("say"): if case .card(let w) = board, let s = saying(w) { practise(s) }
+        case .act("write"): if case .card(let w) = board, let s = writing(w) { practise(s) }
         case .act("back"): back()
         case .act(let a): (exercise ?? beneath)?.tap(a)
         }
@@ -461,8 +464,30 @@ final class LearnDesk {
         speak(w.text)
         if isDown { withAnimation(Theme.Motion.pane) { isDown = false } }
         offered = nil
-        say([LearnPart(w.line + ".")])
+        var more: [LearnPart] = []
+        if saying(w) != nil { more.append(LearnPart("Say it", .act("say"))) }
+        if writing(w) != nil { more += more.isEmpty ? [LearnPart("Write it", .act("write"))] : [LearnPart(" or "), LearnPart("write it", .act("write"))] }
+        say([LearnPart(w.line + ". ")] + more)
         goes(to: .under("word"))
+    }
+    /// What a word can be said with, and written: its tones where it has some, and the characters there are strokes for.
+    private func saying(_ w: LanguageWord) -> LanguageStep? {
+        guard let s = study else { return nil }
+        for id in ["saytones", "say"] where s.possible.contains(where: { $0.id == id }) {
+            let step = LanguageStep(id, [w.item])
+            if !s.tasks(step).isEmpty { return step }
+        }
+        return nil
+    }
+    private func writing(_ w: LanguageWord) -> LanguageStep? {
+        guard let s = study, let book = shelf.strokes, s.possible.contains(where: { $0.id == "write" }) else { return nil }
+        let all = w.text.filter { book.has($0) }.map { LanguageItem(.character, String($0)) }
+        return all.isEmpty ? nil : LanguageStep("write", all)
+    }
+    private func practise(_ step: LanguageStep) {
+        guard let e = LearnExercises.makes[step.activity]?(self, LearnRound(step)) else { return }
+        Feel.send()
+        aside(e)
     }
 
     /// A word of the page: a faint one asks first.
