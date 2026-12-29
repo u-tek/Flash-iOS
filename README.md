@@ -83,7 +83,7 @@ from. Everything was written and shipped from Linux, **without a Mac or Xcode**.
 
 - **Learning a language with a teacher** (`Hub/Learn/Learn*.swift`, `HubKit/Language*.swift`, `Words*`, `Reading*`, `Tone*`, `Stroke*`, `LearnBoards`): Diǎn for Mandarin, Tilde for Spanish. She finds out
   what somebody knows without asking for a level, opens with the one thing to do, and her exercises are new words, recalling, hearing, saying (with the pitch curve, never a mark), writing
-  characters, stories, talks in a scene, gaps from one's own mistakes, and words in a photo. Merged since 1082, never compiled yet: the ear for tones, characters taken apart with the hinge, sentences by hand, a minute of word rain, a talk heard again in one's own voice, and an audio lesson for the walk (`Learn*.swift`, `HubKit/Drill*.swift`). Pulled down it shows the days and every known word, fading as it's forgotten. Code checks what a
+  characters, stories, talks in a scene, gaps from one's own mistakes, and words in a photo. Since build 1084 also the ear for tones, characters taken apart with the hinge, sentences by hand, a minute of word rain, a talk heard again in one's own voice, and an audio lesson for the walk (`Learn*.swift`, `HubKit/Drill*.swift`). Pulled down it shows the days and every known word, fading as it's forgotten. Code checks what a
   model says: readings, meanings and tones come from the dictionary, grammar from short rules in the language's pack. She only uses a model on the phone or the PC unless a cloud one is picked
   there. The word data is made by `tools/language`, lies in `language-data` with its credits and is downloaded when asked for (Mandarin 23 MB, Spanish 13 MB). The HSK list isn't in it, because nobody says who may pass it on
 

@@ -1,19 +1,18 @@
-Fixed
-• Tapping Mood froze the app when After dark was on
-• Saying "After dark" in a chat brings out its slider. The model no longer takes it for dark mode
-
 Try first
-• Learn, on Home (the red drop): pick Chinese, download the words, then tap which words you know
-• Do what Diǎn offers, then ask her something, typed or spoken
-• Say a word and look at your curve over hers. This needs a second download, about 220 MB
-• Write a character with your finger, read a story and tap its words, talk in the café, take a photo of a menu
-• Pull the page down: your days, and every word you know, fading as you forget it. Tap a faint one
-• Open and close the Duo while you're in there
+• Learn: ask Diǎn for "ear for tones". Hear a word, tap its curve, then listen to both again
+• Ask her to take a character apart, then open and shut the phone slowly: its pieces should follow the hinge
+• Talk in the café with the microphone, then tap "Hear the talk": all of it, with your own voice in it. It's deleted afterwards unless you keep it
+• Say "let me listen" for an audio lesson, and lock the phone while it plays
+• Word rain: one minute with the words you're forgetting. She offers it when there are enough
+• Say "I can't talk right now": nothing asks for your voice for the rest of the visit
+
+New
+• Sentences by hand: put a word in, take one out, build one, and "right or wrong?" about your own
 
 Still to hear about
-• System prompts of your own
-• Opening the Duo in a chat, half open like a laptop or a book, the back screen, closing the phone over a song, After dark
-• The new voice, drawings in replies, search by meaning, quizzes, mood sliders
-• Songs, installing for Python, ChatGPT sign-in, profiles after reopening the app
+• Mood with After dark on: it froze the app up to 1082
+• Learning from the start: which words you know, stories, writing, photos of signs
+• System prompts of your own, opening the Duo in a chat, the back screen
+• The new voice, songs, ChatGPT sign-in, profiles after reopening the app
 
 Not tried on a phone yet.
