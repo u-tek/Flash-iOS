@@ -18,7 +18,7 @@ enum CompanionChat {
         let said = request.messages.filter { $0.role == .user }.map(\.text)
         let sends = c.skills.contains(.photos) && c.face != nil && CompanionPictures.canSend(c)
         if spoken || !sends { c.skills.remove(.photos) }
-        if spoken || !KokoroVoice.isEnglish(said.last ?? "") { c.skills.remove(.voiceNotes) }
+        if spoken || NaturalVoice.otherLanguage(said.last ?? "") != nil { c.skills.remove(.voiceNotes) }
         if !canCall { c.skills = c.skills.filter { $0.tools.isEmpty } }
 
         // what has come up in this chat decides which tools go along: it only grows, so what a
@@ -167,16 +167,24 @@ struct SendVoiceNote: AgentTool {
     }
     func run(_ arguments: JSONValue, context: ToolContext) async throws -> ToolOutput {
         guard let words = text(arguments, "words"), words.count < 600 else { return .error("Give words, 60 at most.") }
-        var voice = NaturalVoice.Config.kokoro(KokoroVoice.voices[0].id)
-        if let c = await MainActor.run(body: { CompanionStore.shared.companion(companion) }), let own = await NaturalVoice.voice(of: c), own.onDevice { voice = own }
+        var voice: NaturalVoice.Config?
+        if let c = await MainActor.run(body: { CompanionStore.shared.companion(companion) }) { voice = await NaturalVoice.voice(of: c) }
+        if voice?.onDevice == false { voice = await NaturalVoice.current(sealed: true) }   // never one that's paid for by the minute
         var samples: [Float] = []
-        for try await s in NaturalVoice.samples(words, voice) { samples += s }
+        if let voice {
+            for try await s in NaturalVoice.samples(words, voice) { samples += s }
+        } else {
+            for await s in await Self.phone.samples(words, language: NaturalVoice.otherLanguage(words) ?? "en") { samples += s }
+        }
         guard let wav = Self.wav(samples),
               let a = AttachmentStore.save(wav, mimeType: "audio/wav", displayName: "Voice note.wav") else { return .error("The voice note didn't work.") }
         try? words.write(to: HubPaths.attachments.appendingPathComponent(a.fileName + ".txt"), atomically: true, encoding: .utf8)
         await CompanionChat.later(.attachment(a), from: companion)
         return ToolOutput("Sent as a voice note. Don't write the same words again.")
     }
+
+    /// The iPhone's voice, until Phonon is there. Its own, so reading aloud isn't cut off.
+    @MainActor private static let phone = SystemVoice()
 
     /// 24 kHz mono samples as a WAV file.
     static func wav(_ samples: [Float]) -> Data? {
@@ -190,11 +198,6 @@ struct SendVoiceNote: AgentTool {
         for s in samples { put(Int16(max(-1, min(1, s)) * 32_767)) }
         return d
     }
-}
-
-extension KokoroVoice {
-    /// Kokoro's voices here speak English.
-    @MainActor static func isEnglish(_ text: String) -> Bool { NaturalVoice.otherLanguage(text) == nil }
 }
 
 extension CompanionChat {

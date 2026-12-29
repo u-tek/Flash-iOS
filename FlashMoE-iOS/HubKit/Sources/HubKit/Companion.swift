@@ -66,7 +66,7 @@ public struct Companion: Codable, Identifiable, Hashable, Sendable {
         let c = try d.container(keyedBy: CodingKeys.self)
         self.init(id: try c.decode(UUID.self, forKey: .id), name: try c.decode(String.self, forKey: .name), age: try c.decode(Int.self, forKey: .age),
                   look: try c.decodeIfPresent(String.self, forKey: .look) ?? "", traits: try c.decodeIfPresent([String].self, forKey: .traits) ?? [],
-                  voice: try c.decodeIfPresent(String.self, forKey: .voice), city: try c.decodeIfPresent(String.self, forKey: .city),
+                  voice: try c.decodeIfPresent(String.self, forKey: .voice).map(Self.withoutKokoro), city: try c.decodeIfPresent(String.self, forKey: .city),
                   work: try c.decodeIfPresent(String.self, forKey: .work), textsFirst: try c.decodeIfPresent(Bool.self, forKey: .textsFirst) ?? true,
                   hours: try c.decodeIfPresent(ClosedRange<Int>.self, forKey: .hours) ?? 9...21, explicit: try c.decodeIfPresent(Bool.self, forKey: .explicit) ?? false,
                   memories: try c.decodeIfPresent([Remembered].self, forKey: .memories) ?? [], created: try c.decodeIfPresent(Date.self, forKey: .created) ?? Date())
@@ -87,6 +87,11 @@ public struct Companion: Codable, Identifiable, Hashable, Sendable {
         intimacy = try c.decodeIfPresent(Intimacy.self, forKey: .intimacy) ?? Intimacy()
         answered = try c.decodeIfPresent([Int].self, forKey: .answered).map { Set($0.compactMap(CompanionQuestion.init(rawValue:))) } ?? []
         owesPhoto = try c.decodeIfPresent(Bool.self, forKey: .owesPhoto) ?? false
+    }
+
+    /// Kokoro's voices are gone ("bm_george"): Phonon's from the same place that sounds alike. Any other stays.
+    public static func withoutKokoro(_ voice: String) -> String {
+        ["af_": "en_us_Zoey", "am_": "en_us_Miles", "bf_": "en_gb_Maeve", "bm_": "en_gb_Alfie"][String(voice.prefix(3))] ?? voice
     }
 
     public mutating func setAge(_ a: Int) { age = max(Self.youngest, a) }

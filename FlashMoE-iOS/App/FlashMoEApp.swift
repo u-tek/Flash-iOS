@@ -27,6 +27,7 @@ struct FlashMoEApp: App {
         BackgroundRun.register()
         RoutineScheduler.register()
         PhotoIndexer.register()
+        NaturalVoice.leaveKokoro()
         // shared with Siri/Shortcuts intents, which can run with no window
         let s = HubServices.shared
         TalkIntent.talk = { HubServices.shared.router.pending = .voice }   // the Lock Screen's voice button
