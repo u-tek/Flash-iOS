@@ -91,7 +91,7 @@ struct PCScreenPage: View {
 
     private func screen(arrow: PCPointer?) -> some View {
         ZStack {
-            PCPad(picture: desk.picture, arrow: arrow, act: tapped, near: { desk.near($0) })
+            PCPad(picture: desk.picture, arrow: arrow, act: { tapped($0) }, near: { desk.near($0) })
             if let note = desk.note {
                 Text(note).font(Theme.Typography.line).foregroundStyle(Theme.Palette.text).multilineTextAlignment(.center)
                     .padding(.horizontal, Theme.Space.xl).padding(.vertical, Theme.Space.l)

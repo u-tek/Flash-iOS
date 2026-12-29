@@ -75,7 +75,7 @@ struct VideosPage: View {
         }
         .onChange(of: maker.videos.first?.id) { shown = nil }
         .task(id: "\(phase == .active)\(link.use)\(link.pc?.provider.uuidString ?? "")") {
-            guard phase == .active else { return }
+            guard phase == .active, link.pc != nil else { return }
             while !Task.isCancelled {
                 if !maker.isBusy { await maker.look() }
                 let isComing = if case .coming? = maker.films?.standing { true } else { false }
