@@ -99,7 +99,8 @@ public struct DrillLesson: Codable, Hashable, Sendable {
         let core = opening + drill + reading, long = Self.seconds(core + closing)
         lines = core
         if !talked.isEmpty, long + Self.seconds(talked) <= Self.longest { lines += talked }
-        else if !again.isEmpty, long + Self.seconds(again) <= Self.longest { lines += again }
+        // the second time through is for when nobody talks about it, or when that was short
+        if !again.isEmpty, lines.count == core.count || Self.seconds(lines + closing) < Self.shortest, Self.seconds(lines + closing + again) <= Self.longest { lines += again }
         lines += closing
         // still short: the words once more, and with only a few of them asked for once more at the end
         if Self.seconds(lines) < Self.shortest, !drill.isEmpty, Self.seconds(lines + drill) <= Self.longest { lines.insert(contentsOf: [Line(who: 0, [Piece("The words once more.", own)])] + drill, at: lines.count - closing.count) }
@@ -182,11 +183,12 @@ public struct DrillLesson: Codable, Hashable, Sendable {
     /// A line of the other one: nothing else in it, and no word the story doesn't have.
     private func theirs(_ t: String, _ s: LanguageStudy, _ had: Set<String>, _ now: Date) -> Line? {
         let t = t.replacingOccurrences(of: "[«»]", with: "", options: .regularExpression).trimmingCharacters(in: .whitespaces)
-        guard s.isInLanguage(t), !Self.pieces(t, own: own, s).contains(where: { $0.language == own && $0.text.contains(where: \.isLetter) }), isFrom(t, s, had) else { return nil }
+        guard s.isInLanguage(t), !Self.pieces(t, own: own, s).contains(where: { $0.language == own && $0.text.contains(where: \.isLetter) }), isFrom(t, s, had, orKnown: false) else { return nil }
         return Line(who: 1, [Piece(t, language)], gap: 0.6)
     }
-    private func isFrom(_ t: String, _ s: LanguageStudy, _ had: Set<String>) -> Bool {
-        s.seen(t).allSatisfy { x in !x.piece.isWord || had.contains(x.text) || s.pack.small.contains(x.text) || x.item.map { s.known($0).isKnown } ?? false }
+    /// `orKnown`: a word they know will do too. Not where the story is told: 他去银行 is easy to follow and wrong when he went to the park.
+    private func isFrom(_ t: String, _ s: LanguageStudy, _ had: Set<String>, orKnown: Bool = true) -> Bool {
+        s.seen(t).allSatisfy { x in !x.piece.isWord || had.contains(x.text) || s.pack.small.contains(x.text) || orKnown && x.item.map { s.known($0).isKnown } ?? false }
     }
 
     /// A line in its languages: by «» and, where the scripts differ, by the script.

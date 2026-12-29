@@ -104,12 +104,15 @@ final class DrillTalkTests: XCTestCase {
         A: And «书» means table.
         A: What happened yesterday?
         B: 昨天我去了超市。
+        A: And what does he drink?
+        B: 他喝茶，不喝水。
         A: The book, then: who likes it?
         B: 猫也喜欢书。
         """
         XCTAssertTrue(l.talk(raw, s, at: now))
         let all = l.lines.map(\.text).joined(separator: "\n")
-        XCTAssertTrue(all.contains("means cat")); XCTAssertFalse(all.contains("means table"), "the dictionary says otherwise"); XCTAssertFalse(all.contains("超市"), "not in the story"); XCTAssertFalse(all.contains("What happened yesterday"), "a question without its answer")
+        XCTAssertTrue(all.contains("means cat")); XCTAssertFalse(all.contains("means table"), "the dictionary says otherwise"); XCTAssertFalse(all.contains("超市"), "not in the story"); XCTAssertFalse(all.contains("不喝水"), "they know the word, but it's another story"); XCTAssertFalse(all.contains("what does he drink"))
+        XCTAssertFalse(all.contains("What happened yesterday"), "a question without its answer")
         XCTAssertFalse(all.contains("«")); XCTAssertTrue(l.lines.first { $0.text.contains("means cat") }!.pieces.contains(.init("猫", "zh-Hans")))
         var other = try XCTUnwrap(DrillLesson([.word("茶")], story: story, s, at: now)); let before = other
         XCTAssertFalse(other.talk("I can't do that.", s, at: now)); XCTAssertEqual(other, before)
