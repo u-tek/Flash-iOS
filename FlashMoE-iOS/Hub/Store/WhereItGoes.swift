@@ -46,7 +46,7 @@ enum WhereItGoes {
         }
         let plan = SendPlan(place: place, cost: cost, searches: web)
         var line = plan.text
-        if onPhone, !web { line = mayLook ? "On this phone" : "\(name), stays on your phone" }
+        if onPhone, !web { line = mayLook ? "Answers on your phone, can search the web" : "\(name), stays on your phone" }
         return Choice(id: "\(ref.providerId)|\(ref.model)", name: name,
                       detail: onPhone ? "On this phone" : "Goes to \(account(ref, providers))",
                       price: cost.map { capital(SendPlan.money($0)) }, line: line, leaves: !onPhone, model: ref)

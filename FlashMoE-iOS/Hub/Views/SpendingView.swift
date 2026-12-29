@@ -168,7 +168,7 @@ struct SpendingView: View {
             .setting("spend.budget")
             VStack(alignment: .leading, spacing: Theme.Space.m) {
                 HStack {
-                    Text(ledger.book.fetched.map { "Prices from \($0.formatted(.relative(presentation: .named)))" } ?? "Prices not loaded yet")
+                    Text(ledger.book.fetched.map { "Estimate, prices from \($0.formatted(.relative(presentation: .named)))" } ?? "Prices not loaded yet")
                         .font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
                     Spacer()
                     Button(ledger.refreshing ? "Updating" : "Update") { Task { await ledger.refreshPrices(force: true) } }

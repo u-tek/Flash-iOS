@@ -312,7 +312,6 @@ struct SideLines: View {
         guard let at = c.messages.firstIndex(where: { $0.id == spot.message }), let q = c.messages[(at + 1)...].first(where: { $0.role == .user }) else { return "Another way" }
         return TitleMaker.plainTitle(q.text)
     }
-
 }
 
 /// A line under a reply that opens what belongs to it.
