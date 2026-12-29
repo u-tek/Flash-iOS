@@ -369,9 +369,9 @@ public enum SettingsIndex {
           "memory ram footprint address space entitlements signature storage heat diagnostics"),
         s("dev.logs", "Logs", .developer, .page,
           "crash error problem report bug debug copy log something wrong"),
-        s("dev.io", "Expert I/O fanout", .developer, .pick,
-          "read chunks pread flash moe split storage"),
-        s("dev.clear", "Clear test history", .developer, .action,
+        s("dev.io", "Split reads", .developer, .pick,
+          "expert i/o fanout read chunks pread flash moe split storage"),
+        s("dev.clear", "Clear tests and errors", .developer, .action,
           "benchmark errors reset diagnostics"),
     ]
 }

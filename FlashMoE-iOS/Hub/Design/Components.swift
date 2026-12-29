@@ -934,58 +934,6 @@ struct Grain: View {
     }
 }
 
-/// A big number inside a soft ring of blue and teal, with one needle at `fraction` around
-/// it (Diagnostics' speed).
-struct HaloGauge: View {
-    let value: String
-    var unit: String? = nil
-    let label: String
-    /// 0...1 around the dial, for the needle; nil for none
-    var fraction: Double? = nil
-    /// bright while it's measuring
-    var active = false
-    @Environment(\.colorScheme) private var scheme
-
-    private static let colors = [Color(hex: 0x2E6BFF), Color(hex: 0x2ED3C6), Color(hex: 0x8FE9FF), Color(hex: 0x2E6BFF)]
-    private static let stops: [CGFloat] = [0, 0.45, 0.72, 1]
-
-    var body: some View {
-        GeometryReader { g in
-            let d = min(g.size.width, g.size.height)
-            ZStack {
-                Circle()
-                    .fill(AngularGradient(stops: zip(Self.colors, Self.stops).map { .init(color: $0, location: $1) },
-                                          center: .center, angle: .degrees(125)))
-                    // only a band shows: clear inside, soft on both edges
-                    .mask(Circle().fill(EllipticalGradient(stops: [
-                        .init(color: .clear, location: 0), .init(color: .clear, location: 0.56),
-                        .init(color: .black.opacity(0.9), location: 0.76), .init(color: .black, location: 0.88),
-                        .init(color: .black.opacity(0.75), location: 0.95), .init(color: .clear, location: 1)],
-                        center: .center, startRadiusFraction: 0, endRadiusFraction: 0.5)))
-                    .opacity(active ? 1 : 0.88)
-                if let f = fraction {
-                    Pill().fill(Theme.Palette.text)
-                        .frame(width: 2.5, height: d * 0.17)
-                        .offset(y: -d * 0.415)
-                        .rotationEffect(.degrees(min(1, max(0, f)) * 360))
-                        .animation(.smooth(duration: 0.8), value: f)
-                }
-                VStack(spacing: 0) {
-                    Text(value).font(.system(size: d * 0.25, weight: .light)).foregroundStyle(Theme.Palette.text)
-                        .tracking(-1).lineLimit(1).minimumScaleFactor(0.5).rolling(value)
-                    if let unit { Text(unit).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary) }
-                }
-                .frame(width: d * 0.6)
-            }
-            .frame(width: d, height: d)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .aspectRatio(1, contentMode: .fit)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(label): \(value)\(unit.map { " \($0)" } ?? "")")
-    }
-}
-
 /// Two halves of a page: side by side when there's room (the unfolded Duo), one under the
 /// other on a phone.
 struct PageColumns<A: View, B: View>: View {
