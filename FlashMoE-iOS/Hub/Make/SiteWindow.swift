@@ -81,10 +81,7 @@ struct SiteColumn: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                Button(action: close) {
-                    Image(systemName: "xmark").font(.system(size: 16, weight: .medium)).frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton).contentShape(Rectangle())
-                }
-                .accessibilityLabel("Close")
+                CrossButton(action: close)
                 Spacer(minLength: Theme.Space.s)
                 SiteTabs(look: shelf.look(id))
                 Spacer(minLength: Theme.Space.s)

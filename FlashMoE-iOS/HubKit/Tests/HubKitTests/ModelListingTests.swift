@@ -11,7 +11,6 @@ final class ModelListingTests: XCTestCase {
         XCTAssertEqual(ModelListing.sorted(all, by: .fastest).map(\.id), ["b", "a", "d", "c"])
         XCTAssertEqual(ModelListing.sorted(all, by: .smartest).map(\.id), ["a", "d", "b", "c"], "what can't run is last, however clever")
         XCTAssertEqual(ModelListing.sorted(all, by: .smallest).map(\.id), ["b", "a", "d", "c"])
-        XCTAssertEqual(ModelOrder.fastest.next.next.next, .fastest)
     }
 
     func testTheSameStaysInOrder() {

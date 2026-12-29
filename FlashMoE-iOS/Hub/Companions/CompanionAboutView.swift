@@ -246,8 +246,7 @@ struct CompanionAboutView: View {
                 }
                 UnfoldRow(id: "companion.skills", title: "Skills", value: "\(c.skills.count)") {
                     ForEach(CompanionSkill.allCases, id: \.self) { s in
-                        Toggle(s.title, isOn: has(s, b.skills)).toggleStyle(InkSwitch()).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text)
-                            .padding(.horizontal, RowSpace.side).frame(minHeight: 48)
+                        ToggleRow(title: s.title, isOn: has(s, b.skills))
                     }
                 }
             }

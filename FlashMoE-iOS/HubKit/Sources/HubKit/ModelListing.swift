@@ -11,13 +11,8 @@ public enum ModelUse: String, CaseIterable, Identifiable, Sendable {
     public var id: String { rawValue }
 }
 
-/// The orders; the button goes from one to the next.
 public enum ModelOrder: String, CaseIterable, Sendable {
     case fastest = "Fastest", smartest = "Smartest", smallest = "Smallest"
-    public var next: ModelOrder {
-        let all = Self.allCases
-        return all[(all.firstIndex(of: self)! + 1) % all.count]
-    }
 }
 
 /// A model in the list: what it's sorted, filtered and found by.

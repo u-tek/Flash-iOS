@@ -101,7 +101,7 @@ struct CompanionTalkView: View {
         .sheet(item: $asking) { a in
             if let companion { PhotoAskSheet(id: id, companion: companion, said: a.said, back: { ask.text = $0 }, send: sendAsk) }
         }
-        .task { await providers.refreshLocalModels() }
+        .task { if providers.localModels.isEmpty { await providers.refreshLocalModels() } }
         .task {
             try? await Task.sleep(for: .seconds(0.6))
             settled = true
