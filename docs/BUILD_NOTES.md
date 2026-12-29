@@ -4,6 +4,21 @@ The notes testers saw with every build that went out from u-tek/Flash-iOS, newes
 `ci/whats_new.txt` as it was at each build's commit). Builds that only repeated the notes of the
 one before are left out. "Not tried on a phone" means just that: nobody has reported back on it.
 
+## Build 1081 (2026-12-29, `2cde2fc`)
+
+Try first
+
+- In a chat, tap the model's name, then System prompt: write one, or save it under a name and pick it in other chats. Settings, Answers has the one for every chat
+- Replace the app's own: only what you wrote is sent, with how the tools work if they're on
+
+Still to hear about
+
+- Opening the Duo in a chat, half open like a laptop or a book, the back screen, closing the phone over a song, After dark
+- The new voice, drawings in replies, search by meaning, quizzes, mood sliders
+- Songs, installing for Python, ChatGPT sign-in, profiles after reopening the app
+
+Not tried on a phone yet.
+
 ## Build 1080 (2026-12-28, `ebbcbca`)
 
 Try first

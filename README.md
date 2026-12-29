@@ -21,13 +21,13 @@ from. Everything was written and shipped from Linux, **without a Mac or Xcode**.
 
 | | |
 |---|---|
-| Newest build on TestFlight | **1080** (commit `ebbcbca`), out since 28 December, from [u-tek/Flash-iOS](https://github.com/u-tek/Flash-iOS) |
+| Newest build on TestFlight | **1081** (commit `2cde2fc`), out since 29 December, from [u-tek/Flash-iOS](https://github.com/u-tek/Flash-iOS) |
 | Newest code | **`main` here**; finished features are gathered on a branch until they compile, then go to `main` |
-| Does `main` compile? | Yes: `ebbcbca`, the code of build 1080, with Xcode 27 |
+| Does `main` compile? | Yes: `2cde2fc`, the code of build 1081, with Xcode 27 |
 | Logic tests | 1,129 pass on Linux, 2 are skipped |
 | PC app | 1.9, on Flash-iOS's [pc-app release](https://github.com/u-tek/Flash-iOS/releases/tag/pc-app) |
 
-**In build 1076 to 1080, and nobody has reported back on it:**
+**In build 1076 to 1081, and nobody has reported back on it:**
 
 - **Profiles** (`Hub/Profiles`, `HubKit/AppProfile.swift`): ask for a change in plain words and the app changes:
   colours, type, shapes, background, Home, places, buttons, rules, whole new pages and tools
@@ -74,7 +74,7 @@ from. Everything was written and shipped from Linux, **without a Mac or Xcode**.
   through a picture's versions (`Hub/Duo/BackDesk.swift`, `BackPages.swift`)
 - **After dark** (`Hub/Mood/DarkDesk.swift`, `HubKit/AfterDark.swift`): a slider from Reserved to Flirty in normal chats, words only, for models on the phone and the owner's PC. Off at first
 
-**Merged since, for the build after 1080:**
+**New in build 1081, never tried on a phone either:**
 
 - **System prompts of your own:** for one chat or for every chat, kept under a name, and with a switch they stand in for the app's own (`Hub/Views/SystemPromptSheet.swift`,
   `Hub/Store/PromptShelf.swift`, `HubKit/SavedPrompts.swift`)
@@ -130,7 +130,7 @@ REPO=u-tek/flash-ios tools/check/watch_run.sh <run id> release "error: |ARCHIVE 
    `ASC_ISSUER_ID`, `ASC_KEY_P8`, `APPLE_TEAM_ID`. `DEVICE_UDID` is only for ad hoc builds, `HF_TOKEN` only for
    converting models. How they're made: [docs/IPHONE_DUO.md](docs/IPHONE_DUO.md).
 2. **The build number.** It's the run's number + 1000, and runs start again at 1 here, so the first build would be
-   1001. TestFlight wants one above 1080: in `.github/workflows/ios-release.yml`, raise the `1000` in
+   1001. TestFlight wants one above 1081: in `.github/workflows/ios-release.yml`, raise the `1000` in
    `build="$((GITHUB_RUN_NUMBER + 1000))…"` to `2000`.
 3. **The branch.** Run it with `--ref main`; the automatic release on a push listens to `claude/iphone-duo` only.
 
@@ -570,7 +570,7 @@ look before deleting any, `wip/qwen-image` isn't merged.
 
 | | |
 |---|---|
-| [docs/BUILD_NOTES.md](docs/BUILD_NOTES.md) | What every build brought, 1029 to 1080 |
+| [docs/BUILD_NOTES.md](docs/BUILD_NOTES.md) | What every build brought, 1029 to 1081 |
 | [docs/IPHONE_DUO.md](docs/IPHONE_DUO.md) | One-time Apple and GitHub setup. Its section on using the app is from the first builds |
 | [docs/design/round12](docs/design/round12) | The last design round: a playable sketch, its plan, where every setting went |
 | [tools/qwen4/README.md](tools/qwen4/README.md) | How Qwen4 was converted and checked |
