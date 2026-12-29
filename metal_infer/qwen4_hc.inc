@@ -76,7 +76,6 @@ typedef struct {
 
 static HCState g_hc = { .ple_layer = -1, .pending_token = -1 };
 
-static int hc_enabled(void) { return g_hc.enabled; }
 static void qsa_release(void);  // qwen4_qsa.inc
 static void q4b_release(void);  // qwen4_batch.inc
 

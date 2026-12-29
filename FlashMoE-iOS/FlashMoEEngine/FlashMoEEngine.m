@@ -65,7 +65,6 @@ struct FlashMoEContext {
     int rival_count;
     int rival_ids[FLASHMOE_RIVALS];
     float rival_p[FLASHMOE_RIVALS];
-    uint16_t *final_norm_w;        // pointer into wf (not owned)
     int K;                         // num experts per token
 
     // Conversation state (for KV cache reuse)
@@ -139,12 +138,12 @@ static int flashmoe_prompt_ends_in_think(const PromptTokens *pt) {
 
 static PromptTokens *flashmoe_tokenize_continuation_turn(const char *user_content, int last_token, int raw) {
     const char *prefix = "<|im_end|>\n<|im_start|>user\n";
-    const char *suffix = "<|im_end|>\n<|im_start|>assistant\n";
+    const char *suffix;
     if (raw) {
         // the caller wrote the whole continuation (closing marker, turns, generation prompt)
         prefix = "";
         suffix = "";
-    } else if (g_cfg.hc_count > 1) {
+    } else {
         // Qwen4 chat encoding: the generation prompt always opens a think block
         suffix = g_flashmoe_reasoning_off ? "<|im_end|>\n<|im_start|>assistant\n<think></think>"
                                           : "<|im_end|>\n<|im_start|>assistant\n<think>";
@@ -482,10 +481,6 @@ int flashmoe_load(FlashMoEContext *ctx, const FlashMoEConfig *config) {
         // Wire up global cold fds
         g_layer_fds_cold = ctx->layer_fds_cold_local;
 
-        // ---- Deferred expert state ----
-        // g_deferred.h_mid is now a static array [MAX_HIDDEN_DIM] — no allocation needed
-        memset(g_deferred.h_mid, 0, sizeof(g_deferred.h_mid));
-
         // ---- Allocate per-layer state ----
         ctx->layer_states = calloc(g_cfg.num_layers, sizeof(void *));
         ctx->kv_caches = calloc(g_cfg.num_layers, sizeof(KVCache *));
@@ -510,14 +505,13 @@ int flashmoe_load(FlashMoEContext *ctx, const FlashMoEConfig *config) {
         // ---- Allocate working buffers ----
         ctx->hidden = calloc(HIDDEN_DIM, sizeof(float));
         ctx->logits = calloc(VOCAB_SIZE, sizeof(float));
-        ctx->final_norm_w = get_tensor_ptr(ctx->wf, "model.norm.weight");
 
         // ---- Build layer cache (precomputes weight pointers) ----
         build_layer_cache(ctx->wf);
 
         // Qwen4: hyper-connection weights, n-gram files and GPU buffers are set up
         // with the layer cache. Without them every token would be garbage.
-        if (hc_enabled() && !g_hc.ready) {
+        if (!g_hc.ready) {
             snprintf(ctx->last_error, sizeof(ctx->last_error),
                      "Qwen4 setup failed (missing hc tensors or ngram/head_XX.bin files?)");
             NSLog(@"[FlashMoE] %s", ctx->last_error);
@@ -593,9 +587,6 @@ void flashmoe_unload(FlashMoEContext *ctx) {
         free(ctx->hidden); ctx->hidden = NULL;
         free(ctx->logits); ctx->logits = NULL;
 
-        // Reset deferred state (h_mid is now a static array, no free needed)
-        memset(g_deferred.h_mid, 0, sizeof(g_deferred.h_mid));
-
         // Free weight file (munmap + manifest)
         if (ctx->wf) {
             if (ctx->wf->data) munmap(ctx->wf->data, ctx->wf->size);
@@ -606,7 +597,6 @@ void flashmoe_unload(FlashMoEContext *ctx) {
             free(ctx->wf);
             ctx->wf = NULL;
         }
-        ctx->final_norm_w = NULL;
 
         // Reset tensor hash table (points into freed manifest)
         memset(tensor_ht, 0, sizeof(tensor_ht));
@@ -675,10 +665,6 @@ void flashmoe_unload(FlashMoEContext *ctx) {
             g_metal->nax_x_half = nil;
             g_metal->nax_c_buf = nil;
             // Norm/activation pipelines
-            g_metal->rms_norm_sum = nil;
-            g_metal->rms_norm_apply = nil;
-            g_metal->rms_norm_apply_bf16 = nil;
-            g_metal->residual_add = nil;
             g_metal->swiglu = nil;
             // GPU attention pipelines
             g_metal->attn_scores_pipe = nil;
@@ -719,10 +705,6 @@ void flashmoe_unload(FlashMoEContext *ctx) {
             g_metal->buf_shared_up = nil;
             g_metal->buf_shared_act = nil;
             g_metal->buf_shared_out = nil;
-            // Fused o_proj+norm+routing buffers
-            g_metal->buf_residual = nil;
-            g_metal->buf_h_mid = nil;
-            g_metal->buf_sum_sq = nil;
             // GPU attention buffers
             for (int i = 0; i < 16; i++) {
                 g_metal->buf_kv_k[i] = nil;
@@ -735,7 +717,6 @@ void flashmoe_unload(FlashMoEContext *ctx) {
             // CMD3 combine buffers
             g_metal->buf_moe_hidden = nil;
             g_metal->buf_combine_params = nil;
-            g_metal->buf_cmd3_sum_sq = nil;
             // Shared event
             g_metal->pipeline_event = nil;
             // Delta-net GPU state buffers
@@ -1086,7 +1067,7 @@ void flashmoe_clear_prefix_cache(void) {
 static void flashmoe_step(FlashMoEContext *ctx, int token, int pos, int answer) {
     @autoreleasepool {
         embed_lookup(ctx->wf, token, ctx->hidden);
-        hc_begin_token(token);  // Qwen4 n-gram hash (no-op for other models)
+        hc_begin_token(token);  // n-gram hash
         for (int layer = 0; layer < g_cfg.num_layers; layer++) {
             int is_full = ((layer + 1) % FULL_ATTN_INTERVAL == 0);
             fused_layer_forward(ctx->wf, layer, ctx->hidden,
@@ -1101,13 +1082,7 @@ static void flashmoe_step(FlashMoEContext *ctx, int token, int pos, int answer) 
             return;
         }
         complete_deferred_experts();
-        if (ctx->final_norm_w) {
-            float *normed = malloc(HIDDEN_DIM * sizeof(float));
-            cpu_rms_norm(ctx->hidden, ctx->final_norm_w, normed, HIDDEN_DIM, RMS_NORM_EPS);
-            memcpy(ctx->hidden, normed, HIDDEN_DIM * sizeof(float));
-            free(normed);
-        }
-        lm_head_forward(ctx->wf, ctx->hidden, ctx->logits);
+        lm_head_forward(ctx->wf, ctx->logits);
     }
 }
 
