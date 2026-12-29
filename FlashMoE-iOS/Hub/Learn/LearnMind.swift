@@ -97,11 +97,7 @@ enum LearnVoice {
         guard !text.isEmpty, Dictation.shared.phase == .off, !LearnMic.isUsed else { return }
         Speech.shared.stop()
         SongPlayer.makeWay()
-        do {
-            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
-            try AVAudioSession.sharedInstance().setActive(true)
-            hasSound = true
-        } catch { DiagnosticsCenter.shared.log("learn: no sound (\((error as NSError).code))") }
+        do { try takeSound() } catch { DiagnosticsCenter.shared.log("learn: no sound (\((error as NSError).code))") }
         let voice = one ?? chosen(p)
         Task { await SystemVoice.shared.speak(text, language: p.voice.isEmpty ? p.short : p.voice, voice: voice, slow: slow) }
     }

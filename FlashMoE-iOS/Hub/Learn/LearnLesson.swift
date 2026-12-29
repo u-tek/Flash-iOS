@@ -10,7 +10,6 @@
 import AVFoundation
 import Foundation
 import HubKit
-import MediaPlayer
 import Observation
 import SwiftUI
 
@@ -44,10 +43,7 @@ final class LearnHosts {
     @ObservationIgnored private var waits: CheckedContinuation<Void, Never>?
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var turn = 0
-    @ObservationIgnored private var observers: [NSObjectProtocol] = []
-    /// A call or an alarm stopped it.
-    @ObservationIgnored private var interrupted = false
-    @ObservationIgnored private var targets: [(MPRemoteCommand, Any)] = []
+    @ObservationIgnored private let phone = PhoneSound()
 
     private init() {
         Self.now = self
@@ -63,7 +59,7 @@ final class LearnHosts {
         guard self.id != id else { onEnd = nil; return }
         halt()
         self.id = id; lesson = l; self.title = title; pack = p
-        line = 0; piece = 0; place = nil; isOver = false; interrupted = false; onEnd = nil
+        line = 0; piece = 0; place = nil; isOver = false; onEnd = nil
     }
     /// A longer one took its place while it plays: only if everything up to here is the same.
     func grow(_ l: DrillLesson, _ id: UUID) -> Bool {
@@ -84,7 +80,7 @@ final class LearnHosts {
         }
         halt()
         if let n { line = min(l.lines.count - 1, max(0, n)) } else if isOver { line = 0 }
-        piece = 0; place = nil; isOver = false; interrupted = false
+        piece = 0; place = nil; isOver = false
         Speech.shared.stop()
         LearnVoice.stop()
         SongPlayer.makeWay()
@@ -100,14 +96,14 @@ final class LearnHosts {
         }
         isPlaying = true
         turn += 1
-        watch()
+        phone.watch(pause: { self.pause() }, hush: { self.hush() }, goOn: { self.play() })
         tellPhone()
         let mine = turn
         loop = Task { [weak self] in await self?.run(mine) }
     }
 
     func pause() {
-        interrupted = false
+        phone.unwatch()
         guard isPlaying else { return }
         halt()
         tellPhone()
@@ -115,9 +111,9 @@ final class LearnHosts {
 
     /// Something else wants the sound: silence, and nothing on the lock screen.
     func makeWay() {
-        interrupted = false
+        phone.unwatch()
         if isPlaying { halt() }
-        clearPhone()
+        phone.clear()
     }
 
     // MARK: speaking
@@ -190,27 +186,10 @@ final class LearnHosts {
         turn += 1
         loop?.cancel(); loop = nil
         isPlaying = false; place = nil
-        observers.forEach { NotificationCenter.default.removeObserver($0) }
-        observers = []
+        phone.unwatch()
         system.stop()
         player.shutDown()
         heard()
-    }
-
-    // MARK: calls, headphones
-
-    private func watch() {
-        let center = NotificationCenter.default
-        observers = [
-            center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] n in
-                guard (n.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt) == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue else { return }
-                Task { @MainActor in self?.pause() }
-            },
-            center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] n in
-                guard (n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.began.rawValue else { return }
-                Task { @MainActor in self?.hush() }
-            },
-        ]
     }
 
     /// A call or an alarm: quiet until it's over.
@@ -218,52 +197,13 @@ final class LearnHosts {
         guard isPlaying else { return }
         halt()
         tellPhone()
-        interrupted = true
-        observers = [NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] n in
-            let over = (n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.ended.rawValue
-            let goOn = AVAudioSession.InterruptionOptions(rawValue: n.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0).contains(.shouldResume)
-            if over { Task { @MainActor in self?.unhush(goOn) } }
-        }]
     }
-    private func unhush(_ goOn: Bool) {
-        let mine = interrupted
-        interrupted = false
-        if mine, goOn { play() }
-    }
-
-    // MARK: the lock screen
 
     private func tellPhone() {
         guard let l = lesson else { return }
-        if targets.isEmpty {
-            let c = MPRemoteCommandCenter.shared()
-            targets = [(c.playCommand, c.playCommand.addTarget(handler: Self.does { $0.play() })), (c.pauseCommand, c.pauseCommand.addTarget(handler: Self.does { $0.pause() })),
-                       (c.togglePlayPauseCommand, c.togglePlayPauseCommand.addTarget(handler: Self.does { $0.toggle() }))]
-            for t in targets { t.0.isEnabled = true }
-        }
         // how long a voice takes is only known roughly: put right with every line
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = [
-            MPMediaItemPropertyTitle: title,
-            MPMediaItemPropertyArtist: LearnLook.name(pack),
-            MPMediaItemPropertyPlaybackDuration: l.seconds,
-            MPNowPlayingInfoPropertyElapsedPlaybackTime: isOver ? l.seconds : l.seconds(before: line),
-            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0,
-        ]
-    }
-
-    private func clearPhone() {
-        guard !targets.isEmpty else { return }
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
-        for t in targets { t.0.isEnabled = false; t.0.removeTarget(t.1) }
-        targets = []
-    }
-
-    /// Built outside the main actor: the phone may call it on a thread of its own.
-    private nonisolated static func does(_ what: @escaping @MainActor (LearnHosts) -> Void) -> (MPRemoteCommandEvent) -> MPRemoteCommandHandlerStatus {
-        { _ in
-            DispatchQueue.main.async { MainActor.assumeIsolated { what(shared) } }
-            return .success
-        }
+        phone.show(title, by: LearnLook.name(pack), seconds: l.seconds, at: isOver ? l.seconds : l.seconds(before: line), runs: isPlaying,
+                   play: { self.play() }, pause: { self.pause() }, toggle: { self.toggle() })
     }
 }
 
