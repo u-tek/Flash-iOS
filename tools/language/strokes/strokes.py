@@ -37,6 +37,10 @@ class Points:
         x, y = round(x), 900 - round(y); a, b = x - self.x, y - self.y; self.x, self.y = x, y
         return b"".join(number(2 * v if v >= 0 else -2 * v - 1) for v in (a, b))
 
+# long dots, which look like the falling strokes of others: written by hand, for the characters met most
+LONG = {"不": [4], "只": [5], "兴": [6], "网": [4, 6], "戏": [2], "难": [2], "观": [2], "对": [2], "欢": [2], "双": [2], "买": [6], "卖": [8], "食": [9], "区": [3], "驱": [6],
+        "风": [4], "这": [4], "达": [3], "退": [6], "希": [2], "杀": [2], "赵": [9], "凶": [2], "州": [3, 5]}
+
 def is_dot(outline, middle):
     """A dot goes down to the right and is short: the ones to the left can't be told from a short falling stroke, so they
     aren't called dots. Compared with the kinds KanjiVG gives: hardly anything else passes (short vertical lines don't)."""
@@ -46,14 +50,14 @@ def is_dot(outline, middle):
 
 def packed(d):
     out = [number(len(d["strokes"]))]
-    for path, middle in zip(d["strokes"], d["medians"]):
+    for i, (path, middle) in enumerate(zip(d["strokes"], d["medians"]), 1):
         steps = [(k, [float(v) for v in re.findall(r"-?\d+(?:\.\d+)?", rest)]) for k, rest in re.findall(r"([A-Za-z])([^A-Za-z]*)", path)]
         assert steps and steps[0][0] == "M" and all(k in NEEDS and len(v) == 2 * NEEDS[k] for k, v in steps), d["character"]
         runs = []
         for k, v in steps:
             if runs and runs[-1][0] == k: runs[-1][1].append(v)
             else: runs.append((k, [v]))
-        at = Points(); out += [bytes([is_dot(path, middle)]), number(len(runs))]
+        at = Points(); out += [bytes([is_dot(path, middle) or i in LONG.get(d["character"], ())]), number(len(runs))]
         for k, all_ in runs: out += [number(len(all_) * 8 + KIND[k])] + [at.add(*v[i:i + 2]) for v in all_ for i in range(0, len(v), 2)]
         at = Points(); out += [number(len(middle))] + [at.add(*p) for p in middle]
     return b"".join(out)
@@ -89,7 +93,7 @@ def main():
               "changed": f"the {len(kept)} most common characters, packed; the file says how, and has the licence in it", "sha256": hashlib.sha256(open(graphics, "rb").read()).hexdigest()}
     files = [{"part": "strokes", "language": "zh", "file": "zh-strokes.bin", "url": BASE + "zh-strokes.bin", "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest(), "made": today, "sources": [source]}]
     json.dump({"files": files}, open(os.path.join(out, "pack-strokes.json"), "w"), ensure_ascii=False, indent=1)
-    dots = sum(is_dot(s, m) for c in kept for s, m in zip(shapes[c]["strokes"], shapes[c]["medians"]))
+    dots = sum(is_dot(s, m) or i in LONG.get(c, ()) for c in kept for i, (s, m) in enumerate(zip(shapes[c]["strokes"], shapes[c]["medians"]), 1))
     print(len(kept), "characters,", sum(len(shapes[c]["strokes"]) for c in kept), "strokes,", dots, "of them dots;", len(data), "bytes")
     common = [c for c, _ in count.most_common(3000) if c not in shapes]
     print("of the 3,000 most common ones these have no strokes:", "".join(common))

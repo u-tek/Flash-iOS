@@ -128,6 +128,28 @@ final class StrokeTests: XCTestCase {
         XCTAssertEqual(StrokeWriting(try character("十")).judge([StrokePoint(0.5, 0.45)]), .short)
     }
 
+    func testACornerIsNoSlantedLine() {
+        func pen(_ m: [StrokePoint], isDot: Bool = false) -> StrokeWriting { StrokeWriting(StrokeCharacter("日", [Stroke(outline: [], middle: m, isDot: isDot)])) }
+        // both arms as long: straight across it's only a little off everywhere
+        let corner = [StrokePoint(0.3, 0.25), StrokePoint(0.7, 0.25), StrokePoint(0.7, 0.68)]
+        XCTAssertEqual(pen(corner).judge([corner[0], corner[2]]), .shape)
+        XCTAssertEqual(pen(corner).judge(finger(corner)), .right)
+        XCTAssertEqual(pen(corner).judge(finger([corner[0], StrokePoint(0.6, 0.23), StrokePoint(0.7, 0.33), corner[2]])), .right)   // rounded
+        // a hook may be left out, and a falling stroke may be straight
+        let hook = [StrokePoint(0.5, 0.12), StrokePoint(0.505, 0.83), StrokePoint(0.41, 0.77)], fall = [StrokePoint(0.6, 0.2), StrokePoint(0.55, 0.5), StrokePoint(0.3, 0.8)]
+        XCTAssertEqual(pen(hook).judge([hook[0], hook[1]]), .right); XCTAssertEqual(pen(fall).judge([fall[0], fall[2]]), .right)
+        // a long dot has to be drawn
+        XCTAssertEqual(pen([StrokePoint(0.6, 0.47), StrokePoint(0.86, 0.68)], isDot: true).judge([StrokePoint(0.73, 0.57)]), .short)
+    }
+
+    func testBrokenDrawingsAndAnEmptyCharacter() throws {
+        let c = try character("口"), odd: [[StrokePoint]] = [[], [StrokePoint(.nan, 0.2)], [StrokePoint(.infinity, 0), StrokePoint(0.2, 0.2)], [StrokePoint](repeating: StrokePoint(0.5, 0.5), count: 9000), [StrokePoint(-5, 3), StrokePoint(900, -1e300)]]
+        for o in odd { XCTAssertNotEqual(StrokeWriting(c).judge(o), .right) }
+        XCTAssertEqual(StrokeWriting.whole(odd, of: c).missing, [0, 1, 2])
+        let none = StrokeCharacter("x", [])
+        XCTAssertTrue(StrokeWriting(none).isDone); XCTAssertEqual(StrokeWriting.whole([[StrokePoint(0, 0), StrokePoint(1, 1)]], of: none).missing, [])
+    }
+
     func testStricterOnceItIsKnown() throws {
         let c = try character("十"), off = c.strokes[0].middle.map { StrokePoint($0.x + 0.05, $0.y - 0.2) }
         XCTAssertEqual(StrokeWriting(c, strict: 0).judge(off), .right)

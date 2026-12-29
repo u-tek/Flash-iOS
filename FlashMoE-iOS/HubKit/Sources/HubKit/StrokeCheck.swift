@@ -52,6 +52,8 @@ enum StrokeMatch {
         var shape: Double, way: Double
         /// How long the drawn one is, set against the right one.
         var long: Double
+        /// How far it goes round the corner the right one has: 0 straight across, 1 as far. 1 when there's no corner.
+        var bent: Double
     }
 
     static func fit(_ drawn: [StrokePoint], _ right: [StrokePoint]) -> Fit {
@@ -68,7 +70,25 @@ enum StrokeMatch {
             let u = a[k + 6] - a[k], v = b[k + 6] - b[k], l = u.distance(.init(0, 0)) * v.distance(.init(0, 0))
             way += l > 0 ? (u.x * v.x + u.y * v.y) / l : 0
         }
-        return Fit(apart: apart, start: a[0].distance(b[0]), end: a[points - 1].distance(b[points - 1]), shape: shape, way: way / Double(parts.count), long: la / lb)
+        return Fit(apart: apart, start: a[0].distance(b[0]), end: a[points - 1].distance(b[points - 1]), shape: shape, way: way / Double(parts.count), long: la / lb, bent: bent(a, b, la, lb))
+    }
+
+    /// How far each point lies beside the straight way from the beginning to the end.
+    private static func beside(_ p: [StrokePoint], _ length: Double) -> [StrokePoint] {
+        let way = p[p.count - 1] - p[0], far = way.distance(.init(0, 0))
+        return p.enumerated().map { k, q in
+            let d = q - p[0]
+            // one that nearly comes back has no straight way: then it's where a hand would be that went evenly
+            guard far > length * 0.3 else { return d - way * (Double(k) / Double(p.count - 1)) }
+            return d - way * ((d.x * way.x + d.y * way.y) / (far * far))
+        }
+    }
+    private static func bent(_ a: [StrokePoint], _ b: [StrokePoint], _ la: Double, _ lb: Double) -> Double {
+        let zero = StrokePoint(0, 0), right = beside(b, lb), far = right.map { $0.distance(zero) }
+        // a hook at the end may be left out, and a falling stroke that's only curved may be straight
+        guard let most = far.max(), most > lb * 0.15, b[0].distance(b[b.count - 1]) < lb * 0.82, let at = far.firstIndex(of: most), at * 3 < points * 2 else { return 1 }
+        let v = right[at] * (1 / most)
+        return max(0, beside(a, la).map { $0.x * v.x + $0.y * v.y }.max() ?? 0) / la / (most / lb)
     }
 
     /// One number to choose between strokes: how far off it is all in all.
@@ -80,10 +100,16 @@ enum StrokeMatch {
     /// How far the shape may differ: a short stroke shakes more for its size. A corner cut off is more than this.
     static func bend(_ length: Double) -> Double { 0.13 + 0.015 / max(length, 0.04) }
 
+    /// A dot can be a tap, but not the long one of 不.
+    static func isTapped(_ s: Stroke) -> Bool { s.length < (s.isDot ? 0.33 : 0.12) }
+
+    /// A corner that's there is drawn as one.
+    static func isBent(_ f: Fit, _ strict: Double) -> Bool { f.bent > 0.4 + 0.2 * strict }
+
     static func passes(_ f: Fit, _ length: Double, _ strict: Double) -> Bool {
         let r = room(length, strict), isTiny = length < 0.12
         return f.apart < r && max(f.start, f.end) < r * 2 && f.way > (isTiny ? 0.35 : 0.55) + 0.15 * strict && f.long > (isTiny ? 0.3 : 0.5) + 0.1 * strict && f.long < (isTiny ? 3.4 : 1.9) - 0.2 * strict
-            && f.shape < bend(length) * (1.1 - 0.3 * strict)
+            && f.shape < bend(length) * (1.1 - 0.3 * strict) && isBent(f, strict)
     }
 }
 
@@ -130,7 +156,7 @@ public struct StrokeWriting: Sendable {
         var d = drawn.filter { $0.x.isFinite && $0.y.isFinite }
         // a tap is a dot
         if let p = d.first, Stroke.length(d) < 0.02 {
-            guard want.isDot || length < 0.12 else { return .short }
+            guard StrokeMatch.isTapped(want) else { return .short }
             d = want.middle.map { $0 - Self.middle(want.middle) + p }
         }
         guard d.count > 1 else { return .shape }
@@ -155,7 +181,7 @@ public struct StrokeWriting: Sendable {
         if let l = later, l.off < (before?.off ?? 9), StrokeMatch.passes(l.fit, character.strokes[l.at].length, strict) { return .early(l.at) }
         if let b = before, StrokeMatch.passes(b.fit, character.strokes[b.at].length, strict) { return .again(b.at) }
         let room = StrokeMatch.room(length, strict)
-        if mine.way > 0.6, mine.shape < StrokeMatch.bend(length) * 1.1 {
+        if mine.way > 0.6, mine.shape < StrokeMatch.bend(length) * 1.1, StrokeMatch.isBent(mine, strict) {
             if mine.long < 0.62, mine.apart < room * 2 { return .short }
             if mine.long > 1.6, mine.apart < room * 2.5 { return .long }
             return .place
@@ -185,8 +211,8 @@ public struct StrokeWriting: Sendable {
 
     /// Finds out which stroke is which, wherever the whole was drawn and however large.
     public static func whole(_ drawn: [[StrokePoint]], of c: StrokeCharacter, strict: Double = 0.3) -> Whole {
-        let lines = drawn.filter { !$0.isEmpty }, all = lines.flatMap { $0 }, right = c.strokes.flatMap(\.middle)
-        guard !all.isEmpty else { return Whole(found: [], missing: Array(c.strokes.indices), backwards: [], early: []) }
+        let lines = drawn.map { $0.filter { $0.x.isFinite && $0.y.isFinite } }, all = lines.flatMap { $0 }, right = c.strokes.flatMap(\.middle)
+        guard !all.isEmpty, !right.isEmpty else { return Whole(found: [], missing: Array(c.strokes.indices), backwards: [], early: []) }
         // as it lies there, and laid over the right one: whichever fits more of them
         func box(_ p: [StrokePoint]) -> (StrokePoint, Double) {
             let x = p.map(\.x), y = p.map(\.y)
@@ -202,9 +228,10 @@ public struct StrokeWriting: Sendable {
         var pairs: [(drawn: Int, stroke: Int, off: Double, isBack: Bool)] = []
         for (i, l) in lines.enumerated() {
             for (j, s) in c.strokes.enumerated() {
+                guard let first = l.first else { continue }
                 let isTap = Stroke.length(l) < 0.02
-                if isTap && !s.isDot { continue }
-                let d = isTap ? s.middle.map { $0 - middle(s.middle) + l[0] } : l
+                if isTap && !StrokeMatch.isTapped(s) { continue }
+                let d = isTap ? s.middle.map { $0 - middle(s.middle) + first } : l
                 let f = StrokeMatch.fit(d, s.middle), b = StrokeMatch.fit(d.reversed(), s.middle)
                 if StrokeMatch.passes(f, s.length, strict) { pairs.append((i, j, StrokeMatch.off(f), false)) }
                 else if StrokeMatch.passes(b, s.length, strict) { pairs.append((i, j, StrokeMatch.off(b) + 0.05, true)) }
