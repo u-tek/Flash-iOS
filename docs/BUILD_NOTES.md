@@ -4,6 +4,30 @@ The notes testers saw with every build that went out from u-tek/Flash-iOS, newes
 `ci/whats_new.txt` as it was at each build's commit). Builds that only repeated the notes of the
 one before are left out. "Not tried on a phone" means just that: nobody has reported back on it.
 
+## Build 1084 (2026-12-29, `5d2b6ad`)
+
+Try first
+
+- Learn: ask Diǎn for "ear for tones". Hear a word, tap its curve, then listen to both again
+- Ask her to take a character apart, then open and shut the phone slowly: its pieces should follow the hinge
+- Talk in the café with the microphone, then tap "Hear the talk": all of it, with your own voice in it. It's deleted afterwards unless you keep it
+- Say "let me listen" for an audio lesson, and lock the phone while it plays
+- Word rain: one minute with the words you're forgetting. She offers it when there are enough
+- Say "I can't talk right now": nothing asks for your voice for the rest of the visit
+
+New
+
+- Sentences by hand: put a word in, take one out, build one, and "right or wrong?" about your own
+
+Still to hear about
+
+- Mood with After dark on: it froze the app up to 1082
+- Learning from the start: which words you know, stories, writing, photos of signs
+- System prompts of your own, opening the Duo in a chat, the back screen
+- The new voice, songs, ChatGPT sign-in, profiles after reopening the app
+
+Not tried on a phone yet.
+
 ## Build 1083 (2026-12-29, `4480079`)
 
 Fixed
