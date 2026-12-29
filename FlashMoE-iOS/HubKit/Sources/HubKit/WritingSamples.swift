@@ -116,7 +116,7 @@ public enum WritingSamples {
 
     /// The clock times in a text ("6:50", or "6.50pm"), and the text without them.
     static func clockTimes(in text: String) -> (found: [(text: String, hour: Int, minute: Int)], rest: String) {
-        guard let re = try? NSRegularExpression(pattern: "(?<![\\d:.,])(\\d{1,2})(?::([0-5]\\d)|\\.([0-5]\\d)(?= ?[ap]\\.?m))(?![\\d:])", options: [.caseInsensitive]) else { return ([], text) }
+        guard let re = NSRegularExpression.of("(?<![\\d:.,])(\\d{1,2})(?::([0-5]\\d)|\\.([0-5]\\d)(?= ?[ap]\\.?m))(?![\\d:])", .caseInsensitive) else { return ([], text) }
         var found: [(text: String, hour: Int, minute: Int)] = [], rest = text
         for m in re.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
             func part(_ i: Int) -> Int? { Range(m.range(at: i), in: text).flatMap { Int(text[$0]) } }

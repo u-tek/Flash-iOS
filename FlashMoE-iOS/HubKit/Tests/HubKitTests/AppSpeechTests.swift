@@ -84,8 +84,7 @@ final class AppSpeechTests: XCTestCase {
         XCTAssertEqual(Lasting(asked: "for 2 hours"), .minutes(120))
         XCTAssertEqual(Lasting(asked: "today"), .today)
         XCTAssertNil(Lasting(asked: "forever"))
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone(identifier: "UTC")!
+        let cal = Calendar.gregorian()
         let noon = Date(timeIntervalSince1970: 1_798_459_200)   // 28 December 2026, 12:00
         XCTAssertEqual(Lasting.morning.end(from: noon, calendar: cal).timeIntervalSince(noon), 19 * 3600)
         XCTAssertEqual(Lasting.today.end(from: noon, calendar: cal).timeIntervalSince(noon), 12 * 3600)

@@ -3,7 +3,7 @@ import XCTest
 
 /// Languages and exercises nobody had in mind when the core was written: each only a pack or a value here.
 final class LanguageFrameworkTests: XCTestCase {
-    private var cal: Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!; return c }
+    private let cal = Calendar.gregorian()
     private func on(_ day: Double, _ h: Double = 10) -> Date { cal.date(from: DateComponents(year: 2026, month: 3, day: 1))!.addingTimeInterval((day - 1) * 86_400 + h * 3_600) }
     private let everything: Set<LanguageNeed> = [.voice, .microphone, .listener, .model, .finger, .strokes]
     private func study(_ pack: LanguagePack, _ words: [(String, String)] = [], tokens: (@Sendable (String) -> [String])? = nil) -> LanguageStudy {

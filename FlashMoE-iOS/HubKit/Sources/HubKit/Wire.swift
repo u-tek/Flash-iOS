@@ -4,10 +4,7 @@ import Foundation
 public struct Endpoint: Sendable {
     public var baseURL: URL
     public var apiKey: String?
-    public var extraHeaders: [String: String]
-    public init(baseURL: URL, apiKey: String?, extraHeaders: [String: String] = [:]) {
-        self.baseURL = baseURL; self.apiKey = apiKey; self.extraHeaders = extraHeaders
-    }
+    public var extraHeaders: [String: String] = [:]
 }
 
 /// Turns SSE events from one API into ChatEvents. One instance per response.
@@ -25,8 +22,6 @@ public struct Exchange {
     public var instead: ((ProviderError) -> Exchange?)?
     /// The answer ended without being over: what gets the rest of it.
     public var rest: (() -> Exchange?)?
-
-    public init(request: URLRequest, decoder: StreamDecoder) { self.request = request; self.decoder = decoder }
 }
 
 /// One cloud API's request format and stream format.

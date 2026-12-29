@@ -2,7 +2,7 @@ import XCTest
 @testable import HubKit
 
 final class LanguageTeacherTests: XCTestCase {
-    private var cal: Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!; return c }
+    private let cal = Calendar.gregorian()
     private let now = Date(timeIntervalSince1970: 1_772_359_200)
     private func study(_ n: Int = 40) -> LanguageStudy { LanguageAskingTests.study(n) }
 

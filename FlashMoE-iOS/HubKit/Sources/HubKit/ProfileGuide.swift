@@ -112,29 +112,11 @@ public enum ProfileGuide {
                 if key.isEmpty { loose.append(code) } else { pages[key] = code }
             } else if change == nil, let v = PartialJSON.value(code), case .object = v { change = v }
         }
-        if change == nil, let a = reply.firstIndex(of: "{") {
-            let rest = String(reply[a...])
-            if let v = object(rest) { change = v }
-        }
-        guard let change else { return nil }
+        guard let change = change ?? JSONValue.object(in: reply) else { return nil }
         // pages without a name go to the ones that have none, in order
         let named = (change["pages"]?.objectValue ?? change["change"]?["pages"]?.objectValue ?? [:]).keys.sorted().map(AppProfile.slug)
         for id in named where pages[id] == nil && !loose.isEmpty { pages[id] = loose.removeFirst() }
         return (change, pages)
-    }
-
-    /// The first whole JSON object in it.
-    private static func object(_ s: String) -> JSONValue? {
-        var depth = 0, quoted = false, escaped = false
-        for (i, c) in zip(s.indices, s) {
-            if escaped { escaped = false; continue }
-            if quoted { if c == "\\" { escaped = true } else if c == "\"" { quoted = false }; continue }
-            if c == "\"" { quoted = true } else if c == "{" { depth += 1 } else if c == "}" {
-                depth -= 1
-                if depth == 0 { return JSONValue.parse(String(s[...i])).flatMap { if case .object = $0 { return $0 }; return nil } }
-            }
-        }
-        return nil
     }
 
     private static func fences(_ s: String) -> [(info: String, code: String)] {

@@ -39,8 +39,7 @@ final class NoticesTests: XCTestCase {
     }
 
     func testSquares() {
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone(identifier: "Europe/Berlin")!
+        let cal = Calendar.gregorian("Europe/Berlin")
         let today = cal.date(from: DateComponents(year: 2026, month: 11, day: 20, hour: 15))!
         func day(_ n: Int) -> Date { cal.date(byAdding: .day, value: -n, to: cal.startOfDay(for: today))! }
         let l = DaySquares.levels([day(0): 200, day(1): 3, day(40): 120, day(200): 900], today: today, calendar: cal)

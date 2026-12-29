@@ -3,7 +3,6 @@ import Foundation
 /// Anthropic Messages API (https://docs.anthropic.com/en/api/messages-streaming).
 public struct AnthropicWire: WireFormat {
     public static let version = "2023-06-01"
-    public init() {}
 
     public func makeRequest(_ req: ChatRequest, endpoint: Endpoint, loader: AttachmentLoader) throws -> URLRequest {
         try start(req, endpoint, loader).exchange.request

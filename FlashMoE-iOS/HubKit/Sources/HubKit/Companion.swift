@@ -105,10 +105,7 @@ public struct Companion: Codable, Identifiable, Hashable, Sendable {
                    options: .regularExpression) != nil { return true }
         // "17 years old", "aged 15", "16yo"
         for p in [#"\b(\d{1,2})[ -]?(?:years?[ -]old|yrs?[ -]old|y/?o)\b"#, #"\b(?:aged?|turning)\s+(\d{1,2})\b"#] {
-            guard let r = try? NSRegularExpression(pattern: p) else { continue }
-            for m in r.matches(in: t, range: NSRange(t.startIndex..., in: t)) {
-                if let x = Range(m.range(at: 1), in: t), let n = Int(t[x]), n < youngest { return true }
-            }
+            if t.groups(p).contains(where: { g in Int(g[1]).map { $0 < youngest } ?? false }) { return true }
         }
         return false
     }

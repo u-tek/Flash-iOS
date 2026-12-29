@@ -60,7 +60,7 @@ final class ReportTests: XCTestCase {
     }
 
     func testStartsAtElevenUnlessItsLate() {
-        var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!
+        let c = Calendar.gregorian()
         let noon = Date(timeIntervalSince1970: 1_797_940_800 - 1_797_940_800.truncatingRemainder(dividingBy: 86_400) + 12 * 3600)
         XCTAssertEqual(c.component(.hour, from: NightPlan.start(from: noon, calendar: c)), 23)
         let late = noon.addingTimeInterval(12.5 * 3600)   // half past midnight

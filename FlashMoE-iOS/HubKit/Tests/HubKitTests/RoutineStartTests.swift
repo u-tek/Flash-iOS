@@ -136,7 +136,7 @@ final class RoutineStartTests: XCTestCase {
 final class RoutineLogTests: XCTestCase {
     private let t0 = Date(timeIntervalSince1970: 1_800_000_000)   // a Friday, 08:00 UTC
     private let a = UUID(), b = UUID()
-    private var utc: Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!; return c }
+    private let utc = Calendar.gregorian()
     private func at(_ minutes: Double) -> Date { t0.addingTimeInterval(minutes * 60) }
     private func song(_ n: String, _ m: Double) -> RoutineThing { RoutineThing(.song, id: n, words: "The song “\(n)” is ready.", at: at(m)) }
 

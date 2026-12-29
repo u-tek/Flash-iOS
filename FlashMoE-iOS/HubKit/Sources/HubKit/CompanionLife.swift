@@ -14,7 +14,6 @@ public struct Texting: Codable, Hashable, Sendable {
     public var length: Length = .short
     public var emoji: HowOften = .seldom
     public var disagreesOpenly = true
-    public init() {}
 
     var words: String {
         let l = switch length { case .short: "Your texts are short."; case .long: "You write longer texts."; case .bursts: "You text in bursts of a few words." }
@@ -38,7 +37,6 @@ public struct Portrait: Codable, Hashable, Sendable {
     /// The whole prompt, when the user wrote it themselves.
     public var own: String?
     public var seed = 7
-    public init() {}
 
     /// Whether that's still the same person, so the face can be drawn from the picture that's there.
     public func isSamePerson(as p: Portrait) -> Bool { kind == p.kind && skin == p.skin && own == p.own }
@@ -128,13 +126,12 @@ extension PhotoAsk {
     /// Whether a message asks for a photo of them.
     public static func wanted(_ text: String) -> Bool {
         let t = text.lowercased().replacingOccurrences(of: "’", with: "'")
-        func has(_ p: String) -> Bool { t.range(of: p, options: .regularExpression) != nil }
         let photo = #"(photo(graph)?s?|pics?|pictures?|selfies?|snaps?|images?|fotos?|nudes?)"#
         // about a picture of theirs, or one that's there already
-        if has(#"\b(my|this|that|these|those|our|the last|your last)\s+"# + photo + #"\b"#) || has(#"\bi('ll| will|'m| am| can| could| want to| wanna|'m going to)?\s*(send|sent|show|took|take|taking|sending|posted)\b[^.!?]{0,20}\b"# + photo + #"\b"#) { return false }
-        return has(#"\b(send|show|take|get|give|got|share|want|need|see|have|post|snap|drop|love|another|more)\b[^.!?]{0,40}\b"# + photo + #"\b"#)
-            || has(#"\b"# + photo + #"\s+of\s+(you|yourself|ur|u)\b"#) || has(#"^\W*(a |another |new |one more )?"# + photo + #"\b[^.!]{0,25}[?!.]*$"#) || has(#"\b"# + photo + #"\s*(please|pls|plz)\b"#)
-            || has(#"\b(show me|let me see|can i see|wanna see|want to see|i('d| would) (like|love) to see)\s+(you|yourself|your (face|outfit|hair|smile|dress|look)|what (you('re| are)|you look))"#) || has(#"\bshow me\W*$"#)
+        if t.has(#"\b(my|this|that|these|those|our|the last|your last)\s+"# + photo + #"\b"#) || t.has(#"\bi('ll| will|'m| am| can| could| want to| wanna|'m going to)?\s*(send|sent|show|took|take|taking|sending|posted)\b[^.!?]{0,20}\b"# + photo + #"\b"#) { return false }
+        return t.has(#"\b(send|show|take|get|give|got|share|want|need|see|have|post|snap|drop|love|another|more)\b[^.!?]{0,40}\b"# + photo + #"\b"#)
+            || t.has(#"\b"# + photo + #"\s+of\s+(you|yourself|ur|u)\b"#) || t.has(#"^\W*(a |another |new |one more )?"# + photo + #"\b[^.!]{0,25}[?!.]*$"#) || t.has(#"\b"# + photo + #"\s*(please|pls|plz)\b"#)
+            || t.has(#"\b(show me|let me see|can i see|wanna see|want to see|i('d| would) (like|love) to see)\s+(you|yourself|your (face|outfit|hair|smile|dress|look)|what (you('re| are)|you look))"#) || t.has(#"\bshow me\W*$"#)
     }
 
     /// Ticks what the message already said: "a selfie at the beach, golden hour".

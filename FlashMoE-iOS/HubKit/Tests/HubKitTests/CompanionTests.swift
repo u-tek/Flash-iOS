@@ -2,7 +2,7 @@ import XCTest
 @testable import HubKit
 
 final class CompanionTests: XCTestCase {
-    private var cal: Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!; return c }
+    private let cal = Calendar.gregorian()
     private func day(_ s: String) -> Date { let f = ISO8601DateFormatter(); return f.date(from: s + ":00Z")! }
 
     func testCompanionsAreAdults() throws {
@@ -153,7 +153,7 @@ final class CompanionTests: XCTestCase {
     }
 
     func testWritesTheSameDayAndHasSomethingReady() {
-        var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "Europe/Copenhagen")!
+        let cal = Calendar.gregorian("Europe/Copenhagen")
         var c = Companion(name: "Mara", age: 29); c.work = "Potter"; c.into = ["Cooking", "Games"]
         let now = cal.date(from: DateComponents(year: 2026, month: 12, day: 23, hour: 12))!
         let plan = WritingFirst.plan(c, now: now, unanswered: 0, talked: now, calendar: cal)
@@ -240,7 +240,7 @@ final class CompanionTests: XCTestCase {
     func testWhatsWrittenAheadIsCleaned() {
         XCTAssertEqual(CompanionTalk.clean("Mara: “Good luck tomorrow!”", name: "Mara"), "Good luck tomorrow!")
         for bad in ["", "(You send a photo)", "{\"name\": 1}", String(repeating: "a", count: 400), "a\nb\nc\nd"] { XCTAssertNil(CompanionTalk.clean(bad, name: "Mara"), bad) }
-        var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "Europe/Copenhagen")!
+        let cal = Calendar.gregorian("Europe/Copenhagen")
         XCTAssertEqual(CompanionTalk.moment("2026-12-29T18:30", calendar: cal).map { cal.dateComponents([.day, .hour, .minute], from: $0) }, DateComponents(day: 29, hour: 18, minute: 30))
         XCTAssertNil(CompanionTalk.moment("tomorrow at 6", calendar: cal))
         XCTAssertNil(CompanionTalk.moment("2026-13-29 18:30", calendar: cal))

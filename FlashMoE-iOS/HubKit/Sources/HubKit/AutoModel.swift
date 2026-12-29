@@ -35,14 +35,10 @@ public enum AutoModel {
         public var kind: Kind
         /// what makes it that ("some code", "a short question")
         public var because: String
-        public var sees: Bool
-        public var tools: Bool
+        public var sees = false
+        public var tools = false
         /// tokens the chat has so far
-        public var tokens: Int
-
-        public init(kind: Kind, because: String, sees: Bool = false, tools: Bool = false, tokens: Int = 0) {
-            self.kind = kind; self.because = because; self.sees = sees; self.tools = tools; self.tokens = tokens
-        }
+        public var tokens = 0
 
         /// How clever a model has to be.
         var wit: Double { switch kind { case .small: 0.8; case .usual: 2.6; case .hard: ModelWit.hard + 1.2 } }

@@ -38,10 +38,6 @@ public struct Doubt: Codable, Hashable, Sendable {
     public var sentence: String
     /// Checked online and found right: nothing to mark any more.
     public var settled: Bool?
-
-    public init(text: String, occurrence: Int, confidence: Double, nearly: [String], sentence: String) {
-        self.text = text; self.occurrence = occurrence; self.confidence = confidence; self.nearly = nearly; self.sentence = sentence
-    }
 }
 
 public enum DoubtFinder {

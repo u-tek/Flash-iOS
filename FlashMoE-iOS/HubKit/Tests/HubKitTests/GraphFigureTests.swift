@@ -152,6 +152,7 @@ final class GraphFigureTests: XCTestCase {
         XCTAssertEqual(LooseJSON.read("{a: .5, b: 'it\\'s', c: [1,2,], d: None, }")?.jsonString, JSONValue.parse(#"{"a":0.5,"b":"it's","c":[1,2],"d":null}"#)?.jsonString)
         XCTAssertEqual(LooseJSON.read(#"{"a":1,"b"#)?.jsonString, #"{"a":1}"#)
         XCTAssertEqual(LooseJSON.read(#"{"a":"say "#)?.jsonString, #"{"a":"say "}"#)
+        XCTAssertEqual(LooseJSON.read("{a: 1e3,}")?["a"]?.doubleValue, 1000)
         XCTAssertNil(LooseJSON.read("nothing"))
     }
 }

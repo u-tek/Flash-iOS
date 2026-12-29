@@ -2,7 +2,7 @@ import XCTest
 @testable import HubKit
 
 final class LanguageLearnerTests: XCTestCase {
-    private var cal: Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!; return c }
+    private let cal = Calendar.gregorian()
     private func on(_ day: Double, _ h: Double = 10) -> Date { cal.date(from: DateComponents(year: 2026, month: 3, day: 1))!.addingTimeInterval((day - 1) * 86_400 + h * 3_600) }
     private let zh = LanguagePacks.pack("zh-Hans")!
     private let a = LanguageItem.word("天气"), b = LanguageItem.word("车站")

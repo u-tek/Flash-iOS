@@ -17,7 +17,6 @@ public struct Verdict: Equatable, Sendable, Codable {
     public struct Split: Equatable, Sendable, Codable {
         public var about: String
         public var sides: [Side]
-        public init(about: String, sides: [Side]) { self.about = about; self.sides = sides }
     }
 
     public var agree: [String] = []

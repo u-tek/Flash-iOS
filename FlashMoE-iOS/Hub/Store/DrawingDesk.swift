@@ -77,7 +77,7 @@ final class DrawnGuard: NSObject, WKNavigationDelegate {
     var only: WKNavigation?
 
     func webView(_ v: WKWebView, decidePolicyFor a: WKNavigationAction) async -> WKNavigationActionPolicy {
-        SmallPage.mayOpen(a.request.url?.absoluteString) ? .allow : .cancel
+        PageWall.mayOpen(a.request.url?.absoluteString) ? .allow : .cancel
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { ended(navigation) }
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { ended(navigation) }

@@ -29,7 +29,7 @@ public struct RoutineText: Equatable, Sendable {
         var t = said.replacingOccurrences(of: "’", with: "'").replacingOccurrences(of: "\n", with: " ")
         /// Takes the first match out, and gives its groups.
         func take(_ pattern: String) -> [String?]? {
-            guard let re = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive),
+            guard let re = NSRegularExpression.of(pattern, .caseInsensitive),
                   let m = re.firstMatch(in: t, range: NSRange(t.startIndex..., in: t)), let r = Range(m.range, in: t) else { return nil }
             let groups = (0..<m.numberOfRanges).map { Range(m.range(at: $0), in: t).map { String(t[$0]) } }
             t.replaceSubrange(r, with: " ")

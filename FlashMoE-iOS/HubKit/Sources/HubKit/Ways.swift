@@ -8,13 +8,9 @@ import Foundation
 public struct Ways: Codable, Hashable, Sendable {
     /// The versions before and after the one that's shown. Each has an id of its own.
     public var earlier: [Message]
-    public var later: [Message]
     /// The id of the one that's shown.
-    public var now: UUID
-
-    public init(earlier: [Message], now: UUID = UUID(), later: [Message] = []) {
-        self.earlier = earlier; self.now = now; self.later = later
-    }
+    public var now = UUID()
+    public var later: [Message] = []
 
     public var place: Int { earlier.count + 1 }
     public var count: Int { earlier.count + 1 + later.count }

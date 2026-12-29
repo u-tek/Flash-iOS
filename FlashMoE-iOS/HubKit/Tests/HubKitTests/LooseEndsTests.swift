@@ -2,7 +2,7 @@ import XCTest
 @testable import HubKit
 
 final class LooseEndsTests: XCTestCase {
-    private let cal: Calendar = { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!; return c }()
+    private let cal = Calendar.gregorian()
     /// A Tuesday in December 2026, and days after it.
     private func at(_ days: Int = 0, _ hour: Int = 10) -> Date { cal.date(from: DateComponents(year: 2026, month: 12, day: 22 + days, hour: hour))! }
     private let chat = LooseEnd.Place(.chat, UUID(), title: "Lease"), tape = LooseEnd.Place(.recording, UUID(), title: "Call"), page = LooseEnd.Place(.journal, UUID(), title: "22 December")

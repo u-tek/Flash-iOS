@@ -28,7 +28,6 @@ public struct ResearchJob: Codable, Hashable, Sendable, Identifiable {
         /// Searches still to do.
         public var searches: [String]
         public var written: String?
-        public init(id: Int, question: String, searches: [String]) { self.id = id; self.question = question; self.searches = searches }
     }
 
     public struct Page: Codable, Hashable, Sendable, Identifiable {
@@ -58,9 +57,6 @@ public struct ResearchJob: Codable, Hashable, Sendable, Identifiable {
         public var page: Int
         /// Other pages that say the same.
         public var alsoOn: [Int] = []
-        public init(id: Int, topic: Int, text: String, quote: String, page: Int, alsoOn: [Int] = []) {
-            self.id = id; self.topic = topic; self.text = text; self.quote = quote; self.page = page; self.alsoOn = alsoOn
-        }
     }
 
     public var id: UUID
@@ -118,11 +114,6 @@ public struct ResearchBudget: Codable, Hashable, Sendable {
     public var partCharacters: Int
     public var rounds: Int
     public var claimsPerPart: Int
-
-    public init(topics: Int, pagesPerSearch: Int, partsPerPage: Int, partCharacters: Int, rounds: Int, claimsPerPart: Int) {
-        self.topics = topics; self.pagesPerSearch = pagesPerSearch; self.partsPerPage = partsPerPage
-        self.partCharacters = partCharacters; self.rounds = rounds; self.claimsPerPart = claimsPerPart
-    }
 
     /// A night on a small model with a 4,096-token context.
     public static let night = ResearchBudget(topics: 6, pagesPerSearch: 6, partsPerPage: 3, partCharacters: 4_500, rounds: 2, claimsPerPart: 5)
@@ -440,11 +431,9 @@ public enum Research {
 
     /// The claim numbers cited in some text, in order.
     public static func citations(in s: String) -> [Int] {
-        guard let re = try? NSRegularExpression(pattern: #"\[(\d+(?:,\s*\d+)*)\]"#) else { return [] }
-        let ns = s as NSString
         var out: [Int] = []
-        for m in re.matches(in: s, range: NSRange(location: 0, length: ns.length)) {
-            for n in ns.substring(with: m.range(at: 1)).split(whereSeparator: { !$0.isNumber }).compactMap({ Int($0) }) where !out.contains(n) { out.append(n) }
+        for g in s.groups(#"\[(\d+(?:,\s*\d+)*)\]"#) {
+            for n in g[1].split(whereSeparator: { !$0.isNumber }).compactMap({ Int($0) }) where !out.contains(n) { out.append(n) }
         }
         return out
     }

@@ -2,7 +2,7 @@ import XCTest
 @testable import HubKit
 
 /// Replays scripted event lists, one per call, and records the requests.
-final class ScriptedProvider: ChatProvider, @unchecked Sendable {
+class ScriptedProvider: ChatProvider, @unchecked Sendable {
     var scripts: [[ChatEvent]]
     var requests: [ChatRequest] = []
     init(_ scripts: [[ChatEvent]]) { self.scripts = scripts }

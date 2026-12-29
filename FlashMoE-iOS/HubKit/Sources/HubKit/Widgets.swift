@@ -148,15 +148,10 @@ public struct WidgetDoc: Codable, Hashable, Sendable, Identifiable {
         name = try c.decodeIfPresent(String.self, forKey: .name) ?? "Widget"
         size = try? c.decodeIfPresent(WidgetSize.self, forKey: .size)
         // an item a newer version wrote is left out, not the whole widget
-        items = (try? c.decodeIfPresent([Maybe<WidgetItem>].self, forKey: .items))?.compactMap(\.value) ?? []
+        items = (try? c.decodeIfPresent([Kept<WidgetItem>].self, forKey: .items))?.compactMap(\.value) ?? []
         background = try c.decodeIfPresent(String.self, forKey: .background)
         open = try c.decodeIfPresent(String.self, forKey: .open)
         changed = try c.decodeIfPresent(Date.self, forKey: .changed) ?? .distantPast
-    }
-
-    private struct Maybe<T: Decodable>: Decodable {
-        let value: T?
-        init(from decoder: Decoder) throws { value = try? T(from: decoder) }
     }
 
     /// Every item, the ones inside rows and columns too.
@@ -694,26 +689,8 @@ public enum WidgetEditor {
     /// A change written out in a reply, from a model that can't call tools: the first JSON
     /// object in it that has something to do with a widget.
     public static func call(in reply: String) -> JSONValue? {
-        let c = Array(reply)
-        var i = 0
-        while let start = c[i...].firstIndex(of: "{") {
-            var depth = 0, quoted = false, escaped = false, end: Int?
-            for k in start..<c.count {
-                if escaped { escaped = false; continue }
-                if c[k] == "\\" { escaped = quoted; continue }
-                if c[k] == "\"" { quoted.toggle(); continue }
-                if quoted { continue }
-                if c[k] == "{" { depth += 1 } else if c[k] == "}" { depth -= 1; if depth == 0 { end = k; break } }
-            }
-            guard let end else { return nil }
-            if let v = JSONValue.parse(String(c[start...end])) {
-                let inner = v["arguments"] ?? v["widget_edit"] ?? v
-                if ["items", "item", "action", "type", "size", "background"].contains(where: { inner[$0] != nil }) { return inner }
-            }
-            i = end + 1
-            if i >= c.count { break }
-        }
-        return nil
+        func change(_ v: JSONValue) -> JSONValue { v["arguments"] ?? v["widget_edit"] ?? v }
+        return JSONValue.object(in: reply) { v in ["items", "item", "action", "type", "size", "background"].contains { change(v)[$0] != nil } }.map(change)
     }
 
     // MARK: telling the model what's there

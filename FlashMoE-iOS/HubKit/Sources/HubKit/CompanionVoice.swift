@@ -89,13 +89,12 @@ public enum CompanionVoice {
         if explicit { return intimateTurn(c, said: said, usual: turn(c, said: said, now: now)) }
         let last = said.last?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "", n = said.count
         let words = last.split(separator: " ").count, low = last.lowercased()
-        func has(_ p: String) -> Bool { low.range(of: p, options: .regularExpression) != nil }
-        let asks = last.contains("?") || has(#"^(so |and |but )?(what|how|why|who|where|when|which|do you|are you|did you|can you|have you|would you|wyd|hbu|wbu)\b"#)
+        let asks = last.contains("?") || low.has(#"^(so |and |but )?(what|how|why|who|where|when|which|do you|are you|did you|can you|have you|would you|wyd|hbu|wbu)\b"#)
         let news = week(c, now)
         func tell(_ k: Int) -> String { "React in a word or two, then tell them this from your life in one line: \(news[k % news.count])." }
-        if has(#"\b(miss|love|adore|thinking about|thinking of|need|want) (you|u)\b"#) { return "They said something tender. Say something just as tender back, short, in your own words." }
+        if low.has(#"\b(miss|love|adore|thinking about|thinking of|need|want) (you|u)\b"#) { return "They said something tender. Say something just as tender back, short, in your own words." }
         if n == 1, words <= 4 { return "Say hi like you've been hoping they'd write, then one line about your day: \(news[0])." }
-        if has(#"^(tell me|say) (something|anything|a story)"#) { return "Tell this from your life in three or four short lines, with how it ended: \(news[(n + 5) % news.count])." }
+        if low.has(#"^(tell me|say) (something|anything|a story)"#) { return "Tell this from your life in three or four short lines, with how it ended: \(news[(n + 5) % news.count])." }
         // a reply that gives nothing to go on: they have to bring something
         if words <= 3, !asks, n > 1 {
             return [tell(n), "Start a new subject: an opinion of yours they might disagree with.", tell(n + 1),

@@ -153,7 +153,7 @@ public enum AfterDark {
     private static func looksYoung(_ text: String) -> Bool {
         if Companion.readsAsMinor(text) { return true }
         let t = text.lowercased().replacingOccurrences(of: "’", with: "'")
-        return young.contains { has($0, t) } || ages.contains { r in
+        return young.contains { t.has($0) } || ages.contains { r in
             r.matches(in: t, range: NSRange(t.startIndex..., in: t)).contains { m in
                 Range(m.range(at: 1), in: t).map { (Int(t[$0]) ?? numbers[String(t[$0])] ?? 99) < Companion.youngest } ?? false
             }
@@ -162,20 +162,18 @@ public enum AfterDark {
 
     /// It's about more than the day. The same words as for companions, and those people use when they ask for a story.
     static func isIntimate(_ text: String) -> Bool {
-        CompanionVoice.isHeated([text]) || has(#"\b(erotic\w*|nsfw|smut\w*|porn\w*|seduc\w*|explicit\w*|intimate\w*|nude\w*|strip(ped|ping|tease)|lust\w*|arous\w*|flirt\w*|make out|making out|erotisch\w*|nackt\w*|küss\w*|verführ\w*|versaut\w*|geil\w*|intim\w*)\b"#, text.lowercased())
+        CompanionVoice.isHeated([text]) || text.lowercased().has(#"\b(erotic\w*|nsfw|smut\w*|porn\w*|seduc\w*|explicit\w*|intimate\w*|nude\w*|strip(ped|ping|tease)|lust\w*|arous\w*|flirt\w*|make out|making out|erotisch\w*|nackt\w*|küss\w*|verführ\w*|versaut\w*|geil\w*|intim\w*)\b"#)
     }
 
     /// It asks for something sexual, in words that don't have another meaning every day: these are looked for
     /// when somebody young was mentioned messages ago.
     static func isSexual(_ text: String) -> Bool {
-        has(#"\b(sex|sexy|sexual\w*|naked|horny|undress\w*|(make|making) (love|out)|erotic\w*|nsfw|smut\w*|porn\w*|seduc\w*|explicit|nudes?|nudity|strip(ped|ping|tease)|arous\w*|turn(s|ed|ing)? (me|you|her|him|them) on|fuck(s|ed|ing)? (me|you|her|him|them)|erotisch\w*|nackt\w*|verführ\w*|versaut\w*)\b"#, text.lowercased())
+        text.lowercased().has(#"\b(sex|sexy|sexual\w*|naked|horny|undress\w*|(make|making) (love|out)|erotic\w*|nsfw|smut\w*|porn\w*|seduc\w*|explicit|nudes?|nudity|strip(ped|ping|tease)|arous\w*|turn(s|ed|ing)? (me|you|her|him|them) on|fuck(s|ed|ing)? (me|you|her|him|them)|erotisch\w*|nackt\w*|verführ\w*|versaut\w*)\b"#)
     }
 
     static func saysStop(_ text: String) -> Bool {
-        has(#"^\W*((please|ok|okay|no|bitte|nein)\W+)*(stop|stop (it|this|that|now|please)|enough|that's enough|no more|stopp|hör auf|hör bitte auf|aufhören|das reicht)(\W+(please|now|bitte|jetzt))*\W*$"#, text.lowercased().replacingOccurrences(of: "’", with: "'"))
+        text.lowercased().replacingOccurrences(of: "’", with: "'").has(#"^\W*((please|ok|okay|no|bitte|nein)\W+)*(stop|stop (it|this|that|now|please)|enough|that's enough|no more|stopp|hör auf|hör bitte auf|aufhören|das reicht)(\W+(please|now|bitte|jetzt))*\W*$"#)
     }
-
-    private static func has(_ pattern: String, _ text: String) -> Bool { text.range(of: pattern, options: .regularExpression) != nil }
 
     private static let young = [
         #"\b(underaged|(pre)?pubescent|puberty|junior high|elementary school|primary school|kindergart\w*|\d{1,2}(st|nd|rd|th) grad(e|er|ers)|under (18|eighteen|17|16|15|14))\b"#,

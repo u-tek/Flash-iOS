@@ -2,7 +2,7 @@ import XCTest
 @testable import HubKit
 
 final class JournalHealthTests: XCTestCase {
-    private let c: Calendar = { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!; return c }()
+    private let c = Calendar.gregorian()
     private func at(_ day: Int, _ hour: Int = 0, _ min: Int = 0) -> Date { c.date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour, minute: min))! }
 
     func testANightBelongsToTheMorningAfter() {

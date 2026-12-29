@@ -2,7 +2,7 @@ import XCTest
 @testable import HubKit
 
 final class NextThingsTests: XCTestCase {
-    private var cal: Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!; return c }
+    private let cal = Calendar.gregorian()
     private func at(_ h: Int, _ m: Int = 0) -> Date { cal.date(from: DateComponents(year: 2026, month: 12, day: 26, hour: h, minute: m))! }
     private func names(_ p: PhoneNow, _ now: Date, away: Set<String> = []) -> [String] {
         NextThings.all(p, putAway: away, now: now, calendar: cal, time: { _ in "T" }).map(\.name)

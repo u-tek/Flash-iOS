@@ -2,7 +2,7 @@ import XCTest
 @testable import HubKit
 
 final class MemoriesTests: XCTestCase {
-    private let cal: Calendar = { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!; return c }()
+    private let cal = Calendar.gregorian()
     private func at(_ days: Double) -> Date { Date(timeIntervalSince1970: 1_800_000_000 + days * 86_400) }
     private func fact(_ t: String, _ days: Double = 0, day: String? = nil) -> Remembered { Remembered(text: t, day: day, learned: at(days)) }
 

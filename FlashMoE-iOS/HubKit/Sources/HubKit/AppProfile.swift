@@ -89,7 +89,6 @@ public struct AppProfile: Identifiable, Equatable, Sendable {
         /// what the ask box does first: search, chat, research, image
         public var mode: String?
         public var hint: String?
-        public init() {}
     }
 
     public struct Places: Equatable, Sendable {
@@ -97,7 +96,6 @@ public struct AppProfile: Identifiable, Equatable, Sendable {
         public var hide: Set<String> = []
         public var names: [String: String] = [:]
         public var symbols: [String: String] = [:]
-        public init() {}
     }
 
     public struct Chat: Equatable, Sendable {
@@ -105,7 +103,6 @@ public struct AppProfile: Identifiable, Equatable, Sendable {
         public var instructions: String?
         /// the model for new chats, by name
         public var model: String?
-        public init() {}
     }
 
     /// What a button or a rule does.

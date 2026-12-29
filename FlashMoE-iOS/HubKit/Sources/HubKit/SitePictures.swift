@@ -15,7 +15,6 @@ public enum SitePictures {
         public var words: [String]
         /// Where the page linked it from, when that's another site.
         public var from: String?
-        public init(file: String, words: [String], from: String? = nil) { self.file = file; self.words = words; self.from = from }
     }
 
     public struct Found: Sendable, Equatable {

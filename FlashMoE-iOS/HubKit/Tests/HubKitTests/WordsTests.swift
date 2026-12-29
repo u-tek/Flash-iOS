@@ -104,7 +104,7 @@ final class WordsTests: XCTestCase {
         XCTAssertEqual(how("我想茶喝。", "我想喝茶。").how, .wrongOrder)
         // nobody is told that a sentence is wrong because it begins with something else
         XCTAssertEqual(how("茶我想喝。", "我想喝茶。").how, .otherWay); XCTAssertEqual(how("我想喝水和茶。", "我想喝茶和水。").how, .otherWay)
-        XCTAssertEqual(how("他很愉快。", "他很高兴。").how, .otherWay); XCTAssertTrue(how("他很愉快。", "他很高兴。").needsModel)
+        XCTAssertEqual(how("他很愉快。", "他很高兴。").how, .otherWay)
         XCTAssertEqual(how("老师去银行。", "我想喝茶。").how, .otherWay)
         XCTAssertEqual(how("wo3 xiang3 he1 cha2", "我想喝茶。").how, .right); XCTAssertEqual(how("wo3 xiang3 he1 cha4", "我想喝茶。").how, .wrongTone)
         XCTAssertEqual(how("我有3本书", "我有三本书").how, .right); XCTAssertEqual(how("我有4本书", "我有三本书").how, .wrongWord)

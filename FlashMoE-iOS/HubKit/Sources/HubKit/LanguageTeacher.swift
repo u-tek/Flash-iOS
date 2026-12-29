@@ -165,10 +165,7 @@ public enum LanguageTeacher {
             .map { $0.replacingOccurrences(of: "^(a|an|the|to) ", with: "", options: [.regularExpression, .caseInsensitive]) }
     }
 
-    private static func match(_ s: String, _ pattern: String) -> String? {
-        guard let f = try? NSRegularExpression(pattern: pattern), let m = f.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)), let r = Range(m.range(at: 1), in: s) else { return nil }
-        return String(s[r])
-    }
+    private static func match(_ s: String, _ pattern: String) -> String? { s.groups(pattern).first?[1] }
 
     /// The sentence a word stands in; the beginning when it doesn't.
     static func sentence(of word: String, in text: String) -> String {

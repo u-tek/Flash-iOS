@@ -511,9 +511,8 @@ public enum PageWriting {
                 var names: [String] = [], first = ""
                 for m in js.matches(of: #/classList\.(?:add|remove|toggle)\(\s*["']([A-Za-z_][\w-]*)["']/#) {
                     let n = String(m.1), e = NSRegularExpression.escapedPattern(for: n)
-                    func has(_ s: String, _ pattern: String) -> Bool { s.range(of: pattern, options: .regularExpression) != nil }
-                    if names.contains(n) || has(styles, "\\.\(e)(?![\\w-])") || has(scripts, "[\"'`][^\"'`\\n]*\\.\(e)(?![\\w-])") { continue }
-                    if !looks.contains(n), has(scripts, "contains\\(\\s*[\"']\(e)[\"']") { continue }   // only a note to itself
+                    if names.contains(n) || styles.has("\\.\(e)(?![\\w-])") || scripts.has("[\"'`][^\"'`\\n]*\\.\(e)(?![\\w-])") { continue }
+                    if !looks.contains(n), scripts.has("contains\\(\\s*[\"']\(e)[\"']") { continue }   // only a note to itself
                     if names.isEmpty { first = String(m.0) }
                     names.append(n)
                 }
@@ -528,20 +527,19 @@ public enum PageWriting {
     /// Whether a script (or a label, a popover button) may show what has this id. When it's not clear, it may.
     private static func shows(_ id: String, _ tag: String, in js: String, _ html: String) -> Bool {
         let e = NSRegularExpression.escapedPattern(for: id)
-        func has(_ s: String, _ pattern: String) -> Bool { s.range(of: pattern, options: .regularExpression) != nil }
-        if has(html, "(?:popovertarget|commandfor|for|href)\\s*=\\s*[\"']#?\(e)[\"']") || has(js, "(?:getElementById|querySelector|querySelectorAll)\\([^)\\n]*(?:\\$\\{|\\+)") { return true }
+        if html.has("(?:popovertarget|commandfor|for|href)\\s*=\\s*[\"']#?\(e)[\"']") || js.has("(?:getElementById|querySelector|querySelectorAll)\\([^)\\n]*(?:\\$\\{|\\+)") { return true }
         // by another of its classes, or by what it is
         let others = (tag.firstMatch(of: #/\bclass\s*=\s*["']([^"']*)["']/#)?.1.split(separator: " ").map(String.init) ?? []).filter { $0 != "hidden" && $0 != "hide" }.map { "\\." + NSRegularExpression.escapedPattern(for: $0) }
         let kind = tag.dropFirst().prefix { $0.isLetter }
-        if has(js, "[\"'`][^\"'`\\n]*(?:\((others + ["\\.hidden", "\\.hide", "(?<![\\w.#-])\(kind)"]).joined(separator: "|")))(?![\\w-])[^\"'`\\n]*[\"'`]\\s*\\)") { return true }
+        if js.has("[\"'`][^\"'`\\n]*(?:\((others + ["\\.hidden", "\\.hide", "(?<![\\w.#-])\(kind)"]).joined(separator: "|")))(?![\\w-])[^\"'`\\n]*[\"'`]\\s*\\)") { return true }
         var named = 0, vars: [String] = []
         for m in js.matches(of: #/([\w$]+)\s*[=:]\s*(?:document\.)?(?:getElementById|querySelector|\$)\(\s*["'`]#?([\w-]+)["'`]\s*\)\s*[;,\n}]/#) where m.2 == id { named += 1; vars.append(String(m.1)) }
         let uses = js.components(separatedBy: "\"\(id)\"").count + js.components(separatedBy: "'\(id)'").count + js.components(separatedBy: "'#\(id)'").count + js.components(separatedBy: "\"#\(id)\"").count - 4
         if uses > named { return true }   // looked up in another way
         return vars.contains { v in
             let n = NSRegularExpression.escapedPattern(for: v)
-            return has(js, "(?<![\\w$])\(n)\\s*(?:\\?\\.|\\.)\\s*(?:classList|className|style|hidden|show|toggle|removeAttribute|setAttribute|toggleAttribute|animate)")
-                || has(js, "[(,\\[]\\s*\(n)\\s*[,)\\]]")   // handed to something that may
+            return js.has("(?<![\\w$])\(n)\\s*(?:\\?\\.|\\.)\\s*(?:classList|className|style|hidden|show|toggle|removeAttribute|setAttribute|toggleAttribute|animate)")
+                || js.has("[(,\\[]\\s*\(n)\\s*[,)\\]]")   // handed to something that may
         }
     }
 

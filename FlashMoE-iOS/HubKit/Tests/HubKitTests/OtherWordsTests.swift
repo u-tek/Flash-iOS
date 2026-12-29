@@ -2,10 +2,6 @@ import XCTest
 @testable import HubKit
 
 final class OtherWordsTests: XCTestCase {
-    typealias R = TokenScore.Rival
-    func t(_ s: String, _ p: Double = 0.99, _ rivals: [(String, Double)] = []) -> TokenScore {
-        TokenScore(s, p, rivals: rivals.map { R($0.0, $0.1) })
-    }
     /// One token for each word with its space.
     func plain(_ s: String) -> [TokenScore] {
         var out: [TokenScore] = [], cur = ""

@@ -157,7 +157,6 @@ public struct PCAsk: Codable, Equatable, Sendable, Identifiable {
         public var from: String
         /// Days after today: 0 is today alone.
         public var ahead: Int
-        public init(from: String, ahead: Int) { self.from = from; self.ahead = ahead }
 
         /// "Today" or "The next 7 days"
         public var word: String { ahead == 0 ? "Today" : "The next \(ahead + 1) days" }

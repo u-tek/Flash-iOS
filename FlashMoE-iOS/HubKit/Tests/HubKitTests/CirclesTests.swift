@@ -69,19 +69,7 @@ final class CirclesTests: XCTestCase {
         XCTAssertNil(stopped(list))
     }
 
-    /// Two goes at the most: the first one, and what's written after it.
-    private final class Spins: ChatProvider, @unchecked Sendable {
-        var goes: [[ChatEvent]]
-        private(set) var asked: [ChatRequest] = []
-        init(_ g: [[ChatEvent]]) { goes = g }
-        func stream(_ request: ChatRequest) -> AsyncThrowingStream<ChatEvent, Error> {
-            asked.append(request)
-            let events = goes.isEmpty ? [] : goes.removeFirst()
-            return AsyncThrowingStream { c in events.forEach { c.yield($0) }; c.finish() }
-        }
-    }
-
-    private func run(_ p: Spins, on: Bool = true) async throws -> [Message] {
+    private func run(_ p: ScriptedProvider, on: Bool = true) async throws -> [Message] {
         var r = ChatRequest(model: "m", messages: [.user("Make it better.")])
         r.stopsCircles = on
         var last: [Message] = []
@@ -94,20 +82,20 @@ final class CirclesTests: XCTestCase {
 
     func testAnswersWithoutThinkingAfterThinkingInCircles() async throws {
         let round = ChatEvent.reasoning("Let me think about what would make this page truly exceptional for the people who read it. ")
-        let p = Spins([Array(repeating: round, count: 50) + [.text("never"), .done(.endTurn)], [.text("A map would help."), .done(.endTurn)]])
+        let p = ScriptedProvider([Array(repeating: round, count: 50) + [.text("never"), .done(.endTurn)], [.text("A map would help."), .done(.endTurn)]])
         let m = try await run(p)
         XCTAssertEqual(m.last?.text, "A map would help.")
         XCTAssertNil(m.last?.trouble)
-        XCTAssertEqual(p.asked.last?.reasoning, .off)
+        XCTAssertEqual(p.requests.last?.reasoning, .off)
     }
 
     func testMarksAnAnswerThatWentInCircles() async throws {
         let say = "A map would help the people who come here for the very first time by boat. "
         let events = [ChatEvent.text(start)] + Array(repeating: .text(say), count: 50) + [.text("never"), .done(.endTurn)]
-        let m = try await run(Spins([events]))
+        let m = try await run(ScriptedProvider([events]))
         XCTAssertEqual(m.last?.text, start + say.trimmingCharacters(in: .whitespaces))
         XCTAssertEqual(m.last?.trouble?.kind, .circles)
-        let free = try await run(Spins([events]), on: false)
+        let free = try await run(ScriptedProvider([events]), on: false)
         XCTAssertTrue(free.last?.text.hasSuffix("never") == true)
     }
 }

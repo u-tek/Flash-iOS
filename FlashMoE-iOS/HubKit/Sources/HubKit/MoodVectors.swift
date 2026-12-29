@@ -73,7 +73,6 @@ public struct MoodVectors: Sendable, Equatable {
 /// How strong one slider is at its two stops.
 public struct MoodEnds: Codable, Hashable, Sendable {
     public var low: Double, high: Double
-    public init(low: Double, high: Double) { self.low = low; self.high = high }
 }
 
 /// Makes the directions, one question after another.

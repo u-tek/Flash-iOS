@@ -3,7 +3,6 @@ import Foundation
 public struct SSEEvent: Equatable, Sendable {
     public var event: String?
     public var data: String
-    public init(event: String? = nil, data: String) { self.event = event; self.data = data }
 }
 
 /// Incremental Server-Sent Events parser (https://html.spec.whatwg.org/multipage/server-sent-events.html).

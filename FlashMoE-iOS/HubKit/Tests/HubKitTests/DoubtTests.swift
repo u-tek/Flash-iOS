@@ -2,11 +2,6 @@ import XCTest
 @testable import HubKit
 
 final class DoubtTests: XCTestCase {
-    typealias R = TokenScore.Rival
-    func t(_ s: String, _ p: Double = 0.99, _ rivals: [(String, Double)] = []) -> TokenScore {
-        TokenScore(s, p, rivals: rivals.map { R($0.0, $0.1) })
-    }
-
     func testDoubtfulYear() {
         let toks = [t("It"), t(" opened"), t(" in"), t(" "), t("1"), t("9"), t("5", 0.5, [("6", 0.4), ("4", 0.05)]), t("6"), t(" in"), t(" Kyoto"), t(".")]
         let d = DoubtFinder.find(in: "It opened in 1956 in Kyoto.", tokens: toks)

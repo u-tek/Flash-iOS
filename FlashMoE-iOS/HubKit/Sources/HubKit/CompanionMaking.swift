@@ -169,14 +169,13 @@ public enum CompanionMaking {
 
     /// "Only in the evening", "every morning", "a lot, after 18", "between 9 and 12".
     private static func writes(_ t: String, _ c: inout Companion) {
-        func has(_ p: String) -> Bool { t.range(of: p, options: .regularExpression) != nil }
-        c.writes = has(#"\b(never|no|nope|don't|doesn't|not)\b"#) ? .never : has(#"\b(often|a lot|lots|all the time|constantly|always)\b"#) ? .often
-            : has(#"\b(daily|every|each|once a day|yes)\b"#) ? .daily : .seldom
-        if has(#"\bmorning"#) { c.hours = 7...11 } else if has(#"\bafternoon"#) { c.hours = 12...17 } else if has(#"\b(evening|night)"#) { c.hours = 18...22 }
+        c.writes = t.has(#"\b(never|no|nope|don't|doesn't|not)\b"#) ? .never : t.has(#"\b(often|a lot|lots|all the time|constantly|always)\b"#) ? .often
+            : t.has(#"\b(daily|every|each|once a day|yes)\b"#) ? .daily : .seldom
+        if t.has(#"\bmorning"#) { c.hours = 7...11 } else if t.has(#"\bafternoon"#) { c.hours = 12...17 } else if t.has(#"\b(evening|night)"#) { c.hours = 18...22 }
         let n = t.components(separatedBy: CharacterSet.decimalDigits.inverted).compactMap(Int.init).filter { (0...24).contains($0) }
         if n.count > 1, n[0] + 1 < n[1] { c.hours = n[0]...min(23, n[1]) }
-        else if let h = n.first, h < 22, has(#"\bafter\b"#) { c.hours = h...22 }
-        else if let h = n.first, h > 8, has(#"\b(before|until|till)\b"#) { c.hours = 7...min(23, h) }
+        else if let h = n.first, h < 22, t.has(#"\bafter\b"#) { c.hours = h...22 }
+        else if let h = n.first, h > 8, t.has(#"\b(before|until|till)\b"#) { c.hours = 7...min(23, h) }
     }
 }
 

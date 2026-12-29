@@ -15,7 +15,6 @@ public enum Finding {
     public struct Passage: Equatable, Sendable {
         public var start: Int
         public var length: Int
-        public init(start: Int, length: Int) { self.start = start; self.length = length }
     }
 
     /// Passages of about 80 words. They end where a sentence or a paragraph does; a text without

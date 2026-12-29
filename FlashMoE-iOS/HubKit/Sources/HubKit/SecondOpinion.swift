@@ -187,18 +187,14 @@ public final class BookPage: @unchecked Sendable {
 
 /// Words of a book, as they stand in it.
 public struct BookPassage: Hashable, Sendable {
-    public var before: String
+    public var before = ""
     /// The sentence that is about the same thing.
     public var words: String
-    public var after: String
+    public var after = ""
     /// To choose between articles.
-    public var score: Double
+    public var score = 0.0
     /// It has every figure of the statement, so there's no need to look further.
-    public var hasAll: Bool
-
-    public init(before: String = "", words: String, after: String = "", score: Double = 0, hasAll: Bool = false) {
-        self.before = before; self.words = words; self.after = after; self.score = score; self.hasAll = hasAll
-    }
+    public var hasAll = false
 }
 
 private extension String {

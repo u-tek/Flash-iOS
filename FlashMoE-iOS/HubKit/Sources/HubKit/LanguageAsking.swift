@@ -363,7 +363,7 @@ public enum LanguageAsking {
 
     /// Readings in brackets go: they come from the dictionary, over the word that's tapped.
     private static func withoutReadings(_ text: String, _ s: LanguageStudy) -> String {
-        guard s.pack.aid != nil, let find = try? NSRegularExpression(pattern: "\\s?[(（\\[]([^()（）\\[\\]]{1,80})[)）\\]]") else { return text }
+        guard s.pack.aid != nil, let find = NSRegularExpression.of("\\s?[(（\\[]([^()（）\\[\\]]{1,80})[)）\\]]") else { return text }
         var out = text
         for m in find.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
             guard let all = Range(m.range, in: text), let inside = Range(m.range(at: 1), in: text), LanguageReading.looksLikeOne(String(text[inside]), s.pack) else { continue }

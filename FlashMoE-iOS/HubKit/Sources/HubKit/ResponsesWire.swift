@@ -6,7 +6,6 @@ import Foundation
 /// No temperature and no limit on length are sent: the models a plan has think first and refuse
 /// the one, and a plan isn't paid by the word. Nothing is kept at OpenAI (`store: false`).
 public struct ResponsesWire: WireFormat {
-    public init() {}
 
     public func makeRequest(_ req: ChatRequest, endpoint: Endpoint, loader: AttachmentLoader) throws -> URLRequest {
         var body: [String: JSONValue] = [

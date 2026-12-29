@@ -15,8 +15,6 @@ public enum VideoRules {
 
     /// Words that may be in a video, also those the picture it starts from was made with.
     public static func allows(_ words: String) -> Bool {
-        CompanionPhoto.allows(words) && !has(moving, words) && !has(elsewhere, words)
+        CompanionPhoto.allows(words) && !words.has(moving) && !words.has(elsewhere)
     }
-
-    private static func has(_ pattern: String, _ words: String) -> Bool { words.range(of: pattern, options: .regularExpression) != nil }
 }

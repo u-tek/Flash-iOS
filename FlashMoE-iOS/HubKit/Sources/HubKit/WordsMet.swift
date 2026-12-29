@@ -11,8 +11,6 @@ public struct WordsMet: Codable, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
         public init(stringLiteral value: String) { rawValue = value }
-        public init(from d: Decoder) throws { rawValue = try d.singleValueContainer().decode(String.self) }
-        public func encode(to e: Encoder) throws { var c = e.singleValueContainer(); try c.encode(rawValue) }
         public static let chat: Self = "chat"
         public static let story: Self = "story"
         public static let talk: Self = "talk"

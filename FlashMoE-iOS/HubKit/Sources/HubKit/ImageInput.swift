@@ -38,19 +38,18 @@ public enum ImageInput {
     public static func known(_ model: String) -> Bool {
         let id = model.lowercased()
         let name = id.split(separator: "/").last.map(String.init) ?? id
-        func has(_ pattern: String) -> Bool { name.range(of: pattern, options: .regularExpression) != nil }
 
-        if has(#"embed|whisper|tts|transcribe|moderation|realtime|rerank|guard|-audio|dall-e|gpt-image|imagen|veo|sora"#) { return false }
-        if has(#"(^|[-_.:\d])vl([-_.:\d]|$)|vision|llava|pixtral|omni|moondream|minicpm-v|internvl|-4\.\d+v|smolvlm"#) { return true }
+        if name.has(#"embed|whisper|tts|transcribe|moderation|realtime|rerank|guard|-audio|dall-e|gpt-image|imagen|veo|sora"#) { return false }
+        if name.has(#"(^|[-_.:\d])vl([-_.:\d]|$)|vision|llava|pixtral|omni|moondream|minicpm-v|internvl|-4\.\d+v|smolvlm"#) { return true }
         // Anthropic: every Claude since 3
-        if has(#"^claude"#) { return !has(#"^claude-(2|instant)"#) }
-        if has(#"^gemini"#) { return !has(#"^gemini-1\.0|^gemini-pro$"#) }
-        if has(#"^gemma-?(3|4)"#) { return !has(#"-(270m|1b)\b"#) }
+        if name.has(#"^claude"#) { return !name.has(#"^claude-(2|instant)"#) }
+        if name.has(#"^gemini"#) { return !name.has(#"^gemini-1\.0|^gemini-pro$"#) }
+        if name.has(#"^gemma-?(3|4)"#) { return !name.has(#"-(270m|1b)\b"#) }
         // OpenAI
-        if has(#"^gpt-oss|^gpt-3|^gpt-4$|^gpt-4-0|^o1-(mini|preview)|^o3-mini"#) { return false }
-        if has(#"^(gpt-(4o|4\.\d|4-turbo|[5-9])|chatgpt|o[134](-|$))"#) { return true }
-        if has(#"^grok"#) { return has(#"^grok-([4-9]|\d{2})"#) && !has(#"code"#) }
-        if has(#"^llama-?4|^mistral-(small|medium)-(latest|3\.[1-9]|4|25(0[3-9]|1)|2[6-9])|^mistral-large-(latest|3|2512|2[6-9])"#) { return true }
+        if name.has(#"^gpt-oss|^gpt-3|^gpt-4$|^gpt-4-0|^o1-(mini|preview)|^o3-mini"#) { return false }
+        if name.has(#"^(gpt-(4o|4\.\d|4-turbo|[5-9])|chatgpt|o[134](-|$))"#) { return true }
+        if name.has(#"^grok"#) { return name.has(#"^grok-([4-9]|\d{2})"#) && !name.has(#"code"#) }
+        if name.has(#"^llama-?4|^mistral-(small|medium)-(latest|3\.[1-9]|4|25(0[3-9]|1)|2[6-9])|^mistral-large-(latest|3|2512|2[6-9])"#) { return true }
         return false
     }
 }

@@ -15,7 +15,6 @@ public struct TextPacer: Sendable {
     static let behind = 0.45
     private(set) var held = ""
 
-    public init() {}
     public var isEmpty: Bool { held.isEmpty }
     public mutating func add(_ s: String) { held += s }
 

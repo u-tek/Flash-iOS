@@ -71,6 +71,24 @@ public enum JSONValue: Codable, Hashable, Sendable {
         return JSONValue(any: obj)
     }
 
+    /// The first whole JSON object in what a model wrote that `fits`. `inside`: in one that doesn't, its parts are looked at too.
+    static func object(in text: String, inside: Bool = false, where fits: (JSONValue) -> Bool = { _ in true }) -> JSONValue? {
+        let c = Array(text)
+        var from = 0
+        while let start = c[from...].firstIndex(of: "{") {
+            var depth = 0, quoted = false, escaped = false, end: Int?
+            for i in start..<c.count {
+                if escaped { escaped = false; continue }
+                if quoted { if c[i] == "\\" { escaped = true } else if c[i] == "\"" { quoted = false }; continue }
+                if c[i] == "\"" { quoted = true } else if c[i] == "{" { depth += 1 } else if c[i] == "}" { depth -= 1; if depth == 0 { end = i; break } }
+            }
+            guard let end else { return nil }
+            if let v = parse(String(c[start...end])), fits(v) { return v }
+            from = (inside ? start : end) + 1
+        }
+        return nil
+    }
+
     /// Compact JSON text with sorted keys (stable for tests and caching).
     public var jsonString: String {
         guard let d = try? JSONSerialization.data(withJSONObject: anyValue, options: [.sortedKeys, .fragmentsAllowed, .withoutEscapingSlashes]) else { return "null" }

@@ -51,8 +51,6 @@ public struct LanguageSide: RawRepresentable, Hashable, Codable, Sendable, Expre
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public init(stringLiteral value: String) { rawValue = value }
-    public init(from d: Decoder) throws { rawValue = try d.singleValueContainer().decode(String.self) }
-    public func encode(to e: Encoder) throws { var c = e.singleValueContainer(); try c.encode(rawValue) }
     public static let meaning: Self = "meaning"
     public static let sound: Self = "sound"
     public static let writing: Self = "writing"
