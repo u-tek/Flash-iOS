@@ -92,7 +92,7 @@ struct CompanionAboutView: View {
     }
 
     private func title(_ t: String) -> some View {
-        Text(t).font(Theme.Typography.groupTitle).foregroundStyle(Theme.Palette.text).padding(.leading, Theme.Space.s).accessibilityAddTraits(.isHeader)
+        GroupTitle(t).padding(.leading, Theme.Space.s)
     }
 
     // MARK: the portrait
@@ -149,12 +149,7 @@ struct CompanionAboutView: View {
 
     /// "2027-01-08" and "05-14" as people write them; when it was learned, for the rest.
     private static func day(_ m: Remembered) -> String {
-        guard let p = m.day?.split(separator: "-").compactMap({ Int($0) }), p.count >= 2 else {
-            return Calendar.current.isDateInToday(m.learned) ? "Today" : m.learned.formatted(.dateTime.day().month(.abbreviated))
-        }
-        var d = DateComponents()
-        d.year = p.count == 3 ? p[0] : 2028; d.month = p[p.count - 2]; d.day = p[p.count - 1]
-        return Calendar.current.date(from: d)?.formatted(.dateTime.day().month(.abbreviated)) ?? ""
+        m.dayName ?? (Calendar.current.isDateInToday(m.learned) ? "Today" : m.learned.formatted(.dateTime.day().month(.abbreviated)))
     }
 
     private func fillAskBox(_ shown: @escaping () -> Void) {
@@ -275,24 +270,7 @@ struct CompanionAboutView: View {
         let all = photos, b = companions.binding(id)
         return VStack(alignment: .leading, spacing: Theme.Space.l) {
             title("Photos")
-            if !all.isEmpty {
-                ScrollView(.horizontal) {
-                    LazyHStack(spacing: Theme.Space.m) {
-                        ForEach(all) { a in
-                            Button { show = PictureShow(all, first: a.id) } label: {
-                                AttachmentThumb(attachment: a, side: 130).frame(width: 104, height: 130).clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                                    .modifier(GrowsFrom(id: a.id, space: space, radius: 18))
-                            }
-                            .buttonStyle(.press)
-                            .accessibilityLabel(a.displayName)
-                        }
-                    }
-                    .frame(height: 130)
-                }
-                .scrollIndicators(.hidden)
-                .scrollClipDisabled()
-                .slidesItself()
-            }
+            if !all.isEmpty { PictureStrip(all: all, size: CGSize(width: 104, height: 130), radius: 18, space: space, show: $show) }
             RowGroup {
                 UnfoldRow(id: "companion.photos", title: "How they’re taken", value: CompanionPictures.painter(for: c, photos: true).flatMap { p in CompanionPictures.painters(photos: true).first { $0.id == p }?.name }) {
                     inside {

@@ -216,38 +216,6 @@ final class LearnByHand: LearnExercise {
     func board(_ place: LearnPlace) -> AnyView { AnyView(LearnByHandBoard(it: self).id(at).transition(.opacity)) }
 }
 
-/// Words one after another, every line of them in the middle.
-private struct LearnLines: Layout {
-    let gap: CGFloat
-
-    private func lines(_ width: CGFloat, _ views: Subviews) -> [(at: Range<Int>, size: CGSize)] {
-        var out: [(at: Range<Int>, size: CGSize)] = [], from = 0, w: CGFloat = 0, h: CGFloat = 0
-        for (i, v) in views.enumerated() {
-            let s = v.sizeThatFits(.unspecified)
-            if i > from, w + gap + s.width > width + 0.5 { out.append((from..<i, CGSize(width: w, height: h))); from = i; w = 0; h = 0 }
-            w += (i > from ? gap : 0) + s.width; h = max(h, s.height)
-        }
-        if from < views.count { out.append((from..<views.count, CGSize(width: w, height: h))) }
-        return out
-    }
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let all = lines(proposal.width ?? 320, subviews)
-        return CGSize(width: all.map(\.size.width).max() ?? 0, height: all.reduce(0) { $0 + $1.size.height } + gap * CGFloat(max(0, all.count - 1)))
-    }
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var y = bounds.minY
-        for l in lines(bounds.width, subviews) {
-            var x = bounds.minX + (bounds.width - l.size.width) / 2
-            for i in l.at {
-                let s = subviews[i].sizeThatFits(.unspecified)
-                subviews[i].place(at: CGPoint(x: x, y: y + (l.size.height - s.height) / 2), proposal: .unspecified)
-                x += s.width + gap
-            }
-            y += l.size.height + gap
-        }
-    }
-}
-
 private struct LearnByHandBoard: View {
     let it: LearnByHand
     @State private var drag: CGSize?
@@ -309,7 +277,7 @@ private struct LearnByHandBoard: View {
 
     private func gap(_ g: DrillGap) -> some View {
         let z = size(g.words + [g.word])
-        return LearnLines(gap: 0) {
+        return Wrap(gap: 0, centred: true) {
             ForEach(0..<(g.words.count + 1), id: \.self) { i in
                 HStack(spacing: 0) {
                     if let p = it.put {
@@ -347,7 +315,7 @@ private struct LearnByHandBoard: View {
 
     private func extra(_ e: DrillExtra) -> some View {
         let z = size(e.words)
-        return LearnLines(gap: 0) {
+        return Wrap(gap: 0, centred: true) {
             ForEach(Array(e.words.enumerated()), id: \.offset) { i, w in
                 if !(it.isOut && i == e.extra) {
                     HStack(spacing: 0) {
@@ -375,7 +343,7 @@ private struct LearnByHandBoard: View {
     @ViewBuilder private func order(_ o: DrillOrder) -> some View {
         if let r = it.repair { LearnFix(repair: r) } else {
             let z = size(o.tiles)
-            LearnLines(gap: isAsking ? 6 : 0) {
+            Wrap(gap: isAsking ? 6 : 0, centred: true) {
                 ForEach(it.up, id: \.self) { i in tile(i, o, z, isUp: true) }
                 if !isAsking { glyphs(o.sentence.end, z) }
             }
@@ -425,7 +393,7 @@ private struct LearnByHandBoard: View {
                 .accessibilityAddTraits(.isButton)
         case .order(let o) where isAsking:
             let z = size(o.tiles)
-            LearnLines(gap: 6) { ForEach(o.tiles.indices.filter { !it.up.contains($0) }, id: \.self) { i in tile(i, o, z, isUp: false) } }
+            Wrap(gap: 6, centred: true) { ForEach(o.tiles.indices.filter { !it.up.contains($0) }, id: \.self) { i in tile(i, o, z, isUp: false) } }
                 .frame(minHeight: max(58, z * 1.5))
         case .mine where isAsking:
             HStack(spacing: Theme.Space.m) {

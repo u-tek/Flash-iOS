@@ -381,7 +381,7 @@ struct JournalTopics: View {
     var body: some View {
         let all = Array((only ?? store.counts.topics).prefix(6)), most = max(1, all.first?.count ?? 1)
         VStack(alignment: .leading, spacing: Theme.Space.m) {
-            Text(title).font(Theme.Typography.groupTitle).foregroundStyle(Theme.Palette.text).accessibilityAddTraits(.isHeader)
+            GroupTitle(title)
             ForEach(all, id: \.name) { t in
                 Button { withAnimation(Theme.Motion.quick) { topic = topic == t.name ? nil : t.name } } label: {
                     HStack(spacing: Theme.Space.m) {
@@ -395,7 +395,7 @@ struct JournalTopics: View {
                         Text("\(t.count)").font(Theme.Typography.line).monospacedDigit().foregroundStyle(Theme.Palette.text).frame(width: 34, alignment: .trailing)
                     }
                     .opacity(topic == nil || topic == t.name ? 1 : 0.4)
-                    .frame(minHeight: 36).contentShape(Rectangle())
+                    .frame(minHeight: Theme.Size.iconButton).contentShape(Rectangle())
                 }
                 .buttonStyle(.press)
                 .accessibilityElement(children: .ignore)
@@ -419,7 +419,7 @@ struct JournalEntries: View {
         let entries = only ?? topic.map { t in store.entries.filter { $0.topics.contains(t) } } ?? store.entries
         LazyVStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("Entries").font(Theme.Typography.groupTitle).foregroundStyle(Theme.Palette.text).accessibilityAddTraits(.isHeader)
+                GroupTitle("Entries")
                 Spacer(minLength: Theme.Space.m)
                 if let t = topic {
                     Button { withAnimation(Theme.Motion.quick) { topic = nil } } label: {

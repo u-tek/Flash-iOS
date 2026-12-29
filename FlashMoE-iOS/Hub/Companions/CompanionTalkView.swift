@@ -519,18 +519,8 @@ struct PhotoAskSheet: View {
 
     private var promptEditor: some View {
         VStack(alignment: .leading, spacing: Theme.Space.s) {
-            HStack(spacing: Theme.Space.l) {
-                Text("Prompt").font(Theme.Typography.heading).foregroundStyle(Theme.Palette.textSecondary).accessibilityAddTraits(.isHeader)
-                Spacer()
-                if own != nil { Button("Reset") { own = nil }.font(Theme.Typography.line).foregroundStyle(Theme.Palette.text).buttonStyle(.press) }
-            }
-            VStack(alignment: .leading, spacing: Theme.Space.m) {
-                TextField("Prompt", text: Binding(get: { own ?? usual }, set: { own = $0 == usual ? nil : $0 }), axis: .vertical)
-                    .lineLimit(4...24).font(Theme.Typography.line).foregroundStyle(Theme.Palette.text)
-                Text(CompanionPhoto.always(age: companion.age)).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary)
-            }
-            .padding(Theme.Space.l).frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+            OwnWords(usual: usual, own: $own)
+            Text(CompanionPhoto.always(age: companion.age)).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary)
         }
     }
 }

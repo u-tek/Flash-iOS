@@ -24,6 +24,14 @@ struct LearnSpoken {
     }
 }
 
+extension LearnSpoken? {
+    mutating func add(_ words: String, _ sound: [Float], goesOn: Bool) {
+        var s = self ?? LearnSpoken()
+        s.add(words, sound, goesOn: goesOn)
+        self = s
+    }
+}
+
 @MainActor
 enum LearnTakes {
     private static func folder(_ language: String) -> URL { LearnStore.shared.folder.appendingPathComponent("takes-\(language.filter { $0.isLetter || $0.isNumber || $0 == "-" })", isDirectory: true) }
@@ -252,12 +260,7 @@ final class LearnReplay: LearnExercise {
     var goesOn: Bool { true }
     var onSound: ((String, [Float], Bool) -> Void)? {
         guard step == .saying else { return nil }
-        return { [weak self] words, sound, goesOn in
-            guard let self else { return }
-            var s = self.spoken ?? LearnSpoken()
-            s.add(words, sound, goesOn: goesOn)
-            self.spoken = s
-        }
+        return { [weak self] in self?.spoken.add($0, $1, goesOn: $2) }
     }
 
     func begin() {

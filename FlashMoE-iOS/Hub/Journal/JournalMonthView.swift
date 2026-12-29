@@ -86,7 +86,7 @@ struct JournalMonthView: View {
 
     private func sentences(_ all: [JournalEarlier.Line]) -> some View {
         VStack(alignment: .leading, spacing: Theme.Space.m) {
-            JournalGroupTitle("In your words")
+            GroupTitle("In your words")
             ForEach(all) { l in JournalCard(entry: l.entry, at: l.at, text: l.text) }
         }
     }
@@ -99,22 +99,8 @@ struct JournalMonthView: View {
 
     private func pictures(_ all: [Attachment]) -> some View {
         VStack(alignment: .leading, spacing: Theme.Space.m) {
-            JournalGroupTitle("Pictures")
-            ScrollView(.horizontal) {
-                LazyHStack(spacing: Theme.Space.m) {
-                    ForEach(all) { a in
-                        Button { show = PictureShow(all, first: a.id) } label: {
-                            AttachmentThumb(attachment: a, side: 160).frame(width: 160, height: 160).clipShape(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous))
-                                .modifier(GrowsFrom(id: a.id, space: space, radius: Theme.Radius.row))
-                        }
-                        .buttonStyle(.press)
-                        .accessibilityLabel("Picture")
-                    }
-                }
-            }
-            .frame(height: 160)
-            .scrollIndicators(.hidden)
-            .scrollClipDisabled()
+            GroupTitle("Pictures")
+            PictureStrip(all: all, space: space, show: $show)
         }
     }
 
@@ -135,7 +121,13 @@ struct JournalMonthView: View {
     /// Finding the names takes a moment, so not on the main thread.
     private func count(_ first: Date) async {
         let all = store.entries
-        let m = await Task.detached(priority: .userInitiated) { JournalMonth(first, of: all) { JournalNames.find(in: $0) } }.value
+        let m = await Task.detached(priority: .userInitiated) {
+            JournalMonth(first, of: all) { text in
+                TextNames.find(in: text).compactMap { n -> JournalMonth.Name? in
+                    n.kind == .personalName ? JournalMonth.Name(n.name, .person) : n.kind == .placeName ? JournalMonth.Name(n.name, .place) : nil
+                }
+            }
+        }.value
         guard !Task.isCancelled else { return }
         if let t = topic, m.about[t] == nil { topic = nil }
         withAnimation(Theme.Motion.page) { month = m }
@@ -151,15 +143,6 @@ struct JournalMonthView: View {
     private func tell() async {
         guard let m = month, let d = made, d.month == m.first else { return }
         await mind.tell(m, made: d.counts)
-    }
-}
-
-/// The name over a part of the page.
-private struct JournalGroupTitle: View {
-    let text: String
-    init(_ text: String) { self.text = text }
-    var body: some View {
-        Text(text).font(Theme.Typography.groupTitle).foregroundStyle(Theme.Palette.text).accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -210,7 +193,7 @@ private struct JournalMadeRows: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            JournalGroupTitle("Made").padding(.bottom, Theme.Space.m)
+            GroupTitle("Made").padding(.bottom, Theme.Space.m)
             ForEach(all ? things[...] : things.prefix(8)) { t in
                 if let page = t.page {
                     Button {
@@ -303,15 +286,15 @@ struct JournalMade: Equatable {
     }
 }
 
-/// People and places in a text, wherever they stand in the sentence. The phone's own tagger, no model.
-enum JournalNames {
-    static func find(in text: String) -> [JournalMonth.Name] {
+/// People, places and companies in a text, wherever they stand in the sentence. The phone's own tagger, no model.
+enum TextNames {
+    static func find(in text: String) -> [(name: String, kind: NLTag)] {
         let tagger = NLTagger(tagSchemes: [.nameType])
         tagger.string = text
-        var out: [JournalMonth.Name] = []
+        var out: [(name: String, kind: NLTag)] = []
         tagger.enumerateTags(in: text.startIndex..<text.endIndex, unit: .word, scheme: .nameType,
                              options: [.omitPunctuation, .omitWhitespace, .joinNames]) { tag, range in
-            if let tag, [.personalName, .placeName].contains(tag) { out.append(JournalMonth.Name(String(text[range]), tag == .personalName ? .person : .place)) }
+            if let tag, [.personalName, .placeName, .organizationName].contains(tag) { out.append((String(text[range]), tag)) }
             return true
         }
         return out

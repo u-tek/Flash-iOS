@@ -403,6 +403,15 @@ struct Hairline: View {
     var body: some View { Rectangle().fill(Theme.Palette.hairline).frame(height: 1) }
 }
 
+/// The name over a part of a page.
+struct GroupTitle: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View {
+        Text(text).font(Theme.Typography.groupTitle).foregroundStyle(Theme.Palette.text).accessibilityAddTraits(.isHeader)
+    }
+}
+
 /// The name over a group of rows or a chart: plain and semibold, with an optional note on
 /// the right ("Last 14 days" … "12 Dec, $0.41").
 struct Heading: View {
@@ -839,6 +848,35 @@ struct GrowsFrom: ViewModifier {
         if let space {
             content.matchedTransitionSource(id: id, in: space) { $0.clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous)) }
         } else { content }
+    }
+}
+
+/// Pictures side by side to slide along. A tap opens one.
+struct PictureStrip: View {
+    let all: [Attachment]
+    var size = CGSize(width: 160, height: 160)
+    var radius = Theme.Radius.row
+    let space: Namespace.ID
+    @Binding var show: PictureShow?
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            LazyHStack(spacing: Theme.Space.m) {
+                ForEach(all) { a in
+                    Button { show = PictureShow(all, first: a.id) } label: {
+                        AttachmentThumb(attachment: a, side: size.height).frame(width: size.width, height: size.height)
+                            .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+                            .modifier(GrowsFrom(id: a.id, space: space, radius: radius))
+                    }
+                    .buttonStyle(.press)
+                    .accessibilityLabel(a.displayName)
+                }
+            }
+        }
+        .frame(height: size.height)
+        .scrollIndicators(.hidden)
+        .scrollClipDisabled()
+        .slidesItself()
     }
 }
 

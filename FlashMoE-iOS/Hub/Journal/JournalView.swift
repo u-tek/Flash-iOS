@@ -108,20 +108,11 @@ struct JournalSide: View {
             }
             .padding(.leading, Theme.Space.wideEdge).padding(.trailing, Theme.Space.page).padding(.vertical, Theme.Space.m)
         }
-        .scrollIndicators(.hidden)
-        .safeAreaInset(edge: .top, spacing: 0) {
-            HStack(spacing: Theme.Space.s) {
-                Text(NavItem.journal.title).font(Theme.Typography.title).foregroundStyle(Theme.Palette.text).accessibilityAddTraits(.isHeader)
-                Spacer(minLength: Theme.Space.s)
-                if store.counts.wroteToday {
-                    WriteMore().font(.system(size: 19)).foregroundStyle(Theme.Palette.text)
-                        .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton).contentShape(Circle()).buttonStyle(.press)
-                }
-                SideListButton(glass: true).buttonStyle(.press)
+        .sideTop(NavItem.journal.title) {
+            if store.counts.wroteToday {
+                WriteMore().font(.system(size: 19)).foregroundStyle(Theme.Palette.text)
+                    .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton).contentShape(Circle()).buttonStyle(.press)
             }
-            .frame(minHeight: Theme.Size.iconButton)
-            .padding(.leading, Theme.Space.wideEdge).padding(.trailing, Theme.Space.xl).padding(.top, Theme.Space.xl).padding(.bottom, Theme.Space.s)
-            .background { Backdrop().ignoresSafeArea() }
         }
         .modifier(JournalDoor())
         .modifier(SidePane())
@@ -136,7 +127,7 @@ struct JournalKnows: View {
     var body: some View {
         let known = store.known.sorted { $0.learned > $1.learned }
         VStack(alignment: .leading, spacing: 0) {
-            Text("Remembers").font(Theme.Typography.groupTitle).foregroundStyle(Theme.Palette.text).accessibilityAddTraits(.isHeader).padding(.bottom, Theme.Space.s)
+            GroupTitle("Remembers").padding(.bottom, Theme.Space.s)
             ForEach(all ? known[...] : known.prefix(8)) { m in
                 HStack(spacing: Theme.Space.m) {
                     Text(m.text).foregroundStyle(Theme.Palette.text).frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
@@ -166,7 +157,7 @@ private struct JournalSettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Settings").font(Theme.Typography.groupTitle).foregroundStyle(Theme.Palette.text).accessibilityAddTraits(.isHeader).padding(.bottom, Theme.Space.s)
+            GroupTitle("Settings").padding(.bottom, Theme.Space.s)
             HStack(spacing: Theme.Space.m) {
                 Text("Asks at")
                 Spacer(minLength: Theme.Space.m)
@@ -231,29 +222,38 @@ enum JournalAskBox {
     }
 
     static func fill(_ page: AppPage, then: @escaping () -> Void) {
-        let ask = AskStage.shared.model(for: page), mind = JournalMind.shared
-        ask.configure { a in
+        let mind = JournalMind.shared
+        set(page, "Ask your journal", ideas: { ideas(mind) }, isBusy: { mind.isAsking }, stop: { mind.stop() }) { q in
+            AskStage.shared.takeCursorOut()
+            AskStage.shared.sent()
+            mind.ask(q)
+            then()
+        }
+    }
+
+    /// The box of a page that asks the journal something.
+    static func set(_ page: AppPage, _ placeholder: String, ideas: @escaping () -> [String], isBusy: @escaping () -> Bool,
+                    stop: @escaping () -> Void, ask: @escaping (String) -> Void) {
+        let box = AskStage.shared.model(for: page)
+        box.configure { a in
             a.modes = [.chat]; a.mode = .chat
-            a.placeholder = "Ask your journal"
+            a.placeholder = placeholder
             a.allowsAttachments = false
             a.onVoice = nil
             a.context = { JournalStore.shared.known.map(\.text).joined(separator: ". ") }
             a.chips = { typing in
-                guard typing, ask.text.isEmpty, !mind.isAsking, !JournalLock.shared.isShut else { return [] }
-                return ideas(mind).map { q in AskChip(title: q) { AskStage.shared.takeCursorOut(); AskStage.shared.sent(); mind.ask(q); then() } }
+                guard typing, box.text.isEmpty, !isBusy(), !JournalLock.shared.isShut else { return [] }
+                return ideas().map { q in AskChip(title: q) { ask(q) } }
             }
-            a.light = { mind.isAsking ? ModelActivity.shared.light ?? .thinking : .rest }
-            a.isRunning = { mind.isAsking }
+            a.light = { isBusy() ? ModelActivity.shared.light ?? .thinking : .rest }
+            a.isRunning = isBusy
             a.canSend = { !JournalLock.shared.isShut }
-            a.onStop = { mind.stop() }
+            a.onStop = stop
             a.onSend = {
-                let q = ask.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                let q = box.text.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !q.isEmpty else { return }
-                ask.text = ""
-                AskStage.shared.sent()
-                AskStage.shared.takeCursorOut()
-                mind.ask(q)
-                then()
+                box.text = ""
+                ask(q)
             }
         }
     }

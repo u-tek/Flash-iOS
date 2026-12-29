@@ -32,8 +32,7 @@ struct StyleView: View {
                 }
                 StyleSample(texts: style.trained?.examples ?? Self.samples, strength: $style.strength)
                     .padding(.top, Theme.Space.m)
-                Text("Learn from").font(Theme.Typography.groupTitle).foregroundStyle(Theme.Palette.text)
-                    .accessibilityAddTraits(.isHeader)
+                GroupTitle("Learn from")
                     .padding(.top, Theme.Space.xxxl).padding(.bottom, Theme.Space.s)
                 Toggle(isOn: $style.usesChats) { words("Your messages in this app", stock.map { "\($0.messages) message\($0.messages == 1 ? "" : "s")" } ?? " ") }
                     .padding(.vertical, Theme.Space.m)

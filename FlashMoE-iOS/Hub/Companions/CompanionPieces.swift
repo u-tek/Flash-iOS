@@ -30,20 +30,26 @@ struct CompanionFace: View {
     }
 }
 
-/// Puts its views side by side and starts a new line when one is full.
+/// Puts its views side by side and starts a new line when one is full. `centred`: every line in the middle.
 struct Wrap: Layout {
     var gap: CGFloat = Theme.Space.s + 2
+    var centred = false
 
     private func places(_ width: CGFloat, _ views: Subviews) -> (CGSize, [CGPoint]) {
-        var x: CGFloat = 0, y: CGFloat = 0, line: CGFloat = 0, at: [CGPoint] = []
-        for v in views {
-            let s = v.sizeThatFits(ProposedViewSize(width: width, height: nil))
-            if x > 0, x + s.width > width { x = 0; y += line + gap; line = 0 }
+        let sizes = views.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)) }
+        var x: CGFloat = 0, y: CGFloat = 0, line: CGFloat = 0, widest: CGFloat = 0, at: [CGPoint] = [], begins = 0
+        func end() {
+            if centred { for i in begins..<at.count { at[i].x += (width - x + gap) / 2; at[i].y += (line - sizes[i].height) / 2 } }
+            widest = max(widest, x - gap); begins = at.count
+        }
+        for s in sizes {
+            if x > 0, x + s.width > width + 0.5 { end(); x = 0; y += line + gap; line = 0 }
             at.append(CGPoint(x: x, y: y))
             x += s.width + gap
             line = max(line, s.height)
         }
-        return (CGSize(width: width, height: y + line), at)
+        end()
+        return (CGSize(width: centred ? widest : width, height: y + line), at)
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { places(proposal.width ?? 320, subviews).0 }
@@ -564,28 +570,33 @@ struct OwnWords: View {
 
 /// Gets MOSS-Image, which draws the portraits and the photos.
 struct GetPainter: View {
+    var body: some View {
+        if let p = ComfyPacks.moss { PackCard(pack: p).onAppear { if ComfyPacks.isInstalled(p) { DownloadManager.shared.fetchAdditions() } } }
+    }
+}
+
+/// An image model to download.
+private struct PackCard: View {
+    let pack: ComfyPack
     @State private var problem: String?
 
     var body: some View {
-        if let p = ComfyPacks.moss {
-            VStack(alignment: .leading, spacing: Theme.Space.s) {
-                HStack(spacing: Theme.Space.m) {
-                    Text(p.name).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text)
-                    Spacer(minLength: 0)
-                    Text(p.sizeText).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
-                    if ComfyPacks.isInstalled(p) {
-                        ProgressView().frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton)   // its add-on is on the way
-                    } else {
-                        DownloadBadge(id: p.id, name: p.name, isHere: false, problem: $problem) { try await DiffusionCatalog.download(p.model) }
-                    }
+        VStack(alignment: .leading, spacing: Theme.Space.s) {
+            HStack(spacing: Theme.Space.m) {
+                Text(pack.name).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text)
+                Spacer(minLength: 0)
+                Text(pack.sizeText).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
+                if ComfyPacks.isInstalled(pack) {
+                    ProgressView().frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton)   // its add-on is on the way
+                } else {
+                    DownloadBadge(id: pack.id, name: pack.name, isHere: false, problem: $problem) { try await DiffusionCatalog.download(pack.model) }
                 }
-                DownloadLine(id: p.id, problem: $problem)
-                if let problem { ErrorNotice(text: problem) }
             }
-            .padding(.leading, Theme.Space.l).padding(.trailing, Theme.Space.s).padding(.vertical, Theme.Space.xs)
-            .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
-            .onAppear { if ComfyPacks.isInstalled(p) { DownloadManager.shared.fetchAdditions() } }
+            DownloadLine(id: pack.id, problem: $problem)
+            if let problem { ErrorNotice(text: problem) }
         }
+        .padding(.leading, Theme.Space.l).padding(.trailing, Theme.Space.s).padding(.vertical, Theme.Space.xs)
+        .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
     }
 }
 
@@ -594,7 +605,6 @@ struct PainterPick: View {
     let id: UUID
     let photos: Bool
     @State private var getting: String?
-    @State private var problem: String?
 
     var body: some View {
         if let c = CompanionStore.shared.companion(id) {
@@ -605,18 +615,7 @@ struct PainterPick: View {
                     CompanionStore.shared.update(id) { $0.photos.by = p.id }
                     getting = p.isHere ? nil : p.id
                 })
-                if let p = getting.flatMap(ComfyPacks.pack), !ComfyPacks.isInstalled(p) {
-                    HStack(spacing: Theme.Space.m) {
-                        Text(p.name).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text)
-                        Spacer(minLength: 0)
-                        Text(p.sizeText).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
-                        DownloadBadge(id: p.id, name: p.name, isHere: false, problem: $problem) { try await DiffusionCatalog.download(p.model) }
-                    }
-                    .padding(.leading, Theme.Space.l).padding(.trailing, Theme.Space.s).padding(.vertical, Theme.Space.xs)
-                    .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
-                    DownloadLine(id: p.id, problem: $problem)
-                }
-                if let problem { ErrorNotice(text: problem) }
+                if let p = getting.flatMap(ComfyPacks.pack), !ComfyPacks.isInstalled(p) { PackCard(pack: p) }
             }
         }
     }

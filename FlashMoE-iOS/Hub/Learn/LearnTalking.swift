@@ -211,12 +211,7 @@ final class LearnTalking: LearnExercise {
 
     var onSound: ((String, [Float], Bool) -> Void)? {
         guard asks else { return nil }
-        return { [weak self] words, sound, goesOn in
-            guard let self else { return }
-            var s = self.spoken ?? LearnSpoken()
-            s.add(words, sound, goesOn: goesOn)
-            self.spoken = s
-        }
+        return { [weak self] in self?.spoken.add($0, $1, goesOn: $2) }
     }
     /// A line was said again.
     func said(_ take: DrillTalk.Take, at turn: Int) { talk.add(take, to: turn); write() }
@@ -442,12 +437,7 @@ final class LearnAgain: LearnExercise {
     var hears: Bool { !isDone }
     var onSound: ((String, [Float], Bool) -> Void)? {
         guard keeps != nil, !isDone else { return nil }
-        return { [weak self] words, sound, goesOn in
-            guard let self else { return }
-            var s = self.spoken ?? LearnSpoken()
-            s.add(words, sound, goesOn: goesOn)
-            self.spoken = s
-        }
+        return { [weak self] in self?.spoken.add($0, $1, goesOn: $2) }
     }
     func begin() {
         desk.say([LearnPart(desk.cantTalk ? "Write it again. " : "Say it again. "), LearnPart("Let me hear it", .act("again"))])
