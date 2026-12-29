@@ -121,7 +121,7 @@ final class LearnStore {
         days = LearnDays(); round = nil
         begun.removeAll { $0 == l }
         LearnTakes.tidy(l, but: [:])
-        let all = files, own = [name("days"), name("round")].map { folder.appendingPathComponent($0) }, gone = own + own.map(HubPaths.aside)
+        let all = files, own = [name("days"), name("round")].map { folder.appendingPathComponent($0) }, gone = own + own.map(\.aside)
         later { all.delete(l); for f in gone { try? FileManager.default.removeItem(at: f) } }
     }
 
@@ -141,7 +141,7 @@ final class LearnStore {
             return nil
         }
         if let v = try? JSONDecoder().decode(T.self, from: d) { return v }
-        HubPaths.putAside(f)
+        f.putAside()
         return nil
     }
     private func keep<T: Encodable>(_ v: T, _ name: String) {

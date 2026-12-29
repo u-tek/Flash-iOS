@@ -29,10 +29,7 @@ enum UserShortcuts {
     static let anyKey = "hub.shortcutsAny"
 
     static var all: [UserShortcut] {
-        get {
-            guard let d = UserDefaults.standard.data(forKey: key) else { return [] }
-            return (try? JSONDecoder().decode([UserShortcut].self, from: d)) ?? []
-        }
+        get { UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode([UserShortcut].self, from: $0) } ?? [] }
         set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: key) }
     }
 

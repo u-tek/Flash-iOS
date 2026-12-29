@@ -15,7 +15,11 @@ final class QuizStore {
     static let shared = QuizStore()
 
     /// The newest first.
-    private(set) var quizzes: [Quiz] = []
+    private(set) var quizzes: [Quiz] {
+        get { kept.value }
+        set { kept.value = newValue }
+    }
+    private let kept = KeptFile(HubPaths.root.appendingPathComponent("quizzes.json"), "Quiz", [Quiz](), decode: Quizzes.read)
 
     /// A quiz whose questions are being written.
     struct Making: Codable {
@@ -34,25 +38,16 @@ final class QuizStore {
     @ObservationIgnored private var tasks: [UUID: Task<Void, Never>] = [:]
 
     private var hub: HubServices { .shared }
-    private static var file: URL { HubPaths.root.appendingPathComponent("quizzes.json") }
     private static var half: URL { HubPaths.root.appendingPathComponent("quizzes-half.json") }
 
     private init() {
-        if let d = try? Data(contentsOf: Self.file) {
-            do { quizzes = try Quizzes.read(d) }
-            catch {
-                DiagnosticsCenter.shared.recordError("Quiz", "Couldn't read the quizzes: \(error.localizedDescription)")
-                HubPaths.putAside(Self.file)
-            }
-        }
         // the app was closed on these: they go on when their owner says so
         making = (try? Data(contentsOf: Self.half)).flatMap { try? JSONDecoder().decode([UUID: Making].self, from: $0) } ?? [:]
         for id in making.keys where making[id]?.problem == nil { making[id]?.problem = "It stopped halfway." }
     }
 
     private func save() {
-        do { try JSONEncoder().encode(quizzes).write(to: Self.file, options: .atomic) }
-        catch { DiagnosticsCenter.shared.recordError("Quiz", "Couldn't save the quizzes: \(error.localizedDescription)") }
+        kept.save()
         remind()
     }
 

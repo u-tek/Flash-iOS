@@ -39,8 +39,7 @@ enum SSHHosts {
     static let askKey = "hub.sshAsk"
 
     static var all: [SSHHost] {
-        guard let d = UserDefaults.standard.data(forKey: key) else { return [] }
-        return (try? JSONDecoder().decode([SSHHost].self, from: d)) ?? []
+        UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode([SSHHost].self, from: $0) } ?? []
     }
 
     static func save(_ hosts: [SSHHost]) {

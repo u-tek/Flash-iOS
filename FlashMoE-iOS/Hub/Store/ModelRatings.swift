@@ -13,25 +13,15 @@ final class ModelRatings {
     static let shared = ModelRatings()
 
     private struct Saved: Codable { var redos: [String: Int] = [:] }
+    private let kept = KeptFile(HubPaths.root.appendingPathComponent("ratings.json"), "ratings", Saved())
 
     /// Times an answer from this model was thrown away with Regenerate.
-    private(set) var redos: [String: Int] = [:]
+    var redos: [String: Int] { kept.value.redos }
 
-    private let file = HubPaths.root.appendingPathComponent("ratings.json")
-
-    private init() {
-        if let d = try? Data(contentsOf: file), let s = try? JSONDecoder().decode(Saved.self, from: d) {
-            redos = s.redos
-        }
-    }
+    private init() {}
 
     func noteRedo(model: String?) {
         guard let model, !model.isEmpty else { return }
-        redos[model, default: 0] += 1
-        save()
-    }
-
-    private func save() {
-        if let d = try? JSONEncoder().encode(Saved(redos: redos)) { try? d.write(to: file, options: .atomic) }
+        kept.change { $0.redos[model, default: 0] += 1 }
     }
 }

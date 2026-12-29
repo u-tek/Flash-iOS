@@ -24,14 +24,6 @@ enum HubPaths {
         return url
     }
 
-    /// One that can't be read is kept under another name, so that saving doesn't write over it.
-    static func putAside(_ file: URL) {
-        let to = aside(file)
-        try? FileManager.default.removeItem(at: to)
-        try? FileManager.default.moveItem(at: file, to: to)
-    }
-    static func aside(_ file: URL) -> URL { file.deletingPathExtension().appendingPathExtension("unread") }
-
     static var conversations: URL { dir("conversations") }
     static var attachments: URL { dir("attachments") }
     static var artifacts: URL { dir("artifacts") }

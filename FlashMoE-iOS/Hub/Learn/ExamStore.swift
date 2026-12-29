@@ -16,7 +16,11 @@ import UserNotifications
 final class ExamStore {
     static let shared = ExamStore()
 
-    private(set) var book = ExamBook() { didSet { save() } }
+    private let kept = KeptFile(HubPaths.root.appendingPathComponent("exam.json"), "Exam", ExamBook())
+    private(set) var book: ExamBook {
+        get { kept.value }
+        set { kept.change { $0 = newValue } }
+    }
     /// What the next exam is about: the model that takes it, and the one it's put next to.
     var new: ModelRef?
     var old: ModelRef?
@@ -24,21 +28,8 @@ final class ExamStore {
     private(set) var isPicking = false
 
     private var hub: HubServices { .shared }
-    private static var file: URL { HubPaths.root.appendingPathComponent("exam.json") }
 
-    private init() {
-        guard let d = try? Data(contentsOf: Self.file) else { return }
-        do { book = try JSONDecoder().decode(ExamBook.self, from: d) }
-        catch {
-            DiagnosticsCenter.shared.recordError("Exam", "Couldn't read the exams: \(error.localizedDescription)")
-            HubPaths.putAside(Self.file)
-        }
-    }
-
-    private func save() {
-        do { try JSONEncoder().encode(book).write(to: Self.file, options: .atomic) }
-        catch { DiagnosticsCenter.shared.recordError("Exam", "Couldn't save the exams: \(error.localizedDescription)") }
-    }
+    private init() {}
 
     // MARK: which models
 

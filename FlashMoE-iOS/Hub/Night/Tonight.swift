@@ -36,7 +36,11 @@ final class Tonight {
     /// Set inside the work done here, so the engines can tell it from the user's own.
     @TaskLocal static var isNight = false
 
-    private(set) var jobs: [NightJob] = [] { didSet { save() } }
+    private let kept = KeptFile(HubPaths.root.appendingPathComponent("tonight.json"), "Tonight", [NightJob]())
+    private(set) var jobs: [NightJob] {
+        get { kept.value }
+        set { kept.change { $0 = newValue } }
+    }
     private(set) var current: UUID?
     private(set) var isRunning = false
     private(set) var waiting: NightRules.Wait?
@@ -52,16 +56,8 @@ final class Tonight {
     private var step: Task<Void, Error>?
     /// When the user last asked the phone's model for something.
     private var interrupted = Date.distantPast
-    private var file: URL { HubPaths.root.appendingPathComponent("tonight.json") }
 
-    private init() {
-        jobs = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([NightJob].self, from: $0) } ?? []
-    }
-
-    private func save() {
-        do { try JSONEncoder().encode(jobs).write(to: file, options: .atomic) }
-        catch { DiagnosticsCenter.shared.recordError("Tonight", "Couldn't save the list: \(error.localizedDescription)") }
-    }
+    private init() {}
 
     // MARK: The list
 

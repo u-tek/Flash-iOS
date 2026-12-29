@@ -40,44 +40,29 @@ final class LooseEndDesk {
     }
 
     /// From chats and recordings.
-    private(set) var ends = LooseEnds()
+    private(set) var ends: LooseEnds {
+        get { kept.value.ends }
+        set { kept.value.ends = newValue }
+    }
+    private let kept = KeptFile(HubPaths.root.appendingPathComponent("loose.plist"), "loose ends", Kept(ends: LooseEnds(), read: [:]))
     /// From the journal.
     private(set) var own = LooseEnds()
     /// Minutes after midnight for the one message a day; nil: there's none.
     private(set) var tellsAt: Int?
 
-    @ObservationIgnored private var readTo: [String: Date] = [:]
     @ObservationIgnored private var ownRead: [String: Int] = [:]
-    /// The file is there and can't be read: nothing is written over it.
-    @ObservationIgnored private var isShut = false
     @ObservationIgnored private var hasOwn = false
     @ObservationIgnored private var waits: Task<Void, Never>?
     /// The chat's own model, for a phone without Apple Intelligence.
     @ObservationIgnored private var near: ModelRef?
     @ObservationIgnored private var readsJournal = false
 
-    private static let file = HubPaths.root.appendingPathComponent("loose.plist")
     private static let ownFile = HubPaths.dir("journal").appendingPathComponent("loose.json")
     /// How far back it looks the first time.
     private static let firstLook = 14 * 86_400.0
 
     private init() {
         tellsAt = UserDefaults.standard.object(forKey: Self.atKey) as? Int
-        load()
-    }
-
-    /// Before the phone was unlocked for the first time the file can't be read yet: it's tried again when the app is opened.
-    private func load() {
-        isShut = false
-        guard FileManager.default.fileExists(atPath: Self.file.path) else { return }
-        guard let d = try? Data(contentsOf: Self.file) else { isShut = true; return }
-        if let k = try? PropertyListDecoder().decode(Kept.self, from: d) { ends = k.ends; readTo = k.read } else { HubPaths.putAside(Self.file) }
-    }
-
-    private func save() {
-        guard !isShut else { return }
-        do { try PropertyListEncoder().encode(Kept(ends: ends, read: readTo)).write(to: Self.file, options: .atomic) }
-        catch { DiagnosticsCenter.shared.recordError("loose ends", "saving failed (\((error as NSError).code))") }
     }
 
     /// With the journal: its files can only be read while the phone is unlocked.
@@ -85,7 +70,7 @@ final class LooseEndDesk {
         guard !hasOwn, JournalStore.shared.isOpen else { return }
         guard FileManager.default.fileExists(atPath: Self.ownFile.path) else { hasOwn = true; return }
         guard let d = try? Data(contentsOf: Self.ownFile) else { return }
-        if let k = try? JSONDecoder().decode(KeptOwn.self, from: d) { own = k.ends; ownRead = k.read } else { HubPaths.putAside(Self.ownFile) }
+        if let k = try? JSONDecoder().decode(KeptOwn.self, from: d) { own = k.ends; ownRead = k.read } else { Self.ownFile.putAside() }
         hasOwn = true
     }
 
@@ -160,10 +145,10 @@ final class LooseEndDesk {
 
     /// Sets the messages of the next two weeks: LooseEnds picks one for a day at most, or none.
     private func plan() {
-        guard !isShut else { return }
+        guard !kept.isShut else { return }
         let c = Calendar.current, now = Date()
         ends.plan(from: now, minutes: tellsAt)
-        save()
+        kept.save()
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: (0..<15).compactMap { c.date(byAdding: .day, value: $0, to: now) }.map { Self.notice(NamedDay.written($0, c)) })
         for p in ends.planned {
@@ -195,13 +180,12 @@ final class LooseEndDesk {
     /// Its page: what was said in a chat or an entry that's gone isn't on it.
     func opened() {
         openOwn()
-        guard !isShut else { return }
+        guard !kept.isShut else { return }
         tidy()
     }
 
     func changed(_ phase: ScenePhase) {
-        if isShut, phase == .active { load() }
-        guard !isShut else { return }
+        guard !kept.isShut else { return }
         switch phase {
         case .active: tidy(); plan(); soon(20)
         // a chat that was deleted doesn't come up again in a message
@@ -212,9 +196,9 @@ final class LooseEndDesk {
 
     /// A chat was sealed until now: what was said in it by then isn't read.
     func passOver(_ chat: UUID) {
-        guard !isShut else { return }
-        readTo[chat.uuidString] = Date()
-        save()
+        guard !kept.isShut else { return }
+        kept.value.read[chat.uuidString] = Date()
+        kept.save()
     }
 
     /// A reply ended.
@@ -225,7 +209,7 @@ final class LooseEndDesk {
 
     /// Someone in a recording got a name: what they said may be the user's now, or somebody else's.
     func named() {
-        guard !isShut else { return }
+        guard !kept.isShut else { return }
         tidy()
         soon(20)
     }
@@ -239,7 +223,7 @@ final class LooseEndDesk {
 
     /// Once it's quiet. Memory and the journal's own reading go first.
     private func soon(_ seconds: Double) {
-        guard Self.finds, !isShut else { return }
+        guard Self.finds, !kept.isShut else { return }
         waits?.cancel()
         waits = Task {
             try? await Task.sleep(for: .seconds(seconds))
@@ -307,14 +291,14 @@ final class LooseEndDesk {
         let model = (AppleIntelligence.unavailableReason == nil ? HubServices.shared.providers.appleModel : nil) ?? near
         var found = 0
         for group in Self.packed(new) {
-            let from = group.map { readTo[$0.key] }
+            let from = group.map { kept.value.read[$0.key] }
             guard let f = await find(group.flatMap(\.lines), open: ends.open, with: model, from: SentFrom(page: AppPlace.loose.name)) else { return }
-            guard Self.finds, from == group.map({ readTo[$0.key] }) else { continue }
+            guard Self.finds, from == group.map({ kept.value.read[$0.key] }) else { continue }
             ends.take(f)
             tidy()   // a chat may have been sealed or deleted meanwhile
-            for s in group { readTo[s.key] = s.last }
+            for s in group { kept.value.read[s.key] = s.last }
             found += f.new.count
-            save()
+            kept.save()
         }
         if found > 0 { plan() }
         if !new.isEmpty { DiagnosticsCenter.shared.log("loose ends: read \(new.count), \(found) found, \(ends.open.count) open") }
@@ -327,7 +311,7 @@ final class LooseEndDesk {
         let hub = HubServices.shared, first = Date().addingTimeInterval(-Self.firstLook)
         var out: [Source] = []
         for c in hub.store.conversations {
-            let key = c.id.uuidString, from = max(readTo[key] ?? first, first)
+            let key = c.id.uuidString, from = max(kept.value.read[key] ?? first, first)
             guard c.updatedAt > from, let last = c.messages.last?.createdAt, last > from, Self.mayRead(c) else { continue }
             let lines = LooseReading.lines(in: CompanionVoice.calm(c.messages), after: from, place: .init(.chat, c.id, title: c.title))
             out.append(Source(key: key, last: last, lines: lines))
@@ -337,7 +321,7 @@ final class LooseEndDesk {
         for r in recordings.items where r.date > first && r.segments != nil && r.talk == nil && recordings.transcribing[r.id] == nil && !recordings.finding.contains(r.id) {
             // read again once the voices are told apart and one of them is theirs
             let key = r.id.uuidString + ((r.speakers?.count ?? 0) > 1 ? " me" : "")
-            guard readTo[key] == nil, let said = LooseReading.mine(r.lines) else { continue }
+            guard kept.value.read[key] == nil, let said = LooseReading.mine(r.lines) else { continue }
             out.append(Source(key: key, last: r.date, lines: LooseReading.lines(in: said, said: r.date, place: .init(.recording, r.id, title: r.title))))
         }
         return out.sorted { $0.last < $1.last }

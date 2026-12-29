@@ -13,13 +13,13 @@ import HubKit
 @MainActor @Observable
 final class SideNotes {
     static let shared = SideNotes()
-    private(set) var all: [UUID: [SideNote]] = [:]
-    private static let file = HubPaths.root.appendingPathComponent("side.json")
-
-    private init() {
-        guard let d = try? Data(contentsOf: Self.file) else { return }
-        all = (try? JSONDecoder().decode([UUID: [SideNote]].self, from: d)) ?? [:]
+    private let kept = KeptFile(HubPaths.root.appendingPathComponent("side.json"), "side", [UUID: [SideNote]]())
+    private(set) var all: [UUID: [SideNote]] {
+        get { kept.value }
+        set { kept.value = newValue }
     }
+
+    private init() {}
 
     func notes(_ reply: UUID) -> [SideNote] { all[reply] ?? [] }
     func add(_ n: SideNote, to reply: UUID) { all[reply, default: []].append(n); save() }
@@ -31,7 +31,7 @@ final class SideNotes {
     private func save() {
         // the oldest go when there are very many
         if all.count > 400 { for k in all.sorted(by: { ($0.value.last?.at ?? .distantPast) < ($1.value.last?.at ?? .distantPast) }).prefix(all.count - 350).map(\.key) { all[k] = nil } }
-        try? JSONEncoder().encode(all).write(to: Self.file, options: .atomic)
+        kept.save()
     }
 }
 

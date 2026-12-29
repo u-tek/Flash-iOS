@@ -16,8 +16,11 @@ import UIKit
 final class RoutineWatch {
     static let shared = RoutineWatch()
 
-    private var log = RoutineLog()
-    private static let file = HubPaths.root.appendingPathComponent("routine-log.json")
+    private let kept = KeptFile(HubPaths.root.appendingPathComponent("routine-log.json"), "routines", RoutineLog())
+    private var log: RoutineLog {
+        get { kept.value }
+        set { kept.value = newValue }
+    }
     private var observers: [NSObjectProtocol] = []
     private var pump: Task<Void, Never>?
     /// Asleep until the next event that matters.
@@ -29,15 +32,7 @@ final class RoutineWatch {
     /// The PC came on, and its model may still be loading.
     private var pcOn = Date.distantPast
 
-    private init() {
-        guard let d = try? Data(contentsOf: Self.file) else { return }
-        log = (try? JSONDecoder().decode(RoutineLog.self, from: d)) ?? RoutineLog()
-    }
-
-    private func save() {
-        do { try JSONEncoder().encode(log).write(to: Self.file, options: .atomic) }
-        catch { DiagnosticsCenter.shared.recordError("routines", "saving failed (\((error as NSError).code))") }
-    }
+    private init() {}
 
     private var waiters: [RoutineWaiter] { RoutineStore.shared.routines.compactMap(\.waiter) }
     private func waits(for w: RoutineStart.When...) -> Bool { waiters.contains { w.contains($0.start.when) } }
@@ -71,7 +66,7 @@ final class RoutineWatch {
         guard isOn || UIApplication.shared.applicationState == .active else { return }
         let was = log
         if let t = log.pc(isOn, session: since, now: Date()) { pcOn = Date(); happened(t) }
-        else if was != log, waits(for: .pc) { save() }
+        else if was != log, waits(for: .pc) { kept.save() }
     }
 
     /// Something is ready. `id` is the thing's own, so it counts once.
@@ -97,7 +92,7 @@ final class RoutineWatch {
 
     private func happened(_ t: RoutineThing, to some: [RoutineWaiter]? = nil) {
         let starts = log.happened(t, to: some ?? waiters, during: RoutineStore.shared.running != nil)
-        save()
+        kept.save()
         guard starts else { return }
         DiagnosticsCenter.shared.log("routine: \(t.when.rawValue) starts one")
         go()
@@ -116,7 +111,7 @@ final class RoutineWatch {
         looksAgain = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(600))
             guard !Task.isCancelled else { return }
-            self?.save()
+            self?.kept.save()
             self?.calendar()
             self?.go()
         }
@@ -129,7 +124,7 @@ final class RoutineWatch {
         let was = log
         let new = log.power(level: d.batteryLevel >= 0 ? Double(d.batteryLevel) : nil, isCharging: d.batteryState != .unplugged, now: Date())
         new.forEach { happened($0) }
-        if new.isEmpty, was != log, waits(for: .charging, .battery) { save() }
+        if new.isEmpty, was != log, waits(for: .charging, .battery) { kept.save() }
     }
 
     private static let clock: (Date) -> String = { $0.formatted(date: .omitted, time: .shortened) }
@@ -199,12 +194,12 @@ final class RoutineWatch {
         guard isFree else { return false }
         let was = log
         let next = log.next(Date(), routines: waiters, may: { self.mayRun($0) })
-        if was != log { save() }
+        if was != log { kept.save() }
         guard let next else { return false }
         let front = UIApplication.shared.applicationState == .active
         let o = await RoutineRunner.run(next.id, background: !front, notify: true, things: next.things, byItself: true)
         if o.isPutOff { log.putBack(next.id, next.things) } else { log.ended(next.id, well: o.error == nil) }
-        save()
+        kept.save()
         return !o.isPutOff
     }
 
@@ -253,6 +248,6 @@ final class RoutineWatch {
         guard RoutineStore.shared.routine(id)?.waiter != nil else { return }
         look()
         log.ranOtherwise(id, now: Date())
-        save()
+        kept.save()
     }
 }

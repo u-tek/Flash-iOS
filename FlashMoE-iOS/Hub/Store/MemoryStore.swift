@@ -22,43 +22,28 @@ final class MemoryStore {
     }
     private struct Waiting { let model: ModelRef; let isPrivate: Bool }
 
-    private(set) var memories = Memories()
-    @ObservationIgnored private var readTo: [String: Date] = [:]
+    private let kept = KeptFile(MemoryStore.file, "memory", Kept())
+    var memories: Memories { kept.value.memories }
     @ObservationIgnored private var waiting: [UUID: Waiting] = [:]
     @ObservationIgnored private var pause: Task<Void, Never>?
-    /// The file is there and can't be read (a locked phone): nothing is written over it.
-    @ObservationIgnored private var isShut = false
     private static let file = HubPaths.root.appendingPathComponent("memory.plist")
     private static let oldKey = "hub.memories"
 
     private init() {
-        if FileManager.default.fileExists(atPath: Self.file.path) {
-            if let d = try? Data(contentsOf: Self.file), let k = try? PropertyListDecoder().decode(Kept.self, from: d) { memories = k.memories; readTo = k.read }
-            else { isShut = true }
-        } else if let old = UserDefaults.standard.stringArray(forKey: Self.oldKey) {
-            memories.open = old.map { Remembered(text: $0, learned: Date(timeIntervalSince1970: 0), weight: 3) }
-            save()
-        }
+        guard !FileManager.default.fileExists(atPath: Self.file.path), let old = UserDefaults.standard.stringArray(forKey: Self.oldKey) else { return }
+        change { $0.open = old.map { Remembered(text: $0, learned: Date(timeIntervalSince1970: 0), weight: 3) } }
+        if FileManager.default.fileExists(atPath: Self.file.path) { UserDefaults.standard.removeObject(forKey: Self.oldKey) }
     }
 
-    private func save() {
-        guard !isShut else { return }
-        do {
-            try PropertyListEncoder().encode(Kept(memories: memories, read: readTo)).write(to: Self.file, options: .atomic)
-            UserDefaults.standard.removeObject(forKey: Self.oldKey)
-        } catch { DiagnosticsCenter.shared.recordError("memory", "saving failed (\((error as NSError).code))") }
-    }
-
-    func change(_ how: (inout Memories) -> Void) {
-        how(&memories)
-        save()
-    }
+    func change(_ how: (inout Memories) -> Void) { kept.change { how(&$0.memories) } }
 
     /// Asked to forget in this chat: what was written there up to now isn't read for more.
     func forget(_ what: String, in chat: UUID) -> [String] {
-        let gone = memories.forget(what)
-        readTo[chat.uuidString] = Date()
-        save()
+        var gone: [String] = []
+        kept.change {
+            gone = $0.memories.forget(what)
+            $0.read[chat.uuidString] = Date()
+        }
         return gone
     }
 
@@ -129,7 +114,7 @@ final class MemoryStore {
 
     /// A reply ended.
     func replied(_ chat: UUID, model: ModelRef) {
-        guard Self.enabled, !isShut, Self.chat(chat) != nil else { return }
+        guard Self.enabled, !kept.isShut, Self.chat(chat) != nil else { return }
         let hasApple = AppleIntelligence.unavailableReason == nil
         let isPrivate = JournalMind.isPrivate(model) || Self.keepsClosed(chat)
         guard hasApple || isPrivate else { return }
@@ -163,8 +148,7 @@ final class MemoryStore {
     /// A chat was sealed until now: what's in it isn't read for more.
     func passOver(_ chat: UUID) {
         waiting[chat] = nil
-        readTo[chat.uuidString] = Date()
-        save()
+        kept.change { $0.read[chat.uuidString] = Date() }
     }
 
     private var isFree: Bool {
@@ -179,7 +163,7 @@ final class MemoryStore {
             waiting[id] = nil
             return
         }
-        let from = readTo[key], said = Memories.said(CompanionVoice.calm(chat.messages), after: from)
+        let from = kept.value.read[key], said = Memories.said(CompanionVoice.calm(chat.messages), after: from)
         guard said.count > 40 else { waiting[id] = nil; return }
         let isPrivate = w.isPrivate || Self.keepsClosed(id)
         let ref = (AppleIntelligence.unavailableReason == nil ? hub.providers.appleModel : nil) ?? w.model
@@ -192,11 +176,12 @@ final class MemoryStore {
         // something of the user's came first: next time. Asked to forget meanwhile: not this.
         guard !Task.isCancelled else { return }
         waiting[id] = nil
-        guard readTo[key] == from, Self.enabled else { return }
+        guard kept.value.read[key] == from, Self.enabled else { return }
         let new = Memories.found(reply ?? "", in: said, chat: id)
-        readTo[key] = last
-        if !new.isEmpty { memories.learn(new, isPrivate: isPrivate) }
-        save()
+        kept.change {
+            $0.read[key] = last
+            if !new.isEmpty { $0.memories.learn(new, isPrivate: isPrivate) }
+        }
         DiagnosticsCenter.shared.log("memory: \(reply == nil ? "the model didn't answer" : "\(new.count) found"), \(memories.all.count) kept")
     }
 }

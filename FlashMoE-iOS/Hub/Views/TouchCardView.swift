@@ -19,13 +19,14 @@ final class TouchBook {
         var ticked: Set<String> = []
         var at = Date()
     }
-    private(set) var pages: [String: Page] = [:]
-    @ObservationIgnored private var saves: Task<Void, Never>?
-    private static let file = HubPaths.root.appendingPathComponent("touched.json")
-
-    private init() {
-        if let d = try? Data(contentsOf: Self.file) { pages = (try? JSONDecoder().decode([String: Page].self, from: d)) ?? [:] }
+    private let kept = KeptFile(HubPaths.root.appendingPathComponent("touched.json"), "touched", [String: Page]())
+    private(set) var pages: [String: Page] {
+        get { kept.value }
+        set { kept.value = newValue }
     }
+    @ObservationIgnored private var saves: Task<Void, Never>?
+
+    private init() {}
 
     /// The same card written again is the same card.
     static func key(_ code: String) -> String {
@@ -44,7 +45,7 @@ final class TouchBook {
             try? await Task.sleep(for: .seconds(0.8))
             guard !Task.isCancelled else { return }
             if pages.count > 300 { for (k, _) in pages.sorted(by: { $0.value.at < $1.value.at }).prefix(pages.count - 250) { pages[k] = nil } }
-            try? JSONEncoder().encode(pages).write(to: Self.file, options: .atomic)
+            kept.save()
         }
     }
 

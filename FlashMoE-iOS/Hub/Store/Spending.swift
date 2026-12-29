@@ -34,7 +34,12 @@ struct SpendEntry: Codable, Identifiable, Hashable {
 final class SpendLedger {
     static let shared = SpendLedger()
 
-    private(set) var entries: [SpendEntry] = []
+    private let kept = KeptFile(HubPaths.root.appendingPathComponent("spending.json"), "spending", [SpendEntry]())
+    private(set) var entries: [SpendEntry] {
+        get { kept.value }
+        // it's 13 months long
+        set { kept.value = newValue; kept.saveLater() }
+    }
     private(set) var book = PriceBook()
     private(set) var refreshing = false
     var refreshError: String?
@@ -54,13 +59,11 @@ final class SpendLedger {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
     }
 
-    private var ledgerURL: URL { HubPaths.root.appendingPathComponent("spending.json") }
     private var pricesURL: URL { HubPaths.root.appendingPathComponent("prices.json") }
     private var overridesURL: URL { HubPaths.root.appendingPathComponent("price-overrides.json") }
 
     private init() {
         let dec = JSONDecoder()
-        if let d = try? Data(contentsOf: ledgerURL), let e = try? dec.decode([SpendEntry].self, from: d) { entries = e }
         if let d = try? Data(contentsOf: pricesURL), let b = try? dec.decode(PriceBook.self, from: d) { book = b }
         if let d = try? Data(contentsOf: overridesURL), let o = try? dec.decode([String: ModelPrice].self, from: d) { overrides = o }
     }
@@ -85,23 +88,14 @@ final class SpendLedger {
                            input: usage.inputTokens, output: usage.outputTokens, estimated: estimated,
                            cacheRead: usage.cacheRead, cacheWrite: usage.cacheWrite)
         e.usd = price(providerId: providerId, model: model, host: host)?.cost(usage)
-        entries.append(e)
         // keep about 13 months
         let cutoff = Calendar.current.date(byAdding: .day, value: -400, to: Date()) ?? .distantPast
-        if entries.first.map({ $0.date < cutoff }) == true { entries.removeAll { $0.date < cutoff } }
-        save()
+        entries = entries.filter { $0.date >= cutoff } + [e]
         warnIfOverBudget(before: before, after: monthTotal())
         if book.prices.isEmpty { Task { await refreshPrices() } }
     }
 
-    private func save() {
-        if let d = try? JSONEncoder().encode(entries) { try? d.write(to: ledgerURL, options: .atomic) }
-    }
-
-    func reset() {
-        entries = []
-        save()
-    }
+    func reset() { entries = [] }
 
     // MARK: Prices
 
@@ -117,10 +111,11 @@ final class SpendLedger {
         if let d = try? JSONEncoder().encode(overrides) { try? d.write(to: overridesURL, options: .atomic) }
         if let price {
             // reprice this model's history with the user's price
-            for i in entries.indices where entries[i].providerId == providerId && entries[i].model == model {
-                entries[i].usd = price.filled(for: model, host: entries[i].host).cost(entries[i].usage)
+            var all = entries
+            for i in all.indices where all[i].providerId == providerId && all[i].model == model {
+                all[i].usd = price.filled(for: model, host: all[i].host).cost(all[i].usage)
             }
-            save()
+            entries = all
         }
     }
 
@@ -141,14 +136,11 @@ final class SpendLedger {
             if let d = try? JSONEncoder().encode(book) { try? d.write(to: pricesURL, options: .atomic) }
             refreshError = nil
             // price entries recorded before a price was known
-            var changed = false
-            for i in entries.indices where entries[i].usd == nil {
-                if let p = price(providerId: entries[i].providerId, model: entries[i].model, host: entries[i].host) {
-                    entries[i].usd = p.cost(entries[i].usage)
-                    changed = true
-                }
+            var all = entries
+            for i in all.indices where all[i].usd == nil {
+                all[i].usd = price(providerId: all[i].providerId, model: all[i].model, host: all[i].host)?.cost(all[i].usage)
             }
-            if changed { save() }
+            if all != entries { entries = all }
         } catch {
             refreshError = "Couldn't update prices: \(error.localizedDescription)"
         }
