@@ -32,7 +32,6 @@ public struct LearnStory: Codable, Hashable, Sendable {
         self.title = title; self.own = own; self.question = question; self.answer = answer; self.quote = quote; self.from = from
         looked = []; page = 0; isAsked = false
     }
-    private enum CodingKeys: String, CodingKey { case id, text, title, own, question, answer, quote, from, looked, page, isAsked }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         self.init(try c.decode(String.self, forKey: .text), title: c.or(.title, ""), own: c.or(.own, ""), question: c.or(.question, ""), answer: c.or(.answer, ""), quote: c.or(.quote, ""), from: c.or(.from, .made))
@@ -149,7 +148,6 @@ public struct LearnTalked: Codable, Hashable, Sendable {
     public init(_ scene: String, turns: [LanguageTurn] = [], was: String = "", now: String = "") {
         self.scene = scene; self.turns = turns; self.was = was; self.now = now
     }
-    private enum CodingKeys: String, CodingKey { case id, scene, turns, was, now, told, looked, isKept }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         self.init(c.or(.scene, ""), turns: c.each(.turns), was: c.or(.was, ""), now: c.or(.now, ""))

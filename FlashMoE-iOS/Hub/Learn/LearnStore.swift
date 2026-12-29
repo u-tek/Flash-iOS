@@ -24,7 +24,6 @@ final class LearnStore {
         var tone: ToneVoice?
 
         init() {}
-        private enum CodingKeys: String, CodingKey { case language, voices, model, tone }
         init(from d: Decoder) throws {
             let c = try d.container(keyedBy: CodingKeys.self)
             language = (try? c.decodeIfPresent(String.self, forKey: .language)) ?? nil

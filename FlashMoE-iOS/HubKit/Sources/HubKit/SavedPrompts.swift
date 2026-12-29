@@ -16,8 +16,6 @@ public struct SavedPrompt: Codable, Identifiable, Hashable, Sendable {
         self.id = id; self.name = name; self.text = text; self.alone = alone
     }
 
-    private enum CodingKeys: String, CodingKey { case id, name, text, alone }
-
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         self.init(id: try c.decode(UUID.self, forKey: .id), name: try c.decodeIfPresent(String.self, forKey: .name) ?? "",

@@ -87,7 +87,6 @@ public struct LanguageWord: Codable, Hashable, Sendable {
         self.rank = rank; self.sense = sense; self.source = source
     }
 
-    private enum CodingKeys: String, CodingKey { case text, also, reading, meanings, kind, with, level, rank, sense, source }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         self.init(try c.decode(String.self, forKey: .text), reading: c.or(.reading, ""), meanings: c.or(.meanings, []), also: c.or(.also, []), kind: c.or(.kind, ""),

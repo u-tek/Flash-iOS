@@ -140,8 +140,6 @@ public struct WidgetDoc: Codable, Hashable, Sendable, Identifiable {
         self.open = open; self.changed = changed
     }
 
-    enum CodingKeys: String, CodingKey { case id, name, size, items, background, open, changed }
-
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(UUID.self, forKey: .id)

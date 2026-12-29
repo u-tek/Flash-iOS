@@ -27,8 +27,6 @@ public struct Skill: Codable, Identifiable, Hashable, Sendable {
         self.id = id; self.name = name; self.when = when; self.steps = steps; self.isOn = isOn; self.isOpen = isOpen; self.made = made; self.chat = chat
     }
 
-    private enum CodingKeys: String, CodingKey { case id, name, when, steps, isOn, isOpen, made, chat }
-
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         self.init(id: try c.decode(UUID.self, forKey: .id), name: try c.decode(String.self, forKey: .name), when: try c.decodeIfPresent(String.self, forKey: .when) ?? "",

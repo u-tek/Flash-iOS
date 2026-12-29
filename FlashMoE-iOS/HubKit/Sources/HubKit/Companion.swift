@@ -62,8 +62,6 @@ public struct Companion: Codable, Identifiable, Hashable, Sendable {
         self.memories = memories; self.created = created
     }
 
-    private enum CodingKeys: String, CodingKey { case id, name, age, look, traits, voice, city, work, textsFirst, hours, explicit, memories, created, portrait, photos, texting, bond, into, skills, writes, about, faces, face, looks, isDraft, ownPrompt, intimacy, answered, owesPhoto }
-
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         self.init(id: try c.decode(UUID.self, forKey: .id), name: try c.decode(String.self, forKey: .name), age: try c.decode(Int.self, forKey: .age),
@@ -156,8 +154,6 @@ public struct Remembered: Codable, Identifiable, Hashable, Sendable {
     public init(id: UUID = UUID(), text: String, day: String? = nil, learned: Date = Date(), followedUp: Bool = false, weight: Int = 2, chat: UUID? = nil) {
         self.id = id; self.text = text; self.day = day; self.learned = learned; self.followedUp = followedUp; self.weight = min(3, max(1, weight)); self.chat = chat
     }
-
-    private enum CodingKeys: String, CodingKey { case id, text, day, learned, followedUp, weight, chat }
 
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)

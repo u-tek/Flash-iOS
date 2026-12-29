@@ -300,7 +300,10 @@ final class LooseEndsTests: XCTestCase {
         var all = LooseEnds([end("Pay the rent", due: "2026-12-22"), end("Call Tom", -100), end("Read a book", 0, tape)])
         all.plan(from: at(0, 8), minutes: 9 * 60, calendar: cal)
         XCTAssertEqual(try JSONDecoder().decode(LooseEnds.self, from: JSONEncoder().encode(all)), all)
-        XCTAssertEqual(try JSONDecoder().decode(LooseEnds.self, from: Data("{}".utf8)), LooseEnds())
+        // the least there is of one in a file
+        let kept = #"{"planned":[],"all":[{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","text":"Pay the rent","sentence":"I'll pay the rent.","said":800000000,"place":{"kind":"chat","id":"6F9619FF-8B86-D011-B42D-00C04FC964FE","title":"Flat"},"state":"done","told":["2026-12-28"]}]}"#
+        let old = try JSONDecoder().decode(LooseEnds.self, from: Data(kept.utf8))
+        XCTAssertEqual(old.all.map(\.state), [.done]); XCTAssertEqual(old.all.map(\.told), [["2026-12-28"]]); XCTAssertNil(old.all[0].due)
         all.tidy(now: at(), calendar: cal) { $0.kind != .recording }
         XCTAssertEqual(all.all.map(\.text), ["Pay the rent"])
         let gone = all.all[0]

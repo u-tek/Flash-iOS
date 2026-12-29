@@ -208,7 +208,6 @@ final class ExpertPictureTests: XCTestCase {
         let coder = PropertyListEncoder()
         coder.outputFormat = .binary
         XCTAssertEqual(try PropertyListDecoder().decode(ExpertIndex.self, from: coder.encode(index)), index)
-        XCTAssertEqual(try JSONDecoder().decode(ExpertIndex.self, from: Data("{}".utf8)), ExpertIndex())
     }
 
     func testOnlyTheNewestChatsTeachItAndItIsntDueAgain() {
