@@ -144,7 +144,7 @@ struct HubChatView: View {
         .linkSheet($opened)
         .sheet(item: $side) { SideSheet(spot: $0) }
         .modifier(ReplyCheckSheets(trial: $trial, opinion: $opinion))
-        .task { await providers.refreshLocalModels() }
+        .task { if providers.localModels.isEmpty { await providers.refreshLocalModels() } }
         .onAppear {
             fillAskBox()
             store.opened(conversationId)

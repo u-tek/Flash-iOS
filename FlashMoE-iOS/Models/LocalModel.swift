@@ -5,8 +5,8 @@
 import SwiftUI
 import HubKit
 
-struct LocalModel: Identifiable {
-    let id = UUID()
+struct LocalModel: Identifiable, Equatable {
+    var id: String { path }
     let name: String
     let path: String
     let sizeBytes: UInt64
@@ -168,6 +168,7 @@ enum ModelScanner {
     /// Mark a directory (and its contents) as excluded from iCloud backup and
     /// iOS storage optimization, preventing the system from purging model files.
     private static func excludeFromBackup(_ url: URL) {
+        guard (try? url.resourceValues(forKeys: [.isExcludedFromBackupKey]))?.isExcludedFromBackup != true else { return }
         var url = url
         var values = URLResourceValues()
         values.isExcludedFromBackup = true

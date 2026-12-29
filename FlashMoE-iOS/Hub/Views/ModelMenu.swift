@@ -113,7 +113,7 @@ struct ModelMenu: View {
         .scrollBounceBehavior(.basedOnSize)
         .frame(width: 330)
         .frame(idealHeight: height, maxHeight: height)
-        .task { await providers.refreshLocalModels() }
+        .task { if providers.localModels.isEmpty { await providers.refreshLocalModels() } }
     }
 
     private var models: [ModelRef] {

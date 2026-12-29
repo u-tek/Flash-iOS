@@ -297,9 +297,7 @@ final class DownloadManager: NSObject, @unchecked Sendable {
         // Check disk space
         let available = availableDiskSpace()
         if available < entry.totalSizeBytes {
-            let needed = formatBytes(entry.totalSizeBytes)
-            let have = formatBytes(available)
-            error = "Not enough space: \(needed) needed, \(have) available"
+            error = "Not enough space: \(Bytes.text(entry.totalSizeBytes)) needed, \(Bytes.text(available)) free"
             return
         }
 
@@ -344,7 +342,7 @@ final class DownloadManager: NSObject, @unchecked Sendable {
             currentEntry = entry(for: catalogId)
         }
         guard currentEntry != nil else {
-            error = "Cannot find model in catalog"
+            error = "This model is no longer offered"
             return
         }
 
@@ -465,28 +463,15 @@ final class DownloadManager: NSObject, @unchecked Sendable {
             // image models (runtime "coreml-diffusion") aren't a ModelRuntime: marked, not validated
             let markOnly = entry.engine != .flashMoE || (entry.runtime != nil && ModelRuntime(rawValue: entry.runtime!) == nil)
             if markOnly {
-                if filesPresent {
-                    LocalModelMarker(repo: entry.repoId, runtime: entry.runtime ?? entry.engine.rawValue, displayName: entry.displayName,
-                                     mainFile: entry.mainFile, vision: entry.vision, visionFile: entry.visionFile).write(dir)
-                    fetchAdditions()
-                } else {
-                    error = "Download complete but some files are missing"
-                    state.status = .failed
-                    state.errorMessage = "Some files are missing — tap retry"
-                    activeDownload = state
-                    persistState()
-                }
+                guard filesPresent else { return fail("Files are missing") }
+                LocalModelMarker(repo: entry.repoId, runtime: entry.runtime ?? entry.engine.rawValue, displayName: entry.displayName,
+                                 mainFile: entry.mainFile, vision: entry.vision, visionFile: entry.visionFile).write(dir)
+                fetchAdditions()
             } else if !FlashMoEEngine.validateModel(at: dir.path) {
-                error = "Download complete but model validation failed"
-                state.status = .failed
-                state.errorMessage = "Validation failed — some files may be corrupt"
-                activeDownload = state
-                persistState()
+                return fail("Files are damaged")
             }
-            if state.status == .complete {
-                let id = entry.id, name = entry.displayName, day = Date().formatted(.iso8601.year().month().day())
-                Task { @MainActor in RoutineWatch.shared.ready(.download, id: "\(id) \(day)", "The model “\(name)” is downloaded.") }
-            }
+            let id = entry.id, name = entry.displayName, day = Date().formatted(.iso8601.year().month().day())
+            Task { @MainActor in RoutineWatch.shared.ready(.download, id: "\(id) \(day)", "The model “\(name)” is downloaded.") }
             return
         }
 
@@ -510,6 +495,15 @@ final class DownloadManager: NSObject, @unchecked Sendable {
         overallProgress = totalBytes > 0 ? Double(bytesDownloaded) / Double(totalBytes) : 0
         downloadSpeed = 0
         speed.start(bytesDownloaded)
+    }
+
+    /// The download stops here, and says why.
+    private func fail(_ why: String) {
+        DiagnosticsCenter.shared.recordError("download", why)
+        error = why
+        activeDownload?.status = .failed
+        activeDownload?.errorMessage = why
+        persistState()
     }
 
     // MARK: - Disk Space
@@ -567,17 +561,6 @@ final class DownloadManager: NSObject, @unchecked Sendable {
             overallProgress = totalBytes > 0 ? Double(bytesDownloaded) / Double(totalBytes) : 0
         }
     }
-
-    // MARK: - Formatting
-
-    private func formatBytes(_ bytes: UInt64) -> String {
-        let gb = Double(bytes) / (1024 * 1024 * 1024)
-        if gb >= 1 {
-            return String(format: "%.1f GB", gb)
-        }
-        let mb = Double(bytes) / (1024 * 1024)
-        return String(format: "%.0f MB", mb)
-    }
 }
 
 // MARK: - URLSessionDownloadDelegate
@@ -595,16 +578,8 @@ extension DownloadManager: URLSessionDownloadDelegate {
         // Check HTTP status code — HuggingFace returns 200 HTML pages for 404s
         if let httpResponse = downloadTask.response as? HTTPURLResponse,
            !(200...299).contains(httpResponse.statusCode) {
-            let statusCode = httpResponse.statusCode
-            DispatchQueue.main.async { [weak self] in
-                guard let self, var state = self.activeDownload else { return }
-                self.error = HuggingFace.describe(status: statusCode, file: filename, source: entry.sourceName)
-                DiagnosticsCenter.shared.recordError("download", self.error ?? "")
-                state.status = .failed
-                state.errorMessage = self.error
-                self.activeDownload = state
-                self.persistState()
-            }
+            let why = HuggingFace.describe(status: httpResponse.statusCode, file: filename, source: entry.sourceName)
+            DispatchQueue.main.async { [weak self] in self?.fail(why) }
             return
         }
 
@@ -645,12 +620,7 @@ extension DownloadManager: URLSessionDownloadDelegate {
             // Downloaded file is suspiciously small — likely an error page
             try? fm.removeItem(at: dest)
             DispatchQueue.main.async { [weak self] in
-                guard let self, var state = self.activeDownload else { return }
-                self.error = "File \(filename) not found on server (got \(actualSize) bytes, expected \(self.formatBytes(expectedSize)))"
-                state.status = .failed
-                state.errorMessage = self.error
-                self.activeDownload = state
-                self.persistState()
+                self?.fail("\(filename) isn't on the server (\(actualSize) bytes, expected \(Bytes.text(expectedSize)))")
             }
             return
         }
@@ -659,25 +629,11 @@ extension DownloadManager: URLSessionDownloadDelegate {
         DispatchQueue.main.async { [weak self] in
             guard let self, var state = self.activeDownload else { return }
 
-            if let moveError {
-                self.error = "Failed to save \(filename): \(moveError.localizedDescription)"
-                DiagnosticsCenter.shared.recordError("download", self.error ?? "")
-                state.status = .failed
-                state.errorMessage = self.error
-                self.activeDownload = state
-                self.persistState()
-                return
-            }
+            if let moveError { return self.fail("Couldn't save \(filename): \(moveError.localizedDescription)") }
 
             // Validate file size
             if actualSize > 0 && expectedSize > 0 && actualSize < expectedSize * 9 / 10 {
-                self.error = "File \(filename) is too small (\(actualSize) vs expected \(expectedSize))"
-                DiagnosticsCenter.shared.recordError("download", self.error ?? "")
-                state.status = .failed
-                state.errorMessage = self.error
-                self.activeDownload = state
-                self.persistState()
-                return
+                return self.fail("\(filename) is too small (\(actualSize) bytes, expected \(expectedSize))")
             }
 
             state.completedBytes += actualSize > 0 ? actualSize : expectedSize
@@ -740,15 +696,11 @@ extension DownloadManager: URLSessionDownloadDelegate {
             storeResumeData(data)
         }
 
-        let errorMsg = "\(error.localizedDescription) (\(nsError.domain) \(nsError.code))"
-        DiagnosticsCenter.shared.recordError("download", "\(task.taskDescription ?? "?"): \(errorMsg)")
+        DiagnosticsCenter.shared.log("download: \(task.taskDescription ?? "?") broke off")
 
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            self.error = errorMsg
-            self.activeDownload?.status = .failed
-            self.activeDownload?.errorMessage = errorMsg
-            self.persistState()
+            self.fail("\(nsError.localizedDescription) (\(nsError.domain) \(nsError.code))")
             if nsError.domain == NSURLErrorDomain && Self.connectionCodes.contains(nsError.code) && self.retryCount < 8 {
                 self.watchForInternet(wasOut: nsError.code == NSURLErrorNotConnectedToInternet)
                 self.retryCount += 1
