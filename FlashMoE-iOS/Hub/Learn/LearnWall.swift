@@ -160,13 +160,26 @@ struct LearnWall: View {
                 LearnPhoto(file: store.folder.appendingPathComponent(e.file)).frame(width: 76, height: 76).clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
                 Text(e.title).font(LearnLook.letters(23, desk.pack)).foregroundStyle(Theme.Palette.text)
             }
+        case .lesson:
+            HStack(spacing: Theme.Space.m) {
+                Image(systemName: "headphones").font(.system(size: 20, weight: .medium)).foregroundStyle(LearnLook.hers(desk.pack)).frame(width: 30)
+                VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+                    Text(e.title).font(LearnLook.letters(20, desk.pack)).foregroundStyle(Theme.Palette.text)
+                    if !e.own.isEmpty { Text(e.own).font(LearnLook.words(15)).foregroundStyle(Theme.Palette.textSecondary) }
+                }
+            }
+            .multilineTextAlignment(.leading)
         default:
             VStack(alignment: .leading, spacing: Theme.Space.xs) {
                 if !e.now.isEmpty {
                     if !e.was.isEmpty { Text(e.was).font(LearnLook.letters(20, desk.pack)).strikethrough(true, color: LearnLook.hers(desk.pack)).foregroundStyle(Theme.Palette.textSecondary) }
                     Text(e.now).font(LearnLook.letters(23, desk.pack)).foregroundStyle(Theme.Palette.text)
                 }
-                Text(e.title).font(LearnLook.words(15)).foregroundStyle(Theme.Palette.textSecondary)
+                HStack(spacing: Theme.Space.xs) {
+                    if e.tape != nil { Image(systemName: "waveform").foregroundStyle(LearnLook.hers(desk.pack)).accessibilityLabel("With your voice") }
+                    Text(e.title).foregroundStyle(Theme.Palette.textSecondary)
+                }
+                .font(LearnLook.words(15))
             }
             .multilineTextAlignment(.leading)
         }

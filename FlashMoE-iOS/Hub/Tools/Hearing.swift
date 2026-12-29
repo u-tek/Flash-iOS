@@ -242,7 +242,13 @@ final class AppleHearing: Hearing {
 final class Ear: @unchecked Sendable {
     private let lock = NSLock()
     private var current: (any Hearing)?
+    private var kept: SoundKeeper?
     private var lastLevel = 0.0
+    /// The page wants the sound too, not only its words: the same microphone, once more.
+    var keeper: SoundKeeper? {
+        get { lock.withLock { kept } }
+        set { lock.withLock { kept = newValue } }
+    }
     /// 0...1, ten times a second at most.
     var onLevel: (@Sendable (Float) -> Void)?
 
@@ -254,6 +260,7 @@ final class Ear: @unchecked Sendable {
     func hear(_ buffer: AVAudioPCMBuffer) {
         guard let h = hearing, let one = SoundKeeper.mono(buffer) else { return }
         h.hear(one)
+        keeper?.add(one)
         let now = ProcessInfo.processInfo.systemUptime
         guard now - lastLevel >= 0.09 else { return }
         lastLevel = now

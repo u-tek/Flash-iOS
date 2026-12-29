@@ -107,6 +107,7 @@ final class Dictation {
         box = ask
         words = ""; settled = 0; earlier = ""; level = 0; quick = 0
         english = language == nil && SpeechModel.isEnglish
+        ear.keeper = ask.onSound() == nil ? nil : SoundKeeper()
         attach(h)
         phase = .listening
         UIApplication.shared.isIdleTimerDisabled = true
@@ -164,6 +165,7 @@ final class Dictation {
         let text = await h.finish()
         guard phase == .finishing, hearing === h else { return }   // cancelled meanwhile
         if !text.isEmpty { show(text, settled: text) }
+        if let box, !words.isEmpty, let k = ear.keeper { box.onSound()?(words, k.all, !(before + after).allSatisfy(\.isWhitespace)) }
         if let box, !words.isEmpty { box.text = before + Dictated.fit(words, before: before, after: after) + after }
         off()
     }
@@ -185,6 +187,7 @@ final class Dictation {
 
     private func off() {
         hearing = nil
+        ear.keeper = nil
         phase = .off
         words = ""; settled = 0; level = 0; earlier = ""
         box = nil

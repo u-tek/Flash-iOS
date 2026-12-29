@@ -183,10 +183,13 @@ struct LearnPage: View {
                     .accessibilityHidden(true)
                     .transition(.opacity)
             } else if let v = desk.exercise?.left() {
-                v.frame(width: r.left).frame(maxHeight: max(120, r.size.height - r.edge - 330)).padding(.top, Theme.Space.l)
+                v.frame(width: r.left).frame(maxHeight: max(120, r.size.height - r.edge - under)).padding(.top, Theme.Space.l)
             }
         }
     }
+
+    /// What her words leave of the left half: lines that run along have all of it.
+    private var under: CGFloat { desk.exercise is LearnLesson || desk.exercise is LearnReplay ? min(330, max(150, talkHeight + 64)) : 330 }
 
     private func right(_ r: LearnRoom, _ part: Double, _ find: LearnFind) -> some View {
         ZStack {
@@ -268,6 +271,7 @@ struct LearnPage: View {
             a.photosOnly = true
             a.onMic = { LearnDesk.shared.exercise?.listen() ?? false }
             a.isListening = { LearnDesk.shared.exercise?.isListening == true }
+            a.onSound = { LearnDesk.shared.exercise?.onSound }
             a.glow = LearnLook.glow(desk.pack)
             a.hears = { LearnDesk.shared.exercise?.hears == true ? LearnDesk.shared.pack?.hears : nil }
             a.light = { LearnDesk.shared.isThinking ? .thinking : .rest }

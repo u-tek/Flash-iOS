@@ -119,6 +119,8 @@ final class SongPlayer {
         if source.isWhole, at >= Double(source.frames) / source.rate - 0.3 { at = 0 }
         if isPlaying { return }
         Speech.shared.stop()
+        LearnHosts.now?.makeWay()
+        LearnTape.now?.pause()
         if VoiceStage.shared.isOn { VoiceStage.shared.end() }
         RecordingDesk.hush()
         interrupted = false
@@ -197,6 +199,8 @@ final class SongPlayer {
     }
 
     private func leave() {
+        LearnHosts.now?.makeWay()   // a lesson makes way for the same things
+        LearnTape.now?.pause()
         interrupted = false
         guard current != nil else { return }
         if isPlaying { halt() }
