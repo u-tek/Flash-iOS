@@ -36,6 +36,8 @@ struct HomeView: View {
     @State private var research: [WhereItGoes.Choice] = []
     @AppStorage("home.research") private var researchPlace = ResearchPlace.tonight.rawValue
     @State private var shelf = HomeShelf.shared
+    /// what's named like what is being typed
+    @State private var found: [TypedFinds.Found] = []
     /// the tile that's being got ready
     @State private var busy: String?
     /// the first time it's seen, its parts come up one after the other
@@ -79,7 +81,6 @@ struct HomeView: View {
         @Bindable var nav = router
         NavigationStack(path: $nav.path) {
             let rows = ask.isEmpty ? waiting : [], tiles = ask.isEmpty && !shelf.things.isEmpty
-            let found = ask.attachments.isEmpty ? TypedFinds.find(ask.text, store, router) : []
             Group {
                 if let own = skin.profile, own.home.show != nil || own.home.align != .bottom || own.buttons.contains(where: { $0.on == .home }) {
                     ownHome(own, rows: rows, tiles: tiles, found: found)
@@ -94,6 +95,7 @@ struct HomeView: View {
                     .clearOfFold(.looks, margin: Theme.Space.page, least: CGSize(width: Fold.least.width, height: 240))   // or less, over a lying fold
                 }
             }
+            .onChange(of: ask.attachments.isEmpty ? ask.text : "", initial: true) { _, typed in found = TypedFinds.find(typed, store, router) }
             .roomForAskBox()
             .contentShape(Rectangle())
             .onTapGesture { stage.takeCursorOut() }
