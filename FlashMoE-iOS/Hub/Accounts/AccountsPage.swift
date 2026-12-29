@@ -54,7 +54,6 @@ struct AccountsPage: View {
         }
         .animation(Theme.Motion.pane, value: mine.map(\.id))
         .task(id: mine.map(\.id)) { await look() }
-        .task { if let s = UIDemo.service { sheet = .service(s) } }
         .adds($adding)
         .sheet(item: $sheet) { s in
             switch s {
@@ -86,7 +85,6 @@ struct AccountsPage: View {
 
     /// Whether every account still answers. Its list of models is new then, too.
     private func look() async {
-        guard !UIDemo.isOn else { return }
         await withTaskGroup(of: (UUID, Health).self) { g in
             for a in mine where health[a.id] == nil {
                 let store = providers

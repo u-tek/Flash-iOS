@@ -17,7 +17,7 @@ final class SideNotes {
     private static let file = HubPaths.root.appendingPathComponent("side.json")
 
     private init() {
-        guard !UIDemo.isOn, let d = try? Data(contentsOf: Self.file) else { return }
+        guard let d = try? Data(contentsOf: Self.file) else { return }
         all = (try? JSONDecoder().decode([UUID: [SideNote]].self, from: d)) ?? [:]
     }
 
@@ -29,7 +29,6 @@ final class SideNotes {
         save()
     }
     private func save() {
-        guard !UIDemo.isOn else { return }
         // the oldest go when there are very many
         if all.count > 400 { for k in all.sorted(by: { ($0.value.last?.at ?? .distantPast) < ($1.value.last?.at ?? .distantPast) }).prefix(all.count - 350).map(\.key) { all[k] = nil } }
         try? JSONEncoder().encode(all).write(to: Self.file, options: .atomic)
@@ -119,7 +118,6 @@ struct SideTalkView: View {
         .environment(\.isAfterDark, chat?.isDark == true)
         .background { if !isBeside { Theme.Palette.background.ignoresSafeArea() } }
         .onAppear {
-            if UIDemo.scene == "side" { words = UIDemo.sideWords }
             if isBeside { text = AskStage.shared.model(for: .chat(spot.chat)).asideText }
         }
         .onChange(of: text) { _, t in if isBeside { AskStage.shared.model(for: .chat(spot.chat)).asideText = t } }
@@ -257,7 +255,6 @@ private struct MarkableText: UIViewRepresentable {
         let p = NSMutableParagraphStyle()
         p.lineSpacing = 4
         v.attributedText = NSAttributedString(string: text, attributes: [.font: UIFont.preferredFont(forTextStyle: .body), .foregroundColor: UIColor(Theme.Palette.text), .paragraphStyle: p])
-        if UIDemo.scene == "side", let r = text.range(of: UIDemo.sideWords) { v.selectedRange = NSRange(r, in: text) }
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {

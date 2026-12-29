@@ -36,7 +36,7 @@ struct HubChatView: View {
 
     private var ask: AskModel { stage.model(for: .chat(conversationId)) }
     private var conversation: Conversation? { store.conversation(conversationId) }
-    private var isActive: Bool { runner.activeConversation == conversationId || UIDemo.isStreaming(conversationId) }
+    private var isActive: Bool { runner.activeConversation == conversationId }
 
     /// the widget this chat changes (WidgetChatFrame)
     private var widget: UUID? { WidgetShelf.shared.doc(conversation?.widgetId)?.id }
@@ -140,7 +140,7 @@ struct HubChatView: View {
         .modifier(OpenedLarge(content: $preview, chat: conversationId, ask: ask, hasRoom: room && widget == nil))
         .onChange(of: shelf.site(of: conversationId)?.at) { _, at in
             // made just now: it opens by itself where it doesn't cover the chat
-            if room, isActive, at != nil, UIDemo.scene != "site-chat", let s = shelf.site(of: conversationId) { ask.drawn = nil; ask.cameByOpening = true; ask.site = s.id }
+            if room, isActive, at != nil, let s = shelf.site(of: conversationId) { ask.drawn = nil; ask.cameByOpening = true; ask.site = s.id }
         }
         .sheet(isPresented: $showSystemPrompt) { SystemPromptSheet(chat: conversationId) }
         .linkSheet($opened)
@@ -152,8 +152,6 @@ struct HubChatView: View {
             store.opened(conversationId)
             Tonight.shared.seen(chat: conversationId)
             if WidgetShelf.shared.talks == conversationId { WidgetShelf.shared.talks = nil; VoiceStage.shared.start(conversationId) }
-            if UIDemo.isOn, let s = UIDemo.sideSpot, s.chat == conversationId { side = s }
-            if UIDemo.isOn { UIDemo.siteToOpen = { s in router.openSite(s.id, room: room, grows: false) } }
         }
         .onDisappear { store.closed(conversationId) }
     }

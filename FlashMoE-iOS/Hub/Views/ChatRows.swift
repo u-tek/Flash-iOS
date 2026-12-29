@@ -52,7 +52,7 @@ struct ChatRows<Top: View>: View {
             list.refresh()
             await list.keepTime(now)
         }
-        .task(id: scenePhase) { if scenePhase == .active, !UIDemo.isOn { await ChatsNow.checkJobs() } }
+        .task(id: scenePhase) { if scenePhase == .active { await ChatsNow.checkJobs() } }
         .task { await list.demo() }
     }
 
@@ -276,7 +276,7 @@ private struct ChatRow: View {
 
     /// Read once a second while it's at work, to follow what it's doing.
     @ViewBuilder private var label: some View {
-        if entry.standing == .working, !UIDemo.isOn { TimelineView(.periodic(from: .now, by: 1)) { words($0.date) } } else { words(Date()) }
+        if entry.standing == .working { TimelineView(.periodic(from: .now, by: 1)) { words($0.date) } } else { words(Date()) }
     }
 
     private func words(_ at: Date) -> some View {

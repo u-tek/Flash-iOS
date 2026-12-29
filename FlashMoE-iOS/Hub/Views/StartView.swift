@@ -25,7 +25,7 @@ struct StartView: View {
     @State private var stage = AskStage.shared
     @State private var look = Appearance.shared
 
-    @State private var step = StartView.firstStep
+    @State private var step = Step.opening
     // the opening
     @State private var opening: Task<Void, Never>?
     @State private var reach = Reach.none
@@ -45,7 +45,7 @@ struct StartView: View {
     @State private var choosingFile = false
     @State private var adding: AddKind?
     @State private var importing: String?
-    @State private var brought: [String: Int] = UIDemo.isOn ? ["ChatGPT": 214] : [:]
+    @State private var brought: [String: Int] = [:]
 
     @Environment(\.fold) private var fold
     private var wide: Bool { sizeClass == .regular }
@@ -315,7 +315,7 @@ struct StartView: View {
 
     /// One quick model, the big one, Apple's own, and the one in use if it's another.
     private var options: [Option] {
-        let here = UIDemo.isOn ? [] : providers.localModels
+        let here = providers.localModels
         var out: [Option] = []
         do {
             let s = SuggestedModels.first
@@ -326,17 +326,17 @@ struct StartView: View {
             }
         }
         if let e = ModelCatalog.models.first(where: { $0.repoId == ModelCatalog.qwen4RepoId }),
-           UIDemo.isOn || ProcessInfo.processInfo.physicalMemory > 7_000_000_000 {
+           ProcessInfo.processInfo.physicalMemory > 7_000_000_000 {
             if let m = here.first(where: { $0.key == e.id }) {
                 out.append(Option(id: e.id, name: "Qwen4 35B", source: .ready(ModelRef(providerId: ProviderStore.onDeviceId, model: m.name))))
             } else {
                 out.append(Option(id: e.id, name: "Qwen4 35B", bytes: e.totalSizeBytes, source: .pack(e)))
             }
         }
-        if let a = providers.appleModel, UIDemo.isOn || AppleIntelligence.unavailableReason == nil {
+        if let a = providers.appleModel, AppleIntelligence.unavailableReason == nil {
             out.append(Option(id: "apple", name: "Apple Intelligence", source: .ready(a)))
         }
-        if !UIDemo.isOn, let now = providers.resolvedDefault(), !out.contains(where: { $0.ref == now }) {
+        if let now = providers.resolvedDefault(), !out.contains(where: { $0.ref == now }) {
             out.insert(Option(id: "now", name: ModelTitle.short(providers.label(now)), source: .ready(now)), at: 0)
         }
         if !out.contains(where: { $0.ref != nil }) { out.append(Option(id: "later", name: "Later", source: .later)) }
@@ -346,7 +346,7 @@ struct StartView: View {
     private var option: Option? {
         let all = options
         if let picked, let o = all.first(where: { $0.id == picked }) { return o }
-        let now = UIDemo.isOn ? nil : providers.resolvedDefault()
+        let now = providers.resolvedDefault()
         return all.first { $0.ref != nil && $0.ref == now } ?? all.first { fits($0) }
     }
 
@@ -412,7 +412,7 @@ struct StartView: View {
 
     // MARK: - your things
 
-    private var hasKey: Bool { !UIDemo.isOn && !providers.cloudProviders.isEmpty }
+    private var hasKey: Bool { !providers.cloudProviders.isEmpty }
 
     private var things: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -450,18 +450,6 @@ struct StartView: View {
             guard o.added + o.skipped > 0 else { problem = "No chats in that file"; return }
             withAnimation(Theme.Motion.quick) { brought[o.source, default: 0] += o.added + o.skipped }
         } catch { problem = error.localizedDescription }
-    }
-
-    // MARK: -
-
-    /// Screenshot mode can open on a later step.
-    private static var firstStep: Step {
-        switch UIDemo.scene {
-        case "start-colour": return .colour
-        case "start-model": return .model
-        case "start-bring": return .bring
-        default: return .opening
-        }
     }
 }
 

@@ -26,7 +26,7 @@ struct HomeView: View {
     @Environment(\.hasPanel) private var hasPanel
 
     @State private var model: ModelRef?
-    @State private var picking = ["model", "picks", "pick", "pc"].contains(UIDemo.scene ?? "")
+    @State private var picking = false
     /// the short list under the line, and the full one it leads to
     @State private var choosing = false
     @State private var showAll = false
@@ -42,7 +42,7 @@ struct HomeView: View {
     @State private var isUp = HomeView.wasUp
     /// the opening is over it: its parts wait for that to go
     @State private var opening = FirstLaunch.shared
-    private static var wasUp = UIDemo.isOn
+    private static var wasUp = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.roomForSources) private var roomForSide
     @Environment(\.isCover) private var isCover
@@ -157,8 +157,6 @@ struct HomeView: View {
             if ask.mode == .research { research = WhereItGoes.research(currentModel, providers) }
         }
         .onAppear {
-            if UIDemo.isOn, model == nil { model = UIDemo.model }
-            if UIDemo.isOn { Task { try? await Task.sleep(for: .seconds(2)); choosing = UIDemo.openChoices } }
             ask.configure { a in
                 a.modes = modes
                 a.placeholder = skin.profile?.home.hint

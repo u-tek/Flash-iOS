@@ -66,7 +66,7 @@ final class TouchSay {
         AskStage.shared.takeCursorOut()
         show(over: w)
         Task { await read(picture, at) }
-        if !UIDemo.isOn { Dictation.shared.start(ask) }
+        Dictation.shared.start(ask)
     }
 
     /// What's written there: the nearest line is what the ring goes around.
@@ -279,9 +279,6 @@ struct TouchSayCatcher: UIViewRepresentable {
             h.delegate = self
             window.addGestureRecognizer(h)
             hold = h
-            if UIDemo.scene == "touch" {
-                Task { try? await Task.sleep(for: .seconds(2.5)); TouchSay.shared.demo(CGPoint(x: window.bounds.width * 0.3, y: window.bounds.height * 0.72), "Make these smaller, and only show two", in: window) }
-            }
         }
 
         @objc private func held(_ g: UILongPressGestureRecognizer) {

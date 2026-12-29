@@ -69,7 +69,7 @@ struct PictureEditorView: View {
     private var seen: PictureVersion { peek.flatMap { session.versions.indices.contains($0) ? session.versions[$0] : nil } ?? current }
     private var canPeek: Bool { isHere && wide && fold.way == .book && session.versions.count > 1 && tool == nil && !session.isBusy }
     private var klein: ComfyPack? { ComfyPacks.klein }
-    private var hasKlein: Bool { klein.map(ComfyPacks.isInstalled) ?? false || UIDemo.isOn }
+    private var hasKlein: Bool { klein.map(ComfyPacks.isInstalled) ?? false }
 
     var body: some View {
         hinged

@@ -15,7 +15,6 @@ import HubKit
 /// Whether the list is out: one setting for every answer.
 enum SourceList {
     static let key = "hub.sourceList"
-    static var hiddenInDemo: Bool { UIDemo.scene == "nosources" }
 }
 
 /// Puts the column at the right of the screen when the page on top has sources.
@@ -41,7 +40,7 @@ struct SourceColumnHost: View {
         let file = here && site == nil ? ask.beside : nil
         let drawn = chat != nil && site == nil && file == nil ? ask.drawn : nil
         let aside = here && site == nil && file == nil && drawn == nil && ask.stop == nil ? ask.aside : nil
-        let list = here && out && !ask.sources.isEmpty && !SourceList.hiddenInDemo
+        let list = here && out && !ask.sources.isEmpty
         GeometryReader { g in
             let most = max(Self.siteRange.lowerBound, min(Self.siteRange.upperBound, g.size.width - 300))
             let beside: CGFloat = held ?? min(most, max(Self.siteRange.lowerBound, siteWidth > 0 ? CGFloat(siteWidth) : Self.usualWidth))
@@ -361,9 +360,8 @@ struct SourceListButton: View {
     @AppStorage(SourceList.key) private var out = true
 
     var body: some View {
-        let shown = out && !SourceList.hiddenInDemo
         Button { withAnimation(Theme.Motion.page) { out.toggle() } } label: {
-            if shown {
+            if out {
                 Image(systemName: "sidebar.right")
             } else {
                 HStack(spacing: Theme.Space.s) {
@@ -375,7 +373,7 @@ struct SourceListButton: View {
                 .padding(.horizontal, Theme.Space.xs)
             }
         }
-        .accessibilityLabel(shown ? "Hide sources" : "Show \(sources.count) sources")
+        .accessibilityLabel(out ? "Hide sources" : "Show \(sources.count) sources")
     }
 
     /// The first three different sites.

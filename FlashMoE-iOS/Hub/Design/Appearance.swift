@@ -110,7 +110,7 @@ final class Appearance {
 
     private func save(_ key: String, _ value: String) {
         if let id = Self.settings[key] { Task { @MainActor in AppDesk.shared.noticed(.pick(id, value)) } }
-        if !UIDemo.isOn { UserDefaults.standard.set(value, forKey: "hub.look.\(key)") }
+        UserDefaults.standard.set(value, forKey: "hub.look.\(key)")
     }
     private static let settings = ["glowColour": "look.colour", "scheme": "look.scheme", "textSize": "look.size", "font": "look.font", "messageStyle": "look.messages"]
 

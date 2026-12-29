@@ -31,8 +31,8 @@ final class FindDesk {
         asked = q
         work?.cancel()
         HubServices.shared.router.lastInteraction = Date()   // the index is brought up to date later
-        guard !q.isEmpty, !UIDemo.isOn else {
-            words = UIDemo.isOn ? q : ""; found = [:]; isLooking = false; hasJournal = false; things = nil
+        guard !q.isEmpty else {
+            words = ""; found = [:]; isLooking = false; hasJournal = false; things = nil
             return
         }
         isLooking = true

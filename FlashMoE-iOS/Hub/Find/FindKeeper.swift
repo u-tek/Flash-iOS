@@ -19,7 +19,6 @@ final class FindKeeper {
 
     /// For as long as the app is there.
     func run() async {
-        guard !UIDemo.isOn else { return }
         while !Task.isCancelled {
             try? await Task.sleep(for: .seconds(15))
             await MeaningModel.shared.rest()

@@ -27,10 +27,10 @@ final class WidgetShelf {
     /// what the live parts of them show
     private(set) var values: [String: WidgetValue] = [:]
     /// what Create shows; it's still there the next time
-    var side: CreateSide = UIDemo.isOn ? .pictures : CreateSide(rawValue: UserDefaults.standard.string(forKey: "create.side") ?? "") ?? .pictures {
+    var side: CreateSide = CreateSide(rawValue: UserDefaults.standard.string(forKey: "create.side") ?? "") ?? .pictures {
         didSet {
             guard side != oldValue else { return }
-            if !UIDemo.isOn { UserDefaults.standard.set(side.rawValue, forKey: "create.side") }
+            UserDefaults.standard.set(side.rawValue, forKey: "create.side")
             // the page coming in fills the ask box; what only one of them uses goes
             let ask = AskStage.shared.model(for: .create)
             ask.attachments = []
@@ -53,15 +53,15 @@ final class WidgetShelf {
     private static let historyFile = HubPaths.root.appendingPathComponent("widget-history.json")
 
     private init() {
-        docs = UIDemo.isOn ? WidgetStarters.all : WidgetStorage.saved() ?? WidgetStarters.all
-        past = UIDemo.isOn ? [:] : (try? Data(contentsOf: Self.historyFile)).flatMap { try? JSONDecoder().decode([UUID: [WidgetDoc]].self, from: $0) } ?? [:]
+        docs = WidgetStorage.saved() ?? WidgetStarters.all
+        past = (try? Data(contentsOf: Self.historyFile)).flatMap { try? JSONDecoder().decode([UUID: [WidgetDoc]].self, from: $0) } ?? [:]
     }
 
     private var store: ConversationStore { HubServices.shared.store }
 
     /// Once, when the app's window opens.
     func start() {
-        guard !started, !UIDemo.isOn else { return }
+        guard !started else { return }
         started = true
         // new ones that never got anything in them, once their chat is gone
         docs.removeAll { d in d.items.isEmpty && !store.conversations.contains { $0.widgetId == d.id && !$0.isBlank } }
@@ -87,14 +87,13 @@ final class WidgetShelf {
 
     /// What was ticked on the Home Screen meanwhile.
     func reload() {
-        guard !UIDemo.isOn, let saved = WidgetStorage.saved() else { return }
+        guard let saved = WidgetStorage.saved() else { return }
         if saved != docs { docs = saved }
         refresh()
     }
 
     /// Fetches what the widgets show: the calendar, the weather, pages.
     func refresh(maxAge: TimeInterval = 20 * 60) {
-        guard !UIDemo.isOn else { return }
         let docs = docs
         refreshing?.cancel()
         refreshing = Task { [weak self] in
@@ -108,7 +107,6 @@ final class WidgetShelf {
     // MARK: changing
 
     private func save() {
-        guard !UIDemo.isOn else { return }
         WidgetStorage.save(WidgetFile(docs: docs), .widgets)
         try? JSONEncoder().encode(past).write(to: Self.historyFile, options: .atomic)
         redraw()
@@ -145,7 +143,7 @@ final class WidgetShelf {
     private func put(_ d: WidgetDoc, at k: Int) {
         docs[k] = d
         for c in store.conversations where c.widgetId == d.id && c.title != d.name { store.update(c.id, touch: false) { $0.title = d.name } }
-        if !UIDemo.isOn { send(feed()) }   // a part of the app that just came into use
+        send(feed())   // a part of the app that just came into use
         save()
         refresh()
     }
@@ -189,7 +187,6 @@ final class WidgetShelf {
 
     /// Asks iOS for what a widget shows, the first time. Returns what to say when it's off.
     func askAccess(for d: WidgetDoc) async -> String? {
-        guard !UIDemo.isOn else { return nil }
         do {
             if d.allItems.contains(where: { $0.kind == .event }) { try await PersonalData.calendarAccess() }
             if d.allItems.contains(where: { $0.kind == .reminders }) { try await PersonalData.remindersAccess() }
@@ -385,7 +382,6 @@ final class WidgetShelf {
 
     /// iOS started the app for a button on a widget that had nothing to do any more.
     func correct() {
-        guard !UIDemo.isOn else { return }
         send(feed())
     }
 

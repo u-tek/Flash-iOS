@@ -36,7 +36,6 @@ final class VoiceStage {
         })
         session = s
         isFull = true
-        if UIDemo.isOn { s.demo(); return }
         // it listens at once; the models are there by the time something was said
         if accounts.localModels.isEmpty { Task { await accounts.refreshLocalModels() } }
         Task { await s.start() }

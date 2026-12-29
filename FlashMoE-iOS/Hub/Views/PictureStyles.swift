@@ -217,7 +217,7 @@ extension WebThumbs {
         let kept = DiffusionCatalog.folder(l.id).appendingPathComponent("sample.jpg")
         if let i = UIImage(contentsOfFile: kept.path) { return i }
         guard let address = l.picture, let i = await load(address, px: 200) else { return nil }
-        if !UIDemo.isOn { try? i.jpegData(compressionQuality: 0.85)?.write(to: kept, options: .atomic) }
+        try? i.jpegData(compressionQuality: 0.85)?.write(to: kept, options: .atomic)
         return i
     }
 }

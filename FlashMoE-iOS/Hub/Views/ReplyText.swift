@@ -132,7 +132,6 @@ struct ReplyText: View {
         .onChange(of: brief) { _, on in if !on { expanded = false } }
         .onAppear {
             desk.onSettled = onSettled
-            if UIDemo.isOn { desk.open = UIDemo.openDoubt }
         }
     }
 

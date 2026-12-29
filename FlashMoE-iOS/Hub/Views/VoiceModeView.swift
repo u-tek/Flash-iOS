@@ -168,7 +168,7 @@ final class VoiceSession {
         player.shutDown()
         observers.forEach { NotificationCenter.default.removeObserver($0) }
         observers = []
-        if !UIDemo.isOn { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
     /// Screen tapped: stop talking (or thinking) and listen; while listening, send now.
@@ -188,7 +188,7 @@ final class VoiceSession {
     /// Stops listening while something else is on screen (the models), and starts again after.
     func hold(_ on: Bool) {
         held = on
-        guard phase == .listening, !UIDemo.isOn else { return }
+        guard phase == .listening else { return }
         if on { silence?.cancel(); stopHearing(); level = 0 } else { listen() }
     }
 
@@ -451,7 +451,6 @@ struct VoiceModeView: View {
     private var phase: VoiceSession.Phase { session?.phase ?? .starting }
     private var cameraOn: Bool { session?.cameraOn == true }
     private var model: ModelRef? {
-        if UIDemo.isOn { return UIDemo.voiceModel }
         return Seal.model(of: store.conversation(conversationId))
     }
     private var takesImages: Bool { providers.takesImages(model) }

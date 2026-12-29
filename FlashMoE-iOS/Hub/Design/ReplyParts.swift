@@ -156,7 +156,6 @@ final class DoubtDesk {
     }
 
     private static func look(up d: Doubt) async -> Check {
-        if UIDemo.isOn { return .right("Checked: \(d.text).") }
         guard let hits = try? await WebSearch.search(d.sentence.isEmpty ? d.text : d.sentence, count: 6), !hits.isEmpty else { return .unclear }
         let sources = hits.prefix(4).enumerated().map { AnswerSource(id: $0.offset, title: $0.element.title, url: $0.element.url, snippet: $0.element.snippet) }
         let texts = await AnswerSession.readPages(sources, limit: 60_000)

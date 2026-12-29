@@ -11,7 +11,7 @@ import UIKit
 enum PhoneLock {
     static let unlockFirst = "Unlock the phone first."
 
-    static var isLocked: Bool { !UIDemo.isOn && !UIApplication.shared.isProtectedDataAvailable }
+    static var isLocked: Bool { !UIApplication.shared.isProtectedDataAvailable }
 
     /// Chats begun with the phone locked.
     private static var begun: Set<UUID> = []
