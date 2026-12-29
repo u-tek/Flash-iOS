@@ -190,7 +190,8 @@ final class LearnDesk {
     /// The characters that come next: to write and to take apart in turn, or the ones to take apart would wait behind all the others.
     nonisolated private static func ahead(_ s: LanguageStudy, _ shelf: LearnShelf) -> [LanguageItem] {
         let write = shelf.strokes.map { s.charactersToWrite($0) } ?? [], apart = shelf.drills?.pieces?.toTakeApart(s) ?? []
-        var had = Set<LanguageItem>(), out: [LanguageItem] = []
+        // their own sentences come first: there are few, and each only after a week
+        var out = s.sentencesToAsk(), had = Set(out)
         for i in 0..<max(write.count, apart.count) {
             if apart.indices.contains(i), had.insert(apart[i]).inserted { out.append(apart[i]) }
             if write.indices.contains(i), had.insert(write[i]).inserted { out.append(write[i]) }

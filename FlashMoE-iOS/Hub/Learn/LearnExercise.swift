@@ -116,6 +116,7 @@ enum LearnExercises {
         "read": { LearnReading($0, $1) }, "talk": { LearnTalking($0, $1) },
         "ear": { LearnByEar($0, $1) },
         "apart": { LearnApart($0, $1) }, "missingpiece": { LearnApart($0, $1) }, "aboutwhat": { LearnApart($0, $1) }, "soundandmeaning": { LearnApart($0, $1) },
+        "putin": { LearnByHand($0, $1) }, "onetoomany": { LearnByHand($0, $1) }, "build": { LearnByHand($0, $1) }, "mine": { LearnByHand($0, $1) },
     ]
     /// Activities that aren't among the framework's own.
     static var own: [LanguageActivity] = [.sayTones, .trace, .accent]
