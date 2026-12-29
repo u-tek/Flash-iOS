@@ -121,7 +121,7 @@ final class PageDataTests: XCTestCase {
 
     /// Nothing a page writes goes to a service on the internet, and no tool gets around the asking.
     func testTheToolsAPageCanUse() throws {
-        for t in ["web_search", "fetch_page", "browser_open", "read_file", "list_files", "write_file", "run_python", "run_javascript", "places_search", "directions", "contacts_search", "search_photos", "message_draft", "email_draft",
+        for t in ["web_search", "fetch_page", "browser_open", "read_file", "list_files", "write_file", "run_python", "places_search", "directions", "contacts_search", "search_photos", "message_draft", "email_draft",
                   "ssh_run", "github_push", "run_shortcut", "generate_image", "calendar_add", "calendar_events", "reminders_list", "reminders_add", "app_open", "profile_edit", "remember", "scan_document", "widget_edit"] {
             XCTAssertFalse(PageData.tools.contains(t), t)
         }

@@ -30,7 +30,7 @@ final class LiveDraftTests: XCTestCase {
         d.add(.toolDraft(name: "write_file", json: ##"{"path": "b.css", "content": "p {"##))
         XCTAssertEqual(d.file, "b.css")
         XCTAssertFalse(d.isDone)
-        XCTAssertEqual(LiveDraft.call(#"{"name": "run_javascript", "arguments": {"code": "let a = 1"#).text, "let a = 1")
+        XCTAssertEqual(LiveDraft.call(#"{"name": "run_python", "arguments": {"code": "let a = 1"#).text, "let a = 1")
     }
 
     func testACallAsModelsOnThePhoneWriteIt() {

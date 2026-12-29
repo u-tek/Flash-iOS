@@ -44,8 +44,8 @@ struct ZimReaderView: View {
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) { Button("Done") { dismiss() } }
                     ToolbarItemGroup(placement: .topBarTrailing) {
-                        Button { nav.command = .back } label: { Image(systemName: "chevron.backward") }.disabled(!nav.canGoBack)
-                        Button { if let b = book { requested = URL(string: "zim://\(b.id)/")! } } label: { Image(systemName: "house") }
+                        Button { nav.command = .back } label: { Image(systemName: "chevron.backward") }.accessibilityLabel("Back").disabled(!nav.canGoBack)
+                        Button { if let b = book { requested = URL(string: "zim://\(b.id)/")! } } label: { Image(systemName: "house") }.accessibilityLabel("Start page")
                     }
                 }
         }

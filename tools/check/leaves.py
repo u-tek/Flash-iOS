@@ -9,6 +9,7 @@ known = {   # file: how many there are, and why they aren't noted
     'Hub/Offline/ZimReaderView.swift': (2, 'books on the phone'),
     'Hub/Views/SourceColumn.swift': (1, 'a page the user opened'),
     'Hub/Tools/PlacesTools.swift': (1, 'noted before the first try'),
+    'Hub/Tools/ImageTools.swift': (1, 'the picture behind the link in an answer: its request is noted'),
     'Hub/Tools/ImageServers.swift': (3, 'which checkpoints there are, and the picture that was made'),
     'Hub/Accounts/SignIn.swift': (1, 'signing in: keys only'),
     'Hub/Make/SiteTester.swift': (1, 'a site on the phone'),

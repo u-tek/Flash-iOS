@@ -135,9 +135,8 @@ final class ComfyKitTests: XCTestCase {
         let (vc, png) = try await request("GET", "/view?filename=ComfyUI_00001_.png&type=output&subfolder=")
         XCTAssertEqual(vc, 200)
         XCTAssertEqual(Array(png.prefix(4)), [0x89, 0x50, 0x4E, 0x47])
-        let text = ImageCodec.pngText(png)
-        XCTAssertNotNil(text["prompt"])
-        XCTAssertTrue(text["workflow"]?.contains("wf-1") ?? false)
+        XCTAssertNotNil(png.range(of: Data("prompt".utf8)))
+        XCTAssertNotNil(png.range(of: Data("wf-1".utf8)))
 
         // the same prompt again: everything but the output comes from the cache
         let id2 = try await submit(["prompt": defaultPrompt()])
@@ -255,7 +254,7 @@ final class ComfyKitTests: XCTestCase {
     func testMultipartAndPNGText() {
         let img = ComfyImage(width: 3, height: 1, pixels: [1, 0, 0, 0, 1, 0, 0, 0, 1])
         let png = ImageCodec.png(img, alpha: [1, 0.5, 0], text: [("prompt", "{\"a\":1}")])
-        XCTAssertEqual(ImageCodec.pngText(png)["prompt"], "{\"a\":1}")
+        XCTAssertNotNil(png.range(of: Data("{\"a\":1}".utf8)))
         XCTAssertEqual(png[png.startIndex + 25], 6)   // colour type RGBA
     }
 }

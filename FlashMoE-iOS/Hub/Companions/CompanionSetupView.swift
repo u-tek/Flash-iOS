@@ -92,7 +92,7 @@ struct CompanionSetupView: View {
                         Button { go(to: p.from, on: false) } label: {
                             Text(p.text).font(Theme.Typography.title).foregroundStyle(p.from == at ? Theme.Palette.textSecondary : Theme.Palette.text)
                                 .contentTransition(.opacity)
-                                .frame(minHeight: 30).contentShape(Rectangle())
+                                .frame(minHeight: 36).contentShape(Rectangle().inset(by: -4))
                         }
                         .buttonStyle(.press)
                         .accessibilityHint("Changes it")

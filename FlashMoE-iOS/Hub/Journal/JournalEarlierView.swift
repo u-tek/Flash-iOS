@@ -22,28 +22,9 @@ enum JournalEarlierBox {
     }
 
     static func fill() {
-        let box = AskStage.shared.model(for: .journalEarlier), mind = JournalMind.shared
-        box.configure { a in
-            a.modes = [.chat]; a.mode = .chat
-            a.placeholder = "Ask an earlier me"
-            a.allowsAttachments = false
-            a.onVoice = nil
-            a.context = { JournalStore.shared.known.map(\.text).joined(separator: ". ") }
-            a.chips = { typing in
-                guard typing, box.text.isEmpty, !mind.isRecalling, !mind.earlier.isEmpty, !JournalLock.shared.isShut else { return [] }
-                return ideas(most: 3).map { q in AskChip(title: q) { ask(q) } }
-            }
-            a.light = { mind.isRecalling ? ModelActivity.shared.light ?? .thinking : .rest }
-            a.isRunning = { mind.isRecalling }
-            a.canSend = { !JournalLock.shared.isShut }
-            a.onStop = { mind.stopRecalling() }
-            a.onSend = {
-                let q = box.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !q.isEmpty else { return }
-                box.text = ""
-                ask(q)
-            }
-        }
+        let mind = JournalMind.shared
+        JournalAskBox.set(.journalEarlier, "Ask an earlier me", ideas: { mind.earlier.isEmpty ? [] : ideas(most: 3) }, isBusy: { mind.isRecalling },
+                          stop: { mind.stopRecalling() }) { ask($0) }
     }
 }
 
@@ -69,7 +50,7 @@ struct JournalEarlierView: View {
         .safeAreaInset(edge: .top, spacing: 0) { until }
         .roomForAskBox()
         .screenBackground()
-        .navigationTitle("An earlier me")
+        .navigationTitle("Ask an earlier me")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { JournalEarlierBox.fill() }
     }

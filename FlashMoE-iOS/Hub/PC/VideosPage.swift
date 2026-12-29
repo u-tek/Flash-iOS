@@ -28,55 +28,17 @@ struct VideosPage: View {
     @State private var full: KeptVideo?
     @State private var deleting: KeptVideo?
     @State private var asking = false
-    @State private var room = CGSize.zero
-    /// the Duo partly folded: the canvas has the left side
-    @State private var fold = Fold.none
+    @State private var room = CanvasRoom()
     @Namespace private var space
 
-    private var wide: Bool { sizeClass == .regular }
     private var current: KeptVideo? { maker.videos.first { $0.id == shown } ?? maker.videos.first }
     private var startPicture: Attachment? { ask.attachments.first { $0.kind == .image } }
 
     var body: some View {
         let now = current
-        Group {
-            if wide {
-                TwoSides(AnyLayout(HStackLayout(alignment: .top, spacing: Theme.Space.xxl)), at: .top) { _ in
-                    canvas(now)
-                } second: { _ in
-                    VStack(alignment: .leading, spacing: Theme.Space.m) {
-                        under(now)
-                        ScrollView {
-                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), spacing: Theme.Space.m)], spacing: Theme.Space.m) {
-                                ForEach(maker.videos) { thumb($0, on: now) }
-                            }
-                            .padding(3)   // the ring around the chosen one
-                        }
-                        .scrollIndicators(.hidden)
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-                .padding(.horizontal, Theme.Space.page)
-                .padding(.top, Theme.Space.m)
-                .frame(maxHeight: .infinity, alignment: .top)
-            } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: Theme.Space.l) {
-                        canvas(now).frame(maxWidth: .infinity)
-                        under(now)
-                        if maker.videos.count > 1 { strip(now) }
-                    }
-                    .padding(.horizontal, Theme.Space.page)
-                    .padding(.top, Theme.Space.s)
-                    .padding(.bottom, Theme.Space.l)
-                }
-                .scrollBounceBehavior(.basedOnSize)
-                .softTop()
-                .scrollDismissesKeyboard(.interactively)
-            }
-        }
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { room = $0 }
-        .seesFold { fold = $0 }
+        CreateFrame(items: maker.videos) { canvas(now) } words: { under(now) } thumb: { thumb($0, on: now) }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { room.size = $0 }
+        .seesFold { room.fold = $0 }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if maker.isReady, !maker.isBusy {
                 VideoChips(shape: $shape, seconds: $seconds, onHelp: help).transition(.opacity.combined(with: .offset(y: 16)))
@@ -113,7 +75,7 @@ struct VideosPage: View {
         }
         .onChange(of: maker.videos.first?.id) { shown = nil }
         .task(id: "\(phase == .active)\(link.use)\(link.pc?.provider.uuidString ?? "")") {
-            guard phase == .active else { return }
+            guard phase == .active, link.pc != nil else { return }
             while !Task.isCancelled {
                 if !maker.isBusy { await maker.look() }
                 let isComing = if case .coming? = maker.films?.standing { true } else { false }
@@ -132,18 +94,8 @@ struct VideosPage: View {
         return CGFloat(v?.ratio ?? 1)
     }
 
-    /// As big as fits, like Create's pictures.
-    private func size(_ ratio: CGFloat) -> CGSize {
-        let across = max(1, room.width - 2 * Theme.Space.page)
-        let side = fold.way == .book ? fold.sides(of: CGRect(origin: .zero, size: room)).map { $0.first.width - Theme.Space.page } : nil
-        let most = wide ? CGSize(width: side ?? (across - Theme.Space.xxl) * 0.62, height: max(1, room.height - Theme.Space.xxl))
-                        : CGSize(width: across, height: min(max(across, room.height * 0.62), max(220, room.height - 156)))
-        let w = min(most.width, most.height * ratio)
-        return CGSize(width: w, height: w / ratio)
-    }
-
     private func canvas(_ v: KeptVideo?) -> some View {
-        let form = RoundedRectangle(cornerRadius: Theme.Radius.canvas, style: .continuous), size = size(ratio(v)), busy = maker.isBusy
+        let form = RoundedRectangle(cornerRadius: Theme.Radius.canvas, style: .continuous), size = room.fits(ratio(v), wide: sizeClass == .regular), busy = maker.isBusy
         return form.fill(Theme.Palette.card)
             .overlay {
                 if busy {
@@ -168,7 +120,7 @@ struct VideosPage: View {
             .animation(Theme.Motion.page, value: ratio(v))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(busy ? "Making the video" : v.map { "Video: \($0.title)" } ?? "No video yet")
-            .accessibilityAddTraits(.isImage)
+            .accessibilityAddTraits(busy || v == nil ? .isImage : [.isImage, .isButton])
     }
 
     private static let none = UUID()
@@ -217,34 +169,12 @@ struct VideosPage: View {
 
     // MARK: the others
 
-    private func strip(_ now: KeptVideo?) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            LazyHStack(spacing: Theme.Space.s + 2) {
-                ForEach(maker.videos) { thumb($0, on: now).frame(width: 80, height: 80) }
-            }
-            .padding(.vertical, 3)
-        }
-        .contentMargins(.horizontal, Theme.Space.page, for: .scrollContent)
-        .frame(height: 86)
-        .clipped()   // not under the clock on the Duo's cover
-        .slidesItself()
-        .padding(.horizontal, -Theme.Space.page)
-    }
-
     private func thumb(_ v: KeptVideo, on now: KeptVideo?) -> some View {
-        let form = RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous), on = v.id == now?.id
-        return Button { withAnimation(Theme.Motion.quick) { shown = v.id } } label: {
+        CreateThumb(title: v.title, isOn: v.id == now?.id, space: space) { shown = v.id } picture: {
             Theme.Palette.surface.overlay { FilePicture(file: VideoMaker.still(v), side: 140) }
-                .aspectRatio(1, contentMode: .fit)
-                .clipShape(form)
-                .overlay { if on { form.inset(by: -2).stroke(Theme.Palette.text, lineWidth: 2).matchedGeometryEffect(id: "ring", in: space) } }
-                .contentShape(form)
         }
-        .buttonStyle(.press)
         .background { if maker.isSealed(v) { SealedMark() } }
         .contextMenu { choices(v) }
-        .accessibilityLabel(v.title)
-        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     @ViewBuilder private func choices(_ v: KeptVideo) -> some View {
@@ -319,7 +249,6 @@ private struct VideoChips: View {
     @Binding var seconds: Int
     let onHelp: () -> Void
     @State private var unfolded = false
-    private static let height: CGFloat = 38
 
     var body: some View {
         HStack(spacing: 0) {
@@ -332,37 +261,19 @@ private struct VideoChips: View {
                 ForEach(PCVideo.lengths, id: \.self) { s in
                     chip("\(s) s", on: s == seconds) { seconds = s }.accessibilityLabel("\(s) seconds")
                 }
-                chip("Help me", action: onHelp).accessibilityHint("Asks a few questions and writes the prompt")
+                chip("Write the prompt", action: onHelp)
             }
         }
-        .padding(3)
-        .fixedSize()
-        .clipShape(Pill())
-        .glassPane((Self.height + 6) / 2)
-        .frame(maxWidth: 680, alignment: .leading)
-        .frame(maxWidth: .infinity)
-        .padding(.horizontal, Theme.Space.askBox)
-        .padding(.bottom, Theme.Space.s)
+        .createChips()
         .sensoryFeedback(.selection, trigger: "\(shape.rawValue)\(seconds)")
     }
 
     private func unfold(_ on: Bool) { withAnimation(Theme.Motion.pop) { unfolded = on } }
 
     private func chip(_ title: String, mark: PCVideo.Shape? = nil, on: Bool = false, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: Theme.Space.s) {
-                if let mark { ShapeMark(ratio: mark.ratio) }
-                Text(title).font(Theme.Typography.line.weight(on ? .semibold : .medium)).monospacedDigit().lineLimit(1)
-            }
-            .foregroundStyle(Theme.Palette.text)
-            .padding(.horizontal, Theme.Space.l)
-            .frame(height: Self.height)
+        CreateChip(title: title, ratio: mark?.ratio, action: action)
             .background(on ? Theme.Palette.selected : .clear, in: Pill())
-            .contentShape(Pill())
-        }
-        .buttonStyle(.press)
-        .fixedSize()
-        .accessibilityAddTraits(on ? .isSelected : [])
+            .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 

@@ -406,7 +406,7 @@ private struct JournalRemember: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Remember").font(Theme.Typography.groupTitle).foregroundStyle(Theme.Palette.text).accessibilityAddTraits(.isHeader).padding(.bottom, Theme.Space.s)
+            GroupTitle("Remember").padding(.bottom, Theme.Space.s)
             ForEach(found) { m in
                 let on = store.known.contains { $0.text == m.text }
                 Button { Feel.tick(); withAnimation(Theme.Motion.pop) { if on { store.forget(m.text) } else { store.remember([m]) } } } label: {
@@ -716,7 +716,7 @@ struct JournalEntryView: View {
                         .font(Theme.Typography.entry).lineSpacing(5).foregroundStyle(Theme.Palette.text)
                         .focused($typing)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    if !e.photos.isEmpty { pictures(e.photos) }
+                    if !e.photos.isEmpty { PictureStrip(all: e.photos, space: space, show: $show) }
                     ForEach(e.debrief, id: \.question) { d in
                         VStack(alignment: .leading, spacing: Theme.Space.xs) {
                             Text(d.question).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
@@ -760,22 +760,5 @@ struct JournalEntryView: View {
         was = text
         store.type(text, in: id)
         if store.finish(id) { mind.read(id) }
-    }
-
-    private func pictures(_ all: [Attachment]) -> some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: Theme.Space.m) {
-                ForEach(all) { a in
-                    Button { show = PictureShow(all, first: a.id) } label: {
-                        AttachmentThumb(attachment: a, side: 160).frame(width: 160, height: 160).clipShape(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous))
-                            .modifier(GrowsFrom(id: a.id, space: space, radius: Theme.Radius.row))
-                    }
-                    .buttonStyle(.press)
-                    .accessibilityLabel("Photo")
-                }
-            }
-        }
-        .scrollIndicators(.hidden)
-        .scrollClipDisabled()
     }
 }

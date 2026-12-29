@@ -148,7 +148,7 @@ struct MessageView: View {
                 if let f = checks.trial, !isAfterDark { Button("What made it say that", systemImage: "text.magnifyingglass", action: f) }
                 if let f = checks.opinion, !isAfterDark { Button("Second opinion", systemImage: "books.vertical", action: f) }
                 if let onBranch { Button("Split from here", systemImage: "arrow.triangle.branch", action: onBranch) }
-                if MyStyle.shared.trained != nil, !isAfterDark, (1...1500).contains(message.text.count) { Button("Say it my way", systemImage: "pencil.line") { likeMe = true } }
+                if MyStyle.shared.trained != nil, !isAfterDark, (1...1500).contains(message.text.count) { Button(SettingsDesk.name("style"), systemImage: "pencil.line") { likeMe = true } }
                 if usesMemories { Button("Memories used", systemImage: "brain.head.profile") { showsMemories = true } }
                 Button("Read aloud", systemImage: "speaker.wave.2") { Speech.shared.speak(message.text, sealed: isSealed) }
                 if let report { Button("Talk it through", systemImage: "person.2.wave.2") { TalkMaker.shared.start(report: report, room: room) } }

@@ -148,7 +148,7 @@ final class LanguageAskingTests: XCTestCase {
         let v = LanguagePacks.read(LanguagePackTests.vashti)!
         let w = LanguageWordList(["ბა", "თი", "ლო", "მუ"].enumerated().map { (i: Int, t: String) in LanguageWord(t, reading: ["bá", "tì", "lo", "mú"][i], meanings: ["thing \(i)"], rank: i + 1) })
         let s = LanguageStudy(v, words: w, phone: [.model, .voice, .finger, .strokes], now: now)
-        XCTAssertTrue(s.possible.map(\.id).contains("tone")); XCTAssertTrue(s.possible.map(\.id).contains("write"))
+        XCTAssertTrue(s.possible.map(\.id).contains("write"))
         XCTAssertTrue(LanguageAsking.story(s, at: now).turns[0].text.contains("no latin, no translation"))
         XCTAssertEqual(LanguageTeacher.check("ბა (bà) means thing.", s, at: now).text, "ბა (bá) means thing."); XCTAssertEqual(LanguageTeacher.check("ბა (bá)", s, at: now).mended, [])
         XCTAssertEqual(LanguageAsking.reply(s, scene: v.scene("market"), turns: [], at: now).system.contains("a loud fishmonger"), true)

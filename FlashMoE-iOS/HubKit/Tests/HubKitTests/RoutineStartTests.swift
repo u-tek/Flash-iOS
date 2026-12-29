@@ -117,7 +117,6 @@ final class RoutineStartTests: XCTestCase {
         XCTAssertEqual(RoutineStart(.arriving, about: "home").words, "When I get home")
         XCTAssertEqual(RoutineStart(.arriving, about: "home").recipe("Shopping"), "Arrive → Run Immediately → Run Routine: Shopping")
         XCTAssertEqual(RoutineStart(.shortcut).recipe("Shopping"), "Run Routine: Shopping")
-        XCTAssertEqual(RoutineStart(.charging).recipe("Backup"), "With the app closed: Charger → Run Immediately → Run Routine: Backup")
         XCTAssertEqual(RoutineStart(.message, about: "Anna").recipe("Answers"), "Message → Run Immediately → Run Routine: Answers with Shortcut Input")
         XCTAssertEqual(Set(RoutineStart.When.seen + RoutineStart.When.told), Set(RoutineStart.When.allCases))
         XCTAssertEqual(RoutineStart(.charging, minutes: 10).minutes, nil)

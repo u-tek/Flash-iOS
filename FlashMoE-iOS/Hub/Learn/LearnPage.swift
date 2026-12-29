@@ -118,7 +118,7 @@ struct LearnPage: View {
         VStack(spacing: 0) {
             Capsule().fill(Theme.Palette.textTertiary).frame(width: 40, height: 5)
                 .frame(maxWidth: .infinity, minHeight: 30, maxHeight: 30)
-                .contentShape(Rectangle())
+                .contentShape(Rectangle().inset(by: -7))
                 .onTapGesture { if canPull { withAnimation(Theme.Motion.page) { desk.isDown.toggle() } } }
                 .gesture(drag, including: canPull ? .all : .subviews)
                 .accessibilityElement()
@@ -235,9 +235,7 @@ struct LearnPage: View {
         let place = LearnPlace(isWide: r.isWide)
         return Group {
             switch desk.board {
-            case .rest:
-                Color.clear.contentShape(Rectangle())
-                    .onTapGesture { if desk.canGoOn { desk.goOn() } }
+            case .rest: Color.clear
             case .languages: LearnLanguages(desk: desk)
             case .download: LearnGet(desk: desk)
             case .card(let w): LearnCard(word: w, place: place)

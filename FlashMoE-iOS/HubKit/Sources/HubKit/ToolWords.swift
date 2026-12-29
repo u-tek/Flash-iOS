@@ -17,7 +17,6 @@ public enum ToolWords {
         (["calendar_"], ["calendar", "meeting", "event", "schedule*", "scheduling", "appointment", "agenda", "today", "tomorrow", "this week", "brief", "briefing", "busy", "free time"]),
         (["reminders_"], ["remind*", "todo", "to do", "task", "due", "brief", "briefing", "errand"]),
         (["list_files", "read_file", "write_file", "edit_file", "delete_file"], ["file", "workspace", "folder", "document", "save", "saved", "saving", ".md", ".txt", ".py", ".csv", ".json", "write it", "edit", "edited", "editing"]),
-        (["run_javascript"], ["javascript", "js", "node"]),
         (["alarm_", "timer_"], ["alarm", "timer", "wake me", "wake up", "countdown", "count down", "snooze*"]),
         (["scan_"], ["scan", "scanned", "scanning", "paper", "letter", "receipt", "document", "invoice", "bill", "camera"]),
         (["translate_"], ["translat*", "language", "in english", "into english", "what does this say"]),

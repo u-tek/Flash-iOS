@@ -170,8 +170,8 @@ struct PromptBuilderView: View {
     private var idea: some View {
         VStack(alignment: .leading, spacing: Theme.Space.xl) {
             title("What do you want?")
-            TextField(talk.making == .song ? "A song about the last train home" : "A fox in a library", text: $talk.idea, axis: .vertical)
-                .lineLimit(2...6).fieldStyle().focused($typing)
+            TextField("", text: $talk.idea, axis: .vertical)
+                .lineLimit(2...6).fieldStyle().focused($typing).accessibilityLabel("What do you want?")
             Button("Ask me about it") { typing = false; talk.begin() }.buttonStyle(.wideMain)
                 .disabled(talk.idea.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
@@ -226,7 +226,6 @@ struct PromptBuilderView: View {
             let facts = [talk.built.shape.map { "Shape \($0.rawValue)" }, talk.built.length.map { "\($0 / 60):\(String(format: "%02d", $0 % 60))" },
                          talk.built.leaveOut.isEmpty ? nil : "Without \(talk.built.leaveOut)"].compactMap { $0 }
             if !facts.isEmpty { Text(facts.joined(separator: "   ")).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary) }
-            if talk.isPlain { Text("Put together without a model").font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary) }
             HStack(spacing: Theme.Space.s) {
                 TextField("Change something", text: $change).font(Theme.Typography.body).submitLabel(.go).onSubmit(changeIt)
                     .padding(.horizontal, Theme.Space.xl).frame(minHeight: 52)

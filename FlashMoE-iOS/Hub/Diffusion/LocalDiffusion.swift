@@ -99,8 +99,7 @@ final class LocalDiffusion {
             if engine.state == .ready || engine.modelInfo != nil { engine.unloadModel() }
             worker.unload()
             loadedId = nil
-            status = model.neuralEngine ? "Loading the model (the first time, iOS prepares it for the Neural Engine: a few minutes)…"
-                                        : "Loading the model…"
+            status = "Loading"
             let lowMemory = model.xl || ProcessInfo.processInfo.physicalMemory < 7 << 30
             try await worker.load(dir: dir, xl: model.xl, neuralEngine: model.neuralEngine, reduceMemory: lowMemory)
             loadedId = model.id

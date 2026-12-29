@@ -39,7 +39,7 @@ struct ImageServerEditor: View {
                         Text("First one").tag("")
                         ForEach(checkpoints, id: \.self) { Text($0).tag($0) }
                     }
-                    TextField("ComfyUI workflow JSON, with %prompt%", text: Binding(get: { server.workflow ?? "" }, set: { server.workflow = $0.isEmpty ? nil : $0 }), axis: .vertical)
+                    TextField("Workflow", text: Binding(get: { server.workflow ?? "" }, set: { server.workflow = $0.isEmpty ? nil : $0 }), axis: .vertical)
                         .lineLimit(3...10).font(Theme.Typography.code)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                 }

@@ -130,18 +130,19 @@ struct CompanionTalkView: View {
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { flight.to = $0 }
                     VStack(alignment: .leading, spacing: 0) {
                         HStack(spacing: Theme.Space.s) {
-                            Text(companion.name).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.Palette.text)
+                            Text(companion.name).font(Theme.Typography.rowTitle.weight(.semibold)).foregroundStyle(Theme.Palette.text)
                             if companion.explicit, CompanionStore.shared.isAdult {
-                                Text("18+").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.Palette.textSecondary)
+                                Text("18+").font(Theme.Typography.tiny.weight(.bold)).foregroundStyle(Theme.Palette.textSecondary)
                                     .padding(.horizontal, 5).padding(.vertical, 1).overlay { Pill().strokeBorder(Theme.Palette.hairlineStrong) }
                                     .accessibilityLabel("Explicit is on")
                             }
                         }
                         TimelineView(.everyMinute) { t in
-                            Text(isActive ? "Typing" : companion.doing(at: t.date)).font(.system(size: 14)).foregroundStyle(Theme.Palette.textSecondary)
+                            Text(isActive ? "Typing" : companion.doing(at: t.date)).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary)
                         }
                     }
                     .lineLimit(1).fixedSize()
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)   // the bar has no room for more
                 }
             }
             .frame(minHeight: Theme.Size.iconButton)
@@ -392,6 +393,7 @@ private struct VoiceNote: View {
             Button(action: toggle) {
                 Image(systemName: playing ? "stop.fill" : "play.fill").font(.system(size: 15)).foregroundStyle(Theme.Palette.onProminent)
                     .frame(width: 36, height: 36).background(Theme.Palette.prominent, in: Circle())
+                    .contentShape(Circle().inset(by: -4))
             }
             .buttonStyle(.press)
             .accessibilityLabel(playing ? "Stop" : "Play voice note")
@@ -484,7 +486,14 @@ struct PhotoAskSheet: View {
             .scrollDismissesKeyboard(.interactively)
             .safeAreaInset(edge: .bottom) {
                 Group {
-                    if companion.face == nil { Text("\(companion.name) needs a portrait first").font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary) }
+                    if companion.face == nil {
+                        Button("Make a portrait") {
+                            dismiss()
+                            HubServices.shared.router.push(.companionAbout(id))
+                            if CompanionPictures.painter != nil { CompanionPictures.shared.portrait(id, newFace: true) }
+                        }
+                        .buttonStyle(.wideMain)
+                    }
                     else if !CompanionPictures.canSend(CompanionStore.shared.companion(id) ?? companion) { GetPainter() }
                     else {
                         HStack(spacing: Theme.Space.m) {
@@ -512,18 +521,8 @@ struct PhotoAskSheet: View {
 
     private var promptEditor: some View {
         VStack(alignment: .leading, spacing: Theme.Space.s) {
-            HStack(spacing: Theme.Space.l) {
-                Text("Prompt").font(Theme.Typography.heading).foregroundStyle(Theme.Palette.textSecondary).accessibilityAddTraits(.isHeader)
-                Spacer()
-                if own != nil { Button("Reset") { own = nil }.font(Theme.Typography.line).foregroundStyle(Theme.Palette.text).buttonStyle(.press) }
-            }
-            VStack(alignment: .leading, spacing: Theme.Space.m) {
-                TextField("Prompt", text: Binding(get: { own ?? usual }, set: { own = $0 == usual ? nil : $0 }), axis: .vertical)
-                    .lineLimit(4...24).font(Theme.Typography.line).foregroundStyle(Theme.Palette.text)
-                Text(CompanionPhoto.always(age: companion.age)).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary)
-            }
-            .padding(Theme.Space.l).frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+            OwnWords(usual: usual, own: $own)
+            Text(CompanionPhoto.always(age: companion.age)).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary)
         }
     }
 }

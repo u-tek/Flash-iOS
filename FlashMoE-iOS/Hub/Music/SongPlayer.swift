@@ -12,7 +12,6 @@
  */
 
 import AVFoundation
-import MediaPlayer
 import Observation
 import HubKit
 
@@ -81,11 +80,8 @@ final class SongPlayer {
     @ObservationIgnored private var isWaiting = false
     @ObservationIgnored private var waited = 0
     @ObservationIgnored private var loop: Task<Void, Never>?
-    /// a call or an alarm stopped it
-    @ObservationIgnored private var interrupted = false
     @ObservationIgnored private var restarts: [Date] = []
-    @ObservationIgnored private var observers: [NSObjectProtocol] = []
-    @ObservationIgnored private var hasCommands = false
+    @ObservationIgnored private let phone = PhoneSound()
 
     private static let ahead = 9.0
 
@@ -123,14 +119,13 @@ final class SongPlayer {
         LearnTape.now?.pause()
         if VoiceStage.shared.isOn { VoiceStage.shared.end() }
         RecordingDesk.hush()
-        interrupted = false
         restarts = []
         do { try start() } catch { failed(error) }
         tellPhone()
     }
 
     func pause() {
-        interrupted = false
+        phone.unwatch()
         guard isPlaying else { return }
         halt()
         tellPhone()
@@ -201,10 +196,10 @@ final class SongPlayer {
     private func leave() {
         LearnHosts.now?.makeWay()   // a lesson makes way for the same things
         LearnTape.now?.pause()
-        interrupted = false
+        phone.unwatch()
         guard current != nil else { return }
         if isPlaying { halt() }
-        clearPhone()
+        phone.clear()
     }
 
     /// The song is gone.
@@ -213,12 +208,12 @@ final class SongPlayer {
         let was = isPlaying
         halt()
         if was { rest() }
-        source = nil; current = nil; at = 0; held = nil; interrupted = false
-        clearPhone()
+        source = nil; current = nil; at = 0; held = nil
+        phone.clear()
     }
 
     /// Its title or its length isn't what it was.
-    func changed(_ id: UUID) { if current == id, hasCommands { tellPhone() } }
+    func changed(_ id: UUID) { if current == id, phone.isShown { tellPhone() } }
 
     // MARK: playing
 
@@ -238,7 +233,7 @@ final class SongPlayer {
             lidByHand = 0
             if !hinge.leads { cover(0) }
         }
-        source = from; current = id; at = before; held = nil; interrupted = false
+        source = from; current = id; at = before; held = nil
         if was, !toPlay { rest(); tellPhone() }
         return true
     }
@@ -288,8 +283,7 @@ final class SongPlayer {
         loop?.cancel(); loop = nil
         if isPlaying, let source { at = Double(now) / source.rate }
         isPlaying = false
-        observers.forEach { NotificationCenter.default.removeObserver($0) }
-        observers = []
+        phone.unwatch()
         node?.stop()
         engine?.stop()
         node = nil; engine = nil; filter = nil
@@ -371,26 +365,15 @@ final class SongPlayer {
     // MARK: calls, headphones
 
     private func watch(_ engine: AVAudioEngine) {
-        observers.forEach { NotificationCenter.default.removeObserver($0) }
-        let center = NotificationCenter.default
-        observers = [
-            // headphones in or out: the engine has to begin again
-            center.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
-                // a moment later: headphones that were taken out pause it first, or it would go on out loud
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(200))
-                    self?.again()
-                }
-            },
-            center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] n in
-                let gone = (n.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt) == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue
-                if gone { Task { @MainActor in self?.pause() } }
-            },
-            center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] n in
-                let began = (n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.began.rawValue
-                if began { Task { @MainActor in self?.hush() } }
-            },
-        ]
+        phone.watch(pause: { self.pause() }, hush: { self.hush() }, goOn: { self.resume() })
+        // headphones in or out: the engine has to begin again
+        phone.observe(.AVAudioEngineConfigurationChange, engine) { [weak self] _ in
+            // a moment later: headphones that were taken out pause it first, or it would go on out loud
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(200))
+                self?.again()
+            }
+        }
     }
 
     private func again() {
@@ -405,62 +388,16 @@ final class SongPlayer {
         guard isPlaying else { return }
         halt()
         tellPhone()
-        interrupted = true
-        observers = [NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] n in
-            let over = (n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.ended.rawValue
-            let goOn = AVAudioSession.InterruptionOptions(rawValue: n.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0).contains(.shouldResume)
-            if over { Task { @MainActor in self?.unhush(goOn) } }
-        }]
-    }
-
-    private func unhush(_ goOn: Bool) {
-        let mine = interrupted
-        interrupted = false
-        if mine, goOn, let id = current { play(id) }
     }
 
     // MARK: the lock screen
 
     private func tellPhone() {
         guard let id = current else { return }
-        setUpCommands()
-        let title = SongShelf.shared.song(id)?.title ?? SongMaker.shared.title
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = [
-            MPMediaItemPropertyTitle: title,
-            MPMediaItemPropertyPlaybackDuration: long(id),
-            MPNowPlayingInfoPropertyElapsedPlaybackTime: at,
-            MPNowPlayingInfoPropertyPlaybackRate: isPlaying && !isWaiting ? 1.0 : 0.0,
-        ]
+        phone.show(SongShelf.shared.song(id)?.title ?? SongMaker.shared.title, seconds: long(id), at: at, runs: isPlaying && !isWaiting,
+                   play: { self.resume() }, pause: { self.pause() }, toggle: { if self.isPlaying { self.pause() } else { self.resume() } },
+                   seek: { if let id = self.current { self.seek(id, to: $0) } })
     }
 
-    private func clearPhone() {
-        guard hasCommands else { return }
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
-        let c = MPRemoteCommandCenter.shared()
-        for command in [c.playCommand, c.pauseCommand, c.togglePlayPauseCommand, c.changePlaybackPositionCommand] as [MPRemoteCommand] {
-            command.isEnabled = false
-            command.removeTarget(nil)
-        }
-        hasCommands = false
-    }
-
-    private func setUpCommands() {
-        guard !hasCommands else { return }
-        hasCommands = true
-        let c = MPRemoteCommandCenter.shared()
-        _ = c.playCommand.addTarget(handler: Self.does { p, _ in if let id = p.current { p.play(id) } })
-        _ = c.pauseCommand.addTarget(handler: Self.does { p, _ in p.pause() })
-        _ = c.togglePlayPauseCommand.addTarget(handler: Self.does { p, _ in if let id = p.current { p.toggle(id) } })
-        _ = c.changePlaybackPositionCommand.addTarget(handler: Self.does { p, t in if let id = p.current, let t { p.seek(id, to: t) } })
-        for command in [c.playCommand, c.pauseCommand, c.togglePlayPauseCommand, c.changePlaybackPositionCommand] as [MPRemoteCommand] { command.isEnabled = true }
-    }
-
-    /// Built outside the main actor: the phone may call it on a thread of its own.
-    private nonisolated static func does(_ what: @escaping @MainActor (SongPlayer, Double?) -> Void) -> (MPRemoteCommandEvent) -> MPRemoteCommandHandlerStatus {
-        { event in
-            let time = (event as? MPChangePlaybackPositionCommandEvent)?.positionTime
-            DispatchQueue.main.async { MainActor.assumeIsolated { what(shared, time) } }
-            return .success
-        }
-    }
+    private func resume() { if let current { play(current) } }
 }

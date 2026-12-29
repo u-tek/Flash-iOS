@@ -250,7 +250,7 @@ public struct DrillEar: Sendable {
 public extension LanguageActivity {
     /// Hear a word and pick its curve. As a task its choices are readings as they're said; `DrillEar` has the curves.
     static func ear(_ sounds: DrillSounds) -> LanguageActivity {
-        LanguageActivity(id: "ear", name: "Ear for tones", called: ["ear", "tone ear", "hear the tones", "which tone"], family: "listening", takes: [.word], side: .tone,
+        LanguageActivity(id: "ear", name: "Ear for tones", called: ["ear", "tones", "hear tones", "tone ear", "hear the tones", "which tone"], family: "listening", takes: [.word], side: .tone,
             needs: [[.words], [.tones], [.voice]], seconds: 6, guess: 0.5, line: { "Hear the tones of \(count($0.items))" }, task: { item, s in
             DrillEar(sounds, s).question(item).map { q in
                 LanguageTask("ear", item, .tone, ask: "", say: q.say, answer: q.choices[q.right].reading, choices: q.choices.map(\.reading))

@@ -48,18 +48,26 @@ struct CompanionsSide: View {
             CompanionGrid(current: current) { router.open($0) }
                 .padding(.leading, Theme.Space.wideEdge).padding(.trailing, Theme.Space.page).padding(.vertical, Theme.Space.m)
         }
-        .scrollIndicators(.hidden)
-        .safeAreaInset(edge: .top, spacing: 0) {
+        .sideTop(NavItem.companions.title) {}
+        .modifier(SidePane())
+    }
+}
+
+extension View {
+    /// The head of a list down the left. `more`: buttons before the one that puts the list away.
+    func sideTop<More: View>(_ title: String, @ViewBuilder more: () -> More) -> some View {
+        let more = more()
+        return scrollIndicators(.hidden).safeAreaInset(edge: .top, spacing: 0) {
             HStack(spacing: Theme.Space.s) {
-                Text(NavItem.companions.title).font(Theme.Typography.title).foregroundStyle(Theme.Palette.text).accessibilityAddTraits(.isHeader)
+                Text(title).font(Theme.Typography.title).foregroundStyle(Theme.Palette.text).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: Theme.Space.s)
+                more
                 SideListButton(glass: true).buttonStyle(.press)
             }
             .frame(minHeight: Theme.Size.iconButton)
             .padding(.leading, Theme.Space.wideEdge).padding(.trailing, Theme.Space.xl).padding(.top, Theme.Space.xl).padding(.bottom, Theme.Space.s)
             .background { Backdrop().ignoresSafeArea() }
         }
-        .modifier(SidePane())
     }
 }
 

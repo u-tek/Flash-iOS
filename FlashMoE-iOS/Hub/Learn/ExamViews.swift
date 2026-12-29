@@ -113,7 +113,7 @@ struct ExamView: View {
             VStack(alignment: .leading, spacing: Theme.Space.m) {
                 if let why { Text(why).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary).padding(.horizontal, Theme.Space.m) }
                 HStack(spacing: Theme.Space.m) {
-                    if store.isWork { Button("Tonight") { start(.tonight) }.buttonStyle(.wideQuiet) }
+                    if store.isWork { Button("Start tonight") { start(.tonight) }.buttonStyle(.wideQuiet) }
                     Button(now) { start(.now) }.buttonStyle(.wideMain)
                 }
                 .disabled(!ready)
@@ -129,11 +129,11 @@ struct ExamView: View {
         return store.leaves && store.book.questions.count >= Exam.least ? "Too few questions that may leave your phone" : "At least \(Exam.least) questions"
     }
 
-    /// "Now, 25 min", "Now, about 5¢"
+    /// "Start now, 25 min", "Start now, about 5¢"
     private var now: String {
-        guard ready else { return "Now" }
-        if let p = store.plan { return p.cost.map { "Now, \(SendPlan.money($0))" } ?? "Now" }
-        return store.seconds.map { "Now, \(NightPlan.length($0))" } ?? "Now"
+        guard ready else { return "Start now" }
+        if let p = store.plan { return p.cost.map { "Start now, \(SendPlan.money($0))" } ?? "Start now" }
+        return store.seconds.map { "Start now, \(NightPlan.length($0))" } ?? "Start now"
     }
 
     private func start(_ when: When) {
@@ -281,8 +281,8 @@ struct ExamRoundView: View {
         } else {
             HStack(spacing: Theme.Space.m) {
                 // what costs something was agreed to once: later, each time again
-                if job == nil, store.isWork(r), store.plan(r) == nil { Button("Tonight") { tonight.examine(id, now: false) }.buttonStyle(.wideQuiet) }
-                Button(r.answers == 0 ? "Now" : "Go on") { if store.plan(r) == nil { tonight.examine(id, now: true) } else { sure = true } }.buttonStyle(.wideMain)
+                if job == nil, store.isWork(r), store.plan(r) == nil { Button("Start tonight") { tonight.examine(id, now: false) }.buttonStyle(.wideQuiet) }
+                Button(r.answers == 0 ? "Start now" : "Go on") { if store.plan(r) == nil { tonight.examine(id, now: true) } else { sure = true } }.buttonStyle(.wideMain)
             }
         }
     }

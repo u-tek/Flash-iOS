@@ -401,7 +401,7 @@ private struct SpeakerName: View {
             Text(n).font(Theme.Typography.label).foregroundStyle(Theme.Palette.text)
                 .padding(.horizontal, Theme.Space.l).frame(height: 34)
                 .background(Theme.Palette.surfaceStrong, in: Pill())
-                .padding(.vertical, 5).contentShape(Rectangle())
+                .frame(minHeight: Theme.Size.iconButton).contentShape(Rectangle())
         }
         .buttonStyle(.press)
     }

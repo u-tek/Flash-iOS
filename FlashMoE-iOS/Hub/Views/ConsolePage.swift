@@ -175,6 +175,7 @@ struct ConsolePage: View {
                 .padding(.horizontal, Theme.Space.l).frame(height: Theme.Size.iconButton)
                 .glassEffect(.regular.tint(Theme.Palette.paneTint), in: Pill())
                 .accessibilityElement(children: .combine)
+                .accessibilityValue(desk.answers.map { $0 ? "Answers" : "Doesn’t answer" } ?? "")
             }
             .sharedBackgroundVisibility(.hidden)   // the pill has its own glass
             if !desk.blocks.isEmpty {

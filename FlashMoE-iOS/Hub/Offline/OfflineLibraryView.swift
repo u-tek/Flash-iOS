@@ -34,7 +34,7 @@ struct OfflineLibraryView: View {
                     Label("Survival kit", systemImage: "cross.case")
                 }
                 NavigationLink { KiwixCatalogView() } label: {
-                    Label("Get Wikipedia and more", systemImage: "arrow.down.circle")
+                    Label("Get books", systemImage: "arrow.down.circle")
                 }
                 Button { importing = true } label: { Label("Import a .zim file", systemImage: "square.and.arrow.down") }
                 if let importError { ErrorNotice(text: importError) }
@@ -176,7 +176,7 @@ struct KiwixCatalogView: View {
             }
         }
         .settingsPage()
-        .navigationTitle("Kiwix library")
+        .navigationTitle("Get books")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, prompt: "Search")
         .task(id: key) { await load() }
@@ -223,10 +223,6 @@ private struct CatalogRow: View {
                     TagPill(text: KiwixDownloader.bytes(Int64(book.size)))
                     if book.articleCount > 0 { TagPill(text: "\(book.articleCount.formatted(.number.notation(.compactName))) articles") }
                 }
-                if !book.summary.isEmpty {
-                    Text(book.summary).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary).lineLimit(2)
-                }
-                if !book.date.isEmpty { Text(book.date).font(Theme.Typography.tiny).foregroundStyle(Theme.Palette.textSecondary) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             switch state {

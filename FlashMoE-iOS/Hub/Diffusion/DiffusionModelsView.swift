@@ -2,7 +2,7 @@
  * DiffusionModelsView.swift — Create's models: the ones on this phone (tap one to draw with
  * it), Z-Image, MOSS-Image and FLUX.2 klein to download, and one row that opens the Core ML
  * Stable Diffusion models and the Hugging Face search. ImageModelRow is one model with its
- * download, here and in ComfyUI's own list.
+ * download.
  */
 
 import SwiftUI
@@ -43,7 +43,7 @@ struct DiffusionModelsView: View {
                 }
             }
             .settingsPage()
-            .navigationTitle("Image models")
+            .navigationTitle("Models")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .onAppear(perform: reload)
@@ -55,7 +55,7 @@ struct DiffusionModelsView: View {
 }
 
 /// One picture model: its name and size, and its download or, once it's here, whether it's
-/// the one in use. Swipe (or hold) to delete.
+/// the one in use, and a button to delete it.
 struct ImageModelRow: View {
     let model: DiffusionModel
     @Binding var problem: String?
@@ -67,6 +67,7 @@ struct ImageModelRow: View {
     var onDelete: () -> Void = {}
 
     @State private var deletions = 0
+    @State private var deleting = false
     private let downloads = DownloadManager.shared
 
     private var download: DownloadState? {
@@ -79,7 +80,7 @@ struct ImageModelRow: View {
     var body: some View {
         let _ = deletions
         let here = download == nil && DiffusionCatalog.isInstalled(model.id)
-        Group {
+        HStack(spacing: Theme.Space.s) {
             if here, let onUse {
                 Button(action: onUse) { content(here).contentShape(Rectangle()) }
                     .buttonStyle(.plain)
@@ -87,14 +88,12 @@ struct ImageModelRow: View {
             } else {
                 content(here)
             }
+            if here { DeleteBadge(name: model.name) { deleting = true } }
         }
         .padding(.vertical, Theme.Space.xxs)
-        .swipeActions(edge: .trailing) {
-            // not .destructive: some lists keep the row, to download it again
-            if here { Button("Delete", systemImage: "trash", action: delete).tint(Theme.Palette.danger) }
-        }
-        .contextMenu {
-            if here { Button("Delete", systemImage: "trash", role: .destructive, action: delete) }
+        .alert("Delete \(model.name)?", isPresented: $deleting) {
+            Button("Delete", role: .destructive, action: delete)
+            Button("Cancel", role: .cancel) {}
         }
     }
 
@@ -125,6 +124,20 @@ struct ImageModelRow: View {
             }
             DownloadLine(id: model.id, problem: $problem)
         }
+    }
+}
+
+/// Deletes a model that's here, at the end of its row.
+struct DeleteBadge: View {
+    let name: String
+    let delete: () -> Void
+    var body: some View {
+        Button(action: delete) {
+            Image(systemName: "trash").font(.system(size: 17)).foregroundStyle(Theme.Palette.danger)
+                .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton).contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel("Delete \(name)")
     }
 }
 

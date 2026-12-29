@@ -64,7 +64,7 @@ enum Resume {
         switch j?.work {
         case .research(let q)?: return q
         case .read(let a)?: return a.displayName
-        case .learn?: return "Learn how I write"
+        case .learn?: return SettingsDesk.name("style")
         case .exam(let id)?: return ExamStore.shared.round(id).map { "Examine \($0.newName)" } ?? "Your exam"
         case nil: return "tonight’s list"
         }

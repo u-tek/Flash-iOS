@@ -69,7 +69,7 @@ public enum Sealing {
 
     /// The tools a sealed chat has: what the phone does by itself, and what leaves nothing behind
     /// that another chat would read. It's a list of what may, so something new doesn't until it has
-    /// been thought about. Python and JavaScript could reach the internet from inside their page;
+    /// been thought about. Python could reach the internet from inside its page;
     /// calendars, reminders and drafts go to a service; a file in the workspace is read by any chat.
     /// (generate_image is asked for as `.picture`, by where pictures are made.)
     static let tools: Set<String> = [

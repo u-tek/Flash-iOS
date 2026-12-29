@@ -150,9 +150,8 @@ public struct RoutineStart: Codable, Hashable, Sendable {
         }
     }
 
-    /// What the automation is called in the Shortcuts app. Those the app sees itself have one too when
-    /// iOS does: with it the routine also runs while the app is closed.
-    public var automation: String? {
+    /// What the automation is called in the Shortcuts app, for what the app can't see itself.
+    private var automation: String? {
         switch when {
         case .arriving: "Arrive"
         case .leaving: "Leave"
@@ -161,9 +160,6 @@ public struct RoutineStart: Codable, Hashable, Sendable {
         case .car: "CarPlay"
         case .message: "Message"
         case .mail: "Email"
-        case .charging: "Charger"
-        case .battery: "Battery Level"
-        case .shortcut: nil
         default: nil
         }
     }
@@ -173,7 +169,7 @@ public struct RoutineStart: Codable, Hashable, Sendable {
         let steps = [automation, automation == nil ? nil : "Run Immediately", "Run Routine: \(routine)"].compactMap { $0 }.joined(separator: " → ")
         // the message comes along as what the shortcut was started with
         let hands = when == .message || when == .mail ? " with Shortcut Input" : ""
-        return (when.isSeen ? "With the app closed: " : "") + steps + hands
+        return steps + hands
     }
 }
 

@@ -24,6 +24,14 @@ struct LearnSpoken {
     }
 }
 
+extension LearnSpoken? {
+    mutating func add(_ words: String, _ sound: [Float], goesOn: Bool) {
+        var s = self ?? LearnSpoken()
+        s.add(words, sound, goesOn: goesOn)
+        self = s
+    }
+}
+
 @MainActor
 enum LearnTakes {
     private static func folder(_ language: String) -> URL { LearnStore.shared.folder.appendingPathComponent("takes-\(language.filter { $0.isLetter || $0.isNumber || $0 == "-" })", isDirectory: true) }
@@ -94,7 +102,7 @@ final class LearnTape {
     /// One for each kind of sound: her voice and a recording aren't equally fine.
     @ObservationIgnored private var nodes: [Double: AVAudioPlayerNode] = [:]
     @ObservationIgnored private var loop: Task<Void, Never>?
-    @ObservationIgnored private var observers: [NSObjectProtocol] = []
+    @ObservationIgnored private let phone = PhoneSound()
     @ObservationIgnored private var restarts = 0
 
     /// The one that plays, so something else can stop it.
@@ -141,26 +149,13 @@ final class LearnTape {
         e.prepare()
         try e.start()
         engine = e
-        let center = NotificationCenter.default
-        observers = [
-            // a call, or another app
-            center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] n in
-                guard (n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.began.rawValue else { return }
-                Task { @MainActor in self?.pause() }
-            },
-            // headphones that are taken out: nobody else is to hear it
-            center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] n in
-                guard (n.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt) == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue else { return }
-                Task { @MainActor in self?.pause() }
-            },
-        ]
+        phone.watch(pause: { [weak self] in self?.pause() }, hush: { [weak self] in self?.pause() })
     }
 
     private func halt() {
         loop?.cancel(); loop = nil
         isPlaying = false
-        observers.forEach { NotificationCenter.default.removeObserver($0) }
-        observers = []
+        phone.unwatch()
         for n in nodes.values { n.stop() }
         nodes = [:]
         engine?.stop()
@@ -265,12 +260,7 @@ final class LearnReplay: LearnExercise {
     var goesOn: Bool { true }
     var onSound: ((String, [Float], Bool) -> Void)? {
         guard step == .saying else { return nil }
-        return { [weak self] words, sound, goesOn in
-            guard let self else { return }
-            var s = self.spoken ?? LearnSpoken()
-            s.add(words, sound, goesOn: goesOn)
-            self.spoken = s
-        }
+        return { [weak self] in self?.spoken.add($0, $1, goesOn: $2) }
     }
 
     func begin() {

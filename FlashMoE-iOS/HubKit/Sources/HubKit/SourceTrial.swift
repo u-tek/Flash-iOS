@@ -121,7 +121,7 @@ extension TrialMaterial {
     /// added") isn't.
     public static func isSource(_ tool: String) -> Bool {
         ["web_search", "fetch_page", "offline_lookup", "read_file", "browser_open", "browser_read", "github_api", "ssh_run", "run_shortcut", "calendar_events", "reminders_list", "weather",
-         "places_search", "directions", "contacts_search", "search_photos", "scan_document", "run_python", "run_javascript", "pc_agent_status"].contains(tool) || tool.contains("__")
+         "places_search", "directions", "contacts_search", "search_photos", "scan_document", "run_python", "pc_agent_status"].contains(tool) || tool.contains("__")
     }
 
     /// What the tools found between the question and the reply, one source for each page,

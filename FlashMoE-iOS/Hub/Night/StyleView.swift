@@ -15,9 +15,7 @@ struct StyleView: View {
     @State private var importing = false
     @State private var forgetting = false
     @State private var gettingModel = false
-    @State private var messages: Int?
-    @State private var why: String?
-    @State private var seconds: Double?
+    @State private var stock: MyStyle.Stock?
 
     /// How the page looks before it has learned anything: made up, and marked as an example.
     private static let samples = ["Hi Sam, I wanted to let you know that I’m running a little behind schedule. I should be there soon!",
@@ -34,15 +32,14 @@ struct StyleView: View {
                 }
                 StyleSample(texts: style.trained?.examples ?? Self.samples, strength: $style.strength)
                     .padding(.top, Theme.Space.m)
-                Text("Learn from").font(Theme.Typography.groupTitle).foregroundStyle(Theme.Palette.text)
-                    .accessibilityAddTraits(.isHeader)
+                GroupTitle("Learn from")
                     .padding(.top, Theme.Space.xxxl).padding(.bottom, Theme.Space.s)
-                Toggle(isOn: $style.usesChats) { words("Your messages in this app", messages.map { "\($0) message\($0 == 1 ? "" : "s")" } ?? " ") }
+                Toggle(isOn: $style.usesChats) { words("Your messages in this app", stock.map { "\($0.messages) message\($0.messages == 1 ? "" : "s")" } ?? " ") }
                     .padding(.vertical, Theme.Space.m)
                 Hairline()
                 Toggle(isOn: Binding(get: { style.usesFiles }, set: { on in
                     if on, style.files.isEmpty { importing = true } else { style.usesFiles = on }
-                })) { words("Files you choose", style.files.isEmpty ? "Notes, letters, posts" : "\(style.files.count) file\(style.files.count == 1 ? "" : "s")") }
+                })) { words("Files you choose", style.files.isEmpty ? nil : "\(style.files.count) file\(style.files.count == 1 ? "" : "s")") }
                     .padding(.vertical, Theme.Space.m)
                 if style.usesFiles { files }
             }
@@ -50,9 +47,9 @@ struct StyleView: View {
             .readableWidth()
         }
         .softTop()
-        .pageFoot { footer }
+        .pageFoot(fades: true) { footer }
         .screenBackground()
-        .navigationTitle("Your model")
+        .navigationTitle(SettingsDesk.name("style"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if style.trained != nil {
@@ -71,18 +68,16 @@ struct StyleView: View {
         .sheet(isPresented: $gettingModel) { ModelsSheet() }
         .animation(Theme.Motion.quick, value: style.usesFiles)
         .task(id: Sources(chats: style.usesChats, files: style.usesFiles ? style.files.map(\.id) : [], models: HubServices.shared.providers.localModels.count)) {
-            messages = style.messageCount()
-            why = style.cannot
-            seconds = style.seconds()
+            stock = style.stock()
         }
     }
 
     private struct Sources: Hashable { var chats: Bool; var files: [UUID]; var models: Int }
 
-    private func words(_ title: String, _ detail: String) -> some View {
+    private func words(_ title: String, _ detail: String?) -> some View {
         VStack(alignment: .leading, spacing: Theme.Space.xxs) {
             Text(title).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text)
-            Text(detail).font(Theme.Typography.line).monospacedDigit().foregroundStyle(Theme.Palette.textSecondary)
+            if let detail { Text(detail).font(Theme.Typography.line).monospacedDigit().foregroundStyle(Theme.Palette.textSecondary) }
         }
     }
 
@@ -112,9 +107,9 @@ struct StyleView: View {
 
     private var job: NightJob? { tonight.jobs.first { $0.work == .learn && $0.state != .done } }
 
-    /// Why it can't learn yet, or what it last learned from.
+    /// How much is still missing, or what it last learned from.
     private var note: String? {
-        why ?? style.trained.map { "Learned from \($0.messages) messages on \($0.date.formatted(.dateTime.day().month(.wide)))" }
+        (style.usesChats || style.usesFiles ? stock?.missing : nil) ?? style.trained.map { "Learned from \($0.messages) messages on \($0.date.formatted(.dateTime.day().month(.wide)))" }
     }
 
     private var footer: some View {
@@ -125,25 +120,21 @@ struct StyleView: View {
             }
             if job != nil {
                 Button("Added to tonight") { router.push(.tonight) }.buttonStyle(.wideQuiet)
-            } else if why != nil, style.model() == nil {
+            } else if stock != nil, stock?.seconds == nil, style.model() == nil {
                 Button("Get a small model") { gettingModel = true }.buttonStyle(.wideMain)
             } else {
                 Button(title) { withAnimation(Theme.Motion.quick) { tonight.add(.learn) } }
                     .buttonStyle(.wideMain)
-                    .disabled(why != nil)
+                    .disabled(stock?.seconds == nil)
             }
         }
-        .padding(.horizontal, Theme.Space.askBox).padding(.top, Theme.Space.xxl)
+        .padding(.horizontal, Theme.Space.askBox).padding(.top, Theme.Space.m)
         .readableOffFold(margin: Theme.Space.askBox)
-        .background(alignment: .bottom) {
-            LinearGradient(colors: [Theme.Palette.background.opacity(0), Theme.Palette.background, Theme.Palette.background], startPoint: .top, endPoint: .bottom)
-                .ignoresSafeArea().allowsHitTesting(false)
-        }
     }
 
     private var title: String {
         let what = style.trained == nil ? "Learn tonight" : "Learn again tonight"
-        return seconds.map { "\(what), \(NightPlan.about($0))" } ?? what
+        return stock?.seconds.map { "\(what), \(NightPlan.about($0))" } ?? what
     }
 }
 
@@ -224,7 +215,7 @@ struct LikeMeSheet: View {
                 }
                 .padding(Theme.Space.xl)
             }
-            .navigationTitle("Your way")
+            .navigationTitle(SettingsDesk.name("style"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

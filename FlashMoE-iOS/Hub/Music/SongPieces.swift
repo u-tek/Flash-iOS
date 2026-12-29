@@ -305,12 +305,7 @@ struct SongModelRow: View {
                 }
                 Spacer(minLength: 0)
                 if here {
-                    Button { deleting = true } label: {
-                        Image(systemName: "trash").font(.system(size: 17)).foregroundStyle(Theme.Palette.danger)
-                            .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.borderless)
-                    .accessibilityLabel("Delete \(SongModel.name)")
+                    DeleteBadge(name: SongModel.name) { deleting = true }
                 } else {
                     DownloadBadge(id: SongModel.id, name: SongModel.name, isHere: false, problem: $problem) { try await SongModel.startDownload() }
                 }

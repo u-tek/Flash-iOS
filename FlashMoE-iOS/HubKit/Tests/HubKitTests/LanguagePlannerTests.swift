@@ -100,7 +100,7 @@ final class LanguagePlannerTests: XCTestCase {
     }
 
     func testOnlyWhatWorksHere() {
-        XCTAssertEqual(study(phone: everything).possible.map(\.id), ["meet", "recognise", "recall", "hear", "say", "tone", "write", "read", "talk"])
+        XCTAssertEqual(study(phone: everything).possible.map(\.id), ["meet", "recognise", "recall", "hear", "say", "write", "read", "talk"])
         XCTAssertEqual(study(phone: [.finger]).possible.map(\.id), ["meet", "recognise", "recall"], "no voice, no strokes, no model")
         let es = LanguagePacks.pack("es")!
         XCTAssertEqual(LanguageStudy(es, words: Self.words, phone: everything).possible.map(\.id), ["meet", "recognise", "recall", "hear", "say", "read", "talk"], "no tones and no characters in Spanish")
@@ -127,7 +127,7 @@ final class LanguagePlannerTests: XCTestCase {
         func w(_ t: String) -> LanguageWish? { LanguageWish.read(t) }
         XCTAssertEqual(w("I have five minutes")?.minutes, 5); XCTAssertEqual(w("I've only got 10 min")?.minutes, 10); XCTAssertEqual(w("half an hour today")?.minutes, 30); XCTAssertEqual(w("I have an hour")?.minutes, 60); XCTAssertEqual(w("just a few minutes")?.minutes, 5)
         XCTAssertEqual(w("Something easier, please")?.ease, -1); XCTAssertEqual(w("this is too easy")?.ease, 1)
-        XCTAssertEqual(w("only reading today")?.only, ["read"]); XCTAssertEqual(w("Let's talk")?.only, ["talk"]); XCTAssertEqual(w("cards")?.only, ["recognise"]); XCTAssertEqual(w("I want to practise tones")?.only.contains("tone"), true)
+        XCTAssertEqual(w("only reading today")?.only, ["read"]); XCTAssertEqual(w("Let's talk")?.only, ["talk"]); XCTAssertEqual(w("cards")?.only, ["recognise"])
         XCTAssertEqual(w("no writing please")?.without, ["write"]); XCTAssertEqual(w("no new words today")?.new, false); XCTAssertEqual(w("teach me something new")?.new, true)
         XCTAssertEqual(w("can we talk about the weather today")?.about, "the weather"); XCTAssertEqual(w("a story about two cats")?.about, "two cats")
         XCTAssertNil(w("What does 天气 mean?")); XCTAssertNil(w("Why is it 两 and not 二?")); XCTAssertNil(w("")); XCTAssertNil(w("I read that book last year and it was great"))
@@ -149,8 +149,6 @@ final class LanguagePlannerTests: XCTestCase {
         for (said, how) in [("天气", LanguageResult.How.right), ("天氣", .right), ("tiānqì", .right), ("tian1 qi4", .right), ("tianqi", .almost), ("tiánqì", .almost), ("车站", .wrong), ("", .wrong)] { XCTAssertEqual(LanguageTasks.judge(said, r, zh), how, said) }
         let open = LanguageTask("say it in English", .word("车"), .meaning, ask: "车", answer: "car", also: ["to drive a vehicle"])
         XCTAssertEqual(LanguageTasks.judge("a car", open, zh), .right); XCTAssertNil(LanguageTasks.judge("bus", open, zh), "somebody has to say")
-        XCTAssertEqual(LanguageActivity.tone.task(.word("车"), real)?.answer, "first tone"); XCTAssertEqual(LanguageActivity.tone.task(.word("车"), real)?.choices.count, 4)
-        XCTAssertEqual(LanguageActivity.tone.task(LanguageItem(.tone, "mǎ"), real)?.answer, "third tone"); XCTAssertNil(LanguageActivity.tone.task(.word("天气"), real), "two syllables, two tones")
         let es = LanguagePacks.pack("es")!
         let cafe = LanguageTask("recall", .word("camión"), .meaning, ask: "lorry", answer: "camión")
         XCTAssertEqual(LanguageTasks.judge("camion", cafe, es), .almost); XCTAssertEqual(LanguageTasks.judge("Camión!", cafe, es), .right); XCTAssertEqual(LanguageTasks.judge("cambión", cafe, es), .almost); XCTAssertEqual(LanguageTasks.judge("coche", cafe, es), .wrong)
