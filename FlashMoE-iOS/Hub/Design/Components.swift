@@ -1100,24 +1100,6 @@ struct PageRow: View {
     }
 }
 
-/// A small labelled number beside a gauge ("First word", 480 ms).
-struct Figure: View {
-    let label: String
-    let value: String
-    var unit: String? = nil
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(label).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
-            HStack(alignment: .firstTextBaseline, spacing: Theme.Space.xs) {
-                Text(value).font(Theme.Typography.numeral).foregroundStyle(Theme.Palette.text).rolling(value)
-                if let unit { Text(unit).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary) }
-            }
-            .lineLimit(1).minimumScaleFactor(0.7)
-        }
-        .accessibilityElement(children: .combine)
-    }
-}
-
 /// A small ring that fills to `fraction`, with a symbol (or letters) in the middle and a
 /// caption under it. Several sit on a `BezelRail`, or in a row on the page (`onPage`).
 struct RingGauge: View {
