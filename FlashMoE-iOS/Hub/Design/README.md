@@ -18,10 +18,12 @@ screen.
   - settings: `SettingsGroup`, `SettingsLabel`, `settingsPage()`
   - glass and buttons: `glassPane()`, `.wideMain`, `.wideQuiet`, `.pillMain`,
     `.pillQuiet` (behind a swiped row), `.press`, `ActionIcon`,
-    `CopyIcon`, `RoundIcon`, `Chip`
+    `CopyIcon`, `RoundIcon`, `Chip`, `CrossButton` (closes, or takes a row away),
+    `SheetHead` (a small sheet's title and cross), `GroupTitle`, `PictureStrip`
+  - Create: `CreateFrame`, `CreateThumb`, `CreateChip` (`Hub/Diffusion/CreatePieces.swift`)
   - status: `StatusLine`, `ProgressLine`, `GlowDot`
   - answers: `SourcesSection` / `SourceChip`, `RelatedSection`, `SuggestionRow`
-  - readouts: `HaloGauge`, `RingGauge`, `BezelRail` (placed with `bezelRail` +
+  - readouts: `RingGauge`, `BezelRail` (placed with `bezelRail` +
     `BezelRailSpace`), `Figure`, `rolling()` (numbers roll when they change), `TagPill`
 
 - **ReplyParts.swift**: what replies are made of: the short answer in large type
@@ -67,7 +69,7 @@ its modes, what send and stop do, what the light shows, and its own actions for 
   `Hub/Store/WhereItGoes.swift`), and the row that picks up where you left off
   (`Hub/Store/Resume.swift`).
 - **Tonight** (`Hub/Night/TonightView.swift`), its bedside clock (`BedsideView.swift`), the
-  report with its quotes (`Hub/Research/ReportView.swift`) and **Your model**
+  report with its quotes (`Hub/Research/ReportView.swift`) and **Write like me**
   (`Hub/Night/StyleView.swift`).
 - **Create** (`Hub/Diffusion/ImageStudioView.swift`), **Files** (`LibraryView.swift`),
   **Diagnostics** (`Diagnostics/DiagnosticsView.swift`), **Spending**, **Settings**,

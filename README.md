@@ -24,7 +24,7 @@ from. Everything was written and shipped from Linux, **without a Mac or Xcode**.
 | Newest build on TestFlight | **1084** (commit `5d2b6ad`), out since 29 December, from [u-tek/Flash-iOS](https://github.com/u-tek/Flash-iOS) |
 | Newest code | **`main` here**; finished features are gathered on a branch until they compile, then go to `main` |
 | Does `main` compile? | Yes: `5d2b6ad` (build 1084), with Xcode 27 |
-| Logic tests | 1,330 pass on Linux, 9 are skipped |
+| Logic tests | 1,330 pass on Linux, 3 are skipped |
 | PC app | 1.9, on Flash-iOS's [pc-app release](https://github.com/u-tek/Flash-iOS/releases/tag/pc-app) |
 
 **In build 1076 to 1084, and nobody has reported back on it:**
@@ -107,7 +107,6 @@ its releases and from its code, so don't rename, empty or delete it, and don't r
 | llama.cpp with Dory's patch | release `llama-b13361-dory2` | `LocalEngines/Package.swift` (with its checksum) |
 | The PC app | release `pc-app` | `Hub/PC/PCViews.swift` |
 | Words for learning Mandarin and Spanish | the folder `language-data`, at one fixed commit | `HubKit/LanguageMandarin.swift`, `LanguageSpanish.swift` (with size and checksum) |
-| Updates for sideloaded copies | the repo's `ota-N` releases | `Hub/Store/AppUpdater.swift` |
 
 ## Building and shipping
 
@@ -188,7 +187,7 @@ A compile on GitHub costs 10 minutes and a place in the queue, so find what you 
 
 | | What it does | Takes |
 |---|---|---|
-| `hubkit_linux.sh [--filter Companion]` | HubKit's tests, all but those that need Apple's networking. 1,083 pass, 2 are skipped | 1 min, then 15 s |
+| `hubkit_linux.sh [--filter Companion]` | HubKit's tests, all but those that need Apple's networking. 1,330 pass, 3 are skipped | 1 min, then 15 s |
 | `hubkit_types.sh` | type-checks all of HubKit. One line is always there: `URLSession` has no member `bytes` | 30 s |
 | `voice.sh <mlx-swift> <model> [golden]` | builds `VoiceEngine` here and compares it with the original on the real model (`tools/voice/golden.py`) | 30 min the first time, then 10 |
 | `all.sh [last good commit]` | eleven checks that read the app's code as text | 5 s |
@@ -200,7 +199,7 @@ The first two need Swift 6.2: the `swift:6.2` Docker image, or `SWIFT_BIN=/path/
 image's layers can be fetched with `curl` from `registry-1.docker.io` and unpacked.)
 
 `all.sh` guesses, so it also names things that are fine. **Look at what's new compared with before your change.** What
-it says when all is well: `observed: 0`, `empties: 0`, nothing under `leaves` and `widths`, eight `twice in` lines, no `type twice`, no `no SwiftUI
+it says when all is well: `observed: 0`, `empties: 0`, nothing under `leaves` and `widths`, 28 `twice in` lines, no `type twice`, no `no SwiftUI
 import`. `members`, `names`, `enums`, `once` and `assigned` always have a list.
 
 | Check | Finds |
@@ -274,6 +273,7 @@ New files under the app's folders are picked up by themselves; a new top-level f
   starts and holds back (never twice for the same thing, pauses, slower after failures). What only Shortcuts is told goes through `RunRoutineIntent`.
 - **Kept on the phone:** chats, attachments, companions and the journal are JSON files in Application Support/Hub (`HubPaths`), out of
   backups. Models, LoRAs and the workspace are in Documents, visible in Files. Keys are in the Keychain. Quizzes are in `quizzes.json`, the exam in `exam.json` and saved system prompts in `prompts.json`, in the same folder.
+  A store with one file keeps it in a `KeptFile` (`Hub/Store/KeptFile.swift`, `HubKit/SafeFile.swift`): one that can't be opened yet is waited for, one that can't be read is put aside as `.unread`, and neither is written over.
 - **Only one big model is in memory at a time.** `MemoryRoom` (`Fixes.swift`) and `HubKit/ModelFit.swift` decide what fits; pictures
   unload the language model first.
 - **What waits for what:** `PhoneWork.isTaken` is a picture or a song, everything waits for those; `PhoneWork.isMaking` adds an answer that's being written again (`TrialDesk`),
@@ -302,7 +302,7 @@ New files under the app's folders are picked up by themselves; a new top-level f
 - Everything downloads from Hugging Face or GitHub **without a token**, resumes, and survives the app closing (`DownloadManager.swift`).
 - **Context:** automatic up to 32K for GGUF and MLX (`ContextChoice`, `ContextWindow`), 8K for the 35B models. A reply gets up to a
   quarter of it, at most 8192 tokens; a website gets all that's left.
-- **Songs:** `SongPlayer` plays for the whole app, one song at a time, also with the phone locked. Whatever else makes or takes sound calls `SongPlayer.makeWay()` first.
+- **Songs:** `SongPlayer` plays for the whole app, one song at a time, also with the phone locked. Whatever else makes or takes sound calls `SongPlayer.makeWay()` first. Calls, headphones and the lock screen for songs, audio lessons and talks heard again are in `Hub/Tools/PhoneSound.swift`.
 - **Another way:** a tapped word is a link of the app's own (`word:12`). `ReplyWords` finds the token under it, `ChatRunner.goAnotherWay` writes on from there, and the versions are in `Message.ways`. Only the own engine, GGUF and MLX give scores. They're kept in a `.words` file beside the chat and deleted with it.
 - **Mood sliders** (`Hub/Mood`, GGUF only): a direction per mood is added to the middle layers while the answer is written (`LlamaMoods`), never to the thinking. All in the
   middle: no call is made for it. Directions and stops are found once per model, on the phone, in some minutes, and kept in `moods/`: `MoodMeasure` pushes until the text falls
@@ -385,7 +385,7 @@ in HubKit under a similar name.
 | Thermometer on the Duo's edge | `Hub/Design/HeatGauge.swift` |
 | Shortcuts, Siri, Focus, the Action button | `Hub/Intents` (`HubShortcuts` has the ten iOS allows), `Shared/WidgetIntents.swift` (`TalkIntent`, the Speak control), `Hub/Itself/PhoneLock.swift`, `HubKit/SiriWords.swift` |
 
-**The tools models have** are registered in `Hub/Tools/BuiltinTools.swift`: web search and pages, the workspace's files, JavaScript and Python,
+**The tools models have** are registered in `Hub/Tools/BuiltinTools.swift`: web search and pages, the workspace's files, Python,
 GitHub, SSH, skills you taught (`skill_save`, `skill_read`; `SkillStore.fitting` decides which go with a chat), calendar and reminders, alarms and timers, weather, places, contacts, messages and mail (only you can send), scanning,
 translation, photo search, offline books, the browser, pictures, widgets, your Shortcuts, MCP servers, and the app itself.
 Small models get a smaller set (`compactSet`): whole words in `HubKit/ToolWords.swift` decide which, and `InReply.aside` takes the builder, Python and the web away while
@@ -570,7 +570,6 @@ dictation; the journal's Duo layout; everything listed above as never tried, amo
 - **The outbox** doesn't see what web pages load by themselves, or what a widget fetches. Widgets and notifications show a sealed chat's title like any other's.
 - A companion's face stays alike only roughly.
 - Widget pictures on the Duo's cover; dragging files onto the ask box.
-- `hub.toolsDefault` and `hub.maxTokens` are read but no setting changes them.
 
 **Branches on Flash-iOS:** `wip/round12` is what 1075 was built from. The other `wip/*` and `claude/*` ones are finished or abandoned tries;
 look before deleting any, `wip/qwen-image` isn't merged.

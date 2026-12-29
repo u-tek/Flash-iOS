@@ -1,18 +1,21 @@
-Try first
-• Learn: ask Diǎn for "ear for tones". Hear a word, tap its curve, then listen to both again
-• Ask her to take a character apart, then open and shut the phone slowly: its pieces should follow the hinge
-• Talk in the café with the microphone, then tap "Hear the talk": all of it, with your own voice in it. It's deleted afterwards unless you keep it
-• Say "let me listen" for an audio lesson, and lock the phone while it plays
-• Word rain: one minute with the words you're forgetting. She offers it when there are enough
-• Say "I can't talk right now": nothing asks for your voice for the rest of the visit
+A cleanup: about 4,400 lines of code less.
 
-New
-• Sentences by hand: put a word in, take one out, build one, and "right or wrong?" about your own
+Try first
+• Settings, Memory, projects and quizzes: is everything still there?
+• Learn, then a song: both now share how they play, also with the phone locked
+• Hold a reply: one word everywhere now, such as Rewrite and Split from here
+• Models: tap a row. Everything that needed a long press is in there
+
+Changed
+• Lists that can't be opened yet, as after a restart, are no longer taken for empty and written over
+• Pictures asked for in a chat use the model you picked in Create
+• Settings, Accounts, Other keys: the GitHub and Hugging Face tokens are there now
+• Larger buttons, clearer colours in light mode, and names for VoiceOver
+• Explaining texts are gone
+
+Gone
+• Switches that did nothing: Paid web search and Chat template
+• The JavaScript tool for models. Python does the same
 
 Still to hear about
 • Mood with After dark on: it froze the app up to 1082
-• Learning from the start: which words you know, stories, writing, photos of signs
-• System prompts of your own, opening the Duo in a chat, the back screen
-• The new voice, songs, ChatGPT sign-in, profiles after reopening the app
-
-Not tried on a phone yet.
