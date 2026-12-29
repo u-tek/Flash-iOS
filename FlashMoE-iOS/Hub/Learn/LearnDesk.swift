@@ -48,6 +48,8 @@ final class LearnDesk {
     /// The language's own words, and what there was to learn with when `study` was made.
     @ObservationIgnored private var words: any LanguageLexicon = LanguageWordList()
     @ObservationIgnored private(set) var shelf = LearnShelf()
+    /// Whose it is, once it was opened: it stays open.
+    @ObservationIgnored private var shelfOf: String?
     @ObservationIgnored private var had: Set<LanguageNeed> = []
     /// The word list was put off, for as long as the app runs.
     @ObservationIgnored private var without: Set<String> = []
@@ -97,7 +99,7 @@ final class LearnDesk {
     @ObservationIgnored private var left: Date?
     func leave() {
         left = Date()
-        restAll()
+        if let l = exercise as? LearnLesson, l.isPlaying { l.letGo() } else { restAll() }
         LearnVoice.rest()
         MandarinEar.pack.letGo()
         // the model is somebody else's now; what she was asked is still answered
@@ -128,6 +130,7 @@ final class LearnDesk {
         isDown = false; byHerself = nil   // there's nothing under the sheet until it's read
         pack = p; study = nil; visit = nil; offered = nil; under = []; kept = []; earlier = []; you = ""
         store.readDays()
+        store.tidyTakes()
         guard LearnData.missing(p).isEmpty || without.contains(p.id) else {
             board = .download
             say([LearnPart("First the words. "), LearnPart("Not now", .act("later"))])
@@ -139,16 +142,18 @@ final class LearnDesk {
 
     func download() {
         guard let p = pack else { return }
-        LearnData.shared.get(p) { [weak self] in guard let self, self.pack?.id == p.id, self.study == nil else { return }; withAnimation(Theme.Motion.page) { self.begin(p) } }
+        LearnData.shared.get(p) { [weak self] in guard let self else { return }; self.shelfOf = nil; guard self.pack?.id == p.id, self.study == nil else { return }; withAnimation(Theme.Motion.page) { self.begin(p) } }
     }
 
     private func read(_ p: LanguagePack) {
         isThinking = true
+        let open = shelfOf == p.id ? shelf : nil
         work = Task {
             await store.settled()
             let files = store.files
-            let (got, there) = await Task.detached(priority: .userInitiated) { (Result { try files.read(p.id) }, LearnData.shelf(p)) }.value
+            let opening = Task.detached(priority: .userInitiated) { (Result { try files.read(p.id) }, open ?? LearnData.shelf(p)) }
             await LearnMind.look()
+            let (got, there) = await opening.value
             guard !Task.isCancelled, pack?.id == p.id else { return }
             isThinking = false
             // it's there and can't be opened: nobody is asked from the beginning, and nothing is written over it
@@ -156,7 +161,7 @@ final class LearnDesk {
                 say([LearnPart("What you know can’t be opened now. "), LearnPart("Try again", .act("open"))])
                 return
             }
-            shelf = there
+            shelf = there; shelfOf = p.id
             if let w = there.words { words = w } else { words = LanguageWordList() }
             let s = made(p, learner)
             study = s
@@ -175,14 +180,24 @@ final class LearnDesk {
         hang(LearnFirst(self, LearnRound(LanguageStep(LearnFirst.id)), s))
     }
 
-    private func made(_ p: LanguagePack, _ learner: LanguageLearner?) -> LanguageStudy {
+    private func made(_ p: LanguagePack, _ learner: LanguageLearner?, ahead: [LanguageItem] = []) -> LanguageStudy {
         had = LearnEar.needs(p, shelf)
-        var s = LanguageStudy(p, words: words, learner: learner, phone: had, activities: LearnExercises.activities)
+        var s = LanguageStudy(p, words: words, learner: learner, phone: had, activities: LearnExercises.activities(shelf.drills), ahead: ahead)
         let code = p.short
         s.tokens = { t in LearnDesk.cut(t, code) }
         s.tells = { t in NLLanguageRecognizer.dominantLanguage(for: t)?.rawValue }
-        if let book = shelf.strokes { s.ahead = s.charactersToWrite(book) }
         return s
+    }
+    /// The characters that come next: to write and to take apart in turn, or the ones to take apart would wait behind all the others.
+    nonisolated private static func ahead(_ s: LanguageStudy, _ shelf: LearnShelf) -> [LanguageItem] {
+        let write = shelf.strokes.map { s.charactersToWrite($0) } ?? [], apart = shelf.drills?.pieces?.toTakeApart(s) ?? []
+        // their own sentences come first: there are few, and each only after a week
+        var out = s.sentencesToAsk(), had = Set(out)
+        for i in 0..<max(write.count, apart.count) {
+            if apart.indices.contains(i), had.insert(apart[i]).inserted { out.append(apart[i]) }
+            if write.indices.contains(i), had.insert(write[i]).inserted { out.append(write[i]) }
+        }
+        return out
     }
 
     /// The PC is found a moment after the app was opened, a model comes onto the phone or is chosen: what can be done and who's
@@ -190,7 +205,7 @@ final class LearnDesk {
     private func refresh() {
         guard let p = pack, let s = study else { return }
         let isNew = LearnEar.needs(p, shelf) != had
-        if isNew { study = made(p, s.learner) }
+        if isNew { study = made(p, s.learner, ahead: s.ahead) }
         guard let now = study, let v = visit else { return }
         guard isNew || v.hasTools != LearnMind.takesTools else { visit?.hasModel = LearnMind.hasModel; return }
         var next = LanguageVisit(now, hasModel: LearnMind.hasModel, hasTools: LearnMind.takesTools, wish: v.wish)
@@ -224,12 +239,25 @@ final class LearnDesk {
             if r.isFresh(), was.possible.contains(where: { $0.id == r.step.activity }) { again = r } else { settle() }
         }
         guard let s = study else { return }
-        var v = LanguageVisit(s, hasModel: LearnMind.hasModel, hasTools: LearnMind.takesTools)
-        let m = v.open(s)
-        visit = v
-        look()
-        if let again, let e = LearnExercises.makes[again.step.activity]?(self, again) { hang(e); return }
-        follow(m, asked: false)
+        // the first plan goes through everything there is to learn
+        let hasModel = LearnMind.hasModel, hasTools = LearnMind.takesTools, there = shelf
+        work?.cancel()
+        isThinking = true; offered = nil
+        work = Task {
+            let (v, m, ahead) = await Task.detached(priority: .userInitiated) { () -> (LanguageVisit, LanguageMove, [LanguageItem]) in
+                var s = s
+                s.ahead = LearnDesk.ahead(s, there)
+                var v = LanguageVisit(s, hasModel: hasModel, hasTools: hasTools)
+                let m = v.open(s)
+                return (v, m, s.ahead)
+            }.value
+            guard !Task.isCancelled, study != nil else { return }
+            isThinking = false
+            study?.ahead = ahead; visit = v
+            look()
+            if let again, let e = LearnExercises.makes[again.step.activity]?(self, again) { hang(e); return }
+            follow(m, asked: false)
+        }
     }
 
     // MARK: her line
@@ -248,7 +276,15 @@ final class LearnDesk {
         if step == nil, let p = pack, without.contains(p.id) { parts.append(LearnPart(" ")); parts.append(LearnPart("Download the words", .act("words"))) }
         // nothing to begin with, but a model that knows words
         if step == nil, !s.hasList, s.learner.found.isEmpty, visit?.hasModel == true { parts.append(LearnPart(" ")); parts.append(LearnPart("The first words", .act("first"))) }
-        say(parts)
+        say(parts + toHear(step))
+    }
+    /// After an exercise she also offers to go through today's words and story by ear, once.
+    @ObservationIgnored private var mayListen = false
+    private func toHear(_ step: LanguageStep?) -> [LearnPart] {
+        guard mayListen, case .rest = board else { return [] }
+        mayListen = false
+        guard let s = study, !cannot.contains(.voice), LearnLesson.isWorthIt(s) else { return [] }
+        return [LearnPart(step == nil ? " " : " Or "), LearnPart(step == nil ? "Listen to today’s lesson" : "listen to today’s lesson", .act("lesson"))]
     }
     /// On an empty board she is the board; else she's beside her words.
     private var seat: LearnAim { if case .rest = board, study != nil { return .rest }; return .line }
@@ -272,7 +308,7 @@ final class LearnDesk {
     /// Under a finger she's there at once.
     func follows(_ a: LearnAim) { moves?.cancel(); aim = a }
 
-    func speak(_ text: String?) { if let pack, let text { LearnVoice.say(text, pack) } }
+    func speak(_ text: String?) { if let pack, let text, !cannot.contains(.voice) { LearnVoice.say(text, pack) } }
 
     // MARK: exercises
 
@@ -309,10 +345,11 @@ final class LearnDesk {
                 if s.learner != was { study = s; store.keep(s.learner); look() }
             }
         }
-        guard !r.results.isEmpty, var s = study else { store.half(nil); return }
+        guard !r.results.isEmpty, var s = study else { store.half(nil); store.tidyTakes(); return }
         s.finish(r.step, r.results, seconds: r.seconds, about: r.step.about, at: r.at)
         study = s; store.keep(s.learner); store.add(r.results, s)
         store.half(nil)   // only once they're written down
+        store.tidyTakes()
         look()
     }
 
@@ -329,6 +366,8 @@ final class LearnDesk {
         store.add(r.results, s)
         note(e)
         store.half(nil)
+        store.tidyTakes()
+        mayListen = true
         withAnimation(Theme.Motion.page) { board = .rest; under = [] }
         look()
         follow(m, asked: false)
@@ -391,6 +430,12 @@ final class LearnDesk {
         Feel.done()
         look()
     }
+    /// A sentence of theirs that was put right: a week later they're asked whether it's right.
+    func mended(_ r: LanguageRepair) {
+        guard !r.isSame, !r.mayMeanOther, var s = study, let v = visit else { return }
+        s.change { $0.mended(r.said, better: r.better, isPrivate: v.isPrivate) }
+        study = s; store.keep(s.learner)
+    }
     /// They're learning it already.
     func isLearning(_ w: LanguageWord) -> Bool { study.map { LearnKept.isLearned(w.item, $0) } ?? false }
     /// Or know it, as far as anybody can tell.
@@ -400,7 +445,7 @@ final class LearnDesk {
     func wonder(_ text: String) { ask(text, spoken: false) }
     /// What's to do next to what she explains.
     private func more() -> [LearnPart] {
-        if case .fix(let r) = board, !r.isSame { return [LearnPart(" "), LearnPart("Say it again", .act("repeat"))] }
+        if case .fix(let r) = board, !r.isSame { return [LearnPart(" "), LearnPart(cantTalk ? "Write it again" : "Say it again", .act("repeat"))] }
         if case .pair = board, let t = beneath as? LearnTalking, t.gap != nil { return [LearnPart(" "), LearnPart("Try one", .act("try"))] }
         return []
     }
@@ -451,9 +496,23 @@ final class LearnDesk {
         case .act("repeat"): if case .fix(let r) = board { aside(LearnAgain(self, r)) }
         case .act("say"): if case .card(let w) = board, let s = saying(w) { practise(s) }
         case .act("write"): if case .card(let w) = board, let s = writing(w) { practise(s) }
+        case .act("apart"): if case .card(let w) = board, let s = study, let p = LearnApart.step(w, s, shelf) { practise(p) }
         case .act("back"): back()
+        case .act("lesson"): lesson()
         case .act(let a): (exercise ?? beneath)?.tap(a)
         }
+    }
+
+    /// Today's words and story, to listen to.
+    private func lesson() {
+        guard let p = pack, LearnVoice.has(p) else { say([LearnPart("There’s no voice for it on this phone.")]); return }
+        if let l = exercise as? LearnLesson, l.isToday { if !l.isPlaying { Feel.send(); l.toggle() }; return }
+        // the one that was made today, unless something was learned since
+        let had = store.days.events.last { $0.what == .lesson && Calendar.current.isDateInToday($0.at) }
+        let again = store.days.toHear(hasSpaces: p.hasSpaces).isNew ? nil : had.flatMap { LearnLesson(self, $0) }
+        guard let l = again ?? LearnLesson(self) else { say([LearnPart("There’s nothing to listen to yet.")]); return }
+        Feel.send()
+        aside(l)
     }
 
     /// A word of hers, of the page or of the days, large.
@@ -464,15 +523,19 @@ final class LearnDesk {
         speak(w.text)
         if isDown { withAnimation(Theme.Motion.pane) { isDown = false } }
         offered = nil
+        let can = [("say", "say it", saying(w)), ("write", "write it", writing(w)), ("apart", "take it apart", LearnApart.step(w, s, shelf))].filter { $0.2 != nil }
         var more: [LearnPart] = []
-        if saying(w) != nil { more.append(LearnPart("Say it", .act("say"))) }
-        if writing(w) != nil { more += more.isEmpty ? [LearnPart("Write it", .act("write"))] : [LearnPart(" or "), LearnPart("write it", .act("write"))] }
+        for (i, c) in can.enumerated() {
+            if i > 0 { more.append(LearnPart(i == can.count - 1 ? " or " : ", ")) }
+            let first = c.1.prefix(1).uppercased() + String(c.1.dropFirst())
+            more.append(LearnPart(i == 0 ? first : c.1, .act(c.0)))
+        }
         say([LearnPart(w.line + ". ")] + more)
         goes(to: .under("word"))
     }
     /// What a word can be said with, and written: its tones where it has some, and the characters there are strokes for.
     private func saying(_ w: LanguageWord) -> LanguageStep? {
-        guard let s = study else { return nil }
+        guard let s = study, !cantTalk else { return nil }
         for id in ["saytones", "say"] where s.possible.contains(where: { $0.id == id }) {
             let step = LanguageStep(id, [w.item])
             if !s.tasks(step).isEmpty { return step }
@@ -523,9 +586,47 @@ final class LearnDesk {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty, visit != nil else { return }
         LearnVoice.stop()
-        if exercise?.hears != true, let r = LearnReading.pasted(self, t) { aside(r); return }
-        if let e = exercise, e.asks, e.take(t, spoken: spoken) { you = t; return }
+        if let w = quiet(t) { if stays(t, w, spoken: spoken) { return } } else {
+            if exercise?.hears != true, let r = LearnReading.pasted(self, t) { aside(r); return }
+            if DrillLesson.isWanted(t), study?.own.hasPrefix("en") == true, !isAnswer(t) { you = t; lesson(); return }
+            if let e = exercise, e.asks, e.take(t, spoken: spoken) { you = t; return }
+        }
         ask(t, spoken: spoken)
+    }
+
+    /// What can't be asked of them for this visit.
+    var cannot: Set<LanguageNeed> { visit?.cannot ?? [] }
+    var cantTalk: Bool { cannot.contains(.microphone) }
+    /// "I can't talk right now", or that they can again. Not where it's the answer: "be quiet".
+    private func quiet(_ t: String) -> LanguageWish? {
+        guard let s = study, !LanguageRule.asksWhy(t), let w = LanguageWish.read(t, s.activities), !w.taken.isEmpty else { return nil }
+        return isAnswer(t) ? nil : w
+    }
+    /// It's what the exercise wants to hear: "let me listen" for 让我听.
+    private func isAnswer(_ t: String) -> Bool {
+        guard let s = study, let k = exercise?.screen.task, let how = LanguageTasks.judge(t, k, s.pack) else { return false }
+        return how == .right || how == .almost
+    }
+    /// What hangs there stays if it can be done like that. Else it's put away, with what was answered in it, and she offers something else.
+    private func stays(_ t: String, _ w: LanguageWish, spoken: Bool) -> Bool {
+        guard let s = study, let v = visit else { return false }
+        let there = s.there.subtracting(v.wish.and(w).cannot)
+        // a sentence that's said again can be written again
+        guard hanging.allSatisfy({ e in e is LearnAgain || s.activity(e.round.step.activity)?.missing(there).isEmpty ?? true }) else {
+            restAll(); settle()
+            offered = nil; under = []
+            withAnimation(Theme.Motion.page) { board = .rest }
+            return false
+        }
+        guard exercise != nil, w.isOnlyQuiet else { return false }
+        let was = line
+        _ = turn { v, s in v.say(t, &s, wasSpoken: spoken) }
+        you = t
+        if cannot.contains(.voice) { exercise?.hush() }   // a talk or a lesson that's playing
+        if let r = exercise as? LearnReplay, r.asks, cantTalk { r.quieter(w.taken); return true }
+        let (no, yes) = cantTalk ? ("Say it again", "Write it again") : ("Write it again", "Say it again")
+        say([LearnPart(w.taken + " ")] + was.map { LearnPart($0.text.replacingOccurrences(of: no, with: yes), $0.link) })
+        return true
     }
 
     func stop() { work?.cancel(); isThinking = false; exercise?.rest(); if exercise?.isStuck == true { say([LearnPart("Try again", .act("retry"))]); return }; if line.isEmpty, let l = visit?.plan { say(l.why.words, step: l.step) } }
@@ -534,6 +635,7 @@ final class LearnDesk {
         refresh()
         guard let s = study, let v = visit else { return }
         work?.cancel()
+        (exercise as? LearnLesson)?.letGo()   // she has the model now
         byHerself = nil
         you = text
         isThinking = true
@@ -608,7 +710,7 @@ final class LearnDesk {
             if let q = h.repair, let s = study {
                 let a = await LearnMind.run(q, s)
                 guard !Task.isCancelled, let n = turn({ v, s in v.repaired(a, &s) }) else { return }
-                if let r = a?.repair, !r.isSame { over(.fix(r)); goes(to: .strike(LearnFix.spot)) }
+                if let r = a?.repair, !r.isSame { mended(r); over(.fix(r)); goes(to: .strike(LearnFix.spot)) }
                 next = n.request
                 if !n.plain.isEmpty { plain = n.plain }
                 continue
@@ -618,7 +720,7 @@ final class LearnDesk {
                 // the checked text takes the place of what was streamed, without coming in again
                 guard let s = study else { return }
                 offered = step
-                let parts = LearnLine.parts(h.spoken.text, step: step, s) + more()
+                let parts = LearnLine.parts(h.spoken.text, step: step, s) + more() + toHear(step)
                 if isShown { withAnimation(Theme.Motion.quick) { line = parts } } else { say(parts) }
                 isShown = true; plain = ""
                 if let w = h.spoken.beside.first, exercise == nil, under.isEmpty { over(.card(w)) }
@@ -662,6 +764,7 @@ final class LearnDesk {
     /// Stories, talks and photos are opened again by whatever made them.
     static var opens: [String: @MainActor (LearnDesk, LearnEvent) -> (any LearnExercise)?] = [
         LearnEvent.What.story.rawValue: { LearnReading($0, $1) }, LearnEvent.What.talk.rawValue: { LearnTalking($0, $1) }, LearnEvent.What.photo.rawValue: { LearnSign($0, $1) },
+        LearnEvent.What.lesson.rawValue: { LearnLesson($0, $1) },
     ]
 
     // MARK: notes, and starting over
@@ -687,7 +790,7 @@ final class LearnDesk {
     /// For Home: an exercise with some of its answers.
     static func halfDone(_ now: Date) -> Resume.Line? {
         guard let r = LearnStore.shared.round, r.isFresh(now), r.step.activity != LearnFirst.id, !r.results.isEmpty || !r.kept.isEmpty, let p = LearnStore.shared.pack else { return nil }
-        let name = (LanguageActivity.all + LearnExercises.own).first { $0.id == r.step.activity }?.name ?? NavItem.learn.title
+        let name = LearnExercises.name(r.step.activity) ?? NavItem.learn.title
         return Resume.Line(text: "\(p.name): \(name)", note: r.results.isEmpty || r.step.items.isEmpty ? nil : "\(r.results.count) of \(r.step.items.count)", opens: .learn, symbol: NavItem.learn.symbol)
     }
 }

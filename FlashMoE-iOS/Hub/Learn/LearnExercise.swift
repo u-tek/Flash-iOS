@@ -32,6 +32,15 @@ struct LearnPlace: Equatable {
     var isWide = false
 }
 
+/// The open phone's page above the ask box, counted from the upper left corner of the screen.
+struct LearnSpan: Equatable {
+    let size: CGSize
+    /// The upper edge of the sheet, and where the halves end and begin beside the fold.
+    let edge: CGFloat, left: CGFloat, right: CGFloat
+    /// How high her words stand at the lower left.
+    let talk: CGFloat
+}
+
 @MainActor
 protocol LearnExercise: AnyObject {
     var round: LearnRound { get }
@@ -57,9 +66,14 @@ protocol LearnExercise: AnyObject {
     func board(_ place: LearnPlace) -> AnyView
     /// What stands in the upper left of the open phone, across the fold from the board.
     func left() -> AnyView?
+    /// It has both halves of the open phone: what stands there, instead of a board. Nothing of it may lie on the fold or on her words.
+    var spans: Bool { get }
+    func both(_ span: LearnSpan) -> AnyView
     /// It listens with a microphone of its own. `listen`: the button in the ask box, to begin and to end; false: that's for dictation.
     var isListening: Bool { get }
     func listen() -> Bool
+    /// It wants the learner's voice, not only the words: what was dictated, its sound, whether it goes on from words in the box.
+    var onSound: ((String, [Float], Bool) -> Void)? { get }
     /// Something else is looked at for a moment: no sound in or out.
     func hush()
     /// The page is shut, or something else hangs here now: the model is let go of too. `wake`: it's back.
@@ -81,8 +95,11 @@ extension LearnExercise {
     func take(_ text: String, spoken: Bool) -> Bool { false }
     func tap(_ act: String) {}
     func left() -> AnyView? { nil }
+    var spans: Bool { false }
+    func both(_ span: LearnSpan) -> AnyView { AnyView(EmptyView()) }
     var isListening: Bool { false }
     func listen() -> Bool { false }
+    var onSound: ((String, [Float], Bool) -> Void)? { nil }
     func hush() {}
     func rest() { hush() }
     func wake() {}
@@ -100,11 +117,20 @@ enum LearnExercises {
         "tone": { LearnCards($0, $1) }, "saytones": { LearnTones($0, $1) },
         "trace": { LearnWriting($0, $1) }, "write": { LearnWriting($0, $1) }, "accent": { LearnAccents($0, $1) },
         "read": { LearnReading($0, $1) }, "talk": { LearnTalking($0, $1) },
+        "ear": { LearnByEar($0, $1) },
+        "apart": { LearnApart($0, $1) }, "missingpiece": { LearnApart($0, $1) }, "aboutwhat": { LearnApart($0, $1) }, "soundandmeaning": { LearnApart($0, $1) },
+        "putin": { LearnByHand($0, $1) }, "onetoomany": { LearnByHand($0, $1) }, "build": { LearnByHand($0, $1) }, "mine": { LearnByHand($0, $1) },
+        "rain": { LearnWordRain($0, $1) },
     ]
     /// Activities that aren't among the framework's own.
     static var own: [LanguageActivity] = [.sayTones, .trace, .accent]
     /// What the planner may choose from.
-    static var activities: [LanguageActivity] { (LanguageActivity.all + own).filter { makes[$0.id] != nil } }
+    static func activities(_ drills: Drills?) -> [LanguageActivity] { (LanguageActivity.all + own + (drills?.activities ?? [])).filter { makes[$0.id] != nil } }
+    /// Where nobody has opened the language's data yet.
+    static func name(_ id: String) -> String? {
+        (LanguageActivity.all + own + [.rain, .mine]).first { $0.id == id }?.name
+            ?? ["ear": "Ear for tones", "missingpiece": "The missing piece", "aboutwhat": "What it’s about", "soundandmeaning": "Sound and meaning", "putin": "Put it in", "onetoomany": "One too many", "build": "Build it"][id]
+    }
 }
 
 // MARK: - words, one after another

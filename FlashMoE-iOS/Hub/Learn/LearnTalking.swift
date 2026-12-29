@@ -32,6 +32,10 @@ final class LearnTalking: LearnExercise {
     @ObservationIgnored private var at = Date()
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private var isMended = false
+    /// What they said into the microphone, for the talk with their voice.
+    @ObservationIgnored private var spoken: LearnSpoken?
+    /// Of an earlier day, with the recordings that were kept.
+    @ObservationIgnored private var old: LearnEvent?
 
     init?(_ desk: LearnDesk, _ round: LearnRound) {
         let kept = round.kept.isEmpty ? nil : round.kept.data(using: .utf8).flatMap { try? JSONDecoder().decode(LearnTalked.self, from: $0) }
@@ -49,7 +53,7 @@ final class LearnTalking: LearnExercise {
         self.desk = desk; round = LearnRound(LanguageStep("talk")); isOld = true
         scene = s.pack.scenes.first { $0.title == e.title } ?? s.pack.scene(nil)
         talk = LearnTalked(scene.id, turns: e.turns, was: e.was, now: e.now)
-        talk.id = e.id; at = e.at
+        talk.id = e.id; at = e.at; old = e
     }
 
     var screen: LanguageScreen { LanguageScreen(step: round.step, text: talk.theirs, focus: picked.flatMap { theirs.indices.contains($0) ? theirs[$0].text : nil } ?? "", said: talk.mine) }
@@ -61,7 +65,10 @@ final class LearnTalking: LearnExercise {
     var hasLamp: Bool { ["cafe", "restaurant"].contains(scene.id) }
 
     func begin() {
-        if isOld { desk.say([LearnPart(talk.now.isEmpty ? scene.title + "." : "You said \(talk.was). Now: \(talk.now)")]); step = .over; return }
+        if isOld {
+            desk.say([LearnPart(talk.now.isEmpty ? scene.title + "." : "You said \(talk.was). Now: \(talk.now)")] + (old?.tape == nil ? [] : [LearnPart(" "), LearnPart("Hear it", .act("hear"))]))
+            step = .over; return
+        }
         set()
         if let last = talk.turns.last, !last.isLearner { step = talk.isDone ? .over : .answering; line("") } else { reply() }
     }
@@ -113,7 +120,7 @@ final class LearnTalking: LearnExercise {
         guard let r else { line(""); return }
         talk.mended(r.better)
         guard !r.isSame else { write(); line("Right. "); return }
-        talk.take(r, s)
+        talk.take(r, s); desk.mended(r)
         gap = LearnGap.from(r, s)
         write()
         let gone = r.parts.first { $0.how == .gone }?.text ?? ""
@@ -127,8 +134,11 @@ final class LearnTalking: LearnExercise {
         if why { out += [LearnPart("Why?", .act("why")), LearnPart(" ")] }
         if talk.isDone {
             // the talk ends with the sentence that was put right
-            if !talk.now.isEmpty, !isMended { out += [LearnPart("You said \(talk.was). "), LearnPart("Say it again", .act("mend"))] }
+            let isToMend = !talk.now.isEmpty && !isMended
+            if isToMend { out += [LearnPart("You said \(talk.was). "), LearnPart(desk.cantTalk ? "Write it again" : "Say it again", .act("mend"))] }
             else if out.isEmpty { out = [LearnPart("That was all of it.")] }
+            // all of it from the start, with their own voice
+            if let s = desk.study, talk.tape.script(s).isWorthIt { out += [LearnPart(isToMend ? " or " : before.isEmpty ? " " : ""), LearnPart(isToMend ? "hear the talk" : "Hear the talk", .act("hear"))].filter { !$0.text.isEmpty } }
         } else {
             if talk.turns.count == 1 { out.append(LearnPart("\(scene.title). You’re \(scene.learner). ")) }
             out.append(LearnPart("How do I say it?", .act("how")))
@@ -140,7 +150,9 @@ final class LearnTalking: LearnExercise {
 
     func take(_ text: String, spoken: Bool) -> Bool {
         guard asks, let s = desk.study, s.isInLanguage(text) else { return false }
-        talk.say(text, isSpoken: spoken)
+        let had = self.spoken
+        self.spoken = nil
+        talk.say(text, isSpoken: spoken, take: spoken ? had.flatMap { h in desk.pack.flatMap { LearnTakes.keep(h, talk.id, $0.id) } } : nil)
         gap = nil; off = nil
         withAnimation(Theme.Motion.page) { mine = LearnToken.all(s.seen(text)) }
         write()
@@ -161,6 +173,8 @@ final class LearnTalking: LearnExercise {
         case "why": if let g = gap { desk.wonder("Why \(g.right) and not \(g.wrong)?") }
         case "try": if let g = gap { desk.aside(LearnGapping(desk, g)) }
         case "mend": mend()
+        case "hear":
+            if let e = old { if let t = e.tape { desk.aside(LearnReplay(desk, e, t, hasLamp: hasLamp)) } } else if step == .over { desk.aside(LearnReplay(desk, self)) }
         case "keep":
             guard let p = picked, theirs.indices.contains(p), let w = theirs[p].seen.word else { return }
             desk.keeps(w, WordsMet(.talk, of: talk.id.uuidString, sentence: WordsMet.sentence(w.text, in: talk.theirs), isPrivate: false))
@@ -179,14 +193,35 @@ final class LearnTalking: LearnExercise {
             out.append(LearnPart(p, w == nil ? nil : .word(p)))
             if let w { out.append(LearnPart(" " + [w.reading, w.meaning].filter { !$0.isEmpty }.joined(separator: ", "))) }
         }
-        desk.say(out.isEmpty ? [LearnPart("Say it in your own words, I’ll put it right.")] : out)
+        desk.say(out.isEmpty ? [LearnPart(desk.cantTalk ? "Write it in your own words, I’ll put it right." : "Say it in your own words, I’ll put it right.")] : out)
     }
 
     private func mend() {
         guard let s = desk.study, !talk.now.isEmpty else { return }
         isMended = true
-        desk.aside(LearnAgain(desk, LanguageAsking.compare(talk.was, talk.now, s)))
+        let again = LearnAgain(desk, LanguageAsking.compare(talk.was, talk.now, s))
+        // said right into the microphone, it's the line of the talk they hear
+        if let turn = talk.mendedTurn, let p = desk.pack {
+            again.keeps = { [weak self] had in if let self, let t = LearnTakes.keep(had, self.talk.id, p.id) { self.said(t, at: turn) } }
+        }
+        desk.aside(again)
     }
+
+    // MARK: their voice
+
+    var onSound: ((String, [Float], Bool) -> Void)? {
+        guard asks else { return nil }
+        return { [weak self] words, sound, goesOn in
+            guard let self else { return }
+            var s = self.spoken ?? LearnSpoken()
+            s.add(words, sound, goesOn: goesOn)
+            self.spoken = s
+        }
+    }
+    /// A line was said again.
+    func said(_ take: DrillTalk.Take, at turn: Int) { talk.add(take, to: turn); write() }
+    /// The recordings stay with the talk, in the column by day.
+    func keep() { talk.isKept = true; write(); desk.note(self) }
 
     func goOn() {
         switch step {
@@ -203,7 +238,7 @@ final class LearnTalking: LearnExercise {
     }
     var event: LearnEvent? {
         guard talk.said > 0 else { return nil }
-        return LearnEvent(id: talk.id, .talk, scene.title, turns: talk.turns, was: talk.was, now: talk.now, at: at)
+        return LearnEvent(id: talk.id, .talk, scene.title, turns: talk.turns, was: talk.was, now: talk.now, tape: isOld ? old?.tape : talk.isKept ? talk.tape : nil, at: at)
     }
 
     func hush() { LearnVoice.stop() }
@@ -215,7 +250,9 @@ final class LearnTalking: LearnExercise {
         // the answer may stand there already, and only what's wrong with theirs was being looked at
         step = talk.turns.last?.isLearner == false ? (talk.isDone ? .over : .answering) : .stopped
     }
-    func wake() { if step == .stopped { reply() } }
+    func wake() {
+        if step == .stopped { reply() } else if step == .over, !isOld, isMended || talk.isKept { line("") }   // what's left to do with it
+    }
 
     func left() -> AnyView? {
         guard !isOld, !mine.isEmpty else { return nil }
@@ -281,7 +318,7 @@ private struct LearnTalkBoard: View {
 }
 
 /// The lamp over a table: a cord, a shade, and warm light under it.
-private struct LearnLamp: View {
+struct LearnLamp: View {
     var body: some View {
         Canvas { c, size in
             let x = size.width / 2, warm = Color(hex: 0xFFD9A0)
@@ -392,6 +429,9 @@ final class LearnAgain: LearnExercise {
     private(set) var round = LearnRound(LanguageStep("say"))
     let repair: LanguageRepair
     private(set) var isDone = false
+    /// Who wants to have it in their voice.
+    @ObservationIgnored var keeps: ((LearnSpoken) -> Void)?
+    @ObservationIgnored private var spoken: LearnSpoken?
     @ObservationIgnored private var tries = 0
     @ObservationIgnored private var since = Date()
 
@@ -400,8 +440,17 @@ final class LearnAgain: LearnExercise {
     var screen: LanguageScreen { LanguageScreen(text: repair.better, said: repair.said) }
     var asks: Bool { !isDone }
     var hears: Bool { !isDone }
+    var onSound: ((String, [Float], Bool) -> Void)? {
+        guard keeps != nil, !isDone else { return nil }
+        return { [weak self] words, sound, goesOn in
+            guard let self else { return }
+            var s = self.spoken ?? LearnSpoken()
+            s.add(words, sound, goesOn: goesOn)
+            self.spoken = s
+        }
+    }
     func begin() {
-        desk.say([LearnPart("Say it again. "), LearnPart("Let me hear it", .act("again"))])
+        desk.say([LearnPart(desk.cantTalk ? "Write it again. " : "Say it again. "), LearnPart("Let me hear it", .act("again"))])
         desk.goes(to: .strike(LearnFix.spot))
     }
 
@@ -409,6 +458,9 @@ final class LearnAgain: LearnExercise {
         guard !isDone, let s = desk.study, s.isInLanguage(text) else { return false }
         let c = WordsCheck.check(text, [repair.better], s, isSpoken: spoken)
         tries += 1
+        let had = self.spoken
+        self.spoken = nil
+        if c.how == .right, spoken, let had { keeps?(had) }
         if c.how == .right { end(tries == 1 ? .right : .almost, s); return true }
         Feel.stop()
         let place = c.places.first

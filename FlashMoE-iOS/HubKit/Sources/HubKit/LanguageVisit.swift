@@ -128,13 +128,14 @@ public struct LanguageVisit: Sendable {
                 return LanguageMove(plain: "", step: p, begins: true)
             }
         }
-        var isChanged = false
+        var isChanged = false, taken = ""
         if !LanguageRule.asksWhy(said), var w = LanguageWish.read(said, s.activities) {
             // asking for what they said they can't do: then they can again
             if !w.only.isEmpty, w.cannot.isEmpty, !wish.cannot.isEmpty {
                 let kinds = s.activities.filter { a in w.only.contains(a.id) }
                 if !kinds.contains(where: { $0.missing(s.there.subtracting(wish.cannot)).isEmpty }) { w.can.formUnion(wish.cannot.filter { n in kinds.contains { $0.needs.contains { $0.contains(n) } } }) }
             }
+            taken = w.taken
             wished(w, at: now); isChanged = true
             plan = next(s, at: now, calendar)
         }
@@ -148,7 +149,7 @@ public struct LanguageVisit: Sendable {
             s.change(at: now) { l in l.take(facts.words.filter { asked.contains(LanguageText.fold($0.text)) }.map { LanguageSign($0.item, .meaning, .lookedUp, rank: $0.rank) }, at: now, calendar: calendar) }
         }
         let plain: String
-        if isChanged { plain = LanguageTeacher.offer(plan!, s) }
+        if isChanged { plain = (taken.isEmpty ? "" : taken + "\n") + LanguageTeacher.offer(plan!, s) }
         else if let r = repaired?.repair { plain = r.isSame ? "Nothing wrong was found." : r.better }
         else { plain = LanguageTeacher.plain(said, facts, s) ?? "That takes a language model." }
         var m = ask(LanguageTeacher.now(said, s, plan: plan, screen: screen, repaired: repaired, isChanged: isChanged, cannot: wish.told, at: now), said: said, s, plain: plain, at: now, step: isChanged ? plan?.step : nil)

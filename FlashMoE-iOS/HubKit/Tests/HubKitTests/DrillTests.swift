@@ -225,6 +225,30 @@ final class DrillTests: XCTestCase {
         XCTAssertGreaterThan(slow.low?.falls ?? 99, first); XCTAssertLessThanOrEqual(slow.low?.falls ?? 0, DrillRain.slowest); XCTAssertLessThan(fast.low?.falls ?? 0, first); XCTAssertGreaterThan(slow.missed, 2); XCTAssertEqual(fast.missed, 0)
     }
 
+    func testRainIsOfferedWhenEnoughIsFading() throws {
+        let later = now.addingTimeInterval(20 * 86_400), some = ["茶", "猫", "狗", "水", "书", "灯", "高", "冷"].filter { Self.words.has($0) }
+        func learned(_ n: Int) -> LanguageStudy {
+            var s = LanguageStudy(LanguagePacks.pack("zh")!, words: Self.words, activities: LanguageActivity.all + [.rain], now: now)
+            for t in some.prefix(n) { s.take([LanguageResult("meet", .word(t), .meaning, .met, at: now)]) }
+            return s
+        }
+        XCTAssertGreaterThanOrEqual(DrillRain.waiting(learned(8), at: later).count, DrillRain.least)
+        func offers(_ s: LanguageStudy, _ wish: LanguageWish = LanguageWish()) -> [String] { LanguagePlanner.visit(s, minutes: 25, wish: wish, at: later).map(\.activity) }
+        XCTAssertTrue(offers(learned(8)).contains("rain")); XCTAssertFalse(offers(learned(3)).contains("rain"))
+        XCTAssertEqual(LanguagePlanner.next(learned(8), wish: LanguageWish(only: ["rain"]), at: later).step?.activity, "rain")
+    }
+
+    /// A word that was met once with its sense and once without is one word: it neither falls twice nor stops the app.
+    func testRainTakesAWordWithTwoMarksOnce() {
+        var s = LanguageStudy(LanguagePacks.pack("zh")!, words: Self.words, activities: LanguageActivity.all + [.rain], now: now)
+        let later = now.addingTimeInterval(20 * 86_400), some = ["茶", "猫", "狗", "水", "书", "灯", "高", "冷"].filter { Self.words.has($0) }
+        for t in some { for sense in ["", "met without knowing which"] { s.take([LanguageResult("meet", .word(t, of: sense), .meaning, .met, at: now)]) } }
+        XCTAssertNotNil(DrillRain(s, seed: 1, at: later))
+        let all = DrillRain.waiting(s, at: later)
+        XCTAssertGreaterThanOrEqual(all.count, DrillRain.least)
+        XCTAssertEqual(Set(all).count, all.count)
+    }
+
     func testRainCanBeSaid() throws {
         var r = try XCTUnwrap(rainy(2)); _ = r.tick(0.6)
         let d = try XCTUnwrap(r.low)

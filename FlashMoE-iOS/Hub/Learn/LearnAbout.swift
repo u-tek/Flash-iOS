@@ -12,6 +12,7 @@ struct LearnAboutView: View {
     @State private var store = LearnStore.shared
     @State private var pc = PCLink.shared
     @State private var asking = false
+    @State private var authors = ""
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @Environment(ProviderStore.self) private var providers
@@ -56,6 +57,12 @@ struct LearnAboutView: View {
             if let p = desk.pack, !p.data.isEmpty {
                 RowGroup(title: "Word data") {
                     ForEach(Array(p.data.enumerated()), id: \.offset) { _, d in made(d) }
+                    if let b = desk.shelf.drills?.sentences?.book {
+                        UnfoldRow(id: "learn.authors", title: "Who wrote the sentences") {
+                            Text(authors).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary).padding(.horizontal, Theme.Space.l).padding(.vertical, Theme.Space.m)
+                                .task { if authors.isEmpty { authors = await Self.authors(b) } }
+                        }
+                    }
                     // whoever passes the strokes on has to pass on the whole licence
                     if let a = desk.shelf.strokes?.about, !a.licence.isEmpty {
                         UnfoldRow(id: "learn.licence", title: a.licenceName) { Text(a.licence).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary).padding(.horizontal, Theme.Space.l).padding(.vertical, Theme.Space.m) }
@@ -101,6 +108,15 @@ struct LearnAboutView: View {
     private func choose(_ m: ModelRef?) { store.choose(model: m); desk.newModel() }
 
     // MARK: who made it
+
+    nonisolated private static func authors(_ b: ReadingSentences) async -> String {
+        await Task.detached(priority: .userInitiated) {
+            var all = Set<String>()
+            for i in 0..<b.count { if let x = b[i] { all.insert(x.by); all.insert(x.meaningBy) } }
+            all.remove("")
+            return all.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }.joined(separator: ", ")
+        }.value
+    }
 
     private func made(_ d: LanguageData) -> some View {
         VStack(alignment: .leading, spacing: Theme.Space.xs) {

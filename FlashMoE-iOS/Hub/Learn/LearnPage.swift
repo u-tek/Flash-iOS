@@ -67,6 +67,13 @@ struct LearnPage: View {
             behind(r, part, find)
             sheet(r, part).offset(y: y)
             if r.isWide {
+                if let e = desk.exercise, e.spans {
+                    e.both(LearnSpan(size: r.size, edge: r.edge, left: r.left, right: r.right, talk: (spots.frames["said"]?.height ?? 40) + (desk.you.isEmpty ? 0 : 34) + Theme.Space.m))
+                        .frame(width: r.size.width, height: r.size.height, alignment: .topLeading)
+                        .opacity(1 - min(1, part * 1.6))
+                        .allowsHitTesting(part == 0)
+                        .accessibilityHidden(part > 0)
+                }
                 right(r, part, find)
                     .frame(width: r.size.width - r.right, height: r.size.height - r.top)
                     .offset(x: r.right, y: r.top)
@@ -183,10 +190,13 @@ struct LearnPage: View {
                     .accessibilityHidden(true)
                     .transition(.opacity)
             } else if let v = desk.exercise?.left() {
-                v.frame(width: r.left).frame(maxHeight: max(120, r.size.height - r.edge - 330)).padding(.top, Theme.Space.l)
+                v.frame(width: r.left).frame(maxHeight: max(120, r.size.height - r.edge - under)).padding(.top, Theme.Space.l)
             }
         }
     }
+
+    /// What her words leave of the left half: lines that run along have all of it.
+    private var under: CGFloat { desk.exercise is LearnLesson || desk.exercise is LearnReplay ? min(330, max(150, talkHeight + 64)) : 330 }
 
     private func right(_ r: LearnRoom, _ part: Double, _ find: LearnFind) -> some View {
         ZStack {
@@ -233,7 +243,7 @@ struct LearnPage: View {
             case .card(let w): LearnCard(word: w, place: place)
             case .pair(let p): LearnTwo(pair: p)
             case .fix(let f): LearnFix(repair: f)
-            case .exercise(let e): e.board(place)
+            case .exercise(let e): if r.isWide, e.spans { Color.clear.allowsHitTesting(false) } else { e.board(place) }
             }
         }
         .learnSpot("board")
@@ -268,6 +278,7 @@ struct LearnPage: View {
             a.photosOnly = true
             a.onMic = { LearnDesk.shared.exercise?.listen() ?? false }
             a.isListening = { LearnDesk.shared.exercise?.isListening == true }
+            a.onSound = { LearnDesk.shared.exercise?.onSound }
             a.glow = LearnLook.glow(desk.pack)
             a.hears = { LearnDesk.shared.exercise?.hears == true ? LearnDesk.shared.pack?.hears : nil }
             a.light = { LearnDesk.shared.isThinking ? .thinking : .rest }
@@ -349,10 +360,10 @@ private struct LearnTalk: View {
         let size: CGFloat = isWide ? (letters > 170 ? 21 : 29) : (letters > 150 ? 18 : 21)
         VStack(alignment: .leading, spacing: isWide ? Theme.Space.m : Theme.Space.s) {
             if isWide {
-                ForEach(Array(desk.earlier.enumerated()), id: \.offset) { i, t in
+                if desk.exercise?.spans != true { ForEach(Array(desk.earlier.enumerated()), id: \.offset) { i, t in
                     Text(t).font(LearnLook.words(17)).foregroundStyle(Theme.Palette.text).lineLimit(3)
                         .opacity(i == desk.earlier.count - 1 ? 0.58 : 0.36)
-                }
+                } }
                 Color.clear.frame(width: 92, height: isBeside ? 92 : 1).learnSpot("seat")
             }
             if !desk.you.isEmpty {
@@ -363,6 +374,7 @@ private struct LearnTalk: View {
                 if !isWide { Color.clear.frame(width: isBeside ? 38 : 0.5, height: 30).learnSpot("seat") }
                 LearnWords(desk: desk, size: size).id(desk.lineId)
             }
+            .learnSpot("said")
         }
         .animation(Theme.Motion.pane, value: isBeside)
     }

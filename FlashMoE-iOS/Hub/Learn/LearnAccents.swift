@@ -70,7 +70,7 @@ final class LearnAccents: LearnExercise {
         case .right: end(slips == 0 ? .right : slips == 1 ? .almost : .helped, t)
         case .otherVowel:
             slips += 1; Feel.stop()
-            desk.say([LearnPart("Say it aloud. Where are you loudest? "), LearnPart("Again", .act("again"))]); desk.speak(a.word); wait()
+            desk.say([LearnPart(desk.cantTalk ? "Where is it loudest? " : "Say it aloud. Where are you loudest? "), LearnPart("Again", .act("again"))]); desk.speak(a.word); wait()
         case .no:
             slips += 1; Feel.stop()
             desk.say([LearnPart(a.mark == .tilde ? "It goes on an n." : "It goes on a vowel.")]); wait()

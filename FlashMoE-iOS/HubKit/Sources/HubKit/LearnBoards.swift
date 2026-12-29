@@ -127,7 +127,9 @@ public struct LearnTalked: Codable, Hashable, Sendable {
     /// Something the learner said, how it should be where somebody looked, and whether it was spoken.
     public struct Said: Codable, Hashable, Sendable {
         public var text: String, better: String?, isSpoken: Bool
-        public init(_ text: String, better: String? = nil, isSpoken: Bool) { self.text = text; self.better = better; self.isSpoken = isSpoken }
+        /// Their recordings of it, the oldest first.
+        public var takes: [DrillTalk.Take]?
+        public init(_ text: String, better: String? = nil, isSpoken: Bool, takes: [DrillTalk.Take]? = nil) { self.text = text; self.better = better; self.isSpoken = isSpoken; self.takes = takes }
     }
     /// The same when it goes on later: what's in the column, and where a word was met.
     public var id = UUID()
@@ -139,22 +141,24 @@ public struct LearnTalked: Codable, Hashable, Sendable {
     /// What the learner takes in at the end: their own sentences, and the words that were tapped.
     public var told: [Said] = []
     public var looked: [String] = []
+    /// Their recordings stay once the talk is put away.
+    public var isKept = false
     /// How often the learner answers before the partner says goodbye.
     public static let answers = 3
 
     public init(_ scene: String, turns: [LanguageTurn] = [], was: String = "", now: String = "") {
         self.scene = scene; self.turns = turns; self.was = was; self.now = now
     }
-    private enum CodingKeys: String, CodingKey { case id, scene, turns, was, now, told, looked }
+    private enum CodingKeys: String, CodingKey { case id, scene, turns, was, now, told, looked, isKept }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         self.init(c.or(.scene, ""), turns: c.each(.turns), was: c.or(.was, ""), now: c.or(.now, ""))
-        id = c.or(.id, id); told = c.or(.told, []); looked = c.or(.looked, [])
+        id = c.or(.id, id); told = c.or(.told, []); looked = c.or(.looked, []); isKept = c.or(.isKept, false)
     }
 
     /// They answered.
-    public mutating func say(_ text: String, isSpoken: Bool) {
-        turns.append(LanguageTurn(isLearner: true, text)); told.append(Said(text, isSpoken: isSpoken))
+    public mutating func say(_ text: String, isSpoken: Bool, take: DrillTalk.Take? = nil) {
+        turns.append(LanguageTurn(isLearner: true, text)); told.append(Said(text, isSpoken: isSpoken, takes: take.map { [$0] }))
     }
     /// Their last sentence was looked at.
     public mutating func mended(_ better: String) { if !told.isEmpty { told[told.count - 1].better = better } }

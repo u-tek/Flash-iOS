@@ -98,6 +98,15 @@ final class LearnStore {
         readDays()
         days.remove(e.id); keep(days, name("days"))
         if !e.file.isEmpty { try? FileManager.default.removeItem(at: folder.appendingPathComponent(e.file)) }
+        if e.tape != nil, let l = choices.language { LearnTakes.delete(e.id, l) }
+    }
+    /// The learner's voice goes with the talk that's put away; what they kept, and what's going on, stays.
+    func tidyTakes() {
+        guard let l = choices.language, hasDays, !shut.contains(name("round")) else { return }
+        var kept: [UUID: Set<String>] = [:]
+        for e in days.events { if let t = e.tape { kept[e.id, default: []].formUnion(t.turns.flatMap(\.takes).map(\.id)) } }
+        if let r = round, let t = try? JSONDecoder().decode(LearnTalked.self, from: Data(r.kept.utf8)) { kept[t.id, default: []].formUnion(t.told.flatMap { $0.takes ?? [] }.map(\.id)) }
+        LearnTakes.tidy(l, but: kept)
     }
     /// Written down after every answer.
     func half(_ r: LearnRound?) {
@@ -112,6 +121,7 @@ final class LearnStore {
         for e in days.events where !e.file.isEmpty { try? FileManager.default.removeItem(at: folder.appendingPathComponent(e.file)) }
         days = LearnDays(); round = nil
         begun.removeAll { $0 == l }
+        LearnTakes.tidy(l, but: [:])
         let all = files, own = [name("days"), name("round")].map { folder.appendingPathComponent($0) }, gone = own + own.map(HubPaths.aside)
         later { all.delete(l); for f in gone { try? FileManager.default.removeItem(at: f) } }
     }
@@ -158,6 +168,8 @@ struct LearnShelf: Sendable {
     var parts: WordsParts?
     var sentences: ReadingSentences?
     var strokes: StrokeBook?
+    /// What's asked with them. It takes a moment to make, so it's made once, with the files.
+    var drills: Drills?
 }
 
 /// The files a language is learned with: the dictionary, and whatever else its pack lists with a size and a checksum.
@@ -187,9 +199,13 @@ final class LearnData {
         func file(_ part: LanguageNeed) -> URL? {
             files(p).first { $0.part == part }.map { place($0, p) }.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
         }
-        return LearnShelf(words: file("words").flatMap { try? WordsFile($0) }, parts: file("parts").flatMap { try? WordsParts($0) },
+        var all = LearnShelf(words: file("words").flatMap { try? WordsFile($0) }, parts: file("parts").flatMap { try? WordsParts($0) },
                           sentences: file("sentences").flatMap { try? ReadingSentences($0) },
                           strokes: file("strokes").flatMap { try? Data(contentsOf: $0, options: .mappedIfSafe) }.flatMap { try? StrokeBook($0) })
+        var words: any LanguageLexicon = LanguageWordList()
+        if let w = all.words { words = w }
+        all.drills = Drills(p, words, parts: all.parts, strokes: all.strokes, sentences: all.sentences)
+        return all
     }
 
     func get(_ p: LanguagePack, done: @escaping @MainActor () -> Void) {
