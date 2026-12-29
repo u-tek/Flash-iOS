@@ -34,14 +34,9 @@ struct ModelInfo {
     let activeExpertsK: Int
     let hiddenDim: Int
     let vocabSize: Int
-    let numAttnHeads: Int
-    let numKVHeads: Int
-    let headDim: Int
-    let moeIntermediate: Int
     let expertQuantBits: Int
     let denseQuantBits: Int
     let denseAvgBits: Float
-    let isSmokeTest: Bool
     let weightFileBytes: UInt64
     let expertFileBytes: UInt64
     let metalBufferBytes: UInt64
@@ -53,26 +48,7 @@ struct ModelInfo {
 
     var weightFileMB: Double { Double(weightFileBytes) / 1_048_576 }
     var expertFileMB: Double { Double(expertFileBytes) / 1_048_576 }
-    var totalSizeMB: Double { weightFileMB + expertFileMB }
-    var totalSizeGB: Double { totalSizeMB / 1024 }
     var expertSizeEachMB: Double { Double(expertSizeEach) / 1_048_576 }
-
-    /// Estimated total parameters (rough)
-    var estimatedParams: String {
-        // Qwen3.5-397B-A17B: 397B total, 17B active
-        // Qwen3.5-35B-A3B: 35B total, 3B active
-        // Use expert count + dense weights as rough indicator
-        if isQwen4 && hiddenDim == 2048 {
-            return "Qwen4 35B total / 3B active"
-        } else if numExperts >= 512 && hiddenDim == 4096 {
-            return "397B total / 17B active"
-        } else if numExperts >= 128 && hiddenDim == 2048 {
-            return "35B total / 3B active"
-        } else if numExperts < 512 && hiddenDim == 4096 {
-            return "397B (smoke: \(numExperts)/512 experts)"
-        }
-        return "unknown"
-    }
 
     var quantLabel: String {
         switch expertQuantBits {
@@ -216,14 +192,9 @@ final class FlashMoEEngine: @unchecked Sendable {
                     activeExpertsK: Int(stats.active_experts_k),
                     hiddenDim: Int(stats.hidden_dim),
                     vocabSize: Int(stats.vocab_size),
-                    numAttnHeads: Int(stats.num_attn_heads),
-                    numKVHeads: Int(stats.num_kv_heads),
-                    headDim: Int(stats.head_dim),
-                    moeIntermediate: Int(stats.moe_intermediate),
                     expertQuantBits: Int(stats.expert_quant_bits),
                     denseQuantBits: Int(stats.dense_quant_bits),
                     denseAvgBits: stats.dense_avg_bits,
-                    isSmokeTest: stats.is_smoke_test != 0,
                     weightFileBytes: UInt64(stats.weight_file_bytes),
                     expertFileBytes: UInt64(stats.expert_file_bytes),
                     metalBufferBytes: UInt64(stats.metal_buffer_bytes),
@@ -353,20 +324,10 @@ final class FlashMoEEngine: @unchecked Sendable {
         }
     }
 
-    /// Generate continuation — reuses KV cache from previous turns.
-    /// Returns nil if context is full (caller should reset and use generate instead).
-    func generateContinuation(userMessage: String, maxTokens: Int = 200) -> AsyncStream<GenerationToken> {
-        generateContinuation(text: userMessage, raw: false, maxTokens: maxTokens)
-    }
-
     /// Continue the cached context with text written by the caller (see
     /// flashmoe_generate_continuation_raw). An empty stream means the context is full.
     /// `aside`: a few words beside a chat, not a reply. iOS isn't told of them.
     func generateContinuation(rawText: String, maxTokens: Int = 200, aside: Bool = false) -> AsyncStream<GenerationToken> {
-        generateContinuation(text: rawText, raw: true, maxTokens: maxTokens, aside: aside)
-    }
-
-    private func generateContinuation(text userMessage: String, raw: Bool, maxTokens: Int, aside: Bool = false) -> AsyncStream<GenerationToken> {
         AsyncStream { continuation in
             guard let ctx = context, state == .ready else {
                 continuation.finish()
@@ -417,11 +378,9 @@ final class FlashMoEEngine: @unchecked Sendable {
                         context.continuation.yield(token)
                         return 0
                     }
-                let text = userMessage.precomposedStringWithCanonicalMapping
+                let text = rawText.precomposedStringWithCanonicalMapping
                 BackgroundWork.pausePoint()
-                let result = raw
-                    ? flashmoe_generate_continuation_raw(ctx, text, Int32(maxTokens), callback, userDataPtr)
-                    : flashmoe_generate_continuation(ctx, text, Int32(maxTokens), callback, userDataPtr)
+                let result = flashmoe_generate_continuation_raw(ctx, text, Int32(maxTokens), callback, userDataPtr)
 
                 Unmanaged<TokenCallbackContext>.fromOpaque(userDataPtr).release()
 
@@ -577,8 +536,6 @@ enum FlashMoEError: LocalizedError {
     case engineDestroyed
     case initFailed
     case loadFailed(String)
-    case generateFailed(String)
-    case notLoaded
 
     var errorDescription: String? {
         switch self {
@@ -586,8 +543,6 @@ enum FlashMoEError: LocalizedError {
         case .engineDestroyed: return "Engine was destroyed"
         case .initFailed: return "Failed to initialize engine"
         case .loadFailed(let msg): return "Failed to load model: \(msg)"
-        case .generateFailed(let msg): return "Generation failed: \(msg)"
-        case .notLoaded: return "No model loaded"
         }
     }
 }

@@ -2,7 +2,6 @@
 # (HubKit/Leaving.swift), be noted with SentLog.leaves, or be in the list here with the reason
 import re, glob, sys
 known = {   # file: how many there are, and why they aren't noted
-    'Hub/Store/AppUpdater.swift': (1, 'asks for the newest version'),
     'Hub/Store/Spending.swift': (1, 'fetches prices'),
     'Hub/PC/PCProvider.swift': (2, "follows a reply on the PC, or stops it: no words"),
     'Hub/PC/PCLink.swift': (3, 'hello, what is ready, pictures it made; its post() is noted'),
@@ -19,7 +18,6 @@ known = {   # file: how many there are, and why they aren't noted
     'Hub/Diffusion/PictureLoras.swift': (1, 'preview pictures'),
     'Hub/Add/AddSheet.swift': (1, 'looks whether a server answers'),
     'Services/DownloadManager.swift': (3, 'downloads'),
-    'Services/HuggingFace.swift': (2, 'whether a model can be had'),
     'Shared/WidgetRefresh.swift': (1, 'what a widget shows, in the widget itself'),
     'HubKit/Sources/HubKit/Providers.swift': (1, 'which models an account has'),
 }

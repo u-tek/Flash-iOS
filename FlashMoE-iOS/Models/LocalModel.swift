@@ -70,9 +70,6 @@ struct LocalModel: Identifiable {
         return ModelFit.estimate(spec, on: DeviceProfile.current, calibration: ModelSpeeds.calibration(engine),
                                  measuredTPS: ModelSpeeds.measured(speedKey), checkDisk: false)
     }
-
-    var sizeMB: Double { Double(sizeBytes) / 1_048_576 }
-    var sizeGB: Double { sizeMB / 1024 }
 }
 
 // MARK: - Model Scanner

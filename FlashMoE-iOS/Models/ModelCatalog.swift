@@ -47,10 +47,6 @@ struct CatalogEntry: Identifiable, Codable, Sendable {
 
     var engine: ModelRuntime { runtime.flatMap(ModelRuntime.init(rawValue:)) ?? .flashMoE }
 
-    var totalSizeGB: Double {
-        Double(totalSizeBytes) / (1024.0 * 1024.0 * 1024.0)
-    }
-
     func downloadURL(for file: RepoFile) -> URL {
         if let u = file.url, let url = URL(string: u) { return url }
         if let base = downloadBase {

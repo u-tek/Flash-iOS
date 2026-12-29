@@ -65,43 +65,6 @@ enum HuggingFace {
     /// One with words in it that were typed: it's in the outbox.
     static func searching(_ url: URL) throws -> URLRequest { try request(url).leaving(.search) }
 
-    /// Whether a repository can be downloaded right now, checked with one small API call.
-    enum RepoStatus: Sendable, Equatable { case available, missing, needsAccess, unknown }
-
-    static func repoStatus(_ repo: String) async -> RepoStatus {
-        guard let url = URL(string: "https://huggingface.co/api/models/\(repo)") else { return .unknown }
-        var r = request(url)
-        r.timeoutInterval = 15
-        guard let (_, resp) = try? await URLSession.shared.data(for: r),
-              let http = resp as? HTTPURLResponse else { return .unknown }
-        switch http.statusCode {
-        case 200: return .available
-        // Hugging Face answers 401 to an anonymous request for a repo that doesn't exist
-        // (or is private), and 404 once a token is sent.
-        case 401: return token == nil ? .missing : .needsAccess
-        case 404: return .missing
-        case 403: return .needsAccess
-        default: return .unknown
-        }
-    }
-
-    /// Whether a catalog model can be downloaded: a GitHub-hosted one by fetching the first
-    /// byte of its first file, a Hugging Face one with repoStatus. (Not HEAD: GitHub redirects
-    /// release files to a link signed for GET only, which answers HEAD with 401.)
-    static func availability(of entry: CatalogEntry) async -> RepoStatus {
-        guard entry.downloadBase != nil, let first = entry.files.first else { return await repoStatus(entry.repoId) }
-        var r = URLRequest(url: entry.downloadURL(for: first))
-        r.setValue("bytes=0-0", forHTTPHeaderField: "Range")
-        r.timeoutInterval = 15
-        guard let (_, resp) = try? await URLSession.shared.data(for: r),
-              let http = resp as? HTTPURLResponse else { return .unknown }
-        switch http.statusCode {
-        case 200...299: return .available
-        case 404: return .missing
-        default: return .unknown
-        }
-    }
-
     /// Plain words for a failed file download.
     static func describe(status: Int, file: String, source: String = "Hugging Face") -> String {
         switch status {
