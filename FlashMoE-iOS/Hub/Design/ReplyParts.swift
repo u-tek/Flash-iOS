@@ -129,7 +129,7 @@ final class DoubtDesk {
     /// a doubt was checked and holds: remember it, the dotted line goes
     @ObservationIgnored var onSettled: (Int) -> Void = { _ in }
 
-    /// "It nearly wrote 38,000 or 53,000."
+    /// What it nearly wrote, "38,000 or 53,000", or what checking it said.
     func about(_ k: Int) -> String {
         guard doubts.indices.contains(k) else { return "" }
         switch checks[k] {
@@ -140,8 +140,7 @@ final class DoubtDesk {
         }
         let d = doubts[k]
         let isWord = !(d.text.first?.isNumber ?? false)
-        let list = d.nearly.map { isWord ? "“\($0)”" : $0 }.joined(separator: " or ")
-        return list.isEmpty ? "It wasn’t sure of this." : "It nearly wrote \(list)."
+        return d.nearly.map { isWord ? "“\($0)”" : $0 }.joined(separator: " or ")
     }
 
     func check(_ k: Int) {
@@ -178,10 +177,12 @@ struct DoubtSlot: View {
     var body: some View {
         if let desk, let k = desk.open, text.contains(where: { $0.contains("](doubt:\(k))") }) {
             VStack(alignment: .leading, spacing: 0) {
-                Text(desk.about(k))
-                    .font(Theme.Typography.aside)
-                    .foregroundStyle(Theme.Palette.text)
-                    .contentTransition(.opacity)
+                if !desk.about(k).isEmpty {
+                    Text(desk.about(k))
+                        .font(Theme.Typography.aside)
+                        .foregroundStyle(Theme.Palette.text)
+                        .contentTransition(.opacity)
+                }
                 if desk.checks[k] == nil, !isSealed {
                     Button { desk.check(k) } label: {
                         HStack(spacing: Theme.Space.s + 2) {

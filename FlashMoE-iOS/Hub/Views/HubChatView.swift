@@ -76,10 +76,8 @@ struct HubChatView: View {
     var body: some View {
         let msgs = conversation?.messages ?? [], stop = foundStop(msgs)
         Group {
-            if msgs.isEmpty, widget != nil || conversation?.waiting.isEmpty == false {
+            if msgs.isEmpty {
                 Color.clear
-            } else if msgs.isEmpty {
-                EmptyChatView()
             } else {
                 TurnsScroll(turns: ChatTurn.split(msgs), running: isActive, question: { msgs[$0.range.lowerBound].text },
                             stop: stop, onStop: { ChatStop.shared.arrived(stop?.id) },
@@ -519,19 +517,6 @@ private struct ChatTurn: Identifiable {
         return starts.enumerated().map { k, s in
             ChatTurn(id: msgs[s].id, range: s..<(k + 1 < starts.count ? starts[k + 1] : msgs.count))
         }
-    }
-}
-
-/// A chat with nothing in it yet: the greeting, just above the ask box like on Home.
-private struct EmptyChatView: View {
-    var body: some View {
-        Text(HomeWords.greeting(Skin.shared.profile)).font(Theme.Typography.statement(33)).tracking(-0.9)
-            .foregroundStyle(Theme.Palette.text)
-            .lineLimit(1).minimumScaleFactor(0.6)
-            .padding(.horizontal, Theme.Space.page).padding(.bottom, Theme.Space.l)
-            .frame(maxWidth: 680, alignment: .leading)
-            .clearOfFold(.looks, margin: Theme.Space.page)
-            .roomForAskBox()
     }
 }
 

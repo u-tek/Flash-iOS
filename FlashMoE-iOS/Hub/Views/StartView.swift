@@ -56,9 +56,9 @@ struct StartView: View {
             ZStack(alignment: .topLeading) {
                 backdrop(p)
                 icon(p)
-                pane(.colour, p, "Pick a", "colour.") { GlowSwatches(big: wide) }
-                pane(.model, p, "Pick a", "model.") { models }
-                pane(.bring, p, "Bring your", "things.") { things }
+                pane(.colour, p, "Colour") { GlowSwatches(big: wide) }
+                pane(.model, p, "Model") { models }
+                pane(.bring, p, "Import") { things }
                 mainButton(p)
                 backButton(p)
             }
@@ -231,8 +231,8 @@ struct StartView: View {
 
     /// A step: its few words and its choices, one under the other, or on either side of the
     /// fold.
-    private func pane<C: View>(_ s: Step, _ p: Plan, _ a: String, _ b: String, @ViewBuilder _ choices: () -> C) -> some View {
-        let title = Text(wide ? "\(a)\n\(b)" : "\(a) \(b)")
+    private func pane<C: View>(_ s: Step, _ p: Plan, _ name: String, @ViewBuilder _ choices: () -> C) -> some View {
+        let title = Text(name)
             .font(Theme.Typography.statement(wide ? 50 : 34)).tracking(wide ? -2 : -1.36)
             .foregroundStyle(Theme.Palette.text)
             .fixedSize(horizontal: false, vertical: true)

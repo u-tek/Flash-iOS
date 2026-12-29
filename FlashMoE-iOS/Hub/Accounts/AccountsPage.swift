@@ -42,15 +42,13 @@ struct AccountsPage: View {
             tiles("At home", atHome)
             RowGroup(title: "Other keys") {
                 KeyRow(id: "keys.github", name: "GitHub", brand: "github", account: GitHub.tokenAccount, link: GitHub.newTokenURL) { keys += 1 }
-                KeyRow(id: "keys.huggingface", name: "Hugging Face downloads", brand: "huggingface", account: HuggingFace.tokenAccount,
+                KeyRow(id: "keys.huggingface", name: "Hugging Face token", brand: "huggingface", account: HuggingFace.tokenAccount,
                        link: URL(string: "https://huggingface.co/settings/tokens")) { keys += 1 }
                 KeyRow(id: "keys.brave", name: "Brave Search", brand: "brave", account: SearchBackend.brave.keyAccount,
                        link: URL(string: "https://api-dashboard.search.brave.com/app/keys")) { keys += 1 }
                 KeyRow(id: "keys.tavily", name: "Tavily Search", brand: "tavily", account: SearchBackend.tavily.keyAccount,
                        link: URL(string: "https://app.tavily.com/home")) { keys += 1 }
             }
-            Label("Keys stay in this phone’s Keychain", systemImage: "lock")
-                .font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary).padding(.leading, Theme.Space.s)
         }
         .animation(Theme.Motion.pane, value: mine.map(\.id))
         .task(id: mine.map(\.id)) { await look() }

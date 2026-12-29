@@ -282,7 +282,7 @@ private struct BlockView: View {
             DrawnBlock(language: lang, code: code, closed: closed, onPreview: onPreview)
         case .code(let lang, let code, let closed) where !isAfterDark && TouchCard.isCard(lang) && (!closed || TouchCard(code) != nil):
             if closed, let card = TouchCard(code) { TouchCardView(card: card, code: code).transition(.opacity) }
-            else { StatusLine(text: "Making something to touch", color: Theme.Glows.writing.a) }
+            else { StatusLine(text: "Drawing", color: Theme.Glows.writing.a) }
         case .code(let lang, let code, let closed):
             CodeBlockView(language: lang, code: code, closed: closed, onPreview: isAfterDark ? nil : onPreview)
         case .list(let items):

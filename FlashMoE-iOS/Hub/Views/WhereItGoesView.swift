@@ -96,7 +96,7 @@ struct WhereItGoesSheet: View {
                 Circle().fill(c.leaves ? Theme.Palette.cloudDot : Theme.Palette.phoneDot).frame(width: 7, height: 7)
                 VStack(alignment: .leading, spacing: Theme.Space.xxs) {
                     Text(c.name).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text)
-                    Text(c.detail).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
+                    if !c.detail.isEmpty { Text(c.detail).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary) }
                 }
                 .lineLimit(1)
                 Spacer(minLength: 0)

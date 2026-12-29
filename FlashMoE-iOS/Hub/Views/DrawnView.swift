@@ -294,7 +294,7 @@ private struct PieceBlock: View {
                 if showsCode { CodeBlockView(language: "html", code: code, closed: true, onPreview: nil) }
             } else { NotShown() }
         } else if !closed, !InReply.wantsCode(asked), code.utf8.count < 8000, !SmallPage.needsOutside(String(code.prefix(1500))) {
-            DrawnBlock.status("Making something to touch")
+            DrawnBlock.status("Drawing")
         } else {
             CodeBlockView(language: "html", code: code, closed: closed, onPreview: onPreview)
         }

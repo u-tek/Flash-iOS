@@ -17,7 +17,7 @@ enum WhereItGoes {
         let id: String
         /// "Qwen4 35B", "Tonight, on your phone"
         var name: String
-        /// "Stays on your phone", "About 8 minutes"
+        /// "On this phone", "About 8 minutes"
         var detail: String
         /// "Free", "About 2¢"; nil when it isn't known
         var price: String?
@@ -46,10 +46,9 @@ enum WhereItGoes {
         }
         let plan = SendPlan(place: place, cost: cost, searches: web)
         var line = plan.text
-        if onPhone, mayLook { line = "Answers on your phone, can search the web" }
-        else if onPhone, !web { line = "\(name), stays on your phone" }
+        if onPhone, !web { line = mayLook ? "On this phone" : "\(name), stays on your phone" }
         return Choice(id: "\(ref.providerId)|\(ref.model)", name: name,
-                      detail: onPhone ? (web || mayLook ? "Answers on your phone" : "Stays on your phone") : "Goes to \(account(ref, providers))",
+                      detail: onPhone ? "On this phone" : "Goes to \(account(ref, providers))",
                       price: cost.map { capital(SendPlan.money($0)) }, line: line, leaves: !onPhone, model: ref)
     }
 
@@ -145,7 +144,7 @@ enum WhereItGoes {
 
     /// The choice that leaves it to the app.
     static let autoId = "auto"
-    static var auto: Choice { Choice(id: autoId, name: "Auto", detail: "The smallest model that will do", price: nil, line: "Auto", leaves: false) }
+    static var auto: Choice { Choice(id: autoId, name: "Auto", detail: "", price: nil, line: "Auto", leaves: false) }
 
     private static func capital(_ s: String) -> String { s.prefix(1).uppercased() + s.dropFirst() }
 }

@@ -62,7 +62,7 @@ struct AddAccount: View {
                 .padding(.horizontal, -Theme.Space.xl)
                 .onChange(of: known) { _, id in if let id { withAnimation(Theme.Motion.page) { to.scrollTo(id, anchor: .center) } } }
             } }
-            FindsOut(prompt: service.map { $0.id == "local" ? "Address" : "\(Self.name($0)) key" } ?? (shows == .field ? "Paste any key or address" : "Key or address"),
+            FindsOut(prompt: service.map { $0.id == "local" ? "Your computer’s address" : "\(Self.name($0)) key" } ?? (shows == .field ? "Paste any key or address" : "Key or address"),
                      starts: shows == .all || picked == "local", again: picked,
                      onTyping: { t in hasText = !t.isEmpty; if known != nil { withAnimation(Theme.Motion.quick) { known = nil } } },
                      find: find, add: add) { (f: Binding<Found>) in

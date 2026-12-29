@@ -462,7 +462,7 @@ final class AppDesk {
         commands.removeAll { $0.name.localizedCaseInsensitiveCompare(n) == .orderedSame }
         commands.append(OwnCommand(name: n, steps: steps))
         saveCommands()
-        AskStage.shared.say("Say or type “\(n)”")
+        AskStage.shared.say("“\(n)” saved")
     }
 
     func forget(_ c: OwnCommand) {

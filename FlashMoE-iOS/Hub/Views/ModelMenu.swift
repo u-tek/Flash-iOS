@@ -138,8 +138,10 @@ struct ModelMenu: View {
                 Image(systemName: "sparkle").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.Palette.textSecondary).frame(width: 7)
                 VStack(alignment: .leading, spacing: Theme.Space.xxs) {
                     Text("Auto").font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text)
-                    Text(on ? why ?? "The smallest model that will do" : "The smallest model that will do").font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
-                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    if on, let why {
+                        Text(why).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
+                            .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 Spacer(minLength: 0)
             }
