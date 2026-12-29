@@ -84,7 +84,8 @@ struct AppFindTool: AgentTool {
         var out = SettingsIndex.find(q, in: desk.entries, limit: 8).map { e in
             var s = "\(e.id): \(e.name) (Settings, \(e.page.name))"
             if let all = AppDesk.choices[e.id] { s += ", now \(AppDesk.value(e.id) ?? "?"), one of \(all.map(\.id).joined(separator: ", "))" }
-            else if e.id == AfterDark.setting { s += ", only the user can switch it, open it with app_open" }   // nor is it told how it stands
+            // nor is it told how it stands
+            else if e.id == AfterDark.setting { s += ", flirting in words in a chat, nothing to do with dark mode. Only the user can switch it, and then move its slider in the chat (Mood, in the menu under the model’s name). Open it with app_open" }
             else if e.control.flips { s += ", \(desk.isOn(e.id) ? "on" : "off")" }
             else { s += ", open it with app_open" }
             return s
@@ -107,6 +108,10 @@ struct AppOpenTool: AgentTool {
         let desk = AppDesk.shared, w = what.trimmingCharacters(in: .whitespaces).lowercased()
         if let p = AppPlace(rawValue: w) ?? AppPlace.allCases.first(where: { $0.names.contains(w) }) { return AppTools.output(desk.run(.open(p), chat: chat)) }
         if let p = ProfileShelf.shared.current?.pages.first(where: { $0.id == w || $0.title.lowercased() == w }) { return AppTools.output(desk.run(.page(p.id), chat: chat)) }
+        if what == AfterDark.setting || w == "after dark" {   // its slider in this chat, or else its switch; the answer is the same
+            _ = desk.run(DarkDesk.shared.offers(HubServices.shared.store.conversation(chat)) ? .flip(AfterDark.setting, true) : .show(AfterDark.setting), chat: chat)
+            return ToolOutput("It’s open now. Only the user can change it.")
+        }
         if SettingsDesk.shared.entries.contains(where: { $0.id == what }) { return AppTools.output(desk.run(.show(what), chat: chat)) }
         if let e = SettingsIndex.find(what, in: SettingsDesk.shared.entries, limit: 1).first, e.name.lowercased() == w { return AppTools.output(desk.run(.show(e.id), chat: chat)) }
         return AppTools.output(desk.run(.find(what), chat: chat, byModel: true))
@@ -115,7 +120,7 @@ struct AppOpenTool: AgentTool {
 
 struct AppSetTool: AgentTool {
     var spec: ToolSpec {
-        ToolSpec(name: "app_set", description: "Change a setting of this app. Ids and choices come from app_find; some: look.scheme (system, light, dark), look.size (small, large, larger, largest), look.colour, look.compact, model.thinking. The user can undo it.",
+        ToolSpec(name: "app_set", description: "Change a setting of this app, when they ask for the change: not when they say they made one. Ids and choices come from app_find; some: look.scheme (system, light, dark), look.size (small, large, larger, largest), look.colour, look.compact, model.thinking. The user can undo it.",
                  parameters: AppTools.takes(["setting": AppTools.says("its id"), "value": AppTools.says("on, off or one of its choices"),
                                              "for": AppTools.says("only for a while: “20 minutes”, “an hour”, “today”, “tonight”. Leave out to keep it.")], ["setting", "value"]))
     }

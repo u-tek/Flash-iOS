@@ -296,6 +296,7 @@ public struct AppSpeech: Sendable {
         case "unseal this chat", "unseal the chat", "unseal chat": return .chat(.unseal)
         default: break
         }
+        if AfterDark.isWanted(w), settings.contains(where: { $0.id == AfterDark.setting }) { return wear(w) ?? .flip(AfterDark.setting, true) }
         return wear(w) ?? look(c, core) ?? flip(w) ?? pick(w) ?? useModel(w) ?? go(w)
     }
 

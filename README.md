@@ -74,8 +74,8 @@ from. Everything was written and shipped from Linux, **without a Mac or Xcode**.
   through a picture's versions (`Hub/Duo/BackDesk.swift`, `BackPages.swift`)
 - **After dark** (`Hub/Mood/DarkDesk.swift`, `HubKit/AfterDark.swift`): a slider from Reserved to Flirty in normal chats, words only, for models on the phone and the owner's PC. Off at first
 
-**New in build 1081, never tried on a phone either:**
-
+**New in build 1081, never tried on a phone either:**.
+  With the switch on, saying so in a chat ("After dark") brings its slider out (`AfterDark.isWanted`); models are only told what it is, never how it stands. In 1080 and 1081 Mood froze the app as soon as it was on
 - **System prompts of your own:** for one chat or for every chat, kept under a name, and with a switch they stand in for the app's own (`Hub/Views/SystemPromptSheet.swift`,
   `Hub/Store/PromptShelf.swift`, `HubKit/SavedPrompts.swift`)
 
@@ -200,7 +200,7 @@ The first two need Swift 6.2: the `swift:6.2` Docker image, or `SWIFT_BIN=/path/
 image's layers can be fetched with `curl` from `registry-1.docker.io` and unpacked.)
 
 `all.sh` guesses, so it also names things that are fine. **Look at what's new compared with before your change.** What
-it says when all is well: `observed: 0`, `empties: 0`, nothing under `leaves`, eight `twice in` lines, no `type twice`, no `no SwiftUI
+it says when all is well: `observed: 0`, `empties: 0`, nothing under `leaves` and `widths`, eight `twice in` lines, no `type twice`, no `no SwiftUI
 import`. `members`, `names`, `enums`, `once` and `assigned` always have a list.
 
 | Check | Finds |
@@ -213,6 +213,7 @@ import`. `members`, `names`, `enums`, `once` and `assigned` always have a list.
 | `empties` | `.task` or `.onAppear` on something that can be empty: it never runs |
 | `once` | a `static let` whose setup comes back to itself: it hangs |
 | `leaves` | a network call the outbox doesn't know of: send it with `.leaving(...)`, or add it to the list in `leaves.py` with the reason |
+| `widths` | a measured width that what's inside is made from: without `minWidth: 0` it can widen itself for ever, and the app stands still (Mood with After dark on, builds 1080 and 1081) |
 | `removed` | names that are gone since that commit but still used |
 
 ComfyKit and ComfyEngine can be type-checked on Linux too, against MLX built from source; that setup isn't in the

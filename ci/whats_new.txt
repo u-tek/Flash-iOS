@@ -1,3 +1,7 @@
+Fixed
+• Tapping Mood froze the app when After dark was on
+• Saying "After dark" in a chat brings out its slider. The model no longer takes it for dark mode
+
 Try first
 • Learn, on Home (the red drop): pick Chinese, download the words, then tap which words you know
 • Do what Diǎn offers, then ask her something, typed or spoken

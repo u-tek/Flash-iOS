@@ -16,7 +16,13 @@ final class AfterDarkTests: XCTestCase {
         let e = SettingsIndex.all.first { $0.id == AfterDark.setting }
         XCTAssertEqual(e?.name, "After dark"); XCTAssertEqual(e?.control, .looked)   // a saved one could be written by whoever knows its key
         // said to the app it's a wish the user has to tap for, and the other dark things are still found
-        XCTAssertEqual(AppSpeech().read("turn on after dark")?.steps, [.flip(AfterDark.setting, true)])
+        for s in ["turn on after dark", "I've enabled After dark mode", "i’ve enabled after dark mode", "After dark", "after dark mode is on", "Enable after dark in this chat", "ok I turned on After Dark now"] {
+            XCTAssertEqual(AppSpeech().read(s)?.steps, [.flip(AfterDark.setting, true)], s)
+        }
+        // off, its page, dark mode, and what's only about the evening
+        XCTAssertEqual(AppSpeech().read("turn off after dark")?.steps, [.flip(AfterDark.setting, false)])
+        XCTAssertEqual(AppSpeech().read("turn on dark mode")?.steps, [.pick("look.scheme", "dark")])
+        for s in ["I like walks after dark", "What does after dark do?", "Write a story set after dark", "after dark I go home"] { XCTAssertNotEqual(AppSpeech().read(s)?.steps, [.flip(AfterDark.setting, true)], s) }
     }
 
     /// Sealed or not.

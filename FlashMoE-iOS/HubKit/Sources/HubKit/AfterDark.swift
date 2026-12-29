@@ -16,6 +16,17 @@ public enum AfterDark {
     public static let no = "No. 18 and over only.", noPicture = "No pictures in this chat"
     public static let low = "Reserved", high = "Flirty"
 
+    // MARK: said to the app
+
+    /// "I've enabled After dark mode", "turn on after dark": they want it, and nothing else is in the sentence.
+    /// `w`: its words as AppSpeech has them. Its page in Settings is still found by "open after dark".
+    static func isWanted(_ w: [String]) -> Bool {
+        guard let at = w.indices.first(where: { w[$0] == "afterdark" || w[$0] == "after" && $0 + 1 < w.count && w[$0 + 1] == "dark" }) else { return false }
+        return (w[..<at] + w[(at + (w[at] == "after" ? 2 : 1))...]).allSatisfy(around.contains)
+    }
+    private static let around: Set<String> = ["i", "ive", "have", "we", "weve", "want", "just", "now", "already", "ok", "okay", "hey", "so", "and", "the", "my", "a", "mode", "is", "its", "on", "in", "this", "chat", "here",
+                                              "turn", "turned", "switch", "switched", "enable", "enabled", "activate", "activated", "start", "started", "use", "using", "put", "set", "to", "go", "lets", "with", "for"]
+
     // MARK: the slider
 
     /// How far a model goes.

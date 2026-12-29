@@ -135,6 +135,13 @@ final class AppDesk {
         isActing = true
         defer { isActing = was }
         let desk = SettingsDesk.shared, router = hub.router
+        // its switch is on: what's left is the slider, which is the chat's
+        if case .flip(AfterDark.setting, true) = step, DarkDesk.shared.isOn {
+            guard let chat else { return Outcome(said: "Open a chat first", worked: false) }
+            guard DarkDesk.shared.offers(hub.store.conversation(chat)) else { return Outcome(said: "Not in this chat", worked: false) }
+            stepAside(); MoodDesk.shared.show(chat)
+            return Outcome(said: "", needsTap: true, moved: true)
+        }
         if AppGuard.needsTap(step), case .flip(let id, let on) = step {
             if desk.isOn(id) == on { return Outcome(said: "It’s \(on ? "on" : "off") already") }
             if let e = entry(id) { stepAside(); desk.show(e) }
