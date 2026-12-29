@@ -240,6 +240,8 @@ public struct LanguageLearner: Hashable, Sendable {
     public private(set) var found: [LanguageWord] = []
     /// Where words were met, the newest last.
     public private(set) var met: [LanguageItem: [WordsMet]] = [:]
+    /// Sentences of theirs that were put right, the newest last.
+    public private(set) var mended: [DrillMended] = []
     /// How long they usually take for one item of an activity.
     public private(set) var pace: [String: Double] = [:]
     /// Activities they don't want: "write".
@@ -348,6 +350,16 @@ public struct LanguageLearner: Hashable, Sendable {
         met = met.mapValues { $0.filter { $0.of != id } }.filter { !$0.value.isEmpty }
     }
 
+    static let mostMended = 60
+
+    /// Keeps a sentence of theirs and how it's right. `isPrivate`: from a sealed chat, the journal or a companion, where nothing is kept.
+    public mutating func mended(_ said: String, better: String, isPrivate: Bool, at now: Date = Date()) {
+        let a = said.trimmingCharacters(in: .whitespacesAndNewlines), b = better.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !isPrivate, (3...80).contains(a.count), (3...80).contains(b.count), LanguageText.bare(a) != LanguageText.bare(b), !Remembering.isSecret(a), !Remembering.isSecret(b) else { return }
+        mended = (mended.filter { $0.said != a && $0.better != b } + [DrillMended(said: a, better: b, at: now)]).suffix(Self.mostMended)
+    }
+    public mutating func forget(mended id: UUID) { if let m = mended.first(where: { $0.id == id }) { marks[m.item] = nil }; mended.removeAll { $0.id == id } }
+
     /// Everything about one item: what they know of it, where it was met, what went wrong.
     public mutating func forget(_ item: LanguageItem) { marks[item] = nil; met[item] = nil; slips.removeAll { $0.item == item }; found.removeAll { $0.item == item } }
 
@@ -412,13 +424,17 @@ public struct LanguageLearner: Hashable, Sendable {
             let kept = sides.filter { $0.value.recall.step != nil || abs($0.value.left(now)) > 0.15 || $0.value.looked > 1 && now.timeIntervalSince($0.value.at) < 90 * 86_400 }
             return kept.isEmpty ? nil : kept
         }
+        // a sentence of theirs is asked for a few times, and then it has done its work
+        mended.removeAll { m in now.timeIntervalSince(m.at) > 120 * 86_400 }
+        let left = Set(mended.map(\.item))
+        marks = marks.filter { $0.key.kind != .sentence || $0.value[.use] == nil || left.contains($0.key) }
     }
 }
 
 // MARK: - its file
 
 extension LanguageLearner: Codable {
-    private enum CodingKeys: String, CodingKey { case version, language, marks, done, slips, topics, notes, found, pace, without, started, madeUp, fooled, taps, met }
+    private enum CodingKeys: String, CodingKey { case version, language, marks, done, slips, topics, notes, found, pace, without, started, madeUp, fooled, taps, met, mended }
 
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -432,7 +448,7 @@ extension LanguageLearner: Codable {
             guard let item = LanguageItem(id: id), let all = all.value?.compactMap(\.value), !all.isEmpty else { continue }
             met[item] = all
         }
-        done = c.each(.done); slips = c.each(.slips); topics = c.each(.topics); notes = c.each(.notes); found = c.each(.found)
+        done = c.each(.done); slips = c.each(.slips); topics = c.each(.topics); notes = c.each(.notes); found = c.each(.found); mended = c.each(.mended)
         pace = c.or(.pace, [:]); without = c.or(.without, []); started = try? c.decodeIfPresent(Date.self, forKey: .started)
         madeUp = c.or(.madeUp, 0); fooled = c.or(.fooled, 0); taps = c.or(.taps, LanguageTally.usualTaps)
     }
@@ -442,6 +458,7 @@ extension LanguageLearner: Codable {
         try c.encode(Self.version, forKey: .version)
         try c.encode(language, forKey: .language)
         try c.encode(Dictionary(uniqueKeysWithValues: marks.map { ($0.key.id, Dictionary(uniqueKeysWithValues: $0.value.map { ($0.key.rawValue, $0.value) })) }), forKey: .marks)
+        if !mended.isEmpty { try c.encode(mended, forKey: .mended) }
         if !met.isEmpty { try c.encode(Dictionary(uniqueKeysWithValues: met.map { ($0.key.id, $0.value) }), forKey: .met) }
         try c.encode(done, forKey: .done); try c.encode(slips, forKey: .slips); try c.encode(topics, forKey: .topics); try c.encode(notes, forKey: .notes)
         try c.encode(found, forKey: .found); try c.encode(pace, forKey: .pace); try c.encode(without.sorted(), forKey: .without)
