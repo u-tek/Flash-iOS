@@ -21,13 +21,13 @@ from. Everything was written and shipped from Linux, **without a Mac or Xcode**.
 
 | | |
 |---|---|
-| Newest build on TestFlight | **1081** (commit `2cde2fc`), out since 29 December, from [u-tek/Flash-iOS](https://github.com/u-tek/Flash-iOS) |
+| Newest build on TestFlight | **1082** (commit `6445527`), out since 29 December, from [u-tek/Flash-iOS](https://github.com/u-tek/Flash-iOS) |
 | Newest code | **`main` here**; finished features are gathered on a branch until they compile, then go to `main` |
-| Does `main` compile? | Yes: `8e5b6b5`, build 1081 with language learning, with Xcode 27 |
+| Does `main` compile? | Yes: `6445527`, build 1082, with Xcode 27 |
 | Logic tests | 1,129 pass on Linux, 2 are skipped |
 | PC app | 1.9, on Flash-iOS's [pc-app release](https://github.com/u-tek/Flash-iOS/releases/tag/pc-app) |
 
-**In build 1076 to 1081, and nobody has reported back on it:**
+**In build 1076 to 1082, and nobody has reported back on it:**
 
 - **Profiles** (`Hub/Profiles`, `HubKit/AppProfile.swift`): ask for a change in plain words and the app changes:
   colours, type, shapes, background, Home, places, buttons, rules, whole new pages and tools
@@ -73,17 +73,17 @@ from. Everything was written and shipped from Linux, **without a Mac or Xcode**.
 - **The Duo's back screen and its hinge:** large words, a picture, a code or a quiz for somebody opposite (needs iOS 27.1, a fully open phone and a running camera). Closing the phone muffles a song, and goes
   through a picture's versions (`Hub/Duo/BackDesk.swift`, `BackPages.swift`)
 - **After dark** (`Hub/Mood/DarkDesk.swift`, `HubKit/AfterDark.swift`): a slider from Reserved to Flirty in normal chats, words only, for models on the phone and the owner's PC. Off at first.
-  With the switch on, saying so in a chat ("After dark") brings its slider out (`AfterDark.isWanted`); models are only told what it is, never how it stands. In 1080 and 1081 Mood froze the app as soon as it was on
+  With the switch on, saying so in a chat ("After dark") brings its slider out (`AfterDark.isWanted`); models are only told what it is, never how it stands. In 1080 to 1082 Mood froze the app as soon as it was on
 
 **New in build 1081, never tried on a phone either:**
 - **System prompts of your own:** for one chat or for every chat, kept under a name, and with a switch they stand in for the app's own (`Hub/Views/SystemPromptSheet.swift`,
   `Hub/Store/PromptShelf.swift`, `HubKit/SavedPrompts.swift`)
 
-**Merged since, for the build after 1081:**
+**New in build 1082, never tried on a phone either:**
 
 - **Learning a language with a teacher** (`Hub/Learn/Learn*.swift`, `HubKit/Language*.swift`, `Words*`, `Reading*`, `Tone*`, `Stroke*`, `LearnBoards`): Diǎn for Mandarin, Tilde for Spanish. She finds out
   what somebody knows without asking for a level, opens with the one thing to do, and her exercises are new words, recalling, hearing, saying (with the pitch curve, never a mark), writing
-  characters, stories, talks in a scene, gaps from one's own mistakes, and words in a photo. Merged since, never compiled yet: the ear for tones, characters taken apart with the hinge, sentences by hand, a minute of word rain, a talk heard again in one's own voice, and an audio lesson for the walk (`Learn*.swift`, `HubKit/Drill*.swift`). Pulled down it shows the days and every known word, fading as it's forgotten. Code checks what a
+  characters, stories, talks in a scene, gaps from one's own mistakes, and words in a photo. Merged since 1082, never compiled yet: the ear for tones, characters taken apart with the hinge, sentences by hand, a minute of word rain, a talk heard again in one's own voice, and an audio lesson for the walk (`Learn*.swift`, `HubKit/Drill*.swift`). Pulled down it shows the days and every known word, fading as it's forgotten. Code checks what a
   model says: readings, meanings and tones come from the dictionary, grammar from short rules in the language's pack. She only uses a model on the phone or the PC unless a cloud one is picked
   there. The word data is made by `tools/language`, lies in `language-data` with its credits and is downloaded when asked for (Mandarin 23 MB, Spanish 13 MB). The HSK list isn't in it, because nobody says who may pass it on
 
@@ -139,7 +139,7 @@ REPO=u-tek/flash-ios tools/check/watch_run.sh <run id> release "error: |ARCHIVE 
    `ASC_ISSUER_ID`, `ASC_KEY_P8`, `APPLE_TEAM_ID`. `DEVICE_UDID` is only for ad hoc builds, `HF_TOKEN` only for
    converting models. How they're made: [docs/IPHONE_DUO.md](docs/IPHONE_DUO.md).
 2. **The build number.** It's the run's number + 1000, and runs start again at 1 here, so the first build would be
-   1001. TestFlight wants one above 1081: in `.github/workflows/ios-release.yml`, raise the `1000` in
+   1001. TestFlight wants one above 1082: in `.github/workflows/ios-release.yml`, raise the `1000` in
    `build="$((GITHUB_RUN_NUMBER + 1000))…"` to `2000`.
 3. **The branch.** Run it with `--ref main`; the automatic release on a push listens to `claude/iphone-duo` only.
 
@@ -213,7 +213,7 @@ import`. `members`, `names`, `enums`, `once` and `assigned` always have a list.
 | `empties` | `.task` or `.onAppear` on something that can be empty: it never runs |
 | `once` | a `static let` whose setup comes back to itself: it hangs |
 | `leaves` | a network call the outbox doesn't know of: send it with `.leaving(...)`, or add it to the list in `leaves.py` with the reason |
-| `widths` | a measured width that what's inside is made from: without `minWidth: 0` it can widen itself for ever, and the app stands still (Mood with After dark on, builds 1080 and 1081) |
+| `widths` | a measured width that what's inside is made from: without `minWidth: 0` it can widen itself for ever, and the app stands still (Mood with After dark on, builds 1080 to 1082) |
 | `removed` | names that are gone since that commit but still used |
 
 ComfyKit and ComfyEngine can be type-checked on Linux too, against MLX built from source; that setup isn't in the
@@ -581,7 +581,7 @@ look before deleting any, `wip/qwen-image` isn't merged.
 
 | | |
 |---|---|
-| [docs/BUILD_NOTES.md](docs/BUILD_NOTES.md) | What every build brought, 1029 to 1081 |
+| [docs/BUILD_NOTES.md](docs/BUILD_NOTES.md) | What every build brought, 1029 to 1082 |
 | [docs/IPHONE_DUO.md](docs/IPHONE_DUO.md) | One-time Apple and GitHub setup. Its section on using the app is from the first builds |
 | [docs/design/round12](docs/design/round12) | The last design round: a playable sketch, its plan, where every setting went |
 | [tools/qwen4/README.md](tools/qwen4/README.md) | How Qwen4 was converted and checked |

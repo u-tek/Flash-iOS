@@ -4,6 +4,28 @@ The notes testers saw with every build that went out from u-tek/Flash-iOS, newes
 `ci/whats_new.txt` as it was at each build's commit). Builds that only repeated the notes of the
 one before are left out. "Not tried on a phone" means just that: nobody has reported back on it.
 
+## Build 1082 (2026-12-29, `6445527`)
+
+Try first
+
+- Learn, on Home (the red drop): pick Chinese, download the words, then tap which words you know
+- Do what Diǎn offers, then ask her something, typed or spoken
+- Say a word and look at your curve over hers. This needs a second download, about 220 MB
+- Write a character with your finger, read a story and tap its words, talk in the café, take a photo of a menu
+- Pull the page down: your days, and every word you know, fading as you forget it. Tap a faint one
+- Open and close the Duo while you're in there
+
+Still to hear about
+
+- System prompts of your own
+- Opening the Duo in a chat, half open like a laptop or a book, the back screen, closing the phone over a song, After dark
+- The new voice, drawings in replies, search by meaning, quizzes, mood sliders
+- Songs, installing for Python, ChatGPT sign-in, profiles after reopening the app
+
+Not tried on a phone yet.
+
+Mood froze the app in 1080 to 1082 as soon as After dark was on.
+
 ## Build 1081 (2026-12-29, `2cde2fc`)
 
 Try first
