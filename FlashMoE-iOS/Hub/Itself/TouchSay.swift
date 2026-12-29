@@ -217,7 +217,7 @@ extension AppPage {
         if isJournal || isOutbox || companion != nil || isSealed { return true }
         let hub = HubServices.shared
         switch self {
-        case .companions, .pcScreen, .looseEnds, .exam, .examRound, .chatPicture: return true
+        case .companions, .pcScreen, .looseEnds, .exam, .examRound, .chatPicture, .learn, .learnAbout: return true
         case .quiz(let id): return QuizStore.shared.stays(id)
         case .create: return WidgetShelf.shared.side == .songs && SongsPage.holdsPrivate
         case .setting(.you): return true   // what's remembered, and the chats it's from

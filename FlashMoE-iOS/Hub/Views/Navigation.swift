@@ -74,6 +74,8 @@ struct PageView: View {
         case .companion(let id): CompanionTalkView(id: id).id(id).modifier(GrownPage(page: page, grew: router.growing == page))
         case .companionAbout(let id): CompanionAboutView(id: id).id(id)
         case .companionSetup(let id): CompanionSetupView(id: id).id(id)
+        case .learn: LearnPage()
+        case .learnAbout: LearnAboutView()
         case .journal: JournalView().modifier(JournalDoor())
         case .journalWrite(let id):
             JournalWriteView(id: id).id(id).modifier(JournalDoor()).modifier(GrownPage(page: page, grew: router.growing == page))
@@ -111,11 +113,11 @@ struct PageStack<Content: View>: View {
 
 /// The pages the panel and the rail lead to, in order.
 enum NavItem: String, CaseIterable, Identifiable {
-    case journal, companions, create, tonight, browser, files, settings
+    case journal, companions, create, learn, tonight, browser, files, settings
     /// The ones with a tile in the panel (Settings is at its foot), with the pages of the profile
     /// that's on, and in its order.
     static var places: [NavPlace] {
-        guard let p = Skin.shared.profile else { return [.journal, .companions, .create, .tonight, .browser, .files].map { NavPlace($0) } }
+        guard let p = Skin.shared.profile else { return [.journal, .companions, .create, .learn, .tonight, .browser, .files].map { NavPlace($0) } }
         return p.shownPlaces.compactMap { id in
             NavItem(rawValue: id).map { NavPlace($0) } ?? p.pages.first { $0.id == id }.map { NavPlace(id: id, title: p.title(of: id), symbol: p.places.symbols[id] ?? $0.symbol ?? "doc", page: .made(id)) }
         }
@@ -129,6 +131,7 @@ enum NavItem: String, CaseIterable, Identifiable {
         case .journal: return "Journal"
         case .companions: return "Companions"
         case .create: return "Create"
+        case .learn: return "Learn"
         case .browser: return "Browser"
         case .files: return "Files"
         case .tonight: return "Tonight"
@@ -140,6 +143,7 @@ enum NavItem: String, CaseIterable, Identifiable {
         case .journal: return "book.closed"
         case .companions: return "heart"
         case .create: return "paintbrush.pointed"
+        case .learn: return "drop.fill"   // drawn where there's room for it (LearnMark)
         case .browser: return "safari"
         case .files: return "folder"
         case .tonight: return "moon"
@@ -151,6 +155,7 @@ enum NavItem: String, CaseIterable, Identifiable {
         case .journal: return .journal
         case .companions: return .companions
         case .create: return .create
+        case .learn: return .learn
         case .browser: return .browser
         case .files: return .files
         case .tonight: return .tonight
@@ -166,6 +171,9 @@ struct NavPlace: Identifiable {
 
     init(id: String, title: String, symbol: String, page: AppPage) { self.id = id; self.title = title; self.symbol = symbol; self.page = page }
     init(_ i: NavItem) { id = i.rawValue; title = i.title; symbol = i.symbol; page = i.page; item = i }
+
+    /// The teacher is its picture, unless a profile gave it another one.
+    @MainActor var isTeacher: Bool { item == .learn && Skin.shared.profile?.places.symbols[id] == nil }
 }
 
 // MARK: - status
@@ -342,12 +350,16 @@ struct NavRail: View {
 
     private struct Item: Identifiable {
         let id: String, symbol: String, title: String
+        /// the teacher stands there herself
+        var isTeacher = false
         var dot: Color?
         let go: () -> Void
     }
 
     private var current: AppPage? { router.path.first }
-    private var side: CGFloat { clock == nil ? 48 : 44 }
+    /// with every place on it there's no room to spare
+    private var isTight: Bool { clock != nil || Self.places.count > 7 }
+    private var side: CGFloat { isTight ? 44 : 48 }
 
     /// the thermometer's tube and the gap to the buttons
     private static let tubeRoom: CGFloat = 15
@@ -362,7 +374,7 @@ struct NavRail: View {
          },
         ]
         all += Self.places.map { p in
-            Item(id: p.id, symbol: p.symbol, title: p.title, dot: p.item == .companions && CompanionStore.shared.hasNew ? Theme.Palette.newReply : nil) {
+            Item(id: p.id, symbol: p.symbol, title: p.title, isTeacher: p.isTeacher, dot: p.item == .companions && CompanionStore.shared.hasNew ? Theme.Palette.newReply : nil) {
                 // the list is beside the page: open whoever wrote last
                 if p.item == .companions, hasSide, let c = CompanionStore.shared.latest { router.open(.companion(c)) } else { router.open(p.page) }
             }
@@ -372,8 +384,8 @@ struct NavRail: View {
 
     /// As many as there's room for; without a profile in an order of the rail's own.
     private static var places: [NavPlace] {
-        let all = Skin.shared.profile == nil ? [NavItem.journal, .companions, .create, .browser, .files, .tonight].map { NavPlace($0) } : NavItem.places
-        return Array(all.prefix(6)) + [NavPlace(.settings)]
+        let all = Skin.shared.profile == nil ? [NavItem.journal, .companions, .learn, .create, .browser, .files, .tonight].map { NavPlace($0) } : NavItem.places
+        return Array(all.prefix(7)) + [NavPlace(.settings)]
     }
 
     /// Where you are.
@@ -389,7 +401,7 @@ struct NavRail: View {
         VStack(spacing: 0) {
             if let clock { Color.clear.frame(height: clock) }
             Spacer(minLength: 0)
-            BezelRail(attached: true, spacing: clock == nil ? Theme.Space.s : 3) {
+            BezelRail(attached: true, spacing: isTight ? 3 : Theme.Space.s) {
                 VStack(spacing: 3) {
                     GlowDot(color: activity.color, size: 7)
                     Text(activity.shortReadout ?? "Ready")
@@ -402,7 +414,7 @@ struct NavRail: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel(activity.phase == nil ? "Model ready" : activity.title)
 
-                VStack(spacing: clock == nil ? Theme.Space.s : 3) { ForEach(items) { button($0) } }
+                VStack(spacing: isTight ? 3 : Theme.Space.s) { ForEach(items) { button($0) } }
                     .coordinateSpace(.named("rail"))
                     .contentShape(Rectangle())
                     .highPriorityGesture(slide(items))
@@ -428,8 +440,9 @@ struct NavRail: View {
     private func button(_ i: Item) -> some View {
         let isHere = i.id == here, isMarked = i.id == (over ?? here)
         return Button(action: i.go) {
-            Image(systemName: i.symbol)
-                .font(.system(size: 20, weight: .regular))
+            Group {
+                if i.isTeacher { LearnMark(side: 26) } else { Image(systemName: i.symbol).font(.system(size: 20, weight: .regular)) }
+            }
                 .foregroundStyle(.white.opacity(isMarked ? 1 : 0.55))
                 .scaleEffect(over == i.id ? 1.12 : 1)
                 .frame(width: side, height: side)

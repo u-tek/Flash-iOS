@@ -149,7 +149,7 @@ struct VoiceSettingsView: View {
 }
 
 /// A model's download, or `content` once it's on the phone.
-private struct PackRow<Content: View>: View {
+struct PackRow<Content: View>: View {
     let pack: ModelPack
     @ViewBuilder let content: Content
 

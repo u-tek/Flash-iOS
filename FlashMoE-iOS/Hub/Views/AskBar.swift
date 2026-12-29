@@ -187,7 +187,7 @@ struct AskBar: View {
                            startPoint: .top, endPoint: .bottom)
                 .frame(height: boxHeight + 26 + Theme.Space.l)
             if look.glows {
-                VoiceLight(ask: lit, state: light, rest: lit.mode.glow, sends: stage.sends, finishes: finishes, pours: pours)
+                VoiceLight(ask: lit, state: light, rest: lit.glow ?? lit.mode.glow, sends: stage.sends, finishes: finishes, pours: pours)
                     .padding(.trailing, -lightBleed)
             }
         }
@@ -344,11 +344,11 @@ private struct AskBox: View {
     }
 
     /// A plain round button in the box.
-    private func plain(_ symbol: String, _ label: String, size: CGFloat = 18, _ act: @escaping () -> Void) -> some View {
+    private func plain(_ symbol: String, _ label: String, size: CGFloat = 18, color: Color = Theme.Palette.text, _ act: @escaping () -> Void) -> some View {
         Button(action: act) {
             Image(systemName: symbol)
                 .font(.system(size: size, weight: .regular))
-                .foregroundStyle(Theme.Palette.text)
+                .foregroundStyle(color)
                 .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton)
                 .contentShape(Circle())
         }
@@ -360,7 +360,9 @@ private struct AskBox: View {
     // MARK: dictation
 
     private var micButton: some View {
-        plain("microphone", "Dictate") {
+        let isOn = ask.isListening()
+        return plain(isOn ? "microphone.fill" : "microphone", isOn ? "Done" : "Dictate", color: isOn ? Theme.Palette.danger : Theme.Palette.text) {
+            guard !ask.onMic() else { return }
             let at = Cursor.range(in: ask.text)
             wasTyping = typing.wrappedValue
             dictation.start(ask, at: at)

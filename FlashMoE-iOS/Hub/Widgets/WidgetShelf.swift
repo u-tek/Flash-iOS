@@ -257,6 +257,7 @@ final class WidgetShelf {
         switch t {
         case .chat(let c): return WidgetLink.chat(c).url.absoluteString
         case .tonight, .style, .research, .exam: return "tonight"
+        case .learn: return "learn"
         }
     }
 
@@ -434,6 +435,7 @@ enum WidgetLinks {
             case "spending": r.open(.setting(.spending), in: .settings)
             case "models": r.open(.setting(.models), in: .settings)
             case "tonight": show(.tonight, r)
+            case "learn": show(.learn, r)
             case "create": shelf.showsWidgets = false; show(.create, r)
             case "files": show(.files, r)
             case "chats": r.chats()

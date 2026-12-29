@@ -200,6 +200,9 @@ enum AppPage: Hashable {
     case companion(UUID)
     case companionAbout(UUID)
     case companionSetup(UUID)
+    /// learning a language with a teacher, and what she's built on: credits, notes, voice
+    case learn
+    case learnAbout
     /// the journal, one page being written, the questions after it, an entry, and asking about all of it
     case journal
     case journalWrite(UUID)

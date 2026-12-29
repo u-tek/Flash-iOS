@@ -8,7 +8,7 @@ import HubKit
 
 @MainActor
 enum Resume {
-    enum Target: Hashable { case chat(UUID), tonight, style, research, exam(UUID) }
+    enum Target: Hashable { case chat(UUID), tonight, style, research, exam(UUID), learn }
 
     struct Line: Hashable {
         var text: String
@@ -49,6 +49,8 @@ enum Resume {
             let more = t.planned.count - 1
             return Line(text: "Tonight: \(name(j))" + (more > 0 ? " and \(more) more" : ""), note: PhoneState.now.charging ? nil : "Plug in", opens: .tonight)
         }
+        // an exercise with some of its answers
+        if let l = LearnDesk.halfDone(now) { return l }
         // the chat they were in, for the rest of the day
         if let c = store.conversations.filter({ !$0.messages.isEmpty && !$0.isAway && !$0.isPictureStudio }).max(by: { $0.updatedAt < $1.updatedAt }),
            now.timeIntervalSince(c.updatedAt) < 12 * 3600 {

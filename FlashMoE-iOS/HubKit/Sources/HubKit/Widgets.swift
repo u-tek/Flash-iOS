@@ -1080,7 +1080,7 @@ public enum WidgetLink: Hashable, Sendable {
         let pages = ["ask": "ask", "chat": "ask", "newchat": "ask", "voice": "voice", "talk": "voice", "spending": "spending", "models": "models",
                      "report": "tonight", "tonight": "tonight", "research": "tonight", "create": "create", "files": "files", "chats": "chats",
                      "browser": "browser", "settings": "settings", "pc": "chats", "next": "chats", "camera": "camera", "companions": "companions",
-                     "journal": "journal", "journalwrite": "journalwrite", "write": "journalwrite"]
+                     "journal": "journal", "journalwrite": "journalwrite", "write": "journalwrite", "learn": "learn"]
         guard let p = pages[k] else { return nil }
         self = .page(p)
     }

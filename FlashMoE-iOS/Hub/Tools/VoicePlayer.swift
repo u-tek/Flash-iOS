@@ -477,9 +477,11 @@ final class SystemVoice: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     /// Says it straight away, past VoicePlayer; returns when it's done.
-    func speak(_ text: String, language: String?) async {
+    func speak(_ text: String, language: String?, voice: AVSpeechSynthesisVoice? = nil, slow: Bool = false) async {
         stop()
         let u = utterance(text, language)
+        if let voice { u.voice = voice }
+        if slow { u.rate = AVSpeechUtteranceDefaultSpeechRate * 0.75 }
         current = ObjectIdentifier(u)
         await withCheckedContinuation { c in
             spoken = c

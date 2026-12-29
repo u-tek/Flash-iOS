@@ -51,6 +51,8 @@ final class AskModel {
     /// The site what's typed is about, and the part of it that was tapped.
     var look: SiteLook?
     var column: CGFloat = 0
+    /// The page has a colour of its own (the teacher's); nil: the mode's.
+    var glow: Theme.Glow?
     /// The chat on the page: what it asks before doing something stands over the box.
     var chat: UUID?
 
@@ -63,6 +65,11 @@ final class AskModel {
     // Asked again whenever the box is drawn, so they follow the stores they read.
     @ObservationIgnored var actions: () -> [ComposerAction] = { [] }
     @ObservationIgnored var light: () -> LightState = { .rest }
+    /// the language the microphone listens for, such as "zh-CN"; nil: your own
+    @ObservationIgnored var hears: () -> String? = { nil }
+    /// the page listens itself just now: the microphone's button begins and ends that. False: it's dictation's
+    @ObservationIgnored var onMic: () -> Bool = { false }
+    @ObservationIgnored var isListening: () -> Bool = { false }
     @ObservationIgnored var isRunning: () -> Bool = { false }
     @ObservationIgnored var canSend: () -> Bool = { true }
     @ObservationIgnored var canTalk: () -> Bool = { true }
@@ -194,9 +201,10 @@ extension AppPage {
         case .tonight: return RoutineDesk.shared.isWriting
         case .files, .folder: return AskStage.shared.model(for: self).beside != nil   // it asks what's open beside them
         case .profiles, .profile, .changes: return true
+        case .learn: return LearnDesk.shared.hasAsk
         case .pcScreen: return PCScreenDesk.shared.isOpen
         case .change(let id): return ChangeDesk.shared.change(id)?.state != .done
-        case .browser, .settings, .setting, .outbox, .sent, .comfy, .looseEnds, .style, .offline, .quiz, .exam, .examRound, .companions, .journalCare, .journalEntry, .journalMonth, .made, .chatPicture: return false
+        case .browser, .settings, .setting, .outbox, .sent, .comfy, .looseEnds, .style, .offline, .quiz, .exam, .examRound, .companions, .journalCare, .journalEntry, .journalMonth, .made, .chatPicture, .learnAbout: return false
         }
     }
 }

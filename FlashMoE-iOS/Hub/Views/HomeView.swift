@@ -444,6 +444,7 @@ struct HomeView: View {
         case .tonight: router.push(.tonight)
         case .style: router.push(.style)
         case .exam(let id): router.push(.examRound(id))
+        case .learn: router.open(.learn)
         case .research:
             guard let chat = ResearchCenter.shared.run?.chat else { return }
             runner.resumeResearch()
