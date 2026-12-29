@@ -41,8 +41,8 @@ struct AccountsPage: View {
             tiles(mine.isEmpty ? "Connect" : "Add", others.map { b in Tile(id: b.id, name: b.name, brand: b) { sheet = .service(b.id) } })
             tiles("At home", atHome)
             RowGroup(title: "Other keys") {
-                KeyRow(id: "keys.github", name: "GitHub", brand: "github", account: GitHub.tokenAccount, link: GitHub.newTokenURL) { keys += 1 }
-                KeyRow(id: "keys.huggingface", name: "Hugging Face token", brand: "huggingface", account: HuggingFace.tokenAccount,
+                KeyRow(id: "connect.github", name: "GitHub", brand: "github", account: GitHub.tokenAccount, link: GitHub.newTokenURL) { keys += 1 }
+                KeyRow(id: "model.token", name: "Hugging Face token", brand: "huggingface", account: HuggingFace.tokenAccount,
                        link: URL(string: "https://huggingface.co/settings/tokens")) { keys += 1 }
                 KeyRow(id: "keys.brave", name: "Brave Search", brand: "brave", account: SearchBackend.brave.keyAccount,
                        link: URL(string: "https://api-dashboard.search.brave.com/app/keys")) { keys += 1 }

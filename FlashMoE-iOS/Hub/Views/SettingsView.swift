@@ -269,16 +269,23 @@ private struct OwnCommands: View {
 
     var body: some View {
         ForEach(desk.commands) { c in
-            Button { desk.play(c) } label: {
-                VStack(alignment: .leading, spacing: Theme.Space.xxs) {
-                    Text(c.name).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text)
-                    Text(c.steps.map(desk.line).filter { !$0.isEmpty }.joined(separator: ", ")).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary).lineLimit(3)
+            HStack(spacing: 0) {
+                Button { desk.play(c) } label: {
+                    VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+                        Text(c.name).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text)
+                        Text(c.steps.map(desk.line).filter { !$0.isEmpty }.joined(separator: ", ")).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary).lineLimit(3)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, RowSpace.side).padding(.vertical, Theme.Space.m)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, RowSpace.side).padding(.vertical, Theme.Space.m)
+                .buttonStyle(RowStyle())
+                Button { withAnimation(Theme.Motion.quick) { desk.forget(c) } } label: {
+                    Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.Palette.textTertiary)
+                        .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton).contentShape(Rectangle())
+                }
+                .buttonStyle(.press).padding(.trailing, Theme.Space.xs)
+                .accessibilityLabel("Forget \(c.name)")
             }
-            .buttonStyle(RowStyle())
-            .contextMenu { Button("Forget", systemImage: "trash", role: .destructive) { withAnimation(Theme.Motion.quick) { desk.forget(c) } } }
         }
     }
 }

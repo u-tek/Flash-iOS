@@ -12,6 +12,7 @@ struct TypedRow: View {
     let value: String
     var prompt = ""
     var keys: UIKeyboardType = .default
+    var capitals = TextInputAutocapitalization.words
     let save: (String) -> Void
     @State private var text = ""
     @FocusState private var typing: Bool
@@ -20,7 +21,7 @@ struct TypedRow: View {
         HStack(spacing: Theme.Space.l) {
             Text(title).foregroundStyle(Theme.Palette.text).layoutPriority(1)
             TextField(prompt, text: $text).multilineTextAlignment(.trailing).foregroundStyle(Theme.Palette.textSecondary)
-                .keyboardType(keys).textInputAutocapitalization(keys == .default ? .words : .never).autocorrectionDisabled()
+                .keyboardType(keys).textInputAutocapitalization(keys == .default ? capitals : .never).autocorrectionDisabled()
                 .focused($typing).submitLabel(.done)
         }
         .font(Theme.Typography.body)
@@ -59,9 +60,7 @@ struct ComputerRow: View {
                 }
             }
             TypedRow(title: "User", value: host.user, keys: .asciiCapable) { u in if !u.isEmpty { change { $0.user = u } } }
-            Toggle("Use this iPhone’s key", isOn: Binding(get: { host.useKey }, set: { on in change { $0.useKey = on } }))
-                .toggleStyle(InkSwitch()).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text)
-                .padding(.horizontal, RowSpace.side).frame(minHeight: 48)
+            ToggleRow(title: "Use this iPhone’s key", isOn: Binding(get: { host.useKey }, set: { on in change { $0.useKey = on } }))
             if !host.useKey { SecretField(prompt: "Password", account: host.passwordAccount).padding(.top, Theme.Space.s) }
             Button { find() } label: {
                 RowLine(title: "Find servers again", value: found) { if isLooking { ProgressView() } }
@@ -116,9 +115,7 @@ struct AccountRows: View {
     var body: some View {
         Group {
             GoRow(title: "Models", value: account.favoriteModels.isEmpty ? nil : "\(account.favoriteModels.count) starred", action: models)
-            Toggle("Show in the list of models", isOn: Binding(get: { account.enabled }, set: { on in change { $0.enabled = on } }))
-                .toggleStyle(InkSwitch()).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text)
-                .padding(.horizontal, RowSpace.side).frame(minHeight: 48)
+            ToggleRow(title: "Show in the list of models", isOn: Binding(get: { account.enabled }, set: { on in change { $0.enabled = on } }))
             TypedRow(title: "Name", value: account.name) { n in if !n.isEmpty { change { $0.name = n } } }
             if !account.isPlan { TypedRow(title: "Address", value: account.baseURL, keys: .URL) { a in if let u = AddingThings.url(a) { change { $0.baseURL = u.absoluteString } } } }
             if !account.isPlan, account.kind == .openAICompatible || account.kind == .gemini {
@@ -173,7 +170,7 @@ struct AccountModels: View {
                             Image(systemName: on ? "star.fill" : "star").foregroundStyle(on ? Theme.Palette.text : Theme.Palette.textTertiary)
                                 .contentTransition(.symbolEffect(.replace))
                         }
-                        .frame(minHeight: 40).contentShape(Rectangle())
+                        .frame(minHeight: Theme.Size.iconButton).contentShape(Rectangle())
                     }
                     .buttonStyle(.press)
                     .accessibilityAddTraits(on ? .isSelected : [])
