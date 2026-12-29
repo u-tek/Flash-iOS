@@ -35,6 +35,8 @@ final class WordsRealTests: XCTestCase {
             for d in p.data where !d.file.isEmpty {
                 let f = folder.appendingPathComponent(String(d.file.split(separator: "/").last!)), data = try Data(contentsOf: f)
                 XCTAssertEqual(data.count, d.bytes, d.name)
+                // the strokes are a file of another kind
+                if d.file.contains("strokes") { XCTAssertGreaterThan(try StrokeBook(data).about.licence.count, 400); continue }
                 XCTAssertFalse(try WordsBox(f).head.licences.values.contains { $0.count < 400 })
             }
         }
