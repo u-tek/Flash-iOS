@@ -21,7 +21,7 @@ enum BuiltinTools {
                           symbol: "photo.badge.plus", status: { _ in "Creating an image…" })
         registry.register(MakeSongTool(), title: "Songs", detail: "Make a song on this phone when you ask for one", symbol: "music.note",
                           status: { _ in "Making a song…" }, available: { SongModel.isHere })
-        registry.register(BrowserOpenTool(), title: "Browser: open", detail: "Open pages in the Browser tab", symbol: "safari",
+        registry.register(BrowserOpenTool(), title: "Browser: open", detail: "Open pages in the browser", symbol: "safari",
                           status: { "Opening \($0["url"]?.stringValue ?? "a page")…" })
         registry.register(BrowserReadTool(), title: "Browser: read", detail: "Read the open page", symbol: "doc.plaintext",
                           status: { _ in "Reading the page…" })

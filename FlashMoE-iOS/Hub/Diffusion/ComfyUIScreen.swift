@@ -355,11 +355,6 @@ final class ComfyHost {
     private func tell(_ id: String, step: Int, of count: Int) { followers[id]?.step(step, count) }
     private func tell(_ id: String, picture: CGImage) { followers[id]?.preview(picture) }
 
-    /// One picture from an installed pack, for the chats' image tool.
-    func picture(_ pack: ComfyPack, prompt: String, size: String?, start: Data? = nil) async throws -> Data {
-        try await picture(pack, ComfyPicture(prompt: prompt, size: size, start: start))
-    }
-
     /// One picture from an installed pack: runs the pack's workflow on the in-app server, so
     /// ComfyUI's queue, progress and background handling all apply. `stop` is asked while it
     /// runs; saying yes ends the run with a CancellationError.
@@ -421,7 +416,8 @@ final class ComfyHost {
         // a language model on the phone and an image model won't both fit
         await OnDeviceRuntimes.makeRoomForPictures()
 
-        _ = try await ensureRunning()
+        // only ComfyUI's page needs the port, and asks after it itself
+        if server == nil { _ = try await ensureRunning() }
         guard let s = server else { throw DiffusionError("The picture engine didn't start.") }
         try FileManager.default.createDirectory(at: s.files.input, withIntermediateDirectories: true)
         defer { for name in files.keys { try? FileManager.default.removeItem(at: s.files.input.appendingPathComponent(name)) } }
@@ -504,13 +500,12 @@ struct ComfyUIScreen: View {
         }
         .navigationTitle("ComfyUI")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { showModels = true } label: { Label("Models", systemImage: "square.and.arrow.down") }
             }
         }
-        .sheet(isPresented: $showModels, onDismiss: { reloadToken += 1 }) { ComfyPacksView() }
+        .sheet(isPresented: $showModels, onDismiss: { reloadToken += 1 }) { DiffusionModelsView() }
         .task { await start() }
         .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await start() } } }
     }
@@ -518,7 +513,7 @@ struct ComfyUIScreen: View {
     private func start() async {
         do {
             let u = try await ComfyHost.shared.ensureRunning()
-            if u != url { url = u } else if url != nil { /* same server, page still valid */ }
+            if u != url { url = u }   // else the same server: the page still works
             error = nil
         } catch {
             self.error = "ComfyUI couldn't start: \(error.localizedDescription)"
@@ -552,28 +547,6 @@ struct ComfyWebView: UIViewRepresentable {
         } else if context.coordinator.token != reloadToken {
             context.coordinator.token = reloadToken
             v.reload()   // new models show up in the loaders' lists
-        }
-    }
-}
-
-// MARK: - Models sheet
-
-struct ComfyPacksView: View {
-    @Environment(\.dismiss) private var dismiss
-    @State private var problem: String?
-
-    var body: some View {
-        NavigationStack {
-            List {
-                SettingsGroup {
-                    ForEach(ComfyPacks.listed) { ImageModelRow(model: $0.model, problem: $problem) }
-                    if let problem { ErrorNotice(text: problem) }
-                }
-            }
-            .settingsPage()
-            .navigationTitle("Models")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
     }
 }

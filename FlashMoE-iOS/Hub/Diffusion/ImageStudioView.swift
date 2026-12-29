@@ -88,9 +88,7 @@ struct ImageStudioView: View {
         let ratio = ratio(current)
         Group {
             if across > 0 {
-                PictureGallery(pictures: items.map(\.attachment), across: $across, levels: wide ? [3, 6] : [3, 5], shown: $shown, space: grid) { a in
-                    if let i = items.first(where: { $0.attachment.id == a.id }) { menuItems(i) }
-                }
+                PictureGallery(pictures: items, across: $across, levels: wide ? [3, 6] : [3, 5], shown: $shown, space: grid) { menuItems($0) }
                 .transition(.opacity)
             } else {
                 CreateFrame(items: items, isHeld: pulling) { canvas(current, ratio) } words: { caption(current) } thumb: { thumb($0, chosen: current) }

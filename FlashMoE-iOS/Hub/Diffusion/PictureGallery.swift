@@ -9,14 +9,14 @@ import SwiftUI
 import HubKit
 
 struct PictureGallery<Actions: View>: View {
-    let pictures: [Attachment]
+    let pictures: [ImageStudioView.Recent]
     /// how many there are across; 0: one, on the canvas
     @Binding var across: Int
     let levels: [Int]
     @Binding var shown: UUID?
     /// the canvas and the small ones are the same pictures
     let space: Namespace.ID
-    @ViewBuilder let actions: (Attachment) -> Actions
+    @ViewBuilder let actions: (ImageStudioView.Recent) -> Actions
     /// how much larger it's drawn while the fingers are down, from where, and since how far apart they were
     @State private var scale: CGFloat = 1
     @State private var anchor: UnitPoint = .center
@@ -35,18 +35,18 @@ struct PictureGallery<Actions: View>: View {
         ScrollView {
             FoldGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Self.gap), count: max(1, across)), count: max(1, across), gap: Self.gap,
                      spacing: Self.gap, parted: { split = $0 }) {
-                ForEach(pictures) { a in
-                    Button { open(a.id) } label: {
-                        FilePicture(file: AttachmentStore.url(a), side: 120)
+                ForEach(pictures) { p in
+                    Button { open(p.id) } label: {
+                        FilePicture(file: AttachmentStore.url(p.attachment), side: 120)
                             .background(Theme.Palette.surface)
                             .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-                            .matchedGeometryEffect(id: a.id, in: space)
+                            .matchedGeometryEffect(id: p.id, in: space)
                             .aspectRatio(1, contentMode: .fit)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.press)
-                    .contextMenu { actions(a) }
-                    .accessibilityLabel(a.displayName)
+                    .contextMenu { actions(p) }
+                    .accessibilityLabel(p.title)
                 }
             }
             .scrollTargetLayout()

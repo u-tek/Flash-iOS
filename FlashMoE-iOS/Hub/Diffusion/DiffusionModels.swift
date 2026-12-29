@@ -39,7 +39,6 @@ struct DiffusionModel: Identifiable, Codable {
     /// Split-einsum attention: runs on the Neural Engine. Otherwise the GPU.
     var neuralEngine: Bool
     var minRAMGB: Double
-    var license: String? = nil
     /// Set once the files are ready: the resources folder, relative to the model's folder.
     var resources: String? = nil
     /// Side of the square picture it makes (from the Unet's input shape once known).
@@ -70,23 +69,19 @@ enum DiffusionCatalog {
         DiffusionModel(id: "sd-sdxl-turbo-6bit", name: "SDXL-Turbo",
                        repo: "darkmaniac7/tokforge-ios-coreml-image-models",
                        path: "TokForge-SDXL-Turbo-CoreML-6bit/Resources", layout: .compiled,
-                       bytes: 2_870_000_000, xl: true, steps: 2, guidance: 1.0, neuralEngine: true, minRAMGB: 11,
-                       license: "Stability AI Community License (free under $1M yearly revenue)"),
+                       bytes: 2_870_000_000, xl: true, steps: 2, guidance: 1.0, neuralEngine: true, minRAMGB: 11),
         DiffusionModel(id: "sd-rev-animated-6bit", name: "ReV Animated",
                        repo: "darkmaniac7/tokforge-ios-coreml-image-models",
                        path: "TokForge-ReV-Animated-CoreML-6bit/Resources", layout: .compiled,
-                       bytes: 886_000_000, xl: false, steps: 20, guidance: 7.0, neuralEngine: true, minRAMGB: 4,
-                       license: "CreativeML Open RAIL-M"),
+                       bytes: 886_000_000, xl: false, steps: 20, guidance: 7.0, neuralEngine: true, minRAMGB: 4),
         DiffusionModel(id: "sd-v1-5-palettized", name: "Stable Diffusion 1.5",
                        repo: "apple/coreml-stable-diffusion-v1-5-palettized",
                        path: "split_einsum_v2/compiled", layout: .compiled,
-                       bytes: 1_000_000_000, xl: false, steps: 25, guidance: 7.5, neuralEngine: true, minRAMGB: 4,
-                       license: "CreativeML Open RAIL-M", canEdit: true),
+                       bytes: 1_000_000_000, xl: false, steps: 25, guidance: 7.5, neuralEngine: true, minRAMGB: 4, canEdit: true),
         DiffusionModel(id: "sd-xl-base-ios", name: "SDXL 1.0 (Apple, iOS)",
                        repo: "apple/coreml-stable-diffusion-xl-base-ios",
                        path: "coreml-stable-diffusion-xl-base-ios_split_einsum_compiled", layout: .compiled,
-                       bytes: 3_050_000_000, xl: true, steps: 20, guidance: 7.0, neuralEngine: true, minRAMGB: 7,
-                       license: "CreativeML Open RAIL++-M", side: 768),
+                       bytes: 3_050_000_000, xl: true, steps: 20, guidance: 7.0, neuralEngine: true, minRAMGB: 7, side: 768),
     ]
 
     // MARK: - Installed models

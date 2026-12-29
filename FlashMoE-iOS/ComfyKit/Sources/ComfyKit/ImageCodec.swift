@@ -113,28 +113,6 @@ public enum ImageCodec {
         #endif
     }
 
-    /// Reads ComfyUI's text chunks (prompt, workflow) from a PNG.
-    public static func pngText(_ data: Data) -> [String: String] {
-        var out: [String: String] = [:]
-        let b = [UInt8](data)
-        guard b.count > 8 else { return out }
-        var i = 8
-        while i + 8 <= b.count {
-            let len = Int(b[i]) << 24 | Int(b[i + 1]) << 16 | Int(b[i + 2]) << 8 | Int(b[i + 3])
-            let type = String(bytes: b[(i + 4)..<(i + 8)], encoding: .ascii) ?? ""
-            let start = i + 8, end = start + len
-            guard end <= b.count else { break }
-            if type == "tEXt", let z = b[start..<end].firstIndex(of: 0) {
-                let k = String(bytes: b[start..<z], encoding: .isoLatin1) ?? ""
-                let v = String(bytes: b[(z + 1)..<end], encoding: .utf8) ?? ""
-                out[k] = v
-            }
-            if type == "IEND" { break }
-            i = end + 4
-        }
-        return out
-    }
-
     public static func downscale(_ img: ComfyImage, maxSide: Int) -> ComfyImage {
         let side = max(img.width, img.height)
         guard side > maxSide else { return img }

@@ -22,12 +22,12 @@ enum ImageGen {
         let source = UserDefaults.standard.string(forKey: sourceKey) ?? defaultSource(providers)
         if source.hasPrefix("comfy:") {
             guard var pack = ComfyPacks.pack(String(source.dropFirst(6))) else {
-                throw ProviderError("That image model isn't available any more. Pick another under Settings → Tools → Images.")
+                throw ProviderError("That image model isn't available any more. Pick another in Settings → Tools → Pictures.")
             }
             // edits go to FLUX.2 klein when it's on the phone: it follows "change X" prompts,
             // where the others can only redraw the whole picture
             if !inputs.isEmpty, let klein = ComfyPacks.pack("comfy-flux2-klein"), ComfyPacks.isInstalled(klein) { pack = klein }
-            return (try await ComfyHost.shared.picture(pack, prompt: prompt, size: size, start: inputs.first?.data), "image/png")
+            return (try await ComfyHost.shared.picture(pack, ComfyPicture(prompt: prompt, size: size, start: inputs.first?.data)), "image/png")
         }
         if source.hasPrefix("local:") {
             return try await local(String(source.dropFirst(6)), prompt: prompt, inputs: inputs)
@@ -45,7 +45,7 @@ enum ImageGen {
             }
         }
         if !inputs.isEmpty {
-            throw ProviderError("Image Playground can only make new images. To edit pictures, add an image model to an OpenAI (gpt-image-1) or Gemini (gemini-2.5-flash-image) provider in Settings, and pick it under Settings → Tools.")
+            throw ProviderError("Image Playground can only make new images. To edit pictures, add an image model to an OpenAI (gpt-image-1) or Gemini (gemini-2.5-flash-image) provider in Settings, and pick it in Settings → Tools → Pictures.")
         }
         return try await apple(prompt)
     }
@@ -54,7 +54,7 @@ enum ImageGen {
     @MainActor
     private static func local(_ id: String, prompt: String, inputs: [Input]) async throws -> (Data, String) {
         guard let m = DiffusionCatalog.installed().first(where: { $0.id == id }) else {
-            throw ProviderError("That image model isn't on this phone any more. Pick another under Settings → Tools → Images, or download one in Create.")
+            throw ProviderError("That image model isn't on this phone any more. Pick another in Settings → Tools → Pictures, or download one in Create.")
         }
         var req = DiffusionRequest(prompt: prompt, steps: m.steps, guidance: m.guidance)
         req.previews = false
@@ -113,8 +113,9 @@ enum ImageGen {
     @MainActor
     static func defaultSource(_ providers: ProviderStore) -> String {
         if let p = providers.cloudProviders.first(where: { $0.imageModel != nil && providers.apiKey($0.id) != nil }) { return p.id.uuidString }
-        // a ComfyUI pack on the phone beats Image Playground for most prompts
-        if let pack = ComfyPacks.all.first(where: ComfyPacks.isInstalled) { return "comfy:" + pack.id }
+        // a ComfyUI pack on the phone beats Image Playground for most prompts: the one Create draws with, if it's one
+        let here = ComfyPacks.all.filter(ComfyPacks.isInstalled), mine = UserDefaults.standard.string(forKey: "studio.model")
+        if let pack = here.first(where: { $0.id == mine }) ?? here.first { return "comfy:" + pack.id }
         return "apple"
     }
 
@@ -130,6 +131,11 @@ enum ImageGen {
         r.httpBody = try JSONSerialization.data(withJSONObject: body)
         let (d, resp) = try await URLSession.shared.data(for: r.leaving(.picture, to: p.name))
         try WebSearch.check(resp, d)
+        return try await answered(d)
+    }
+
+    /// The picture in an OpenAI-style answer, or behind the link in it.
+    private static func answered(_ d: Data) async throws -> (Data, String) {
         let j = JSONValue.parse(d)
         if let b64 = j?["data"]?[0]?["b64_json"]?.stringValue, let img = Data(base64Encoded: b64) { return (img, "image/png") }
         if let u = j?["data"]?[0]?["url"]?.stringValue, let url = URL(string: u) {
@@ -167,13 +173,7 @@ enum ImageGen {
         r.httpBody = body
         let (d, resp) = try await URLSession.shared.data(for: r.leaving(.picture, to: p.name))
         try WebSearch.check(resp, d)
-        let j = JSONValue.parse(d)
-        if let b64 = j?["data"]?[0]?["b64_json"]?.stringValue, let img = Data(base64Encoded: b64) { return (img, "image/png") }
-        if let u = j?["data"]?[0]?["url"]?.stringValue, let url = URL(string: u) {
-            let (img, _) = try await URLSession.shared.data(from: url)
-            return (img, "image/png")
-        }
-        throw ProviderError("The image API returned no image.")
+        return try await answered(d)
     }
 
     static func gemini(_ p: ProviderConfig, key: String?, model: String, prompt: String, inputs: [Input] = []) async throws -> (Data, String) {
@@ -219,7 +219,7 @@ enum ImageGen {
             }
             throw ProviderError("Image Playground returned no image.")
         } catch let e as ImageCreator.Error {
-            throw ProviderError("Image Playground: \(e.localizedDescription). Add an image model (OpenAI or Gemini) under Settings → Tools.")
+            throw ProviderError("Image Playground: \(e.localizedDescription). Pick another image model in Settings → Tools → Pictures.")
         }
     }
 }
