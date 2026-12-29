@@ -34,7 +34,6 @@ final class HomeShelf {
     // MARK: looking
 
     func refresh() async {
-        if UIDemo.isOn { demo(); return }
         async let screenshot = Self.newestShot()
         async let event = Self.nextEvent()
         async let isLink = Self.copiedALink()

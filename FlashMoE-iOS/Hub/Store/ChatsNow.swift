@@ -19,7 +19,6 @@ struct ChatsNow {
     }
 
     func standing(_ c: Conversation) -> ChatStanding {
-        if let d = UIDemo.rows[c.id] { return d.standing }
         if runner.activeConversation == c.id { return runner.approvalRequest == nil ? .working : .asking }
         if jobs[c.id]?.running == true { return .working }
         if !c.waiting.isEmpty { return runner.isHeld(c.id) ? .stopped : .working }
@@ -44,7 +43,6 @@ struct ChatsNow {
 
     /// Its second line, when that's something else than the last thing said.
     func line(_ c: Conversation, at now: Date) -> String? {
-        if let d = UIDemo.rows[c.id] { return d.line }
         if runner.activeConversation == c.id {
             if let call = runner.approvalRequest { return runner.tools.question(for: call) ?? "Allow this action?" }
             if let s = ResearchCenter.shared.progressLine(of: c.id) { return s }
@@ -61,7 +59,7 @@ struct ChatsNow {
 
     /// How far it is, 0...1, when that's known: a model loading or reading, a picture's steps, research.
     func progress(_ c: Conversation) -> Double? {
-        guard UIDemo.rows[c.id] == nil, runner.activeConversation == c.id, runner.approvalRequest == nil else { return nil }
+        guard runner.activeConversation == c.id, runner.approvalRequest == nil else { return nil }
         let art = LocalDiffusion.shared, center = ResearchCenter.shared, model = ModelActivity.shared
         if art.isBusy, art.step > 0 { return Double(art.step) / Double(max(art.step, art.stepCount)) }
         if center.isRunning, let r = center.run, r.chat == c.id { return r.progress }
@@ -70,7 +68,7 @@ struct ChatsNow {
 
     /// The reply's own words while it's being written.
     func said(_ c: Conversation) -> String? {
-        guard UIDemo.rows[c.id] == nil, !c.isDark, runner.activeConversation == c.id, runner.approvalRequest == nil, !LocalDiffusion.shared.isBusy,
+        guard !c.isDark, runner.activeConversation == c.id, runner.approvalRequest == nil, !LocalDiffusion.shared.isBusy,
               ResearchCenter.shared.progressLine(of: c.id) == nil, ModelActivity.shared.phase == .writing || ModelActivity.shared.phase == nil,
               let m = c.messages.last, m.role == .assistant, !m.text.isEmpty else { return nil }
         return String(InReply.plain(m.text).suffix(160))
@@ -85,7 +83,6 @@ struct ChatsNow {
 
     /// What stands where the time does: how many messages wait, or how long it's been at work.
     func note(_ c: Conversation, at now: Date) -> String? {
-        if let d = UIDemo.rows[c.id] { return d.note }
         if !c.waiting.isEmpty { return "\(c.waiting.count) waiting" }
         if runner.activeConversation == c.id {
             guard runner.approvalRequest == nil else { return nil }

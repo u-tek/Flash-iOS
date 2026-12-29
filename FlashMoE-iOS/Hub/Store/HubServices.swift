@@ -22,7 +22,7 @@ final class HubServices {
     let router = AppRouter()
 
     private init() {
-        if !UIDemo.isOn { SentLog.shared.open(HubPaths.dir("sent")) }
+        SentLog.shared.open(HubPaths.dir("sent"))
         engine = FlashMoEEngine()
         store = ConversationStore()
         providers = ProviderStore()

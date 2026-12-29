@@ -84,7 +84,6 @@ final class TrialDesk {
     private var hub: HubServices { .shared }
 
     private init() {
-        guard !UIDemo.isOn else { return }
         known = Set(Self.files(Self.started).filter { $0.hasSuffix(".json") }.map { String($0.dropLast(5)) })
     }
 
@@ -106,7 +105,6 @@ final class TrialDesk {
 
     private func save(_ t: Trial) {
         known.insert(t.id)
-        guard !UIDemo.isOn else { return }
         do { try JSONEncoder().encode(t).write(to: Self.file(Self.started, t.id), options: .atomic) }
         catch { DiagnosticsCenter.shared.recordError("Trial", "Couldn't save it: \(error.localizedDescription)") }
         Task.detached(priority: .utility) { Self.prune(Self.started, to: 60) }
@@ -114,7 +112,7 @@ final class TrialDesk {
 
     /// A web answer was written: what it was written from.
     func keep(_ s: TrialStart, as key: String, chat: UUID) {
-        guard !UIDemo.isOn, !s.material.sources.isEmpty else { return }
+        guard !s.material.sources.isEmpty else { return }
         let url = Self.file(Self.kept, TrialSpot(chat: chat, key: key).id)
         Task.detached(priority: .utility) {
             try? JSONEncoder().encode(s).write(to: url, options: .atomic)
@@ -141,7 +139,6 @@ final class TrialDesk {
         let ids = Set(chats.map(\.uuidString))
         for id in Array(trials.keys) where ids.contains(String(id.prefix(36))) { drop(id) }
         known = known.filter { !ids.contains(String($0.prefix(36))) }
-        guard !UIDemo.isOn else { return }
         let files = Task.detached(priority: .utility) { () -> [URL: Data] in
             var had: [URL: Data] = [:]
             for folder in [Self.started, Self.kept] {

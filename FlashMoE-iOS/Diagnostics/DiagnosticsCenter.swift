@@ -353,7 +353,7 @@ final class DiagnosticsCenter: @unchecked Sendable {
     private func inspectPreviousSession() {
         guard let data = try? Data(contentsOf: sessionURL),
               let prev = try? JSONDecoder().decode(SessionRecord.self, from: data) else { return }
-        if !prev.endedCleanly && prev.foreground && !Self.wasNeverOpened(prev) && !UIDemo.isOn {   // (CI ends the app after each picture)
+        if !prev.endedCleanly && prev.foreground && !Self.wasNeverOpened(prev) {
             let f = { (v: Double) in String(format: "%.0f", v) }
             let msg = "Previous run (\(prev.build)) ended unexpectedly in the foreground while '\(prev.phase)' " +
                 "(for \(Int(prev.lastUpdate.timeIntervalSince(prev.phaseSince)))s). Last footprint \(f(prev.lastFootprintMB)) MB, " +
@@ -447,7 +447,6 @@ final class DiagnosticsCenter: @unchecked Sendable {
         m.residentMB = mb(s.resident_size)
         m.availableMB = mb(s.available)
         m.limitMB = m.footprintMB + m.availableMB
-        if UIDemo.isOn { m.footprintMB = 3324; m.availableMB = 6199; m.limitMB = 9523 }   // a simulator has no limit
         m.virtualGB = Double(s.virtual_size) / 1_073_741_824
         m.maxAddress = s.max_address
         m.phoneFreeMB = mb(s.sys_free)

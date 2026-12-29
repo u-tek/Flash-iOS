@@ -33,7 +33,7 @@ final class ExpertShelf {
     private struct Small { let of: ExpertPicture; let image: UIImage }
 
     private init() {
-        let index = UIDemo.isOn ? ExpertIndex() : ExpertDesk.kept()
+        let index = ExpertDesk.kept()
         desk = ExpertDesk(index)
         chats = index.chats
     }
@@ -53,7 +53,7 @@ final class ExpertShelf {
 
     /// A model wrote a reply (or a step of one) in this chat, using these experts.
     func wrote(_ use: ExpertUse, in chat: UUID, by family: String) {
-        guard !UIDemo.isOn, isKept(chat) else { return }
+        guard isKept(chat) else { return }
         let model = "\(family)-\(use.layers)x\(use.experts)"
         next { [self] in
             if !isTidy {

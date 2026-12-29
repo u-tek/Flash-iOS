@@ -130,7 +130,7 @@ final class MemoryStore {
 
     /// A reply ended.
     func replied(_ chat: UUID, model: ModelRef) {
-        guard Self.enabled, !UIDemo.isOn, !isShut, Self.chat(chat) != nil else { return }
+        guard Self.enabled, !isShut, Self.chat(chat) != nil else { return }
         let hasApple = AppleIntelligence.unavailableReason == nil
         let isPrivate = JournalMind.isPrivate(model) || Self.keepsClosed(chat)
         guard hasApple || isPrivate else { return }

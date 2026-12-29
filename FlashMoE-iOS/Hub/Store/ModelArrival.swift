@@ -47,7 +47,6 @@ final class ModelArrival {
 
     /// Look again: the default model, if a download is bringing it.
     func look(_ providers: ProviderStore) {
-        if UIDemo.isOn { return }
         let now = arriving(providers)
         if now != model { model = now }
     }

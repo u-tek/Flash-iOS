@@ -238,7 +238,7 @@ final class Dictation {
         engine?.inputNode.removeTap(onBus: 0)
         engine?.stop()
         engine = nil
-        if !UIDemo.isOn { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
     /// Screenshot mode: in the middle of a sentence.

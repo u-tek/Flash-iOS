@@ -16,14 +16,13 @@ final class FirstLaunch {
     private static let key = "hub.start.done"
 
     private init() {
-        let seen = UIDemo.isOn ? UIDemo.scene?.hasPrefix("start") != true : UserDefaults.standard.bool(forKey: Self.key)
-        phase = seen ? .done : .showing
+        phase = UserDefaults.standard.bool(forKey: Self.key) ? .done : .showing
     }
 
     var isUp: Bool { phase != .done }
 
     /// It won't show again by itself.
-    func seen() { if !UIDemo.isOn { UserDefaults.standard.set(true, forKey: Self.key) } }
+    func seen() { UserDefaults.standard.set(true, forKey: Self.key) }
 
     func again() { phase = .showing }
 }
@@ -35,7 +34,7 @@ enum AppIcon {
     static func match(_ c: Appearance.GlowColour) {
         let app = UIApplication.shared
         let want = c == .teal ? nil : "AppIcon-\(c.name)"
-        guard !UIDemo.isOn, app.supportsAlternateIcons, app.alternateIconName != want else { return }
+        guard app.supportsAlternateIcons, app.alternateIconName != want else { return }
         app.setAlternateIconName(want) { e in
             if let e { DiagnosticsCenter.shared.log("icon: \(e.localizedDescription)") }
         }

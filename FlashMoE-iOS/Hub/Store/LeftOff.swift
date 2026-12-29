@@ -44,7 +44,6 @@ final class LeftOff {
     // MARK: what's being written
 
     func began(_ chat: UUID, model: ModelRef?, focus: String? = nil, picture: Bool = false) {
-        guard !UIDemo.isOn else { return }
         entries[chat] = Entry(model: model, left: !isHere, tries: live.contains(chat) ? entries[chat]?.tries ?? 0 : 0, focus: focus, picture: picture, outside: AppTools.startedOutside ? true : nil)
         live.insert(chat)
         save()
@@ -84,7 +83,6 @@ final class LeftOff {
 
     /// Goes on with what an earlier run of the app was writing.
     func pickUp() {
-        guard !UIDemo.isOn else { return }
         let hub = HubServices.shared, link = PCLink.shared
         let first = !opened
         if isHere { opened = true }

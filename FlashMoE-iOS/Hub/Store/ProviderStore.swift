@@ -52,7 +52,6 @@ final class ProviderStore {
             list.insert(ProviderConfig(id: Self.appleId, kind: .appleIntelligence, name: "Apple Intelligence",
                                        models: ["Apple on-device model"], needsKey: false), at: 1)
         }
-        if UIDemo.isOn, !list.contains(where: { $0.id == UIDemo.cloud.id }) { list.append(UIDemo.cloud) }
         providers = list
     }
 
@@ -130,7 +129,7 @@ final class ProviderStore {
     }
 
     func refreshLocalModels() async {
-        localModels = UIDemo.isOn ? UIDemo.localModels : await ModelScanner.scanLocalModels()
+        localModels = await ModelScanner.scanLocalModels()
     }
 
     /// Models to offer for a provider (local ones come from disk).

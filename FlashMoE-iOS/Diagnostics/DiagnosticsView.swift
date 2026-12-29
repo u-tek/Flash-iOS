@@ -150,7 +150,7 @@ struct DiagnosticsView: View {
             }
             if diag.benchmarkRunning {
                 StatusLine(text: diag.benchmarkProgress.isEmpty ? "Starting" : diag.benchmarkProgress, color: Theme.Glows.writing.a)
-            } else if engine.state != .ready, !UIDemo.isOn {
+            } else if engine.state != .ready {
                 Text("Needs a Qwen model").font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
             }
         }

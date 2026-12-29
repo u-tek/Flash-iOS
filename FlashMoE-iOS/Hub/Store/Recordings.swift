@@ -137,7 +137,7 @@ final class RecordingStore {
     /// Who says each line, worked out on the phone. By itself after the transcript; `asked`: from the menu.
     /// `old`: the recording before it was written down again, for the names given there.
     func findSpeakers(_ id: UUID, like old: Recording? = nil, asked: Bool = false) {
-        guard let r = recording(id), r.talk == nil, let said = r.segments, !said.isEmpty, asked || said.count > 1, !finding.contains(id), !UIDemo.isOn else { return }
+        guard let r = recording(id), r.talk == nil, let said = r.segments, !said.isEmpty, asked || said.count > 1, !finding.contains(id) else { return }
         finding.insert(id)
         let before = lastFind, file = url(r), lines = r.lines, from = old ?? r
         lastFind = Task {
@@ -179,7 +179,7 @@ final class RecordingStore {
     /// computer. Without one the recording stays as it is: it never goes to a cloud model by itself.
     func readChapters(_ id: UUID, names: Bool = false) {
         guard let r = recording(id), r.chapters == nil, r.talk?.isOpen != true, !r.lines.isEmpty, !naming.contains(id),
-              !UIDemo.isOn, let ref = JournalMind.shared.model else { return }
+              let ref = JournalMind.shared.model else { return }
         let hub = HubServices.shared, plain = r.title, was = r.speakers ?? RecordingReading.Speakers()
         naming.insert(id)
         Task {

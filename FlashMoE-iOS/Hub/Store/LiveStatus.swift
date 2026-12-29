@@ -25,7 +25,6 @@ final class LiveStatus {
     }
 
     func start() {
-        guard !UIDemo.isOn else { return }
         // an activity left over from a crash or a force quit
         for a in Activity<HubStatusAttributes>.activities { Task { await a.end(nil, dismissalPolicy: .immediate) } }
         watch()

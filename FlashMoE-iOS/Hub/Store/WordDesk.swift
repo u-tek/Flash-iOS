@@ -97,7 +97,7 @@ final class WordDesk {
 
     /// Has the model write on from the pieces, when it's loaded and has nothing else to do.
     private func finish() {
-        guard let open, canGo, !UIDemo.isOn, open.other.options.contains(where: { !$0.isWhole }) else { return }
+        guard let open, canGo, open.other.options.contains(where: { !$0.isWhole }) else { return }
         let mine = round, was = isFinishing
         Task {
             if was { await WorkAhead.shared.giveWay() }   // the words of the panel before

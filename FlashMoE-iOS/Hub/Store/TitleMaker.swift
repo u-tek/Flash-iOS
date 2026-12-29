@@ -35,7 +35,7 @@ enum TitleMaker {
     /// model's "Hello! How can I help", get a proper name. A few each time by Apple's model.
     static func tidy() async {
         try? await Task.sleep(for: .seconds(5))
-        guard enabled, !UIDemo.isOn, !Task.isCancelled else { return }
+        guard enabled, !Task.isCancelled else { return }
         let hub = HubServices.shared, store = hub.store
         for c in store.conversations where isOurs(c) { _ = calledPlainly(c, store) }
 #if canImport(FoundationModels)

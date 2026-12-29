@@ -112,7 +112,7 @@ enum WhereItGoes {
     // MARK: who gets it
 
     static func place(of ref: ModelRef, _ providers: ProviderStore) -> SendPlan.Place {
-        guard let p = providers.provider(ref.providerId) else { return UIDemo.isOn ? .phone : .cloud(ref.model) }   // (the pictures' sample model)
+        guard let p = providers.provider(ref.providerId) else { return .cloud(ref.model) }
         guard p.isCloud else { return .phone }
         if PrivacyShieldSettings.isPrivateHost(URL(string: p.baseURL)?.host() ?? "") { return .computer(p.name) }
         return .cloud(account(ref, providers))

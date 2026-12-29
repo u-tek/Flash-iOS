@@ -132,7 +132,7 @@ final class AnswerSession {
 
     /// Writes the thread as it is now into its chat: question, the search and what it found, the answer.
     func keep(_ model: ModelRef? = nil) {
-        guard !UIDemo.isOn, let first = turns.first else { return }
+        guard let first = turns.first else { return }
         let store = HubServices.shared.store, now = AnswerThreadView.messages(for: turns)
         guard !now.isEmpty else { return }
         if let chat, let c = store.conversation(chat), c.messages.count == kept {

@@ -48,7 +48,7 @@ final class ModelPack {
     /// It's about to be used: loads it, and downloads it first on Wi-Fi. On mobile data that
     /// waits for `get()`.
     func warmUp() {
-        guard !UIDemo.isOn, wanted(), work == nil, state != .ready else { return }
+        guard wanted(), work == nil, state != .ready else { return }
         if onPhone() { start(); return }
         work = Task {
             let free = await Self.onFreeNetwork()

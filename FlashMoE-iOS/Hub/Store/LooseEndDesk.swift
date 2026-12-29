@@ -69,20 +69,20 @@ final class LooseEndDesk {
     /// Before the phone was unlocked for the first time the file can't be read yet: it's tried again when the app is opened.
     private func load() {
         isShut = false
-        guard !UIDemo.isOn, FileManager.default.fileExists(atPath: Self.file.path) else { return }
+        guard FileManager.default.fileExists(atPath: Self.file.path) else { return }
         guard let d = try? Data(contentsOf: Self.file) else { isShut = true; return }
         if let k = try? PropertyListDecoder().decode(Kept.self, from: d) { ends = k.ends; readTo = k.read } else { HubPaths.putAside(Self.file) }
     }
 
     private func save() {
-        guard !isShut, !UIDemo.isOn else { return }
+        guard !isShut else { return }
         do { try PropertyListEncoder().encode(Kept(ends: ends, read: readTo)).write(to: Self.file, options: .atomic) }
         catch { DiagnosticsCenter.shared.recordError("loose ends", "saving failed (\((error as NSError).code))") }
     }
 
     /// With the journal: its files can only be read while the phone is unlocked.
     func openOwn() {
-        guard !hasOwn, !UIDemo.isOn, JournalStore.shared.isOpen else { return }
+        guard !hasOwn, JournalStore.shared.isOpen else { return }
         guard FileManager.default.fileExists(atPath: Self.ownFile.path) else { hasOwn = true; return }
         guard let d = try? Data(contentsOf: Self.ownFile) else { return }
         if let k = try? JSONDecoder().decode(KeptOwn.self, from: d) { own = k.ends; ownRead = k.read } else { HubPaths.putAside(Self.ownFile) }
@@ -90,7 +90,7 @@ final class LooseEndDesk {
     }
 
     private func saveOwn() {
-        guard hasOwn, !UIDemo.isOn else { return }
+        guard hasOwn else { return }
         do { try JSONEncoder().encode(KeptOwn(ends: own, read: ownRead)).write(to: Self.ownFile, options: [.atomic, .completeFileProtection]) }
         catch { DiagnosticsCenter.shared.recordError("loose ends", "saving the journal's failed (\((error as NSError).code))") }
     }
@@ -160,7 +160,7 @@ final class LooseEndDesk {
 
     /// Sets the messages of the next two weeks: LooseEnds picks one for a day at most, or none.
     private func plan() {
-        guard !UIDemo.isOn, !isShut else { return }
+        guard !isShut else { return }
         let c = Calendar.current, now = Date()
         ends.plan(from: now, minutes: tellsAt)
         save()
@@ -195,13 +195,13 @@ final class LooseEndDesk {
     /// Its page: what was said in a chat or an entry that's gone isn't on it.
     func opened() {
         openOwn()
-        guard !isShut, !UIDemo.isOn else { return }
+        guard !isShut else { return }
         tidy()
     }
 
     func changed(_ phase: ScenePhase) {
         if isShut, phase == .active { load() }
-        guard !UIDemo.isOn, !isShut else { return }
+        guard !isShut else { return }
         switch phase {
         case .active: tidy(); plan(); soon(20)
         // a chat that was deleted doesn't come up again in a message
@@ -225,7 +225,7 @@ final class LooseEndDesk {
 
     /// Someone in a recording got a name: what they said may be the user's now, or somebody else's.
     func named() {
-        guard !isShut, !UIDemo.isOn else { return }
+        guard !isShut else { return }
         tidy()
         soon(20)
     }
@@ -239,7 +239,7 @@ final class LooseEndDesk {
 
     /// Once it's quiet. Memory and the journal's own reading go first.
     private func soon(_ seconds: Double) {
-        guard Self.finds, !UIDemo.isOn, !isShut else { return }
+        guard Self.finds, !isShut else { return }
         waits?.cancel()
         waits = Task {
             try? await Task.sleep(for: .seconds(seconds))

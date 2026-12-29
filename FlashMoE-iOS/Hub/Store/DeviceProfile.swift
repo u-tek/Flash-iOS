@@ -99,7 +99,6 @@ enum DeviceProfile {
     }
 
     private static func measure() -> DeviceSpec {
-        if UIDemo.isOn { return UIDemo.device }
         let id = identifier
         var chip = known[id]
         if chip == nil, let g = gpuChip, let bw = newerChips[g] {
@@ -124,7 +123,7 @@ enum DeviceProfile {
         let gb = { (b: UInt64) in String(format: "%.1f GB", Double(b) / 1_073_741_824) }
         var s = "\(d.name) (\(identifier))"
         if let c = d.chip { s += " · \(c)" }
-        let allowed = UIDemo.isOn ? d.appMemoryLimitBytes : UInt64(max(0, MemoryRoom.limit))
+        let allowed = UInt64(max(0, MemoryRoom.limit))
         s += " · \(gb(d.ramBytes)) RAM · app limit \(gb(allowed))"
         if allowed > d.appMemoryLimitBytes + 100_000_000 { s += " (models up to \(gb(d.appMemoryLimitBytes)))" }
         s += " · \(Int(d.bandwidthGBps)) GB/s"
