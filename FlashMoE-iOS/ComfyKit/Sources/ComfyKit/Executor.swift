@@ -361,7 +361,7 @@ final class Executor: @unchecked Sendable {
 
     private func makeRun(_ id: String, _ cls: String, _ promptId: String, _ inputs: [String: Any], _ prompt: ComfyPrompt,
                          _ extra: [String: Any], _ hooks: Hooks) -> NodeRun {
-        NodeRun(nodeId: id, classType: cls, promptId: promptId, inputs: inputs, prompt: prompt,
+        NodeRun(nodeId: id, classType: cls, inputs: inputs, prompt: prompt,
                 extraPNGInfo: extra["extra_pnginfo"] as? [String: Any], files: files,
                 progress: { value, total, img in
                     hooks.send("progress", ["value": value, "max": total, "prompt_id": promptId, "node": id])

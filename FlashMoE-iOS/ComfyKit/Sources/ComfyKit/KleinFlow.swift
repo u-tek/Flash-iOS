@@ -5,9 +5,6 @@
 import Foundation
 
 public enum KleinFlow {
-    /// The node that saves the picture.
-    public static let output = "10"
-
     // What klein is asked for the part that's hidden from it, which it sees blurred out.
     public static let remove = "Fill in the blurred area so that the photo looks complete: only the background that belongs there, continuing the surroundings, and nothing else."
     /// With its LoRA, and the new parts pure green: what it was trained on.

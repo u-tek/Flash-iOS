@@ -73,8 +73,7 @@ final class PictureTests: XCTestCase {
         XCTAssertEqual(LoraFit.pack(pair("diffusion_model.double_blocks.0.img_attn.proj", 3072)), "comfy-flux2-klein")
         XCTAssertNil(LoraFit.pack(pair("diffusion_model.double_blocks.0.img_attn.proj", 4096)), "klein 9B is another model")
         XCTAssertEqual(LoraFit.pack(pair("layers.0.proj.k", 3072)), "comfy-moss-image")
-        XCTAssertEqual(LoraFit.pack(pair("diffusion_model.transformer_blocks.0.attn.to_k", 4096)), "comfy-qwen-image")
-        XCTAssertNil(LoraFit.pack(pair("transformer_blocks.0.attn.to_k", 3072)), "the first Qwen-Image")
+        XCTAssertNil(LoraFit.pack(pair("diffusion_model.transformer_blocks.0.attn.to_k", 4096)), "Qwen-Image isn't in the app")
         XCTAssertNil(LoraFit.pack(pair("model.layers.0.self_attn.q_proj", 2048)), "a language model's")
         XCTAssertNil(LoraFit.pack([:]))
     }

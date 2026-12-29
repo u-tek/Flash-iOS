@@ -144,8 +144,7 @@ public enum LoraFit {
         func has(_ parts: String...) -> Bool { shapes.keys.contains { k in parts.contains { k.contains($0) } } }
         func wide(_ w: Int) -> Bool { (widths[w] ?? 0) * 3 >= downs }
         if has("double_blocks", "single_blocks", "single_transformer_blocks") { return wide(3072) ? "comfy-flux2-klein" : nil }
-        // the older Qwen-Image also has transformer_blocks, 3072 wide and with a text side of its own
-        if has("transformer_blocks") { return wide(4096) && !has("add_q_proj", "txt_mlp") ? "comfy-qwen-image" : nil }
+        if has("transformer_blocks") { return nil }   // Qwen-Image
         if has("feed_forward", "attention.to_", "attention_to_", "attention.qkv", "adaLN_modulation"), wide(3840) { return "comfy-zimage-turbo" }
         if has(".proj.q", ".proj.k", ".proj.v", "_proj_q", "_proj_k", "_proj_v") { return "comfy-moss-image" }
         return nil

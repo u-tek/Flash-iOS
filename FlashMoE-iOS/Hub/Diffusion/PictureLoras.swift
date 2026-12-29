@@ -1,6 +1,6 @@
 /*
- * PictureLoras.swift — LoRAs for Create: small files that teach Z-Image, MOSS-Image, FLUX.2
- * klein or Qwen-Image a style or a subject. Each one is a folder in Documents ("lora-…") with
+ * PictureLoras.swift — LoRAs for Create: small files that teach Z-Image, MOSS-Image or FLUX.2
+ * klein a style or a subject. Each one is a folder in Documents ("lora-…") with
  * the file under loras/, where the picture engine and ComfyUI look, and a lora.json beside it.
  * They come from Hugging Face or from a file on the phone; which model a file fits is read from
  * the file itself. The ones switched on for a model are used for every picture it makes in Create.

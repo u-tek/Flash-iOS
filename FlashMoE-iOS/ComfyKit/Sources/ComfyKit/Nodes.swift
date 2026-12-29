@@ -37,7 +37,6 @@ public struct ComfyMask: @unchecked Sendable {
 public struct NodeRun: @unchecked Sendable {
     public let nodeId: String
     public let classType: String
-    public let promptId: String
     /// Inputs by name: literals as Int/Double/String/Bool, links resolved to upstream values.
     public let inputs: [String: Any]
     /// The whole prompt (API format) and the frontend's workflow, for PNG metadata.

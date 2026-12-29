@@ -86,7 +86,6 @@ public final class ComfyServer: HTTPApp, @unchecked Sendable {
     }
 
     public func historyItem(_ id: String) -> [String: Any]? { queue.historyItem(id) }
-    public var queueRemaining: Int { queue.remaining }
     public func interrupt() { queue.interrupt() }
 
     // MARK: - Running prompts
