@@ -11,7 +11,7 @@ public enum ProfilePaint {
         case accent, switchOn, switchKnob, switchOff
         case background, elevated, card, surfaceSubtle, surface, surfaceStrong, hairline, hairlineStrong
         case text, textSecondary, textTertiary, placeholder, paneTint, askTint
-        case selected, selectedBorder, slider, danger, dangerSurface, prominent, onProminent
+        case selected, selectedBorder, slider, danger, prominent, onProminent
         case fitGood, fitWarn, fitBad, phoneDot, needsYou, pinned, newReply, good, bar, tick, chart
     }
 
@@ -66,7 +66,7 @@ public enum ProfilePaint {
         }
         if let g = c[.good].map({ readable($0, on: [bg, card], 3) }) { for s in [Shade.good, .fitGood, .phoneDot, .newReply] { out[s] = Paint(g) } }
         if let w = c[.warn].map({ readable($0, on: [bg, card], 3) }) { for s in [Shade.fitWarn, .needsYou, .pinned] { out[s] = Paint(w) } }
-        if let d = c[.danger].map({ readable($0, on: [bg, card], 3.5) }) { out[.danger] = Paint(d); out[.fitBad] = Paint(d); out[.dangerSurface] = Paint(d, 0.12) }
+        if let d = c[.danger].map({ readable($0, on: [bg, card], 3.5) }) { out[.danger] = Paint(d); out[.fitBad] = Paint(d) }
         return out
     }
 

@@ -1,35 +1,9 @@
 /*
- * ProjectViews.swift — the project card at the top of a project's chat list,
- * and the editor for a project's name, instructions, model and files.
+ * ProjectViews.swift — the editor for a project's name, instructions, model and files.
  */
 
 import SwiftUI
 import UniformTypeIdentifiers
-
-struct ProjectHeader: View {
-    let project: Project
-    var onEdit: () -> Void
-    @Environment(ProjectStore.self) private var projects
-
-    var body: some View {
-        Button(action: onEdit) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(project.instructions.isEmpty ? "Add instructions"
-                     : project.instructions)
-                    .font(Theme.Typography.secondary)
-                    .foregroundStyle(project.instructions.isEmpty ? .secondary : .primary)
-                    .lineLimit(3)
-                    .multilineTextAlignment(.leading)
-                let n = projects.files(project).count
-                Label(n == 0 ? "No files" : "\(n) file\(n == 1 ? "" : "s")", systemImage: "doc.on.doc")
-                    .font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 4)
-        }
-        .buttonStyle(.plain)
-    }
-}
 
 struct ProjectEditorView: View {
     let projectId: UUID

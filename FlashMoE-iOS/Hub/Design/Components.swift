@@ -551,14 +551,13 @@ struct SuggestionRow: View {
     let text: String
     /// a few quiet words on the right ("Ready", "6:12")
     var note: String? = nil
-    var strong = false
     let action: () -> Void
     var body: some View {
         Button(action: action) {
             VStack(spacing: 0) {
                 Hairline()
                 HStack(alignment: .firstTextBaseline, spacing: Theme.Space.l) {
-                    Text(text).font(strong ? Theme.Typography.body.weight(.semibold) : Theme.Typography.body)
+                    Text(text).font(Theme.Typography.body)
                         .foregroundStyle(Theme.Palette.text)
                         .lineLimit(2).multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -641,11 +640,6 @@ struct RoundIcon: View {
             .background(fill, in: Circle())
     }
 
-    /// Filled with the prominent colour (send, stop, voice mode).
-    static func prominent(_ symbol: String) -> RoundIcon {
-        RoundIcon(symbol: symbol, fill: Theme.Palette.prominent, foreground: Theme.Palette.onProminent)
-    }
-
     /// A quiet icon with no fill (mic, +).
     static func plain(_ symbol: String, color: Color = Theme.Palette.textSecondary) -> RoundIcon {
         RoundIcon(symbol: symbol, fill: .clear, foreground: color, bold: false)
@@ -655,55 +649,16 @@ struct RoundIcon: View {
 /// A capsule label (model tabs, focus modes, follow-up suggestions).
 struct Chip: View {
     let text: String
-    var symbol: String? = nil
     var selected = false
-    var tint: Color? = nil
 
     var body: some View {
-        HStack(spacing: Theme.Space.xs) {
-            if let symbol { Image(systemName: symbol).imageScale(.small) }
-            Text(text).lineLimit(1)
-        }
-        .font(Theme.Typography.chip)
-        .foregroundStyle(tint ?? (selected ? Theme.Palette.text : Theme.Palette.textSecondary))
-        .padding(.horizontal, Theme.Space.m + 1).frame(height: 32)
-        .background(fill, in: Pill())
-        .overlay(Pill().strokeBorder(border))
+        Text(text).lineLimit(1)
+            .font(Theme.Typography.chip)
+            .foregroundStyle(selected ? Theme.Palette.text : Theme.Palette.textSecondary)
+            .padding(.horizontal, Theme.Space.m + 1).frame(height: 32)
+            .background(selected ? Theme.Palette.selected : Theme.Palette.surface, in: Pill())
+            .overlay(Pill().strokeBorder(selected ? Theme.Palette.selectedBorder : Theme.Palette.hairline))
     }
-
-    private var fill: Color {
-        if let tint { return tint.opacity(0.14) }
-        return selected ? Theme.Palette.selected : Theme.Palette.surface
-    }
-    private var border: Color {
-        if let tint { return tint.opacity(0.35) }
-        return selected ? Theme.Palette.selectedBorder : Theme.Palette.hairline
-    }
-}
-
-/// Whether a model runs on this phone, and about how fast (ModelFit): "● Runs well ≈ 24 tok/s".
-struct FitBadge: View {
-    let fit: FitEstimate
-
-    var body: some View {
-        HStack(spacing: Theme.Space.s) {
-            HStack(spacing: Theme.Space.xs + 1) {
-                Circle().fill(color).frame(width: 6, height: 6)
-                Text(fit.title).quietLabel(color).lineLimit(1)
-            }
-            .padding(.horizontal, Theme.Space.s + 2).frame(height: 22)
-            .background(color.opacity(0.13), in: Pill())
-            if fit.runs, let t = fit.tokensPerSecond {
-                Text("\(fit.measured ? "" : "≈ ")\(t >= 10 ? String(format: "%.0f", t) : String(format: "%.1f", t)) tok/s")
-                    .font(Theme.Typography.tiny).monospacedDigit().foregroundStyle(Theme.Palette.textSecondary)
-                    .lineLimit(1)
-            }
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(fit.label)
-    }
-
-    private var color: Color { fit.color }
 }
 
 extension FitEstimate {
@@ -720,15 +675,10 @@ extension FitEstimate {
 /// A small label such as "GGUF" or "Vision".
 struct TagPill: View {
     let text: String
-    var symbol: String? = nil
     var body: some View {
-        HStack(spacing: Theme.Space.xxs) {
-            if let symbol { Image(systemName: symbol) }
-            Text(text)
-        }
-        .quietLabel(Theme.Palette.textSecondary)
-        .padding(.horizontal, Theme.Space.s + 1).frame(height: 20)
-        .overlay(Pill().strokeBorder(Theme.Palette.hairlineStrong))
+        Text(text).quietLabel()
+            .padding(.horizontal, Theme.Space.s + 1).frame(height: 20)
+            .overlay(Pill().strokeBorder(Theme.Palette.hairlineStrong))
     }
 }
 
@@ -1071,25 +1021,18 @@ struct SettingsGroup<Content: View>: View {
     }
 }
 
-/// A settings row's icon, name and (on the right) what it's set to.
+/// A settings row's icon and name.
 struct SettingsLabel: View {
     let title: String
     let symbol: String
-    var value: String? = nil
 
-    init(_ title: String, _ symbol: String, value: String? = nil) {
-        self.title = title; self.symbol = symbol; self.value = value
-    }
+    init(_ title: String, _ symbol: String) { self.title = title; self.symbol = symbol }
 
     var body: some View {
         HStack(spacing: Theme.Space.m) {
             Image(systemName: symbol).font(.system(size: 17)).foregroundStyle(Theme.Palette.text).frame(width: 26)
                 .accessibilityHidden(true)
             Text(title).foregroundStyle(Theme.Palette.text)
-            if let value {
-                Spacer(minLength: Theme.Space.s)
-                Text(value).foregroundStyle(Theme.Palette.textSecondary).monospacedDigit().lineLimit(1)
-            }
         }
     }
 }
@@ -1436,29 +1379,4 @@ struct PillButtonStyle: ButtonStyle {
 extension ButtonStyle where Self == PillButtonStyle {
     static var pillMain: PillButtonStyle { .init(main: true) }
     static var pillQuiet: PillButtonStyle { .init() }
-}
-
-/// The one main action on a screen: a white pill with dark text in dark mode, an ink pill
-/// with white text in light mode. (The orchid accent is too light to carry a white label.)
-struct ProminentButtonStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var enabled
-    @Environment(\.controlSize) private var size
-
-    func makeBody(configuration: Configuration) -> some View {
-        let small = size == .small || size == .mini
-        configuration.label
-            .font(small ? Theme.Typography.secondary.weight(.semibold) : .body.weight(.semibold))
-            .foregroundStyle(Theme.Palette.onProminent)
-            .padding(.horizontal, small ? 12 : 18)
-            .padding(.vertical, small ? 6 : 11)
-            .background(Theme.Palette.prominent, in: Pill())
-            .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.35)
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
-            .contentShape(Pill())
-    }
-}
-
-extension ButtonStyle where Self == ProminentButtonStyle {
-    static var prominent: ProminentButtonStyle { .init() }
 }

@@ -47,7 +47,7 @@ struct PageView: View {
                 .navigationTitle(NavItem.browser.title)
                 .navigationBarTitleDisplayMode(.inline)
         case .files:
-            LibraryView(onOpenChat: { router.push(.chat($0)) }, standalone: false)
+            LibraryView(onOpenChat: { router.push(.chat($0)) })
         case .folder(let url): WorkspaceView(dir: url, inPages: true).id(url)
         case .file(let ref): FilePage(ref: ref).id(ref)
         case .recording(let id): RecordingPage(id: id).id(id)
@@ -97,17 +97,6 @@ struct PageView: View {
         let id = store.create(model: providers.resolvedDefault(), toolsEnabled: true)
         router.push(.chat(id))
         runner.submit(text, attachments: attachment.map { [$0] } ?? [], mode: .chat, in: id)
-    }
-}
-
-/// A page's own NavigationStack when it's shown on its own (a sheet). Pages pushed over
-/// Home use Home's stack instead.
-struct PageStack<Content: View>: View {
-    var own: Bool
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        if own { NavigationStack { content } } else { content }
     }
 }
 

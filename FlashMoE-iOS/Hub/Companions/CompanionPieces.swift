@@ -633,14 +633,6 @@ extension View {
             .allowsHitTesting(false)
         }
     }
-
-    /// A small glass button over a picture.
-    func overPicture() -> some View {
-        font(Theme.Typography.line.weight(.medium)).foregroundStyle(.white)
-            .padding(.horizontal, Theme.Space.xl).frame(height: Theme.Size.iconButton)
-            .glassEffect(.regular.tint(.black.opacity(0.35)).interactive(), in: Pill())
-            .contentShape(Pill())
-    }
 }
 
 /// Shown only when iOS won't let them write.

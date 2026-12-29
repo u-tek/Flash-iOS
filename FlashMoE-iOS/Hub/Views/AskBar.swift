@@ -657,25 +657,24 @@ struct PaneRow: View {
     var value: String? = nil
     var more = false
     var selected = false
-    var strong = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Self.label(title: title, symbol: symbol, dot: dot, value: value, more: more, selected: selected, strong: strong)
+            Self.label(title: title, symbol: symbol, dot: dot, value: value, more: more, selected: selected)
         }
         .buttonStyle(.press)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     static func label(title: String, symbol: String? = nil, dot: Color? = nil, value: String? = nil,
-                      more: Bool = false, selected: Bool = false, strong: Bool = false) -> some View {
+                      more: Bool = false, selected: Bool = false) -> some View {
         HStack(spacing: Theme.Space.m + 2) {
             if let dot { Circle().fill(dot).frame(width: 9, height: 9).padding(.horizontal, 1) }
             if let symbol {
                 Image(systemName: symbol).font(.system(size: 17, weight: .regular)).frame(width: 24)
             }
-            Text(title).font(Theme.Typography.body.weight(strong ? .semibold : .regular)).lineLimit(1)
+            Text(title).font(Theme.Typography.body).lineLimit(1)
             Spacer(minLength: Theme.Space.s)
             if let value { Text(value).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary).lineLimit(1) }
             if more {
@@ -749,15 +748,6 @@ enum AskMode: String, Codable, CaseIterable, Identifiable {
         case .research: return "What should I research?"
         case .image: return "Describe a picture"
         case .search, .chat: return nil
-        }
-    }
-    /// its own colour
-    var color: Color {
-        switch self {
-        case .search: return Theme.Palette.searchMode
-        case .chat: return Theme.Palette.chatMode
-        case .research: return Theme.Palette.researchMode
-        case .image: return Theme.Palette.imageMode
         }
     }
     /// the light behind the ask box while nothing is running

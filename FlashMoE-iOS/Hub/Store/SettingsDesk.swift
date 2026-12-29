@@ -206,9 +206,6 @@ extension SettingEntry.Page {
         case .developer: "waveform.path.ecg"
         }
     }
-
-    /// The ones with a page in Settings, in order.
-    static let inSettings: [SettingEntry.Page] = [.models, .accounts, .spending, .voice, .tools, .connections, .you, .developer]
 }
 
 /// One choice for how long every model thinks. Cloud models and the Qwen on the phone have

@@ -371,14 +371,13 @@ struct AddChip: View {
 /// Chips on as many lines as they need. A long list unfolds.
 struct AddChips: View {
     let all: [String]
-    var few = 18
     var name: (String) -> String = { $0 }
     let isOn: (String) -> Bool
     let tap: (String) -> Void
     @State private var isWhole = false
 
     var body: some View {
-        let shown = isWhole || all.count <= few + 2 ? all : Array(all.prefix(few))
+        let shown = isWhole || all.count <= 20 ? all : Array(all.prefix(18))
         Wrap(gap: Theme.Space.s) {
             ForEach(shown, id: \.self) { x in AddChip(title: name(x), isOn: isOn(x)) { tap(x) } }
             if shown.count < all.count { AddChip(title: "All \(all.count)", isOn: false) { isWhole = true } }

@@ -27,20 +27,6 @@ struct PCStatus: View {
     }
 }
 
-/// The switch: the PC when it's on, this phone when it isn't.
-struct PCSwitch: View {
-    @State private var link = PCLink.shared
-
-    var body: some View {
-        Toggle(isOn: $link.use) {
-            VStack(alignment: .leading, spacing: Theme.Space.xxs) {
-                Text("Use my PC when it's on")
-                PCStatus()
-            }
-        }
-    }
-}
-
 /// How fast each of them writes, side by side.
 struct PCSpeeds: View {
     private let link = PCLink.shared

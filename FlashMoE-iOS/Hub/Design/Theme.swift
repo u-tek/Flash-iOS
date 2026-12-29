@@ -71,17 +71,11 @@ enum Theme {
         static let slider = Color(light: (0xFFFFFF, 1), dark: (0xFFFFFF, 0.2))
         static let selectedBorder = Color(light: (0x10121A, 0.28), dark: (0xFFFFFF, 0.3))
         static let danger = Color(light: 0xD03A3A, dark: 0xFF5A5A)
-        static let dangerSurface = Color(light: (0xD03A3A, 0.1), dark: (0xFF5A5A, 0.12))
         /// the round send button: white on Night, ink on Polar Mist
         static let prominent = Color(light: 0x10121A, dark: 0xF5F5F5)
         static let onProminent = Color(light: 0xFFFFFF, dark: 0x0B0B0C)
-        /// composer modes (text and icons; their glows are in Theme.Glows)
-        static let searchMode = Color(light: 0x0E8C84, dark: 0x2ED3C6)
-        static let chatMode = Color(light: 0x1F6FBF, dark: 0x7CC4FF)
-        static let researchMode = Color(light: 0xC2307A, dark: 0xFF4FA3)
-        static let imageMode = Color(light: 0xB06A00, dark: 0xFFC24D)
         static let pinned = Color(light: 0xC45A12, dark: 0xFF8A3D)
-        // compatibility badges (FitBadge)
+        // whether a model fits (FitEstimate)
         static let fitGood = Color(light: 0x1C8F4C, dark: 0x5BE38A)
         static let fitWarn = Color(light: 0xC45A12, dark: 0xFF8A3D)
         static let fitBad = Color(light: 0xD03A3A, dark: 0xFF5A5A)
@@ -137,13 +131,8 @@ enum Theme {
         static var slider: Color { own(.slider, Base.slider) }
         static var selectedBorder: Color { own(.selectedBorder, Base.selectedBorder) }
         static var danger: Color { own(.danger, Base.danger) }
-        static var dangerSurface: Color { own(.dangerSurface, Base.dangerSurface) }
         static var prominent: Color { own(.prominent, Base.prominent) }
         static var onProminent: Color { own(.onProminent, Base.onProminent) }
-        static var searchMode: Color { Base.searchMode }
-        static var chatMode: Color { Base.chatMode }
-        static var researchMode: Color { Base.researchMode }
-        static var imageMode: Color { Base.imageMode }
         static var pinned: Color { own(.pinned, Base.pinned) }
         static var fitGood: Color { own(.fitGood, Base.fitGood) }
         static var fitWarn: Color { own(.fitWarn, Base.fitWarn) }
@@ -340,8 +329,6 @@ enum Theme {
         static let choiceRow: CGFloat = 52
         /// the search field and the round button beside it
         static let footBar: CGFloat = 54
-        /// the pane of snooze choices beside the list (Duo unfolded)
-        static let sidePane: CGFloat = 380
         static let favicon: CGFloat = 20
         /// the widest a column of text gets (unfolded / iPad)
         static let readableWidth: CGFloat = 720
@@ -357,8 +344,6 @@ enum Theme {
         /// how far it can be dragged, and where letting go folds it away
         static let sideListRange: ClosedRange<CGFloat> = 290...430
         static let sideListFolds: CGFloat = 170
-        /// a small menu that opens out of a title
-        static let titleMenu: CGFloat = 236
         /// an answer's sources beside it, and one of their pages: about as wide as a phone
         static let sourceList: CGFloat = 220
         static let sourcePage: CGFloat = 390

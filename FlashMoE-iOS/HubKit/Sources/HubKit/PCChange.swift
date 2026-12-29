@@ -112,7 +112,6 @@ public struct PCChange: Decodable, Equatable, Identifiable, Sendable {
             return "Ready to look at"
         }
     }
-    public var wantsLook: Bool { state == .ready }
 }
 
 /// What's on the computer, and every change there.

@@ -68,14 +68,6 @@ enum DeviceProfile {
     /// estimate, which the read test raises if the phone measures more.
     static let newerChips: [String: Double] = ["A20 Pro": 96, "A20": 77]
 
-    /// Performance cores (A20 Pro: 2), for engines that run threads on the CPU.
-    static let performanceCores: Int = {
-        var n: Int32 = 0
-        var size = MemoryLayout<Int32>.size
-        if sysctlbyname("hw.perflevel0.physicalcpu", &n, &size, nil, 0) == 0, n > 0 { return Int(n) }
-        return max(2, ProcessInfo.processInfo.activeProcessorCount / 2)
-    }()
-
     private static let lock = NSLock()
     nonisolated(unsafe) private static var recent: (device: DeviceSpec, at: TimeInterval)?
 

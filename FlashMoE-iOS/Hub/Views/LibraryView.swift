@@ -37,8 +37,6 @@ struct LibraryView: View {
     }
 
     var onOpenChat: (UUID) -> Void
-    /// shown on its own (its own stack), or opened over Home
-    var standalone = true
     @Environment(ConversationStore.self) private var store
     @Environment(AppRouter.self) private var router
     @Environment(\.roomForSources) private var room
@@ -79,68 +77,66 @@ struct LibraryView: View {
 
     var body: some View {
         let shown = things
-        PageStack(own: standalone) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Theme.Space.l) {
-                    FilterRow(all: Kind.allCases, picked: $kind) { $0.name }
-                    FoldGrid(columns: FileTile.columns, least: 106, gap: Theme.Space.m, spacing: Theme.Space.m) {
-                        if kind == .library { more }
-                        if kind == .quizzes { quizTiles }
-                        if kind == .all, shown.isEmpty {
-                            Button { recording = true } label: { FileTile(symbol: "record.circle", title: "New recording") }.buttonStyle(.press)
-                            Button { importing = true } label: { FileTile(symbol: "plus", title: "Add files") }.buttonStyle(.press)
-                        }
-                        ForEach(shown) { t in
-                            tile(t).background { if isSealed(t) { SealedMark() } }.transition(.scale(scale: 0.86).combined(with: .opacity))
-                        }
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Space.l) {
+                FilterRow(all: Kind.allCases, picked: $kind) { $0.name }
+                FoldGrid(columns: FileTile.columns, least: 106, gap: Theme.Space.m, spacing: Theme.Space.m) {
+                    if kind == .library { more }
+                    if kind == .quizzes { quizTiles }
+                    if kind == .all, shown.isEmpty {
+                        Button { recording = true } label: { FileTile(symbol: "record.circle", title: "New recording") }.buttonStyle(.press)
+                        Button { importing = true } label: { FileTile(symbol: "plus", title: "Add files") }.buttonStyle(.press)
                     }
-                    .padding(.horizontal, Theme.Space.page)
-                    if shown.isEmpty, kind != .all, kind != .quizzes || quizzes.making.isEmpty {
-                        NothingYet(kind.empty).padding(.top, Theme.Space.xxxl)
+                    ForEach(shown) { t in
+                        tile(t).background { if isSealed(t) { SealedMark() } }.transition(.scale(scale: 0.86).combined(with: .opacity))
                     }
                 }
-                .padding(.bottom, Theme.Space.xxl)
-                .animation(Theme.Motion.pane, value: kind)
-                .animation(Theme.Motion.pane, value: shown.map(\.id))
-            }
-            .padding(.trailing, stage.model(for: .files).column)
-            .softTop()
-            .screenBackground()
-            .navigationTitle(NavItem.files.title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Button("Add files", systemImage: "doc.badge.plus") { importing = true }
-                        Button("New folder", systemImage: "folder.badge.plus") { naming = true }
-                        Button("New recording", systemImage: "record.circle") { recording = true }
-                        Button("Wikipedia and more", systemImage: "books.vertical") { router.push(.offline) }
-                    } label: { Image(systemName: "plus") }
-                    .accessibilityLabel("Add")
+                .padding(.horizontal, Theme.Space.page)
+                if shown.isEmpty, kind != .all, kind != .quizzes || quizzes.making.isEmpty {
+                    NothingYet(kind.empty).padding(.top, Theme.Space.xxxl)
                 }
             }
-            .modifier(AddsFiles(dir: Workspace.root, importing: $importing, naming: $naming, done: list))
-            .pictureViewer($show, from: space)
-            .fullScreenCover(item: $film) { v in VideoViewer(video: v, space: space) }
-            .deletesVideo($deletingVideo) { v in videos.delete(v) }
-            .sheet(item: $preview) { ArtifactPreviewView(artifact: $0) }
-            .sheet(item: $reading) { ZimReaderView(start: $0.url) }
-            .fullScreenCover(isPresented: $recording) {
-                RecorderPage { file, length, date in openPage(.recording(recordings.add(file: file, duration: length, date: date))) }
+            .padding(.bottom, Theme.Space.xxl)
+            .animation(Theme.Motion.pane, value: kind)
+            .animation(Theme.Motion.pane, value: shown.map(\.id))
+        }
+        .padding(.trailing, stage.model(for: .files).column)
+        .softTop()
+        .screenBackground()
+        .navigationTitle(NavItem.files.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button("Add files", systemImage: "doc.badge.plus") { importing = true }
+                    Button("New folder", systemImage: "folder.badge.plus") { naming = true }
+                    Button("New recording", systemImage: "record.circle") { recording = true }
+                    Button("Wikipedia and more", systemImage: "books.vertical") { router.push(.offline) }
+                } label: { Image(systemName: "plus") }
+                .accessibilityLabel("Add")
             }
-            .quickLookPreview($look, in: files.compactMap(\.file))
-            .deletesPicture($deletingPicture) { a in store.deletePicture(a); made.removeAll { $0.picture?.id == a.id } }
-            .modifier(DeletesFile(thing: $deleting, delete: delete))
-            .onAppear { list(); library.refresh() }
-            .refreshable { list(); library.refresh() }
-            .task(id: Stamp(chats: store.conversations.map { [$0.id.hashValue, $0.messages.count] }, isLooking: show != nil)) { await gather() }
-            .onChange(of: router.librarySection, initial: true) { _, section in
-                if let section { kind = section; router.librarySection = nil }
-                if router.records {
-                    router.records = false
-                    // once this page is there: it may only just be coming in
-                    Task { try? await Task.sleep(for: .milliseconds(500)); recording = true }
-                }
+        }
+        .modifier(AddsFiles(dir: Workspace.root, importing: $importing, naming: $naming, done: list))
+        .pictureViewer($show, from: space)
+        .fullScreenCover(item: $film) { v in VideoViewer(video: v, space: space) }
+        .deletesVideo($deletingVideo) { v in videos.delete(v) }
+        .sheet(item: $preview) { ArtifactPreviewView(artifact: $0) }
+        .sheet(item: $reading) { ZimReaderView(start: $0.url) }
+        .fullScreenCover(isPresented: $recording) {
+            RecorderPage { file, length, date in openPage(.recording(recordings.add(file: file, duration: length, date: date))) }
+        }
+        .quickLookPreview($look, in: files.compactMap(\.file))
+        .deletesPicture($deletingPicture) { a in store.deletePicture(a); made.removeAll { $0.picture?.id == a.id } }
+        .modifier(DeletesFile(thing: $deleting, delete: delete))
+        .onAppear { list(); library.refresh() }
+        .refreshable { list(); library.refresh() }
+        .task(id: Stamp(chats: store.conversations.map { [$0.id.hashValue, $0.messages.count] }, isLooking: show != nil)) { await gather() }
+        .onChange(of: router.librarySection, initial: true) { _, section in
+            if let section { kind = section; router.librarySection = nil }
+            if router.records {
+                router.records = false
+                // once this page is there: it may only just be coming in
+                Task { try? await Task.sleep(for: .milliseconds(500)); recording = true }
             }
         }
     }

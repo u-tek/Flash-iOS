@@ -22,8 +22,7 @@ screen.
   - status: `StatusLine`, `ProgressLine`, `GlowDot`
   - answers: `SourcesSection` / `SourceChip`, `RelatedSection`, `SuggestionRow`
   - readouts: `HaloGauge`, `RingGauge`, `BezelRail` (placed with `bezelRail` +
-    `BezelRailSpace`), `Figure`, `rolling()` (numbers roll when they change), `FitBadge`,
-    `TagPill`
+    `BezelRailSpace`), `Figure`, `rolling()` (numbers roll when they change), `TagPill`
 
 - **ReplyParts.swift**: what replies are made of: the short answer in large type
   (`LeadText`), tables and bars, the panel under a doubted word, the question marks at the
