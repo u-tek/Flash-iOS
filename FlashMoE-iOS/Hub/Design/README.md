@@ -46,7 +46,7 @@ screen.
 No tab bar. Home is the root and every other page slides in over it (swipe or tap back). On
 phones the hamburger opens a glass menu. iPhone Duo unfolded has your chats down the left
 and a black rail on the right edge, part of the bezel, with the model's status on top. While
-a model works, the Dynamic Island (or the Duo cover's right-hand column) shows it.
+a model works, the Duo cover's right-hand column shows it.
 
 The ask box (`Hub/Views/AskBar.swift`, one for the whole app, drawn over the pages) stays
 put while pages change. A page fills it in through `AskStage` (`Hub/Store/AskStage.swift`):

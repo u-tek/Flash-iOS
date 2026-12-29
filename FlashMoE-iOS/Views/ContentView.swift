@@ -14,7 +14,6 @@ struct ContentView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.fold) private var fold
     @State private var voice = VoiceStage.shared
-    @State private var islandOpen = false
     /// the chat list beside the page (Duo unfolded)
     @AppStorage(SideListButton.key) private var sideOpen = true
     @State private var inbox = InboxState()
@@ -94,11 +93,9 @@ struct ContentView: View {
         .animation(Theme.Motion.page, value: start.phase == .showing)
         .background { if wide { Theme.Palette.background.ignoresSafeArea() } }
         .modifier(UnfoldedScale(on: wide))   // big screen, bigger type
-        .overlay { IslandStatus(onOpen: { islandOpen = $0 }, enabled: !wide) }
         .overlay { CoverStatus(enabled: !wide) }
         .overlay { CoverThermometer(enabled: !wide) }
         .onGeometryChange(for: CGSize.self) { CGSize(width: $0.safeAreaInsets.trailing, height: $0.safeAreaInsets.top) } action: { corner = $0 }
-        .statusBarHidden(islandOpen)
         .tint(Theme.Palette.accent)
         .background(WideScreenTraits())
     }

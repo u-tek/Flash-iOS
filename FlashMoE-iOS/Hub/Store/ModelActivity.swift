@@ -1,6 +1,6 @@
 // ModelActivity — what an on-phone model is doing right now: loading, reading the
 // conversation (with progress), thinking, writing (with speed). It drives the light behind
-// the ask box, the status line in the chat, the Dynamic Island and the Duo's rail.
+// the ask box, the status line in the chat, and the Duo's rail and cover.
 // Engines report from any thread; the views read on the main one.
 
 import SwiftUI

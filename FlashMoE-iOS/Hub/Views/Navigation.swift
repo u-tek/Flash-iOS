@@ -5,8 +5,8 @@
  * - Phones: drag the page to the right for your chats and the places (Panel.swift).
  * - iPhone Duo unfolded: your chats down the left (SideChats) and a black rail on the
  *   right edge that reads as part of the bezel (NavRail), with the model's status on top.
- * - While a model works, a dot in the state's colour and a number show in the Dynamic
- *   Island (IslandStatus), or under the back button on the Duo's cover (CoverStatus).
+ * - While a model works, a dot in the state's colour and a number show at the foot of the
+ *   Duo's cover (CoverStatus).
  *
  * Layout only: colours, type and spacing come from Theme.
  */
@@ -648,68 +648,6 @@ struct CoverStatus: View {
                 // the system's buttons sit a little left of the column's middle
                 .position(x: g.size.width + column / 2 - 7, y: g.size.height - AskBar.gap(under: g.safeAreaInsets.bottom) - Theme.Size.footBar / 2)
                 .animation(Theme.Motion.quick, value: on)
-                .accessibilityHidden(true)
-            }
-        }
-        .allowsHitTesting(false)
-    }
-}
-
-// MARK: - Dynamic Island
-
-/// While a model works, a black band grows out of the Dynamic Island: a dot in the state's
-/// colour on the left, the speed or progress on the right. iOS doesn't say where the island
-/// is, so it's placed from the screen's top safe area (59–62 pt on island phones, the island
-/// 48 pt above it) and only shown in portrait on those.
-struct IslandStatus: View {
-    /// Told when the band opens or closes: the app hides the status bar while it's open,
-    /// as the real island does, so the band doesn't sit on the clock and signal icons.
-    var onOpen: (Bool) -> Void = { _ in }
-    /// Off on the unfolded Duo (its rail shows the status).
-    var enabled = true
-    @Environment(ChatRunner.self) private var runner
-    @State private var activity = ModelActivity.shared
-    /// The screen width an island was seen at. Hiding the status bar can change the top
-    /// inset on some screens; remembering keeps the band from flicking on and off.
-    @State private var islandWidth: CGFloat?
-
-    private static let islandWidth: CGFloat = 126
-    private static let islandHeight: CGFloat = 37
-    private static let side: CGFloat = 52
-
-    var body: some View {
-        GeometryReader { g in
-            // the screen's top inset: where this view starts on screen if it sits inside the
-            // safe area, else the inset it overlaps
-            let origin = g.frame(in: .global).minY
-            let top = max(origin, g.safeAreaInsets.top)
-            // island phones have a top inset of about 59-68 pt; notched ones 44-50, and none 20
-            let fits = enabled && UIDevice.current.userInterfaceIdiom == .phone && top >= 54 && top <= 76 && g.size.height > g.size.width
-            let hasIsland = enabled && (fits || islandWidth == g.size.width)
-            let on = hasIsland && (activity.isBusy || runner.isRunning)
-            Color.clear
-                .onChange(of: fits, initial: true) { _, f in
-                    if f { islandWidth = g.size.width } else if islandWidth != g.size.width { islandWidth = nil }
-                }
-                .onChange(of: on, initial: true) { _, v in onOpen(v) }
-            if hasIsland {
-                HStack(spacing: 0) {
-                    GlowDot(color: runner.isRunning && !activity.isBusy ? Theme.Glows.thinking.a : activity.color, size: 8)
-                        .frame(width: Self.side)
-                    Spacer(minLength: Self.islandWidth)
-                    Text(activity.shortReadout ?? "")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.9))
-                        .lineLimit(1).minimumScaleFactor(0.6)
-                        .rolling(activity.shortReadout)
-                        .frame(width: Self.side)
-                }
-                .opacity(on ? 1 : 0)
-                .frame(width: on ? Self.islandWidth + Self.side * 2 : Self.islandWidth, height: Self.islandHeight)
-                .background(Pill().fill(.black))
-                .opacity(on ? 1 : 0)
-                .position(x: g.size.width / 2, y: 11 + Self.islandHeight / 2 - origin)   // the island sits 11 pt from the top
-                .animation(.smooth(duration: 0.35), value: on)
                 .accessibilityHidden(true)
             }
         }
