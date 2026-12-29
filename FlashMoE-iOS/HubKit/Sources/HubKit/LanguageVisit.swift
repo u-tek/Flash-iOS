@@ -50,6 +50,10 @@ public struct LanguageVisit: Sendable {
     public var hasModel: Bool
     /// The model takes tools; otherwise it's told the small text form.
     public let hasTools: Bool
+    /// Nothing they write is kept, not even put right.
+    public var isPrivate = false
+    /// They can't talk, listen or write by hand in this visit: the page doesn't open the microphone or play anything by itself.
+    public var cannot: Set<LanguageNeed> { wish.cannot }
     private let standing: String
     /// When the time is up they said they have.
     private var until: Date?
@@ -125,11 +129,18 @@ public struct LanguageVisit: Sendable {
             }
         }
         var isChanged = false
-        if !LanguageRule.asksWhy(said), let w = LanguageWish.read(said, s.activities) {
+        if !LanguageRule.asksWhy(said), var w = LanguageWish.read(said, s.activities) {
+            // asking for what they said they can't do: then they can again
+            if !w.only.isEmpty, w.cannot.isEmpty, !wish.cannot.isEmpty {
+                let kinds = s.activities.filter { a in w.only.contains(a.id) }
+                if !kinds.contains(where: { $0.missing(s.there.subtracting(wish.cannot)).isEmpty }) { w.can.formUnion(wish.cannot.filter { n in kinds.contains { $0.needs.contains { $0.contains(n) } } }) }
+            }
             wished(w, at: now); isChanged = true
             plan = next(s, at: now, calendar)
         }
         let facts = LanguageTeacher.facts(said, s, screen: screen, repaired: repaired)
+        // put right: it's asked for again after a week
+        if let r = repaired?.repair, !r.isSame, !r.mayMeanOther, !isPrivate { s.change(at: now) { $0.mended(r.said, better: r.better, isPrivate: false, at: now) } }
         // what it says about them
         if s.isInLanguage(said), s.hasList || !s.pack.way.has("a") { s.said(said, better: repaired?.repair?.better, wasSpoken: wasSpoken, at: now, calendar: calendar) }
         else if said.range(of: "(?i)\\b(mean|means|meaning)\\b|^what(?:'s| is) \\S+\\??$", options: .regularExpression) != nil {
@@ -140,7 +151,7 @@ public struct LanguageVisit: Sendable {
         if isChanged { plain = LanguageTeacher.offer(plan!, s) }
         else if let r = repaired?.repair { plain = r.isSame ? "Nothing wrong was found." : r.better }
         else { plain = LanguageTeacher.plain(said, facts, s) ?? "That takes a language model." }
-        var m = ask(LanguageTeacher.now(said, s, plan: plan, screen: screen, repaired: repaired, isChanged: isChanged, at: now), said: said, s, plain: plain, at: now, step: isChanged ? plan?.step : nil)
+        var m = ask(LanguageTeacher.now(said, s, plan: plan, screen: screen, repaired: repaired, isChanged: isChanged, cannot: wish.told, at: now), said: said, s, plain: plain, at: now, step: isChanged ? plan?.step : nil)
         m.words = facts.words
         return m
     }
@@ -173,13 +184,20 @@ public struct LanguageVisit: Sendable {
         var h = LanguageHeard(spoken: LanguageTeacher.check(read.said, s, at: now)), back: [String] = []
         for a in (calls.compactMap { LanguageAction.read($0, s.activities) } + read.actions).prefix(4) {
             switch a {
-            case .next(let w):
+            case .next(var w):
+                // only they can say that they can talk again
+                w.can = []
                 wished(w, at: now)
                 plan = next(s, at: now, calendar)
                 h.step = plan?.step
                 // nothing there: it has to say so
                 if let p = plan, p.step == nil { back.append("The app has nothing to offer for that: \(p.why.words)") }
             case .exercise(let name, let words, let about):
+                if !wish.cannot.isEmpty, let k = s.activity(name), k.missing(s.there).isEmpty, !k.missing(s.there.subtracting(wish.cannot)).isEmpty {
+                    plan = next(s, at: now, calendar); h.step = plan?.step
+                    back.append("\(k.name) needs what they can't do now. \(plan!.step.map { "The app chose this instead: \(s.line($0))." } ?? plan!.why.words)")
+                    continue
+                }
                 let chosen = s.step(name, words: words, about: about) ?? LanguagePlanner.next(s, wish: LanguageWish(only: [name], about: about), at: now, calendar: calendar).step
                 if let chosen { h.step = chosen } else { back.append(LanguagePlanner.next(s, wish: LanguageWish(only: [name]), at: now, calendar: calendar).why.words) }
             case .lookUp(let words):
@@ -225,7 +243,7 @@ public struct LanguageVisit: Sendable {
 
     private mutating func ask(_ told: String, said: String? = nil, _ s: LanguageStudy, plain: String, at now: Date, step: LanguageStep?) -> LanguageMove {
         var told = told
-        if said == nil { let more = LanguageTeacher.now("", s, plan: plan, screen: screen, at: now); if !more.isEmpty { told += "\n" + more } }
+        if said == nil { let more = LanguageTeacher.now("", s, plan: plan, screen: screen, cannot: wish.told, at: now); if !more.isEmpty { told += "\n" + more } }
         // the beginning stays the same, so it needn't be read again; now and then a long talk loses its older half
         if turns.count > 24 { turns = Array(turns.suffix(12)) }
         var r = LanguageRequest(said == nil ? .opening : .teacher, system: standing, "", maxTokens: 260, temperature: 0.4, sentences: 1...5, plain: plain)

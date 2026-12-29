@@ -82,6 +82,8 @@ public struct LanguageActivity: Identifiable, Sendable {
     public var from: Int
     /// Fine to leave out: it's hardly offered to somebody who never did it.
     public var isExtra: Bool
+    /// Whether an item can be asked this way at all, told without looking for a task.
+    public var suits: @Sendable (LanguageItem) -> Bool = { _ in true }
     /// "Recall 8 words", without a full stop.
     public var line: @Sendable (LanguageStep) -> String
     /// One item as a task. Nil: this item can't be asked this way.
@@ -183,7 +185,7 @@ public enum LanguageTasks {
         if !said.isEmpty, said == t.answer { return .right }   // also one that's all signs: ½
         if mine.isEmpty { return .wrong }
         let right = [t.answer] + t.also
-        if !t.choices.isEmpty { return LanguageText.bare(t.answer) == mine ? .right : .wrong }
+        if !t.choices.isEmpty { return right.contains { LanguageText.bare($0) == mine } ? .right : .wrong }
         if right.contains(where: { LanguageText.bare($0) == mine }) { return .right }
         // the right sounds, maybe with a wrong tone
         if pack.aid != nil {

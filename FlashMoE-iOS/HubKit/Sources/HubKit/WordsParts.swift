@@ -10,6 +10,8 @@ public struct WordsCharacter: Hashable, Sendable {
     public let text: String
     /// Its parts, as they're drawn: 女 and 子 for 好.
     public let parts: [String]
+    /// How they stand: ⿰ beside each other, ⿱ one over the other, ⿺ round it. Empty: it has none.
+    public let shape: String
     public let radical: String
     /// Nil: nobody says how it came about.
     public let how: How?
@@ -41,7 +43,7 @@ public struct WordsParts: Sendable {
             func next() -> String { b.field(&at, r.upperBound) }
             let text = next(), shape = next(), radical = next(), how = next(), hint = next(), meaning = next(), sound = next(), others = next(), means = next()
             let parts = shape.filter { !("\u{2FF0}"..."\u{2FFF}").contains($0) && $0 != "？" }.map(String.init)
-            return WordsCharacter(text: text, parts: parts == [text] ? [] : parts, radical: radical == text ? "" : radical, how: .init(rawValue: how), story: hint, meaningPart: meaning, soundPart: sound, isIn: others.map(String.init), meaning: means)
+            return WordsCharacter(text: text, parts: parts == [text] ? [] : parts, shape: parts == [text] ? "" : shape, radical: radical == text ? "" : radical, how: .init(rawValue: how), story: hint, meaningPart: meaning, soundPart: sound, isIn: others.map(String.init), meaning: means)
         }
     }
 

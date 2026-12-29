@@ -150,7 +150,7 @@ public struct LanguageStudy: Sendable {
     public func fresh(_ kinds: Set<LanguageItem.Kind>, _ count: Int, at now: Date = Date()) -> [LanguageItem] {
         guard count > 0 else { return [] }
         func isNew(_ i: LanguageItem) -> Bool { let m = learner.marks[i]; return m?.values.contains { $0.recall.asked != nil } != true && m?[.meaning]?.isClaimed != true && (m?[.meaning]?.weight ?? 0) < 2 }
-        var out = ahead.filter { kinds.contains($0.kind) && $0.kind != .word && isNew($0) }.prefix(count).map { $0 }
+        var out = (ahead + (kinds.contains(.sentence) ? sentencesToAsk(at: now) : [])).filter { kinds.contains($0.kind) && $0.kind != .word && isNew($0) }.prefix(count).map { $0 }
         guard kinds.contains(.word) else { return out }
         // rare words that were looked up once are left alone: they may never be seen again
         let far = max(1500, level.words * 5)
