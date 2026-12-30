@@ -22,11 +22,7 @@ struct HubChatView: View {
     @State private var trial: TrialSpot?
     @State private var opinion: OpinionSpot?
     @State private var shelf = SiteShelf.shared
-    /// the system prompt being written, and what "…" does with the chat
-    @State private var writing: PromptDraft?
-    @State private var list = InboxState()
     @State private var editing: UUID?
-    @State private var activity = ModelActivity.shared
     @State private var work = LiveWork.shared
     @State private var stage = AskStage.shared
     /// the turn being read
@@ -94,7 +90,6 @@ struct HubChatView: View {
                 .modifier(GoesWith(ask: ask, kinds: goesWith(msgs), newest: isActive ? nil : conversation.flatMap { BesideChat.aside($0) }))
             }
         }
-        .modifier(ChatMenuDialogs(chat: conversationId, list: list))
         .modifier(WordPlace(chat: conversationId, isOn: widget == nil && profile == nil && conversation?.companionId == nil))
         .modifier(WidgetChatFrame(widget: widget, chat: conversationId))
         .modifier(SealedPage(isSealed: isSealed, isDark: isDark, changed: { if isDark { ask.alone() }; fillAskBox() }))
@@ -117,7 +112,7 @@ struct HubChatView: View {
                     ModelName(selection: chatModel, auto: auto, chat: conversationId) { showModelPicker = true }
                         .environment(\.isSealed, isSealed).environment(\.isAfterDark, isDark)
                 } more: { isBar in
-                    ChatMore(chat: conversationId, list: list, isBar: isBar) { writing = $0 }
+                    ChatMore(chat: conversationId, isBar: isBar)
                 }
             }
         }
@@ -135,7 +130,6 @@ struct HubChatView: View {
             // made just now: it opens by itself where it doesn't cover the chat
             if room, isActive, at != nil, let s = shelf.site(of: conversationId) { ask.drawn = nil; ask.cameByOpening = true; ask.site = s.id }
         }
-        .sheet(item: $writing) { SystemPromptSheet(chat: conversationId, isNew: $0 == .new) }
         .linkSheet($opened)
         .sheet(item: $side) { SideSheet(spot: $0) }
         .modifier(ReplyCheckSheets(trial: $trial, opinion: $opinion))

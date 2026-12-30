@@ -9,19 +9,25 @@ import HubKit
 
 struct ChatMore: View {
     let chat: UUID
-    let list: InboxState
     let isBar: Bool
-    let write: (PromptDraft) -> Void
     @State private var isOpen = false
+    @State private var list = InboxState()
+    @State private var writing: PromptDraft?
     private let desk = MoodDesk.shared
 
     var body: some View {
         Button { open() } label: { if isBar { Image(systemName: "ellipsis") } else { ActionIcon.icon("ellipsis") } }
             .accessibilityLabel("More")
             .popover(isPresented: $isOpen) {
-                ChatMenu(chat: chat, list: list, write: write).presentationCompactAdaptation(.popover)
+                ChatMenu(chat: chat, list: list, writing: $writing).presentationCompactAdaptation(.popover)
             }
+            .sheet(item: $writing) { SystemPromptSheet(chat: chat, isNew: $0 == .new) }
+            .modifier(InboxDialogs(list: list))
             .onChange(of: desk.open, initial: true) { if desk.open == chat { open() } }
+            .onChange(of: list.undo?.id) {   // put off: the chat stays open
+                guard let u = list.undo, HubServices.shared.router.openChat == chat else { return }
+                AskStage.shared.say(u.word) { HubServices.shared.store.restore(u.was) }
+            }
     }
 
     private func open() {
@@ -33,7 +39,7 @@ struct ChatMore: View {
 private struct ChatMenu: View {
     let chat: UUID
     let list: InboxState
-    let write: (PromptDraft) -> Void
+    @Binding var writing: PromptDraft?
     @Environment(ConversationStore.self) private var store
     @Environment(ChatRunner.self) private var runner
     @Environment(AppRouter.self) private var router
@@ -46,8 +52,8 @@ private struct ChatMenu: View {
         case thinking = "Thinking", tone = "Tone", prompt = "System prompt", project = "Move to project", later = "Remind me later"
     }
 
-    init(chat: UUID, list: InboxState, write: @escaping (PromptDraft) -> Void) {
-        self.chat = chat; self.list = list; self.write = write
+    init(chat: UUID, list: InboxState, writing: Binding<PromptDraft?>) {
+        self.chat = chat; self.list = list; _writing = writing
         _page = State(initialValue: MoodDesk.shared.open == chat ? .tone : nil)
     }
 
@@ -110,13 +116,24 @@ private struct ChatMenu: View {
     }
 
     @ViewBuilder private func switches(_ c: Conversation) -> some View {
-        MenuSwitch(title: "Tools", symbol: "wrench.and.screwdriver",
-                   isOn: Binding(get: { c.toolsEnabled }, set: { v in store.update(chat, touch: false) { $0.toolsEnabled = v } }))
+        toggle("Tools", "wrench.and.screwdriver", Binding(get: { c.toolsEnabled }, set: { v in store.update(chat, touch: false) { $0.toolsEnabled = v } }))
         // nothing leaves a private chat but to the user's own PC, and only this switch opens it again
         if Seal.fits(c) {
-            MenuSwitch(title: "Private", symbol: "lock",
-                       isOn: Binding(get: { c.sealed }, set: { v in if v { Seal.close(chat) } else { Seal.open(byHand: chat) } }))
+            toggle("Private", "lock", Binding(get: { c.sealed }, set: { v in if v { Seal.close(chat) } else { Seal.open(byHand: chat) } }))
         }
+    }
+
+    private func toggle(_ title: String, _ symbol: String, _ isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: isOn) {
+            HStack(spacing: Theme.Space.m + 2) {
+                Image(systemName: symbol).font(.system(size: 17)).frame(width: 24)
+                Text(title).font(Theme.Typography.body)
+            }
+        }
+        .toggleStyle(InkSwitch())
+        .foregroundStyle(Theme.Palette.text)
+        .padding(.horizontal, MenuRow.side)
+        .frame(minHeight: Theme.Size.iconButton)
     }
 
     @ViewBuilder private var places: some View {
@@ -128,9 +145,9 @@ private struct ChatMenu: View {
     }
 
     @ViewBuilder private func away(_ c: Conversation) -> some View {
-        let act: InboxAct = c.isAway ? .putBack : .archive
-        MenuRow(title: act.name, symbol: c.isAway ? "tray.and.arrow.up" : "archivebox") { put(act) }
-        MenuRow(title: InboxAct.delete.name, symbol: "trash", danger: true) { put(.delete) }
+        if c.isAway { MenuRow(title: "Put back", symbol: "tray.and.arrow.up") { put(.putBack) } }
+        else { MenuRow(title: "Archive", symbol: "archivebox") { put(.archive) } }
+        MenuRow(title: "Delete", symbol: "trash", danger: true) { put(.delete) }
     }
 
     /// As from the list. The page goes with the chat, and Undo opens it again.
@@ -179,15 +196,12 @@ private struct ChatMenu: View {
         PickRow(title: "None", isOn: text.isEmpty) { tell(nil) }
         ForEach(PromptShelf.shared.prompts) { p in PickRow(title: p.name, isOn: p.says(text, alone: c.promptAlone)) { tell(p) } }
         MenuLine()
-        MenuRow(title: "New", symbol: "plus") { dismiss.andThen { write(.new) } }
-        if !text.isEmpty { MenuRow(title: "Edit", symbol: "pencil") { dismiss.andThen { write(.edit) } } }
+        MenuRow(title: "New", symbol: "plus") { dismiss.andThen { writing = .new } }
+        if !text.isEmpty { MenuRow(title: "Edit", symbol: "pencil") { dismiss.andThen { writing = .edit } } }
     }
 
     private func tell(_ p: SavedPrompt?) {
-        store.update(chat, touch: false) { c in
-            c.systemPrompt = p?.text
-            c.promptAlone = p?.alone ?? false
-        }
+        store.update(chat, touch: false) { $0.systemPrompt = p?.text; $0.promptAlone = p?.alone ?? false }
         page = nil
     }
 
@@ -207,22 +221,7 @@ private struct ChatMenu: View {
         ForEach(Inbox.snoozeChoices()) { c in
             MenuRow(title: c.name, value: c.detail) { dismiss(); list.putOff(chat, until: c.date) }
         }
-        MenuRow(title: "Pick a time") { dismiss.andThen { list.perform(.later, on: chat) } }
-    }
-}
-
-/// What the menu goes on to: a name, a project, a time. What came of it is told over the ask box, with Undo.
-struct ChatMenuDialogs: ViewModifier {
-    let chat: UUID
-    let list: InboxState
-
-    func body(content: Content) -> some View {
-        content
-            .modifier(InboxDialogs(list: list))
-            .onChange(of: list.undo?.id) {
-                guard let u = list.undo, HubServices.shared.router.openChat == chat else { return }
-                AskStage.shared.say(u.word) { HubServices.shared.store.restore(u.was) }
-            }
+        MenuRow(title: "Pick a time") { dismiss.andThen { list.picking = chat } }
     }
 }
 
@@ -258,7 +257,8 @@ struct MenuRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: Theme.Space.s) {
-                Self.name(title, symbol)
+                if let symbol { Image(systemName: symbol).font(.system(size: 17)).frame(width: 24).padding(.trailing, Theme.Space.s) }
+                Text(title).font(Theme.Typography.body)
                 Spacer(minLength: Theme.Space.s)
                 if let value { Text(value).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary) }
                 if more { Image(systemName: "chevron.forward").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.Palette.textTertiary) }
@@ -270,27 +270,6 @@ struct MenuRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.press)
-    }
-
-    static func name(_ title: String, _ symbol: String?) -> some View {
-        HStack(spacing: Theme.Space.m + 2) {
-            if let symbol { Image(systemName: symbol).font(.system(size: 17)).frame(width: 24) }
-            Text(title).font(Theme.Typography.body)
-        }
-    }
-}
-
-private struct MenuSwitch: View {
-    let title: String
-    let symbol: String
-    @Binding var isOn: Bool
-
-    var body: some View {
-        Toggle(isOn: $isOn) { MenuRow.name(title, symbol) }
-            .toggleStyle(InkSwitch())
-            .foregroundStyle(Theme.Palette.text)
-            .padding(.horizontal, MenuRow.side)
-            .frame(minHeight: Theme.Size.iconButton)
     }
 }
 

@@ -101,10 +101,10 @@ struct ModelName: View {
     }
 }
 
-private struct ModelMenu: View {
+struct ModelMenu: View {
     @Binding var selection: ModelRef?
-    let auto: Binding<Bool>?
-    let chat: UUID?
+    var auto: Binding<Bool>? = nil
+    var chat: UUID? = nil
     let onAll: () -> Void
     @Environment(ProviderStore.self) private var providers
     @Environment(ConversationStore.self) private var store
