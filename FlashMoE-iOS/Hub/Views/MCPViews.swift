@@ -30,12 +30,7 @@ struct MCPServerDetail: View {
                 }
                 SettingsGroup(title: "Tools") {
                     ForEach(tools.entries.filter { $0.group == s.name }) { e in
-                        Toggle(isOn: Binding(get: { tools.isEnabled(e.id) }, set: { tools.setEnabled(e.id, $0) })) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(e.title.components(separatedBy: ": ").last ?? e.title)
-                                Text(e.detail).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary).lineLimit(3)
-                            }
-                        }
+                        Toggle(e.title.components(separatedBy: ": ").last ?? e.title, isOn: Binding(get: { tools.isEnabled(e.id) }, set: { tools.setEnabled(e.id, $0) }))
                     }
                 }
                 SettingsGroup { Button("Remove server", role: .destructive) { mcp.remove(s.id); dismiss() } }

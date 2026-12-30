@@ -36,6 +36,7 @@ final class AppProfileTests: XCTestCase {
         XCTAssertEqual(p.profile.rules.first?.when, .time(21 * 60 + 30, days: [2, 3]))
         XCTAssertEqual(p.profile.tools.first?.id, "water_plant")
         XCTAssertEqual(p.profile.title(of: "journal"), "Logbook")
+        XCTAssertEqual(ProfileGuide.lines(p.profile).first { $0.part == "start" }?.text, "opens on Plants, 3 things on it, its own greeting")
     }
 
     func testOnlyWhatsDifferent() {

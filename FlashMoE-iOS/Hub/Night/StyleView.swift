@@ -79,6 +79,7 @@ struct StyleView: View {
                 }
                 ActRow(title: "Add files", symbol: "plus") { importing = true }
             }
+            if let t = style.trained { RowLine(title: "Learned", value: t.date.formatted(.dateTime.day().month(.wide))) }
         }
     }
 
@@ -86,15 +87,10 @@ struct StyleView: View {
 
     private var job: NightJob? { tonight.jobs.first { $0.work == .learn && $0.state != .done } }
 
-    /// How much is still missing, or what it last learned from.
-    private var note: String? {
-        (style.usesChats || style.usesFiles ? stock?.missing : nil) ?? style.trained.map { "Learned from \($0.messages) messages on \($0.date.formatted(.dateTime.day().month(.wide)))" }
-    }
-
     private var footer: some View {
         VStack(alignment: .leading, spacing: Theme.Space.m + 2) {
-            if let note {
-                Text(note).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
+            if style.usesChats || style.usesFiles, let missing = stock?.missing {
+                Text(missing).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
                     .padding(.horizontal, Theme.Space.m + 2)
             }
             if job != nil {

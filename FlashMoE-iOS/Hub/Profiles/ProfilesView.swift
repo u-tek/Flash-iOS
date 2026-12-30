@@ -55,9 +55,9 @@ struct ProfilesView: View {
 
     /// A tap makes one of these.
     private static let ideas: [(title: String, says: String)] = [
-        ("Only the basics", "Strip the app down to the least: no tiles, no greeting, only the ask box and a clock on Home, and hide the places I use least: Companions, Browser and Routines (tonight)."),
-        ("Habit page", "Add a page where I tick off habits each day and see my streaks, put it on Home as a card and among the places."),
-        ("My week", "Make a page with my week: what’s on in my calendar, my open reminders and my mood from the journal. Put it on Home as a card and among the places."),
+        ("Only the basics", "Strip the app down to the least: no tiles, no greeting, only the ask box and a clock on the front page, and hide the places I use least: Companions, Browser and Routines."),
+        ("Habit page", "Add a page where I tick off habits each day and see my streaks, put it on the front page as a card and among the places."),
+        ("My week", "Make a page with my week: what’s on in my calendar, my open reminders and my mood from the journal. Put it on the front page as a card and among the places."),
     ]
 }
 
@@ -299,7 +299,6 @@ struct ProfilePage: View {
 
     private func content(_ p: AppProfile) -> some View {
         SettingsPage(title: p.name) {
-            if let a = p.about { Text(a).font(Theme.Typography.body).foregroundStyle(Theme.Palette.textSecondary).padding(.horizontal, Theme.Space.s) }
             let lines = ProfileGuide.lines(p)
             if !lines.isEmpty {
                 RowGroup(title: "What it changes") {
@@ -392,7 +391,7 @@ struct ProfileEditView: View {
                             Button { shelf.wear(p.id); router.push(.made(page.id)) } label: { Label(page.title, systemImage: page.symbol ?? "doc") }.buttonStyle(PillButtonStyle(main: true))
                         }
                         if shelf.active != p.id { Button("Use") { shelf.wear(p.id) }.buttonStyle(PillButtonStyle(main: true)) }
-                        else { Button("See Home") { router.home() }.buttonStyle(PillButtonStyle()) }
+                        else { Button("Chats") { router.home() }.buttonStyle(PillButtonStyle()) }
                         if shelf.canGoBack(p.id) { Button("Undo") { if shelf.goBack(p.id) { wasUndone = true } }.buttonStyle(PillButtonStyle()) }
                     }
                 }

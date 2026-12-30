@@ -190,8 +190,8 @@ enum ProfileChat {
         let doc = p.doc.objectValue ?? [:]
         var all: [(String, String)] = []
         if doc["look"] == nil { all.append(("A look of its own", "Give this profile a look of its own that fits what it’s for.")) }
-        if doc["home"] == nil { all.append(("Another Home", "Rearrange Home so what matters for this profile comes first.")) }
-        if p.pages.isEmpty { all.append(("A page of its own", "Make the page that would help most in this profile, and put it on Home.")) }
+        if doc["home"] == nil { all.append(("Another front page", "Rearrange the front page so what matters for this profile comes first.")) }
+        if p.pages.isEmpty { all.append(("A page of its own", "Make the page that would help most in this profile, and put it on the front page.")) }
         if p.buttons.isEmpty { all.append(("Buttons under answers", "Add two or three buttons under answers that fit this profile.")) }
         if !p.isEmpty { all.append(("Surprise me", "Take this further in a way I wouldn’t have thought of, without breaking what’s there.")) }
         return all.prefix(4).map { t, says in AskChip(title: t) { HubServices.shared.runner.submit(says, attachments: [], mode: .chat, in: chat) } }

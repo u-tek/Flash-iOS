@@ -251,7 +251,7 @@ extension AppPage {
     /// What the page something came from is called there.
     @MainActor static func called(_ p: AppPage?) -> String {
         switch p {
-        case nil: "Home"
+        case nil: "Chats"
         case .chat(let id): HubServices.shared.store.conversation(id)?.title ?? "Chat"
         case .answer, .compare: "Chat"
         case .edit: "Create"
