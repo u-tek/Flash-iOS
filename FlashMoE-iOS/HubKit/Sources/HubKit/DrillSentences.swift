@@ -308,23 +308,23 @@ public extension LanguageActivity {
     private static func suited(_ a: LanguageActivity, _ suits: @escaping @Sendable (LanguageItem) -> Bool) -> LanguageActivity { var a = a; a.suits = suits; return a }
     /// As a task its choices are the whole sentence with the word in each place.
     static func putIn(_ b: DrillSentences) -> LanguageActivity {
-        suited(LanguageActivity(id: "putin", name: "Put it in", called: ["put in", "fill in", "word order", "where does it go", "grammar", "measure words"], family: "sentences", takes: [.word], side: .use, depth: 0,
-            needs: [[.words]], seconds: 12, guess: 0.25, line: { $0.items.count == 1 ? "Put \($0.items[0].text) in its place" : "Put \($0.items.count) words in their places" }, task: { item, s in
+        suited(LanguageActivity(id: "putin", name: "Fill the gap", called: ["put it in", "put in", "fill in", "word order", "where does it go", "grammar", "measure words"], family: "sentences", takes: [.word], side: .use, depth: 0,
+            needs: [[.words]], seconds: 12, guess: 0.25, line: { $0.items.count == 1 ? "Fill the gap with \($0.items[0].text)" : "Fill the gaps with \($0.items.count) words" }, task: { item, s in
             b.gap(item.text, s).map { g in
                 LanguageTask("putin", item, .use, ask: "\(g.words.joined(separator: " "))\(g.sentence.end) + \(g.word) (\(g.sentence.meaning))", answer: g.text(g.places[0]), also: g.places.dropFirst().map(g.text), choices: (0...g.words.count).map(g.text))
             }
         })) { placed($0.text) }
     }
     static func oneTooMany(_ b: DrillSentences) -> LanguageActivity {
-        suited(LanguageActivity(id: "onetoomany", name: "One too many", called: ["one too many", "extra word", "find the mistake"], family: "sentences", takes: [.word], side: .use, depth: 0,
-            needs: [[.words]], seconds: 12, guess: 0.2, line: { "Find what's too many, \(count($0.items))" }, task: { item, s in
+        suited(LanguageActivity(id: "onetoomany", name: "Extra word", called: ["one too many", "find the mistake"], family: "sentences", takes: [.word], side: .use, depth: 0,
+            needs: [[.words]], seconds: 12, guess: 0.2, line: { $0.items.count == 1 ? "Find the extra word" : "Find \($0.items.count) extra words" }, task: { item, s in
             b.extra(item.text, s).map { e in
                 LanguageTask("onetoomany", item, .use, ask: "\(e.words.joined(separator: " "))\(e.sentence.end) (\(e.sentence.meaning))", answer: e.words[e.extra], choices: e.words.reduce(into: []) { if !$0.contains($1) { $0.append($1) } })
             }
         })) { DrillSentences.tooMany.contains($0.text) }
     }
     static func build(_ b: DrillSentences) -> LanguageActivity {
-        LanguageActivity(id: "build", name: "Build it", called: ["build", "build a sentence", "sentence building", "order"], family: "sentences", takes: [.word], side: .use, depth: 1,
+        LanguageActivity(id: "build", name: "Build a sentence", called: ["build it", "sentence building", "order"], family: "sentences", takes: [.word], side: .use, depth: 1,
             needs: [[.words]], seconds: 20, line: { $0.items.count == 1 ? "Build a sentence" : "Build \($0.items.count) sentences" }, task: { item, s in
             b.order(item.text, s).map { o in LanguageTask("build", item, .use, ask: "\(o.sentence.meaning) (\(o.tiles.joined(separator: " / ")))", answer: o.right[0].joined(), also: o.right.dropFirst().map { $0.joined() }) }
         })

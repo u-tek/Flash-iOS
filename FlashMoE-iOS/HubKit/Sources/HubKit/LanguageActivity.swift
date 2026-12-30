@@ -58,7 +58,7 @@ public struct LanguageTask: Codable, Hashable, Sendable {
 
 public struct LanguageActivity: Identifiable, Sendable {
     public let id: String
-    /// "Recall", for a button or a heading.
+    /// "From memory", for a button or a heading.
     public var name: String
     /// Other words a model or a person may call it by.
     public var called: [String]
@@ -84,7 +84,7 @@ public struct LanguageActivity: Identifiable, Sendable {
     public var isExtra: Bool
     /// Whether an item can be asked this way at all, told without looking for a task.
     public var suits: @Sendable (LanguageItem) -> Bool = { _ in true }
-    /// "Recall 8 words", without a full stop.
+    /// "8 words from memory", without a full stop.
     public var line: @Sendable (LanguageStep) -> String
     /// One item as a task. Nil: this item can't be asked this way.
     public var task: @Sendable (LanguageItem, LanguageStudy) -> LanguageTask?
@@ -120,15 +120,16 @@ public struct LanguageActivity: Identifiable, Sendable {
         line: { "Meet \($0.items.count) new \($0.items.count == 1 ? "word" : "words")" }, task: { item, s in
         s.word(item).flatMap { w in w.meanings.isEmpty ? nil : LanguageTask("meet", item, ask: item.text, say: item.text, answer: w.meaning, also: Array(w.meanings.dropFirst())) }
     })
-    public static let recognise = LanguageActivity(id: "recognise", name: "Recognise", called: ["recognize", "card", "cards", "flashcards", "choose", "multiple choice"], family: "words",
-        side: .meaning, needs: [[.words]], seconds: 6, guess: 0.25, task: { LanguageTasks.meaning("recognise", $0, $1, isHeard: false) })
+    public static let recognise = LanguageActivity(id: "recognise", name: "Multiple choice", called: ["recognise", "recognize", "card", "cards", "flashcards", "choose"], family: "words",
+        side: .meaning, needs: [[.words]], seconds: 6, guess: 0.25, line: { "Multiple choice with \(count($0.items))" }, task: { LanguageTasks.meaning("recognise", $0, $1, isHeard: false) })
     /// From the meaning to the word.
-    public static let recall = LanguageActivity(id: "recall", name: "Recall", called: ["remember", "translate"], family: "words", side: .meaning, depth: 1, needs: [[.words]], seconds: 10, task: { item, s in
+    public static let recall = LanguageActivity(id: "recall", name: "From memory", called: ["recall", "remember", "translate"], family: "words", side: .meaning, depth: 1, needs: [[.words]], seconds: 10,
+        line: { "\(count($0.items)) from memory" }, task: { item, s in
         s.word(item).flatMap { w in w.meanings.isEmpty ? nil : LanguageTask("recall", item, ask: w.meanings.prefix(2).joined(separator: "; "), answer: item.text, also: w.also + (w.reading.isEmpty ? [] : [w.reading])) }
     })
     public static let hear = LanguageActivity(id: "hear", name: "Listen", called: ["listening", "listen"], family: "listening", side: .sound, needs: [[.words], [.voice]], seconds: 8, guess: 0.25,
         task: { LanguageTasks.meaning("hear", $0, $1, isHeard: true) })
-    public static let say = LanguageActivity(id: "say", name: "Say", called: ["speak", "pronounce", "pronunciation"], family: "speaking", side: .sound, depth: 1,
+    public static let say = LanguageActivity(id: "say", name: "Say it", called: ["say", "speak", "pronounce", "pronunciation"], family: "speaking", side: .sound, depth: 1,
         needs: [[.words], [.microphone], [.listener]], seconds: 10, line: { "Say \(count($0.items))" }, task: { item, s in
         s.word(item).map { w in LanguageTask("say", item, .sound, ask: item.text, answer: item.text, also: w.also + (w.reading.isEmpty ? [] : [w.reading])) }
     })
@@ -138,8 +139,8 @@ public struct LanguageActivity: Identifiable, Sendable {
     })
     public static let read = LanguageActivity(id: "read", name: "Read", called: ["story", "text", "reading"], family: "reading", takes: [.word, .text], needs: [[.model, .texts]], seconds: 20, least: 150, from: 25,
         line: { ($0.about.map { "Read something about \($0)" } ?? "Read a short text") })
-    public static let talk = LanguageActivity(id: "talk", name: "Talk", called: ["conversation", "chat", "dialogue", "speak with"], family: "talking", takes: [.word, .scene], needs: [[.model]], seconds: 30, least: 180, from: 40,
-        line: { ($0.about.map { "Talk about \($0)" } ?? "Have a short talk") })
+    public static let talk = LanguageActivity(id: "talk", name: "Conversation", called: ["talk", "chat", "dialogue", "speak with"], family: "talking", takes: [.word, .scene], needs: [[.model]], seconds: 30, least: 180, from: 40,
+        line: { ($0.about.map { "Have a conversation about \($0)" } ?? "Have a short conversation") })
 }
 
 // MARK: - tasks and their answers

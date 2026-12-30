@@ -1,5 +1,5 @@
 /*
- * LearnDays.swift — what's behind today's sheet on the Learn page: what happened each day (words met, stories, talks, photos),
+ * LearnDays.swift — what's behind Words on the Learn page: what happened each day (words met, stories, talks, photos),
  * and the page of all words known, bright where they're sure and faint where they're being lost. Also an exercise that
  * was left half done, so it goes on where it stopped.
  */
@@ -219,7 +219,7 @@ public struct LearnFind: Hashable, Sendable {
     public func fits(_ k: LearnKept) -> Bool { fits([k.item.text, k.reading, k.meaning]) }
     /// `day`: how the day is written, so "tuesday" and "14 dec" work too. `reading`: of a word.
     public func fits(_ e: LearnEvent, day: String = "", reading: String = "") -> Bool {
-        fits([e.title, e.own, reading, e.what == .word ? "" : e.what.rawValue, day, e.what == .story || e.what == .photo ? e.text : "", e.now])
+        fits([e.title, e.own, reading, e.what == .word ? "" : e.what == .talk ? "talk conversation" : e.what.rawValue, day, e.what == .story || e.what == .photo ? e.text : "", e.now])
     }
 }
 

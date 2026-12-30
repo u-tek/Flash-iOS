@@ -77,7 +77,7 @@ final class LearnApart: LearnExercise {
         picked = nil; touched = false; since = Date()
         let t = tasks[i], tell = LearnPart("Tell me", .act("tell"))
         switch t.activity {
-        case "missingpiece": desk.say([LearnPart("Which piece is missing? "), tell])
+        case "missingpiece": desk.say([LearnPart("Which part is missing? "), tell])
         case "aboutwhat": desk.say([LearnPart("Which has to do with \(t.ask)? "), tell])
         case "soundandmeaning":
             let two = t.ask.components(separatedBy: " + ")
@@ -225,7 +225,7 @@ private struct LearnApartRoom: Equatable {
         r.isOpen = true; r.size = s.size; r.letters = 72
         r.left = Double(s.left); r.right = Double(s.right)
         r.pages = (Double(s.left) / 2, Double(s.right + s.size.width) / 2)
-        let bottom = Double(s.size.height - max(s.talk, 60)) - 6, top = Double(s.edge) + 34
+        let bottom = Double(s.size.height - max(s.talk, 60)) - 6, top = Double(s.edge) + 10
         r.kin = bottom - 38; r.labels = r.kin - 38 - 32
         let high = max(60, min(286, r.labels - 26 - top))
         r.y = top + high / 2; r.most = CGSize(width: min(330, 2 * r.pages.left - 48), height: high)
@@ -493,7 +493,7 @@ private struct LearnApartBoard: View {
         }
         .frame(width: side, height: side)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(isThere ? m.apart.text : "\(m.sides[1 - i].pieces.map(\.text).joined()) and a missing piece")
+        .accessibilityLabel(isThere ? m.apart.text : "\(m.sides[1 - i].pieces.map(\.text).joined()) and a missing part")
     }
 }
 

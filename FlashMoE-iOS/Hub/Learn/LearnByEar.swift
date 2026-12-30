@@ -1,5 +1,5 @@
 /*
- * LearnByEar.swift — ear for tones on the Learn page: she says a word, and its tone is one of the curves on the board, on the
+ * LearnByEar.swift — hearing the tones on the Learn page: she says a word, and its tone is one of the curves on the board, on the
  * open phone one on each side of the fold. Whichever is tapped, both come together, she draws the right one and rings its
  * word. Each word can be heard again beside the other. What's asked, and with which curves, comes from what this learner mixes up
  * (HubKit's DrillEar).
@@ -137,14 +137,14 @@ private struct LearnEarRoom {
     }
     static func open(_ s: LearnSpan, _ n: Int) -> LearnEarRoom {
         // her own place at the lower left stays free, whatever she says
-        let top = s.edge + 60, bottom = s.size.height - max(s.talk, 158) - 8, gap: CGFloat = 14
+        let top = s.edge + 24, bottom = s.size.height - max(s.talk, 158) - 8, gap: CGFloat = 14
         let left = CGRect(x: 32, y: top, width: s.left - 32 - 36, height: max(120, bottom - top)), right = CGRect(x: s.right + 28, y: top, width: max(120, s.size.width - s.right - 28 - 24), height: left.height)
         let half = (left.height - gap) / 2
         let each: [CGRect] = n < 3 ? [left, right] : (0..<n).map { i in
             let side = i < 2 ? left : right
             return CGRect(x: side.minX, y: side.minY + CGFloat(i % 2) * (half + gap), width: side.width, height: half)
         }
-        return LearnEarRoom(each: each, all: CGRect(x: right.minX, y: s.edge + 20, width: right.width, height: max(160, s.size.height - 92 - s.edge - 20)),
+        return LearnEarRoom(each: each, all: CGRect(x: right.minX, y: s.edge, width: right.width, height: max(160, s.size.height - 92 - s.edge)),
                             play: CGPoint(x: right.midX, y: s.size.height - Theme.Space.m - 32), letters: 104)
     }
 }

@@ -1,6 +1,6 @@
 /*
  * Drill.swift — the exercises that came later, in one value: tones by ear, characters taken apart, sentences by
- * hand, word rain. Each needs a file or two of the language's data; what's missing takes only its own exercises with
+ * hand, falling words. Each needs a file or two of the language's data; what's missing takes only its own exercises with
  * it. Everything a learner is told here comes from those files and is held against them: where code can't be sure
  * that there's one right answer, the exercise isn't made.
  *

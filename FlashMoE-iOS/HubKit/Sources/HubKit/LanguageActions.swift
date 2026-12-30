@@ -33,7 +33,7 @@ public enum LanguageAction: Hashable, Sendable {
                 ("without", ["type": "array", "items": kind, "description": "none of these kinds"]), ("ease", ["type": "string", "enum": ["easier", "harder"]]),
                 ("new_words", ["type": "boolean", "description": "true: they want new words, false: none"]),
                 ("cannot", ["type": "array", "items": ["type": "string", "enum": ["talk", "listen", "write"]], "description": "what they can't do right now, as they said"]), ("about", text("what a text or a talk should be about"))]),
-            spec("exercise", "Put an exercise into the talk.", [("kind", kind), ("words", ["type": "array", "items": ["type": "string"], "description": "the words for it; none: the app picks them"]),
+            spec("exercise", "Put an exercise into the talk. The learner sees them as \(named(kinds)): call them that.", [("kind", kind), ("words", ["type": "array", "items": ["type": "string"], "description": "the words for it; none: the app picks them"]),
                                                                   ("about", text("for a text or a talk: what about"))], needs: ["kind"]),
             spec("look_up", "What the dictionary says about words: how they're read, their tones, what they mean.", [("words", ["type": "array", "items": ["type": "string"]])], needs: ["words"]),
             spec("check_sentence", "Has a sentence the learner wrote looked at for mistakes.", [("sentence", text("exactly as they wrote it"))], needs: ["sentence"]),
@@ -93,6 +93,11 @@ public enum LanguageAction: Hashable, Sendable {
         s.split { ",，、;；|".contains($0) }.map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " \"'“”「」*`")) }.filter { !$0.isEmpty }
     }
 
+    /// "recall: From memory", for those the page calls something else.
+    private static func named(_ kinds: [LanguageActivity]) -> String {
+        kinds.filter { $0.name.lowercased() != $0.id }.map { "\($0.id): \($0.name)" }.joined(separator: ", ")
+    }
+
     // MARK: as text
 
     /// How the text form is told, with the kinds there are here.
@@ -100,7 +105,7 @@ public enum LanguageAction: Hashable, Sendable {
         """
         You can also do things. Write one on a line of its own at the end, exactly like this:
         [[next: 5 minutes, only reading]] asks the app for something else to do; say what they want: minutes, easier, harder, new words, only …, no …, about …, can't talk
-        [[exercise: \(kinds.first { $0.side != nil }?.id ?? kinds.first?.id ?? "read") \(word)]] puts an exercise into the talk. Kinds: \(kinds.map(\.id).joined(separator: ", ")). Words are optional.
+        [[exercise: \(kinds.first { $0.side != nil }?.id ?? kinds.first?.id ?? "read") \(word)]] puts an exercise into the talk. Kinds: \(kinds.map(\.id).joined(separator: ", ")). Words are optional. The learner sees them as \(named(kinds)): call them that.
         [[look up: \(word)]] what the dictionary says
         [[check: their sentence]] has their sentence looked at for mistakes
         [[note: a few words]] keeps one thing about them for another day. [[forget: about what]] drops it.
@@ -184,7 +189,7 @@ public enum LanguageAction: Hashable, Sendable {
         case "exercise":
             // the kind is its first word or words
             let words = rest.split { $0 == " " || ",，:：|".contains($0) }.map(String.init)
-            for n in [2, 1] where words.count >= n {
+            for n in [4, 3, 2, 1] where words.count >= n {   // "meaning of a part"
                 guard let a = activity(words.prefix(n).joined(separator: " "), activities) else { continue }
                 var more = rest
                 for w in words.prefix(n) { if let r = more.range(of: w) { more = String(more[r.upperBound...]) } }

@@ -35,7 +35,7 @@ struct LearnPlace: Equatable {
 /// The open phone's page above the ask box, counted from the upper left corner of the screen.
 struct LearnSpan: Equatable {
     let size: CGSize
-    /// The upper edge of the sheet, and where the halves end and begin beside the fold.
+    /// Where it begins under the page's title, and where the halves end and begin beside the fold.
     let edge: CGFloat, left: CGFloat, right: CGFloat
     /// How high her words stand at the lower left.
     let talk: CGFloat
@@ -129,13 +129,30 @@ enum LearnExercises {
     /// Where nobody has opened the language's data yet.
     static func name(_ id: String) -> String? {
         (LanguageActivity.all + own + [.rain, .mine]).first { $0.id == id }?.name
-            ?? ["ear": "Ear for tones", "missingpiece": "The missing piece", "aboutwhat": "What it’s about", "soundandmeaning": "Sound and meaning", "putin": "Put it in", "onetoomany": "One too many", "build": "Build it"][id]
+            ?? ["ear": "Hear the tones", "lesson": "Audio lesson", "apart": "Character parts", "missingpiece": "Missing part", "aboutwhat": "Meaning of a part", "soundandmeaning": "Sound and meaning",
+                "putin": "Fill the gap", "onetoomany": "Extra word", "build": "Build a sentence"][id]
+    }
+    /// All of them, in the groups and the order they're listed in.
+    static let groups = [["meet", "recognise", "recall", "rain"], ["hear", "ear", "say", "saytones", "talk", "lesson"],
+                         ["read", "apart", "write", "missingpiece", "trace", "aboutwhat", "accent", "soundandmeaning"], ["putin", "build", "onetoomany", "mine"]]
+    static func symbol(_ id: String) -> String {
+        switch id {
+        case "meet", "recognise", "recall", "rain": "rectangle.on.rectangle"
+        case "hear", "ear": "ear"
+        case "say", "saytones": "speaker.wave.2"
+        case "talk": "bubble.left"
+        case "lesson": "waveform"
+        case "read": "book"
+        case "write", "trace", "accent": "pencil"
+        case "putin", "build", "onetoomany", "mine": "text.alignleft"
+        default: "drop"
+        }
     }
 }
 
 // MARK: - words, one after another
 
-/// Meeting words, recognising them, remembering them, hearing and saying them: one word at a time.
+/// Meeting words, picking what they mean, remembering them, hearing and saying them: one word at a time.
 @MainActor @Observable
 final class LearnCards: LearnExercise {
     enum Step: Equatable {

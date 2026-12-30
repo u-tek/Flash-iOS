@@ -64,8 +64,8 @@ final class LanguagePlannerTests: XCTestCase {
         XCTAssertEqual(next(study(knows(600)), .init(new: true)).step?.activity, "meet"); XCTAssertNotEqual(next(study(knows(600)), .init(new: false)).step?.activity, "meet")
         XCTAssertEqual(next(study(knows(600, due: 30)), .init(new: true)).why.words, "You asked for new words.")
         let off = LanguagePlanner.next(study(knows(600), phone: [.voice]), wish: .init(only: ["talk"]), at: on(10), calendar: cal)
-        XCTAssertNil(off.step); XCTAssertEqual(off.why.words, "Talk needs a language model.")
-        XCTAssertEqual(next(study(knows(600), phone: []), .init(only: ["say"])).why.words, "Say needs the microphone and something that writes down speech.")
+        XCTAssertNil(off.step); XCTAssertEqual(off.why.words, "“Conversation” needs a language model.")
+        XCTAssertEqual(next(study(knows(600), phone: []), .init(only: ["say"])).why.words, "“Say it” needs the microphone and something that writes down speech.")
     }
 
     func testNeverTheSameKindForLong() {
@@ -103,6 +103,12 @@ final class LanguagePlannerTests: XCTestCase {
         let es = LanguagePacks.pack("es")!
         XCTAssertEqual(LanguageStudy(es, words: Self.words, phone: everything).possible.map(\.id), ["meet", "recognise", "recall", "hear", "say", "read", "talk"], "no tones and no characters in Spanish")
         XCTAssertEqual(LanguageStudy(LanguagePacks.pack("ja")!, words: Self.words, phone: everything).possible.map(\.id), ["meet", "recognise", "recall", "hear", "say", "write", "read", "talk"])
+        // in a list of all of them what a language has nothing of isn't there, and what's missing just now is
+        let all = LanguageActivity.all + [.sayTones, .trace, .accent], some = LanguageStudy(es, words: Self.words, phone: [.voice, .finger], activities: all), tones = LanguageStudy(zh, words: Self.words, phone: [.voice], activities: all)
+        for id in ["write", "trace", "saytones", "accent", "nothing"] { XCTAssertNil(some.can(id), id) }
+        XCTAssertEqual(some.can("meet"), true); XCTAssertEqual(some.can("talk"), false); XCTAssertEqual(some.can("say"), false)
+        XCTAssertEqual(some.can("hear"), true); XCTAssertEqual(some.can("hear", without: [.voice]), false)
+        XCTAssertEqual(tones.can("saytones"), false); XCTAssertEqual(tones.can("write"), false); XCTAssertNil(tones.can("accent"))
         let bare = LanguageStudy(es, phone: []); XCTAssertNil(LanguagePlanner.next(bare).step); XCTAssertEqual(LanguagePlanner.next(bare).why.kind, .needs)
     }
 
