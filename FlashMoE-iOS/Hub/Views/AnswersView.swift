@@ -62,8 +62,7 @@ struct AnswerThreadView: View {
     }
 
     var body: some View {
-        TurnsScroll(turns: session.turns, running: isRunning, question: \.question, onCurrent: { reading = $0 },
-                    onPastEnd: isRunning || router.path.count != 1 ? nil : { router.newChat() }) { t in
+        TurnsScroll(turns: session.turns, running: isRunning, question: \.question, onCurrent: { reading = $0 }) { t in
             TurnView(turn: t, space: space, fix: session.fix(t), openStop: ask.stop, isReady: { t.id == session.turns.last?.id && session.isReady($0) },
                      onOpen: { opened = $0 }, onCite: { cite($0) }, onAsk: { follow($0) },
                      onSettled: { session.settle(t.id, $0); session.keep() }, checks: looksInto(t), spot: spot(t))
@@ -155,7 +154,7 @@ struct AnswerThreadView: View {
         if mode == .search { follow(text); return }
         // files, deep research, pictures and things to make or do carry on as a chat, with this answer in it
         let chat = asChat()
-        ask.text = ""; ask.attachments = []; ask.mode = .search
+        ask.text = ""; ask.attachments = []
         stage.takeCursorOut()
         stage.sent()
         runner.submit(text, attachments: atts, mode: mode, in: chat)
@@ -289,7 +288,7 @@ private struct TurnView: View {
         switch turn.phase {
         case .searching:
             if turn.focus == .offline { return "Searching your offline books" }
-            return "Searching \(turn.focus == .web ? "the web" : turn.focus.rawValue)"
+            return "Searching \(turn.focus == .web ? "the web" : turn.focus.name)"
         case .reading:
             return "Reading \(turn.focus == .offline ? "article" : "page") \(min(turn.pages, turn.pagesRead + 1)) of \(turn.pages)"
         case .writing: return turn.answer.isEmpty ? "Thinking" : "Writing"

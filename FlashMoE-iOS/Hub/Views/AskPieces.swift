@@ -56,7 +56,7 @@ private struct LookIn: View {
 
     var body: some View {
         Picker("Look in", selection: $stage.focus) {
-            ForEach(AnswerFocus.allCases) { f in Label(f == .offline ? "Offline books" : f.rawValue, systemImage: f.symbol).tag(f) }
+            ForEach(AnswerFocus.allCases) { f in Label(f.name, systemImage: f.symbol).tag(f) }
         }
     }
 }
@@ -136,13 +136,7 @@ struct AskPlus: View {
     }
 
     @ViewBuilder private var own: some View {
-        ForEach(ask.actions()) { a in
-            switch a.kind {
-            case .button(let run): Button(a.title, systemImage: a.symbol) { run() }.disabled(a.disabled)
-            case .share(let text): ShareLink(item: text) { Label(a.title, systemImage: a.symbol) }
-            case .toggle(let on): Toggle(isOn: on) { Label(a.title, systemImage: a.symbol) }
-            }
-        }
+        ForEach(ask.actions()) { a in Button(a.title, systemImage: a.symbol) { a.run() } }
         if hasHinge, ask.allowsAttachments, !ask.photosOnly { Button("Show on the back", systemImage: "person.wave.2") { stage.back = true } }
         ForEach(made) { b in
             Button(b.title, systemImage: b.symbol ?? "sparkle") {

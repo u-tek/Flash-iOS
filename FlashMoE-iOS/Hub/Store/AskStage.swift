@@ -49,8 +49,6 @@ final class AskModel {
     @ObservationIgnored var cameByOpening = false
     /// What it was then, for the next time.
     @ObservationIgnored var was: BesideKind?
-    /// A report in the chat, to share.
-    var report: String?
     /// The site what's typed is about, and the part of it that was tapped.
     var look: SiteLook?
     var column: CGFloat = 0

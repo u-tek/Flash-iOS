@@ -5,7 +5,7 @@
  * the screen and stays there while its reply grows under it: the page never runs away from
  * what you're reading. A chat you open starts at its last question. With a few questions,
  * marks at the screen's edge jump between them. Pinching shortens the replies and opens them
- * again; on the Duo's cover they start short. Pulling past the end starts a new chat.
+ * again; on the Duo's cover they start short.
  * Opening or closing the Duo keeps the paragraph you're reading at the top.
  */
 
@@ -29,8 +29,6 @@ struct TurnsScroll<Turn: Identifiable, Row: View>: View {
     var onStop: () -> Void = {}
     /// the turn being read changed
     var onCurrent: (Turn.ID) -> Void = { _ in }
-    /// pulled past the end and let go
-    var onPastEnd: (() -> Void)?
     @ViewBuilder let row: (Turn) -> Row
 
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -46,15 +44,10 @@ struct TurnsScroll<Turn: Identifiable, Row: View>: View {
     /// the turn asked while this page is open: it gets a screen to itself
     @State private var pinned: Turn.ID?
     @State private var opened = false
-    /// how far past the end it's pulled, 0 to 1
-    @State private var pull: CGFloat = 0
     @State private var isHeld = false
     @State private var place = ReadingPlace()
     /// counts up while the page moves, 0 once it has rested for a moment
     @State private var moves = 0
-
-    /// this far past the end
-    private static var far: CGFloat { 96 }
 
     private struct Edge: Equatable { var inset: CGFloat; var atEnd: Bool }
     private struct Pose: Equatable { let size: UserInterfaceSizeClass?; let fold: Fold }
@@ -124,25 +117,10 @@ struct TurnsScroll<Turn: Identifiable, Row: View>: View {
                     withAnimation(Theme.Motion.quick) { proxy.scrollTo(last, anchor: .bottom) }
                 }
             }
-            .onScrollGeometryChange(for: CGFloat.self) { g in
-                let end = max(-g.contentInsets.top, g.contentSize.height + g.contentInsets.bottom - g.containerSize.height)
-                // in steps: the page isn't drawn again for each point
-                return (min(1, max(0, (g.contentOffset.y - end) / Self.far)) * 24).rounded() / 24
-            } action: { old, new in
-                guard onPastEnd != nil, isHeld || pull > 0 else { return }
-                if isHeld, new == 1 || old == 1, new != old { Feel.notch() }
-                pull = isHeld ? new : min(pull, new)
-            }
-            .onScrollPhaseChange { old, new in
+            .onScrollPhaseChange { _, new in
                 if cover { moved() }
-                if new == .interacting { isHeld = true; Feel.ready(); return }
-                guard old == .interacting else { return }
-                isHeld = false
-                let goes = pull == 1
-                withAnimation(Theme.Motion.quick) { pull = 0 }
-                if goes { onPastEnd?() }
+                isHeld = new == .interacting
             }
-            .overlay(alignment: .bottom) { if pull > 0 { NewChatPull(part: pull).clearOfFold() } }
             .onAppear {
                 guard !opened else { return }   // back from a page opened over this one
                 opened = true
@@ -200,27 +178,5 @@ struct TurnsScroll<Turn: Identifiable, Row: View>: View {
                 try? await Task.sleep(for: .milliseconds(320))
             }
         }
-    }
-}
-
-/// What letting go will do, coming up from under the last reply.
-private struct NewChatPull: View {
-    let part: CGFloat
-
-    var body: some View {
-        let on = part == 1
-        HStack(spacing: Theme.Space.s + 2) {
-            Image(systemName: "square.and.pencil").font(.system(size: 15, weight: .medium))
-            Text("New chat").font(Theme.Typography.line.weight(.semibold))
-        }
-        .foregroundStyle(on ? Theme.Palette.onProminent : Theme.Palette.text)
-        .padding(.horizontal, Theme.Space.xl).frame(height: 40)
-        .background(on ? Theme.Palette.prominent : Theme.Palette.surfaceStrong, in: Pill())
-        .scaleEffect(on ? 1.06 : 0.8 + part * 0.2)
-        .opacity(min(1, Double(part) * 1.6))
-        .offset(y: (1 - part) * 26 - Theme.Space.l)
-        .animation(Theme.Motion.pop, value: on)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 }

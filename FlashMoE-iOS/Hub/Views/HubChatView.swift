@@ -81,8 +81,7 @@ struct HubChatView: View {
             } else {
                 TurnsScroll(turns: turns, running: isActive, question: { msgs[$0.range.lowerBound].text },
                             stop: stop, onStop: { ChatStop.shared.arrived(stop?.id) },
-                            onCurrent: { reading = $0 },
-                            onPastEnd: widget == nil && !isActive && router.path.count == 1 ? { router.newChat() } : nil) { turn in
+                            onCurrent: { reading = $0 }) { turn in
                     turnView(turn, msgs, newest, newestProfile)
                 }
                 .padding(.trailing, ask.column)
@@ -411,17 +410,16 @@ struct HubChatView: View {
             return
         }
         runner.submit(text, attachments: atts, mode: mode, in: conversationId)
-        if mode == .research { ask.mode = .chat }
     }
 
-    /// What can be done with the widget, in the tray.
+    /// What can be done with the widget, in the + menu.
     private var widgetActions: [ComposerAction] {
-        [ComposerAction(title: ModelTitle.short(modelLabel), symbol: "cpu", kind: .button({ showModelPicker = true })),
-         ComposerAction(title: "Delete widget", symbol: "trash", kind: .button({
+        [ComposerAction(title: ModelTitle.short(modelLabel), symbol: "cpu", run: { showModelPicker = true }),
+         ComposerAction(title: "Delete widget", symbol: "trash", run: {
              guard let widget else { return }
              if !router.path.isEmpty { router.path.removeLast() }
              WidgetShelf.shared.delete(widget)
-         }))]
+         })]
     }
 }
 

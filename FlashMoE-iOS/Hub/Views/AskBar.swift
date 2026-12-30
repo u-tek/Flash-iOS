@@ -657,15 +657,9 @@ extension AnswerFocus {
 
 /// An action of the page the ask box is on, shown in its + menu.
 struct ComposerAction: Identifiable {
-    enum Kind {
-        case button(() -> Void)
-        case share(String)
-        case toggle(Binding<Bool>)
-    }
     let title: String
     let symbol: String
-    let kind: Kind
-    var disabled = false
+    let run: () -> Void
     var id: String { title }
 }
 
