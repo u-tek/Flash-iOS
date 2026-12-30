@@ -13,6 +13,7 @@ struct OfflineLibraryView: View {
     @State private var importing = false
     @State private var importError: String?
     @State private var reading: ReaderTarget?
+    @State private var deleting: ZimBook?
 
     var body: some View {
         SettingsPage(title: SettingEntry.Page.books.name) {
@@ -23,7 +24,7 @@ struct OfflineLibraryView: View {
                 RowGroup(title: "On this iPhone") {
                     ForEach(library.books) { b in
                         BookRow(book: b, enabled: Binding(get: { library.isEnabled(b) }, set: { library.setEnabled(b, $0) }),
-                                onOpen: { reading = ReaderTarget(url: URL(string: "zim://\(b.id)/")!) }, onDelete: { library.delete(b) })
+                                onOpen: { reading = ReaderTarget(url: URL(string: "zim://\(b.id)/")!) }, onDelete: { deleting = b })
                     }
                 }
             }
@@ -36,6 +37,7 @@ struct OfflineLibraryView: View {
         }
         .refreshable { library.refresh() }
         .onAppear { library.refresh() }
+        .asksToDelete($deleting, name: \.title) { library.delete($0) }
         .fileImporter(isPresented: $importing, allowedContentTypes: [UTType(filenameExtension: "zim") ?? .data, .data],
                       allowsMultipleSelection: true) { result in
             switch result {

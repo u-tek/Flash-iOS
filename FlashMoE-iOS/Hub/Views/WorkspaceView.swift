@@ -300,18 +300,6 @@ struct AddsFiles: ViewModifier {
     }
 }
 
-struct DeletesFile: ViewModifier {
-    @Binding var thing: FileThing?
-    let delete: (FileThing) -> Void
-
-    func body(content: Content) -> some View {
-        content.alert("Delete “\(thing?.title ?? "")”?", isPresented: Binding(get: { thing != nil }, set: { if !$0 { thing = nil } }), presenting: thing) { t in
-            Button("Delete", role: .destructive) { delete(t) }
-            Button("Cancel", role: .cancel) {}
-        }
-    }
-}
-
 // MARK: - a folder
 
 struct WorkspaceView: View {
@@ -369,7 +357,7 @@ struct WorkspaceView: View {
             }
         }
         .modifier(AddsFiles(dir: dir, importing: $importing, naming: $naming, done: list))
-        .modifier(DeletesFile(thing: $deleting) { t in try? FileManager.default.removeItem(at: URL(fileURLWithPath: t.id)); list() })
+        .asksToDelete($deleting, name: \.title) { t in try? FileManager.default.removeItem(at: URL(fileURLWithPath: t.id)); list() }
         .quickLookPreview($look, in: things.compactMap(\.file))
         .onAppear(perform: list)
         .refreshable { list() }

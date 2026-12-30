@@ -63,6 +63,7 @@ struct SideTalkView: View {
     @State private var words = ""
     @State private var text = ""
     @State private var preview: ArtifactContent?
+    @State private var deleting: (note: SideNote, of: UUID)?
     @FocusState private var typing: Bool
 
     private var chat: Conversation? { store.conversation(spot.chat) }
@@ -123,6 +124,7 @@ struct SideTalkView: View {
         .onChange(of: text) { _, t in if isBeside { AskStage.shared.model(for: .chat(spot.chat)).asideText = t } }
         .onDisappear { if !isBeside { asked?.stop() } }   // beside the chat it's kept when it's done
         .sheet(item: $preview) { ArtifactPreviewView(artifact: $0, chat: spot.chat) }
+        .asksToDelete($deleting, name: { $0.note.question }) { d in withAnimation(Theme.Motion.quick) { notes.remove(d.note.id, from: d.of) } }
     }
 
     // MARK: what was asked
@@ -148,7 +150,7 @@ struct SideTalkView: View {
     @ViewBuilder private func menu(_ n: SideNote, _ message: UUID) -> some View {
         Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = InReply.plain(n.answer) }
         Button("Make it a chat", systemImage: "bubble.left.and.text.bubble.right") { makeChat(from: n, message) }
-        Button("Delete", systemImage: "trash", role: .destructive) { withAnimation(Theme.Motion.quick) { notes.remove(n.id, from: message) } }
+        Button("Delete", systemImage: "trash", role: .destructive) { deleting = (note: n, of: message) }
     }
 
     private func running(_ a: PageAsk) -> some View {

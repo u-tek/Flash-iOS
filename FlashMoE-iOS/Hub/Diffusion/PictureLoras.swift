@@ -192,6 +192,7 @@ struct PictureLorasPage: View {
     @State private var searching = false
     @State private var problem: String?
     @State private var importing = false
+    @State private var deleting: PictureLora?
 
     var body: some View {
         let mine = loras.here(for: pack.id)
@@ -230,6 +231,7 @@ struct PictureLorasPage: View {
         }
         .onAppear { loras.refresh(); if found.isEmpty { search() } }
         .onChange(of: downloads.activeDownload?.status) { loras.refresh() }
+        .asksToDelete($deleting, name: \.name) { loras.delete($0) }
     }
 
     private func row(_ l: PictureLora) -> some View {
@@ -262,7 +264,7 @@ struct PictureLorasPage: View {
         .contextMenu { delete(l) }
     }
 
-    private func delete(_ l: PictureLora) -> some View { Button("Delete", systemImage: "trash", role: .destructive) { loras.delete(l) } }
+    private func delete(_ l: PictureLora) -> some View { Button("Delete", systemImage: "trash", role: .destructive) { deleting = l } }
 
     private func search() {
         searching = true; problem = nil

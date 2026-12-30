@@ -27,6 +27,7 @@ struct SystemPromptSheet: View {
     @State private var isNaming = false
     @State private var name = ""
     @State private var renaming: SavedPrompt?
+    @State private var deleting: SavedPrompt?
 
     private var isEmpty: Bool { SavedPrompt.trimmed(text).isEmpty }
     /// Nothing from After dark is kept anywhere else, and the app's own rules stay in there.
@@ -64,6 +65,7 @@ struct SystemPromptSheet: View {
                 Button("Save") { rename(p) }
                 Button("Cancel", role: .cancel) {}
             }
+            .asksToDelete($deleting, name: \.name) { shelf.delete($0.id) }
         }
         .presentationDetents([.medium, .large])
     }
@@ -93,7 +95,7 @@ struct SystemPromptSheet: View {
 
     @ViewBuilder private func menu(_ p: SavedPrompt) -> some View {
         Button("Rename", systemImage: "pencil") { name = p.name; renaming = p }
-        Button("Delete", systemImage: "trash", role: .destructive) { shelf.delete(p.id) }
+        Button("Delete", systemImage: "trash", role: .destructive) { deleting = p }
     }
 
     // MARK: what the buttons do
