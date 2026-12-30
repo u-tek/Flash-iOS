@@ -24,7 +24,7 @@ public enum ToolWords {
         (["find"], ["find", "search my", "earlier", "last time", "recording", "my notes", "my files", "my chats", "which chat", "other chat", "we talked", "we said", "i said", "i wrote", "you said", "you told"]),
         (["forget"], ["forget*", "forgot", "remember*", "memory", "no longer"]),
         (["quiz_"], ["quiz", "quizzes", "test me", "flash card", "flashcard"]),
-        (["app_"], ["the app", "this app", "setting", "turn on", "turn off", "switch on", "switch off", "dark mode", "light mode", "rename*", "archive*", "delete this chat", "undo", "go to", "take me to", "open my", "open the"]),
+        (["app_"], ["the app", "this app", "setting", "turn on", "turn off", "switch on", "switch off", "dark mode", "light mode", "rename*", "archive*", "delete this chat", "chat private", "undo", "go to", "take me to", "open my", "open the"]),
         (["profile_"], ["profile", "the app", "this app", "home page", "make it look", "look like", "theme", "redesign*", "add a page", "add a button", "colours", "colors"]),
         (["widget_"], ["widget", "home screen", "lock screen"]),
         (["make_song"], ["song", "music", "sing", "sings", "singing", "tune", "melody", "jingle", "lullaby", "lyrics", "ballad", "anthem"]),

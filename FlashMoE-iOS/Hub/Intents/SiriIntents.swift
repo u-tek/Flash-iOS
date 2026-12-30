@@ -88,6 +88,8 @@ struct SiriPage: AppEntity {
     static var defaultQuery = SiriPageQuery()
     static let newChat = "new"
     static let made = "made:"
+    /// a place by the name it had before
+    static let was = "was:"
     let id: String
     let name: String
     var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)") }
@@ -96,6 +98,7 @@ struct SiriPage: AppEntity {
 struct SiriPageQuery: EntityQuery {
     @MainActor private var all: [SiriPage] {
         [SiriPage(id: SiriPage.newChat, name: "New chat")] + AppPlace.allCases.map { SiriPage(id: $0.rawValue, name: $0.name) }
+            + AppPlace.allCases.compactMap { p in p.was.map { SiriPage(id: SiriPage.was + p.rawValue, name: $0) } }
             + (ProfileShelf.shared.current?.pages ?? []).map { SiriPage(id: SiriPage.made + $0.id, name: $0.title) }
     }
     @MainActor func entities(for identifiers: [String]) async throws -> [SiriPage] { all.filter { identifiers.contains($0.id) } }
@@ -118,7 +121,7 @@ struct OpenPageIntent: AppIntent {
         let desk = AppDesk.shared
         if page.id == SiriPage.newChat { desk.run(.newChat) }
         else if page.id.hasPrefix(SiriPage.made) { desk.run(.page(String(page.id.dropFirst(SiriPage.made.count)))) }
-        else if let p = AppPlace(rawValue: page.id) { desk.run(.open(p)) }
+        else if let p = AppPlace(rawValue: page.id.replacingOccurrences(of: SiriPage.was, with: "")) { desk.run(.open(p)) }
         return .result()
     }
 }
