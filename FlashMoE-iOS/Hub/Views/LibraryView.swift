@@ -77,7 +77,7 @@ struct LibraryView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.l) {
                 head
-                FileGrid {
+                TileGrid {
                     if kind == .library { download }
                     if kind == .quizzes, words.isEmpty { quizTiles }
                     ForEach(shown) { t in

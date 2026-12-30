@@ -175,8 +175,8 @@ struct FileTile: View {
     }
 }
 
-/// The tiles in a grid. On the open phone each side of the fold has two columns of its own.
-struct FileGrid<Content: View>: View {
+/// Tiles in a grid. On the open phone each side of the fold has two columns of its own.
+struct TileGrid<Content: View>: View {
     @ViewBuilder let content: Content
     /// How wide the two sides are, with the strip between them in the middle.
     @State private var sides: [CGFloat] = []
@@ -329,7 +329,7 @@ struct WorkspaceView: View {
 
     var body: some View {
         ScrollView {
-            FileGrid {
+            TileGrid {
                 ForEach(things) { t in
                     Group {
                         if let url = t.file {
