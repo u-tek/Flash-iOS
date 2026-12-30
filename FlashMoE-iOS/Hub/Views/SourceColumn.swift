@@ -320,14 +320,13 @@ private struct BesidePage: View {
             HStack(spacing: Theme.Space.s) {
                 CrossButton(action: close)
                 Text(name).font(Theme.Typography.rowTitle).lineLimit(1).truncationMode(.middle).frame(maxWidth: .infinity)
-                Group {
+                MoreMenu {
                     switch page {
-                    case .file(let f): ShareFile(file: f, chat: chat)
-                    case .recording(let id): if let r = recordings.recording(id) { ShareRecording(recording: r) }
+                    case .file(let f): FileActions(file: f, chat: chat)
+                    case .recording(let id): if let r = recordings.recording(id) { RecordingActions(recording: r) }
                     default: EmptyView()
                     }
                 }
-                .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton)
             }
             .foregroundStyle(Theme.Palette.text)
             .padding(.horizontal, Theme.Space.s)

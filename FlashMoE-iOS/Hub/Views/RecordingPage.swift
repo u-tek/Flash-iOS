@@ -22,7 +22,7 @@ struct RecordingPage: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if let r = store.recording(id) {
-                    ToolbarItem(placement: .topBarTrailing) { ShareRecording(recording: r) { deleting = true } }
+                    ToolbarItem(placement: .topBarTrailing) { MoreMenu(of: r.title, ground: .bar) { RecordingActions(recording: r) { deleting = true } } }
                 }
             }
             .confirmationDialog("Delete “\(store.recording(id)?.title ?? "")”?", isPresented: $deleting, titleVisibility: .visible) {
@@ -31,16 +31,6 @@ struct RecordingPage: View {
                     store.delete(id)
                 }
             }
-    }
-}
-
-/// The "…" of a recording that's open.
-struct ShareRecording: View {
-    let recording: Recording
-    var delete: (() -> Void)? = nil
-
-    var body: some View {
-        MoreMenu(of: recording.title, ground: .bar) { RecordingActions(recording: recording, delete: delete) }
     }
 }
 

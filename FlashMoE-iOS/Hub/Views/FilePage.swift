@@ -20,7 +20,9 @@ struct FilePage: View {
             .navigationTitle(ref.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { ShareFile(file: ref, chat: FileDesk.on(ref).chat, delete: isMine ? { deleting = true } : nil) }
+                ToolbarItem(placement: .topBarTrailing) {
+                    MoreMenu(of: ref.name, ground: .bar) { FileActions(file: ref, chat: FileDesk.on(ref).chat, delete: isMine ? { deleting = true } : nil) }
+                }
             }
             .confirmationDialog("Delete “\(ref.name)”?", isPresented: $deleting, titleVisibility: .visible) {
                 Button("Delete", role: .destructive) {
@@ -34,21 +36,10 @@ struct FilePage: View {
     private var isMine: Bool { ref.url.path.hasPrefix(Workspace.root.path) }
 }
 
-/// The "…" of a file that's open.
-struct ShareFile: View {
-    let file: FileRef
-    /// the chat it stands beside
-    var chat: UUID? = nil
-    var delete: (() -> Void)? = nil
-
-    var body: some View {
-        MoreMenu(of: file.name, ground: .bar) { FileActions(file: file, chat: chat, delete: delete) }
-    }
-}
-
 /// What can be done with a file: on its page, and on its tile.
 struct FileActions: View {
     let file: FileRef
+    /// the chat it stands beside
     var chat: UUID? = nil
     /// It's among the app's pages, where a quiz or a podcast has a page to open.
     var asks = true
