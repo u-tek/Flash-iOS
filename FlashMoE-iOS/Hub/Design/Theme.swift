@@ -286,8 +286,6 @@ enum Theme {
         static var nightUnit: Font { Skin.shared.type(size: 25, .light) }
         /// a second headline number (free memory)
         static var heroSmall: Font { Skin.shared.type(size: 52, .thin) }
-        /// a number in a gauge or tile
-        static var numeral: Font { Skin.shared.type(size: 32, .light) }
         /// Dot-matrix digits for live readouts (speed, tokens, memory).
         static func dots(_ size: CGFloat, relativeTo style: Font.TextStyle = .body) -> Font {
             .custom("Doto-Bold", size: size, relativeTo: style)

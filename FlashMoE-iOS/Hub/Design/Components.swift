@@ -307,7 +307,6 @@ struct GlowSwatches: View {
     @State private var look = Appearance.shared
     @State private var width: CGFloat = 1
 
-
     var body: some View {
         HStack(spacing: 0) {
             ForEach(Appearance.GlowColour.allCases) { c in
