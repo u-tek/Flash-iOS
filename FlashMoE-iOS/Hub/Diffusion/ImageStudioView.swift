@@ -55,7 +55,7 @@ struct ImageStudioView: View {
     @State private var deleting: Attachment?
     /// the shape of the one being made
     @State private var making: PictureSize?
-    @State private var room = CanvasRoom()
+    @State private var room = CanvasRoom(foot: Theme.Size.iconButton + Theme.Space.m)
     /// how many of the pictures are across; 0: one, on the canvas
     @State private var across = 0
     @State private var pinched: CGFloat = 1
@@ -90,20 +90,18 @@ struct ImageStudioView: View {
                 PictureGallery(pictures: items, across: $across, levels: wide ? [3, 6] : [3, 5], shown: $shown, space: grid) { menuItems($0) }
                 .transition(.opacity)
             } else {
-                CreateFrame(items: items, isHeld: pulling) { canvas(current, ratio) } words: { caption(current) } thumb: { thumb($0, chosen: current) }
+                CreateFrame(items: items, isHeld: pulling) { picture(current, ratio) } words: { caption(current) } thumb: { thumb($0, chosen: current) }
             }
         }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { room.size = $0 }
-        .seesFold { room.fold = $0 }
+        .fromFold(Fold.self, flat: true, { own, _ in own }, to: { room.fold = $0 })
         .safeAreaInset(edge: .bottom, spacing: 0) { if model != nil, !diffusion.isBusy, across == 0 { chips.transition(.opacity.combined(with: .offset(y: 16))) } }
         .animation(Theme.Motion.pop, value: diffusion.isBusy)
         .background { watches }
         .roomForAskBox()
         .screenBackground()
-        .navigationTitle(NavItem.create.title)
-        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .principal) {
+            ToolbarItem(placement: wide ? .topBarLeading : .principal) {
                 ModelTitle(label: model?.name ?? "Get a model", color: diffusion.isBusy ? Theme.Glows.image.a : Theme.Glows.ready.a) {
                     stage.takeCursorOut()
                     if installed.isEmpty { showModels = true } else { showMenu = true }
@@ -193,7 +191,6 @@ struct ImageStudioView: View {
             a.mode = .image
             a.allowsAttachments = model != nil
             a.photosOnly = true
-            a.actions = { pictureActions }
             a.light = {
                 let art = LocalDiffusion.shared
                 if art.isBusy { return art.step > 0 ? .image(Double(art.step) / Double(max(1, art.stepCount))) : .loading(nil) }
@@ -270,6 +267,14 @@ struct ImageStudioView: View {
         .matchedGeometryEffect(id: current?.attachment.id ?? Self.none, in: grid)
     }
 
+    /// The canvas, and on the open phone what's done most with what's on it.
+    private func picture(_ current: Recent?, _ ratio: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Space.m) {
+            canvas(current, ratio)
+            if wide, !diffusion.isBusy, let current { Wrap(gap: Theme.Space.s) { mainItems(current) }.buttonStyle(.pillQuiet) }
+        }
+    }
+
     private func canvas(_ current: Recent?, _ ratio: CGFloat) -> some View {
         let shape = RoundedRectangle(cornerRadius: Theme.Radius.canvas, style: .continuous)
         let busy = diffusion.isBusy, size = room.fits(ratio, wide: wide)
@@ -299,14 +304,15 @@ struct ImageStudioView: View {
         )
         .modifier(GrowsFrom(id: current?.attachment.id ?? Self.none, space: space, radius: Theme.Radius.canvas))
         .onTapGesture { if !busy, let current { show = PictureShow(recent().map(\.attachment), first: current.attachment.id) } }
-        .contextMenu {
-            if !busy, let current { menuItems(current) }
-        }
-        .animation(Theme.Motion.page, value: ratio)
-        .animation(Theme.Motion.quick, value: busy)
+        .contextMenu { if !busy, let current { menuItems(current) } }
         .accessibilityElement(children: installed.isEmpty ? .contain : .ignore)
         .accessibilityLabel(busy ? "Making the picture" : current.map { "Picture: \($0.title)" } ?? "No picture yet")
         .accessibilityAddTraits(busy || current == nil ? .isImage : [.isImage, .isButton])
+        .overlay(alignment: .topTrailing) {
+            if !busy, let current { MoreMenu(of: current.title, ground: .picture) { menuItems(current, all: !wide) }.padding(Theme.Space.xs) }
+        }
+        .animation(Theme.Motion.page, value: ratio)
+        .animation(Theme.Motion.quick, value: busy)
     }
 
     private static let none = UUID()
@@ -341,31 +347,23 @@ struct ImageStudioView: View {
         .contextMenu { menuItems(item) }
     }
 
-    @ViewBuilder private func menuItems(_ item: Recent) -> some View {
-        Button("Edit", systemImage: "paintbrush.pointed") { router.edit(item.attachment) }
-        Button("Use these settings", systemImage: "arrow.uturn.backward") { reuse(item) }
-        if model != nil {
-            Button("Start from this picture", systemImage: "photo") { startFrom(item) }
+    /// `all`: also what has a button of its own on the open phone.
+    @ViewBuilder private func menuItems(_ item: Recent, all: Bool = true) -> some View {
+        if all {
+            mainItems(item)
+            Divider()
         }
-        if PCLink.shared.pc != nil { Button("Make a video", systemImage: "film") { router.film(item.attachment) } }
+        Button("Use these settings", systemImage: "arrow.uturn.backward") { reuse(item) }
+        if model != nil { Button("Start from this picture", systemImage: "photo") { startFrom(item) } }
         Button("Save to Photos", systemImage: "square.and.arrow.down") { save(item) }
-        ShareLink(item: AttachmentStore.url(item.attachment)) { Label("Share", systemImage: "square.and.arrow.up") }
+        Divider()
         Button("Delete", systemImage: "trash", role: .destructive) { deleting = item.attachment }
     }
 
-    /// What can be done with the picture, in the tray.
-    private var pictureActions: [ComposerAction] {
-        let items = recent()
-        guard let item = items.first(where: { $0.attachment.id == shown }) ?? items.first, !diffusion.isBusy else { return [] }
-        var out = [ComposerAction(title: "Edit", symbol: "paintbrush.pointed", kind: .button({ router.edit(item.attachment) })),
-                   ComposerAction(title: "Save to Photos", symbol: "square.and.arrow.down", kind: .button({ save(item) })),
-                   ComposerAction(title: "Use these settings", symbol: "arrow.uturn.backward", kind: .button({ reuse(item) }))]
-        if model != nil {
-            out.append(ComposerAction(title: "Start from this", symbol: "photo", kind: .button({ startFrom(item) })))
-        }
-        if PCLink.shared.pc != nil { out.append(ComposerAction(title: "Make a video", symbol: "film", kind: .button({ router.film(item.attachment) }))) }
-        out.append(ComposerAction(title: "Delete", symbol: "trash", kind: .button({ deleting = item.attachment })))
-        return out
+    @ViewBuilder private func mainItems(_ item: Recent) -> some View {
+        Button("Change", systemImage: "paintbrush.pointed") { router.edit(item.attachment) }
+        if PCLink.shared.pc != nil { Button("Make a video", systemImage: "film") { router.film(item.attachment) } }
+        ShareLink(item: AttachmentStore.url(item.attachment)) { Label("Share", systemImage: "square.and.arrow.up") }
     }
 
     // MARK: - Actions

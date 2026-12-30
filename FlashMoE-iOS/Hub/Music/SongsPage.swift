@@ -103,15 +103,13 @@ struct SongsPage: View {
         .roomForAskBox(standing == nil)
         .screenBackground()
         .modifier(SongLid())
-        .navigationTitle(NavItem.create.title)
-        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let face = standing {
                 ToolbarItem(placement: .principal) { titled(face) }
                     .sharedBackgroundVisibility(.hidden)
                 if let s = shelf.song(face.id) { ToolbarItem(placement: .topBarTrailing) { SongShare(song: s) } }
             } else {
-                ToolbarItem(placement: .principal) { modelTitle }
+                ToolbarItem(placement: wide ? .topBarLeading : .principal) { modelTitle }
                     .sharedBackgroundVisibility(.hidden)   // the pill has its own glass
             }
         }
@@ -174,7 +172,7 @@ struct SongsPage: View {
 
     /// The wave at the left and every song beside it; open like a book, its lines before them.
     private var columns: some View {
-        TwoSides(AnyLayout(HStackLayout(alignment: .top, spacing: Theme.Space.xxxl)), at: .top) { _ in
+        TwoSides(AnyLayout(HStackLayout(alignment: .top, spacing: Theme.Space.xxxl)), open: true, at: .top) { _ in
             ScrollView { VStack(alignment: .leading, spacing: Theme.Space.xl) { top } }
                 .scrollBounceBehavior(.basedOnSize)
                 .scrollIndicators(.hidden)
@@ -227,7 +225,10 @@ struct SongsPage: View {
             .contextMenu { if let s = shelf.song(face.id) { choices(s) } }
             HStack(spacing: 0) {
                 SongLidButton()
-                if let s = shelf.song(face.id) { SongShare(song: s) }
+                if let s = shelf.song(face.id) {
+                    SongShare(song: s)
+                    MoreMenu(of: s.title) { choices(s) }
+                }
             }
         }
     }
@@ -241,35 +242,38 @@ struct SongsPage: View {
             if let making, wide || making != now { row(making, maker.title, Songs.clock(maker.seconds), isNow: making == now) }
             ForEach(shelf.songs) { s in
                 if wide || s.id != now {
-                    row(s.id, s.title, Songs.clock(s.seconds), isNow: s.id == now).contextMenu { choices(s) }
+                    row(s.id, s.title, Songs.clock(s.seconds), isNow: s.id == now, song: s).contextMenu { choices(s) }
                 }
             }
         }
     }
 
-    private func row(_ id: UUID, _ title: String, _ clock: String, isNow: Bool) -> some View {
-        Button {
-            withAnimation(Theme.Motion.quick) { picked = id; isBack = false }
-            player.play(id)
-        } label: {
-            VStack(spacing: 0) {
-                if !wide { Hairline() }
-                HStack(spacing: Theme.Space.m) {
-                    Text(title).font(Theme.Typography.body.weight(isNow ? .semibold : .regular)).foregroundStyle(Theme.Palette.text)
-                    Spacer(minLength: 0)
-                    Text(clock).font(Theme.Typography.line).monospacedDigit().foregroundStyle(Theme.Palette.textSecondary)
+    private func row(_ id: UUID, _ title: String, _ clock: String, isNow: Bool, song: Song? = nil) -> some View {
+        VStack(spacing: 0) {
+            if !wide { Hairline() }
+            HStack(spacing: Theme.Space.xs) {
+                Button {
+                    withAnimation(Theme.Motion.quick) { picked = id; isBack = false }
+                    player.play(id)
+                } label: {
+                    HStack(spacing: Theme.Space.m) {
+                        Text(title).font(Theme.Typography.body.weight(isNow ? .semibold : .regular)).foregroundStyle(Theme.Palette.text)
+                        Spacer(minLength: 0)
+                        Text(clock).font(Theme.Typography.line).monospacedDigit().foregroundStyle(Theme.Palette.textSecondary)
+                    }
+                    .lineLimit(1)
+                    .frame(minHeight: 59)
+                    .contentShape(Rectangle())
                 }
-                .lineLimit(1)
-                .frame(minHeight: 59)
-                if wide { Hairline() }
+                .buttonStyle(.press)
+                .accessibilityAddTraits(isNow ? .isSelected : [])
+                if let song { MoreMenu(of: title) { choices(song) } }
             }
-            .contentShape(Rectangle())
+            if wide { Hairline() }
         }
-        .buttonStyle(.press)
-        .accessibilityAddTraits(isNow ? .isSelected : [])
     }
 
-    /// Holding a song.
+    /// What can be done with a song.
     @ViewBuilder private func choices(_ s: Song) -> some View {
         if maker.isReady, !maker.isBusy { Button("Use again", systemImage: "arrow.uturn.backward") { again(s) } }
         Button("Rename", systemImage: "pencil") { name = s.title; renaming = s }
@@ -367,7 +371,6 @@ struct SongsPage: View {
             a.attachments = []
             a.allowsAttachments = false
             a.photosOnly = false
-            a.actions = { [] }
             a.light = { SongMaker.shared.light ?? (problem != nil ? .error : .rest) }
             a.isRunning = { SongMaker.shared.isBusy }
             a.canSend = { !PhoneWork.isTaken }
@@ -474,7 +477,7 @@ private struct SongMenu: View {
     var body: some View {
         VStack(spacing: 0) {
             if maker.hasModel {
-                PaneRow(title: SongModel.name, dot: Theme.Palette.phoneDot, value: Bytes.text(SongModel.kept), selected: true) { dismiss() }
+                PaneRow(title: SongModel.name, symbol: ModelPlace.phone.symbol, value: Bytes.text(SongModel.kept), selected: true) { dismiss() }
             } else if Coming.of(SongModel.id) == nil {
                 PaneRow(title: "Download", symbol: "arrow.down.circle", value: Bytes.text(SongModel.download)) { dismiss(); get() }
             }

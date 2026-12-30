@@ -234,18 +234,21 @@ struct PictureLorasPage: View {
 
     private func row(_ l: PictureLora) -> some View {
         VStack(alignment: .leading, spacing: Theme.Space.s) {
-            Toggle(isOn: Binding(get: { l.isOn && l.fits != false }, set: { v in loras.change(l) { $0.isOn = v } })) {
-                HStack(spacing: Theme.Space.l) {
-                    WebThumb(address: l.picture)
-                    VStack(alignment: .leading, spacing: Theme.Space.xs) {
-                        Text(l.name).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text).lineLimit(2)
-                        if l.fits == false {
-                            Text("Doesn't fit \(pack.name)").font(Theme.Typography.meta).foregroundStyle(Theme.Palette.danger)
+            HStack(spacing: Theme.Space.xs) {
+                Toggle(isOn: Binding(get: { l.isOn && l.fits != false }, set: { v in loras.change(l) { $0.isOn = v } })) {
+                    HStack(spacing: Theme.Space.l) {
+                        WebThumb(address: l.picture)
+                        VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                            Text(l.name).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text).lineLimit(2)
+                            if l.fits == false {
+                                Text("Doesn't fit \(pack.name)").font(Theme.Typography.meta).foregroundStyle(Theme.Palette.danger)
+                            }
                         }
                     }
                 }
+                .disabled(l.fits == false)
+                MoreMenu(of: l.name) { delete(l) }
             }
-            .disabled(l.fits == false)
             if l.isOn, l.fits != false {
                 HStack(spacing: Theme.Space.l) {
                     Slider(value: Binding(get: { l.strength }, set: { v in loras.change(l) { $0.strength = (v * 20).rounded() / 20 } }), in: 0.1...1.5)
@@ -255,9 +258,11 @@ struct PictureLorasPage: View {
                 }
             }
         }
-        .swipeActions(edge: .trailing) { Button("Delete", systemImage: "trash", role: .destructive) { loras.delete(l) } }
-        .contextMenu { Button("Delete", systemImage: "trash", role: .destructive) { loras.delete(l) } }
+        .swipeActions(edge: .trailing) { delete(l) }
+        .contextMenu { delete(l) }
     }
+
+    private func delete(_ l: PictureLora) -> some View { Button("Delete", systemImage: "trash", role: .destructive) { loras.delete(l) } }
 
     private func search() {
         searching = true; problem = nil

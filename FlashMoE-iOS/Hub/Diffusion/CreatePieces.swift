@@ -9,14 +9,16 @@ import HubKit
 /// The room a page of Create has.
 struct CanvasRoom {
     var size = CGSize.zero
-    /// the Duo partly folded: the canvas has the left side
+    /// the canvas has the side left of it
     var fold = Fold.none
+    /// how high what's under the canvas is on the open phone
+    var foot: CGFloat = 0
 
     /// As big as fits: a tall picture leaves room for the ones under it, a wide one for the ones beside it.
     func fits(_ ratio: CGFloat, wide: Bool) -> CGSize {
         let across = max(1, size.width - 2 * Theme.Space.page)
         let side = fold.way == .book ? fold.sides(of: CGRect(origin: .zero, size: size)).map { $0.first.width - Theme.Space.page } : nil
-        let most = wide ? CGSize(width: side ?? (across - Theme.Space.xxl) * 0.62, height: max(1, size.height - Theme.Space.xxl))
+        let most = wide ? CGSize(width: side ?? (across - Theme.Space.xxl) * 0.62, height: max(1, size.height - Theme.Space.xxl - foot))
                         : CGSize(width: across, height: min(max(across, size.height * 0.62), max(220, size.height - 156)))   // what's under it shows too
         let w = min(most.width, most.height * ratio)
         return CGSize(width: w, height: w / ratio)
@@ -35,7 +37,7 @@ struct CreateFrame<Item: Identifiable, Canvas: View, Words: View, Thumb: View>: 
 
     var body: some View {
         if sizeClass == .regular {
-            TwoSides(AnyLayout(HStackLayout(alignment: .top, spacing: Theme.Space.xxl)), at: .top) { _ in
+            TwoSides(AnyLayout(HStackLayout(alignment: .top, spacing: Theme.Space.xxl)), open: true, at: .top) { _ in
                 canvas()
             } second: { _ in
                 VStack(alignment: .leading, spacing: Theme.Space.m) {
@@ -146,7 +148,7 @@ struct PictureMenu: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(installed.enumerated()), id: \.element.id) { i, m in
-                    PaneRow(title: m.name, dot: Theme.Palette.phoneDot, value: took[m.name].map(Self.time), selected: m.id == model?.id) {
+                    PaneRow(title: m.name, symbol: ModelPlace.phone.symbol, value: took[m.name].map(Self.time), selected: m.id == model?.id) {
                         Feel.tick()
                         onModel(m)
                     }
@@ -360,14 +362,14 @@ struct CreateChip: View {
 }
 
 extension View {
-    /// The pill over the ask box that chips are in.
+    /// The pill over the ask box that chips are in; on the open phone it's at the right.
     func createChips() -> some View {
-        padding(3)
+        let chips = padding(3)
             .fixedSize(horizontal: false, vertical: true)
             .clipShape(Pill())
             .glassPane((CreateChip.height + 6) / 2)
             .frame(maxWidth: 680, alignment: .leading)
-            .readableOffFold(.infinity)
+        return TwoSides(AnyLayout(VStackLayout(spacing: 0)), open: true) { _ in EmptyView() } second: { _ in chips }
             .padding(.horizontal, Theme.Space.askBox)
             .padding(.bottom, Theme.Space.s)
     }

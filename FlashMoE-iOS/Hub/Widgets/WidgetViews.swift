@@ -13,15 +13,18 @@ import HubKit
 struct CreateView: View {
     @State private var shelf = WidgetShelf.shared
     @State private var ask = AskStage.shared.model(for: .create)
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
         VStack(spacing: 0) {
             if !ask.isAway {   // a song on the standing Duo has all of it
-                SideSwitch(names: CreateSide.allCases.map(\.name), selected: Binding(get: { CreateSide.allCases.firstIndex(of: shelf.side) ?? 0 }, set: { shelf.side = CreateSide.allCases[$0] }))
-                    .frame(maxWidth: 420)
-                    .padding(.horizontal, Theme.Space.page)
-                    .padding(.top, Theme.Space.xs)
-                    .padding(.bottom, Theme.Space.l)
+                TwoSides(AnyLayout(VStackLayout(spacing: 0)), open: true) { _ in
+                    SideSwitch(names: CreateSide.allCases.map(\.name), selected: Binding(get: { CreateSide.allCases.firstIndex(of: shelf.side) ?? 0 }, set: { shelf.side = CreateSide.allCases[$0] }))
+                        .frame(maxWidth: 420)
+                } second: { _ in EmptyView() }
+                .padding(.horizontal, Theme.Space.page)
+                .padding(.top, Theme.Space.xs)
+                .padding(.bottom, Theme.Space.l)
             }
             switch shelf.side {
             case .pictures: ImageStudioView()
@@ -32,7 +35,7 @@ struct CreateView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .screenBackground()
-        .navigationTitle(NavItem.create.title)
+        .navigationTitle(sizeClass == .regular ? "" : NavItem.create.title)   // in the middle it would lie on the fold
         .navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -73,27 +76,16 @@ struct WidgetsPage: View {
     @State private var shelf = WidgetShelf.shared
     @State private var ask = AskStage.shared.model(for: .create)
     @State private var stage = AskStage.shared
-    @State private var width: CGFloat = 0
-
-    private let gap: CGFloat = 12
 
     var body: some View {
-        // a small one is one column wide, the others two
-        let columns = width > 620 ? 4 : 2
-        let unit = (width - gap * CGFloat(columns - 1)) / CGFloat(columns)
+        let all = Array(rows.enumerated())
         ScrollView {
-            VStack(alignment: .leading, spacing: gap) {
-                if unit > 40 {
-                    ForEach(rows(columns), id: \.first?.id) { row in
-                        HStack(alignment: .top, spacing: gap) {
-                            ForEach(row) { d in card(d, width: d.shownSize == .small ? unit : unit * 2 + gap) }
-                        }
-                    }
-                }
+            // every other row on the right side of the open phone
+            TwoSides(AnyLayout(VStackLayout(spacing: 0)), open: true, at: .top) { way in
+                WidgetRows(rows: all.filter { way == .none || $0.offset % 2 == 0 }.map(\.element)) { card($0, width: $1) }
+            } second: { way in
+                if way != .none { WidgetRows(rows: all.filter { $0.offset % 2 == 1 }.map(\.element)) { card($0, width: $1) } }
             }
-            // never wider than the page, or the cards would keep it at an old width
-            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .padding(.horizontal, Theme.Space.page)
             .padding(.bottom, Theme.Space.l)
         }
@@ -108,17 +100,21 @@ struct WidgetsPage: View {
         }
         .buttonStyle(.press)
         .accessibilityLabel(d.name)
-        .contextMenu {
-            Button("Change", systemImage: "pencil") { open(d.id) }
-            Button("Delete", systemImage: "trash", role: .destructive) { withAnimation(Theme.Motion.quick) { shelf.delete(d.id) } }
-        }
+        .contextMenu { choices(d) }
+        .overlay(alignment: .topTrailing) { MoreMenu(of: d.name, ground: .picture) { choices(d) } }
     }
 
-    /// Packed into rows: a small one fills a gap further up.
-    private func rows(_ columns: Int) -> [[WidgetDoc]] {
+    @ViewBuilder private func choices(_ d: WidgetDoc) -> some View {
+        Button("Change", systemImage: "pencil") { open(d.id) }
+        Divider()
+        Button("Delete", systemImage: "trash", role: .destructive) { withAnimation(Theme.Motion.quick) { shelf.delete(d.id) } }
+    }
+
+    /// Two small ones to a row, or one of the others: a small one fills a gap further up.
+    private var rows: [[WidgetDoc]] {
         var left = shelf.shown, out: [[WidgetDoc]] = []
         while !left.isEmpty {
-            var row: [WidgetDoc] = [], room = columns
+            var row: [WidgetDoc] = [], room = 2
             while room > 0, let k = left.firstIndex(where: { ($0.shownSize == .small ? 1 : 2) <= room }) {
                 let d = left.remove(at: k)
                 room -= d.shownSize == .small ? 1 : 2
@@ -142,7 +138,6 @@ struct WidgetsPage: View {
             a.attachments = []
             a.allowsAttachments = false
             a.photosOnly = false
-            a.actions = { [] }
             a.light = { .rest }
             a.isRunning = { false }
             a.canTalk = { !runner.isRunning }
@@ -168,6 +163,29 @@ struct WidgetsPage: View {
 }
 
 // MARK: - a preview
+
+/// Rows of them, as wide as the place they're in.
+private struct WidgetRows<Card: View>: View {
+    let rows: [[WidgetDoc]]
+    @ViewBuilder let card: (WidgetDoc, CGFloat) -> Card
+    @State private var width: CGFloat = 0
+    private let gap: CGFloat = 12
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: gap) {
+            if width > 100 {
+                ForEach(rows, id: \.first?.id) { row in
+                    HStack(alignment: .top, spacing: gap) {
+                        ForEach(row) { d in card(d, d.shownSize == .small ? (width - gap) / 2 : width) }
+                    }
+                }
+            }
+        }
+        // never wider than its place, or the cards would keep it at an old width
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+    }
+}
 
 /// A widget as it is on the Home Screen, scaled to the width there is.
 struct WidgetPreview: View {
