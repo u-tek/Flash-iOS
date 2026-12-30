@@ -13,7 +13,6 @@ import HubKit
 struct CreateView: View {
     @State private var shelf = WidgetShelf.shared
     @State private var ask = AskStage.shared.model(for: .create)
-    @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
         VStack(spacing: 0) {
@@ -22,7 +21,7 @@ struct CreateView: View {
                     SideSwitch(names: CreateSide.allCases.map(\.name), selected: Binding(get: { CreateSide.allCases.firstIndex(of: shelf.side) ?? 0 }, set: { shelf.side = CreateSide.allCases[$0] }))
                         .frame(maxWidth: 420)
                 } second: { _ in EmptyView() }
-                .padding(.horizontal, Theme.Space.page)
+                .placeEdges()
                 .padding(.top, Theme.Space.xs)
                 .padding(.bottom, Theme.Space.l)
             }
@@ -35,8 +34,7 @@ struct CreateView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .screenBackground()
-        .navigationTitle(sizeClass == .regular ? "" : NavItem.create.title)   // in the middle it would lie on the fold
-        .navigationBarTitleDisplayMode(.inline)
+        .pageName(NavItem.create.title, large: shelf.side == .widgets)   // the others have their model there on the cover
     }
 }
 
@@ -53,7 +51,7 @@ struct SideSwitch: View {
                     Text(name)
                         .font(Theme.Typography.line.weight(selected == k ? .semibold : .regular))
                         .foregroundStyle(selected == k ? Theme.Palette.text : Theme.Palette.textSecondary)
-                        .frame(maxWidth: .infinity, minHeight: 38)
+                        .frame(maxWidth: .infinity, minHeight: Theme.Size.iconButton)
                         .background {
                             if selected == k { Pill().fill(Theme.Palette.selected).matchedGeometryEffect(id: "chosen", in: space) }
                         }
@@ -86,7 +84,7 @@ struct WidgetsPage: View {
             } second: { way in
                 if way != .none { WidgetRows(rows: all.filter { $0.offset % 2 == 1 }.map(\.element)) { card($0, width: $1) } }
             }
-            .padding(.horizontal, Theme.Space.page)
+            .placeEdges()
             .padding(.bottom, Theme.Space.l)
         }
         .scrollDismissesKeyboard(.interactively)

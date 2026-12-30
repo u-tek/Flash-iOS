@@ -50,8 +50,7 @@ struct JournalEarlierView: View {
         .safeAreaInset(edge: .top, spacing: 0) { until }
         .roomForAskBox()
         .screenBackground()
-        .navigationTitle("Ask an earlier me")
-        .navigationBarTitleDisplayMode(.inline)
+        .pageName("Ask an earlier me")
         .onAppear { JournalEarlierBox.fill() }
     }
 

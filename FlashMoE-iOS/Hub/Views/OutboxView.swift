@@ -19,7 +19,7 @@ struct OutboxView: View {
     @FocusState private var searching: Bool
 
     var body: some View {
-        ScrollView {
+        SettingsPage(title: SettingEntry.Page.sent.name) {
             LazyVStack(alignment: .leading, spacing: 0) {
                 SearchField(text: $query, focus: $searching).padding(.bottom, Theme.Space.s)
                 if found != nil, days.isEmpty {
@@ -37,15 +37,8 @@ struct OutboxView: View {
                     }
                 }
             }
-            .padding(.horizontal, Theme.Space.page)
-            .padding(.top, Theme.Space.s).padding(.bottom, Theme.Space.xxxl)
-            .readableWidth()
+            .padding(.horizontal, Theme.Space.s)
         }
-        .scrollDismissesKeyboard(.interactively)
-        .softTop()
-        .screenBackground()
-        .navigationTitle(SettingsDesk.name("privacy.outbox"))
-        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { clearing = true } label: { Image(systemName: "trash") }.accessibilityLabel("Clear").disabled(all?.isEmpty != false)
@@ -157,8 +150,7 @@ struct SentView: View {
         }
         .softTop()
         .screenBackground()
-        .navigationTitle(entry.name)
-        .navigationBarTitleDisplayMode(.inline)
+        .pageName(entry.name)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { copy() } label: { Image(systemName: "doc.on.doc") }.accessibilityLabel("Copy").disabled(parts?.isEmpty != false)

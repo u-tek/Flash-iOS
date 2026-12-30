@@ -96,6 +96,49 @@ extension View {
     func readableWidth(_ width: CGFloat = Theme.Size.readableWidth) -> some View {
         self.frame(maxWidth: width).frame(maxWidth: .infinity)
     }
+
+    /// A page's name in its bar. On the open phone it stands at the left: in the middle it would lie
+    /// on the fold. `large`: a place of its own, whose name is large on the Duo's cover.
+    func pageName(_ name: String, large: Bool = false) -> some View { modifier(NamesPage(name: name, isLarge: large)) }
+
+    /// For a page whose name is in it, not in its bar: that begins where a list's head does, also
+    /// when no bar takes room there.
+    func beginsBelowTop() -> some View { modifier(BeginsBelowTop()) }
+}
+
+private struct NamesPage: ViewModifier {
+    let name: String
+    let isLarge: Bool
+    @Environment(\.roomForSources) private var isOpen
+    @Environment(\.isCover) private var isCover
+
+    func body(content: Content) -> some View {
+        content
+            .navigationTitle(isOpen ? "" : name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if isOpen, !name.isEmpty { item(.topBarLeading, Theme.Typography.title) }
+                if isCover, isLarge { item(.title, Theme.Typography.pageTitle) }
+            }
+    }
+
+    private func item(_ place: ToolbarItemPlacement, _ font: Font) -> some ToolbarContent {
+        ToolbarItem(placement: place) {
+            Text(name).font(font).foregroundStyle(Theme.Palette.text).lineLimit(1).minimumScaleFactor(0.8).accessibilityAddTraits(.isHeader)
+                .frame(maxWidth: 250, alignment: .leading)
+        }
+        .sharedBackgroundVisibility(.hidden)
+    }
+}
+
+private struct BeginsBelowTop: ViewModifier {
+    @State private var bar = Theme.Space.xl
+
+    func body(content: Content) -> some View {
+        content
+            .safeAreaPadding(.top, max(0, Theme.Space.xl - bar))
+            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { bar = $0 }
+    }
 }
 
 /// Glass, clearer or not see-through at all when the profile that's on has it so.

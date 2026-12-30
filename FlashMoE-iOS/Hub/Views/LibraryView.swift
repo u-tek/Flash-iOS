@@ -86,7 +86,7 @@ struct LibraryView: View {
                 }
                 if shown.isEmpty { empty }
             }
-            .padding(.horizontal, Theme.Space.page).padding(.bottom, Theme.Space.xxl)
+            .placeEdges().padding(.bottom, Theme.Space.xxl)
             .animation(Theme.Motion.pane, value: kind)
             .animation(Theme.Motion.pane, value: shown.map(\.id))
         }
@@ -355,9 +355,20 @@ struct PlaceHead<Buttons: View>: View {
 }
 
 extension View {
+    /// From the edges to what's on it. On the open phone the name stands where a list's does.
+    func placeEdges() -> some View { modifier(PlaceEdges()) }
+
     /// For the page's scroll view: the bar has the buttons, and the name once the large one has scrolled away. On the
-    /// open phone the buttons are in PlaceHead, and a name in the bar would lie on the fold.
+    /// open phone the buttons are in PlaceHead too, and there is no bar.
     func placeBar<Buttons: View>(_ place: NavItem, @ViewBuilder _ buttons: () -> Buttons) -> some View { modifier(NamesPlace(place: place, buttons: buttons())) }
+}
+
+private struct PlaceEdges: ViewModifier {
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    func body(content: Content) -> some View {
+        content.padding(.leading, sizeClass == .regular ? Theme.Space.wideEdge : Theme.Space.page).padding(.trailing, Theme.Space.page)
+    }
 }
 
 private struct NamesPlace<Buttons: View>: ViewModifier {
@@ -372,8 +383,10 @@ private struct NamesPlace<Buttons: View>: ViewModifier {
             .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 40 } action: { _, now in
                 withAnimation(Theme.Motion.quick) { scrolled = now }
             }
+            .beginsBelowTop()
             .navigationTitle(scrolled && !isOpen ? place.title : "")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar(isOpen ? .hidden : .automatic, for: .navigationBar)
             .toolbar { if !isOpen { ToolbarItem(placement: .topBarTrailing) { buttons } } }
     }
 }

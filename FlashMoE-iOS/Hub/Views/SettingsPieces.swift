@@ -7,18 +7,22 @@
 import SwiftUI
 import HubKit
 
-/// A page of groups. Its name is large at the top, and in the bar once that has scrolled away.
+/// A page of groups. Its name is large at the top, and in the bar once that has scrolled away; on the
+/// open phone it's in the bar from the start, level with the list beside it.
 struct SettingsPage<Content: View>: View {
     let title: String
     @ViewBuilder let content: Content
     @State private var scrolled = false
+    @Environment(\.roomForSources) private var isOpen
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.xxl) {
-                Text(title).font(Theme.Typography.pageTitle).foregroundStyle(Theme.Palette.text)
-                    .accessibilityAddTraits(.isHeader)
-                    .padding(.leading, Theme.Space.s).padding(.bottom, -Theme.Space.s)
+                if !isOpen {
+                    Text(title).font(Theme.Typography.pageTitle).foregroundStyle(Theme.Palette.text)
+                        .accessibilityAddTraits(.isHeader)
+                        .padding(.leading, Theme.Space.s).padding(.bottom, -Theme.Space.s)
+                }
                 content
             }
             .padding(.horizontal, Theme.Space.xl)
@@ -31,9 +35,9 @@ struct SettingsPage<Content: View>: View {
         .scrollDismissesKeyboard(.interactively)
         .modifier(LeadsToSetting())
         .softTop()
+        .beginsBelowTop()
         .screenBackground()
-        .navigationTitle(scrolled ? title : "")
-        .navigationBarTitleDisplayMode(.inline)
+        .pageName(isOpen || scrolled ? title : "")
     }
 }
 

@@ -493,8 +493,7 @@ struct ComfyUIScreen: View {
                 ProgressView("Starting ComfyUI…")
             }
         }
-        .navigationTitle("ComfyUI")
-        .navigationBarTitleDisplayMode(.inline)
+        .pageName("ComfyUI")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { showModels = true } label: { Label("Models", systemImage: "square.and.arrow.down") }

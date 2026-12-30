@@ -123,8 +123,7 @@ struct QuizPage: View {
         page
             .softTop()
             .screenBackground()
-            .navigationTitle(run?.isOver == true || id == nil ? "Quiz" : store.quiz(id)?.title ?? "Quiz")
-            .navigationBarTitleDisplayMode(.inline)
+            .pageName(run?.isOver == true || id == nil ? "Quiz" : store.quiz(id)?.title ?? "Quiz")
             .toolbar { ToolbarItem(placement: .topBarTrailing) { menu } }
             .confirmationDialog("Delete this quiz?", isPresented: $deleting, titleVisibility: .visible) {
                 Button("Delete", role: .destructive, action: delete)

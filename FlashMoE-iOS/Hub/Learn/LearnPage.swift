@@ -11,6 +11,7 @@ import SwiftUI
 struct LearnPage: View {
     @Environment(\.crease) private var crease
     @Environment(\.fold) private var fold
+    @Environment(\.roomForSources) private var room
     @Environment(AppRouter.self) private var router
     @State private var desk = LearnDesk.shared
     @State private var store = LearnStore.shared
@@ -32,6 +33,7 @@ struct LearnPage: View {
             .background { LearnLook.sheet.ignoresSafeArea() }
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar(room ? .hidden : .automatic, for: .navigationBar)
             .onAppear { fill(); desk.open() }
             .onDisappear { desk.leave() }
             .onChange(of: "\(desk.prompt) \(desk.study != nil)") { fill() }
@@ -102,7 +104,7 @@ struct LearnPage: View {
             }
         }
         .learnSpot("head")
-        .padding(.horizontal, Theme.Space.page)
+        .placeEdges()
     }
 
     /// The ones somebody began with, and this one.
@@ -159,7 +161,7 @@ struct LearnPage: View {
             Spacer(minLength: 0)
             talk(r)
         }
-        .padding(.horizontal, Theme.Space.page)
+        .placeEdges()
         .padding(.bottom, Theme.Space.m)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
         .overlay(alignment: .topLeading) {

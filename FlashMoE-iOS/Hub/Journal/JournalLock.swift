@@ -76,7 +76,6 @@ struct JournalDoor: ViewModifier {
         }
         .clearOfFold(at: .center)
         .screenBackground()
-        .navigationTitle(NavItem.journal.title)
-        .navigationBarTitleDisplayMode(.inline)
+        .pageName(NavItem.journal.title, large: true)
     }
 }

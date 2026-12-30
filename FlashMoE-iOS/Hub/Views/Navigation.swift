@@ -44,8 +44,7 @@ struct PageView: View {
             SitePage(id: id).id(id).modifier(GrownPage(page: page, grew: router.growing == page))
         case .browser:
             BrowserView(onAsk: ask)
-                .navigationTitle(NavItem.browser.title)
-                .navigationBarTitleDisplayMode(.inline)
+                .pageName(NavItem.browser.title, large: true)
         case .files:
             LibraryView(onOpenChat: { router.push(.chat($0)) })
         case .folder(let url): WorkspaceView(dir: url, inPages: true).id(url)

@@ -44,10 +44,7 @@ struct ComputersPage: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { adding = .computer } label: {
-                    HStack(spacing: Theme.Space.s) {
-                        Image(systemName: "plus")
-                        if beside { Text("Add") }
-                    }
+                    if beside { Label("Add", systemImage: "plus").labelStyle(.titleAndIcon) } else { Image(systemName: "plus") }
                 }
                 .accessibilityLabel("Add a computer")
             }

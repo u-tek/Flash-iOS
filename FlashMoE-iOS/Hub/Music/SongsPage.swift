@@ -109,7 +109,7 @@ struct SongsPage: View {
                     .sharedBackgroundVisibility(.hidden)
                 if let s = shelf.song(face.id) { ToolbarItem(placement: .topBarTrailing) { SongShare(song: s) } }
             } else {
-                ToolbarItem(placement: wide ? .topBarLeading : .principal) { modelTitle }
+                ToolbarItem(placement: wide ? .topBarTrailing : .principal) { modelTitle }
                     .sharedBackgroundVisibility(.hidden)   // the pill has its own glass
             }
         }
@@ -188,7 +188,7 @@ struct SongsPage: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
-        .padding(.horizontal, Theme.Space.page)
+        .placeEdges()
     }
 
     @ViewBuilder private var top: some View {

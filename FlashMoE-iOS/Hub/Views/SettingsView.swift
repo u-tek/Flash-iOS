@@ -42,7 +42,7 @@ struct SettingsSide: View {
     var body: some View {
         Group {
             if place == .profiles {
-                pane(SettingEntry.Page.profiles.name) { ProfileGrid(hasMenus: true, importing: $importing) } more: { ProfilesMenu(importing: $importing).glassEffect(.regular.interactive(), in: Circle()) }
+                pane(SettingEntry.Page.profiles.name) { ProfileGrid(hasMenus: true, importing: $importing).padding(.leading, Theme.Space.m) } more: { ProfilesMenu(importing: $importing).glassEffect(.regular.interactive(), in: Circle()) }
             } else {
                 pane("Settings") { SettingsList() } more: { EmptyView() }.modifier(LeadsToSetting())
             }
@@ -52,24 +52,13 @@ struct SettingsSide: View {
     }
 
     private func pane<Page: View, More: View>(_ title: String, @ViewBuilder page: () -> Page, @ViewBuilder more: () -> More) -> some View {
-        let more = more()
-        return ScrollView {
+        ScrollView {
             page()
                 .padding(.leading, Theme.Space.xxxl).padding(.trailing, Theme.Space.xl)
                 .padding(.top, Theme.Space.s).padding(.bottom, Theme.Space.xxxl)
         }
-        .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
-        .safeAreaInset(edge: .top, spacing: 0) {
-            HStack {
-                Text(title).font(Theme.Typography.title).foregroundStyle(Theme.Palette.text).accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 0)
-                more
-            }
-            .frame(minHeight: Theme.Size.iconButton)
-            .padding(.leading, Theme.Space.wideEdge).padding(.trailing, Theme.Space.xl).padding(.top, Theme.Space.xl).padding(.bottom, Theme.Space.s)
-            .background { Backdrop().ignoresSafeArea() }
-        }
+        .sideTop(title, closes: false, more: more)
     }
 }
 

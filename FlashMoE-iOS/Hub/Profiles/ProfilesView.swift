@@ -34,8 +34,7 @@ struct ProfilesView: View {
         .scrollIndicators(.hidden)
         .roomForAskBox()
         .screenBackground()
-        .navigationTitle(isLarge ? shelf.current?.name ?? ProfileGrid.standard : SettingEntry.Page.profiles.name)
-        .navigationBarTitleDisplayMode(.inline)
+        .pageName(isLarge ? shelf.current?.name ?? ProfileGrid.standard : SettingEntry.Page.profiles.name, large: true)
         .toolbar {
             if !beside { ToolbarItem(placement: .topBarTrailing) { ProfilesMenu(importing: $importing) } }
         }

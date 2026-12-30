@@ -218,8 +218,7 @@ struct ExamRoundView: View {
         page
             .softTop()
             .screenBackground()
-            .navigationTitle(AppPlace.exam.name)
-            .navigationBarTitleDisplayMode(.inline)
+            .pageName(AppPlace.exam.name)
             .toolbar { if round != nil { ToolbarItem(placement: .topBarTrailing) { menu } } }
             .confirmationDialog("Delete this test?", isPresented: $deleting, titleVisibility: .visible) {
                 Button("Delete", role: .destructive, action: delete)

@@ -102,7 +102,7 @@ struct AskBar: View {
                 .padding(.horizontal, Theme.Space.askBox)
                 .padding(.bottom, bottom)
                 .frame(maxWidth: 680 + Theme.Space.askBox * 2)
-                .clearOfFold(margin: Theme.Space.askBox)
+                .clearOfFold(margin: Theme.Space.askBox, flat: page == .create || page == .tonight)   // they have two halves
                 .padding(.trailing, ask.column)
                 .onChange(of: bottom, initial: true) { _, b in gap = b }
             }

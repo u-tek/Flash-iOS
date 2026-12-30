@@ -101,7 +101,7 @@ struct ImageStudioView: View {
         .roomForAskBox()
         .screenBackground()
         .toolbar {
-            ToolbarItem(placement: wide ? .topBarLeading : .principal) {
+            ToolbarItem(placement: wide ? .topBarTrailing : .principal) {
                 ModelTitle(label: model?.name ?? "Get a model", color: diffusion.isBusy ? Theme.Glows.image.a : Theme.Glows.ready.a) {
                     stage.takeCursorOut()
                     if installed.isEmpty { showModels = true } else { showMenu = true }

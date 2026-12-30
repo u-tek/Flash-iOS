@@ -40,8 +40,7 @@ struct StyleView: View {
         .softTop()
         .pageFoot(fades: true) { footer }
         .screenBackground()
-        .navigationTitle(SettingsDesk.name("style"))
-        .navigationBarTitleDisplayMode(.inline)
+        .pageName(SettingsDesk.name("style"))
         .toolbar {
             if style.trained != nil {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -99,7 +98,7 @@ struct StyleView: View {
                     .padding(.horizontal, Theme.Space.m + 2)
             }
             if job != nil {
-                Button("Added to tonight") { router.push(.tonight) }.buttonStyle(.wideQuiet)
+                Button("Added to tonight") { router.open(.tonight) }.buttonStyle(.wideQuiet)
             } else if stock != nil, stock?.seconds == nil, style.model() == nil {
                 Button("Get a small model") { gettingModel = true }.buttonStyle(.wideMain)
             } else {

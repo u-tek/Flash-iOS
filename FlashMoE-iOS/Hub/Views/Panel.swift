@@ -262,8 +262,8 @@ struct PanelButton: View {
     }
 }
 
-/// A page opened from the menu is a place: its top bar has the menu's button where a page
-/// inside it has the way back.
+/// A page opened from the menu or the rail is a place: where a page inside it has the way back,
+/// its top bar has the menu's button, or nothing beside the rail.
 struct PlaceBar: ViewModifier {
     let page: AppPage
     @Environment(AppRouter.self) private var router
@@ -272,10 +272,10 @@ struct PlaceBar: ViewModifier {
     @State private var isPlace: Bool?
 
     func body(content: Content) -> some View {
-        let place = hasPanel && (isPlace ?? (router.path.first == page))
+        let place = isPlace ?? (router.path.first == page)
         content
             .navigationBarBackButtonHidden(place)
-            .toolbar { if place { ToolbarItem(placement: .topBarLeading) { PanelButton() } } }
+            .toolbar { if place, hasPanel { ToolbarItem(placement: .topBarLeading) { PanelButton() } } }
             .onAppear { if isPlace == nil { isPlace = router.path.first == page } }
     }
 }

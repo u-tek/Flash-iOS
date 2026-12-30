@@ -16,8 +16,8 @@ struct CanvasRoom {
 
     /// As big as fits: a tall picture leaves room for the ones under it, a wide one for the ones beside it.
     func fits(_ ratio: CGFloat, wide: Bool) -> CGSize {
-        let across = max(1, size.width - 2 * Theme.Space.page)
-        let side = fold.way == .book ? fold.sides(of: CGRect(origin: .zero, size: size)).map { $0.first.width - Theme.Space.page } : nil
+        let across = max(1, size.width - Theme.Space.page - (wide ? Theme.Space.wideEdge : Theme.Space.page))
+        let side = fold.way == .book ? fold.sides(of: CGRect(origin: .zero, size: size)).map { $0.first.width - Theme.Space.wideEdge } : nil
         let most = wide ? CGSize(width: side ?? (across - Theme.Space.xxl) * 0.62, height: max(1, size.height - Theme.Space.xxl - foot))
                         : CGSize(width: across, height: min(max(across, size.height * 0.62), max(220, size.height - 156)))   // what's under it shows too
         let w = min(most.width, most.height * ratio)
@@ -52,7 +52,7 @@ struct CreateFrame<Item: Identifiable, Canvas: View, Words: View, Thumb: View>: 
                 }
                 .frame(maxWidth: .infinity)
             }
-            .padding(.horizontal, Theme.Space.page)
+            .placeEdges()
             .padding(.top, Theme.Space.m)
             .frame(maxHeight: .infinity, alignment: .top)
         } else {

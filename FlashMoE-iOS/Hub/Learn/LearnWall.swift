@@ -33,7 +33,7 @@ struct LearnWall: View {
                     if shows != .words { ForEach(days) { d in day(d).id(d.id) } }
                     if shows != .days { words }
                 }
-                .padding(.horizontal, Theme.Space.page)
+                .padding(.leading, shows == .days ? Theme.Space.wideEdge : Theme.Space.page).padding(.trailing, Theme.Space.page)
                 .padding(.vertical, Theme.Space.xl)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width - 2 * Theme.Space.page } action: { width = $0 }
             }

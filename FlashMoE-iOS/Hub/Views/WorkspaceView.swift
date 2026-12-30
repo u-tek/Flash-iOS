@@ -358,8 +358,7 @@ struct WorkspaceView: View {
         .padding(.trailing, inPages ? stage.model(for: .folder(dir)).column : 0)
         .softTop()
         .screenBackground()
-        .navigationTitle(dir == Workspace.root ? "Files" : dir.lastPathComponent)
-        .navigationBarTitleDisplayMode(.inline)
+        .pageName(dir == Workspace.root ? "Files" : dir.lastPathComponent)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {

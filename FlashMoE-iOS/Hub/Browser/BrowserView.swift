@@ -117,7 +117,7 @@ struct BrowserView: View {
         }
         .askGlass()
         .padding(.horizontal, Theme.Space.askBox).padding(.vertical, Theme.Space.s)
-        .readableOffFold(margin: Theme.Space.askBox)
+        .readableOffFold(margin: Theme.Space.askBox, flat: true)
         .animation(Theme.Motion.quick, value: browser.canGoBack)
         .animation(Theme.Motion.quick, value: editing)
         .animation(Theme.Motion.quick, value: browser.isLoading)
@@ -129,7 +129,7 @@ struct BrowserView: View {
 
     private func icon(_ symbol: String) -> some View {
         Image(systemName: symbol).font(.system(size: 17)).foregroundStyle(Theme.Palette.text)
-            .frame(width: Theme.Size.iconButton - 4, height: Theme.Size.iconButton).contentShape(Rectangle())
+            .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton).contentShape(Rectangle())
     }
 
     private func askAboutPage() async {
@@ -164,7 +164,7 @@ struct BrowserStart: View {
             } second: { _ in
                 if typed.isEmpty { history }
             }
-            .padding(.horizontal, Theme.Space.page).padding(.vertical, Theme.Space.xl)
+            .placeEdges().padding(.vertical, Theme.Space.xl)
             .animation(Theme.Motion.quick, value: typed)
         }
         .scrollDismissesKeyboard(.interactively)

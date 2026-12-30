@@ -23,8 +23,7 @@ struct LooseEndsView: View {
         }
         .softTop()
         .screenBackground()
-        .navigationTitle(SettingsDesk.name("loose"))
-        .navigationBarTitleDisplayMode(.inline)
+        .pageName(SettingsDesk.name("loose"))
         .modifier(AsksToRemind(asked: $asked))
         .onChange(of: phase, initial: true) { _, p in
             if p == .background {

@@ -49,7 +49,7 @@ struct VideosPage: View {
         .roomForAskBox()
         .screenBackground()
         .toolbar {
-            ToolbarItem(placement: sizeClass == .regular ? .topBarLeading : .principal) {
+            ToolbarItem(placement: sizeClass == .regular ? .topBarTrailing : .principal) {
                 ModelTitle(label: PCVideo.model, color: maker.isBusy ? Theme.Glows.image.a : maker.isReady ? Theme.Glows.ready.a : Theme.Palette.textTertiary) {
                     stage.takeCursorOut()
                     showMenu = true

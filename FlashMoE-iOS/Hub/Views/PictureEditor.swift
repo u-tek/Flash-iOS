@@ -77,8 +77,7 @@ struct PictureEditorView: View {
         .roomForAskBox()
         .ignoresSafeArea(standing ? SafeAreaRegions.keyboard : [])   // it comes over the tools, the picture stays
         .screenBackground()
-        .navigationTitle(standing ? "" : "Change")
-        .navigationBarTitleDisplayMode(.inline)
+        .pageName(standing ? "" : "Change")
         .toolbar {
             buttons
         }

@@ -5,6 +5,7 @@
 
 import SwiftUI
 import UniformTypeIdentifiers
+import HubKit
 
 struct OfflineLibraryView: View {
     @State private var library = OfflineLibrary.shared
@@ -14,33 +15,25 @@ struct OfflineLibraryView: View {
     @State private var reading: ReaderTarget?
 
     var body: some View {
-        List {
+        SettingsPage(title: SettingEntry.Page.books.name) {
             if downloader.book != nil {
-                SettingsGroup(title: "Downloading") { DownloadProgressRow(downloader: downloader) }
+                RowGroup(title: "Downloading") { DownloadProgressRow(downloader: downloader).padding(.horizontal, RowSpace.side).padding(.vertical, Theme.Space.m) }
             }
             if !library.books.isEmpty {
-                SettingsGroup(title: "On this iPhone") {
+                RowGroup(title: "On this iPhone") {
                     ForEach(library.books) { b in
                         BookRow(book: b, enabled: Binding(get: { library.isEnabled(b) }, set: { library.setEnabled(b, $0) }),
                                 onOpen: { reading = ReaderTarget(url: URL(string: "zim://\(b.id)/")!) }, onDelete: { library.delete(b) })
                     }
-                    .onDelete { idx in for i in idx { library.delete(library.books[i]) } }
                 }
             }
-            SettingsGroup {
-                NavigationLink { SurvivalKitView() } label: {
-                    Label("Survival kit", systemImage: "cross.case")
-                }
-                NavigationLink { KiwixCatalogView() } label: {
-                    Label("Get books", systemImage: "arrow.down.circle")
-                }
-                Button { importing = true } label: { Label("Import a .zim file", systemImage: "square.and.arrow.down") }
-                if let importError { ErrorNotice(text: importError) }
+            RowGroup {
+                NavigationLink { SurvivalKitView() } label: { RowLine(title: "Survival kit") { RowArrow() } }.buttonStyle(RowStyle())
+                NavigationLink { KiwixCatalogView() } label: { RowLine(title: "Get books") { RowArrow() } }.buttonStyle(RowStyle())
+                ActRow(title: "Import a .zim file", symbol: "square.and.arrow.down") { importing = true }
             }
+            if let importError { ErrorNotice(text: importError) }
         }
-        .settingsPage()
-        .navigationTitle("Offline books")
-        .navigationBarTitleDisplayMode(.inline)
         .refreshable { library.refresh() }
         .onAppear { library.refresh() }
         .fileImporter(isPresented: $importing, allowedContentTypes: [UTType(filenameExtension: "zim") ?? .data, .data],
@@ -79,9 +72,10 @@ private struct BookRow: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .buttonStyle(.plain)
-            Toggle("Use for answers", isOn: $enabled).labelsHidden()
+            Toggle("Use for answers", isOn: $enabled).toggleStyle(InkSwitch()).labelsHidden()
             MoreMenu(of: book.title) { Button("Delete", systemImage: "trash", role: .destructive, action: onDelete) }
         }
+        .padding(.leading, RowSpace.side).padding(.trailing, Theme.Space.s).padding(.vertical, Theme.Space.m)
     }
 
     private var details: String {
@@ -176,8 +170,7 @@ struct KiwixCatalogView: View {
             }
         }
         .settingsPage()
-        .navigationTitle("Get books")
-        .navigationBarTitleDisplayMode(.inline)
+        .pageName("Get books")
         .searchable(text: $query, prompt: "Search")
         .task(id: key) { await load() }
     }

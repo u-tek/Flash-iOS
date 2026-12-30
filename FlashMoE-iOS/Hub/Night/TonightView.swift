@@ -28,7 +28,7 @@ struct TonightView: View {
         ScrollViewReader { page in
             ScrollView {
                 TwoSides(AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Space.xxl)), open: true, at: .top) { _ in mine } second: { _ in night }
-                    .padding(.horizontal, Theme.Space.page).padding(.bottom, Theme.Space.xxxl)
+                    .placeEdges().padding(.bottom, Theme.Space.xxxl)
             }
             .placeBar(.tonight) {
                 Button { routines.write() } label: { Image(systemName: "plus") }.accessibilityLabel("New routine")

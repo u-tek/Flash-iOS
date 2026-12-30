@@ -9,7 +9,6 @@ import SwiftUI
 
 struct JournalView: View {
     @Environment(AppRouter.self) private var router
-    @Environment(\.isCover) private var cover
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.roomForSources) private var room
     @AppStorage(SideListButton.key) private var sideOpen = true
@@ -49,18 +48,10 @@ struct JournalView: View {
                 .clearOfFold()
         }
         .screenBackground()
-        .navigationTitle(beside ? "" : NavItem.journal.title)   // the list beside it says so
-        .navigationBarTitleDisplayMode(.inline)
+        .pageName(beside ? "" : NavItem.journal.title, large: true)   // the list beside it says so
         .toolbar {
             if !beside {
-                ToolbarItem(placement: .title) {
-                    Text(NavItem.journal.title).font(cover ? Theme.Typography.pageTitle : Theme.Typography.body.weight(.semibold))
-                        .foregroundStyle(Theme.Palette.text).accessibilityAddTraits(.isHeader)
-                }
-                .sharedBackgroundVisibility(.hidden)
-                if store.counts.wroteToday {
-                    ToolbarItem(placement: .topBarTrailing) { WriteMore() }
-                }
+                ToolbarItem(placement: .topBarTrailing) { WriteMore() }
                 ToolbarItem(placement: .topBarTrailing) { MoreMenu(of: NavItem.journal.title, ground: .bar) { JournalActions() } }
             }
         }
@@ -91,8 +82,7 @@ private struct JournalWays: View {
 private struct WriteMore: View {
     @Environment(AppRouter.self) private var router
     var body: some View {
-        Button { router.path = [.journal, .journalWrite(JournalStore.shared.page())] } label: { Image(systemName: "square.and.pencil") }
-            .accessibilityLabel("Write")
+        Button("Write", systemImage: "pencil") { router.path = [.journal, .journalWrite(JournalStore.shared.page())] }
     }
 }
 
@@ -130,11 +120,8 @@ struct JournalSide: View {
             .padding(.leading, Theme.Space.wideEdge).padding(.trailing, Theme.Space.page).padding(.vertical, Theme.Space.m)
         }
         .sideTop(NavItem.journal.title) {
-            if store.counts.wroteToday {
-                WriteMore().font(.system(size: 19)).foregroundStyle(Theme.Palette.text)
-                    .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton).contentShape(Circle()).buttonStyle(.press)
-            }
             MoreMenu(of: NavItem.journal.title) { JournalActions() }
+            WriteMore().buttonStyle(.pillMain)
         }
         .modifier(JournalDoor())
         .modifier(SidePane())
@@ -297,8 +284,7 @@ struct JournalAskView: View {
         .scrollDismissesKeyboard(.interactively)
         .roomForAskBox()
         .screenBackground()
-        .navigationTitle(NavItem.journal.title)
-        .navigationBarTitleDisplayMode(.inline)
+        .pageName(NavItem.journal.title)
         .onAppear { JournalAskBox.fill(.journalAsk) {} }
     }
 
