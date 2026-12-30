@@ -211,7 +211,7 @@ import`. `members`, `names`, `enums`, `once` and `assigned` always have a list.
 | `empties` | `.task` or `.onAppear` on something that can be empty: it never runs |
 | `once` | a `static let` whose setup comes back to itself: it hangs |
 | `leaves` | a network call the outbox doesn't know of: send it with `.leaving(...)`, or add it to the list in `leaves.py` with the reason |
-| `widths` | a measured width that what's inside is made from: without `minWidth: 0` it can widen itself for ever, and the app stands still (Mood with After dark on, builds 1080 to 1082) |
+| `widths` | a measured width that what's inside is made from: without `minWidth: 0` it can widen itself for ever, and the app stands still (Mood with After dark on, builds 1080 to 1082). Heights do the same without `minHeight: 0`, and the check doesn't look for those |
 | `removed` | names that are gone since that commit but still used |
 
 ComfyKit and ComfyEngine can be type-checked on Linux too, against MLX built from source; that setup isn't in the
@@ -265,11 +265,14 @@ New files under the app's folders are picked up by themselves; a new top-level f
 - **Pages:** `AppPage` (`HubServices.swift`) lists them, `PageView` (`Navigation.swift`) draws them, `AppRouter` moves between
   them. Home is the root, no tab bar. **There's one ask box for the whole app** (`AskBar.swift`); a page fills it in through
   `AskStage`, and `AppPage.hasAskBox` says which have it.
+- **What can't be brought back asks first**, with one question for all (`asksToDelete` in `Hub/Design/Components.swift`), or has Undo over the ask box
+  (`AskStage.say(_:undo:)`). In a sheet it's always the question: the Undo would be behind it.
 - **Settings:** fifteen rows, a page each. Every setting is one line in `HubKit/SettingsIndex.swift` with its page, which also feeds the
   search; its id is saved in profiles and commands, so it stays. The list is `SettingsView.swift`, the pages `SettingsPages.swift` and
   `Hub/PC/ComputersPage.swift`, the rows `SettingsPieces.swift`; what only the app knows is in `SettingsDesk.swift`.
 - **Names:** the words on the screen changed in 1086, ids and types didn't (`tonight` is Routines, `sealed` is Private, `Mood` is Tone, `outbox` is What was
   sent). When something gets a new name, add the old one to `AppPlace.names` or `AppSpeech.was`, so that saying it still works.
+  In a chat that has begun a page's name alone ("what was sent") is a question to the model and not a command (`AppSpeech.inTalk`); "open …" always is one.
 - **Routines** start at a time or when something happens. What the app sees itself goes through `RoutineWatch.shared.ready(…)`, `.file` or `.pc`; `RoutineLog` decides which routine that
   starts and holds back (never twice for the same thing, pauses, slower after failures). What only Shortcuts is told goes through `RunRoutineIntent`.
 - **Kept on the phone:** chats, attachments, companions and the journal are JSON files in Application Support/Hub (`HubPaths`), out of
@@ -523,7 +526,8 @@ Swift 5 mode, minimal concurrency checks, iOS 26, XcodeGen. Each of these cost a
 And these compile, but don't do what they look like:
 
 - `.task` or `.onAppear` on a `Group` that's empty never runs: use a `ZStack`.
-- A modifier on a `Group` or `ForEach` goes to every child. A sheet closes when the view it hangs on goes away.
+- A modifier on a `Group` or `ForEach` goes to every child. A sheet closes when the view it hangs on goes away: a button that stands in one of two places
+  in a bar is a new view each time, so its sheets and state belong to the page (`ChatMoreSheets`).
 - `if`/`else` around the same view builds it anew and loses its state: use `AnyLayout`.
 - A `GeometryReader` in a `.fixedSize()` stack collapses: put it in an `.overlay`.
 - `Binding($optional)` crashes while the thing animates out.

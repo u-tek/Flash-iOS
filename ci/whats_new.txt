@@ -12,16 +12,20 @@ Try first
 New names
 • Tonight is Routines, Sealed is Private, Mood is Tone, Outbox is What was sent, Loose ends is To do
 • Regenerate is Rewrite, Second opinion is Check in my books, What made it say that is Which source mattered
-• The old words still work when you say or type them
+• The old words still work when you say or type them in the app. To Siri, say Open Routines
 
 Changed
-• Everything that needed holding or swiping has a button or a …
+• Nearly everything that needed holding or swiping has a button or a …
+• What can't be brought back asks before it's deleted
+• While you change a message, Stop editing stands over the box
 • The + is one menu. What you pick there holds for one message
 • Computers, Profiles and What was sent have a page each
 • Learn: Exercises and Words are buttons
+• Create: the picture keeps clear of the ask box, also with a paired PC
 
 Gone
 • The two Qwen 3.5 35B models. If one is still on your phone, delete it in Models
 • The Stable Diffusion picture models. Delete an old one in Create, Models
 • The Kokoro voice. Phonon speaks instead
 • The speed test, Measurements and the show at the first start
+• Swiping chats in the list, and swiping the ask box to change chats
