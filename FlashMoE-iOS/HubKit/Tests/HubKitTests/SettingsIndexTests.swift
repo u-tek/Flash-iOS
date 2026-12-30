@@ -58,11 +58,6 @@ final class SettingsIndexTests: XCTestCase {
             journal.model journal.export companions dev.logs dev.io dev.clear
             """.split(whereSeparator: \.isWhitespace).map(String.init) + [AfterDark.setting]
         XCTAssertEqual(Set(ids).subtracting(SettingsIndex.all.map(\.id)), [])
-        let pages: [SettingEntry.Page] = [.models, .accounts, .spending, .answers, .you, .voice, .tools, .connections, .app, .files, .tonight, .create, .journal, .companions, .developer]
-        for p in pages { XCTAssertTrue(SettingEntry.Page.allCases.contains(p)) }
-        XCTAssertEqual([SettingEntry.Page.you, .connections, .app, .files], [.memory, .computers, .look, .books])
-        // the page with what's remembered is told apart by its old name too (TouchSay)
-        if case .you = SettingEntry.Page.memory {} else { XCTFail("the old name isn't the page") }
         XCTAssertEqual(SettingEntry.Page.notifications.name, "Notifications")
     }
 

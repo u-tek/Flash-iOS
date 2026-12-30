@@ -215,7 +215,7 @@ extension AppPage {
         case .companions, .pcScreen, .looseEnds, .exam, .examRound, .chatPicture, .learn, .learnAbout: return true
         case .quiz(let id): return QuizStore.shared.stays(id)
         case .create: return WidgetShelf.shared.side == .songs && SongsPage.holdsPrivate
-        case .setting(.you): return true   // what's remembered, and the chats it's from
+        case .setting(.memory): return true   // what's remembered, and the chats it's from
         case .chat, .compare, .answer: break
         case .recording(let id): return RecordingStore.shared.recording(id)?.talk?.isPrivate ?? false
         case .made(let id): return ProfileShelf.shared.isPrivate(id)

@@ -22,9 +22,6 @@ public struct SettingEntry: Identifiable, Equatable, Sendable {
         case every, accounts, spending
         case tonight, create, journal, companions
 
-        /// Pages that are gone, and where what was on them is now.
-        public static let you = memory, connections = computers, app = look, files = books
-
         public var name: String {
             switch self {
             case .answers: "How it answers"
