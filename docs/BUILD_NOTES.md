@@ -4,6 +4,24 @@ The notes testers saw with every build that went out from u-tek/Flash-iOS, newes
 `ci/whats_new.txt` as it was at each build's commit). Builds that only repeated the notes of the
 one before are left out. "Not tried on a phone" means just that: nobody has reported back on it.
 
+## Build 1086 (2026-12-30, `ec48e57`)
+
+The simpler design the owner approved, and four things taken out: about 31,800 lines fewer than 1085.
+
+- **Gone:** the old Mac files (19,700 lines: scripts, a paper, trials), Apple's Stable Diffusion code (4,300), what the engine only had for the Qwen 3.5
+  35B models or never used (4,500), and in the app those models, the speed test, Measurements, the show at the first start and the Kokoro voice (2,000).
+  Folders of old models are still listed, to be deleted. What was saved with a removed model or voice goes on with one on the phone.
+- **The open phone:** names under every icon of the rail, New chat at the head of the chats, two halves on Routines, Profiles, Settings and Files,
+  nothing on the fold also when it's flat. **The shut one:** the menu is a page.
+- **The first page is a new chat** and starts in Chat, with Search, Chat, Research and Image as words over the ask box. The + is one menu.
+- **In a chat:** the model's name opens models, "…" opens what's done with the chat, a row under every reply, a pencil at the newest message.
+- **Settings:** fifteen rows with a page each; Computers, Profiles, Memory, Hide personal details and What was sent have their own.
+- **32 names** say what the thing does (Routines, Private, Tone, Rewrite, Check in my books, To do …). Ids and saved data stayed, the old words still work.
+- **Found by three reviewers and repaired before it went out:** the picture in Create could grow under the ask box, a cloud voice could read a private
+  chat's answers aloud in Compare, deletes without a question, prompts lost while being written, editing without a sign or a way out.
+
+Tested: 1,336 logic tests on Linux, three compiles. Nothing on a phone. The regular Qwen4 35B's engine was compared by its compiled code only.
+
 ## Build 1085 (2026-12-29, `d9931fb`)
 
 A cleanup: 385 files, 2,041 lines added and 6,443 deleted, so 4,402 fewer.
