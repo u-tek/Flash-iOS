@@ -268,13 +268,14 @@ struct PlaceBar: ViewModifier {
     let page: AppPage
     @Environment(AppRouter.self) private var router
     @Environment(\.hasPanel) private var hasPanel
+    @Environment(\.roomForSources) private var isOpen
     /// decided once, or the bar would change while the page leaves
     @State private var isPlace: Bool?
 
     func body(content: Content) -> some View {
         let place = isPlace ?? (router.path.first == page)
         content
-            .navigationBarBackButtonHidden(place)
+            .navigationBarBackButtonHidden(place || isOpen && router.path.starts(with: [.settings, page]))   // the list of Settings is beside it
             .toolbar { if place, hasPanel { ToolbarItem(placement: .topBarLeading) { PanelButton() } } }
             .onAppear { if isPlace == nil { isPlace = router.path.first == page } }
     }

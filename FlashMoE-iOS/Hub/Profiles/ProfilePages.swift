@@ -292,7 +292,7 @@ struct MadePage: View {
                     .modifier(JournalCover(profile: p.id, page: id))
                     .clearOfFold(least: CGSize(width: Fold.least.width, height: 240))
                     .ignoresSafeArea(.container, edges: .bottom)
-                    .navigationTitle(page.title)
+                    .pageName(page.title)
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {
                             Button { ProfileChat.open(p.id, about: page.title) } label: { Image(systemName: "wand.and.stars") }.accessibilityLabel("Change this page")

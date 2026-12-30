@@ -11,9 +11,7 @@ import HubKit
 struct SettingPageView: View {
     let page: SettingEntry.Page
 
-    var body: some View { content.besideSettings(.setting(page)) }
-
-    @ViewBuilder private var content: some View {
+    var body: some View {
         switch page {
         case .look: LookPage()
         case .models: ModelChoicePage()
@@ -34,21 +32,6 @@ struct SettingPageView: View {
         case .developer: DiagnosticsView()
         case .profiles, .tonight, .create, .journal, .companions: SettingsView()
         }
-    }
-}
-
-extension View {
-    /// With the list of Settings beside it, the list is the way back.
-    func besideSettings(_ page: AppPage) -> some View { modifier(BesideSettings(page: page)) }
-}
-
-private struct BesideSettings: ViewModifier {
-    let page: AppPage
-    @Environment(AppRouter.self) private var router
-    @Environment(\.roomForSources) private var beside
-
-    func body(content: Content) -> some View {
-        content.navigationBarBackButtonHidden(beside && router.path.starts(with: [.settings, page]))
     }
 }
 

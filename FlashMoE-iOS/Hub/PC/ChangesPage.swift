@@ -161,8 +161,7 @@ struct ChangePage: View {
         ZStack { page }
             .roomForAskBox()
             .screenBackground()
-            .navigationTitle(SettingsDesk.name("app.changes"))
-            .navigationBarTitleDisplayMode(.inline)
+            .pageName(SettingsDesk.name("app.changes"))
             .sheet(isPresented: Binding(get: { !wide && opened != nil }, set: { if !$0 { open = nil } })) { fileSheet }
     }
 
@@ -172,7 +171,7 @@ struct ChangePage: View {
     @ViewBuilder private var page: some View {
         if let c = desk.change(id) {
             if wide, c.showsFiles, let file = opened ?? c.files.first {
-                TwoSides(AnyLayout(HStackLayout(alignment: .top, spacing: Theme.Space.xxl)), at: .top) { _ in
+                TwoSides(AnyLayout(HStackLayout(alignment: .top, spacing: Theme.Space.xxl)), open: true, at: .top) { _ in
                     ScrollView { about(c, at: file.path).padding(.top, Theme.Space.s).padding(.bottom, Theme.Space.xxxl) }
                         .scrollIndicators(.hidden).scrollDismissesKeyboard(.interactively)
                         .frame(maxWidth: .infinity)

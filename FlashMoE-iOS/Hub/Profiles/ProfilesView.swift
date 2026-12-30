@@ -38,7 +38,6 @@ struct ProfilesView: View {
         .toolbar {
             if !beside { ToolbarItem(placement: .topBarTrailing) { ProfilesMenu(importing: $importing) } }
         }
-        .besideSettings(.profiles)
         .onAppear(perform: fillAskBox)
         .onChange(of: shelf.active) { fillAskBox() }
         .onChange(of: beside) { fillAskBox() }

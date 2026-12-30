@@ -17,8 +17,7 @@ struct FilePage: View {
     var body: some View {
         FileBody(ref: ref, page: .file(ref))
             .screenBackground()
-            .navigationTitle(ref.name)
-            .navigationBarTitleDisplayMode(.inline)
+            .pageName(ref.name)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     MoreMenu(of: ref.name, ground: .bar) { FileActions(file: ref, chat: FileDesk.on(ref).chat, delete: isMine ? { deleting = true } : nil) }

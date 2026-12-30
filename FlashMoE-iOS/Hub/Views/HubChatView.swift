@@ -31,6 +31,7 @@ struct HubChatView: View {
     @State private var reading: UUID?
     @State private var opened: URL?
     @Environment(\.roomForSources) private var room
+    @AppStorage(SideListButton.key) private var listOpen = true
     @Environment(\.crease) private var crease
     @Environment(\.hasPanel) private var hasPanel
 
@@ -103,7 +104,7 @@ struct HubChatView: View {
             if room, !ask.sources.isEmpty, ask.stop == nil, ask.site == nil, ask.beside == nil, ask.drawn == nil, !ask.hasTabs {
                 ToolbarItem(placement: .topBarTrailing) { SourceListButton(sources: ask.sources) }
             }
-            if hasPanel, router.path.count == 1, widget == nil {
+            if hasPanel || !listOpen, router.path.count == 1, widget == nil {   // else the list beside it has the button
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { router.newChat() } label: { Image(systemName: "square.and.pencil") }.accessibilityLabel("New chat")
                 }

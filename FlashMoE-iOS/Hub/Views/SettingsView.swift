@@ -29,7 +29,7 @@ struct SettingsSide: View {
     static func shows(on path: [AppPage]) -> Bool {
         guard path.first == .settings || path.first == .profiles else { return false }
         switch path.last {
-        case .chat, .made, .pcScreen: return false
+        case .chat, .made, .pcScreen, .change, .examRound: return false
         default: return true
         }
     }
@@ -42,7 +42,7 @@ struct SettingsSide: View {
     var body: some View {
         Group {
             if place == .profiles {
-                pane(SettingEntry.Page.profiles.name) { ProfileGrid(hasMenus: true, importing: $importing).padding(.leading, Theme.Space.m) } more: { ProfilesMenu(importing: $importing).glassEffect(.regular.interactive(), in: Circle()) }
+                pane(SettingEntry.Page.profiles.name) { ProfileGrid(hasMenus: true, importing: $importing) } more: { ProfilesMenu(importing: $importing).glassEffect(.regular.interactive(), in: Circle()) }
             } else {
                 pane("Settings") { SettingsList() } more: { EmptyView() }.modifier(LeadsToSetting())
             }
@@ -54,7 +54,7 @@ struct SettingsSide: View {
     private func pane<Page: View, More: View>(_ title: String, @ViewBuilder page: () -> Page, @ViewBuilder more: () -> More) -> some View {
         ScrollView {
             page()
-                .padding(.leading, Theme.Space.xxxl).padding(.trailing, Theme.Space.xl)
+                .padding(.leading, Theme.Space.wideEdge).padding(.trailing, Theme.Space.xl)
                 .padding(.top, Theme.Space.s).padding(.bottom, Theme.Space.xxxl)
         }
         .scrollDismissesKeyboard(.interactively)
@@ -181,11 +181,9 @@ private struct FoundSettings: View {
                     HStack(spacing: 0) {
                         Button { desk.show(e) } label: {
                             HStack(spacing: Theme.Space.m) {
-                                VStack(alignment: .leading, spacing: Theme.Space.xxs) {
-                                    Text(e.name).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text).lineLimit(2)
-                                    if e.page.name != e.name { Text(e.page.name).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary) }
-                                }
-                                Spacer(minLength: Theme.Space.m)
+                                Text(e.name).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text).lineLimit(2)
+                                Spacer(minLength: 0)
+                                if e.page.name != e.name { Text(e.page.name).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary).lineLimit(1) }
                                 if !e.control.flips { RowArrow() }
                             }
                             .padding(.leading, RowSpace.side).padding(.trailing, e.control.flips ? Theme.Space.m : RowSpace.side).padding(.vertical, Theme.Space.m)

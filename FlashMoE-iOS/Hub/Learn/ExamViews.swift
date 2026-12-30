@@ -199,7 +199,7 @@ struct ExamRoundView: View {
     @Environment(AppRouter.self) private var router
     @Environment(ProviderStore.self) private var providers
     @Environment(\.horizontalSizeClass) private var width
-    @Environment(\.fold) private var fold
+    @Environment(\.crease) private var fold
     @Environment(\.foldStage) private var pages
     @State private var store = ExamStore.shared
     @State private var tonight = Tonight.shared
@@ -321,14 +321,14 @@ struct ExamRoundView: View {
                 Button("B") { judge(p, .right) }.accessibilityLabel("B is better")
             }
             .buttonStyle(.wideQuiet)
-            .padding(.horizontal, Theme.Space.askBox).padding(.top, Theme.Space.m).readableOffFold(margin: Theme.Space.askBox)
+            .padding(.horizontal, Theme.Space.askBox).padding(.top, Theme.Space.m).readableOffFold(margin: Theme.Space.askBox, flat: true)
         }
     }
 
     private func cards(_ p: ExamRound.Pair, _ page: CGFloat, _ fold: Fold) -> some View {
         let gap = Theme.Space.m, edge = wide ? Theme.Space.page : Theme.Space.xl
         let each = wide ? (page - edge * 2 - gap) / 2 : min(312, (page * 0.86).rounded())
-        // the Duo partly folded: one on each side, as in Compare
+        // the open Duo: one on each side, as in Compare
         let halves = fold.way == .book ? fold.sides(of: CGRect(x: edge, y: 0, width: page - edge * 2, height: 1)) : nil
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(alignment: .top, spacing: halves == nil ? gap : fold.frame.width) {

@@ -26,8 +26,7 @@ struct PCScreenPage: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .roomForAskBox()
             .screenBackground()
-            .navigationTitle(SettingsDesk.name("model.pc.screen"))
-            .navigationBarTitleDisplayMode(.inline)
+            .pageName(isLaptop ? "" : SettingsDesk.name("model.pc.screen"))
             .toolbar {
                 if isLaptop, let pc = PCLink.shared.pc { ToolbarItem(placement: .principal) { PCNamePill(name: pc.name, isOpen: desk.isOpen) } }
                 if isLaptop, desk.isWorking { ToolbarItem(placement: .topBarTrailing) { Button("Stop") { desk.stop() } } }
