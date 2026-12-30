@@ -136,11 +136,13 @@ struct ModelMenu: View {
     }
 }
 
-/// The top bar of a chat and of an answer: the model's name on the left and "…" on the right, both over the
-/// words and not over what stands beside them.
+/// The top bar of a chat and of an answer: the model's name on the left, New chat and "…" on the right, all over
+/// the words and not over what stands beside them.
 struct ModelBar<Name: View, More: View>: ToolbarContent {
     /// how much of the page's width that takes
     let column: CGFloat
+    /// nothing beside the page has the button
+    let newChat: Bool
     @ViewBuilder let name: () -> Name
     /// told whether it's in the bar's own glass
     @ViewBuilder let more: (Bool) -> More
@@ -151,6 +153,7 @@ struct ModelBar<Name: View, More: View>: ToolbarContent {
                 name()
                 if column > 0 {
                     Spacer(minLength: 0)
+                    if newChat { ActionIcon(symbol: "square.and.pencil", label: "New chat") { HubServices.shared.router.newChat() }.glassEffect(.regular.interactive(), in: Circle()) }
                     more(false).glassEffect(.regular.interactive(), in: Circle())
                 }
             }
@@ -158,6 +161,11 @@ struct ModelBar<Name: View, More: View>: ToolbarContent {
             .padding(.trailing, column)
         }
         .sharedBackgroundVisibility(.hidden)   // the pill has its own glass
+        if column == 0, newChat {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { HubServices.shared.router.newChat() } label: { Image(systemName: "square.and.pencil") }.accessibilityLabel("New chat")
+            }
+        }
         if column == 0 { ToolbarItem(placement: .topBarTrailing) { more(true) } }
     }
 }

@@ -124,7 +124,7 @@ final class AppRouter {
     /// Your chats: the panel on a phone, down the left of the unfolded Duo.
     func chats(search: Bool = false) {
         if PanelState.shared.isHere { PanelState.shared.open(search: search); return }
-        if !SideChats.shows(on: path) { path = [] }
+        if !SideChats.shows(on: path) || AskStage.shared.model(for: path.last).isSplit { path = [] }
         UserDefaults.standard.set(true, forKey: SideListButton.key)
         if search { DispatchQueue.main.async { self.searchTick += 1 } }
     }

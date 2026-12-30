@@ -30,6 +30,8 @@ struct AnswerThreadView: View {
     /// the turn being read
     @State private var reading: UUID?
     @Environment(\.roomForSources) private var room
+    @Environment(\.hasPanel) private var hasPanel
+    @AppStorage(SideListButton.key) private var listOpen = true
     @State private var stage = AskStage.shared
     @State private var activity = ModelActivity.shared
 
@@ -75,7 +77,7 @@ struct AnswerThreadView: View {
             if room, !ask.sources.isEmpty, ask.stop == nil {
                 ToolbarItem(placement: .topBarTrailing) { SourceListButton(sources: ask.sources) }
             }
-            ModelBar(column: ask.column) {
+            ModelBar(column: ask.column, newChat: (hasPanel || !listOpen || ask.isSplit) && router.path.count == 1) {
                 ModelName(selection: $model) { picking = true }
             } more: { isBar in
                 MoreMenu(ground: isBar ? .bar : .none) { WhenOpened { menu } }

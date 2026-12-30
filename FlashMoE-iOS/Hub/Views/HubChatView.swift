@@ -106,13 +106,9 @@ struct HubChatView: View {
             if room, !ask.sources.isEmpty, ask.stop == nil, ask.site == nil, ask.beside == nil, ask.drawn == nil, !ask.hasTabs {
                 ToolbarItem(placement: .topBarTrailing) { SourceListButton(sources: ask.sources) }
             }
-            if hasPanel || !listOpen, router.path.count == 1, widget == nil {   // else the list beside it has the button
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { router.newChat() } label: { Image(systemName: "square.and.pencil") }.accessibilityLabel("New chat")
-                }
-            }
             if widget == nil {   // a widget's chat has the widget's name
-                ModelBar(column: ask.column) {
+                // else the list beside it has the button, or there's a way back
+                ModelBar(column: ask.column, newChat: (hasPanel || !listOpen || ask.isSplit) && router.path.count == 1) {
                     ModelName(selection: chatModel, auto: auto, chat: conversationId) { showModelPicker = true }
                         .environment(\.isSealed, isSealed).environment(\.isAfterDark, isDark)
                 } more: { isBar in

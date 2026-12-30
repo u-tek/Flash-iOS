@@ -379,10 +379,11 @@ struct NavRail: View {
         .accessibilityAddTraits(isHere ? .isSelected : [])
     }
 
-    /// The first page with the list beside it; there already, the list goes or comes back.
+    /// The first page with the list beside it; there already, the list goes or comes back. What stands beside a
+    /// chat has the list's room.
     private func chats() {
         if !hasSide { PanelState.shared.toggle() }
-        else if SideChats.shows(on: router.path) { sideOpen.toggle() }
+        else if SideChats.shows(on: router.path), !AskStage.shared.model(for: router.path.last).isSplit { sideOpen.toggle() }
         else { router.home(); sideOpen = true }
     }
 }
