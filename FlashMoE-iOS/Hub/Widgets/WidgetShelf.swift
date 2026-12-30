@@ -149,9 +149,15 @@ final class WidgetShelf {
     }
 
     func delete(_ id: UUID) {
-        docs.removeAll { $0.id == id }
-        past[id] = nil
+        guard let k = docs.firstIndex(where: { $0.id == id }) else { return }
+        let was = docs.remove(at: k), before = past.removeValue(forKey: id)
         save()
+        if was.items.isEmpty { return }
+        AskStage.shared.say("Deleted") { [self] in
+            docs.insert(was, at: min(k, docs.count))
+            past[id] = before
+            save()
+        }
     }
 
     // MARK: chats
