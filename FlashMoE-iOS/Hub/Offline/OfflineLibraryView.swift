@@ -19,7 +19,7 @@ struct OfflineLibraryView: View {
                 SettingsGroup(title: "Downloading") { DownloadProgressRow(downloader: downloader) }
             }
             if !library.books.isEmpty {
-                SettingsGroup(title: "On this phone") {
+                SettingsGroup(title: "On this iPhone") {
                     ForEach(library.books) { b in
                         BookRow(book: b, enabled: Binding(get: { library.isEnabled(b) }, set: { library.setEnabled(b, $0) }),
                                 onOpen: { reading = ReaderTarget(url: URL(string: "zim://\(b.id)/")!) }, onDelete: { library.delete(b) })

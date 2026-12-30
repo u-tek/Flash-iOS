@@ -71,9 +71,9 @@ struct VoiceSettingsView: View {
     private struct Engine { let id: String, name: String, detail: String }
 
     private var engines: [Engine] {
-        [Engine(id: NaturalVoice.phononSource, name: "Phonon", detail: "On this phone"),
-         Engine(id: NaturalVoice.livelySource, name: LivelyModel.name, detail: "On this phone"),
-         Engine(id: NaturalVoice.systemSource, name: "iPhone", detail: "On this phone")]
+        [Engine(id: NaturalVoice.phononSource, name: "Phonon", detail: "On this iPhone"),
+         Engine(id: NaturalVoice.livelySource, name: LivelyModel.name, detail: "On this iPhone"),
+         Engine(id: NaturalVoice.systemSource, name: "iPhone", detail: "On this iPhone")]
             + NaturalVoice.candidates(providers).map { Engine(id: $0.id.uuidString, name: $0.name, detail: "About 1.5¢ a minute") }
     }
 

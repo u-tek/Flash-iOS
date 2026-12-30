@@ -22,7 +22,7 @@ enum ImageGen {
         let source = Self.source(providers)
         if source.hasPrefix("comfy:") {
             guard var pack = ComfyPacks.pack(String(source.dropFirst(6))) else {
-                throw ProviderError("That image model isn't available any more. Pick another in Settings → Tools → Pictures.")
+                throw ProviderError("That image model isn't available any more. Pick another in Settings → Tools.")
             }
             // edits go to FLUX.2 klein when it's on the phone: it follows "change X" prompts,
             // where the others can only redraw the whole picture
@@ -42,7 +42,7 @@ enum ImageGen {
             }
         }
         if !inputs.isEmpty {
-            throw ProviderError("Image Playground can only make new images. To edit pictures, add an image model to an OpenAI (gpt-image-1) or Gemini (gemini-2.5-flash-image) provider in Settings, and pick it in Settings → Tools → Pictures.")
+            throw ProviderError("Image Playground can only make new images. To edit pictures, add an image model to an OpenAI (gpt-image-1) or Gemini (gemini-2.5-flash-image) provider in Settings, and pick it in Settings → Tools.")
         }
         return try await apple(prompt)
     }
@@ -199,7 +199,7 @@ enum ImageGen {
             }
             throw ProviderError("Image Playground returned no image.")
         } catch let e as ImageCreator.Error {
-            throw ProviderError("Image Playground: \(e.localizedDescription). Pick another image model in Settings → Tools → Pictures.")
+            throw ProviderError("Image Playground: \(e.localizedDescription). Pick another image model in Settings → Tools.")
         }
     }
 }

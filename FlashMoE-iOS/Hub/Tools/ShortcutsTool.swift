@@ -4,7 +4,7 @@
  * Anything Shortcuts can do (smart home, Messages, Music, Reminders, Health, other
  * apps' actions) becomes something the AI can do. iOS has no API to run a shortcut
  * in the background or to list them, so:
- *   - the user lists the shortcuts the AI may use (Settings → Shortcuts), each with a
+ *   - the user lists the shortcuts the AI may use (Settings → Tools), each with a
  *     line on what it does, or allows any shortcut by name;
  *   - run_shortcut opens the Shortcuts app with shortcuts://x-callback-url/run-shortcut,
  *     and the shortcut's text output comes back through flashmoe://shortcut/… , which
@@ -141,7 +141,7 @@ struct RunShortcutTool: AgentTool {
         else if UserShortcuts.allowAny, !asked.trimmingCharacters(in: .whitespaces).isEmpty { name = asked }
         else {
             let names = UserShortcuts.all.map(\.name)
-            return .error(names.isEmpty ? "No shortcuts are set up. The user can add them in Settings → Shortcuts."
+            return .error(names.isEmpty ? "No shortcuts are set up. The user can add them in Settings → Tools."
                           : "No shortcut called \(asked). Choose from: \(names.joined(separator: ", ")).")
         }
         let input = arguments["input"]?.stringValue

@@ -24,6 +24,7 @@ enum AnswerFocus: String, CaseIterable, Identifiable {
     case web = "Web", news = "News", academic = "Academic", reddit = "Reddit", youtube = "YouTube", code = "Code"
     case offline = "Offline"
     var id: String { rawValue }
+    var name: String { self == .offline ? "Offline books" : rawValue }
 
     var symbol: String {
         switch self {

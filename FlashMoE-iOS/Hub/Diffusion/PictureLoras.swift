@@ -197,7 +197,7 @@ struct PictureLorasPage: View {
         let mine = loras.here(for: pack.id)
         List {
             if !mine.isEmpty {
-                SettingsGroup(title: "On this phone") { ForEach(mine) { row($0) } }
+                SettingsGroup(title: "On this iPhone") { ForEach(mine) { row($0) } }
             }
             if let problem { ErrorNotice(text: problem) }
             SettingsGroup(title: "Hugging Face") {

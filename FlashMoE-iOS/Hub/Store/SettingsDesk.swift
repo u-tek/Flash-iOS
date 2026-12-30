@@ -199,7 +199,7 @@ extension SettingEntry.Page {
         case .books: "books.vertical"
         case .updates: "arrow.down.circle"
         case .developer: "waveform.path.ecg"
-        case .tonight: "moon"
+        case .tonight: "clock"
         case .create: "paintbrush.pointed"
         case .journal: "book.closed"
         case .companions: "heart"

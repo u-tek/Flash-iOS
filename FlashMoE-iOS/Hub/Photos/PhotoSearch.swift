@@ -122,10 +122,7 @@ final class PhotoIndexer {
     static let screenshotsOnlyKey = "hub.photos.screenshotsOnly"
     nonisolated static var taskIdentifier: String { (Bundle.main.bundleIdentifier ?? "io.github.utek.flashmoe") + ".photoindex" }
 
-    var screenshotsOnly: Bool {
-        get { UserDefaults.standard.object(forKey: Self.screenshotsOnlyKey) as? Bool ?? false }
-        set { UserDefaults.standard.set(newValue, forKey: Self.screenshotsOnlyKey) }
-    }
+    var screenshotsOnly: Bool { UserDefaults.standard.bool(forKey: Self.screenshotsOnlyKey) }
 
     var authorized: Bool {
         let s = PHPhotoLibrary.authorizationStatus(for: .readWrite)

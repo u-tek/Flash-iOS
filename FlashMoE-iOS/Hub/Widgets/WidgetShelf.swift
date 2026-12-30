@@ -321,7 +321,7 @@ final class WidgetShelf {
     private func download() -> WidgetValue {
         let m = DownloadManager.shared
         guard let d = m.activeDownload, d.status != .complete, m.totalBytes > 0 else {
-            return WidgetValue(text: "\(HubServices.shared.providers.localModels.count)", title: "On your phone")
+            return WidgetValue(text: "\(HubServices.shared.providers.localModels.count)", title: "On this iPhone")
         }
         let gb = { (b: UInt64) in String(format: "%.1f", Double(b) / 1_000_000_000) }
         let p = (m.overallProgress * 100).rounded() / 100

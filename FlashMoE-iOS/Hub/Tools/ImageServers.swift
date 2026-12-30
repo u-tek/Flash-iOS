@@ -2,7 +2,7 @@
  * ImageServers.swift — make images on your computer's graphics card:
  * Stable Diffusion WebUI / Forge / SD.Next (the /sdapi API, started with
  * --api --listen) or ComfyUI (--listen 0.0.0.0), on your own network.
- * Picked like any image generator (Settings → Tools → Pictures); editing uses
+ * Picked like any image generator (Settings → Tools); editing uses
  * img2img.
  */
 

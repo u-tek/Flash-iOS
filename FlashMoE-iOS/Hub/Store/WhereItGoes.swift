@@ -2,7 +2,7 @@
  * WhereItGoes.swift — before anything is sent, Home says where it will go and what it will
  * cost: "Stays on your phone", "Goes to Claude, about 4¢". These are the choices behind
  * that line: which model answers, or when and where research runs. The words and the sums
- * are HubKit's SendPlan and ResearchBudget; the views are in Views/WhereItGoesView.swift.
+ * are HubKit's SendPlan and ResearchBudget; the button and its menu are in Views/HomeView.swift.
  */
 
 import Foundation
@@ -141,10 +141,6 @@ enum WhereItGoes {
     static func about(_ ref: ModelRef, _ providers: ProviderStore) -> Double? {
         price(ref, providers).map { SendPlan.estimate(price: $0, history: [], draft: "", images: 0, system: 1500, reply: 600) }
     }
-
-    /// The choice that leaves it to the app.
-    static let autoId = "auto"
-    static var auto: Choice { Choice(id: autoId, name: "Auto", detail: "", price: nil, line: "Auto", leaves: false) }
 
     private static func capital(_ s: String) -> String { s.prefix(1).uppercased() + s.dropFirst() }
 }

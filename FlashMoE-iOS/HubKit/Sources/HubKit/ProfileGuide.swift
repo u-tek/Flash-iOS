@@ -61,7 +61,7 @@ public enum ProfileGuide {
             align: "top"|"middle"|"bottom", start: the place or page the app opens on, mode: what the ask box does first ("search"|"chat"|"research"|"image"), hint: the words in the empty ask box}
             """
         case .places: return """
-            places: {order: [ids], hide: [ids], names: {id: name}, symbols: {id: SF Symbol}}. Ids: \(AppProfile.placeNames.joined(separator: ", ")), and your pages.
+            places: {order: [ids], hide: [ids], names: {id: name}, symbols: {id: SF Symbol}}. Ids: \(AppProfile.placeNames.joined(separator: ", ")) (called Routines), and your pages.
             """
         case .chat: return """
             chat: {instructions: how the AI should answer in every chat, model: a model's name}. settings: {"look.compact": true, "answers.names": …, "model.thinking": "auto"|"off"|"low"|"medium"|"high"}
@@ -136,6 +136,7 @@ public enum ProfileGuide {
 
     /// What a profile changes, a line for each part of it.
     public static func lines(_ p: AppProfile) -> [(part: String, text: String)] {
+        func place(_ id: String) -> String { AppPlace(rawValue: id)?.name ?? id }
         var out: [(String, String)] = []
         var look: [String] = []
         if !p.look.colors.isEmpty { look.append("colours") }
@@ -151,8 +152,8 @@ public enum ProfileGuide {
         if let n = p.home.show?.count { home.append("\(n) \(n == 1 ? "thing" : "things") on it") }
         if p.home.greeting != nil { home.append("its own greeting") }
         if !home.isEmpty { out.append(("home", home.joined(separator: ", "))) }
-        var places = p.places.names.sorted { $0.key < $1.key }.map { "\($0.key.capitalized) is \($0.value)" }
-        if !p.places.hide.isEmpty { places.append("without \(p.places.hide.sorted().map(\.capitalized).joined(separator: ", "))") }
+        var places = p.places.names.sorted { $0.key < $1.key }.map { "\(place($0.key)) is \($0.value)" }
+        if !p.places.hide.isEmpty { places.append("without \(p.places.hide.sorted().map(place).joined(separator: ", "))") }
         if !places.isEmpty { out.append(("places", places.joined(separator: ", "))) }
         if let i = p.chat.instructions { out.append(("chat", String(i.prefix(90)))) }
         if !p.pages.isEmpty { out.append(("pages", p.pages.map(\.title).joined(separator: ", "))) }

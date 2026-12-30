@@ -114,7 +114,7 @@ final class AppRouter {
         DispatchQueue.main.async { panel.close() }   // once the new page is there
     }
 
-    /// Other pages in this one's place, at once: whoever asks brings them in (ChatWalk).
+    /// Other pages in this one's place, at once: whoever asks brings them in.
     func swap(to pages: [AppPage]) {
         var t = Transaction()
         t.disablesAnimations = true

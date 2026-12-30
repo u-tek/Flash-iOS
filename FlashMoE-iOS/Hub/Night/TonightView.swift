@@ -160,7 +160,7 @@ struct TonightView: View {
 
     private func work(out jobs: [NightJob]) async {
         for j in jobs where facts[j.id] == nil {
-            var kind: String
+            let kind: String
             switch j.work {
             case .research: kind = "Research"
             case .read(let a):
