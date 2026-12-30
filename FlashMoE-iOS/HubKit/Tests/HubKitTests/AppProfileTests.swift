@@ -31,7 +31,7 @@ final class AppProfileTests: XCTestCase {
         XCTAssertEqual(again.problems, [])
         XCTAssertEqual(again.profile, p.profile)
         XCTAssertEqual(p.profile.home.show, [.clock, .page("plants"), .text("be kind")])
-        XCTAssertEqual(p.profile.shownPlaces, ["plants", "journal", "companions", "create", "learn", "browser", "files"])
+        XCTAssertEqual(p.profile.shownPlaces, ["plants", "journal", "companions", "learn", "create", "browser", "files"])
         XCTAssertEqual(p.profile.chat.model, "claude-opus")
         XCTAssertEqual(p.profile.rules.first?.when, .time(21 * 60 + 30, days: [2, 3]))
         XCTAssertEqual(p.profile.tools.first?.id, "water_plant")
@@ -59,14 +59,23 @@ final class AppProfileTests: XCTestCase {
         }
     }
 
-    /// What guards you can't be turned off by a profile, and Settings can't be hidden.
+    /// What guards you can't be turned off by a profile.
     func testGuards() {
-        let r = make(#"{"settings": {"privacy": false, "look.compact": true, "tools.shortcuts.any": true}, "places": {"hide": ["settings", "browser"]}}"#)
+        let r = make(#"{"settings": {"privacy": false, "look.compact": true, "tools.shortcuts.any": true}, "places": {"hide": ["browser"]}}"#)
         XCTAssertNil(r.profile.settings["privacy"])
         XCTAssertNil(r.profile.settings["tools.shortcuts.any"])
         XCTAssertEqual(r.profile.settings["look.compact"], true)
         XCTAssertEqual(r.profile.places.hide, ["browser"])
-        XCTAssertEqual(r.problems.count, 3)
+        XCTAssertEqual(r.problems.count, 2)
+    }
+
+    /// Whatever it puts away, the way to another profile and to Settings stays.
+    func testWhatCantBeHidden() {
+        let r = make(#"{"places": {"hide": ["settings", "profiles", "journal", "companions", "learn", "create", "browser", "files", "tonight"], "names": {"settings": "Garage"}}}"#)
+        XCTAssertEqual(r.profile.places.hide, Set(AppProfile.placeNames))
+        XCTAssertEqual(r.profile.shownPlaces, [])
+        XCTAssertNil(r.profile.places.names["settings"])
+        for word in ["settings", "profiles"] { XCTAssertTrue(r.problems.contains { $0.contains("“\(word)”") }, word) }
     }
 
     /// Pages had "internet" to ask for once, and any of the app's tools. What was saved then loads without.
