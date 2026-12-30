@@ -75,8 +75,10 @@ final class AppDesk {
     /// Does what was typed or said, if it's for the app itself. Nil: it isn't.
     /// `chat`: the one it was written in; `spoken`: in voice mode.
     func obey(_ text: String, chat: UUID? = nil, spoken: Bool = false) -> String? {
-        guard Self.isOn, let order = speech.read(text) else { return nil }
         let conv = hub.store.conversation(chat)
+        var speech = speech
+        speech.inTalk = conv?.isBlank == false
+        guard Self.isOn, let order = speech.read(text) else { return nil }
         // to a companion everything is said to them; about a page or a widget, looks are its own
         if conv?.companionId != nil { return order.steps == [.voice(false)] && spoken ? "" : nil }
         if order.steps.contains(where: \.isLook), conv?.widgetId != nil || conv?.profileId != nil || chat.map({ SiteShelf.shared.site(of: $0) != nil }) == true { return nil }
@@ -84,6 +86,7 @@ final class AppDesk {
             switch s {
             case .undo: if done.last.map({ Date().timeIntervalSince($0.at) > 600 }) ?? true { return nil }
             case .voice(let on): if on == spoken { return nil }
+            case .chat(.tone): if MoodDesk.model(conv) == nil { return nil }
             case .chat: if chat == nil { return nil }
             case .find(let words): if find(words) == nil { return nil }
             case .watch(let on):
