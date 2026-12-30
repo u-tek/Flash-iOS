@@ -1,21 +1,27 @@
-A cleanup: about 4,400 lines of code less.
+A simpler design, and a lot less in it. About 31,800 lines of code are gone.
 
 Try first
-• Settings, Memory, projects and quizzes: is everything still there?
-• Learn, then a song: both now share how they play, also with the phone locked
-• Hold a reply: one word everywhere now, such as Rewrite and Split from here
-• Models: tap a row. Everything that needed a long press is in there
+• Qwen4 35B (not Fast): its engine lost everything it didn't use. Does it answer as before?
+• Open the phone: every icon at the right has its name. Chats puts the list away and brings it back
+• Shut the phone: the menu is a page now
+• A new chat starts in Chat. Tap Search twice to choose where it looks
+• In a chat: the model's name opens models, … opens everything about the chat
+• Under a reply: Copy, Rewrite, Share and …. The pencil at your last message puts it back in the box
+• Settings: fifteen rows. Is everything still set as you had it?
+
+New names
+• Tonight is Routines, Sealed is Private, Mood is Tone, Outbox is What was sent, Loose ends is To do
+• Regenerate is Rewrite, Second opinion is Check in my books, What made it say that is Which source mattered
+• The old words still work when you say or type them
 
 Changed
-• Lists that can't be opened yet, as after a restart, are no longer taken for empty and written over
-• Pictures asked for in a chat use the model you picked in Create
-• Settings, Accounts, Other keys: the GitHub and Hugging Face tokens are there now
-• Larger buttons, clearer colours in light mode, and names for VoiceOver
-• Explaining texts are gone
+• Everything that needed holding or swiping has a button or a …
+• The + is one menu. What you pick there holds for one message
+• Computers, Profiles and What was sent have a page each
+• Learn: Exercises and Words are buttons
 
 Gone
-• Switches that did nothing: Paid web search and Chat template
-• The JavaScript tool for models. Python does the same
-
-Still to hear about
-• Mood with After dark on: it froze the app up to 1082
+• The two Qwen 3.5 35B models. If one is still on your phone, delete it in Models
+• The Stable Diffusion picture models. Delete an old one in Create, Models
+• The Kokoro voice. Phonon speaks instead
+• The speed test, Measurements and the show at the first start

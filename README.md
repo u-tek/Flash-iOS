@@ -24,7 +24,7 @@ from. Everything was written and shipped from Linux, **without a Mac or Xcode**.
 | Newest build on TestFlight | **1085** (commit `d9931fb`), out since 29 December, from [u-tek/Flash-iOS](https://github.com/u-tek/Flash-iOS) |
 | Newest code | **`main` here**; finished features are gathered on a branch until they compile, then go to `main` |
 | Does `main` compile? | Yes: `61495af` (build 1085 is that and notes), with Xcode 27 |
-| Logic tests | 1,333 pass on Linux, 3 are skipped |
+| Logic tests | 1,336 pass on Linux, 3 are skipped |
 | PC app | 1.9, on Flash-iOS's [pc-app release](https://github.com/u-tek/Flash-iOS/releases/tag/pc-app) |
 
 **In build 1076 to 1085, and nobody has reported back on it:**
@@ -34,15 +34,15 @@ from. Everything was written and shipped from Linux, **without a Mac or Xcode**.
 - **The app runs itself** (`Hub/Itself`, `HubKit/AppSpeech.swift`): "turn on dark mode", "open my journal", typed
   or said, done without a model when it's simple. Hold two fingers on anything and say something about it
 - **Accounts** (`Hub/Accounts`): one page for every service, with ChatGPT and OpenRouter by signing in
-- **Answers you can touch** (`HubKit/TouchCard.swift`): sliders, results, charts, timers and lists inside a reply.
-  Also side questions, split chats, a verdict after Compare, and **Auto**, which picks the smallest model that will do
+- **Interactive answers** (`HubKit/TouchCard.swift`): sliders, results, charts, timers and lists inside a reply.
+  Also side questions, a new chat from any reply, a verdict after Compare, and **Auto**, which picks the smallest model that will do
 - **Drawings, graphs, diagrams and small working pieces right in the reply** (`HubKit/InReply.swift` has the words models are told, `SVGDrawing`, `GraphFigure`,
   `SmallPage`; `Hub/Views/DrawnView.swift`, `GraphView.swift`, `Hub/Store/DrawingDesk.swift`). Open large they stand beside the chat on the unfolded Duo
 - **Prompt builder** in Create (`PromptBuilderView.swift`)
 
 **Also never tried on a phone** (the first four came with 1077, the rest with 1078):
 
-- **Everything that left the phone** (`HubKit/SentLog.swift`): the outbox shows it word for word, and a chat can be **sealed**, so nothing of it leaves except to the owner's PC
+- **Everything that left the phone** (`HubKit/SentLog.swift`): What was sent shows it word for word, and a chat can be **private** (`sealed` in the code), so nothing of it leaves except to the owner's PC
 - **Memories say which chat they're from**, a reply says which it used, and **skills** are taught once (`HubKit/MemoryUse.swift`, `Skills.swift`)
 - **Recordings know who says what**, and two voices talk a report or file through (`HubKit/WhoSays.swift`, `TwoVoices.swift`)
 - **Journal:** a month on one page, and asking an earlier you (`HubKit/JournalMonth.swift`, `JournalEarlier.swift`)
@@ -53,14 +53,14 @@ from. Everything was written and shipped from Linux, **without a Mac or Xcode**.
 **New in build 1079, never tried on a phone either** (so are the drawings above):
 
 - **Search in Chats finds everything**, by meaning too: chats, files, recordings, pictures and the journal behind its lock (`Hub/Find`, `HubKit/Finding.swift`, `FindIndex.swift`)
-- **Quiz me**, with missed ones coming back, and **your exam** for new models, judged blind (`Hub/Learn`, `HubKit/Quiz.swift`, `Exam.swift`)
-- **Loose ends:** what you said you'd do in chats, recordings and the journal, with your own sentence; one message a day at most, off until switched on (`Hub/Store/LooseEndDesk.swift`, `HubKit/LooseEnds.swift`)
+- **Quiz me**, with missed ones coming back, and **Test a new model**, judged blind (`Hub/Learn`, `HubKit/Quiz.swift`, `Exam.swift`)
+- **To do** (loose ends in the code): what you said you'd do in chats, recordings and the journal, with your own sentence; one message a day at most, off until switched on (`Hub/Store/LooseEndDesk.swift`, `HubKit/LooseEnds.swift`)
 - **Pages made in a profile** may see the owner's things, each page and kind asked for (`HubKit/PageData.swift`, `Hub/Profiles/ProfileData.swift`), and have no internet (`HubKit/PageWall.swift`, `Hub/Profiles/ProfileWall.swift`)
 - **The phone helps the PC, and the PC's screen on the phone** (`Hub/PC/PCHelp.swift`, `PCScreenDesk.swift`, `PCScreenPage.swift`, `HubKit/PCAsk.swift`, `PCScreen.swift`, `PCRisk.swift`): needs PC app 1.9; the screen was never tried on real Windows
-- **Mood sliders** for GGUF models: Blunt to Kind, Calm to Lively, Serious to Playful, each with a stop measured for the model (`Hub/Mood`, `HubKit/MoodMeasure.swift`)
+- **Tone** for GGUF models, in a chat's "…": Blunt to Kind, Calm to Lively, Serious to Playful, each with a stop measured for the model (`Hub/Mood`, `HubKit/MoodMeasure.swift`)
 - **Long cloud chats cost less:** what changes (time, memories, skills, a site's files) goes with the message it belongs to and stays there, so a service can reuse what it
   has read. And the newest Claude models (`Hub/Store/CloudTalk.swift`, `HubKit/Asides.swift`, `ClaudeModels.swift`, `Seals.swift`). Never tried with a real key
-- **What made it say that**, which writes a reply again without each source, and a **second opinion** from the offline books (`Hub/Store/SourceTrials.swift`, `BookOpinion.swift`)
+- **Which source mattered**, which writes a reply again without each source, and **Check in my books**, which looks a reply up in the offline books (`Hub/Store/SourceTrials.swift`, `BookOpinion.swift`)
 - **A wish becomes a build:** Claude Code on the PC makes the change, the phone shows every line, a yes builds it; and **videos** made on the PC (`Hub/PC/ChangeDesk.swift`,
   `ChangesPage.swift`, `VideosPage.swift`). Needs PC app 1.9; never tried with a real Claude Code or ComfyUI
 - **A voice that talks rather than reads:** ZONOS3-Mini, to pick in Settings → Voice and for companions (`Hub/Tools/LivelyVoice.swift`, `VoiceEngine`). It's set for every
@@ -75,6 +75,9 @@ from. Everything was written and shipped from Linux, **without a Mac or Xcode**.
 - **After dark** (`Hub/Mood/DarkDesk.swift`, `HubKit/AfterDark.swift`): a slider from Reserved to Flirty in normal chats, words only, for models on the phone and the owner's PC. Off at first.
   With the switch on, saying so in a chat ("After dark") brings its slider out (`AfterDark.isWanted`); models are only told what it is, never how it stands. In 1080 to 1082 Mood froze the app as soon as it was on
 
+**New in build 1086, never tried on a phone either:** a simpler design as the owner approved it, and Stable Diffusion, both
+Qwen 3.5 35B, Kokoro, the speed test, the first-start show and the old Mac files are gone.
+
 **New in build 1081, never tried on a phone either:**
 - **System prompts of your own:** for one chat or for every chat, kept under a name, and with a switch they stand in for the app's own (`Hub/Views/SystemPromptSheet.swift`,
   `Hub/Store/PromptShelf.swift`, `HubKit/SavedPrompts.swift`)
@@ -83,7 +86,7 @@ from. Everything was written and shipped from Linux, **without a Mac or Xcode**.
 
 - **Learning a language with a teacher** (`Hub/Learn/Learn*.swift`, `HubKit/Language*.swift`, `Words*`, `Reading*`, `Tone*`, `Stroke*`, `LearnBoards`): Diǎn for Mandarin, Tilde for Spanish. She finds out
   what somebody knows without asking for a level, opens with the one thing to do, and her exercises are new words, recalling, hearing, saying (with the pitch curve, never a mark), writing
-  characters, stories, talks in a scene, gaps from one's own mistakes, and words in a photo. Since build 1084 also the ear for tones, characters taken apart with the hinge, sentences by hand, a minute of word rain, a talk heard again in one's own voice, and an audio lesson for the walk (`Learn*.swift`, `HubKit/Drill*.swift`). Pulled down it shows the days and every known word, fading as it's forgotten. Code checks what a
+  characters, stories, talks in a scene, gaps from one's own mistakes, and words in a photo. Since build 1084 also hearing the tones, character parts with the hinge, sentences by hand, a minute of falling words, a conversation heard again in one's own voice, and an audio lesson for the walk (`Learn*.swift`, `HubKit/Drill*.swift`). The language is the page's title, with a menu for the languages and the settings. Exercises lists all there is to do (`LearnExercises.groups`), Words shows the days and every known word, fading as it's forgotten. Code checks what a
   model says: readings, meanings and tones come from the dictionary, grammar from short rules in the language's pack. She only uses a model on the phone or the PC unless a cloud one is picked
   there. The word data is made by `tools/language`, lies in `language-data` with its credits and is downloaded when asked for (Mandarin 23 MB, Spanish 13 MB). The HSK list isn't in it, because nobody says who may pass it on
 
@@ -183,7 +186,7 @@ A compile on GitHub costs 10 minutes and a place in the queue, so find what you 
 
 | | What it does | Takes |
 |---|---|---|
-| `hubkit_linux.sh [--filter Companion]` | HubKit's tests, all but those that need Apple's networking. 1,333 pass, 3 are skipped | 1 min, then 15 s |
+| `hubkit_linux.sh [--filter Companion]` | HubKit's tests, all but those that need Apple's networking. 1,336 pass, 3 are skipped | 1 min, then 15 s |
 | `hubkit_types.sh` | type-checks all of HubKit. One line is always there: `URLSession` has no member `bytes` | 30 s |
 | `voice.sh <mlx-swift> <model> [golden]` | builds `VoiceEngine` here and compares it with the original on the real model (`tools/voice/golden.py`) | 30 min the first time, then 10 |
 | `all.sh [last good commit]` | eleven checks that read the app's code as text | 5 s |
@@ -222,7 +225,7 @@ FlashMoE-iOS/          the app (project.yml is the project: XcodeGen makes the X
   Hub/                 nearly all of the app, by feature (see the table further down)
     Store/             state and services: chats, models, settings, what's running
     Views/             pages and what they're made of
-    Design/            the look: Theme, Components, the light, the thermometer
+    Design/            the look: Theme, Components, the light, how warm the phone is
     Providers/         one file for each way to get a reply on the phone
     Tools/             what models can do: web, files, SSH, calendar, alarms, voice …
   HubKit/              the logic without UI, with its tests: agent loop, the cloud APIs' formats, prompts,
@@ -262,8 +265,11 @@ New files under the app's folders are picked up by themselves; a new top-level f
 - **Pages:** `AppPage` (`HubServices.swift`) lists them, `PageView` (`Navigation.swift`) draws them, `AppRouter` moves between
   them. Home is the root, no tab bar. **There's one ask box for the whole app** (`AskBar.swift`); a page fills it in through
   `AskStage`, and `AppPage.hasAskBox` says which have it.
-- **Settings:** every setting is one line in `HubKit/SettingsIndex.swift`, which also feeds the search; rows are drawn from
-  `SettingsPieces.swift`; what only the app knows is in `SettingsDesk.swift`.
+- **Settings:** fifteen rows, a page each. Every setting is one line in `HubKit/SettingsIndex.swift` with its page, which also feeds the
+  search; its id is saved in profiles and commands, so it stays. The list is `SettingsView.swift`, the pages `SettingsPages.swift` and
+  `Hub/PC/ComputersPage.swift`, the rows `SettingsPieces.swift`; what only the app knows is in `SettingsDesk.swift`.
+- **Names:** the words on the screen changed in 1086, ids and types didn't (`tonight` is Routines, `sealed` is Private, `Mood` is Tone, `outbox` is What was
+  sent). When something gets a new name, add the old one to `AppPlace.names` or `AppSpeech.was`, so that saying it still works.
 - **Routines** start at a time or when something happens. What the app sees itself goes through `RoutineWatch.shared.ready(…)`, `.file` or `.pc`; `RoutineLog` decides which routine that
   starts and holds back (never twice for the same thing, pauses, slower after failures). What only Shortcuts is told goes through `RunRoutineIntent`.
 - **Kept on the phone:** chats, attachments, companions and the journal are JSON files in Application Support/Hub (`HubPaths`), out of
@@ -299,13 +305,13 @@ New files under the app's folders are picked up by themselves; a new top-level f
   quarter of it, at most 8192 tokens; a website gets all that's left.
 - **Songs:** `SongPlayer` plays for the whole app, one song at a time, also with the phone locked. Whatever else makes or takes sound calls `SongPlayer.makeWay()` first. Calls, headphones and the lock screen for songs, audio lessons and talks heard again are in `Hub/Tools/PhoneSound.swift`.
 - **Another way:** a tapped word is a link of the app's own (`word:12`). `ReplyWords` finds the token under it, `ChatRunner.goAnotherWay` writes on from there, and the versions are in `Message.ways`. Only the own engine, GGUF and MLX give scores. They're kept in a `.words` file beside the chat and deleted with it.
-- **Mood sliders** (`Hub/Mood`, GGUF only): a direction per mood is added to the middle layers while the answer is written (`LlamaMoods`), never to the thinking. All in the
+- **Tone** (`Hub/Mood`, GGUF only; a page of the chat's "…"): a direction per mood is added to the middle layers while the answer is written (`LlamaMoods`), never to the thinking. All in the
   middle: no call is made for it. Directions and stops are found once per model, on the phone, in some minutes, and kept in `moods/`: `MoodMeasure` pushes until the text falls
   apart (`FallingApart`), goes well below, and longer replies have to hold 25% past every stop. Only kinds in `MoodVectors.engines` may be read, any other stops the app: look for
   `t_layer_inp` and `build_cvec` in llama.cpp's `src/models` first. Change the sentences or the arithmetic: raise `MoodFile.version`.
 - **Which experts wrote a reply:** `ChatRequest.draws` names the chat it counts for. The counts are in Application Support/Hub/experts. ForgeCore differs from ANEMLL's only in the lines marked "expert use" and in `q4_expert_use.h`: put them back after an update of Forge.
-- **Partly folded, nothing you touch lies on the fold.** New pages use `TwoSides`, `clearOfFold`, `readableOffFold` and `FoldGrid`. Apple's interfaces for it came with Xcode 27.1, so **a compile check on `macos-26` only sees the half without a fold**; the other half needs the `xcode-27` runner.
-  `\.fold` is where the phone is folded now, `\.crease` where it would be, flat as well: only a border between two things stands on the crease. What stands beside a chat follows from the chat
+- **Nothing you touch lies on the fold, flat or partly folded.** New pages use `TwoSides(…, open: true)`, `FoldGrid` (as many columns on each side, all as wide) or `TileGrid` (`WorkspaceView.swift`, each side filled). `clearOfFold` and `readableOffFold` only keep off it when the phone is partly folded, or flat as well with `flat: true`. Apple's interfaces for it came with Xcode 27.1, so **a compile check on `macos-26` only sees the half without a fold**; the other half needs the `xcode-27` runner.
+  `\.fold` is where the phone is folded now, `\.crease` where it would be, flat as well: only a border between two things stands on the crease, and `TwoSides(open: true)`, `FoldGrid` and `TileGrid` go by it. What stands beside a chat follows from the chat
   (`BesideKind`, `BesideChat`); one thing at a time (`AskModel.alone`), and what came up by opening the phone goes when it's shut (`cameByOpening`).
 - **The line being sung** is worked out from the length of the lines (`SongWords`): the music model gives no times.
   Create opens on the side it was last on (`WidgetShelf.side`): code that means the pictures sets the side before it opens `.create`.
@@ -338,12 +344,12 @@ in HubKit under a similar name.
 | Feature | Files |
 |---|---|
 | Home, what to do next | `Hub/Views/HomeView.swift`, `Hub/Store/HomeShelf.swift`, `WhereItGoes.swift`, `Resume.swift` |
-| Chats, queue, projects, the list | `HubChatView.swift`, `MessageView.swift`, `ChatRows.swift`, `Hub/Store/ConversationStore.swift`, `InboxState.swift`, `ProjectStore.swift` |
+| Chats, queue, projects, the list | `HubChatView.swift`, `MessageView.swift` (`ReplyRow`: what stands under a reply), `ChatMenu.swift` ("…" at the top of a chat), `ModelMenu.swift` (the model's name, the models by where they run), `ChatRows.swift`, `Hub/Store/ConversationStore.swift`, `InboxState.swift`, `ProjectStore.swift` |
 | Finding anything by meaning, and the `find` tool | `Hub/Find` (`FindKeeper` updates it when idle, `FindShelf` the two files, `MeaningModel` Apple's language model), `HubKit/Finding.swift`, `FindIndex.swift` |
 | A picture for every chat | `HubKit/ExpertPicture.swift` (the maths), `Hub/Store/ExpertShelf.swift` (the counts), `Hub/Views/ChatPicture.swift`; counted in `FlashMoEEngine.m` and `ForgeCore/q4_expert_use.h` |
 | Watching the model think and write | `LiveWindow.swift`, `Hub/Store/LiveWork.swift`, `HubKit/LiveDraft.swift`, `LetterPace.swift` |
 | Answers with sources, doubted words | `AnswersView.swift`, `Hub/Store/AnswerEngine.swift`, `HubKit/Doubt.swift` |
-| What made it say that; a second opinion from the offline books | `TrialSheet.swift`, `Hub/Store/SourceTrials.swift`, `HubKit/SourceTrial.swift`; `OpinionSheet.swift`, `Hub/Store/BookOpinion.swift`, `HubKit/SecondOpinion.swift`; both compare with `Meaning.swift` and `Quantities.swift` |
+| Which source mattered; Check in my books | `TrialSheet.swift`, `Hub/Store/SourceTrials.swift`, `HubKit/SourceTrial.swift`; `OpinionSheet.swift`, `Hub/Store/BookOpinion.swift`, `HubKit/SecondOpinion.swift`; both compare with `Meaning.swift` and `Quantities.swift` |
 | Changes to the app; videos made on the PC | `Hub/PC/ChangeDesk.swift`, `ChangesPage.swift`, `HubKit/PCChange.swift`, `pc/wish.go`; `Hub/PC/VideosPage.swift`, `PCVideos.swift`, `pc/video.go` |
 | Tap a word, another way | `WordPanel.swift`, `Hub/Store/WordDesk.swift`, `WordBook.swift`, `Hub/Providers/WordEnds.swift`, `HubKit/OtherWords.swift`, `Ways.swift` |
 | Deep research with quotes that are checked | `Hub/Research`, `HubKit/Research.swift`, `Receipts.swift` |
@@ -357,7 +363,7 @@ in HubKit under a similar name.
 | Companions | `Hub/Companions`, `HubKit/Companion*.swift`, `PhotoWords.swift`, `Intimacy.swift` |
 | Journal with charts and Face ID, a month on one page, asking an earlier you | `Hub/Journal`, `HubKit/Journal.swift`, `JournalMonth.swift`, `JournalEarlier.swift` |
 | Sleep and steps from Health in the journal | `Hub/Journal/HealthDays.swift`, `HubKit/JournalHealth.swift` |
-| Loose ends | `Hub/Store/LooseEndDesk.swift`, `Hub/Views/LooseEndsView.swift`, `HubKit/LooseEnds.swift`, `LooseReading.swift`, `NamedDay.swift` |
+| To do (loose ends in the code) | `Hub/Store/LooseEndDesk.swift`, `Hub/Views/LooseEndsView.swift`, `HubKit/LooseEnds.swift`, `LooseReading.swift`, `NamedDay.swift` |
 | Voice mode, dictation, read aloud | `VoiceModeView.swift`, `Hub/Itself/VoiceStage.swift`, `Hub/Tools/Hearing.swift`, `SpeechModel.swift`, `NaturalVoice.swift`, `VoicePlayer.swift`, `LivelyVoice.swift`; `HubKit/LivelyVoices.swift`, `SpeakingManner.swift` |
 | Recordings with chapters and who says what | `RecorderPage.swift`, `RecordingPage.swift`, `Hub/Store/Recordings.swift`, `Hub/Tools/SpeakerModel.swift`, `HubKit/Chapters.swift`, `WhoSays.swift` |
 | Quiz me, with missed ones coming back | `Hub/Learn/QuizStore.swift`, `QuizViews.swift`, `QuizTool.swift`, `HubKit/Quiz.swift` |
@@ -365,19 +371,19 @@ in HubKit under a similar name.
 | Widgets the AI makes and edits | `Hub/Widgets`, `HubKit/Widgets.swift`, `Shared`, `StatusWidget` |
 | Browser the agent can drive | `Hub/Browser` |
 | Offline Wikipedia and survival kit | `Hub/Offline`, `ZimKit` |
-| Your computers: SSH, coding agents, console | `Hub/Tools/SSH.swift`, `PCAgents.swift`, `ConsolePage.swift` |
-| Routines, notifications you can answer | `Hub/Routines` (`RoutineWatch.swift` starts them when something happens), `HubKit/RoutineText.swift`, `RoutineStart.swift`, `RoutineLog.swift`, `Hub/Store/NoticeDesk.swift` |
+| Your computers: the page, SSH, coding agents, console | `Hub/PC/ComputersPage.swift`, `Hub/Tools/SSH.swift`, `PCAgents.swift`, `PCAgentsView.swift`, `ConsolePage.swift` |
+| Routines, notifications you can answer | the page is `Hub/Night/TonightView.swift` (its id is still `tonight`), a routine's card `Hub/Routines/RoutinesView.swift`; `RoutineWatch.swift` starts them when something happens; `HubKit/RoutineText.swift`, `RoutineStart.swift`, `RoutineLog.swift`, `Hub/Store/NoticeDesk.swift` |
 | Models page, speeds, PC against phone | `ModelsPage.swift`, `ModelRows.swift`, `Hub/Store/ModelShelf.swift` |
 | Compare | `CompareView.swift`, `HubKit/Comparing.swift`, `VerdictCard.swift` |
-| Your exam for new models, judged blind | `Hub/Learn/ExamStore.swift`, `ExamViews.swift`, `Hub/Night/Tonight.swift` (asks the questions), `HubKit/Exam.swift` |
+| Test a new model (the exam), judged blind | `Hub/Learn/ExamStore.swift`, `ExamViews.swift`, `Hub/Night/Tonight.swift` (asks the questions), `HubKit/Exam.swift` |
 | Memory of what you've told it, which chat it's from, which a reply used | `Hub/Store/MemoryStore.swift`, `MemoryRows.swift`, `HubKit/Memories.swift`, `MemoryUse.swift` |
 | Python, and packages the owner said yes to | `Hub/Tools/CodeTools.swift`, `PythonShelf.swift`, `Hub/Views/PythonRows.swift`, `HubKit/PythonPackages.swift` (what code needs), `PythonPage.swift` (the page, the installer) |
 | System prompts: a chat's, every chat's, the saved ones | `Hub/Views/SystemPromptSheet.swift`, `Hub/Store/PromptShelf.swift`, `HubKit/SavedPrompts.swift` |
 | Skills taught once | `Hub/Store/SkillStore.swift`, `SkillEditor.swift`, `HubKit/Skills.swift` |
-| Spending, privacy shield | `Hub/Store/Spending.swift`, `HubKit/PrivacyShield.swift` |
-| Outbox, sealed chats | `OutboxView.swift`, `Hub/Store/Seal.swift`, `HubKit/Sealing.swift` (what a sealed chat may do), `Leaving.swift` (the way out for requests), `SentLog.swift`, `SentWords.swift` |
+| Spending, Hide personal details (the shield) | `Hub/Store/Spending.swift`, `HubKit/PrivacyShield.swift` |
+| What was sent (the outbox), private (sealed) chats | `OutboxView.swift`, `Hub/Store/Seal.swift`, `HubKit/Sealing.swift` (what a sealed chat may do), `Leaving.swift` (the way out for requests), `SentLog.swift`, `SentWords.swift` |
 | Adding anything (key, server, PC, old chats) | `Hub/Add` |
-| Thermometer on the Duo's edge | `Hub/Design/HeatGauge.swift` |
+| How warm the phone is, in the model's menu and Developer | `Hub/Design/HeatGauge.swift` |
 | Shortcuts, Siri, Focus, the Action button | `Hub/Intents` (`HubShortcuts` has the ten iOS allows), `Shared/WidgetIntents.swift` (`TalkIntent`, the Speak control), `Hub/Itself/PhoneLock.swift`, `HubKit/SiriWords.swift` |
 
 **The tools models have** are registered in `Hub/Tools/BuiltinTools.swift`: web search and pages, the workspace's files, Python,
@@ -435,7 +441,7 @@ Don't loosen these without the owner asking for exactly that, and some not even 
   A skill taught to a private model stays with private models until the user turns on "Cloud models too". `MemoryStore.chat` is the one place that says whether a chat's
   name may be shown as a memory's source: companions', widgets' and profiles' never are. "Ask an earlier me" only shows sentences that stand word for word in an entry
   up to that day (`JournalEarlier.read`); a model points at them and never speaks as the user.
-- **Pages that stay here** (`AppPage.staysHere`, in `TouchSay.swift`): the journal, companions, Settings, About you, sealed chats, chats a model on the phone or the PC
+- **Pages that stay here** (`AppPage.staysHere`, in `TouchSay.swift`): the journal, companions, Memory, What was sent, Hide personal details, To do, private chats, chats a model on the phone or the PC
   answered, talks two voices had about something private, and a profile's page that may see something private. What stands beside the page counts too.
   Whatever takes something from the screen or from an answer and asks a model asks there first. `resolvedDefault()` is a cloud model as soon as there's an account.
   A quiz about a private chat is written and marked on the phone or the PC. An exam question from a private chat, or one that names someone, never goes to a cloud model
@@ -452,10 +458,10 @@ Don't loosen these without the owner asking for exactly that, and some not even 
   learned about the user from it (`RoutineLog.isRun`). A cloud model is only told that a picture, a song or a private report is ready.
 - **A locked phone:** the journal can only be added to, "Remember" asks to unlock, and a question through Siri gets no memories, files, photos, contacts or computers (`PhoneLock`, `SiriWords.isKept`).
 - **What leaves is written down.** A request with something of the user's in it goes out through `URLRequest.leaving(...)` or is noted with `SentLog.shared.leaves(...)`. Only
-  the outbox's own page reads it: no model, no tool, not Diagnostics. Keys are struck out before anything is written.
+  the page What was sent reads it: no model, no tool, not Developer. Keys are struck out before anything is written.
 - **The learner's voice stays on the phone.** Recordings of a talk lie in protected files outside the backup (`LearnTakes`), are never sent or given to a model, and are deleted when the talk is put away unless they were kept.
-- **Sealed chats:** where one may go is decided by `Sealing.may` and nowhere else. Work done for a chat runs in `Seal.work(chat)`; a row or picture that shows a sealed chat's
-  words gets a `SealedMark`; a new tool isn't given to sealed chats until it's on the list there. The app and its models can seal a chat, only the switch in its menu unseals it.
+- **Private chats** (`sealed` in the code): where one may go is decided by `Sealing.may` and nowhere else. Work done for a chat runs in `Seal.work(chat)`; a row or picture that shows a sealed chat's
+  words gets a `SealedMark`; a new tool isn't given to sealed chats until it's on the list there. The app and its models can make a chat private, only the switch Private in the chat's "…" turns that off.
   What an After dark chat may do is `Sealing.may(_:dark:_:)`, its tools are `darkTools`. Anything new that shows, keeps or hands on a chat's words asks `isDark`, and anything new that draws in a reply checks `isAfterDark`.
 - **"Memories used" never guesses:** a memory counts only for words nobody else in the chat had said, and nothing is claimed when the app can't read all the model read.
 - **Other people's voices aren't kept.** What tells speakers apart is thrown away with the answer; only names that were typed are offered again. A talk of two voices is
@@ -475,10 +481,10 @@ Don't loosen these without the owner asking for exactly that, and some not even 
   off, the page or the app is left, or the phone is shut.
 - **Sending asks first:** messages, mail, deleting, pushing, running things on a computer. After a web page or file was read in a
   reply, changes to the app ask too: the idea may have come from there.
-- **Companions', widgets' and profiles' chats have no mood** (`MoodDesk.allows`): a slider can't be used on a companion's fixed rules.
+- **Companions', widgets' and profiles' chats have no Tone** (`MoodDesk.allows`): a slider can't be used on a companion's fixed rules.
 - **A wish is sent by hand.** No model, page or phrase can send one, nothing from a sealed chat becomes one, and a yes counts only for the lines that were shown: if they come out
   differently on the newest main, it asks again. Videos go through `VideoRules` on the phone and `mayFilm` in `pc/video.go`; both lists stay the same.
-- **A second opinion never says wrong:** found, with the book's own words, or not found, also when the figures differ. "What made it say that" only uses the model that wrote the
+- **Check in my books never says wrong:** found, with the book's own words, or not found, also when the figures differ. "Which source mattered" only uses the model that wrote the
   reply, shows the runs and the cost first, and starts at a tap.
 - **Nothing goes to a program on the PC without a yes on the phone**; only reading the calendar can be allowed for good. Which steps on the PC's screen
   ask is decided by code on both sides, never by a model, and only the PC's own page turns the screen on
@@ -529,13 +535,14 @@ And these compile, but don't do what they look like:
 **First**
 
 1. **Hear how 1076 does.** Never been on a phone before it: profiles, accounts (signing in to ChatGPT is the least certain: the page has to come back to an address on the
-   phone itself), holding two fingers and whether it gets in the way of pinching, touch cards, split chats, Auto, the prompt builder. If the app doesn't last
+   phone itself), holding two fingers and whether it gets in the way of pinching, interactive answers, New chat from here, Auto, the prompt builder. If the app doesn't last
    six seconds with a profile on, it starts without it the next time (`ProfileShelf.swift`).
 2. **Waiting to hear back on what 1075 fixed:** does the folded chat still overlap, and does Qwen4 35B Fast still go in circles? The guard was never
    run with the real Fast model. Ask for the log: `forge:` lines for Fast, the `screen:` line if text still stutters.
 3. **"All models" at first launch crashed.** The likeliest cause was fixed in 1059; it's not proven.
 
-**Built, never confirmed on a phone:** the smoother text and live window (1074); Dory, ZAYA and Web Coder (1073); Game Mode and the thermometer (1071); most of
+**Built, never confirmed on a phone:** the design of 1086 (the rail with names, the menu as a page, the first page and the ask box, a chat's "…", the row under replies,
+Settings, Computers, Profiles, Routines, Files, Learn, names at the left of the bar on the open phone); the regular Qwen4 35B since its engine lost a third of its code (1086); the smoother text and live window (1074); Dory, ZAYA and Web Coder (1073); Game Mode (1071); most of
 design round 12; replies that go on after the app closes, and companions writing first; the picture editor on the Duo; the MOSS-Image fix;
 dictation; the journal's Duo layout; everything listed above as never tried, among it how well speakers are told apart and how much memory that takes in a long recording.
 
@@ -562,7 +569,7 @@ dictation; the journal's Duo layout; everything listed above as never tried, amo
 - **Prompt caching** and the newest Claude models were never tried with a real key. Gemini 4 charges 1.25x for kept input from 12 January 2027 and doesn't report how much, so Spending
   may show a little too little.
 - **Python's page** is served by the app since the packages came. That was tried in Chromium, never in WebKit; if it doesn't start, the log says `python: didn't start from the phone` and the page from the web takes over, without packages.
-- **The outbox** doesn't see what web pages load by themselves, or what a widget fetches. Widgets and notifications show a sealed chat's title like any other's.
+- **What was sent** doesn't see what web pages load by themselves, or what a widget fetches. Widgets and notifications show a private chat's title like any other's.
 - A companion's face stays alike only roughly.
 - Widget pictures on the Duo's cover; dragging files onto the ask box.
 
