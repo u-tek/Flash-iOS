@@ -16,6 +16,8 @@ final class ProviderStore {
     private(set) var providers: [ProviderConfig] = []
     /// On-device models found in the app's Documents folder.
     private(set) var localModels: [LocalModel] = []
+    /// Folders there of models the app can't run any more.
+    private(set) var leftModels: [LocalModel] = []
     var lastError: String?
 
     var defaultModel: ModelRef? {
@@ -120,7 +122,9 @@ final class ProviderStore {
 
     func refreshLocalModels() async {
         let found = await ModelScanner.scanLocalModels()
-        if found != localModels { localModels = found }
+        if found.models != localModels { localModels = found.models }
+        if found.left != leftModels { leftModels = found.left }
+        if defaultModel?.isGone == true { defaultModel = PCLink.shared.phone }
     }
 
     /// Models to offer for a provider (local ones come from disk).
@@ -156,6 +160,12 @@ final class ProviderStore {
         if let m = localModels.first { return ModelRef(providerId: Self.onDeviceId, model: m.name) }
         return nil
     }
+}
+
+extension ModelRef {
+    /// One of the phone's that the app can't run any more. What was saved with it goes on with
+    /// another one on the phone (PCLink.now), never with one in the cloud.
+    @MainActor var isGone: Bool { providerId == ProviderStore.onDeviceId && GoneModels.ids.contains(model) }
 }
 
 extension ProviderStore {

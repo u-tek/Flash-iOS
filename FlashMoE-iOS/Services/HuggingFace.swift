@@ -1,8 +1,7 @@
 /*
  * HuggingFace.swift — find and add models from Hugging Face.
  *
- * Search the Hub, list a repo's files with their sizes, and turn a repo in
- * Flash-MoE layout (config.json, model_weights.bin, packed_experts/…) into a
+ * Search the Hub, list a repo's files with their sizes, and turn a repo into a
  * download the app's DownloadManager handles like the built-in ones. Added
  * repos are remembered (ModelCatalog.all). A Hugging Face token, if saved,
  * opens gated and private repos.
@@ -45,13 +44,10 @@ enum HuggingFace {
             switch rt {
             case .gguf: bits = bits ?? 4.85          // Q4_K_M, the usual pick
             case .mlx: bits = bits ?? 16             // unquantized safetensors
-            case .flashMoE: bits = bits ?? 4.5
-            case .forge: break
+            case .flashMoE, .forge: break
             }
             let total = params ?? named.total
-            var spec = ModelSpec(runtime: rt, totalParams: total, activeParams: named.active, bitsPerWeight: bits)
-            if rt == .flashMoE, let w = ModelFit.weightBytes(spec) { spec.residentBytes = UInt64(w * 0.09) }
-            return spec
+            return ModelSpec(runtime: rt, totalParams: total, activeParams: named.active, bitsPerWeight: bits)
         }
     }
 
@@ -95,7 +91,7 @@ enum HuggingFace {
     }
 
     enum Filter: String, CaseIterable, Identifiable {
-        case all = "All", mlx = "MLX", gguf = "GGUF", flashMoE = "Flash-MoE", vision = "Vision"
+        case all = "All", mlx = "MLX", gguf = "GGUF", vision = "Vision"
         var id: String { rawValue }
     }
 
@@ -104,12 +100,11 @@ enum HuggingFace {
         var c = URLComponents(string: "https://huggingface.co/api/models")!
         var items = [URLQueryItem(name: "limit", value: String(limit)),
                      URLQueryItem(name: "sort", value: sort), URLQueryItem(name: "direction", value: "-1")]
-        var q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         switch filter {
         case .all: break
         case .mlx: items.append(URLQueryItem(name: "filter", value: "mlx"))
         case .gguf: items.append(URLQueryItem(name: "filter", value: "gguf"))
-        case .flashMoE: q = q.isEmpty ? "FlashMoE" : q + " FlashMoE"
         case .vision:   // MLX models, and GGUF models with a vision file (mmproj)
             items.append(URLQueryItem(name: "pipeline_tag", value: "image-text-to-text"))
         }
@@ -153,8 +148,7 @@ enum HuggingFace {
         }
     }
 
-    /// One thing to download from a repo: the Flash-MoE layout, the MLX folder,
-    /// or one GGUF quant.
+    /// One thing to download from a repo: the MLX folder, or one GGUF quant.
     struct Variant: Identifiable {
         var id: String { entry.id }
         var title: String
@@ -190,29 +184,6 @@ enum HuggingFace {
         let named = ModelFit.params(fromName: repo)
         let total = info?.params ?? named.total
         let short = repo.split(separator: "/").last.map(String.init) ?? repo
-
-        // Flash-MoE layout
-        let experts = all.filter { $0.filename.hasPrefix("packed_experts/") || $0.filename.hasPrefix("packed_experts_tiered/") }
-        if names.contains("config.json"), names.contains("model_weights.bin"), !experts.isEmpty {
-            let skip: (String) -> Bool = { p in
-                let lower = p.lowercased()
-                return lower.hasSuffix(".md") || lower.hasSuffix(".png") || lower.hasSuffix(".jpg") || lower.hasSuffix(".gif")
-                    || lower == ".gitattributes" || lower.hasSuffix(".safetensors") || lower.hasSuffix(".safetensors.index.json")
-                    || lower.hasPrefix("original/") || lower.hasPrefix(".")
-            }
-            let wanted = all.filter { !skip($0.filename) }
-                .sorted { ($0.filename.hasPrefix("packed_") ? 1 : 0, $0.filename) < ($1.filename.hasPrefix("packed_") ? 1 : 0, $1.filename) }
-            let size = wanted.reduce(0) { $0 + $1.sizeBytes }
-            let layers = Set(experts.compactMap { $0.filename.split(separator: "/").last.map(String.init) }.filter { $0.hasPrefix("layer_") }).count
-            let tiered = experts.contains { $0.filename.hasPrefix("packed_experts_tiered/") }
-            let resident = all.first { $0.filename == "model_weights.bin" }?.sizeBytes
-            let entry = CatalogEntry(id: entryID(repo), displayName: short, repoId: repo,
-                                     totalSizeBytes: size,
-                                     quantization: tiered ? "tiered" : "from repo", expertLayers: layers, files: wanted)
-            let spec = ModelSpec(runtime: .flashMoE, totalParams: total, activeParams: named.active,
-                                 weightBytes: size, residentBytes: resident, contextTokens: 8192)
-            return Options(variants: [Variant(title: "Flash-MoE (streams experts from storage)", entry: entry, spec: spec)])
-        }
 
         var variants: [Variant] = []
         var problem: String?
@@ -305,7 +276,7 @@ enum HuggingFace {
         }
 
         if variants.isEmpty && problem == nil {
-            problem = "Nothing here runs on a phone: the app runs MLX, GGUF and Flash-MoE models. Search for an MLX or GGUF version (for example \"\(short) GGUF\")."
+            problem = "Nothing here runs on a phone: the app runs MLX and GGUF models. Search for an MLX or GGUF version (for example \"\(short) GGUF\")."
         }
         return Options(variants: variants, problem: problem)
     }

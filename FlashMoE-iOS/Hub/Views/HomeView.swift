@@ -42,8 +42,6 @@ struct HomeView: View {
     @State private var busy: String?
     /// the first time it's seen, its parts come up one after the other
     @State private var isUp = HomeView.wasUp
-    /// the opening is over it: its parts wait for that to go
-    @State private var opening = FirstLaunch.shared
     private static var wasUp = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.roomForSources) private var roomForSide
@@ -250,16 +248,16 @@ struct HomeView: View {
                 .foregroundStyle(Theme.Palette.text)
                 .lineLimit(1).minimumScaleFactor(0.6)
                 .padding(.bottom, isBare ? 0 : Theme.Space.m)
-                .modifier(ComesUp(isUp: isUp && opening.phase != .showing, isFirst: opening.phase == .showing, after: 0))
+                .modifier(ComesUp(isUp: isUp, after: 0))
             if !found.isEmpty { TypedFinds(found: Array(found)).transition(.opacity) }
             ForEach(Array(rows.enumerated()), id: \.element.id) { i, w in
-                row(w).modifier(ComesUp(isUp: isUp && opening.phase != .showing, isFirst: opening.phase == .showing, after: i + 1))
+                row(w).modifier(ComesUp(isUp: isUp, after: i + 1))
                     .transition(.opacity)
             }
             if tiles {
                 NextTiles(things: shelf.things, shelf: shelf, busy: busy, tap: start)
                     .padding(.top, rows.isEmpty ? Theme.Space.xs : Theme.Space.l)
-                    .modifier(ComesUp(isUp: isUp && opening.phase != .showing, isFirst: opening.phase == .showing, after: rows.count + 1))
+                    .modifier(ComesUp(isUp: isUp, after: rows.count + 1))
                     .transition(.opacity)
             }
         }
@@ -272,12 +270,10 @@ struct HomeView: View {
     /// The greeting, then each row, then the tiles.
     private struct ComesUp: ViewModifier {
         let isUp: Bool
-        /// right after the opening they come from further down
-        let isFirst: Bool
         let after: Int
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
         func body(content: Content) -> some View {
-            content.opacity(isUp ? 1 : 0).offset(y: isUp || reduceMotion ? 0 : isFirst ? 36 + CGFloat(after) * 6 : 18)
+            content.opacity(isUp ? 1 : 0).offset(y: isUp || reduceMotion ? 0 : 18)
                 .animation(Theme.Motion.page.delay(Double(after) * 0.045), value: isUp)
         }
     }

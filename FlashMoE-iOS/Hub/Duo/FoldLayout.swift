@@ -108,7 +108,7 @@ private struct OffFold: Layout {
 extension GeometryProxy {
     /// For a column in a page that scrolls: how far in from the left it begins to be on the right
     /// side of the fold. 0 with none. `margin` is the column's own.
-    func pastFold(_ fold: Fold, margin: CGFloat = 0) -> CGFloat {
+    func pastFold(_ fold: Fold, margin: CGFloat) -> CGFloat {
         let own = sees(fold)
         guard own.way == .book, let s = own.thinner(by: margin).sides(of: room) else { return 0 }
         return s.second.minX

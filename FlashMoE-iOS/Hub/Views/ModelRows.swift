@@ -118,7 +118,7 @@ struct ModelRow: View {
                 .accessibilityLabel("More about \(name)")
         } else if finding {
             ProgressView().frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton)
-        } else if !item.isHere, c == nil, item.listing.runs != false {
+        } else if !item.isHere, item.folder == nil, c == nil, item.listing.runs != false {
             Button { fetch() } label: {
                 Image(systemName: "arrow.down.to.line").font(.system(size: 17, weight: .medium)).foregroundStyle(Theme.Palette.text)
                     .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton)
@@ -236,14 +236,18 @@ private struct ModelInside: View {
                 Button("Stop") { withAnimation(Theme.Motion.pane) { Coming.stop(item.id) } }.buttonStyle(.wideQuiet)
             } else if item.isHere {
                 Button(isOn && !picks ? "New chat" : "Use", action: choose).buttonStyle(.wideMain)
-                if item.local != nil {
-                    Button(action: delete) { Text("Delete").foregroundStyle(Theme.Palette.danger) }.buttonStyle(.wideQuiet).frame(maxWidth: 124)
-                }
+                if item.local != nil { deleter.frame(maxWidth: 124) }
+            } else if item.folder != nil {
+                deleter
             } else if item.listing.runs != false {
                 Button(action: get) { if finding { ProgressView().tint(Theme.Palette.onProminent) } else { Text(size.map { "Get \($0)" } ?? "Get") } }
                     .buttonStyle(.wideMain).disabled(finding)
             }
         }
+    }
+
+    private var deleter: some View {
+        Button(action: delete) { Text("Delete").foregroundStyle(Theme.Palette.danger) }.buttonStyle(.wideQuiet)
     }
 
     private var size: String? {

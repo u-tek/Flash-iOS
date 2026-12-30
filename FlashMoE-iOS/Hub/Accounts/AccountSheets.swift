@@ -37,7 +37,7 @@ struct ServiceSheet: View {
                         if let wrong { ErrorNotice(text: wrong).padding(.horizontal, Theme.Space.s).transition(TroubleLine.comes) }
                         Button(brand.id == "chatgpt" ? "Use a key, paid by use" : "Use a key") { withAnimation(Theme.Motion.page) { byKey = true; wrong = nil } }.buttonStyle(.wideQuiet)
                     } else {
-                        AddAccount(service: service, shows: .service, done: done)
+                        AddAccount(picked: service, done: done)
                     }
                 }
                 .padding(.horizontal, Theme.Space.xl)

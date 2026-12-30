@@ -267,7 +267,7 @@ enum Theme {
         static var rowDetail: Font { Skin.shared.type(.subheadline, .regular) }
         /// Home's greeting: large and light
         static func display(_ size: CGFloat = 36) -> Font { Skin.shared.type(size: size, .light) }
-        /// the few words of the opening: large and solid
+        /// a few words of a page's own: large and solid
         static func statement(_ size: CGFloat = 34) -> Font { Skin.shared.type(size: size, .semibold) }
         /// a group's name in a list ("Pinned", "December"): solid, not thin
         static var groupTitle: Font { Skin.shared.type(.title3, .semibold) }
@@ -286,8 +286,6 @@ enum Theme {
         static var nightUnit: Font { Skin.shared.type(size: 25, .light) }
         /// a second headline number (free memory)
         static var heroSmall: Font { Skin.shared.type(size: 52, .thin) }
-        /// a number in a gauge or tile
-        static var numeral: Font { Skin.shared.type(size: 32, .light) }
         /// Dot-matrix digits for live readouts (speed, tokens, memory).
         static func dots(_ size: CGFloat, relativeTo style: Font.TextStyle = .body) -> Font {
             .custom("Doto-Bold", size: size, relativeTo: style)

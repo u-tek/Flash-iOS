@@ -115,7 +115,6 @@ struct PictureKnobs {
     var guidance: Binding<Double>
     var count: Binding<Int>
     var side: Binding<Int>
-    var scheduler: Binding<String>
     var negative: Binding<String>
     var strength: Binding<Double>
     var fixedSeed: Binding<Bool>
@@ -126,22 +125,22 @@ struct PictureKnobs {
 /// Opens out of the model's name: the models here with how long a picture took, how many at
 /// once, how big, and the rest folded away. Only what the model uses is there.
 struct PictureMenu: View {
-    let installed: [DiffusionModel]
-    let model: DiffusionModel?
+    let installed: [ComfyPack]
+    let model: ComfyPack?
     /// seconds for a picture, by the model's name
     let took: [String: Double]
     let knobs: PictureKnobs
     /// it starts from a photo, and can keep more or less of it
     let fromPhoto: Bool
-    let onModel: (DiffusionModel) -> Void
+    let onModel: (ComfyPack) -> Void
     let onMore: () -> Void
     let onComfy: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var details = false
     @State private var height: CGFloat = 340
 
-    private var steps: Int { knobs.steps.wrappedValue > 0 ? knobs.steps.wrappedValue : (model?.steps ?? 20) }
-    private var guidance: Double { knobs.guidance.wrappedValue >= 0 ? knobs.guidance.wrappedValue : Double(model?.guidance ?? 7) }
+    private var steps: Int { knobs.steps.wrappedValue > 0 ? knobs.steps.wrappedValue : (model?.usual.steps ?? 20) }
+    private var guidance: Double { knobs.guidance.wrappedValue >= 0 ? knobs.guidance.wrappedValue : (model?.usual.guidance ?? 7) }
 
     var body: some View {
         ScrollView {
@@ -171,20 +170,18 @@ struct PictureMenu: View {
         .frame(idealHeight: height, maxHeight: height)
     }
 
-    private func set(_ m: DiffusionModel) -> some View {
+    private func set(_ m: ComfyPack) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: Theme.Space.m) {
                 name("Pictures")
                 Seg(all: (1...4).map { (value: $0, name: "\($0)") }, picked: knobs.count.wrappedValue) { knobs.count.wrappedValue = $0 }
             }
             .frame(minHeight: Theme.Size.choiceRow)
-            if m.sides.count > 1 {
-                HStack(spacing: Theme.Space.m) {
-                    name("Size")
-                    Seg(all: m.sides.map { (value: $0, name: "\($0)") }, picked: m.sides.contains(knobs.side.wrappedValue) ? knobs.side.wrappedValue : m.side) { knobs.side.wrappedValue = $0 }
-                }
-                .frame(minHeight: Theme.Size.choiceRow)
+            HStack(spacing: Theme.Space.m) {
+                name("Size")
+                Seg(all: ComfyPacks.sides.map { (value: $0, name: "\($0)") }, picked: knobs.side.wrappedValue) { knobs.side.wrappedValue = $0 }
             }
+            .frame(minHeight: Theme.Size.choiceRow)
             Toggle(isOn: knobs.previews) { name("Show it forming") }.toggleStyle(InkSwitch()).frame(minHeight: Theme.Size.paneRow)
             Button { withAnimation(Theme.Motion.grow) { details.toggle() } } label: {
                 HStack {
@@ -202,27 +199,15 @@ struct PictureMenu: View {
         }
     }
 
-    @ViewBuilder private func rest(_ m: DiffusionModel) -> some View {
+    @ViewBuilder private func rest(_ m: ComfyPack) -> some View {
         slider("Steps", "\(steps)", Binding(get: { Double(steps) }, set: { knobs.steps.wrappedValue = Int($0.rounded()) }), 1...50, 1)
-        if m.takesGuidance {
+        if m.usual.guided {
             slider("Guidance", String(format: "%.1f", guidance), Binding(get: { guidance }, set: { knobs.guidance.wrappedValue = $0 }), 0...15, 0.5)
         }
-        if fromPhoto, m.takesStrength {
+        if fromPhoto, !m.followsEdits {
             slider("Change", "\(Int((knobs.strength.wrappedValue * 100).rounded()))%", knobs.strength, 0.1...1, 0.05)
         }
-        if m.takesSampler {
-            HStack {
-                name("Sampler")
-                Spacer()
-                Picker("Sampler", selection: knobs.scheduler) {
-                    ForEach(DiffusionRequest.Scheduler.allCases) { Text($0.rawValue).tag($0.rawValue) }
-                }
-                .labelsHidden()
-                .tint(Theme.Palette.text)
-            }
-            .frame(minHeight: Theme.Size.paneRow)
-        }
-        if m.takesGuidance {
+        if m.usual.guided {
             TextField("Leave out", text: knobs.negative, axis: .vertical).lineLimit(1...4).font(Theme.Typography.line)
                 .padding(.horizontal, Theme.Space.l).padding(.vertical, Theme.Space.m)
                 .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
@@ -272,12 +257,10 @@ struct PictureMenu: View {
 struct PictureChips: View {
     /// nil: the shape of the photo it starts from
     @Binding var shape: PictureShape?
-    /// the model draws in more than its own square
-    let shaped: Bool
     let fromPhoto: Bool
     @Binding var look: String
-    /// the ones that are on; nil when the model takes none
-    let loras: [String]?
+    /// the ones that are on
+    let loras: [String]
     let onLoras: () -> Void
     /// asks what it should be, and writes the prompt
     let onHelp: () -> Void
@@ -315,11 +298,9 @@ struct PictureChips: View {
     /// What the next one has.
     private var now: some View {
         HStack(spacing: 0) {
-            if shaped { chip(shape?.rawValue ?? "Photo’s", mark: shape) { unfold(.shape) }.accessibilityLabel("Shape, \(shape?.rawValue ?? "as the photo")") }
+            chip(shape?.rawValue ?? "Photo’s", mark: shape) { unfold(.shape) }.accessibilityLabel("Shape, \(shape?.rawValue ?? "as the photo")")
             chip(look.isEmpty ? "Look" : look, on: !look.isEmpty) { unfold(.look) }.accessibilityLabel("Look, \(look.isEmpty ? "none" : look)")
-            if let loras {
-                chip(loras.isEmpty ? "LoRAs" : loras.count == 1 ? loras[0] : "\(loras.count) LoRAs", on: !loras.isEmpty, action: onLoras)
-            }
+            chip(loras.isEmpty ? "LoRAs" : loras.count == 1 ? loras[0] : "\(loras.count) LoRAs", on: !loras.isEmpty, action: onLoras)
             chip("Write the prompt", action: onHelp)
         }
     }

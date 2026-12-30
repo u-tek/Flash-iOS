@@ -41,10 +41,6 @@ struct ModelInfo {
     let expertFileBytes: UInt64
     let metalBufferBytes: UInt64
     let expertSizeEach: UInt64
-    /// 0 = Qwen3.5 ChatML, 1 = Qwen4 chat encoding (see QwenPrompt)
-    let promptStyle: Int
-
-    var isQwen4: Bool { promptStyle == 1 }
 
     var weightFileMB: Double { Double(weightFileBytes) / 1_048_576 }
     var expertFileMB: Double { Double(expertFileBytes) / 1_048_576 }
@@ -52,7 +48,6 @@ struct ModelInfo {
 
     var quantLabel: String {
         switch expertQuantBits {
-        case 2: return "2-bit"
         case 3: return "Q3 (IQ3_XXS/IQ4_XS)"
         case 4: return "4-bit"
         default: return "\(expertQuantBits)-bit"
@@ -128,7 +123,6 @@ final class FlashMoEEngine: @unchecked Sendable {
 
     /// Load a model from the given path. Runs on a background thread.
     func loadModel(at path: String, maxContext: Int = 0, thinkBudget: Int = 2048,
-                   useTiered: Bool = false, use2bit: Bool = false,
                    cacheIOSplit: Int = 1, verbose: Bool = false) async throws {
         guard state != .loading && state != .generating else {
             throw FlashMoEError.busy
@@ -160,8 +154,6 @@ final class FlashMoEEngine: @unchecked Sendable {
                 config.model_path = pathCStr
                 config.max_context = Int32(maxContext)
                 config.think_budget = Int32(thinkBudget)
-                config.use_tiered = useTiered ? 1 : 0
-                config.use_2bit = use2bit ? 1 : 0
                 config.cache_io_split = Int32(cacheIOSplit)
                 config.verbose = verbose ? 1 : 0
 
@@ -198,8 +190,7 @@ final class FlashMoEEngine: @unchecked Sendable {
                     weightFileBytes: UInt64(stats.weight_file_bytes),
                     expertFileBytes: UInt64(stats.expert_file_bytes),
                     metalBufferBytes: UInt64(stats.metal_buffer_bytes),
-                    expertSizeEach: UInt64(stats.expert_size_each),
-                    promptStyle: Int(stats.prompt_style)
+                    expertSizeEach: UInt64(stats.expert_size_each)
                 )
 
                 DiagnosticsCenter.shared.setModelSummary("\(info.name) \(info.numLayers) layers, \(info.numExperts) experts K=\(info.activeExpertsK), \(info.quantLabel)")

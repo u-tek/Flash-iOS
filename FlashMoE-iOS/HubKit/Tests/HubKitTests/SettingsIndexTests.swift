@@ -31,7 +31,7 @@ final class SettingsIndexTests: XCTestCase {
             "remember things about me": "memory", "forget me": "memory", "dynamic island": "app.lock",
             "health app": "journal.health", "apple watch": "journal.health", "promises": "loose",
             "face id": "journal.lock", "chatgpt export": "app.import", "wipe everything": "app.delete",
-            "crash": "dev.logs", "benchmark": "dev.speed", "tokens per second": "dev.speed",
+            "crash": "dev.logs",
             "claude code": "connect.agents", "github token": "connect.github", "plugins": "connect.mcp", "ssh": "connect.computers",
             "new version": "app.updates", "free up space": "model.phone", "hide my phone number": "privacy",
             "test a new model with my own questions": "model.exam", "quiz notification": "quiz.remind",

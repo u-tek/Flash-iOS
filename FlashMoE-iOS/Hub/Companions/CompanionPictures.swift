@@ -219,10 +219,10 @@ final class CompanionPictures {
         var face: Data?
         if job.sameFace, let file = CompanionStore.shared.portrait(job.companion) { face = await headOf(file) }
         guard quiet, !unwanted.contains(job.id) else { return }
-        var r = DiffusionRequest(prompt: job.prompt, steps: job.isDraft ? min(4, pack.usual.steps) : pack.usual.steps, guidance: Float(pack.usual.guidance))
-        r.seed = job.seed; r.size = job.size; r.face = face
+        var r = DiffusionRequest(prompt: job.prompt, steps: job.isDraft ? min(4, pack.usual.steps) : pack.usual.steps, guidance: Float(pack.usual.guidance), size: job.size)
+        r.seed = job.seed; r.face = face
         do {
-            let made = try await LocalDiffusion.shared.generate(pack.model, r).first?.image.pngData()
+            let made = try await LocalDiffusion.shared.generate(pack, r).first?.image.pngData()
             jobs.removeAll { $0.id == job.id }
             if let made, !unwanted.contains(job.id) { job.deliver(made) }
         } catch is CancellationError {

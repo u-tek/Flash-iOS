@@ -1,6 +1,6 @@
 /*
- * AddSheet.swift — the one sheet for everything you add: an account, a server, a computer, your
- * PC, a shortcut, old chats. You paste or type one thing, it finds out what that is, and there's
+ * AddSheet.swift — the one sheet for everything you add: a server, a computer, your PC, a shortcut,
+ * old chats. You paste or type one thing, it finds out what that is, and there's
  * one button. What was added can be taken back for a few seconds.
  *
  *   someView.adds($adding) { reload() }
@@ -10,12 +10,11 @@ import SwiftUI
 import HubKit
 
 enum AddKind: String, Identifiable {
-    case account, server, pictures, shortcut, computer, pair, chats
+    case server, pictures, shortcut, computer, pair, chats
     var id: Self { self }
 
     var title: String {
         switch self {
-        case .account: "Account"
         case .server: "MCP server"
         case .pictures: "Picture server"
         case .shortcut: "Shortcut"
@@ -63,7 +62,6 @@ struct AddSheet: View {
                 SheetHead(title: kind.title)
                 .padding(.leading, Theme.Space.xs).padding(.trailing, -Theme.Space.s)
                 switch kind {
-                case .account: AddAccount(done: done)
                 case .server: AddServer(done: done)
                 case .pictures: AddPictureServer(done: done)
                 case .shortcut: AddShortcut(done: done)
@@ -94,14 +92,13 @@ struct AddSheet: View {
 
 // MARK: - one field that finds out by itself
 
-/// You paste or type; a moment later it's known what that is. `again`: something else that
-/// changes what's looked for. `find` throws CantAdd with the words to show.
+/// You paste or type; a moment later it's known what that is. `find` throws CantAdd
+/// with the words to show.
 struct FindsOut<Found, Shown: View>: View {
     let prompt: String
     var keyPrompt = "Key"
     /// the keyboard comes by itself
     var starts = true
-    var again: String? = nil
     var onTyping: (String) -> Void = { _ in }
     let find: @MainActor (_ said: String, _ key: String?) async throws -> Found
     let add: @MainActor (Found) -> Void
@@ -119,7 +116,7 @@ struct FindsOut<Found, Shown: View>: View {
     @FocusState private var focus: Box?
 
     private enum Box { case said, key }
-    private struct Look: Hashable { let said, key: String; let again: String? }
+    private struct Look: Hashable { let said, key: String }
 
     private var said: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -159,7 +156,7 @@ struct FindsOut<Found, Shown: View>: View {
             onTyping(t.trimmingCharacters(in: .whitespacesAndNewlines))
             if wantsKey { withAnimation(Theme.Motion.page) { wantsKey = false; key = "" } }
         }
-        .task(id: Look(said: said, key: key.trimmingCharacters(in: .whitespacesAndNewlines), again: again)) { await look() }
+        .task(id: Look(said: said, key: key.trimmingCharacters(in: .whitespacesAndNewlines))) { await look() }
     }
 
     private func look() async {

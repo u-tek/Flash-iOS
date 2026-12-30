@@ -3,7 +3,7 @@
  * (Gradium's 31M text-to-speech model, Apache 2.0) on the phone through FluidAudio: it runs
  * on the Neural Engine, away from the GPU the chat model needs, and streams, so sound starts
  * with the first words. It downloads once (173 MB). Others to pick in Settings → Voice:
- * ZONOS3-Mini, the lively one (LivelyVoice), and Kokoro on the phone, OpenAI's voices with the user's own key, and the iPhone's own, which
+ * ZONOS3-Mini, the lively one (LivelyVoice), on the phone, OpenAI's voices with the user's own key, and the iPhone's own, which
  * also stands in until Phonon is there, for other languages, and when a voice fails.
  * VoicePlayer plays them all.
  */
@@ -15,14 +15,12 @@ import HubKit
 import NaturalLanguage
 
 enum NaturalVoice {
-    static let sourceKey = "hub.voice.source"     // "phonon", "lively", "kokoro", "system" or an OpenAI provider's UUID
+    static let sourceKey = "hub.voice.source"     // "phonon", "lively", "system" or an OpenAI provider's UUID
     static let voiceKey = "hub.voice.name"
-    static let kokoroVoiceKey = "hub.voice.kokoro"
     static let phononVoiceKey = "hub.voice.phonon"
     static let livelyVoiceKey = "hub.voice.lively"
     static let phononSource = "phonon"
     static let livelySource = "lively"
-    static let kokoroSource = "kokoro"
     static let systemSource = "system"
     /// Until the user picks one.
     static let defaultSource = phononSource
@@ -35,7 +33,6 @@ enum NaturalVoice {
 
     enum Config: Sendable, Hashable {
         case phonon(String)
-        case kokoro(String)
         case lively(String, SpeakingManner)
         case openAI(URL, key: String, voice: String)
 
@@ -45,7 +42,7 @@ enum NaturalVoice {
         /// Nil: English, or too short to tell.
         func speaks(_ language: String?) -> Bool {
             switch self {
-            case .phonon, .kokoro: language == nil
+            case .phonon: language == nil
             case .lively(let id, _): LivelyVoices.speaker(id, for: language) != nil
             case .openAI: true
             }
@@ -75,9 +72,6 @@ enum NaturalVoice {
         case phononSource:
             let id = saved.string(forKey: phononVoiceKey)
             return (PhononVoice.voices.first { $0.id == id } ?? PhononVoice.voices[0]).name
-        case kokoroSource:
-            let id = saved.string(forKey: kokoroVoiceKey)
-            return (KokoroVoice.voices.first { $0.id == id } ?? KokoroVoice.voices[0]).name
         case livelySource:
             return LivelyVoices.voice(saved.string(forKey: livelyVoiceKey)).name
         case systemSource:
@@ -107,8 +101,6 @@ enum NaturalVoice {
             if LivelyVoice.shared.canTalk { return .lively(defaults.string(forKey: livelyVoiceKey) ?? LivelyVoices.all[0].id, .reading) }
             guard await VoicePack.shared.readySoon() else { return nil }
             return .phonon(defaults.string(forKey: phononVoiceKey) ?? PhononVoice.voices[0].id)
-        case kokoroSource:
-            return .kokoro(defaults.string(forKey: kokoroVoiceKey) ?? KokoroVoice.voices[0].id)
         case systemSource:
             return nil
         default:
@@ -127,17 +119,30 @@ enum NaturalVoice {
             if LivelyVoice.shared.canTalk { return .lively(v, .talking("", after: "")) }
             return await VoicePack.shared.readySoon() ? .phonon(l.isWoman ? "en_us_Zoey" : "en_us_Miles") : nil
         }
-        guard v.hasPrefix("en_") else { return .kokoro(v) }
         return await VoicePack.shared.readySoon() ? .phonon(v) : await current()
     }
 
-    /// The language of `text` when it's clearly not English, which is all Phonon and Kokoro speak.
+    /// The language of `text` when it's clearly not English, which is all Phonon speaks.
     static func otherLanguage(_ text: String) -> String? {
         guard LivelyVoices.tellsLanguage(text) else { return nil }
         let r = NLLanguageRecognizer()
         r.processString(text)
         guard let top = r.languageHypotheses(withMaximum: 1).first, top.key != .english, top.value > 0.85 else { return nil }
         return top.key.rawValue
+    }
+
+    /// Kokoro was one of the voices once: whoever listened to it gets Phonon's that sounds most like it, and its files go.
+    static func leaveKokoro() {
+        let saved = UserDefaults.standard, old = "hub.voice.kokoro"
+        if saved.string(forKey: sourceKey) == "kokoro" {
+            saved.removeObject(forKey: sourceKey)
+            if let v = saved.string(forKey: old) { saved.set(Companion.withoutKokoro(v), forKey: phononVoiceKey) }
+        }
+        saved.removeObject(forKey: old)
+        guard let models = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.appendingPathComponent("fluidaudio/Models") else { return }
+        Task.detached(priority: .utility) {
+            for f in ["kokoro-82m-coreml", "kokoro"] { try? FileManager.default.removeItem(at: models.appendingPathComponent(f)) }
+        }
     }
 
     /// `text` as sound, piece by piece as it's made.
@@ -148,8 +153,6 @@ enum NaturalVoice {
                     switch config {
                     case .phonon(let voice):
                         for try await frame in try await PhononVoice.shared.stream(text, voice: voice) { c.yield(frame.samples) }
-                    case .kokoro(let voice):
-                        c.yield(try await KokoroVoice.shared.samples(text, voice: voice))
                     case .lively(let voice, let manner):
                         let language = otherLanguage(text), who = LivelyVoices.speaker(voice, for: language)?.id ?? voice
                         do {
@@ -256,60 +259,5 @@ enum VoicePack {
                                   busy: { VoicePlayer.anySpeaking || TalkMaker.shared.making != nil },
                                   onPhone: { PhononVoice.isOnPhone },
                                   load: { try await PhononVoice.shared.load($0) },
-                                  unload: {
-                                      Task { await PhononVoice.shared.unload() }
-                                      Task { await KokoroVoice.shared.unload() }
-                                  })
-}
-
-/// Kokoro-82M on the phone through FluidAudio. It makes each sentence whole before it's heard.
-actor KokoroVoice {
-    static let shared = KokoroVoice()
-
-    static let voices: [NaturalVoice.Voice] = [
-        .init(id: "af_heart", name: "Heart (American)"), .init(id: "af_bella", name: "Bella (American)"),
-        .init(id: "af_nicole", name: "Nicole (American, soft)"), .init(id: "af_sarah", name: "Sarah (American)"),
-        .init(id: "am_michael", name: "Michael (American)"), .init(id: "am_fenrir", name: "Fenrir (American)"),
-        .init(id: "am_puck", name: "Puck (American)"), .init(id: "bf_emma", name: "Emma (British)"),
-        .init(id: "bf_isabella", name: "Isabella (British)"), .init(id: "bm_george", name: "George (British)"),
-        .init(id: "bm_fable", name: "Fable (British)"),
-    ]
-
-    private var manager: KokoroAneManager?
-    private var loading: Task<KokoroAneManager, Error>?
-
-    var isReady: Bool { manager != nil }
-
-    /// Downloads (first time) and loads the model.
-    @discardableResult
-    func prepare() async throws -> KokoroAneManager {
-        if let manager { return manager }
-        if let loading { return try await loading.value }
-        let t = Task { () throws -> KokoroAneManager in
-            let m = KokoroAneManager(version: .v3)
-            try await m.initialize()
-            return m
-        }
-        loading = t
-        do {
-            let m = try await t.value
-            manager = m
-            loading = nil
-            return m
-        } catch {
-            loading = nil
-            throw ProviderError("The on-device voice couldn't load: \(error.localizedDescription)")
-        }
-    }
-
-    /// 24 kHz mono.
-    func samples(_ text: String, voice: String) async throws -> [Float] {
-        try await prepare().synthesizeDetailed(text: text, voice: voice).samples
-    }
-
-    /// Frees the model.
-    func unload() async {
-        if let manager { await manager.cleanup() }
-        manager = nil
-    }
+                                  unload: { Task { await PhononVoice.shared.unload() } })
 }

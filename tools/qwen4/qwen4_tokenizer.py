@@ -97,7 +97,7 @@ def build(tiktoken_bytes: bytes, q4_config: dict, bpe: dict) -> tuple[dict, dict
 
 
 def write_tokenizer_bin(tok: dict, path: Path):
-    """BPET v1, the format metal_infer/tokenizer.h reads (see export_tokenizer.py)."""
+    """BPET v1, the format metal_infer/tokenizer.h reads."""
     model = tok["model"]
     vocab = sorted(model["vocab"].items(), key=lambda x: x[1])
     merges = [m.split(" ", 1) if isinstance(m, str) else m for m in model["merges"]]

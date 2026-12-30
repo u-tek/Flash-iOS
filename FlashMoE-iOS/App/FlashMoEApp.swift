@@ -2,7 +2,7 @@
  * FlashMoEApp.swift — Main app entry point
  *
  * An all-in-one AI app: cloud models with your own API keys, Apple Intelligence,
- * and large MoE models (Qwen3.5 / Qwen4) running fully on-device via Flash-MoE.
+ * and a large MoE model (Qwen4) running fully on-device via Flash-MoE.
  */
 
 import SwiftUI
@@ -27,6 +27,7 @@ struct FlashMoEApp: App {
         BackgroundRun.register()
         RoutineScheduler.register()
         PhotoIndexer.register()
+        NaturalVoice.leaveKokoro()
         // shared with Siri/Shortcuts intents, which can run with no window
         let s = HubServices.shared
         TalkIntent.talk = { HubServices.shared.router.pending = .voice }   // the Lock Screen's voice button

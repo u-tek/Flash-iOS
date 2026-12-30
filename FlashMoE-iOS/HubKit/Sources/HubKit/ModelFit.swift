@@ -366,7 +366,6 @@ public enum ModelFit {
     /// The runtime that would run a Hugging Face repo, from its tags and name.
     public static func runtime(repo: String, tags: [String], library: String?) -> ModelRuntime? {
         let t = Set(tags.map { $0.lowercased() })
-        if repo.lowercased().contains("flashmoe") || repo.lowercased().contains("flash-moe") { return .flashMoE }
         if repo.lowercased().contains("coreai") { return nil }   // made for one app's engine; ours comes with the app
         if t.contains("gguf") || library == "gguf" { return .gguf }
         if t.contains("mlx") || library == "mlx" { return .mlx }

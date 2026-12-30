@@ -79,10 +79,9 @@ struct ToolsPage: View {
     }
 
     private var pictures: some View {
-        Picker("Make pictures with", selection: Binding(get: { imageSource.isEmpty ? ImageGen.defaultSource(providers) : imageSource }, set: { imageSource = $0 })) {
+        Picker("Make pictures with", selection: Binding(get: { ImageGen.source(providers, picked: imageSource) }, set: { imageSource = $0 })) {
             Text("Image Playground").tag("apple")
             ForEach(ComfyPacks.all.filter(ComfyPacks.isInstalled)) { p in Text(p.name).tag("comfy:" + p.id) }
-            ForEach(DiffusionCatalog.installed()) { m in Text(m.name).tag("local:" + m.id) }
             ForEach(providers.cloudProviders.filter { $0.imageModel != nil }) { p in Text("\(p.name), \(p.imageModel ?? "")").tag(p.id.uuidString) }
             ForEach(ImageServers.all) { s in Text(s.name).tag(s.source) }
         }

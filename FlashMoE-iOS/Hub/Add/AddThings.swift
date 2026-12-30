@@ -1,6 +1,6 @@
 /*
- * AddThings.swift — what the add sheet shows for an account, an MCP server, a picture server
- * and a shortcut (AddSheet.swift has the field they share).
+ * AddThings.swift — the field for an account (AccountsPage), and what the add sheet shows for an MCP
+ * server, a picture server and a shortcut (AddSheet.swift has the field they share).
  */
 
 import SwiftUI
@@ -10,22 +10,12 @@ import HubKit
 
 /// A key says itself whose it is; an address is a server of yours.
 struct AddAccount: View {
-    /// What's around the field: every service to pick from, only the field, or the page of one service.
-    enum Shows { case all, field, service }
-    let shows: Shows
+    /// The one it's for, on that service's own page. Nil: only the field, for any of them.
+    var picked: String? = nil
     let done: (Added) -> Void
     @Environment(ProviderStore.self) private var providers
-    /// the service that was tapped, and the one a key turned out to be for
-    @State private var picked: String?
-    @State private var known: String?
     @State private var hasText = false
     @State private var getsKey = false
-
-    init(service: String? = nil, shows: Shows = .all, done: @escaping (Added) -> Void) {
-        self.shows = shows
-        self.done = done
-        _picked = State(initialValue: service)
-    }
 
     private struct Found {
         let config: ProviderConfig
@@ -41,30 +31,16 @@ struct AddAccount: View {
     }
 
     var body: some View {
-        let lit = known ?? picked, service = Self.services.first { $0.id == picked }
+        let service = Self.services.first { $0.id == picked }
         VStack(alignment: .leading, spacing: Theme.Space.l) {
-            if shows == .service, !hasText, let k = service?.keyURL, let url = URL(string: k) {
+            if !hasText, let k = service?.keyURL, let url = URL(string: k) {
                 // the first of two steps: it opens over the app, so the key is one tap away when it closes
                 Button("Get a key") { getsKey = true }.buttonStyle(.wideQuiet)
                     .sheet(isPresented: $getsKey) { SafariSheet(url: url).ignoresSafeArea() }
                     .transition(.opacity)
             }
-            if shows == .all { ScrollViewReader { to in
-                ScrollView(.horizontal) {
-                    HStack(spacing: Theme.Space.s) {
-                        ForEach(Self.services) { p in
-                            AddChip(title: Self.name(p), isOn: lit == p.id) { picked = picked == p.id ? nil : p.id }.id(p.id)
-                        }
-                    }
-                    .padding(.horizontal, Theme.Space.xl)
-                }
-                .scrollIndicators(.hidden)
-                .padding(.horizontal, -Theme.Space.xl)
-                .onChange(of: known) { _, id in if let id { withAnimation(Theme.Motion.page) { to.scrollTo(id, anchor: .center) } } }
-            } }
-            FindsOut(prompt: service.map { $0.id == "local" ? "Your computer’s address" : "\(Self.name($0)) key" } ?? (shows == .field ? "Paste any key or address" : "Key or address"),
-                     starts: shows == .all || picked == "local", again: picked,
-                     onTyping: { t in hasText = !t.isEmpty; if known != nil { withAnimation(Theme.Motion.quick) { known = nil } } },
+            FindsOut(prompt: service.map { $0.id == "local" ? "Your computer’s address" : "\(Self.name($0)) key" } ?? "Paste any key or address",
+                     starts: picked == "local", onTyping: { hasText = !$0.isEmpty },
                      find: find, add: add) { (f: Binding<Found>) in
                 AddCard {
                     let c = f.wrappedValue.config
@@ -72,14 +48,7 @@ struct AddAccount: View {
                     AddChips(all: f.wrappedValue.offered, name: { ModelTitle.short(Self.bare($0)) }, isOn: { f.wrappedValue.on.contains($0) }) { f.wrappedValue.turn($0) }
                 }
             }
-            if shows == .all, !hasText, let k = service?.keyURL, let url = URL(string: k) {
-                Link(destination: url) { Label("Get a key", systemImage: "arrow.up.right") }
-                    .font(Theme.Typography.line.weight(.medium)).foregroundStyle(Theme.Palette.textSecondary)
-                    .padding(.leading, Theme.Space.s)
-                    .transition(.opacity)
-            }
         }
-        .animation(Theme.Motion.quick, value: picked)
     }
 
     /// "anthropic/claude-sonnet" without its maker.
@@ -90,7 +59,6 @@ struct AddAccount: View {
             let places = AddingThings.modelServers(said)
             guard !places.isEmpty else { throw CantAdd("This isn't an address") }
             let c = try await Reach.models(at: places, key: key, name: AddingThings.name(from: said))
-            known = "local"
             return found(c, key)
         }
         guard let id = AddingThings.service(of: said, picked: picked), let preset = ProviderPreset.all.first(where: { $0.id == id }) else {
@@ -104,7 +72,6 @@ struct AddAccount: View {
                 try await ModelLister.refresh(&c, apiKey: said)
                 return c
             }
-            known = id
             return found(c, said)
         } catch let e as ProviderError {
             throw CantAdd([400, 401, 403].contains(e.status) ? "\(name) doesn't accept this key" : e.localizedDescription)

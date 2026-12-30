@@ -137,7 +137,7 @@ final class PCLink {
     }
 
     /// What a chat with this model is answered with now.
-    func now(_ ref: ModelRef?) -> ModelRef? { !runs(ref) ? ref : isOn ? self.ref : phone ?? ref }
+    func now(_ ref: ModelRef?) -> ModelRef? { ref?.isGone == true ? phone : !runs(ref) ? ref : isOn ? self.ref : phone ?? ref }
 
     /// Asks it, when that isn't known already. While it's away the app keeps asking by itself, so
     /// only the first message after it went waits for this.

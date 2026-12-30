@@ -57,9 +57,8 @@ its modes, what send and stop do, what the light shows, and its own actions for 
 
 ## The screens
 
-- **The opening** (`StartView.swift`, shown once by `FirstLaunch`): places and sizes are in
-  its `Plan`, the timing in `play()`. The colour picked there (`Appearance.glowColour`) is the
-  light at rest and the app's icon; `tools/icons/make_icons.py` draws the icons.
+- The colour picked in Settings (`Appearance.glowColour`) is the light at rest and the app's
+  icon (`AppIcon`); `tools/icons/make_icons.py` draws the icons.
 - **Home** (`HomeView.swift`), **Chats** (`HubRootView.swift`; beside a chat on the
   unfolded Duo, `SideChats`; the rows, swipes and search bar of both are in `ChatRows.swift`, what
   they show and do in `Hub/Store/InboxState.swift` and `ChatsNow.swift`), **Chat**

@@ -1,6 +1,6 @@
 /*
  * SuggestedModels.swift — the recommended on-device models, by what they're for: shown in the
- * model picker and on the Models and Hugging Face screens, and offered on first launch.
+ * model picker and on the Models and Hugging Face screens, and offered when there's none yet.
  * Edit the list here; the screens follow. Within a group the best comes first, and each phone
  * sees the ones that fit in the memory iOS gives the app (6.0 GB on an iPhone Duo).
  *
@@ -215,9 +215,6 @@ enum SuggestedModels {
         guard let repo else { return nil }
         return all.first { $0.repo == repo && ($0.quant == nil || $0.quant == file.flatMap(ModelFit.ggufQuant)) }
     }
-
-    /// What first launch offers.
-    static var first: SuggestedModel { all[0] }
 
     /// The app's own big model: its experts stay in storage.
     static let biggestName = "Qwen4 35B", biggestGoodFor = ["Hard questions"]

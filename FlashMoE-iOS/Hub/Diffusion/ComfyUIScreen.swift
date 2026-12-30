@@ -59,6 +59,9 @@ struct ComfyPack: Identifiable, Sendable {
         if let quick, isQuick { return (quick.steps, 1, false) }
         return (steps, guidance, guided)
     }
+    /// What steps and guidance set by hand belong to: 28 steps are right for a model with
+    /// guidance and wrong for the same one drawing in 4.
+    var tuning: String { id + (isQuick ? " quick" : "") }
 
     var sizeText: String { ByteCountFormatter.string(fromByteCount: Int64(approxBytes), countStyle: .file) }
     var folder: URL { ComfyPacks.docs.appendingPathComponent(id) }
@@ -117,6 +120,8 @@ enum ComfyPacks {
     /// The one that changes pictures when it's asked to.
     static var klein: ComfyPack? { all.first(where: \.followsEdits) }
     static var moss: ComfyPack? { pack("comfy-moss-image") }
+    /// The sizes Create offers.
+    static let sides = [512, 768, 1024]
     /// The order lists show them in.
     static let listed: [ComfyPack] = ["comfy-zimage-turbo", "comfy-moss-image", "comfy-flux2-klein"]
         .compactMap { id in all.first { $0.id == id } }
@@ -245,15 +250,6 @@ enum ComfyPacks {
     }
 }
 
-extension ComfyPack {
-    /// The pack as one of Create's models.
-    var model: DiffusionModel {
-        DiffusionModel(id: id, name: name, repo: "", path: "", layout: .compiled, bytes: approxBytes, xl: false,
-                       steps: usual.steps, guidance: Float(usual.guidance), neuralEngine: false, minRAMGB: minRAMGB,
-                       side: 768, canEdit: true)
-    }
-}
-
 // MARK: - The in-app server
 
 /// What to draw with a pack; anything left out is the pack's own default.
@@ -283,7 +279,6 @@ extension OnDeviceRuntimes {
     static func makeRoomForPictures() async {
         await WorkAhead.shared.giveWay()
         await SongMaker.shared.giveWay()
-        LocalDiffusion.shared.unload()
         await MLXRunner.shared.unload()
         await LlamaRunner.shared.unload()
         await ForgeRunner.shared.unload()

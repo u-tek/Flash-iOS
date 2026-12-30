@@ -27,8 +27,7 @@ enum OnDeviceRuntimes {
         await WorkAhead.shared.giveWay()
         await CompanionPictures.shared.giveWay()
         await SongMaker.shared.giveWay()
-        LocalDiffusion.shared.unload()   // an image model and a language model won't both fit
-        EngineModels.shared.unloadAll()
+        EngineModels.shared.unloadAll()   // a picture model and a language model won't both fit
         if keep != .flashMoE, engine.state == .ready || engine.modelInfo != nil { engine.unloadModel() }
         if keep != .forge { await ForgeRunner.shared.unload() }
         if keep != .mlx { await MLXRunner.shared.unload() }

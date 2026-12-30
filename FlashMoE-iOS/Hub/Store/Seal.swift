@@ -70,7 +70,7 @@ enum Seal {
     /// chat, and there's none on this phone or the PC.
     static func model(of c: Conversation?, asked: ModelRef? = nil) -> ModelRef? {
         if let asked, may(c, asked) { return asked }
-        if let m = c?.model, may(c, m) { return m }
+        if let m = c?.model, may(c, m) { return m.isGone ? PCLink.shared.phone : m }
         return c?.sealed == true ? own : hub.providers.resolvedDefault()
     }
 

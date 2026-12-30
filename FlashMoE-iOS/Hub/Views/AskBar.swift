@@ -21,7 +21,6 @@ struct AskBar: View {
     @Environment(AppRouter.self) private var router
     @Environment(ChatRunner.self) private var runner
     @Environment(\.scenePhase) private var scenePhase
-    @State private var start = FirstLaunch.shared
     @State private var stage = AskStage.shared
     @State private var walk = ChatWalk.shared
     @State private var look = Appearance.shared
@@ -63,10 +62,9 @@ struct AskBar: View {
             CameraCover(ask: ask)
             backdrop
                 .ignoresSafeArea(.container, edges: [.horizontal, .bottom])
-                .opacity(!isLit ? 0 : start.phase == .showing ? 0.3 : 1)   // it comes up when the opening goes
+                .opacity(isLit ? 1 : 0)
                 .offset(y: isLit ? 0 : 40)
                 .animation(Theme.Motion.page, value: isLit)
-                .animation(.easeOut(duration: 0.9), value: start.phase)
             GeometryReader { g in
                 let bottom = Self.gap(under: g.safeAreaInsets.bottom)
                 ZStack(alignment: .bottomLeading) {
@@ -105,7 +103,7 @@ struct AskBar: View {
                             .modifier(Walks(isOn: canWalk, lifts: !stage.menuOpen && !typing && !dictation.isOn(ask)))
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { boxHeight = $0 }
                             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { stage.boxFrame = $0 }
-                            .opacity(stage.opening || !shown ? 0 : 1)
+                            .opacity(shown ? 1 : 0)
                             .offset(y: shown ? 0 : 40)
                             .allowsHitTesting(shown)
                             .accessibilityHidden(!shown)

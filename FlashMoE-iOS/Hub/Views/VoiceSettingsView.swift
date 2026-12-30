@@ -1,6 +1,6 @@
 /*
  * VoiceSettingsView.swift — Settings → Voice: who speaks in voice mode and Read aloud.
- * Phonon, ZONOS3-Mini or Kokoro on the phone, the iPhone's own voices, or OpenAI's with the user's key. And
+ * Phonon or ZONOS3-Mini on the phone, the iPhone's own voices, or OpenAI's with the user's key. And
  * the models of dictation and of who says what in a recording.
  * Styling comes from Theme / Components.
  */
@@ -13,14 +13,12 @@ struct VoiceSettingsView: View {
     @Environment(ProviderStore.self) private var providers
     @AppStorage(NaturalVoice.sourceKey) private var source = NaturalVoice.defaultSource
     @AppStorage(NaturalVoice.voiceKey) private var voice = NaturalVoice.voices[0]
-    @AppStorage(NaturalVoice.kokoroVoiceKey) private var kokoroVoice = KokoroVoice.voices[0].id
     @AppStorage(NaturalVoice.phononVoiceKey) private var phononVoice = PhononVoice.voices[0].id
     @AppStorage(NaturalVoice.livelyVoiceKey) private var livelyVoice = LivelyVoices.all[0].id
     @State private var pack = VoicePack.shared
     @State private var dictation = DictationPack.shared
     @State private var speakers = SpeakerPack.shared
     @State private var sampleError: String?
-    @State private var kokoroLoading = false
 
     var body: some View {
         SettingsPage(title: "Voice") {
@@ -58,7 +56,7 @@ struct VoiceSettingsView: View {
         .task(id: source) {
             Speech.shared.stop()
             sampleError = nil
-            if source == NaturalVoice.kokoroSource { await prepareKokoro() } else if source == NaturalVoice.livelySource { LivelyDesk.shared.warmUp() } else if PhononVoice.isOnPhone { pack.warmUp() }
+            if source == NaturalVoice.livelySource { LivelyDesk.shared.warmUp() } else if PhononVoice.isOnPhone { pack.warmUp() }
         }
         .onDisappear { Speech.shared.stop() }
     }
@@ -68,7 +66,6 @@ struct VoiceSettingsView: View {
     private var engines: [Engine] {
         [Engine(id: NaturalVoice.phononSource, name: "Phonon", detail: "On this phone"),
          Engine(id: NaturalVoice.livelySource, name: LivelyModel.name, detail: "On this phone"),
-         Engine(id: NaturalVoice.kokoroSource, name: "Kokoro", detail: "On this phone"),
          Engine(id: NaturalVoice.systemSource, name: "iPhone", detail: "On this phone")]
             + NaturalVoice.candidates(providers).map { Engine(id: $0.id.uuidString, name: $0.name, detail: "About 1.5¢ a minute") }
     }
@@ -82,12 +79,6 @@ struct VoiceSettingsView: View {
         case NaturalVoice.livelySource:
             LivelyRow(problem: $sampleError) {
                 tiles(LivelyVoices.all.map { ($0.id, $0.title) }, picked: livelyVoice) { livelyVoice = $0 }
-            }
-        case NaturalVoice.kokoroSource:
-            if kokoroLoading {
-                ProgressRow(text: "Getting the voice ready").padding(.horizontal, RowSpace.side).frame(maxWidth: .infinity, minHeight: RowSpace.height, alignment: .leading)
-            } else {
-                tiles(KokoroVoice.voices.map { ($0.id, $0.name) }, picked: kokoroVoice) { kokoroVoice = $0 }
             }
         case NaturalVoice.systemSource:
             RowLine(title: "Voice", value: SystemVoice.voice().map { "\($0.name), \(quality($0))" } ?? "Default")
@@ -130,13 +121,6 @@ struct VoiceSettingsView: View {
         Speech.shared.stop()
         guard source == NaturalVoice.livelySource else { Speech.shared.speak("Hi! This is how I'll sound when we talk."); return }
         Speech.shared.speak(LivelyVoices.hello(LivelyVoices.voice(livelyVoice).language), talking: true)
-    }
-
-    private func prepareKokoro() async {
-        if await KokoroVoice.shared.isReady { return }
-        kokoroLoading = true
-        do { try await KokoroVoice.shared.prepare() } catch { sampleError = error.localizedDescription }
-        kokoroLoading = false
     }
 
     private func quality(_ v: AVSpeechSynthesisVoice) -> String {

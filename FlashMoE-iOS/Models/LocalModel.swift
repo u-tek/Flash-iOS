@@ -10,9 +10,6 @@ struct LocalModel: Identifiable, Equatable {
     let name: String
     let path: String
     let sizeBytes: UInt64
-    let hasTiered: Bool
-    let has4bit: Bool
-    let has2bit: Bool
     var engine: ModelRuntime = .flashMoE
     /// MLX / GGUF downloads: where it came from, the GGUF file to load, whether it reads images.
     var repo: String? = nil
@@ -75,24 +72,24 @@ struct LocalModel: Identifiable, Equatable {
 // MARK: - Model Scanner
 
 enum ModelScanner {
-    /// Scan common locations for Flash-MoE model directories
-    static func scanLocalModels() async -> [LocalModel] {
-        var models: [LocalModel] = []
+    /// The models in the app's Documents, and folders of ones it can't run any more (GoneModels).
+    static func scanLocalModels() async -> (models: [LocalModel], left: [LocalModel]) {
+        var models: [LocalModel] = [], left: [LocalModel] = []
         let fm = FileManager.default
 
         // Scan app Documents directory
         if let docsDir = fm.urls(for: .documentDirectory, in: .userDomainMask).first {
-            await scanDirectory(docsDir.path, into: &models)
+            await scanDirectory(docsDir.path, into: &models, left: &left)
         }
 
         // Note: App Groups container removed — no entitlement configured.
         // Models are discovered from the Documents directory (accessible via Files.app).
 
         for m in models { _ = ModelFacts.of(m) }   // here, so that no list has to wait for it
-        return models.sorted { $0.name < $1.name }
+        return (models.sorted { $0.name < $1.name }, left.sorted { $0.name < $1.name })
     }
 
-    private static func scanDirectory(_ path: String, into models: inout [LocalModel]) async {
+    private static func scanDirectory(_ path: String, into models: inout [LocalModel], left: inout [LocalModel]) async {
         let fm = FileManager.default
 
         var notes: [String] = []
@@ -111,47 +108,36 @@ enum ModelScanner {
             if let marker = LocalModelMarker.read(fullPath), let rt = ModelRuntime(rawValue: marker.runtime) {
                 excludeFromBackup(URL(fileURLWithPath: fullPath))
                 let size = directorySize(at: fullPath)
-                models.append(LocalModel(name: marker.displayName, path: fullPath, sizeBytes: size,
-                                         hasTiered: false, has4bit: false, has2bit: false, engine: rt,
+                models.append(LocalModel(name: marker.displayName, path: fullPath, sizeBytes: size, engine: rt,
                                          repo: marker.repo, mainFile: marker.mainFile, vision: marker.vision ?? false,
                                          visionFile: marker.visionFile))
                 notes.append("OK '\(entry)': \(marker.runtime), \(size >> 20) MB")
                 continue
             }
-            let valid = FlashMoEEngine.validateModel(at: fullPath)
-            if !valid {
+            func has(_ file: String) -> Bool { fm.fileExists(atPath: (fullPath as NSString).appendingPathComponent(file)) }
+            if GoneModels.isLeft(folder: entry, hasExperts: ["packed_experts", "packed_experts_tiered", "packed_experts_2bit"].contains(where: has),
+                                 config: fm.contents(atPath: (fullPath as NSString).appendingPathComponent("config.json"))) {
+                let size = directorySize(at: fullPath)
+                left.append(LocalModel(name: entry, path: fullPath, sizeBytes: size))
+                notes.append("LEFT '\(entry)': \(size >> 20) MB, no longer runs")
+                continue
+            }
+            if !FlashMoEEngine.validateModel(at: fullPath) {
                 // Debug: show why validation failed
-                let hasConfig = fm.fileExists(atPath: (fullPath as NSString).appendingPathComponent("config.json"))
-                let hasWeights = fm.fileExists(atPath: (fullPath as NSString).appendingPathComponent("model_weights.bin"))
-                let hasManifest = fm.fileExists(atPath: (fullPath as NSString).appendingPathComponent("model_weights.json"))
-                let hasExperts4 = fm.fileExists(atPath: (fullPath as NSString).appendingPathComponent("packed_experts/layer_00.bin"))
-                let hasExpertsT = fm.fileExists(atPath: (fullPath as NSString).appendingPathComponent("packed_experts_tiered/layer_00.bin"))
-                let hasExperts2 = fm.fileExists(atPath: (fullPath as NSString).appendingPathComponent("packed_experts_2bit/layer_00.bin"))
-                notes.append("SKIP '\(entry)': config=\(hasConfig) weights=\(hasWeights) manifest=\(hasManifest) experts(4bit=\(hasExperts4) tiered=\(hasExpertsT) 2bit=\(hasExperts2))")
+                notes.append("SKIP '\(entry)': config=\(has("config.json")) weights=\(has("model_weights.bin")) manifest=\(has("model_weights.json")) experts=\(has("packed_experts/layer_00.bin"))")
                 continue
             }
 
             // Protect model files from iOS storage optimization / purging
             excludeFromBackup(URL(fileURLWithPath: fullPath))
             let size = directorySize(at: fullPath)
-            let hasTiered = fm.fileExists(atPath: (fullPath as NSString).appendingPathComponent("packed_experts_tiered/layer_00.bin"))
-            let has4bit = fm.fileExists(atPath: (fullPath as NSString).appendingPathComponent("packed_experts/layer_00.bin"))
-            let has2bit = fm.fileExists(atPath: (fullPath as NSString).appendingPathComponent("packed_experts_2bit/layer_00.bin"))
-
-            notes.append("OK '\(entry)': size=\(size / (1024*1024))MB tiered=\(hasTiered) 4bit=\(has4bit) 2bit=\(has2bit)")
-            models.append(LocalModel(
-                name: entry,
-                path: fullPath,
-                sizeBytes: size,
-                hasTiered: hasTiered,
-                has4bit: has4bit,
-                has2bit: has2bit
-            ))
+            notes.append("OK '\(entry)': \(size >> 20) MB")
+            models.append(LocalModel(name: entry, path: fullPath, sizeBytes: size))
         }
         notes.append("Total valid models: \(models.count)")
     }
 
-    private static func directorySize(at path: String) -> UInt64 {
+    static func directorySize(at path: String) -> UInt64 {
         let fm = FileManager.default
         guard let enumerator = fm.enumerator(atPath: path) else { return 0 }
         var total: UInt64 = 0

@@ -172,12 +172,11 @@ final class TwoVoicesTests: XCTestCase {
     }
 
     func testTwoVoicesThatDiffer() {
-        let phonon = ["en_us_Zoey", "en_us_Juniper", "en_us_Easton", "en_gb_Maeve", "en_gb_Alfie"], kokoro = ["af_heart", "am_michael", "bf_emma", "bm_george"]
+        let phonon = ["en_us_Zoey", "en_us_Juniper", "en_us_Easton", "en_gb_Maeve", "en_gb_Alfie"]
         XCTAssertTrue(TwoVoices.pair(phonon, picked: "en_us_Juniper")! == ("en_us_Juniper", "en_us_Easton"))
         XCTAssertTrue(TwoVoices.pair(phonon, picked: "en_gb_Alfie")! == ("en_gb_Alfie", "en_gb_Maeve"))
-        XCTAssertTrue(TwoVoices.pair(kokoro, picked: "bm_george")! == ("bm_george", "bf_emma"))
-        XCTAssertTrue(TwoVoices.pair(kokoro, picked: "gone")! == ("af_heart", "am_michael"))
-        XCTAssertNil(TwoVoices.pair(["af_heart"], picked: nil))
+        XCTAssertTrue(TwoVoices.pair(phonon, picked: "gone")! == ("en_us_Zoey", "en_us_Easton"))
+        XCTAssertNil(TwoVoices.pair(["en_us_Zoey"], picked: nil))
     }
 
     func testAReportsText() {

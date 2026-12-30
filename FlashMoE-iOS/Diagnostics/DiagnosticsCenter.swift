@@ -4,8 +4,8 @@
  * The person running the app has no Mac and no debugger, so the app has to
  * explain itself: memory limits actually granted (os_proc_available_memory),
  * which entitlements the installed signature really carries, how much address
- * space we can reserve, tok/s from a fixed benchmark, errors, a log tail that
- * survives jetsam kills, and a "Copy report" text blob to paste into chat.
+ * space we can reserve, errors, a log tail that survives jetsam kills, and a
+ * "Copy report" text blob to paste into chat.
  */
 
 import Foundation
@@ -15,23 +15,6 @@ import OSLog
 import UIKit
 
 // MARK: - Records
-
-struct BenchmarkResult: Codable, Identifiable {
-    var id = UUID()
-    var date: Date
-    var model: String
-    var maxTokens: Int
-    var tokensGenerated: Int
-    var decodeTokPerSec: Double
-    var ttftMs: Double
-    var wallSeconds: Double
-    var peakFootprintMB: Double
-    var minAvailableMB: Double
-    var limitMB: Double
-    var ioSplit: Int
-    var thermalAtEnd: String
-    var sample: String
-}
 
 struct DiagError: Codable, Identifiable {
     var id = UUID()
@@ -114,12 +97,9 @@ final class DiagnosticsCenter: @unchecked Sendable {
     private(set) var signing = SigningInfo()
     private(set) var vmProbe: (largestGB: Double, totalGB: Double)?
     private(set) var errors: [DiagError] = []
-    private(set) var benchmarks: [BenchmarkResult] = []
     private(set) var previousSessionWarning: String?
     private(set) var memoryWarnings = 0
     private(set) var phase = "launch"
-    private(set) var benchmarkRunning = false
-    private(set) var benchmarkProgress = ""
     private(set) var modelSummary: String?
     private(set) var metricKitSummary: [String] = []
 
@@ -128,8 +108,6 @@ final class DiagnosticsCenter: @unchecked Sendable {
     private var session: SessionRecord?
     private var timer: DispatchSourceTimer?
     private let queue = DispatchQueue(label: "com.flashmoe.diagnostics", qos: .utility)
-    private var windowPeakFootprint: Double = 0
-    private var windowMinAvailable: Double = .greatestFiniteMagnitude
     private var lastSessionWrite = Date.distantPast
     private var metricSubscriber: MetricSubscriber?
     let launchDate = Date()
@@ -154,7 +132,6 @@ final class DiagnosticsCenter: @unchecked Sendable {
     var currentLogURL: URL { diagDirectory.appendingPathComponent("current.log") }
     var previousLogURL: URL { diagDirectory.appendingPathComponent("previous.log") }
     private var sessionURL: URL { diagDirectory.appendingPathComponent("session.json") }
-    private var benchmarksURL: URL { diagDirectory.appendingPathComponent("benchmarks.json") }
     private var errorsURL: URL { diagDirectory.appendingPathComponent("errors.json") }
     var metricKitURL: URL { diagDirectory.appendingPathComponent("metrickit.txt") }
 
@@ -202,10 +179,6 @@ final class DiagnosticsCenter: @unchecked Sendable {
         // Persisted history (written by persist(), ISO-8601 dates)
         let dec = JSONDecoder()
         dec.dateDecodingStrategy = .iso8601
-        if let data = try? Data(contentsOf: benchmarksURL),
-           let list = try? dec.decode([BenchmarkResult].self, from: data) {
-            benchmarks = list
-        }
         if let data = try? Data(contentsOf: errorsURL),
            let list = try? dec.decode([DiagError].self, from: data) {
             errors = list
@@ -234,7 +207,7 @@ final class DiagnosticsCenter: @unchecked Sendable {
 
         // Address-space probe: reservation only (PROT_NONE), costs no RAM. Do it
         // before a model is loaded so it doesn't compete with engine allocations.
-        queue.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.runVMProbeNow() }
+        queue.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.runVMProbe() }
     }
 
     // MARK: Logging & errors
@@ -301,11 +274,9 @@ final class DiagnosticsCenter: @unchecked Sendable {
         }
     }
 
-    func clearHistory() {
+    func clearErrors() {
         errors.removeAll()
-        benchmarks.removeAll()
         try? FileManager.default.removeItem(at: errorsURL)
-        try? FileManager.default.removeItem(at: benchmarksURL)
     }
 
     /// What the app is doing right now; persisted so that after a jetsam kill the
@@ -488,8 +459,6 @@ final class DiagnosticsCenter: @unchecked Sendable {
                 var m2 = m
                 m2.peakFootprintMB = max(m.peakFootprintMB, self.memory.peakFootprintMB, m.footprintMB)
                 self.memory = m2
-                self.windowPeakFootprint = max(self.windowPeakFootprint, m.footprintMB)
-                self.windowMinAvailable = min(self.windowMinAvailable, m.availableMB)
                 if var s = self.session {
                     s.lastFootprintMB = m.footprintMB
                     s.peakFootprintMB = m2.peakFootprintMB
@@ -506,11 +475,7 @@ final class DiagnosticsCenter: @unchecked Sendable {
 
     // MARK: VM probe
 
-    func runVMProbe() {
-        queue.async { [weak self] in self?.runVMProbeNow() }
-    }
-
-    private func runVMProbeNow() {
+    private func runVMProbe() {
         var p = FMVMProbe()
         fm_vm_probe(&p, UInt64(512) << 30)
         let gb = { (v: UInt64) in Double(v) / 1_073_741_824 }
@@ -518,69 +483,6 @@ final class DiagnosticsCenter: @unchecked Sendable {
         log(String(format: "vm probe: largest single reservation %.1f GiB, total reservable %.1f GiB (%d chunks)",
                    res.largestGB, res.totalGB, p.chunks))
         DispatchQueue.main.async { self.vmProbe = res }
-    }
-
-    // MARK: Benchmark
-
-    static let benchmarkPrompt =
-        "<|im_start|>system\nYou are a helpful assistant.<|im_end|>\n" +
-        "<|im_start|>user\nExplain in two short paragraphs why the sky is blue.<|im_end|>\n" +
-        "<|im_start|>assistant\n"
-
-    @MainActor
-    func runBenchmark(engine: FlashMoEEngine, maxTokens: Int, ioSplit: Int) async {
-        guard engine.state == .ready, !benchmarkRunning else {
-            recordError("benchmark", "Load a model first (engine state: \(engine.state))")
-            return
-        }
-        benchmarkRunning = true
-        benchmarkProgress = "prefill…"
-        setPhase("benchmark (\(maxTokens) tokens)")
-        windowPeakFootprint = memory.footprintMB
-        windowMinAvailable = memory.availableMB
-
-        engine.reset()
-        let t0 = Date()
-        var text = ""
-        var generated = 0
-        var lastTPS = 0.0
-        let prompt = (engine.modelInfo?.isQwen4 ?? false)
-            ? QwenPrompt.qwen4(history: [(isUser: true, text: "Explain in two short paragraphs why the sky is blue.")],
-                               effort: "off")
-            : Self.benchmarkPrompt
-        for await tok in engine.generate(prompt: prompt, maxTokens: maxTokens) {
-            text += tok.text
-            generated = max(generated, tok.tokensGenerated)
-            lastTPS = tok.tokensPerSecond
-            benchmarkProgress = String(format: "%d/%d tokens · %.2f tok/s", generated, maxTokens, lastTPS)
-        }
-        let wall = Date().timeIntervalSince(t0)
-        // The engine publishes its final stats asynchronously on the main queue.
-        try? await Task.sleep(nanoseconds: 300_000_000)
-
-        let finalTPS = engine.tokensPerSecond > 0 ? engine.tokensPerSecond : lastTPS
-        let result = BenchmarkResult(
-            date: Date(), model: engine.modelInfo?.name ?? "?", maxTokens: maxTokens,
-            tokensGenerated: max(generated, engine.tokensGenerated), decodeTokPerSec: finalTPS,
-            ttftMs: engine.timeToFirstToken, wallSeconds: wall,
-            peakFootprintMB: windowPeakFootprint,
-            minAvailableMB: windowMinAvailable == .greatestFiniteMagnitude ? memory.availableMB : windowMinAvailable,
-            limitMB: memory.limitMB, ioSplit: ioSplit,
-            thermalAtEnd: Self.thermalString(ProcessInfo.processInfo.thermalState),
-            sample: String(text.prefix(400)))
-        benchmarks.append(result)
-        if benchmarks.count > 30 { benchmarks.removeFirst(benchmarks.count - 30) }
-        persist(benchmarks, to: benchmarksURL)
-        log(String(format: "benchmark: %d tok, %.2f tok/s decode, TTFT %.0f ms, wall %.1fs, peak footprint %.0f MB, min available %.0f MB",
-                   result.tokensGenerated, result.decodeTokPerSec, result.ttftMs, result.wallSeconds,
-                   result.peakFootprintMB, result.minAvailableMB))
-        if result.tokensGenerated == 0 {
-            recordError("benchmark", "No tokens generated — see log tail")
-        }
-        engine.reset()
-        benchmarkRunning = false
-        benchmarkProgress = ""
-        setPhase("model ready")
     }
 
     // MARK: Persistence helpers
@@ -778,14 +680,6 @@ final class DiagnosticsCenter: @unchecked Sendable {
             r.append("model: none loaded")
         }
         r.append("last generation: \(f1(engine.tokensPerSecond)) tok/s  \(engine.tokensGenerated) tokens  TTFT \(f0(engine.timeToFirstToken)) ms")
-
-        r.append("")
-        r.append("--- benchmarks (newest last) ---")
-        if benchmarks.isEmpty { r.append("none yet") }
-        for b in benchmarks.suffix(6) {
-            r.append("\(iso.string(from: b.date)) \(b.model): \(b.tokensGenerated)/\(b.maxTokens) tok, decode \(String(format: "%.2f", b.decodeTokPerSec)) tok/s, TTFT \(f0(b.ttftMs)) ms, wall \(f1(b.wallSeconds)) s, peak footprint \(f0(b.peakFootprintMB)) MB, min avail \(f0(b.minAvailableMB)) MB, limit \(f0(b.limitMB)) MB, fanout \(b.ioSplit), thermal \(b.thermalAtEnd)")
-            r.append("  sample: \(b.sample.replacingOccurrences(of: "\n", with: "⏎").prefix(300))")
-        }
 
         r.append("")
         r.append("--- downloads ---")

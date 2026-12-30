@@ -188,7 +188,7 @@ struct PanelHost: ViewModifier {
 
     /// To the right from a place, or either way once it's aside.
     private func begins(_ right: Bool) -> Bool {
-        guard on, !FirstLaunch.shared.isUp else { return false }
+        guard on else { return false }
         if panel.isOpen { return true }
         return right && router.path.count <= 1 && !AskStage.shared.menuOpen
     }
