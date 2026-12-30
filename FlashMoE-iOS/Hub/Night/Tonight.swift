@@ -145,7 +145,7 @@ final class Tonight {
         lengths = [:]
         began = Date()
         BackgroundRun.requestNotifications()
-        BackgroundWork.shared.begin("tonight", title: only == nil ? "Working overnight" : Resume.name(planned.first))   // also keeps the screen on
+        BackgroundWork.shared.begin("tonight", title: only == nil ? "Working overnight" : "Working")   // also keeps the screen on
         night = Task {
             await Tonight.$isNight.withValue(true) { await self.run() }
             self.isRunning = false
