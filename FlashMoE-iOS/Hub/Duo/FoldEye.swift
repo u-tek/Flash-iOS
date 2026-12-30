@@ -14,7 +14,7 @@ import HubKit
 
 extension EnvironmentValues {
     /// Where the phone is folded now, in the window's coordinates. A view gets it in its own with
-    /// `seesFold`, or in a GeometryReader with `sees`.
+    /// `fromFold`, or in a GeometryReader with `sees`.
     @Entry var fold: Fold = .none
     /// Where it would be folded, flat as well: a border between two things stands there once the
     /// phone is open. None on a phone without a fold.
@@ -152,10 +152,7 @@ private struct HingeWatch: ViewModifier {
 }
 
 extension View {
-    /// Where the fold is in this view's own coordinates, now and whenever that changes.
-    func seesFold(_ to: @escaping (Fold) -> Void) -> some View { fromFold(Fold.self, { fold, _ in fold }, to: to) }
-
-    /// The same, boiled down to what's needed: `to` only hears about it when that changes.
+    /// What's needed of where the fold is in this view's own coordinates: `to` only hears about it when that changes.
     /// - flat: where it would be folded counts as well while the phone lies flat.
     func fromFold<T: Equatable & Sendable>(_ type: T.Type, flat: Bool = false, _ make: @escaping @Sendable (Fold, CGSize) -> T, to: @escaping (T) -> Void) -> some View {
         modifier(FromFold(flat: flat, make: make, to: to))

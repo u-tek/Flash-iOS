@@ -278,9 +278,6 @@ enum Theme {
         static var hero: Font { Skin.shared.type(size: 68, .thin) }
         /// a message written your way
         static var sample: Font { Skin.shared.type(size: 26, .medium) }
-        /// how long tonight's work takes, and its units
-        static var nightTotal: Font { Skin.shared.type(size: 60, .thin) }
-        static var nightUnit: Font { Skin.shared.type(size: 25, .light) }
         /// a second headline number (free memory)
         static var heroSmall: Font { Skin.shared.type(size: 52, .thin) }
         /// Dot-matrix digits for live readouts (speed, tokens, memory).
