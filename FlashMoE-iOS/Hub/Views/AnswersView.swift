@@ -36,12 +36,17 @@ struct AnswerThreadView: View {
     private var ask: AskModel { stage.model(for: .answer(id)) }
     private var isRunning: Bool { session.turns.last.map { $0.phase != .done } ?? false }
 
-    /// What can be done with the answer, under the model's name.
-    private var answerActions: [ComposerAction] {
-        var out: [ComposerAction] = []
-        if !isRunning, let id = session.chat { out.append(ComposerAction(title: "Open as chat", symbol: "bubble.left.and.bubble.right", kind: .button({ onOpenChat(id) }))) }
-        if let text = shareText, !isRunning { out.append(ComposerAction(title: "Share", symbol: "square.and.arrow.up", kind: .share(text))) }
-        return out
+    /// What can be done with the answer.
+    @ViewBuilder private var menu: some View {
+        if !isRunning {
+            if let shareText { ShareLink(item: shareText) }
+            if let id = session.chat { Button("Open as chat", systemImage: "bubble.left.and.bubble.right") { onOpenChat(id) } }
+        }
+        Menu("Thinking", systemImage: "lightbulb") {
+            Picker("Thinking", selection: Binding(get: { Thinking.now }, set: { Thinking.now = $0 })) {
+                ForEach(Thinking.allCases) { Text($0.rawValue.capitalized).tag($0) }
+            }
+        }
     }
 
     /// What the light behind the ask box shows: hopping from page to page, then writing.
@@ -68,14 +73,13 @@ struct AnswerThreadView: View {
         .navigationTitle(session.turns.first?.question ?? "Answer")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .principal) {
-                ModelName(selection: $model, color: light == .rest ? Theme.Glows.ready.a : light.glow(rest: Theme.Glows.ready).a,
-                          actions: { answerActions }) { picking = true }
-                    .padding(.trailing, ask.column)   // over the answer, not over the sources beside it
-            }
-            .sharedBackgroundVisibility(.hidden)   // the pill has its own glass
             if room, !ask.sources.isEmpty, ask.stop == nil {
                 ToolbarItem(placement: .topBarTrailing) { SourceListButton(sources: ask.sources) }
+            }
+            ModelBar(column: ask.column) {
+                ModelName(selection: $model) { picking = true }
+            } more: { isBar in
+                MoreMenu(ground: isBar ? .bar : .none) { WhenOpened { menu } }
             }
         }
         .sheet(isPresented: $picking) { ModelsSheet(selection: $model) }
@@ -232,6 +236,7 @@ private struct TurnView: View {
     var spot: TrialSpot?
     @Environment(\.briefReplies) private var brief
     @Environment(\.roomForSources) private var room
+    @Environment(\.isSealed) private var isSealed
     @State private var preview: ArtifactContent?
 
     var body: some View {
@@ -266,20 +271,10 @@ private struct TurnView: View {
     }
 
     private var actions: some View {
-        HStack(spacing: Theme.Space.xs) {
-            ShareLink(item: turn.question + "\n\n" + turn.answer) { ActionIcon.icon("square.and.arrow.up") }
-                .buttonStyle(.press)
-                .accessibilityLabel("Share")
-            CopyIcon { turn.answer }
-            ActionIcon(symbol: "arrow.clockwise", label: "Ask again") { onAsk(turn.question) }
-            Menu {
-                if let f = checks.trial { Button("What made it say that", systemImage: "text.magnifyingglass", action: f) }
-                if let f = checks.opinion { Button("Second opinion", systemImage: "books.vertical", action: f) }
-            } label: { ActionIcon.icon("ellipsis") }
-            .accessibilityLabel("More")
-            Spacer(minLength: 0)
+        ReplyRow(words: turn.answer, shared: turn.question + "\n\n" + turn.answer, againName: "Ask again", again: { onAsk(turn.question) }) {
+            checks.buttons
+            Button("Read aloud", systemImage: "speaker.wave.2") { Speech.shared.speak(turn.answer, sealed: isSealed) }
         }
-        .padding(.leading, -13)   // the icon, not its 44 pt target, lines up with the text
     }
 
     private var color: Color {
@@ -293,7 +288,7 @@ private struct TurnView: View {
     private var status: String {
         switch turn.phase {
         case .searching:
-            if turn.focus == .offline { return "Searching your library" }
+            if turn.focus == .offline { return "Searching your offline books" }
             return "Searching \(turn.focus == .web ? "the web" : turn.focus.rawValue)"
         case .reading:
             return "Reading \(turn.focus == .offline ? "article" : "page") \(min(turn.pages, turn.pagesRead + 1)) of \(turn.pages)"
