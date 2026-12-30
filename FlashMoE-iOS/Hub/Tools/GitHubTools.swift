@@ -43,7 +43,7 @@ enum GitHub {
         guard (200..<300).contains(http.statusCode) else {
             var msg = JSONValue.parse(d)?["message"]?.stringValue ?? String(decoding: d.prefix(300), as: UTF8.self)
             if http.statusCode == 401 || (http.statusCode == 404 && token == nil) {
-                msg += token == nil ? " (no GitHub token: add one in Settings → Accounts)" : " (check the GitHub token in Settings → Accounts)"
+                msg += token == nil ? " (no GitHub token: add one in Settings → Tools → GitHub)" : " (check the GitHub token in Settings → Tools → GitHub)"
             }
             throw ProviderError(status: http.statusCode, "GitHub \(http.statusCode): \(msg)")
         }
@@ -191,7 +191,7 @@ struct GitHubPushTool: AgentTool {
     var needsApproval: Bool { true }
 
     func run(_ arguments: JSONValue, context: ToolContext) async throws -> ToolOutput {
-        guard GitHub.token != nil else { return .error("Pushing needs a GitHub token: add one in Settings → Accounts.") }
+        guard GitHub.token != nil else { return .error("Pushing needs a GitHub token: add one in Settings → Tools → GitHub.") }
         let folder = try Workspace.resolve(arguments["folder"]?.stringValue ?? "")
         guard let message = arguments["message"]?.stringValue, !message.isEmpty else { return .error("Missing commit message.") }
         var co = try Checkout.load(folder)
