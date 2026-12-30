@@ -75,7 +75,7 @@ enum KiwixCatalog {
         r.timeoutInterval = 20
         let (data, resp) = try await URLSession.shared.data(for: r.leaving(.search))
         if let h = resp as? HTTPURLResponse, h.statusCode != 200 {
-            throw ProviderError("The Kiwix library answered HTTP \(h.statusCode). Try again in a moment.")
+            throw ProviderError("The catalog of offline books answered HTTP \(h.statusCode). Try again in a moment.")
         }
         return parse(data)
     }
@@ -88,7 +88,7 @@ enum KiwixCatalog {
         r.timeoutInterval = 20
         let (data, resp) = try await URLSession.shared.data(for: r.leaving(.search))
         if let h = resp as? HTTPURLResponse, h.statusCode != 200 {
-            throw ProviderError("The Kiwix library answered HTTP \(h.statusCode).")
+            throw ProviderError("The catalog of offline books answered HTTP \(h.statusCode).")
         }
         return parse(data).filter { $0.name == name || $0.name.hasPrefix(name + "_") }
     }
@@ -257,7 +257,7 @@ final class KiwixDownloader {
             status = .failed(error)
             return
         }
-        if let b = book { RoutineWatch.shared.ready(.download, id: b.id, "“\(b.title)” is downloaded to the offline library.") }
+        if let b = book { RoutineWatch.shared.ready(.download, id: b.id, "“\(b.title)” is in your offline books.") }
         book = nil
         status = .idle
         UserDefaults.standard.removeObject(forKey: Self.bookKey)

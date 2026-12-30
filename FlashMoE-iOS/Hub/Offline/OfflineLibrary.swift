@@ -267,7 +267,7 @@ struct OfflineLookupTool: AgentTool {
         }
         let titles = arguments["titles"]?.arrayValue?.compactMap(\.stringValue) ?? []
         let books = ZimShelf.shared.books
-        guard !books.isEmpty else { return .error("No offline library on this phone yet (Settings → Offline library).") }
+        guard !books.isEmpty else { return .error("No offline books on this phone yet (Settings → Offline books).") }
         let hits = await Task.detached(priority: .userInitiated) { OfflineSearch.find(q, extra: titles, books: books, limit: 3) }.value
         if hits.isEmpty {
             return ToolOutput("No article matched “\(q)”. Try a shorter topic name, or pass exact titles.")
